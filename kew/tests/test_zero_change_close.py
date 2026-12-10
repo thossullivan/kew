@@ -12,7 +12,7 @@ Now both zero-change paths — host broker and contained run — record ONE dura
 no-change candidate (:mod:`kew.no_change`) and decide nothing: no close, no
 comment, no unblock. What the absence meant is a decision I11 asks a person to
 make. The one write left is the dispatch claim the finished run no longer holds
-(#1611) — see :class:`TestTheDispatchClaimIsReleased`.
+— see :class:`TestTheDispatchClaimIsReleased`.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ def checkout(tmp_path: Path) -> Path:
 def _private_project(tmp_path: Path, monkeypatch: Any) -> None:
     """A project root of this test's own.
 
-    The seal (#1610) preserves its empty work package under
+    The seal preserves its empty work package under
     ``<project>/.kew/private/packages``, so a test that left this unset would
     write real bytes into the checkout kew is running from.
     """
@@ -299,7 +299,7 @@ class TestRefusalsAreLoudNotLossy:
 
 
 class TestContainedDispatchLandsTheCandidateHostSide:
-    """A real contained zero-change dispatch persists the candidate (#1606).
+    """A real contained zero-change dispatch persists the candidate.
 
     The container classifies the empty diff host-side and hands the
     classification back as ``sandbox_no_change_needed`` on an exit-0
@@ -475,7 +475,7 @@ class TestContainedDispatchLandsTheCandidateHostSide:
 
 
 class TestTheCandidateLandsAttested:
-    """The seam seals the evidence attestation reads (#1610).
+    """The seam seals the evidence attestation reads.
 
     #1608 landed the candidate; it landed with ``evidence_json`` NULL, because
     neither zero-change path ever sealed the work package
@@ -576,7 +576,7 @@ class TestTheCandidateLandsAttested:
 
 
 class TestTheDispatchClaimIsReleased:
-    """A finished no-change run hands the item back (#1611).
+    """A finished no-change run hands the item back.
 
     Recording the candidate settled the *outcome*; the dispatch *claim* was
     left standing. The item kept ``in-progress`` + ``agent-working`` forever

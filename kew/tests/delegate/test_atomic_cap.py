@@ -1,7 +1,7 @@
-"""Atomic fleet-cap admission on the delegation reserve path (N10, #959).
+"""Atomic fleet-cap admission on the delegation reserve path.
 
 ``delegate/run.py`` read ``live_run_count()`` and THEN reserved — a TOCTOU the
-budget cap already closed with an atomic reserve-and-check (#933/#939). Two
+budget cap already closed with an atomic reserve-and-check. Two
 concurrent surfaces (watcher + driver, or two watchers) could each read the same
 sub-cap count and each reserve, pushing the fleet past ``[parallel]
 max_workers``. These pin the folded count-and-insert transaction.

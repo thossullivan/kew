@@ -1,4 +1,4 @@
-"""The evidence pack's stylesheet — kew's light theme, self-contained (#1126).
+"""The evidence pack's stylesheet — kew's light theme, self-contained.
 
 The pack is the one artifact that leaves the operator's machine and lands in a
 client's inbox, so it has to read as the same product as the TUI and the web

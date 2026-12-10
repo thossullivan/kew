@@ -72,7 +72,7 @@ def test_recorded_egress_values_are_bounded_by_route(tmp_path: Path) -> None:
 
 
 def test_the_openshell_route_records_only_its_own_proven_value(tmp_path: Path) -> None:
-    """The OpenShell route is bounded exactly as the other two are (#2319).
+    """The OpenShell route is bounded exactly as the other two are.
 
     A caller cannot supply ``openshell-certified`` on another route, and an
     OpenShell posture with no proof records ``unavailable`` under its own
@@ -600,7 +600,7 @@ def _regular_dispatch(tmp_path, monkeypatch, observe, *, sidecar=True):
     def worker(*a, **k):
         observe("worker", ctx)
         # A prepared worker carries the full id its create recorded; cleanup
-        # targets that id, never the name (#1963).
+        # targets that id, never the name.
         return replace(
             ContainedExecution.from_argv(["docker", "run", "--name", "sidecar-worker"]),
             container_id="b" * 64,
@@ -1426,7 +1426,7 @@ def _inspect_stub(outcome):
         (OSError("daemon unreachable"), "unknown", "unknown"),
         # Podman's native endpoint answers in the libpod schema, whose keys
         # are lowercase. Podman is a supported runtime, so its own spelling
-        # must read as evidence and not as an unreadable daemon (#2313).
+        # must read as evidence and not as an unreadable daemon.
         ((0, '[{"driver": "bridge", "internal": false}]'), "bridge", False),
         ((0, '[{"driver": "bridge", "internal": true}]'), "bridge", True),
         ((0, '[{"driver": "macvlan", "internal": false}]'), "macvlan", False),
@@ -1483,7 +1483,7 @@ def test_posture_inspects_the_configured_runtime_once_and_bounded(
 
 #: One whole `podman network inspect` answer: the native libpod endpoint
 #: names every attribute in lowercase, so a parser written against Docker's
-#: capitalized keys reads a readable network as an unreadable one (#2313).
+#: capitalized keys reads a readable network as an unreadable one.
 _PODMAN_INSPECT_DOCUMENT = json.dumps(
     [
         {

@@ -30,7 +30,7 @@ def runner_preflight_result(
     ``runner_name`` names the runner at a resolved launch boundary, which is
     the runner that will actually launch. Omitting it inspects the configured
     default route, the behaviour every caller had before routes could differ
-    from the default (review of #1797, round 2).
+    from the default.
     """
     try:
         reach = (

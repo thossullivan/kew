@@ -6,7 +6,7 @@ Pinned here:
 * tests/conftest.py marks every test in a module that calls the Textual
   pilot entry point as ``serial`` (from the module source, not a hand-kept
   list), unless that module waits through tests/support/tui_wait.py, whose
-  waits all carry a deadline (#2342). The rule is read off the syntax tree
+  waits all carry a deadline. The rule is read off the syntax tree
   (tests/support/serial_phase.py), so the escape cannot be claimed by a
   docstring line or an unused import, and a module that claims it keeps no
   deadline-free pilot pump under any binding name. No helper or fixture
@@ -19,8 +19,8 @@ Pinned here:
   serial job must succeed before the hosted release job starts.
 * No phase has a worker flag, shell control operator, glued comment, heredoc,
   ``continue-on-error`` or a weakening ``if``. The CI coverage floor runs once.
-  The one job-level ``if`` ci.yml's ``test`` job may carry is the agent PR gate
-  (#2033), evaluated by tests/support/agent_pr_gate.py: it skips only an
+  The one job-level ``if`` ci.yml's ``test`` job may carry is the agent PR gate,
+  evaluated by tests/support/agent_pr_gate.py: it skips only an
   unapproved agent PR, and every human, approved and main run keeps both
   phases.
 
@@ -242,8 +242,7 @@ REAL_PROCESS_TESTS = (
         for cleanup in ("removed", "failed", "preserved")
         for refusal in ("cap", "budget", "containment", "transport", "checkout")
     ),
-    # Round 18 (#1952): abandonment rebinds on a missing recorded checkout. These
-    # drive a native checkout claim and real worktree bases under tmp_path.
+    # These drive a native checkout claim and real worktree bases under tmp_path.
     *(
         "tests/test_continuation_recovery.py::"
         f"test_round18_missing_checkout_rebind_creates_and_expires[{base}]"
@@ -493,12 +492,11 @@ REAL_PROCESS_TESTS = (
     # Spawns a real `openshell sandbox exec` child against an operator gateway
     # and waits on its exit. Skipped unless KEW_LIVE_OPENSHELL=1, so in CI it
     # is pinned here rather than running — the pin is what keeps the marker
-    # from being an unexplained parking space (epic openshell-runtime, N6).
+    # from being an unexplained parking space.
     "tests/test_openshell_launch.py::test_a_live_gateway_runs_claude_and_answers_ok",
-    # The codex sibling of the line above, added with epic openshell-runtime
-    # N10. Same shape and the same opt-in: a real `openshell sandbox exec`
-    # child, skipped unless KEW_LIVE_OPENSHELL=1, pinned here so the serial
-    # marker it carries is accounted for rather than unexplained.
+    # The codex sibling of the line above. Same shape and the same opt-in: a real
+    # `openshell sandbox exec` child, skipped unless KEW_LIVE_OPENSHELL=1, pinned here
+    # so the serial marker it carries is accounted for rather than unexplained.
     "tests/test_openshell_launch.py::"
     "test_a_live_gateway_runs_codex_exec_with_an_explicit_model",
 )
@@ -507,9 +505,8 @@ REAL_PROCESS_TESTS = (
 # '#' is a bash word character, not a comment: `85# || true` runs the tail.
 CONTROL_OPERATORS = ("||", "&&", ";", "|", "&", "#")
 # Every way xdist 3.8 starts workers: -n/--numprocesses, -d with --tx, --dist,
-# --maxprocesses. `-n` and `-d` may carry a glued value (`-n2`).
-# `-n` and `-d` take a glued value too (-nauto, -n2), so any token starting
-# with either is a worker flag; no other single-dash pytest option does.
+# --maxprocesses. `-n` and `-d` take a glued value too (-nauto, -n2), so any token
+# starting with either is a worker flag; no other single-dash pytest option does.
 WORKER_FLAG = re.compile(r"^(-n|-d)|^--(numprocesses|dist|tx|maxprocesses)\b")
 # The only tokens a phase command may carry, after `uv run pytest`. Every
 # other option is refused by construction: selectors, early-exit options
@@ -552,11 +549,9 @@ def _marked(modules: list[str]) -> set[str]:
     """The collected tests in *modules* that carry the serial marker.
 
     Read off the collection the session already made
-    (``support.repo_inventory``), as is every id these probes compare against:
-    each one used to drive a nested ``pytest --collect-only`` of its own, and
-    the whole-tree one was the slowest test in the suite (#2340). The
-    inventory is recorded with the marker conftest applies and before any
-    deselection, so it is still exactly what an opted-in ``-m serial`` run
+    (``support.repo_inventory``), as is every id these probes compare against.
+    The inventory is recorded with the marker conftest applies and before any
+    deselection, so it is exactly what an opted-in ``-m serial`` run
     selects — the Switchyard image tests included, which a default collection
     drops.
     """
@@ -604,7 +599,7 @@ def _fixture_pilot_module(
 
     No ``with`` statement in the test binds the pilot: the fixture holds the
     entry point and the test holds the pilot under the name it asked the
-    fixture for (#2342 review). The module claims the parallel phase, so
+    fixture for. The module claims the parallel phase, so
     *body* is what the bare-pump gate has to find.
     """
     requested = requested or defined
@@ -659,7 +654,7 @@ def _helper_pilot_module(body: str = "") -> str:
             id="helper-without-pilot",
         ),
         # The three ways the text-level rule could be claimed without being
-        # earned (#2342 review). Each has to read as "no bounded waits".
+        # earned. Each has to read as "no bounded waits".
         pytest.param(
             _pilot_module(header=_HELPER_IMPORT), True, id="import-never-called"
         ),
@@ -714,8 +709,8 @@ def test_the_marker_and_these_gates_read_one_rule() -> None:
         pytest.param(
             _pilot_module(body=f"        await pilot.{_PUMP}()\n"), True, id="pilot"
         ),
-        # The reviewer's case: the pump is deadline-free whatever name the
-        # module bound the pilot to, so the gate cannot key on ``pilot``.
+        # The pump is deadline-free whatever name the module bound the pilot to, so the
+        # gate cannot key on ``pilot``.
         pytest.param(
             _pilot_module(binding="p", body=f"        await p.{_PUMP}()\n"),
             True,
@@ -741,9 +736,8 @@ def test_the_marker_and_these_gates_read_one_rule() -> None:
             False,
             id="named-in-a-docstring",
         ),
-        # The second reviewer's case: the pilot never passes through a ``with``
-        # statement of the test's own, so a probe that reads only ``with``
-        # targets sees no pump at all.
+        # The pilot never passes through a ``with`` statement of the test's own, so a
+        # probe that reads only ``with`` targets sees no pump at all.
         pytest.param(
             _fixture_pilot_module(f"    await pilot.{_PUMP}()\n"),
             True,
@@ -1077,11 +1071,9 @@ def _no_heredoc(text: str, where: str) -> None:
     )
 
 
-# The release job legitimately runs on main pushes and manual dispatch only.
-# Pinned verbatim: any other job-level `if` on a phase-running job is a way to
-# skip the gate wholesale.
-# The release job runs only in the canonical repository (the `canonical` job
-# reads REPO_SLUG from the site), on a manual run or a push to main.
+# Pinned verbatim: any other job-level `if` on a phase-running job is a way to skip the
+# gate wholesale. The release job runs only in the canonical repository (the `canonical`
+# job reads REPO_SLUG from the site), on a manual run or a push to main.
 RELEASE_JOB_IF = (
     "needs.canonical.outputs.canonical == 'true' && "
     "(github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main')"
@@ -1112,7 +1104,7 @@ def _cannot_be_softened(
     )
     if agent_pr_gate:
         # The only permitted `if` skips an unapproved agent PR and nothing a
-        # human, an approved agent head or a push to main needs (#2033).
+        # human, an approved agent head or a push to main needs.
         assert "if" in job, f"{where}: the agent PR gate is missing"
         assert_job_gated(job, where)
         assert_job_gate_stays_live(job, where)
@@ -1309,7 +1301,7 @@ def test_docs_cap_pin_table(text: str, ok: bool) -> None:
 def test_ci_caps_xdist_workers_per_matrix_leg() -> None:
     """The test leg shares one host with every other job and with local runs.
 
-    The cap is sized for ONE expanded leg (#1816). A second dimension or a
+    The cap is sized for ONE expanded leg. A second dimension or a
     ``matrix.include`` entry would double the workers with this test green,
     so the expansion is pinned here too.
     """
@@ -1373,11 +1365,10 @@ def _cap_default() -> str:
 def test_verify_sh_defaults_the_same_worker_cap_before_the_phases() -> None:
     """Local runs share the host with both self-hosted runners.
 
-    An uncapped `-n auto` on the dev box starts 24 workers next to a CI leg
-    (the 2026-09-02 "murdered locally" incident). verify.sh must export the
-    same default as ci.yml, before the xdist phase, from ONE authoritative
-    assignment: no other assignment, unset, sourced file, or shell function
-    (a `uv()` wrapper can strip the variable) may exist in the script.
+    An uncapped `-n auto` on the dev box starts 24 workers next to a CI leg.
+    verify.sh must export the same default as ci.yml, before the xdist phase,
+    from ONE authoritative assignment: no other assignment, unset, sourced file,
+    or shell function (a `uv()` wrapper can strip the variable) may exist in the script.
     """
     default = _cap_default()
     ci = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text())

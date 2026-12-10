@@ -309,7 +309,7 @@ def test_round14_container_stream_uses_launch_redaction_policy(
     config = DispatchConfig()
     config.sandbox.proxy_environment = policy
     seen = []
-    # Main's credential-route check (#1957) reads the transport mode; a direct
+    # Main's credential-route check reads the transport mode; a direct
     # non-OpenRouter route mints no key and launches through the same stream.
     transport = SimpleNamespace(sidecar=False, model="claude-sonnet-4-6", mode="direct")
     text = "status: passed; artifact available; a"

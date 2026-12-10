@@ -192,7 +192,7 @@ class DispatchOutcome:
     #: False when the outcome was decided before any agent process started
     #: (capacity, admission, approval, connectivity, launch failure, refusal).
     #: The command boundary reports such outcomes as could-not-run (exit 2)
-    #: instead of "agent exited with code N" (W4.2 scheme, #1943 round 2).
+    #: instead of "agent exited with code N".
     launched: bool = True
 
     def __post_init__(self) -> None:

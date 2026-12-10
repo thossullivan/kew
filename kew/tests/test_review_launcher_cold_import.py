@@ -13,7 +13,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _reviewer_image_resolves(monkeypatch):
-    """The reviewer now launches by the resolved immutable image ID (#1552);
+    """The reviewer now launches by the resolved immutable image ID;
     without a runtime these tests would refuse at resolution, so resolve to a
     stable fake ID."""
     monkeypatch.setattr(

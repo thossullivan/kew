@@ -1,31 +1,4 @@
-"""One non-agent JSON call to an OpenAI-compatible ``/chat/completions`` (#2293).
-
-The triage station needs a classifier, not an agent: one request, one JSON
-object back, validated against a pydantic model. No tools, no loop, no
-filesystem — so this module is deliberately NOT
-:mod:`kew.runners.lemonade_agent`, which is the agentic loop over the same
-endpoint. It reuses that module's transport shape (stdlib ``urllib``, no new
-dependency) and the endpoint an operator already configured in
-``[agent.lemonade]``.
-
-Two things make the answer trustworthy enough to record:
-
-* **Schema enforcement where the server offers it.** The first attempt sends
-  ``response_format: {"type": "json_schema", ...}``. A server that rejects the
-  field (an older llama-server, Ollama's ``/v1``) answers 4xx, and the call
-  falls back to asking for JSON in the message content — validated by the SAME
-  pydantic model, so the contract does not weaken, only the enforcement point
-  moves. ``CompletionResult.schema_enforced`` records which happened.
-* **Exactly one repair retry, then fail closed.** Unparseable or invalid JSON
-  earns one more turn carrying the bad answer and the validation error. If that
-  turn is also invalid, :class:`StructuredCompletionError` is raised. The caller
-  turns that into "unavailable" — never into a half-read decision
-  (``kew.triage.policy``).
-
-Nothing here retries a TRANSPORT failure: an unreachable endpoint is reported
-immediately, because the station's fallback for that is another backend, not
-another request to the same dead socket.
-"""
+"""One non-agent JSON call to an OpenAI-compatible ``/chat/completions``."""
 
 from __future__ import annotations
 
@@ -64,7 +37,7 @@ class StructuredCompletionError(RuntimeError):
     Raised for a transport failure, an HTTP error (including a 4xx on any
     request that already dropped ``response_format``), an unreadable response
     envelope, and an answer that still failed validation after the one repair
-    retry. The caller treats every one of them the same way: fail closed.
+    retry.
 
     A failure can still have cost money: when the first turn came back and the
     repair turn then failed, ``model`` names the model that answered and the
@@ -84,10 +57,8 @@ class CompletionResult[M: BaseModel]:
     ``schema_enforced`` is False when the server refused
     ``response_format: json_schema`` and the JSON came back in the message
     content instead; ``repaired`` is True when the first answer failed
-    validation and the single retry fixed it. Both reach the ledger row: a
-    decision the model had to be corrected into is not the same evidence as one
-    it got right. The token counts total every turn that came back, so a
-    repaired answer reports what both calls cost, not only the second.
+    validation and the single retry fixed it. The token counts total every turn
+    that came back.
     """
 
     value: M
@@ -112,8 +83,8 @@ def complete_json[M: BaseModel](
     """Ask *base_url* for one instance of *schema*, or raise.
 
     *user* is the prompt, which carries attacker-reachable content fenced by
-    its caller (``kew.triage.classify``). This function never interprets it: it
-    is a string in a request body.
+    its caller. This function never interprets it: it is a string in a request
+    body.
     """
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system},
@@ -168,13 +139,7 @@ def _first_attempt[M: BaseModel](
     timeout: float,
     schema_name: str,
 ) -> tuple[bool, dict[str, Any]]:
-    """POST with ``response_format``, falling back once if it is refused.
-
-    The fallback is narrow on purpose: only a 4xx — the shape a server uses to
-    say "I do not know this field" — drops schema enforcement. A 5xx or a
-    transport error is a failure and propagates, because retrying it without
-    the schema would turn an outage into a weaker answer.
-    """
+    """POST with ``response_format``, falling back once if it is refused."""
     response_format = {
         "type": "json_schema",
         "json_schema": {"name": schema_name, "schema": schema.model_json_schema()},
@@ -217,11 +182,9 @@ def _repair[M: BaseModel](
     enforced: bool,
     spent: tuple[str, tuple[int, int]],
 ) -> CompletionResult[M]:
-    """The one repair turn. A second invalid answer fails closed.
+    """The one repair turn.
 
-    *spent* is the first turn's ``(model, (input, output))``: that call was
-    already paid for, so it rides on the result's token totals, and on the
-    error when this turn fails, rather than being dropped.
+    *spent* is the first turn's ``(model, (input, output))``.
     """
     retry_messages = [
         *messages,
@@ -273,9 +236,7 @@ def _attach_spend(
 def _validate[M: BaseModel](schema: type[M], content: str) -> M:
     """Validate *content* against *schema*, tolerating a markdown fence.
 
-    A fenced object is still an answer; anything else is not, and a non-JSON
-    reply is raised as a ``ValidationError`` so the caller's single repair path
-    handles "not JSON" and "wrong JSON" identically.
+    A non-JSON reply is raised as a ``ValidationError``.
     """
     text = _unfence(content)
     try:
@@ -311,8 +272,7 @@ def _read_envelope(
     """The message content, the reported model, and (input, output) tokens.
 
     An envelope with no choices is a protocol failure rather than an empty
-    answer: raising here keeps "the server said nothing" from reaching the
-    repair path as "the model replied badly".
+    answer.
     """
     choices = body.get("choices")
     if not isinstance(choices, list) or not choices:
@@ -333,30 +293,14 @@ def _read_envelope(
 
 
 def _as_int(value: Any) -> int:
-    """A reported token count, or 0 when the server reported none.
-
-    Deliberately not an ``except`` handler: a local endpoint commonly omits
-    ``usage`` altogether, and that absence is a KNOWN state read as one rather
-    than a failure defaulted over (CONTRIBUTING.md, "No silent clean
-    defaults"). The count is evidence about a free local call, never a gate.
-    """
+    """A reported token count, or 0 when the server reported none."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return 0
     return int(value)
 
 
 class _HttpRefusal(StructuredCompletionError):
-    """A 4xx from the endpoint: the request shape was refused, not the service.
-
-    A subclass of :class:`StructuredCompletionError` on purpose. Only
-    :func:`_first_attempt` has any use for the distinction — it drops
-    ``response_format`` and asks once more. Every OTHER request in this module
-    (that fallback itself, the repair turn) already carries no
-    ``response_format``, so a 4xx there has no narrower reading than "no valid
-    answer"; escaping as a bare exception would crash the caller instead of
-    becoming the documented ``unavailable`` row
-    (``kew.triage.classify._classify_local``).
-    """
+    """A 4xx from the endpoint: the request shape was refused, not the service."""
 
     def __init__(self, status: int, detail: str) -> None:
         super().__init__(f"HTTP {status}: {detail}")
@@ -389,11 +333,7 @@ def _chat(
 def _post_json(
     url: str, payload: dict[str, Any], api_key: str, timeout: float
 ) -> dict[str, Any]:
-    """POST JSON to an OpenAI-compatible endpoint and return the parsed body.
-
-    The same stdlib shape as ``kew.runners.lemonade_agent._post_json``: no new
-    dependency, and one place per transport.
-    """
+    """POST JSON to an OpenAI-compatible endpoint and return the parsed body."""
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -423,9 +363,5 @@ def _post_json(
 
 
 def endpoint_for(lemonade: LemonadeConfig) -> tuple[str, str]:
-    """The ``(base_url, api_key)`` pair an operator already configured.
-
-    One reader for the endpoint, so the classifier cannot drift from the
-    runner that shares it.
-    """
+    """The ``(base_url, api_key)`` pair an operator already configured."""
     return lemonade.base_url, lemonade.api_key

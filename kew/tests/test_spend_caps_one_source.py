@@ -1,4 +1,4 @@
-"""The console's spend caps come from one config source (#2847 Q2).
+"""The console's spend caps come from one config source.
 
 The Monitor read spend twice every beat: its own ``/api/report/spend`` poll and
 the pulse's ``/api/dashboard`` ``glance.caps``. The report re-read

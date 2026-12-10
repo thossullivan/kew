@@ -1,4 +1,4 @@
-"""``GET /api/prompts/<role>`` previews the role's active approved profile (#3023).
+"""``GET /api/prompts/<role>`` previews the role's active approved profile.
 
 The preview reads the role's active row off the host store the way a launch
 does, but never through launch admission: a row the launch would refuse

@@ -149,7 +149,7 @@ class TestEveryDifferenceFromTheAgentIsAReduction:
 
     def test_the_runtime_stays_a_bare_name(self, tmp_path: Path):
         # argv[0] goes through the subprocess allowlist, which matches NAMES; a
-        # resolved /usr/local/bin/docker is rejected at launch (#1017).
+        # resolved /usr/local/bin/docker is rejected at launch.
         assert _argv(tmp_path, runtime="docker")[0] == "docker"
 
 
@@ -168,7 +168,7 @@ class TestTheHardeningDoesNotDriftFromTheAgents:
             ("--cap-drop", "ALL"),
             ("--security-opt", "no-new-privileges"),
             ("--read-only", None),
-            # Sized (#1431); the size is pinned in tests/test_sandbox.py.
+            # Sized; the size is pinned in tests/test_sandbox.py.
             ("--tmpfs", "/tmp:size=1g"),
             ("--pids-limit", "1024"),
         ]
@@ -191,7 +191,7 @@ class TestTheHardeningDoesNotDriftFromTheAgents:
                     )
 
         # A resource cap present on only one of the two containers is a cap an
-        # attacker avoids by choosing the other one (#1431).
+        # attacker avoids by choosing the other one.
         caps = resource_limit_args()
         for flag, value in zip(caps[::2], caps[1::2], strict=True):
             for argv, which in ((agent, "agent"), (extract, "extract")):
@@ -521,7 +521,7 @@ def test_host_walker_matches_the_shell_producer_bytes(tmp_path: Path, _tools) ->
 
 
 # --------------------------------------------------------------------------
-# Dependency installs (#2099). `npm ci` and `uv sync` leave symlinks under
+# Dependency installs. `npm ci` and `uv sync` leave symlinks under
 # node_modules/ and .venv/; an untracked install is not work and is skipped.
 # --------------------------------------------------------------------------
 
@@ -647,7 +647,7 @@ class TestUntrackedDependencyInstallsAreSkipped:
 
 
 # --------------------------------------------------------------------------
-# Base ignore rules (#2108). `npm run check` and `mkdocs build` leave
+# Base ignore rules. `npm run check` and `mkdocs build` leave
 # generated output the base's .gitignore files already name; only the BASE
 # commit's rules decide, and only for untracked paths.
 # --------------------------------------------------------------------------
@@ -976,7 +976,7 @@ class TestBaseIgnoreRulesDropUntrackedOutput:
 
 
 # --------------------------------------------------------------------------
-# Nested worktrees and clones (#2201). An agent that runs `git worktree add`
+# Nested worktrees and clones. An agent that runs `git worktree add`
 # or `git clone` inside the workspace leaves another repository's tree there;
 # it is not this run's work, and its symlinks refused every publication.
 # --------------------------------------------------------------------------

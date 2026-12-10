@@ -25,16 +25,16 @@ _ALLOWED_RAW_OPENS = {
     # Read-only, like its two siblings here: `kew doctor` reports on a ledger,
     # it never migrates one and never refuses over identity. The
     # route-live-confirm subcommand WRITES spend and therefore goes through
-    # open_managed_store instead (#1516).
+    # open_managed_store instead.
     ("cli/doctor.py", "_check_route_live", "SqliteRunStore"),
     ("cli/doctor.py", "_check_pinned_reservations", "SqliteRunStore"),
     # Read-only too: the runner-quota check reads the lane holds a quota
-    # rejection left in meta, and must never migrate the ledger (#2643).
+    # rejection left in meta, and must never migrate the ledger.
     ("cli/doctor.py", "_read_runner_quota_holds", "SqliteRunStore"),
     # Read-only for the same reason, and opened for a read the containment
     # check cannot do without: the OpenShell egress gate reads its
     # certification off a ledger, so a storeless resolution reported every
-    # certified boundary as uncertified (#2389 review).
+    # certified boundary as uncertified.
     ("cli/doctor.py", "_open_certification_ledger", "SqliteRunStore"),
     ("cli/serve.py", "_serve_check_db_schema", "SqliteRunStore"),
     # docs/operations.md: file: URI with mode=ro, snapshot isolation, and
@@ -42,7 +42,7 @@ _ALLOWED_RAW_OPENS = {
     ("run_store_committed.py", "_committed_connection", "sqlite3.connect"),
     # Same mode=ro URI as the committed reader: read_snapshot() holds its own
     # read-only connection so its BEGIN and ROLLBACK never touch the writer
-    # another thread may be inside (#1958). It cannot migrate the ledger.
+    # another thread may be inside. It cannot migrate the ledger.
     ("run_store_committed.py", "_open_snapshot_connection", "sqlite3.connect"),
     ("staleness.py", "_read_db_schema_version", "sqlite3.connect"),
     ("tui/app.py", "_open_store", "SqliteRunStore"),

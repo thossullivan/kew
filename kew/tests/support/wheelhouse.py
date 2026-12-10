@@ -1,4 +1,4 @@
-"""Wheels repacked from this interpreter's own installed distributions (#3194).
+"""Wheels repacked from this interpreter's own installed distributions.
 
 A test that runs the real ``uv`` against a tiny project needs the project's
 dependencies from somewhere other than the network. Every installed

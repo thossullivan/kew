@@ -1,4 +1,4 @@
-"""The pytest plugins kew loads into a run it judges, and nothing else (#3194).
+"""The pytest plugins kew loads into a run it judges, and nothing else.
 
 A run kew reads a verdict off — the merge verify's held-out and contract runs,
 an acceptance author's red run — has plugin autoload switched off

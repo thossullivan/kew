@@ -1,4 +1,4 @@
-"""The reviewer copy is found from the project, never from the cwd (#3108).
+"""The reviewer copy is found from the project, never from the cwd.
 
 ``kew prompts``, the API ``kew serve`` builds and a drive tick's review launch
 all find the deployed reviewer copy from ``policy.repo_root(project_root())``.

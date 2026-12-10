@@ -316,7 +316,7 @@ def test_server_rejects_negative_content_length(tmp_path):
 
 
 def test_server_ingests_chunked_transfer_encoding(tmp_path):
-    """Real Claude Code sends OTLP/HTTP with Transfer-Encoding: chunked (#383)."""
+    """Real Claude Code sends OTLP/HTTP with Transfer-Encoding: chunked."""
     with SqliteRunStore(str(tmp_path / "d.db"), check_same_thread=False) as store:
         server, thread = _serve(store)
         try:
@@ -341,7 +341,7 @@ def test_server_ingests_chunked_transfer_encoding(tmp_path):
 
 
 def test_server_rejects_oversized_chunked_body(tmp_path):
-    """Chunked bodies exceeding 1 MiB must be rejected (#383)."""
+    """Chunked bodies exceeding 1 MiB must be rejected."""
     with SqliteRunStore(str(tmp_path / "d.db"), check_same_thread=False) as store:
         server, thread = _serve(store)
         try:
@@ -370,7 +370,7 @@ def test_server_rejects_oversized_chunked_body(tmp_path):
 
 
 def test_server_ingests_gzip_encoded_body(tmp_path):
-    """OTLP exporters may gzip the body; the server should decompress (#383)."""
+    """OTLP exporters may gzip the body; the server should decompress."""
     import gzip as _gzip
 
     with SqliteRunStore(str(tmp_path / "d.db"), check_same_thread=False) as store:
@@ -396,7 +396,7 @@ def test_server_ingests_gzip_encoded_body(tmp_path):
 
 
 def test_server_rejects_malformed_chunked_body(tmp_path):
-    """Malformed chunk framing returns 400, not 413 (#385)."""
+    """Malformed chunk framing returns 400, not 413."""
     with SqliteRunStore(str(tmp_path / "d.db"), check_same_thread=False) as store:
         server, thread = _serve(store)
         try:
@@ -420,7 +420,7 @@ def test_server_rejects_malformed_chunked_body(tmp_path):
 
 
 def test_server_rejects_oversized_gzip_body(tmp_path):
-    """A gzip bomb that expands past 1 MiB returns 413, not OOM (#385)."""
+    """A gzip bomb that expands past 1 MiB returns 413, not OOM."""
     import gzip as _gzip
 
     with SqliteRunStore(str(tmp_path / "d.db"), check_same_thread=False) as store:

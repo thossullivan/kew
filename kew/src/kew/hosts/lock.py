@@ -46,7 +46,7 @@ def host_lock(directory: Path, key: str) -> Iterator[Path]:
     """Hold host *key* exclusively for the block, or raise :class:`HostBusy`.
 
     Yields the lock file path. The file is never unlinked: unlink-then-create
-    is how two holders end up flocking two different inodes (#974 finding 3).
+    is how two holders end up flocking two different inodes.
     """
     directory.mkdir(parents=True, exist_ok=True)
     path = lock_path(directory, key)
@@ -75,7 +75,7 @@ def host_lock_held(directory: Path, key: str) -> bool:
     this so an instance another kew job holds — a sharded verify shard, a
     remediation, a dispatch in another process — reads as taken before the
     run is admitted, instead of being picked and refused by :func:`host_lock`
-    afterwards (#2526 review).
+    afterwards.
 
     The probe is a SHARED non-blocking lock, released at once, so two
     placements probing together never refuse each other; it conflicts only

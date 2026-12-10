@@ -1,4 +1,4 @@
-"""What a remediation or dispatch brief tells a sandboxed agent to run (#3201).
+"""What a remediation or dispatch brief tells a sandboxed agent to run.
 
 The brief scopes a round's tests to the files its findings name, names the cap
 kew really enforces, and names the merge candidate and bandit.

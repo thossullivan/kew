@@ -8,27 +8,18 @@ from dataclasses import dataclass, replace
 from kew.model_catalog import load_catalog
 
 # Provider prefixes for models that are always free at the API layer (local
-# inference, etc.). These return $0 silently — no "unknown model" warning.
+# inference, etc.).
 _FREE_PROVIDER_PREFIXES: tuple[str, ...] = ("ollama/", "lemonade/")
 
 # Anthropic prices prompt-cache tokens as fixed multiples of the model's base
-# input rate, so we derive cache rates rather than maintaining them per model.
-# Cache writes are 5-minute ephemeral (the Claude Code default).
+# input rate. Cache writes are 5-minute ephemeral (the Claude Code default).
 CACHE_WRITE_MULTIPLIER = 1.25
 CACHE_READ_MULTIPLIER = 0.10
 
 
-# ---------------------------------------------------------------------------
 # Per-provider cache parameter table
-#
 # Multipliers are time-sensitive — verify against live provider docs when
-# updating. Config overrides can supersede these defaults at runtime.
-#
-# Sources (as of 2026-06):
-#   Anthropic: 0.10× read, 1.25× write (5-min ephemeral), explicit caching
-#   OpenAI:    0.50× read, 1.0× write  (automatic/implicit, ~5-10 min TTL)
-#   Gemini:    0.25× read, 1.0× write  (implicit + explicit, min 32 768 tokens)
-# ---------------------------------------------------------------------------
+# updating.
 
 
 @dataclass(frozen=True)
@@ -95,12 +86,7 @@ def get_model_cache_params(
     provider: str,
     overrides: dict[str, ProviderCacheParams] | None = None,
 ) -> ProviderCacheParams:
-    """Cache economics for *model*: the provider's, with any catalog multipliers.
-
-    A catalog row (exact id or declared alias) that records its own cache
-    read/write multipliers or cache TTL overrides the provider default for
-    those fields.
-    """
+    """Cache economics for *model*: the provider's, with any catalog multipliers."""
     if overrides and provider in overrides:
         return overrides[provider]
     params = get_provider_cache_params(provider)
@@ -125,9 +111,7 @@ def _or[T: (int, float)](value: T | None, default: T) -> T:
     return default if value is None else value
 
 
-# ---------------------------------------------------------------------------
 # Provider inference from model name
-# ---------------------------------------------------------------------------
 
 _MODEL_PROVIDER_PREFIXES: list[tuple[str, str]] = [
     ("claude-", "anthropic"),
@@ -156,9 +140,7 @@ def infer_provider(model: str, runner_name: str = "") -> str:
     return ""
 
 
-# ---------------------------------------------------------------------------
 # prefix_key: stable-input hash for cache-warmth tracking
-# ---------------------------------------------------------------------------
 
 PROMPT_TEMPLATE_VERSION = "1"
 
@@ -181,9 +163,7 @@ def compute_prefix_key(
     return hashlib.sha256(parts.encode()).hexdigest()
 
 
-# ---------------------------------------------------------------------------
 # Route cost estimation (cold vs warm)
-# ---------------------------------------------------------------------------
 
 
 def estimate_route_cost(
@@ -196,12 +176,7 @@ def estimate_route_cost(
     overrides: dict[str, tuple[float, float]] | None = None,
     cache_overrides: dict[str, ProviderCacheParams] | None = None,
 ) -> float:
-    """Estimate cost for a dispatch route, accounting for cache warmth.
-
-    Cold = full prefill at base rate + write premium on prefix tokens.
-    Warm = prefix tokens at read discount + new tokens at base rate.
-    Unknown/non-caching providers are always priced as cold with no premium.
-    """
+    """Estimate cost for a dispatch route, accounting for cache warmth."""
     if is_free_model(model):
         return 0.0
 
@@ -233,8 +208,7 @@ Pricing = Mapping[str, tuple[float, float]]
 def catalog_pricing() -> dict[str, tuple[float, float]]:
     """List prices per 1M tokens, ``(input_usd, output_usd)``, from the catalog.
 
-    Keyed by every priced row's id and each of its declared aliases, so a
-    lookup is exact: adding a model or an alias is a ``models.json`` change.
+    Keyed by every priced row's id and each of its declared aliases.
     """
     table: dict[str, tuple[float, float]] = {}
     for row in load_catalog().rows:
@@ -259,16 +233,15 @@ class UnknownModelCostError(ValueError):
 
     Raised by ``require_pricing_key`` on the governed-dispatch path, where a
     silent $0 cost corrupts budgets, the breaker baseline, and the
-    cost-per-merged-PR headline. Non-governed telemetry paths keep the lenient
-    warn-and-return-0 behavior of ``estimate_cost``.
+    cost-per-merged-PR headline.
     """
 
 
 def require_pricing_key(model: str, pricing: Pricing | None = None) -> str:
     """Resolve *model* to a pricing key or raise ``UnknownModelCostError``.
 
-    Free-provider models (``ollama/*``) are exempt — they are $0 by design, not
-    by omission — and return the model ID unchanged. Use this on the governed
+    Free-provider models (``ollama/*``) are exempt and return the model ID
+    unchanged. Use this on the governed
     dispatch path so an unpriced routable model fails closed instead of running
     "for free". ``pricing`` defaults to the catalog's prices.
     """
@@ -291,7 +264,7 @@ def build_pricing_overrides(
     """Convert raw config pricing overrides to the typed form used by estimate_cost.
 
     Filters out entries that don't have exactly 2 values (input, output).
-    Returns None if the result is empty (so callers can pass None to estimate_cost).
+    Returns None if the result is empty.
     """
     result = {k: (v[0], v[1]) for k, v in overrides.items() if len(v) == 2}
     return result or None
@@ -308,8 +281,7 @@ def compute_cost_from_tokens(
 ) -> float:
     """Compute cost in USD given a model and accumulated token counts.
 
-    Thin keyword-argument wrapper around ``estimate_cost`` for use in contexts
-    that prefer explicit keyword-only calls (e.g. the orchestrator event writer).
+    Thin keyword-argument wrapper around ``estimate_cost``.
     """
     return estimate_cost(
         model,
@@ -325,9 +297,7 @@ def is_priced_model(
     model: str, overrides: dict[str, tuple[float, float]] | None = None
 ) -> bool:
     """True when *model* has a usable rate — a pricing-table/override entry, or
-    a free-provider prefix ($0 by design). The non-raising twin of
-    ``require_pricing_key``, for callers that want to skip a bound they cannot
-    compute rather than warn about a $0 one (#1092)."""
+    a free-provider prefix ($0 by design)."""
     if is_free_model(model):
         return True
     return resolve_pricing_key(model, effective_pricing(overrides)) is not None
@@ -339,12 +309,7 @@ def is_free_model(model: str) -> bool:
 
 
 def resolve_pricing_key(model: str, pricing: Pricing) -> str | None:
-    """Return *model* when the table prices it exactly, else None.
-
-    The catalog table carries each row's id and declared aliases. There is no
-    prefix matching: ``claude-opus-5-9`` does not borrow ``claude-opus-5``'s
-    price; an id with no row, alias or override has no price (#2709).
-    """
+    """Return *model* when the table prices it exactly, else None."""
     return model if model in pricing else None
 
 
@@ -360,10 +325,6 @@ def estimate_cost(
     """Estimate cost in USD for a model invocation.
 
     The model must be a catalog id or alias, or an override key, exactly.
-    Custom overrides take precedence over built-in pricing. Cache tokens are
-    priced as multiples of the (possibly overridden) input rate, using the
-    resolved model's provider economics — Anthropic reads at 0.10x / writes at
-    1.25x, OpenAI reads at 0.50x, etc. (see ``PROVIDER_CACHE_DEFAULTS``).
     Unknown models return 0.0 (and warn). Models under known-free provider
     prefixes (e.g. ``ollama/``) return 0.0 silently.
     """

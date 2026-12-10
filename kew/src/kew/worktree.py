@@ -77,9 +77,7 @@ def _item_slug(issue_num: int, item_id: str | None, provider: str) -> str:
     When *item_id* is supplied it is validated at this boundary — a
     non-canonical id (one that could escape into a parent path or an illegal
     branch name) raises ``InvalidItemIdError`` rather than being sanitized —
-    then lowercased via :func:`branch_slug`. With no *item_id* the legacy
-    numeric ``issue_num`` is used verbatim, so GitHub branches and worktree
-    paths stay byte-identical to the pre-``item_id`` code.
+    then lowercased via :func:`branch_slug`.
     """
     if item_id is None:
         return str(issue_num)
@@ -97,20 +95,7 @@ class ConflictInfo:
 
 
 class BaseIntegrationError(RuntimeError):
-    """git could not perform the base integration at all — not a conflict.
-
-    A non-zero ``git merge`` with **no unmerged paths** is provably not a
-    conflict state: git cannot report conflicts with no conflicted files. It
-    means the merge never happened — no committer identity, a held
-    ``index.lock``, a hook refusing, a corrupt object, a missing ref.
-
-    This used to be returned as ``ConflictInfo(conflicted_files=[])``, i.e.
-    "there are conflicts, and there are no conflicted files" (#1455). Downstream
-    reads ``ConflictInfo`` as "dispatch an agent to resolve these", so an
-    operational failure became an agent sent to resolve nothing against a tree
-    where the merge had not happened — and git's stderr, which said exactly what
-    was wrong, was discarded.
-    """
+    """git could not perform the base integration at all — not a conflict."""
 
     def __init__(self, base_branch: str, detail: str) -> None:
         self.base_branch = base_branch
@@ -133,13 +118,7 @@ class PublicationHeadMovedError(RuntimeError):
 
 def _origin_url(repo_root: Path) -> str:
     """*repo_root*'s ``origin`` remote URL (the true GitHub remote), or ``""``
-    when it has none.
-
-    Clone preparation sanitizes this URL (:func:`_agent_visible_origin`, which
-    also drops surrounding whitespace) before writing its origin. Only Git's
-    output newline is removed here. Return ``""`` for repositories without an
-    origin.
-    """
+    when it has none."""
     result = run(
         ["git", "-C", str(repo_root), "remote", "get-url", "origin"],
         check=False,
@@ -151,7 +130,7 @@ _ORIGIN_SCHEME_URL = re.compile(
     r"([a-z][a-z0-9+.-]*://)([^/?#]*)(.*)", re.IGNORECASE | re.DOTALL
 )
 # Git's SSH transports end the authority at the first slash only: "?" and "#"
-# inside a password are not delimiters there (#1949 round 5).
+# inside a password are not delimiters there.
 _ORIGIN_SSH_URL = re.compile(
     r"([a-z][a-z0-9+.-]*://)([^/]*)(.*)", re.IGNORECASE | re.DOTALL
 )
@@ -178,36 +157,6 @@ def _is_filesystem_origin(url: str) -> bool:
 def _agent_visible_origin(url: str) -> str:
     """Remove URL credentials from an origin, or refuse an origin that cannot be
     parsed well enough to prove it carries none.
-
-    Rules (rounds 2-4 of the #1949 review each defeated a looser version):
-
-    * Surrounding whitespace is dropped; no valid remote URL carries any.
-    * A remote-helper prefix (``https::<address>``) wraps an address that is
-      sanitized on its own, whitespace and all.
-    * A scheme URL's authority is percent-decoded before the userinfo split
-      (Git decodes it the same way, so ``user%3Apw%40host`` and
-      ``user%3Apw@host`` are the same credential); the rebuilt host is
-      re-encoded so it still names the destination Git would contact, and an
-      SSH username is kept, re-encoded.
-    * An scp-style path (``git@host:path``) keeps its username.
-    * An explicit filesystem path (``/``, ``./``, ``../``, ``~/``, a drive
-      letter) is returned as is.
-    * Anything else that contains ``@`` is refused without echoing it: quoted
-      URLs, helper prefixes with inner whitespace, bare ``user:pw@host/…``,
-      and relative paths whose ``@`` could be userinfo.
-    * The rebuilt URL must still name a host and must come back unchanged
-      from a second pass: an authority that is only userinfo
-      (``https://u:p@/user:pw@host/r.git``) would otherwise move the
-      credential behind a third slash (#1949 round 8). An encoded delimiter
-      inside the userinfo is a password character; inside a curl host it is
-      ambiguous and refuses.
-    * A curl authority with a bracketed IPv6 literal splits its userinfo on
-      the raw text: curl never decodes the literal, so an encoded ``@`` in a
-      zone identifier (``[fe80::1%25eth%400]``) is host data, not a
-      separator (#1949 round 9). The literal itself must be an IPv6 address
-      with an optional percent-encoded zone identifier; raw userinfo inside
-      the brackets (``[user:pw@host]``) and anything else around them
-      refuses (#1949 round 10).
     """
     url = url.strip()
     helper_match = _ORIGIN_HELPER_PREFIX.fullmatch(url)
@@ -229,13 +178,7 @@ def _non_url_origin(url: str) -> str:
 
 
 def _split_native_authority(rest: str) -> tuple[str, str]:
-    """Split a native-transport URL body at the first literal or encoded slash.
-
-    Git decodes ``%2F`` before it separates the authority, so
-    ``oldhost:2222%2Fnamespace@newhost/r.git`` has the authority
-    ``oldhost:2222`` and no userinfo; splitting on the raw string keeps the
-    suffix's original encoding so the destination Git computes is unchanged.
-    """
+    """Split a native-transport URL body at the first literal or encoded slash."""
     i = 0
     while i < len(rest):
         if rest[i] == "/" or (rest[i] == "%" and rest[i + 1 : i + 3].lower() == "2f"):
@@ -245,14 +188,7 @@ def _split_native_authority(rest: str) -> tuple[str, str]:
 
 
 def _split_authority(name: str, rest: str) -> tuple[str, str]:
-    """Raw authority and suffix of a scheme URL body, per transport family.
-
-    Native transports (ssh family, git, file) end the authority at the first
-    slash, decoded or literal. The curl transports split at ``/``, ``?`` or
-    ``#`` before decoding; an empty curl authority followed by ``@`` means the
-    credential travels after a third slash (``https:///user:pw@host``) and
-    refuses (#1949 round 7).
-    """
+    """Raw authority and suffix of a scheme URL body, per transport family."""
     if name in _ORIGIN_NATIVE_SCHEMES:
         return _split_native_authority(rest)
     curl_match = _ORIGIN_CURL_AUTHORITY.fullmatch(rest)
@@ -264,10 +200,7 @@ def _split_authority(name: str, rest: str) -> tuple[str, str]:
 
 
 def _decode_authority(raw_authority: str) -> str:
-    """Percent-decode an authority strictly; refuse what cannot be rebuilt.
-
-    A non-UTF-8 escape would become a replacement character (#1949 round 5).
-    """
+    """Percent-decode an authority strictly; refuse what cannot be rebuilt."""
     try:
         return unquote(raw_authority, errors="strict")
     except UnicodeDecodeError:
@@ -278,13 +211,7 @@ def _decode_authority(raw_authority: str) -> str:
 
 def _check_host(name: str, host: str) -> None:
     """Refuse a decoded host that is empty or, on a curl transport, carries a
-    delimiter.
-
-    curl splits before decoding, so ``host%2Fx`` is ambiguous (#1949 round 6);
-    a delimiter inside the userinfo is only a password character. An empty
-    host after the userinfo split would leave the rest of the URL where curl
-    looks for the authority (#1949 round 8).
-    """
+    delimiter."""
     ambiguous = name not in _ORIGIN_NATIVE_SCHEMES and any(ch in host for ch in "/?#")
     if not host or ambiguous:
         raise RuntimeError("cannot prepare checkout: unparseable origin userinfo")
@@ -293,21 +220,14 @@ def _check_host(name: str, host: str) -> None:
 _ORIGIN_BRACKET_PORT = re.compile(r"(:[0-9]*)?")
 # RFC 3986 IP-literal restricted to IPv6address with a zone id, either the
 # RFC 6874 form ("%25" then unreserved or pct-encoded characters) or curl's
-# raw form ("%en0", accepted by libcurl and Git; #1949 round 11). Git's
-# credential parser reads a raw "@" inside brackets as userinfo, so nothing
-# else is allowed.
+# raw form ("%en0", accepted by libcurl and Git).
 _ORIGIN_IPV6_LITERAL = re.compile(
     r"\[[0-9A-Fa-f:.]+(?:%(?:25)?(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)?\]"
 )
 
 
 def _split_bracketed_curl_authority(raw_authority: str) -> tuple[str, str, str]:
-    """Userinfo, separator and final host of a curl authority holding ``[…]``.
-
-    The literal and its port stay exactly as written (curl does not decode
-    them); only the text before the bracket is decoded and may carry the
-    credential. Any other arrangement of the brackets refuses.
-    """
+    """Userinfo, separator and final host of a curl authority holding ``[…]``."""
     refuse = RuntimeError("cannot prepare checkout: unparseable origin userinfo")
     start = raw_authority.rfind("[")
     end = raw_authority.find("]", start)
@@ -352,12 +272,7 @@ def _strip_scheme_userinfo(url: str, scheme: str) -> str:
 
 
 def _scheme_origin(url: str, scheme: str) -> str:
-    """Strip userinfo from a scheme URL and prove the result is stable.
-
-    A rebuilt URL that a second pass would change (or refuse) still carries
-    something the first pass mistook for a host or a path; refuse it rather
-    than write it as the agent's origin (#1949 round 8).
-    """
+    """Strip userinfo from a scheme URL and prove the result is stable."""
     rebuilt = _strip_scheme_userinfo(url, scheme)
     if rebuilt != url and _strip_scheme_userinfo(rebuilt, scheme) != rebuilt:
         raise RuntimeError("cannot prepare checkout: unparseable origin userinfo")
@@ -395,12 +310,7 @@ def _resolve_commit(repo: Path, ref: str) -> str:
 
 
 def _fetch_commit_from_origin(repo: Path, ref: str) -> str:
-    """Fetch *ref* from origin and return its peeled commit.
-
-    The fetch lands in a ref unique to this call, never in FETCH_HEAD: the
-    operator repository is shared by concurrent dispatches and reviewers, and
-    a FETCH_HEAD read after another process's fetch would pin its commit.
-    """
+    """Fetch *ref* from origin and return its peeled commit."""
     landing = f"refs/kew/bootstrap/{uuid4().hex}"
     try:
         run(
@@ -419,7 +329,7 @@ def _fetch_commit_from_origin(repo: Path, ref: str) -> str:
     finally:
         # Value-bound delete against the ref's own value, which is a tag
         # object rather than the peeled commit when *ref* names an annotated
-        # tag. In finally, so a failure after the fetch leaves no ref behind.
+        # tag.
         raw = run(
             ["git", "rev-parse", "--verify", "--quiet", landing],
             cwd=repo,
@@ -447,14 +357,7 @@ def _delete_temporary_ref(repo: Path, ref: str, oid: str) -> None:
 
 
 def _required_commit(repo_root: Path, ref: str, *, has_origin: bool) -> str:
-    """The commit *ref* names for a narrow clone.
-
-    A full object id resolves locally first: a cached PR head works offline,
-    and the id itself fixes the closure. A NAMED ref resolves on origin
-    whenever there is one: the operator's local branch of that name can carry
-    unpushed commits (a secret committed and never pushed), and its closure
-    must not reach the agent.
-    """
+    """The commit *ref* names for a narrow clone."""
     if _GIT_OID.fullmatch(ref) or not has_origin:
         oid = _resolve_commit(repo_root, ref)
         if oid:
@@ -465,11 +368,7 @@ def _required_commit(repo_root: Path, ref: str, *, has_origin: bool) -> str:
 
 
 def resolve_base_commit(repo_root: Path, ref: str) -> str:
-    """The commit a checkout of *repo_root* pinned at *ref* would hold.
-
-    :func:`_required_commit`'s rule, resolved once so a caller can read other
-    facts (the reviewer prompt, #3087) off the same commit it then clones.
-    """
+    """The commit a checkout of *repo_root* pinned at *ref* would hold."""
     return _required_commit(repo_root, ref, has_origin=bool(_origin_url(repo_root)))
 
 
@@ -574,28 +473,14 @@ def clone_local_checkout(
 ) -> tuple[str, ...]:
     """Clone only the required refs into *checkout_dir* and sanitize ``origin``.
 
-    The single clone + upstream seam that BOTH sandbox dispatch
-    (``dispatch_core._materialize_checkout``) and the reviewer
-    (``review_dispatch.materialize_reviewer_worktree``) share, so the git-root
-    clone (#1002) and the upstream setup that makes a remote-only-head fetch
-    possible (#1004) live in exactly one place. Temporary branches pin the
-    commits whose reachable histories the checkout initially needs.
-    ``--single-branch --no-local`` forces Git's upload-pack transport, so
-    unrelated refs and unreachable
-    objects in the operator repository never enter the checkout. The checkout
-    remains self-contained, with its own ``.git`` and object store. Later named
-    fetches use the operator repository through :func:`fetch_ref`. A *repo_root*
-    without an origin keeps the clone-source origin, which supports local-only
-    repositories.
-    Return the peeled commits in the caller's requested order.
+    The checkout remains self-contained, with its own ``.git`` and object store.
+    A *repo_root* without an origin keeps the clone-source origin, which supports
+    local-only repositories. Return the peeled commits in the caller's requested
+    order.
     """
-    # --no-hardlinks is load-bearing, not a performance knob. A local `git
-    # clone` HARDLINKS object files by default, so the clone's
-    # `.git/objects/<xx>/<sha>` is literally the same inode as the source's
-    # (links=2). An agent handed such a checkout can chmod one and write
-    # through it, corrupting the OPERATOR's repository — verified: `git fsck`
-    # in the source then reports "object corrupt or missing". Giving the agent
-    # its own `.git` means nothing if the object store underneath is shared.
+    # A local `git clone` HARDLINKS object files by default. An agent handed such
+    # a checkout can chmod one and write through it, corrupting the OPERATOR's
+    # repository.
     required_refs = (
         (required_ref,) if isinstance(required_ref, str) else tuple(required_ref)
     )
@@ -627,17 +512,8 @@ def clone_local_checkout(
 def _inherit_committer_identity(repo_root: Path, checkout_dir: Path) -> None:
     """Carry *repo_root*'s effective committer identity into the clone.
 
-    ``git clone`` copies objects and refs, never config. A repository whose
-    ``user.email`` is set only LOCALLY therefore produces a clone that cannot
-    commit at all ("unable to auto-detect email address"), and every commit kew
-    brokers in that checkout fails — on a machine with a global identity this is
-    invisible, which is exactly why it needs to be handled here rather than
-    discovered per call site.
-
     Read effectively (local, then global, then system), so a clone commits as
-    whoever the source repository commits as. Absent identity stays absent: if
-    the source cannot commit either, inventing a name here would only move the
-    failure somewhere less obvious.
+    whoever the source repository commits as. Absent identity stays absent.
     """
     for key in ("user.name", "user.email"):
         found = run(["git", "-C", str(repo_root), "config", "--get", key], check=False)
@@ -649,10 +525,9 @@ def _inherit_committer_identity(repo_root: Path, checkout_dir: Path) -> None:
 def fetch_ref(checkout_dir: Path, ref: str, *, repo_root: Path | None = None) -> None:
     """Fetch upstream through operator-owned authentication, then transfer locally.
 
-    A unique operator ref pins each transfer against concurrent fetches.
-    Only the operator repository contacts origin. The checkout receives a local
-    path and ref, so its config and FETCH_HEAD contain no upstream credentials.
-    Branch fetches also refresh the checkout's origin tracking ref.
+    The checkout receives a local path and ref, so its config and FETCH_HEAD
+    contain no upstream credentials. Branch fetches also refresh the checkout's
+    origin tracking ref.
     """
     operator = (repo_root if repo_root is not None else _repo_root()).resolve()
     transfer_ref = f"refs/kew/bootstrap/{uuid4().hex}"
@@ -686,12 +561,7 @@ def fetch_missing_head(
 ) -> None:
     """Ensure *ref* is present through an operator-owned upstream fetch.
 
-    Fetch when the local clone lacks it (#1004: a PR head pushed only to the
-    remote, which a local clone of repo_root has never seen).
-
-    A no-op when *ref* is already local, so a head the clone already carries
-    needs no network round-trip. Delegates the actual fetch to :func:`fetch_ref`
-    so the reviewer and dispatch materialize share the one remote-head-fetch step.
+    A no-op when *ref* is already local.
     """
     if _has_commit(checkout_dir, ref):
         return
@@ -699,11 +569,7 @@ def fetch_missing_head(
 
 
 def remote_branch_exists(branch_name: str) -> bool:
-    """Check if a branch exists on the remote (origin).
-
-    Used to detect if another dispatch process has already started
-    working on the same issue.
-    """
+    """Check if a branch exists on the remote (origin)."""
     result = run(
         ["git", "ls-remote", "--heads", "origin", branch_name],
         check=False,
@@ -718,12 +584,8 @@ def detect_base_branch(config_base: str, *, repo_root: Path | None = None) -> st
     git symbolic-ref, falling back to 'main'.
 
     *repo_root* names the repository to detect in. Without it the detection
-    answers for the process's working directory, which is what dispatch — which
-    runs from the repository it dispatches for — wants. A host-side read *about
-    the operator repository* must name it (#2177): an operator running ``kew
-    publication attest`` from some other checkout would otherwise hand the
-    attestation policy whichever base branch THAT repository chose, and the
-    policy would accept a merge of an arbitrary origin branch as a base merge.
+    answers for the process's working directory. A host-side read *about the
+    operator repository* must name it.
     """
     if config_base:
         return config_base
@@ -795,13 +657,7 @@ def _generation_time_valid(value: object) -> TypeGuard[int | float]:
 
 
 def _checkout_birth_identity(identity: os.stat_result) -> tuple[str, float | None]:
-    """Use immutable creation time when available; never bind mutable timestamps.
-
-    typeshed declares ``st_birthtime`` only on the platforms that carry it, and
-    kew's own strict type check runs on Linux as well as macOS, so the value is
-    read through ``getattr`` rather than as a declared attribute (governed
-    review round 5, 2026-09-21).
-    """
+    """Use immutable creation time when available; never bind mutable timestamps."""
     value = getattr(identity, "st_birthtime", None)
     if value is None:
         return "none", None
@@ -977,17 +833,7 @@ def _legacy_generation_identifier(contents: str) -> bool:
 
 
 def read_checkout_generation(checkout_dir: Path) -> str:
-    """Read complete evidence; return "" when no complete identity is bound.
-
-    Validate device, inode, and the in-checkout nonce on every read.
-    Validate recorded birth identity only when the platform exposes that field.
-    Ignore an unavailable birth field and validate the remaining factors.
-    Never bind mutable directory timestamps. An absent sidecar binds nothing.
-    A sidecar holding one bare token (a build before complete evidence) proves
-    no directory identity either: it reads as unbound, and
-    ``capture_checkout_generation`` migrates it once under the checkout claim
-    (governed review round 2, 2026-09-21).
-    """
+    """Read complete evidence; return "" when no complete identity is bound."""
     contents = _read_generation_sidecar(checkout_dir)
     if contents is None:
         return ""
@@ -1023,10 +869,7 @@ def capture_checkout_generation(checkout_dir: Path) -> str:
 
     A legacy one-token sidecar refuses here: this path prepares a checkout a
     run is about to own, and a token that names no directory cannot authorize
-    taking one over. Retiring it requires validated abandonment authority
-    (:func:`retire_legacy_checkout_generation`), and a resume that adopts the
-    checkout it already names uses
-    :func:`adopt_legacy_checkout_generation`.
+    taking one over.
     """
     _require_checkout_generation_claim(checkout_dir)
     contents = _read_generation_sidecar(checkout_dir)
@@ -1038,12 +881,9 @@ def capture_checkout_generation(checkout_dir: Path) -> str:
 def adopt_legacy_checkout_generation(checkout_dir: Path) -> str:
     """Bind a checkout that predates complete generation evidence.
 
-    Complete evidence is returned unchanged. A sidecar holding one bare token
-    names no directory, so a caller that is resuming the checkout it already
-    owns binds the directory it is resuming, under its claim, and the next
-    read validates it like any other. This is the only path that rewrites a
-    legacy identifier without abandonment authority: it adopts a checkout,
-    never replaces one (governed review round 2, 2026-09-21).
+    Complete evidence is returned unchanged. This is the only path that rewrites
+    a legacy identifier without abandonment authority: it adopts a checkout,
+    never replaces one.
     """
     _require_checkout_generation_claim(checkout_dir)
     contents = _read_generation_sidecar(checkout_dir)
@@ -1119,18 +959,13 @@ def revoke_checkout_generation(checkout_dir: Path) -> None:
 
 
 def remove_checkout_tree(checkout_dir: Path) -> None:
-    """Remove a checkout directory kew created, identity first (review round
-    18): the one removal path for sandbox checkouts and half-built clones."""
+    """Remove a checkout directory kew created, identity first."""
     try:
         revoke_checkout_generation(checkout_dir)
         shutil.rmtree(checkout_dir, ignore_errors=True)
     finally:
-        # The lock lives beside the checkout, so it outlived every removed
-        # tree: a sandboxed dispatch and a reviewer worktree each left one in
-        # the system temp directory under a name nothing reuses (governed
-        # review round 5, 2026-09-21). It is removed while this thread still
-        # holds it, so no claim another process takes in that window is
-        # destroyed (governed review round 6, 2026-09-22).
+        # The lock is removed while this thread still holds it, so no claim
+        # another process takes in that window is destroyed.
         _remove_held_checkout_lock(checkout_dir)
         release_checkout_claim(checkout_dir)
 
@@ -1150,11 +985,11 @@ def quarantine_agent_checkout(
 ) -> Path | None:
     """Under canonical publication an existing agent checkout is never reused
     through git: it is moved aside with its bytes intact and the caller starts
-    from trusted remote state (review round 10 of #1440).
+    from trusted remote state.
 
     Returns the preserved path, or None when nothing was there or the escape
-    hatch is in use. The rename stays on one filesystem; a failure to move the
-    directory is an error, never a reason to run git inside it.
+    hatch is in use. A failure to move the directory is an error, never a reason
+    to run git inside it.
     """
     if config.publication.publish != "canonical" or not worktree_dir.exists():
         return None
@@ -1208,11 +1043,7 @@ def require_checkout_claim(worktree_dir: Path) -> None:
 def claim_checkout(worktree_dir: Path) -> None:
     """One run owns an agent checkout before inspection until the run ends.
 
-    The claim is a non-blocking ``flock`` on a lock file beside the checkout,
-    so a dead process releases it, and a concurrent CI fix, resolve or retry
-    refuses instead of moving a live checkout aside and leaving the first run
-    to publish whatever replaced it. Re-entrant for the owning thread only.
-    Both publication modes always acquire the lease.
+    Re-entrant for the owning thread only.
     """
     key = worktree_dir.absolute()
     held = _checkout_claims.get(key)
@@ -1232,14 +1063,7 @@ _CLAIM_ATTEMPTS = 3
 
 
 def _locked_claim_file(lock: Path, worktree_dir: Path) -> IO[str]:
-    """The claim lock at *lock*, opened and ``flock``-ed by this process.
-
-    Between the open and the ``flock`` the work-root sweep may unlink the
-    file; the lock then held is on an inode no other claimer can reach, and
-    a second claimer would lock a new file at the same path. So after the
-    ``flock`` the held inode must still be the one at *lock*, or the file is
-    reopened, a bounded number of times.
-    """
+    """The claim lock at *lock*, opened and ``flock``-ed by this process."""
     for _attempt in range(_CLAIM_ATTEMPTS):
         handle = open(  # noqa: SIM115 — held until the checkout is discarded
             lock, "a+", encoding="utf-8"
@@ -1275,10 +1099,6 @@ def _holds_the_file_at(handle: IO[str], path: Path) -> bool:
 def release_checkout_binding(worktree_dir: Path) -> None:
     """Drop the directory this thread pinned, before replacing that directory.
 
-    A held binding names the exact directory a run admitted, by descriptor and
-    by evidence. Removing and restoring the checkout produces a NEW directory,
-    so a binding left pinned to the old one refuses every later identity
-    boundary on the restored checkout (governed review round 3, 2026-09-21).
     The caller re-pins the restored checkout through its own binding record.
     """
     held = _checkout_claims.get(worktree_dir.absolute())
@@ -1314,9 +1134,7 @@ def checkout_claim_guard(worktree_dir: Path) -> Iterator[None]:
 
 
 def release_checkout_claims() -> None:
-    """Drop every claim the calling thread holds: a run's lease ends with the
-    run, whether the checkout was discarded or preserved (review round 12).
-    The preserved bytes outlive the lease; the next run claims them afresh."""
+    """Drop every claim the calling thread holds."""
     me = threading.get_ident()
     for key in [k for k, lease in _checkout_claims.items() if lease.owner == me]:
         release_checkout_claim(key)
@@ -1345,16 +1163,13 @@ def setup_worktree(
 ) -> Path:
     """Create an isolated checkout for the issue. Returns its path.
 
-    A standalone CLONE, not ``git worktree add`` (W1.1 / D2, doors 2-4). A
-    linked worktree's ``.git`` points into the operator's repository, so an
-    agent working here writes the operator's config and hooks — traps that fire
-    on the operator's own interactive git commands, with no kew dispatch needed
-    to trigger them.
+    A standalone CLONE, not ``git worktree add``. A linked worktree's ``.git``
+    points into the operator's repository, so an agent working here writes the
+    operator's config and hooks.
 
-    *item_id* threads the opaque work-item id (A5a): when given, the branch
-    name and worktree directory derive from ``branch_slug(item_id)`` instead
-    of the numeric issue number. GitHub ids (``"773"``) slug to themselves, so
-    behaviour is unchanged for the classic path.
+    *item_id* threads the opaque work-item id: when given, the branch name and
+    worktree directory derive from ``branch_slug(item_id)`` instead of the
+    numeric issue number.
     """
     slug = _item_slug(issue_num, item_id, provider)
     branch_name = f"{config.branches.prefix}{slug}"
@@ -1364,24 +1179,14 @@ def setup_worktree(
     claim_checkout(worktree_dir)
 
     # Clean up a stale checkout from a previous run — but never over work.
-    #
-    # The dirty refusal predates the clone conversion. The unpushed-commit
-    # refusal REPLACES `_clean_stale_branch`, which guarded the same thing from
-    # the other side: with a linked worktree the branch lived in the operator's
-    # repository, and that check refused to delete it when it was ahead of
-    # origin. In a clone the branch lives in the checkout, so discarding the
-    # directory discards those commits — the protection has to move with them
-    # or it silently disappears.
     if worktree_dir.exists() and is_linked_worktree(worktree_dir):
         raise RuntimeError(
             f"refusing to replace linked worktree at {worktree_dir}; push "
             "the branch or copy the directory, then remove it and retry"
         )
     _quarantine_abandoned_checkout(worktree_dir, branch_name, abandonment)
-    # A linked worktree is refused above in every mode: moving one aside would
-    # break the operator repository it shares. Any other existing checkout is
-    # moved aside untouched under canonical publication; the git-based
-    # refusals below are the escape hatch's (review round 10 of #1440).
+    # Any other existing checkout is moved aside untouched under canonical
+    # publication; the git-based refusals below are the escape hatch's.
     if worktree_dir.exists() and (
         quarantine_agent_checkout(
             worktree_dir, config, reason="a previous dispatch left a checkout here"
@@ -1418,11 +1223,6 @@ def setup_worktree(
     base_branch = detect_base_branch(config.branches.base)
     run(["git", "fetch", "origin", base_branch, "--quiet"])
 
-    # The stale-local-branch cleanup is gone with the linked worktree. It ran
-    # `git branch -D <branch_name>` against the OPERATOR's repository with a
-    # name derived from the work item — a destructive host git command taking
-    # agent-influenced input (#1445). A clone starts with its own refs, so
-    # there is no stale ref to clear and no reason to touch the operator's.
     _clone_checkout_on(
         worktree_dir, branch_name, start_point=base_branch, exact_sha=base_sha
     )
@@ -1515,12 +1315,7 @@ _OPERATOR_ORIGIN_QUERY_TIMEOUT = 60.0
 
 
 def _anchor_operator_origin(repo_root: Path, origin_url: str) -> str:
-    """Resolve a relative filesystem origin against the operator repository.
-
-    The query runs from a temporary directory, so ``../origin.git`` would be
-    resolved against THAT directory and a valid clean checkout could never be
-    verified. URL and SCP-style forms are left exactly as configured.
-    """
+    """Resolve a relative filesystem origin against the operator repository."""
     if _URL_SCHEME.match(origin_url) or _SCP_LIKE_ORIGIN.match(origin_url):
         return origin_url
     path = Path(origin_url).expanduser()
@@ -1530,13 +1325,7 @@ def _anchor_operator_origin(repo_root: Path, origin_url: str) -> str:
 
 
 def _wants_kew_https_auth(origin_url: str) -> bool:
-    """Whether the query for *origin_url* should carry kew's own auth header.
-
-    Only an ``https`` origin (scheme compared case-insensitively, as git does)
-    that carries no credentials of its own. An origin with ``user:password@``
-    already authenticates itself; adding a second Authorization header would
-    fight it, and the discovery behind the header runs outside the deadline.
-    """
+    """Whether the query for *origin_url* should carry kew's own auth header."""
     from urllib.parse import urlsplit
 
     try:
@@ -1550,20 +1339,7 @@ def _wants_kew_https_auth(origin_url: str) -> bool:
 
 
 def _operator_origin_query_env(query_dir: str, origin_url: str) -> dict[str, str]:
-    """The sanitized query environment, carrying only kew's own HTTPS auth.
-
-    Global, system and inherited ``GIT_*`` configuration stay out, so no
-    ``insteadOf`` rewrite or planted config entry can redirect the query. That
-    also drops the credential helpers a private HTTPS origin needs, so the one
-    entry kew adds for itself — the ``http.<host>.extraHeader`` authorization —
-    is copied back in on its own, never with the inherited entries around it,
-    and only for an ``https://`` origin: auth discovery consults the project
-    host, which for a filesystem origin is a network fallback with no bound.
-    ``GIT_TERMINAL_PROMPT=0`` turns a missing credential into a failure instead
-    of a prompt that blocks forever; ``SSH_ASKPASS`` goes too, because git
-    runs an askpass program BEFORE that guard applies, and an inherited one is
-    a host program this query must never execute.
-    """
+    """The sanitized query environment, carrying only kew's own HTTPS auth."""
     env = trusted_git_env(
         GIT_CEILING_DIRECTORIES=query_dir,
         GIT_CONFIG_GLOBAL=os.devnull,
@@ -1573,10 +1349,6 @@ def _operator_origin_query_env(query_dir: str, origin_url: str) -> dict[str, str
     )
     env.pop("SSH_ASKPASS", None)
     env.pop("SSH_ASKPASS_REQUIRE", None)
-    # The header is scoped to the origin's authority, but curl forwards a
-    # custom header across a followed redirect, so a matching origin that
-    # redirects elsewhere would still hand the token to that other host. No
-    # redirects: the query answers for the configured origin or not at all.
     _append_git_config(env, "http.followRedirects", "false")
     if not _wants_kew_https_auth(origin_url):
         return env
@@ -1606,12 +1378,8 @@ def _append_git_config(env: dict[str, str], key: str, value: str) -> None:
 def _auth_key_for_origin(key: str, origin_url: str) -> str | None:
     """Re-scope kew's ``http.<url>.extraHeader`` key to the origin's authority.
 
-    The producer builds its key from the project host alone, and git's
-    ``--get-urlmatch`` will not match that key against an origin with a
-    non-default port or a bracketed IPv6 host. The key is rebuilt from the
-    origin's own ``host[:port]`` — but only when the origin's hostname IS the
-    project host the header was issued for; the token never travels to any
-    other host.
+    The key is rebuilt from the origin's own ``host[:port]`` — but only when the
+    origin's hostname IS the project host the header was issued for.
     """
     from urllib.parse import urlsplit
 
@@ -1670,14 +1438,7 @@ def _list_operator_remote_branch(repo_root: Path, branch_name: str) -> str:
 
 
 def operator_base_branch(config_base: str) -> str:
-    """The base branch as the OPERATOR repository names it (#2177).
-
-    The attestation's merge policy turns on this name — a merge whose second
-    parent is on the base binds, anything else is refused — so detecting it
-    from the process's working directory would let an operator running the
-    command from another checkout decide which origin branch counts as "the
-    base". A configured base still wins, and answers without a git call.
-    """
+    """The base branch as the OPERATOR repository names it."""
     if config_base:
         return config_base
     return detect_base_branch(config_base, repo_root=_repo_root())
@@ -1686,13 +1447,8 @@ def operator_base_branch(config_base: str) -> str:
 def operator_commit_parents(repo_root: Path, commit_sha: str) -> tuple[str, ...]:
     """The parents of *commit_sha*, in order, as the operator repository holds it.
 
-    Attesting an operator-pushed head (#2124) binds it through its parents, so
-    they have to come from the objects rather than from the operator's word for
-    them. Which parent *shapes* are bindable is the attestation's policy
-    (#2177), not this read's: a hand-resolved base merge has two parents and
-    reports both, in git's order. Only a root commit has nothing to bind
-    through, and that is reported as such rather than silently read as
-    unparented.
+    Only a root commit has nothing to bind through, and that is reported as such
+    rather than silently read as unparented.
     """
     listed = run(
         _checkout_read_command(
@@ -1727,19 +1483,8 @@ def operator_commit_parents(repo_root: Path, commit_sha: str) -> tuple[str, ...]
 def operator_commit_on_base(repo_root: Path, commit_sha: str, base_branch: str) -> bool:
     """Whether *commit_sha* is reachable from the freshly fetched upstream base.
 
-    An operator who resolves a base conflict by hand leaves a two-parent merge
-    whose second parent must be a commit on the base branch (#2177). The
-    operator repository's own ``origin/<base>`` may be arbitrarily stale, and a
-    stale answer here would refuse a merge that is in fact a base merge — so
-    the base is fetched from origin into a kew-owned probe ref for this one
-    read, and the ref is dropped again afterwards.
-
     A base that cannot be fetched, or a reachability read that fails, is
-    raised: "not on the base" is only ever returned when git answered. What
-    counts as "cannot be fetched" is the probe ref, not ``git fetch``'s verdict
-    on the whole command: git also reports work this read never asked for, and
-    an unrelated failure in the operator's repository must not refuse a
-    legitimate hand-resolved base merge.
+    raised: "not on the base" is only ever returned when git answered.
     """
     operator = repo_root.resolve()
     probe_ref = f"refs/kew/attest-base/{uuid4().hex}"
@@ -1778,11 +1523,8 @@ def operator_commit_on_base(repo_root: Path, commit_sha: str, base_branch: str) 
 def _probe_ref_holds_a_commit(operator: Path, probe_ref: str) -> bool:
     """Whether the probe fetch actually landed the base in *probe_ref*.
 
-    The one thing :func:`operator_commit_on_base` needs from the fetch, read
-    back from the ref instead of inferred from an exit status that covers the
-    whole command. *probe_ref* is freshly named per call and dropped again, so a
-    ref that resolves here was written by this fetch and nothing else — there is
-    no stale answer for this read to mistake for a fresh one.
+    *probe_ref* is freshly named per call and dropped again, so a ref that
+    resolves here was written by this fetch and nothing else.
     """
     resolved = run(
         _checkout_read_command(
@@ -1799,26 +1541,7 @@ def _probe_ref_holds_a_commit(operator: Path, probe_ref: str) -> bool:
 def _fetch_operator_base(
     operator: Path, base_branch: str, probe_ref: str
 ) -> subprocess.CompletedProcess[str]:
-    """Fetch *base_branch* from the operator repository's origin into *probe_ref*.
-
-    The one network read in :func:`operator_commit_on_base`, and the only git
-    call in it that reaches outside the operator repository — so it is pinned
-    the same way its paired reachability read is. ``-C`` names the repository
-    and ``trusted_git_env`` drops every inherited ``GIT_*``: ``GIT_DIR`` beats
-    ``-C``, and ``GIT_CONFIG_*`` is the channel kew carries host git config and
-    its own publication token on, so either one inherited would point "the
-    freshly fetched base" at a repository the operator never configured — and
-    the attestation would then bind a merge of something else entirely.
-
-    The operator's *own* global configuration stays, unlike
-    :func:`_checkout_read_env`: this is a network read against their origin and
-    the credential helper a private origin needs lives there. That is also why
-    the call needs the same guards as the module's other operator-origin read:
-    ``GIT_TERMINAL_PROMPT=0`` turns a missing credential into a failure instead
-    of a prompt that blocks forever, ``SSH_ASKPASS`` goes because git runs an
-    askpass program BEFORE that guard applies, and the deadline bounds a fetch
-    that hangs against an unreachable origin.
-    """
+    """Fetch *base_branch* from the operator repository's origin into *probe_ref*."""
     env = trusted_git_env(GIT_TERMINAL_PROMPT="0")
     env.pop("SSH_ASKPASS", None)
     env.pop("SSH_ASKPASS_REQUIRE", None)
@@ -1830,9 +1553,7 @@ def _fetch_operator_base(
                 "--no-tags",
                 # Without it, git ALSO force-updates refs/remotes/origin/<base>
                 # from remote.origin.fetch, and a concurrent git process in the
-                # operator repository holding that ref's lock fails the whole
-                # command even though the probe ref was fetched — refusing a
-                # legitimate base merge. This read wants one ref, not a sync.
+                # operator repository holding that ref's lock fails the command.
                 "--refmap=",
                 "origin",
                 f"refs/heads/{base_branch}:{probe_ref}",
@@ -1852,8 +1573,7 @@ def _checkout_read_command(checkout_dir: Path, *args: str) -> list[str]:
     """Build read-only Git plumbing with executable checkout features disabled.
 
     A partial-clone fetch is forbidden by the environment the caller passes
-    (:func:`checkout_no_fetch_env`), not by ``--no-lazy-fetch``: git before
-    2.44 rejects that option, so every read would fail on such a host.
+    (:func:`checkout_no_fetch_env`).
     """
     return [
         "git",
@@ -1886,20 +1606,7 @@ _DIFF_PROGRAM_KEY = re.compile(r"diff\..+\.(?:textconv|command)", re.DOTALL)
 
 
 def checkout_no_fetch_env(base: Mapping[str, str]) -> dict[str, str]:
-    """*base*, with git forbidden to fetch a missing object.
-
-    A checkout whose config declares a partial clone (``extensions.partialClone``
-    and a promisor remote) makes any read that meets a missing object fetch it
-    from that remote, which runs the transport the same config names
-    (``core.sshCommand``, a ``remote-<scheme>`` helper). An agent writes that
-    config, so a host read of its checkout never fetches; a missing object is
-    an error instead (#3499).
-
-    ``GIT_NO_LAZY_FETCH`` stops the fetch on git 2.44 and later; older git
-    ignores it, so an empty ``GIT_ALLOW_PROTOCOL`` refuses every transport
-    as well. Unlike ``-c protocol.allow=never``, which the checkout's own
-    ``protocol.<name>.allow`` overrides, the variable beats all config.
-    """
+    """*base*, with git forbidden to fetch a missing object."""
     env = dict(base)
     env["GIT_NO_LAZY_FETCH"] = "1"
     env["GIT_ALLOW_PROTOCOL"] = ""
@@ -1911,23 +1618,13 @@ def checkout_content_read_env(
 ) -> dict[str, str] | None:
     """:func:`_checkout_read_env` for a read that hashes working-tree files.
 
-    ``git diff`` or ``git status`` against the working tree hashes any file
-    whose stat data the index cannot vouch for, and hashing runs the clean
-    filter (or filter process) its attributes name. The driver's name comes
-    from attributes the checkout writes (``.gitattributes``,
-    ``info/attributes``), so no fixed ``-c`` key can switch it off: every
-    driver the checkout's config defines, included files counted, is listed
-    and emptied at command scope, which beats every config file, and made
-    optional so an emptied driver reads the file as it is. Diff textconv and
-    external diff programs are emptied the same way. Use with
-    :func:`_checkout_read_command`, which turns off hooks and fsmonitor.
+    Use with :func:`_checkout_read_command`, which turns off hooks and fsmonitor.
 
     ``base`` is the environment to extend (the caller's own, when the read
     must see the operator's global configuration); without one, the sanitized
     read environment. ``None`` when the configuration cannot be listed: the
     caller cannot then know which drivers to switch off and must not run the
-    read. The listing itself, and the read the caller runs, never fetch: see
-    :func:`checkout_no_fetch_env`.
+    read.
     """
     env = _checkout_read_env() if base is None else checkout_no_fetch_env(base)
     try:
@@ -1966,10 +1663,9 @@ _CHECKOUT_OBJECT_CONFIG = (
     ("core.useReplaceRefs", "false"),
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
-    # GIT_GRAFT_FILE=/dev/null exists, so git prints a ~300-character
-    # deprecation hint first on stderr; the push-failure handlers keep only
-    # the head of stderr, which would lose the real error and the
-    # force-with-lease "stale info" signal.
+    # GIT_GRAFT_FILE=/dev/null exists, so git prints a ~300-character deprecation hint
+    # first on stderr; the push-failure handlers keep only the head of stderr, which
+    # would lose the real error and the force-with-lease "stale info" signal.
     ("advice.graftFileDeprecated", "false"),
 )
 
@@ -1979,8 +1675,7 @@ def checkout_object_env(base: Mapping[str, str] | None = None) -> dict[str, str]
 
     Used for the pre-push scan and for the push itself, so what is scanned is
     what is sent. ``base`` is the push's own environment (its auth); without
-    one, the sanitized read environment. Replace refs and grafts are ignored
-    whatever the checkout says; hooks and fsmonitor never run.
+    one, the sanitized read environment.
     """
     env = _checkout_read_env() if base is None else dict(base)
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
@@ -1993,9 +1688,7 @@ def checkout_object_env(base: Mapping[str, str] | None = None) -> dict[str, str]
 def unpushed_commit_count(checkout_dir: Path, repo_root: Path, branch_name: str) -> int:
     """Count commits beyond the operator origin's authoritative branch head.
 
-    Never consult the agent checkout's remote configuration. Query the exact
-    branch through the operator repository. Then inspect only local objects in
-    the checkout under a sanitized environment.
+    Never consult the agent checkout's remote configuration.
     """
     remote_head = _operator_remote_branch_head(repo_root, branch_name)
     read_env = _checkout_read_env()
@@ -2065,15 +1758,9 @@ def _clone_checkout_on(
 ) -> None:
     """Clone an isolated checkout and put *branch_name* on ``origin/<start_point>``.
 
-    Shared by the create-new-branch (:func:`setup_worktree`) and
-    check-out-existing (:func:`_create_fresh_worktree`) paths, which differ
-    only in which ref the branch starts from.
-
     With *exact_sha* the branch starts at that commit, not at whatever
-    ``origin/<start_point>`` resolves to after the fetch: the base kew recorded
-    for publication and the base the agent edits on are then one commit even
-    when the remote advances in between (review round 13 of #1440). A commit
-    the fetch did not bring is a refusal.
+    ``origin/<start_point>`` resolves to after the fetch. A commit the fetch did
+    not bring is a refusal.
 
     With *fetch_exact_sha*, fetch that SHA directly. The caller must verify the
     remote branch still equals it before launching the agent.
@@ -2083,7 +1770,7 @@ def _clone_checkout_on(
         # fail — `git worktree remove` does nothing for an existing clone.
         _quarantine_checkout(checkout_dir)
     # A token a crashed removal left beside an absent path must not outlive
-    # it into the clone that takes the path (review round 18).
+    # it into the clone that takes the path.
     revoke_checkout_generation(checkout_dir)
     try:
         repo_root = _repo_root()
@@ -2100,8 +1787,7 @@ def _clone_checkout_on(
                 require_base_fetched(checkout_dir, exact_sha, start_point)
             target = exact_sha
         # -B keeps this deterministic if a prior transport ever retains the
-        # branch name. The checkout must land on the freshly fetched ref, never
-        # on incidental clone state.
+        # branch name.
         run(
             ["git", "checkout", "-B", branch_name, target, "--quiet"],
             cwd=checkout_dir,
@@ -2117,7 +1803,7 @@ def _clone_checkout_on(
 
 def require_base_fetched(checkout_dir: Path, base_sha: str, base_branch: str) -> None:
     """Refuse a trusted base that the freshly fetched ``origin/<base_branch>``
-    does not descend from (review round 14 of #1440).
+    does not descend from.
 
     Presence is not enough: the operator's local repository can still hold a
     base the remote has rewritten away, and a checkout cut there would start
@@ -2156,20 +1842,14 @@ def checkout_existing_worktree(
 ) -> tuple[Path, ConflictInfo | None]:
     """Check out an existing remote branch into a worktree.
 
-    Unlike setup_worktree() which creates a new branch from origin/base,
-    this fetches an existing branch (e.g., from a previous dispatch PR)
-    and creates a worktree from it.
-
     If the worktree directory already exists (preserved from a failed
     dispatch), it is reused after fetching the latest changes.
 
     Once the worktree is materialized — on **both** the reused and the
     freshly-created path — the configured resolve strategy (merge or rebase)
     integrates *base_branch* when it is provided. A returned ``ConflictInfo``
-    therefore means "base genuinely conflicts with this branch"; ``None`` means
-    "base integrated with zero conflicts". Previously the fresh-worktree path
-    returned ``(dir, None)`` unconditionally without ever touching base, so a
-    PR that conflicts with base was silently reported as clean (#790).
+    means "base genuinely conflicts with this branch"; ``None`` means
+    "base integrated with zero conflicts".
 
     Args:
         issue_num: The issue number (for directory naming).
@@ -2179,7 +1859,7 @@ def checkout_existing_worktree(
         expected_head_sha: The recorded PR head that reused work must descend from.
         pinned_head_sha: Materialize exactly this validated SHA in a fresh clone.
             Refuse local or remote head drift before integrating the base.
-        item_id: Opaque work-item id (A5a); when given the worktree directory
+        item_id: Opaque work-item id; when given the worktree directory
             derives from ``branch_slug(item_id)`` instead of *issue_num*.
         provider: Tracker provider used to validate *item_id*.
 
@@ -2201,7 +1881,6 @@ def checkout_existing_worktree(
         )
         return worktree_dir, conflict
 
-    # Always fetch to get latest changes
     run(["git", "fetch", "origin", branch_name, "--quiet"])  # check=True is default
     if base_branch:
         run(["git", "fetch", "origin", base_branch, "--quiet"])
@@ -2232,10 +1911,6 @@ def checkout_existing_worktree(
                 f"PR head {expected_head_sha[:12]}"
             )
 
-    # Integrate the (possibly moved) base into the materialized worktree so a
-    # PR that conflicts with base is detected on every path — the fresh-worktree
-    # case included. "Merged cleanly" (None) now means base integrated with zero
-    # conflicts, not "we never looked".
     if base_branch:
         conflict = _apply_resolve_strategy(
             worktree_dir=worktree_dir,
@@ -2279,9 +1954,7 @@ def _checkout_pinned_pr_head(
 def _checkout_head_via_transport(checkout_dir: Path) -> str:
     """Read a checkout's HEAD through the file transport from a scratch directory.
 
-    Host Git never runs inside an agent checkout, read or write (#1440
-    criterion 1); ``git ls-remote <checkout> HEAD`` answers from outside it,
-    the same way canonical publication reads agent commits.
+    Host Git never runs inside an agent checkout, read or write.
     """
     with TemporaryDirectory(prefix="kew-checkout-head-") as query_dir:
         listed = run(
@@ -2396,7 +2069,7 @@ def _replace_legacy_linked_worktree(worktree_dir: Path) -> bool:
 def _canonical_never_reuses(worktree_dir: Path, config: DispatchConfig) -> bool:
     """Canonical mode never runs git in an existing agent checkout: a ``.git``
     file (a linked worktree, or a pointer an agent wrote) is refused from its
-    mode alone, anything else is moved aside intact (review round 11). False
+    mode alone, anything else is moved aside intact. False
     only on the escape hatch, whose git-based reuse follows."""
     if config.publication.publish != "canonical":
         return False
@@ -2416,11 +2089,7 @@ def is_linked_worktree(path: Path) -> bool:
     """True when *path* is a linked worktree sharing another repository's ``.git``.
 
     A linked worktree's ``.git`` is a FILE (``gitdir: <elsewhere>``); a
-    standalone clone's is a directory. This is the upgrade check: an operator
-    who updates kew keeps the checkouts they already have, and those were
-    created as linked worktrees. Without detecting them, the containment fix
-    would apply only to checkouts created after the upgrade — which is the
-    quiet half-fix that reads as done.
+    standalone clone's is a directory.
     """
     mode = _lstat_mode(path / ".git")
     return mode is not None and stat.S_ISREG(mode)
@@ -2515,17 +2184,10 @@ def unsafe_clone_resume_message(path: Path) -> str:
 
 
 def discard_checkout(checkout_dir: Path, *, release_claim: bool = True) -> None:
-    """Remove *checkout_dir* whether it is a linked worktree or a clone.
-
-    ``git worktree remove`` is addressed at the operator's repository
-    explicitly rather than relying on the process working directory, and it is
-    a no-op for a clone — which is why the ``rmtree`` follows unconditionally.
-    ``prune`` then clears the administrative entry that a failed removal would
-    otherwise leave dangling in the operator's ``.git/worktrees``.
-    """
+    """Remove *checkout_dir* whether it is a linked worktree or a clone."""
     # The identity goes first: a removal interrupted after it leaves a
     # directory nothing can bind, never a token beside an absent path that a
-    # successor could inherit (review round 18).
+    # successor could inherit.
     revoke_checkout_generation(checkout_dir)
     root = _repo_root_or_none()
     if root is not None:
@@ -2551,14 +2213,7 @@ def discard_checkout(checkout_dir: Path, *, release_claim: bool = True) -> None:
 def _create_fresh_worktree(worktree_dir: Path, branch_name: str) -> None:
     """Clone a standalone checkout and place it on ``origin/<branch_name>``.
 
-    A CLONE, not ``git worktree add`` (W1.1 / D2, doors 2-4). A linked
-    worktree's ``.git`` points into the operator's repository, so an agent
-    working here writes the operator's config and hooks — traps that fire on
-    the operator's own interactive git commands, with no kew dispatch involved.
-
-    Deleting the stale local branch is gone with it: the branch now lives in
-    the clone, so there is no longer a destructive ``git branch -D`` taking an
-    agent-influenced name against the operator's repository (#1445).
+    A CLONE, not ``git worktree add``.
     """
     _clone_checkout_on(worktree_dir, branch_name, start_point=branch_name)
 
@@ -2575,20 +2230,7 @@ def operator_repo_root() -> Path | None:
     """The operator's own checkout, or ``None`` outside a repository.
 
     Public seam for host-side reads that must land on a root the dispatched
-    run cannot write. Agent checkouts are clones OF this root, materialized on
-    a retry or a continuation from the prior attempt's branch, so a file read
-    from one is agent-authored content and not a deployed artifact — which is
-    why the pre-publish self-check resolves the reviewer rubric through here
-    (#2454).
-
-    Resolved by walking up from the process working directory, and
-    deliberately NOT by a ``git rev-parse`` subprocess. This is read while the
-    dispatch prompt is being built, which is before the launch has bound the
-    checkout it is about to run: a forged checkout must refuse before ANY git
-    process starts (round 26 of #1440), and ``kew prompt`` previews have no
-    executable allowlist to launch git with at all. Outside a repository the
-    answer is ``None``, which ships the packaged artifact — a self-check
-    quoting an untuned rubric, not an absent self-check.
+    run cannot write.
     """
     try:
         start = Path.cwd()
@@ -2621,12 +2263,7 @@ def integrate_base_branch(
     base_branch: str,
     strategy: str,
 ) -> ConflictInfo | None:
-    """Public seam over :func:`_apply_resolve_strategy`.
-
-    Callers outside this module (the review checkout, #1290) materialize their
-    own tree and then need the SAME base integration the dispatch worktrees get
-    — one implementation, not a second copy that can drift.
-    """
+    """Public seam over :func:`_apply_resolve_strategy`."""
     return _apply_resolve_strategy(
         worktree_dir=worktree_dir,
         base_branch=base_branch,
@@ -2683,13 +2320,11 @@ def _apply_resolve_strategy(
         )
         if rebase_result.returncode == 0:
             return None
-        # Rebase failed — abort and fall back to merge
         run(
             ["git", "-C", str(worktree_dir), "rebase", "--abort"],
             check=False,
         )
 
-    # Merge strategy (or rebase fallback)
     merge_result = run(
         ["git", "-C", str(worktree_dir), "merge", f"origin/{base_branch}"],
         check=False,
@@ -2699,7 +2334,7 @@ def _apply_resolve_strategy(
 
     # Non-zero merge: conflicts, or a merge that could not run at all. The two
     # are distinguishable without new machinery — git cannot report conflicts
-    # with no unmerged paths — so ask, instead of assuming (#1455).
+    # with no unmerged paths — so ask, instead of assuming.
     diff_result = run(
         ["git", "-C", str(worktree_dir), "diff", "--name-only", "--diff-filter=U"],
         check=False,
@@ -2732,26 +2367,15 @@ def reuse_or_restore_worktree(
 ) -> Path:
     """Return the loop's EXISTING worktree, or restore it from the pushed branch.
 
-    Unlike ``setup_worktree`` (which force-removes the worktree + branch and
-    recreates from base), this preserves prior work — it is for resuming a loop.
-    Mirrors ``checkout_existing_worktree``'s branch-verify + prune discipline.
+    A wrong-branch / detached-HEAD dir is removed and restored. Fail-closed: no
+    usable worktree AND no pushed branch -> raise.
 
-    Reuse: the worktree dir exists AND HEAD is on the loop's branch -> reuse
-    as-is (its local commits ARE the work; no fetch needed, so a not-yet-pushed
-    loop is still resumable). A wrong-branch / detached-HEAD dir is removed and
-    restored. Restore: recreate from the pushed branch ``origin/<branch>``.
-    Fail-closed: no usable worktree AND no pushed branch -> raise (never resume
-    against base/empty, which would discard the prior work and could let a fresh
-    agent "achieve" a clean tree).
-
-    *item_id* threads the opaque work-item id (A5a); when given, the branch
+    *item_id* threads the opaque work-item id; when given, the branch
     name and worktree directory derive from ``branch_slug(item_id)``.
     *expected_generation* refuses a replaced existing checkout before Git.
     *on_restore* durably binds the fresh host generation before it is returned.
     *replace_existing* False refuses, before any Git write, to remove an
-    existing checkout that sits on another branch: its commits may exist
-    nowhere else, and a caller whose recorded binding cannot be rebound would
-    otherwise destroy them and only then discover it cannot continue.
+    existing checkout that sits on another branch.
     The calling thread must hold the checkout claim through the resumed session.
     """
     slug = _item_slug(issue_num, item_id, provider)
@@ -2800,9 +2424,7 @@ def reuse_or_restore_worktree(
         )
     restored = _restore_worktree(worktree_dir, branch_name)
     # The restore made a NEW directory. The sidecar beside it still names the
-    # one that is gone, so every read of the restored checkout would refuse and
-    # the rebind could never happen (governed review round 5, 2026-09-21). Mint
-    # fresh evidence under the claim the caller already holds.
+    # one that is gone, so every read of the restored checkout would refuse.
     revoke_checkout_generation(restored)
     write_checkout_generation(restored)
     if on_restore is not None:
@@ -2820,10 +2442,6 @@ def _restore_worktree(worktree_dir: Path, branch_name: str) -> Path:
         )
     run(["git", "fetch", "origin", branch_name, "--quiet"], check=False, capture=True)
     worktree_dir.parent.mkdir(parents=True, exist_ok=True)
-    # An isolated clone, like every other checkout an agent is handed. The
-    # prune + `git branch -D` that used to precede this are gone with the
-    # linked worktree: they existed only to clear operator-repo state that
-    # `git worktree add` would trip over, and a clone has none.
     try:
         _clone_checkout_on(worktree_dir, branch_name, start_point=branch_name)
     except Exception as exc:
@@ -2838,24 +2456,12 @@ def has_commits_ahead_of_base(
 ) -> bool:
     """Does the checkout's HEAD carry commits no published branch holds?
 
-    The other half of checkout publication's no-change test: a committed but
-    unpublished change leaves a clean tree, which
-    :func:`has_uncommitted_changes` alone reads as nothing to lose (#2971).
-
     The base is never read from the checkout: an agent that commits and then
     runs ``git update-ref refs/remotes/origin/<base> HEAD`` in its own clone
-    makes any count against that ref zero. Only HEAD is read there, under
-    :func:`checkout_object_env`, so the checkout's replace refs and grafts
-    cannot stand in for it; whether that commit is on the base is answered
-    by the OPERATOR repository against a freshly fetched base
-    (:func:`operator_commit_on_base`). An unpublished commit is an object the
-    operator repository does not have, so the answer fails and reads as work.
+    makes any count against that ref zero.
 
-    The checkout's own item *branch*, once pushed, holds its commits too: a
-    retry starts clean at that branch's published head, ahead of the base,
-    and nothing there is lost. So a HEAD the base lacks is asked of the item
-    branch on the operator's origin as well, fetched the same way; only a
-    commit neither holds is work.
+    A HEAD the base lacks is asked of the item branch on the operator's origin
+    as well, fetched the same way; only a commit neither holds is work.
 
     A branch with no commit yet has none to lose; any other answer that
     cannot be read — an unreadable HEAD, a base or item branch that cannot
@@ -2884,11 +2490,7 @@ def _operator_branch_holds(
 ) -> bool:
     """Is *sha* on *branch* as the operator's origin holds it now?
 
-    Every answer git could not give reads ``False``: a commit the operator
-    repository lacks is unpublished, and a branch origin does not have, or
-    that cannot be fetched, holds nothing this read can vouch for. An item
-    branch is asked of origin first (*ask_origin_first*): a node whose work
-    was never pushed has none.
+    Every answer git could not give reads ``False``.
     """
     try:
         if ask_origin_first and not _operator_branch_published(operator_repo, branch):
@@ -2904,19 +2506,11 @@ def has_uncommitted_changes(worktree_dir: Path) -> bool:
 
     Returns True if there are changes or if git status fails (safe default).
 
-    Untracked files are listed unconditionally: ``--untracked-files=all`` and
-    the inline ``-c`` override defeat a repository-level
-    ``status.showUntrackedFiles=no``, which an agent can set inside its own
-    checkout to hide an unpublished file from this check. ``core.fsmonitor`` is
-    disabled for the same reason: a monitor hook that reports no changed paths
-    lets Git trust its cached index and skip the tracked-file scan, which hides
-    a modified tracked file. Ignored paths stay excluded: ignore rules are the
-    checkout's own, and venvs and caches are ignored in every checkout.
+    Untracked files are listed unconditionally. Ignored paths stay excluded.
 
     An index entry flagged assume-unchanged or skip-worktree is excluded from
     the status scan by design, so a checkout that carries either flag is
-    reported dirty outright: an agent can set the flag on a tracked path and
-    then edit it, and no status invocation would ever show the edit.
+    reported dirty outright.
     """
     env = checkout_content_read_env(worktree_dir)
     if env is None:
@@ -2932,13 +2526,7 @@ def has_uncommitted_changes(worktree_dir: Path) -> bool:
 
 
 def _submodules_dirty(worktree_dir: Path) -> bool:
-    """Whether any submodule of the checkout holds uncommitted content.
-
-    The superproject's status summarizes a submodule through
-    ``submodule.<name>.ignore``, which the checkout's own config can set to
-    ``all``; the same hardened status inside each checked-out submodule sees
-    what that summary was told to hide.
-    """
+    """Whether any submodule of the checkout holds uncommitted content."""
     checked_out = _checked_out_submodules(worktree_dir)
     if checked_out is None or _unlisted_submodule_checkout(worktree_dir, checked_out):
         return True
@@ -2957,13 +2545,9 @@ def _submodules_dirty(worktree_dir: Path) -> bool:
 def _unlisted_submodule_checkout(worktree_dir: Path, checked_out: list[str]) -> bool:
     """Whether a gitlink holds a repository ``git submodule status`` skipped.
 
-    An inactive submodule (its ``submodule.<name>`` section removed from the
-    checkout's config) is not listed as checked out, so its dirt is never read
-    — and the superproject's status no longer reads it either (``dirty``). A
-    gitlink whose directory still holds a ``.git`` is a repository whose
-    content nothing here inspected, so it counts as dirty. The gitlinks of
-    every checked-out submodule are walked too, for a nested inactive one.
-    Unreadable index state counts as dirty, the safe default.
+    A gitlink whose directory still holds a ``.git`` is a repository whose
+    content nothing here inspected, so it counts as dirty. Unreadable index
+    state counts as dirty, the safe default.
     """
     listed_paths = set(checked_out)
     for parent in ("", *checked_out):
@@ -2989,15 +2573,8 @@ def _unlisted_submodule_checkout(worktree_dir: Path, checked_out: list[str]) -> 
 def _hardened_status_command(directory: Path) -> list[str]:
     """``git status --porcelain`` with every hiding knob forced off.
 
-    Built on :func:`_checkout_read_command`, so hooks and fsmonitor are off
-    as for every other read of an agent checkout; the status-specific knobs
-    (untracked files, submodule summaries) are forced here, and the
-    opportunistic index refresh is off (``--no-optional-locks``): a ``.git``
-    file can name another repository, whose index a read must never rewrite.
-    A submodule's
-    recorded commit is compared, but not its dirt (``dirty``): git reads that
-    in a child process under the submodule's own config, which no switch here
-    reaches, so the caller runs this command inside each submodule instead.
+    A submodule's recorded commit is compared, but not its dirt (``dirty``),
+    so the caller runs this command inside each submodule instead.
     """
     return _checkout_read_command(
         directory,
@@ -3014,10 +2591,8 @@ def _hardened_status_command(directory: Path) -> list[str]:
 def _index_hides_tracked_paths(worktree_dir: Path) -> bool:
     """Whether any index entry is flagged assume-unchanged (lowercase tag) or
     skip-worktree (``S``), which ``git status`` silently skips. Every
-    initialized submodule is inspected too: a flag inside a submodule index
-    hides the edit from the submodule's own status, and the superproject then
-    reports its gitlink as unchanged. Unreadable index state counts as hidden,
-    the safe default."""
+    initialized submodule is inspected too. Unreadable index state counts as
+    hidden, the safe default."""
     listings = (
         _checkout_read_command(worktree_dir, "ls-files", "-v", "-z"),
         _checkout_read_command(
@@ -3039,14 +2614,7 @@ def _index_hides_tracked_paths(worktree_dir: Path) -> bool:
 
 
 def _retained_submodule_state(worktree_dir: Path) -> bool:
-    """Whether a submodule without a checked-out worktree still has a module.
-
-    ``git submodule foreach`` skips a submodule that is not checked out, and
-    the superproject's status has nothing to enumerate for it — yet
-    ``.git/modules/<name>`` can still hold its index and unpublished commits
-    (after ``git submodule deinit``, for instance). That state cannot be
-    proven published from here, so it counts as unpublished.
-    """
+    """Whether a submodule without a checked-out worktree still has a module."""
     stored = _stored_module_repositories(worktree_dir)
     if stored is None:
         return True
@@ -3056,9 +2624,7 @@ def _retained_submodule_state(worktree_dir: Path) -> bool:
     if not stored and not checked_out:
         return False
     # Each stored module repository must BE the git dir of a checked-out
-    # submodule. Identity, not a count: an old-form submodule with an embedded
-    # .git contributes a checked-out line but no stored repository, which a
-    # count would let cancel a deinitialized modern sibling.
+    # submodule.
     live_git_dirs = {_submodule_git_dir(worktree_dir / path) for path in checked_out}
     if None in live_git_dirs:
         return True
@@ -3125,10 +2691,6 @@ def _submodule_head_unpublished(path: Path) -> bool:
 def _stored_module_repositories(worktree_dir: Path) -> list[Path] | None:
     """Every submodule repository git keeps under this checkout's git dir.
 
-    ``--git-path modules`` is worktree-specific, so a linked worktree's own
-    module store is found rather than the common one. Nested submodules store
-    theirs beneath the parent module (``modules/<outer>/modules/<inner>``),
-    so the walk recurses through each module's own ``modules`` directory.
     ``None`` when git cannot say where the store is: the safe answer.
     """
     located = run(
@@ -3238,9 +2800,8 @@ def republish_agent_head(
 ) -> CanonicalPublication:
     """Replace an agent-pushed head with a host-built commit of its tree.
 
-    The node's acceptance contracts are read for the run's own item, as every
-    canonical publication reads them (#2729); *item_id* is the fallback when
-    the ledger holds no row for the run.
+    The node's acceptance contracts are read for the run's own item; *item_id*
+    is the fallback when the ledger holds no row for the run.
     """
     remote = publication_remote(repo)
     item = _intent_item_id(store, run_id=run_id, item_id=item_id, branch=branch)
@@ -3322,8 +2883,8 @@ def _checkout_merged_base_head(
 ) -> str | None:
     """The base branch's remote head for the checkout filter, or None.
 
-    Asked of the publication remote, as canonical's :func:`_merged_base_head`
-    is. Best effort: no answer only takes the #2362 exemption away.
+    Asked of the publication remote. Best effort: no answer only takes the
+    exemption away.
     """
     if not merged_base_branch:
         return None
@@ -3363,11 +2924,7 @@ def _assert_publication_target(
 ) -> bool:
     """Refuse to publish unless *branch* still points at *expected_sha*.
 
-    Binds a publication to the head the work was actually cut from (#1290). A
-    review may run detached at a recorded PR head; if that head moved while the
-    reviewer worked, pushing would attribute the remediation to a PR state
-    nobody reviewed — and, with ``--force-with-lease``, could discard the new
-    commits outright. Identity mismatch is a hard refusal, not a merge.
+    Identity mismatch is a hard refusal, not a merge.
     Returns ``True`` when the review commit is already present remotely.
     """
     actual = _remote_branch_sha(worktree_dir, branch)
@@ -3382,8 +2939,6 @@ def _assert_publication_target(
     # A runner can publish its own review commit before control returns to the
     # host. Treat that as complete when the local review tip is a clean
     # descendant of the bound head and the observed remote tip contains it.
-    # This also covers a subsequent ordinary fast-forward built on that review
-    # commit; an unrelated move remains a hard refusal.
     local = run(
         ["git", "rev-parse", "--verify", "HEAD^{commit}"],
         cwd=worktree_dir,
@@ -3416,7 +2971,7 @@ def _commit_publication_worktree(worktree_dir: Path, commit_message: str) -> Non
     """Commit the runner's edits, preserving typed publication failures.
 
     Built by plumbing under an inert git environment, so no hook, fsmonitor,
-    filter or signing program the checkout names runs on the host (#2634).
+    filter or signing program the checkout names runs on the host.
     """
     try:
         commit_checkout_worktree(worktree_dir, commit_message)
@@ -3495,30 +3050,16 @@ def publish_existing_pr_branch(
     Checkout mode returns a boolean. Indeterminate publication raises.
 
     *expected_remote_sha* binds the push to the PR head the caller intends to
-    update. The pre-commit check avoids unnecessary local commits after known
-    drift. The final push also carries an exact force-with-lease, which closes
-    the check-to-push race. When detached publication auth and *repo* are
-    available, the push uses authenticated HTTPS. ``before_push`` runs only
-    when a new head will be pushed (#2033).
+    update. ``before_push`` runs only when a new head will be pushed.
 
     *merged_base_branch* names the branch this checkout may have merged — the
-    PR's own base. Canonical mode resolves its head from the remote and reads
-    it for the protected-path review flags only (#2362): a workflow file whose
-    bytes are already the base branch's own was not authored in this checkout.
-    Omitted, every protected path in the publication diff stops for a person,
-    base merge included.
+    PR's own base. Omitted, every protected path in the publication diff stops
+    for a person, base merge included.
 
     *integrated_base_sha* is the base commit kew's OWN base integration merged
     into this checkout before the agent ran. Canonical mode publishes it as the
     commit's SECOND parent, so the merge the host really made is recorded
-    instead of flattened (#2525, :func:`_integration_parent`). Supplying it also
-    makes the #2362 exemption exact — that commit's content, not whatever the
-    base branch has drifted to since — and arms the copy-sync hold (#2457):
-    content that is the base branch's current head's own, which neither the
-    branch nor that integrated commit holds, was copied in instead of merged.
-    Omitted, the publication has the branch head as its only parent, nothing is
-    judged for a copy, and the exemption falls back to the base branch's head as
-    before.
+    instead of flattened.
     """
     if store is not None and (run_id or producer_run_id):
         from kew.publication_credentials import ensure_publication_credentials
@@ -3589,8 +3130,8 @@ def _publish_existing_pr_branch_checkout(
 ) -> bool:
     """The checkout escape hatch: commit, scan, then push only a new head.
 
-    The merged base is judged as canonically (#2362): kew's own integration,
-    else the base branch's remote head, never the checkout's refs.
+    The merged base is judged as canonically: kew's own integration, else the
+    base branch's remote head, never the checkout's refs.
     """
     if expected_remote_sha is not None and _assert_publication_target(
         worktree_dir, branch, expected_remote_sha
@@ -3667,10 +3208,7 @@ def _intent_item_id(
     Standalone review PR numbers are accounting keys, not tracker items.
     A retained run's identity takes precedence over caller fallbacks.
     A standalone review's row names no item of its own, so the item comes from
-    the branch it publishes (#2446) — the same join the next round's producer
-    lookup reads, so a hand-started ``kew review <PR>`` of an owned branch
-    records its intent under the owning item instead of under a branch scope
-    that lookup no longer consults.
+    the branch it publishes.
     """
     if store is not None and run_id:
         from kew.publication_credentials import publication_run_item
@@ -3690,9 +3228,8 @@ def _branch_owner_intent_item(
 
     Only a row that abstains from its branch's ownership is resolved this way,
     and only against the branch it is publishing. An unreadable or ambiguously
-    owned branch keeps branch scope — what the publisher recorded before #2446 —
-    so a read that cannot name an owner never costs the push itself; the next
-    round then binds the head through the legacy producer path as it did then.
+    owned branch keeps branch scope, so a read that cannot name an owner never
+    costs the push itself.
     """
     from kew.publication_credentials import (
         _single_branch_item,
@@ -3704,7 +3241,7 @@ def _branch_owner_intent_item(
         return None
     try:
         # A branch whose other runs only served its own PR is still owned by
-        # its node: record the claim under that item (#3193).
+        # its node: record the claim under that item.
         return _single_branch_item(store, branch=branch) or branch_owner_beside_its_prs(
             store, branch=branch
         )
@@ -3726,16 +3263,11 @@ def _intent_recorder(
 ) -> Callable[[str, str], None] | None:
     """The ``on_intent`` hook that binds a remediation head to its run.
 
-    Written before the push, exactly like a fresh dispatch, so the producer
-    lookup for the next round binds the head through ``publication_intent``.
-    Item scope uses the run's tracker item. Branch scope uses the PR head branch.
-    Branch scope applies when neither the run nor its branch names a tracker
-    item (:func:`_intent_item_id`).
-    That lookup then requires the run row to name the branch, so an intent is
-    recorded only for a run that durably owns it (``_run_owns_branch``): a
-    run without a row, or whose row names no branch, records none and the
-    legacy heuristic applies as before; a run that names another branch, or
-    a kind that never publishes, refuses the publication outright.
+    Written before the push, so the producer lookup for the next round binds
+    the head through ``publication_intent``. An intent is recorded only for a
+    run that durably owns it (``_run_owns_branch``): a run without a row, or
+    whose row names no branch, records none; a run that names another branch,
+    or a kind that never publishes, refuses the publication outright.
     """
     if store is None:
         return None
@@ -3800,8 +3332,8 @@ def _merged_base_head(
 
     Resolved from the REMOTE, never from the checkout, and read only by the
     copy-sync rule as the base head to judge against. It never earns the
-    protected-path exemption: no parent of the published commit is this head
-    (#2632). Best effort — an unresolvable branch leaves the rule unarmed.
+    protected-path exemption: no parent of the published commit is this head.
+    Best effort — an unresolvable branch leaves the rule unarmed.
     """
     if not merged_base_branch:
         return None
@@ -3818,13 +3350,7 @@ def _copy_sync_guard(
     upstream_head: str | None,
     merged_base_branch: str | None,
 ) -> CopySync | None:
-    """The base head this publication must not introduce by copy, or None.
-
-    All three facts are required (#2457). Without the commit kew integrated
-    there is no way to tell the base content the HOST brought from the base
-    content an agent copied, and holding on that ambiguity would stop every
-    remediation of a branch whose base had moved.
-    """
+    """The base head this publication must not introduce by copy, or None."""
     if not integrated_base_sha or not upstream_head or not merged_base_branch:
         return None
     return CopySync(
@@ -3835,13 +3361,7 @@ def _copy_sync_guard(
 
 
 def _merge_is_in_checkout_history(worktree_dir: Path, integrated_base_sha: str) -> bool:
-    """Whether the checkout's git state still carries the host's merge.
-
-    Two states carry it, and the agent is told to leave its resolution staged
-    and uncommitted, so both have to count: the integration is in the
-    checkout's history (``HEAD``), or it is the merge still in progress
-    (``MERGE_HEAD``), whose own tree is the resolution being published.
-    """
+    """Whether the checkout's git state still carries the host's merge."""
     read_env = checkout_object_env()
     for revision in ("HEAD", "MERGE_HEAD"):
         held = run(
@@ -3876,9 +3396,7 @@ def _checkout_changed_paths(
 ) -> frozenset[str] | None:
     """Paths a diff touches, or None when the checkout will not answer.
 
-    One *revisions* entry diffs that commit against the WORKING TREE — the
-    content publication actually extracts — rather than against a commit the
-    agent may have left the tree disagreeing with.
+    One *revisions* entry diffs that commit against the WORKING TREE.
     """
     listed = run(
         _checkout_read_command(worktree_dir, "diff", "--name-only", "-z", *revisions),
@@ -3895,26 +3413,9 @@ def _merge_content_in_published_tree(
 ) -> bool:
     """Whether the tree being published still holds what the merge brought in.
 
-    History is not content. ``git revert -m 1 HEAD`` and ``git checkout
-    <pr-head> -- .`` both leave the merge in the checkout's history while
-    undoing every byte of it, so an ancestry answer alone still declares the
-    parent and landing the PR then reverts the base's own commit (#2525
-    review). This is the same question asked of the tree: of the paths the
-    integrated commit advanced past the fork point, is any one of them back at
-    its pre-integration content?
-
-    Asked of content, not of paths (#2632). The pre-integration content is the
-    PR head's, so every path the merge changed has to differ from the PR head
-    in the published tree. Asking only whether the path changed since the fork
-    point let a branch that had edited the same path itself revert the base's
-    change there and still read as holding it. A path where the integrated
-    base and the PR head already agree brought nothing in and asks nothing,
-    and neither does one both sides edited where git's own merge keeps the PR
-    head's bytes because the head already carried the base's change.
-    Only those paths are merged, in memory, and no object is written into an
-    agent-writable checkout: an edit on top of the base's content still counts
-    as held, even if it dropped some of the base's lines. The guarantee is one
-    direction — a path put back to its pre-integration content cannot be
+    The pre-integration content is the PR head's, so every path the merge
+    changed has to differ from the PR head in the published tree. The guarantee
+    is one direction — a path put back to its pre-integration content cannot be
     declared.
     """
     fork_point = _checkout_merge_base(worktree_dir, integrated_base_sha, head_sha)
@@ -3940,12 +3441,10 @@ def _merge_keeps_head(
 ) -> bool:
     """Whether a clean three-way merge of *path* is the PR head's own bytes.
 
-    A path both sides edited may differ from the base and still have nothing
-    to bring in: the PR head already carried the base's change, and git keeps
-    the head's content (#2632 review). Merged in memory — ``-p`` prints the
-    result instead of writing it into the agent-writable object store — and a
-    conflict, a missing side or an unreadable answer all say "brought in", so
-    the only path excused is one git itself would have left untouched.
+    Merged in memory — ``-p`` prints the result instead of writing it into the
+    agent-writable object store — and a conflict, a missing side or an
+    unreadable answer all say "brought in", so the only path excused is one git
+    itself would have left untouched.
     """
     objects = tuple(f"{revision}:{path}" for revision in revisions)
     try:
@@ -3974,24 +3473,11 @@ def _integration_not_held(
 ) -> str | None:
     """Why the tree about to be published does not carry the host's merge.
 
-    ``None`` when it does carry it. kew's record says it merged that commit
-    into the checkout; it does not say the merge survived the agent. A
-    conflicted integration is handed to the agent to resolve, and an agent that
-    answers ``git merge --abort`` leaves a checkout holding none of the base's
-    content. Declaring the parent from the record alone then publishes a commit
-    whose own tree contradicts it: the next round's integration answers
-    "Already up to date", and merging the PR REVERTS the base commit the
-    publication claimed to contain (#2525 review).
-
-    Both halves of "survived" are asked, because either one alone is a hole:
-    the merge has to still be in the checkout's git state, AND the content it
-    brought in has to still be in the tree being published.
+    ``None`` when it does carry it.
 
     The checkout is read only to VETO the host's record, never to source it: a
     yes adds nothing kew did not already know, so no answer here can promote an
-    agent's claim into a parent. Replace refs and grafts are off — an
-    agent-writable checkout would otherwise get to redefine ancestry — and a
-    checkout that will not answer drops the record instead of claiming it.
+    agent's claim into a parent.
     """
     if not _merge_is_in_checkout_history(worktree_dir, integrated_base_sha):
         return "the base integration was abandoned"
@@ -4012,36 +3498,18 @@ def _integration_parent(
 ) -> tuple[str, ...]:
     """The second parent that records kew's own base integration, or ``()``.
 
-    kew materializes a remediation checkout by merging ``origin/<base>`` into
-    the PR branch (#2362) and the agent edits on top, so the tree published
-    afterwards is a MERGE of two commits. Recording only the branch head
-    flattened that merge, and the base's own newer files then read as this
-    node's work: PR #2461's fix commit was 62 files and 5303 insertions, four of
-    them byte copies of ``main``, and when the base moved again all four
-    conflicted (#2525). Declaring the integrated commit as a second parent puts
-    the PR's merge base back where the host actually integrated, so the diff is
-    the branch's own work and a later base move merges cleanly.
-
     The sha is the host's own record of what IT merged — never a value read
     back out of the agent's checkout, where a second parent would be the
     agent's claim rather than kew's fact.
 
     Nothing is declared unless there is a real integration to declare:
 
-    * No recorded commit (a checkout from before #2362, or an unreadable ref):
-      there is no merge the host can attest to.
-    * A commit the branch already contains: the integration answered "Already
-      up to date" and brought nothing in, so a parent would record a merge that
-      never happened — and, worse, tell a later merge that content it has not
-      seen is already accounted for.
-    * A merge the published tree no longer holds, in git state or in content:
-      see :func:`_integration_not_held`. The record is kew's fact about what it
-      merged, not a promise the agent kept it.
+    * No recorded commit.
+    * A commit the branch already contains.
+    * A merge the published tree no longer holds, in git state or in content.
 
     An unprovable ancestry answer is none of these, and it HOLDS the
-    publication rather than drop the parent (#2632): dropping it flattened the
-    host's merge again — the #2525 defect — on any remote error, and nothing
-    about the integration had been shown false.
+    publication rather than drop the parent.
     """
     if not integrated_base_sha:
         return ()
@@ -4115,8 +3583,8 @@ def _publish_existing_pr_branch_canonical(
                 parents=(actual, *integration),
                 base_sha=actual,
                 # Only the merge this commit declares earns the protected-path
-                # exemption (#2632): a rejected integration, or the base's
-                # current head, would excuse bytes no parent accounts for.
+                # exemption: a rejected integration, or the base's current head,
+                # would excuse bytes no parent accounts for.
                 merged_base_sha=integration[0] if integration else None,
                 copy_sync=_copy_sync_guard(
                     integrated_base_sha=integrated_base_sha,
@@ -4132,9 +3600,6 @@ def _publish_existing_pr_branch_canonical(
                 output_guard=_output_guard(
                     store, run_id=run_id, producer_run_id=producer_run_id
                 ),
-                # A remote that fails this push on its own side gets the same
-                # commit again before the run is failed: the alternative is the
-                # epic loop redoing a finished remediation from scratch (#2455).
                 push_attempts=PUSH_ATTEMPTS,
                 push_delays=PUSH_DELAYS,
                 scratch=scratch / "publish",
@@ -4152,30 +3617,7 @@ def _publish_existing_pr_branch_canonical(
 
 
 def cleanup_worktree(worktree_dir: Path, branch: str) -> None:
-    """Remove a checkout and the branch **kew** created for it.
-
-    *branch* is supplied by the caller, and is required rather than optional so
-    the type checker enumerates the call sites instead of leaving a silent
-    fallback. It used to be read back out of *worktree_dir* with ``git branch
-    --show-current`` — a directory the agent has written — which made a
-    destructive host ``git branch -D`` take agent-chosen input:
-
-    * **#1445**: an agent runs ``git checkout <any operator branch not
-      currently checked out>``; cleanup then force-deletes it, unmerged work
-      included, while the branch kew actually created survives orphaned.
-    * **#1487**: the review checkout is a *clone*, so it sits on the PR branch
-      by name and cleanup deleted the operator's own local copy of it —
-      no agent required, on every successful review.
-
-    kew authored the branch and knows its name, so passing it makes the
-    argument host-authored by construction and leaves nothing to validate.
-
-    Removal goes through :func:`discard_checkout`, which handles a linked
-    worktree and a clone alike; the previous ``git worktree remove`` silently
-    did nothing to a clone and left it on disk. The branch delete is addressed
-    with ``git -C`` at the repository root rather than inheriting the process
-    working directory.
-    """
+    """Remove a checkout and the branch **kew** created for it."""
     if not worktree_dir.exists():
         return
 

@@ -1,39 +1,27 @@
-"""The review stage, launched detached so a tick never waits on a review (#2459).
-
-Implementation runs already leave the tick through ``DetachedDispatchSink``; the
-review stage did not. A reviewer, a remediation and the merge-main step each ran
-inside the tick, so a tick lasted as long as its slowest review (30-70 minutes
-in the October drive) and everything that needed the driver between ticks
-waited with it.
+"""The review stage, launched detached so a tick never waits on a review.
 
 With a :data:`ReviewDetacher` wired, the stage does for each due node what the
 dispatch path does for a ready one, and returns:
 
-1. reserve the node under the ``review`` pseudo-epic, under the fleet cap — the
-   same atomic row a synchronous reviewer took, so the slot is held exactly as
-   long as the work is in flight;
+1. reserve the node under the ``review`` pseudo-epic, under the fleet cap;
 2. write the ``review_stage`` run row keyed to that reservation;
 3. spawn ``kew epic _review-node`` in its own session.
 
-A running local merge verify defers a due node before step 1 (#3190): nothing
-is reserved, recorded or spawned for it, and it waits with the deferral as
-its reason until the verify ends.
+A running local merge verify defers a due node before step 1.
 
 The child (:func:`run_detached_review`) takes the node's ONE action through the
-very code the synchronous path runs (``review_stage._drive_one_node``), so the
-verdict, sidecar, review-round row, holds, round numbering and publication are
-recorded exactly as before. It runs that action under the reservation the tick
-took — nothing inside it re-reserves — then finalizes its run row and releases
-the reservation. A child that dies leaves a ``pending`` row whose owner is
-provably gone; the next tick's ``_reconcile_reservations`` reaps it ``killed``
-and frees the slot, as it does for a dead dispatch child. No round is recorded
-for it: rounds are only written by a child that collected a verdict.
+very code the synchronous path runs (``review_stage._drive_one_node``). It runs
+that action under the reservation the tick took — nothing inside it re-reserves
+— then finalizes its run row and releases the reservation. A child that dies
+leaves a ``pending`` row whose owner is provably gone; the next tick's
+``_reconcile_reservations`` reaps it ``killed`` and frees the slot. No round is
+recorded for it.
 
-The child is spawned with its output on ``/dev/null``, so it keeps its own log
-(#2656): ``review-stage-<item>-<run8>.log`` next to the dispatch logs, whose
+The child is spawned with its output on ``/dev/null``, so it keeps its own log:
+``review-stage-<item>-<run8>.log`` next to the dispatch logs, whose
 path the tick writes on the stage row. A raise in the action lands there with
 its traceback, and its type and message ride on the row's ``error_category``
-after :data:`STAGE_RAISED` — the evidence an operator reads without the log.
+after :data:`STAGE_RAISED`.
 """
 
 from __future__ import annotations
@@ -86,23 +74,15 @@ _HELD_RESERVATION: ContextVar[str | None] = ContextVar(
 def held_reservation() -> str | None:
     """The run id of the review reservation this action already holds, if any.
 
-    Set only inside a detached child for the duration of its one action. Every
-    reserve the action would otherwise take for the node — the reviewer's, the
-    remediation's, the residual filing's — is already held, so it is skipped:
-    ``item_id`` is unique across ``epic_reservations``, and re-reserving would
-    refuse the child's own work.
+    Every reserve the action would otherwise take for the node is already held,
+    so it is skipped.
     """
     return _HELD_RESERVATION.get()
 
 
 @contextmanager
 def holding_reservation(run_id: str | None) -> Iterator[None]:
-    """Run the block as the holder of review reservation *run_id*.
-
-    A hand-run ``kew review`` holds the item's reservation too (#3208): its
-    agent's admission then drops that reservation from the fleet count, as a
-    detached child's does, instead of counting its own slot twice.
-    """
+    """Run the block as the holder of review reservation *run_id*."""
     token = _HELD_RESERVATION.set(run_id)
     try:
         yield
@@ -143,11 +123,7 @@ def facts_from_json(text: str) -> NodeFacts:
 
 
 def stage_log_path(config: DispatchConfig, item_id: str, run_id: str) -> Path:
-    """Where the child for this stage row writes its log, next to dispatch logs.
-
-    The item part is sanitized exactly as a dispatch log's is, so an opaque
-    tracker id can neither escape the log directory nor collide on ``0``.
-    """
+    """Where the child for this stage row writes its log, next to dispatch logs."""
     from kew.dispatch_core import _dispatch_log_item_id
 
     issue_num = int(item_id) if item_id.isdigit() else 0
@@ -188,11 +164,8 @@ def launch_detached(
 
     *in_flight* counts the children earlier ticks started that are still live
     (:func:`report_in_flight`). They hold width as surely as the ones started
-    now, so at most ``max_concurrent`` children run at once across ticks — the
-    width the synchronous stage ran under — and each holds an under-cap
-    reservation, so the fleet cap holds too. A full fleet stops the pass — the
-    rest are due again next tick, exactly as a synchronous reviewer's
-    ``fleet_full``.
+    now, so at most ``max_concurrent`` children run at once across ticks. A full
+    fleet stops the pass.
     """
     launched = in_flight
     for node in due:
@@ -242,11 +215,7 @@ def _defers_for_verify(
 ) -> bool:
     """Does a running local merge verify defer this node's detached stage?
 
-    Read before the slot is reserved (#3190): a deferred node gets no
-    reservation, no ``review_stage`` row, no log and no child, and the tick
-    names the deferral as its waiting reason. The child reads the lease again
-    at its own launch, for a verify that starts after this spawn; a node
-    admitted here is not charged twice for one verify.
+    Read before the slot is reserved.
     """
     reason = verify_deferral(store, config, item_id=node.item_id, kind="review")
     if reason is None:
@@ -263,14 +232,10 @@ def report_in_flight(
 ) -> int:
     """Report the review-stage nodes a child an EARLIER tick started still holds.
 
-    *items* is ``(node_id, item_id)`` for the tick's review-stage nodes. Such a
-    node is not due (its live reservation keeps it out of the pass), so without
-    this nothing in the tick would say the stage is working on it — a node
-    waiting on a minutes-long merge-main step would read as an idle IN_REVIEW
-    node, and the tick as stalled.
+    *items* is ``(node_id, item_id)`` for the tick's review-stage nodes.
 
     Returns how many there are: each is a child still running, so it counts
-    against the stage's width (:func:`launch_detached`).
+    against the stage's width.
     """
     live = {
         res.item_id: res.run_id for res in store.list_epic_reservations(REVIEW_EPIC_REF)
@@ -345,8 +310,7 @@ def run_detached_review(
             claimed = _claim_ownership(store, review.run_id)
         except Exception:
             # Still ours, but this process cannot be recorded as its owner, so
-            # its death could never be proven: give the slot back now rather
-            # than leave it pinned until the startup grace runs out.
+            # its death could never be proven: give the slot back now.
             _abandon(store, review.item_id, review.run_id)
             raise
     if not claimed:
@@ -434,8 +398,8 @@ class _RedactingFormatter(logging.Formatter):
 def _stage_log(path: Path | None) -> Iterator[None]:
     """Route the ``kew`` loggers' INFO and above to the stage's own log file.
 
-    A row without a path (written before #2656) or a log that cannot be opened
-    runs the action unlogged rather than not at all.
+    A row without a path or a log that cannot be opened runs the action unlogged
+    rather than not at all.
     """
     if path is None:
         yield
@@ -465,11 +429,7 @@ def _stage_log(path: Path | None) -> Iterator[None]:
 
 
 def _finish(store: RunStore, run_id: str, *, status: RunStatus, category: str) -> None:
-    """Close the stage row, unless something already decided it (a reap, a kill).
-
-    A terminal row is never rewritten: a reconciler that proved this child dead,
-    or a race handler that killed its reviewer, keeps its own outcome.
-    """
+    """Close the stage row, unless something already decided it (a reap, a kill)."""
     row = store.get(run_id)
     if row is None or row.status != "pending":
         return

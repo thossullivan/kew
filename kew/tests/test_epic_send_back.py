@@ -1,4 +1,4 @@
-"""``kew epic send-back``: an operator NEEDS_CHANGES on a READY epic node (#3070).
+"""``kew epic send-back``: an operator NEEDS_CHANGES on a READY epic node.
 
 kew's reviewer passed the head, so the drive reads the node "in_review —
 awaiting merge" and acts on nothing the operator posts on the PR. The send-back
@@ -87,8 +87,8 @@ runner = CliRunner()
 @pytest.fixture(autouse=True)
 def _placeholder_forge_for_ticks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Answer the ``gh`` these ticks send from the placeholder repo: a
-    remediation launch reads the PR body to remember its proposed lines
-    (#3475), and GitHub answers ``o/r`` with 404. A test that scripts the
+    remediation launch reads the PR body to remember its proposed lines,
+    and GitHub answers ``o/r`` with 404. A test that scripts the
     forge installs its own over this one; conftest's guard still refuses any
     launch of the operator's ``gh``."""
     install_placeholder_forge(monkeypatch)

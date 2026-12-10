@@ -1,10 +1,10 @@
-"""The run row a fix-up flow saves when its prompt configuration refuses (#3023).
+"""The run row a fix-up flow saves when its prompt configuration refuses.
 
 Review remediation, resolve and CI fix read their role's approved profile
 (:func:`kew.service.prompt_profiles.launch_addendum`) before any runner starts.
 A row the launch refuses is fixed only by the operator, so the flow records a
 ``refused`` run under :data:`~kew.prompt_addendum.PROMPT_CONFIGURATION_REFUSAL`
-and marks nothing failed, as dispatch does (#3022).
+and marks nothing failed, as dispatch does.
 """
 
 from __future__ import annotations

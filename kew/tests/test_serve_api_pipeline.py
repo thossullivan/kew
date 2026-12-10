@@ -195,7 +195,7 @@ def test_the_fixture_item_reproduces_the_artboard_main_lane(seeded: Path) -> Non
     assert stages["review"].evidence is None
 
     # NOT "needs you · merge decision": round 1 is reading this very pull
-    # request two cells to the left (#2279/D8).
+    # request two cells to the left.
     assert (stages["merge"].state, stages["merge"].label) == ("pending", "after review")
     assert stages["merge"].detail == "the review verdict decides"
     assert stages["merge"].evidence.kind == "pull_request"
@@ -220,7 +220,7 @@ def test_a_live_reviewer_does_not_erase_the_published_artifact(seeded: Path) -> 
 
 
 def test_the_swimlane_never_asks_for_a_decision_mid_round(seeded: Path) -> None:
-    """One pull request, one owner (#2279/D8).
+    """One pull request, one owner.
 
     The regression this closes is a narrowing, not a missing rule: the merge
     cell is worded from ``judgment.state``, which read ``under_review`` only
@@ -317,7 +317,7 @@ def test_a_finished_round_is_worded_from_its_recorded_verdict(
 
 
 def test_an_accepted_round_reads_ready_with_residuals(tmp_path: Path) -> None:
-    """#2151: the swimlane words the round from the driver's acceptance, not
+    """The swimlane words the round from the driver's acceptance, not
     from the reviewer's standing NEEDS_CHANGES, which read as "working" while
     the node was merge-ready."""
     db = tmp_path / "dispatch.db"
@@ -744,7 +744,7 @@ def test_route_returns_the_projection(
     assert cells["publish"]["label"] == "scan clean"
     assert cells["review"]["label"] == "round 1"
     # The fixture's round is still reading the pull request, so the merge is
-    # ahead of the verdict rather than owed by a person (#2279/D8).
+    # ahead of the verdict rather than owed by a person.
     assert cells["merge"]["state"] == "pending"
     assert cells["merge"]["label"] == "after review"
 
@@ -778,7 +778,7 @@ def _assert_no_run_pipeline(body: dict[str, Any], item_id: str) -> None:
 def test_route_answers_four_pending_stages_for_a_ready_item_with_no_runs(
     seeded: Path, tmp_path: Path, inbox_client: Any, ready_1177: None
 ) -> None:
-    """#2572: an item with no runs has an empty pipeline, not a missing one."""
+    """An item with no runs has an empty pipeline, not a missing one."""
     client = inbox_client(_mk_app(seeded, tmp_path), loopback_peer=True)
     response = client.get("/api/work/1177/pipeline")
     assert response.status_code == 200
@@ -863,7 +863,7 @@ def test_the_router_is_read_only_and_guarded() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# The merge verify reading (#3140).
+# The merge verify reading.
 # --------------------------------------------------------------------------- #
 
 FAILED_TESTS = [

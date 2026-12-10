@@ -12,7 +12,7 @@ can drive is the difference between the two guards.
 ``item_id`` is opaque: a GitHub number and a Linear key both ride through the
 path unchanged, are never parsed here, and reach the service layer as the
 store's own key. An item the console knows but nothing has run for answers
-four pending stages — an empty pipeline, not a missing one (#2572) — and only
+four pending stages — an empty pipeline, not a missing one — and only
 an id nothing here knows is a 404. The evidence chain answers for any id,
 because the guarantees its route promises exist before the work does.
 """

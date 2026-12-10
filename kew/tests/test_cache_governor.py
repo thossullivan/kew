@@ -1,4 +1,4 @@
-"""Tests for Phase 2 cache-economics routing governor (#349).
+"""Tests for Phase 2 cache-economics routing governor.
 
 Decision-table coverage: warm-stronger beats cold-cheaper, override-up-only,
 engage gate, explicit pin, no-warm passthrough, advise vs auto, threshold

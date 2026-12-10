@@ -1,4 +1,4 @@
-"""What ``kew init`` detects about a repository, and the file it writes (#2502).
+"""What ``kew init`` detects about a repository, and the file it writes.
 
 Detection only reads: the GitHub repository (``gh repo view``), the container
 runtime on ``PATH``, the runner CLIs on ``PATH``, and the CI and format commands
@@ -250,7 +250,7 @@ def choose(
 def fields_to_ask(
     detection: Detection, flags: Mapping[tuple[str, str], object | None]
 ) -> tuple[tuple[str, str], ...]:
-    """What an interactive init asks, in asking order (#2503).
+    """What an interactive init asks, in asking order.
 
     A field is asked only when neither a flag nor detection answered it. The
     runner is the exception: it is asked unless ``--runner`` was given, because
@@ -272,7 +272,7 @@ def replay_command(
 
     Every chosen value is passed as a flag, defaults included, so the command
     does not depend on what the next machine happens to detect. ``switches``
-    are the opt-in writes the run chose, such as ``--guard-hook`` (#3577).
+    are the opt-in writes the run chose, such as ``--guard-hook``.
     """
     argv = ["kew", "init", "--yes"]
     for key in INIT_FIELDS:
@@ -301,7 +301,7 @@ def _posture(runner: str, runtime: str | None) -> tuple[str, str]:
 
 
 def posture_table(runtime: str | None, installed: tuple[str, ...]) -> list[str]:
-    """One screen comparing every runner's posture and its cost (#1441)."""
+    """One screen comparing every runner's posture and its cost."""
     rows = [("runner", "installed", "posture", "what it costs")]
     for name in RUNNER_PREFERENCE:
         posture, cost = _posture(name, runtime)
@@ -355,7 +355,7 @@ def render_toml(values: dict[tuple[str, str], object]) -> str:
             section = key[0]
             lines.extend(["", f"[{section}]"])
         lines.append(f"{key[1]} = {_toml_value(values[key])}")
-    # A new project writes run reports; the config default stays off (#3578).
+    # A new project writes run reports; the config default stays off.
     sink = DispatchConfig().run_reports.sink_path
     lines.extend(
         [

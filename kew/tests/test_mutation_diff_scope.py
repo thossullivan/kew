@@ -1,4 +1,4 @@
-"""Merge verify's diff-scoped mutation phase (#2495).
+"""Merge verify's diff-scoped mutation phase.
 
 The sampler picks only the mutants on the ``src/`` lines a change touched,
 named as mutmut 3 names them; a run over the time cap stops and still reports
@@ -261,7 +261,7 @@ def test_a_mutation_phase_that_dies_never_fails_the_job() -> None:
 def test_the_report_job_runs_the_phase_against_the_base_with_the_cap() -> None:
     script = mutation_job_script(_candidate())
     assert f"--diff-scope {'b' * 40} --cap {MUTATION_CAP_SECONDS}" in script
-    # Off the gate (#2817): the gating job runs no mutation phase at all.
+    # Off the gate: the gating job runs no mutation phase at all.
     assert "mutmut-sampler" not in job_script(_candidate(), images=[])
 
 
@@ -324,7 +324,7 @@ STATS_CRASH_MUTMUT = textwrap.dedent(
 
 # A stand-in for a mutmut whose baseline fails on one test until the phase
 # deselects it — a test that runs kew in a child process, which inherits
-# MUTANT_UNDER_TEST=stats but not mutmut's config (#2804). Deselected, every
+# MUTANT_UNDER_TEST=stats but not mutmut's config. Deselected, every
 # mutant is checked and killed.
 CHILD_TEST = "tests/test_shapes.py::test_child_process"
 BASELINE_MUTMUT = textwrap.dedent(

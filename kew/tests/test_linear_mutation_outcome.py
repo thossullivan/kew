@@ -1,4 +1,4 @@
-"""A 5xx reply to a Linear MUTATION is an unknown outcome, never a retry (#1117).
+"""A 5xx reply to a Linear MUTATION is an unknown outcome, never a retry.
 
 The write may have committed behind the error, so the client must not send it
 again (a retried comment duplicates; a retried claim races a human). These

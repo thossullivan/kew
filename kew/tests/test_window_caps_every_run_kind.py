@@ -1,4 +1,4 @@
-"""Every run kind kew defines meets the daily and weekly caps at launch (#3205).
+"""Every run kind kew defines meets the daily and weekly caps at launch.
 
 A passed cap means kew starts no new paid run. ``LAUNCH_GATES`` maps each kind
 in ``KNOWN_RUN_KINDS`` to the proof that its launch path refuses once a window

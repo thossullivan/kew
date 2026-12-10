@@ -1,4 +1,4 @@
-"""A git repo whose PR head touches a merge gate path, or not (#3422).
+"""A git repo whose PR head touches a merge gate path, or not.
 
 ``main`` holds one base commit and stays checked out; the PR head is one commit
 on top of it on branch ``pr``. Review tests pass ``base="main"`` and the head

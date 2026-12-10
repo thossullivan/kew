@@ -1,4 +1,4 @@
-"""One item, one row — and a merge decision only on a verdict for THIS head (#2576).
+"""One item, one row — and a merge decision only on a verdict for THIS head.
 
 Photographed on the live ledger on 2026-10-09: ``GET /api/dashboard`` served
 #2499 and #2555 as two needs-you rows, though #2555 is the pull request FOR

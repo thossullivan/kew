@@ -1,4 +1,4 @@
-"""Unit tests for the ``kew-review`` GitHub commit-status publisher (#1056).
+"""Unit tests for the ``kew-review`` GitHub commit-status publisher.
 
 The publisher mirrors the adversarial-review verdict onto the PR head SHA as a
 ``kew-review`` commit status branch protection on ``main`` can require. These

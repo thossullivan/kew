@@ -1,4 +1,4 @@
-"""Move a renamed repository's run reports to its new sink directory (#3527).
+"""Move a renamed repository's run reports to its new sink directory.
 
 ``kew rename-repo --apply`` moves ``<sink>/<old-slug>/*.md`` to
 ``<sink>/<new-slug>/`` after the ledger commits. Nothing is exported again: a

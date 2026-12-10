@@ -1,17 +1,11 @@
-"""Intent-first operator verbs: epic-retry, issue-queue, orphan-ack (#682).
+"""Intent-first operator verbs: epic-retry, issue-queue, orphan-ack.
 
-The serve/TUI surfaces reach these mutating verbs only through here (kew.serve
-may not import kew.audit / kew.run_store / kew.labels). Each verb follows the
-Core security stance: **emit the chained audit event BEFORE the effector runs**
-— attest, then act — exactly like ``apply_approval_decision`` and the config
-override verbs (``kew.service.config``).
+Each verb follows the Core security stance: **emit the chained audit event
+BEFORE the effector runs** — attest, then act.
 
 Partial-failure contract: because the event is appended first, an effector that
 fails after the emit leaves the event standing and the error propagates to the
-caller. This is deliberate: the operator's intent (retry this node, queue this
-issue, ack this PR) is a fact the moment it is issued, independent of whether
-the downstream label/store write then succeeded. A lost effector can be retried;
-a lost intent record would silently erase who asked for what.
+caller.
 """
 
 from __future__ import annotations
@@ -130,9 +124,7 @@ def _finalize_publication_job(
     """Abandon the job and hand back whatever review slot it was holding.
 
     Release first: a crash between the two leaves a settled-looking job still
-    occupying capacity, and abandoning is the decision that makes the hold
-    meaningless. Releasing an unheld job is a no-op, so the order is safe to
-    retry from either side.
+    occupying capacity.
     """
     now = datetime.now(UTC)
     store.release_publication_capacity(  # type: ignore[attr-defined]
@@ -158,27 +150,8 @@ def _finalized_head(
 ) -> tuple[str | None, str | None]:
     """The remote head this finalize binds to the run, or why there is none.
 
-    The operator published this run's output by hand, so nothing recorded a
-    ``publication_intent`` for the head and the next governed remediation on
-    the branch would refuse it as unbound (#2124). Finalizing is the moment
-    the operator says the remote holds this run's output, so it is the moment
-    to name the head — but only a head actually read back from the origin, and
-    only a head no other run has claimed already.
-
-    That second condition is what keeps the repair from destroying a binding
-    it did not make: two claims on one head refuse as ambiguous wherever the
-    binding is read, and a chained claim cannot be withdrawn, so finalizing a
-    second run stranded on the same branch must leave the first run's claim
-    standing rather than add its own.
-
-    The read itself is injected. This layer may not import the host's git
-    surface (the serve/service boundary must not reach ``kew.graph`` through
-    it), so ``kew finalize`` passes the operator-origin reader and a surface
-    that supplies none names no head — and says so, rather than recording a
-    clean absence it never checked.
-
-    An unreachable origin never blocks the repair either: the reason is
-    returned so it lands in the finalize event.
+    An unreachable origin never blocks the repair: the reason is returned so it
+    lands in the finalize event.
     """
     branch = getattr(record, "branch", None)
     if not branch:
@@ -191,7 +164,6 @@ def _finalized_head(
     try:
         head = remote_head(branch)
     except Exception as exc:
-        # Any read failure is recorded as the reason, never defaulted through.
         return None, f"the remote head of {branch!r} could not be read: {exc}"
     unclaimable = head_unclaimable_for_run(
         store,
@@ -214,14 +186,9 @@ def _claimed_finalized_head(
     """The head this finalize claimed for the run, or why it claimed none.
 
     The claim is written here, before the finalize event, because the append
-    is what settles a race between two finalizers naming one head: only the
-    writer that lost it knows it lost, and the finalize event has to say so
-    rather than name a head this run does not own (#2124).
+    is what settles a race between two finalizers naming one head.
 
-    Losing that race never fails the repair. Every reason a claim was withheld
-    — an unreadable origin, a head another run holds, a claim that did not
-    reach the chain — is returned for the event, exactly like the reasons the
-    lookup ahead of it produces.
+    Losing that race never fails the repair.
     """
     head, reason = _finalized_head(store, record, remote_head)
     if head is None:
@@ -243,7 +210,7 @@ def _claimed_finalized_head(
 
 
 #: The events that claim a head for a run: the host publisher's own intent and
-#: an operator's attestation (``kew.publication_credentials``).
+#: an operator's attestation.
 _HEAD_CLAIM_EVENTS = frozenset({"publication_intent", "publication_head_attested"})
 
 
@@ -261,14 +228,7 @@ def _finalizable(store: RunStore, record: RunRecord) -> tuple[Any, bool]:
 
 
 def _reconciled_without_claim(store: RunStore, record: RunRecord) -> bool:
-    """Whether the tick settled this run from its PR and nobody claimed its head.
-
-    ``reconcile_awaiting_publication`` settles a run once its PR is seen, but it
-    claims no head: the driver never claims one on its own (#3193). The run is
-    then ``success`` with an unbound head, and the next governed remediation on
-    the branch is refused. ``kew finalize`` is the human claim for exactly that
-    run, and only until a claim exists.
-    """
+    """Whether the tick settled this run from its PR and nobody claimed its head."""
     if record.status != "success":
         return False
     events = {
@@ -281,12 +241,7 @@ def _reconciled_without_claim(store: RunStore, record: RunRecord) -> bool:
 def _require_reconciled_claim(
     record: RunRecord, head: str | None, unattested: str | None
 ) -> None:
-    """Refuse a reconciled run whose head was not claimed.
-
-    Claiming the head is the whole repair for a reconciled run, so a claim that
-    did not land fails it before any finalize event is written, and the run
-    stays finalizable for another attempt.
-    """
+    """Refuse a reconciled run whose head was not claimed."""
     if head is None:
         raise ValueError(
             f"run {record.run_id!r} was reconciled from its PR, but its head "
@@ -305,24 +260,14 @@ def finalize_publication_run(
     """Operator repair for a run stranded in host-publication state.
 
     Validation precedes the intent event so a typo or an unrelated terminal run
-    cannot pollute the chain.  Once validated, the operator intent is attested
-    before the atomic run/continuation settlement, matching the other service
-    verbs' partial-failure contract.
+    cannot pollute the chain.
 
-    I14 cuts the finalizer over to the normalized job. A run whose publication
-    the job lifecycle owns is settled *there* — and settling it hands back the
-    review slot it was holding, so operator repair can never leak the scarce
-    thing. Runs with no job are the legacy ones, and keep the overloaded
-    ``awaiting_publication`` status they were written under.
+    A run whose publication the job lifecycle owns is settled *there* — and
+    settling it hands back the review slot it was holding.
 
-    The verified remote head is named as this run's published output, so the
-    remediation leg can bind a head the operator pushed by hand (#2124).
+    The verified remote head is named as this run's published output.
     ``remote_head`` is the seam that reads it. A head another run already
-    claims is left alone: the repair records why in its own event rather than
-    adding a second claim, which would refuse the branch as ambiguous for good.
-    The claim is made before the finalize event precisely so the event reports
-    the claim that survived — including when a concurrent finalizer on the same
-    branch took the head first, which only the losing append can discover.
+    claims is left alone: the repair records why in its own event.
     """
     record = store.get(run_id)
     if record is None:
@@ -388,21 +333,11 @@ def _awaiting_continuation(store: RunStore, epic_ref: str, item_id: str) -> bool
 def _preserved_work_refusal(
     store: RunStore, epic_ref: str, item_id: str, item_hint: str
 ) -> str | None:
-    """Why retry must not run past the item's preserved work (#2960).
-
-    An ambiguous history names its original runs and no command: continue and
-    abandon both refuse it. An incomplete, unabandoned terminal row keeps its
-    preserved checkout; a retry would only record a marker, and the next tick
-    finds that checkout as pre-existing work, shared by every run that owned
-    it, and holds the node again without resuming the bytes. The commands are
-    filled by :func:`fill_command`, so a printed one runs as printed or is
-    left out.
-    """
+    """Why retry must not run past the item's preserved work."""
     history = continuation_histories(store, epic_ref).get(item_id)
     if history is None:
         return None
     if history.owned:
-        # Continue refuses while another caller owns one: no command (#2960).
         return (
             f"node {item_hint} has a continuation in progress; retry and "
             "continue wait until its owner finishes"
@@ -417,7 +352,6 @@ def _preserved_work_refusal(
             "fail-closed until the continuation history is unambiguous"
         )
     if not history.terminal or any(row.state != "terminal" for row in history.rows):
-        # Nothing terminal to resume, or a live row the awaiting refusal names.
         return None
     message = f"node {item_hint} keeps preserved work that retry would not resume"
     continue_command = fill_command(EPIC_CONTINUE_COMMAND, epic=epic_ref, item=item_id)
@@ -431,13 +365,7 @@ def _preserved_work_refusal(
 
 
 class EpicRetryHeld(ValueError):
-    """The node carries a hold the driver honors, so retry refused.
-
-    Retry re-admits a FAILED node; a hold is the record that an operator must
-    look at the node before it is re-admitted at all. Clearing one here would
-    give every retry (CLI, TUI holds pane, web) the authority `kew epic unhold`
-    exists to ceremonialize, so retry refuses instead and names the reason.
-    """
+    """The node carries a hold the driver honors, so retry refused."""
 
 
 def _wedging_epic_hold(store: RunStore, epic_ref: str, item_id: str) -> EpicHold | None:
@@ -456,25 +384,10 @@ def _outlives_retry(store: RunStore, hold: EpicHold) -> bool:
     """Whether this hold still stands after a retry re-admits the node.
 
     Every reason the driver's overlay routes to HELD *by reason* does
-    (:func:`kew.epic_holds.holds_node_out_of_frontier`) — retry restores
-    admission state, and admission state is not what those gate.
+    (:func:`kew.epic_holds.holds_node_out_of_frontier`).
 
     The driver's own dispatch refusals (``credential_issuer_refused:`` /
-    ``preexisting_worktree_refused:``) are conditional, because what they cost
-    a retry depends on where the node is. While the node still awaits dispatch
-    they cost nothing: the overlay matches neither, the node keeps reading
-    FAILED and dispatchable, and the dispatch that follows disproves the
-    refusal and drops the row itself
-    (``tick._clear_stale_dispatch_refusal_hold``), so retry is the node's
-    documented recovery and refusing it would strand it behind a
-    `kew epic unhold` it never needed. Once the node is PAST dispatch with the
-    row still standing that recovery is gone (#2217): nothing will dispatch it
-    again, so no dispatch will disprove the refusal, and a retry would emit its
-    audit event and write its marker while the hold stayed — the #2154 "retry
-    reported a recovery that did not happen" drift — with the marker resetting
-    the review cycle out from under the open PR. So retry refuses there and
-    names the `kew epic unhold` that does move the node (and, once the row is
-    gone, retry is available again for the fresh cycle).
+    ``preexisting_worktree_refused:``) are conditional.
     """
     if holds_node_out_of_frontier(hold.reason):
         return True
@@ -482,24 +395,10 @@ def _outlives_retry(store: RunStore, hold: EpicHold) -> bool:
 
 
 def _past_dispatch_since(store: RunStore, hold: EpicHold) -> bool:
-    """Did this node reach the review lifecycle AFTER *hold* was written (#2217)?
+    """Did this node reach the review lifecycle AFTER *hold* was written?
 
     A reviewer round in the node's current cycle recorded at or after
-    ``held_at`` is the evidence, and the only evidence this boundary may read:
-    a round exists only for a PR a dispatch opened, so the node went past
-    dispatch with the row still on it — the shape the driver's overlay holds
-    through precedence 8a (``overlay._remediation_wedged``) once the review
-    returns findings.
-
-    Rounds recorded BEFORE the hold say the opposite, and the distinction is
-    the whole point: a node whose PR was abandoned reads ``todo``, no hold is
-    honored for it, and the frontier refusal that wrote this row happened while
-    it was dispatchable. Refusing retry there would both strand the node behind
-    an unhold it never needed AND leave its rounds standing — `kew epic unhold`
-    is not a writer of the ``epic_retries`` marker, so only a retry restarts
-    the cycle those abandoned rounds are still counted against
-    (``review.max_rounds``). ``held_at`` is the hold's START and survives
-    re-holds of the same row, so the comparison stays honest across them.
+    ``held_at`` is the evidence.
     """
     latest = store.latest_review_round(hold.item_id)
     return latest is not None and latest.recorded_at >= hold.held_at
@@ -509,7 +408,7 @@ def _refuse_unretryable(store: RunStore, epic_ref: str, item_id: str) -> None:
     """Raise when this node's state makes a re-admission a lie.
 
     Every refusal runs before the audit emit and every effector, so a refused
-    retry records nothing at all: no marker, no label edit, no event.
+    retry records nothing at all.
     """
     epic_hint = _safe_continuation_token(epic_ref)
     item_hint = _safe_continuation_token(item_id)
@@ -561,51 +460,29 @@ def epic_retry(
 ) -> None:
     """Re-admit a FAILED epic node — audit event first, then the effectors.
 
-    Keyed on the durable ``item_id`` so a non-numeric tracker (Linear) node
-    retries too, not just GitHub-numbered nodes. Emits ``epic_node_retry``
-    (actor, node id, epic_ref) then runs the effectors:
-
-    * GitHub node (``item_id`` matches :data:`~kew.ids.GITHUB_ID_RE`): clear the
-      ``agent-failed`` label, release the stale reservation, and record the
-      retry marker on the int issue number (its stringified id) — the exact
-      prior ``kew epic retry`` semantics.
-    * Non-numeric node: no GitHub label exists, so release the item-keyed
-      reservation and record the item-keyed retry marker the driver overlay
-      reads (mirrors the CLI's Linear branch).
+    Emits ``epic_node_retry`` (actor, node id, epic_ref) then runs the
+    effectors.
 
     A node held for a reason the driver's overlay honors is refused with
-    :class:`EpicRetryHeld` before the emit (#2154): retry restores admission
-    state, and admission state is not what a hold gates — the node stayed HELD
-    while retry reported success, so the operator learned nothing and ran
-    `kew epic unhold` anyway. A hold the overlay ignores leaves the node FAILED
-    and dispatchable, and retry still runs for it — until a reviewer round
-    recorded after that row says the node went past dispatch carrying it, which
-    is when nothing will dispatch it again (see :func:`_outlives_retry`).
+    :class:`EpicRetryHeld` before the emit.
 
     The event and the retry marker commit in one transaction that re-runs
-    every refusal first (#2960), so a state change racing the first read
-    cannot slip a retry past preserved work.
+    every refusal first.
 
-    Repo is read from ``config.project.repo`` (the CLI resolves it first). If an
-    effector raises after the emit, the event stands and the error propagates
-    (see the module docstring's partial-failure contract).
+    Repo is read from ``config.project.repo``. If an effector raises after the
+    emit, the event stands and the error propagates.
 
-    The driver re-admits a node by this same path (#3191): *actor* names it
+    The driver re-admits a node by this same path: *actor* names it
     instead of the acting human, *detail* rides in the event's payload (why,
     and at which head), and *precheck* is one more refusal the write re-runs.
     """
     _refuse_retry(store, epic_ref, item_id, precheck)
     is_github = GITHUB_ID_RE.fullmatch(item_id) is not None
-    # The refusals run again inside the write: a continuation that turned
-    # terminal after the read above must still stop the event and the marker,
-    # which commit together or not at all (#2960).
     store.mark_epic_retry_item_attested(
         epic_ref,
         item_id,
         audit=audit_fields(
             actor=actor or resolve_actor(),
-            # 0-sentinel issue_num for a non-numeric tracker; the durable id
-            # rides in the payload's ``node`` field regardless of currency.
             issue_num=int(item_id) if is_github else 0,
             repo=config.project.repo or None,
             payload=_retry_payload(epic_ref, item_id, source, detail),
@@ -628,8 +505,6 @@ def epic_retry(
         if observed_run is not None and observed_run.status != "pending":
             store.release_epic_node_item(item_id, run_id=reservation.run_id)
     if is_github:
-        # One GitHub edit restores the configured admission predicate and
-        # clears every mutually-exclusive failure label together.
         mark_ready_from_failed(int(item_id), config)
 
 
@@ -726,8 +601,7 @@ def select_awaiting_continuation(
     """Select the one unambiguous awaiting continuation for an epic item.
 
     The selector deliberately formats its error with an ``{item_id}``
-    placeholder. CLI and service callers can then choose their own item label
-    without duplicating the fail-closed state ladder.
+    placeholder.
     """
     records = _selectable_continuation_records(store, epic_ref, item_id)
     for record in records:
@@ -858,8 +732,7 @@ def claim_continuation(
     The continuation run id is always generated here: an id supplied from
     outside could name an existing run, owner, or claim, and the ancestry
     reader treats a run id as one claim. *cap* is the fleet worker cap the
-    claim is admitted under (the configured one by default); the epic driver's
-    automatic continuation (#2964) passes its own tick's cap and actor.
+    claim is admitted under (the configured one by default).
     """
     run_id = str(uuid.uuid4())
     refusal = _claim_identity_refusal(store, record, run_id)
@@ -921,9 +794,6 @@ def claim_continuation(
             run_id,
             reason="claimed_owner_unreadable",
         )
-        # This should be impossible because the claim operation and its read
-        # use the same database identity. Refuse to execute if the invariant
-        # cannot be observed rather than running without durable ownership.
         raise EpicResumeDenied(
             f"cannot resume {record.item_id}: claimed continuation ownership "
             "is unreadable"
@@ -942,10 +812,7 @@ def epic_resume(
     """Atomically claim one preserved epic worktree for a continuation.
 
     Worktree and owner validation belongs to the CLI, where the configured
-    filesystem and process probes are available. This service boundary owns
-    the durable part of the operator verb: it selects exactly one awaiting
-    record and folds its state transition together with the fleet reservation
-    through RunStore.claim_continuation_under_cap. A caller that loses the
+    filesystem and process probes are available. A caller that loses the
     generation race or the fleet cap receives an error without a write.
     """
     _continuation_operator(config)
@@ -987,7 +854,6 @@ def epic_abandon(
 
     The existing terminalization transaction appends the operator event,
     releases the exact reservation, and writes the driver's retry marker.
-    No ancestry parsing or checkout-content validation is required.
     *checkout_guard* (``kew.worktree.checkout_claim_guard`` from the
     CLI) is required in every publication mode. Owner death is checked under
     this guard before terminalization; a busy checkout or unproven owner refuses.
@@ -1002,10 +868,6 @@ def epic_abandon(
         raise EpicAbandonDenied(
             "not awaiting continuation: " + str(exc).format(item_id=item_id)
         ) from None
-    # The checkout claim is injected by the caller (the CLI passes
-    # kew.worktree.checkout_claim_guard): the service layer must not import
-    # kew.worktree, which reaches kew.graph through dispatch_core and breaks
-    # the import contracts (CI on #1952).
     worktree = Path(record.worktree_identity)
     if checkout_guard is None:
         raise EpicAbandonDenied("cannot abandon: checkout guard is required")
@@ -1051,18 +913,12 @@ def set_epic_archived(
     config: DispatchConfig,
     source: str = "cli",
 ) -> ArchiveState:
-    """Retire an epic from the active views, or return it to them (#2206).
+    """Retire an epic from the active views, or return it to them.
 
-    The attested event IS the state — see :mod:`kew.epic_archive` — so unlike
-    every other verb in this module there is no effector after the emit, and
-    the write is ``strict``: a dropped event would mean a retirement the
-    operator was told happened and that no reader can see.
+    The attested event IS the state, and the write is ``strict``.
 
-    Refuses an epic the local ledger has never driven (``LookupError``): a
-    typo'd ref would otherwise record a retirement that retires nothing.
-    Refuses a no-op (:class:`EpicArchiveDenied`), because a second archive is
-    not a second decision — attesting it would put a change on the chain that
-    changed nothing.
+    Refuses an epic the local ledger has never driven (``LookupError``).
+    Refuses a no-op (:class:`EpicArchiveDenied`).
     """
     if epic_ref not in set(store.list_epic_refs()):
         raise LookupError(f"unknown epic {epic_ref!r}: no tick for it in this ledger")
@@ -1081,9 +937,7 @@ def set_epic_archived(
         strict=True,
     )
     # Read the decision back out of the chain rather than returning what we
-    # meant to write. `strict` proves a row landed; this proves the row landed
-    # as the state every OTHER reader derives — so the caller cannot report a
-    # retirement that the Epics list and the needs-you count disagree with.
+    # meant to write.
     recorded = archive_states(store).get(epic_ref)
     if recorded is None or recorded.archived != archived:
         raise RuntimeError(
@@ -1096,10 +950,7 @@ def set_epic_archived(
 def surfaced_candidates(config: DispatchConfig) -> set[int]:
     """Open issue numbers of the pinned repo — the queue candidate set.
 
-    Repo is pinned server-side to ``config.project.repo``; there is no
-    client-supplied repo to honor. Fail-closed: a gh error (or unset repo)
-    yields the empty set, so ``queue_issue`` rejects rather than queuing an
-    issue against an unverifiable repo.
+    Fail-closed: a gh error (or unset repo) yields the empty set.
     """
     repo = config.project.repo
     if not repo:
@@ -1153,8 +1004,7 @@ def queue_issue(
 
     The issue is validated against :func:`surfaced_candidates` (open issues of
     the pinned repo) *before* any event is emitted: an unknown issue is rejected
-    with ``ValueError`` and produces no audit event and no label change. A valid
-    issue emits ``issue_queued`` and then gains the ready label.
+    with ``ValueError`` and produces no audit event and no label change.
     """
     if issue not in surfaced_candidates(config):
         raise ValueError(
@@ -1180,7 +1030,7 @@ def ack_orphan_pr(
 ) -> bool:
     """Acknowledge an orphan PR — audit event first, then set ``acked_at``.
 
-    Never closes the PR (acknowledging is a ledger-only act; the human decides).
+    Never closes the PR.
     Idempotent: re-acking preserves the first ``acked_at`` at the store, and the
     intent event is emitted on each call. Returns whether a tracked orphan row
     exists for ``pr_number``.
@@ -1195,21 +1045,16 @@ def ack_orphan_pr(
     return store.ack_orphan_pr(pr_number)
 
 
-# --------------------------------------------------------------------------- #
-# Serve-facing wrappers (Group 4, #684): approver gate + explicit-confirm for
-# the spend-authorizing verbs, plus the feedback contract — each returns the
-# target's new authoritative state, and queue/resume the driver-staleness flag.
-# The serve route stays a thin shim (kew.serve may not import audit/approval).
-# --------------------------------------------------------------------------- #
+# Serve-facing wrappers: approver gate + explicit-confirm for the
+# spend-authorizing verbs.
 
 
 def _approver_gate(store: RunStore, config: DispatchConfig) -> None:
     """Gate a spend-authorizing verb on ``[approval].approvers`` + bind policy.
 
-    Mirrors ``kew.service.config._gate_and_bind``: a non-listed actor is
-    rejected with :class:`VerbDenied`; a permitted actor binds the governance
-    policy for this process so the verb's own audit event carries the
-    ``policy_hash`` (attest under a bound policy, then act).
+    A non-listed actor is rejected with :class:`VerbDenied`; a permitted actor
+    binds the governance policy for this process so the verb's own audit event
+    carries the ``policy_hash``.
     """
     actor = resolve_actor()
     if not _authorized(config, actor.id):
@@ -1219,12 +1064,7 @@ def _approver_gate(store: RunStore, config: DispatchConfig) -> None:
 
 
 def _no_live_driver(store: RunStore, *, now: datetime | None = None) -> bool:
-    """Whether NO epic driver is currently live ("no live driver").
-
-    A driver is live when its heartbeat is present and not past the driver-gone
-    threshold. With no known epic drivers at all, there is no live driver, so
-    the flag is True. ``now`` is injectable for deterministic tests.
-    """
+    """Whether NO epic driver is currently live ("no live driver")."""
     for epic_ref in store.list_epic_refs():
         liveness = driver_liveness(store, epic_ref, now=now)
         if liveness.present and not liveness.driver_gone:
@@ -1248,8 +1088,6 @@ def resume_via_serve(
     if confirm is not True:
         raise ConfirmRequired("resume requires explicit confirm: true")
     _approver_gate(store, config)
-    # Through the module's own service wrapper (keyword-only config) — the
-    # single service-boundary entry point for fleet resume (#685/#684 merge).
     resumed = resume_fleet(store, config=config)
     return {"resumed": resumed, "driver_stale": _no_live_driver(store, now=now)}
 
@@ -1289,12 +1127,11 @@ def epic_retry_gated(
     config: DispatchConfig,
     source: str = "cli",
 ) -> str:
-    """Retry an epic node behind the approver gate — every surface's entry (#2552).
+    """Retry an epic node behind the approver gate — every surface's entry.
 
-    Re-admitting a node authorizes new agent spend, so the console, `kew epic
-    retry` and the TUI all reach :func:`epic_retry` only through here: a
-    non-approver gets :class:`VerbDenied` before any marker, event, reservation
-    release or label edit, and an approver's ``epic_node_retry`` event carries
+    Re-admitting a node authorizes new agent spend: a non-approver gets
+    :class:`VerbDenied` before any marker, event, reservation release or label
+    edit, and an approver's ``epic_node_retry`` event carries
     the bound policy's hash. Each surface keeps its own confirm step. Returns
     the canonical ``item_id`` the retry ran on.
     """
@@ -1314,11 +1151,11 @@ def epic_send_back_gated(
     read_pr: Callable[[], PullRequestHead],
     source: str = "cli",
 ) -> SendBack:
-    """Send a READY epic node back for remediation behind the approver gate (#3070).
+    """Send a READY epic node back for remediation behind the approver gate.
 
     The send-back authorizes a remediation run, so a non-approver gets
-    :class:`VerbDenied` before anything is recorded, exactly as for a retry,
-    and before *read_pr* reads the forge.
+    :class:`VerbDenied` before anything is recorded, and before *read_pr* reads
+    the forge.
     """
     _approver_gate(store, config)
     item_id = validate_item_id(item_id, provider_from_config(config))
@@ -1344,9 +1181,9 @@ def retry_via_serve(
 ) -> dict[str, Any]:
     """Retry an epic node from the serve surface — gated + explicit-confirm.
 
-    Re-admitting a node authorizes new agent spend just as queueing does, so it
-    carries the same gate: :class:`ConfirmRequired` without ``confirm: true``
-    and :class:`VerbDenied` for a non-approver, both before any effect.
+    Re-admitting a node authorizes new agent spend: :class:`ConfirmRequired`
+    without ``confirm: true`` and :class:`VerbDenied` for a non-approver, both
+    before any effect.
 
     Accepts both id currencies: the ``item_id`` is validated against the
     configured tracker's canonical form (:class:`~kew.ids.InvalidItemIdError`
@@ -1402,11 +1239,10 @@ def resume_fleet(
     *,
     config: DispatchConfig,
 ) -> bool:
-    """Clear the fleet-stop latch through the service boundary (#685).
+    """Clear the fleet-stop latch through the service boundary.
 
-    Thin wrapper over :func:`kew.fleet.resume_fleet` so serve/TUI surfaces
-    reach fleet resume without importing ``kew.fleet`` (or ``kew.run_store``)
-    directly. Returns ``False`` when the latch was not set. The underlying
+    Thin wrapper over :func:`kew.fleet.resume_fleet`.
+    Returns ``False`` when the latch was not set. The underlying
     call clears the latch and emits ``fleet_resume`` with the resolved actor.
     """
     from kew.fleet import resume_fleet as _resume_fleet
@@ -1440,16 +1276,9 @@ __all__ = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# I14: the operator-facing end of the publication-capacity transaction.
-#
+# The operator-facing end of the publication-capacity transaction.
 # Both verbs follow this module's contract — attest, then act — and both keep
-# the network call strictly outside the SQLite write transaction. The
-# reservation verb reconciles the delivery repository first, persists what it
-# saw, and only then asks the store to reserve against the generation it just
-# wrote. A reservation therefore always rides on this caller's own look at the
-# forge, never on one somebody else took an hour ago.
-# ---------------------------------------------------------------------------
+# the network call strictly outside the SQLite write transaction.
 
 
 def _publication_review_or_raise(store: RunStore, job_id: str) -> Any:
@@ -1467,13 +1296,7 @@ def confirm_publication_risk(
     now: datetime,
     source: str = "cli",
 ) -> Any:
-    """Release one risk hold, for the exact SHA the job is still publishing.
-
-    The confirmation is built from the persisted row rather than from anything
-    the caller supplies, so it cannot be given for a tree the job no longer
-    names: remediation opens a successor job with a different tree, and the
-    store's own binding check refuses yesterday's approval against it.
-    """
+    """Release one risk hold, for the exact SHA the job is still publishing."""
     _approver_gate(store, config)
     actor = resolve_actor()
     review = _publication_review_or_raise(store, job_id)
@@ -1542,8 +1365,7 @@ def reserve_publication_capacity(
 
     The reconciliation is the network call and happens first, outside every
     transaction. The reservation that follows makes none, and is refused
-    outright when the observation it would count from is unavailable or stale —
-    an unread forge is never counted as an empty one.
+    outright when the observation it would count from is unavailable or stale.
     """
     actor = resolve_actor()
     review = _publication_review_or_raise(store, job_id)
@@ -1611,26 +1433,7 @@ def release_publication_capacity(
     )
 
 
-# --------------------------------------------------------------------------- #
-# I11: the three no-change verbs — confirm, reject, retry.
-#
-# Every one of them is a decision about an ABSENCE. There is no diff to read
-# afterwards, so the only durable account of why an item closed is what these
-# verbs write: who decided, under which authority rule, against which evidence,
-# and at what time. That is why all three funnel through here rather than
-# living in a CLI branch and a route handler that each learned the rules
-# separately, and why the audit event is emitted before the effect as
-# everywhere else in this module.
-#
-# The authority split is deliberately stricter than the spend gate's:
-#
-# * a NONEMPTY ``[human_review].approvers`` allowlist requires membership, and
-#   a repository admin who is not named is refused;
-# * an EMPTY allowlist requires FRESH delivery-repository write/maintain/admin
-#   evidence, read at the moment of the decision.
-#
-# Authorship of the item is not a third rule and never waives either.
-# --------------------------------------------------------------------------- #
+# The three no-change verbs — confirm, reject, retry.
 
 
 class OutcomeStale(ValueError):
@@ -1649,17 +1452,7 @@ def _no_change_or_raise(store: RunStore, judgment_id: str) -> Any:
 
 
 #: What each verb may be asked of, by the state of the judgment it names. The
-#: audit event is emitted BEFORE the effect everywhere in this module, so a
-#: verb that only discovers its refusal in the effector has already chained an
-#: event attesting a decision that never happened — a repeated ``confirm``
-#: wrote a second ``no_change_confirmed`` and then failed, and a ``retry-sync``
-#: on an undecided judgment attested a retry of a synchronization that did not
-#: exist yet and reported success (#2463). The admitted states are the ones the
-#: effector itself accepts: ``confirm`` moves a judgment that is waiting on a
-#: person and nothing else, ``reject`` is reachable from every live state, and
-#: a synchronization can only be re-run once a decision has been recorded —
-#: sync jobs are enqueued by the confirmation, so before it there is nothing
-#: for a retry to carry.
+#: admitted states are the ones the effector itself accepts.
 _CONFIRMABLE = frozenset({PENDING_CONFIRMATION})
 _REJECTABLE = frozenset(LIFECYCLE) - TERMINAL_STATES
 _RESYNCABLE = frozenset({AUTHORIZED, SYNC_PENDING, EFFECT_PENDING, COMPLETED})
@@ -1679,12 +1472,7 @@ def _admits(judgment: Any, *, states: frozenset[str], nothing: str) -> None:
 
 
 def _no_change_approvers(config: DispatchConfig) -> tuple[str, ...]:
-    """The allowlist in force, with ``[approval].approvers`` as the fallback.
-
-    The same resolution ``policy_from_config`` performs, read directly so a
-    project whose ``[project].repo`` is unset still gets an authority answer
-    (a refusal) rather than a policy-validation error.
-    """
+    """The allowlist in force, with ``[approval].approvers`` as the fallback."""
     return tuple(config.human_review.approvers) or tuple(config.approval.approvers)
 
 
@@ -1694,10 +1482,7 @@ class _NoChangeAuthority:
 
     ``actor`` is the name the rule in force actually decided about — the forge
     login under the repository-permission rule, the operator identity under a
-    named allowlist — so what lands on the judgment and in the tracker comment
-    is a name a reader can look up. ``facts`` records the other one too: a
-    refusal or a grant that named only half the identity left nobody able to
-    tell "the wrong person asked" from "we asked about the wrong name" (#2463).
+    named allowlist. ``facts`` records the other one too.
     """
 
     actor: str
@@ -1709,11 +1494,8 @@ def _forge_authority(
 ) -> tuple[str, RepositoryAuthority]:
     """The forge login to judge, and what the delivery repository says about it.
 
-    The OS username is not a forge identity. Permission is granted to a LOGIN,
-    so the permission rule asks about the login ``gh`` is authenticated as —
-    the same account the host publishes with. A login that cannot be read is
-    refused exactly as an unread permission is: not knowing which account is
-    asking is not evidence that it may close an item.
+    The OS username is not a forge identity. A login that cannot be read is
+    refused exactly as an unread permission is.
     """
     identity = observe_forge_identity()
     if not identity.available:
@@ -1736,11 +1518,7 @@ def _authorize_no_change(
 ) -> _NoChangeAuthority:
     """Resolve this actor's authority over this outcome, or refuse it.
 
-    The repository read happens ONLY when the allowlist is empty: with a named
-    allowlist there is nothing a permission could add, and asking anyway would
-    leak the impression that it might. That is also why the forge login is
-    resolved only on the permission path — an allowlist names operators, and
-    membership is not a question for the forge.
+    The repository read happens ONLY when the allowlist is empty.
     """
     operator = resolve_actor().id
     approvers = _no_change_approvers(config)
@@ -1750,9 +1528,7 @@ def _authorize_no_change(
         else _forge_authority(config, operator=operator, now=now)
     )
     # ``item_author`` is deliberately not passed: authorship is not an input to
-    # authority here, so an actor who filed the item is authorized by the rule
-    # in force or refused by it, exactly like anyone else. The domain function
-    # accepts an author only so that stance can be asserted directly.
+    # authority here.
     grant = resolve_no_change_authority(
         actor=actor,
         approvers=approvers,
@@ -1804,12 +1580,7 @@ def confirm_no_change(
     """A person authorizes one no-change outcome, and kew synchronizes it.
 
     Order: authorize, admit the state, revalidate the base the judgment rests
-    on, attest the intent, then act. The revalidation is what stops a
-    confirmation given against a tree the repository has since moved past — a
-    no-change is a claim about a commit, and the claim expires when the commit
-    does. The admission precedes the attestation so a second confirmation of
-    an outcome already authorized refuses without chaining an event for a
-    decision nobody made.
+    on, attest the intent, then act.
     """
     stamp = now or datetime.now(UTC)
     judgment = _no_change_or_raise(store, judgment_id)
@@ -1858,13 +1629,9 @@ def reject_no_change(
     """Refuse one no-change outcome. Closes nothing, unblocks nothing.
 
     The item is left open and unsatisfied on purpose: a refused no-change is
-    not a failed run and must not arm a blind redispatch — somebody decided
-    the absence was not the answer, and what to do instead is their next
-    decision, not this verb's.
+    not a failed run and must not arm a blind redispatch.
 
-    The base is revalidated and RECORDED here, never enforced: a base that has
-    moved is one of the strongest reasons to refuse a no-change, so refusing
-    to accept the refusal would strand exactly the item that needs it.
+    The base is revalidated and RECORDED here, never enforced.
     """
     stamp = now or datetime.now(UTC)
     if not reason.strip():
@@ -1928,12 +1695,7 @@ def _audit_rejudge(
     *,
     payload: dict[str, Any],
 ) -> None:
-    """Chain the ``no_change_rejudged`` row, or say loudly that it is missing.
-
-    Strict: for an ``--accept-changes`` override this row is the only record
-    of who overrode the re-check and why, so a write that did not land is a
-    failure of the command, never a warning beside a success.
-    """
+    """Chain the ``no_change_rejudged`` row, or say loudly that it is missing."""
     try:
         emit(
             store,
@@ -1982,16 +1744,14 @@ def rejudge_no_change(
 ) -> dict[str, Any]:
     """Re-check one no-change against the current base, and record that base.
 
-    The way forward from a stale confirmation (#2828). No agent is dispatched
-    and no run is written. The re-check is real: when main does not descend
-    from the judged base, the comparison cannot run, or the commits since
-    touched a judged path (or, for a judgment that records none, any file),
-    the base is NOT moved — :class:`RejudgeRefused` names what changed — unless
-    a person passes *accept_changes* with a *reason*, which the
+    No agent is dispatched and no run is written. The re-check is real: when
+    main does not descend from the judged base, the comparison cannot run, or
+    the commits since touched a judged path (or, for a judgment that records
+    none, any file), the base is NOT moved — :class:`RejudgeRefused` names what
+    changed — unless a person passes *accept_changes* with a *reason*, which the
     ``no_change_rejudged`` event records with the actor. The event is chained
     only once the compare-and-set on the base has landed, so a lost race
-    attests nothing. The judgment stays pending; confirming it is the next,
-    separate decision.
+    attests nothing. The judgment stays pending.
     """
     stamp = now or datetime.now(UTC)
     _require_acceptance_reason(accept_changes, reason)
@@ -2054,14 +1814,7 @@ def retry_no_change_sync(
 ) -> dict[str, Any]:
     """Re-run a synchronization that held. Discovers its own prior write first.
 
-    The retry is the recovery path for every hold — a tracker outage, an
-    unconfirmed write, a base that had moved and has since been re-judged —
-    and it is safe to press repeatedly because the reconciler looks for this
-    judgment's own marker before writing anything.
-
-    A judgment nobody has decided yet is refused rather than retried: its
-    synchronization does not exist, so a pass over it would attest a retry and
-    report success for work it never carried.
+    A judgment nobody has decided yet is refused rather than retried.
     """
     stamp = now or datetime.now(UTC)
     judgment = _no_change_or_raise(store, judgment_id)
@@ -2090,40 +1843,9 @@ def retry_no_change_sync(
     return {**_no_change_state(store, judgment_id), "sync": _sync_payload(results)}
 
 
-# --------------------------------------------------------------------------- #
-# I20 — the guarded work action.
-#
-# Every mutating verb above answers "do this specific thing to this specific
-# row". This one answers the question a surface actually has: "the projection
-# says X is the safest thing to do about this work — do it." That difference is
-# the whole point, because it removes the step where a CLI, a web client or a
-# TUI each decided for itself what X was.
-#
-# Five properties are non-negotiable, and each one is a bug this repository has
-# already shipped at least once:
-#
-# 1. **Canonical identity.** The caller names the work by its opaque item id.
-#    The id of the thing acted on — a run, a judgment, a publication job, an
-#    orphan pull request — is read back out of the projection's own facts, so a
-#    caller can never point the effect at something else.
-# 2. **Expected revision.** The caller says which ``view_revision`` it decided
-#    against. A different one now means the world moved under the decision, and
-#    the request is refused rather than applied to facts nobody looked at.
-# 3. **Audited intent before effect.** ``work_action_requested`` is chained
-#    before the reconciler runs (the module contract), and
-#    ``work_action_applied`` after it succeeds.
-# 4. **Idempotent effect.** The applied event IS the dedupe key: replaying the
-#    identical request returns the authoritative projection without running the
-#    effect twice. A request that failed mid-effect wrote no applied event, so
-#    it is still retryable — the two cases are deliberately not the same.
-# 5. **Authoritative post-write truth.** The returned view is recomposed AFTER
-#    the effect, so the caller's next decision is made against the world its
-#    own write produced.
-#
+# The guarded work action.
 # There is no action resolver here. ``kew.service.work.offered_actions`` is the
-# only thing that decides what may be requested, and this function's entire
-# authority check on the *action* is "is it in that list".
-# --------------------------------------------------------------------------- #
+# only thing that decides what may be requested.
 
 WORK_ACTION_REQUESTED = "work_action_requested"
 WORK_ACTION_APPLIED = "work_action_applied"
@@ -2218,8 +1940,7 @@ def _effect_resume_fleet(ctx: _WorkEffect) -> str:
     return "fleet resumed" if resumed else "the fleet-stop latch was not set"
 
 
-#: Action name -> the domain reconciler that owns it. Every entry delegates;
-#: none of them re-derives whether the action was a good idea.
+#: Action name -> the domain reconciler that owns it.
 _WORK_EFFECTS: dict[str, Callable[[_WorkEffect], str]] = {
     "finalize_publication": _effect_finalize_publication,
     "confirm_no_change": _effect_confirm_no_change,
@@ -2277,9 +1998,7 @@ def _applied_request(
 ) -> dict[str, Any] | None:
     """The already-recorded application of THIS exact request, if there is one.
 
-    The dedupe key is (item, action, expected revision): the same decision,
-    made against the same facts. A different revision is a different decision
-    and is never silently absorbed into this one.
+    The dedupe key is (item, action, expected revision).
     """
     for event in store.list_audit_events(
         event=WORK_ACTION_APPLIED, item_id=item_id, limit=None
@@ -2349,9 +2068,8 @@ def _apply_work_action(
 ) -> str:
     """Attest the intent, run the owning reconciler, then record the effect.
 
-    The two events are deliberately not one. A request that dies inside the
-    reconciler leaves the intent standing and no applied record, which is what
-    keeps it retryable rather than mistaken for a completed one.
+    A request that dies inside the reconciler leaves the intent standing and no
+    applied record.
     """
     attested = {
         "view": view,
@@ -2401,9 +2119,6 @@ def perform_work_action(
         "tracker_item": tracker_item,
         "delivery_repo": delivery_repo,
         # The same in-flight bound the console's projection was composed under.
-        # ``view_revision`` digests the composed view, so composing this one
-        # against a different age would make every action on an item with a
-        # pending row read as stale.
         "pending_max_age_s": pending_run_max_age_s(config),
     }
     before = _compose_work_view(store, item_id, reads, stamp)

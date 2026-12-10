@@ -191,7 +191,7 @@ class TestOpenShellBackendMapsTheGatewayOntoTheFourStates:
             assert OpenShellBackend().state(self._NAME) == "unknown"
 
     def test_a_sandbox_with_another_gateway_id_states_nothing(self):
-        """The name answers, but with an id this run never recorded (#2625).
+        """The name answers, but with an id this run never recorded.
 
         Two projects' runs once shared a name on one gateway; a state read
         through the name alone let one's recovery download and delete the

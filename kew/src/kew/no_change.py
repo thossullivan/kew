@@ -1,45 +1,17 @@
-"""I10A vocabulary: what a zero-diff exit means, and what it owes (Tasks 43-44).
+"""What a zero-diff exit means, and what it owes.
 
-A run that changed nothing is the one outcome kew cannot read off its own
-artifacts. "The agent looked and there was genuinely nothing to do" and "the
-agent never got as far as writing a file" produce the same empty diff, and the
-legacy path treated the second as the first: it closed the item, commented on
-it, and moved dependents forward on the strength of an absence.
-
-So this module names one projection and nothing else:
+This module names one projection and nothing else:
 
 ``candidate`` → ``attested`` → ``pending_confirmation`` → ``authorized``
 → ``sync_pending`` → ``effect_pending`` → ``completed``
 
-with ``rejected`` reachable from every live state, because refusing a
-no-change is a decision somebody is allowed to make at any point. Movement is
+with ``rejected`` reachable from every live state. Movement is
 monotonic: a judgment advances to a state of strictly higher rank, or to
 ``rejected``, or nowhere.
 
-Three ideas carry the weight:
-
-* **Attestation is the absence of named gaps.** :class:`NoChangeEvidence`
-  answers *why not* rather than *yes/no* — a stale base, a work package that
-  is not empty or does not cover the workspace, a check that did not run or
-  did not pass, a change that was filtered, refused or reverted. Suppressed
-  work is the sharpest case: an attempted change that kew removed is evidence
-  that there WAS something to do, so it can never read as "nothing to do".
-* **Policy authorizes; evidence never does.** The default is ``confirm`` — a
-  person decides. ``never_accept`` is never satisfied by anything, not even a
-  person. ``close_if_host_verified`` may authorize alone, and only against a
-  trusted, versioned, per-item :class:`AlreadySatisfiedContract`.
-* **Effect is generation-bound and one dependent at a time.** Sync jobs and
-  dependency effects carry the judgment generation they were created from, so
-  a replay under a newer generation cannot acknowledge an older intent, and
-  dependents are ordered so a crash after the first cannot repeat it or expose
-  the second early.
-
 **Nothing here writes anything, anywhere.** Every function is pure over
-values; :mod:`kew.run_store_no_change` owns the durable side, and I10B–I12 own
-the effects. A legacy ``success``-with-no-PR row reads as
-:data:`LEGACY_UNKNOWN` and is never backfilled: no legacy run recorded a
-trusted base, a sealed package or a named check, so a candidate written on its
-behalf would attest to evidence that never existed.
+values. A legacy ``success``-with-no-PR row reads as
+:data:`LEGACY_UNKNOWN` and is never backfilled.
 """
 
 from __future__ import annotations
@@ -96,9 +68,7 @@ DEFAULT_NO_CHANGE_POLICY = CONFIRM
 the safe default is that a person says so."""
 
 ALREADY_SATISFIED_CONTRACT_VERSION = 1
-"""The one contract version ``close_if_host_verified`` trusts. A row carrying
-any other version replays as untrusted rather than as a guess about what the
-producer meant."""
+"""The one contract version ``close_if_host_verified`` trusts."""
 
 CHECK_PASSED = "passed"
 
@@ -126,18 +96,11 @@ EFFECT_TERMINAL_STATES = frozenset({EFFECT_ACKED, EFFECT_ABANDONED})
 _EFFECT_RANK = {state: index for index, state in enumerate(EFFECT_LIFECYCLE)}
 
 LEGACY_UNKNOWN = "unknown"
-"""What a pre-I10A zero-change row is worth: nothing anyone may act on."""
 
 SYNC_IDEMPOTENCY_PREFIX = "kew-no-change:"
 
 
 #: The attempted-change vocabulary, restated rather than imported.
-#:
-#: :mod:`kew.evidence` sits ABOVE the store in the layered dispatch stack
-#: (it reaches the audit ledger, which reaches the config, which reaches the
-#: runners), and this module is composed into the store — so importing it here
-#: would invert the stack. The values are the ledger's, and
-#: ``test_no_change.py`` fails the moment the two lists disagree.
 ATTEMPTED_CHANGE_DISPOSITIONS = (
     "filtered",
     "reverted",
@@ -148,7 +111,7 @@ ATTEMPTED_CHANGE_DISPOSITIONS = (
 )
 
 #: The strict-evidence payload contract this module writes to, mirroring
-#: :mod:`kew.evidence` for the same reason and pinned by the same test.
+#: :mod:`kew.evidence`.
 EVIDENCE_SCHEMA_VERSION = 1
 RECEIPT_FACT_EVENT = "evidence.receipt_fact"
 EVIDENCE_PRODUCER_NAME = "kew.no_change"
@@ -161,13 +124,7 @@ EFFECT_STATE_FACT = "no_change_dependency_effect_state"
 
 
 def producer_version() -> str:
-    """kew's version, read from installed metadata rather than ``kew``.
-
-    ``kew/__init__`` pulls in the config, which pulls in the runner registry,
-    and the store sits below both — so the package's own ``__version__`` is
-    not importable from here without inverting the layered dispatch stack.
-    ``test_no_change.py`` asserts the two agree.
-    """
+    """kew's version, read from installed metadata rather than ``kew``."""
     try:
         return importlib.metadata.version("kew-cli")
     except importlib.metadata.PackageNotFoundError:  # pragma: no cover - unpackaged
@@ -186,9 +143,7 @@ def build_receipt_fact_payload(
     """The audit payload one no-change transition rests on.
 
     Byte-identical to what :func:`kew.evidence.record_evidence` would build for
-    a host-produced ``evidence.receipt_fact``, so the ledger holds one evidence
-    vocabulary rather than two. ``test_receipt_fact_payload_matches_kew_evidence``
-    is what keeps that true.
+    a host-produced ``evidence.receipt_fact``.
     """
     return {
         "evidence_schema": EVIDENCE_SCHEMA_VERSION,
@@ -259,9 +214,7 @@ class NamedCheck:
 class AttemptedChangeRecord:
     """One change that was attempted, and what became of it.
 
-    ``disposition`` is an :class:`kew.evidence.AttemptedChange` value, so a
-    change kew filtered and a change the agent reverted stay distinguishable
-    here exactly as they do in the ledger.
+    ``disposition`` is an :class:`kew.evidence.AttemptedChange` value.
     """
 
     subject: str
@@ -274,8 +227,7 @@ class NoChangeEvidence:
     """Everything the host knows about a zero-diff exit.
 
     Read through :meth:`gaps`: the answer to "may this be attested?" is the
-    list of reasons it may not, so a refusal can be shown to a person instead
-    of leaving them with a boolean.
+    list of reasons it may not.
     """
 
     trusted_base_sha: str
@@ -288,7 +240,7 @@ class NoChangeEvidence:
     attempted_changes: tuple[AttemptedChangeRecord, ...] = ()
     #: The repository paths the judgment is about (:func:`judged_paths_from`).
     #: A base that moved without touching any of them leaves the judgment
-    #: standing; none recorded means every move stales it, as it always did.
+    #: standing; none recorded means every move stales it.
     judged_paths: tuple[str, ...] = ()
 
     def gaps(self) -> tuple[str, ...]:
@@ -432,11 +384,7 @@ class NoChangeEvidence:
         )
 
 
-#: A run of characters a repository path can be spelled with in prose. ``:``
-#: ends it, so ``src/app.py:12-30`` yields ``src/app.py``; ``*`` and ``?`` stay
-#: in it, so a glob is seen as one and refused rather than split into words;
-#: ``+`` and ``@`` stay in it, so ``+page.svelte`` is never read as
-#: ``page.svelte``. Brackets, parentheses, quotes and commas end it.
+#: A run of characters a repository path can be spelled with in prose.
 _PATH_TOKEN = re.compile(r"[\w.*?~+@-][\w.*?~+@/-]*")
 #: A URL names a page, not a path in this repository; it is dropped first.
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S*")
@@ -458,10 +406,7 @@ def _base_name(path: str) -> str:
 def _path_shaped(name: str, base_names: frozenset[str]) -> bool:
     """Whether *name* reads as a path, a file, or a dotted code reference.
 
-    Deliberately broad: a name that only LOOKS like a path and resolves to no
-    file costs the narrowing, never correctness (:func:`judged_paths_from`),
-    while a real path read as prose would narrow the judgment to less than the
-    item is about. A word that is the base name of a tracked file
+    A word that is the base name of a tracked file
     (``Makefile``, ``Dockerfile``, ``LICENSE``) counts, extension or not.
     """
     if "/" in name or name in base_names:
@@ -490,15 +435,7 @@ def _resolve_named_path(
     files: Sequence[str],
     by_base_name: Mapping[str, Sequence[str]],
 ) -> str | None:
-    """The one tracked file *name* means, or None when it does not mean one.
-
-    A bare name (``waits.py``, ``README.md``) resolves when exactly one tracked
-    file anywhere has that base name, the root included, so a root file never
-    wins over its namesake in a subdirectory. A name with a directory resolves
-    to itself, or else when exactly one tracked file ends in it at a directory
-    boundary (``graph/driver/tick.py``). A glob, a directory, an untracked or
-    ignored file, and a name two tracked files share all resolve to nothing.
-    """
+    """The one tracked file *name* means, or None when it does not mean one."""
     if "*" in name or "?" in name or name.endswith("/"):
         return None
     if "/" not in name:
@@ -515,15 +452,10 @@ def judged_paths_from(
 ) -> tuple[str, ...]:
     """The tracked files the work item's *text* names, or none at all.
 
-    A no-change answers the question the item asked, and the item asks it about
-    the files it names. The narrowing is all-or-nothing and fails safe: paths
+    The narrowing is all-or-nothing and fails safe: paths
     are recorded only when EVERY path-shaped name in the item resolves to
     exactly one file in *tracked_files* (repository-root-relative, as ``git
-    ls-files`` lists them). A name that does not resolve, is ambiguous, names a
-    directory or a glob — or an item that names no path, or more than a scope
-    can mean — records none, and the judgment stays bound to its exact base.
-    A judgment narrowed to the one docs page an item happened to name would
-    otherwise stay confirmable after main rewrote the code it is about.
+    ls-files`` lists them).
     ``None`` (the checkout's files could not be listed) records none too.
     """
     if tracked_files is None:
@@ -588,11 +520,7 @@ class NoChangeIntent:
 class AlreadySatisfiedContract:
     """A trusted, versioned, per-item statement that the outcome already holds.
 
-    The ONLY thing ``close_if_host_verified`` may authorize against. Every
-    field is a way of refusing something: an unknown version, another item's
-    contract, a negative finding read as a positive one, and — the one that
-    matters most — a contract the runner produced. A runner that could write
-    its own already-satisfied contract could close any item by asserting it.
+    The ONLY thing ``close_if_host_verified`` may authorize against.
     """
 
     contract_version: int
@@ -627,10 +555,7 @@ class AuthorizationDecision:
     """What the policy alone resolves, and whether a person may go further.
 
     ``human_confirmable`` is not "was this authorized" — it is "is a human
-    confirmation admissible at all". It is False under ``never_accept``,
-    which is what makes that policy unsatisfiable rather than merely strict,
-    and False on gapped evidence, because a person confirming an absence the
-    host could not attest to is the exact failure this node exists to stop.
+    confirmation admissible at all".
     """
 
     state: str
@@ -707,14 +632,7 @@ def _validate_monotonic(
     what: str,
     stepwise: bool = False,
 ) -> None:
-    """Advance-only movement, optionally without skipping an intermediate state.
-
-    The judgment may skip ``pending_confirmation`` — a policy that authorizes
-    on its own never puts a person in the loop. The sync and effect lifecycles
-    may not skip anything: their intermediate state is the observation, and a
-    row that reached ``acked`` without one is an acknowledgement of a write
-    nobody watched land.
-    """
+    """Advance-only movement, optionally without skipping an intermediate state."""
     if current in terminal:
         raise NoChangeStateError(
             f"a {current} {what} is settled and cannot become {target}"
@@ -781,12 +699,7 @@ def outcome_sync_job_id(
 def sync_idempotency_key(
     judgment_id: str, generation: int, target_kind: str, target_ref: str
 ) -> str:
-    """The marker a remote write carries so a replay recognizes its own work.
-
-    Generation-bound on purpose: a judgment that was superseded and re-decided
-    must not be able to acknowledge itself with the previous generation's
-    remote write.
-    """
+    """The marker a remote write carries so a replay recognizes its own work."""
     return SYNC_IDEMPOTENCY_PREFIX + _key(
         judgment_id, generation, target_kind, target_ref
     )
@@ -799,10 +712,8 @@ def dependency_effect_id(judgment_id: str, generation: int, dependent_id: str) -
 
 @dataclass(frozen=True)
 class LegacyNoChangeView:
-    """A pre-I10A zero-change row, read as the nothing it proves.
-
-    ``persisted`` is always False and exists to say so out loud: decoding a
-    legacy row must never write a judgment on its behalf.
+    """``persisted`` is always False: decoding a legacy row must never write a
+    judgment on its behalf.
     """
 
     run_id: str
@@ -821,14 +732,7 @@ def decode_legacy_no_change(
     pr_url: str | None = None,
     item_id: str | None = None,
 ) -> LegacyNoChangeView | None:
-    """Read one legacy run row as ``unknown``, or as not a no-change at all.
-
-    A successful run that opened no pull request is the shape a legacy
-    zero-change exit left behind — and it is also the shape of a run that
-    published by some other route, or crashed after success. None of those
-    recorded a trusted base, a sealed package or a named check, so the honest
-    answer is ``unknown``: not a candidate, and nothing anyone may close on.
-    """
+    """Read one legacy run row as ``unknown``, or as not a no-change at all."""
     if status != "success" or pr_url:
         return None
     return LegacyNoChangeView(
@@ -929,22 +833,13 @@ class DependencyEffect:
         return self.state in EFFECT_TERMINAL_STATES
 
 
-# ---------------------------------------------------------------------------
-# I11: who may decide a no-change outcome, and what a synchronization owes.
-#
-# Everything below is still pure. The authority rules are values in / decision
-# out so the split that matters — an allowlist that a repository admin cannot
-# talk past, and an empty allowlist that demands fresh repository evidence —
-# is testable without a network, a store or a person.
-# ---------------------------------------------------------------------------
+# Who may decide a no-change outcome, and what a synchronization owes.
 
 REPOSITORY_WRITE = "write"
 REPOSITORY_MAINTAIN = "maintain"
 REPOSITORY_ADMIN = "admin"
 
 #: The delivery-repository permissions that stand in for a named approver.
-#: ``read`` and ``triage`` are deliberately absent: neither can land a commit,
-#: so neither may decide that a commit was unnecessary.
 AUTHORITATIVE_REPOSITORY_PERMISSIONS = (
     REPOSITORY_WRITE,
     REPOSITORY_MAINTAIN,
@@ -955,15 +850,14 @@ AUTHORITY_MAX_AGE_S = 900
 """How old repository-permission evidence may be and still be *fresh*.
 
 Permission is revocable, and a no-change closure is irreversible from the
-item's point of view. Fifteen minutes is long enough to cover one operator
-session and short enough that a revoked collaborator cannot keep deciding."""
+item's point of view."""
 
 AUTHORITY_RULE_ALLOWLIST = "human_review_allowlist"
 AUTHORITY_RULE_REPOSITORY = "delivery_repository_permission"
 AUTHORITY_RULE_NONE = "unauthenticated"
 
 #: How far ahead of the host's clock an observation may be stamped and still be
-#: read as fresh rather than as evidence from a machine that disagrees.
+#: read as fresh.
 _CLOCK_SKEW_S = 60
 
 _AUTHORSHIP_NOTE = (
@@ -980,9 +874,7 @@ class RepositoryAuthority:
     """What the delivery repository said about one actor, and when it said so.
 
     ``available`` False is the outage answer and is never read as "no
-    permission is fine": an unread permission is refused exactly like a
-    ``read`` one, because "we could not ask" and "the answer was no" have the
-    same safe consequence here.
+    permission is fine".
     """
 
     delivery_repo: str
@@ -1152,16 +1044,11 @@ def resolve_no_change_authority(
     Two rules, and exactly one of them is ever in force:
 
     * A **nonempty** ``[human_review].approvers`` allowlist requires
-      membership. A repository admin who is not named is refused — the point
-      of naming people is that the repository's own permissions stop deciding.
+      membership. A repository admin who is not named is refused.
     * An **empty** allowlist requires fresh delivery-repository ``write``,
-      ``maintain`` or ``admin`` evidence. This is stricter than the spend
-      gate's "any authenticated actor", because closing an item on an absence
-      leaves nothing for a reviewer to read afterwards.
+      ``maintain`` or ``admin`` evidence.
 
-    Authorship is not a third rule. An author who satisfies the rule in force
-    is authorized like anyone else, and one who does not is refused like
-    anyone else; the only trace authorship leaves is a note in the reason.
+    Authorship is not a third rule.
     """
     at = now.isoformat()
     note = _authorship_suffix(actor, item_author)
@@ -1237,12 +1124,7 @@ class ItemObservation:
 def item_observation(
     *, closed: bool, bodies: Sequence[str], marker: str, ref: str, detail: str
 ) -> ItemObservation:
-    """Build one available observation from what a tracker returned.
-
-    Shared by both dialects on purpose: "does this item already carry this
-    judgment's marker?" is the question idempotency rests on, and two
-    implementations of it would be two chances to answer it differently.
-    """
+    """Build one available observation from what a tracker returned."""
     return ItemObservation(
         available=True,
         state=ITEM_CLOSED if closed else ITEM_OPEN,
@@ -1266,8 +1148,7 @@ class SourceRevalidation:
 class SyncPlan:
     """One decision about one sync job: acknowledge, write, or hold.
 
-    ``needs_comment`` is what makes the write resumable rather than merely
-    repeatable. A pass that commented and then failed to close leaves the
+    A pass that commented and then failed to close leaves the
     marker behind, and the next pass must finish the close WITHOUT commenting
     a second time — so the plan carries which half of the write is still owed.
     """
@@ -1283,15 +1164,7 @@ class SyncPlan:
 
 
 def plan_outcome_sync(observation: ItemObservation) -> SyncPlan:
-    """Read one observation as the next move, before the base is revalidated.
-
-    The order is the safety property. An unreadable tracker holds rather than
-    writing blind; kew's own marker on a closed item acknowledges rather than
-    writing twice; kew's own marker on an OPEN item finishes the closure it
-    started rather than declaring an open item synchronized; and an item
-    somebody else already closed holds rather than claiming that closure as
-    this judgment's effect.
-    """
+    """Read one observation as the next move, before the base is revalidated."""
     if not observation.available:
         return SyncPlan(
             SYNC_ACTION_HOLD,
@@ -1306,9 +1179,6 @@ def plan_outcome_sync(observation: ItemObservation) -> SyncPlan:
             "the item already carries this judgment's synchronization marker",
         )
     if observation.marker_found:
-        # The marker landed and the closure did not: an earlier pass died
-        # between the two writes. Acknowledging here would report a
-        # synchronized outcome on an item anyone can see is still open.
         return SyncPlan(
             SYNC_ACTION_MUTATE,
             OBSERVED_APPLIED,
@@ -1343,12 +1213,7 @@ def no_change_marker(idempotency_key: str) -> str:
 def no_change_comment_body(
     *, judgment: NoChangeJudgment, marker: str, actor: str | None = None
 ) -> str:
-    """The note kew leaves on an item it is closing as a no-change.
-
-    It says who decided and on what, because the whole difficulty of this
-    outcome is that the artifact a reviewer would otherwise read does not
-    exist.
-    """
+    """The note kew leaves on an item it is closing as a no-change."""
     decided_by = actor or judgment.decided_by or "policy"
     return (
         "**Closed with no code changes.**\n\n"

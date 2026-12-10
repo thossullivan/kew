@@ -1,4 +1,4 @@
-"""Governed review round 7 (2026-09-22), PR #1952.
+"""Governed review round 7 (2026-09-22).
 
 Round 5 gave every kew-made checkout one removal path, so the claim lock next
 to the tree goes with it. The reviewer stage did not use that path: it paired

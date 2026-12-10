@@ -7,7 +7,7 @@ paths come from the package itself (:func:`kew.hosts.pin_path`,
 :mod:`kew.image_inputs`), so if the script's paths and kew's ever disagree the
 tests say so.
 
-The gate identifies trivy by its binary's SHA-256 (#3258), and a stub trivy is
+The gate identifies trivy by its binary's SHA-256, and a stub trivy is
 a shell script, never the pinned release binary. :func:`pin_stub_trivy` writes
 the stub's digest into the *synthetic* checkout's pin — the one boundary a
 test that wants the gate to run past the scanner check stubs. A test about the

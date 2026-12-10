@@ -1,30 +1,4 @@
-"""Governed-review contract: pinned prompt resolution and verdict parsing.
-
-Host-side, with no sandbox or driver dependencies:
-
-- ``resolve_reviewer_prompt`` loads the reviewer prompt and its sha256. A
-  repo tunes the prompt through a PR to its base branch, so a copy deployed on
-  the base ref wins, unvalidated, read from the ref's tree and never from the
-  working tree; otherwise the packaged default loads. The sha of the bytes
-  that loaded is bound into the verdict attestation.
-- ``parse_verdict_sidecar`` admits a verdict only with the evidence its shape
-  requires. Evidence-free findings are dropped. NEEDS_CHANGES with every
-  finding dropped, or READY with no acceptance evidence and no stated reason,
-  is ``unparseable`` (the crash path), never a silent READY. Evidence is
-  self-reported: kew checks that the command and the output digest are
-  present, but does not run or recompute them. ``acceptance_executed: false``
-  with a reason is kept as degraded-confidence evidence. A self-reported
-  ``spend_usd`` is ignored.
-- Every reviewer-written string leaves the parser credential-redacted: the
-  reviewer holds a provider credential, and the text reaches the PR comment,
-  the remediation prompt and the audit payload. Redaction is by credential
-  value and key shape only, because field parsing would blank prose such as
-  ``token: is echoed``.
-- ``collect_stream_verdict`` takes the verdict from the reviewer's typed
-  result event as the host read it from the runner's stream
-  (:mod:`kew.review_stream`), never from a file in the reviewed checkout, and
-  binds it to the head SHA the host recorded.
-"""
+"""Governed-review contract: pinned prompt resolution and verdict parsing."""
 
 from __future__ import annotations
 
@@ -50,13 +24,12 @@ _logger = logging.getLogger(__name__)
 _GIT_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 REVIEWER_BASE_REF = "main"
-"""The base ref a review round is pinned to when the project names none: the
-epic driver reviews every PR against ``branches.base or "main"``."""
+"""The base ref a review round is pinned to when the project names none."""
 
 
 def reviewer_base_ref(configured: str | None) -> str:
     """The base ref a review launch reads its prompt from, given the project's
-    ``branches.base`` — so a preview names the ref a launch would."""
+    ``branches.base``."""
     return configured or REVIEWER_BASE_REF
 
 
@@ -67,8 +40,7 @@ REVIEWER_PROMPT_ARTIFACT = "adversarial-reviewer"
 def reviewer_prompt_artifact() -> Artifact:
     """The manifest entry for the pinned reviewer prompt.
 
-    Raises ``KeyError`` if the artifact is missing from the manifest (a build
-    error the catalog integrity test would already have caught).
+    Raises ``KeyError`` if the artifact is missing from the manifest.
     """
     for artifact in load_manifest():
         if artifact.name == REVIEWER_PROMPT_ARTIFACT:
@@ -105,14 +77,9 @@ def _has_origin(root: Path) -> bool:
 def _base_commit(root: Path, ref: str) -> str | None:
     """The commit *ref* names in *root*; None without git, a repo or the ref.
 
-    A named ref resolves on ORIGIN whenever there is one, as the reviewer
-    checkout's base does (``worktree.resolve_base_commit``): the operator's
-    local branch of that name can carry unpushed commits, or be stale, or not
-    exist. Read paths never fetch, so this is origin's copy as last fetched
-    (``refs/remotes/origin/<ref>``); the launch fetches it and passes the commit.
-
-    ``ensure_tool`` so a read path (the prompt preview) degrades to the packaged
-    default rather than exiting where preflight has not run."""
+    A named ref resolves on ORIGIN whenever there is one. Read paths never
+    fetch, so this is origin's copy as last fetched (``refs/remotes/origin/<ref>``).
+    """
     if ensure_tool("git") is None:
         return None
     named = ref if _GIT_OID.fullmatch(ref) or not _has_origin(root) else None
@@ -141,12 +108,8 @@ _REGULAR_FILE_MODES = frozenset({"100644", "100755"})
 def _deployed_blob(root: Path, commit: str, target: str) -> str | None:
     """The object id of the regular file at *target* in *commit*'s tree.
 
-    *root* is the repository's top, the root every review launch passes
-    (``policy.repo_root``), so *target* names the same path for the launch and
-    every preview of it. None when the tree lists nothing there, or nothing
-    that is a regular file: a symlink's blob is its target's path, not a
-    prompt, so it deploys nothing, nor does a tree or a submodule. A listing
-    Git fails, or one that does not name *target*, raises
+    None when the tree lists nothing there, or nothing that is a regular file.
+    A listing Git fails, or one that does not name *target*, raises
     :class:`ReviewerPromptReadError`: what the base ref deploys is unknown."""
     listed = run(
         ["git", "-C", str(root), "ls-tree", "-z", commit, "--", target], check=False
@@ -177,9 +140,7 @@ def _deployed_bytes(root: Path, commit: str, target: str) -> bytes | None:
     """The regular file at *target* in *commit*'s tree, or None when it has none.
 
     The bytes are those of the one object the tree listing named, so the path
-    checked and the path read cannot differ (``git show <commit>:<path>``
-    resolves from the repository's top, ``ls-tree`` from the directory Git
-    runs in)."""
+    checked and the path read cannot differ."""
     oid = _deployed_blob(root, commit, target)
     if oid is None:
         return None
@@ -202,16 +163,12 @@ def resolve_reviewer_prompt(
 
     *base_ref_root* is the top of the operator's repository and *base_ref* the
     Git ref the review is pinned to. A copy deployed at the artifact's target
-    in that ref's tree wins. It is read with ``ls-tree`` and ``cat-file``, never
-    from the working tree, where an uncommitted edit or another checked-out
-    branch would govern every review. Otherwise the packaged default loads. A
+    in that ref's tree wins. Otherwise the packaged default loads. A
     failed listing or read raises :class:`ReviewerPromptReadError`. The sha
-    covers the exact bytes returned, so the attestation binds the prompt that
-    reviewed the code.
+    covers the exact bytes returned.
 
-    *base_commit* is the commit the launch already pinned *base_ref* to — the
-    one its reviewer checkout is cloned at — so the prompt and the reviewed
-    base are one commit. Without it *base_ref* resolves by :func:`_base_commit`.
+    *base_commit* is the commit the launch already pinned *base_ref* to.
+    Without it *base_ref* resolves by :func:`_base_commit`.
     """
     artifact = reviewer_prompt_artifact()
     commit = base_commit
@@ -234,12 +191,7 @@ def resolve_reviewer_prompt(
 
 def read_checkout_reviewer_prompt(root: Path | None = None) -> ReviewerPromptText:
     """The reviewer prompt as the CHECKOUT at *root* holds it, uncommitted
-    bytes included, or the packaged default when it deploys none.
-
-    Not the review launch's read — that is :func:`resolve_reviewer_prompt`, off
-    the base ref. This is the dispatch self-check's: it quotes the
-    operator's own checkout, so it starts no process to render.
-    """
+    bytes included, or the packaged default when it deploys none."""
     artifact = reviewer_prompt_artifact()
     deployed = None if root is None else root / artifact.target
     if deployed is not None and deployed.is_file():
@@ -260,20 +212,9 @@ def load_reviewer_prompt(base_ref_root: Path | None = None) -> tuple[str, str]:
 
 
 def criteria_contract_in_force(prompt_sha256: str) -> bool:
-    """Whether the reviewer prompt that loaded states the criteria contract.
-
-    The criterion rules (cover every recorded id, link each ``fail`` to an
-    evidenced finding, never carry one on a READY) are rules the prompt states.
-    A base ref can deploy an older prompt, unvalidated, and ``previous_sha256``
-    accepts it as unmodified; its reviewer was never told those rules. So the
-    criteria section is rendered and enforced only against the prompt the
-    manifest pins now. An older copy reviews against no recorded criteria until
-    ``kew skills update`` deploys the pinned copy and it reaches the base branch.
-    """
+    """Whether the reviewer prompt that loaded states the criteria contract."""
     return prompt_sha256 == reviewer_prompt_artifact().sha256
 
-
-# --- Verdict sidecar and evidence validation ---
 
 Verdict = Literal["READY", "NEEDS_CHANGES"]
 _ACCEPTED_VERDICTS: frozenset[str] = frozenset({"READY", "NEEDS_CHANGES"})
@@ -290,9 +231,7 @@ class Finding:
     evidence_output_digest: str
     criterion: str | None = None
     """The recorded acceptance criterion this finding fails, when the
-    reviewer named one. A ``fail`` criterion result is admissible only when some
-    kept finding names it, so this is what ties the two halves of the verdict
-    together — and what the remediation brief lists first."""
+    reviewer named one."""
     kind: str | None = None
     """:data:`DECLARATION_FINDING_KIND` when the reviewer files this finding as
     asking only for **Behavior changes** lines; None for every other
@@ -320,8 +259,8 @@ class DeclarationRuling:
     not_needed: bool = False
     """A rejection whose ``ground`` is exactly :data:`NOT_NEEDED_GROUND`:
     the test needs no declaration — its base copy passes against the
-    head, or the file only adds cases. kew drops that proposal instead of
-    filing a finding. Every other rejection is "wrong" and blocks."""
+    head, or the file only adds cases. Every other rejection is "wrong" and
+    blocks."""
 
 
 _RULING_ANSWERS = {"accepted": True, "rejected": False}
@@ -353,11 +292,7 @@ _CRITERION_OUTCOMES: dict[str, CriterionOutcome] = {
     _FAIL: _FAIL,
     _UNVERIFIABLE: _UNVERIFIABLE,
 }
-"""The three accepted ``result`` strings, mapped to themselves.
-
-A lookup rather than a set so the narrowing is the type system's, not a cast:
-anything not a key resolves to :data:`_UNVERIFIABLE`.
-"""
+"""The three accepted ``result`` strings, mapped to themselves."""
 
 
 @dataclass(frozen=True)
@@ -376,11 +311,7 @@ class CriterionResult:
 
 
 def contract_test_name(criterion_id: str) -> str:
-    """The acceptance-contract test that proves a ``kind = test`` criterion.
-
-    The contract holds one test per such criterion, named ``test_ac<k>`` after
-    its ``AC<k>`` id, so the name is derived, never read off the branch.
-    """
+    """The acceptance-contract test that proves a ``kind = test`` criterion."""
     return f"test_{criterion_id.strip().lower()}"
 
 
@@ -390,13 +321,7 @@ _CONTRACT_OUTCOMES = frozenset({_CONTRACT_PASSED, _CONTRACT_FAILED})
 
 
 def _cited_contract_outcome(raw: Any, criterion_id: str) -> str:
-    """The contract-test outcome *raw* cites for *criterion_id*, or ``""``.
-
-    A citation counts only when it names THE contract test for this criterion
-    (``test_ac<k>``) and an executed outcome. Any other name, a missing one, or
-    an outcome that is not a run's pass or fail (skipped, error, prose) cites
-    nothing — and nothing is not a passing run.
-    """
+    """The contract-test outcome *raw* cites for *criterion_id*, or ``""``."""
     if not isinstance(raw, dict):
         return ""
     name = raw.get("name")
@@ -409,13 +334,7 @@ def _cited_contract_outcome(raw: Any, criterion_id: str) -> str:
 
 
 def _contract_bound(outcome: CriterionOutcome, cited: str) -> CriterionOutcome:
-    """*outcome* for a ``kind = test`` criterion, bound to its contract test.
-
-    The contract test is the criterion's proof: a cited failing run
-    makes it ``fail`` whatever the reviewer called it, and a ``pass`` with no
-    cited passing run is ``unverifiable`` — never a pass kew has no executed
-    contract test behind.
-    """
+    """*outcome* for a ``kind = test`` criterion, bound to its contract test."""
     if cited == _CONTRACT_FAILED:
         return _FAIL
     if outcome == _PASS and cited != _CONTRACT_PASSED:
@@ -454,8 +373,7 @@ class ParsedVerdict:
 
     ``unparseable`` is the crash path (retry → HELD): an unparseable sidecar is
     never guessed into a READY. ``dropped_findings`` records how many findings
-    were discarded for missing evidence, so the driver can log the reason a
-    NEEDS_CHANGES collapsed to unparseable. READY can carry an explicit
+    were discarded for missing evidence. READY can carry an explicit
     ``acceptance_executed=False`` with a reason when the contained environment
     cannot run acceptance.
     """
@@ -469,9 +387,7 @@ class ParsedVerdict:
     unparseable_reason: str | None = None
     criteria_results: list[CriterionResult] = field(default_factory=list)
     """The per-criterion judgements, in the recorded plan's own id order.
-    Empty when the round was handed no criteria — which is not the same as a
-    reviewer who was handed some and reported nothing, because that is
-    unparseable."""
+    Empty when the round was handed no criteria."""
     coverage: list[CoverageEntry] = field(default_factory=list)
     """What a READY reviewer checked and cleared. Filled only when the
     round was held to the coverage contract (``require_coverage``)."""
@@ -480,22 +396,16 @@ class ParsedVerdict:
     when the round was held to the coverage contract; may be empty."""
     dropped_not_checked: int = 0
     """How many malformed ``not_checked`` entries were dropped rather than
-    voiding the verdict, so the comment can say so instead of reading
-    as "none reported"."""
+    voiding the verdict."""
     coverage_required: bool = False
     """Whether the round was held to the coverage contract, so an empty
     ``not_checked`` means "nothing unchecked", not "never asked"."""
     declarations: list[DeclarationRuling] = field(default_factory=list)
     """The reviewer's ruling on each proposed **Behavior changes** line it
-    judged. kew writes the accepted ones into the PR body; each
-    "wrong" rejected one is also a finding, so it never rides on a READY, and
-    each "not needed" one is dropped from the proposed block."""
+    judged."""
     excused_tests: tuple[str, ...] = ()
     """The tests kew took off this round's declaration findings because the PR
-    body's **Behavior changes** section already declares them. The
-    verdict comment names them, and :func:`collect_stream_verdict` records the
-    declared set beside the stored sidecar so a re-parse sees what this one
-    did (:func:`stored_declared_tests`)."""
+    body's **Behavior changes** section already declares them."""
 
     @property
     def unparseable(self) -> bool:
@@ -512,8 +422,7 @@ def _has_evidence(raw: Any) -> tuple[str, str] | None:
 
     Evidence is self-reported: a non-empty command string and a non-empty
     output digest, both required. kew does not run the command or
-    recompute the digest. Anything else (missing key, wrong type, blank
-    string) → dropped.
+    recompute the digest.
     """
     if not isinstance(raw, dict):
         return None
@@ -531,11 +440,8 @@ def _valid_finding(raw: Any, plan_ids: frozenset[str] = frozenset()) -> Finding 
     self-reported evidence (command string and output digest). Missing any →
     dropped (returns ``None``).
 
-    A ``criterion`` survives only when *plan_ids* states it. The id
-    reaches the verdict comment and the remediation brief as host-trusted text,
-    and it is read back to decide which criteria a remediation must satisfy, so
-    it has to be one of the ids kew itself recorded — never a label a reviewer
-    invented. Anything else is dropped and the finding keeps the rest."""
+    A ``criterion`` survives only when *plan_ids* states it. Anything else is
+    dropped and the finding keeps the rest."""
     if not isinstance(raw, dict):
         return None
     severity = raw.get("severity")
@@ -543,8 +449,6 @@ def _valid_finding(raw: Any, plan_ids: frozenset[str] = frozenset()) -> Finding 
     summary = raw.get("summary", "")
     if not isinstance(severity, str) or not severity.strip():
         return None
-    # ``file:line`` — a bare filename with no line is not actionable evidence.
-    # A send-back's ``operator-send-back@<head>`` names the head it answers.
     if not isinstance(location, str) or not (
         ":" in location or is_operator_send_back_location(location)
     ):
@@ -576,7 +480,7 @@ def _declared_node_ids(raw: Mapping[str, Any]) -> tuple[str, ...]:
 
     Empty — and the finding an ordinary defect — unless ``kind`` is exactly
     :data:`DECLARATION_FINDING_KIND` and ``node_ids`` is a non-empty list of
-    non-empty strings. Any malformed shape is doubt, and doubt is remediated.
+    non-empty strings.
     """
     ids = raw.get("node_ids")
     if raw.get("kind") != DECLARATION_FINDING_KIND or not isinstance(ids, list):
@@ -621,10 +525,7 @@ def _parse_rulings(raw: Any) -> list[DeclarationRuling]:
 
 def _rejection_finding(ruling: DeclarationRuling) -> Finding:
     """The finding a "wrong" rejected proposal is: it names the test
-    and carries the reviewer's reason, and it is an ordinary finding — the line
-    was refused, so another line for the same test settles nothing by itself.
-    A "not needed" rejection is no finding: no code change clears it,
-    and the proposal it drops declared nothing."""
+    and carries the reviewer's reason, and it is an ordinary finding."""
     return Finding(
         severity="medium",
         location=ruling.node_id,
@@ -642,13 +543,6 @@ def _without_declared(
 ) -> tuple[list[Finding], tuple[str, ...]]:
     """*findings* less what the PR body already declares, and the tests that
     came off.
-
-    A ``kind: "declaration"`` finding asks only for **Behavior changes** lines,
-    so the tests the body declares — by the held-out gate's own rule,
-    :func:`declaration_excuses` — come off its ``node_ids``, and a finding
-    left asking for none is dropped. One that names a ``criterion`` is a
-    defect against the plan, not only a request for lines, and stands as
-    written, as does every finding of another kind.
     """
     kept: list[Finding] = []
     excused: list[str] = []
@@ -717,18 +611,7 @@ def _claimed_outcome(raw_result: Any) -> CriterionOutcome:
 def _criterion_result(
     raw: Any, plan_ids: frozenset[str], contract_ids: frozenset[str] = frozenset()
 ) -> CriterionResult | None:
-    """One ``criteria_results`` entry, or None when its id is not in the plan.
-
-    An id the recorded plan does not state is DROPPED: the plan is the
-    contract, and a reviewer cannot extend it by reporting against an id kew
-    never recorded. Everything else resolves toward ``unverifiable``, which is
-    the floor of the three states — a result outside the enum, and a ``pass``
-    with no executed evidence behind it, both become ``unverifiable`` rather
-    than a pass kew has no evidence for.
-
-    A criterion in *contract_ids* (``kind = test``) is further bound to its
-    acceptance-contract test outcome — see :func:`_contract_bound`.
-    """
+    """One ``criteria_results`` entry, or None when its id is not in the plan."""
     if not isinstance(raw, dict):
         return None
     cid = raw.get("id")
@@ -769,13 +652,7 @@ def _uncovered_refusal(
 def _failing_refusal(
     failed: list[str], verdict: str, kept: list[Finding]
 ) -> str | None:
-    """Why a verdict's ``fail`` results are inadmissible, or None.
-
-    Two refusals: a verdict other than NEEDS_CHANGES carrying a failing
-    criterion — the forged-READY shape, "ready except for what it was asked to
-    do" — and a ``fail`` with no evidenced finding naming it, which is a defect
-    asserted without evidence.
-    """
+    """Why a verdict's ``fail`` results are inadmissible, or None."""
     if not failed:
         return None
     if verdict != "NEEDS_CHANGES":
@@ -800,8 +677,7 @@ def _criteria_refusal(
     verdict: str,
     kept: list[Finding],
 ) -> str | None:
-    """Why these criterion results are inadmissible, or None — the crash path
-    rather than a verdict kew cannot stand behind."""
+    """Why these criterion results are inadmissible, or None."""
     return _uncovered_refusal(results, plan_ids) or _failing_refusal(
         [r.id for r in results if r.result == _FAIL], verdict, kept
     )
@@ -816,10 +692,8 @@ def _parse_criteria(
 ) -> tuple[list[CriterionResult], str | None]:
     """The admissible criterion results and the refusal they earn, if any.
 
-    A no-op when the round was handed no criteria: the rules apply ONLY when a
-    plan section was rendered, so a node with no recorded plan is held to no
-    criterion rule. Results come back in the plan's own id order, and a
-    duplicated id keeps its first entry.
+    A no-op when the round was handed no criteria. Results come back in the
+    plan's own id order, and a duplicated id keeps its first entry.
     """
     known = frozenset(plan_ids)
     if not known:
@@ -893,12 +767,8 @@ def unanswered_test_flags(data: Mapping[str, Any], flags: Sequence[str]) -> list
     """The test-integrity flags a verdict does not mark ACCEPTED with a reason.
 
     *flags* are the flag names of the round's test-integrity report
-    (:mod:`kew.test_integrity`). The verdict's ``test_changes`` section — its
-    **Test changes** — answers each one with ``ACCEPTED`` and the reason (the
-    issue line, or the PR's **Behavior changes** line) that justifies it, or
-    ``REJECTED``. A flag with no entry, a REJECTED one, and an ACCEPTED one with
-    a blank reason all come back here, in *flags* order. A duplicated flag keeps
-    its first entry; an entry for a flag the report did not raise is ignored.
+    (:mod:`kew.test_integrity`). A flag with no entry, a REJECTED one, and an
+    ACCEPTED one with a blank reason all come back here, in *flags* order.
     """
     raw = data.get("test_changes")
     answers: dict[str, tuple[Any, Any]] = {}
@@ -924,11 +794,7 @@ def _accepted(answer: tuple[Any, Any] | None) -> bool:
 def _test_changes_refusal(
     data: dict[str, Any], flags: Sequence[str], verdict: str
 ) -> str | None:
-    """Why a READY leaves a test-integrity flag unanswered or REJECTED, or None.
-
-    Only READY is held to it: a NEEDS_CHANGES already sends the PR back, and a
-    round whose report raised no flag has nothing to answer.
-    """
+    """Why a READY leaves a test-integrity flag unanswered or REJECTED, or None."""
     if verdict != "READY" or not flags:
         return None
     open_flags = unanswered_test_flags(data, flags)
@@ -941,14 +807,13 @@ def _test_changes_refusal(
 
 
 #: The ``not_checked`` kinds the reviewer prompt names. A named kind outside
-#: this set makes the verdict unparseable: the comment groups by kind. Case
-#: and surrounding space are normalized, not refused.
+#: this set makes the verdict unparseable. Case and surrounding space are
+#: normalized, not refused.
 NOT_CHECKED_KINDS: frozenset[str] = frozenset(
     {"browser", "full_suite", "docker", "network", "host", "other"}
 )
 _COVERAGE_HOW: frozenset[str] = frozenset({"executed", "read"})
-#: The longest coverage or not-checked text field kept, in characters. The
-#: lists reach the PR comment, so one reviewer string cannot flood it.
+#: The longest coverage or not-checked text field kept, in characters.
 COVERAGE_TEXT_CAP = 300
 #: A target a reader can open: ``path:line``, ``path:line-line``,
 #: ``path:line:col``, ``path:L42`` / ``path:L42-L50``, or a pytest node id
@@ -992,9 +857,7 @@ def _coverage_how(raw: Any) -> str | None:
 
 def _coverage_entry(raw: Any) -> CoverageEntry | None:
     """A coverage entry survives with an openable target, what was tried, a
-    known ``how``, and evidence when ``how`` is ``executed``; else dropped.
-    The evidence is clipped like every other coverage field: it reaches the PR
-    comment too."""
+    known ``how``, and evidence when ``how`` is ``executed``; else dropped."""
     if not isinstance(raw, dict):
         return None
     target = _coverage_target(raw.get("target"))
@@ -1042,8 +905,7 @@ def _parse_not_checked(
 
     Only a NAMED kind outside :data:`NOT_CHECKED_KINDS` refuses the verdict.
     Any other malformed entry — no check, no reason, no kind, not an
-    object — is dropped and counted, so one slip cannot void a NEEDS_CHANGES
-    whose findings are evidenced and hold the node for a human.
+    object — is dropped and counted.
     """
     raw = data.get("not_checked")
     if not isinstance(raw, list):
@@ -1106,10 +968,8 @@ def _coverage_refusal(
 ) -> _CoverageLists:
     """The coverage and not-checked lists, and why they are inadmissible.
 
-    A no-op unless *require_coverage*: only a reviewer that was shown the
-    coverage contract is held to it, so stored sidecars and older prompts
-    parse without it. ``coverage`` is READY-only; ``not_checked`` is
-    required on every verdict and may be empty.
+    A no-op unless *require_coverage*. ``coverage`` is READY-only;
+    ``not_checked`` is required on every verdict and may be empty.
     """
     if not require_coverage:
         return _CoverageLists()
@@ -1139,29 +999,24 @@ def parse_verdict_sidecar(
       findings are ALL dropped → unparseable (never converted to READY).
     - READY without executed acceptance evidence or an explicit unavailable
       acceptance reason → unparseable.
-    - A self-reported ``spend_usd`` (or any cost field) is ignored — kew's spend
-      figures come from RunRecords, never the sidecar.
 
     *plan_criterion_ids* are the ids of the recorded plan the dispatch rendered
-    into the reviewer's prompt, in plan order. Given them, four more
+    into the reviewer's prompt, in plan order. Given them, more
     rules apply — a verdict that leaves one unjudged is unparseable, an id
     outside the plan is dropped, a ``pass`` with no evidence becomes
     ``unverifiable``, a READY carrying a ``fail`` is unparseable, and each
     ``fail`` needs an evidenced finding naming it. Empty (no plan section was
-    rendered) means none of them apply and parsing is unchanged: a round judged
-    against nothing stated must not be failed for saying nothing about it.
+    rendered) means none of them apply and parsing is unchanged.
 
     *integrity_flags* are the test-integrity flags the dispatch rendered into
     the prompt. Given them, a READY whose ``test_changes`` leaves one
-    unanswered or REJECTED is unparseable — never a READY. Empty (a clean
+    unanswered or REJECTED is unparseable. Empty (a clean
     report, or no report shown) adds no requirement.
 
     *contract_test_ids* are the ``kind = test`` ids among
     *plan_criterion_ids*. Each one's result is bound to the acceptance-contract
     test outcome its entry cites: a ``pass`` citing no passing run is
-    ``unverifiable``, and a cited ``failed`` is ``fail``, which then needs an
-    evidenced finding and keeps the round out of READY and residual acceptance
-    like any other fail.
+    ``unverifiable``, and a cited ``failed`` is ``fail``.
 
     The ``declarations`` section is the reviewer's ruling on each proposed
     **Behavior changes** line, kept in ``declarations``. A rejected
@@ -1171,19 +1026,16 @@ def parse_verdict_sidecar(
 
     *require_coverage* holds the verdict to the coverage contract: every
     verdict carries a ``not_checked`` list, and a READY a non-empty ``coverage``
-    list — with an evidenced ``executed`` entry when acceptance ran. Only the
-    launch of the pinned prompt sets it; a re-parse of a stored sidecar keeps
-    the default and parses without the contract.
+    list — with an evidenced ``executed`` entry when acceptance ran.
 
     *declared_tests* are the tests the PR body's **Behavior changes** section
     declares, as the prompt showed them. A declaration finding asking
     only for them is dropped (:func:`_without_declared`), and a NEEDS_CHANGES
     left with no finding, and none dropped as malformed, is judged as the READY
     it then is, under every READY rule above. One that lacks what a READY needs
-    parses as the reviewer wrote it, findings and all, and its remediation is
-    briefed on them as on any NEEDS_CHANGES round. A re-parse of a stored
+    parses as the reviewer wrote it, findings and all. A re-parse of a stored
     sidecar passes the set :func:`collect_stream_verdict` recorded beside it
-    (:func:`stored_declared_tests`), so every reader sees the same findings.
+    (:func:`stored_declared_tests`).
     """
     parsed = _parse_verdict(
         raw,
@@ -1216,12 +1068,8 @@ def _ruled_verdict(
     """The verdict and findings once the declaration rulings and the declared
     tests are applied."""
     if rejected:
-        # A rejected proposal is a finding, so the verdict cannot be READY.
         return "NEEDS_CHANGES", [*kept, *rejected]
     if excused and not kept and not dropped:
-        # Every objection asked for lines the body already carries. A
-        # finding dropped as malformed is an objection nobody can read, so the
-        # round stays as the reviewer wrote it.
         return "READY", kept
     return verdict, kept
 
@@ -1297,8 +1145,6 @@ def _parse_admitted(
             criteria_results=criteria,
         )
 
-    # Older evidence-bearing sidecars infer true; contained reviewers can
-    # explicitly report unavailable acceptance as degraded confidence.
     return _parse_ready_acceptance(data, dropped, criteria)
 
 
@@ -1311,13 +1157,7 @@ def _accept_evidence(raw: Any) -> dict[str, str] | None:
 
 @dataclass(frozen=True)
 class CollectedSidecar:
-    """A reviewer verdict record stored on the host.
-
-    The attested ``digest`` is computed over kew's *stored* copy of the verdict
-    block the reviewer's own result event carried — never over a file in the
-    reviewed checkout, which the reviewed code can write, and never over a
-    GitHub comment.
-    """
+    """A reviewer verdict record stored on the host."""
 
     stored_path: Path
     digest: str
@@ -1327,12 +1167,10 @@ class CollectedSidecar:
 
 
 #: ``error_category`` of a reviewer run a provider usage limit ended. Not a
-#: verdict and not a hold: nothing was judged and no human can fix it, so the
-#: round is retried once the limit resets (see ``review_stage``).
+#: verdict and not a hold: the round is retried once the limit resets.
 RATE_LIMITED_CATEGORY = "rate_limited"
 
-#: The lane that failed for a rate-limited round — the provider, not any layer
-#: the host could repair.
+#: The lane that failed for a rate-limited round.
 RATE_LIMITED_LAYER = "rate_limit"
 
 #: The lane that failed for a reviewer that ran and whose stream carried no
@@ -1340,8 +1178,8 @@ RATE_LIMITED_LAYER = "rate_limit"
 STREAM_LAYER = "stream"
 
 #: ``error_category`` of a reviewer run that exited 0 with more than one result
-#: event, none of them carrying a different verdict: the runner started
-#: a second turn. A runner fault, retried once per node and head before it holds.
+#: event, none of them carrying a different verdict. A runner fault, retried
+#: once per node and head before it holds.
 MULTIPLE_RESULTS_CATEGORY = "review_multiple_results"
 
 #: ``error_category`` of a reviewer run that failed and left no verdict.
@@ -1354,17 +1192,9 @@ def _rate_limited_round(capture: Mapping[str, Any] | None) -> bool:
     """Whether a provider usage limit ended this reviewer run.
 
     True only when the stream carries a REJECTED rate-limit notice and the
-    reviewer did not reach a clean end. Weaker notices (``allowed``,
-    ``allowed_warning``) do not count: the runner emits them whenever its
-    rate-limit info changes, also on runs far from any limit.
+    reviewer did not reach a clean end.
 
-    A result event with no error is a clean end, so a bad verdict block there
-    stays on the unparseable path a human reads. An error result, or no result
-    event at all (a limit that killed the run mid-stream), counts as the limit.
-
-    This only chooses retry or hold for a FAILED round; it never admits one. A
-    planted notice can at most turn a hold into a bounded retry
-    (``review_stage._MAX_RATE_LIMIT_WAIT``).
+    This only chooses retry or hold for a FAILED round; it never admits one.
     """
     if capture is None:
         return False
@@ -1375,14 +1205,7 @@ def _rate_limited_round(capture: Mapping[str, Any] | None) -> bool:
 
 
 def _stream_refusal(capture: Mapping[str, Any] | None, exit_code: int) -> str | None:
-    """Why the reviewer's stream carries no admissible verdict, or None.
-
-    Every refusal is the crash path: a non-zero exit, a stream without exactly
-    one terminal result event, an error result, an oversize message, and a
-    final message without exactly one verdict block all fail the round. A
-    failed run's refusal names both its exit and what its stream lacked, so the
-    hold says what went wrong rather than only that the run failed.
-    """
+    """Why the reviewer's stream carries no admissible verdict, or None."""
     stream: str | None
     if capture is None:
         stream = "the reviewer stream produced no result capture"
@@ -1406,9 +1229,6 @@ def _result_event_refusal(capture: Mapping[str, Any]) -> str | None:
         )
     unparsed = capture.get("unparsed_lines")
     if unparsed != 0:
-        # A genuine reviewer stream is typed JSON events only. A line that does
-        # not parse may be the agent's own result glued onto a newline-free
-        # write, so nothing after it, or before it, can be trusted as final.
         return (
             f"the reviewer stream carries {unparsed} lines that do not parse as "
             "events; no result event can be trusted"
@@ -1442,12 +1262,7 @@ def _block_refusal(capture: Mapping[str, Any]) -> str | None:
 
 
 def _bind_head_sha(parsed: ParsedVerdict, data: bytes, head_sha: str) -> ParsedVerdict:
-    """Fail a verdict that names any head other than the one the host recorded.
-
-    The attested head is always the host's recorded sha; the reviewer's
-    ``head_sha`` only checks that it reviewed that checkout. Missing counts as
-    a mismatch.
-    """
+    """Fail a verdict that names any head other than the one the host recorded."""
     if parsed.unparseable:
         return parsed
     claimed = _load_sidecar_dict(data)
@@ -1483,12 +1298,9 @@ def collect_stream_verdict(
     round is never admitted as READY.
 
     *plan_criterion_ids* are the recorded criteria this round's prompt
-    carried; the dispatch passes them through its launch context so the parser
-    holds the verdict to the same ids the reviewer was shown. *integrity_flags*
-    (the flags the prompt asked it to answer) and *contract_test_ids* (its
-    ``kind = test`` criterion ids) travel the same way. *require_coverage* is
-    whether this round's prompt was the pinned one that states the coverage
-    contract. *declared_tests* are the tests the prompt listed as declared.
+    carried. *require_coverage* is whether this round's prompt was the pinned
+    one that states the coverage contract. *declared_tests* are the tests the
+    prompt listed as declared.
     """
     dest_dir.mkdir(parents=True, exist_ok=True)
     stored = dest_dir / f"review-sidecar-{run_id}.json"
@@ -1511,7 +1323,6 @@ def collect_stream_verdict(
 
         parsed = parse(declared_tests)
         if not _record_declared(stored, parsed.excused_tests and declared_tests):
-            # Unrecorded, a re-parse would see findings this parse dropped.
             parsed = parse(())
         parsed = _bind_head_sha(parsed, data, head_sha)
         return CollectedSidecar(stored_path=stored, digest=digest, parsed=parsed)
@@ -1537,8 +1348,7 @@ def _record_declared(stored: Path, declared: Sequence[str]) -> bool:
 
     Written whole or not at all, and only when *declared* is not empty; a
     record left by an earlier write of the same path is removed otherwise.
-    False when it could not be written: the caller then parses as though
-    nothing were declared, so the round and every later re-parse agree.
+    False when it could not be written.
     """
     path = _declared_record(stored)
     staged = path.with_name(f"{path.name}.tmp")
@@ -1559,8 +1369,7 @@ def _record_declared(stored: Path, declared: Sequence[str]) -> bool:
 def stored_declared_tests(sidecar_path: str | Path | None) -> tuple[str, ...]:
     """The declared set :func:`collect_stream_verdict` parsed *sidecar_path*
     against, for a re-parse to pass as ``declared_tests``; empty when
-    none was recorded or the record is unreadable — the sidecar then parses
-    as the reviewer wrote it, as the round itself did."""
+    none was recorded or the record is unreadable."""
     if not sidecar_path:
         return ()
     path = _declared_record(sidecar_path)
@@ -1577,15 +1386,7 @@ def stored_declared_tests(sidecar_path: str | Path | None) -> tuple[str, ...]:
 def criterion_ids(criteria_json: str | None) -> tuple[str, ...]:
     """The ids a recorded round's ``criteria_json`` states, in its own order.
 
-    The reverse of what :func:`review_plan_section` stored, for a later tick
-    that re-reads a round's sidecar from persisted state — the remediation leg.
-    Re-parsing those findings without the ids would silently drop every
-    ``criterion`` the reviewer named, so the brief that is supposed to list the
-    failing criteria first would list none.
-
-    An unreadable column yields no ids and logs a warning. The findings are
-    still remediated, but the log must tell a host-side defect apart from a
-    round that had no criteria.
+    An unreadable column yields no ids and logs a warning.
     """
     if not criteria_json:
         return ()
@@ -1613,12 +1414,7 @@ def criterion_ids(criteria_json: str | None) -> tuple[str, ...]:
 def contract_test_ids(criteria_json: str | None) -> tuple[str, ...]:
     """The ``kind = test`` ids a recorded round's ``criteria_json`` states.
 
-    The companion of :func:`criterion_ids` for a tick that re-parses a stored
-    sidecar: the stop rule must read a cited failing contract test as the
-    ``fail`` the original parse recorded, or a round that missed its own
-    contract reads as residual-only. An unreadable column yields none, and
-    says so: the same column yields no criterion ids either, so the re-parse
-    holds the round to no criteria at all.
+    An unreadable column yields none, and says so.
     """
     if not criteria_json:
         return ()
@@ -1644,13 +1440,7 @@ def contract_test_ids(criteria_json: str | None) -> tuple[str, ...]:
 def _refused_round_category(
     capture: Mapping[str, Any] | None, exit_code: int
 ) -> tuple[str | None, str | None]:
-    """The ``(failure_layer, error_category)`` a refused stream earns.
-
-    A round a usage limit cut off names its category, so the stage can retry it
-    instead of holding the node on a verdict that was never written. A failed
-    run and a successful run that spoke more than once each name themselves;
-    every other refusal keeps the bare crash path.
-    """
+    """The ``(failure_layer, error_category)`` a refused stream earns."""
     if _rate_limited_round(capture):
         return RATE_LIMITED_LAYER, RATE_LIMITED_CATEGORY
     if exit_code != 0:
@@ -1661,13 +1451,7 @@ def _refused_round_category(
 
 
 def _repeated_result_round(capture: Mapping[str, Any] | None) -> bool:
-    """Did a clean stream carry more than one result, none of them disagreeing?
-
-    The runner starting a second turn after its first ``result`` is a runner
-    fault, not a verdict defect. Results carrying two DIFFERENT verdict blocks
-    are not that fault: one of them may be forged into the agent's stdout, so
-    that stream keeps the refusal it always had and is never retried.
-    """
+    """Did a clean stream carry more than one result, none of them disagreeing?"""
     if capture is None:
         return False
     count = capture.get("result_events")
@@ -1709,13 +1493,7 @@ def infrastructure_failure_sidecar(
     error_category: str,
     reason: str,
 ) -> CollectedSidecar:
-    """Create a host-owned crash sidecar with its failing layer attached.
-
-    Infrastructure failures are not reviewer verdicts, but they still need a
-    durable object for the normal DEGRADED/HELD path to consume. Keeping the
-    layer on the collected object also lets the attested verdict explain which
-    part of the lane failed without trusting reviewer-written JSON.
-    """
+    """Create a host-owned crash sidecar with its failing layer attached."""
     data = json.dumps(
         {
             "error_category": error_category,
@@ -1752,21 +1530,9 @@ def merge_verify_failure_sidecar(
 ) -> CollectedSidecar:
     """Author the NEEDS_CHANGES sidecar for a failed combined-tree verify.
 
-    The serial merge queue merges *base* into a READY head and runs the project's
-    verify command on the combined tree. A red result is not a reviewer verdict,
-    but it IS a defect in that head that a remediation can fix — so it is
-    recorded as the same evidenced NEEDS_CHANGES round a reviewer would write,
-    and the review stage remediates it with the failing gate named in the brief.
-
     Severity is ``high`` deliberately: the residual stop rule accepts only
     low/medium findings, and a red merge verification must never be accepted as
     READY-with-residuals and merged anyway.
-
-    ``location`` is ``merge-verify:<base>``. The contract wants a
-    ``<file>:<line>``-shaped location, and what failed here is the integration
-    of the head with *base*, not one line of the diff; the failing gate is named
-    in ``summary``. ``evidence.output_digest`` is the sha256 of the stored
-    evidence text — self-reported, like every other sidecar digest.
     """
     data = json.dumps(
         {
@@ -1811,12 +1577,7 @@ def is_operator_send_back_location(location: str) -> bool:
 
 
 def is_host_location(location: str) -> bool:
-    """Whether *location* is one kew writes itself rather than a ``file:line``.
-
-    A merge verify's ``merge-verify:<base>`` and a send-back's
-    ``operator-send-back@<head>`` name a base or a head, never a line: a base
-    called ``2026`` must not be read back as line 2026 of a file ``merge-verify``.
-    """
+    """Whether *location* is one kew writes itself rather than a ``file:line``."""
     return location.startswith(f"{MERGE_VERIFY_LOCATION}:") or (
         is_operator_send_back_location(location)
     )
@@ -1827,12 +1588,9 @@ def operator_send_back_sidecar(
 ) -> CollectedSidecar:
     """Author the NEEDS_CHANGES sidecar for an operator send-back.
 
-    ``kew epic send-back`` records an operator's blockers against a head kew's
-    own reviewer passed. Like a red merge verification it is not a reviewer
-    verdict, but it is the round the drive's remediation must answer, so it is
-    written in the same evidenced shape: one ``high`` finding (the stop rule
-    never accepts it as a residual) whose summary is the operator's reason.
-    ``evidence.output_digest`` is the sha256 of that reason as written.
+    It is written in the evidenced shape: one ``high``
+    finding (the stop rule never accepts it as a residual) whose summary is the
+    operator's reason.
 
     ``location`` is ``operator-send-back@<head>``: the ``@`` keeps a head whose
     first characters are all digits from being read back as a line number.
@@ -1891,11 +1649,9 @@ def pre_review_gate_sidecar(
 ) -> CollectedSidecar:
     """Author the NEEDS_CHANGES sidecar for a head the pre-review gate failed.
 
-    A static check or a ui-check that fails before review is not a reviewer
-    verdict, but it is a defect the merge gate would refuse, so it is recorded
-    in the same evidenced shape a merge-queue failure is: ``high`` findings (the
-    stop rule never accepts one as a residual) whose summaries carry the
-    output, so the remediation brief shows the agent what failed.
+    It is recorded in the same evidenced shape a merge-queue failure is:
+    ``high`` findings (the stop rule never accepts one as a residual) whose
+    summaries carry the output.
     """
     data = json.dumps(
         {

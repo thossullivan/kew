@@ -1,9 +1,7 @@
 """Remote dispatch: one agent container on a gcp host, the work back as data.
 
-Epic #2338 node 5. Driven entirely through the fake ``gcloud`` on PATH — no
-test here touches a real cloud. The shim answers each remote command from a
-JSON state file and records every argv it is handed, so the same run asserts
-what kew *said* to the instance and what the instance said back.
+Driven entirely through the fake ``gcloud`` on PATH — no
+test here touches a real cloud.
 """
 
 from __future__ import annotations
@@ -109,24 +107,20 @@ SITE_ANSWER = f"1000 1000 {REMOTE_CHECKOUT}"
 BASE_SHA = "a" * 40
 
 #: What only the idle stop's arming says: every launch also arms a
-#: ``systemd-run`` timer of its own, the container's deadline (#2550).
+#: ``systemd-run`` timer of its own, the container's deadline.
 _ARMS_IDLE_STOP = f"--unit={IDLE_STOP_UNIT} "
-#: The tag kew's packaged inputs pin: a host runs no other image (#2569).
+#: The tag kew's packaged inputs pin: a host runs no other image.
 IMAGE = _expected_packaged_image_pin(packaged_agent_image_context(), "claude-code")
 SLUG = "issue-2397"
 #: The immutable ID the INSTANCE resolves :data:`IMAGE` to. Deliberately not
-#: this machine's ID for the same tag: a placed container is launched from the
-#: tag against the instance's own image store, so an attestation that named
-#: the operator's ID would be describing different bytes (#2526 review).
+#: this machine's ID for the same tag.
 INSTANCE_IMAGE_ID = "sha256:" + "b" * 64
 #: Deliberately not shaped like a real model credential: a secret scanner
 #: flagging a fixture is a gate that fails for a reason the test is not about.
-#: Nothing here depends on its shape, only on where it does and does not reach.
 TOKEN = "kew-fixture-model-credential-value"
 
 #: Shaped like an Anthropic key so kew's one redaction recognises it on sight;
-#: a fixture, not a credential. The remote step's stderr is retained as an
-#: interruption's explanation, and the agent container writes to that stderr.
+#: a fixture, not a credential.
 LEAKED_SHAPE = "sk-ant-" + "A" * 24
 
 #: Two JSON event lines, exactly as a claude-code container writes them.
@@ -141,8 +135,7 @@ EVENT_LINES = (
 PROMPT = "Fix issue #2397.\n\n* a bullet — with an em dash\n* and a second\n"
 
 #: The status ``docker/agent-entrypoint.sh`` exits with when the agent
-#: executable is missing. A CONTAINER failure, which is why no exit status can
-#: double as kew's "the handoff never completed" signal.
+#: executable is missing.
 ENTRYPOINT_MISSING_AGENT_EXIT = 78
 
 
@@ -255,7 +248,7 @@ def _clone_step(commands: list[str]) -> int:
 
     Found by the step :func:`clone_command` builds, not by a ``git clone``
     substring: the clone runs behind an ``env`` and ``-c`` prefix that splits
-    those two words apart (#2569 review).
+    those two words apart.
     """
     return next(i for i, text in enumerate(commands) if clone_command() in text)
 
@@ -268,11 +261,7 @@ def _agent_launch(state: Path) -> str:
 
 
 def _agent_command(state: Path) -> str:
-    """The script of the one remote command that launched the agent container.
-
-    Unwrapped from the ``sh -c`` it runs under, so its words read as the
-    instance's shell will read them.
-    """
+    """The script of the one remote command that launched the agent container."""
     words = shlex.split(_agent_launch(state))
     at = next(
         index
@@ -287,7 +276,7 @@ def _with_deadline(call: Any, *, hung: str, seconds: float = 120) -> dict[str, A
 
     A relay that never returns is the failure mode these tests are about, and
     asserting it in the calling thread would hang the suite instead of failing
-    it. The outcome is reported either way: ``result`` or ``error``.
+    it.
     """
     outcome: dict[str, Any] = {}
 
@@ -320,7 +309,7 @@ def _place(
 ) -> Any:
     """Place one dispatch on the host with this module's standing arguments.
 
-    A GCP placement needs a ledger to record a lease takeover in (#2874), so
+    A GCP placement needs a ledger to record a lease takeover in, so
     one beside *workspace* is used unless the test passes its own ``store``.
     """
     if "store" not in overrides:
@@ -337,7 +326,7 @@ def _place(
         "slug": SLUG,
         "model": "claude-sonnet-4-5",
         # The checkout's own commit: a ship is cut at the base, so the base has
-        # to be a commit the checkout holds (#2550).
+        # to be a commit the checkout holds.
         "base_sha": _head(checkout),
         "run_kind": DISPATCH_RUN_KIND,
         "credentials": {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN},
@@ -347,7 +336,7 @@ def _place(
 
 
 class TestALeaseTakeoverIsOnTheDispatchLedger:
-    """#2874: a placement takes a dead holder's lease over only on the record."""
+    """A placement takes a dead holder's lease over only on the record."""
 
     def test_with_no_ledger_the_host_is_not_touched(
         self,
@@ -483,7 +472,7 @@ class TestPlacementIsConfigured:
 
 
 class TestModelCredentialAllowlist:
-    """The one credential exception, and the fences around it (AC2)."""
+    """The one credential exception, and the fences around it."""
 
     def test_the_runners_declared_model_credential_is_permitted(self) -> None:
         permitted = permit_model_credentials(
@@ -553,7 +542,7 @@ class TestCredentialHandoff:
             [ModelCredential(name="CLAUDE_CODE_OAUTH_TOKEN", value=TOKEN)]
         )
 
-        # #2569: the instance's shell holds the line and exports nothing —
+        # The instance's shell holds the line and exports nothing —
         # the container takes it on its own stdin, never from ``--env``.
         assert "__kew_credential_0" in prelude
         assert "export" not in prelude
@@ -608,7 +597,7 @@ class TestBundleTransport:
 
 
 class TestPlacedDispatch:
-    """AC1: ship a bundle, launch the container, relay the stream, publish."""
+    """Ship a bundle, launch the container, relay the stream, publish."""
 
     @pytest.fixture(autouse=True)
     def _answers(self, fake_gcloud: Path) -> None:
@@ -810,7 +799,7 @@ class TestPlacedDispatch:
 
 
 class TestTheCredentialReachesTheContainerAndNothingElse:
-    """AC2: in the container's environment; in no file, no argv and no log."""
+    """In the container's environment; in no file, no argv and no log."""
 
     @pytest.fixture(autouse=True)
     def _answers(self, fake_gcloud: Path) -> None:
@@ -827,7 +816,7 @@ class TestTheCredentialReachesTheContainerAndNothingElse:
         result = _place(provider, config, checkout, tmp_path / "work")
         command = _agent_command(fake_gcloud)
 
-        # #2569 item A: the name is exported INSIDE the container by its
+        # The name is exported INSIDE the container by its
         # handoff shell, from the container's stdin. ``--env NAME`` would have
         # the daemon store the value in the container's config on the VM.
         assert "-e CLAUDE_CODE_OAUTH_TOKEN" not in command
@@ -878,13 +867,7 @@ class TestTheCredentialReachesTheContainerAndNothingElse:
 
 
 class TestTheContainerImportsOnlyWhatWasHandedOver:
-    """A bare ``-e NAME`` on an instance reads the VM's login env (#2526 review).
-
-    The operator hands over only the names it has a value for, and the launch
-    audit names exactly those. A declared name left bare on the argv would be
-    filled in by the instance's daemon from whatever the VM's shell exports,
-    so the container and the audit would disagree about what authenticated it.
-    """
+    """A bare ``-e NAME`` on an instance reads the VM's login env."""
 
     #: Deliberately not shaped like a real credential either.
     VM_VALUE = "kew-fixture-value-the-vm-login-env-holds"
@@ -925,10 +908,10 @@ class TestTheContainerImportsOnlyWhatWasHandedOver:
         which is what ``docker inspect`` prints back — and then starts the
         entrypoint in an EMPTY environment, as a container starts. The handed
         over credential must reach the agent through the container's stdin and
-        appear nowhere in that config (#2569 item A); the VM's value for the
-        name nobody handed over must not reach it at all. The instance's
-        reaper (a ``sudo systemd-run`` timer for a named container) is not what
-        this exercises, so it arms nothing here.
+        appear nowhere in that config; the VM's value for the name nobody handed
+        over must not reach it at all. The instance's reaper (a ``sudo
+        systemd-run`` timer for a named container) is not what this exercises,
+        so it arms nothing here.
         """
         monkeypatch.setattr(remote_dispatch, "reaper_prelude", lambda *_a, **_k: "true")
         clone = tmp_path / "clone"
@@ -1024,8 +1007,6 @@ class TestTheContainerImportsOnlyWhatWasHandedOver:
     def test_a_deadline_that_could_not_be_armed_starts_no_container(
         self, tmp_path: Path
     ) -> None:
-        # #2569 review: the reaper's ``&&`` was followed by the prelude's
-        # ``;``-separated steps, so docker ran after systemd-run had failed.
         script, ran = self._launch_script(tmp_path)
         credentials = [ModelCredential(name="ANTHROPIC_API_KEY", value=TOKEN)]
 
@@ -1058,8 +1039,8 @@ class TestTheContainerImportsOnlyWhatWasHandedOver:
     def test_an_inherited_xtrace_never_prints_the_credential(
         self, tmp_path: Path
     ) -> None:
-        # #2569 review: a VM .bashrc's xtrace would trace every expanded word
-        # of the handoff. The script turns it off before anything else.
+        # A VM .bashrc's xtrace would trace every expanded word
+        # of the handoff.
         script, ran = self._launch_script(tmp_path)
         credentials = [ModelCredential(name="ANTHROPIC_API_KEY", value=TOKEN)]
 
@@ -1132,8 +1113,6 @@ class TestTheContainerImportsOnlyWhatWasHandedOver:
         ]
 
     def test_the_image_is_found_by_position_not_by_its_value(self) -> None:
-        # #2569 review: a model name equal to the image string came LAST, so
-        # a search for the value split the argv inside the command.
         command = ["--model", IMAGE]
         argv = remote_dispatch.credential_stdin_argv(
             ["docker", "run", "-e", "A_TOKEN", IMAGE, *command],
@@ -1226,7 +1205,7 @@ class TestTheContainerImportsOnlyWhatWasHandedOver:
 
 
 class TestInterruption:
-    """AC3: a pre-empted instance is interrupted, and a retry places it again."""
+    """A pre-empted instance is interrupted, and a retry places it again."""
 
     def test_a_pre_emption_mid_run_is_interrupted_not_a_silent_success(
         self,
@@ -1324,8 +1303,6 @@ class TestInterruption:
         with pytest.raises(RemoteRunInterrupted):
             _place(provider, config, checkout, tmp_path / "work")
 
-        # The instance recovers (a fresh spot VM); nothing about the first
-        # attempt blocks the second, and the second ships its own bundle.
         _write_state(fake_gcloud, job_responses=_responses())
         result = _place(provider, config, checkout, tmp_path / "retry")
 
@@ -1374,11 +1351,6 @@ class TestCeilings:
         """The ceiling is armed BEFORE the handoff, not after it.
 
         A handoff past the pipe buffer blocks until the remote step reads it.
-        Armed after the handoff, the ceiling bounds nothing in that window: a
-        remote side that never reads stdin holds the claimed host — with its
-        idle stop disarmed — for as long as it declines to, and the caller
-        then gets whatever exit code eventually arrives instead of the
-        HostTimeout its ceiling asked for.
         """
         _write_state(fake_gcloud, job_sleep=self.UNREAD_SECONDS, job_exit=0)
 
@@ -1523,7 +1495,7 @@ class TestAPlacementSaysWhatRunKindItIs:
 
 
 class TestLaunchAudit:
-    """AC4: host, instance and credential NAME, in the launch audit event."""
+    """Host, instance and credential NAME, in the launch audit event."""
 
     @pytest.fixture
     def store(self, tmp_path: Path) -> Iterator[Any]:
@@ -1588,14 +1560,7 @@ class TestLaunchAudit:
 
 
 class TestAPlacementRecordsWhereItWent:
-    """The ledger write the idle-stop guard reads (AC3, #2398).
-
-    ``runs.run_host`` is ``NOT NULL DEFAULT 'local'``, so a guard reading a
-    column no production path writes does not read "unknown" — it reads *every
-    instance is free*, which is the one answer that arms the stop under a
-    working agent. The placement itself performs the write, so the writer and
-    the reader are the same path.
-    """
+    """The ledger write the idle-stop guard reads."""
 
     @pytest.fixture
     def store(self, tmp_path: Path) -> Iterator[Any]:
@@ -1651,19 +1616,15 @@ class TestAPlacementRecordsWhereItWent:
         fake_gcloud: Path,
         store: Any,
     ) -> None:
-        """AC3 end to end: two real placements, and ONE stop armed.
+        """Two real placements, and ONE stop armed.
 
         Both rows are written by the placement path itself, not set by hand —
-        which is the whole point. A test that sets the columns itself passes
-        against a build where nothing sets them, which is exactly the build
-        this covers.
+        which is the whole point.
         """
         _write_state(fake_gcloud, job_responses=_responses())
         store.save(self._pending("r-1", 2397))
         store.save(self._pending("r-2", 2398))
 
-        # The sibling lands on agent-1 first and stays pending: its placement
-        # is the only one in flight, so its own release does arm the stop.
         _place(
             provider,
             config,
@@ -1687,13 +1648,9 @@ class TestAPlacementRecordsWhereItWent:
             run_id="r-1",
         )
 
-        # The second release found r-2 still on agent-1 and armed nothing: a
-        # stop here would poweroff the machine under a working agent.
         assert [
             text for text in _commands(fake_gcloud) if _ARMS_IDLE_STOP in text
         ] == armed_by_the_sibling
-        # It did give up its lease, though, or r-2 would be refused the
-        # instance until r-1's deadline had passed (#2627).
         last = _commands(fake_gcloud)[-1]
         assert LEASE_FILE in last and "rm -f" in last and "systemd-run" not in last
 
@@ -1732,9 +1689,7 @@ class TestAPlacementRecordsWhereItWent:
     ) -> None:
         """A run_id with no row — never admitted, or already swept — cannot be
         recorded, and the UPDATE behind the write says so only in its rowcount.
-        Dropped, it would put an agent on a machine the idle-stop guard reads as
-        FREE, which is the one wrong answer that takes a working run down. So
-        the placement refuses, and it refuses before the instance is touched.
+        The placement refuses, and it refuses before the instance is touched.
         """
         _write_state(fake_gcloud, job_responses=_responses())
 
@@ -1762,8 +1717,7 @@ class TestAPlacementRecordsWhereItWent:
         store: Any,
     ) -> None:
         """No store, no write, and no host touched: with no ledger to record a
-        lease takeover in, a GCP placement is refused before the instance is
-        (#2874), so the single-run path N5 shipped never reaches it."""
+        lease takeover in, a GCP placement is refused before the instance is."""
         _write_state(fake_gcloud, job_responses=_responses())
         store.save(self._pending("r-1", 2397))
 
@@ -1784,7 +1738,7 @@ def _packaged_pin() -> str:
 
 
 class TestImageOnTheInstance:
-    """The pinned image exists there, built from kew's PACKAGED inputs (#2569)."""
+    """The pinned image exists there, built from kew's PACKAGED inputs."""
 
     def test_an_absent_pin_is_built_and_the_launch_says_so(
         self,
@@ -1807,7 +1761,7 @@ class TestImageOnTheInstance:
 
         assert result.launch.image_built is True
         # The ID comes off the INSTANCE, after its build, so the launch names
-        # the bytes a container there runs (#2526 review).
+        # the bytes a container there runs.
         assert result.launch.image_id == INSTANCE_IMAGE_ID
         builds = [text for text in _commands(fake_gcloud) if "docker build" in text]
         assert len(builds) == 1
@@ -1990,9 +1944,8 @@ class TestImageOnTheInstance:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        # #2569 review: the handoff starts the PACKAGED entrypoint, so a custom
-        # image would have its own silently replaced. Refused before the
-        # instance is even started, let alone anything launched on it.
+        # The handoff starts the PACKAGED entrypoint, so a custom
+        # image would have its own silently replaced.
         _write_state(fake_gcloud, job_responses=_responses())
 
         with pytest.raises(RemoteDispatchError, match="only kew's packaged image"):
@@ -2020,27 +1973,16 @@ class TestImageOnTheInstance:
 
 
 class TestTheEgressNetworkOnTheInstance:
-    """The other instance prerequisite, and one a placement never creates.
-
-    ``[sandbox] network = "allowlist"`` attaches the ``kew-allowlist``
-    network. The provisioning recipe creates it now (#2607), but an instance
-    built before that, or by hand, may lack it. Nothing probed it on an
-    instance either, so a correctly
-    provisioned instance refused the first placement with the daemon's own
-    exit 125 — after the bundle, the clone and an image build that may take an
-    hour (#2437 review).
-    """
+    """The other instance prerequisite, and one a placement never creates."""
 
     PROBE = f"network inspect {ALLOWLIST_NETWORK}"
 
     #: What a daemon that HAS answered says about a network it does not have.
     ABSENT = f"Error: No such network: {ALLOWLIST_NETWORK}"
 
-    #: What the client says when there is no daemon to ask — a cold instance
-    #: whose dockerd has not finished starting, or a login that is not in the
-    #: ``docker`` group. Quoted, because this exits non-zero exactly the way a
-    #: missing network does and the words are the only thing that tells them
-    #: apart (#2437 review).
+    #: What the client says when there is no daemon to ask. Quoted, because this
+    #: exits non-zero exactly the way a missing network does and the words are
+    #: the only thing that tells them apart.
     NO_DAEMON = (
         "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. "
         "Is the docker daemon running?"
@@ -2113,10 +2055,7 @@ class TestTheEgressNetworkOnTheInstance:
 
         assert ALLOWLIST_NETWORK in str(refusal.value)
         assert "network create --driver bridge" in str(refusal.value)
-        # The daemon's own words travel with it: the probe's log is the whole
-        # of the diagnosis on this path, so it is never discarded.
         assert self.ABSENT in str(refusal.value)
-        # And the launch the daemon would have refused never happened.
         assert not any(f"--name kew-{SLUG}" in text for text in _commands(fake_gcloud))
 
     def test_a_daemon_that_answers_nothing_is_not_reported_as_a_missing_network(
@@ -2127,15 +2066,7 @@ class TestTheEgressNetworkOnTheInstance:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """The probe's exit status alone does not prove the network is absent.
-
-        A cold-started instance refuses ``network inspect`` with the same
-        non-zero status a missing network earns, and this probe is now the
-        first runtime command of a placement — so there is no later image
-        probe or build whose log would have carried the real reason. Telling
-        that operator to create a network is the wrong fix, and printing it
-        instead of the daemon's sentence hides the right one (#2437 review).
-        """
+        """The probe's exit status alone does not prove the network is absent."""
         self._missing_network(fake_gcloud, daemon=False)
 
         with pytest.raises(RemoteDispatchError) as refusal:
@@ -2375,15 +2306,7 @@ class TestTheEgressNetworkOnTheInstance:
 
 
 class TestThePromptHandoffReachesTheInstance:
-    """A git bundle carries commits; the prompt is deliberately not one.
-
-    ``git bundle create HEAD`` writes committed objects, and the dispatch path
-    writes ``.kew-prompt.txt`` into the checkout as an UNTRACKED file so no
-    agent commits it into its own PR branch (#725). So the one file the
-    container's entrypoint must read is exactly the one the bundle cannot
-    carry, and without it the entrypoint exits 64 — on an instance kew has
-    already started, claimed and disarmed the idle stop on.
-    """
+    """A git bundle carries commits; the prompt is deliberately not one."""
 
     @pytest.fixture(autouse=True)
     def _answers(self, fake_gcloud: Path) -> None:
@@ -2414,9 +2337,6 @@ class TestThePromptHandoffReachesTheInstance:
         command = _agent_command(fake_gcloud)
 
         assert f"{REMOTE_CHECKOUT}/{PROMPT_FILENAME}" in command
-        # Off stdin, like the credential: a dispatch prompt is longer than an
-        # argv is guaranteed to hold, and a review prompt embeds comment
-        # bodies anyone with access to the pull request can author.
         for call in _calls(fake_gcloud):
             assert all(PROMPT not in word for word in call)
 
@@ -2460,7 +2380,7 @@ class TestThePromptHandoffReachesTheInstance:
         the same worktree-local exclude the local path writes — ``git clone``
         carries none, and the artifact producer enumerates untracked work with
         ``--exclude-standard``, so without it the prompt kew just wrote comes
-        back as the agent's work and is published into the branch (#725).
+        back as the agent's work and is published into the branch.
         """
         clone = tmp_path / "clone"
         clone.mkdir()
@@ -2489,7 +2409,7 @@ class TestThePromptHandoffReachesTheInstance:
     def test_a_prelude_whose_handoff_never_arrives_says_so_on_stdout(
         self, tmp_path: Path
     ) -> None:
-        """The signal is a line, not a status — see TestHandoffFailure."""
+        """The signal is a line, not a status."""
         site = RemoteSite(checkout=str(tmp_path / "clone"), uid=1000, gid=1000)
 
         session = subprocess.run(  # noqa: S603 - the prelude under a real sh
@@ -2505,14 +2425,7 @@ class TestThePromptHandoffReachesTheInstance:
 
 
 class TestHandoffFailure:
-    """ "The handoff failed" is a marker line, because no exit status can be it.
-
-    ``docker/agent-entrypoint.sh`` exits 78 when the agent executable is
-    missing, so an exit status of 78 is something the CONTAINER produces.
-    Reading it as a failed handoff reported a container failure as
-    ``RemoteRunInterrupted``/``remote_host_interrupted``, which is retried
-    instead of failed.
-    """
+    """ "The handoff failed" is a marker line, because no exit status can be it."""
 
     def test_the_prelude_announces_the_failure_rather_than_only_exiting(
         self,
@@ -2600,14 +2513,7 @@ class TestHandoffFailure:
 
 
 class TestTheSessionsStderrIsDrained:
-    """Its own pipe, and that pipe is READ.
-
-    stderr stays off stdout because stdout is the stream the host parses as
-    the agent's events (#2053) — but a second pipe nobody reads blocks the
-    remote step as soon as the kernel buffer fills, and under the default
-    unbounded ceiling it blocks for as long as the host's claim and its
-    disarmed idle stop last, which is to say for ever.
-    """
+    """Its own pipe, and that pipe is READ."""
 
     #: Comfortably past one pipe buffer (64 KiB on Linux), so an undrained
     #: pipe stops the writer rather than merely filling.
@@ -2646,7 +2552,6 @@ class TestTheSessionsStderrIsDrained:
         assert "error" not in outcome, outcome.get("error")
         result = outcome["result"]
         assert result.exit_code == 0
-        # And none of it reached the stream the host reads as agent events.
         assert result.relayed == tuple(EVENT_LINES.splitlines(keepends=True))
 
     def test_an_interruptions_stderr_tail_is_kept_as_its_explanation(
@@ -2682,13 +2587,7 @@ class TestTheSessionsStderrIsDrained:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """The tail is retained text, so it goes through kew's one redaction.
-
-        The agent container's own stderr is part of what the remote step
-        writes, and this tail is kept verbatim in the interruption's retained
-        message — the same surface every other container stream is redacted on
-        the way into.
-        """
+        """The tail is retained text, so it goes through kew's one redaction."""
         _write_state(
             fake_gcloud,
             job_responses=_responses(
@@ -2706,19 +2605,11 @@ class TestTheSessionsStderrIsDrained:
 
         assert LEAKED_SHAPE not in str(refusal.value)
         assert "<ANTHROPIC_KEY redacted>" in str(refusal.value)
-        # And the tail is still the explanation it was kept for.
         assert "ssh: connect failed" in str(refusal.value)
 
 
 class TestADaemonRefusalIsNotAVerdict:
-    """A launch the instance's daemon refused is not an agent's exit code.
-
-    Docker and Podman reserve 125 for "the daemon refused this", and the whole
-    explanation is on the session's stderr: nothing reaches stdout, because no
-    container ran. Handed back as a bare exit 125 with an empty event stream,
-    the daemon's account of itself was thrown away and a placement that never
-    started read as an agent that failed its task (#2437 review).
-    """
+    """A launch the instance's daemon refused is not an agent's exit code."""
 
     #: What a daemon without the allowlist network actually says, quoted.
     DAEMON_REFUSAL = (
@@ -2820,12 +2711,7 @@ class TestADaemonRefusalIsNotAVerdict:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """The entrypoint's own failure exits 78 and says why on stderr.
-
-        Not a daemon refusal — the container ran — so it keeps its exit code,
-        and the only account of it travels with that code rather than being
-        dropped on the floor.
-        """
+        """The entrypoint's own failure exits 78 and says why on stderr."""
         self._refused(
             fake_gcloud,
             stderr="agent-entrypoint.sh: claude: not found\n",
@@ -2840,13 +2726,7 @@ class TestADaemonRefusalIsNotAVerdict:
 
 
 class TestTheOrphanContainerIsStopped:
-    """The ceiling ends the local ssh process group, and nothing else.
-
-    The container was started by a ``docker run`` on the instance, which the
-    instance's daemon owns: a killed session leaves it running, holding the
-    CPU the next placement came for and holding the ``--name kew-<slug>`` the
-    next attempt asks for, which the runtime then refuses outright.
-    """
+    """The ceiling ends the local ssh process group, and nothing else."""
 
     #: How long the ssh child the wrapper leaves behind holds the session's
     #: stdout, and how long the relay is given to produce a verdict anyway.
@@ -2904,8 +2784,6 @@ class TestTheOrphanContainerIsStopped:
         stops = self._stop_commands(fake_gcloud)
         assert len(stops) == 1, _commands(fake_gcloud)
         assert "docker rm -f" in stops[0]
-        # And the id file the local argv asked for, re-rooted onto the
-        # instance, goes with it rather than accumulating in the workspace.
         assert ".cid" in stops[0]
 
     def test_an_ssh_child_outliving_the_wrapper_does_not_outlive_the_ceiling(
@@ -2916,14 +2794,7 @@ class TestTheOrphanContainerIsStopped:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """``gcloud compute ssh`` is a wrapper; its ``ssh`` holds the pipe.
-
-        Ending only the pid kew holds leaves that child with the write end of
-        the session's stdout, so the relay's read never reaches EOF: no
-        HostTimeout is raised, the cleanup below never runs, and the host's
-        claim is held with its idle stop disarmed for as long as the child
-        lives. The ceiling therefore ends the session's whole process group.
-        """
+        """``gcloud compute ssh`` is a wrapper; its ``ssh`` holds the pipe."""
         _write_state(
             fake_gcloud,
             job_responses=_responses(
@@ -3025,15 +2896,7 @@ class TestTheOrphanContainerIsStopped:
 
 
 class TestTheStaleContainerNameIsSwept:
-    """The per-item name is freed on the instance BEFORE the launch asks for it.
-
-    :func:`stop_remote_container` runs in the operator process, so a placement
-    whose operator was killed leaves ``kew-<slug>`` on the instance with
-    nothing left to remove it. Every later placement for that item is then
-    refused by the daemon with exit 125 before the agent writes a line — an
-    interruption with an empty event stream, for a reason nothing in the run's
-    own output names.
-    """
+    """The per-item name is freed on the instance BEFORE the launch asks for it."""
 
     @pytest.fixture(autouse=True)
     def _answers(self, fake_gcloud: Path) -> None:
@@ -3165,10 +3028,7 @@ class _StubSession:
 class TestTheRelayLeavesNoSessionRunning:
     """The session is its own, so no terminal signal reaches it any more.
 
-    Starting the session in a new one is what lets the ceiling end the whole
-    group — and it is also what takes the session out of kew's own group, so a
-    ``KeyboardInterrupt`` at the operator's terminal no longer ends it the way
-    it used to. However the relay leaves, it ends a session still running, or
+    However the relay leaves, it ends a session still running, or
     it leaves an ssh session and the container behind it alive on the instance.
     """
 
@@ -3253,7 +3113,7 @@ def _clone_as_the_instance(bundle: Path, home: Path) -> Path:
 
 
 class TestTheShipIsShallow:
-    """#2550 finding 5: only the base and the branch head travel, then go."""
+    """Only the base and the branch head travel, then go."""
 
     def test_history_behind_the_base_is_not_shipped(
         self, checkout: Path, tmp_path: Path
@@ -3290,7 +3150,7 @@ class TestTheShipIsShallow:
     def test_the_instance_clone_runs_no_filter_lfs_fetch_or_hook(
         self, checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # #2569 review: the branch's .gitattributes choose the filters a
+        # The branch's .gitattributes choose the filters a
         # checkout runs, and the clone checks it out on the instance's host.
         base = _head(checkout)
         pointer = "version https://git-lfs.github.com/spec/v1\nsize 12\n"
@@ -3328,7 +3188,7 @@ class TestTheShipIsShallow:
         monkeypatch: pytest.MonkeyPatch,
         carrier: str,
     ) -> None:
-        # #2569 review round 2: GIT_CONFIG_COUNT/KEY/VALUE and
+        # GIT_CONFIG_COUNT/KEY/VALUE and
         # GIT_CONFIG_PARAMETERS define config at command scope, which the
         # NOSYSTEM/GLOBAL settings never reach.
         base = _head(checkout)
@@ -3375,7 +3235,7 @@ class TestTheShipIsShallow:
 
 
 class TestTheShipCarriesOnlyWhatWasScanned:
-    """#2569 defects 3, 4 and 6: the pack is the scanned range, cut once."""
+    """The pack is the scanned range, cut once."""
 
     def test_a_merge_from_behind_the_base_ships_nothing_behind_it(
         self, checkout: Path, tmp_path: Path
@@ -3445,10 +3305,9 @@ class TestTheShipCarriesOnlyWhatWasScanned:
     def test_a_held_credential_the_base_removed_is_scanned_where_it_ships(
         self, checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # #2569 review: the push's scan trusts everything the base's history
-        # reaches, but a side commit merged in from behind the base names a
-        # blob the base removed, and the bundle packs that blob. What ships is
-        # what is scanned, so the credential in it refuses the ship.
+        # The push's scan trusts everything the base's history reaches, but a side
+        # commit merged in from behind the base names a blob the base removed, and
+        # the bundle packs that blob.
         held = "kew-fixture-forge-credential-0123456789abcdef"
         monkeypatch.setenv("GH_TOKEN", held)
         _commit(checkout, "shared.txt", f"token = {held}\n")
@@ -3469,10 +3328,9 @@ class TestTheShipCarriesOnlyWhatWasScanned:
     def test_a_blob_the_base_deleted_ships_only_as_a_scanned_object(
         self, checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # #2569 review round 2: the exact-deletion shape. The base deleted
-        # gone.txt; a side branch forked behind it still holds the blob and is
-        # merged in, so the bundle carries it. Every object the bundle carries
-        # is either one the scan read or the base's own (published) state.
+        # The base deleted gone.txt; a side branch forked behind it still holds the
+        # blob and is merged in, so the bundle carries it. Every object the bundle
+        # carries is either one the scan read or the base's own (published) state.
         from kew import publication_scan
 
         gone = _commit(checkout, "gone.txt", "removed by the base\n")
@@ -3591,7 +3449,7 @@ class TestTheShipCarriesOnlyWhatWasScanned:
 
 
 class TestTheContainerHasAnInstanceDeadline:
-    """#2550 finding 4: the instance itself removes the container on time."""
+    """The instance itself removes the container on time."""
 
     @pytest.fixture(autouse=True)
     def _answers(self, fake_gcloud: Path) -> None:
@@ -3634,7 +3492,7 @@ class TestTheContainerHasAnInstanceDeadline:
 
 
 class TestACleanExitLeavesNothingOnTheInstance:
-    """#2609: the reaper timer, checkout, artifact and id file go with the run."""
+    """The reaper timer, checkout, artifact and id file go with the run."""
 
     def _clearing(self, state: Path) -> list[str]:
         marker = f"is-active --quiet {remote_dispatch.REAPER_UNIT_PREFIX}"
@@ -3741,7 +3599,7 @@ class TestACleanExitLeavesNothingOnTheInstance:
 
 
 class TestTheInstanceLendsNoCloudIdentity:
-    """#2550 finding 2: an instance with a service account runs nothing."""
+    """An instance with a service account runs nothing."""
 
     @pytest.mark.parametrize(
         ("exit_code", "reason"),
@@ -3831,8 +3689,6 @@ class TestTheInstanceLendsNoCloudIdentity:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        # #2569 defect 5: as a job, the probe cd'd into a checkout that ship()
-        # had not made yet, so a fresh instance refused every placement.
         _write_state(fake_gcloud, job_responses=_responses())
         _place(provider, config, checkout, tmp_path / "work")
 
@@ -3846,7 +3702,7 @@ class TestTheInstanceLendsNoCloudIdentity:
 def test_the_streamed_session_runs_without_the_agent_or_a_forge_token(
     provider: GcpProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2550 finding 1, for the session that carries the model credential."""
+    """For the session that carries the model credential."""
     monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
     monkeypatch.setenv("GITHUB_TOKEN", "kew-fixture-forge-credential")
     monkeypatch.setattr(remote_dispatch.GcpProvider, "ssh_argv", lambda _s, c: [c])
@@ -3865,7 +3721,7 @@ def test_the_streamed_session_runs_without_the_agent_or_a_forge_token(
 
 
 class TestTheInstanceHoldsItselfPastTheOperator:
-    """#2627 — the hold lives on the instance; a failed idle stop is returned."""
+    """The hold lives on the instance; a failed idle stop is returned."""
 
     def test_the_lease_covers_the_container_deadline_before_it_launches(
         self,
@@ -3900,7 +3756,7 @@ class TestTheInstanceHoldsItselfPastTheOperator:
         fake_gcloud: Path,
     ) -> None:
         """No job between the hold and the launch shrinks the lease back to its
-        own short ceiling — the pre-launch sweep is one (#2687 review)."""
+        own short ceiling — the pre-launch sweep is one."""
         _write_state(fake_gcloud, job_responses=_responses())
 
         _place(provider, config, checkout, tmp_path / "work", timeout_seconds=3600)

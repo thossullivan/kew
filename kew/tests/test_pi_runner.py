@@ -270,7 +270,7 @@ class TestPiRunnerParseAssistant:
 
     def test_step_carries_native_per_message_cost(self):
         """The paired 'step' event carries pi's native per-message cost so the
-        orchestrator sums billed truth, not the token estimate (#1082)."""
+        orchestrator sums billed truth, not the token estimate."""
         runner = PiRunner()
         line = _assistant_message_end(
             text="patching",
@@ -285,7 +285,7 @@ class TestPiRunnerParseAssistant:
 
     def test_step_cost_is_none_when_message_has_no_cost(self):
         """A message without a usage.cost block → step cost None (not 0.0) so
-        the orchestrator falls back to a token estimate (#1082)."""
+        the orchestrator falls back to a token estimate."""
         runner = PiRunner()
         msg = {
             "role": "assistant",

@@ -1,4 +1,4 @@
-"""A merge that could not run is not a merge with conflicts (#1455).
+"""A merge that could not run is not a merge with conflicts.
 
 `_apply_resolve_strategy` treated ANY non-zero `git merge` as conflicts, so an
 operational failure — no committer identity, a held index.lock, a refusing hook,

@@ -1,4 +1,4 @@
-"""``kew epic heartbeat --waiting``: a loop says it is waiting on purpose (#2566)."""
+"""``kew epic heartbeat --waiting``: a loop says it is waiting on purpose."""
 
 from __future__ import annotations
 

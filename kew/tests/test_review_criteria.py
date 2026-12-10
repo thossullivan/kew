@@ -1,4 +1,4 @@
-"""The reviewer judges every PR against the item's recorded criteria (#2291).
+"""The reviewer judges every PR against the item's recorded criteria.
 
 Three surfaces, one contract:
 
@@ -796,7 +796,7 @@ def test_a_verdict_covering_the_shown_ids_parses_for_an_over_long_plan() -> None
 def test_a_stale_deployed_prompt_is_judged_against_no_recorded_criteria(
     tmp_path: Path,
 ) -> None:
-    """#2291: ``previous_sha256`` accepts an older deployed artifact, and
+    """``previous_sha256`` accepts an older deployed artifact, and
     ``load_reviewer_prompt`` loads whatever the base ref ships.
 
     A reviewer running the pre-#2291 prompt was never told to emit

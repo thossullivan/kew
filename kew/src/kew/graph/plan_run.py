@@ -1,9 +1,4 @@
-"""Orchestrates `kew epic plan`: governed dispatch of the planning agent.
-
-Flow: refuse-if-exists → (optionally) dispatch planning agent in a fresh
-standalone checkout → load + validate manifest → dry-run preview or create issues →
-mandatory post-creation validate gate → Mermaid render + next steps.
-"""
+"""Orchestrates `kew epic plan`: governed dispatch of the planning agent."""
 
 from __future__ import annotations
 
@@ -63,9 +58,6 @@ if TYPE_CHECKING:
     from kew.run_store import RunStore
 
 
-# The name lands in a git branch ref and a GitHub label; keep it to
-# characters that are safe in both ("..`" and trailing ".lock" are illegal
-# in refnames even with this alphabet).
 _EPIC_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 MAX_MANIFEST_EXPORT_BYTES = 1024 * 1024
 """Largest planning manifest copied from an agent checkout."""
@@ -92,29 +84,13 @@ def _valid_epic_name(name: str) -> bool:
 def _plan_budget_bucket(name: str) -> str:
     """Distinct per-invocation budget bucket (durable ``item_id``) for a
     planning run.
-
-    Planning runs carry ``issue_num=0`` (there is no work item). Without a
-    durable ``item_id`` every planning run collapses onto the ``#0`` sentinel
-    bucket, so ``list_by_issue(0)`` sums the spend of *all* planning runs ever —
-    the per-issue cap then eventually blocks every future planning dispatch
-    (#1038). Keying each invocation on its own bucket makes the per-issue cap
-    govern one planning run; a re-split retry (same invocation) intentionally
-    shares the bucket because the timestamp+uuid is computed once and threaded
-    to both attempts. The uuid suffix guarantees distinctness even for two
-    invocations of the same epic within the same second. Daily/weekly aggregate
-    caps are unaffected — they sum over every run regardless of item id.
     """
     ts = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     return f"epic-plan:{name}:{ts}:{uuid.uuid4().hex[:8]}"
 
 
 def _plan_branch(name: str) -> str:
-    """The branch kew creates for a planning run.
-
-    One definition, used by setup and by cleanup, so the name cleanup deletes
-    is the name kew authored rather than whatever the planning agent left the
-    checkout pointing at (#1445).
-    """
+    """The branch kew creates for a planning run."""
     return f"agent/epic-plan-{name}"
 
 
@@ -138,8 +114,6 @@ def _setup_plan_worktree(name: str, config: DispatchConfig) -> Path:
 def _copy_plan_into(worktree_dir: Path, plan_path: Path) -> str:
     """Copy the plan file into the checkout at the same relative path.
 
-    Plans are often uncommitted when planning starts, and the checkout is cut
-    from origin/<base> — without the copy the agent may find nothing to read.
     Returns the checkout-relative path handed to the prompt.
     """
     toplevel = run(["git", "rev-parse", "--show-toplevel"], check=False)
@@ -271,12 +245,8 @@ def _run_plan_agent(
 ) -> Path:
     """Run the planning agent and export its manifest; raise on failure.
 
-    ``extra_instruction`` is appended to the base prompt on a re-split retry so
-    the agent sees exactly which nodes to break up (see
-    ``_dispatch_plan_with_resplit``).
-
     ``item_id`` is the per-invocation budget bucket (:func:`_plan_budget_bucket`)
-    so planning spend does not accumulate onto the shared ``#0`` sentinel (#1038).
+    so planning spend does not accumulate onto the shared ``#0`` sentinel.
     """
     from kew.dispatch_core import budget_watchdog, run_tracked_agent  # lazy: heavy
     from kew.runners import resolve_runner
@@ -303,8 +273,6 @@ def _run_plan_agent(
             flow="epic planning",
             runner=resolved.runner.name,
             config=config.sandbox,
-            # The planning agent runs as a container argv, so the OpenShell
-            # gateway is not a boundary this flow can launch into.
             gateway_launch=False,
             run_id=flow_run_id,
             checkout_dir=worktree_dir,
@@ -333,9 +301,9 @@ def _run_plan_agent(
         model=resolved.model,
         runner=resolved.runner,
         complexity="complex",
-        run_kind="planning",  # bucket planning spend apart from dispatch (#445)
+        run_kind="planning",
         run_id=flow_run_id,
-        item_id=item_id,  # per-invocation budget bucket, not the #0 sentinel (#1038)
+        item_id=item_id,
         contained_image=containment.image,
         inference_transport=inference_transport,
         sandbox_posture=containment.posture,
@@ -382,15 +350,10 @@ def _dispatch_plan_with_resplit(
 ) -> PlanDispatchOutcome:
     """Dispatch the planning agent, re-splitting an oversized draft once.
 
-    An oversized node (>``TARGET_FILES_LIMIT`` target_files) is not a hard fail
-    on the first pass: the agent gets one retry with an explicit re-split
-    instruction naming the offending nodes. A still-oversized second draft
-    hard-fails the plan (returns a failed outcome). The gate never carries an
-    oversized node through to creation. Any other draft problem is left for the shared
-    ``_load_validated_manifest`` gate to report.
+    A still-oversized second draft hard-fails the plan (returns a failed outcome).
     """
     # One budget bucket for the whole invocation: the re-split retry is part of
-    # the same planning run, so both attempts share it (#1038).
+    # the same planning run, so both attempts share it.
     bucket = _plan_budget_bucket(name)
     extra: str | None = None
     launched = False
@@ -415,8 +378,6 @@ def _dispatch_plan_with_resplit(
         try:
             manifest = load_manifest(manifest_path)
         except ManifestError:
-            # Malformed/schema-invalid draft: not a re-split case. Hand it to
-            # the shared validation gate, which reports the precise problem.
             return outcome
         oversized = oversized_issues(manifest)
         if not oversized:
@@ -461,9 +422,6 @@ def _print_dry_run(
                 f"({issue.priority}, {issue.complexity}, {issue.type}; "
                 f"depends on: {deps})"
             )
-            # The criteria are what the finished work is judged against, so the
-            # preview shows them: the dry run is the only look a human gets at
-            # the draft before the issues exist.
             for criterion in extract_criteria(issue.body):
                 _log(f"      - {criterion}")
     _log(render(graph))
@@ -478,9 +436,7 @@ def _epic_precondition(
     Returns the existing node list on success, or an int exit code on refusal.
     Bare plan (no --amend) plans a fresh epic only. Closed issues count too:
     the driver treats a closed dependency as DONE, so mixing a new DAG with a
-    stale epic's issues silently satisfies dependencies. With --amend the
-    existing nodes are returned so new local_ids can be checked for collisions
-    and cross-existing-node depends_on edges resolved.
+    stale epic's issues silently satisfies dependencies.
     """
     source = make_dependency_source(config)
     try:
@@ -501,14 +457,7 @@ def _epic_precondition(
 
 
 def _refuse_unlisted_plan_nodes(name: str, config: DispatchConfig) -> list[Node] | int:
-    """Refuse a bare plan over issues an earlier, partly failed run made.
-
-    Such a run created issues with the epic label but never wrote native
-    membership, so the epic reads empty; planning afresh over them would make
-    every node a second time. Their plan-node markers name them. Markers in
-    issues another login wrote refuse it too: they may be an earlier run made
-    before the gh login changed.
-    """
+    """Refuse a bare plan over issues an earlier, partly failed run made."""
     try:
         made = plan_node_issues(name, repo=config.project.repo)
     except RuntimeError as exc:
@@ -574,9 +523,6 @@ def _read_expected_graph(
 ) -> tuple[Graph | None, set[str], bool]:
     """Retry the read and report whether any attempt reached GitHub."""
     seen_ids: set[str] = set()
-    # The LAST attempt's outcome, not an aggregate: a read that succeeded once
-    # and then failed twice is a read failure, and reporting index lag would
-    # send the operator to wait instead of fixing the credential.
     read_succeeded = False
     for attempt in range(3):
         try:
@@ -591,8 +537,6 @@ def _read_expected_graph(
             AttributeError,
             OverflowError,
         ) as exc:
-            # A provider read reaches gh through subprocess: a missing binary
-            # or a bad payload must return through this gate, not escape it.
             _warn(f"Round-trip read failed: {exc}")
             candidate = None
             read_succeeded = False
@@ -600,11 +544,6 @@ def _read_expected_graph(
         else:
             read_succeeded = True
         if candidate is not None:
-            # MEMBERS only. build_graph resolves a dependency that is not
-            # an epic member as an external boundary node, so counting
-            # those would let a node membership lost satisfy the gate
-            # merely because a sibling still depends on it -- and the
-            # driver never dispatches an external node.
             seen_ids = {
                 node_id
                 for node_id, node in candidate.nodes.items()
@@ -624,12 +563,7 @@ def _report_missing_nodes(
     *,
     read_succeeded: bool,
 ) -> None:
-    """Name every node absent from the final round-trip read and its remedy.
-
-    The three cases need different remedies. A failed read needs credential or
-    connectivity repair. An empty successful read needs an index retry. A
-    partial read needs membership repair. Every case exits non-zero.
-    """
+    """Name every node absent from the final round-trip read and its remedy."""
     if not read_succeeded:
         _error(
             "GitHub read could not be performed. Fix the credential or "
@@ -717,8 +651,6 @@ def _report_partial_creation(
     if made:
         nums = ", ".join(f"#{c.number}" for c in made)
         _warn(f"Already created with label epic:{name}: {nums}")
-    # Every issue kew made carries its plan-node marker, so the same manifest
-    # applied again reuses those issues and creates only the rest.
     _log(
         f"Manifest kept: {manifest_path}. Re-run the same command with --amend "
         f"to finish: "
@@ -736,11 +668,7 @@ def _link_created(
     """Print each node, then write GitHub's own linkage for them."""
     for c in created:
         _success(f"#{c.number} {c.title}" + (" (reused)" if c.reused else ""))
-    # GitHub's own linkage, written after the issues exist: membership as
-    # sub-issues of the epic's container issue, each depends_on as a blocked_by
-    # relation. Each write failure is printed. The exact read-back gate below
-    # rejects any expected node missing after a partial membership write. A
-    # reused issue the epic does not list yet (its first run failed before
+    # A reused issue the epic does not list yet (its first run failed before
     # this write) goes through it again; one already listed is left alone.
     for warning in link_native_relations(
         [c for c in created if not c.reused or str(c.number) not in existing_ids],
@@ -779,8 +707,7 @@ def _create_and_gate(
     _link_created(created, name, config, manifest.plan_path, existing_ids)
     if store is not None:
         # Seed a driver-state row so `epic run --all` can see this epic before
-        # its first tick — otherwise a freshly planned epic is invisible until
-        # someone drives it by hand (#740).
+        # its first tick.
         store.register_epic(name)
     _warn_if_plan_uncommitted(manifest.plan_path, config)
     expected_ids = {str(c.number) for c in created} | existing_ids
@@ -829,8 +756,6 @@ def _apply_manifest(
     amend: bool,
     dry_run: bool,
 ) -> int:
-    # Only an amend can meet issues an earlier run made: a bare plan refuses
-    # an epic whose members or label-only plan nodes show any.
     reuse = _reusable_nodes(name, config, manifest) if amend else {}
     if reuse is None:
         return COULD_NOT_RUN_EXIT_CODE

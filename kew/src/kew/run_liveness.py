@@ -26,7 +26,7 @@ def continuation_owner_death_refusal(
     """Probe known owners and name any history gap that prevents abandonment.
 
     *own_claim* is the caller's own continuation run, when the caller is the
-    child a claim launched (#2964): it owns the checkout now, so it is the one
+    child a claim launched: it owns the checkout now, so it is the one
     owner not probed.
     """
     try:
@@ -91,7 +91,7 @@ def _recorded_owner_is_dead(run: RunRecord, config: DispatchConfig) -> bool:
     """Use recorded dispatch ownership and independent attempt death evidence.
 
     An owner from an earlier boot of this machine is dead whatever its
-    recorded pids name now (#2960), but that proves nothing about a container:
+    recorded pids name now, but that proves nothing about a container:
     its daemon outlives the boot it launched under, so the container is still
     probed.
     """
@@ -128,7 +128,7 @@ def recorded_container_stopped(run: RunRecord, config: DispatchConfig) -> bool:
 
 
 def host_died_under(run: RunRecord) -> bool:
-    """Did this machine reboot under the run's owner (#2812)?
+    """Did this machine reboot under the run's owner?
 
     The owner recorded the boot it ran under. A run from an earlier boot of
     this machine lost every process it had with that boot, so it is dead now —
@@ -166,7 +166,7 @@ def container_state_probe(
 
 
 def launch_runtime(run: RunRecord, config: DispatchConfig) -> str:
-    """The runtime the run launched under, from its row (re-audit F12).
+    """The runtime the run launched under, from its row.
 
     Probing with the current config runtime after a docker/podman switch read
     a live container as absent and released its reservation and key. The

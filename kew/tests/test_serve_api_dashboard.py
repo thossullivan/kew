@@ -1,4 +1,4 @@
-"""Serve-surface coverage for GET /api/dashboard (#700, Group 1).
+"""Serve-surface coverage for GET /api/dashboard (Group 1).
 
 The aggregate read sits behind ``read_guard`` on an ``/api/*`` path: session-
 gated under ``--expose`` and for non-loopback peers, loopback-open when not
@@ -173,7 +173,7 @@ def test_dashboard_carries_the_same_pressure_the_projection_does(
 
 
 # --------------------------------------------------------------------------- #
-# The gh reads behind the dashboard stay off the request path (#2789, K8)
+# The gh reads behind the dashboard stay off the request path
 # --------------------------------------------------------------------------- #
 
 REPO = "o/r"

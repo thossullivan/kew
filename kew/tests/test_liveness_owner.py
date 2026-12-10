@@ -438,7 +438,7 @@ def _refuse_group_probe(refused, original, pgid, sig):
     """Answer one group's signals EPERM, as macOS does for an all-zombie group.
 
     A zombie keeps no credentials for the kernel to check a signal against, so
-    macOS refuses rather than reporting the ESRCH Linux reports (#2436).
+    macOS refuses rather than reporting the ESRCH Linux reports.
     """
     if pgid == refused:
         raise PermissionError(1, "Operation not permitted")
@@ -449,7 +449,7 @@ def _refuse_group_probe(refused, original, pgid, sig):
 def test_a_refused_group_probe_is_resolved_by_its_members(
     monkeypatch, process_table, state
 ):
-    """#2436: a refused probe is a missing answer, so read the group's members.
+    """A refused probe is a missing answer, so read the group's members.
 
     macOS refuses a zero signal to a group whose members have all exited and
     not yet been reaped. Reading that refusal as "unknown" left a stop unable
@@ -474,7 +474,7 @@ def test_a_refused_group_probe_is_resolved_by_its_members(
 def test_a_refused_group_probe_stays_unknown_without_a_member_scan(
     monkeypatch, process_table
 ):
-    """An unavailable scan cannot turn a refusal into proof of death (#2436)."""
+    """An unavailable scan cannot turn a refusal into proof of death."""
     attempt = 100002
     process_table.members[attempt + 1] = (attempt, "Z", "sleep", "sleep 60")
     monkeypatch.setattr(os, "killpg", partial(_refuse_group_probe, attempt, os.killpg))

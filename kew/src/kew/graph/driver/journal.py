@@ -1,4 +1,4 @@
-"""Snapshot builder + journal writer (#454 Phase A, spec Decision 4)."""
+"""Snapshot builder + journal writer."""
 
 from __future__ import annotations
 
@@ -34,10 +34,8 @@ def apply_action_statuses(
 ) -> dict[str, DriverStatus]:
     """Overlay one tick's own actions onto the pre-action overlay statuses so
     the summary/snapshot never contradicts what the tick DID. `merged`/`closed`
-    win last (a node can't be both dispatched and merged in one tick, but the
-    order keeps the overlay total). `closed` is the out-of-band-merged set: kew
-    didn't merge it, but the PR merged and the item closed, so it reads DONE too
-    (SFD-139)."""
+    win last. `closed` is the out-of-band-merged set: kew
+    didn't merge it, but the PR merged and the item closed, so it reads DONE too."""
     patched = dict(statuses)
     for nid in dispatched:
         patched[nid] = DriverStatus.IN_PROGRESS
@@ -62,33 +60,15 @@ def patch_statuses(
     )
 
 
-#: ``mergeStateStatus``/``headRefOid`` values that say nothing. GitHub answers
-#: ``UNKNOWN`` for a mergeability it has not computed yet, and it recomputes on
-#: its own schedule — so a node flips CLEAN → UNKNOWN → CLEAN with no change on
-#: this host. An unreadable value is therefore never WRITTEN, which is also how
-#: every reader already spells "nobody could look".
-#:
-#: Omitting it is not enough on its own: an absent key is a different snapshot
-#: from a present one, so the flip would still move the hash the journal dedups
-#: on, append a tick row per flip and leave an operator reading churn as
-#: movement — and the state's ``merge_state_since`` would restart on the way
-#: back. The merge state is therefore CARRIED FORWARD across a tick that could
-#: not read one AND read the same head (:func:`_carried_merge_state`), with
-#: ``merge_state_at`` saying when it was last actually read so no reader has to
-#: assume it was this tick.
+#: ``mergeStateStatus``/``headRefOid`` values that say nothing. An unreadable
+#: value is never WRITTEN.
 _UNREADABLE_PR_FACTS = frozenset({"", "UNKNOWN"})
 
-#: The merge-state keys, as one unit: a carried-forward state must keep its
-#: first-seen stamp and its reading instant, or the dedup it exists for fails on
-#: the stamp instead of the state.
+#: The merge-state keys, as one unit.
 _MERGE_STATE_KEYS = ("merge_state", "merge_state_since", "merge_state_at")
 
 #: Node keys that say WHEN something was observed, not what the state is. They
-#: are left out of :func:`snapshot_hash`: ``merge_state_at`` is stamped on every
-#: tick GitHub answers, so hashing it made every quiet tick a "change" and the
-#: CHANGE column count ticks (#2879). The freshness still reaches readers: every
-#: tick writes its read times to separate mutable state, never into a journal
-#: row (``RunStore.append_epic_tick``).
+#: are left out of :func:`snapshot_hash`.
 _OBSERVATION_KEYS = frozenset({"merge_state_at"})
 
 
@@ -103,14 +83,7 @@ def _said(value: str | None) -> str | None:
 def _merge_state_since(
     prev: dict[str, Any] | None, merge_state: str, tick_ts: str
 ) -> str:
-    """When THIS merge state was first seen, carried forward like ``status_since``.
-
-    A node whose previous snapshot reported the same state keeps that snapshot's
-    stamp, so a surface can say "behind since 10:46" instead of inventing a
-    duration from whichever tick happened to read it. A missing previous stamp
-    falls back to this tick rather than to None: an absent instant would make the
-    state look unaged.
-    """
+    """When THIS merge state was first seen, carried forward like ``status_since``."""
     if prev is None or prev.get("merge_state") != merge_state:
         return tick_ts
     return str(prev.get("merge_state_since") or tick_ts)
@@ -121,31 +94,7 @@ def _carried_merge_state(
 ) -> dict[str, Any]:
     """Last snapshot's merge state, VERBATIM, for a tick that could not read one.
 
-    Copied key for key rather than recomposed: the whole point is that a tick
-    GitHub answered ``UNKNOWN`` on produces a byte-identical entry, so the
-    snapshot hash does not move and no tick row is appended for a flip that
-    happened on GitHub's side. ``merge_state_at`` comes along unchanged, which is
-    what keeps the carried value honestly aged — a reader bounds it (see
-    ``kew.service.work.JOURNALED_MERGE_STATE_MAX_AGE_S``) rather than reading it
-    as this tick's own observation.
-
-    The carry is PINNED TO THE HEAD it was read about (*head_oid*, this tick's
-    own reading). A ``mergeStateStatus`` is a fact about one commit against its
-    base, and a pushed head is the canonical reason GitHub answers ``UNKNOWN``
-    next — so carrying across a head change journals the OLD head's reading as a
-    fact about the new one: a blocking ``merge_conflict`` on a branch that was
-    just rebased clean, or a CLEAN read as "this head merges into its base" for
-    a head nobody has ever merged. Nothing is carried unless BOTH heads are
-    known and identical; where they are not, the tick simply has no merge state,
-    which is what every reader already spells "nobody could look".
-
-    Dropping the carry there costs no dedup either: a tick that read no head
-    omits ``head_oid`` (and one that read a new head writes it), so the snapshot
-    hash has already moved for that node. The hash stability this carry exists
-    for is exactly the stable-head case it still covers.
-
-    A previous snapshot with no merge state carries nothing: an epic whose
-    driver has never read one must not gain a fact from being ticked.
+    Nothing is carried unless BOTH heads are known and identical.
     """
     if prev is None or _said(prev.get("merge_state")) is None:
         return {}
@@ -176,38 +125,12 @@ def _pr_facts_entry(
     prev: dict[str, Any] | None,
     tick_ts: str,
 ) -> dict[str, Any]:
-    """The driver's per-tick PR facts, as snapshot keys (#2303).
-
-    ``headRefOid``, ``mergeStateStatus`` and the head's push time are read every
-    tick (``graph/driver/facts.py``) and were then thrown away, so no reader
-    without a GitHub token could tell a verdict's head from the current one, or
-    a conflict from a behind-but-clean branch. Persisting them needs no
-    migration — a snapshot is JSON — and an unreadable value is never written as
-    ``UNKNOWN``: the merge state keeps its last reading (``_merge_state_entry``)
-    and the other two are omitted, so a fact GitHub has not computed cannot
-    churn the snapshot hash.
-
-    The carry is pinned to the head: a merge state is a fact about one commit
-    against its base, so it is only carried over a tick whose head reads the
-    same (``_carried_merge_state``).
-
-    ``merge_state_since`` carries forward exactly as ``status_since`` does: it
-    is when THIS merge state was first seen, which is what lets a surface say
-    "behind since 10:46" instead of inventing a duration from the tick it
-    happened to be read on. ``merge_state_at`` is the other half of that: when
-    the state was last READ, which is this tick when GitHub answered and an
-    older tick when the value was carried over an ``UNKNOWN``.
-    """
-    # ``getattr`` rather than a ternary per field: a node with no facts at all
-    # (an unlinked issue) answers None to every one of them, which is the same
-    # "nobody looked" an unreadable value gets.
+    """The driver's per-tick PR facts, as snapshot keys."""
     read = {
         "head_oid": _said(getattr(facts, "head_oid", None)),
         "pr_pushed_at": _said(getattr(facts, "pr_pushed_at", None)),
     }
     entry: dict[str, Any] = {k: v for k, v in read.items() if v is not None}
-    # The head goes INTO the merge-state entry: a carried state is only a fact
-    # about the head it was read on (``_carried_merge_state``).
     entry.update(_merge_state_entry(facts, prev, tick_ts, read["head_oid"]))
     return entry
 
@@ -246,15 +169,7 @@ def _node_entry(
 
 
 def _predecessor_nodes(prev_snapshot: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The previous snapshot's nodes, or none when it is not a snapshot (#2949).
-
-    The previous snapshot is the epic's latest stored journal row, read back as
-    JSON. A row of the wrong shape — ``nodes`` not a list, or a node that is not
-    an object (``nodes: [null]``) — would otherwise raise after the tick's
-    driver work, so the journal write and the finish heartbeat never happen and
-    every later tick meets the same row. It is read as no predecessor instead:
-    the tick journals as though the epic had no earlier row.
-    """
+    """The previous snapshot's nodes, or none when it is not a snapshot."""
     if prev_snapshot is None:
         return []
     nodes = prev_snapshot.get("nodes") if isinstance(prev_snapshot, dict) else None
@@ -309,7 +224,7 @@ def build_snapshot(
         "signal": str(signal),
         "counts": counts,
         # Dispatch order, not sorted: the console's "next up" reads it as the
-        # order the driver will take (#2575). `snapshot_hash` sorts its copy.
+        # order the driver will take. `snapshot_hash` sorts its copy.
         "frontier": [str(x) for x in frontier],
         "nodes": nodes,
         "edges": sorted([str(e.src), str(e.dst)] for e in graph.edges),
@@ -319,12 +234,7 @@ def build_snapshot(
 def build_actions(result: TickResult) -> dict[str, Any]:
     """The tick's own action sets, as the journal's ``actions`` column.
 
-    ``closed`` is the out-of-band-merged set (SFD-139) and was the one action
-    the journal did not record: :func:`apply_action_statuses` already paints
-    those nodes DONE in the snapshot, so a reader saw a node go DONE on a tick
-    whose ``actions`` claimed the tick did nothing (#2304). It is a separate key
-    rather than folded into ``merged`` because kew did not do the merge —
-    somebody else did, and a surface that cannot tell them apart cannot say so.
+    ``closed`` is the out-of-band-merged set.
     """
     return {
         "schema": ACTIONS_SCHEMA,
@@ -341,8 +251,7 @@ def build_actions(result: TickResult) -> dict[str, Any]:
 
 def snapshot_hash(snapshot: dict[str, Any]) -> str:
     """SHA-256 over a canonical serialization of the state-only fields.
-    Sorts list fields itself so a permuted-input snapshot (e.g. from a
-    test) hashes identically to the canonical one. A node's observation
+    A node's observation
     instants (:data:`_OBSERVATION_KEYS`) are not state and are not hashed."""
     state: dict[str, Any] = {}
     for field in _STATE_FIELDS:
@@ -398,16 +307,13 @@ def record_tick(
 ) -> tuple[int, bool]:
     """Dedup-append the snapshot and emit node-transition audit events.
     Append failures PROPAGATE loudly (this raises); audit emission stays
-    best-effort via audit.emit. The journal row is the authoritative record;
-    the chain corroborates it."""
+    best-effort via audit.emit."""
     tick_id, appended = store.append_epic_tick(
         epic_ref=epic_ref,
         tick_ts=tick_ts,
         snapshot=snapshot,
         actions=actions,
         snapshot_hash=snapshot_hash(snapshot),
-        # A latest row hashed by an older build still matches an unchanged
-        # tick when its snapshot re-hashes the same (#2879).
         rehash=snapshot_hash,
     )
     if appended:

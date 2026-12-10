@@ -1,18 +1,9 @@
-"""Review-round store operations, extracted from ``run_store`` (Task 4).
+"""Review-round store operations.
 
-This module owns the review-round persistence surface of ``SqliteRunStore``:
-the cycle-aware recorder (``record_review_round`` and its ``BEGIN IMMEDIATE``
-next-round derivation), the cycle counters/readers (``review_round_count``,
-``latest_review_round``), the full append-only history (``list_review_rounds``),
-and the cycle boundary itself (``review_cycle_start``, over the private
-``_review_cycle_start``). It is a pure seam extraction: the cycle-supersession
-semantics (rounds recorded at/after the node's latest ``epic_retries`` marker
-are the current cycle) are UNCHANGED.
-
-``SqliteRunStore`` mixes :class:`ReviewRoundStoreMixin` in. The module-level
-row builder ``_row_to_review_round`` stays in ``run_store`` and is reached here
-as an attribute of the ``kew.run_store`` module at call time, which also breaks
-the import cycle (``run_store`` imports this mixin at module load).
+The module-level row builder ``_row_to_review_round`` stays in ``run_store`` and
+is reached here as an attribute of the ``kew.run_store`` module at call time,
+which also breaks the import cycle (``run_store`` imports this mixin at module
+load).
 """
 
 from __future__ import annotations
@@ -35,12 +26,7 @@ _READY = "READY"
 
 
 class ReviewRoundStoreMixin:
-    """The review-round persistence surface of ``SqliteRunStore``.
-
-    Mixed into ``SqliteRunStore``; relies on the composition root for the
-    connection, the in-process transaction lock, and the busy-retry / execute
-    wrappers declared below.
-    """
+    """The review-round persistence surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
         # Provided by the composed SqliteRunStore — declared here so the mixin
@@ -56,13 +42,7 @@ class ReviewRoundStoreMixin:
 
     def _review_cycle_start(self, item_id: str) -> str | None:
         """The current review cycle's lower bound: the node's latest
-        ``epic_retries`` marker, or None when it has never been retried.
-
-        A ``kew epic retry`` grants a fresh review allowance (F15), so rounds
-        recorded at/after the marker are the current cycle; earlier rounds are
-        superseded history. This mirrors the failure supersession
-        ``overlay_status`` derives from the same marker.
-        """
+        ``epic_retries`` marker, or None when it has never been retried."""
         row = self._execute(
             "SELECT retried_at FROM epic_retries WHERE item_id = ?", (item_id,)
         ).fetchone()
@@ -71,11 +51,8 @@ class ReviewRoundStoreMixin:
     def review_cycle_start(self, item_id: str) -> str | None:
         """The current review cycle's lower bound, as the stored ISO stamp.
 
-        The public form of :meth:`_review_cycle_start`, for readers that must
-        place a fact recorded elsewhere (an ``adversarial_review_verdict`` row
-        on the audit chain, say) in the current cycle rather than in the
-        superseded history a retry left behind. ``None`` means the node has
-        never been retried, so its whole history is the current cycle.
+        ``None`` means the node has never been retried, so its whole history is
+        the current cycle.
         """
         return self._review_cycle_start(item_id)
 
@@ -95,23 +72,19 @@ class ReviewRoundStoreMixin:
     ) -> int:
         """Append one review round and return its 1-based number in the cycle.
 
-        ``sidecar_path`` (#1030) records where this round's collected sidecar is
-        stored on the host, so the NEEDS_CHANGES remediation leg — which runs on
-        a later tick from persisted state — can load the findings.
-        ``review_mode`` (#2111) records ``full`` or ``delta``.
-        ``plan_sha`` / ``criteria_json`` (#2290) record which recorded plan the
+        ``sidecar_path`` records where this round's collected sidecar is
+        stored on the host.
+        ``review_mode`` records ``full`` or ``delta``.
+        ``plan_sha`` / ``criteria_json`` record which recorded plan the
         reviewer was judged against and the criteria text it received. Both stay
-        None until the reviewer is actually handed the criteria: a round that
-        was given nothing must read as having been given nothing.
-        ``prompt_profile_version_id`` (#3024) names the operator addendum the
+        None until the reviewer is actually handed the criteria.
+        ``prompt_profile_version_id`` names the operator addendum the
         reviewer prompt carried, None when it ran the bare base prompt.
 
         The next round number is derived and the row inserted inside a single
         ``BEGIN IMMEDIATE`` transaction so a concurrent recorder cannot slip
-        between the count and the insert (check-then-act on shared state —
-        ``concurrent-state-change`` skill; the reservation UNIQUE index already
-        makes two live reviewers on one node impossible, this is defence in
-        depth). ``round`` restarts at 1 each cycle (post-retry).
+        between the count and the insert. ``round`` restarts at 1 each cycle
+        (post-retry).
         """
         cycle_start = self._review_cycle_start(item_id)
         recorded_at = kew.run_store._dt_to_iso(datetime.now(UTC))
@@ -174,13 +147,10 @@ class ReviewRoundStoreMixin:
     ) -> bool:
         """Record *verdict* as the driver's accepted disposition for one round.
 
-        The review stop rule (#2112) accepts a late low/medium-only
-        ``NEEDS_CHANGES`` round as READY-with-residuals. That acceptance used to
-        live on the audit chain alone, so a watcher reading recorded rounds saw
-        ``NEEDS_CHANGES`` for a node that was already merge-ready (#2151). This
-        writes it beside the round WITHOUT touching ``verdict``: the reviewer's
-        verdict stays exactly as returned, and ``accepted_verdict`` is the
-        driver's separate fact about it.
+        The review stop rule accepts a late low/medium-only
+        ``NEEDS_CHANGES`` round as READY-with-residuals. This writes it beside the
+        round WITHOUT touching ``verdict``: the reviewer's verdict stays exactly as
+        returned, and ``accepted_verdict`` is the driver's separate fact about it.
 
         Binds to the round, its head SHA and its sidecar digest, within the
         current review cycle — the same binding the chain event carries — so an
@@ -220,10 +190,9 @@ class ReviewRoundStoreMixin:
         """The current cycle's rounds whose recorded disposition reads merge-ready.
 
         A reviewer ``READY``, or a round the stop rule accepted as
-        READY-with-residuals (#2151) — the two dispositions the merge gate treats
-        alike. This is the ledger's verdict-level reading, which is what a
-        watcher polls; the gate itself adds the head binding and the approval
-        ordering before it merges.
+        READY-with-residuals — the two dispositions the merge gate treats
+        alike. This is the ledger's verdict-level reading; the gate itself adds
+        the head binding and the approval ordering before it merges.
         """
         cycle_start = self._review_cycle_start(item_id)
         rows = self._execute(
@@ -235,11 +204,7 @@ class ReviewRoundStoreMixin:
         return [kew.run_store._row_to_review_round(row) for row in rows]
 
     def review_items_at_head(self, head_sha: str) -> list[str]:
-        """The nodes with a review round recorded against *head_sha*, by first round.
-
-        The merge queue's admission reads a PR head's verdict from here: the
-        head is the code the reviewer read, whichever node it was recorded for.
-        """
+        """The nodes with a review round recorded against *head_sha*, by first round."""
         rows = self._execute(
             "SELECT item_id FROM review_rounds WHERE head_sha = ?"
             " GROUP BY item_id ORDER BY MIN(id)",
@@ -307,11 +272,8 @@ class ReviewRoundStoreMixin:
     def list_review_rounds_for_epic(self, epic_ref: str) -> list[ReviewRound]:
         """Every round recorded under *epic_ref*, oldest first, in ONE query.
 
-        The epic timeline plots the verdicts of every node at once (#2270);
-        reading them node by node would be one query per lane. Rounds are
-        stored with the epic they were recorded under, so this is the whole
-        epic's review history — cycles included, same as
-        :meth:`list_review_rounds`.
+        Rounds are stored with the epic they were recorded under, so this is the
+        whole epic's review history — cycles included.
         """
         rows = self._execute(
             "SELECT * FROM review_rounds WHERE epic_ref = ? ORDER BY id",

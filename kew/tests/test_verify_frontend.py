@@ -1,5 +1,5 @@
 """A PR's merge verify runs the vitest and ui-check its change owns, behind
-``[verify] frontend`` (#3213).
+``[verify] frontend``.
 
 Two kinds of fixture. The selection's rules are read off a console-shaped
 tree handed to :func:`kew.verify_frontend.select`: routes that import shared
@@ -1708,7 +1708,7 @@ def test_a_scoped_selection_describes_itself() -> None:
 
 #: For each ui-check module with ``ui-check-owns:`` lines, a real file (relative
 #: to ``frontend/``) each of its lines owns. A change to any one of them alone
-#: selects the module (#3409), so a module that loses an ownership line it still
+#: selects the module, so a module that loses an ownership line it still
 #: needs fails here, even while another module owns the file. A new ownership
 #: line records a file it owns here; a moved file is recorded again.
 _OWNED_SAMPLES: dict[str, tuple[str, ...]] = {
@@ -2503,7 +2503,7 @@ def _real_tree_select(
 
 class TestReplaysOnTheRealTree:
     """The six replays against this checkout's own modules and imports, where
-    the ``_CONSOLE`` replays read a console-shaped fixture (#3298).
+    the ``_CONSOLE`` replays read a console-shaped fixture.
 
     No replay runs scoped whole on the real tree: #2965 changed the runner,
     and each of the others changed a shared file, one that alone selects

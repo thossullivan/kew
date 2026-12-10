@@ -1,4 +1,4 @@
-"""A launching dispatch records the item's acceptance criteria (#2290).
+"""A launching dispatch records the item's acceptance criteria.
 
 The host already reads the issue body to build the prompt, and the record is
 written once the run id exists and before that prompt is built: the row and its

@@ -1,4 +1,4 @@
-"""Forked-ledger detection under one project root (#1156)."""
+"""Forked-ledger detection under one project root."""
 
 from pathlib import Path
 
@@ -99,7 +99,7 @@ def test_scan_stops_at_max_depth(tmp_path: Path):
 
 
 def test_cli_warns_about_a_forked_ledger(tmp_path: Path, monkeypatch):
-    """Preflight names the fork instead of silently ignoring it (#1156)."""
+    """Preflight names the fork instead of silently ignoring it."""
     from unittest.mock import patch
 
     from kew.cli import _emit_stray_ledger_warnings

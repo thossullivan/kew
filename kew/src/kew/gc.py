@@ -1,16 +1,6 @@
-"""`kew gc`: find and remove what closed work left on disk (#2417).
+"""`kew gc`: find and remove what closed work left on disk.
 
-kew keeps checkouts on purpose — a replaced agent checkout is preserved, a
-superseded review checkout is moved aside, a sandbox clone outlives its run —
-and nothing collected them once their item closed. This module selects those
-leftovers and removes exactly what it selected.
-
-Selection is by tracker state, read once per item. An item whose state cannot
-be read is kept and named in :attr:`Plan.unreadable`; so is every path of an
-open item or of an issue with an open PR, and every path a live reservation, a
-holding or deferred run, or a recoverable continuation still holds. A work
-root or ledger scope :func:`kew.work_dirs.sweep_work_root` would refuse is not
-entered. Removal re-checks the hold once the checkout's claim is held, and
+Removal re-checks the hold once the checkout's claim is held, and
 never runs git inside a candidate: a checkout tree goes through
 :func:`kew.worktree.remove_checkout_tree` (identity, tree and lock), and a
 registered worktree is first unregistered with ``git worktree remove`` run
@@ -47,7 +37,6 @@ from kew.review_checkout import (
 from kew.review_occupancy import standalone_reservation
 from kew.run_store import EpicReservation, RunRecord, RunStore
 
-#: Files kew writes beside a checkout: its claim lock and its generation.
 _SIDECARS = (".lock", ".generation")
 
 #: ``(tracker kind, number)`` to ``"OPEN"``, ``"CLOSED"`` or ``"MERGED"``;
@@ -213,7 +202,6 @@ def _read_open_prs(repo: str, branch: str) -> list[str]:
     answer = _gh_json(repo, [*cmd, "--json", "number,state,headRefName"])
     if not isinstance(answer, list):
         raise TrackerUnreadable("gh printed no PR list")
-    # Filtered here as well: only an answer naming the branch and OPEN counts.
     return [
         str(pr.get("number"))
         for pr in answer
@@ -303,8 +291,7 @@ def _belongs(entry: os.DirEntry[str], name: str) -> bool:
 def scan(parent: Path, family: _Family) -> list[Checkout]:
     """Every checkout of *family* directly under *parent*. A checkout whose
     own entry is not a real directory, or one of whose sidecars is not a
-    regular file, is no checkout: all its entries stay, since claiming or
-    removing it would resolve the odd one."""
+    regular file, is no checkout: all its entries stay."""
     if parent.is_symlink() or not parent.is_dir():
         return []
     groups: dict[str, list[Path]] = {}
@@ -399,10 +386,7 @@ def _review_hold(store: RunStore, pr: str) -> str | None:
 def _review_reservation_hold(
     store: RunStore, pr: str, runs: list[RunRecord]
 ) -> str | None:
-    """Which live reservation holds PR *pr*'s review checkouts, or ``None``.
-
-    kew review reserves the node or the PR's owner issue, never the PR: the
-    items its *runs* recorded, and the reservations that name the PR."""
+    """Which live reservation holds PR *pr*'s review checkouts, or ``None``."""
     items = {pr, *(run.item_id for run in runs if run.item_id)}
     if any(store.item_reservation(item) is not None for item in sorted(items)):
         return "a live reservation holds it"
@@ -518,8 +502,7 @@ class _Selector:
 
     def _open_pr_hold(self, item: str) -> str | None:
         """An open PR keeps its issue's checkouts: one from the issue's
-        branch, or one a run of the item recorded. A recorded PR of another
-        repository cannot be read here, so it keeps them too."""
+        branch, or one a run of the item recorded."""
         found = self.open_prs(f"{self.branch_prefix}{item}")
         if found:
             return f"PR #{found[0]} is open"
@@ -544,7 +527,6 @@ class _Selector:
 
     def _deferral_hold(self, checkout: Checkout) -> str | None:
         if checkout.item not in self.review_protected:
-            # A deferral's copy is kept whatever became of the PR.
             self.review_protected[checkout.item] = _deferred_copies(
                 self.store, int(checkout.item)
             )
@@ -665,11 +647,9 @@ def _review_claim(checkout: Checkout) -> Iterator[Path | None]:
     """Hold the PR's review claim around a review checkout's removal, and
     yield the PR's review directory.
 
-    The claim must be on the file at the lock's path: a lock that is not a
-    regular file is never claimed, and one replaced between the open and the
-    ``flock`` is refused. The lock is unlinked only while the claim still
-    holds the file at that path, and only when the claim created it or the
-    review directory is gone, so no other reviewer's lock is ever unlinked.
+    The lock is unlinked only while the claim still holds the file at that
+    path, and only when the claim created it or the review directory is gone,
+    so no other reviewer's lock is ever unlinked.
     """
     if checkout.kind != "review":
         yield None
@@ -727,8 +707,6 @@ class _Remover:
 
     def _remove(self, checkout: Checkout, review_dir: Path | None) -> None:
         path = checkout.path
-        # Unregistering or revoking would act on the link's target, and a
-        # claim writes through a linked lock.
         _refuse_links(path)
         if path != review_dir:
             # The review directory's lock is the claim held above.
@@ -737,7 +715,6 @@ class _Remover:
             reason = self.hold(checkout)
             if reason is not None:
                 raise _Kept(f"held once claimed: {reason}")
-            # Replaced by a link since the check above, before the claim.
             _refuse_links(path)
             self._unregister(path)
         except BaseException:

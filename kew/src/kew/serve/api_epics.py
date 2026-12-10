@@ -1,5 +1,5 @@
-"""Read-only DAG API (#454). Session-gated per `read_guard` (audit finding
-F7 / PR #446): the dependency is ROUTER-LEVEL so every route on this router
+"""Read-only DAG API. Session-gated per `read_guard`: the dependency is
+ROUTER-LEVEL so every route on this router
 is gated the same way, with no per-route opt-out possible. This module has
 no write path, so the CSRF-checking write dependency next to `read_guard`
 in `kew.serve.security` must never be imported here, and no route may use a
@@ -17,7 +17,7 @@ membership in THAT epic's latest snapshot in the service layer — else 404.
 Provider punctuation is deliberately opaque: "SFD-12" and "TEAM:12" are real
 members when the snapshot says they are.
 
-The `/stream` route serves the SSE transport #454 Decision 3 defines
+The `/stream` route serves the SSE transport
 (typed, data-only frames: snapshot/economics/heartbeat) via the shared
 per-epic poller in `kew.serve.watch`; the client-side deep link for
 `/epics/{ref}` (and the `/loops/{id}` deep link it repairs alongside) is
@@ -108,13 +108,13 @@ def tick_strip_route(
     limit: int = Query(TICK_STRIP_LIMIT, ge=1, le=TICK_STRIP_MAX),
     changes: bool = Query(False),
 ) -> list[EpicTickStripDTO]:
-    """The epic driver's last `limit` tick ATTEMPTS, oldest-first (#2304).
+    """The epic driver's last `limit` tick ATTEMPTS, oldest-first.
 
     A separate read from `/ticks` on purpose: that route returns full DAG
     snapshots, and building a strip out of them would parse two hundred
     snapshots to draw two hundred coloured slots. This one reads the
     `epic_tick_log` table, which is bounded in SQL and makes no GitHub call.
-    `changes=true` serves only the rows a change strip draws (#2844 D23).
+    `changes=true` serves only the rows a change strip draws.
     """
     ref = _validated_ref(epic_ref, request)
     with request.app.state.store_factory() as store:

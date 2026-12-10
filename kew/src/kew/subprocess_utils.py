@@ -8,8 +8,7 @@ RULE: never CALL subprocess directly from other kew modules — add the tool
 to the allowlist here and call run() / popen() / run_with_backoff().
 Importing `subprocess` elsewhere for types/exceptions is fine.
 
-Three modules are exempt, and the exemption list is asserted — not just
-described — by ``test_no_module_bypasses_the_subprocess_chokepoint``:
+Three modules are exempt:
 
 * ``process_groups.py`` — fixed read-only ps probes shared with the store.
   It cannot launch git or agents and must not import runner inspection code.
@@ -17,12 +16,7 @@ described — by ``test_no_module_bypasses_the_subprocess_chokepoint``:
   Store recovery cannot import runner inspection code. It cannot launch git.
 * ``runners/lemonade_agent.py`` — the bash tool runs a model-supplied shell
   command by design; an executable allowlist would defeat the tool rather than
-  secure it (justification in situ).
-
-The completeness of this chokepoint is load-bearing beyond style: the W1.1
-host/agent git boundary detector observes *this module* to see every git
-process kew launches (``tests/support/host_git_boundary.py``). A new bypass is
-a blind spot in that assertion.
+  secure it.
 """
 
 from __future__ import annotations
@@ -56,8 +50,8 @@ if TYPE_CHECKING:
 def exclusive_owner_pid() -> int | None:
     """Return our group only when this process owns it exclusively at launch.
 
-    Detached dispatch children already start a new session. Library callers
-    may share a shell group, which must never become a fleet kill target.
+    Library callers may share a shell group, which must never become a fleet
+    kill target.
     """
     pid = os.getpid()
     return pid if os.getpgrp() == pid else None
@@ -85,20 +79,19 @@ _OPTIONAL_TOOLS = {
 }
 
 # Configured-runner preflight: the CLI each runner shells out to + how to install
-# it. Used by inspect_runner (health) and cli._preflight_runner (dispatch gate).
+# it.
 RUNNER_REQUIREMENTS: dict[str, tuple[str, str]] = {
     "claude-code": ("claude", "npm install -g @anthropic-ai/claude-code"),
     "codex": ("codex", "npm install -g @openai/codex"),
     "opencode": ("opencode", "https://opencode.ai"),
     "pi": ("pi", "npm install -g @earendil-works/pi-coding-agent"),
     "hermes": ("hermes", "hermes install.sh (OpenRouter-only headless agent)"),
-    # kew ships the kew-lemonade CLI as a console script (pip install -e .).
     "lemonade": ("kew-lemonade", "pip install -e . (kew provides kew-lemonade)"),
 }
 
 # Credentials that let a child ACT on the operator's tracker, forge, or
 # published artifacts, as opposed to merely talking to an inference provider.
-# The readiness probe (#1516) proves ONE inference boundary and nothing else,
+# The readiness probe proves ONE inference boundary and nothing else,
 # so it is launched with every one of these removed BY NAME: a bounded
 # "reply OK" call has no business holding a push token, and a probe that could
 # publish would be a customer-visible write dressed up as a diagnostic.
@@ -136,10 +129,6 @@ def strip_publication_credentials(
 #: Claude Code auth paths that a container can NEVER inherit, so they are not in
 #: the runner's ``required_credentials`` — but they do authenticate a HOST run,
 #: which is what a reachability check is about.
-#:
-#: ``ANTHROPIC_API_KEY`` is deliberately absent: the runner declares it, and this
-#: tuple exists only to add what the declaration cannot carry. Keeping it in both
-#: places is how the two lists drift.
 CLAUDE_HOST_ONLY_AUTH_ENVS: tuple[str, ...] = (
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK",
@@ -147,15 +136,7 @@ CLAUDE_HOST_ONLY_AUTH_ENVS: tuple[str, ...] = (
 )
 
 
-#: Every env var that satisfies Claude Code auth on this host (#2298).
-#:
-#: Composed from the runner's OWN declaration plus the host-only paths above,
-#: rather than written out: this tuple used to be a hand-kept list that had
-#: ``ANTHROPIC_API_KEY`` and not ``CLAUDE_CODE_OAUTH_TOKEN``, so every operator
-#: on the subscription path — the common one, minted by ``claude setup-token`` —
-#: was reported as having no credential, and ``kew health`` warned about a
-#: working install. The declaration is the runner's to make; this just adds what
-#: a container could not inherit anyway.
+#: Every env var that satisfies Claude Code auth on this host.
 def _claude_auth_envs() -> tuple[str, ...]:
     from kew.runners.registry import runner_required_credentials
 
@@ -208,8 +189,6 @@ def _probe_claude_cli_auth() -> bool:
         return False
     try:
         result = subprocess.run(  # nosec B603 — read-only probe of known CLI tool
-            # --json explicit: don't rely on the CLI's default output format
-            # (a future default flip to text would break json.loads → false WARN)
             [claude_path, "auth", "status", "--json"],
             capture_output=True,
             text=True,
@@ -269,12 +248,9 @@ def _probe_codex(binary_path: str) -> tuple[str | None, bool, bool]:
 class RunnerExecutable:
     """The native executable one host attempt is about to launch.
 
-    ``version`` and ``sha256`` are independently optional: a runner CLI that
-    will not report a version is still identified by its bytes, and a binary
-    kew cannot read (a wrapper on a noexec mount, a symlink it refuses to
-    follow) is still identified by its path. Every field is "what was
-    resolved", never a default — an unresolvable field stays ``None`` so the
-    profile can record an explicit unknown instead of a guess.
+    Every field is "what was resolved", never a default — an unresolvable field
+    stays ``None`` so the profile can record an explicit unknown instead of a
+    guess.
     """
 
     path: str
@@ -288,9 +264,7 @@ _VERSION_TOKEN = re.compile(r"\b\d+(?:\.\d+){1,3}(?:[-+][A-Za-z0-9.]+)?\b")
 def _probe_runner_version(binary_path: str) -> str | None:
     """First version-shaped token of ``<binary> --version``, or ``None``.
 
-    Sanitized rather than stored raw: the value is persisted as launch
-    evidence, and runner CLIs print banners, ANSI, and update nags around the
-    number. Any probe failure is an unknown version, never a dispatch failure.
+    Any probe failure is an unknown version, never a dispatch failure.
     """
     try:
         result = subprocess.run(  # nosec B603 — resolved absolute CLI, fixed argv
@@ -314,23 +288,13 @@ def observe_runner_executable(
     """Resolve the executable a host launch of ``runner_name`` would exec.
 
     Returns ``None`` when the runner declares no CLI requirement or its binary
-    is not on ``PATH`` — both are honestly "no executable identity", not a
-    reason to refuse. Read at the launch boundary rather than at config time so
+    is not on ``PATH``. Read at the launch boundary rather than at config time so
     a binary swapped between two attempts of the same run is visible as two
     different digests.
-
-    Deliberately uncached: hashing a large runner bundle costs ~0.2s, which is
-    noise against an agent run, and a digest cached across attempts would stop
-    being evidence of what THIS attempt launched — the one thing it is for.
     """
     requirement = RUNNER_REQUIREMENTS.get(runner_name)
     if requirement is None:
         return None
-    # The launch resolves argv[0] through the TOOL_PATHS allowlist
-    # (``resolve_cmd``), so the observation must read the SAME entry — a fresh
-    # ``shutil.which`` can describe different bytes than the child execs when
-    # PATH or a CLI symlink moved after preflight. Absent from the allowlist
-    # means the launch itself would refuse, so there is nothing to observe.
     found = TOOL_PATHS.get(requirement[0])
     if found is None:
         return None
@@ -353,7 +317,7 @@ def inspect_runner(
     runner_name: str | None = None,
 ) -> RunnerReachability:
     """Inspect a routing tier's runner CLI + credential. May raise ValueError if
-    the route can't resolve; callers catch it."""
+    the route can't resolve."""
     from kew.runners.registry import resolve_runner
 
     selected_name = runner_name or resolve_runner(config, complexity).runner.name
@@ -383,11 +347,7 @@ def inspect_runner(
 def inspect_runners(config: DispatchConfig) -> list[RunnerReachability]:
     """Reachability for every distinct runner any lane resolves to.
 
-    "Any lane" includes the ``[review]`` lane (#2298). It has its own runner pin,
-    independent of node routing, so a reachability reading taken over the routing
-    tiers alone said nothing about the stage that holds every pull request — a
-    reviewer runner missing from PATH read as a healthy control plane right up to
-    the first review round.
+    "Any lane" includes the ``[review]`` lane.
     """
     tiers: list[str | None] = [None]
     if config.routing is not None:
@@ -484,7 +444,7 @@ def popen_pinned(
 
 
 #: The monotonic instant every :func:`run` in this context must finish by, or
-#: ``None``. Set by :func:`subprocess_deadline`.
+#: ``None``.
 _DEADLINE: ContextVar[float | None] = ContextVar("subprocess_deadline", default=None)
 
 
@@ -497,9 +457,7 @@ def subprocess_deadline(seconds: float) -> Iterator[None]:
     raises :class:`subprocess.TimeoutExpired` without launching. A nested
     deadline never extends an outer one. The runner probes that call
     ``subprocess.run`` directly (Claude auth, Codex version and login, the
-    generic ``--version``) are capped the same way. Used by read-only surfaces
-    such as ``kew doctor``'s ``run_checks``, which must return in bounded time
-    however many probes it reaches.
+    generic ``--version``) are capped the same way.
     """
     outer = _DEADLINE.get()
     deadline = time.monotonic() + seconds
@@ -544,7 +502,7 @@ def run_pinned(
 
 def pin_current_executable(path: Path) -> PinnedExecutable:
     """Bind ``path`` to the bytes it holds now, for an operator-named binary
-    that has no digest recorded ahead of time (``kew epic run --kew-binary``)."""
+    that has no digest recorded ahead of time."""
     return PinnedExecutable(path=path, sha256=_executable_sha256(path))
 
 
@@ -555,7 +513,7 @@ def run_pinned_driver_tick(pinned: PinnedExecutable, args: list[str]) -> int:
     process, so it inherits the parent's environment verbatim — including the
     provisioning credential the driver issues run keys with. It gains no
     authority the parent did not already hold. Output streams straight to the
-    parent's terminal, and there is no timeout: a tick runs as long as it runs.
+    parent's terminal, and there is no timeout.
     """
     return subprocess.run(  # nosec B603 — absolute executable revalidated above
         _pinned_cmd(pinned, args), check=False
@@ -565,10 +523,9 @@ def run_pinned_driver_tick(pinned: PinnedExecutable, args: list[str]) -> int:
 def spawn_pinned_drive(pinned: PinnedExecutable, args: list[str], log: Path) -> int:
     """Start ``kew drive`` detached on a pinned kew and return its pid.
 
-    Like :func:`run_pinned_driver_tick`, the child stands in for the drive the
-    parent would otherwise run in the foreground, so it inherits the parent's
-    environment verbatim and gains no authority the parent did not hold. It
-    runs in its own session, reading nothing, appending its output to ``log``.
+    The child stands in for the drive the parent would otherwise run in the
+    foreground, so it inherits the parent's environment verbatim and gains no
+    authority the parent did not hold.
     """
     with log.open("ab") as out:
         child = subprocess.Popen(  # nosec B603 — absolute executable revalidated above
@@ -589,16 +546,13 @@ def spawn_pinned_request(
     *,
     extra_env: Mapping[str, str] | None = None,
 ) -> subprocess.Popen[bytes]:
-    """Start one queued run request (#2537) on a pinned kew, detached.
+    """Start one queued run request on a pinned kew, detached.
 
-    The drive runs the request in the operator's place, exactly as it runs an
-    epic tick (:func:`run_pinned_driver_tick`): the child inherits the drive's
-    environment verbatim and gains no authority the drive did not hold. The one
-    change is ``KEW_ACTOR``, set to the operator who queued it, so the audit
-    rows the command writes name that operator. It runs in its own session,
-    reading nothing, its output appended to ``log``. *extra_env* is what the
-    request itself attests (the source of a launchpad model, #2741), never a
-    credential.
+    The drive runs the request in the operator's place: the child inherits the
+    drive's environment verbatim and gains no authority the drive did not hold.
+    The one change is ``KEW_ACTOR``, set to the operator who queued it, so the
+    audit rows the command writes name that operator. *extra_env* is what the
+    request itself attests, never a credential.
     """
     env = dict(os.environ)
     env.update(extra_env or {})
@@ -931,15 +885,7 @@ def run_bytes(
 ) -> subprocess.CompletedProcess[bytes]:
     """Run a subprocess with **binary** stdin/stdout, via the same allowlist.
 
-    Separate from :func:`run` rather than a ``text=`` flag on it, because the
-    return type genuinely differs: making ``run`` return
-    ``CompletedProcess[str] | CompletedProcess[bytes]`` would push a narrowing
-    burden onto every existing caller to serve one new one.
-
-    Needed wherever the payload is arbitrary bytes rather than text — piping a
-    blob into ``git hash-object``, for one, where decoding to ``str`` and back
-    would corrupt any content that is not valid UTF-8. Never raises on a
-    non-zero exit; binary callers want the stderr bytes.
+    Never raises on a non-zero exit.
     """
     return subprocess.run(  # nosec B603 — cmd from allowlisted executables via resolve_cmd
         resolve_cmd(cmd),
@@ -959,9 +905,7 @@ def is_rate_limited(result: subprocess.CompletedProcess[str]) -> bool:
     return "rate limit" in (stderr + stdout).lower()
 
 
-# A GitHub 5xx status line (gh surfaces API status as "HTTP <code>"). 4xx —
-# including a plain 403/404/422 — is a client error and stays fail-fast; only
-# 5xx server errors are retried.
+# A GitHub 5xx status line (gh surfaces API status as "HTTP <code>").
 _TRANSIENT_HTTP_RE = re.compile(r"HTTP 5\d\d", re.IGNORECASE)
 # Go net/transport failures gh emits on a dropped/refused connection.
 _TRANSIENT_CONN_MARKERS = (
@@ -978,8 +922,7 @@ def is_transient_error(result: subprocess.CompletedProcess[str]) -> bool:
     """Return True if a *failed* gh CLI result looks like a transient blip worth
     retrying: a GitHub rate limit, a 5xx status, or a reset/refused connection.
 
-    A successful result (returncode 0) is never transient — this guards against
-    a response body that happens to contain one of these markers. Client errors
+    A successful result (returncode 0) is never transient. Client errors
     (4xx other than rate limits) return False so the caller fails fast.
     """
     if result.returncode == 0:
@@ -1010,11 +953,10 @@ def run_with_backoff(
     """Run a subprocess, retrying with exponential backoff on transient GitHub
     failures — rate limits, 5xx statuses, and reset/refused connections.
 
-    On each attempt, if the result looks transient (see ``is_transient_error``),
-    waits ``backoff_base * 2^attempt`` seconds before the next attempt. Client
-    errors (4xx other than rate limits) are not retried and fail fast.
+    On each attempt, if the result looks transient, waits
+    ``backoff_base * 2^attempt`` seconds before the next attempt. Client errors
+    (4xx other than rate limits) are not retried and fail fast.
 
-    ``max_attempts`` is clamped to at least 1 so the loop always executes.
     ``_run`` preserves a caller's command boundary across every retry.
     """
     max_attempts = max(1, max_attempts)
@@ -1054,14 +996,7 @@ def _register_optional_tool(tool: str) -> None:
 def ensure_tool(tool: str) -> str | None:
     """Resolve *tool* now, registering it when preflight has not run yet.
 
-    Returns its absolute path, or ``None`` when it is not installed — which is
-    the answer an optional-tool probe needs (``gcloud``, like ``docker`` and
-    ``gh``, is reported by ``kew doctor`` rather than being a dependency).
-
-    Also the call for a READ path that must degrade rather than exit (C3/#2301:
-    the outcome report's ``git log origin/main`` denominator):
-    ``preflight_tools`` raises ``SystemExit`` when a *required* tool is absent,
-    which is right for a dispatch and wrong for a report endpoint. Never a
+    Returns its absolute path, or ``None`` when it is not installed. Never a
     relaxation: the allowlist still holds only absolute paths this process
     resolved itself.
     """
@@ -1074,11 +1009,8 @@ def preflight_tools(*, required: Collection[str] | None = None) -> None:
     """Resolve required tools to absolute paths. Exits on failure.
 
     *required* narrows the hard requirement to the tools one command actually
-    shells out to. ``kew verify`` needs ``git`` and a shell and never touches
-    GitHub, and refusing to run a merge verification on a machine without the
-    GitHub CLI would be refusing it over a tool the job does not use. A tool
-    left out of *required* is still registered when it is installed, so a
-    command that narrows the requirement can still reach one that is there.
+    shells out to. A tool left out of *required* is still registered when it is
+    installed.
     """
     missing = register_tools(required=required)
     for tool, hint in missing.items():
@@ -1091,8 +1023,7 @@ def register_tools(*, required: Collection[str] | None = None) -> dict[str, str]
     """Register every installed tool and return the missing required ones.
 
     The silent half of :func:`preflight_tools`: it prints nothing and never
-    exits, so a library caller (``kew doctor``'s ``run_checks``) can report a
-    missing tool as a result. Returns ``{tool: install hint}``.
+    exits. Returns ``{tool: install hint}``.
     """
     missing: dict[str, str] = {}
 
@@ -1106,7 +1037,6 @@ def register_tools(*, required: Collection[str] | None = None) -> dict[str, str]
         else:
             TOOL_PATHS[tool] = path
 
-    # Optional tools (runners, timeout, etc.)
     for tool in _OPTIONAL_TOOLS:
         _register_optional_tool(tool)
 
@@ -1116,7 +1046,7 @@ def register_tools(*, required: Collection[str] | None = None) -> dict[str, str]
 
     _register_optional_tool("curl")
 
-    # sh runs the verification-gate command (Plan 3). The command itself is
+    # sh runs the verification-gate command. The command itself is
     # arbitrary user config (pytest/make/./verify.sh) so it cannot be allowlisted
     # by name; we allowlist the shell and pass the command as `sh -c "<cmd>"`.
     _register_optional_tool("sh")

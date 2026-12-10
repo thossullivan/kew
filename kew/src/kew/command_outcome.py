@@ -8,7 +8,7 @@ FINDINGS_EXIT_CODE = 1
 COULD_NOT_RUN_EXIT_CODE = 2
 
 #: The ``category`` of a ``kew resolve`` that ran nothing because the PR's head
-#: is no longer the one its caller checked (#3200).
+#: is no longer the one its caller checked.
 PR_HEAD_MOVED = "pr_head_moved"
 
 
@@ -22,5 +22,5 @@ class CommandOutcome:
     #: The run this command recorded, when it got as far as minting one.
     run_id: str | None = None
     #: The refusal's ``error_category`` when a named one stopped the command
-    #: before any runner (``prompt_configuration_refused``, #3023), else empty.
+    #: before any runner (``prompt_configuration_refused``), else empty.
     category: str = ""

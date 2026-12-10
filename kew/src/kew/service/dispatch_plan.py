@@ -1,31 +1,13 @@
-"""The dispatch launchpad's read (#2302) — the resolved route, with provenance.
+"""The dispatch launchpad's read — the resolved route, with provenance.
 
-One question: *if this item were dispatched now, what exactly would run, and
-which rule decided each part of that?* Every field comes back with its own
-``source`` string, because the launchpad's whole job is to let an operator see
-that ``codex`` is about to run because of ``kew.toml [routing].simple`` — and a
-surface that computed the route itself would be a second resolver, free to
-disagree with the one that launches.
-
-So nothing here decides anything. The runner and model come from
-``runners.registry.explain_runner_route`` (``resolve_runner``'s sibling, which
-names the entry it walked), containment and the fingerprint from
-``probe_route.resolve_probe_route`` (which spends nothing, and is the half of
-the readiness slice a read-only surface is allowed to reach), the money from
-``budget.effective_budget_view``, the swap advice from the cache governor, and
-the host facts — is the image here, is the credential set — from the health
-node's own ``ProbeCache``, warmed by the serve sweep.
+Every field comes back with its own ``source`` string.
 
 Three rules this module is written to:
 
 * **No tracker call.** The complexity comes from the caller; absent, it is the
-  tier label the ready queue's last read found on the item (#2785) — a peek at
-  the console's own cache, never a read — and absent there too it is
-  ``unknown`` with ``known: false`` and the route for the default tier. kew's
-  own classifier reads the item's LABELS, and reading those is a GitHub call
-  this endpoint may not make.
-* **It writes nothing.** No audit row, no reservation, no probe lease. A plan is
-  a reading, and the same rule is what ``kew dispatch --dry-run`` was breaking.
+  tier label the ready queue's last read found on the item, and absent there
+  too it is ``unknown`` with ``known: false`` and the route for the default tier.
+* **It writes nothing.** No audit row, no reservation, no probe lease.
 * **No secret value.** Credentials travel as ``{name, set}``.
 """
 
@@ -54,74 +36,36 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The lanes a plan can be resolved for. ``implement`` is the routed dispatch;
-#: ``review`` and ``remediation`` both run as the reviewer (``[review] runner``)
-#: and differ only in which pool their cap is drawn from.
+#: The lanes a plan can be resolved for.
 LANES = ("implement", "review", "remediation")
 
 #: The complexity tiers a caller may name. Anything else — including nothing at
 #: all — is ``unknown``, which resolves the default tier and says so.
 TIERS = ("simple", "medium", "complex")
 
-#: How long a resolved route is reused. The resolution itself shells out to the
-#: container runtime (an image tag must become an immutable ID before kew will
-#: call a route contained), so a page that revalidates as the operator changes a
-#: choice would otherwise probe docker per keystroke.
+#: How long a resolved route is reused.
 ROUTE_TTL_S = 60.0
 
 _UNKNOWN = "unknown"
 
 #: The live-status vocabulary, mirrored as the strings ``readiness_probe``
-#: defines them (``LiveStatus``). Mirrored rather than imported, for the reason
-#: ``service/work.py`` mirrors the probe states: that module is the one that can
-#: SPEND, no read-only surface may be able to reach it, and a vocabulary is not
-#: worth opening that door for.
+#: defines them (``LiveStatus``).
 _CONFIRMED = "confirmed"
 _REFUTED = "refuted"
 _UNVERIFIED = "unverified"
 
 #: Everything ``resolve_probe_route`` raises when the route cannot be resolved
-#: at all: no runtime (``SandboxRuntimeUnavailable``), no image on this host
-#: (``ContainedImageUnresolvedError``), no transport capability
-#: (``TransportResolutionError``), or an unknown runner (``ValueError``). Each
-#: is a READING — "this lane cannot run here, and here is why" — so none of them
-#: may reach a reader as a 500.
-#:
-#: The same tuple guards the step BEFORE that one (:func:`_lane_route`):
-#: ``explain_runner_route`` raises the same ``ValueError`` for a config that
-#: names a runner this build does not have, and a refusal is no less a reading
-#: for having been reached one call earlier.
+#: at all.
 _ROUTE_REFUSALS = (RuntimeError, ValueError, KeyError, OSError)
 
 #: Refusal causes that may not be held for ``ROUTE_TTL_S`` unconditionally.
-#: The TTL's whole justification is that a refusal does not become false again
-#: within the minute — true of "no docker on this host", false of the OpenShell
-#: egress gate, which is a LEDGER reading: ``kew sandbox certify``, the remedy
-#: the refusal itself prints, is an external actor that makes it false
-#: immediately, and a cached posture would keep telling the operator the route
-#: is unproven after they did exactly what they were told (reviewer finding on
-#: #2319's merge). So each read re-checks the ledger MARK — one indexed row,
-#: no host call — and re-derives only once a certification has landed since.
 _LEDGER_REFUSALS = frozenset({REFUSAL_OPENSHELL_UNCERTIFIED})
 
 
 #: Cap on a refusal reported as a reading, in characters.
-#:
-#: A refusal is written for an operator: one sentence naming what stopped the
-#: lane, then the remedy — "Export ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN
-#: (…) to dispatch sandboxed, or set [sandbox] dangerously_skip_containment =
-#: true". The longest refusal kew itself writes is 461 characters and this cap
-#: was 300, so the launchpad printed that remedy cut mid-word — "do not use
-#: subscription au" — dropping the one instruction a refused lane exists to
-#: hand over (#2445). The cap now clears every refusal kew writes whole, and
-#: stays a cap because the text can also carry the tail of a child's stderr.
 REFUSAL_MAX_CHARS = 600
 
 #: How much of an over-long refusal's END survives the cut, behind an ellipsis.
-#:
-#: The diagnosis is written first and the remedy after it, so the tail is the
-#: half an operator acts on — the same reading that made an over-long hold
-#: reason's cut take the MIDDLE out rather than the end (#2436).
 REFUSAL_TAIL_CHARS = 300
 
 _REFUSAL_ELLIPSIS = "..."
@@ -130,15 +74,8 @@ _REFUSAL_ELLIPSIS = "..."
 def _refusal_line(exc: Exception) -> str:
     """A refusal as one printable line: short enough for a row, whole enough to act on.
 
-    The row that shows it is one line, and the message is written for a
-    terminal, so interior newlines are flattened. An over-long one keeps its
-    head and its tail and loses the middle, and both cuts land on a space: a
-    half-word either side of the ellipsis reads as a typo in the very command
-    the operator is being told to type.
-
-    Non-printables go with them, for the reason ``safe_hold_reason`` drops them
-    from a hold reason: a refusal can carry the tail of a child's stderr, so
-    this is untrusted text on its way to a terminal, a TUI and a browser.
+    An over-long one keeps its head and its tail and loses the middle, and both
+    cuts land on a space.
     """
     flat = "".join(char for char in " ".join(str(exc).split()) if char.isprintable())
     if len(flat) <= REFUSAL_MAX_CHARS:
@@ -159,14 +96,10 @@ class _Lane:
     """One lane's route, already resolved, and where each half came from.
 
     ``field`` / ``model_field`` are the dotted config fields the DB override
-    table is keyed by, one per half, so an override on ``agent.model`` is
-    reported against the model row and not against the runner's.
+    table is keyed by, one per half.
 
     ``route`` is ``None`` when the config names a runner this build does not
-    have: there is no route to report and no provenance to report it against,
-    so ``refusal`` carries the resolver's own message and the reading comes
-    back ``posture: refused`` — the same shape as every other unresolvable
-    route (:func:`_refused_lane`).
+    have, so ``refusal`` carries the resolver's own message.
     """
 
     route: ResolvedRoute | None
@@ -187,35 +120,16 @@ class _Lane:
 
 
 def _review_model(config: DispatchConfig, runner_name: str) -> tuple[str, str, str]:
-    """``(model, source, field)`` for the review lane, as the launcher resolves it.
-
-    Mirrors ``graph/driver/review_launcher.review_model``, which the service
-    layer may not import (``kew.service`` is the far side of the ``kew.graph``
-    boundary), exactly as ``review_lane_runner`` mirrors ``review_runner``:
-    ``[agent].model`` is the reviewer's model whenever ``[review].model`` is
-    unset, and reading only the ``[review]`` pin reported '' for a run that
-    really uses the agent model. '' is also what the route fingerprint is
-    composed from, so the stored probe evidence for the real review boundary
-    could never be matched (reviewer P1).
-    ``test_the_review_lane_model_mirrors_the_launcher`` holds the two values to
-    each other, so the mirror cannot drift back into a second answer.
-    """
+    """``(model, source, field)`` for the review lane, as the launcher resolves it."""
     if config.review.model:
         return config.review.model, "kew.toml [review].model", "review.model"
     if config.agent.model:
         return config.agent.model, "kew.toml [agent].model", "agent.model"
-    # Neither pin is set, so the runner picks: a runner fact, not a config
-    # value, and reported as the runner's default rather than invented here.
     return "", f"{runner_name}'s own default", ""
 
 
 def _review_lane(config: DispatchConfig) -> _Lane:
-    """The reviewer's own route: the ``[review]`` pins, not the node routing.
-
-    ``review_lane_runner`` is the health node's mirror of the launcher's one
-    resolution site, so this lane names the agent the review stage really
-    starts, and ``_review_model`` mirrors the launcher's model fallback.
-    """
+    """The reviewer's own route: the ``[review]`` pins, not the node routing."""
     runner_name = review_lane_runner(config)
     model, model_source, model_field = _review_model(config, runner_name)
     return _Lane(
@@ -232,20 +146,7 @@ def _review_lane(config: DispatchConfig) -> _Lane:
 
 
 def _refused_lane(exc: Exception) -> _Lane:
-    """A lane whose RUNNER could not be resolved, as a reading.
-
-    ``[agent] runner = "nope"`` loads — no config validator checks a runner
-    name against the registry, because ``kew.config`` may not import
-    ``kew.runners`` — and fails at the resolution, which is the same class of
-    answer as "no docker on this host": this lane cannot run here, and here is
-    why. So it comes back ``posture: refused`` with the resolver's message
-    rather than as a 500 out of a read-only endpoint whose documented contract
-    is that nothing here raises (reviewer finding on #2302).
-
-    No field and no provenance: the resolver raised before it could name the
-    entry it walked, and this module may not re-walk the routing table to guess
-    one — a second resolver is the whole thing the endpoint exists to avoid.
-    """
+    """A lane whose RUNNER could not be resolved, as a reading."""
     return _Lane(
         route=None,
         runner_source="the configured runner could not be resolved",
@@ -272,23 +173,7 @@ def _lane_route(config: DispatchConfig, lane: str, complexity: str | None) -> _L
 
 
 def _override_source(store: Any, config_field: str, source: str) -> str:
-    """Name the layer above the file steering a field: the env, or a DB override.
-
-    ``load_config`` has already applied both, so the value on screen is theirs
-    — reporting the file as its source would send an operator to a ``kew.toml``
-    line that is not what is running (the config page's wording, ``DB
-    override``, is reused on purpose). Every row resolved from an overridable
-    field goes through here for that reason: the runner, the model and both
-    budget caps, because one row naming the override while its neighbour names
-    a file line is the same wrong answer on half the screen (reviewer P2).
-
-    The environment is asked first because ``load_config`` applies it after the
-    DB layer, so ``KEW_RUNNER`` beats an ``agent.runner`` override just as it
-    beats the file (``config_snapshot``'s four-layer order, #2302 review).
-
-    An empty *config_field* names no field — the review lane's model when
-    neither pin is set, which the runner decides — and is left as it came.
-    """
+    """Name the layer above the file steering a field: the env, or a DB override."""
     if not config_field:
         return source
     env_var = env_source(config_field)
@@ -312,12 +197,9 @@ def _override_source(store: Any, config_field: str, source: str) -> str:
 class _Resolved:
     """What one resolution attempt produced: a probe route, or a refusal.
 
-    ``ledger_mark`` is set only for a refusal in ``_LEDGER_REFUSALS`` — one an
-    external actor can overturn immediately — and carries the ledger's newest
-    certification at the moment it was derived, so a later read can ask whether
-    anything has been certified SINCE rather than re-deriving the refusal from
-    the host. ``cacheable`` is false only when that mark could not be taken,
-    because a refusal with no way to notice its remedy must not be held.
+    ``ledger_mark`` is set only for a refusal in ``_LEDGER_REFUSALS`` and
+    carries the ledger's newest certification at the moment it was derived.
+    ``cacheable`` is false only when that mark could not be taken.
     """
 
     probe: Any | None = None
@@ -327,11 +209,7 @@ class _Resolved:
 
 
 def _ledger_mark(store: Any) -> int | None:
-    """The ledger's newest egress certification, or ``None`` if unreadable.
-
-    ``None`` is "I cannot tell whether the remedy has been run", which is the
-    one state a ledger refusal may not be cached in.
-    """
+    """The ledger's newest egress certification, or ``None`` if unreadable."""
     from kew.audit import runtime_egress_certification_mark
 
     try:
@@ -344,8 +222,7 @@ def _ledger_mark(store: Any) -> int | None:
 def _unchanged(store: Any, resolved: _Resolved) -> bool:
     """May this cached resolution still be served?
 
-    Everything but a ledger refusal: yes, the TTL is the whole rule. A ledger
-    refusal: only while no certification has been appended since it was
+    A ledger refusal: only while no certification has been appended since it was
     derived — an unreadable mark re-derives, because "I could not check" is
     not "nothing changed".
     """
@@ -358,28 +235,7 @@ def _unchanged(store: Any, resolved: _Resolved) -> bool:
 class RouteResolver:
     """``resolve_probe_route`` behind a TTL, with the health node's probe cache.
 
-    ``kew.probe_route`` is the ONE site that resolves the leg a launch would
-    cross, and it is importable here precisely because it cannot spend:
-    ``kew.readiness_probe`` — the module that can take a lease and make a call —
-    stays behind its single door (``kew doctor``), which
-    ``tests/test_readiness_probe.py`` enforces.
-
-    Held by the API across requests exactly as ``HealthReader`` is: the slow
-    part is the container-runtime inspection behind a contained route, and the
-    launchpad re-reads whenever a choice changes. A refusal is cached too —
-    "no docker here" does not become true again within the minute, and
-    re-deriving it costs the same probe that produced it.
-
-    The ones in ``_LEDGER_REFUSALS`` are the exception, and they are held
-    CONDITIONALLY rather than not at all: ``kew sandbox certify`` — the remedy
-    the refusal itself prints — makes them false immediately, so each read
-    re-checks the ledger mark (:func:`runtime_egress_certification_mark`, one
-    indexed row) and re-derives only when a certification has landed since.
-    Dropping the whole entry instead put the TWO subprocesses behind an
-    OpenShell resolution — ``docker image inspect`` and ``openshell
-    --version`` — on every read of an unrate-limited endpoint the launchpad
-    re-reads per keystroke, which is the exact behaviour ``ROUTE_TTL_S``
-    exists to prevent (#2302 review).
+    Held by the API across requests.
     """
 
     cache: ProbeCache = field(
@@ -395,9 +251,6 @@ class RouteResolver:
     ) -> _Resolved:
         route = lane.route
         if route is None:
-            # The lane's own refusal IS the answer, and there is no route to
-            # probe for — so nothing is resolved and nothing is cached: the
-            # next read costs one config resolution, which is free.
             return _Resolved(refusal=lane.refusal)
         key = (route.runner.name, route.model, complexity or "")
         now = datetime.now(UTC).timestamp()
@@ -423,10 +276,6 @@ class RouteResolver:
                 config, complexity=complexity, store=store, resolved=route
             )
         except _ROUTE_REFUSALS as exc:
-            # The refusal IS the answer for this lane, so it is reported rather
-            # than raised — and flattened to one bounded line, because it is a
-            # message written for a terminal and the row that shows it is one
-            # line (`_refusal_line` keeps the remedy at its end intact).
             ledger = getattr(exc, "reason", "") in _LEDGER_REFUSALS
             mark = _ledger_mark(store) if ledger else None
             return _Resolved(
@@ -440,12 +289,7 @@ class RouteResolver:
 def _containment(
     resolved: _Resolved, config: DispatchConfig, runner: str, cache: ProbeCache
 ) -> dict[str, Any]:
-    """The posture this lane would launch under, plus the two host facts.
-
-    ``image_present`` and each credential's ``set`` come from the probe cache
-    the serve sweep warms (the health node's), never from a fresh probe per
-    request. The credential list is names and a bit: the value is never read.
-    """
+    """The posture this lane would launch under, plus the two host facts."""
     probe = resolved.probe
     runtime = config.sandbox.runtime
     image = None if probe is None else probe.image
@@ -466,14 +310,7 @@ def _containment(
 
 
 def _transport(resolved: _Resolved, config: DispatchConfig) -> dict[str, Any]:
-    """The inference transport, as the launch would resolve it.
-
-    The source is read off ``model_fields_set`` — the rule ``_cap_source``
-    follows — not by comparing the configured mode against the default string:
-    ``mode = "direct"`` written down on purpose and ``mode`` left unset resolve
-    the same value, and a deliberate pin must not be reported as a default
-    (reviewer P5).
-    """
+    """The inference transport, as the launch would resolve it."""
     probe = resolved.probe
     configured = config.inference_transport.mode
     source = (
@@ -490,14 +327,7 @@ def _transport(resolved: _Resolved, config: DispatchConfig) -> dict[str, Any]:
 
 
 def _cap_source(config: DispatchConfig, store: Any, name: str) -> str:
-    """Which layer set one budget cap: a DB override, ``kew.toml``, or neither.
-
-    ``model_fields_set`` alone cannot answer this: ``_apply_db_overrides``
-    merges an override into the raw dict BEFORE validation, so an overridden
-    cap is indistinguishable from a hand-committed one in the parsed model —
-    which is why the override is asked about first (reviewer P2, and the rule
-    ``budget._runtime_cap_source`` already follows for the kill cap).
-    """
+    """Which layer set one budget cap: a DB override, ``kew.toml``, or neither."""
     file_source = (
         f"kew.toml [budget].{name}"
         if name in config.budget.model_fields_set
@@ -541,11 +371,7 @@ def _warm_prefixes(store: Any, now: datetime) -> dict[str, set[str]]:
 
 
 def _no_advice(lane: _Lane, reason: str, source: str) -> dict[str, Any]:
-    """The governor row when the governor had nothing to say about this route.
-
-    Either it could not be evaluated or there is no route to evaluate; both
-    recommend the route as resolved, which for an unresolvable one is ''.
-    """
+    """The governor row when the governor had nothing to say about this route."""
     return {
         "would_swap": False,
         "reason": reason,
@@ -565,13 +391,7 @@ def _governor(
 ) -> dict[str, Any]:
     """Would the cache governor move this route, and why.
 
-    Advice only: this endpoint writes no ``routing_decision`` row, because
-    nothing is being dispatched. ``would_swap`` is the governor's ``applied``
-    flag — what it would do to THIS route — and ``reason`` is its own code,
-    shown beside a sentence rather than as one.
-
-    A lane with no resolved route is not asked at all: the governor swaps one
-    runner for another, and there is no proposal to swap.
+    Advice only: this endpoint writes no ``routing_decision`` row.
     """
     from kew.runners.governor import PrefixKeyContext, cache_governor
 
@@ -614,9 +434,7 @@ def _open_hold(store: Any, issue: int | None) -> bool | None:
 def _headroom(budget: dict[str, Any]) -> dict[str, Any]:
     """The tightest money gate between here and a launch.
 
-    The per-issue and daily remainders are the two the preflight checks, so the
-    smaller of them is what a dispatch actually has to spend. ``None`` where
-    spend is unknown — a dash, never a reassuring number.
+    ``None`` where spend is unknown — a dash, never a reassuring number.
     """
     per_issue = budget["per_issue_remaining_usd"]
     daily = budget["daily_remaining_usd"]
@@ -654,13 +472,7 @@ def _admission(store: Any, issue: int | None, budget: dict[str, Any]) -> dict[st
 
 
 def _complexity(complexity: str | None, source: str) -> dict[str, Any]:
-    """The tier and who named it, or an honest unknown.
-
-    ``known: false`` is the flag the issue asks for: kew's own classifier reads
-    the item's labels, and this endpoint makes no tracker call — so an absent
-    complexity resolves ``[routing].default`` and says that it did, rather than
-    guessing ``medium`` and presenting a route the dispatch may not take.
-    """
+    """The tier and who named it, or an honest unknown."""
     if complexity in TIERS:
         return {"value": complexity, "source": source, "known": True}
     return {
@@ -673,13 +485,7 @@ def _complexity(complexity: str | None, source: str) -> dict[str, Any]:
 def _tier(
     config: DispatchConfig, item_id: str | None, complexity: str | None
 ) -> tuple[str | None, str]:
-    """``(tier, source)``: the caller's choice, else the ready queue's label.
-
-    An item the queue holds with no tier label is ``medium``, not unknown:
-    ``selector.get_complexity`` classifies an unlabelled item that way, so the
-    default lane's route would be one the dispatch does not take. Only an item
-    the queue does not hold stays unknown — its labels were never read.
-    """
+    """``(tier, source)``: the caller's choice, else the ready queue's label."""
     if complexity in TIERS:
         return complexity, "the caller"
     queued = ready_queue_tier(config, item_id)
@@ -698,15 +504,9 @@ def _item_keys(item: str | None) -> tuple[int | None, str | None]:
     """``(issue_num, item_id)`` from one item reference.
 
     A numeric reference is a GitHub issue and keys both dimensions; a tracker
-    key (``SFD-12``) keys the per-item one only, which is what keeps it out of
-    the ``0`` sentinel bucket (A3).
+    key (``SFD-12``) keys the per-item one only.
 
-    "Numeric" is ASCII decimal and nothing else. ``str.isdigit`` is wider than
-    ``int`` accepts — ``²`` passes it and raises a ValueError, a 500 out of a
-    reader whose contract is that nothing here raises — and wider than a GitHub
-    issue number is: ``٠`` (U+0660) is a decimal digit ``int`` reads as 0,
-    which is the sentinel bucket this function exists to keep keys out of
-    (reviewer P4).
+    "Numeric" is ASCII decimal and nothing else.
     """
     if not item:
         return None, None
@@ -776,13 +576,7 @@ def resolve_dispatch_plan(
 
 
 def _dispatch_command(lane: str, issue: int | None) -> str | None:
-    """The terminal command that dispatches this item, or ``None`` when none does.
-
-    Composed here so a console never assembles a command line itself: it copies
-    this string verbatim (#2517). Only the implement lane has a hand command
-    (review and remediation are launched by the epic driver), and ``kew
-    dispatch`` takes a GitHub issue number, so a tracker key gets none.
-    """
+    """The terminal command that dispatches this item, or ``None`` when none does."""
     if lane != "implement" or issue is None:
         return None
     return f"kew dispatch {issue}"
@@ -797,8 +591,7 @@ def _probe_verdict(stored: Any, verdict: str) -> str:
 
     Fresh evidence answers ``confirmed`` or ``refuted`` by the probe's own
     settled state; anything else — expired, missed, a state this build has no
-    word for — is ``unverified``. Never "probably fine because the static
-    checks passed": that is the distinction the readiness slice exists to make.
+    word for — is ``unverified``.
     """
     if verdict != "hit" or stored is None:
         return _UNVERIFIED
@@ -809,12 +602,8 @@ def _probe_verdict(stored: Any, verdict: str) -> str:
 def _live_status(store: Any, probe: Any | None, now: datetime) -> dict[str, Any]:
     """Stored live evidence for this exact boundary, and never a fresh probe.
 
-    Read straight off the store, as ``service/work.py`` reads the same rows:
-    this layer may not import ``kew.readiness_probe``, and a passive surface
-    gets nothing but stored evidence anyway (``route_live_status``'s whole
-    contract). ``unverified`` covers both "nobody confirmed this boundary" and
-    "the evidence expired", which are the same thing to a reader deciding
-    whether to trust the route.
+    ``unverified`` covers both "nobody confirmed this boundary" and
+    "the evidence expired".
     """
     if probe is None:
         return _unverified("no route to look evidence up for")

@@ -1,4 +1,4 @@
-"""What every red merge verify was, layer by layer (#3215).
+"""What every red merge verify was, layer by layer.
 
 The verifies are recorded the way ``kew verify`` records them
 (:func:`record_verify_event`) and resolved the way it resolves them
@@ -846,7 +846,7 @@ def test_an_id_with_backticks_stays_inside_its_code_span() -> None:
     assert f"- ``{_HOSTILE}``" in body.splitlines()
 
 
-# ── a scoped frontend (#3213) ───────────────────────────────────────────────
+# ── a scoped frontend ───────────────────────────────────────────────
 
 
 def _scoped() -> FrontendSelection:

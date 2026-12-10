@@ -1,28 +1,17 @@
 """The journey-certificate evidence carrier on ``refs/notes/kew-certificates``.
 
-Certification is the third orthogonal truth in kew's route story, beside the
-configured capability profile and current execution validity. It has its own
-carrier for one reason: **the subject and the evidence are different objects.**
 The envelope names an exact kew SHA, but it lives on a separate evidence ref
 outside that tree, so attaching or updating evidence never changes the SHA
 being certified and no file inside a commit can talk its own build into being
 certified.
 
-Three rules give the carrier its value, and every function here exists to keep
-one of them true:
-
-* **Append-only, compare-and-swap, fast-forward-only.** Each subject owns an
-  immutable manifest of typed envelopes; each entry carries its canonical
-  digest and its predecessor. A write is a new commit whose parent is the ref
-  head the writer read, applied with git's own old-value check. A rewrite,
+* **Append-only, compare-and-swap, fast-forward-only.** A rewrite,
   replay, deletion, or write against a moved head is refused rather than
   merged over the top of prior evidence.
-* **``certification_ready`` is not ``certified``.** Build acceptance and a
-  journey certificate are distinct envelope kinds. Only a
+* **``certification_ready`` is not ``certified``.** Only a
   :data:`KIND_CERTIFICATE` envelope bound to an exact lane can resolve to
   ``certified``, and only once its append is recorded in the audit chain AND
-  covered by a current anchor. Recertification and suspension append status
-  envelopes; they never replace the certificate they follow.
+  covered by a current anchor.
 * **Absent evidence fails closed.** An unfetched, unreadable, stale, or
   invalid carrier resolves to ``unknown`` with a non-available observation —
   never to ``uncertified`` (which is a real, readable answer meaning the
@@ -59,9 +48,7 @@ KIND_CERTIFICATE: Final = "journey_certificate"
 #: A later status append over an existing certificate.
 KIND_STATUS: Final = "certificate_status"
 
-#: Which statuses each kind may carry. A kind cannot borrow another's
-#: vocabulary, so no envelope can claim ``certified`` except the one type of
-#: envelope that is allowed to mean it.
+#: Which statuses each kind may carry.
 _STATUS_BY_KIND: Final[dict[str, frozenset[str]]] = {
     KIND_READY: frozenset({"build_accepted", "build_rejected"}),
     KIND_CERTIFICATE: frozenset({"certified"}),
@@ -94,9 +81,7 @@ class CertificateRefused(CertificateRefError):
     """The write (or the evidence read back) violates an append-only rule."""
 
 
-# --------------------------------------------------------------------------- #
 # Envelopes and manifests
-# --------------------------------------------------------------------------- #
 
 
 @dataclass(frozen=True)
@@ -233,10 +218,10 @@ class AppendResult:
 class CertificateReading:
     """One resolved answer about one subject, with the honesty of its source.
 
-    ``state`` and ``availability`` are separate on purpose. ``uncertified`` is
-    only ever reported under ``available``: it is the answer a successful read
-    of a carrier that holds nothing gives. Everything unread, unreadable,
-    stale, or invalid is ``unknown`` — not certified, and not uncertified.
+    ``uncertified`` is only ever reported under ``available``: it is the answer
+    a successful read of a carrier that holds nothing gives. Everything unread,
+    unreadable, stale, or invalid is ``unknown`` — not certified, and not
+    uncertified.
     """
 
     state: str  # "certified" | "recertification_due" | "suspended"
@@ -251,9 +236,7 @@ class CertificateReading:
     head: str | None = None
 
 
-# --------------------------------------------------------------------------- #
 # git plumbing
-# --------------------------------------------------------------------------- #
 
 
 def _run(
@@ -309,9 +292,7 @@ def _commit_env(now: datetime) -> dict[str, str]:
     )
 
 
-# --------------------------------------------------------------------------- #
 # Reading
-# --------------------------------------------------------------------------- #
 
 
 def _parse_manifest(subject: str, blob: bytes) -> Manifest:
@@ -363,9 +344,7 @@ def read_manifest(
     return None if blob is None else _parse_manifest(subject, blob)
 
 
-# --------------------------------------------------------------------------- #
 # Writing
-# --------------------------------------------------------------------------- #
 
 
 def _validate(envelope: CertificateEnvelope, subject: str) -> None:
@@ -567,9 +546,7 @@ def _bind_to_audit(
     )
 
 
-# --------------------------------------------------------------------------- #
 # Resolving — fail-closed in both directions
-# --------------------------------------------------------------------------- #
 
 
 def _unknown(
@@ -652,11 +629,7 @@ def _verdict(
             head=head,
         )
     # Re-validate the tail envelope's (version, kind, status) at RESOLVE time,
-    # not only at write time. Write validation is the primary gate, but a tail
-    # this resolver cannot fully read must fail closed rather than fall through
-    # to `_certified_or_not` and certify. Otherwise "won't certify" would rest
-    # entirely on the audit chain never being forged; this makes it hold even
-    # if it were. Mirrors `_validate` (the write-time check).
+    # not only at write time.
     if tail.envelope.version != ENVELOPE_VERSION:
         return _unknown(
             f"the certificate envelope version {tail.envelope.version!r} is not"

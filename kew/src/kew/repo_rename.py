@@ -1,4 +1,4 @@
-"""Which audit rows belong to a repository that was renamed (#3527).
+"""Which audit rows belong to a repository that was renamed.
 
 ``kew rename-repo`` moves a project's stored rows from an old repository slug
 to the configured one, but never ``audit_events``: each row's ``repo`` is in

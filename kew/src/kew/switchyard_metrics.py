@@ -1,9 +1,7 @@
 """Bounded, sanitized observations of Switchyard Prometheus metrics.
 
-Switchyard exposes process-wide counters.  Raw snapshots are useful for proxy
-diagnosis but unsuitable for per-run usage or billing.  A fresh managed proxy
-can additionally produce a baseline/final run delta; runner-reported task usage
-remains authoritative in either case.
+Raw snapshots are useful for proxy diagnosis but unsuitable for per-run usage or
+billing.
 """
 
 from __future__ import annotations
@@ -39,12 +37,8 @@ _SAMPLE = re.compile(
 _LABEL = re.compile(r'(?P<name>[a-zA-Z_][a-zA-Z0-9_]*)="(?P<value>(?:\\.|[^"\\])*)"')
 _HISTOGRAM_SUFFIX = re.compile(r"_(?:bucket|sum|count)$")
 # The families the pinned Switchyard build emits (upstream main at
-# 46331725, which reports version 0.3.0), by their Prometheus names. Every one
-# but switchyard_decisions_total is in the "Metrics" table of upstream's
-# crates/switchyard-server/README.md at that revision; that one is libsy's
-# record_decision (crates/libsy/src/observability.rs). Durations are
-# milliseconds and carry the unit in the name. No metric carries a tier label,
-# so /metrics is never tier evidence.
+# 46331725, which reports version 0.3.0), by their Prometheus names. No metric
+# carries a tier label, so /metrics is never tier evidence.
 _DOCUMENTED_FAMILIES: dict[str, MetricFamily] = {
     # Successful calls, labelled ``model`` with the model that answered, and
     # failed ones, each failed fallback attempt included.
@@ -55,27 +49,14 @@ _DOCUMENTED_FAMILIES: dict[str, MetricFamily] = {
     # Time spent producing the routing outcome, labelled ``algorithm``.
     "switchyard_routing_overhead_ms": "routing_overhead",
     # One per published routing decision, labelled ``algorithm`` and
-    # ``selected_model``: libsy's ``record_decision`` (observability.rs:317 at
-    # the pinned revision) emits it when the router publishes its choice. It
-    # names the model the router picked, not the one that answered, which a
-    # fallback to another target can change, so a decision is served-model
-    # evidence only when it agrees with the successful calls
-    # (``_served_model_candidates``).
+    # ``selected_model``.
     "switchyard_decisions_total": "model_selection",
     # Switchyard names token counters per direction rather than carrying a
-    # ``direction`` label: ``usage_metrics.rs`` registers switchyard.prompt_tokens
-    # and switchyard.completion_tokens, which the Prometheus exporter renders
-    # with the ``_total`` suffix. Both carry exactly one label, ``model``.
+    # ``direction`` label. Both carry exactly one label, ``model``.
     "switchyard_prompt_tokens_total": "tokens",
     "switchyard_completion_tokens_total": "tokens",
 }
 
-# Direction for token families that encode it in the metric name (see above).
-#
-# ``switchyard_cached_tokens_total`` and ``switchyard_cache_creation_tokens_total``
-# are deliberately absent: the proxy folds both into ``prompt_tokens`` before
-# recording it, so admitting them here would double-count the prompt side and
-# break the exact usage match this map exists to serve.
 _TOKEN_DIRECTIONS: dict[str, str] = {
     "switchyard_prompt_tokens_total": "input",
     "switchyard_completion_tokens_total": "output",
@@ -176,18 +157,9 @@ class ProxyMetricsObservation:
     ) -> SwitchyardSelectionEvidence:
         """Extract bounded model evidence without making it billing truth.
 
-        ``/metrics`` is a counter surface.  This helper reports only identities
-        and a separately labelled classifier-overhead observation; it never
-        turns proxy token counters into runner task usage.
-        When the runner has already reported a structured served model, that
-        identity is used only to separate a classifier model from the served
-        model.  Otherwise a model is admitted only when one model's observed
-        token totals uniquely match the runner-reported usage, or when the
-        decision counter and the successful-call counter each name the same
-        single model.  A decision alone names the model the router picked,
-        which a fallback can replace, so it is never served-model evidence on
-        its own.  The pinned Switchyard build labels no metric with a tier, so the tier
-        is always absent here.
+        This helper reports only identities and a separately labelled
+        classifier-overhead observation; it never turns proxy token counters
+        into runner task usage.
         """
         model_candidates = _served_model_candidates(self, route)
         token_totals = _token_totals_by_model(self, route)
@@ -211,9 +183,6 @@ class ProxyMetricsObservation:
             selected_model=selected,
             selected_tier=None,
             model_candidates=model_candidates,
-            # The source names the path that actually produced the identity,
-            # never the shape of the raw argument: a served model the bounded
-            # sanitizer rejected leaves proxy-derived evidence labelled proxy.
             selected_model_source=(
                 "runner_reported" if from_runner else "switchyard_proxy_metrics"
             ),
@@ -229,11 +198,7 @@ def managed_metrics_delta(
 ) -> ProxyMetricsObservation:
     """Return the positive counter delta for one owned managed process.
 
-    Managed dispatch starts a fresh proxy and brackets all agent traffic with
-    two snapshots.  Subtracting the baseline prevents startup probes or any
-    pre-run activity from becoming selection/accounting evidence.  A missing
-    snapshot or counter reset invalidates the whole delta: mixing pre- and
-    post-reset samples could select and price the wrong served identity.
+    A missing snapshot or counter reset invalidates the whole delta.
     """
     if baseline.unavailable_reason is not None:
         return _unavailable_managed_delta("baseline_unavailable")
@@ -288,13 +253,10 @@ def _unavailable_managed_delta(reason: str) -> ProxyMetricsObservation:
 class SwitchyardSelectionEvidence:
     """Sanitized identity evidence derived from a proxy observation.
 
-    The nested observation declares whether it is a raw process-wide snapshot
-    or a bracketed managed-run delta.  The selected model can reconcile an
-    adaptive route's identity, but the runner's token/cost report remains the
-    task accounting authority.  ``selected_tier`` stays ``None`` when the
-    evidence comes from ``/metrics``: the pinned Switchyard build exposes no
-    tier there, and the classifier records, which it does not write, are the
-    only tier evidence.
+    The selected model can reconcile an adaptive route's identity, but the
+    runner's token/cost report remains the task accounting authority.
+    ``selected_tier`` stays ``None`` when the evidence comes from ``/metrics``:
+    the pinned Switchyard build exposes no tier there.
     """
 
     observation: ProxyMetricsObservation
@@ -340,12 +302,7 @@ def _resolve_selected_model(
     runner_input_tokens: int,
     runner_output_tokens: int,
 ) -> tuple[str | None, bool]:
-    """Resolve the served model and report whether the runner supplied it.
-
-    A runner can echo the transport alias when the provider response does not
-    expose its final identity.  That is not served-model evidence and must not
-    suppress an unambiguous proxy observation.
-    """
+    """Resolve the served model and report whether the runner supplied it."""
     selected = _bounded_identity(served_model)
     if selected is not None and selected.startswith("switchyard/"):
         selected = None
@@ -391,11 +348,7 @@ def _classifier_overhead(
     runner_output_tokens: int,
     per_run_attribution: bool,
 ) -> tuple[str | None, int, int]:
-    """Identify separately evidenced classifier traffic on a classifier route.
-
-    The classifier model is admitted only when exactly one other model carries
-    observed tokens, so overhead is never inferred from the served model.
-    """
+    """Identify separately evidenced classifier traffic on a classifier route."""
     if selected is None or not route or "classifier" not in route.lower():
         return None, 0, 0
     other_models = tuple(
@@ -447,9 +400,6 @@ def _same_model_classifier_overhead(
     ):
         return None, 0, 0
 
-    # The weak task model can also be the classifier model.  Only a managed
-    # run delta can safely attribute the residual above runner-authoritative
-    # task usage to that same identity; a process-wide snapshot cannot.
     selected_totals = token_totals.get(selected, {})
     observed_input = selected_totals.get("input", 0)
     observed_output = selected_totals.get("output", 0)
@@ -466,13 +416,7 @@ def _served_model_candidates(
     observation: ProxyMetricsObservation,
     route: str | None,
 ) -> tuple[str, ...]:
-    """The served model the decision and request counters agree on, if any.
-
-    ``switchyard_decisions_total`` names the selected model and
-    ``switchyard_requests_total`` the model of each successful final call.  A
-    fallback makes them differ, so the decision counts only when both name
-    exactly one model and it is the same one.  Anything else is unresolved.
-    """
+    """The served model the decision and request counters agree on, if any."""
     selected = _labelled_models(observation, "model_selection", "selected_model", route)
     served = _labelled_models(observation, "requests", "model", route)
     if len(served) == 1 and selected == served:
@@ -518,9 +462,6 @@ def _token_totals_by_model(
         if model is None or direction not in {"input", "output"}:
             continue
         bucket = totals.setdefault(model, {"input": 0, "output": 0})
-        # Prometheus exposes counters as floats.  Truncating a value such as
-        # 119.9999999 would break the exact usage match against runner-reported
-        # integer token counts, so round to the nearest whole token.
         bucket[direction] += max(0, round(sample.value))
     return totals
 

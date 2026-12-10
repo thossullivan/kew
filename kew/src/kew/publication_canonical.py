@@ -81,18 +81,13 @@ BASE_SCAN_TIMEOUT_SECONDS = 300
 
 
 #: How many times host publication sends one commit at a remote that failed it
-#: on its own side, and how long it waits between tries — three tries over about
-#: a minute. Same policy the dispatch push has used since #1218; #2455 brought
-#: the review publication path under it, where a single "remote: Internal Server
-#: Error" used to fail a finished 97-step remediation and send the epic loop off
-#: to redo the whole fix.
+#: on its own side, and how long it waits between tries.
 PUSH_ATTEMPTS = 3
 PUSH_DELAYS = (20.0, 40.0)
 
-#: How many commits deep, from the agent head, the host fetches an
-#: agent-pushed range to scan it whole. Deepening stops here, or at
-#: BASE_SCAN_TIMEOUT_SECONDS; a range still cut short then refuses as
-#: ``credential_scan_unavailable``. The scan's byte bounds cap its volume.
+#: How many commits deep, from the agent head, the host fetches an agent-pushed
+#: range to scan it whole. Deepening stops here, or at BASE_SCAN_TIMEOUT_SECONDS;
+#: a range still cut short then refuses as ``credential_scan_unavailable``.
 AGENT_RANGE_MAX_COMMITS = 256
 _AGENT_RANGE_FIRST_DEPTH = 4
 
@@ -105,7 +100,7 @@ _CONFLICT_CLOSING = re.compile(r"^>{1,6}(?!>)( |$)")
 
 
 #: The hold reason for a publication that would not leave a node's acceptance
-#: test file byte-identical to the contract the ledger recorded (#2729).
+#: test file byte-identical to the contract the ledger recorded.
 ACCEPTANCE_TEST_CHANGED = "acceptance-test-changed"
 
 
@@ -393,9 +388,7 @@ def _base_digests(
     cat-file processes: one --batch-check for sizes, one --batch for content.
 
     Blobs above MAX_BLOB_BYTES are not requested at all (the walker refuses a
-    checkout file that large before it would compare), and both processes are
-    killed after BASE_SCAN_TIMEOUT_SECONDS so a stalled git cannot block a
-    publication or a budget probe (review rounds 5 and 6).
+    checkout file that large before it would compare).
     """
     digests: dict[str, str] = {}
     if not objects:
@@ -495,10 +488,8 @@ def _acceptance_flags(
 ) -> tuple[str, ...]:
     """Name each contract file the published tree would not hold byte-identical.
 
-    The published bytes at a path are the agent's write, nothing for a
-    deletion, or else what the base already holds. A base that will not answer
-    is not a match, so it holds too: the contract is only kept when its bytes
-    are proven.
+    A base that will not answer is not a match, so it holds too: the contract
+    is only kept when its bytes are proven.
     """
     if not contracts:
         return ()
@@ -546,10 +537,7 @@ def _promote_under_contract(
 
 
 #: What a tree answers when it could not be read at all, as distinct from
-#: ``None`` — "that tree holds nothing at this path". Neither value is a
-#: digest, so a comparison against one is false either way; the distinction is
-#: for a rule that reads a tree as an EXEMPTION, where "it would not say" must
-#: never be recorded as "it does not hold that" (#2457).
+#: ``None`` — "that tree holds nothing at this path".
 _TREE_UNREADABLE = "tree-unreadable"
 
 
@@ -582,14 +570,9 @@ def _tree_digest_reader(
 ) -> Callable[[str], str | None]:
     """Read one path's content digest out of one commit's tree.
 
-    Lazy and memoized: the tree is listed on the first question and a blob is
-    read only for a path a rule actually asked about, which is a handful at
-    most. ``None`` means "that tree holds nothing at this path" and
+    ``None`` means "that tree holds nothing at this path" and
     ``_TREE_UNREADABLE`` means "it could not answer" — the listing failed, or
-    the blob would not read. Neither equals a digest, so a rule that flags
-    unless some tree matches keeps flagging for either; only a rule that
-    must not read one as the other needs them apart, and :func:`_answered` is
-    how it asks.
+    the blob would not read.
     """
     oids: dict[str, str] | None = None
     listed = False
@@ -621,10 +604,8 @@ def _answered(
 ) -> Callable[[str], str | None]:
     """*reader*, for a rule that must tell "nothing there" from "would not say".
 
-    Read as "nothing", an unanswered question either excuses a path or flags
-    it — whichever way the rule happens to compare — on evidence nobody read.
     The failure is raised instead, so the rule can hold the publication under
-    a reason that says what could not be read (#2633).
+    a reason that says what could not be read.
     """
 
     def answer(path: str) -> str | None:
@@ -642,10 +623,8 @@ def _merged_base_digests(
     """The merged base's content reader, or ``None`` when there is no answer.
 
     BEST EFFORT, deliberately. Without it every protected path is flagged for a
-    person exactly as before, so a base that cannot be fetched or read must
-    never fail a publication that would otherwise succeed — it only takes away
-    the exemption. A sha equal to the trusted base answers nothing new (the
-    filter already compares against that tree), so it is not fetched.
+    person, so a base that cannot be fetched or read must never fail a
+    publication that would otherwise succeed — it only takes away the exemption.
     """
     if not merged_base_sha or merged_base_sha == repo.base_sha:
         return None
@@ -672,14 +651,7 @@ def _copy_sync_readers(
     Callable[[str], str | None],
     Callable[[str], str | None],
 ]:
-    """The branch, integration and base-head readers, each raising when unread.
-
-    :func:`_merged_base_digests` answers ``None`` for two unlike facts. When
-    the integrated base IS the trusted base there is only one tree to read, and
-    the branch's own reader is it. When a DISTINCT integrated base — or the
-    base head itself — could not be fetched or read, the rule has no evidence
-    to judge with, so :class:`_TreeUnreadable` is raised and the caller holds.
-    """
+    """The branch, integration and base-head readers, each raising when unread."""
     base = _answered(_tree_digest_reader(repo, repo.base_sha), tree="the branch")
     integrated = base
     if integrated_digest is not None:
@@ -694,7 +666,7 @@ def _copy_sync_readers(
     return base, integrated, _answered(upstream, tree="the base head")
 
 
-#: Why a publication the copy-sync rule could not judge is held (#2633).
+#: Why a publication the copy-sync rule could not judge is held.
 _COPY_SYNC_UNJUDGED = (
     "copy-sync check could not run: {detail} — without it there is no telling "
     "whether this publication brings {label} in by copy, so it is held; "
@@ -714,24 +686,9 @@ def _guard_copy_sync(
     merged_base_sha: str | None,
     copy_sync: CopySync | None,
 ) -> None:
-    """Hold a publication that brings the base's content in by copy (#2457).
+    """Hold a publication that brings the base's content in by copy.
 
-    Off unless a caller named the base head to judge against, so every
-    publication that does not pass one behaves exactly as before. A merge that
-    carries THAT HEAD as a parent is never judged: a second parent is the
-    legitimate way to bring the base's content in, which is the very thing this
-    rule tells the operator to use. A merge of any other commit — notably the
-    base kew integrated before the agent ran (#2525), which is a parent of
-    every remediation of a branch whose base had moved — accounts for that
-    commit alone, so content the base has acquired SINCE is still a copy and
-    still judged. Nor is a base that has not moved since the host integrated
-    it — the integration already accounts for every byte, and asking costs a
-    fetch — or a base head that IS the branch, which holds nothing newer.
-
-    Writes and deletions are both judged (#2633). Every tree this rule reads
-    can fail to answer, and on each of them it HOLDS rather than disarms: an
-    armed rule that stands down whenever git falters lets the very copy it
-    exists to catch through on one transient failure.
+    Off unless a caller named the base head to judge against.
     """
     if copy_sync is None:
         return
@@ -954,8 +911,7 @@ def _push_with_retries(
     A retry is spent on two answers only: an ambiguous one (the push may have
     landed, so the remote head is read back first) and a *server-side* one, which
     the same commit may survive on the next try. A rejection the remote decided
-    from this publication's content or lineage is reported immediately — the
-    wait would buy the same answer (#2455).
+    from this publication's content or lineage is reported immediately.
 
     Exhausting the retries on a server-side rejection raises
     :class:`TransientPushFailure` rather than a bare push failure: the commit is
@@ -998,10 +954,9 @@ def _already_landed(
 ) -> bool:
     """Whether the remote holds this commit after all — the answer was ambiguous.
 
-    A failed push may have been accepted with its response lost, so the remote's
-    own head decides before any retry is spent. A head that cannot be read is
-    reported and read as "no": sending the same commit again is the safe way to
-    find out, and the remote refuses a duplicate under its lease anyway.
+    A head that cannot be read is reported and read as "no": sending the same
+    commit again is the safe way to find out, and the remote refuses a duplicate
+    under its lease anyway.
     """
     try:
         observed = remote_branch_sha(remote, branch, scratch=repo.path)
@@ -1012,13 +967,7 @@ def _already_landed(
 
 
 def _raise_push_failure(error: PublicationError, *, attempts: int) -> NoReturn:
-    """Report the push answer no retry left could change.
-
-    A server-side answer is re-raised as :class:`TransientPushFailure` so the
-    caller can hold the preserved work for another push instead of failing the
-    run that produced it (#2455). Anything else is reported exactly as the push
-    reported it.
-    """
+    """Report the push answer no retry left could change."""
     if transient_push_rejection(error.detail):
         raise TransientPushFailure(error.detail, attempts=attempts) from error
     raise error
@@ -1152,28 +1101,27 @@ def publish_checkout(
     Contained extraction requires an explicit proxy policy. Host extraction
     permits omission. Runtime and image must be supplied together.
     ``output_guard`` is required by name: it scans the exact commit before the
-    intent is recorded or anything reaches the remote (#1969). ``None`` is an
+    intent is recorded or anything reaches the remote. ``None`` is an
     explicit choice for callers that publish no agent output.
 
     ``merged_base_sha`` names the base this checkout merged, if it merged one.
-    It is read for the review flags only (#2362): a protected path whose bytes
+    It is read for the review flags only: a protected path whose bytes
     are already what that base holds was not authored here, so it does not stop
-    the publication for a person. Omitted, every protected path flags as before.
+    the publication for a person. Omitted, every protected path flags.
 
     ``copy_sync`` names the base branch's head as the host resolved it, and
-    turns on the copy-sync hold (#2457): content that is that head's own, which
+    turns on the copy-sync hold: content that is that head's own, which
     neither the trusted base nor ``merged_base_sha`` holds, was copied in
     rather than merged, and the operator is told which files. Omitted — every
     publication that does not pass one — nothing is judged.
 
     ``acceptance`` names the node's acceptance contracts as the ledger recorded
-    them (#2729). A tree that would not hold each file byte-identical is held
+    them. A tree that would not hold each file byte-identical is held
     for a person with reason ``acceptance-test-changed``; nothing is pushed.
 
     ``before_push`` runs only when there is a new head to push: after the scan,
-    before the intent and the push, and never for a no-change result. The host
-    clears the human CI approval of an agent PR there (#2033). When it raises,
-    nothing is pushed.
+    before the intent and the push, and never for a no-change result. When it
+    raises, nothing is pushed.
     """
     policy = _extraction_policy(runtime, image, proxy_environment)
     _validate(
@@ -1326,13 +1274,8 @@ def _complete_agent_range(
 ) -> None:
     """Deepen the agent head's history until the scan can read all of it.
 
-    :func:`provision` and :func:`fetch_commit` fetch one commit deep, so the
-    agent head arrives as a shallow root and ``rev-list`` would list it alone:
-    no intermediate commit, message or removed blob. This fetches more of its
-    history, bounded in commits and time, until no commit between the reviewed
-    head and the agent head is a shallow boundary. It never raises for a range
-    it could not complete: the scan refuses that range as unavailable
-    (review round 11).
+    It never raises for a range it could not complete: the scan refuses that
+    range as unavailable.
     """
     target = _scan_target(
         repo,
@@ -1405,12 +1348,12 @@ def republish_agent_head(
     fresh host-owned repository, that ``observed_sha`` carries exactly the tree
     the checkout promotes to on top of ``expected_sha``; then it publishes one
     host commit parented by ``expected_sha`` with that tree, under a lease bound
-    to ``observed_sha`` (review round 4). A head whose tree differs is another
+    to ``observed_sha``. A head whose tree differs is another
     writer's work or an unpushed remediation, and is refused with the checkout
     preserved.
 
-    ``acceptance`` is held exactly as :func:`publish_checkout` holds it
-    (#2729): the host adopts no tree that changes the node's acceptance test.
+    ``acceptance`` is held exactly as :func:`publish_checkout` holds it:
+    the host adopts no tree that changes the node's acceptance test.
     """
     _require_oid(expected_sha, "expected head")
     _require_oid(observed_sha, "observed head")
@@ -1419,8 +1362,7 @@ def republish_agent_head(
     _require_branch(branch, cwd=repo.path)
     _fetch_parents(repo, remote=remote, parents=(observed_sha,))
     # The agent already pushed these commits: scan what it put on the branch
-    # (its own commit headers included) before the host builds anything. The
-    # whole range from the reviewed head, not only the head's final tree.
+    # (its own commit headers included) before the host builds anything.
     if output_guard is not None:
         _complete_agent_range(
             repo, remote=remote, expected_sha=expected_sha, observed_sha=observed_sha
@@ -1457,10 +1399,7 @@ def republish_agent_head(
         )
     if not promoted.changed_paths:
         # Change-then-revert: the agent's commits carry no tree change, and
-        # they must not stay reachable either. Reset the branch to the
-        # reviewed head under the observed-head lease (review round 5); a
-        # lease rejection is re-queried, and a branch that already sits at
-        # the reviewed head is the desired state (round 6).
+        # they must not stay reachable either.
         _reset_to_reviewed_head(
             repo,
             remote=remote,

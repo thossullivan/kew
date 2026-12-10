@@ -1,8 +1,9 @@
-"""Count history in comments and docstrings, per file, against a ledger.
+"""Count history and long comments, per file, against a ledger.
 
-Two counts per file under ``src/`` and ``tests/``: lines that cite an issue or
-PR number, and lines that tell review or incident history. Each count may only
-fall. ``ratchets/comment_history.json`` records the current counts.
+Three counts per file under ``src/`` and ``tests/``: prose lines that cite an
+issue or PR number, prose lines that tell review or incident history, and
+``#`` blocks longer than ``MAX_COMMENT_BLOCK`` lines. Each count may only fall.
+``ratchets/comment_history.json`` records the current counts.
 
 Usage: ``uv run python scripts/comment_scan.py [--check | --lower | --initial]``
 """
@@ -44,6 +45,8 @@ HISTORY = re.compile(
     re.IGNORECASE,
 )
 
+MAX_COMMENT_BLOCK = 3
+
 
 class ScanCannotRunError(RuntimeError):
     """The scan cannot give a verdict."""
@@ -53,6 +56,7 @@ class ScanCannotRunError(RuntimeError):
 class FileCounts:
     issue_refs: int = 0
     history: int = 0
+    long_blocks: int = 0
 
     def nonzero(self) -> dict[str, int]:
         return {
@@ -83,14 +87,32 @@ def _prose_lines(source: str) -> list[str]:
     return lines
 
 
+def _long_comment_blocks(source: str) -> int:
+    """Runs of more than ``MAX_COMMENT_BLOCK`` consecutive full-line comments."""
+    rows = [
+        token.start[0]
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.COMMENT and token.line.lstrip().startswith("#")
+    ]
+    blocks, run, previous = 0, 0, -1
+    for row in rows:
+        run = run + 1 if row == previous + 1 else 1
+        if run == MAX_COMMENT_BLOCK + 1:
+            blocks += 1
+        previous = row
+    return blocks
+
+
 def scan_source(source: str, key: str) -> FileCounts:
     try:
         lines = _prose_lines(source)
+        long_blocks = _long_comment_blocks(source)
     except (SyntaxError, tokenize.TokenError) as exc:
         raise ScanCannotRunError(f"{key}: cannot parse: {exc}") from exc
     return FileCounts(
         issue_refs=sum(1 for line in lines if ISSUE_REF.search(line)),
         history=sum(1 for line in lines if HISTORY.search(line)),
+        long_blocks=long_blocks,
     )
 
 
@@ -143,16 +165,17 @@ def ratchet_problems(
     problems: list[str] = []
     if rises:
         problems.append(
-            "Comment history rose above the baseline. A comment states a current "
-            "constraint; issue numbers, review rounds and incident stories go in "
-            "the commit message (AGENTS.md, Comments). The baseline in "
+            "Comment history or length rose above the baseline. A comment "
+            "states a current constraint in 3 lines or fewer; issue numbers, "
+            "review rounds and incident stories go in the commit message "
+            "(AGENTS.md, Comments). The baseline in "
             "ratchets/comment_history.json is not raised to make room. A file "
             "that moves or splits carries its entry to the new path in the "
             "same PR:\n  " + "\n  ".join(rises)
         )
     if falls:
         problems.append(
-            "Comment history fell below the baseline. Bank it with "
+            "Comment history or length fell below the baseline. Bank it with "
             "`uv run python scripts/comment_scan.py --lower`:\n  " + "\n  ".join(falls)
         )
     return problems

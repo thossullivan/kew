@@ -35,8 +35,8 @@ SUPPORTED_RUNTIMES: tuple[str, ...] = ("docker", "podman", OPENSHELL_RUNTIME)
 DOCKER_COMPATIBLE_RUNTIMES: tuple[str, ...] = ("docker", "podman")
 
 #: The runtimes kew can ask about a container it did not just launch — state,
-#: kill, cleanup. ``openshell`` joined this set in the epic's recovery node
-#: (N8): a sandbox there is reached through a gateway whose endpoint lives in
+#: kill, cleanup. A sandbox in ``openshell`` is reached through a gateway
+#: whose endpoint lives in
 #: ``[sandbox.openshell]``, and a caller holding only a run row asks the
 #: gateway named by ``OPENSHELL_GATEWAY`` or by the CLI's own default — which
 #: is the endpoint a default configuration launched through too. A caller that
@@ -44,8 +44,8 @@ DOCKER_COMPATIBLE_RUNTIMES: tuple[str, ...] = ("docker", "podman")
 #: so an operator-set endpoint is still the one asked.
 BACKED_RUNTIMES: tuple[str, ...] = (*DOCKER_COMPATIBLE_RUNTIMES, OPENSHELL_RUNTIME)
 
-#: The runtimes kew can LAUNCH an agent into: epic node N6 added
-#: :mod:`kew.openshell_launch`, which drives create / upload / exec / delete
+#: The runtimes kew can LAUNCH an agent into:
+#: :mod:`kew.openshell_launch` drives create / upload / exec / delete
 #: through the gateway named in ``[sandbox.openshell]``.
 #:
 #: Still a separate name from :data:`BACKED_RUNTIMES`, even though the two sets

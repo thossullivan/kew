@@ -1,4 +1,4 @@
-"""A PR's merge verify on the change's selection, behind ``[verify] suite`` (#3202).
+"""A PR's merge verify on the change's selection, behind ``[verify] suite``.
 
 A fixture repository with an ``origin`` stands in for the project: a tiny
 ``kew/`` with a leaf module, a core module most tests import, a policy test,

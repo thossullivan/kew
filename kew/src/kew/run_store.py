@@ -65,10 +65,6 @@ from kew.run_store_artifacts import ArtifactStoreError as ArtifactStoreError
 from kew.run_store_artifacts import ArtifactStoreMixin
 from kew.run_store_artifacts import ArtifactValueError as ArtifactValueError
 from kew.run_store_artifacts import StoredArtifact as StoredArtifact
-
-# Re-exported from run_store_audit for callers that import these names from
-# run_store (e.g. backup.py: _row_to_chain_row, _CHAIN_SELECT_ALL). The
-# `as`-alias form marks them as explicit re-exports for ruff.
 from kew.run_store_audit import _CHAIN_SELECT_ALL as _CHAIN_SELECT_ALL
 from kew.run_store_audit import _CHAIN_SELECT_TAIL as _CHAIN_SELECT_TAIL
 from kew.run_store_audit import AuditChainStoreMixin, audit_values
@@ -133,30 +129,21 @@ from kew.stop_recovery import LabelReset
 from kew.switchyard import sanitize_endpoint
 
 CURRENT_SCHEMA_VERSION = 77
-"""Highest schema version this build understands. Bump in lockstep with each
-new ``_apply_vN`` migration step (a test asserts they stay equal)."""
+"""Highest schema version this build understands."""
 
 MAX_RUN_PAGE = 200
-"""Largest page ``list_run_page`` will return. A poll that asks for more is a
-bug in the caller, not a request to read the whole ledger."""
+"""Largest page ``list_run_page`` will return."""
 
 # Governed adversarial-review run kinds: the reviewer and the driver-invoked
-# remediation pass. Both are bucketed away from implementation spend and never
-# derive node status; the review crash table owns those outcomes.
+# remediation pass.
 ADVERSARIAL_REVIEW_RUN_KIND = "adversarial_review"
 REVIEW_REMEDIATION_RUN_KIND = "review_remediation"
 REVIEW_RUN_KINDS = frozenset({ADVERSARIAL_REVIEW_RUN_KIND, REVIEW_REMEDIATION_RUN_KIND})
 # The detached ``kew epic _review-node`` child taking one node's review action.
-# It carries the node's review reservation and owner so the reconciler can prove
-# a dead child dead; its subject is the open PR, so it never derives status.
 REVIEW_STAGE_RUN_KIND = "review_stage"
-# CI fixes track existing PR work.
-# They never consume governed review pools or reservations.
 CI_FIX_RUN_KIND = "ci_fix"
 RESOLVE_RUN_KIND = "resolve"
-# Runs whose subject is an already-open PR. They never opened one, so the
-# PR->item join (``find_run_by_branch``) looks past them and the duplicate-PR
-# retry guard (``dispatch_core._check_existing_pr``) does not apply to them.
+# Runs whose subject is an already-open PR.
 PR_SUBJECT_RUN_KINDS = frozenset(
     {
         "review",
@@ -167,33 +154,16 @@ PR_SUBJECT_RUN_KINDS = frozenset(
     }
 )
 
-# The one operational run kind a readiness probe pays on. A probe row is
-# real money — it belongs in total and budget spend — but it is not customer
-# work: it carries no tracker item, no epic, no PR, and no complexity, so it is
-# excluded from per-item/epic economics here and from the outcome, completion,
-# and scorecard cohorts in kew.report / kew.scorecard. The canonical definition
-# is kew.readiness.READINESS_PROBE_RUN_KIND; this module sits BELOW kew.runners
-# (which kew.readiness imports) and so restates the literal rather than
-# importing it. tests/test_run_store.py guards the two against drift.
+# The one operational run kind a readiness probe pays on.
 READINESS_PROBE_RUN_KIND = "readiness_probe"
 
-# The triage station's run kind. It publishes nothing and never derives node
-# status (``graph.driver.overlay._implementation_runs``): a classifier reading
-# an item must never read as the item being worked on.
+# The triage station's run kind.
 TRIAGE_RUN_KIND = "triage"
 
-# The acceptance author's run kind: it writes only a node's read-only
-# acceptance tests, so the scorecard never credits it with the node's PR
-# (``scorecard._NON_AUTHORING_RUN_KINDS``).
+# The acceptance author's run kind.
 ACCEPTANCE_AUTHOR_RUN_KIND = "acceptance_author"
 
-#: Every run kind this build launches. The constants above and the role sets
-#: (``TRACKER_WORK_RUN_KINDS``, ``PR_SUBJECT_RUN_KINDS``, ``REVIEW_RUN_KINDS``)
-#: each answer "what is this kind FOR"; this answers "is this a kind at all",
-#: which is what config has to check a key *naming* a run kind against. A
-#: misspelled ``[sandbox] hosts`` key would otherwise pass load-time validation
-#: and silently resolve to the default host.
-#: ``tests/test_run_store.py`` guards it against the role sets it must cover.
+#: Every run kind this build launches.
 KNOWN_RUN_KINDS = frozenset(
     {
         "dispatch",
@@ -213,24 +183,17 @@ KNOWN_RUN_KINDS = frozenset(
 )
 
 #: The host a run lands on when nothing places it elsewhere: the operator
-#: machine. Every pre-v66 ``runs`` row reads as this, and so does every run
-#: under the default ``[sandbox] placement`` — ``local`` is the one host that
-#: needs no cloud account, and it stays the default.
+#: machine.
 LOCAL_RUN_HOST = "local"
 
 #: The gcp host: a Compute Engine instance reached through the ``gcloud`` CLI
-#: (:mod:`kew.hosts.gcp`). Unlike ``local`` it is a *pool* of machines, so a
-#: run placed here also records WHICH instance in ``runs.run_host_instance``.
+#: (:mod:`kew.hosts.gcp`).
 GCP_RUN_HOST = "gcp"
 
-#: Every host a run may be placed on. The names live here, at the bottom of the
-#: stack, because the ledger is what records a placement and config is what
-#: refuses an unknown one — two readings of one list, so one list.
+#: Every host a run may be placed on.
 KNOWN_RUN_HOSTS = frozenset({LOCAL_RUN_HOST, GCP_RUN_HOST})
 
-#: The outcomes a ``triage_decisions`` row may carry. Restated here rather than
-#: imported from ``kew.triage.policy`` because this module sits below it; the
-#: two are held together by a test (tests/test_run_store_triage.py).
+#: The outcomes a ``triage_decisions`` row may carry.
 TRIAGE_OUTCOMES = frozenset(
     {
         "propose_dispatch",
@@ -243,9 +206,6 @@ TRIAGE_OUTCOMES = frozenset(
 )
 
 #: How long an epic keeps contending for fleet worker slots after its last tick.
-#: Long enough that an epic driven on any sane interval (``kew epic run``
-#: defaults to 60s) never ages out mid-flight, short enough that a driver
-#: stopped yesterday stops dividing today's fleet cap.
 CONTENTION_STALE_AFTER = timedelta(days=1)
 
 
@@ -319,8 +279,6 @@ def _continuation_claims_by_generation(
 ) -> dict[int, dict[str, Any] | None]:
     """Require claim or release evidence for every consumed generation.
 
-    A release can fill a claim-less generation. It cannot erase a launched
-    run's evidence. Parent selection skips only runs that never launched.
     An entirely unevidenced generation requires operator abandonment.
     """
     by_generation: dict[int, dict[str, Any] | None] = {}
@@ -418,7 +376,6 @@ def _cancelled_claim_matches(
     if release.get("outcome") != "claim_undone":
         return False
     if release.get("reason") == "claim_evidence_not_recorded":
-        # Round-five evidence predates restored_generation and has no claim row.
         return not claims
     return (
         str(release.get("reason", "")).startswith("dispatch_prelaunch_failure: ")
@@ -503,28 +460,21 @@ _T = TypeVar("_T")
 _logger = logging.getLogger(__name__)
 
 _BUSY_MAX_RETRIES = 5
-_BUSY_BASE_DELAY = 0.05  # 50ms
+_BUSY_BASE_DELAY = 0.05
 
 #: Page size for :meth:`SqliteRunStore.latest_node_pr_facts`, and the ceiling a
-#: caller may not raise past: the read fans one row out per linked PR across
-#: every epic's newest snapshot, so an unbounded page is one request that scales
-#: with the whole journal.
+#: caller may not raise past.
 DEFAULT_NODE_PR_FACTS_LIMIT = 200
 MAX_NODE_PR_FACTS_LIMIT = 1000
 
 #: Driver statuses a node's head can no longer go stale under: the work landed,
-#: or it was cancelled. Kept as plain strings because ``kew.run_store`` may not
-#: import ``kew.graph`` (import-linter contract); ``test_run_store_epic.py``
-#: pins them against ``DriverStatus``.
+#: or it was cancelled.
 SETTLED_NODE_STATUSES = ("done", "cancelled")
 
 
 #: :meth:`SqliteRunStore.latest_node_pr_facts`, as literal SQL fragments.
-#:
 #: Written out rather than composed from an f-string so the statement carries no
-#: interpolation at all: the only variable parts are bind parameters, and the
-#: ``NOT IN`` placeholder count is fixed by :data:`SETTLED_NODE_STATUSES` (which
-#: ``test_run_store_epic.py`` pins against both the statuses and this arity).
+#: interpolation at all: the only variable parts are bind parameters.
 _NODE_PR_FACTS_SELECT = (
     "SELECT t.epic_ref AS epic_ref, t.tick_ts AS tick_ts,"
     " json_extract(n.value, '$.id') AS item_id,"
@@ -553,17 +503,12 @@ _NODE_PR_FACTS_OPEN = "COALESCE(json_extract(n.value, '$.status'), '') NOT IN (?
 _NODE_PR_FACTS_AFTER = (
     "(t.epic_ref > ? OR (t.epic_ref = ? AND json_extract(n.value, '$.id') > ?))"
 )
-#: One epic's rows only. A surface drawing ONE epic must be able to ask for it:
-#: without this, a page bounded by ``limit`` over every epic's newest snapshot
-#: can fill up before reaching the epic being looked at, and the caller cannot
-#: tell "nothing is stale here" from "this epic was past the page".
+#: One epic's rows only.
 _NODE_PR_FACTS_EPIC = "t.epic_ref = ?"
 _NODE_PR_FACTS_PAGE = " ORDER BY epic_ref, item_id LIMIT ?"
 
 #: :meth:`SqliteRunStore.append_epic_tick`'s write of each node's latest
-#: merge-state read. A re-read of the same state on the same head only
-#: ever moves the instant forward: a tick GitHub answered ``UNKNOWN`` on carries
-#: the journaled row's older stamp, and must not undo a later read.
+#: merge-state read.
 _MERGE_STATE_READ_UPSERT = (
     "INSERT INTO epic_merge_state_reads"
     " (epic_ref, node_id, head_oid, merge_state, merge_state_at)"
@@ -593,9 +538,6 @@ def _journal_row_matches(
         stored = json.loads(row["snapshot"])
         return isinstance(stored, dict) and rehash(stored) == snapshot_hash
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        # Not a snapshot this build can hash (a missing field, or a node that
-        # is not an object): no match, so the tick appends. Raising here would
-        # roll the tick back and every later tick would meet the same row.
         _logger.warning(
             "epic_ticks row %s: stored snapshot cannot be re-hashed (%s);"
             " journaling this tick as a change",
@@ -655,7 +597,6 @@ class _PrecommitRollbackError(RuntimeError):
 def _invoke_precommit_check(check: Callable[[], None] | None) -> None:
     """Invoke the caller's final checkout-generation validation.
 
-    The caller retains its checkout claim and original generation expectation.
     The callback must not acquire claims or call store methods. It must not emit
     events, sleep, or perform Git, provider, network, or other external effects.
     """
@@ -704,9 +645,6 @@ RunStatus = Literal[
     "budget_stop",
     "killed",
 ]
-# Outcome of an atomic reserve-under-cap: the item was reserved, the
-# reservation was lost to another surface (already reserved), or the fleet cap
-# was already full at reserve time — all decided inside one transaction.
 ReserveResult = Literal["reserved", "lost_claim", "fleet_full"]
 ContinuationState = Literal["awaiting_continuation", "continuing", "terminal"]
 ContinuationClaimResult = Literal[
@@ -743,9 +681,9 @@ class RunRecord:
     log_file: Path | None = None
     pr_url: str | None = None
     runner_name: str = ""
-    model: str = ""  # which model was used (from routing)
-    title: str = ""  # issue title
-    complexity: str = ""  # issue complexity label (simple/medium/complex)
+    model: str = ""
+    title: str = ""
+    complexity: str = ""
     pgid: int | None = None  # owning dispatch group; stable across retry attempts
     attempt_pgid: int | None = None  # latest attempt group; termination only
     owner_pid: int | None = None  # exclusive owner; NULL means legacy/unknown
@@ -753,7 +691,7 @@ class RunRecord:
     owner_start_time: str | None = None
     owner_start_token: str | None = None
     attempt_start_token: str | None = None
-    # V69: ``<machine>/<boot id>`` the owner ran under; see
+    # ``<machine>/<boot id>`` the owner ran under; see
     # ``process_groups.machine_boot``. NULL means unrecorded, which proves nothing.
     owner_boot_id: str | None = None
     owner_ppid: int | None = None
@@ -761,9 +699,8 @@ class RunRecord:
     container_runtime: str | None = None
     cleanup_runtime: str | None = None
     attempt_owner_verified: bool = False
-    # V54: trusted pre-termination snapshots, retained after leader exit.
+    # Trusted pre-termination snapshots, retained after leader exit.
     termination_members: dict[int, dict[int, str]] = field(default_factory=dict)
-    # V8 audit envelope (all nullable; pre-V8 rows read as None)
     actor_type: str | None = None  # human | policy | agent
     actor_id: str | None = None
     repo: str | None = None
@@ -774,7 +711,7 @@ class RunRecord:
     # Served model reported by the runner or reconciled from bounded
     # Switchyard selection evidence; ``resolved_model_source`` records which.
     reported_model: str | None = None
-    # V40 adaptive Switchyard accounting: the route alias remains in ``model``;
+    # Adaptive Switchyard accounting: the route alias remains in ``model``;
     # these fields carry the separately evidenced served identity and tier.
     resolved_model_source: str | None = None
     selected_tier: str | None = None
@@ -785,56 +722,41 @@ class RunRecord:
     classifier_overhead_output_tokens: int = 0
     classifier_overhead_cost_usd: float = 0.0
     switchyard_proxy_observation: str | None = None
-    # V41 managed adaptive evidence reconciliation verdict.
+    # Managed adaptive evidence reconciliation verdict.
     accounting_status: str | None = None
-    # V8 outcome slots — schema-only, nothing writes them here
+    # Outcome slots — schema-only, nothing writes them here
     pr_state: str | None = None
     pr_merged_at: str | None = None
     review_cycles: int | None = None
     diff_additions: int | None = None
     diff_deletions: int | None = None
     diff_files: int | None = None
-    # V16 cache observability
     prefix_key: str | None = None
     provider: str | None = None
-    # V22 sandbox container name (e.g. "kew-42"); None for host-subprocess runs
+    # Sandbox container name (e.g. "kew-42"); None for host-subprocess runs
     container_name: str | None = None
     container_id: str | None = None
     container_cidfile: str | None = None
-    # V24 durable work-item id. For GitHub the numeric string ("42"); for
+    # Durable work-item id. For GitHub the numeric string ("42"); for
     # non-numeric trackers the opaque id ("SFD-12"). This is the fleet-wide
-    # concurrency key (see ``live_run_count``) — NOT ``issue_num``, which for a
-    # non-numeric item is written as the ``0`` sentinel (``runs.issue_num`` is
-    # NOT NULL and SQLite cannot drop that; ``0`` is never a valid GitHub
-    # number). ``None`` on write is backfilled so every row carries a distinct
-    # fleet key: GitHub rows from ``issue_num``, and ``0``-sentinel rows (no
-    # work item — e.g. an ``epic plan`` run) from the unique ``run_id`` rather
-    # than the literal ``"0"`` (see ``_run_record_params``).
+    # concurrency key (see ``live_run_count``) — NOT ``issue_num``.
     item_id: str | None = None
-    # V26 run-kind discriminator. Separates the cost-anomaly baseline bucket by
-    # dispatch path ("dispatch", "review", "loop", "planning"), so heavyweight
-    # review runs are not judged against cheap first-dispatch medians. NOT NULL.
+    # Run-kind discriminator.
     run_kind: str = "dispatch"
-    # V30 first-edit metrics (context-memory measurement substrate).
     # Derived from the stream-json transcript: how many model-response steps and
     # how many cumulative tokens the run spent before its first Edit/Write
-    # tool_use. Both NULL (never 0) for a zero-edit run — a NULL distinguishes
-    # "measured, never edited" from "edited on step 0". See transcript_metrics.
+    # tool_use. Both NULL (never 0) for a zero-edit run.
     steps_to_first_edit: int | None = None
     tokens_to_first_edit: int | None = None
-    # V30 injected-context accounting (governor cost-model inputs): the repo map
+    # Injected-context accounting (governor cost-model inputs): the repo map
     # rendered into the prompt, and a lesson-corpus placeholder. NULL means "not
     # measured": existing rows and runs with no injected context.
     map_tokens: int | None = None
     lesson_corpus_tokens: int | None = None
-    # V34 planned half of the cost pair. The token×pricing-bound figure
-    # dispatch planned against, kept alongside ``estimated_cost_usd`` (the
-    # authoritative actual — the runner's native billed total when it reports
-    # one). NULL means no bound was recorded: historical rows, and runs
-    # whose cost was never computed. Never 0.0-for-missing — a $0 planned bound
-    # would read as an infinite over-run in the accuracy ratio.
+    # Planned half of the cost pair. The token×pricing-bound figure dispatch planned
+    # against. NULL means no bound was recorded. Never 0.0-for-missing.
     planned_cost_usd: float | None = None
-    # V37 immutable inference-transport admission evidence. Historical rows
+    # Immutable inference-transport admission evidence. Historical rows
     # migrate to direct mode; nullable values mean the datum did not apply or
     # was not observed. Endpoints contain a sanitized origin only.
     transport_mode: str = "direct"
@@ -847,28 +769,18 @@ class RunRecord:
     transport_preflight_verdict: str | None = None
     # Written only by the shared pre-admission refusal writer.
     pre_admission_refusal: bool = False
-    # V65: the dispatch prompt this run was launched with carried the
+    # The dispatch prompt this run was launched with carried the
     # pre-publish self-check. Read off the rendered prompt bytes, so it
-    # cannot claim a section the agent never saw. False on every historical row
-    # and on every run kind whose prompt has no such section (review,
-    # remediation, resolve, ci-fix) — those were never offered one.
+    # cannot claim a section the agent never saw.
     self_check: bool = False
-    # V66 fleet placement. WHERE this run's agent ran: ``"local"`` for
-    # the operator machine (every pre-v66 row, and every run under the default
-    # ``[sandbox] placement``) or a host kew knows, e.g. ``"gcp"``.
-    # ``run_host_instance`` names the individual machine within that host — the
-    # Compute Engine instance — and is NULL for ``local``, which has exactly
-    # one. The pair is the fleet's slot-accounting key: it is what tells the
-    # per-host capacity check (``[hosts.gcp] max_runs``) which instances are
-    # full, and what stops an idle stop from taking down a VM that still has a
-    # run on it. Decided at admission and immutable for the run — the upsert
-    # preserves it, exactly as it preserves ``container_name``.
+    # Fleet placement. WHERE this run's agent ran: ``"local"`` or a host kew knows, e.g.
+    # ``"gcp"``. ``run_host_instance`` names the individual machine within that host and
+    # is NULL for ``local``. Decided at admission and immutable for the run.
     run_host: str = "local"
     run_host_instance: str | None = None
-    # V74: the ``prompt_profile_versions.id`` of the operator addendum this
+    # The ``prompt_profile_versions.id`` of the operator addendum this
     # run's prompt rendered, or NULL for the bare base prompt. Fixed
-    # at launch: the upsert keeps the first non-NULL value, so a later save
-    # built without it cannot erase what the agent ran under.
+    # at launch.
     prompt_profile_version_id: int | None = None
 
 
@@ -877,15 +789,14 @@ class EpicReservation:
     """One epic-DAG node's atomic in-flight reservation.
 
     ``reserve_epic_node`` is the authoritative in-flight signal for the epic
-    driver — it must NOT use ``try_claim_issue``. Uniqueness on ``issue_num``
-    is enforced by the table's PRIMARY KEY, not a check-then-insert race.
+    driver — it must NOT use ``try_claim_issue``.
     """
 
     issue_num: int
     epic_ref: str
     run_id: str
     reserved_at: datetime
-    # V25 durable work-item id. For a GitHub node this is the stringified
+    # Durable work-item id. For a GitHub node this is the stringified
     # ``issue_num``; for a non-numeric tracker (Linear) ``issue_num`` is the
     # ``0`` sentinel and ``item_id`` carries the real key (``SFD-12``).
     item_id: str = "0"
@@ -943,7 +854,7 @@ class EpicHold:
     epic_ref: str
     reason: str
     held_at: datetime
-    # V25 durable work-item id; see ``EpicReservation.item_id``.
+    # Durable work-item id; see ``EpicReservation.item_id``.
     item_id: str = "0"
 
 
@@ -972,27 +883,18 @@ time."""
 
 @dataclass(frozen=True)
 class EpicRetry:
-    """One epic-DAG node's operator-initiated retry marker.
-
-    Non-destructive alternative to deleting a node's terminal-failure
-    ``runs`` rows: ``retried_at`` records WHEN the operator retried, and the
-    overlay (``overlay_status``) treats any failure run OLDER than this
-    timestamp as superseded — preserving cost/token history for `kew
-    report`.
-    """
+    """One epic-DAG node's operator-initiated retry marker."""
 
     issue_num: int
     epic_ref: str
     retried_at: datetime
-    # V25 durable work-item id; see ``EpicReservation.item_id``.
+    # Durable work-item id; see ``EpicReservation.item_id``.
     item_id: str = "0"
-    # V72: the runs a host-restart re-admission supersedes, by
-    # identity: the reaped run and every run an earlier retry had already
-    # superseded. They are superseded whatever the clocks say; ``retried_at``
-    # keeps the earlier operator retry's real time (the review cycle's start),
-    # or :data:`NO_EARLIER_RETRY`.
+    # The runs a host-restart re-admission supersedes, by identity: the reaped run and
+    # every run an earlier retry had already superseded. ``retried_at`` keeps the
+    # earlier operator retry's real time, or :data:`NO_EARLIER_RETRY`.
     superseded_run_ids: frozenset[str] = frozenset()
-    # V72: the failure-supersession cutoff of a run-bound marker, kept
+    # The failure-supersession cutoff of a run-bound marker, kept
     # apart from ``retried_at``. None means ``retried_at`` is the cutoff.
     superseded_before: datetime | None = None
 
@@ -1010,13 +912,7 @@ class ReviewRound:
 
     Append-only history: ``round`` is 1-based within the current review cycle,
     where a cycle boundary is the node's latest ``epic_retries`` marker (a
-    ``kew epic retry`` grants a fresh review allowance). The reset is
-    non-destructive — prior-cycle rows stay in the history; only
-    :meth:`SqliteRunStore.review_round_count` and
-    :meth:`SqliteRunStore.latest_review_round` scope to the current cycle. This
-    is operational state, not an attested fact: the attested per-round verdict
-    is the ``adversarial_review_verdict`` audit event, so the table
-    lives off the audit hash chain.
+    ``kew epic retry`` grants a fresh review allowance).
     """
 
     epic_ref: str
@@ -1027,58 +923,46 @@ class ReviewRound:
     sidecar_digest: str | None
     recorded_at: datetime
     sidecar_path: str | None = None
-    """Host path of this round's stored sidecar (``logs/dispatch/...``), when the
-    round was recorded from a collected sidecar. NEEDS_CHANGES remediation reads
-    the findings from here; None for pre-v32 rows and refusal/DEGRADED
+    """Host path of this round's stored sidecar (``logs/dispatch/...``), when the round
+    was recorded from a collected sidecar. None for pre-v32 rows and refusal/DEGRADED
     rounds that carry no sidecar file."""
     review_mode: str | None = None
     """``full`` or ``delta``: whether the reviewer reviewed the whole PR
     diff or the change since the previous round's head. None for pre-v58 rows
     (all full reviews) and for DEGRADED/refusal rounds that reviewed nothing."""
     accepted_verdict: str | None = None
-    """The driver's own disposition for this round when the review stop rule
-    accepted it: ``READY_WITH_RESIDUALS``. None for every other round, and for
-    pre-v59 rows — a pre-v59 acceptance is on the audit chain only. A separate
-    column, never an overwrite: ``verdict`` stays exactly as the reviewer returned it.
-    """
+    """The driver's own disposition for this round when the review stop rule accepted
+    it: ``READY_WITH_RESIDUALS``. None for every other round, and for pre-v59 rows. A
+    separate column, never an overwrite: ``verdict`` stays exactly as the reviewer
+    returned it."""
     plan_sha: str | None = None
     """The recorded ``item_plans`` plan this round was judged against.
     None for pre-v60 rows and for any round whose reviewer was given no
-    criteria — which, until the reviewer is handed them, is every round. A
-    reader must treat None as "judged against nothing stated", never as
+    criteria. A reader must treat None as "judged against nothing stated", never as
     "judged against the current plan"."""
     criteria_json: str | None = None
     """The criteria list, as JSON, exactly as it was handed to the reviewer for
-    this round. Stored beside ``plan_sha`` rather than resolved through it: the
-    plan a later body edit supersedes must still be readable as what THIS round
-    was judged against."""
+    this round."""
 
     @property
     def effective_verdict(self) -> str:
         """The disposition a reader should act on for this round.
 
         The driver's acceptance when the stop rule accepted the round, else the
-        reviewer's verdict. A watcher polling ``verdict`` alone reads an accepted
-        round as ``NEEDS_CHANGES`` and waits for a merge that already may go.
+        reviewer's verdict.
         """
         return self.accepted_verdict or self.verdict
 
 
 @dataclass(frozen=True)
 class ItemPlanRow:
-    """One recorded ``item_plans`` row: what the host read an item to ask for.
-
-    Operational state, not an attested fact — the attested pair is the
-    ``plan_recorded`` / ``plan_superseded`` audit events, so the table lives off
-    the hash chain and carries the readable copy.
-    """
+    """One recorded ``item_plans`` row: what the host read an item to ask for."""
 
     id: int
     item_id: str
     run_id: str | None
-    """The dispatch run that read this body and recorded its plan. A dispatch
-    records the plan once its run id exists, so every dispatch-recorded row
-    carries one; None means the plan was recorded outside a dispatch (a
+    """The dispatch run that read this body and recorded its plan.
+    None means the plan was recorded outside a dispatch (a
     ``human`` edit, say)."""
     body_digest: str
     """sha256 of the issue body this plan was read from — the supersession key."""
@@ -1114,15 +998,9 @@ class ItemPlanWrite:
 class TriageDecisionRow:
     """One recorded ``triage_decisions`` row: what triage PROPOSED about an item.
 
-    Operational state, not an attested fact — the attested pair is the
-    ``triage_decided`` / ``triage_resolved`` audit events, so the table lives
-    off the hash chain and carries the readable copy.
-
-    The decision fields are nullable because an ``unavailable`` row has no
-    decision: the classifier was unreachable, or its JSON never validated after
-    the one repair retry. A reader must not read NULL ``type`` as "no type was
-    needed" — it means no classification was obtained, which is why the row
-    exists at all.
+    The decision fields are nullable because an ``unavailable`` row has no decision. A
+    reader must not read NULL ``type`` as "no type was needed" — it means no
+    classification was obtained.
     """
 
     id: int
@@ -1182,29 +1060,15 @@ class TriageDecisionWrite:
 
 
 EPIC_TICK_OUTCOME_EMPTY_GRAPH = "empty_graph"
-"""The one tick outcome that is evidence AGAINST the ref naming an epic.
-
-``advance`` raises ``EmptyEpicGraphError`` when the tracker query matched no
-work at all, which it documents as exactly two things: a typo'd epic name or a
-wrong-tracker cwd. So a ref whose attempts ALL ended here is not an epic whose
-ticks were refused — it is a name that never named an epic, and
-:meth:`SqliteRunStore.list_epic_refs` leaves it out for that reason.
-"""
+"""The one tick outcome that is evidence AGAINST the ref naming an epic."""
 
 EPIC_TICK_OUTCOME_FAILED = "failed"
 """The outcome of a tick that raised — the one a change strip keeps beside the
 changes, as its red ×."""
 
-#: Outcomes an epic-driver tick attempt can finish on. The first four
-#: are what the tick DID, worst-first-is-not-the-point: they are read in this
-#: order so a tick that dispatched and merged in one pass reads as the dispatch
-#: an operator was waiting for. The next three are the paths that did not
-#: reach a result: the exception, the lock-out and the empty graph.
-#:
-#: ``abandoned`` is the one outcome no tick writes about itself: it is written
-#: for a row by a LATER tick of the same epic, because the driver that opened it
-#: died before it could close anything (see
-#: :meth:`SqliteRunStore.abandon_open_epic_tick_logs`).
+#: Outcomes an epic-driver tick attempt can finish on. ``abandoned`` is the one outcome
+#: no tick writes about itself: it is written for a row by a LATER tick of the same
+#: epic.
 EPIC_TICK_OUTCOMES = (
     "dispatched",
     "merged",
@@ -1222,25 +1086,10 @@ EPIC_TICK_REACHED_OUTCOMES = frozenset(("dispatched", "merged", "held", "nothing
 
 EPIC_TICK_LOG_REACHED_TICK = "reached_tick"
 """What an attempt's ``signal`` holds from the moment ``begin_epic_tick``
-succeeds until the attempt closes on a result.
-
-An attempt row is opened before the lock, the preflight and the graph build,
-so "open" alone does not say a tick began, and an attempt blocked in preflight
-must not read as a heartbeat. ``signal`` is the column an open row
-has no other use for, and the one ``finish_epic_tick_log`` writes the tick's
-real signal into when it records a result — so no schema step. A close with no
-signal (the exception path) and the ``abandoned`` sweep keep it: such an
-attempt did reach its tick. Readers never serve it as a signal —
-:meth:`SqliteRunStore._row_to_epic_tick_log` turns it into
-:attr:`EpicTickLogEntry.reached_tick`."""
+succeeds until the attempt closes on a result."""
 
 EPIC_TICK_LOG_CAP = 2000
-"""Rows ``epic_tick_log`` keeps PER EPIC. A tick log is a strip of the recent
-past, not a ledger: the strip surfaces read the last couple of hundred and
-nothing reads further back, so an epic ticking every 30s is held to about
-seventeen hours of history rather than growing without bound. Pruning is by row
-id (monotonic per insert), so it never depends on a stamp a bad historical row
-might be missing."""
+"""Rows ``epic_tick_log`` keeps PER EPIC."""
 
 EPIC_TICK_LOG_TAIL_MAX = 500
 """Largest page ``list_epic_tick_log_tail`` will return."""
@@ -1249,26 +1098,7 @@ EPIC_TICK_LOG_TAIL_MAX = 500
 def _epic_tick_log_stamp(last_id: int | None, closed: int, reached: int) -> str:
     """The stamp a reader re-reads a tick strip on.
 
-    A strip can only change when the driver ATTEMPTS a tick, and the readers
-    cannot poll a strip per row on a five-second roster. The heartbeat's
-    ``tick_count`` is not the signal: it is written by
-    ``begin_epic_tick`` — the far side of the lock, the preflight and the
-    non-empty-graph guard — so a driver that is locked out, failing preflight
-    or finding an empty graph moves it never, and those are exactly the
-    attempts a strip exists to show. Stamping on this table instead makes the
-    signal the same fact the strip is drawn from.
-
-    Two numbers, because an attempt moves the strip twice: ``last_id`` when the
-    row is OPENED (the slot the strip paints live) and ``closed`` when any row
-    of the epic is closed (the slot's real outcome, including the ``abandoned``
-    sweep of a dead driver's row, which moves no id at all). An epic with no
-    attempts stamps ``""`` — itself a stable key, so a never-driven epic is
-    not re-read either.
-
-    A third, ``reached``, counts the rows marked as having reached their tick
-    (:data:`EPIC_TICK_LOG_REACHED_TICK`): that mark lands on an OPEN
-    row, between the two moves above, and a strip read before it would keep
-    reading the attempt as one that never began.
+    An epic with no attempts stamps ``""``.
     """
     return "" if last_id is None else f"{last_id}.{closed}.{reached}"
 
@@ -1277,18 +1107,10 @@ def _epic_tick_log_stamp(last_id: int | None, closed: int, reached: int) -> str:
 class EpicTickLogEntry:
     """One epic-driver tick ATTEMPT, finished or not.
 
-    ``epic_ticks`` is a change journal: it dedups on the snapshot hash, so a
-    tick that changed nothing leaves no row and most ticks are invisible there.
-    This table is the other reading — one row per attempt, including the attempts that
-    never reach the journal at all: a tick that raised, one locked out by
-    another driver, one whose graph came back empty.
-
-    ``ts_finished`` and ``outcome`` are NULL while the tick is still running,
-    which is the one state a surface draws as live — for a bounded while: a
-    driver that dies mid-tick closes nothing, so the epic's next tick closes
-    the row as ``abandoned`` and the reader stops calling an open row live once
-    it is older than the driver-liveness threshold. ``journal_tick_id`` points
-    at the ``epic_ticks`` row this attempt appended, when it appended one.
+    ``ts_finished`` and ``outcome`` are NULL while the tick is still running: a driver
+    that dies mid-tick closes nothing, so the epic's next tick closes the row as
+    ``abandoned``. ``journal_tick_id`` points at the ``epic_ticks`` row this attempt
+    appended, when it appended one.
     """
 
     id: int
@@ -1305,8 +1127,7 @@ class EpicTickLogEntry:
     error_class: str | None
     #: Whether the attempt got past ``begin_epic_tick``: an outcome in
     #: :data:`EPIC_TICK_REACHED_OUTCOMES`, or the mark
-    #: :data:`EPIC_TICK_LOG_REACHED_TICK`. An open attempt without it is still
-    #: before the lock, the preflight or the graph build — no heartbeat.
+    #: :data:`EPIC_TICK_LOG_REACHED_TICK`.
     reached_tick: bool = False
 
 
@@ -1362,18 +1183,9 @@ def _merge_journal_marks(
     attempts: list[sqlite3.Row],
     journal: list[sqlite3.Row],
 ) -> list[tuple[float, int, EpicTickLogEntry]]:
-    """A change strip's marks: one per journal row, plus the failed and the
-    running attempts (see :meth:`SqliteRunStore.list_epic_tick_log_marks`),
-    each with its instant (julian day; an unreadable stamp sorts oldest) and
-    id, which is the order the two tables share.
-
-    A journal row is drawn as the attempt that carries its id when that
-    attempt began no later than the row — a later attempt carrying the id is a
-    no-op over the unchanged snapshot. An unreadable stamp is taken at the
-    attempt's word. An attempt carrying a journal id outside the fetched page
-    keeps its own reading — the row is older than every change on the page,
-    or (a store that never journaled it) the attempt is all there is.
-    """
+    """A change strip's marks: one per journal row, plus the failed and the running
+    attempts, each with its instant (julian day; an unreadable stamp sorts oldest) and
+    id, which is the order the two tables share."""
     by_journal = {a["journal_tick_id"]: a for a in attempts if a["journal_tick_id"]}
     marks: list[tuple[float, int, EpicTickLogEntry]] = []
     claimed: set[int] = set()
@@ -1402,8 +1214,7 @@ def _began_by(began: float | None, appended: float | None) -> bool:
 
 def _unpaired_mark(attempt: sqlite3.Row, paged: set[int]) -> bool:
     """Whether an attempt no journal row on the page claimed is still a mark:
-    it is running, it failed, or the journal row it carries is off the page.
-    A later no-op carrying a paged row's id is not."""
+    it is running, it failed, or the journal row it carries is off the page."""
     if attempt["ts_finished"] is None or attempt["outcome"] == EPIC_TICK_OUTCOME_FAILED:
         return True
     journal_id = attempt["journal_tick_id"]
@@ -1433,21 +1244,11 @@ class EpicTick:
 class NodePrFacts:
     """One journaled DAG node's pull-request facts, read back.
 
-    The driver reads ``headRefOid``, ``mergeStateStatus`` and the head's push
-    time every tick and persists them in the snapshot node, so a reader with
-    no GitHub token can still tell a review verdict's head from the current one,
-    and a conflict from a base that is merely behind.
-
     Every field but ``epic_ref``/``item_id``/``observed_at`` is ``None`` when the
-    snapshot does not carry it — a tick that could not read the forge, or an
-    older row without these fields. ``None`` is therefore "nobody looked", never
-    "clean".
-
-    ``observed_at`` is the TICK, not the merge read: the driver carries a merge
-    state forward across a tick GitHub answered ``UNKNOWN`` on (so the flip does
-    not churn the snapshot hash), and ``merge_state_at`` is when the state was
-    last actually read. A caller that acts on ``merge_state`` must age it by
-    ``merge_state_at``; ``observed_at`` would read it as fresher than it is.
+    snapshot does not carry it. ``None`` is "nobody looked", never "clean".
+    ``observed_at`` is the TICK, not the merge read, and ``merge_state_at`` is when the
+    state was last actually read. A caller that acts on ``merge_state`` must age it by
+    ``merge_state_at``.
     """
 
     epic_ref: str
@@ -1466,15 +1267,9 @@ class NodePrFacts:
 class EpicDriverState:
     """One epic driver's heartbeat state.
 
-    Two-phase commit: begin_epic_tick (phase 1, UPSERT on epic_ref) writes
-    last_tick_started_at and increments tick_count; finish_epic_tick (phase 2)
-    writes the remaining fields. Both are per-epic (no sharding). Nullable
-    interval_s for one-shot runs.
-
-    ``tracker`` is the durable v33 column recording which control plane the
-    driver reads (``github``/``linear``); None on a pre-v33 row that no tick has
-    refreshed. It is part of the state a health reader needs, so it is carried
-    here rather than re-read through ``epic_trackers()``.
+    Nullable interval_s for one-shot runs. ``tracker`` is the durable v33 column
+    recording which control plane the driver reads (``github``/``linear``); None on a
+    pre-v33 row that no tick has refreshed.
     """
 
     epic_ref: str
@@ -1486,20 +1281,13 @@ class EpicDriverState:
     last_signal: str | None
     last_tick_id: int | None
     tracker: str | None = None
-    #: The v62 cadence EXPECTATION (``[epic] driver_expected_interval_seconds``)
-    #: last recorded by a drive that has no cadence of its own. Never mixed into
-    #: ``interval_s``: a reader must be able to tell a measured cadence from a
-    #: configured guess. None where no drive ever supplied one.
+    #: The cadence EXPECTATION (``[epic] driver_expected_interval_seconds``) last
+    #: recorded by a drive that has no cadence of its own. Never mixed into
+    #: ``interval_s``. None where no drive ever supplied one.
     expected_interval_s: float | None = None
-    #: The v63 snapshot of this epic's driver LOCK, taken by the serve sweep for
-    #: readers that cannot open the lock file themselves (every serve-side
-    #: liveness reading). ``lock_pid``/``lock_pid_alive`` are the holding process
-    #: and whether it was still alive; ``lock_heartbeat_at`` is the heartbeat the
-    #: holder had refreshed (the one that keeps beating mid-tick, where
-    #: ``last_tick_started_at`` goes stale); ``lock_observed_at`` is when the
-    #: sweep looked, so an old snapshot can be refused instead of believed. All
-    #: None where no sweep has looked since v63 — or where it looked and found
-    #: the lock free, which is normal between ticks and proves nothing.
+    #: The snapshot of this epic's driver LOCK, taken by the serve sweep. All None where
+    #: no sweep has looked — or where it looked and found the lock free, which is normal
+    #: between ticks and proves nothing.
     lock_pid: int | None = None
     lock_pid_alive: bool | None = None
     lock_heartbeat_at: str | None = None
@@ -1532,18 +1320,14 @@ class LoopRecord:
     updated_at: datetime | None = None
     finished_at: datetime | None = None
     pause_requested: bool = False
-    # V24 durable work-item id; mirrors ``RunRecord.item_id``. ``loops``
+    # Durable work-item id; mirrors ``RunRecord.item_id``. ``loops``
     # allows a NULL ``issue_num`` so no ``0`` sentinel is needed here.
     item_id: str | None = None
-    # V35 durable route: the model this loop runs under, recorded
-    # alongside ``runner_name`` so a later actor (resume, another process) can
-    # reconstruct the SAME route instead of re-resolving the config default.
+    # Durable route: the model this loop runs under, recorded alongside ``runner_name``.
     # Empty = pre-v35 loop with no recorded model -> callers fall back to config.
     model: str = ""
-    # V35 routed complexity tier: the `[routing]` tier the route above was
-    # resolved at, so a later actor re-resolving the route (a DB override raised
-    # mid-flight) resolves it at the SAME tier instead of `[routing].default`.
-    # Empty = pre-v35 loop with no recorded tier -> the default tier, as before.
+    # Routed complexity tier: the `[routing]` tier the route above was resolved at.
+    # Empty = pre-v35 loop with no recorded tier -> the default tier.
     complexity: str = ""
 
 
@@ -1563,10 +1347,8 @@ class InteractiveUsage:
     session_id: str | None
     ingest_source: str
     dedup_key: str
-    # V16 cache observability
     prefix_key: str | None = None
     provider: str | None = None
-    # V18 per-subagent attribution
     query_source: str | None = None
     agent_name: str | None = None
 
@@ -1577,9 +1359,7 @@ class TrackerEvent:
     normalized off the audit hash chain in tracker_events.
 
     ``delivery_id`` is the tracker's delivery identifier and the idempotency
-    key (UNIQUE); a redelivered event collapses to the same row. ``payload``
-    is the raw webhook JSON verbatim — an external fact, never an attested
-    governance action, so it stays OFF-CHAIN like interactive_usage."""
+    key (UNIQUE); a redelivered event collapses to the same row."""
 
     delivery_id: str
     source: str  # tracker source, e.g. "linear"
@@ -1595,10 +1375,9 @@ class TrackerEvent:
 class IterationRecord:
     """One governance checkpoint within a loop (a step / assistant turn).
 
-    ``run_id`` is the PARENT run and is nullable: in delegate mode one run has
-    many iterations, so it is shared, not unique. ``status`` is a
-    free-form lifecycle snapshot string (intentionally not the ``LoopStatus``
-    Literal — an iteration records a moment, not the loop's terminal verdict).
+    ``run_id`` is the PARENT run and is nullable: in delegate mode one run has many
+    iterations, so it is shared, not unique. ``status`` is a free-form lifecycle
+    snapshot string.
     """
 
     iteration_id: str
@@ -1622,10 +1401,9 @@ class AuditEvent:
     event: str
     run_id: str | None = None
     issue_num: int | None = None
-    # V24 durable work-item id (mirrors RunRecord.item_id). In the entry_hash
-    # preimage of every row written from v77 on; rows written before
-    # that step leave it out. Null on the classic GitHub path (issue_num
-    # carries the key).
+    # Durable work-item id (mirrors RunRecord.item_id). In the entry_hash preimage of
+    # every row written from v77 on; rows written before that step leave it out. Null on
+    # the classic GitHub path.
     item_id: str | None = None
     repo: str | None = None
     actor_type: str | None = None  # human | policy | agent
@@ -1636,7 +1414,7 @@ class AuditEvent:
     policy_hash: str | None = None
     prev_hash: str | None = None  # set by the store on append
     payload: dict[str, Any] | None = None
-    # V39 idempotency identity. Hashed like item_id on rows written from v77
+    # Idempotency identity. Hashed like item_id on rows written from v77
     # on; continuation payloads also carry it inside the hashed payload.
     dedup_key: str | None = None
 
@@ -1961,9 +1739,7 @@ class RunStore(Protocol):
         issue_nums: Sequence[int] | None = None,
         run_id: str | None = None,
     ) -> list[tuple[int, str, int]]: ...
-    # Sealed lineage and no-change judgments. Declared here because the
-    # zero-change dispatch path reads and writes them through this protocol,
-    # not through the concrete store.
+    # Sealed lineage and no-change judgments.
     def list_artifact_receipts(
         self, *, run_id: str | None = None
     ) -> list[ArtifactReceipt]: ...
@@ -2659,15 +2435,15 @@ _SCHEMA_V11 = [
 
 _SCHEMA_V22 = "ALTER TABLE runs ADD COLUMN container_name TEXT"
 
-# V25: re-key the epic tables on ``item_id``. Kept as per-table literal
-# constants (never f-string-interpolated) so bandit's B608 stays quiet — the
-# table names are a fixed allowlist, not caller input.
 #: Where the full node-id list one epic hold was written with lives, keyed by
 #: the held item: a ``test_declarations_missing`` reason is capped and
 #: ends ``+N more``. Written and deleted only with the hold row itself.
 _EPIC_HOLD_NODE_IDS_META_PREFIX = "epic_hold_node_ids:"
 
 
+# V25: re-key the epic tables on ``item_id``. Kept as per-table literal
+# constants (never f-string-interpolated) so bandit's B608 stays quiet — the
+# table names are a fixed allowlist, not caller input.
 _EPIC_ITEM_ID_ALTER = {
     "epic_reservations": "ALTER TABLE epic_reservations ADD COLUMN item_id TEXT",
     "epic_holds": "ALTER TABLE epic_holds ADD COLUMN item_id TEXT",
@@ -2886,7 +2662,6 @@ def _iso_to_dt(value: str | None) -> datetime | None:
         return None
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None or parsed.utcoffset() is None:
-        # Backward-compat for existing rows written without tz info.
         parsed = parsed.replace(tzinfo=UTC)
     return parsed
 
@@ -2894,9 +2669,7 @@ def _iso_to_dt(value: str | None) -> datetime | None:
 def _tick_is_stale(last_tick_ts: str | None, cutoff: datetime) -> bool:
     """Whether a driver-state row's last tick predates ``cutoff``.
 
-    Fails OPEN — a NULL (never ticked) or unparseable timestamp counts as fresh,
-    so a malformed row keeps its epic contending rather than silently handing
-    its fair share to the other epics.
+    Fails OPEN — a NULL (never ticked) or unparseable timestamp counts as fresh.
     """
     if last_tick_ts is None:
         return False
@@ -2913,14 +2686,8 @@ def _epic_drive_silence_s(
 ) -> float | None:
     """Seconds of quiet between the previous drive's end and this drive's start.
 
-    The start is derived (``tick_ts`` minus this drive's ``duration_s``) rather
-    than read off the row, because ``begin_epic_tick`` has already stamped
-    ``last_tick_started_at`` with THIS drive's start.
-
     Fails OPEN like :func:`_tick_is_stale`: no previous drive, or a stamp that
-    is not ISO-8601, returns None — "we cannot tell" — and the one caller
-    (:meth:`SqliteRunStore._surviving_recorded_cadence`) then changes nothing.
-    A stamp is tolerated, never repaired.
+    is not ISO-8601, returns None — "we cannot tell".
     """
     if last_tick_ts is None:
         return None
@@ -2954,10 +2721,9 @@ def continuation_checkout_matches(
 ) -> bool:
     """Compare filesystem identity, retaining unverifiable owners for admission.
 
-    Normalize missing paths at read time; schema v50 and evidence stay unchanged.
     Admission retains missing paths only for the candidate's item and branch.
-    Replacement requires abandonment and explicit missing-path rebind evidence.
-    Call admission under the checkout claim, before changing the directory.
+    Replacement requires abandonment and explicit missing-path rebind evidence. Call
+    admission under the checkout claim, before changing the directory.
     """
     recorded = os.path.realpath(Path(recorded).expanduser())
     checkout = os.path.realpath(Path(checkout).expanduser())
@@ -2975,11 +2741,7 @@ def continuation_checkout_matches(
 
 
 def _run_duration_seconds(row: sqlite3.Row) -> float:
-    """Return a row's duration, backfilling from timestamps when missing.
-
-    Rows may lack ``duration_seconds`` (e.g. stale pending rows cleaned up
-    by ``cleanup_stale_pending``); fall back to finished_at - started_at.
-    """
+    """Return a row's duration, backfilling from timestamps when missing."""
     duration = row["duration_seconds"] or 0.0
     if duration or not (row["started_at"] and row["finished_at"]):
         return float(duration)
@@ -3181,18 +2943,11 @@ def _row_to_record(row: sqlite3.Row) -> RunRecord:
 
 
 def _event_prefix_bounds(prefix: str) -> tuple[str, str | None]:
-    """Half-open ``[low, high)`` bounds matching exactly the strings that start
-    with *prefix* under SQLite's default BINARY collation.
+    """Half-open ``[low, high)`` bounds matching exactly the strings that start with
+    *prefix* under SQLite's default BINARY collation.
 
-    Used instead of ``LIKE ? ESCAPE`` because an ESCAPE clause disables SQLite's
-    LIKE optimization outright: the prefix read full-scanned ``audit_events``
-    where a range seeks ``idx_audit_events_event_ts``. A range is also
-    an exact prefix test, where LIKE's default is case-insensitive.
-
-    BINARY compares UTF-8 bytes, an order that agrees with code-point order, so
-    the bound is the prefix with its last incrementable code point bumped by
-    one. ``high`` is ``None`` only for a prefix of nothing but ``U+10FFFF``,
-    where ``event >= prefix`` is already exact on its own.
+    ``high`` is ``None`` only for a prefix of nothing but ``U+10FFFF``, where
+    ``event >= prefix`` is already exact on its own.
     """
     for i in reversed(range(len(prefix))):
         nxt = ord(prefix[i]) + 1
@@ -3204,11 +2959,7 @@ def _event_prefix_bounds(prefix: str) -> tuple[str, str | None]:
 
 
 def _or_group(parts: list[str]) -> list[str]:
-    """*parts* as a single parenthesized OR clause, or nothing when empty.
-
-    One clause, because the caller AND-joins what it gets back: an unbracketed
-    ``a OR b`` would bind looser than that AND and silently widen the read.
-    """
+    """*parts* as a single parenthesized OR clause, or nothing when empty."""
     if not parts:
         return []
     return [parts[0] if len(parts) == 1 else f"({' OR '.join(parts)})"]
@@ -3236,14 +2987,7 @@ def _scope_names_nothing(*scopes: Sequence[Any] | None) -> bool:
 def _as_issue_num(value: str) -> int | None:
     """*value* as an issue number, or None when it is not one (``SFD-232``).
 
-    ``isascii()`` as well as ``isdigit()``: the latter is true of superscripts
-    and other unicode digit forms that ``int()`` then refuses, and the value
-    reaches here straight off a query param.
-
-    Anything past :data:`MAX_ISSUE_NUM_DIGITS` digits is None too. What comes
-    back is bound as a parameter, and sqlite3 refuses an int wider than int64
-    (``OverflowError``) — a 500 on ``item=``/``epic=`` for a value that is no
-    issue number anyway, so it drops out with the non-numeric ids instead.
+    Anything past :data:`MAX_ISSUE_NUM_DIGITS` digits is None too.
     """
     if value.isascii() and value.isdigit() and len(value) <= MAX_ISSUE_NUM_DIGITS:
         return int(value)
@@ -3251,12 +2995,7 @@ def _as_issue_num(value: str) -> int | None:
 
 
 def _audit_prefix_filters(prefixes: Sequence[str]) -> tuple[list[str], list[Any]]:
-    """An OR of index-served prefix ranges on ``event`` — never a LIKE.
-
-    Each prefix becomes its own half-open range (:func:`_event_prefix_bounds`);
-    SQLite's OR optimization can still serve the union from
-    ``idx_audit_events_event_ts`` as one index scan per arm.
-    """
+    """An OR of index-served prefix ranges on ``event`` — never a LIKE."""
     parts: list[str] = []
     params: list[Any] = []
     for prefix in dict.fromkeys(p for p in prefixes if p):
@@ -3292,11 +3031,7 @@ def _node_id_strings(node_ids: Sequence[str] | None) -> list[str]:
 def _audit_node_id_filters(
     node_ids: Sequence[str] | None,
 ) -> tuple[list[str], list[Any]]:
-    """``IN`` arms for the two key columns a node id can be recorded under.
-
-    A numeric node id is an issue number on the classic GitHub path and the
-    ``item_id`` on a durable-id tracker, so it goes into both arms.
-    """
+    """``IN`` arms for the two key columns a node id can be recorded under."""
     ids = _node_id_strings(node_ids)
     nums = [n for n in (_as_issue_num(i) for i in ids) if n is not None]
     parts: list[str] = []
@@ -3311,15 +3046,8 @@ def _audit_node_id_filters(
 def _audit_item_scope(item_ids: Sequence[str] | None) -> tuple[list[str], list[Any]]:
     """``item_ids=`` — a durable-id scope, as index-served ``IN`` arms.
 
-    The sibling of ``issue_nums`` for a tracker whose ids are not numbers, and
-    a scope rather than a second rule for the same reason: a caller holding a
-    handful of nodes — an epic's unsettled ones, read on a 1s poll — must not
-    have to parse every event of its kind ever appended.
-    ``idx_audit_events_item_event`` serves the ``item_id`` arm; the
-    ``issue_num`` one catches a pre-v24 row that has no ``item_id`` at all.
-
-    ``None`` means unscoped. An EMPTY sequence means nothing is in scope, which
-    the caller short-circuits to no rows.
+    An EMPTY sequence means nothing is in scope, which the caller short-circuits to no
+    rows.
     """
     if item_ids is None:
         return [], []
@@ -3334,16 +3062,7 @@ def _audit_epic_filters(
 ) -> tuple[list[str], list[Any]]:
     """One epic's reach: events keyed to its nodes OR its epic-level events.
 
-    *node_ids* are the epic's latest-snapshot node ids, matched against both
-    key columns (numeric ones also against ``issue_num``). The third arm
-    catches an epic-level event, which carries no node id of its own and is
-    attributable only through ``$.epic_ref`` in its payload.
-
-    That arm is UNINDEXED: ``json_extract`` cannot be served by an index, so
-    an epic read falls back to a scan of whatever the other filters leave. A
-    ``since``/``until`` window bounds it to that window — the histogram always
-    passes one; the event feed does not require one, which on a ~10k-row
-    ledger is a full scan of a small table rather than a problem.
+    *node_ids* are the epic's latest-snapshot node ids.
     """
     if not epic_ref:
         return [], []
@@ -3377,9 +3096,8 @@ def _audit_scope_filters(
     item_ids: Sequence[str] | None = None,
 ) -> tuple[list[str], list[Any]]:
     """The narrowing filters of :meth:`SqliteRunStore.list_audit_events`, as
-    index-served comparisons: an OR of half-open ranges on ``event`` (never a
-    LIKE — see :func:`_event_prefix_bounds`), an ``IN`` over the issue scope
-    or the durable-id scope (:func:`_audit_item_scope`), and the
+    index-served comparisons: an OR of half-open ranges on ``event``, an ``IN`` over the
+    issue scope or the durable-id scope (:func:`_audit_item_scope`), and the
     ``item=``/``epic=`` disjunctions."""
     issue_scope = (
         ([], [])
@@ -3414,8 +3132,7 @@ _AUDIT_EQ_FILTERS = (
 
 
 def _audit_where(filters: Mapping[str, Any]) -> tuple[list[str], list[Any]]:
-    """The WHERE clauses and bound params shared by the page read and the
-    histogram, so the two can never disagree about what a filter means.
+    """The WHERE clauses and bound params shared by the page read and the histogram.
 
     Every clause is a hardcoded literal; every value is a bound parameter.
     """
@@ -3451,20 +3168,12 @@ def _audit_where(filters: Mapping[str, Any]) -> tuple[list[str], list[Any]]:
 
 
 def _optional_bool(raw: Any) -> bool | None:
-    """A nullable SQLite boolean: None stays None, 0/1 become False/True.
-
-    Not ``bool(raw)``: that reads a NULL (nothing was ever observed) as False,
-    and for ``lock_pid_alive`` False means "this pid is PROVABLY dead" — a
-    conclusive gone verdict, invented from an absence.
-    """
+    """A nullable SQLite boolean: None stays None, 0/1 become False/True."""
     return None if raw is None else bool(raw)
 
 
 def _row_to_epic_driver_state(row: sqlite3.Row) -> "EpicDriverState":
     """One ``epic_driver_state`` row, shared by the point read and the roster."""
-    # A read-only open of a pre-v33/pre-v62/pre-v63 database has no ``tracker``
-    # / ``expected_interval_s`` / lock-snapshot column; the row is tolerated and
-    # read as "unknown" for the missing fact, never repaired.
     columns = row.keys()
     return EpicDriverState(
         epic_ref=row["epic_ref"],
@@ -3544,8 +3253,6 @@ def _row_to_loop(row: sqlite3.Row) -> LoopRecord:
         if "pause_requested" in keys
         else False,
         item_id=_col(row, keys, "item_id"),
-        # Pre-v35 rows have no model column / a NULL model -> "" (no recorded
-        # route); resume falls back to the config route for those.
         model=_col(row, keys, "model") or "",
         complexity=_col(row, keys, "complexity") or "",
     )
@@ -3569,10 +3276,7 @@ def _row_to_iteration(row: sqlite3.Row) -> IterationRecord:
 
 
 def _epic_item_id(row: sqlite3.Row) -> str:
-    """The durable ``item_id`` for an epic-table row.
-
-    Pre-v25 seeds that stamp the version without the column read as NULL — fall
-    back to the stringified ``issue_num`` so a row never presents a NULL id."""
+    """The durable ``item_id`` for an epic-table row."""
     item_id = _col(row, row.keys(), "item_id")
     if item_id is not None:
         return str(item_id)
@@ -3601,8 +3305,7 @@ def _infer_epic_tracker(item_ids: set[str]) -> str | None:
     """Infer an epic's tracker from the shape of its recorded work-item ids:
     a numeric id is a GitHub issue number (``"github"``), any opaque
     key like ``SFD-12`` is Linear (``"linear"``), and no items at all yields
-    ``None`` (unknown — drive under the active tracker rather than guess). Reuses
-    the ``GITHUB_ID_RE`` numeric shape :func:`_epic_issue_num` keys on."""
+    ``None`` (unknown — drive under the active tracker rather than guess)."""
     if not item_ids:
         return None
     if any(not GITHUB_ID_RE.fullmatch(iid) for iid in item_ids):
@@ -3613,14 +3316,9 @@ def _infer_epic_tracker(item_ids: set[str]) -> str | None:
 def _epic_db_issue_num(item_id: str) -> int | None:
     """The value to WRITE into the epic table's ``issue_num`` column.
 
-    Always ``None``: ``issue_num`` is an ``INTEGER PRIMARY KEY``, so a NULL
-    insert takes a fresh auto-rowid (always ``MAX(rowid)+1``, so unique and
-    monotonic). The real atomic key is now the UNIQUE ``item_id`` index. Writing
-    the actual GitHub number here instead would risk a collision: a Linear row's
-    auto-rowid could equal a GitHub issue number reserved later, and that
-    explicit insert would then fail the PK — wedging a real GitHub node. So the
-    column is left vestigial; ``.issue_num`` on a record is derived from
-    ``item_id`` via :func:`_epic_issue_num`, never read back from here."""
+    Always ``None``: ``issue_num`` is an ``INTEGER PRIMARY KEY``, so a NULL insert takes
+    a fresh auto-rowid.
+    """
     return None
 
 
@@ -3733,13 +3431,7 @@ def _started_before(started: str | None, cutoff: datetime | None) -> bool:
 
 
 def _strict_round_number(value: object) -> int:
-    """A stored review round is an integer or the row is malformed.
-
-    ``int()`` would silently turn a REAL ``1.5`` or a huge float into a
-    plausible round number, and the publication guards compare rounds for
-    exact identity, so a malformed ledger must read as an error (which the
-    guards refuse on) rather than as a matching row.
-    """
+    """A stored review round is an integer or the row is malformed."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"review_rounds.round is not an integer: {value!r}")
     return value
@@ -3887,9 +3579,7 @@ class SqliteRunStore(
         self._read_only = read_only
         if read_only:
             # A diagnostics reader (e.g. `kew doctor`) must NOT migrate the DB
-            # as a side effect — bumping the schema under a live older process
-            # hard-blocks it with SchemaTooNewError.
-            # Open read-only so no write (migration OR WAL pragma) can happen.
+            # as a side effect.
             self._conn = sqlite3.connect(
                 f"file:{db_path}?mode=ro",
                 uri=True,
@@ -3902,15 +3592,10 @@ class SqliteRunStore(
         if not read_only:
             self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
-        # Serializes BEGIN IMMEDIATE...COMMIT bodies in-process: the TUI shares
-        # one connection across threads, where two BEGIN IMMEDIATEs interleave
-        # and the second raises. BEGIN IMMEDIATE still guards other processes.
+        # Serializes BEGIN IMMEDIATE...COMMIT bodies in-process.
         self._txn_lock = threading.Lock()
         # Include single-statement writers in provider-delivery fencing.
         self._write_lock = threading.RLock()
-        # The busy-retry back-off. A per-store hook, so a test can step this
-        # store's retry without replacing the process-wide ``time.sleep`` that
-        # every other store and thread also calls.
         self.busy_sleep: Callable[[float], None] = time.sleep
         if read_only:
             self._check_schema_version()
@@ -3931,18 +3616,14 @@ class SqliteRunStore(
     def _check_schema_version(self) -> None:
         """Read-only schema guard used by the read-only open path.
 
-        Migration writes, so a read-only store cannot run ``_migrate``. It
-        still must reject a DB written by a newer kew (its schema may have
-        renamed or dropped a column this build reads), and surface that as the
-        normal ``SchemaTooNewError`` its caller already handles — never a raw
-        traceback from a failed query later on.
+        It still must reject a DB written by a newer kew, and surface that as the normal
+        ``SchemaTooNewError`` its caller already handles.
         """
         try:
             row = self._conn.execute(
                 "SELECT version FROM schema_version WHERE id = 1"
             ).fetchone()
         except sqlite3.OperationalError:
-            # No schema_version table yet (empty/foreign DB) — nothing to read.
             return
         current_version = row["version"] if row else 0
         if current_version > CURRENT_SCHEMA_VERSION:
@@ -3977,12 +3658,7 @@ class SqliteRunStore(
         return self._db_path != ":memory:"
 
     def open_sibling(self) -> "SqliteRunStore":
-        """Open a second handle on this ledger for another thread.
-
-        The handle binds the same file and project identity with its own
-        thread-affine connection; WAL and ``busy_timeout`` arbitrate its writes
-        against this handle's exactly as they do between two kew processes.
-        """
+        """Open a second handle on this ledger for another thread."""
         if not self.reopenable:
             raise ValueError("an in-memory ledger has no second handle")
         return SqliteRunStore(
@@ -3999,14 +3675,7 @@ class SqliteRunStore(
 
     @staticmethod
     def _try_alter(cursor: sqlite3.Cursor, sql: str) -> None:
-        """Execute an ALTER TABLE statement, ignoring duplicate-column errors.
-
-        SQLite does not support ``ALTER TABLE ... ADD COLUMN IF NOT EXISTS``.
-        When multiple connections open the same DB concurrently, they each
-        attempt to apply the same migration. The second one to run will hit
-        ``OperationalError: duplicate column name``.  That is harmless — the
-        schema is already correct — so we swallow it here.
-        """
+        """Execute an ALTER TABLE statement, ignoring duplicate-column errors."""
         try:
             cursor.execute(sql)
         except sqlite3.OperationalError as exc:
@@ -4119,14 +3788,7 @@ class SqliteRunStore(
         )
 
     def _apply_v13(self, cursor: sqlite3.Cursor) -> None:
-        """Create the content-addressed policy-snapshot table.
-
-        Simple form (no BEGIN IMMEDIATE): an empty CREATE TABLE IF NOT EXISTS
-        plus a monotonic MAX(version) bump races benignly under N concurrent
-        openers — it walks no rows and need not serialize against live appends
-        (unlike v12's chain backfill). The table is introduced here, not in the
-        _SCHEMA_V1 bootstrap, matching the audit_events-in-_apply_v8 convention.
-        """
+        """Create the content-addressed policy-snapshot table."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS policy_snapshots ("
             " policy_hash TEXT PRIMARY KEY,"
@@ -4138,26 +3800,14 @@ class SqliteRunStore(
         )
 
     def _apply_v14(self, cursor: sqlite3.Cursor) -> None:
-        """Add the runner-reported resolved-model column.
-
-        Simple form (no BEGIN IMMEDIATE/backfill): an idempotent ALTER via
-        _try_alter plus a monotonic MAX(version) bump races benignly under N
-        concurrent openers. reported_model binds into the audit chain through
-        the completion event's payload, so no re-chain is needed here.
-        """
+        """Add the runner-reported resolved-model column."""
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN reported_model TEXT")
         cursor.execute(
             "UPDATE schema_version SET version = MAX(version, 14) WHERE id = 1"
         )
 
     def _apply_v15(self, cursor: sqlite3.Cursor) -> None:
-        """Create the off-chain interactive_usage table.
-
-        New-table precedent of _apply_v13: a plain CREATE TABLE IF NOT EXISTS
-        plus a monotonic MAX(version) bump races benignly under N concurrent
-        openers. UNIQUE(dedup_key) gives idempotent INSERT OR IGNORE. This
-        table is deliberately off the audit hash chain.
-        """
+        """Create the off-chain interactive_usage table."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS interactive_usage ("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -4183,11 +3833,7 @@ class SqliteRunStore(
         )
 
     def _apply_v16(self, cursor: sqlite3.Cursor) -> None:
-        """Add prefix_key and provider columns for cache observability.
-
-        Additive ALTER on both runs and interactive_usage. Pre-v16 rows
-        read as NULL → treated as cold/unknown (no history migration).
-        """
+        """Add prefix_key and provider columns for cache observability."""
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN prefix_key TEXT")
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN provider TEXT")
         tbl = cursor.execute(
@@ -4206,11 +3852,7 @@ class SqliteRunStore(
         )
 
     def _apply_v17(self, cursor: sqlite3.Cursor) -> None:
-        """Add config_overrides table for web config-manager.
-
-        Additive CREATE TABLE IF NOT EXISTS + index; pre-v17 DBs upgrade
-        cleanly with no history migration.
-        """
+        """Add config_overrides table for web config-manager."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS config_overrides ("
             "  field TEXT PRIMARY KEY,"
@@ -4246,14 +3888,7 @@ class SqliteRunStore(
         )
 
     def _apply_v19(self, cursor: sqlite3.Cursor) -> None:
-        """Add epic_reservations and epic_holds tables.
-
-        New-table precedent of _apply_v13/_apply_v15/_apply_v17: plain
-        CREATE TABLE IF NOT EXISTS + indexes plus a monotonic MAX(version)
-        bump races benignly under N concurrent openers. Uniqueness comes
-        from the ``issue_num`` PRIMARY KEY on each table, not an app-level
-        check-then-insert (see ``reserve_epic_node``).
-        """
+        """Add epic_reservations and epic_holds tables."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS epic_reservations ("
             "  issue_num INTEGER PRIMARY KEY,"
@@ -4281,14 +3916,7 @@ class SqliteRunStore(
         )
 
     def _apply_v20(self, cursor: sqlite3.Cursor) -> None:
-        """Add the epic_retries retry-marker table.
-
-        Same new-table precedent as _apply_v13/_apply_v15/_apply_v17/
-        _apply_v19: plain CREATE TABLE IF NOT EXISTS + index plus a
-        monotonic MAX(version) bump races benignly under N concurrent
-        openers. Uniqueness comes from the ``issue_num`` PRIMARY KEY, not
-        an app-level check-then-insert.
-        """
+        """Add the epic_retries retry-marker table."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS epic_retries ("
             "  issue_num INTEGER PRIMARY KEY,"
@@ -4304,25 +3932,14 @@ class SqliteRunStore(
         )
 
     def _apply_v22(self, cursor: sqlite3.Cursor) -> None:
-        """Add container_name column for sandboxed dispatch.
-
-        Additive ALTER via _try_alter; pre-v22 rows read as NULL → treated
-        as host-subprocess runs (no container kill path).
-        """
+        """Add container_name column for sandboxed dispatch."""
         self._try_alter(cursor, _SCHEMA_V22)
         cursor.execute(
             "UPDATE schema_version SET version = MAX(version, 22) WHERE id = 1"
         )
 
     def _apply_v21(self, cursor: sqlite3.Cursor) -> None:
-        """Add epic_ticks journal + epic_driver_state heartbeat.
-
-        New-table precedent of _apply_v13/_apply_v15/_apply_v17/_apply_v19/
-        _apply_v20: plain CREATE TABLE IF NOT EXISTS + indexes plus a monotonic
-        MAX(version) bump races benignly under N concurrent openers. epic_ticks
-        is multi-row per epic (indexed on epic_ref, id); epic_driver_state is
-        one row per epic (PRIMARY KEY on epic_ref).
-        """
+        """Add epic_ticks journal + epic_driver_state heartbeat."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS epic_ticks ("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -4354,14 +3971,7 @@ class SqliteRunStore(
         )
 
     def _apply_v23(self, cursor: sqlite3.Cursor) -> None:
-        """Add orphan_prs persistence table.
-
-        Same new-table precedent as _apply_v19/_apply_v20/_apply_v21: plain
-        CREATE TABLE IF NOT EXISTS + index plus a monotonic MAX(version) bump
-        races benignly under N concurrent openers. Uniqueness comes from the
-        ``pr_number`` PRIMARY KEY (upsert on conflict), not a check-then-insert.
-        ``acked_at`` is NULL until an operator acknowledges the orphan.
-        """
+        """Add orphan_prs persistence table."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS orphan_prs ("
             " pr_number INTEGER PRIMARY KEY,"
@@ -4380,23 +3990,7 @@ class SqliteRunStore(
         )
 
     def _apply_v24(self, cursor: sqlite3.Cursor) -> None:
-        """Add ``item_id`` to runs/loops/audit_events + backfill + indexes.
-
-        Additive ALTERs via _try_alter (same duplicate-column-tolerant precedent
-        as _apply_v22) so N concurrent openers race benignly. Existing rows are
-        backfilled from ``issue_num`` (``CAST`` to TEXT; a NULL ``issue_num`` on
-        loops/audit_events yields a NULL ``item_id``). The backfill only touches
-        rows whose ``item_id`` is still NULL so a re-run never clobbers ids a
-        later version may have written. Indexes ``idx_runs_item_id`` /
-        ``idx_loops_item_id`` mirror the existing ``issue_num`` indexes;
-        ``idx_runs_branch`` backs ``find_run_by_branch``.
-
-        The ``loops`` / ``audit_events`` steps are guarded on table existence:
-        a genuine pre-v24 DB always has them (created at v9 / v8), but
-        hand-rolled test seeds that stamp a mid-schema version without those
-        tables must migrate cleanly — same guard rationale as ``_backfill_chain``.
-        """
-        # runs is created in _SCHEMA_V1 and is always present.
+        """Add ``item_id`` to runs/loops/audit_events + backfill + indexes."""
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN item_id TEXT")
         cursor.execute(
             "UPDATE runs SET item_id = CAST(issue_num AS TEXT) WHERE item_id IS NULL"
@@ -4424,23 +4018,7 @@ class SqliteRunStore(
 
     def _apply_v25(self, cursor: sqlite3.Cursor) -> None:
         """Key ``epic_reservations``/``epic_holds``/``epic_retries`` on
-        ``item_id TEXT``.
-
-        Additive ALTER via _try_alter (same duplicate-column-tolerant precedent
-        as _apply_v22/_apply_v24) so N concurrent openers race benignly. Each
-        table's atomic key moves from the ``issue_num`` PRIMARY KEY to a UNIQUE
-        index on ``item_id``: a GitHub node stores its numeric ``issue_num`` and
-        the stringified ``item_id``; a Linear node stores ``issue_num=NULL`` (an
-        auto-rowid — the ``0`` sentinel would collide across items under the PK)
-        and its real ``item_id`` (``SFD-12``). The UNIQUE index is what the
-        item-keyed reserve/hold/retry writes conflict on. Existing rows backfill
-        ``item_id = CAST(issue_num AS TEXT)`` (all distinct — issue_num was the
-        PK — so the new UNIQUE index is satisfiable).
-
-        The three tables are created at v19/v20, always present before v25 in a
-        real forward migration; the existence guard only protects hand-rolled
-        test seeds that stamp a mid-schema version without them.
-        """
+        ``item_id TEXT``."""
         for table in ("epic_reservations", "epic_holds", "epic_retries"):
             if not self._table_exists(cursor, table):
                 continue
@@ -4452,16 +4030,7 @@ class SqliteRunStore(
         )
 
     def _apply_v26(self, cursor: sqlite3.Cursor) -> None:
-        """Add ``run_kind`` to runs.
-
-        Additive ALTER via _try_alter (same duplicate-column-tolerant precedent
-        as _apply_v22/_apply_v24) so N concurrent openers race benignly. The
-        column is ``NOT NULL DEFAULT 'dispatch'`` so every existing row
-        backfills to the ordinary-dispatch bucket — no separate UPDATE needed.
-        No index is added: the ``median_cost_for_bucket`` query already scanned
-        the (model, complexity) predicate un-indexed, so run_kind-keying it
-        regresses nothing.
-        """
+        """Add ``run_kind`` to runs."""
         self._try_alter(
             cursor,
             "ALTER TABLE runs ADD COLUMN run_kind TEXT NOT NULL DEFAULT 'dispatch'",
@@ -4471,17 +4040,7 @@ class SqliteRunStore(
         )
 
     def _apply_v27(self, cursor: sqlite3.Cursor) -> None:
-        """Create the off-chain tracker_events table.
-
-        Inbound Linear (and later GitHub) webhook deliveries land here,
-        normalized and idempotent on the tracker's delivery id. Same off-chain
-        new-table precedent as _apply_v15 (interactive_usage): a plain
-        CREATE TABLE IF NOT EXISTS + index plus a monotonic MAX(version) bump
-        races benignly under N concurrent openers, and UNIQUE(delivery_id)
-        makes INSERT OR IGNORE idempotent on redelivery. Deliberately off the
-        audit hash chain — a tracker event is an external fact, not an
-        attested governance action.
-        """
+        """Create the off-chain tracker_events table."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS tracker_events ("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -4505,14 +4064,7 @@ class SqliteRunStore(
     def _apply_v28(self, cursor: sqlite3.Cursor) -> None:
         """Create the off-chain epic_graph_cache table.
 
-        Caches the last full provider graph fetch per epic so the driver /
-        `kew epic status` can short-circuit the GraphQL fetch when no
-        ``tracker_events`` have arrived since and the reconcile window hasn't
-        elapsed. Same off-chain new-table precedent as _apply_v27
-        (tracker_events): a plain CREATE TABLE IF NOT EXISTS plus a monotonic
-        MAX(version) bump races benignly under N concurrent openers. A cached
-        graph is a disposable performance artifact, never an attested fact, so
-        it stays off the audit hash chain.
+        Caches the last full provider graph fetch per epic.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS epic_graph_cache ("
@@ -4526,18 +4078,7 @@ class SqliteRunStore(
         )
 
     def _apply_v29(self, cursor: sqlite3.Cursor) -> None:
-        """Create the off-chain review_rounds table.
-
-        Persists per-node governed-review state (round counter + per-round
-        ``{head_sha, verdict, sidecar_digest}``) so a driver restart mid-review
-        resumes the round count instead of resetting it. Same off-chain
-        new-table precedent as _apply_v27 (tracker_events) / _apply_v28
-        (epic_graph_cache): a plain CREATE TABLE IF NOT EXISTS + index plus a
-        monotonic MAX(version) bump races benignly under N concurrent openers.
-        Review state is operational, not an attested fact — the attested
-        per-round verdict is the ``adversarial_review_verdict`` audit event —
-        so this table stays off the audit hash chain.
-        """
+        """Create the off-chain review_rounds table."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS review_rounds ("
             " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -4560,18 +4101,9 @@ class SqliteRunStore(
     def _apply_v30(self, cursor: sqlite3.Cursor) -> None:
         """Add ``steps_to_first_edit``/``tokens_to_first_edit`` to runs.
 
-        First-edit metrics — the context-memory epic's measurement substrate.
-        Both are nullable INTEGER columns (no DEFAULT): existing rows migrate to
-        NULL, which is the correct "not measured" value, and a zero-edit run also
-        stays NULL (never 0), so the metric distinguishes "measured, never
-        edited" from "edited immediately". Additive ALTERs via _try_alter (same
-        duplicate-column-tolerant precedent as _apply_v24/_apply_v26) so N
-        concurrent openers race benignly. No index: these columns are read for
-        per-run reporting/backfill, never as a query predicate.
-
-        The v31 columns are not added here, because a DB already stamped 30
-        never re-runs this step. Migration steps are immutable — never amend a
-        merged step.
+        Both are nullable INTEGER columns (no DEFAULT): existing rows migrate to NULL,
+        which is the correct "not measured" value, and a zero-edit run also stays NULL
+        (never 0).
         """
         self._try_alter(
             cursor, "ALTER TABLE runs ADD COLUMN steps_to_first_edit INTEGER"
@@ -4584,14 +4116,7 @@ class SqliteRunStore(
         )
 
     def _apply_v31(self, cursor: sqlite3.Cursor) -> None:
-        """Add ``map_tokens``/``lesson_corpus_tokens`` to runs.
-
-        Injected-context sizes — the governor's cost-model inputs. Nullable
-        INTEGER columns (no DEFAULT), same NULL-means-not-measured semantics as
-        v30. Its own step, not part of v30, because a DB already stamped 30
-        never re-runs the v30 step. _try_alter keeps it idempotent for a DB
-        that an earlier build's amended v30 step already migrated.
-        """
+        """Add ``map_tokens``/``lesson_corpus_tokens`` to runs."""
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN map_tokens INTEGER")
         self._try_alter(
             cursor, "ALTER TABLE runs ADD COLUMN lesson_corpus_tokens INTEGER"
@@ -4603,15 +4128,7 @@ class SqliteRunStore(
     def _apply_v32(self, cursor: sqlite3.Cursor) -> None:
         """Add ``sidecar_path`` to review_rounds.
 
-        The NEEDS_CHANGES remediation leg feeds the host-stored sidecar findings
-        (not deletable PR comments) as its input. Remediation runs on a
-        LATER tick than the review that produced the verdict, driven purely from
-        persisted state, so the driver must be able to LOCATE that round's stored
-        sidecar — the digest alone is not a path. This nullable column records
-        ``logs/dispatch/review-sidecar-<run_id>.json`` for the round so
-        ``_remediate`` can load the findings. Additive ALTER via _try_alter (same
-        duplicate-column-tolerant precedent as _apply_v30/_apply_v31); pre-v32
-        rows migrate to NULL, which the remediator treats as "no findings
+        Pre-v32 rows migrate to NULL, which the remediator treats as "no findings
         located" (loud no-op, never a silent accept).
         """
         self._try_alter(
@@ -4622,23 +4139,8 @@ class SqliteRunStore(
         )
 
     def _apply_v33(self, cursor: sqlite3.Cursor) -> None:
-        """Add durable ``tracker`` to epic_driver_state + backfill Linear-era
-        epics with numeric GitHub-twin item ids.
-
-        ``epic_trackers`` inferred an epic's tracker from the SHAPE of its
-        recorded work-item ids: a numeric id => github, an opaque key (SFD-12)
-        => linear. Four complete Linear epics (``_LINEAR_ERA_EPIC_BACKFILL``)
-        carry numeric GitHub-twin ids from a pre-SFD recording era, so inference
-        read them github, ``epic run --all`` probed them against GitHub labels,
-        found them not-ready, and false-STALLED them — poisoning the fleet exit
-        code. The driver now records the ACTIVE tracker here at first tick
-        (:meth:`record_epic_tracker`); inference is a fallback only. This
-        one-time backfill repairs the four whose numeric twins would otherwise
-        re-trigger the misclassification (they are Linear projects, resolvable
-        by name). Additive ALTER via _try_alter (same duplicate-column-tolerant
-        precedent as _apply_v30/_apply_v31/_apply_v32); the guarded UPDATE only
-        sets a still-NULL tracker so a real later recording is never clobbered.
-        """
+        """Add durable ``tracker`` to epic_driver_state + backfill Linear-era epics with
+        numeric GitHub-twin item ids."""
         self._try_alter(cursor, "ALTER TABLE epic_driver_state ADD COLUMN tracker TEXT")
         for epic_ref in _LINEAR_ERA_EPIC_BACKFILL:
             cursor.execute(
@@ -4651,17 +4153,11 @@ class SqliteRunStore(
         )
 
     def _apply_v34(self, cursor: sqlite3.Cursor) -> None:
-        """Add ``planned_cost_usd`` to runs — the planned half of the
-        planned/actual cost pair.
+        """Add ``planned_cost_usd`` to runs — the planned half of the planned/actual
+        cost pair.
 
-        ``estimated_cost_usd`` is the runner's native provider-billed total
-        when it reports one, which discards the token×pricing-bound figure
-        dispatch planned against. This column keeps that bound, so
-        every row carries the pair and the planning-accuracy ratio per model is
-        computable. Nullable REAL with no DEFAULT: historical rows migrate to
-        NULL — "no bound recorded", never a fabricated $0 planned (which would
-        report an infinite over-run). Additive ALTER via _try_alter, same
-        duplicate-column-tolerant precedent as _apply_v30..v33.
+        Nullable REAL with no DEFAULT: historical rows migrate to NULL — "no bound
+        recorded", never a fabricated $0 planned.
         """
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN planned_cost_usd REAL")
         cursor.execute(
@@ -4671,27 +4167,8 @@ class SqliteRunStore(
     def _apply_v35(self, cursor: sqlite3.Cursor) -> None:
         """Add durable ``model``/``complexity`` to loops — its route.
 
-        A loop stored only ``runner_name``, so the model half of its route lived
-        nowhere but the in-memory ``ResolvedRoute`` of the process that started
-        it. Once loops resolve through ``[routing]`` (a complexity tier can pick
-        a different runner AND model than ``[routing].default``), that made the
-        route unreconstructable: ``kew loop resume`` re-resolved the config
-        default and silently escalated a simple-tier loop back onto the default
-        model for the rest of its life. Recording the model here makes the route
-        durable, so resume continues on the route the loop actually started on.
-        Additive ALTER via _try_alter (duplicate-column-tolerant, same precedent
-        as _apply_v30.._apply_v34); pre-v35 rows migrate to NULL, read as ``""``
-        = "no recorded model" -> callers fall back to the config route.
-
-        ``complexity`` records the routing TIER that decision was made at, which
-        the record needs for the same reason: when a mid-flight DB route override
-        has to be re-resolved for a continuation, resolving it without the
-        tier would land on ``[routing].default`` — the same escalation by another
-        door. Pre-v35 rows read as ``""`` = "no recorded tier" -> default tier.
-
-        Guarded on table existence like the ``loops`` leg of ``_apply_v24``: a
-        genuine pre-v35 DB always has ``loops`` (created at v9), but hand-rolled
-        seeds that stamp a mid-schema version without it must still migrate.
+        Pre-v35 rows migrate to NULL, read as ``""`` = "no recorded model" -> callers
+        fall back to the config route.
         """
         if self._table_exists(cursor, "loops"):
             self._try_alter(cursor, "ALTER TABLE loops ADD COLUMN model TEXT")
@@ -4786,15 +4263,7 @@ class SqliteRunStore(
         )
 
     def _apply_v38(self, cursor: sqlite3.Cursor) -> None:
-        """Persist preserved-work continuation ownership.
-
-        The composite primary key keeps separate recovery records distinct when
-        an item is reused by another original run, branch, or worktree.  A
-        continuation claim changes ``generation`` and is paired with its
-        ``epic_reservations`` row by the reservation mixin inside one write
-        transaction; this table itself is additive, so pre-v38 rows need no
-        backfill.
-        """
+        """Persist preserved-work continuation ownership."""
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS epic_continuations ("
             "  epic_ref TEXT NOT NULL,"
@@ -4896,14 +4365,7 @@ class SqliteRunStore(
     def _apply_v42(self, cursor: sqlite3.Cursor) -> None:
         """Add the normalized immutable admission identity.
 
-        Legacy rows are backfilled to an *honest partial* identity: the repo
-        and attempt they actually recorded, and nothing else. No item id: the
-        tracker was never persisted, an item without a tracker to interpret it
-        is not an identity, and the v24/v26 relabeling makes old review shims
-        indistinguishable from dispatches. ``runs.item_id`` keeps the legacy
-        key for accounting. ``source_tracker``, ``epic_ref``, and ``node_id``
-        are NULL for every legacy row — inferring them from an id's shape
-        would be the guess this table exists to end.
+        ``source_tracker``, ``epic_ref``, and ``node_id`` are NULL for every legacy row.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS run_admission_identity ("
@@ -4922,22 +4384,14 @@ class SqliteRunStore(
             "CREATE INDEX IF NOT EXISTS idx_admission_item"
             " ON run_admission_identity(source_tracker, item_id)"
         )
-        # Column-introspected because a partially-migrated DB reaches here
-        # without the later ``runs`` columns (an old backup restored at v17
-        # never ran ``_apply_v8``'s ``repo`` add). A missing column is honestly
-        # NULL, not a migration crash.
+        # Column-introspected because a partially-migrated DB reaches here without the
+        # later ``runs`` columns. A missing column is honestly NULL, not a migration
+        # crash.
         present = {row[1] for row in cursor.execute("PRAGMA table_info(runs)")}
 
         def _col(name: str, expr: str = "") -> str:
             return (expr or name) if name in present else "NULL"
 
-        # No legacy row ever persisted a source tracker, and this module
-        # refuses an item without a tracker to interpret it — so the only
-        # honest legacy backfill records NO item at all. Run-kind taxonomy
-        # cannot rescue it: v24 copied issue_num into item_id for every row
-        # and v26 relabeled every pre-existing row 'dispatch', so an old
-        # standalone review of PR 87 is indistinguishable from a dispatch of
-        # issue 87. runs.item_id keeps the legacy key for accounting.
         cursor.execute(
             # nosec B608 — interpolated fragments are module-constant column
             # names; nothing external reaches the SQL
@@ -4955,12 +4409,7 @@ class SqliteRunStore(
     def _apply_v43(self, cursor: sqlite3.Cursor) -> None:
         """Add the realized route profile of every paid attempt.
 
-        Deliberately NOT backfilled. The columns a legacy row carries
-        (``runner_name``, ``model``, ``container_name``) describe what kew
-        *asked for*, never the executable digest or the immutable image ID it
-        actually launched — writing them here would manufacture exactly the
-        borrowed evidence this table exists to refuse. A pre-v43 attempt
-        therefore has no row, and ``route_profile_or_unknown`` answers with
+        A pre-v43 attempt has no row, and ``route_profile_or_unknown`` answers with
         explicit unknowns.
         """
         cursor.execute(
@@ -5012,14 +4461,8 @@ class SqliteRunStore(
     def _apply_v44(self, cursor: sqlite3.Cursor) -> None:
         """Create the readiness-probe lifecycle/lease/evidence table.
 
-        Off the audit hash chain and deliberately NOT backfilled: no run that
-        predates this table was a probe, so there is nothing to reconstruct.
-
-        ``idx_readiness_probe_live`` is a PARTIAL unique index over
-        ``fingerprint`` restricted to leased rows. That is the atomic
-        single-spend guarantee in the schema itself: however many drivers race,
-        at most one live lease can exist per exact boundary fingerprint, while
-        the settled history for that fingerprint stays unbounded.
+        ``idx_readiness_probe_live`` is a PARTIAL unique index over ``fingerprint``
+        restricted to leased rows.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS readiness_probe ("
@@ -5058,15 +4501,10 @@ class SqliteRunStore(
     def _apply_v45(self, cursor: sqlite3.Cursor) -> None:
         """Create the normalized artifact index.
 
-        Metadata only: kind, digest, byte length, an opaque locator and the
-        retention/purge lifecycle. There is deliberately NO content column —
-        the bytes of an exact compiled prompt live under the owner-only
-        ``.kew/private/prompts`` tree (:mod:`kew.sensitive_prompt`) and must
-        never reach SQLite, a backup, or an export.
-
-        Not backfilled: a run that predates this table retained no artifact,
-        and inventing a digest for bytes nobody kept would be exactly the
-        borrowed evidence the table exists to refuse.
+        There is deliberately NO content column — the bytes of an exact compiled prompt
+        live under the owner-only ``.kew/private/prompts`` tree
+        (:mod:`kew.sensitive_prompt`) and must never reach SQLite, a backup, or an
+        export.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS run_artifact ("
@@ -5097,20 +4535,7 @@ class SqliteRunStore(
     def _apply_v46(self, cursor: sqlite3.Cursor) -> None:
         """Create the immutable artifact-receipt table.
 
-        One row per sealed lineage: source, run/attempt, trusted base,
-        recoverable package, immutable tree, how the tree was verified, and the
-        audit prefix (``through_seq``) plus chain head the seal closed.
-
-        The two triggers are the point of the table. Later publication,
-        judgment and sync facts are appended to the audit chain as attestations
-        that REFERENCE a receipt; nothing downstream has a reason to edit one,
-        so the schema refuses to let anything try. A receipt that could be
-        revised after the fact would not be evidence of what the host was about
-        to publish — only of what it currently says it was.
-
-        Not backfilled: no run that predates this table had a sealed lineage,
-        and inventing one would be exactly the borrowed evidence it exists to
-        refuse.
+        Not backfilled: no run that predates this table had a sealed lineage.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS artifact_receipt ("
@@ -5154,22 +4579,8 @@ class SqliteRunStore(
     def _apply_v47(self, cursor: sqlite3.Cursor) -> None:
         """Create the normalized publication-job table.
 
-        One row owns the whole publication of one lineage: the commit, push,
-        open and reconcile intent, the attempt that was about to happen, and
-        the last thing the remote actually showed. The legacy encoding
-        (``runs.status = 'awaiting_publication'``) recorded only that
-        publication had not finished, which cannot tell a restarted host
-        whether the push landed.
-
-        The partial unique index is the invariant, not a hint: at most one job
-        per lineage may be in a live state, so two hosts cannot hold two
-        publication intents for one branch. Terminal rows are excluded from it,
-        which is what lets a successor SHA take a lineage over.
-
-        Not backfilled. A legacy ``awaiting_publication`` run has no sealed
-        receipt, base or tree, so a row written on its behalf would claim
-        evidence that never existed; those rows are decoded on read instead
-        (:func:`kew.publication_job.decode_legacy_publication`).
+        The partial unique index is the invariant, not a hint: at most one job per
+        lineage may be in a live state.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS publication_job ("
@@ -5235,26 +4646,8 @@ class SqliteRunStore(
     def _apply_v48(self, cursor: sqlite3.Cursor) -> None:
         """Give the existing publication job its risk, policy and slot.
 
-        Deliberately additive columns on ``publication_job`` rather than a
-        second table: a publication that a person is holding is the SAME job as
-        the one that will be pushed, and splitting it would let the two rows
-        disagree about which tree was confirmed.
-
-        ``delivery_repo`` is the canonical GitHub repository the work is
-        delivered to, and it is what review occupancy is counted over. The
-        index below is keyed on it first so the count can never be taken
-        globally by accident — there is no index that would make a
-        cross-repository count cheap.
-
-        Not backfilled. An existing job was created before any policy was
-        bound, so writing a delivery repository, risk or generation onto it
-        would attest to a measurement nobody took; those rows read as the
+        An existing job was created before any policy was bound; those rows read as the
         empty defaults until they are decided under a policy.
-
-        The override table is keyed by delivery repository for the same
-        reason, and carries a monotonic ``generation`` plus an optional UTC
-        ``expires_at`` so an expiry is a durable fact rather than a timer in
-        one host's memory.
         """
         for column in self._V48_JOB_COLUMNS:
             self._try_alter(cursor, f"ALTER TABLE publication_job ADD COLUMN {column}")
@@ -5354,27 +4747,8 @@ class SqliteRunStore(
     def _apply_v49(self, cursor: sqlite3.Cursor) -> None:
         """Persist the no-change judgment, its synchronization and its effects.
 
-        A zero-diff exit is the one outcome kew cannot read off its artifacts:
-        "there was nothing to do" and "nothing got written" produce the same
-        empty diff. These three tables make the difference durable — one
-        projection of the judgment, one generation-bound sync intent per
-        authority, and one ordered intent per dependent.
-
-        The partial unique index is the invariant, not a hint: at most one
-        judgment per item may be live, so two hosts cannot hold two outcomes
-        for one item. Terminal rows are excluded, which is what lets a later
-        attempt open the next generation. ``UNIQUE (lineage_key, generation)``
-        makes the generation a real key rather than a counter that can repeat.
-
-        Dependency effects are unique on ``(judgment, generation, ordinal)``
-        as well as on the dependent, so the order a crash resumes into is the
-        order the decision was made against.
-
-        Not backfilled. A legacy successful run that opened no pull request
-        recorded no trusted base, sealed work package or named check, so a
-        candidate written on its behalf would attest to evidence that never
-        existed; those rows are decoded as ``unknown`` on read instead
-        (:func:`kew.no_change.decode_legacy_no_change`).
+        The partial unique index is the invariant, not a hint: at most one judgment per
+        item may be live.
         """
         cursor.execute(self._V49_JUDGMENT)
         cursor.execute(
@@ -5399,9 +4773,7 @@ class SqliteRunStore(
     def _apply_v50(self, cursor: sqlite3.Cursor) -> None:
         """Separate attempt termination from dispatch-owner liveness.
 
-        Legacy PGIDs identify attempts. Preserve them for termination and leave
-        their unknown owners NULL. Never infer owner death from an old attempt.
-        Check column existence so replay cannot overwrite a newly recorded owner.
+        Never infer owner death from an old attempt.
         """
         columns = {row[1] for row in cursor.execute("PRAGMA table_info(runs)")}
         if "attempt_pgid" not in columns:
@@ -5415,7 +4787,6 @@ class SqliteRunStore(
     def _apply_v51(self, cursor: sqlite3.Cursor) -> None:
         """Record exclusive owner identity without inventing legacy owners.
 
-        V50 attempt anchors remain intact, including those on terminal rows.
         NULL owner_pid explicitly means unknown ownership after migration.
         """
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN owner_pid INTEGER")
@@ -5499,12 +4870,8 @@ class SqliteRunStore(
     def _apply_v58(self, cursor: sqlite3.Cursor) -> None:
         """Add ``review_mode`` to review_rounds.
 
-        Records whether a round was a full review of ``base...head`` or a delta
-        review of the change since the previous round's head, so the driver can
-        require a full pass before a READY stands. Pre-v58 rows migrate to
-        NULL, which reads as full for rounds with a reviewer verdict: every
-        round before this column was a full review. A ledger without the
-        table (a hand-built pre-v29 fixture) has no rounds to annotate.
+        Pre-v58 rows migrate to NULL, which reads as full for rounds with a reviewer
+        verdict.
         """
         if self._table_exists(cursor, "review_rounds"):
             self._try_alter(
@@ -5517,12 +4884,8 @@ class SqliteRunStore(
     def _apply_v59(self, cursor: sqlite3.Cursor) -> None:
         """Add ``accepted_verdict`` to review_rounds.
 
-        Records the review stop rule's acceptance of a low/medium-only
-        ``NEEDS_CHANGES`` round on the round itself, so a reader polling the
-        ledger sees the merge-ready state instead of the reviewer's standing
-        ``NEEDS_CHANGES``. Pre-v59 rows migrate to NULL: their acceptance, if
-        any, is on the audit chain alone. A ledger without the table (a
-        hand-built pre-v29 fixture) has no rounds to annotate.
+        Pre-v59 rows migrate to NULL: their acceptance, if any, is on the audit chain
+        alone.
         """
         if self._table_exists(cursor, "review_rounds"):
             self._try_alter(
@@ -5535,16 +4898,10 @@ class SqliteRunStore(
     def _apply_v60(self, cursor: sqlite3.Cursor) -> None:
         """Record each item's acceptance criteria, and bind a round to them.
 
-        ``item_plans`` is the ledger's copy of what an item asks for, one row
-        per (item, body digest) with the plan JSON, its sha and how it was
-        obtained; the index on ``item_id`` backs the per-item current/history
-        reads. ``review_rounds.plan_sha`` / ``criteria_json`` are the round's
-        side of the binding: which plan a round was judged against, and the
-        criteria text as the reviewer received it. Both are nullable and
-        migrate to NULL — every round before this one was judged against
-        nothing stated, and a reader must not read NULL as "the current plan".
-        A ledger without ``review_rounds`` (a hand-built pre-v29 fixture) has no
-        rounds to annotate.
+        ``review_rounds.plan_sha`` / ``criteria_json`` are the round's side of the
+        binding: which plan a round was judged against, and the criteria text as the
+        reviewer received it. Both are nullable and migrate to NULL, and a reader must
+        not read NULL as "the current plan".
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS item_plans ("
@@ -5578,18 +4935,8 @@ class SqliteRunStore(
     def _apply_v61(self, cursor: sqlite3.Cursor) -> None:
         """Record what triage proposed about each item, and who decided.
 
-        ``triage_decisions`` is the ledger's copy of one classification: the
-        item and body digest it was taken over, the backend/model/prompt that
-        produced it, the decision fields, the outcome the policy derived, and
-        the resolution columns a PERSON fills through ``kew triage decide``. The
-        index on ``item_id`` backs the per-item current/history reads; the
-        partial index backs the unresolved-queue read that the needs-you set and
-        ``kew triage queue`` both run.
-
         Every decision column is nullable because an ``unavailable`` row has no
-        decision — and that row is the whole point of the fail-closed rule, so
-        the schema has to be able to hold it. New table only: nothing existing
-        is rewritten, so there is no data to migrate.
+        decision.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS triage_decisions ("
@@ -5634,15 +4981,8 @@ class SqliteRunStore(
     def _apply_v62(self, cursor: sqlite3.Cursor) -> None:
         """Separate the driver's EXPECTED cadence from its recorded one.
 
-        ``epic_driver_state.interval_s`` is what the driver itself polls at
-        (``epic run --interval``). A one-shot ``kew epic advance`` has no cadence
-        of its own, so it records the operator's configured expectation — but
-        writing that guess into ``interval_s`` froze it: the first weak value
-        won forever, a later ``[epic] driver_expected_interval_seconds`` change
-        was inert, and liveness reported a guess as ``cadence_source=recorded``.
-        It gets its own nullable column, refreshed by every tick that supplies
-        one, and NULL on every pre-v62 row (no expectation was ever recorded
-        separately — history is tolerated, not repaired).
+        It gets its own nullable column, refreshed by every tick that supplies one, and
+        NULL on every pre-v62 row.
         """
         if self._table_exists(cursor, "epic_driver_state"):
             self._try_alter(
@@ -5656,20 +4996,7 @@ class SqliteRunStore(
     def _apply_v63(self, cursor: sqlite3.Cursor) -> None:
         """Land the driver LOCK's evidence in the store.
 
-        The lock file carries the two facts a heartbeat age cannot supply: the
-        pid holding the epic and whether that pid is still a live process, plus
-        the heartbeat the holder refreshes mid-tick. Only a reader that can open
-        that file ever saw them — ``kew epic status`` — while every serve-side
-        reading sits the far side of the import-linter boundary forbidding
-        ``kew.service``/``kew.serve`` from importing ``kew.graph``. So a driver
-        provably alive mid-long-tick read ``gone`` on the console while the CLI
-        read the same driver ``live``.
-
-        The serve sweep (CLI-side, so it may read the lock) snapshots those facts
-        here once a cycle, with the instant it looked (``lock_observed_at``) so a
-        reader can refuse to settle the pid question off a snapshot taken by a
-        serve that has since stopped. Four nullable columns, NULL on every
-        pre-v63 row: history is tolerated, not repaired.
+        Four nullable columns, NULL on every pre-v63 row.
         """
         if self._table_exists(cursor, "epic_driver_state"):
             self._try_alter(
@@ -5695,13 +5022,7 @@ class SqliteRunStore(
     def _apply_v64(self, cursor: sqlite3.Cursor) -> None:
         """Add the epic_tick_log tick-attempt table.
 
-        ``epic_ticks`` only ever held the ticks that CHANGED something, so the
-        ticks that failed, were locked out, or found an empty graph reached no
-        reader but stderr. Same new-table precedent as _apply_v21 (epic_ticks)
-        / _apply_v27 (tracker_events): a plain CREATE TABLE IF NOT EXISTS plus
-        a monotonic MAX(version) bump, which races benignly under N concurrent
-        openers. Capped per epic by the writer (:data:`EPIC_TICK_LOG_CAP`), not
-        by a trigger, so an old DB gains no behaviour it cannot also lose.
+        Capped per epic by the writer (:data:`EPIC_TICK_LOG_CAP`), not by a trigger.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS epic_tick_log ("
@@ -5730,11 +5051,8 @@ class SqliteRunStore(
     def _apply_v65(self, cursor: sqlite3.Cursor) -> None:
         """Record whether a run's prompt carried the pre-publish self-check.
 
-        The round-1 READY rate is the measurement this change exists to move,
-        and it cannot be read without knowing which runs were offered the
-        self-check. One NOT NULL DEFAULT 0 column: every pre-v65 row is a run
-        that genuinely had none, so the default is a fact rather than a
-        backfilled guess.
+        One NOT NULL DEFAULT 0 column: every pre-v65 row is a run that genuinely had
+        none.
         """
         self._try_alter(
             cursor,
@@ -5745,19 +5063,11 @@ class SqliteRunStore(
         )
 
     def _backfill_chain(self) -> None:
-        """Walk rows ascending, setting prev_hash = running entry hash.
-
-        Single transaction over the whole table; on a very large audit log
-        this holds the write lock for the duration (accepted in v1; chunked
-        backfill deferred).
-        """
+        """Walk rows ascending, setting prev_hash = running entry hash."""
         tbl = self._conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='audit_events'"
         ).fetchone()
         if tbl is None:
-            # audit_events is created in _SCHEMA_V1 before any migration step,
-            # so this guard cannot fire in real migrations — it only protects
-            # hand-rolled test seeds that bypass the normal schema creation path.
             return
         rows = self._conn.execute(_CHAIN_SELECT_ALL).fetchall()  # nosemgrep
         running = GENESIS_PREV
@@ -5770,11 +5080,7 @@ class SqliteRunStore(
             running = entry_hash(chained)
 
     def _snapshot_for_migrate(self, dest_path: str) -> None:
-        """Copy the current on-disk DB to ``dest_path`` (online-backup API).
-
-        Uses a bare read connection so the snapshot is a consistent,
-        WAL-inclusive copy of the committed pre-migration state.
-        """
+        """Copy the current on-disk DB to ``dest_path`` (online-backup API)."""
         src = sqlite3.connect(self._db_path)
         try:
             dest = sqlite3.connect(dest_path)
@@ -5788,22 +5094,19 @@ class SqliteRunStore(
     def _backup_before_migrate(self, current_version: int) -> None:
         """Snapshot an older DB to ``<db>.bak-pre-v<N>-<ts>`` before migrating.
 
-        ``N`` is the schema version this build migrates TO
-        (:data:`CURRENT_SCHEMA_VERSION`); the backup captures the DB exactly as
-        it was before that version's migrations ran. A copy failure aborts the
-        migration (the live DB is left untouched) rather than proceeding
-        silently.
+        A copy failure aborts the migration (the live DB is left untouched) rather than
+        proceeding silently.
         """
         if self._db_path in (":memory:", "") or self._db_path.startswith(
             "file::memory:"
         ):
-            return  # in-memory DB — nothing to snapshot
+            return
         ts = time.strftime("%Y%m%dT%H%M%S")
         dest_path = f"{self._db_path}.bak-pre-v{CURRENT_SCHEMA_VERSION}-{ts}"
         try:
             self._snapshot_for_migrate(dest_path)
         except Exception as exc:
-            self._conn.close()  # don't leak the handle on the abort path
+            self._conn.close()
             raise RuntimeError(
                 f"failed to back up {self._db_path} before schema migration "
                 f"(v{current_version} -> v{CURRENT_SCHEMA_VERSION}); "
@@ -5824,19 +5127,8 @@ class SqliteRunStore(
     def _apply_v66(self, cursor: sqlite3.Cursor) -> None:
         """Land WHERE a run ran in the ledger.
 
-        The fleet cap was always counted off this table, but every row read as
-        "on this machine": the only host there was. Once a run can land on a
-        Compute Engine instance the count is still right and the *placement* is
-        not — and two things need the placement, not the count. The per-host
-        capacity check (``[hosts.gcp] max_runs``) has to know which instances
-        are full before it places a run on one, and the idle stop has to know
-        an instance still has a run on it before it stops the machine out from
-        under the agent.
-
-        ``run_host`` is NOT NULL DEFAULT ``'local'``: every pre-v66 row ran on
-        the operator machine, which is a fact about history and not a
-        placeholder for one. ``run_host_instance`` is nullable because
-        ``local`` is one machine and has no instance to name.
+        ``run_host`` is NOT NULL DEFAULT ``'local'``: every pre-v66 row ran on the
+        operator machine.
         """
         self._try_alter(
             cursor,
@@ -5850,11 +5142,9 @@ class SqliteRunStore(
     def _apply_v67(self, cursor: sqlite3.Cursor) -> None:
         """Record each node's acceptance contract.
 
-        ``acceptance_contracts`` holds one row per version of a node's
-        acceptance test file: path, sha256, the ``acceptance_author`` run that
-        wrote it and the commit that carries it. The ``UNIQUE`` key is the
-        version identity, and its index backs the current/history reads. A new
-        table: no pre-v67 node had a contract, so there is nothing to backfill.
+        ``acceptance_contracts`` holds one row per version of a node's acceptance test
+        file: path, sha256, the ``acceptance_author`` run that wrote it and the commit
+        that carries it.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS acceptance_contracts ("
@@ -5877,12 +5167,10 @@ class SqliteRunStore(
     def _apply_v68(self, cursor: sqlite3.Cursor) -> None:
         """Bind each acceptance contract to the plan it was written for.
 
-        ``plan_sha`` is the :func:`kew.triage.plan.plan_sha` of the plan the
-        author read, and ``test_names`` the JSON list of the ``test_ac<k>``
-        functions that plan required. A redispatch restores a contract only
-        while the item's plan still has that digest. Both are nullable: a
-        pre-v68 row was written for a plan nobody recorded, so it never
-        matches and the next dispatch authors a new contract.
+        ``plan_sha`` is the :func:`kew.triage.plan.plan_sha` of the plan the author
+        read, and ``test_names`` the JSON list of the ``test_ac<k>`` functions that plan
+        required. Both are nullable: a pre-v68 row was written for a plan nobody
+        recorded, so it never matches and the next dispatch authors a new contract.
         """
         self._try_alter(
             cursor, "ALTER TABLE acceptance_contracts ADD COLUMN plan_sha TEXT"
@@ -5897,10 +5185,7 @@ class SqliteRunStore(
     def _apply_v69(self, cursor: sqlite3.Cursor) -> None:
         """Record the boot each run's owner ran under.
 
-        ``owner_boot_id`` is ``<machine>/<boot id>``: a run recorded under an
-        earlier boot of this machine had an owner that died with that boot, so
-        the driver reaps it on its first tick instead of after the liveness
-        window. Nullable: a pre-v69 row names no boot and proves nothing.
+        Nullable: a pre-v69 row names no boot and proves nothing.
         """
         self._try_alter(cursor, "ALTER TABLE runs ADD COLUMN owner_boot_id TEXT")
         cursor.execute(
@@ -5910,11 +5195,8 @@ class SqliteRunStore(
     def _apply_v70(self, cursor: sqlite3.Cursor) -> None:
         """Keep each node's merge-state read time out of the journal.
 
-        ``epic_ticks`` is an immutable change journal, and a node's
-        ``merge_state_at`` is not state: hashing it made every quiet tick a
-        row, and rewriting the latest row in place would make a row say what a
-        later tick saw. This mutable table holds the latest read instead: one
-        row per ``(epic_ref, node_id)``, written by every tick GitHub answers,
+        This mutable table holds the latest read instead: one row per
+        ``(epic_ref, node_id)``, written by every tick GitHub answers,
         and preferred by :meth:`SqliteRunStore.latest_node_pr_facts` over the
         snapshot's stamp while it is about the same state on the same head.
         """
@@ -5935,15 +5217,8 @@ class SqliteRunStore(
     def _apply_v71(self, cursor: sqlite3.Cursor) -> None:
         """The project's merge queue.
 
-        One ``merge_queue`` row per queued PR head, in FIFO order by id, shared
-        by every session on the host. The row stores admission-time behavior
-        declarations and the base, tree, and commit of a landed merge until
-        validation finishes. It also stores a terminal verdict's unpredictable
-        comment token and confirmed delivery time. ``owner`` names the pass
-        that claimed an entry.
-        ``merge_queue_suspects`` holds a repo whose main a partial train left
-        unverified, until a pass verifies main again. New tables: nothing to
-        backfill.
+        One ``merge_queue`` row per queued PR head, in FIFO order by id, shared by every
+        session on the host.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS merge_queue ("
@@ -5986,13 +5261,10 @@ class SqliteRunStore(
     def _apply_v72(self, cursor: sqlite3.Cursor) -> None:
         """Bind a host-restart retry marker to the run it supersedes.
 
-        ``superseded_run_ids`` (a JSON array) names the reaped run and every
-        run an earlier retry had already superseded, which the overlay then
-        treats as superseded whatever the clocks say. ``superseded_before``
-        holds that marker's failure-supersession cutoff, so ``retried_at``
-        keeps the real operator retry time the review cycle starts from.
-        Both nullable: a pre-v72 marker names no run and keeps its
-        time-based meaning.
+        ``superseded_run_ids`` (a JSON array) names the reaped run and every run an
+        earlier retry had already superseded. ``superseded_before`` holds that marker's
+        failure-supersession cutoff. Both nullable: a pre-v72 marker names no run and
+        keeps its time-based meaning.
         """
         if self._table_exists(cursor, "epic_retries"):
             self._try_alter(
@@ -6008,13 +5280,8 @@ class SqliteRunStore(
     def _apply_v73(self, cursor: sqlite3.Cursor) -> None:
         """Say why a merge queue is stopped, and keep the failure.
 
-        ``merge_queue_suspects.red_on`` held both a main a verify found red and
-        a commit that landed a tree nobody verified, so a stopped queue could
-        only call either "red". ``kind`` tells them apart, and ``failure``
-        keeps the latest failed verify of main (or the mismatch) past the
-        one-off attention event, for the durable needs-you row and ``kew merge
-        queue list``. Nullable and not backfilled: a pre-v73 row's kind is
-        unknown, and is said as "not verified green", never as red.
+        Nullable and not backfilled: a pre-v73 row's kind is unknown, and is said as
+        "not verified green", never as red.
         """
         self._try_alter(cursor, "ALTER TABLE merge_queue_suspects ADD COLUMN kind TEXT")
         self._try_alter(
@@ -6027,15 +5294,9 @@ class SqliteRunStore(
     def _apply_v74(self, cursor: sqlite3.Cursor) -> None:
         """Operator prompt profiles: versioned, approved addenda.
 
-        ``prompt_profile_versions`` holds every addendum an operator proposed
-        for an agent role, numbered per role. A row moves ``proposed`` ->
-        ``active`` | ``declined``, and ``active`` -> ``retired``; the partial
-        unique index lets a role have one ``active`` row at most. ``generation``
-        is the role's generation the row's last decision produced, so the
-        role's generation is the MAX over its rows (see
-        :mod:`kew.run_store_prompt_profiles`). ``runs`` and ``review_rounds``
-        name the version they ran under; both columns are nullable, and a
-        pre-v74 row ran under no profile.
+        A row moves ``proposed`` -> ``active`` | ``declined``, and ``active`` ->
+        ``retired``; the partial unique index lets a role have one ``active`` row at
+        most.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS prompt_profile_versions ("
@@ -6075,14 +5336,7 @@ class SqliteRunStore(
     def _apply_v75(self, cursor: sqlite3.Cursor) -> None:
         """Record whether a tick attempt inserted its journal row.
 
-        Every quiet tick after a change carries the change's journal id, so the
-        change strip took the FIRST attempt carrying an id as the change. Once
-        :data:`EPIC_TICK_LOG_CAP` pruned that attempt, the oldest kept quiet
-        tick was drawn as the change instead, moving forward with every prune.
-        ``journaled`` is set by the attempt that appended the row. A pre-v75
-        row is backfilled the old way (the first kept attempt carrying each
-        id), which is the reading it had before this step. A store whose
-        history never created the table has no attempt to mark.
+        ``journaled`` is set by the attempt that appended the row.
         """
         if self._table_exists(cursor, "epic_tick_log"):
             self._try_alter(
@@ -6103,9 +5357,8 @@ class SqliteRunStore(
     def _apply_v76(self, cursor: sqlite3.Cursor) -> None:
         """Merge claims: an operator verify holds a PR head.
 
-        One row per claimed ``(pr, head)``, owned by the verify (or hand flow)
-        that took it, live until ``expires_at`` — see
-        :mod:`kew.run_store_merge_claims`. A new table: no existing row changes.
+        One row per claimed ``(pr, head)``, owned by the verify (or hand flow) that took
+        it, live until ``expires_at``.
         """
         cursor.execute(
             "CREATE TABLE IF NOT EXISTS merge_claims ("
@@ -6124,15 +5377,8 @@ class SqliteRunStore(
     def _apply_v77(self, cursor: sqlite3.Cursor) -> None:
         """The audit chain format: item_id and dedup_key enter the hash.
 
-        Every row already stored reads as the legacy format and keeps its
-        hash — the published anchors cover them, so nothing is re-chained.
-        Every row written from here on carries ``chain_format = 2`` and hashes
-        ``item_id`` and ``dedup_key`` too (``kew.audit_chain.entry_hash``).
-
-        A kew opened before this step never names the column, so its rows
-        take the default legacy format. Once a format-2 row is stored such a
-        row would be a permanent downgrade break in ``verify_chain``, so the
-        trigger refuses it and the stale writer fails instead.
+        Every row already stored reads as the legacy format and keeps its hash — the
+        published anchors cover them, so nothing is re-chained.
         """
         if self._table_exists(cursor, "audit_events"):
             self._try_alter(
@@ -6161,15 +5407,12 @@ class SqliteRunStore(
         ).fetchone()
         current_version = row["version"] if row else 0
         if current_version > CURRENT_SCHEMA_VERSION:
-            self._conn.close()  # don't leak the handle on the reject path
+            self._conn.close()
             raise SchemaTooNewError(
                 f"dispatch.db is schema v{current_version}; this kew supports up "
                 f"to v{CURRENT_SCHEMA_VERSION}. Upgrade kew to open it."
             )
         if 0 < current_version < CURRENT_SCHEMA_VERSION:
-            # Snapshot the existing DB before mutating its schema, so a bad
-            # (or unexpected) migration is always recoverable. A copy failure
-            # ABORTS the migration rather than silently proceeding.
             self._backup_before_migrate(current_version)
         steps = [
             self._apply_v1,
@@ -6272,24 +5515,11 @@ class SqliteRunStore(
     def _ensure_additive_indexes(cursor: sqlite3.Cursor) -> None:
         """Create indexes that are purely additive over existing columns.
 
-        Run on EVERY open, gated on nothing and bumping no schema version:
-        ``CREATE INDEX IF NOT EXISTS`` on an already-present column is
-        idempotent and back-compatible, so it needs no versioned migration
-        step (a version bump would be a coordinated schema mint — see the
-        run_store schema-migration skill). Keeping it out of the ``steps`` list
-        means an already-migrated DB still gains the index on next open.
-
-        ``idx_runs_started`` backs the budget/report ``list_since`` window: a
-        bare ``started_at`` range had no usable index (``idx_runs_status_started``
-        leads with ``status``), so the daily/weekly preflight full-scanned the
-        table every dispatch tick. With this index the range is a seek.
+        Run on EVERY open, gated on nothing and bumping no schema version.
         """
         cursor.execute(
             "CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at)"
         )
-        # ``idx_runs_finished`` backs the dashboard's recent-completions strip,
-        # so a poll never orders every finished run; partial, so running rows
-        # stay out. Synthetic pre-v3 fixtures build ``runs`` without the column.
         columns = {
             str(row["name"]) for row in cursor.execute("PRAGMA table_info(runs)")
         }
@@ -6298,17 +5528,11 @@ class SqliteRunStore(
                 "CREATE INDEX IF NOT EXISTS idx_runs_finished"
                 " ON runs(finished_at) WHERE finished_at IS NOT NULL"
             )
-        # ``idx_runs_pr_merged`` keeps the scorecard's merged-PR read
-        # (``run_store_outcomes``, a range on merge time) off a full ledger scan.
-        # Partial: most rows have no merge time. Pre-v8 fixtures lack the column.
         if "pr_merged_at" in columns:
             cursor.execute(
                 "CREATE INDEX IF NOT EXISTS idx_runs_pr_merged"
                 " ON runs(pr_merged_at) WHERE pr_merged_at IS NOT NULL"
             )
-        # The continuation claim readback and the run-id uniqueness check
-        # look audit events up by run id; without this each lookup scans the
-        # whole audit table. Synthetic pre-v8 fixtures open without the table.
         has_audit = cursor.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit_events'"
         ).fetchone()
@@ -6317,11 +5541,6 @@ class SqliteRunStore(
                 "CREATE INDEX IF NOT EXISTS idx_audit_events_run_id"
                 " ON audit_events(run_id)"
             )
-            # Per-item audit reads filter on `item_id` AND `event`. Leading with
-            # `event` would make SQLite prefer this index for the event-prefix
-            # read and lose `idx_audit_events_event_ts`'s ordered read (a temp
-            # B-tree sort); TestAuditEventsStore pins both. Pre-v24 fixtures
-            # open without the column.
             audit_columns = {
                 str(row["name"])
                 for row in cursor.execute("PRAGMA table_info(audit_events)")
@@ -6373,16 +5592,10 @@ class SqliteRunStore(
 
     @staticmethod
     def _run_record_params(record: RunRecord) -> tuple[Any, ...]:
-        """The ``_UPSERT_SQL`` bind tuple for *record* — shared by ``save`` and
-        the atomic ``try_admit_run`` slot insert so the field order lives once.
+        """The ``_UPSERT_SQL`` bind tuple for *record*.
 
-        A NULL ``item_id`` is backfilled so a row never persists without a
-        distinct fleet-concurrency key. GitHub rows (``issue_num`` > 0) take the
-        stringified issue number (matches the v24 backfill). The ``0`` sentinel
-        means there is no work item — an ``epic plan`` run (``plan_run.py``) or
-        a non-numeric tracker record that failed to set ``item_id`` — so it
-        falls back to the unique ``run_id`` rather than the literal ``"0"``,
-        which would collapse every such row onto a single live-count slot.
+        A NULL ``item_id`` is backfilled so a row never persists without a distinct
+        fleet-concurrency key.
         """
         item_id = record.item_id
         if item_id is None:
@@ -6501,39 +5714,18 @@ class SqliteRunStore(
     ) -> bool:
         """Atomically admit a run under the fleet-wide worker cap.
 
-        The count and the slot claim are one transaction, so two concurrent
-        dispatchers cannot each read the same live count and each admit,
-        pushing the fleet past ``parallel.max_workers``.
+        Under ``BEGIN IMMEDIATE``: count the live runs EXCLUDING *exclude_issue*, and
+        only if the fleet is below *cap* insert *record*'s ``pending`` row — the row IS
+        the worker slot — then COMMIT and return True. Otherwise roll back without
+        inserting and return False (the caller requeues). A *cap* of 0 or less disables
+        the check: the row is always inserted (returns True).
 
-        Under ``BEGIN IMMEDIATE`` (grabs the write lock up front, serializing
-        contending writers): count the live runs (same UNION as
-        :meth:`live_run_count`) EXCLUDING *exclude_issue*, and only if the
-        fleet is below *cap* insert *record*'s ``pending`` row — the row IS the
-        worker slot — then COMMIT and return True. Otherwise roll back without
-        inserting and return False (the caller requeues). A *cap* of 0 or less
-        disables the check: the row is always inserted (returns True).
-
-        Release is free: every terminal dispatch path already flips this row
-        off ``pending``, so a finished or failed run vacates its slot with no
-        extra bookkeeping.
-
-        *on_admit* folds a second admission gate into this same transaction:
-        it runs AFTER the pending row is inserted (so the row is visible
-        to reads on this connection and counts toward its own reservation) but
-        BEFORE COMMIT, and RAISES to reject. Because ``BEGIN IMMEDIATE``
-        serializes contending writers, the reservation a rejected callback sees
-        already includes every earlier admit's committed pending row — this is
-        how a nearly-exhausted budget cap admits at most one of N racers. A
+        *on_admit* folds a second admission gate into this same transaction: it runs
+        AFTER the pending row is inserted but BEFORE COMMIT, and RAISES to reject. A
         raised rejection rolls the insert back and propagates to the caller.
 
-        Owns its rollback — ``_with_busy_retry`` only rolls back on the
-        "locked" branch, so any other exception must not leave the write
-        transaction open (that would wedge every other writer under WAL).
-
         This is the identity-less form. Dispatch admission goes through
-        :meth:`admit_run_with_identity`, which shares this exact transaction
-        (via ``_admit_run_txn``) and adds the run's immutable admission
-        identity to it.
+        :meth:`admit_run_with_identity`.
         """
         return self._admit_run_txn(
             "try_admit_run",
@@ -6559,16 +5751,8 @@ class SqliteRunStore(
     ) -> bool:
         """The shared ``BEGIN IMMEDIATE`` cap-count-then-insert admission body.
 
-        ``in_txn`` runs after the pending row and after *on_admit*, still
-        inside the transaction; raising from either rolls the insert back. Both
-        admission surfaces (:meth:`try_admit_run` and
-        :meth:`admit_run_with_identity`) share this so the cap semantics can
-        never diverge between the identity-less and identity-bearing forms.
-
-        ``exclude_run`` names the slot the admitting run was started under — a
-        detached review stage's held reservation — so neither that
-        reservation nor the ``review_stage`` row keyed to it counts against
-        the run it started.
+        ``in_txn`` runs after the pending row and after *on_admit*, still inside the
+        transaction; raising from either rolls the insert back.
         """
         exclude = self._exclude_key(exclude_item, exclude_issue)
         dead_pending = self._prepare_admission()
@@ -6608,11 +5792,7 @@ class SqliteRunStore(
     def sweep_dead_pending(self) -> int:
         """Finalize every ``pending`` row whose owner is PROVABLY dead.
 
-        The sweep admission runs on its way in, offered on its own to a caller
-        that decides before admission — a strict placement refuses there, so a
-        crashed run's row would otherwise hold its instance for good, the sweep
-        that frees it never reached. Same proof, so a live or
-        unprovable row survives. Returns how many rows it finalized.
+        Returns how many rows it finalized.
         """
         return len(self._prepare_admission())
 
@@ -6638,42 +5818,11 @@ class SqliteRunStore(
         exclude_run: str | None = None,
     ) -> int:
         """Live fleet concurrency: every ``pending`` run, plus each active epic
-        reservation whose item has no ``pending`` run yet (see
-        :meth:`live_run_count`). Factored out so :meth:`try_admit_run` can reuse
-        it inside its transaction.
+        reservation whose item has no ``pending`` run yet.
 
-        The cap counts RUNS: two pending runs of one item hold two
-        slots — except a detached review, whose ``review_stage`` row and the
-        run its child started under it are one piece of work and hold one
-        (:func:`~kew.run_store_liveness.stage_shadowed`).
-        ``exclude_item`` drops only that item's own reservation — the slot
-        reserved for the run being admitted — never a pending run, so a
-        second run of an item already running cannot admit under it.
-        ``exclude_run`` (admission only) drops the pending row and reservation
-        with that run id: the held slot a run was started under.
-
-        Reservations are matched to runs on ``item_id``, NOT
-        ``issue_num`` — every non-numeric item shares the ``0`` sentinel, so
-        matching on ``issue_num`` would let one Linear item's pending run hide
-        every other Linear reservation. Reservations carry their own
-        ``item_id`` since v25, so their side is read directly (no CAST) and
-        compared against ``runs.item_id``. Pending rows fall
-        back to ``issue_num`` when ``item_id`` is NULL.
-
-        ``liveness`` makes the count owner-liveness-aware: a killed/
-        crashed run finalizes its ``pending`` row only through an in-process
-        ``finally``, so a hard-killed owner (breaker process-group kill, driver
-        restart, crash) orphans the row as ``pending`` forever — and the plain
-        count would let that dead orphan permanently steal a fleet worker slot.
-        When a probe is supplied, an item is dropped from the count only when
-        EVERY ``pending`` run backing it is *provably* dead (probe -> ``False``,
-        never ``None``): a mid-startup or unprobeable run stays counted
-        (concurrent-state invariant — prove dead, never infer from state-shape),
-        so the cap never frees a slot a live run still holds. A reservation with
-        no run row (a claim written before its child's ``pending`` row) is never
-        probeable and always counts. The default (``None``) keeps the pure-SQL
-        fast path the in-transaction cap admissions use — no per-row probing
-        inside a ``BEGIN IMMEDIATE``.
+        When a probe is supplied, an item is dropped from the count only when EVERY
+        ``pending`` run backing it is *provably* dead (probe -> ``False``, never
+        ``None``): a mid-startup or unprobeable run stays counted.
         """
         if liveness is not None:
             return self._count_live_runs_liveness_aware(exclude_item, liveness)
@@ -6681,7 +5830,6 @@ class SqliteRunStore(
             return count_admission_runs(
                 self, exclude_item, dead_pending, exclude_run=exclude_run
             )
-        # A review stage whose child's run is pending is that run's slot.
         row = self._execute(
             "SELECT (SELECT COUNT(*) FROM runs WHERE status = 'pending'"  # nosec B608
             " AND run_id IS NOT ? AND NOT " + stage_shadowed("runs", "runs") + ")"
@@ -6701,12 +5849,9 @@ class SqliteRunStore(
     ) -> tuple[set[str], set[str]]:
         """Split every ``pending`` run's work item into (seen, provably dead).
 
-        An item is dead only when NONE of its pending runs is (possibly) alive —
-        the concurrent-state invariant is prove dead, never infer from state
-        shape, so an undeterminable probe (``None``) or a container whose client
-        is not provably gone keeps the item live. Shared by every fleet-capacity
-        read that has a probe in hand (:meth:`_count_live_runs_liveness_aware`,
-        :meth:`live_reservation_counts_by_epic`) so they cannot drift.
+        An item is dead only when NONE of its pending runs is (possibly) alive: an
+        undeterminable probe (``None``) or a container whose client is not provably gone
+        keeps the item live.
         """
         alive_ids: set[str] = set()
         seen_ids: set[str] = set()
@@ -6728,15 +5873,7 @@ class SqliteRunStore(
     ) -> int:
         """Owner-liveness-aware live count (see :meth:`_count_live_runs`).
 
-        Resolves each ``pending`` row's live_id and marks an item dead only when
-        NONE of its pending runs is (possibly) alive — the dead item is then
-        dropped from BOTH the runs and reservation sides so a hard-killed orphan
-        stops consuming a fleet worker slot. Every pending run of a live item
-        counts on its own, except a review stage whose child's run is
-        pending. A reservation with no run row is unprobeable
-        and always counts.
-
-        Host probes use ``pgid`` for the owner. ``attempt_pgid`` never frees a slot.
+        ``attempt_pgid`` never frees a slot.
         """
         seen_ids, dead_ids = self._dead_pending_item_ids(liveness)
         live_runs = sum(
@@ -6766,24 +5903,10 @@ class SqliteRunStore(
         """Fleet-wide live concurrency: every pending run plus each active epic
         reservation not yet backed by one (it counts runs, not items).
 
-        A run is "live" from the moment its ``pending`` row is written until it
-        finishes; an epic-DAG node is reserved BEFORE its child writes that row
-        (see ``reserve_epic_node``). The two sources overlap — a reserved node
-        that has already written its pending run appears in both — so they are
-        deduped by ``item_id`` — a reservation counts only while its item has
-        no pending run — so a reserved node counts once, never twice.
-
-        This is the cheap store-backed signal the dispatch preflight uses to
-        enforce ``parallel.max_workers`` across every process (fleet-wide),
-        not per-process. ``exclude_item`` (or the legacy int ``exclude_issue``
-        shim) drops the reservation of the item being dispatched so a run never
-        counts its own reserved slot; another pending run of that item still
-        counts.
-
-        ``liveness`` drops a ``pending`` row whose owning process/
-        container is *provably* dead so one crashed/killed run can never
-        permanently shrink the fleet below ``max_workers - live_real``; see
-        :meth:`_count_live_runs`. Omit it for the pure-SQL fast path.
+        ``exclude_item`` (or the legacy int ``exclude_issue`` shim) drops the
+        reservation of the item being dispatched; another pending run of that item still
+        counts. ``liveness`` drops a ``pending`` row whose owning process/container is
+        *provably* dead. Omit it for the pure-SQL fast path.
         """
         return self._count_live_runs(
             self._exclude_key(exclude_item, exclude_issue), liveness
@@ -6811,9 +5934,6 @@ class SqliteRunStore(
                     _dt_to_iso(record.updated_at),
                     _dt_to_iso(record.finished_at),
                     int(record.pause_requested),
-                    # Stored as-is: unlike runs (where item_id is the live-count
-                    # key and GitHub callers pass None), loops carry no such
-                    # constraint and delegate.py sets item_id explicitly.
                     record.item_id,
                     record.model,
                     record.complexity,
@@ -6830,8 +5950,6 @@ class SqliteRunStore(
         return _row_to_loop(row) if row is not None else None
 
     def list_loops(self, status: str | None = None) -> list[LoopRecord]:
-        # Secondary sort on loop_id keeps ordering deterministic when two loops
-        # share a created_at.
         if status is None:
             rows = self._conn.execute(
                 "SELECT * FROM loops ORDER BY created_at, loop_id"
@@ -6900,12 +6018,7 @@ class SqliteRunStore(
     def list_iterations_tail(
         self, loop_id: str, *, limit: int = 200
     ) -> list[IterationRecord]:
-        """The loop's newest ``limit`` iterations, oldest-first in the page.
-
-        ``list_iterations`` reads every iteration a loop ever ran; the strip
-        surfaces want the tail, and a long-lived loop has thousands.
-        Bounded in SQL on ``idx``, which is the loop's own monotonic counter.
-        """
+        """The loop's newest ``limit`` iterations, oldest-first in the page."""
         if limit < 1:
             raise ValueError("iteration tail limit must be >= 1")
         rows = self._conn.execute(
@@ -6915,13 +6028,7 @@ class SqliteRunStore(
         return [_row_to_iteration(row) for row in reversed(rows)]
 
     def last_iteration_at_by_loop(self) -> dict[str, str]:
-        """loop_id -> its newest iteration stamp, for every loop with one.
-
-        ``add_iteration`` is the write a working loop makes between its session
-        start and its terminal — and it does NOT touch ``loops.updated_at`` — so
-        this is the freshest evidence a loop is moving. One grouped
-        query, not one per loop: the loops page reads every row at once.
-        """
+        """loop_id -> its newest iteration stamp, for every loop with one."""
         rows = self._conn.execute(
             "SELECT loop_id, MAX(COALESCE(finished_at, started_at)) AS last_at"
             " FROM iterations GROUP BY loop_id"
@@ -7176,10 +6283,7 @@ class SqliteRunStore(
 
         def _do_set() -> None:
             # Terminal-state guard: only write when the run is not already in a
-            # terminal PR state. A run's PR state only ever advances
-            # (None/ABSENT -> OPEN -> MERGED/CLOSED), so this makes the UPDATE atomic
-            # against a stale concurrent sync that fetched an older OPEN snapshot
-            # and would otherwise downgrade a newer MERGED/CLOSED outcome.
+            # terminal PR state.
             self._execute(
                 "UPDATE runs SET pr_url = ?, pr_state = ?, pr_merged_at = ?,"
                 " review_cycles = ?, diff_additions = ?, diff_deletions = ?,"
@@ -7206,26 +6310,18 @@ class SqliteRunStore(
         """Runs whose PR outcome is not yet terminal (None, ABSENT, or OPEN) and worth a
         GitHub poll.
 
-        Includes every successful run, plus any non-success run on a branch that
-        has *no* successful sibling — an "orphan failure" whose PR may still have
-        merged out-of-band (e.g. a rescued run that failed its own gate).
-        A failure superseded by a later success on the same branch is excluded:
-        that branch's PR is already carried by the successful run.
+        Includes every successful run, plus any non-success run on a branch that has
+        *no* successful sibling. A failure superseded by a later success on the same
+        branch is excluded.
 
-        ``item_ids`` narrows the result to those work items, resolved the way
-        every reader resolves a record's item key: the durable ``item_id`` when
-        it has one, else the issue number. It is a scope, not a second rule —
-        the syncability predicate above is unchanged, and the orphan-failure
-        subquery still sees every sibling on the branch. A caller that wants a
-        handful of items (an epic's nodes on a 1s poll) must not pay to
-        materialize every open PR on the host.
+        ``item_ids`` narrows the result to those work items, resolved the way every
+        reader resolves a record's item key: the durable ``item_id`` when it has one,
+        else the issue number.
         """
         scope = None if item_ids is None else list(dict.fromkeys(item_ids))
         if scope == []:
             return []
         # Only ``?`` placeholders are interpolated; every id is a bound value.
-        # ``NULLIF`` before ``COALESCE`` so a blank item_id falls through to the
-        # issue number exactly as ``rec_item_id`` does for the same record.
         narrow = (
             ""
             if scope is None
@@ -7389,10 +6485,7 @@ class SqliteRunStore(
         ]
 
     def record_tracker_event(self, event: TrackerEvent) -> bool:
-        """Idempotent insert keyed by delivery_id. True iff a row was written.
-
-        A redelivered webhook (same delivery_id) is a no-op and returns False.
-        """
+        """Idempotent insert keyed by delivery_id. True iff a row was written."""
 
         def _do_record() -> bool:
             cursor = self._execute(
@@ -7445,11 +6538,9 @@ class SqliteRunStore(
     ) -> bool:
         """True iff a tracker_events row has received_at >= since.
 
-        Cheap existence probe (LIMIT 1) for the reconcile short-circuit:
-        the driver / `kew epic status` ask "did anything change since the last
-        fetch?" without materializing the rows. ``source`` scopes to one
-        tracker (e.g. "linear"); ``None`` matches any. Passing an epoch-old
-        ``since`` answers the cold-path question "have webhooks ever delivered?"
+        ``source`` scopes to one tracker (e.g. "linear"); ``None`` matches any.
+        Passing an epoch-old ``since`` answers the cold-path question "have webhooks
+        ever delivered?"
         """
         since_iso = _dt_to_iso(since)
         if source is None:
@@ -7466,12 +6557,7 @@ class SqliteRunStore(
         return row is not None
 
     def get_epic_graph_cache(self, epic_ref: str) -> tuple[datetime, str] | None:
-        """The cached (fetched_at, graph_json) for ``epic_ref``, or None.
-
-        Read side of the reconcile short-circuit. ``fetched_at`` is the
-        instant the cached graph was fetched from the provider; ``graph_json``
-        is the adapter-serialized graph replayed when the fetch is skipped.
-        """
+        """The cached (fetched_at, graph_json) for ``epic_ref``, or None."""
         row = self._conn.execute(
             "SELECT fetched_at, graph_json FROM epic_graph_cache WHERE epic_ref = ?",
             (epic_ref,),
@@ -7499,11 +6585,7 @@ class SqliteRunStore(
         self._with_busy_retry("put_epic_graph_cache", _do_put)
 
     def warm_prefixes(self, provider: str, now: datetime) -> set[str]:
-        """Distinct prefix_keys with cache hits within the provider's TTL.
-
-        Returns prefix_key values from runs where provider matches,
-        started_at > now - ttl, and cache_read_tokens > 0. Pure read.
-        """
+        """Distinct prefix_keys with cache hits within the provider's TTL."""
         from kew.pricing import get_provider_cache_params
 
         params = get_provider_cache_params(provider)
@@ -7597,28 +6679,18 @@ class SqliteRunStore(
     ) -> list[AuditEvent]:
         """Newest-first audit events; limit=None returns everything.
 
-        ``event_prefix``/``event_prefixes`` filter by index-served ranges
-        rather than LIKE patterns (see :func:`_event_prefix_bounds`); several
+        ``event_prefix``/``event_prefixes`` filter by index-served ranges; several
         prefixes OR together.
 
-        ``issue_nums`` narrows to those issues — a scope, not a second rule, so
-        a caller that wants a handful of items (an epic's nodes on a 1s poll)
-        need not parse every matching event on the host. An empty
-        sequence means no issues are in scope and reads nothing. ``item_ids``
-        is the same scope keyed by durable item id, for the trackers whose ids
-        are not numbers and for a caller that holds ids rather than issue
-        numbers (:func:`_audit_item_scope`).
+        ``issue_nums`` narrows to those issues. An empty sequence means no issues are in
+        scope and reads nothing. ``item_ids`` is the same scope keyed by durable item
+        id.
 
-        ``since`` is inclusive and ``until`` exclusive, so paging with
-        ``after_id`` inside a window returns every event in it exactly once.
-        ``item_or_issue`` and ``epic_ref`` are the operator-facing ``item=``
-        and ``epic=`` filters (:func:`_audit_item_filters`,
-        :func:`_audit_epic_filters`).
+        ``since`` is inclusive and ``until`` exclusive. ``item_or_issue`` and
+        ``epic_ref`` are the operator-facing ``item=`` and ``epic=`` filters.
 
-        ``after_seq`` is the FORWARD cursor: a strict
-        lower-exclusive id bound read oldest-first, which is the only ordering
-        a forward page can be taken in. ``after_id`` pages the other way, so
-        the two are alternatives — a caller that sets both gets the
+        ``after_seq`` is the FORWARD cursor: a strict lower-exclusive id bound read
+        oldest-first. ``after_id`` pages the other way; a caller that sets both gets the
         intersection of the two bounds, read ascending.
         """
         filters = dict(
@@ -7682,13 +6754,6 @@ class SqliteRunStore(
         The window is ``[since, until)`` and bucket *i* covers
         ``[since + i*bucket_s, since + (i+1)*bucket_s)``, so the counts of a
         full read of the window sum to the counts here.
-
-        ``julianday`` returns a float, and ``(j2 - j1) * 86400`` lands up to a
-        few hundred nanoseconds either side of a whole second — enough that a
-        bare CAST puts an event sitting exactly ON a bucket boundary in the
-        bucket below (and leaves that bucket empty). Rounding the offset to
-        milliseconds first makes the boundary exact, at the cost of attributing
-        a sub-millisecond straddle to the later bucket.
         """
         if issue_nums is not None and not list(issue_nums):
             return []
@@ -7757,7 +6822,7 @@ class SqliteRunStore(
 
     def set_meta(self, key: str, value: str) -> None:
         """Upsert a single meta value (generic KV; e.g. the delegation watch
-        cursor). Mirrors :meth:`set_fleet_stopped`'s ON CONFLICT upsert."""
+        cursor)."""
 
         def _do_set() -> None:
             self._execute(
@@ -7905,16 +6970,8 @@ class SqliteRunStore(
     def count_container_runtimes(self, since: datetime) -> dict[str, int]:
         """Runs per ``container_runtime`` since *since*, counted SQL-side.
 
-        What the fleet has ACTUALLY run inside, as against what the config says
-        it should: the health page draws the two side by side, because a lane
-        configured for docker whose last week of runs recorded nothing is the
-        shape of a posture claim nobody has tested.
-
-        A run with no recorded runtime is counted under the empty string rather
-        than dropped — a host run and a run whose posture event could not be
-        read both land there, and silently omitting them would let a window of
-        entirely uncontained runs read as a window with no runs at all. Rows are
-        read, never repaired.
+        A run with no recorded runtime is counted under the empty string rather than
+        dropped. Rows are read, never repaired.
         """
         rows = self._conn.execute(
             "SELECT COALESCE(container_runtime, '') AS runtime, COUNT(*) AS n"
@@ -7927,11 +6984,9 @@ class SqliteRunStore(
     def count_successful_runs_by_runner(self, since: datetime) -> dict[str, int]:
         """Successful runs per ``runner_name`` since *since*, counted SQL-side.
 
-        The proof the health page needs before it calls a credential missing
-        from ``kew serve``'s own environment a note rather than an outage:
-        a runner that finished a run successfully this window was
-        launched by a process that held its credential. A run with no recorded
-        runner proves nothing about any runner, so it is not counted.
+        A runner that finished a run successfully this window was launched by a process
+        that held its credential. A run with no recorded runner proves nothing about any
+        runner, so it is not counted.
         """
         rows = self._conn.execute(
             "SELECT runner_name AS runner, COUNT(*) AS n FROM runs"
@@ -8030,10 +7085,7 @@ class SqliteRunStore(
     def find_run_by_branch(self, branch: str) -> RunRecord | None:
         """The latest PR-opening run for an EXACT branch match, or None.
 
-        Serves the Linear PR→item resolution path: with no
-        ``Closes #N`` marker to parse, the branch is the join key back to the
-        run that opened the PR. Index-backed by ``idx_runs_branch``. Runs whose
-        subject was that PR (``PR_SUBJECT_RUN_KINDS``: reviews and their
+        Runs whose subject was that PR (``PR_SUBJECT_RUN_KINDS``: reviews and their
         remediations name the branch they worked on) are looked past, since
         their ``issue_num`` is the PR, not the item.
         """
@@ -8051,14 +7103,7 @@ class SqliteRunStore(
     ) -> dict[int, float]:
         """Aggregate estimated_cost_usd per issue_num, single indexed query.
 
-        One query instead of one store.list_by_issue per DAG node. Readiness
-        probes are excluded: they are real spend (see
-        :func:`kew.report.compute_stats`) but they are not this item's
-        economics, so folding them in would charge a node for a
-        fleet-wide capability check. finished_at is stored as ISO-8601 UTC text
-        (_dt_to_iso); string comparison against *since*/*until* is
-        intentional and sufficient (same rationale as _run_in_window in
-        kew/service/epics.py). Issues with no matching runs are simply
+        Readiness probes are excluded. Issues with no matching runs are simply
         absent from the returned dict.
         """
         if not issue_nums:
@@ -8107,11 +7152,8 @@ class SqliteRunStore(
     def list_by_items(self, item_ids: list[str]) -> dict[str, list[RunRecord]]:
         """``list_by_item`` for a whole set of items, in ONE query.
 
-        The epic timeline needs every run of every node of an epic; per-node
-        reads turn one page into one query per node. Returns oldest-first
-        lists keyed by ``item_id``; an item with no runs is absent from the
-        dict rather than present with an empty list, matching
-        :meth:`sum_costs_by_item`.
+        Returns oldest-first lists keyed by ``item_id``; an item with no runs is absent
+        from the dict rather than present with an empty list.
         """
         if not item_ids:
             return {}
@@ -8141,16 +7183,9 @@ class SqliteRunStore(
     ) -> list[RunRecord]:
         """One bounded page of runs, newest first, filtered in SQL.
 
-        The console polls this every few seconds, so its cost must not grow
-        with history (``list_all`` reads every row). The window, the status
-        filter and the kind filter are all SQL predicates and the page is ONE
-        query.
-
         ``before`` is the stored ``started_at`` text of the last row of the
         previous page, so cursor comparisons match SQLite's own ordering;
-        rows are read strictly below it. ``ORDER BY started_at DESC`` walks
-        ``idx_runs_started`` (or ``idx_runs_status_started`` when a status is
-        named) backwards and stops at ``limit``.
+        rows are read strictly below it.
         """
         if limit < 1 or limit > MAX_RUN_PAGE:
             raise ValueError(f"run page limit must be between 1 and {MAX_RUN_PAGE}")
@@ -8165,11 +7200,7 @@ class SqliteRunStore(
         return [_row_to_record(row) for row in rows]
 
     def list_recent_completions(self, *, limit: int = 5) -> list[RunRecord]:
-        """The newest finished runs, newest first — one bounded query.
-
-        The dashboard strip keeps five; ``idx_runs_finished`` makes this a
-        backwards walk that stops at ``limit``.
-        """
+        """The newest finished runs, newest first — one bounded query."""
         if limit < 1 or limit > MAX_RUN_PAGE:
             raise ValueError(f"completion limit must be between 1 and {MAX_RUN_PAGE}")
         rows = self._conn.execute(
@@ -8180,18 +7211,7 @@ class SqliteRunStore(
         return [_row_to_record(row) for row in rows]
 
     def list_since(self, since: datetime) -> list[RunRecord]:
-        """Return all records with started_at >= since.
-
-        Binds the *naive* (19-char) prefix of the UTC-normalized cutoff as a
-        single lower bound so the range is a seek on ``idx_runs_started``
-        rather than a full scan. ``_dt_to_iso`` always writes UTC, so a
-        tz-suffixed row (``...+00:00``, 25 chars) sorts strictly after its own
-        naive prefix and a legacy naive row (19 chars) compares directly;
-        ``started_at >= since_naive`` is therefore a superset of the exact
-        window that never drops a matching row. The post-filter trims the few
-        lexical over-matches to the precise datetime cutoff — the earlier
-        ``OR (length(started_at) = 19 ...)`` form defeated the index seek.
-        """
+        """Return all records with started_at >= since."""
         since_iso = _dt_to_iso(since)
         assert since_iso is not None
         # legacy rows may lack a tz suffix; the naive prefix is the broader
@@ -8213,22 +7233,9 @@ class SqliteRunStore(
     def set_run_site(self, run_id: str, host: str, instance: str | None = None) -> bool:
         """Record WHERE this run is placed: its host, and the instance on it.
 
-        A separate write rather than a field the upsert carries, for the reason
-        :meth:`set_container_identity` is one: the placement is settled by the
-        launch, and every later ``save()`` of the run rebuilds a record that
-        knows nothing about it. ``_UPSERT_SQL`` therefore PRESERVES both columns
-        on conflict, and this is the only way they change after admission.
+        *instance* is stored as NULL when empty.
 
-        *instance* is stored as NULL when empty: ``local`` is one machine and
-        has no instance to name, and an empty string would read as a machine
-        named nothing.
-
-        Returns whether a row was actually updated. An ``UPDATE`` whose
-        ``WHERE`` matches nothing is not an error to SQLite, and the caller
-        cannot see the difference from the ledger afterwards: an unwritten
-        placement reads as ``local``, which reads as *that instance is free*.
-        So the rowcount is reported rather than dropped, and
-        :func:`kew.fleet_placement.record_placement` refuses on it.
+        Returns whether a row was actually updated.
         """
 
         def _do_set() -> bool:
@@ -8275,10 +7282,7 @@ class SqliteRunStore(
         ]
 
     def list_stale_pending(self, max_age_hours: float = 24.0) -> list[RunRecord]:
-        """The rows ``cleanup_stale_pending`` would mark failed now, unchanged.
-
-        ``kew cleanup --dry-run`` previews the sweep with this.
-        """
+        """The rows ``cleanup_stale_pending`` would mark failed now, unchanged."""
         return self._stale_pending_candidates(
             datetime.now(UTC) - timedelta(hours=max_age_hours)
         )
@@ -8286,22 +7290,12 @@ class SqliteRunStore(
     def cleanup_stale_pending(self, max_age_hours: float = 24.0) -> int:
         """Mark stale pending records as failed.
 
-        Age selects candidates. Only proven host deaths release ownership.
-        Unknown owners and unresolved attempts remain pending, including while
-        the fleet is latched. Existing stop intent survives finalization.
+        Age selects candidates. Only proven host deaths release ownership. Unknown
+        owners and unresolved attempts remain pending, including while the fleet is
+        latched. Existing stop intent survives finalization.
 
-        Returns the number of records cleaned up.
-
-        The SELECT and the UPDATE run inside ONE ``BEGIN IMMEDIATE`` critical
-        section: the age-gated sweep is the backstop that reclaims a crashed
-        run's orphaned worker slot, and a bare autocommit SELECT+UPDATE can race
-        a peer that finalizes a row between the two statements, so the
-        blind ``run_id`` UPDATE would clobber a fresh terminal outcome (and the
-        rowcount would misreport). Serializing the read-modify-write means a
-        momentarily-busy DB is *retried* by ``_with_busy_retry`` (never a silent
-        0), and the ``AND status = 'pending'`` guard makes the UPDATE idempotent
-        against a peer that reclaimed the same row first — it flips only rows
-        still pending at commit, so two concurrent sweeps never double-count.
+        Returns the number of records cleaned up. The SELECT and the UPDATE run inside
+        ONE ``BEGIN IMMEDIATE`` critical section.
         """
         self.retry_stop_label_resets()
         cleaned_ids: list[str] = []
@@ -8370,9 +7364,6 @@ class SqliteRunStore(
         by_model = _aggregate_by(rows, key_column="model")
         failure_categories = _count_failure_categories(rows)
 
-        # Flag insufficient data when fewer than 5 completed runs exist.
-        # Downstream consumers (e.g. the TUI Analytics panel) should show a
-        # notice rather than presenting potentially misleading statistics.
         _MIN_RUNS_FOR_ANALYTICS = 5
         insufficient_data = total < _MIN_RUNS_FOR_ANALYTICS
 
@@ -8545,8 +7536,7 @@ class SqliteRunStore(
     ) -> ContinuationRecord:
         """Insert an awaiting continuation record, preserving existing state.
 
-        Detection can run on every driver tick, so this is deliberately an
-        idempotent insert.  Once a continuation is owned or terminal, a later
+        Once a continuation is owned or terminal, a later
         observation must not erase that state or its generation. A successful
         original run is inserted terminal: publication finalization may have
         raced ahead of this late insert, and a finished run must never gain a
@@ -8758,13 +7748,8 @@ class SqliteRunStore(
     def continuation_run_id_in_use(self, run_id: str) -> bool:
         """Whether *run_id* already names anything a run id can name.
 
-        A continuation run id must be new everywhere before it is claimed: a
-        run row (an existing run would gain a second ancestry), an epic
-        reservation (a run about to exist), a mutable continuation owner (two
-        owners of one id), and claim evidence (a second claim event makes the
-        ancestry ambiguous). Tables that hold a run id only after its run row
-        exists (publication jobs, receipts, artifacts) are covered by the run
-        row.
+        A continuation run id must be new everywhere before it is claimed: a run row, an
+        epic reservation, a mutable continuation owner, and claim evidence.
         """
         for sql in (
             "SELECT 1 FROM runs WHERE run_id = ? LIMIT 1",
@@ -8780,16 +7765,12 @@ class SqliteRunStore(
     def continuation_origins(self, run_id: str, *, limit: int = 2) -> list[str]:
         """Return the retained direct parent for one continuation generation.
 
-        Claim payloads are inside the audit hash-chain preimage. The mutable
-        continuation row only detects missing evidence. It never reconstructs
-        a prior generation after requeue clears its owner.
-
-        A released generation without claim evidence is transparent. A claim
-        is also transparent when its run never launched. This means no run
-        row, or an initial pending row without a finish, process, container,
-        session, elapsed duration, token usage, or cost. Retained route profiles,
-        dispatch_started, and publication_intent always count as launch evidence.
-        A released run with launch evidence remains a publication ancestor.
+        A released generation without claim evidence is transparent. A claim is also
+        transparent when its run never launched. This means no run row, or an initial
+        pending row without a finish, process, container, session, elapsed duration,
+        token usage, or cost. Retained route profiles, dispatch_started, and
+        publication_intent always count as launch evidence. A released run with launch
+        evidence remains a publication ancestor.
         """
         if limit < 1 or limit > 32:
             raise ValueError("continuation origin limit must be between 1 and 32")
@@ -8898,10 +7879,6 @@ class SqliteRunStore(
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Exclude cancelled pre-launch claims without erasing their audit events.
 
-        The claim_undone event and generation rollback share one transaction.
-        A later claim can reuse that generation. The cancelled attempt cannot
-        supply its claim evidence or become a checkout owner.
-        Matching retained claims are excluded only after a pre-launch rollback.
         Run rows, execution evidence, or retained ownership prevent exclusion.
         """
         claims = [
@@ -9174,8 +8151,8 @@ class SqliteRunStore(
     ) -> Iterator[sqlite3.Row]:
         """Page immutable evidence before filtering or enforcing generation bounds.
 
-        Keyset pagination preserves every audit row. A failed page read raises;
-        no page count truncates cancellation history or hides later owners.
+        A failed page read raises; no page count truncates cancellation history or hides
+        later owners.
         """
         after_id = 0
         while True:
@@ -9217,20 +8194,9 @@ class SqliteRunStore(
     ) -> dict[str, int]:
         """Live epic-node reservations grouped by ``epic_ref``, fleet-wide.
 
-        Powers the fleet-wide ``[parallel] max_workers`` cap's per-epic fairness
-        split: every reservation row is one live slot held by its epic (a
-        node stays reserved from dispatch until its run terminates — see
-        :meth:`live_run_count`), so counting rows per ``epic_ref`` across the
-        WHOLE table gives each concurrently-driven epic's current footprint off
-        the same rows the aggregate cap counts — no separate counter to drift.
-
-        ``liveness`` makes the footprint owner-liveness-aware, exactly as
-        it does for :meth:`live_run_count`: a hard-killed run strands its
-        ``pending`` row AND the reservation backing it, and only the epic's own
-        driver reconciles that away — so an epic abandoned mid-drive leaks a
-        reservation nobody reaps. Unprobed (the default) every row counts; given
-        a probe, a row whose work item is PROVABLY dead is dropped. A
-        reservation with no run row stays unprobeable and always counts.
+        ``liveness`` makes the footprint owner-liveness-aware. Unprobed (the default)
+        every row counts; given a probe, a row whose work item is PROVABLY dead is
+        dropped. A reservation with no run row stays unprobeable and always counts.
         """
         if liveness is None:
             rows = self._execute(
@@ -9257,41 +8223,18 @@ class SqliteRunStore(
     ) -> set[str]:
         """Epic refs currently CONTENDING for fleet worker slots.
 
-        An epic contends when it is on the driver-state roster (``kew epic
-        plan`` seeds a row via :meth:`register_epic`), its last tick did NOT
+        An epic contends when it is on the driver-state roster, its last tick did NOT
         reach a terminal verdict — i.e. it is fresh (never ticked,
-        ``last_signal IS NULL``) or still ``progressing`` — and it is still
-        being driven. ``complete``, ``stalled`` and ``awaiting_merges`` (see
-        :class:`~kew.graph.driver.result.TerminalSignal`) are excluded: those
-        epics hold no dispatchable frontier, so counting them would shrink every
-        other epic's fair share and idle fleet slots.
+        ``last_signal IS NULL``) or still ``progressing`` — and it is still being
+        driven.
 
-        This is the cold-start half of the fairness denominator: a sibling that
-        is registered and ready but has not dispatched yet holds no reservation,
-        so :meth:`live_reservation_counts_by_epic` cannot see it. Without this a
-        single independent tick would find itself the only "active" epic, take
-        the whole cap, and permanently starve the sibling whose nodes never get
-        a slot to reserve. Counting registered non-terminal epics makes that
-        sibling divide the cap regardless of which epic ticks first.
+        A row whose last tick is older than ``stale_after`` stops contending UNLESS the
+        epic still holds a live reservation. A registered-but-never-ticked row has no
+        tick to age and keeps contending.
 
-        Contention AGES OUT. A ``progressing`` row is only evidence of
-        contention while some driver is still ticking it: an epic finished by
-        hand or abandoned keeps that row forever and would divide the cap for
-        good. A row whose last tick is older than ``stale_after`` therefore stops
-        contending UNLESS the epic still holds a live reservation — a real
-        fleet slot outranks any clock. A registered-but-never-ticked row has no
-        tick to age and keeps contending: that is the cold-start case above,
-        and it clears itself on the epic's first tick.
-
-        The reservation exemption PROBES the slot rather than trusting the row.
-        Reservations are reconciled by their own epic's driver, so the very
-        epic the age-out targets — abandoned mid-drive, its dispatch
-        hard-killed — is the one whose leaked reservation nobody reaps; read
-        blind, that leak would exempt it forever and re-create the failure
-        this age-out retires. ``liveness`` is threaded to
-        :meth:`live_reservation_counts_by_epic` so only a slot that is not
-        provably dead exempts its epic. Unprobed (the default) every
-        reservation still exempts: prove dead, never infer.
+        ``liveness`` is threaded to :meth:`live_reservation_counts_by_epic` so only a
+        slot that is not provably dead exempts its epic. Unprobed (the default) every
+        reservation still exempts.
         """
         rows = self._execute(
             "SELECT epic_ref, last_tick_ts FROM epic_driver_state"
@@ -9322,8 +8265,7 @@ class SqliteRunStore(
         def _do_hold() -> None:
             # held_at means "when the hold STARTED" — preserve it across
             # repeat calls for the same still-held node (only reason may
-            # change). A genuinely new hold gets a fresh held_at via the
-            # INSERT, since clear_epic_hold deletes the row first.
+            # change).
             try:
                 self._execute(
                     "INSERT INTO epic_holds"
@@ -9356,19 +8298,11 @@ class SqliteRunStore(
         keep: Callable[[str], bool],
         meta: tuple[str, str] | None = None,
     ) -> bool:
-        """Atomically hold ``item_id`` with *reason* unless its current hold is
-        one *keep* says to leave alone; True when the row now says *reason*.
+        """Atomically hold ``item_id`` with *reason* unless its current hold is one
+        *keep* says to leave alone; True when the row now says *reason*.
 
-        The conditional upsert a writer that owns ONE reason needs: read the
-        standing hold and write over it inside one ``BEGIN IMMEDIATE``
-        transaction, so another writer's hold upserted between a separate
-        lookup and the write is never replaced. ``held_at`` is kept
-        across a repeat hold, exactly as :meth:`hold_epic_node_item` keeps it.
-        Owns its rollback, as :meth:`remove_epic_hold` does.
-
-        *meta* is one ``(key, value)`` upserted in the same transaction, for a
-        writer whose record of why it held must stand or fall with the hold:
-        written only when the hold is.
+        ``held_at`` is kept across a repeat hold. *meta* is one ``(key, value)``
+        upserted in the same transaction: written only when the hold is.
         """
         issue_num = _epic_db_issue_num(item_id)
 
@@ -9480,8 +8414,7 @@ class SqliteRunStore(
         transaction (see ``remove_epic_hold``'s ``receipt_key``).
 
         A no-op unless the caller named a key and the released reason starts
-        with one of its prefixes — ``startswith(())`` is False, so the default
-        empty vocabulary leaves every other release a plain delete.
+        with one of its prefixes.
         """
         if key is None or not reason.startswith(tuple(prefixes)):
             return
@@ -9504,49 +8437,25 @@ class SqliteRunStore(
     ) -> EpicHold | None:
         """Atomically remove and return the hold for ``epic_ref``/``item_id``.
 
-        The operator-unhold primitive (#SFD-136): a single ``BEGIN IMMEDIATE``
-        transaction reads the row then deletes it, so a concurrent re-hold
-        cannot slip a fresh row in between a separate lookup and clear — which
-        would delete the newly written hold while reporting the old one's
-        reason/held-since. Returns the removed :class:`EpicHold`, or ``None``
-        when no row matched that epic/item (the operator's exit-2 signal).
+        Returns the removed :class:`EpicHold`, or ``None`` when no row matched that
+        epic/item (the operator's exit-2 signal).
 
-        ``fresh_review_cycle_reasons`` names the reasons whose release must also
-        restart the node's review cycle — the ``epic_retries`` marker the round
-        counters read as the cycle lower bound. It rides inside the same
-        transaction because the driver's next review pass is the thing being
-        raced: a release that left the count standing would be re-HELD before a
-        second call could reset it. Caller-supplied (the vocabulary
-        lives in :mod:`kew.epic_holds`) and empty by default, so the driver's
-        own ``ci_pending`` release stays a plain delete. A name matches the
+        ``fresh_review_cycle_reasons`` names the reasons whose release must also restart
+        the node's review cycle — the ``epic_retries`` marker the round counters read as
+        the cycle lower bound. It rides inside the same transaction. A name matches the
         reason itself or the reason carrying ``: <detail>`` after it.
 
-        ``receipt_key``/``receipt_reason_prefixes`` are the same shape for a
-        DERIVED hold — one a later pass would simply compute again (the merge
-        queue's ``merge_gate_touched``). Deleting the row releases
-        nothing there, so the released reason is written to that ``meta`` key
-        for the deriving pass to read back, and for the same reason it rides in
-        this transaction: between a bare delete and a separate write, the
-        driver's next pass re-derives and re-writes the hold. Vocabulary is
-        caller-supplied and empty by default.
+        ``receipt_key``/``receipt_reason_prefixes`` are the same shape for a DERIVED
+        hold — one a later pass would simply compute again. The released reason is
+        written to that ``meta`` key for the deriving pass to read back, and it rides in
+        this transaction.
 
-        ``only_reason_prefixes`` narrows the delete to holds the caller owns: a
-        row whose reason carries none of them is left alone and ``None`` is
-        returned. It is read INSIDE the transaction because that is the whole
-        point — the driver clearing its own superseded dispatch refusal
-        must not delete the honored hold another writer upserted over it
-        between a separate lookup and the clear. Empty by default: the operator
-        unhold releases whatever reason it finds.
+        ``only_reason_prefixes`` narrows the delete to holds the caller owns: a row
+        whose reason carries none of them is left alone and ``None`` is returned.
 
-        ``keep`` is the same narrowing as a predicate, read in the same
-        transaction: a row it returns True for is left alone and ``None`` is
-        returned. The drive's reservation sweep uses it to retire only a hold
-        that predates its own check while no newer generation holds the item.
-        It may read the store; it must not write.
-
-        Owns its rollback: ``_with_busy_retry`` only rolls back in its "locked"
-        branch, so any other exception here must not leave the write
-        transaction open (that would wedge every other writer under WAL).
+        ``keep`` is the same narrowing as a predicate, read in the same transaction: a
+        row it returns True for is left alone and ``None`` is returned. It may read the
+        store; it must not write.
         """
 
         def _do_remove() -> EpicHold | None:
@@ -9600,11 +8509,7 @@ class SqliteRunStore(
         return [_row_to_epic_hold(row) for row in rows]
 
     def list_all_epic_holds(self) -> list[EpicHold]:
-        """Every epic-DAG node hold, across all epics.
-
-        The cross-epic generalization of ``list_epic_holds``; ordered by
-        ``epic_ref`` then ``item_id`` for stable display.
-        """
+        """Every epic-DAG node hold, across all epics."""
         rows = self._execute(
             "SELECT issue_num, epic_ref, reason, held_at, item_id FROM epic_holds"
             " ORDER BY epic_ref, item_id"
@@ -9614,12 +8519,9 @@ class SqliteRunStore(
     def sync_orphan_prs(self, detected: Sequence[tuple[int, str, str, str]]) -> None:
         """Reconcile the orphan_prs table to the currently ``detected`` set.
 
-        Each entry is ``(pr_number, url, branch, reason)``. Upserts every
-        detected orphan — preserving ``detected_at`` and ``acked_at`` on rows
-        that persist (only url/branch/reason may change) — and deletes any
-        stored row not in ``detected`` (its PR closed or its branch gained a
-        successful run). Detection lives in ``kew.outcomes``; this method only
-        persists its result.
+        Each entry is ``(pr_number, url, branch, reason)``. Upserts every detected
+        orphan — preserving ``detected_at`` and ``acked_at`` on rows that persist — and
+        deletes any stored row not in ``detected``.
         """
 
         def _do_sync() -> None:
@@ -9664,11 +8566,9 @@ class SqliteRunStore(
     def ack_orphan_pr(self, pr_number: int) -> bool:
         """Set ``acked_at`` on an orphan PR row (the ack verb). Idempotent.
 
-        Never touches the PR itself — acknowledging is a ledger-only act; the
-        human decides whether to close. Returns True if a tracked orphan row
-        exists for ``pr_number`` (whether newly acked or already acked), False
-        if no such row is persisted. The first ``acked_at`` is preserved across
-        repeat calls (the UPDATE only fires while ``acked_at IS NULL``).
+        Never touches the PR itself. Returns True if a tracked orphan row exists for
+        ``pr_number`` (whether newly acked or already acked), False if no such row is
+        persisted. The first ``acked_at`` is preserved across repeat calls.
         """
 
         def _do_ack() -> bool:
@@ -9680,8 +8580,6 @@ class SqliteRunStore(
             self._conn.commit()
             if cursor.rowcount and cursor.rowcount > 0:
                 return True
-            # No row updated: either already acked, or no such orphan. Probe to
-            # tell the idempotent re-ack (row exists) from an unknown PR.
             row = self._execute(
                 "SELECT 1 FROM orphan_prs WHERE pr_number = ?", (pr_number,)
             ).fetchone()
@@ -9752,10 +8650,7 @@ class SqliteRunStore(
     ) -> None:
         """Write the retry marker within the caller's transaction.
 
-        Runs the marker is already bound to stay superseded: a reaped
-        run whose clock reads ahead of this retry would otherwise become the
-        node's newest failure again. The retry's own time is the cutoff
-        again, so a bound marker's own cutoff is cleared.
+        Runs the marker is already bound to stay superseded.
         """
         self._execute(
             "INSERT INTO epic_retries"
@@ -9779,14 +8674,8 @@ class SqliteRunStore(
     ) -> None:
         """Bind the node's retry marker to one reaped run.
 
-        The marker supersedes *run_id* by identity, whatever the clocks say,
-        together with every run it already bound and every implementation run
-        an earlier operator retry superseded by time (:meth:`_carried_runs`).
-        Its own failure cutoff becomes :data:`NO_EARLIER_RETRY`, so no clock
-        comparison supersedes anything else: a replacement run, however its
-        clock reads, is never superseded by this marker. ``retried_at`` is
-        left as an earlier operator retry wrote it (the review cycle's real
-        start), or :data:`NO_EARLIER_RETRY` with none.
+        Its own failure cutoff becomes :data:`NO_EARLIER_RETRY`: a replacement run,
+        however its clock reads, is never superseded by this marker.
         """
         superseded = sorted(self._carried_runs(item_id, run_id) | {run_id})
         self._execute(
@@ -9811,12 +8700,8 @@ class SqliteRunStore(
     def _carried_runs(self, item_id: str, run_id: str) -> frozenset[str]:
         """The runs a run-bound marker keeps from the marker before it.
 
-        The runs that marker bound, plus the implementation runs other than
-        *run_id* started before its cutoff — those an operator retry
-        superseded by time. Carrying them by identity rather than as a cutoff
-        means a replacement whose clock was set back past them is never
-        superseded with them. Review, CI-fix and triage runs never derive node
-        status, so they are never carried either.
+        The runs that marker bound, plus the implementation runs other than *run_id*
+        started before its cutoff — those an operator retry superseded by time.
         """
         row = self._execute(
             "SELECT retried_at, superseded_run_ids, superseded_before"
@@ -9882,22 +8767,15 @@ class SqliteRunStore(
     ) -> tuple[int, bool]:
         """Dedup-append one journal row. NOT best-effort: raises on failure.
 
-        Returns (id, inserted) tuple: id is the row id (new or existing), and
-        inserted is True iff a row was written. Dedup compares ONLY against
-        the epic's LATEST row — a snapshot hash
-        that recurs after intervening state changes appends a new row, so the
-        journal preserves the full state sequence.
+        Returns (id, inserted) tuple: id is the row id (new or existing), and inserted
+        is True iff a row was written. Dedup compares ONLY against the epic's LATEST
+        row.
 
-        *rehash* is the caller's current hash function. When given, the latest
-        row also matches if its stored snapshot re-hashes to *snapshot_hash*:
-        a row hashed by an older build (one that hashed ``merge_state_at``)
-        would otherwise never match, and the first upgraded tick would
-        append a false change.
+        *rehash* is the caller's current hash function. When given, the latest row also
+        matches if its stored snapshot re-hashes to *snapshot_hash*.
 
-        A journal row is never rewritten. Each node's merge-state read time is
-        written to ``epic_merge_state_reads`` in the same transaction, matched
-        or not, so a quiet tick appends no row yet the freshness readers
-        (:meth:`latest_node_pr_facts`) still see when the state was last read.
+        Each node's merge-state read time is written to ``epic_merge_state_reads`` in
+        the same transaction, matched or not.
         """
         snapshot_json = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
         reads = _merge_state_reads(epic_ref, snapshot)
@@ -9965,18 +8843,8 @@ class SqliteRunStore(
     def begin_epic_tick_log(self, epic_ref: str, ts_started: str) -> int:
         """Open one tick-attempt row and return its id.
 
-        The row is written BEFORE the tick does anything, so a tick that never
-        finishes — killed driver, raised exception before the handler, host
-        reboot — still leaves evidence it was attempted. An open row (no
-        ``ts_finished``) is exactly what the strip draws as live, so there is no
-        separate "running" flag to go stale. A row whose driver never comes
-        back is closed as ``abandoned`` by a later tick of the same epic
-        (:meth:`abandon_open_epic_tick_logs`); nothing here waits on that,
-        because the reader bounds how long an open row may read as live.
-
-        Prunes the epic's oldest rows past :data:`EPIC_TICK_LOG_CAP` in the same
-        transaction. Pruning here rather than on finish means the cap holds even
-        for an epic whose driver keeps dying before it can close a row.
+        The row is written BEFORE the tick does anything. Prunes the epic's oldest rows
+        past :data:`EPIC_TICK_LOG_CAP` in the same transaction.
         """
 
         def _do() -> int:
@@ -9990,10 +8858,6 @@ class SqliteRunStore(
                         (epic_ref, ts_started),
                     )
                     row_id = int(cur.lastrowid or 0)
-                    # The oldest row we keep is the CAP'th from the newest;
-                    # everything strictly older goes. With fewer than CAP rows
-                    # the subquery is NULL, `id < NULL` is NULL, and nothing
-                    # is deleted — no special case needed.
                     cur.execute(
                         "DELETE FROM epic_tick_log WHERE epic_ref = ? AND id < ("
                         " SELECT id FROM epic_tick_log WHERE epic_ref = ?"
@@ -10026,19 +8890,11 @@ class SqliteRunStore(
     ) -> None:
         """Close the attempt opened by :meth:`begin_epic_tick_log`.
 
-        Writes the counts and the outcome in one UPDATE. A close with no
-        ``signal`` keeps the :data:`EPIC_TICK_LOG_REACHED_TICK` mark the row
-        may carry, so a tick that raised after it began still reads
-        as one that began. The exception path
-        calls this too, with ``outcome="failed"`` (or ``"empty_graph"``) and the
-        exception's class name — never its message, which can carry a repo path
-        or a token-bearing URL into a row every reader of the console can see.
-
-        *journaled* says whether this attempt inserted the journal row it
-        carries — the change strip draws only those. It defaults to
-        False: a quiet tick carries the id of the row it matched, and only the
-        caller knows whether its own append inserted that row, so an attempt
-        is never drawn as the change unless its caller says so.
+        A close with no ``signal`` keeps the :data:`EPIC_TICK_LOG_REACHED_TICK` mark the
+        row may carry. The exception path calls this too, with ``outcome="failed"`` (or
+        ``"empty_graph"``) and the exception's class name — never its message.
+        *journaled* says whether this attempt inserted the journal row it carries. It
+        defaults to False.
         """
         if outcome not in EPIC_TICK_OUTCOMES:
             raise ValueError(f"unknown epic tick outcome: {outcome!r}")
@@ -10078,9 +8934,7 @@ class SqliteRunStore(
     def mark_epic_tick_log_reached(self, row_id: int) -> None:
         """Mark an OPEN attempt as having reached its tick.
 
-        Called once ``begin_epic_tick`` has committed: the attempt is past the
-        lock, the preflight and the empty-graph guard, so it is a heartbeat and
-        no longer only a claim to be running. Stored in ``signal``
+        Called once ``begin_epic_tick`` has committed. Stored in ``signal``
         (:data:`EPIC_TICK_LOG_REACHED_TICK`); a row already closed is left as
         it is.
         """
@@ -10107,20 +8961,10 @@ class SqliteRunStore(
     ) -> int:
         """Close this epic's rows left open by a driver that never came back.
 
-        An open row (no ``ts_finished``) IS the live state, so a driver killed
-        mid-tick — TaskStop, OOM, host reboot — leaves a row that nothing ever
-        closes and every strip paints as a tick still running, permanently.
         The only process that can tell the difference is a driver that HOLDS
         this epic's lock: no other process can then be mid-tick on this epic,
         so an older open row belongs to one that is gone. Returns how many rows
         were closed.
-
-        Bounded by row id, not by an elapsed stamp: ids are insert order, so
-        "older than the row I just opened" needs no clock and can never catch a
-        slow-but-living tick of the caller's own. The one row it can race is a
-        locked-out driver's, opened a moment before the caller's and closed a
-        moment after — ``finish_epic_tick_log`` is keyed by id and overwrites
-        the ``abandoned`` outcome with the real one.
         """
 
         def _do() -> int:
@@ -10146,12 +8990,7 @@ class SqliteRunStore(
     def list_epic_tick_log_tail(
         self, epic_ref: str, *, limit: int = 200
     ) -> list[EpicTickLogEntry]:
-        """The epic's newest ``limit`` tick attempts, oldest-first in the page.
-
-        Bounded in SQL and ordered by row id: a strip draws left-to-right in
-        time, and id order IS time order here because the ids come from the
-        begin-write.
-        """
+        """The epic's newest ``limit`` tick attempts, oldest-first in the page."""
         if limit < 1 or limit > EPIC_TICK_LOG_TAIL_MAX:
             raise ValueError(
                 f"epic tick log limit must be between 1 and {EPIC_TICK_LOG_TAIL_MAX}"
@@ -10168,24 +9007,8 @@ class SqliteRunStore(
         """The epic's newest ``limit`` attempts a change strip draws.
 
         The changes (what CHANGE counts), the attempts that failed, and the one
-        still running — oldest-first, like the tail. Filtered in SQL rather
-        than from a tail page: almost every attempt is a no-op, so a tail page
-        loses a change once a page of no-ops follows it. Reaches back over the
-        whole kept log (:data:`EPIC_TICK_LOG_CAP`).
+        still running — oldest-first, like the tail.
 
-        A change is read off ``epic_ticks`` itself, not off the attempt that
-        appended it: the journal append is the committed fact, and the
-        tick-log writes around it are best-effort. An attempt whose begin or
-        finish write failed carries no journal id, so a change read only off
-        the log would draw no dot while CHANGE went up. Each journal row is drawn
-        as its own attempt where the log holds the attempt marked
-        ``journaled`` — the one whose append inserted the row — and
-        that attempt began no later than the row. On an
-        unchanged snapshot :meth:`append_epic_tick` returns the existing
-        row's id, so every no-op after a change carries that id too, but
-        never the mark, so pruning the change's attempt cannot promote a
-        no-op in its place. Where the log no longer holds that attempt, the
-        row is drawn as a closed row stamped with the journal's own instant.
         A journal-only row's id is the journal id negated, so it can never
         collide with an attempt's.
         """
@@ -10213,11 +9036,6 @@ class SqliteRunStore(
         """The newest tick attempt of each epic in *refs*, keyed by ref, in ONE
         query.
 
-        The roster's heartbeat reading: a driver whose attempts
-        are turned away before ``begin_epic_tick`` — or that changed nothing —
-        moves no heartbeat field, and the epic page reads this row instead.
-        Only the refs passed are read, on the ``(epic_ref, id)`` index, so an
-        epic outside the roster — an archived one — costs nothing.
         Epics with no attempt rows are absent.
         """
         wanted = list(dict.fromkeys(refs))
@@ -10235,9 +9053,7 @@ class SqliteRunStore(
         """This epic's tick-attempt stamp — see :func:`_epic_tick_log_stamp`.
 
         ``""`` for an epic with no attempt rows, which is the same stable key
-        a never-driven epic gets, not an error. ``MAX(id)`` and the closed
-        count are both plain aggregates — no bare column travels with the MAX,
-        so this leans on no SQLite-specific aggregate behaviour.
+        a never-driven epic gets, not an error.
         """
         row = self._execute(
             "SELECT MAX(id) AS last_id, COUNT(ts_finished) AS closed,"
@@ -10255,15 +9071,8 @@ class SqliteRunStore(
         """The tick-attempt stamp of each epic in *refs*, keyed by epic ref, in
         ONE query.
 
-        The roster needs one per row and re-reads every row every five
-        seconds, so this joins the batched-read bundle rather than costing a
-        query per epic. Epics with no attempt rows are absent — the caller
+        Epics with no attempt rows are absent — the caller
         reads a missing stamp as the same ``""`` the point read returns.
-
-        One grouped aggregate over a per-epic-capped table, and only over the
-        refs passed, on the ``(epic_ref, id)`` index — so an epic outside the
-        roster, an archived one, costs nothing, the same bound
-        :meth:`latest_epic_tick_attempts` keeps over this table.
         """
         wanted = list(dict.fromkeys(refs))
         if not wanted:
@@ -10292,12 +9101,8 @@ class SqliteRunStore(
     def latest_epic_tick_snapshot(self, epic_ref: str) -> dict[str, Any] | None:
         """The epic's latest journal snapshot, or None when it cannot be read.
 
-        The driver's predecessor read. It decodes only the ``snapshot``
-        column, never ``actions``, which the predecessor does not use. A row
-        whose snapshot is not a JSON object reads as no predecessor, with a
-        warning: :meth:`latest_epic_tick` raises on it, after the tick's
-        driver work, so the journal write and the finish heartbeat would never
-        happen and every later tick would meet the same row.
+        A row whose snapshot is not a JSON object reads as no predecessor, with a
+        warning.
         """
         row = self._execute(
             "SELECT id, snapshot FROM epic_ticks"
@@ -10336,12 +9141,7 @@ class SqliteRunStore(
         return [self._row_to_epic_tick(r) for r in rows]
 
     def list_epic_ticks_tail(self, epic_ref: str, *, limit: int = 50) -> list[EpicTick]:
-        """The epic's NEWEST ``limit`` ticks, oldest-first within the page.
-
-        A live subscriber opening a stream wants the tail. Reading it from
-        ``after_id=0`` would read the oldest page and set the cursor there, so a
-        long-running epic would replay its own history before catching up.
-        """
+        """The epic's NEWEST ``limit`` ticks, oldest-first within the page."""
         if limit < 1:
             raise ValueError("epic tick tail limit must be >= 1")
         rows = self._execute(
@@ -10367,8 +9167,7 @@ class SqliteRunStore(
     def latest_epic_ticks(self) -> dict[str, EpicTick]:
         """Every epic's newest journaled tick, keyed by epic ref, in ONE query.
 
-        The Epics roster reads this rather than one :meth:`latest_epic_tick`
-        per epic. An epic with no tick yet is absent from the dict.
+        An epic with no tick yet is absent from the dict.
         """
         rows = self._execute(
             "SELECT * FROM epic_ticks"
@@ -10386,23 +9185,14 @@ class SqliteRunStore(
     ) -> list[NodePrFacts]:
         """Every epic's newest snapshot, flattened to one row per linked PR.
 
-        ONE query, with every filter pushed SQL-side through ``json_each`` over
-        the snapshot's ``nodes`` array: no Python-side JSON walk over the whole
-        tick journal, and nothing materialized for a node that carries no pull
-        request. The page is ordered by ``(epic_ref, item_id)`` and bounded by
-        *limit*; *after* is the last ``(epic_ref, item_id)`` of the previous page,
-        which is what makes it a cursor rather than an offset nothing pins.
+        The page is ordered by ``(epic_ref, item_id)`` and bounded by *limit*; *after*
+        is the last ``(epic_ref, item_id)`` of the previous page.
 
-        ``open_only`` (the default) drops the settled statuses — a merged or
-        cancelled node's head cannot go stale on anybody. A boundary copy of
+        ``open_only`` (the default) drops the settled statuses. A boundary copy of
         another epic's node carries no ``pr_url`` and so never reaches a row.
+        ``epic_ref`` narrows the read to one epic, SQL-side.
 
-        ``epic_ref`` narrows the read to one epic, SQL-side. A surface drawing a
-        single epic must be able to ask only for it: a global page can fill
-        before reaching that epic, and silence then reads as "nothing stale".
-
-        An unparseable snapshot is skipped by ``json_valid`` rather than raising:
-        never repair a ledger row, and never let one bad row take the read down.
+        An unparseable snapshot is skipped by ``json_valid`` rather than raising.
         """
         bounded = max(1, min(int(limit), MAX_NODE_PR_FACTS_LIMIT))
         where = [_NODE_PR_FACTS_LINKED]
@@ -10439,14 +9229,7 @@ class SqliteRunStore(
         ]
 
     def epic_tick_spans(self) -> dict[str, tuple[int, str | None]]:
-        """``epic_ref -> (tick_count, first tick_ts)`` for every epic, ONE query.
-
-        The pair is the roster's ``change_count`` and economics window start,
-        which cost a COUNT and a seek per epic apiece. The join onto
-        ``MIN(id)`` reads the first tick by ledger position — the same row
-        :meth:`first_epic_tick_ts` returns — rather than by MIN(tick_ts),
-        which would differ if a clock ever stepped backwards.
-        """
+        """``epic_ref -> (tick_count, first tick_ts)`` for every epic, ONE query."""
         rows = self._execute(
             "SELECT t.epic_ref AS epic_ref, c.n AS n, t.tick_ts AS tick_ts"
             " FROM epic_ticks t JOIN ("
@@ -10467,15 +9250,11 @@ class SqliteRunStore(
     ) -> dict[tuple[str, str], float]:
         """:meth:`sum_costs_by_item` with a PER-PAIR window, in ONE query.
 
-        Each epic's drain window starts at its own first tick, so summing a
-        whole roster's nodes would otherwise take one aggregate per epic.
-        ``windows`` is a collection of ``(item_id, since)`` pairs, ``since``
-        being that pair's inclusive lower bound on ``finished_at``; the same
-        exclusions apply (pending rows and readiness probes are out). The answer
-        is keyed by the SAME pair, not by item id alone: two epics can share a
-        DAG node and still open their windows at different first ticks, and
-        that node then has two different drains — one per window. Pairs with
-        no matching runs are absent from the returned dict.
+        ``windows`` is a collection of ``(item_id, since)`` pairs, ``since`` being that
+        pair's inclusive lower bound on ``finished_at``; the same exclusions apply
+        (pending rows and readiness probes are out). The answer is keyed by the SAME
+        pair, not by item id alone. Pairs with no matching runs are absent from the
+        returned dict.
         """
         pairs = sorted(set(windows))
         if not pairs:
@@ -10505,28 +9284,9 @@ class SqliteRunStore(
     def list_epic_refs(self) -> list[str]:
         """Every epic ref any of the three epic tables knows about, sorted.
 
-        The attempt log is the third arm, not an optional one: a tick turned
-        away before ``begin_epic_tick`` — failed preflight, locked out — writes
-        an ``epic_tick_log`` row and touches neither the heartbeat nor the
-        change journal. Without this arm an epic whose attempts were ALL refused
-        that way would be unreachable from every surface that enumerates epics
-        through here: the roster, and ``/api/epics/<ref>/tick-strip`` via
-        ``known_epic_refs``.
-
-        Such an epic reads like a :meth:`register_epic` one: known, with no
-        heartbeat and no snapshot, which is a state every caller already
-        handles (``health`` skips a ``None`` driver state, the roster serves
-        empty counts).
-
-        ``empty_graph`` attempts are the arm's ONE exclusion, because that
-        outcome is the one reading that argues the ref is not an epic at all
-        (:data:`EPIC_TICK_OUTCOME_EMPTY_GRAPH`). Admitting them would make a
-        mistyped ``kew epic advance`` name a permanent member of the roster
-        ``kew epic run --all`` drives, which raises its empty graph as STALLED
-        with a non-zero exit on every run (nothing deletes an epic's attempt
-        rows). A ref with any OTHER attempt — including an open row, which is a
-        tick in flight — stays admitted: that
-        is a real epic being refused, which is the gap this arm exists to close.
+        The attempt log is the third arm. ``empty_graph`` attempts are the arm's ONE
+        exclusion. A ref with any OTHER attempt — including an open row, which is a tick
+        in flight — stays admitted.
         """
         rows = self._execute(
             "SELECT epic_ref FROM epic_driver_state"
@@ -10538,37 +9298,13 @@ class SqliteRunStore(
         return [r["epic_ref"] for r in rows]
 
     def epic_trackers(self) -> dict[str, str | None]:
-        """Classify each known epic's tracker, reading the durable ``tracker``
-        column FIRST and falling back to item-id-shape inference.
+        """Classify each known epic's tracker, reading the durable ``tracker`` column
+        FIRST and falling back to item-id-shape inference.
 
-        The driver records the active tracker on ``epic_driver_state.tracker``
-        at each tick (:meth:`record_epic_tracker`), which is ground truth — a
-        driver only builds a graph from, and drives, epics on its active
-        tracker. Four complete Linear epics carry numeric GitHub-twin item_ids
-        that inference would read as ``"github"``; their explicit ``"linear"``
-        (recorded or backfilled in ``_apply_v33``) overrides the misleading
-        shape.
+        A numeric id => ``"github"``, anything else => ``"linear"``. An epic with no
+        recorded items yet resolves to ``None``.
 
-        Inference is the fallback for rows with no recorded tracker (pre-v33 or
-        never-ticked). A GitHub node records a numeric ``item_id`` (the issue
-        number); a Linear node records an opaque key like ``SFD-12`` (see
-        ``RunRecord.item_id``). So a numeric id => ``"github"``, anything else
-        => ``"linear"``. An epic with no recorded items yet (freshly planned,
-        never driven) resolves to ``None`` — ``epic run --all`` then drives it
-        under the active tracker rather than guessing.
-
-        The final UNION arm backfills epics whose rows predate ``item_id`` being
-        recorded on the epic tables (v25): a pre-v25 reservation carries
-        only its ``run_id``, so its own ``item_id`` column is NULL, but the
-        durable id still lives on the run it points at (``runs.item_id``,
-        recorded since v24). Joining reservation ``run_id`` back to ``runs``
-        recovers those ids so a complete Linear-era epic resolves ``"linear"``
-        instead of ``None`` (which would drive — and misclassify — it under the
-        active GitHub tracker).
-
-        Returns one entry per :meth:`list_epic_refs` ref so the ``--all`` loop
-        can scope itself to the active project's tracker, skipping epics that
-        belong to a different one.
+        Returns one entry per :meth:`list_epic_refs` ref.
         """
         recorded = {
             r["epic_ref"]: r["tracker"]
@@ -10597,13 +9333,8 @@ class SqliteRunStore(
     def record_epic_tracker(self, epic_ref: str, tracker: str) -> None:
         """Durably record the tracker an epic is driven under.
 
-        Called each tick with the active tracker (``config.tracker.type``),
-        which is ground truth: a driver only builds a graph from — and drives —
-        epics on its own active tracker. :meth:`epic_trackers` reads this column
-        FIRST, so a Linear epic whose runs carry numeric GitHub-twin item ids is
-        not misclassified ``"github"`` by shape inference. Upserts the
-        driver-state row (never clobbering an in-flight heartbeat's tick_count),
-        so recording does not depend on :meth:`begin_epic_tick` ordering."""
+        Upserts the driver-state row (never clobbering an in-flight heartbeat's
+        tick_count)."""
 
         def _do_record() -> None:
             self._execute(
@@ -10652,22 +9383,8 @@ class SqliteRunStore(
     ) -> float | None:
         """The recorded ``interval_s`` a cadence-less drive must leave in place.
 
-        A one-shot ``kew epic advance`` knows one thing about the poller whose
-        cadence is on the row: how long the epic was quiet before this drive
-        started (``tick_ts`` minus this drive's own ``duration_s``, against the
-        previous drive's ``last_tick_ts`` — ``begin_epic_tick`` has already
-        overwritten ``last_tick_started_at``, so that column cannot be used).
-        If that silence is a lapse by the shared rule
-        (:func:`kew.driver_cadence.cadence_lapsed`), nothing is polling at the
-        recorded cadence and it is retired (None); otherwise a poller
-        consistent with it may well be asleep between ticks, and the recorded
-        value survives.
-
-        The bound is the reader's own ``gone`` threshold, which makes the rule
-        exact: a cadence is retired precisely when keeping it would have made
-        the next reading ``gone``. Evidence that cannot settle it — no previous
-        tick, an unreadable stamp — keeps the value, and the next drive that
-        does observe a lapse retires it.
+        Evidence that cannot settle it — no previous tick, an unreadable stamp — keeps
+        the value.
         """
         row = self._execute(
             "SELECT interval_s, last_tick_ts FROM epic_driver_state WHERE epic_ref=?",
@@ -10692,29 +9409,14 @@ class SqliteRunStore(
     ) -> None:
         """Commit phase 2 of the tick heartbeat.
 
-        ``interval_s`` is the cadence of the drive that JUST ticked (``epic run
-        --interval``), written as given: a poller is authoritative about its own
-        cadence. A drive that passes None has no cadence of its own (a one-shot
-        ``kew epic advance``), and that is NOT a licence to blank the column —
-        it hands the decision to :meth:`_surviving_recorded_cadence`, which
-        retires a recorded cadence only once the gap this drive just observed
-        proves nothing kept up with it.
+        ``interval_s`` is the cadence of the drive that JUST ticked
+        (``epic run --interval``), written as given. A drive that passes None has no
+        cadence of its own (a one-shot ``kew epic advance``): it hands the decision to
+        :meth:`_surviving_recorded_cadence`.
 
-        Both halves of that are load-bearing. Carrying the old value forward
-        unconditionally would make a retired poller's cadence unclearable: an
-        epic moved from ``epic run --interval 60`` to a 5-minute cron would read
-        ``gone`` minutes after a SUCCESSFUL advance, forever. Clearing it
-        unconditionally would blank a LIVE ``epic run --interval 1800`` poller's
-        cadence whenever a one-shot advance lands in its inter-tick gap, and the
-        console would read ``gone`` until the poller's next tick. The lock does
-        not prevent that — it is held for the duration of a tick, not between
-        ticks, so a one-shot in the gap acquires it and reaches this write.
-
-        ``expected_interval_s`` is the operator's configured expectation, and it
-        lands in its own v62 column — refreshed by every drive that supplies one
-        and never folded into ``interval_s``, so changing
-        ``[epic] driver_expected_interval_seconds`` takes effect at the next
-        drive and liveness can report a guess AS a guess.
+        ``expected_interval_s`` is the operator's configured expectation, and it lands
+        in its own column — refreshed by every drive that supplies one and never folded
+        into ``interval_s``.
         """
 
         def _do_finish() -> None:
@@ -10759,15 +9461,10 @@ class SqliteRunStore(
     ) -> None:
         """Snapshot one epic driver LOCK's evidence for readers who cannot read it.
 
-        The lock file stays the source of truth (and the only place a steal is
-        arbitrated); this is a dated copy of what the sweep saw, so a serve-side
-        reading can threshold the holder's own mid-tick heartbeat and see a dead
-        holder pid the way ``kew epic status`` does. An all-None
-        observation is recorded as such: "we looked and the lock was free" is a
-        fact, and between ticks it is the normal one.
+        The lock file stays the source of truth; this is a dated copy of what the sweep
+        saw. An all-None observation is recorded as such.
 
-        Never read to decide ownership. Upserted, because a lock can be observed
-        before this epic's first ``begin_epic_tick`` row exists.
+        Never read to decide ownership.
         """
 
         def _do_record() -> None:

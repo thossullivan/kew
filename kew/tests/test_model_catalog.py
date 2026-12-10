@@ -1,4 +1,4 @@
-"""The packaged model catalog (``models.json``) and its strict loader (#2708)."""
+"""The packaged model catalog (``models.json``) and its strict loader."""
 
 from __future__ import annotations
 

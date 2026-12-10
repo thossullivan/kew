@@ -1,4 +1,4 @@
-"""Artifact freshness read surface (#2303). Loopback read via read_guard.
+"""Artifact freshness read surface. Loopback read via read_guard.
 
 A thin shim, like every other router here: the composition lives in
 ``kew.service.freshness`` (serve may not import ``kew.run_store``). Read-only,
@@ -29,7 +29,7 @@ def pr_freshness(
     ``epic`` narrows the page to one epic ref, pushed into the store's own
     query. The epic console draws one epic, and a global page can fill before
     reaching it — which on screen is indistinguishable from "nothing here is
-    stale" (#2303).
+    stale".
     """
     with request.app.state.store_factory() as store:
         return compose_freshness(

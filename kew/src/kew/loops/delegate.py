@@ -1,10 +1,8 @@
 """DelegateDriver: kew supervises ONE Claude Code session pursuing a loop.
 
-Not a polymorphic driver (spec R-arch M3) — a plain procedure that shares the
-LoopStore and GateEvaluator with the (deferred) provide path. It launches one
-``run_tracked_agent`` against the issue, maps the agent's step events to
-iteration rows, then runs the verification gate before stamping a terminal
-status.
+It launches one ``run_tracked_agent`` against the issue, maps the agent's step
+events to iteration rows, then runs the verification gate before stamping a
+terminal status.
 """
 
 from __future__ import annotations
@@ -183,22 +181,7 @@ def build_loop_from_issue(
 ) -> LoopRecord:
     """Build a LoopRecord from an issue dict + config defaults.
 
-    Guardrail caps come from config: ``wall_clock_secs`` from
-    ``agent.timeout_minutes`` (mandatory non-null, spec R2 — the load-bearing
-    bound), ``budget_usd`` from ``agent.max_budget_usd`` (a display target +
-    best-effort cap, spec R10/R11). ``max_budget_usd`` defaults to 10.0 and the
-    config validator rejects values <= 0, so it is never None — no ``or None``.
-
-    ``max_steps`` is scaled by ``complexity`` (simple/medium/complex) so the
-    default cap matches realistic runner behaviour for each tier.  An explicit
-    ``max_steps_override`` from dispatch-time ``--max-steps`` wins over the
-    complexity default.
-
-    ``runner_name``/``model`` are the loop's DURABLE route (#1111): both halves
-    of the resolved ``[routing]`` decision are recorded on the record so resume
-    continues on the same route instead of re-resolving the config default.
-    ``complexity`` is recorded with them — it is the tier that decision was made
-    at, so a later re-resolve (a mid-flight route override) uses the same tier.
+    ``runner_name``/``model`` are the loop's DURABLE route.
     """
     num = issue.get("number")
     title = issue.get("title") or ""
@@ -285,14 +268,11 @@ def _prepare_worktree(
 
 
 def _loop_branch(loop: LoopRecord, config: DispatchConfig) -> str:
-    """The branch name of this loop's worktree (Node I2, #507).
+    """The branch name of this loop's worktree.
 
     Kept in lockstep with the worktree machinery: both ``setup_worktree`` (run)
     and ``reuse_or_restore_worktree`` (resume) derive the branch from
-    ``f"{config.branches.prefix}{issue_num}"`` for an issue-sourced loop (no
-    ``item_id`` is threaded, so the slug is the numeric issue). Threading this
-    into ``run_tracked_agent`` populates ``RunRecord.branch`` so ``sync_outcomes``
-    can link the loop's spend to its PR — otherwise the branch is stored empty.
+    ``f"{config.branches.prefix}{issue_num}"`` for an issue-sourced loop.
     """
     assert loop.issue_num is not None, "delegate loops are issue-sourced (v1)"
     return f"{config.branches.prefix}{loop.issue_num}"
@@ -585,15 +565,10 @@ def _read_steps(event_file: Path | None) -> list[_Step]:
 
 
 def _is_priced(model: str, config: DispatchConfig) -> bool:
-    """True if the model has a pricing entry (or is a known-free provider).
-
-    Fail-closed signal for spec R2: an unpriced model silently estimates $0, so
-    a loop must refuse to start against one rather than run with no cost bound.
-    """
+    """True if the model has a pricing entry (or is a known-free provider)."""
     return is_priced_model(model, build_pricing_overrides(config.pricing.overrides))
 
 
-# Terminal-status mapping kept table-driven so DelegateDriver.run stays rank <= B.
 def _verdict_to_status(verdict: GateVerdict) -> tuple[LoopStatus, str]:
     if verdict.sabotage:
         return "needs_human", verdict.evidence
@@ -607,7 +582,7 @@ _ERROR_STATUS: dict[str, LoopStatus] = {
     "budget_exceeded": "budget_limited",
     "budget_stopped": "budget_limited",
     "budget_stop": "budget_limited",
-    "transient": "needs_human",  # 124 inner timeout => hung, not a retry (spec)
+    "transient": "needs_human",  # 124 inner timeout => hung, not a retry
     "permanent": "needs_human",
     "killed": "needs_human",
 }
@@ -619,8 +594,7 @@ def _pre_gate_status(
     """Fail-closed short-circuits checked BEFORE the verification gate.
 
     Returns a terminal ``(status, reason)`` if the run must NOT reach the gate,
-    else ``None`` (the run is clean and real — proceed to the gate). Extracted
-    from ``_decide`` to keep both at xenon rank <= B.
+    else ``None`` (the run is clean and real — proceed to the gate).
 
     Order is load-bearing: ``paused`` first; then the step cap (a runaway loop is
     a human-review event regardless of the gate); then run-level failures
@@ -648,12 +622,10 @@ def _pre_gate_status(
 def _build_default_gate(config: DispatchConfig) -> Gate | None:
     """Production gate from config, or None if it cannot verify (fail closed).
 
-    Mode ``ci_green`` (config.commands.verify_loop_mode) gates on a real GitHub
-    CI pass for the pushed HEAD commit and REPLACES the command condition; it
-    requires ``project.repo`` (None return -> needs_human). Otherwise the gate
-    runs the operator command (``verify_loop`` then ``ci``) as ``sh -c`` (Plan 3
-    security invariant) — NEVER ``commands.verify`` (prompt-only) nor anything
-    issue/agent-sourced. The diff-guard always applies on top.
+    Mode ``ci_green`` gates on a real GitHub CI pass for the pushed HEAD commit
+    and REPLACES the command condition. Otherwise the gate runs the operator
+    command (``verify_loop`` then ``ci``) as ``sh -c`` — NEVER
+    ``commands.verify`` (prompt-only) nor anything issue/agent-sourced.
     """
     if config.commands.verify_loop_mode == "ci_green":
         repo = config.project.repo
@@ -683,13 +655,7 @@ def _build_default_gate(config: DispatchConfig) -> Gate | None:
 
 
 def _no_gate_reason(config: DispatchConfig) -> str:
-    """Operator-facing reason a config produced no usable gate (fail closed).
-
-    Distinguishes the ``ci_green``-without-``project.repo`` misconfiguration from
-    a plain missing verify command, so the needs_human message points the
-    operator at the right remediation instead of always claiming "no verify
-    command configured".
-    """
+    """Operator-facing reason a config produced no usable gate (fail closed)."""
     if config.commands.verify_loop_mode == "ci_green" and not config.project.repo:
         return "ci_green verify mode requires project.repo to be configured"
     return "no verify command configured"
@@ -735,15 +701,13 @@ def _announce_verification_posture(admission: HostVerificationAdmission) -> None
 
 
 def resolve_loop_agent_posture(config: DispatchConfig, *, runner: str) -> str:
-    """Admit a loop's agent launch on the host, or refuse it (#1977).
+    """Admit a loop's agent launch on the host, or refuse it.
 
-    A loop launches its agent through ``run_tracked_agent`` with no contained
-    image: kew has no contained loop launch. The agent is therefore on the
-    host, and the host is admitted exactly as ordinary dispatch admits it: a
-    runner that contains itself runs under its own boundary (``native``), and
-    anything else needs ``[sandbox] dangerously_skip_containment = true``
-    (``uncontained``). Without the flag this raises before any checkout, agent
-    work or spend.
+    The agent is on the host, and the host is admitted exactly as ordinary
+    dispatch admits it: a runner that contains itself runs under its own
+    boundary (``native``), and anything else needs
+    ``[sandbox] dangerously_skip_containment = true`` (``uncontained``).
+    Without the flag this raises before any checkout, agent work or spend.
     """
     native = runner_native_containment(runner)
     if native is not None:
@@ -776,10 +740,7 @@ _RESUMABLE: frozenset[str] = frozenset({"needs_human", "budget_limited", "paused
 def _validate_resume(
     loop: LoopRecord, resolved: Any, gate: Gate | None, config: DispatchConfig
 ) -> None:
-    """Raise ValueError if the loop cannot be resumed (fail-closed pre-flight).
-
-    Kept in a helper so resume() stays a mostly straight-line body (xenon <= B).
-    """
+    """Raise ValueError if the loop cannot be resumed (fail-closed pre-flight)."""
     if loop.status not in _RESUMABLE:
         raise ValueError(
             f"loop {loop.loop_id} is {loop.status!r}; only "
@@ -862,9 +823,7 @@ def loop_route_rejection(
     """Why this route cannot drive a first-class loop, or None if it can.
 
     v1 loops are runner-driven: only a runner declaring ``loop_style="native"``
-    supervises its own steps. A routed non-native runner (#1111 — loops now
-    resolve through ``[routing]`` like ordinary dispatch) fails closed with this
-    reason rather than silently degrading to a single-shot dispatch.
+    supervises its own steps.
     """
     publication_rejection = host_publication_route_rejection(
         resolved, "first-class loops", publish=publish
@@ -901,13 +860,7 @@ def _route_runner_name(resolved: ResolvedRoute) -> str:
 
 
 def _route_override_in_effect(store: RunStore, complexity: str) -> bool:
-    """Is a DB route override in effect for a loop routed at *complexity*?
-
-    Only the fields that can change THIS loop's route decision count: the tier's
-    own ``routing`` entry, ``routing.default`` (used when the tier has no entry),
-    and ``agent.model`` (the fallback model, and the whole model on the
-    no-routing path). An override on some other tier is not this loop's business.
-    """
+    """Is a DB route override in effect for a loop routed at *complexity*?"""
     governing = {"agent.model", "routing.default"}
     if complexity:
         governing.add(f"routing.{complexity}")
@@ -916,12 +869,7 @@ def _route_override_in_effect(store: RunStore, complexity: str) -> bool:
 
 
 def _config_route_for_loop(loop: LoopRecord, config: DispatchConfig) -> ResolvedRoute:
-    """The config route AT THE LOOP'S TIER — never the bare default.
-
-    Re-resolving without the recorded tier is the #1111 escalation by another
-    door: a simple-tier loop would land back on ``[routing].default``. A pre-v35
-    loop recorded no tier, so it resolves at the default tier, as it always did.
-    """
+    """The config route AT THE LOOP'S TIER — never the bare default."""
     return resolve_runner(config, complexity=loop.complexity or None)
 
 
@@ -932,21 +880,12 @@ def _continuation_route(
 
     Precedence:
 
-    1. **A DB route override** (``config_overrides``) wins. That table is the
-       #659 runtime-override surface — an explicit, authenticated act by a second
-       actor (the web /config page, ``kew config set``) whose entire purpose is
-       steering the effective route without a commit. If the record outranked it,
-       an in-flight loop would be unsteerable except by killing and re-dispatching
-       it (O1/#892 override parity). Resolved at the loop's recorded tier.
-    2. **The loop's own recorded route** (#1111). Absent such an override, the
-       record is the authority: re-resolving config here would drop a
-       complexity-routed loop back onto ``[routing].default``/``[agent]`` from its
-       second session on — the exact escalation this issue removed from the first
-       session — and would also forget an operator's explicit ``--runner/--model``
-       reassignment. A plain ``kew.toml`` edit therefore does NOT re-route a live
-       loop; only the override surface does.
+    1. **A DB route override** (``config_overrides``) wins. Resolved at the
+       loop's recorded tier.
+    2. **The loop's own recorded route**. A plain ``kew.toml`` edit does NOT
+       re-route a live loop; only the override surface does.
     3. **The config route at the loop's tier**, for a pre-v35 record that carries
-       no route to continue — the old behaviour, for records with no better answer.
+       no route to continue.
     """
     if _route_override_in_effect(store, loop.complexity):
         return _config_route_for_loop(loop, config)
@@ -960,21 +899,15 @@ def _inherited_model_for_runner_swap(
 ) -> str | None:
     """The model ``--runner X`` inherits when no ``--model`` was given.
 
-    Operator ruling (#1111): neither direction may substitute silently. Dropping
-    the loop's recorded model changes what runs behind the operator's back;
-    inheriting it blindly mints a cross-provider route (``claude-code`` +
-    ``openrouter/...``) that passes the priced check, reaches the runner, and is
-    then written durably so every later resume repeats it. So the inherited
-    model must be one the new runner can actually drive — otherwise refuse and
-    make the operator name both halves with an explicit ``--model``.
+    The inherited model must be one the new runner can actually drive —
+    otherwise refuse and make the operator name both halves with an explicit
+    ``--model``.
 
     Returns None only for a pre-v35 loop with no recorded model AND no configured
     one, where there is nothing to validate and the priced check fails closed.
     """
     inherited = loop.model or config.agent.model
     if not inherited or runner_name not in _get_runner_factories():
-        # An unknown runner name is _resolve_runner_override's error to raise,
-        # with its own "available: ..." message — not a compatibility failure.
         return inherited or None
     if not runner_accepts_model(runner_name, inherited):
         source = "recorded" if loop.model else "configured"
@@ -1048,12 +981,11 @@ class DelegateDriver:
         )
 
     def _admit_agent_launch(self, loop: LoopRecord, *, runner: str) -> str | None:
-        """Resolve the agent posture; on refusal record exit-2 evidence (#1977).
+        """Resolve the agent posture; on refusal record exit-2 evidence.
 
         Returns the refusal text, or None when the launch is admitted. The
-        refusal writes the same pre-launch evidence as a refused remediation: a
-        ``refused`` run row, a ``sandbox_resolved`` refusal and an exit-2
-        ``dispatch_completed``.
+        refusal writes pre-launch evidence: a ``refused`` run row, a
+        ``sandbox_resolved`` refusal and an exit-2 ``dispatch_completed``.
         """
         try:
             self._agent_posture = resolve_loop_agent_posture(
@@ -1125,9 +1057,6 @@ class DelegateDriver:
                 verification_admission.refusal,
                 [],
             )
-        # The caller's route wins: dispatch resolves it through ``[routing]``
-        # (#1111), and re-resolving here would silently revert to the ``[agent]``
-        # default. No route supplied -> the config route, as before.
         resolved = route if route is not None else resolve_runner(self._config)
         agent_refusal = self._admit_agent_launch(
             loop, runner=_route_runner_name(resolved)
@@ -1173,12 +1102,7 @@ class DelegateDriver:
             release_checkout_claim(worktree)
 
     def _route_refusal(self, resolved: ResolvedRoute) -> str | None:
-        """The fail-closed reason a resolved route cannot drive a loop, or None.
-
-        Checked in order: a non-native runner cannot drive its own loop; config
-        produced no usable gate (spec anti-proxy); an unpriced model has no cost
-        bound (R2); the resolved runner fails its preflight.
-        """
+        """The fail-closed reason a resolved route cannot drive a loop, or None."""
         rejection = loop_route_rejection(
             resolved, publish=self._config.publication.publish
         )
@@ -1198,7 +1122,7 @@ class DelegateDriver:
     ) -> Path:
         """Materialize the loop checkout; a checkout admission refusal is
         finalized as needs_human, recorded as an exit-2 completion, and re-raised
-        so the CLI boundary translates it (#1931)."""
+        so the CLI boundary translates it."""
         try:
             return _prepare_worktree(
                 loop,
@@ -1227,7 +1151,7 @@ class DelegateDriver:
         """Persist the (runner, model) this session runs under on the loop.
 
         Written before the session starts, so a crash mid-run still leaves the
-        route reconstructable. No-op when the record already names this route.
+        route reconstructable.
         """
         runner_name = _route_runner_name(resolved)
         if (loop.runner_name, loop.model) == (runner_name, resolved.model):
@@ -1250,8 +1174,7 @@ class DelegateDriver:
     ) -> LoopRecord:
         """Resume a paused loop with operator guidance and optional cap bumps.
 
-        Pre-flight validation raises ValueError (CLI surfaces) WITHOUT mutating
-        the loop. (state / native-runner / gate / priced.)
+        Pre-flight validation raises ValueError WITHOUT mutating the loop.
         """
         resolved = _resolve_resume_route(
             loop, runner_name, model, self._config, self._store
@@ -1322,11 +1245,7 @@ class DelegateDriver:
             base_sha=previous.base_sha,
             lineage_run_id=previous.lineage_run_id,
         )
-        # Worktree first (fail-closed) — if unrestorable, do NOT flip state. An
-        # absent checkout is restored from the pushed branch and rebound; an
-        # existing one on another branch is preserved, because a loop with a
-        # recorded binding cannot rebind to the directory that would replace it
-        # and would lose those commits (governed review round 2, 2026-09-21).
+        # Worktree first (fail-closed) — if unrestorable, do NOT flip state.
         worktree = reuse_or_restore_worktree(
             issue_num=loop.issue_num,
             config=self._config,
@@ -1358,17 +1277,10 @@ class DelegateDriver:
         # len() could silently duplicate an idx and corrupt timeline ordering.
         idx_offset = max((it.idx for it in prior_iters), default=-1) + 1
         old_runner = loop.runner_name
-        # Record BOTH halves of the route this session actually runs (#1111), and
-        # take the runner from `resolved` rather than the --runner flag: on the
-        # config-fallback path the resolved runner can differ from the one the
-        # record names, and writing only the model there would leave a (stale
-        # runner, fresh model) pair no session ever ran — which the NEXT resume
-        # would read as authoritative and execute. Durability also means a
-        # --model swap is not forgotten by the session after it.
+        # Record BOTH halves of the route this session actually runs, and
+        # take the runner from `resolved` rather than the --runner flag.
         loop.runner_name = _route_runner_name(resolved)
         loop.model = resolved.model
-        # A runner change is a route change whether or not an operator asked for
-        # it, so the audit below keys off what changed, not off the flag.
         reassigned = loop.runner_name != old_runner
         # Flip -> pursuing + audit (the soft concurrency guard; loop is idle).
         self._store.clear_pause(loop.loop_id)
@@ -1527,9 +1439,7 @@ class DelegateDriver:
 
         A refusal before the launch (a changed checkout identity, a prompt
         configuration conflict, or a daily or weekly cap) finalizes the loop as
-        ``needs_human`` — which ``_RESUMABLE`` admits — before it re-raises, so
-        the loop is never left ``pursuing`` and resumes once the operator fixes
-        the cause.
+        ``needs_human`` before it re-raises.
         """
         try:
             return self._launch(
@@ -1544,7 +1454,7 @@ class DelegateDriver:
         except (
             dispatch_core._CheckoutIdentityRefused,
             PromptConfigurationError,
-            # A daily or weekly cap refused the launch at admission (#3205).
+            # A daily or weekly cap refused the launch at admission.
             BudgetExceeded,
         ) as exc:
             self._finalize(
@@ -1620,9 +1530,6 @@ class DelegateDriver:
     ) -> None:
         """Record a fresh loop's checkout while the caller holds its lease.
 
-        Preparation seams may return a directory without a generation.
-        Capture that generation here, minting only when its sidecar is absent.
-        Preserve any generation already captured during preparation.
         Resume must use its recorded binding instead of this fresh-run path.
         """
         require_checkout_claim(worktree)
@@ -1705,12 +1612,8 @@ class DelegateDriver:
     ) -> _PreviousPublicationBinding:
         """Admit a loop that predates recorded checkout bindings.
 
-        Loops created before bindings were recorded have neither a
-        ``loop_checkout_bound`` nor a ``publication_base`` event. In checkout
-        mode nothing depends on a recorded base, so the resume adopts the
-        loop's checkout as its binding once (``_adopt_legacy_checkout``). In
-        canonical mode the recorded base is the publication authority, so the
-        loop cannot continue; the refusal names a verb that exists.
+        In canonical mode the recorded base is the publication authority, so the
+        loop cannot continue.
         """
         if self._config.publication.publish == "canonical":
             raise RuntimeError(
@@ -1719,11 +1622,7 @@ class DelegateDriver:
                 "loop with kew dispatch <issue> --loop (the checkout at "
                 f"{worktree_path} is preserved)"
             )
-        # The caller holds the checkout claim. Adoption reads complete
-        # evidence, binds a legacy one-token sidecar, or mints one for an
-        # unbound directory. A checkout that is absent or cannot be bound
-        # leaves the loop nothing to resume against, and the refusal names a
-        # verb that acts on a loop.
+        # The caller holds the checkout claim.
         try:
             generation = adopt_legacy_checkout_generation(worktree_path)
         except CheckoutGenerationRefusal as exc:
@@ -1773,11 +1672,9 @@ class DelegateDriver:
     ) -> None:
         """Bind the restored checkout to the run that restored it.
 
-        A recorded binding is immutable, so rebinding under the PRIOR run id
-        always refused and a loop whose checkout was gone could never resume
-        (governed review round 5, 2026-09-21). The resuming run records its own
-        binding for the directory it just created; the lineage and the
-        publication base still come from the previous one.
+        The resuming run records its own binding for the directory it just
+        created; the lineage and the publication base still come from the
+        previous one.
         """
         binding = _PublicationBinding(
             run_id=run_id,
@@ -1805,9 +1702,6 @@ class DelegateDriver:
             # A publication base is keyed by its run AND the checkout's host
             # identity, and both bindings are immutable, so a canonical loop
             # cannot adopt a directory that replaced the one its base names.
-            # That is the contract, not a gap: canonical publication builds on
-            # the exact tree whose base kew recorded (governed review round 6,
-            # 2026-09-22). The work in the pushed branch is untouched.
             raise PublicationError(
                 "push",
                 f"loop {loop.loop_id} no longer has the checkout its "
@@ -1842,7 +1736,7 @@ class DelegateDriver:
             observed = dispatch_core._git_push_branch(
                 branch,
                 worktree,
-                # New agent code needs fresh human CI approval (#2033).
+                # New agent code needs fresh human CI approval.
                 before_push=partial(
                     dispatch_core.revoke_ci_approval, branch, self._config
                 ),
@@ -1965,10 +1859,8 @@ class DelegateDriver:
         verification_admission: HostVerificationAdmission,
         paid_launch_check: Callable[[], None] | None = None,
     ) -> Any:
-        # Repo-map parity (spec D5 / R3-7): the loop path built prompts with no
-        # map at all — route it through the same seam as the host/sandbox paths.
         repo_map = build_repo_map(self._config, worktree, hint=prompt_body)
-        # Off the host store, never `worktree` (#3022).
+        # Off the host store, never `worktree`.
         addendum = launch_addendum(self._store)
         prompt = build_prompt(
             issue_num=loop.issue_num or 0,
@@ -1990,8 +1882,7 @@ class DelegateDriver:
             runner_name=str(getattr(resolved.runner, "name", "")),
             # Same base-ref-wins rubric resolution as the dispatch paths, and
             # the same root: the operator's checkout, never `worktree`, which a
-            # loop resume restores from the prior attempt's branch (#2454
-            # round 2).
+            # loop resume restores from the prior attempt's branch.
             rubric_root=operator_repo_root(),
             profile_addendum=addendum,
         )
@@ -2012,8 +1903,6 @@ class DelegateDriver:
             repo=loop.repo,
             payload=loop_started_payload,
         )
-        # Load-bearing wall clock: the loop's wall_clock_secs governs the run
-        # timeout (overrides config.agent.timeout_minutes for this run).
         timeout_min = max(1, math.ceil(loop.wall_clock_secs / 60))
         # Capture prior/cap as LOCALS — do not close over `loop` (a mid-run
         # _apply_bumps mutation of loop.budget_usd must not move the cap).
@@ -2025,9 +1914,6 @@ class DelegateDriver:
         return run_tracked_agent(
             launch_state=self._launch_state,
             prompt=prompt,
-            # The loop renders the same dispatch template, so it can carry the
-            # pre-publish self-check too; the row must say so rather than leave
-            # a false absence behind (#2454).
             self_check=rendered_self_check(prompt),
             prompt_profile_version_id=profile_version_id(addendum),
             worktree_dir=worktree,
@@ -2037,7 +1923,7 @@ class DelegateDriver:
             store=self._store,
             runner=resolved.runner,
             model=resolved.model,
-            run_kind="loop",  # bucket loop spend apart from dispatch (#445)
+            run_kind="loop",  # bucket loop spend apart from dispatch
             run_id=run_id,
             loop_id=loop.loop_id,
             item_id=str(loop.issue_num or 0),
@@ -2049,7 +1935,7 @@ class DelegateDriver:
             # claim a preserved-work continuation, so epic validation does not apply.
             validate_continuation=False,
             paid_launch_check=paid_launch_check,
-            # Attested as the run's initial posture before admission (#1977).
+            # Attested as the run's initial posture before admission.
             sandbox_posture=self._admitted_agent_posture(),
         )
 
@@ -2058,7 +1944,6 @@ class DelegateDriver:
     ) -> None:
         for i, step in enumerate(steps):
             idx = idx_offset + i
-            # Per-step timestamp from the event's own ts (not a single now()).
             started = (
                 datetime.fromtimestamp(step.ts, UTC) if step.ts else datetime.now(UTC)
             )
@@ -2095,8 +1980,6 @@ class DelegateDriver:
         binding: _PublicationBinding,
         publication: CanonicalPublication | CanonicalNoChange | None,
     ) -> tuple[LoopStatus, str]:
-        # Fail-closed short-circuits (pause / step-cap / run failure / zero-step)
-        # are checked BEFORE the gate; only a clean, real run reaches it.
         pre = _pre_gate_status(loop, result, steps)
         if pre is not None:
             return pre
@@ -2173,9 +2056,7 @@ class DelegateDriver:
         prior_step_count: int = 0,
         prior_spent_usd: float = 0.0,
     ) -> LoopRecord:
-        # Natural-finish-wins: clear any stale pause flag on every terminal transition
-        # (a loop that finishes achieved/needs_human just after a late pause request
-        # must not keep pause_requested=1 forever).
+        # Natural-finish-wins: clear any stale pause flag on every terminal transition.
         self._store.clear_pause(loop.loop_id)
         # Sync in-memory so save_loop below does not re-persist the stale True.
         loop.pause_requested = False

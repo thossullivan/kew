@@ -22,18 +22,12 @@ _CSRF_HEADER = "x-kew-csrf"
 # bookmark), which carries "none".
 _SAME_SITE_FETCH = frozenset({"same-origin", "none"})
 
-# Applied to the one response that may carry exact prompt bytes. `private`
-# keeps a shared cache out of it, `no-store` keeps every cache out of it, and
-# `max-age=0` covers the heuristically-freshening implementations that treat a
-# response with no explicit age as cacheable anyway.
+# Applied to the one response that may carry exact prompt bytes.
 _SENSITIVE_CACHE_CONTROL = "private, no-store, max-age=0"
 
 # Baseline hardening headers applied to every response. The CSP is same-origin
-# only ('self') — kew's SPA and API make no cross-origin requests — with inline
-# script/style allowed because the built SvelteKit shell hydrates via inline
-# tags. frame-ancestors + X-Frame-Options DENY block clickjacking; nosniff stops
-# MIME confusion. These are static (independent of bind/expose), so the
-# loopback-default response is byte-identical whether exposed or not.
+# only ('self') with inline script/style allowed because the built SvelteKit
+# shell hydrates via inline tags.
 _SECURITY_HEADERS = {
     "content-security-policy": (
         "default-src 'self'; "
@@ -68,8 +62,7 @@ def _normalize_host(host: str) -> str:
 def allowed_hosts(bind_host: str, port: int, expose: bool) -> set[str]:
     # localhost aliases PLUS the actual bind host — so any loopback bind in
     # 127.0.0.0/8 (or a concrete exposed address the client sends as Host) is
-    # accepted, not just 127.0.0.1. Bare "::1" is omitted from the base since
-    # bracketed "[::1]" covers it; bind_host is normalized the same way.
+    # accepted, not just 127.0.0.1.
     base = {"localhost", "127.0.0.1", "[::1]"}
     hosts: set[str] = set()
     for h in base:
@@ -93,7 +86,7 @@ def allowed_origins(
         origins.add(f"https://{nb}:{port}")  # exposed deployments may front with TLS
     # Operator-declared public origins for a TLS reverse proxy: the browser's
     # Origin (scheme + host, no internal port) never matches bind_host:port, so
-    # without these, writes 403. Default () keeps the loopback allowlist unchanged.
+    # without these, writes 403.
     origins |= set(extra_origins)
     return origins
 
@@ -101,15 +94,7 @@ def allowed_origins(
 def expose_transport_refusal(trusted_proxies: Iterable[str]) -> str | None:
     """Why an exposed bind is refused, or ``None`` when its transport is declared.
 
-    kew never terminates TLS (docs/security.md), so an exposed bind speaks
-    plaintext HTTP: the admin token pasted into the sign-in form and the
-    session cookie that follows it cross the network in the clear, and the
-    cookie's ``Secure`` flag would be the only thing keeping the browser from
-    replaying it there. The only transport that makes exposure safe is a TLS
-    reverse proxy in front, and the only thing kew can check is that the
-    operator named that proxy — which is the same declaration that decides
-    whose ``X-Forwarded-*`` headers are believed. Undeclared, kew refuses
-    rather than serving the token over plaintext.
+    Undeclared, kew refuses rather than serving the token over plaintext.
     """
     if any(trusted_proxies):
         return None
@@ -141,11 +126,7 @@ def forwarded_header_trust(trusted_proxies: Iterable[str]) -> tuple[bool, list[s
 def cookie_secure(request: Request) -> bool:
     """Whether the session cookies must carry ``Secure``.
 
-    Forced on under ``--expose`` regardless of the scheme kew itself sees: an
-    exposed deployment is behind a TLS proxy by construction (see
-    :func:`expose_transport_refusal`), and that proxy's plaintext hop to kew
-    must never be what downgrades the cookie to one a browser will replay
-    over HTTP.
+    Forced on under ``--expose`` regardless of the scheme kew itself sees.
     """
     return request.url.scheme == "https" or bool(request.app.state.expose)
 
@@ -171,8 +152,7 @@ def require_session(request: Request) -> Session:
 def _check_csrf(request: Request, session: Session) -> None:
     header = request.headers.get(_CSRF_HEADER)
     # Compare on bytes so non-ASCII header values (e.g. "café") are safely handled
-    # instead of raising TypeError from secrets.compare_digest.  encode("utf-8",
-    # "ignore") strips any non-ASCII chars, which will never match the token → 403.
+    # instead of raising TypeError from secrets.compare_digest.
     if not header or not secrets.compare_digest(
         header.encode("utf-8", "ignore"), session.csrf_token.encode()
     ):
@@ -193,11 +173,8 @@ def require_write(request: Request) -> Session:
 
 
 # Headers a reverse proxy adds to say who the reader really is, or that it
-# relayed the request. kew trusts none of them for the peer address (see
-# :func:`forwarded_header_trust`), but their presence on a loopback request
-# says a proxy on this host relayed it. A browser cannot set ``Via``. A proxy
-# that adds none of these looks like a local reader: ``expose`` is the control
-# for that.
+# relayed the request. A proxy that adds none of these looks like a local
+# reader: ``expose`` is the control for that.
 _FORWARDED_HEADERS = (
     "forwarded",
     "via",
@@ -256,33 +233,22 @@ def _always_authorized() -> bool:
 
 
 def offbox_read(request: Request) -> None:
-    """The guard for a read whose SIDE EFFECT leaves the box (FUI-31).
+    """The guard for a read whose SIDE EFFECT leaves the box.
 
-    :func:`read_guard` gates reads composed from the local store. Those are
-    cheap and self-contained: a cross-origin page can make the operator's
-    browser issue one, but CORS keeps it from reading the answer back, and all
-    it spends is a SQLite query. This gates a read that spends something else —
-    a ``gh`` subprocess and a request against the operator's own GitHub
-    credentials — where the drive-by matters even though the answer stays
-    unreadable, because the cost is off-box and shared with the dispatch driver.
+    This gates a read that spends something — a ``gh`` subprocess and a request
+    against the operator's own GitHub credentials.
 
-    So it is ``read_guard`` plus a cross-site refusal, on the two headers a
+    It is ``read_guard`` plus a cross-site refusal, on the two headers a
     browser sets and script cannot forge:
 
-    * ``Origin``, which is attached to every cross-origin ``fetch`` — including
-      a simple GET that triggers no preflight, i.e. exactly the request a page
-      would use to drive this read. It is the stronger signal and it decides
-      alone: an allowlisted origin passes (a reverse-proxy deployment whose SPA
-      sits on a declared ``extra_origins`` host is cross-origin and legitimate),
+    * ``Origin``, which is attached to every cross-origin ``fetch``. It is the
+      stronger signal and it decides alone: an allowlisted origin passes,
       anything else is the same 403 a write gets.
     * ``Sec-Fetch-Site``, consulted only for the requests that carry no
-      ``Origin`` — an ``<img src>``, a ``<script src>``, a form navigation —
-      which are drivable from another page and describe no origin at all.
+      ``Origin``.
 
     Both are absent from a same-origin GET (browsers omit ``Origin`` there) and
-    from a non-browser client, so absence is allowed: this refuses a *declared*
-    cross-site driver, and the session/loopback decision in ``read_guard`` above
-    is what governs everything that declares nothing. What bounds the spend a
+    from a non-browser client, so absence is allowed. What bounds the spend a
     permitted caller can drive is the service's own read budget, not this guard.
     """
     read_guard(request)
@@ -295,25 +261,16 @@ def offbox_read(request: Request) -> None:
 
 
 def sensitive_read(request: Request, response: Response) -> Session:
-    """The guard for a response whose BODY is the secret (I17).
+    """The guard for a response whose BODY is the secret.
 
-    :func:`read_guard` gates projections of what a run did. This gates the one
-    route that hands back the exact compiled prompt — the attacker-reachable
-    spec, the repo map and whatever the operator appended, verbatim — so it is
+    This gates the one route that hands back the exact compiled prompt, so it is
     stricter in both directions:
 
-    * **No loopback exemption.** A real session is required even from
-      127.0.0.1. The exemption that keeps ordinary local reads friction-free
-      is not extended to a route that returns the bytes themselves; any local
-      process that can reach the port would otherwise be able to read them.
+    * **No loopback exemption.** A real session is required even from 127.0.0.1.
     * **Off under ``--expose``.** An exposed deployment refuses outright
-      rather than merely authenticating. Sending raw prompt bytes across a
-      network is not something kew does, and "disabled" is a boundary an
-      operator can reason about where "authenticated" is a judgement call.
+      rather than merely authenticating.
 
-    It also stamps the response ``private, no-store`` so a shared cache, a
-    browser disk cache or a back-button never re-serves bytes the operator
-    deliberately asked for exactly once.
+    It also stamps the response ``private, no-store``.
     """
     if request.app.state.expose:
         raise HTTPException(
@@ -337,11 +294,7 @@ class HostHeaderMiddleware(BaseHTTPMiddleware):
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Attach baseline hardening headers to every response.
-
-    Uses setdefault so a route that sets its own value (none do today) is never
-    clobbered, and so an already-present header survives.
-    """
+    """Attach baseline hardening headers to every response."""
 
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint

@@ -1,4 +1,4 @@
-"""A stub ``docker`` whose containers are real processes (#2876).
+"""A stub ``docker`` whose containers are real processes.
 
 A job's ``docker run -d`` leaves a container behind that the docker daemon,
 not the job, is the parent of, so it is outside the job's scope. The stand-in
@@ -14,7 +14,7 @@ from those processes.
 that was running before the job; :func:`add_created_container` one created
 and never started, as a ``docker run`` not yet through leaves it.
 :func:`add_pending_container` one the daemon has accepted but lists only
-a moment after the next ``ps`` has returned (#2980), as a ``docker run`` in
+a moment after the next ``ps`` has returned, as a ``docker run`` in
 flight leaves it; :data:`LISTINGS` records when each ``ps`` ran.
 :func:`add_image` gives it a tagged image for ``image ls``, ``image inspect``
 and ``image rm``, and :func:`add_image_container` a stopped container that
@@ -244,7 +244,7 @@ def _stamp(moment: datetime) -> str:
 
 
 #: A ``docker`` that keeps its containers as JSON state, for the launch path's
-#: ``create``/``inspect``/``rm``/``kill`` calls (#3246). Each ``create`` takes
+#: ``create``/``inspect``/``rm``/``kill`` calls. Each ``create`` takes
 #: the next behaviour off ``plan``: ``"ok"``; ``"commit-then-fail"``, which
 #: makes the container and still exits 1, as a client that lost the daemon's
 #: answer does; ``"hang-commit-late"``, which hangs past kew's limit and makes
@@ -404,7 +404,7 @@ else:
 
 
 class LaunchDocker:
-    """The JSON-state ``docker`` above, written to *root* (#3246)."""
+    """The JSON-state ``docker`` above, written to *root*."""
 
     def __init__(
         self,

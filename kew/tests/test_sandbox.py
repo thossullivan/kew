@@ -1,5 +1,5 @@
-"""Tests for sandbox.py runtime detection and argv builder (Node S2) and
-ContainerHandle launch/stream/kill (Node S3)."""
+"""Tests for sandbox.py runtime detection and argv builder and
+ContainerHandle launch/stream/kill."""
 
 from __future__ import annotations
 
@@ -107,16 +107,16 @@ from kew.tracking import MAX_RESOURCE_CAP_OBSERVATIONS, DispatchResult
 from kew.transcript_metrics import read_derived_evidence, write_container_evidence
 
 # The claude-code container env allowlist, read from the runner's OWN
-# declaration (#1146) rather than a second copy of the list — these tests
+# declaration rather than a second copy of the list — these tests
 # assert against exactly what a contained claude dispatch forwards.
 CREDENTIAL_ENV_VARS = runner_credential_env_vars(DEFAULT_IMAGE_RUNNER)
 
 # The image the runner-derived sandbox decision resolves for the default
-# claude-code route (#1144).
+# claude-code route.
 SANDBOX_IMAGE = SandboxConfig().image
 SANDBOX_RUNNER = DEFAULT_IMAGE_RUNNER
 
-#: Test-pool sizes are -e assignments too (#2887), and never a credential.
+#: Test-pool sizes are -e assignments too, and never a credential.
 _WORKER_POOL_PREFIXES = tuple(f"{name}=" for name in TEST_WORKER_ENV_NAMES)
 #: How long a test waits for a thread step that must come. A late step still
 #: passes and a missing one still fails; only a hang's cost depends on it.
@@ -126,7 +126,7 @@ _THREAD_SECONDS = 30.0
 @pytest.fixture(autouse=True)
 def _launch_image_resolves(monkeypatch):
     """Sandboxed-dispatch tests run with detect_runtime_cached forced to None
-    (conftest), which the fail-closed image gate (#1550 F1) would refuse.
+    (conftest), which the fail-closed image gate would refuse.
     Resolve to a stable fake ID by default; yields the ORIGINAL resolver so
     the gate tests can exercise the real refusal."""
     import kew.dispatch_sandbox as _ds
@@ -149,7 +149,7 @@ def _with_credential() -> object:
 
 
 def _without_credential() -> object:
-    """Context: env has NO agent credential (the #721 CLI-authed-machine shape)."""
+    """Context: env has NO agent credential (the CLI-authed-machine shape)."""
     return patch.dict(
         os.environ, {name: "" for name in CREDENTIAL_ENV_VARS}, clear=False
     )
@@ -225,7 +225,7 @@ class TestBuildRunArgv:
             "/work",
         )
         assert f"kew-{42}" in argv
-        # The /tmp tmpfs is still there, now carrying its size cap (#1431).
+        # The /tmp tmpfs is still there, now carrying its size cap.
         assert any(a == "/tmp" or a.startswith("/tmp:") for a in argv)
 
     def test_build_run_argv_mounts_only_checkout(self, _checkout: Path, monkeypatch):
@@ -253,12 +253,9 @@ class TestBuildRunArgv:
     def test_build_run_argv_anchors_relative_checkout(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        # #1663: the review clone arrives as a RELATIVE path
-        # (`.worktrees/review/pr-N`). The daemon resolves a relative `-v`
-        # source against the docker CLI's cwd, and the launcher runs the CLI
-        # with cwd=checkout_dir, so the mount landed on an empty directory
-        # nested inside the checkout and the entrypoint exited 64. The argv
-        # must carry the absolute path regardless of where it is built.
+        # The review clone arrives as a RELATIVE path
+        # (`.worktrees/review/pr-N`). The argv must carry the absolute path
+        # regardless of where it is built.
         monkeypatch.chdir(tmp_path)
         relative = Path(".worktrees") / "review" / "pr-1652"
         argv = build_run_argv(
@@ -276,9 +273,9 @@ class TestBuildRunArgv:
     def test_build_extract_argv_anchors_both_relative_mounts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        # #1663, second hunk: the extraction container mounts the checkout
-        # AND an artifact dir derived from logging.dir ("./logs/dispatch"),
-        # both of which arrive relative. Every -v source must be absolute.
+        # The extraction container mounts the checkout AND an artifact dir
+        # derived from logging.dir ("./logs/dispatch"), both of which arrive
+        # relative. Every -v source must be absolute.
         monkeypatch.chdir(tmp_path)
         checkout = Path(".worktrees") / "review" / "pr-1652"
         artifact = Path("logs") / "dispatch" / "extract-1652"
@@ -308,13 +305,11 @@ class TestBuildRunArgv:
             network="open",
             runner="claude-code",
         )
-        # Extract -e values
         env_args = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
 
         for env in env_args:
             assert "GH_TOKEN" not in env
             assert "GITHUB_TOKEN" not in env
-            # Key value must never appear inline in argv
             assert "sk-ant-" not in env
 
         # Key name is forwarded (value inherited from caller's env)
@@ -342,13 +337,12 @@ class TestBuildRunArgv:
             and not env.startswith(_WORKER_POOL_PREFIXES)
         ]
         # Both credential paths forwarded by NAME only: API key AND the
-        # `claude setup-token` OAuth token (subscription auth, #732).
+        # `claude setup-token` OAuth token (subscription auth).
         assert set(creds) == set(CREDENTIAL_ENV_VARS)
         assert all("=" not in env for env in creds)  # never name=value
 
     def test_build_run_argv_mounts_writable_agent_home(self, _checkout: Path):
-        # #742: --read-only broke Claude Code's Bash tool (EROFS on ~/.claude);
-        # the agent HOME must be an ephemeral tmpfs pinned to the image's
+        # The agent HOME must be an ephemeral tmpfs pinned to the image's
         # agent user, and --read-only must STAY.
         argv = build_run_argv(
             runtime="docker",
@@ -362,15 +356,13 @@ class TestBuildRunArgv:
         home_mounts = [t for t in tmpfs_args if t.startswith("/home/agent")]
         assert len(home_mounts) == 1
         _assert_contains_all(home_mounts[0], "uid=1001", "gid=1001", "mode=0700")
-        # #762: the HOME tmpfs must be exec so agents can run tooling they
+        # The HOME tmpfs must be exec so agents can run tooling they
         # install into HOME (uv-managed binaries, npm globals) instead of
-        # littering the bind-mounted /work. Still ephemeral, still uid-pinned.
+        # littering the bind-mounted /work.
         assert "exec" in home_mounts[0].split(":", 1)[1].split(",")
         assert "--read-only" in argv  # containment posture unchanged
 
     def test_tmp_tmpfs_stays_noexec(self, _checkout: Path):
-        # #762 scope: only the HOME tmpfs gains exec. /tmp keeps Docker's
-        # default (noexec) — we never opt it into exec.
         argv = build_run_argv(
             runtime="docker",
             image="kew-agent:latest",
@@ -382,7 +374,7 @@ class TestBuildRunArgv:
         tmpfs_args = [argv[i + 1] for i, a in enumerate(argv) if a == "--tmpfs"]
         tmp_mounts = [t for t in tmpfs_args if t == "/tmp" or t.startswith("/tmp:")]
         assert len(tmp_mounts) == 1
-        # /tmp gained a size cap (#1431) and nothing else: `exec` stays off it,
+        # /tmp gained a size cap and nothing else: `exec` stays off it,
         # so only the agent HOME opts out of Docker's default noexec.
         options = tmp_mounts[0].split(":", 1)[1].split(",")
         assert "exec" not in options, "/tmp tmpfs must keep default (noexec)"
@@ -592,8 +584,7 @@ class TestResolveEffectiveSandbox:
         assert decision.sandboxed is True
         assert decision.posture == "sandboxed"
         # Bare runtime name, never the shutil.which() path: argv[0] must pass
-        # the subprocess allowlist, which matches names only (the 2026-07-16
-        # live incident: '/usr/local/bin/docker' was rejected mid-epic).
+        # the subprocess allowlist, which matches names only.
         assert decision.runtime == "docker"
         assert "/" not in decision.runtime
         assert decision.notice is not None
@@ -608,13 +599,7 @@ class TestResolveEffectiveSandbox:
         assert "orbstack" in decision.notice.lower()
 
     def test_auto_without_runtime_refuses_instead_of_downgrading(self):
-        """`auto` no longer means "run on the host if you must".
-
-        This is the trapdoor D1 closes. `auto` on a machine with no container
-        runtime used to dispatch the agent directly onto the host and say so in
-        a single line of notice — so an operator could be in the uncontained
-        posture without ever having chosen it, and without noticing.
-        """
+        """`auto` no longer means "run on the host if you must"."""
         config = SandboxConfig(enabled="auto", runtime="docker")
         with (
             patch("kew.sandbox.shutil.which", return_value=None),
@@ -636,7 +621,7 @@ class TestResolveEffectiveSandbox:
         assert decision.posture == "uncontained"
         assert decision.runtime is None
         assert decision.notice is not None
-        # A banner, not a one-line notice: the old notice was routinely missed.
+        # A banner, not a one-line notice.
         assert "DANGEROUS" in decision.notice
         assert "no container boundary" in decision.notice
 
@@ -659,14 +644,7 @@ class TestResolveEffectiveSandbox:
         assert decision.posture == "sandboxed"
 
     def test_false_alone_is_no_longer_enough_to_skip_containment(self):
-        """`enabled = false` is uncontained execution and must say so.
-
-        It used to be the silent path: posture "disabled", no notice at all.
-        Two config keys now express one decision, deliberately — `enabled` says
-        whether to use a container, `dangerously_skip_containment` says you
-        accept what that means. Only the second one carries the warning in its
-        name, and that is the one a reader of someone else's kew.toml sees.
-        """
+        """`enabled = false` is uncontained execution and must say so."""
         config = SandboxConfig(enabled=False, runtime="docker")
         with pytest.raises(SandboxRuntimeUnavailable) as exc:
             resolve_effective_sandbox(config, runner="claude-code")
@@ -685,15 +663,10 @@ class TestResolveEffectiveSandbox:
         assert "DANGEROUS" in (decision.notice or "")
         mock_which.assert_not_called()  # opting out must not even probe
 
-    # ── auth provisioning (#721/#732): runtime present, no env credential ─────
+    # ── auth provisioning: runtime present, no env credential ─────
 
     def test_auto_with_runtime_but_no_credential_refuses(self):
-        """A container that can't authenticate is not a reason to leave the box.
-
-        This path also used to downgrade to the host. The runtime is present —
-        the machine *can* contain — so dropping out of containment because a
-        credential is missing traded a solvable problem for an unsolvable one.
-        """
+        """A container that can't authenticate is not a reason to leave the box."""
         config = SandboxConfig(enabled="auto", runtime="docker")
         with (
             patch("kew.sandbox.shutil.which", return_value="/usr/bin/docker"),
@@ -720,7 +693,7 @@ class TestResolveEffectiveSandbox:
         assert "DANGEROUS" in (decision.notice or "")
 
     def test_credential_refusal_is_provider_specific_per_runner(self):
-        # #1146: an OpenRouter-backed runner must not be told to run
+        # An OpenRouter-backed runner must not be told to run
         # `claude setup-token`. The refusal happens BEFORE any container is
         # launched, so no dispatch is burned.
         config = SandboxConfig(
@@ -736,14 +709,14 @@ class TestResolveEffectiveSandbox:
             resolve_effective_sandbox(config, runner="opencode")
         message = str(excinfo.value)
         assert "OPENROUTER_API_KEY" in message
-        # #1985: direct routes need the provisioning key; kew mints the run key.
+        # Direct routes need the provisioning key; kew mints the run key.
         assert "OPENROUTER_PROVISIONING_KEY" in message
         assert "kew issues OPENROUTER_API_KEY for each run" in message
         assert "setup-token" not in message
         mock_launch.assert_not_called()
 
     def test_credential_refusal_never_echoes_a_credential_value(self):
-        # No credential VALUE may reach a message (#1146) — names only.
+        # No credential VALUE may reach a message — names only.
         config = SandboxConfig(enabled=True, runtime="docker")
         env = {name: "" for name in CREDENTIAL_ENV_VARS}
         env["OPENROUTER_API_KEY"] = "sk-or-supersecret"
@@ -778,14 +751,7 @@ class TestResolveEffectiveSandbox:
             resolve_effective_sandbox(config, runner="claude-code")
 
     def test_no_path_reaches_host_execution_without_the_flag(self):
-        """The load-bearing invariant: one flag gates every uncontained outcome.
-
-        Enumerated rather than argued. Uncontained execution was reachable from
-        three unrelated branches, each with its own posture token and its own
-        notice — which is why there was no single place to attach a banner and
-        no single ledger token to query. If a fourth way to leave the container
-        is ever added, it has to come through the same gate or fail here.
-        """
+        """The load-bearing invariant: one flag gates every uncontained outcome."""
         cases = {
             "no runtime": (None, False),
             "runtime, no credential": ("/usr/bin/docker", True),
@@ -813,12 +779,8 @@ class TestResolveEffectiveSandbox:
 
 
 class TestRunnerAwareImageResolution:
-    """The runner axis of the sandbox decision (#1144, epic node N2).
+    """The runner axis of the sandbox decision.
 
-    The #1104 incident: an ``opencode`` node was dispatched *contained* only
-    because the driver env carried ``CLAUDE_CODE_OAUTH_TOKEN`` for sibling
-    claude nodes, so the decision — runtime + credential, runner never
-    consulted — sent an OpenRouter model string into the claude-only image.
     The runner now picks the image, and an unmapped runner never falls back to
     the claude one.
     """
@@ -846,14 +808,7 @@ class TestRunnerAwareImageResolution:
         """`enabled = true` + a runner that contains itself = no runtime needed.
 
         Asserted as the OUTCOME on both hosts rather than as "detection is never
-        called". The resolver does consult detection before the posture question
-        now, because the answer can depend on whether kew is really holding a
-        boundary for this dispatch (`_offered_runtime`), and pinning the probe
-        away is what let an absent gateway CLI be reported to codex as a
-        boundary it should defer to — a hard `runtime not found` refusal on a run
-        its own seatbelt contains (PR #2461 review round 3). What has to stay
-        true is this: on the docker lane the declaration does not move, whether
-        or not the daemon is installed.
+        called".
         """
         config = SandboxConfig(enabled=True, runtime="docker")
         with patch("kew.sandbox.shutil.which", return_value=detected):
@@ -867,14 +822,7 @@ class TestRunnerAwareImageResolution:
         )
 
     def test_enabled_false_does_not_un_contain_a_natively_contained_runner(self):
-        """`enabled = false` turns off KEW's container, not codex's own.
-
-        The native check now runs before the `enabled` check, and has to: the
-        uncontained gate demands `dangerously_skip_containment`, and demanding
-        it for a runner that contains itself would be both wrong and hostile.
-        The ledger records what is true — the run had a boundary, just not
-        kew's — rather than flattening it to "disabled".
-        """
+        """`enabled = false` turns off KEW's container, not codex's own."""
         decision = resolve_effective_sandbox(
             SandboxConfig(enabled=False), runner="codex"
         )
@@ -883,8 +831,8 @@ class TestRunnerAwareImageResolution:
         assert decision.notice is None  # nothing dangerous happened
 
     def test_opencode_with_claude_token_never_gets_the_claude_image(self):
-        # The #1104 shape, pinned: contained-looking env (runtime + claude
-        # token), resolved runner is opencode, no images mapping.
+        # Contained-looking env (runtime + claude token), resolved runner is
+        # opencode, no images mapping.
         config = SandboxConfig(enabled="auto", runtime="docker")
         with (
             patch("kew.sandbox.shutil.which", return_value="/usr/bin/docker"),
@@ -897,9 +845,7 @@ class TestRunnerAwareImageResolution:
     def test_auto_does_not_downgrade_an_unmapped_runner_to_the_host(self):
         # `auto` means "contain when the host can" — the runtime IS here, so a
         # gap on kew's side (no image for this runner) must not quietly hand
-        # the dispatch to the uncontained host path. The committed kew.toml
-        # routes `simple` to opencode with no images map, so this is the exact
-        # live shape: it now refuses loudly instead of running guard-only.
+        # the dispatch to the uncontained host path.
         config = SandboxConfig(enabled="auto", runtime="docker")
         with (
             patch("kew.sandbox.shutil.which", return_value="/usr/bin/docker"),
@@ -924,13 +870,7 @@ class TestRunnerAwareImageResolution:
         assert config.image not in message
 
     def test_skip_flag_does_not_excuse_an_unmapped_runner(self):
-        """`dangerously_skip_containment` is not a blanket "stop checking".
-
-        The runtime is present and the machine can contain; what's missing is a
-        kew-side image mapping. That stays a hard refusal so the flag cannot be
-        cargo-culted into a config as the fix for every sandbox complaint —
-        which would quietly un-contain every dispatch, not just this one.
-        """
+        """`dangerously_skip_containment` is not a blanket "stop checking"."""
         config = SandboxConfig(
             enabled="auto", runtime="docker", dangerously_skip_containment=True
         )
@@ -942,14 +882,7 @@ class TestRunnerAwareImageResolution:
             resolve_effective_sandbox(config, runner="opencode")
 
     def test_an_uncontainable_runner_is_not_treated_as_an_unbuilt_one(self):
-        """A runner that can NEVER be contained refuses differently (W1.1/D2).
-
-        An unmapped image is a gap kew can still close, so it fails closed even
-        with the skip flag — there is a fix pending. Lemonade drives a
-        host-local server a contained network cannot reach, so no image is
-        coming. Routing it through the same gate made it undispatchable on any
-        host with a runtime and named a remedy that would never arrive.
-        """
+        """A runner that can NEVER be contained refuses differently."""
         config = SandboxConfig(enabled="auto", runtime="docker")
         with (
             patch("kew.sandbox.shutil.which", return_value="/usr/bin/docker"),
@@ -993,12 +926,7 @@ class TestRunnerAwareImageResolution:
         assert decision.posture == "uncontained"
 
     def test_only_runner_code_may_declare_uncontainability(self):
-        """Config must not be able to assert "this cannot be contained".
-
-        That claim un-contains a runner by design, so it belongs with the
-        runner's own code — the same rule ``containment_posture`` follows. An
-        unknown runner declares nothing and keeps the fail-closed path.
-        """
+        """Config must not be able to assert "this cannot be contained"."""
         from kew.sandbox import runner_uncontainable
 
         assert runner_uncontainable("lemonade") is not None
@@ -1050,24 +978,13 @@ class TestRunnerAwareImageResolution:
         [
             # The egress gate is opened below, so this is the matrix BEHIND it:
             # what the launch-path gate admits once a boundary is certified.
-            # `test_openshell_refuses_an_uncertified_boundary` is the matrix in
-            # front of it.
             ("claude-code", "sandboxed"),
             ("opencode", "sandboxed"),
             # No program and no packaged policy on this runtime, so the gateway
-            # seam would refuse them at launch. Admission says so first, under
-            # the runtime's own token, rather than recording `sandboxed` for a
-            # boundary this build cannot hold (PR #2401 review).
+            # seam would refuse them at launch.
             ("pi", "openshell-runtime-unavailable"),
             ("hermes", "openshell-runtime-unavailable"),
-            # Contained HERE, and native everywhere else (epic node N10).
-            # `CodexRunner.containment_posture` is asked with the configured
-            # runtime, and declines its own seatbelt on this one because kew
-            # holds a real boundary for it: the agent-codex image, the packaged
-            # policy and a gateway launch path. It is the one runner on this
-            # matrix whose `required_credentials` is empty, which is the
-            # accurate declaration on a runtime where the gateway injects the
-            # credential and no env name is forwarded.
+            # Contained HERE, and native everywhere else.
             ("codex", "sandboxed"),
             # Uncontainable by its own declaration, which is checked first.
             ("lemonade", "runtime_unavailable"),
@@ -1077,23 +994,12 @@ class TestRunnerAwareImageResolution:
     def test_openshell_is_an_admitted_sandboxed_posture(
         self, runner: str, expected: str, enabled: bool | str, monkeypatch
     ) -> None:
-        """The posture matrix row for `runtime = "openshell"` (epic node N6).
+        """The posture matrix row for `runtime = "openshell"`.
 
-        It used to refuse under `openshell-runtime-unavailable`, because kew
-        had no way to launch into it. `kew.openshell_launch` is that way, so
-        every runner this build can actually launch there resolves `sandboxed`
+        Every runner this build can actually launch there resolves `sandboxed`
         — through the gateway's PROVIDER rather than the host's environment,
         which is why the credential below is deliberately absent from the
-        environment and present on the gateway. A runner with no program and no
-        packaged policy is NOT one of those, and refuses here rather than at
-        the gateway seam.
-
-        The egress-certification gate (#2319) runs in front of this one and is
-        opened here, as `TestOpenShellCredentialBroker` opens it: this matrix
-        is about what the launch path admits. With the gate passed, egress is
-        `openshell-certified` — the epic's verification node (N9) is what
-        replaced the direct route's frozen `operator-managed-unverified`
-        (#1945) for this boundary.
+        environment and present on the gateway.
         """
         from kew.dispatch_core import _resolve_egress_verification
 
@@ -1131,20 +1037,17 @@ class TestRunnerAwareImageResolution:
     @pytest.mark.parametrize(
         ("runner", "expected"),
         [
-            # No ledger is supplied here, so the egress gate refuses first —
-            # see test_openshell_certification.py for the ordering and for the
-            # launch-path refusal that follows a matching certification (#2319).
+            # No ledger is supplied here, so the egress gate refuses first.
             ("claude-code", "openshell-egress-uncertified"),
             ("opencode", "openshell-egress-uncertified"),
             # No packaged OpenShell policy, so they never reach the egress
             # gate's ledger read: their own token, because the command that
-            # clears that gate cannot succeed for them (#2435).
+            # clears that gate cannot succeed for them.
             ("pi", "openshell-policy-unpackaged"),
             ("hermes", "openshell-policy-unpackaged"),
-            # Behind the gate like any other contained runner now (node N10):
-            # its own seatbelt no longer pre-empts the question, so an
-            # uncertified codex boundary is refused rather than answered with a
-            # host run — which is the whole point of naming this runtime.
+            # Behind the gate like any other contained runner: its own seatbelt
+            # no longer pre-empts the question, so an uncertified codex boundary
+            # is refused rather than answered with a host run.
             ("codex", "openshell-egress-uncertified"),
             # Uncontainable by its own declaration, which is checked first.
             ("lemonade", "runtime_unavailable"),
@@ -1154,18 +1057,7 @@ class TestRunnerAwareImageResolution:
     def test_openshell_refuses_an_uncertified_boundary(
         self, runner: str, expected: str, enabled: bool | str, monkeypatch
     ) -> None:
-        """`runtime = "openshell"` refuses under its own tokens, never silently.
-
-        Two refusals, each with its OWN token and its own fix: the boundary has
-        no fresh egress certification (``openshell-egress-uncertified``, the
-        gate this test reaches, because no ledger is supplied), and the launch
-        path cannot serve this dispatch (``openshell-runtime-unavailable``,
-        asserted behind the opened gate in
-        ``test_openshell_is_an_admitted_sandboxed_posture``). Neither is
-        ``runtime_unavailable``: the host is not missing a runtime. Sandboxing
-        on an openshell binary that happens to be installed would claim a
-        boundary kew has not proven.
-        """
+        """`runtime = "openshell"` refuses under its own tokens, never silently."""
         config = SandboxConfig(
             enabled=enabled,  # type: ignore[arg-type]
             runtime="openshell",
@@ -1195,13 +1087,8 @@ class TestRunnerAwareImageResolution:
     ) -> None:
         """Admission and the gateway seam agree on which runners can launch.
 
-        The gate read the runtime NAME alone, so `pi` and `hermes` — neither
-        of which has an entry in `RUNNER_PROGRAMS` or a packaged
-        `policy-<runner>.yaml` — resolved `sandboxed` on openshell and were
-        only refused once `runner_program` / `runner_policy_path` ran at
-        launch, after that posture had been attested (PR #2401 review). Walked
-        over the whole registry rather than the two known names, so a runner
-        added to one side and not the other fails here.
+        Walked over the whole registry rather than the two known names, so a
+        runner added to one side and not the other fails here.
         """
         from kew.openshell_launch import (
             RUNNER_PROGRAMS,
@@ -1210,7 +1097,7 @@ class TestRunnerAwareImageResolution:
         )
         from kew.runners.registry import _get_runner_factories
 
-        # Opened, or every runner stops at the egress gate (#2319) and the walk
+        # Opened, or every runner stops at the egress gate and the walk
         # below `continue`s past the very check it exists to make.
         monkeypatch.setattr(
             "kew.sandbox.require_certified_boundary",
@@ -1269,13 +1156,8 @@ class TestRunnerAwareImageResolution:
     def test_openshell_still_refuses_when_containment_is_switched_off(self) -> None:
         """Naming a runtime asks for containment; a host run is not that answer.
 
-        N6 admits the runtime, not the downgrade: `enabled = false` with the
-        skip flag is still the operator asking for the host, and is handled
-        before the runtime matters — but a runner this build cannot launch
-        into would still refuse under the openshell token rather than fall
-        back to the host. The egress gate in front is opened so the launch
-        gate is what this asserts; the skip-flag test below is the same rule at
-        the egress gate.
+        The egress gate in front is opened so the launch gate is what this
+        asserts.
         """
         from kew.runtime_names import RuntimeBackendUnavailable
 
@@ -1307,15 +1189,7 @@ class TestRunnerAwareImageResolution:
     def test_a_runner_with_no_packaged_policy_refuses_under_its_own_token(
         self, runner: str, store: object | None
     ) -> None:
-        """Name the missing policy, never a command that cannot succeed.
-
-        `pi` and `hermes` have mapped images and declared credentials, so they
-        reached the egress gate and failed it on the absent `policy-<r>.yaml` —
-        and were told to run `kew sandbox certify`, which for them can only
-        fail the same way. Whether a ledger is supplied changes nothing: kew
-        packaging a policy is the only fix, so the refusal is its own token and
-        names no command (#2435).
-        """
+        """Name the missing policy, never a command that cannot succeed."""
         from kew.sandbox import REFUSAL_OPENSHELL_POLICY_UNPACKAGED
 
         config = SandboxConfig(
@@ -1343,12 +1217,7 @@ class TestRunnerAwareImageResolution:
             assert packaged in message
 
     def test_the_policy_gate_does_not_fire_for_a_packaged_runner(self) -> None:
-        """A packaged policy leaves the egress gate's own refusal in place.
-
-        The guard above is a carve-out, not a new front door: `claude-code`
-        ships a policy, so its storeless resolution must still refuse as
-        `openshell-egress-uncertified` with the command that clears it.
-        """
+        """A packaged policy leaves the egress gate's own refusal in place."""
         config = SandboxConfig(enabled=True, runtime="openshell")
 
         with (
@@ -1364,15 +1233,7 @@ class TestRunnerAwareImageResolution:
         assert "kew sandbox certify" in str(raised.value)
 
     def test_openshell_refusal_is_not_waived_by_the_skip_flag(self) -> None:
-        """Naming a runtime asks for containment; a host run is not that answer.
-
-        Every other refusal here has an operator-chosen host path, because the
-        operator can want it. This one cannot: the request was "contain with
-        openshell", and running uncontained instead is exactly the silent
-        downgrade this resolution exists to prevent. The message names the fix
-        for the gate it stopped at — here the egress certification, because no
-        ledger was supplied to read one from (#2319).
-        """
+        """Naming a runtime asks for containment; a host run is not that answer."""
         config = SandboxConfig(
             enabled="auto",
             runtime="openshell",
@@ -1390,12 +1251,8 @@ class TestRunnerAwareImageResolution:
         assert "kew sandbox certify" in str(raised.value)
 
     def test_openshell_is_moot_once_containment_itself_is_switched_off(self) -> None:
-        """`enabled = false` never reaches a container, so the runtime is dead config.
-
-        The openshell refusal guards the container path. Raising it here would
-        report a problem with a setting this dispatch does not use, over an
-        operator choice already made by name.
-        """
+        """`enabled = false` never reaches a container, so the runtime is dead
+        config."""
         config = SandboxConfig(
             enabled=False,
             runtime="openshell",
@@ -1437,10 +1294,8 @@ class TestRunnerAwareImageResolution:
         assert decision.image == pinned
 
     def test_non_claude_runner_does_not_gate_on_claude_credentials(self):
-        # The credential half was claude-only: the same committed config
-        # behaved differently token-less vs token-full, for every runner. It no
-        # longer does — claude's token present or absent gives opencode the SAME
-        # answer, because opencode is gated on ITS OWN credential (#1146).
+        # claude's token present or absent gives opencode the SAME answer,
+        # because opencode is gated on ITS OWN credential.
         config = SandboxConfig(
             enabled=True, runtime="docker", images={"opencode": self._OPENCODE_IMAGE}
         )
@@ -1456,13 +1311,13 @@ class TestRunnerAwareImageResolution:
             outcomes.append(str(excinfo.value))
             reset_runtime_cache()
         assert outcomes[0] == outcomes[1]
-        # And the refusal names OPENROUTER, not claude's vars (#1146).
+        # And the refusal names OPENROUTER, not claude's vars.
         assert "OPENROUTER_API_KEY" in outcomes[0]
         assert "CLAUDE_CODE_OAUTH_TOKEN" not in outcomes[0]
 
     def test_declared_opencode_credential_makes_it_containable(self):
-        # The N5 payoff: a mapped image plus opencode's OWN credential in the
-        # environment contains opencode — with no claude token anywhere.
+        # A mapped image plus opencode's OWN credential in the environment
+        # contains opencode — with no claude token anywhere.
         config = SandboxConfig(
             enabled=True, runtime="docker", images={"opencode": self._OPENCODE_IMAGE}
         )
@@ -1477,16 +1332,11 @@ class TestRunnerAwareImageResolution:
         assert decision.image == self._OPENCODE_IMAGE
 
     def test_mapped_runner_without_a_declared_credential_refuses_to_launch(self):
-        # An image mapping alone does not make a runner containable: a runner
-        # declaring no in-container credential would start a container with no
-        # provider credential and authenticate as nothing. Refuse rather than
-        # launch it — and never borrow another runner's key to fill the gap.
-        #
         # The subject is a CONTAINABLE runner with the credential lookup
         # emptied, not lemonade. Lemonade was convenient here because it
         # declares nothing, but it is now refused one gate earlier as
-        # uncontainable-by-design (W1.1/D2), which would leave this rule
-        # passing for the wrong reason.
+        # uncontainable-by-design, which would leave this rule passing for the
+        # wrong reason.
         config = SandboxConfig(
             enabled="auto", runtime="docker", images={"opencode": "kew-opencode:x"}
         )
@@ -1504,12 +1354,9 @@ class TestRunnerAwareImageResolution:
         assert issubclass(SandboxCredentialUndeclared, SandboxRuntimeUnavailable)
 
     def test_declared_runner_credentials_are_all_actually_injected(self):
-        # Drift guard on the resolution/injection seam (#1146): whatever a
+        # Drift guard on the resolution/injection seam: whatever a
         # runner declares — and therefore whatever the preflight gates on — is
-        # EXACTLY what build_run_argv forwards. A declaration the injection did
-        # not honour would contain a runner with an unforwarded credential; an
-        # injection beyond the declaration would hand a container a key its own
-        # provider never needs.
+        # EXACTLY what build_run_argv forwards.
         from kew.runners.registry import KNOWN_RUNNER_NAMES
 
         for runner in sorted(KNOWN_RUNNER_NAMES):
@@ -1538,7 +1385,7 @@ class TestRunnerAwareImageResolution:
 
     def test_unknown_runner_gets_no_credentials_injected(self):
         # Fail closed on the injection side too: an unregistered runner name
-        # must never inherit another runner's allowlist (#1146).
+        # must never inherit another runner's allowlist.
         assert runner_credential_env_vars("not-a-runner") == ()
         argv = build_run_argv(
             runtime="docker",
@@ -1569,11 +1416,9 @@ class TestRunnerAwareImageResolution:
         ]
 
     def test_build_run_argv_sets_guard_marker_for_every_runner(self):
-        # The security guard keys its agent-only rules (the .claude Write/Edit
-        # block, the cross-checkout ref rule) on AGENT_ASSIGNED_WORKTREE. The
-        # host child env is never inherited by a container, so build_run_argv
-        # must set it as the container path of the mount for every runner,
-        # known or not (#1691).
+        # The security guard keys its agent-only rules on AGENT_ASSIGNED_WORKTREE.
+        # The host child env is never inherited by a container, so build_run_argv
+        # must set it as the container path of the mount for every runner, known or not.
         from kew.runners.registry import KNOWN_RUNNER_NAMES
 
         for runner in sorted(KNOWN_RUNNER_NAMES) + ["not-a-runner"]:
@@ -1909,7 +1754,7 @@ class TestSynchronousContainerLaunch:
     def test_podman_completion_confirms_and_removes_by_id(self, tmp_path, monkeypatch):
         """A Podman runtime reports the bare name: the launch completes, the
         container is removed once without force by its recorded id, and the
-        cidfile is deleted (round 8; fails on a784d714 with a forced removal)."""
+        cidfile is deleted."""
         from kew import sandbox, subprocess_utils
 
         argv = _extract_argv(tmp_path, tmp_path / "artifact")
@@ -2622,11 +2467,9 @@ class TestContainerHandle:
         "0.01 to 2.00, as there are only 2 CPUs available.\n"
     )
 
-    # The launcher passes the process environment through to the container, so
-    # a failed ``popen.assert_called_once_with(argv, env=ANY, ...)`` prints
-    # whatever this process happens to hold (#2197). Every test in this class
-    # launches against a fixed, minimal environment instead of the host's, so
-    # the printed call can only ever contain the four values below.
+    # Every test in this class launches against a fixed, minimal environment
+    # instead of the host's, so the printed call can only ever contain the four
+    # values below.
     # OPENROUTER_API_KEY is one of them on purpose: the assertions that the
     # inference credential is stripped from the launch environment are only
     # meaningful when the launcher had one to strip.
@@ -2928,10 +2771,9 @@ class TestContainerHandle:
         reprobe.assert_not_called()
 
     def test_a_handle_without_a_retry_launcher_yields_the_refusal(self, tmp_path):
-        # The orchestrator's contained path (ContainedExecution.handle_for)
-        # retries on its own, from the refusal it reads in the stream.
-        # In place, not held back to the end of the attempt: the refusal keeps
-        # its position ahead of any line the client prints after it.
+        # The orchestrator's contained path retries on its own, from the refusal it
+        # reads in the stream. In place, not held back to the end of the attempt: the
+        # refusal keeps its position ahead of any line the client prints after it.
         rejected = self._launch_proc([self._CPU_CAP_REJECTION, "after\n"], 125)
         handle = ContainerHandle(rejected, "kew-42", launch_argv=_agent_argv(tmp_path))
         assert list(handle) == [self._CPU_CAP_REJECTION, "after\n"]
@@ -2989,9 +2831,8 @@ class TestContainerHandle:
         self, monkeypatch
     ):
         # detect_runtime() returns a which()-resolved ABSOLUTE path and the
-        # allowlist resolves by tool NAME: a kill argv carrying the absolute
-        # path raises "Unknown executable" and the container runs on. Found
-        # live, so pinned through the REAL resolver rather than a bare mock.
+        # allowlist resolves by tool NAME. Pinned through the REAL resolver
+        # rather than a bare mock.
         from kew import subprocess_utils
 
         monkeypatch.setattr(
@@ -3044,9 +2885,7 @@ class TestContainerHandle:
         self, tmp_path, monkeypatch
     ):
         """No cidfile and no id: no kill can ever be sent, so the reaper stops
-        at once instead of polling a client that never exits (#3375). The
-        suite's no-op ``time.sleep`` once turned that loop into a spin that
-        filled the verify host's memory."""
+        at once instead of polling a client that never exits."""
         from support.fake_docker import LaunchDocker
 
         from kew import subprocess_utils
@@ -3393,11 +3232,10 @@ class TestContainerHandle:
 
         assert handle.wait() == 2
 
-    # ── OOM classification (#1767) ────────────────────────────────────────
-    # 137 is the exit code of a cgroup OOM, of the wall-clock `timeout -k`
-    # and of the watchdog's own `docker kill` alike. `--rm` has removed the
-    # container before `docker inspect` could read State.OOMKilled, so the
-    # daemon's event stream is the only surviving witness.
+    # ── OOM classification ────────────────────────────────────────
+    # `--rm` has removed the container before `docker inspect` could read
+    # State.OOMKilled, so the daemon's event stream is the only surviving
+    # witness.
 
     def test_an_oom_event_names_the_memory_cap_as_the_kill_reason(self, tmp_path):
         cid = "a" * 64
@@ -3515,8 +3353,7 @@ class TestContainerHandle:
         assert probe.status is OOMProbeStatus.UNAVAILABLE
         assert probe.diagnostic
         assert handle.resource_cap_reason is None
-        # And it says so: an unanswered probe that returned a quiet "no OOM"
-        # is the silent-clean-default this project keeps paying for.
+        # And it says so.
         assert "OOM probe of kew-quiet" in capsys.readouterr().err
 
     def test_a_previous_same_name_event_is_not_attributed_to_the_new_id(self, tmp_path):
@@ -3760,12 +3597,7 @@ class TestContainerHandle:
 
 
 class TestImageSupplyChain:
-    """W1.4 / #1432 — the image kew launches is the one this checkout built.
-
-    Nothing publishes a kew agent image and nothing will (the 2026-08-07
-    ruling), so every property here is about keeping the runtime from going
-    and fetching one from somewhere else.
-    """
+    """The image kew launches is the one this checkout built."""
 
     def test_default_image_names_no_registry(self):
         from kew.sandbox import agent_image_inputs_digest, packaged_agent_image_context
@@ -3782,8 +3614,7 @@ class TestImageSupplyChain:
     def test_launch_argv_refuses_to_pull(self, _checkout: Path):
         # Without --pull=never an absent local image sends the runtime to
         # docker.io/library/kew-agent — a repository kew does not own and
-        # anyone may register. The containment boundary would then be a
-        # stranger's image, silently, on the first dispatch after a prune.
+        # anyone may register.
         argv = build_run_argv(
             runtime="docker",
             image="kew-agent:latest",
@@ -3806,7 +3637,7 @@ class TestImageSupplyChain:
     def test_absent_image_is_told_apart_from_an_unreadable_daemon(self):
         # "not here" and "could not tell" have different remedies. Reporting
         # the second as the first hands the operator a build command for a
-        # problem no build fixes — the same reason OOMProbeStatus splits them.
+        # problem no build fixes.
         absent = subprocess.CompletedProcess(
             args=[],
             returncode=1,
@@ -3910,14 +3741,7 @@ class TestImageSupplyChain:
         ],
     )
     def test_a_reference_that_is_not_a_full_digest_is_unavailable(self, returned):
-        """An "immutable ID" that is mutable, partial, or non-hex is not one.
-
-        Every non-empty string used to be accepted, so a runtime returning a
-        tag had that value recorded on the route profile and launched as
-        content-addressed evidence. The identical validation already guards
-        `docker build --iidfile` in scripts/scan-agent-image.sh — it belongs on
-        both sides of the boundary, and was applied to only one.
-        """
+        """An "immutable ID" that is mutable, partial, or non-hex is not one."""
         ok = subprocess.CompletedProcess(
             args=[], returncode=0, stdout=json.dumps([{"Id": returned}]), stderr=""
         )
@@ -3938,11 +3762,7 @@ class TestImageSupplyChain:
     def test_both_runtime_spellings_resolve_to_one_normalised_id(self, returned):
         """Podman reports the bare 64 hex digits; Docker prefixes `sha256:`.
 
-        Both are the same image. Refusing Podman's spelling would be a FALSE
-        REFUSAL that blocks every dispatch on that runtime — as bad as the false
-        pass this validation replaced. Normalising to one form also keeps the
-        run row, the route-profile fingerprint and the launch argv naming the
-        same bytes the same way.
+        Both are the same image.
         """
         ok = subprocess.CompletedProcess(
             args=[], returncode=0, stdout=json.dumps([{"Id": returned}]), stderr=""
@@ -4000,12 +3820,8 @@ class TestImageSupplyChain:
             "registry.internal/hardened-claude:2026-08", runner="claude-code"
         )
         assert "registry.internal/hardened-claude:2026-08" in message
-        # kew cannot know how a non-stock image is produced, and the two
-        # possibilities need opposite advice — kew.toml itself ships a pinned
-        # rebuild of kew's own Dockerfile, so withholding the command entirely
-        # is unhelpful, and asserting it unconditionally destroys a hardened
-        # image. The instruction must therefore be CONDITIONAL, and the
-        # destructive reading must be called out in as many words.
+        # The instruction must be CONDITIONAL, and the destructive reading must
+        # be called out in as many words.
         assert "depends on where it came from" in message
         assert "Do NOT run" in message
         assert "--tag registry.internal/hardened-claude:2026-08" in message
@@ -4201,11 +4017,7 @@ class TestBuildEnvironment:
     def test_config_proxies_reach_the_build_only_without_credentials(
         self, monkeypatch, tmp_path
     ):
-        """config.json proxies become RUN-step build args by themselves.
-
-        The default policy blanks every proxy argument and preserves DOCKER_CONFIG.
-        Named contexts, TLS material, and CLI plugins remain available.
-        """
+        """config.json proxies become RUN-step build args by themselves."""
         import json
 
         from kew.sandbox import build_agent_image
@@ -4503,17 +4315,7 @@ class TestEffectiveNetwork:
         run.assert_not_called()
 
     def test_smoke_refuses_to_build_stock_bytes_under_a_custom_tag(self):
-        """The action must agree with the message.
-
-        `missing_image_message` was taught not to *tell* an operator to build
-        the stock Dockerfile under their hardened tag. `_ensure_smoke_image`
-        went on *doing* it: it gated on the runner name alone, so a
-        `claude-code` route pointed at `registry.internal/hardened-claude` —
-        or at kew's own committed `kew-agent:docker-<digest>` pin — took the
-        auto-build branch and silently replaced that image with stock bytes.
-        `--pull=never` then launches the replacement forever, so the intended
-        image is never retrieved again.
-        """
+        """The action must agree with the message."""
         from kew.sandbox import _ensure_smoke_image
 
         with (
@@ -4593,7 +4395,7 @@ class TestEffectiveNetwork:
     def test_non_default_runner_is_not_told_to_build_the_claude_image(self):
         # docker/agent.Dockerfile builds the claude CLI in. Telling an opencode
         # operator to build it under their own tag produces an image whose tag
-        # lies about what is inside it — #1104 with extra steps.
+        # lies about what is inside it.
         message = missing_image_message("kew-agent-opencode:latest", runner="opencode")
         assert "docker build -f docker/agent.Dockerfile" not in message
         assert "kew sandbox build --runner opencode" in message
@@ -4612,11 +4414,8 @@ def _nf1_run_markers(
 ) -> tuple[re.Pattern[str], ...]:
     """Identifiers a global firewall write by THIS run's filter would carry.
 
-    The filter is one fixed nft batch: a table named for the owner holding a
-    default-drop output chain and one accept rule naming the proxy address.
-    Leaked into the host namespace, every object of it names the table, and
-    its accept rule names the proxy. Any ``kew_sc0_`` table counts too: a
-    correct sidecar never leaves one in the host namespace.
+    Any ``kew_sc0_`` table counts too: a correct sidecar never leaves one in
+    the host namespace.
 
     The proxy address counts only inside a rule. The runtime itself indexes
     the run's containers in global sets and maps (OrbStack's ``inet
@@ -4642,12 +4441,7 @@ def _nf1_run_markers(
 
 
 def _global_firewall_entries(snapshot: GlobalFirewallSnapshot) -> Counter[str]:
-    """Split one normalized global snapshot into comparable entries.
-
-    Each nft object (table, chain, rule, set, ...) and each legacy iptables
-    line is one entry, tagged with its source. Two snapshots are equal exactly
-    when their entry multisets are equal.
-    """
+    """Split one normalized global snapshot into comparable entries."""
     entries: Counter[str] = Counter()
     for item in json.loads(snapshot.nft)["nftables"]:
         entries["nft " + json.dumps(item, separators=(",", ":"), sort_keys=True)] += 1
@@ -4667,7 +4461,7 @@ def _run_attributable_firewall_changes(
 
     Other containers on the same daemon (their bridges, their port maps)
     change the global tables too; only a change carrying one of this run's
-    identifiers is attributable to the filter under test (#2126).
+    identifiers is attributable to the filter under test.
     """
     old = _global_firewall_entries(before)
     new = _global_firewall_entries(after)
@@ -5051,9 +4845,8 @@ class TestIsolatedSidecarNetworkArgv:
 
     def test_nf1_global_check_ignores_other_containers_churn(self):
         # Another network on the daemon appearing and one disappearing in the
-        # window, a proxy address that is only a textual prefix of ours, and
-        # the runtime re-indexing its own address maps and bridge sets, which
-        # list this run's proxy and bridge (OrbStack's inet orbstack table).
+        # window, a proxy address that is only a textual prefix of ours, and the
+        # runtime re-indexing its own address maps and bridge sets.
         def runtime_index(peer: str, bridges: list[str]) -> list[dict[str, object]]:
             return [
                 {
@@ -5668,10 +5461,8 @@ class TestIsolatedSidecarNetworkArgv:
             after_install = capture_global_firewall_snapshot(
                 runtime="docker", image_id=image_id, owner=owner
             )
-            # Other containers on this daemon, and the runtime indexing this
-            # run's own containers, change the global tables in this window,
-            # so whole-snapshot equality proves daemon idleness, not this
-            # filter's behavior (#2126). A global change carrying the filter's
+            # Whole-snapshot equality proves daemon idleness, not this
+            # filter's behavior. A global change carrying the filter's
             # identifiers is a write by the filter.
             markers = _nf1_run_markers(
                 owner=owner,
@@ -5845,7 +5636,7 @@ class TestBuildRunArgvPromptHandoff:
         assert f"/work/{PROMPT_FILENAME}" == PROMPT_MOUNT_PATH
 
 
-# ── Agent image staleness (#969) ─────────────────────────────────────────────
+# ── Agent image staleness ─────────────────────────────────────────────
 
 
 def _fake_inspect(created_ts: str) -> subprocess.CompletedProcess[str]:
@@ -6043,8 +5834,7 @@ class TestCheckAgentImageStaleness:
         assert "docker/agent-entrypoint.sh" in captured["argv"]
 
     def test_malformed_inspect_object_does_not_crash(self) -> None:
-        # A top-level JSON object (not docker's array) previously hit data[0] →
-        # KeyError, which would escape and abort the dispatch. Must return None.
+        # A top-level JSON object (not docker's array) must return None.
         obj = subprocess.CompletedProcess(
             args=[],
             returncode=0,
@@ -6088,7 +5878,7 @@ class TestAgentEntrypointContract:
         text = self._entrypoint_path().read_text(encoding="utf-8")
         # Same prompt file both layers agree on.
         assert PROMPT_MOUNT_PATH in text
-        # Feeds the file to `claude --print` on stdin (the #695 fix), never argv.
+        # Feeds the file to `claude --print` on stdin, never argv.
         assert "claude --print" in text
         assert "command -v claude" in text
         assert 'exec "$AGENT_PROGRAM" --print "$@" <"$PROMPT_FILE"' in text
@@ -6099,10 +5889,9 @@ class TestAgentEntrypointContract:
         assert "exit 64" in text
 
     def test_entrypoint_bootstraps_git_for_the_tmpfs_home(self):
-        # #742: fresh tmpfs HOME has no ~/.gitconfig, and /work is a bind
-        # mount owned by a foreign uid — without these three lines the agent's
-        # `git commit` dies on dubious-ownership / unknown-identity and the
-        # completed work never lands (the kew-721 incident).
+        # Fresh tmpfs HOME has no ~/.gitconfig, and /work is a bind mount owned by a
+        # foreign uid — without these three lines the agent's `git commit` dies on
+        # dubious-ownership / unknown-identity and the completed work never lands.
         text = self._entrypoint_path().read_text(encoding="utf-8")
         assert "safe.directory /work" in text
         assert "user.name" in text
@@ -6142,7 +5931,7 @@ class TestRunSandboxedPromptHandoff:
             captured["env"] = env
             captured["argv"] = argv
             # The container reads the mounted prompt file while it runs — capture
-            # its contents now, since the host deletes it after exit (#725).
+            # its contents now, since the host deletes it after exit.
             captured["prompt"] = (checkout / PROMPT_FILENAME).read_text(
                 encoding="utf-8"
             )
@@ -6186,7 +5975,7 @@ class TestRunSandboxedPromptHandoff:
         assert "--print" in argv or "--dangerously-skip-permissions" in argv
 
     def test_sandboxed_run_leaves_no_prompt_in_git(self, tmp_path: Path, monkeypatch):
-        """#725: after a mocked-container sandboxed run the checkout has no
+        """After a mocked-container sandboxed run the checkout has no
         prompt file, and a simulated `git add -A` stages nothing prompt-related
         — both the host-side delete AND the worktree-local exclude hold."""
         import shutil as _shutil
@@ -6269,7 +6058,6 @@ class TestRunSandboxedPromptHandoff:
                     store=_store,
                 )
 
-        # Host deleted the prompt file on exit.
         assert not (checkout / PROMPT_FILENAME).exists()
 
         # Belt-and-suspenders: recreate it and confirm `git add -A` still stages
@@ -6332,7 +6120,7 @@ class TestPackagedImageBuild:
             "-t",
             image,
             # The image carries the full digest of the inputs it was built
-            # from, which a launch of the pin tag reads back (#3160).
+            # from, which a launch of the pin tag reads back.
             "--label",
             f"dev.kew.agent-image-inputs={agent_image_inputs_digest(context)}",
             str(context),
@@ -6755,8 +6543,8 @@ class TestRunSmoke:
         assert result.layer == "image"
 
     def test_auth_layer_when_container_ok_but_no_credential(self):
-        # The #721 shape: plumbing perfect, but a real dispatch would run
-        # claude "Not logged in" — the smoke must name the auth layer.
+        # Plumbing perfect, but a real dispatch would run claude "Not logged in"
+        # — the smoke must name the auth layer.
         config = SandboxConfig(runtime="docker")
         with (
             patch("kew.sandbox.detect_runtime", return_value="/usr/bin/docker"),
@@ -6776,13 +6564,7 @@ class TestRunSmoke:
         assert "setup-token" in result.detail
 
     def test_a_gateway_runtime_fails_the_launch_layer_rather_than_tracebacking(self):
-        """`kew sandbox smoke` has no container command line to smoke there.
-
-        The build site now refuses `runtime = "openshell"` instead of spelling
-        `openshell run ...`, and the refusal is a `SandboxRuntimeUnavailable`
-        rather than the proxy subclass this handler used to name — a diagnostic
-        must report that as a failed layer, not raise out of the command.
-        """
+        """`kew sandbox smoke` has no container command line to smoke there."""
         config = SandboxConfig(
             runtime="openshell",
             openshell={"providers": {"claude-code": "kew-claude-code"}},  # type: ignore[arg-type]
@@ -6838,9 +6620,8 @@ class TestRunSmoke:
         assert any(PROMPT_MOUNT_PATH in a for a in argv)
 
     def test_execution_layer_when_home_not_writable(self):
-        # Prompt echo works but the HOME probe never emits its token — the
-        # #742 shape (EROFS on ~/.claude): name the execution layer with the
-        # writable-HOME hint.
+        # Prompt echo works but the HOME probe never emits its token: name the
+        # execution layer with the writable-HOME hint.
         config = SandboxConfig(runtime="docker")
         with (
             patch("kew.sandbox.detect_runtime", return_value="/usr/bin/docker"),
@@ -6859,7 +6640,7 @@ class TestRunSmoke:
 
 
 class TestRunSmokeIsRunnerAware:
-    """#1144 review: the smoke is the operator's only pre-dispatch containment
+    """The smoke is the operator's only pre-dispatch containment
     proof, so it must prove the image DISPATCH will launch — resolved through
     the same runner-aware resolver, not read off ``config.image``."""
 
@@ -6890,8 +6671,6 @@ class TestRunSmokeIsRunnerAware:
         assert SANDBOX_IMAGE not in mock_launch.call_args.args[0]
 
     def test_non_claude_runner_can_be_smoked(self):
-        # The epic's operator wave needs to prove a mapped opencode image
-        # BEFORE routing simple-tier work at it; smoke could not target one.
         config = SandboxConfig(
             runtime="docker", images={"opencode": "ghcr.io/acme/opencode:v1"}
         )
@@ -6907,13 +6686,13 @@ class TestRunSmokeIsRunnerAware:
         assert "ghcr.io/acme/opencode:v1" in mock_launch.call_args.args[0]
         # Plumbing is fine; auth fails because opencode's OWN credential is
         # absent — claude's being set does not answer opencode's question, and
-        # the guidance names OpenRouter, not `claude setup-token` (#1146).
+        # the guidance names OpenRouter, not `claude setup-token`.
         assert result.ok is False
         assert result.layer == "auth"
         assert "opencode" in result.detail
         assert "OPENROUTER_API_KEY" in result.detail
         assert "setup-token" not in result.detail
-        # #1985: the env-only check cannot see a key kew mints at dispatch.
+        # The env-only check cannot see a key kew mints at dispatch.
         assert "receives its OPENROUTER_API_KEY at dispatch" in result.detail
 
     def test_undeclared_runner_names_the_auth_layer(self):
@@ -6950,7 +6729,7 @@ class TestRunSmokeIsRunnerAware:
     def test_absent_non_claude_image_is_never_built_from_the_claude_dockerfile(self):
         # docker/agent.Dockerfile builds the claude CLI in. Building it under
         # another runner's tag would ship an image whose tag lies about what is
-        # inside it — the #1104 mismatch with extra steps.
+        # inside it.
         config = SandboxConfig(
             runtime="docker", images={"opencode": "ghcr.io/acme/opencode:v1"}
         )
@@ -6966,8 +6745,8 @@ class TestRunSmokeIsRunnerAware:
         assert result.layer == "image"
 
     def test_claude_auth_layer_still_names_the_mint_command(self):
-        # The #721 message must survive the runner-keying: an operator with no
-        # credential needs the exact command, not a generic complaint.
+        # An operator with no credential needs the exact command, not a generic
+        # complaint.
         config = SandboxConfig(runtime="docker")
         with (
             patch("kew.sandbox.detect_runtime", return_value="/usr/bin/docker"),
@@ -6983,10 +6762,8 @@ class TestRunSmokeIsRunnerAware:
 
 
 class TestRefusalAttestation:
-    """#1144 review: `refused` covers several distinct causes, so each refusal
-    carries a machine-readable cause + the containment facts it actually saw.
-    Hardcoding runtime=None made "this host cannot contain" and "kew cannot
-    contain this runner" byte-identical on the ledger — including `enabled`."""
+    """`refused` covers several distinct causes, so each refusal
+    carries a machine-readable cause + the containment facts it actually saw."""
 
     def test_unmapped_image_refusal_reports_the_present_runtime(self):
         config = SandboxConfig(runtime="docker", enabled="auto")
@@ -7002,8 +6779,7 @@ class TestRefusalAttestation:
         assert exc.image is None
 
     def test_undeclared_credential_refusal_reports_runtime_and_image(self):
-        # A containable runner with the credential lookup emptied — see
-        # TestRunnerAwareImageResolution for why this is no longer lemonade.
+        # A containable runner with the credential lookup emptied.
         config = SandboxConfig(
             runtime="docker",
             enabled="auto",
@@ -7068,16 +6844,7 @@ class TestRefusalAttestation:
 
 
 class TestUncontainedFlowPosture:
-    """W1.1 node 3d: review and resolve must not be silent about containment.
-
-    They once consulted no posture at all — an operator with
-    `[sandbox] enabled = true` got fail-closed containment on dispatch and
-    silent host execution here, with nothing on the ledger to say so.
-
-    The posture is now DECIDED by the caller and recorded here. It used to be
-    derived, with the reason hardcoded to "has no contained path" — true when
-    written, and false the moment these flows gained one.
-    """
+    """Review and resolve must not be silent about containment."""
 
     def _emitted(self, monkeypatch) -> list[dict]:
         events: list[dict] = []
@@ -7206,17 +6973,7 @@ class TestUncontainedFlowPosture:
 
 
 class TestFlowContainmentLaunchShape:
-    """The flows that attest through `resolve_flow_containment` state their shape.
-
-    `kew ci-fix` and graph `plan_run` run their agent as a container argv
-    (`dispatch_core._contained_execution_for` -> `build_agent_container_argv`
-    -> `build_run_argv`), exactly like the two remediation flows that resolve
-    through `kew.remediation_containment`. Resolving with the dispatch path's
-    `gateway_launch=True` default put `posture=sandboxed` on the audit chain
-    for `runtime = "openshell"` and left the refusal to the argv-build site,
-    which is the admit-then-refuse ordering admission exists to prevent
-    (PR #2401 review).
-    """
+    """The flows that attest through `resolve_flow_containment` state their shape."""
 
     @staticmethod
     def _openshell() -> SandboxConfig:
@@ -7227,13 +6984,7 @@ class TestFlowContainmentLaunchShape:
         )
 
     def test_the_launch_shape_has_no_default(self) -> None:
-        """A flow added later must answer the question rather than inherit one.
-
-        The whole bug was a default: every other caller of
-        `resolve_transport_sandbox` may take the dispatch path's answer, but
-        this one attests what it resolves, so a forgotten argument is a false
-        posture on the chain.
-        """
+        """A flow added later must answer the question rather than inherit one."""
         parameter = inspect.signature(resolve_flow_containment).parameters[
             "gateway_launch"
         ]
@@ -7242,7 +6993,7 @@ class TestFlowContainmentLaunchShape:
 
     def test_an_argv_flow_refuses_before_attesting_sandboxed(self, monkeypatch) -> None:
         """A REACHABLE gateway is what made the bug: the runtime probe succeeds."""
-        # The egress-certification gate (#2319) runs in front of the gate
+        # The egress-certification gate runs in front of the gate
         # under test; opened so this asserts the launch path, not the proof.
         monkeypatch.setattr(
             "kew.sandbox.require_certified_boundary",
@@ -7276,18 +7027,7 @@ class TestFlowContainmentLaunchShape:
     def test_the_argv_refusal_offers_a_remedy_these_flows_actually_have(
         self, monkeypatch
     ) -> None:
-        """The flow exception is not a way out of this refusal for these flows.
-
-        `ARGV_LAUNCH_REFUSAL` told the operator to "allow it to run uncontained
-        with [sandbox] allow_uncontained_flows = true". The flag is read on
-        `kew.remediation_containment`'s host-fallback arm, which `kew review`
-        and `kew resolve` take; `kew ci-fix` and graph `plan_run` resolve
-        through `resolve_flow_containment`, which has no such arm, so following
-        that sentence returned this same refusal (PR #2401 review). The flag's
-        documented scope is the remediation flows, so the message was what was
-        wrong — asserted here as the behaviour, with the prose pinned only
-        where it must not tell an operator to do something inert.
-        """
+        """The flow exception is not a way out of this refusal for these flows."""
         monkeypatch.setattr(
             "kew.sandbox.require_certified_boundary",
             lambda config, *, runner, store: None,
@@ -7324,10 +7064,10 @@ class TestFlowContainmentLaunchShape:
             assert "ci-fix" in remedy and "plan run" in remedy
 
     def test_a_gateway_launch_still_resolves_sandboxed(self, monkeypatch) -> None:
-        """The refusal is the flow's shape, not the runtime: N6 admits openshell."""
+        """The refusal is the flow's shape, not the runtime."""
         from kew import subprocess_utils
 
-        # The egress-certification gate (#2319) runs in front of the gate
+        # The egress-certification gate runs in front of the gate
         # under test; opened so this asserts the launch path, not the proof.
         monkeypatch.setattr(
             "kew.sandbox.require_certified_boundary",
@@ -7363,13 +7103,8 @@ class TestFlowContainmentLaunchShape:
 
 
 class TestContainedAdmissionIdentity:
-    """I01: the contained pending-row writer persists the SAME normalized
-    admission identity the host writer does, through the same store primitive.
-
-    ``_record_sandbox_start`` lives in ``dispatch_sandbox`` but is the sandbox
-    path's admission writer, so its identity contract is asserted here beside
-    the rest of the containment surface.
-    """
+    """The contained pending-row writer persists the SAME normalized
+    admission identity the host writer does, through the same store primitive."""
 
     def _start(self, store, tmp_path, **overrides):
         from kew.dispatch_sandbox import _record_sandbox_start
@@ -7561,12 +7296,7 @@ class TestResolveImageId:
 
 
 class TestContainedRealizedRouteProfile:
-    """I03C: the contained admission writer retains the boundary it launched.
-
-    Parity with the host writer is the point: both record the same owned facts
-    through the same transactional enricher, differing only in the identity a
-    container can honestly own — its resolved image ID.
-    """
+    """The contained admission writer retains the boundary it launched."""
 
     def _start(self, store, tmp_path, **overrides):
         from kew.dispatch_sandbox import _record_sandbox_start
@@ -7610,7 +7340,7 @@ class TestContainedRealizedRouteProfile:
     def test_an_unresolvable_image_refuses_the_dispatch_before_any_charge(
         self, tmp_path, _launch_image_resolves
     ):
-        """Fail closed (#1550 review F1): a mutable tag alone is never evidence
+        """Fail closed: a mutable tag alone is never evidence
         of what ran, so an unresolvable ID refuses instead of recording UNKNOWN
         and spending anyway. The refusal happens at the launcher seam, before
         any row exists."""
@@ -7674,11 +7404,7 @@ class TestContainedRealizedRouteProfile:
 
 class TestResolveImageIdRuntimePath:
     def test_an_absolute_which_resolved_runtime_is_usable(self, monkeypatch):
-        """The #1513 incident: detect_runtime returns a which()-resolved
-        ABSOLUTE path, which was never a TOOL_PATHS key, so resolution refused
-        for the feature's entire life and every caller silently recorded an
-        unresolved boundary (pre-#1552 it then launched anyway). An absolute
-        path from which() registers under itself."""
+        """An absolute path from which() registers under itself."""
         from unittest.mock import MagicMock
         from unittest.mock import patch as _patch
 
@@ -7698,14 +7424,7 @@ class TestResolveImageIdRuntimePath:
 
 
 class TestContainedNoChangeExit:
-    """A contained run that changed nothing names the attempt it belongs to.
-
-    The host records ONE durable no-change candidate for a zero-diff exit
-    (I10B), and it can only bind that judgment to a run id and an attempt. The
-    contained path used to return a bare exit-0 result with neither, so the
-    host could not tell "the container found nothing to do" from "exit 0, no
-    PR, reason unknown" — and the legacy code closed the item for both.
-    """
+    """A contained run that changed nothing names the attempt it belongs to."""
 
     def _config(self, tmp_path: Path):
         from kew.config import DispatchConfig
@@ -7765,12 +7484,7 @@ _GUARD_TEMPLATE = (
 @pytest.mark.skipif(not shutil.which("bash"), reason="bash not available")
 @pytest.mark.skipif(not shutil.which("jq"), reason="jq not available")
 def test_guard_marker_from_argv_is_honoured_by_the_shipped_template() -> None:
-    """The ``-e`` entry build_run_argv emits must be the marker the guard keys on.
-
-    Couples the Python constant to the bash literal in the template (#1691):
-    feed the exact NAME=value from argv into the shipped guard and assert a
-    ``.claude`` Write inside that worktree is denied, and allowed without it.
-    """
+    """The ``-e`` entry build_run_argv emits must be the marker the guard keys on."""
     argv = build_run_argv(
         runtime="docker",
         image="example:latest",
@@ -7807,11 +7521,7 @@ def test_guard_marker_from_argv_is_honoured_by_the_shipped_template() -> None:
     assert not run(base_env), "marker unset: the same Write must be allowed"
 
 
-# ── S3 (#1431): hard resource limits ─────────────────────────────────────────
-# Containment stopped the agent leaving the box; it did nothing about the agent
-# taking the host down from inside it. `--pids-limit` was the only cap, so a
-# fork bomb was bounded and a memory bomb, a spin loop, a fill-disk and a
-# huge-log agent were not. These tests pin every cap that closes that.
+# ── hard resource limits ─────────────────────────────────────────
 
 
 class _FakeStdout:
@@ -7845,7 +7555,7 @@ class _SilentStdout:
         return ""
 
 
-#: The id a handle's launch recorded; a kill targets it, never the name (#1963).
+#: The id a handle's launch recorded; a kill targets it, never the name.
 RECORDED_ID = format(42, "064x")
 
 
@@ -8019,7 +7729,7 @@ class TestContainerResourceCaps:
         # One CPU is the only cap every daemon accepts. The client's count is
         # never consulted: a 16-CPU client aimed at a 2-CPU VM would otherwise
         # emit a cap the daemon rejects, which means no container at all.
-        # The degradation is never silent (A4): the operator is told why.
+        # The degradation is never silent: the operator is told why.
         monkeypatch.setattr(
             "kew.sandbox.os.cpu_count", lambda: pytest.fail("client count read")
         )
@@ -8096,8 +7806,8 @@ class TestContainerResourceCaps:
     def test_agent_home_keeps_its_uid_pin_and_exec_alongside_the_size(
         self, _checkout: Path
     ):
-        # #742/#762 must survive the #1431 size cap: HOME stays uid-pinned,
-        # mode 0700 and exec, or agents lose their writable/runnable HOME.
+        # HOME stays uid-pinned, mode 0700 and exec, or agents lose their
+        # writable/runnable HOME.
         mounts = _flag_values(_agent_argv(_checkout), "--tmpfs")
         home = next(m for m in mounts if m.startswith("/home/agent:"))
         options = home.split(":", 1)[1].split(",")
@@ -8119,8 +7829,7 @@ class TestContainerResourceCaps:
     def test_no_nproc_rlimit_because_it_is_a_per_host_uid_limit(self, _checkout: Path):
         # Every agent container runs as uid 1001, and --ulimit nproc is a
         # per-UID HOST limit: setting it would make one container's bound
-        # apply across all concurrent ones. --pids-limit is the per-container
-        # fork-bomb cap and it is asserted separately.
+        # apply across all concurrent ones.
         ulimits = _flag_values(_agent_argv(_checkout), "--ulimit")
         assert not [u for u in ulimits if u.startswith("nproc=")]
 
@@ -8164,19 +7873,12 @@ _KERNEL_TMPFS_SIZE = re.compile(r"[0-9]+[kmgKMG]?")
 
 
 class TestLowerOnlyResourceCaps:
-    """``[sandbox] max_memory``/``max_cpus`` lower a cap and never remove one (#2360).
-
-    The ceilings in ``sandbox.py`` are not knobs, and these do not make them
-    knobs: there is no value of either that raises a cap or sets it back to
-    "none". What they buy is the operator's own container VM — on a 16 GiB
-    OrbStack VM only two agents fit at 8 GiB each, so a batch of review and
-    remediation runs oversubscribes the VM and the HOST starts to swap.
-    """
+    """``[sandbox] max_memory``/``max_cpus`` lower a cap and never remove one."""
 
     @pytest.fixture(autouse=True)
     def _probe_the_scripted_daemon(self, real_daemon_cpu_probe: None) -> None:
-        # Same reason as TestContainerResourceCaps: the suite-wide stub would
-        # hide the daemon clamp these tests assert around.
+        # The suite-wide stub would hide the daemon clamp these tests assert
+        # around.
         return None
 
     @staticmethod
@@ -8189,8 +7891,6 @@ class TestLowerOnlyResourceCaps:
         )
 
     def test_an_unset_block_reproduces_todays_argv_exactly(self, _checkout: Path):
-        # The whole safety property of a lower-only seam: an operator who sets
-        # nothing is in exactly the posture that shipped before it existed.
         with self._daemon(16):
             default = _agent_argv(_checkout)
             configured = build_run_argv(
@@ -8234,7 +7934,7 @@ class TestLowerOnlyResourceCaps:
         home = next(m for m in mounts if m.startswith("/home/agent:"))
         assert "size=1536m" in home.split(":", 1)[1].split(",")
         assert "/tmp:size=768m" in mounts
-        # #742/#762 survive the resize: HOME stays uid-pinned, 0700 and exec.
+        # HOME stays uid-pinned, 0700 and exec.
         for option in ("exec", "uid=1001", "gid=1001", "mode=0700"):
             assert option in home.split(":", 1)[1].split(",")
 
@@ -8330,8 +8030,8 @@ class TestLowerOnlyResourceCaps:
         )
 
     def test_an_unreadable_launch_argv_falls_back_to_the_ceiling(self):
-        # The pre-#2360 answer, not silence: a handle with no argv still names
-        # a cap rather than reporting an OOM with no limit in it.
+        # A handle with no argv still names a cap rather than reporting an OOM
+        # with no limit in it.
         assert oom_cap_reason(None) == OOM_CAP_REASON_TEMPLATE.format(
             limit=HARD_MAX_MEMORY
         )
@@ -8376,8 +8076,7 @@ class TestLowerOnlyResourceCaps:
     def test_a_posture_that_launched_no_container_attests_no_caps(self, posture: str):
         # Only `sandboxed` puts a cgroup around anything. Attesting "8g" beside
         # filesystem_boundary "host" would record a limit nothing enforced, so
-        # the caps are None — present (one payload schema, no consumer
-        # KeyError), but not a claim.
+        # the caps are None — present, but not a claim.
         payload = self._posture_payload(
             SandboxConfig(
                 max_memory="3g", max_cpus=2, dangerously_skip_containment=True
@@ -8390,10 +8089,7 @@ class TestLowerOnlyResourceCaps:
 
     def test_a_refusal_that_names_its_runtime_and_image_still_attests_no_caps(self):
         # A `credential_missing` refusal records runtime "docker" and the
-        # resolved image, because resolution DID see them before refusing. So
-        # the null caps are not "whatever runtime and image do" — a populated
-        # runtime and image next to a populated cap would be the dangerous
-        # payload, attesting a cgroup for a container that never launched.
+        # resolved image, because resolution DID see them before refusing.
         payload = self._posture_payload(
             SandboxConfig(max_memory="3g", max_cpus=2),
             posture="refused",
@@ -8455,9 +8151,7 @@ class TestLowerOnlyResourceCaps:
         # A bare byte count is a documented max_memory, and dividing one by 2
         # and 4 rarely lands on a k/m/g boundary. `size=` on a tmpfs is parsed
         # by the KERNEL, which takes a bare byte count or k/m/g and rejects
-        # the `b` Docker would have accepted — so the fallback spelling has to
-        # be the one both parsers read, or a load-accepted cap refuses every
-        # launch (the failure this whole module exists to prevent).
+        # the `b` Docker would have accepted.
         caps = resource_caps(SandboxConfig(max_memory=str(4_000_000_000)))
         assert (caps.home_tmpfs, caps.tmp_tmpfs) == ("1953125k", "1000000000")
         with self._daemon(16):
@@ -8498,18 +8192,7 @@ class TestLowerOnlyResourceCaps:
 
 
 class TestTheGatewayRuntimeAttestsOnlyWhatItDelivered:
-    """``runtime = "openshell"`` claims no docker-argv setting it cannot apply.
-
-    Three ``[sandbox]`` settings reach a container as part of the ``docker run``
-    argv — ``max_memory`` and ``max_cpus`` as ``--memory`` / ``--cpus``,
-    ``proxy_environment = "inherit"`` as ``-e NAME`` — and a gateway sandbox is
-    created from an image, its providers, an egress policy and labels
-    (``openshell sandbox create``) with no argv to carry any of them. The ledger
-    used to attest them anyway: an admitted OpenShell dispatch recorded a
-    concrete ``8g`` / ``4`` for a cgroup that never existed, and recorded ten
-    inherited proxy variables — in ``credential_names`` too — for an exec that
-    forwards only ``kew.openshell.SANDBOX_EXEC_ENV_NAMES`` (PR #2401 review).
-    """
+    """``runtime = "openshell"`` claims no docker-argv setting it cannot apply."""
 
     @staticmethod
     def _payload(config: SandboxConfig) -> dict:
@@ -8534,9 +8217,6 @@ class TestTheGatewayRuntimeAttestsOnlyWhatItDelivered:
         return store.append_audit_event.call_args.kwargs["payload"]
 
     def test_an_admitted_gateway_dispatch_attests_no_cgroup_cap(self):
-        # Shown to fail before the fix: "3g"/2 on the one runtime where kew
-        # passes no resource flag at all, so the ledger claimed a limit the
-        # contained agent never ran under.
         payload = self._payload(
             SandboxConfig(runtime="openshell", max_memory="3g", max_cpus=2)
         )
@@ -8555,9 +8235,6 @@ class TestTheGatewayRuntimeAttestsOnlyWhatItDelivered:
     def test_an_inherited_proxy_is_not_attested_as_crossing_the_gateway(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        # Shown to fail before the fix: HTTPS_PROXY appeared in
-        # proxy_variables.inherited AND in credential_names, naming an exposed
-        # variable the exec allowlist forwards nowhere.
         monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
         payload = self._payload(
             SandboxConfig(runtime="openshell", proxy_environment="inherit")
@@ -8581,9 +8258,8 @@ class TestTheGatewayRuntimeAttestsOnlyWhatItDelivered:
     def test_the_two_proxy_fields_cannot_disagree_about_what_crossed(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        # The shape of the bug was two derivations of one question. The
-        # credential surface is now built FROM the attested inherited list, so
-        # a name can only appear in one if it appears in the other.
+        # The credential surface is now built FROM the attested inherited list,
+        # so a name can only appear in one if it appears in the other.
         monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
         monkeypatch.setenv("no_proxy", "localhost")
         for runtime in ("docker", "openshell"):
@@ -8597,8 +8273,8 @@ class TestTheGatewayRuntimeAttestsOnlyWhatItDelivered:
             assert named == inherited, runtime
 
     def test_an_ignored_setting_is_warned_about_rather_than_silently_dropped(self):
-        # The other half of the fix: an honest ledger an operator reads later
-        # is not a substitute for being told now.
+        # An honest ledger an operator reads later is not a substitute for
+        # being told now.
         warning = openshell_ignored_argv_settings_warning(
             SandboxConfig(
                 runtime="openshell",
@@ -8664,7 +8340,7 @@ class TestHostSideCaps:
         )
         # The stream STOPS — the host is not asked to read the rest — and the
         # last line names the cap rather than leaving a run that just went
-        # quiet (rule 4).
+        # quiet.
         assert len(streamed) < len(lines)
         assert "transcript exceeded" in _cap_reason(streamed[-1])
 
@@ -9207,8 +8883,7 @@ def test_infrastructure_launchers_apply_proxy_policy(
     policy = {} if mode == "none" else {"proxy_environment": mode}
     if launcher == "extract":
         # Extraction carries --network none: it takes no policy and blanks every
-        # name, so a value it could never reach cannot sit in its environment
-        # (governed review round 4, 2026-09-21).
+        # name, so a value it could never reach cannot sit in its environment.
         argv = build_extract_argv(
             runtime=runtime,
             image="kew-agent:test",
@@ -9417,8 +9092,8 @@ def test_image_build_obeys_proxy_policy(
                     else {}
                 ),
             )
-    # Main's build path probes the daemon (``docker info``) before building
-    # (#1943); smoke builds without that probe. The build is the last call.
+    # Main's build path probes the daemon (``docker info``) before building;
+    # smoke builds without that probe. The build is the last call.
     probes = [call.args[0][1:] for call in run.call_args_list[:-1]]
     assert probes == ([] if entrypoint == "smoke" else [["info"]])
     _assert_build_proxy_call(run, mode, names, secret, config_secret, tmp_path)
@@ -9529,25 +9204,7 @@ def test_direct_egress_classification_is_permanently_frozen() -> None:
 
 
 class TestOpenShellCredentialBroker:
-    """`[sandbox] runtime = "openshell"`: providers instead of env credentials.
-
-    On this runtime no credential VALUE enters the agent's environment — the
-    gateway holds it in a named provider and injects it at the endpoint the
-    policy governs (epic `openshell-runtime`, node N5). Three consequences are
-    asserted here because each one, left wrong, is silent:
-
-      * **Admission asks the gateway.** A host that exports `ANTHROPIC_API_KEY`
-        says nothing about whether the sandbox can authenticate, so an
-        environment-only check would admit a dispatch that comes up
-        unauthenticated with the money already spent.
-      * **The refusal names which of three things is wrong.** No mapping, no
-        provider, or a gateway that never answered need three different fixes,
-        and "export the variable" is the right answer to none of them.
-      * **Attestation does not claim an injected value.** A `credential_names`
-        entry of `ANTHROPIC_API_KEY` means "this launch was handed that value"
-        everywhere else kew writes it, so a brokered launch records the
-        provider and the placeholder variables as what they are.
-    """
+    """`[sandbox] runtime = "openshell"`: providers instead of env credentials."""
 
     PROVIDER = "kew-claude-code"
 
@@ -9601,12 +9258,9 @@ class TestOpenShellCredentialBroker:
     ):
         """Resolve the way the launch path does, on a host that has the CLI.
 
-        Nothing is patched out of the runtime gate any more: node N6 gave
-        `openshell` a launch path, so `require_launchable_runtime` admits it
-        and only the CLI's presence is faked. The egress-certification gate
-        (#2319) runs before it and is opened: it has its own refusal tests in
-        `tests/test_openshell_certification.py`, and a credential-broker test
-        that stopped at it would assert nothing about the broker.
+        The egress-certification gate runs before it and is opened: a
+        credential-broker test that stopped at it would assert nothing about the
+        broker.
         """
         from kew import sandbox
 
@@ -9629,14 +9283,7 @@ class TestOpenShellCredentialBroker:
         )
 
     def _resolve_shape(self, monkeypatch, config: SandboxConfig, runner, **shape):
-        """Resolve one dispatch SHAPE through the private resolver.
-
-        The two shapes this runtime has no launch path for arrive at different
-        public entry points — `resolve_effective_sidecar_sandbox` for a sidecar
-        route, `resolve_effective_sandbox(gateway_launch=False)` for a flow
-        whose agent is a container argv — and the rule under test is the same
-        for both, so they are asked here in the one spelling that takes both.
-        """
+        """Resolve one dispatch SHAPE through the private resolver."""
         from kew import sandbox
 
         self._open_egress_gate(monkeypatch)
@@ -9655,12 +9302,8 @@ class TestOpenShellCredentialBroker:
         )
 
     def test_the_runtime_gate_no_longer_refuses_openshell(self, monkeypatch):
-        """N6 opened this gate, and the gate it opened is the LAUNCH one.
-
-        The two questions stayed separate through N6 — admission must not be
-        refused over "can a later sweep inspect this container" — and N8
-        answered the second one too, so both gates now admit this runtime
-        while remaining independent of each other.
+        """Both gates now admit this runtime while remaining independent of each
+        other.
         """
         from kew.runtime_names import (
             require_backed_runtime,
@@ -9676,13 +9319,7 @@ class TestOpenShellCredentialBroker:
     def test_the_egress_gate_still_refuses_in_front_of_the_launch_gate(
         self, monkeypatch
     ):
-        """The launch gate admits openshell; the egress gate is still asked first.
-
-        Same config and gateway as the admitted case above, with the egress
-        gate left CLOSED and no ledger: the refusal is the certification's, so
-        opening the launch path (N6) did not open a way around the proof
-        (#2319).
-        """
+        """The launch gate admits openshell; the egress gate is still asked first."""
         from kew import sandbox
         from kew.sandbox import REFUSAL_OPENSHELL_UNCERTIFIED
 
@@ -9709,7 +9346,7 @@ class TestOpenShellCredentialBroker:
     def test_a_missing_provider_refuses_naming_the_gateway_not_the_env(
         self, monkeypatch
     ):
-        """AC2: the refusal an operator gets when the provider was never made."""
+        """The refusal an operator gets when the provider was never made."""
         from kew.sandbox import REFUSAL_BROKER_PROVIDER_MISSING
 
         self._gateway(monkeypatch, found=False)
@@ -9730,16 +9367,7 @@ class TestOpenShellCredentialBroker:
         return self._config(providers=providers, images={"codex": self.CODEX_IMAGE})
 
     def test_codex_is_admitted_here_on_the_provider_alone(self, monkeypatch):
-        """The runner with an EMPTY credential declaration, contained (node N10).
-
-        ``codex`` is refused outright on docker for declaring no in-container
-        credential — the container would authenticate as nothing. On this
-        runtime that declaration is the accurate one: no credential name is
-        forwarded, the gateway injects the value at the endpoint its policy
-        governs, and the in-sandbox launcher writes a PLACEHOLDER
-        ``auth.json``. So the env question is not asked, and the provider is
-        the whole answer.
-        """
+        """The runner with an EMPTY credential declaration, contained."""
         asked = self._gateway(monkeypatch, found=True)
 
         with _without_credential():
@@ -9755,14 +9383,7 @@ class TestOpenShellCredentialBroker:
     def test_codex_without_a_usable_provider_is_refused_not_waved_through(
         self, monkeypatch, providers
     ):
-        """Dropping the ENV question must not drop the GATEWAY question too.
-
-        Both gaps — no mapping at all, and a mapping the gateway cannot
-        confirm — have to keep refusing. A dispatch admitted on "this runner
-        has nothing to forward" would come up holding only the placeholder
-        ``auth.json``, fail on its first model call, and have already been
-        attested as contained and paid for.
-        """
+        """Dropping the ENV question must not drop the GATEWAY question too."""
         from kew.sandbox import REFUSAL_BROKER_PROVIDER_MISSING
 
         self._gateway(monkeypatch, found=False)
@@ -9804,13 +9425,7 @@ class TestOpenShellCredentialBroker:
     def test_the_refusal_explains_the_admission_that_actually_refused(
         self, monkeypatch
     ):
-        """One question per resolution, so the refusal cannot contradict it.
-
-        The gateway is asked once and the refusal explains THAT answer. Asking a
-        second time to build the message is how a provider created between the
-        two calls produced a refusal whose own sentence said the gateway holds
-        the provider it was refusing over.
-        """
+        """One question per resolution, so the refusal cannot contradict it."""
         from kew import subprocess_utils
         from kew.sandbox import REFUSAL_BROKER_PROVIDER_MISSING
 
@@ -9820,7 +9435,6 @@ class TestOpenShellCredentialBroker:
             asked.append(" ".join(cmd[-5:]))
             if len(asked) == 1:
                 return subprocess.CompletedProcess(cmd, 1, "", "no such provider")
-            # The operator created it between the two calls kew used to make.
             return subprocess.CompletedProcess(
                 cmd, 0, json.dumps({"name": self.PROVIDER, "profile": "anthropic"}), ""
             )
@@ -9835,14 +9449,7 @@ class TestOpenShellCredentialBroker:
         assert asked == [f"provider get {self.PROVIDER} -o json"]
 
     def test_a_mintable_route_admits_without_a_mapped_provider(self, monkeypatch):
-        """AC2: the per-run provider authenticates it, not a long-lived one.
-
-        `opencode` authenticates with the bounded key kew mints for the run, and
-        on this runtime that key goes into `kew-run-<run_id>` — the operator's
-        `providers` map is never consulted for it. Requiring an entry there
-        refused a provisioning-key-only config over an object the launch never
-        touches, on a config that admits on docker.
-        """
+        """The per-run provider authenticates it, not a long-lived one."""
         asked = self._gateway(monkeypatch, found=False)
         monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "management-secret-2318")
         config = self._config(providers={}, images={"opencode": "kew-opencode:pinned"})
@@ -9856,20 +9463,10 @@ class TestOpenShellCredentialBroker:
     def test_only_a_direct_route_is_predicted_to_mint_its_own_key(
         self, monkeypatch, tmp_path
     ):
-        """AC2: a switchyard launch mints nothing, so it brokers like any other.
+        """A switchyard launch mints nothing, so it brokers like any other.
 
-        `bounded_run_credentials` mints a bounded key only on a DIRECT route
-        (`direct_openrouter_route` takes that flag). Predicting the per-run
-        provider from runner + provisioning key alone admitted a switchyard
-        launch on this runtime without consulting the gateway, minted no key,
-        created no provider, and still attested it with `kew-run-<run_id>` — a
-        provider that does not exist (#2318 review).
-
-        The route itself is no longer ADMITTED on this runtime either: it has
-        no launch path, as the switchyard refusal test below asserts, so the
-        gateway is not asked about a provider for it. What is asserted here is
-        the credential story the route keeps wherever it does launch, and that
-        the attestation writer tells it.
+        What is asserted here is the credential story the route keeps wherever
+        it does launch, and that the attestation writer tells it.
         """
         from kew import sandbox
         from kew.openshell_broker import (
@@ -9937,18 +9534,9 @@ class TestOpenShellCredentialBroker:
     ):
         """A sidecar topology has no launch path here, and admission says so.
 
-        `_launch_openshell_sandbox` refuses it — the sidecar path builds a
-        docker `create` argv and installs a netns filter through the daemon,
-        neither of which the gateway has. But `resolve_effective_sidecar_sandbox`
-        admitted the same topology as `sandboxed` first, so the posture reached
-        the chain and the Switchyard proxy container was created before anything
-        refused: the admit-then-refuse ordering the runner and runtime gates
-        were already moved out of (PR #2401 review).
-
         Parameterized over the worker credential NAME because the route fact is
         the topology, not the name: a sidecar route that named no credential is
-        still a sidecar route, and was admitted by the old
-        `synthetic_credential_env_name is not None` reading of it.
+        still a sidecar route.
         """
         from kew.openshell_launch import SIDECAR_LAUNCH_REFUSAL
         from kew.sandbox import REFUSAL_OPENSHELL_UNAVAILABLE
@@ -9967,21 +9555,8 @@ class TestOpenShellCredentialBroker:
     def test_a_switchyard_transport_is_refused_before_a_posture_is_attested(
         self, monkeypatch
     ):
-        """Shown to fail: a switchyard launch was admitted and never wired.
-
-        A sidecar-less Switchyard transport resolved `sandboxed` here, so the
-        chain attested a switchyard transport — and then
-        `launch_openshell_container` exec'd the agent with no endpoint
-        override, because on this runtime there is nowhere to put one: the
-        exec carries only the names `kew.openshell.SANDBOX_EXEC_ENV_NAMES`
-        admits, and the packaged egress policy permits the runner's upstream
-        host alone. The agent talked straight past Switchyard to that upstream
-        while the ledger said otherwise (PR #2401 review).
-
-        Injecting the endpoint would not have been the fix — no policy kew
-        ships permits a switchyard destination, so the launch would fail closed
-        at the first model call instead. The honest answer is the one the
-        sidecar topology already gets: refuse the shape, before the posture.
+        """The honest answer is the one the sidecar topology already gets: refuse
+        the shape, before the posture.
         """
         from kew.openshell_launch import SWITCHYARD_LAUNCH_REFUSAL
         from kew.sandbox import REFUSAL_OPENSHELL_UNAVAILABLE
@@ -9996,12 +9571,7 @@ class TestOpenShellCredentialBroker:
         assert asked == []
 
     def test_the_switchyard_refusal_names_the_flow_gap_first(self, monkeypatch):
-        """One dispatch can have both gaps, and the flow's is the actionable one.
-
-        An argv flow on a switchyard transport cannot launch here for either
-        reason. It hears about the launch path, because an endpoint remedy
-        would not give that flow a gateway launch even once applied.
-        """
+        """One dispatch can have both gaps, and the flow's is the actionable one."""
         from kew import sandbox
         from kew.openshell_launch import ARGV_LAUNCH_REFUSAL
 
@@ -10022,17 +9592,7 @@ class TestOpenShellCredentialBroker:
     def test_the_sidecar_refusal_keeps_its_place_in_the_resolution_order(
         self, monkeypatch
     ):
-        """It is a container refusal, so it cannot outrank the no-container arm.
-
-        An operator who set the skip flag asked for the host, and refusing that
-        over a gateway topology it never launches would make an openshell
-        config mean "nothing can run here".
-
-        The native arm alongside it lives in the test below, which is the same
-        rule read from the other side: this runtime cannot launch a sidecar
-        topology at all, so a runner holding its own boundary keeps it rather
-        than being refused over kew's.
-        """
+        """It is a container refusal, so it cannot outrank the no-container arm."""
         # Built through the validator rather than copied: `enabled = false`
         # plus the skip flag is the one combination config load accepts.
         config = SandboxConfig(
@@ -10063,22 +9623,12 @@ class TestOpenShellCredentialBroker:
     def test_codex_keeps_its_own_boundary_on_a_shape_this_runtime_cannot_launch(
         self, monkeypatch, shape, kwargs
     ):
-        """Node N10 hands kew the boundary; it cannot take away the other one.
-
-        `codex` declines its own seatbelt on this runtime so that kew's gateway
+        """`codex` declines its own seatbelt on this runtime so that kew's gateway
         sandbox is used instead — but only where that sandbox is actually on
-        offer. These two dispatch SHAPES have no launch path here at all
-        (`kew.openshell_launch.gateway_launch_refusal`), so asking the posture
-        question with `openshell` traded a run contained by Codex's own
-        seatbelt for a hard refusal naming a boundary neither side was ever
-        going to hold: on `[sandbox] enabled = true` every Codex remediation
-        flow stopped dead (PR #2461 review round 2). The resolver therefore
-        asks with the runtime it can really launch THIS dispatch into
-        (`kew.sandbox._offered_runtime`), which is no runtime here.
+        offer.
 
         `claude-code`, which holds no boundary of its own, still hears the
-        shape refusal — the gap is not being swallowed, it is being answered by
-        the runner that can.
+        shape refusal.
         """
         from kew.openshell_launch import (
             ARGV_LAUNCH_REFUSAL,
@@ -10097,14 +9647,7 @@ class TestOpenShellCredentialBroker:
         assert expected in str(refused.value)
 
     def test_codex_is_native_on_docker_and_contained_only_here(self, monkeypatch):
-        """The other half of node N10: the docker lane is unchanged.
-
-        There kew has no lane for the packaged Codex agent image — its launcher
-        reads the first container arg as the startup nonce and refuses under
-        `docker run` — so Codex's own seatbelt is the only boundary available
-        and stays the declared posture, mapped image or not. Only the
-        gateway-launched dispatch on this runtime is `sandboxed`.
-        """
+        """The docker lane is unchanged."""
         docker = SandboxConfig(
             runtime="docker", enabled=True, images={"codex": "kew-agent-codex:test"}
         )
@@ -10128,14 +9671,7 @@ class TestOpenShellCredentialBroker:
         )
 
     def test_codex_is_refused_when_this_host_has_no_gateway_cli(self, monkeypatch):
-        """A configured runtime refuses; it does not downgrade (#2623).
-
-        `_offered_runtime` used to answer `None` whenever `detect_runtime_cached`
-        failed, so on a host with no `openshell` CLI codex fell back to its own
-        seatbelt as `native` — no runtime, no notice — although the operator had
-        asked for containment by naming the runtime. Codex now hears the same
-        refusal as `claude-code`, which names the missing runtime and its CLI.
-        """
+        """A configured runtime refuses; it does not downgrade."""
         from kew import sandbox
 
         self._open_egress_gate(monkeypatch)
@@ -10189,21 +9725,7 @@ class TestOpenShellCredentialBroker:
         assert (fallback.sandboxed, fallback.posture) == (False, "uncontained")
 
     def test_a_preserved_continuation_leaves_codex_its_own_boundary(self, monkeypatch):
-        """The continuation shape is another dispatch with no container on offer.
-
-        A preserved continuation runs against an existing host worktree, which
-        the container path cannot take without replacing the checkout the
-        operator asked to keep — so `_resolve_and_apply_sandbox(host_only=True)`
-        refuses any sandboxed decision. Resolving that shape without the flag
-        made codex defer to a gateway boundary this launch was never going to
-        get, and `continuation_host_only` killed a continuation that runs
-        `native` on docker (PR #2461 review round 3).
-
-        The refusal itself is untouched: `claude-code` holds no boundary of its
-        own, so the same continuation still resolves `sandboxed` here and is
-        still refused by that guard
-        (`tests/test_dispatch_core.py::test_existing_continuation_refuses_a_required_sandbox_posture`).
-        """
+        """The continuation shape is another dispatch with no container on offer."""
         from kew import sandbox
 
         self._gateway(monkeypatch, found=True)
@@ -10231,20 +9753,10 @@ class TestOpenShellCredentialBroker:
     def test_a_sidecar_launch_is_not_brokered_and_keeps_its_own_credential(
         self, monkeypatch, tmp_path
     ):
-        """AC2: the supervisor mints the worker credential; no provider holds it.
+        """The supervisor mints the worker credential; no provider holds it.
 
-        A sidecar launch authenticates its worker with the per-attempt
-        synthetic credential `prepare_sidecar_worker` injects, so the gateway is
-        not in its credential path on ANY runtime. Consulting the gateway for
-        one refused it `broker_provider_missing` over a long-lived provider it
-        never uses — on a config that admits under `runtime = "docker"` — and
-        attesting the provider dropped the credential that did authenticate it
-        (#2318 review).
-
-        The route itself is no longer ADMITTED on this runtime (it has no launch
-        path — see above); what is asserted here is the credential story the
-        route keeps wherever it does launch, and that the attestation writer
-        tells it.
+        What is asserted here is the credential story the route keeps wherever
+        it does launch, and that the attestation writer tells it.
         """
         from kew import sandbox
         from kew.openshell_broker import SIDECAR_ROUTE, broker_route
@@ -10282,14 +9794,7 @@ class TestOpenShellCredentialBroker:
     def test_one_launch_puts_one_provider_name_on_the_ledger(
         self, monkeypatch, tmp_path
     ):
-        """AC2: the posture event and the route profile name the same provider.
-
-        Posture is attested before the key is minted and the realized route
-        profile after it, so each derives the provider its own way. A run whose
-        minted key goes into `kew-run-<run_id>` used to be attested twice — once
-        naming that provider, once naming the operator's long-lived one — which
-        leaves the chain with two answers to "which provider held it?".
-        """
+        """The posture event and the route profile name the same provider."""
         from kew import sandbox
         from kew.openshell_broker import launch_provider, run_provider_name
         from kew.run_store import SqliteRunStore
@@ -10368,16 +9873,7 @@ class TestOpenShellCredentialBroker:
     def test_an_inherited_bounded_key_is_brokered_like_a_minted_one(
         self, monkeypatch, tmp_path
     ):
-        """AC2: holding the driver's key is holding a key for a per-run provider.
-
-        A detached dispatch child is handed the bounded key the graph driver
-        minted; the provisioning key that minted it stayed in the driver, so
-        this process mints nothing and still owns a per-run key. Reading the
-        provisioning key alone refused such a launch over a mapped provider it
-        never uses and attested that provider beside a realized route profile
-        naming `kew-run-<run_id>` — two answers to "which provider held it?"
-        (#2318 review).
-        """
+        """Holding the driver's key is holding a key for a per-run provider."""
         from kew import sandbox
         from kew.openshell_broker import (
             MINTED_ROUTE,
@@ -10432,13 +9928,7 @@ class TestOpenShellCredentialBroker:
     def test_a_native_runner_is_contained_by_itself_and_names_no_provider(
         self, monkeypatch, tmp_path
     ):
-        """No container, no gateway: a `native` posture brokers nothing.
-
-        A guard on the gate, not a past bug: `native` already fell through to
-        the host branch of `_posture_credential_names`. It is asserted here
-        because a brokered provider name on a runner contained by itself would
-        claim a gateway in a launch that has none.
-        """
+        """No container, no gateway: a `native` posture brokers nothing."""
         from kew import sandbox
         from kew.run_store import SqliteRunStore
 
@@ -10464,7 +9954,7 @@ class TestOpenShellCredentialBroker:
         assert not [name for name in attested if name.startswith("provider:")]
 
     def test_attested_credential_names_say_provider_and_placeholder(self):
-        """AC2: no bare variable name, which would claim an injected value."""
+        """No bare variable name, which would claim an injected value."""
         from kew.openshell_broker import PLACEHOLDER_CREDENTIAL_VALUE
         from kew.sandbox import posture_record_fields, runner_credential_env_vars
 
@@ -10493,7 +9983,7 @@ class TestOpenShellCredentialBroker:
         assert PLACEHOLDER_CREDENTIAL_VALUE not in str(brokered)
 
     def test_the_auth_path_names_the_provider_and_the_ledger_accepts_it(self):
-        """AC2: `broker:openshell:<provider>`, valid under the auth-path grammar."""
+        """`broker:openshell:<provider>`, valid under the auth-path grammar."""
         from kew.openshell_broker import broker_auth_path, launch_provider
         from kew.readiness import Containment, RealizedLaunchBoundary
 
@@ -10524,12 +10014,7 @@ class TestOpenShellCredentialBroker:
         assert boundary.auth_path == f"broker:openshell:{run_provider}"
 
     def test_every_configurable_provider_name_fits_the_auth_path_grammar(self):
-        """The config gate and the ledger grammar cannot drift apart.
-
-        A provider name config accepts but `_AUTH_PATH_RE` refuses would be a
-        dispatch that passes admission and then dies at profile composition,
-        long after the config that caused it was loaded.
-        """
+        """The config gate and the ledger grammar cannot drift apart."""
         from kew.config import OpenShellConfig
         from kew.openshell_broker import broker_auth_path, run_provider_name
         from kew.readiness import _AUTH_PATH_RE

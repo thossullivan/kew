@@ -21,7 +21,7 @@ from kew.policy import (
 
 
 def _git_init(path: Path) -> None:
-    """A real repository at *path*: an empty ``.git/`` is none to git (#3108)."""
+    """A real repository at *path*: an empty ``.git/`` is none to git."""
     git = shutil.which("git")
     assert git is not None
     subprocess.run([git, "init", "-q", str(path)], check=True)  # noqa: S603
@@ -145,7 +145,7 @@ def test_hook_digest_match_absent_unreadable(tmp_path: Path):
 def test_compute_policy_subdir_invariance(tmp_path: Path, monkeypatch):
     """F2: same deployed policy hashes identically from the root and a subdir.
 
-    Behavior change (#3108): the fixture is a real ``git init``, not an empty
+    Behavior change: the fixture is a real ``git init``, not an empty
     ``.git/`` — ``repo_root`` no longer anchors on a ``.git`` git would refuse.
     """
     _git_init(tmp_path)
@@ -165,7 +165,7 @@ def test_compute_policy_subdir_invariance(tmp_path: Path, monkeypatch):
 
 
 def test_repo_root_finds_dot_git_dir_and_file(tmp_path: Path, monkeypatch):
-    """Behavior change (#3108): the ``.git`` dir is a real repository and the
+    """Behavior change: the ``.git`` dir is a real repository and the
     worktree's ``gitdir:`` names one; an empty dir or a dangling gitdir file
     is no longer an anchor (pinned by the skip tests below)."""
     _git_init(tmp_path)

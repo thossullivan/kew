@@ -32,7 +32,7 @@ class ComplexityRow:
     review_total: int = 0
     review_n: int = 0
     spend: float = 0.0
-    # Planned/actual cost pair (#1092): summed token×bound planned cost and the
+    # Planned/actual cost pair: summed token×bound planned cost and the
     # matching actual spend, over the ``planned_n`` runs that recorded a bound.
     # Rows predating the column carry NULL and are excluded from all three, so
     # the ratio stays apples-to-apples — never a $0 planned stand-in.
@@ -63,9 +63,9 @@ class ModelScorecard:
     rows: list[ModelRow]
 
 
-# Run kinds that carry a PR's URL without having opened that PR (#1131): the
+# Run kinds that carry a PR's URL without having opened that PR: the
 # governed reviewer, remediation flows, CI fixes, and interactive review runs
-# all attach to a PR someone else authored. The acceptance author (#2726) runs
+# all attach to a PR someone else authored. The acceptance author runs
 # before the implementer and writes only the node's acceptance tests, so it is
 # not the PR's author either. Duplicated as literals because this
 # module is store-free by contract; tests/test_scorecard.py guards the drift.
@@ -81,8 +81,8 @@ _NON_AUTHORING_RUN_KINDS = frozenset(
     }
 )
 
-# Run kinds that are not a model's work at all and never enter the scorecard
-# (I05A): a readiness probe is one bounded capability check kew paid for, with
+# Run kinds that are not a model's work at all and never enter the scorecard:
+# a readiness probe is one bounded capability check kew paid for, with
 # no work item, no PR and no outcome. Counting it would let a fleet-wide
 # $0.02 call move a model's run count, spend and $/merged-PR. Its money stays
 # visible in the report's total and probe sub-bucket instead. Duplicated as a
@@ -101,7 +101,7 @@ def _representative_run(runs: list[_Record]) -> _Record:
 
 
 def _authoring_run(runs: list[_Record]) -> _Record:
-    """The run that wrote the PR: the earliest non-review run (#1131), and the
+    """The run that wrote the PR: the earliest non-review run, and the
     earliest one that succeeded when any did.
 
     Reviews start after the dispatch they review and carry the same pr_url, so
@@ -109,9 +109,9 @@ def _authoring_run(runs: list[_Record]) -> _Record:
     A failed attempt on the branch (a dispatch that died in two seconds) can
     carry the pr_url too; the run that succeeded is the one that wrote the PR,
     so it takes the credit. A PR whose authoring runs all failed (an "orphan
-    failure" merged out-of-band, #611) is credited to the earliest of them.
+    failure" merged out-of-band) is credited to the earliest of them.
     Falls back to the representative run when a PR has review runs only — an
-    out-of-band PR reviewed by kew (#611) is still worth counting somewhere.
+    out-of-band PR reviewed by kew is still worth counting somewhere.
     ``run_kind`` and ``status`` are read defensively: records are duck-typed,
     and the store's run_kind column defaults to 'dispatch'.
     """
@@ -148,7 +148,7 @@ def _add_pr(
 
     ``review_cycles`` rides along with opened/merged deliberately: it counts the
     PR's GitHub review submissions (bots included), a fact about the authored PR
-    rather than about whichever model kew ran as reviewer (#1131).
+    rather than about whichever model kew ran as reviewer.
     """
     model_row.opened += 1
     cx_row.opened += 1
@@ -185,8 +185,8 @@ def _aggregate_rows(
                 row.planned_spend += planned
                 row.paired_spend += r.estimated_cost_usd
                 row.planned_n += 1
-    # PR outcomes: by the authoring run's model/complexity, never the reviewer's
-    # (#1131). Spend stays where it was incurred, so a model that mostly reviews
+    # PR outcomes: by the authoring run's model/complexity, never the reviewer's.
+    # Spend stays where it was incurred, so a model that mostly reviews
     # carries that spend against the PRs it authored itself — see the footnote.
     states = pr_states_by_url(records)
     for rep in pr_reps:
@@ -239,7 +239,7 @@ def _per_merged_cell(spend: float, merged: int) -> str:
 
 
 def _planning_ratio_cell(row: _Record) -> str:
-    """Planning accuracy: actual ÷ planned bound (#1092/#534). ``1.00x`` means
+    """Planning accuracy: actual ÷ planned bound. ``1.00x`` means
     the bound predicted spend exactly; ``0.10x`` means it over-recorded 10x.
     ``—`` when no run in the bucket recorded a bound — a missing bound is never
     read as $0 planned, which would render a meaningless infinite ratio."""

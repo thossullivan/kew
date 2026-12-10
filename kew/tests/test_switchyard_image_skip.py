@@ -33,7 +33,7 @@ TESTS_DIR = KEW_DIR / "tests"
 SCAN_SCRIPT = REPO_ROOT / "scripts" / "scan-agent-image.sh"
 #: Read off the gate script rather than restated: the array held three
 #: agent images while this module still expected two, so the default-run
-#: assertion failed on a tree where the gate was correct (#2317 review).
+#: assertion failed on a tree where the gate was correct.
 AGENT_DOCKERFILES = tuple(
     re.findall(r"^\s+\"agent\|(\S+?)\|", SCAN_SCRIPT.read_text(), re.M)
 )
@@ -90,7 +90,7 @@ def _env(value: str | None) -> dict[str, str]:
     # The conftest autouse fixture has already removed the ambient switch.
     # repo_inventory.share() hands a nested run this session's collection: a
     # child that drives one of the repo-wide gates would otherwise collect the
-    # whole tree again to answer it (#2340).
+    # whole tree again to answer it.
     env = dict(os.environ) | repo_inventory.share()
     if value is not None:
         env[RUN_ENV] = value
@@ -127,7 +127,7 @@ def test_the_marker_is_registered() -> None:
 
 
 def test_exactly_the_image_dependent_tests_carry_the_marker() -> None:
-    """Over the whole suite, from the session's own collection (#2340).
+    """Over the whole suite, from the session's own collection.
 
     The inventory is recorded before the deselection, so this reads the marked
     set out of a run that deselected every one of these tests — which is also
@@ -346,7 +346,7 @@ def fake_tools(tmp_path: Path) -> Path:
         exit 0
         """,
     )
-    # The one pin file the gate, the provisioning recipe and CI all read (#2462).
+    # The one pin file the gate, the provisioning recipe and CI all read.
     pinned_trivy = pinned_trivy_version()
     stamp = (
         datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
@@ -381,7 +381,7 @@ def _scan(
     env = _env(opt_in)
     env["PATH"] = f"{binroot}{os.pathsep}{env['PATH']}"
     # The trivy here is a stub, so the scan runs from a synthetic checkout
-    # whose pin names the stub's digest wherever it pins binaries (#3258); the
+    # whose pin names the stub's digest wherever it pins binaries; the
     # shipped pin is never rewritten.
     checkout = binroot.parent / "checkout"
     script = synthetic_scan_checkout(checkout)
@@ -423,7 +423,7 @@ def test_the_default_scan_gates_every_agent_image_and_skips_only_switchyard(
     assert skipped + REASON in result.stdout
     assert f"the Switchyard proxy was skipped: {REASON}" in result.stdout
     # The certification names what was gated, not a counting word that was
-    # true of two images and wrong for three (#2317 review).
+    # true of two images and wrong for three.
     assert (
         f"\u2713 all {len(AGENT_DOCKERFILES)} agent images passed" in result.stdout
     ), result.stdout

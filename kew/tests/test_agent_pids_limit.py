@@ -1,4 +1,4 @@
-"""Every agent-workload container carries ``--pids-limit 1024``, once (#2927).
+"""Every agent-workload container carries ``--pids-limit 1024``, once.
 
 ``--pids-limit`` is part of the sandbox containment: it is a fork bomb's
 ceiling. Docker counts threads toward it, so 256 was a ceiling an ordinary
@@ -261,7 +261,7 @@ def test_every_agent_launch_path_carries_the_cap_exactly_once(
 def test_the_lowest_operator_caps_leave_the_pids_cap_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The lower-only memory/CPU seam (#2360) is not a route to this cap."""
+    """The lower-only memory/CPU seam is not a route to this cap."""
     config = DispatchConfig(sandbox=SandboxConfig(max_memory="1g", max_cpus=1))
     for name, argv in _launch_paths(config, tmp_path, monkeypatch).items():
         assert _pids_limits(argv) == ["1024"], name

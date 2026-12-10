@@ -303,7 +303,7 @@ class TestHermesRunnerEnrichResult:
         usage_path = runner._usage_file
         assert usage_path.exists()
         runner.enrich_result(self._result(), _config(tmp_path))
-        # Cleaned up like the sandbox prompt file (#725); never lands in a PR.
+        # Cleaned up like the sandbox prompt file; never lands in a PR.
         assert not usage_path.exists()
 
     def test_enrich_tolerates_missing_usage_file(self, tmp_path):

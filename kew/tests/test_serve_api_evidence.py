@@ -647,7 +647,7 @@ def _review_stage(db: Path) -> Any:
 
 
 def test_a_retry_supersedes_the_previous_cycles_verdict(tmp_path: Path) -> None:
-    """Regression (#2075): the verdict row joined the newest recorded verdict
+    """Regression: the verdict row joined the newest recorded verdict
     for the item with no cycle scope, so after ``kew epic retry`` the ledger
     read "4 / 4 attested · ready" beside a swimlane that said review had not
     started. A superseded verdict is history, not this route's evidence."""

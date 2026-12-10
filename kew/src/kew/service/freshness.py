@@ -1,23 +1,9 @@
 """Artifact freshness: what a review verdict was about, and what moved since.
 
-The console's staleness badges (#2303) carry their CAUSE, and there are exactly
-two of them:
-
-* **review stale** — a SELF cause. The head moved after the verdict; the review
-  is about a commit that is no longer what would merge.
-* **needs rebase** — an UPSTREAM cause. The base moved. Conflicted or not, the
-  thing that changed is not this branch.
-
-Both are read off facts the driver already had and now journals (``head_oid``,
-``merge_state``, ``pr_pushed_at`` on the snapshot node, ``journal._node_entry``),
-so this module makes **no GitHub call** — the whole point of the endpoint over it
-being bounded and cacheable. Nothing here reconciles, repairs or writes.
+Nothing here reconciles, repairs or writes.
 
 Silence on failure: a row never reports ``clean``/``current`` for a fact nobody
-could read. An unjournaled merge state is ``base.state == "unknown"`` with a
-reason naming why, an unjournaled head is ``latest_head.source == "unobserved"``
-and makes no staleness claim at all, and every read that did not happen is named
-in ``unavailable`` rather than collapsing into an empty page.
+could read.
 """
 
 from __future__ import annotations
@@ -46,9 +32,7 @@ DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
 #: Verdicts after which kew — not a person — owes the next round. Mirrors
-#: ``kew.service.work._KEW_OWES_THE_ROUND``; a node between two of its own
-#: rounds is REMEDIATING, and calling that "stale" would spend a badge on work
-#: already under way.
+#: ``kew.service.work._KEW_OWES_THE_ROUND``.
 _KEW_OWES_THE_ROUND = frozenset({"NEEDS_CHANGES", VERDICT_NEEDS_FULL})
 
 #: GitHub ``mergeStateStatus`` -> (``base.state``, the sentence a reader gets).
@@ -70,9 +54,7 @@ _BASE_BY_MERGE_STATE: dict[str, tuple[str, str]] = {
     "DRAFT": ("blocked", "the pull request is still a draft"),
 }
 
-#: The one ``base.state`` a person — not the factory — has to clear. The console
-#: rations magenta for exactly this (DESIGN.md), and a rebase kew could do on its
-#: own (``behind``) is deliberately not in it.
+#: The one ``base.state`` a person — not the factory — has to clear.
 NEEDS_A_PERSON_BASE_STATES = frozenset({"conflicted"})
 
 _PR_NUMBER = re.compile(r"/(?:pull|pulls|merge_requests)/(\d+)")
@@ -121,22 +103,7 @@ def review_state(
     latest_head: str,
     reviewing: bool,
 ) -> str:
-    """Which of the five review states one item is in.
-
-    Precedence, and why it is this one:
-
-    1. ``reviewing`` — a round is reading the artifact RIGHT NOW. It outranks
-       everything because whatever the last verdict said, the answer is being
-       recomputed; a badge here would ask for a move nobody has to make.
-    2. ``no_round`` — nothing has reviewed it. "Not stale" and "never reviewed"
-       are different worlds, and only one of them is reassuring.
-    3. ``remediating`` — the last verdict was NEEDS_CHANGES/NEEDS_FULL, so kew
-       owes the next round. The head is EXPECTED to move; saying "review stale"
-       of a head kew itself is moving is noise.
-    4. ``stale`` — the head moved after the verdict. Needs a head to compare
-       against: an unobserved one proves nothing, so it falls through.
-    5. ``current``.
-    """
+    """Which of the five review states one item is in."""
     if reviewing:
         return "reviewing"
     if last is None:
@@ -149,13 +116,7 @@ def review_state(
 
 
 def _latest_round(rounds: list[Any]) -> _Round | None:
-    """The newest recorded round, or None.
-
-    Read off the epic's whole history (one query per epic) rather than
-    ``latest_review_round`` per item (one query each). Cycle boundaries are
-    deliberately NOT applied: the question here is "what head was the last
-    verdict about", and a retry does not un-review the commit it read.
-    """
+    """The newest recorded round, or None."""
     if not rounds:
         return None
     newest = rounds[-1]
@@ -175,24 +136,16 @@ def _iso(value: Any) -> str:
 
 
 def _record_unread(unavailable: list[str], dimension: str, exc: Exception) -> None:
-    """Name a read that did not happen, so an empty page is never a clean one.
-
-    Every ``except`` here routes through this: "nothing is stale" and "we could
-    not tell" must not be the same answer on the wire, and the only thing that
-    separates them is a line in ``unavailable`` (CONTRIBUTING.md, "No silent
-    clean defaults").
-    """
+    """Name a read that did not happen, so an empty page is never a clean one."""
     unavailable.append(f"{dimension}: {exc}")
 
 
 def _rounds_by_item(
     store: Any, epic_refs: list[str], unavailable: list[str]
 ) -> dict[str, list[Any]]:
-    """Every epic's review history, keyed by item id. One query per epic.
+    """Every epic's review history, keyed by item id.
 
-    A refused read is NAMED rather than returning an empty history: "no round
-    recorded" and "the round table could not be read" would otherwise both read
-    as ``no_round``, and only one of them means nothing has reviewed the work.
+    A refused read is NAMED rather than returning an empty history.
     """
     out: dict[str, list[Any]] = {}
     for ref in epic_refs:
@@ -209,13 +162,7 @@ def _rounds_by_item(
 def _reviewing_items(
     store: Any, config: DispatchConfig | None, now: datetime, unavailable: list[str]
 ) -> frozenset[str]:
-    """Item ids with one of kew's own review runs in flight.
-
-    ONE read of the pending rows (they are bounded by the host's concurrency),
-    then the SHARED predicate — :func:`kew.service.work.review_in_flight`, under
-    the operator's own bound — so this surface and the Work screen cannot
-    disagree about whether a round is running.
-    """
+    """Item ids with one of kew's own review runs in flight."""
     try:
         pending = list(store.list_pending())
     except Exception as exc:  # noqa: BLE001 - a refused read is reported
@@ -275,9 +222,7 @@ def _row(
             reason=reason,
             since=facts.merge_state_since,
             # When the state was last READ, which the row's ``observed_at``
-            # does not answer: the driver carries a merge state forward over a
-            # tick GitHub answered UNKNOWN on, so the value can predate the
-            # tick that reported it (``graph/driver/journal.py``).
+            # does not answer.
             at=getattr(facts, "merge_state_at", None),
             source="snapshot" if facts.merge_state else "unobserved",
         ),
@@ -296,19 +241,12 @@ def compose_freshness(
 ) -> PrFreshnessDTO:
     """A bounded page of freshness over the OPEN items with a linked artifact.
 
-    Three reads, none of them per row: the journaled PR facts (one query, every
-    filter SQL-side), each epic's review history (one query per epic on the
-    page), and the pending runs (one query). No GitHub call, so this is safe to
-    poll and safe to cache.
+    No GitHub call, so this is safe to poll and safe to cache.
 
     *cursor* is a previous page's ``next_cursor`` (``epic_ref|item_id``); an
-    unparseable one is ignored and NAMED in ``unavailable`` rather than silently
-    serving page one as if it were the page that was asked for.
+    unparseable one is ignored and NAMED in ``unavailable``.
 
-    *epic* narrows the page to one epic, pushed into the store's own query. A
-    surface that draws ONE epic has to be able to ask for it: a page bounded by
-    *limit* over every epic can fill before it reaches the epic on screen, and
-    the caller cannot tell that from "nothing here is stale" (#2303).
+    *epic* narrows the page to one epic, pushed into the store's own query.
     """
     moment = now or datetime.now(UTC)
     unavailable: list[str] = []

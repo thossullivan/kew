@@ -1,5 +1,5 @@
 """`kew rename-repo`: move the ledger's rows from an old repository slug to the
-configured ``project.repo`` (#3527).
+configured ``project.repo``.
 
 A one-time command for a repository GitHub renamed. The ledger rewrite and its
 refusals live in :mod:`kew.run_store_rename`; this module checks the new

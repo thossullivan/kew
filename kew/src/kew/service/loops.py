@@ -1,12 +1,8 @@
-"""Loop + iteration + audit reads. Read-only surface for serve (and any future TUI).
+"""Loop + iteration + audit reads. Read-only surface for serve.
 
 The store is injected (a RunStore-shaped object). This module avoids importing
-run_store/orchestrator/audit directly — NOT because the import-linter contract
-names kew.service (it does not; the contract's source_modules is ["kew.serve"]),
-but to MIRROR ``kew.service.runs`` and keep the service layer dependency-light /
-forward-compatible. ``drive_mode`` is DERIVED from the runner's loop_style
-(spec R3) via Plan 1's shared ``loop_style_to_drive_mode`` helper, never read
-from a stored column.
+run_store/orchestrator/audit directly. ``drive_mode`` is DERIVED from the
+runner's loop_style, never read from a stored column.
 """
 
 from __future__ import annotations
@@ -27,18 +23,10 @@ from kew.service.models import (
 
 _logger = logging.getLogger(__name__)
 
-# Plan 2 emits per-loop audit events (loop_started, iteration_recorded,
-# verification_checked, needs_human_raised, loop_finished) with
-# payload={"loop_id": ...}. list_loop_audit() filters purely on that loop_id —
-# NOT on a hard-coded event-name set, so any new loop event Plan 2 adds later is
-# surfaced automatically rather than silently dropped. The card shows them in
-# store order (newest-first).
-
 _logger = logging.getLogger(__name__)
 
 MAX_LOOP_AUDIT = 200
-"""Largest page of loop audit events one request may ask for. The payload
-``$.loop_id`` arm is unindexed, so an unbounded read scans the ledger."""
+"""Largest page of loop audit events one request may ask for."""
 
 
 class _Store(Protocol):
@@ -55,10 +43,7 @@ class _Store(Protocol):
     ) -> list[Any]: ...
 
     # ``last_iteration_at_by_loop`` and ``list_iterations_tail`` are
-    # deliberately NOT declared above: both are read through getattr, so a
-    # staleness reading degrades to the ``updated_at`` stamps and an iteration
-    # page degrades to a Python-side trim against a store without them, instead
-    # of refusing to serve the page.
+    # deliberately NOT declared above: both are read through getattr.
 
 
 def _iso(value: Any) -> str | None:
@@ -84,7 +69,6 @@ def _f(rec: Any, name: str) -> float:
 def _drive_mode_for(runner_name: str) -> str:
     """Map a runner name to its display drive mode via its loop_style.
 
-    native -> "delegated" (kew supervises the runner's own loop);
     unresolvable runner, OR a runner instance with no ``loop_style`` -> "unknown".
     """
     factory = _get_runner_factories().get(runner_name)
@@ -97,27 +81,20 @@ def _drive_mode_for(runner_name: str) -> str:
 
 
 #: A `pursuing` loop is STALE once it has gone quiet for this many of its own
-#: cadences. 2× absorbs one fully-missed iteration before the loop is called
-#: stuck, exactly as the epic driver's heartbeat threshold does.
+#: cadences.
 LOOP_STALE_CADENCES = 2.0
 
-#: The cadence assumed for a loop that has no recorded one. Loops carry no
-#: iteration interval, so "has it moved lately?" needs an expectation. 30
-#: minutes — with the 2x threshold, a loop that has gone quiet for an hour
-#: reads stale, whatever its runner's real rhythm (#2297).
+#: The cadence assumed for a loop that has no recorded one.
 LOOP_CADENCE_S = 1800.0
 
-#: Statuses a staleness reading applies to. A terminal loop is not stale, it is
-#: finished; a paused one is stopped on purpose.
+#: Statuses a staleness reading applies to.
 _STALE_ELIGIBLE = ("pursuing",)
 
 
 def _as_dt(value: Any, *, loop_id: str) -> datetime | None:
     """One loop timestamp as an aware datetime, or None when unreadable.
 
-    An unparseable stamp is tolerated, never repaired (operator rule), and it is
-    logged: it flows into "not stale", and a surface that stays quiet about a
-    quiet loop deserves to be explainable.
+    An unparseable stamp is tolerated, never repaired, and it is logged.
     """
     if value is None:
         return None
@@ -137,16 +114,7 @@ def _as_dt(value: Any, *, loop_id: str) -> datetime | None:
 
 
 def _quiet_window_s(rec: Any) -> float:
-    """How long this loop may legitimately write NOTHING before it reads stale.
-
-    A single agent run may burn the loop's whole ``wall_clock_secs`` budget
-    without touching the store — iterations and ``updated_at`` are written when
-    a run ENDS — so the loop's own wall clock is the floor of the window, plus
-    one cadence of slack for the finalizing write. Without that floor a loop
-    working normally inside a default 2-hour budget read stale after an hour
-    (#2297). The 2× cadence keeps the window sane for a loop whose budget is
-    smaller than one plausible iteration gap.
-    """
+    """How long this loop may legitimately write NOTHING before it reads stale."""
     return max(
         LOOP_STALE_CADENCES * LOOP_CADENCE_S,
         float(_i(rec, "wall_clock_secs")) + LOOP_CADENCE_S,
@@ -154,24 +122,7 @@ def _quiet_window_s(rec: Any) -> float:
 
 
 def _quiet_since(rec: Any, last_iteration_at: Any) -> datetime | None:
-    """When this loop last wrote ANYTHING, or None when silence is unprovable.
-
-    The NEWEST thing the loop wrote: its last recorded iteration
-    (``add_iteration``, which does not touch ``updated_at``), else its
-    ``updated_at`` (session start / resume / terminal), else ``created_at``.
-    Reading ``updated_at`` alone called a loop on its third iteration stale.
-
-    DERIVED on read, never written: the two loops that have sat at ``pursuing``
-    since 2026-07-15 are history, and history is tolerated, not repaired
-    (operator rule). A missing stamp is simply skipped; a stamp that is PRESENT
-    but unreadable abandons the reading entirely — an unreadable stamp could be
-    the most recent one, so it is never evidence of silence (the same fail-safe
-    the driver heartbeat uses), and None here establishes no silence at all.
-
-    ONE reading, because ``stale`` and ``motion`` are two statements about the
-    same fact and a DTO that said a loop was both moving and waiting on kew was
-    unreadable: both sit on this stamp.
-    """
+    """When this loop last wrote ANYTHING, or None when silence is unprovable."""
     loop_id = str(getattr(rec, "loop_id", "?"))
     present = [
         value
@@ -209,14 +160,8 @@ def _loop_to_dto(
     rec: Any, *, now: datetime | None = None, last_iteration_at: Any = None
 ) -> LoopDTO:
     status = _s(rec, "status")
-    # A `pursuing` loop only animates while something is still advancing it:
-    # `loop_motion` reads an untouched one as waiting on kew rather than
-    # letting the console run a halo on a loop nobody is driving (#2305).
-    #
-    # ONE reading behind both words: the same quiet stamp (so a loop whose only
-    # recent write is an iteration — `add_iteration` leaves `updated_at` alone —
-    # is not drawn still) AND the same window (`_quiet_window_s`, the loop's own
-    # budget, not a global 3h). `motion == "waiting_kew"` beside `stale=False`
+    # ONE reading behind both words: the same quiet stamp AND the same window
+    # (`_quiet_window_s`). `motion == "waiting_kew"` beside `stale=False`
     # on one DTO is unreadable, so it is made unreachable here.
     quiet = _quiet_secs(rec, now or datetime.now(UTC), last_iteration_at)
     return LoopDTO(
@@ -288,8 +233,8 @@ def _audit_to_dto(rec: Any) -> LoopAuditDTO:
 def _last_iteration_at(store: _Store) -> dict[str, str]:
     """loop_id -> newest recorded iteration stamp, in ONE grouped query.
 
-    Tolerated as absent (a store double, or a reader predating the read) so a
-    staleness reading degrades to the ``updated_at`` stamps rather than raising.
+    Tolerated as absent so a staleness reading degrades to the ``updated_at``
+    stamps rather than raising.
     """
     reader = getattr(store, "last_iteration_at_by_loop", None)
     if reader is None:
@@ -316,7 +261,7 @@ def list_loops(
     store: _Store, *, status: str | None = None, now: datetime | None = None
 ) -> list[LoopDTO]:
     # One clock for the whole page, so two rows cannot be aged (motion) or
-    # judged stale against two different readings of now (#2305).
+    # judged stale against two different readings of now.
     now = now or datetime.now(UTC)
     last_iteration = _last_iteration_at(store)
     return [
@@ -334,29 +279,20 @@ def get_loop(
     if rec is None:
         return None
     iterations = [_iteration_to_dto(it) for it in store.list_iterations(loop_id)]
-    # Construct LoopDetailDTO directly from the source record (NOT by re-validating
-    # a LoopDTO.model_dump()) so mypy-strict stays happy and we don't double-validate.
     base = _loop_to_dto(
         rec, now=now, last_iteration_at=_newest_iteration_at(iterations)
     )
     return LoopDetailDTO.model_validate({**base.model_dump(), "iterations": iterations})
 
 
-#: Default/maximum iteration-strip page. A loop's strip reads the tail, never
-#: the whole history: `list_iterations` is unbounded and a long-lived loop has
-#: thousands of rows (#2304).
+#: Default/maximum iteration-strip page.
 MAX_LOOP_ITERATIONS = 200
 
 
 def list_iterations(
     store: _Store, loop_id: str, *, limit: int = MAX_LOOP_ITERATIONS
 ) -> list[IterationDTO]:
-    """One bounded page of a loop's newest iterations, oldest-first.
-
-    Bounded in SQL by the store's own tail read. A store double that has no
-    tail read falls back to the full list and is trimmed here, so the bound
-    holds on the wire either way.
-    """
+    """One bounded page of a loop's newest iterations, oldest-first."""
     bounded = max(1, min(limit, MAX_LOOP_ITERATIONS))
     tail = getattr(store, "list_iterations_tail", None)
     if tail is not None:
@@ -368,16 +304,6 @@ def list_iterations(
 def list_loop_audit(
     store: _Store, loop_id: str, *, limit: int = MAX_LOOP_AUDIT
 ) -> list[LoopAuditDTO]:
-    """One bounded page of a loop's audit events, newest first.
-
-    A loop stamps its id inside ``payload`` (there is no top-level loop_id
-    column on audit_events), and this read used to ask for ``limit=None`` and
-    filter in Python — the whole ledger, on every open of a loop page
-    (C3/#2296). The id is now a SQL predicate and the read is bounded.
-
-    The Python check stays as the backstop it is: a store that ignores the
-    ``loop_id`` keyword must not be able to widen the answer to another loop's
-    events.
-    """
+    """One bounded page of a loop's audit events, newest first."""
     events = store.list_audit_events(limit=limit, loop_id=loop_id)
     return [rec for rec in map(_audit_to_dto, events) if rec.loop_id == loop_id]

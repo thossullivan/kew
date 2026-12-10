@@ -1,4 +1,4 @@
-"""A PR verify's evidence that it ran a red main's failing tests (#3195).
+"""A PR verify's evidence that it ran a red main's failing tests.
 
 While main is red at a commit whose failing tests failed alone there
 (:data:`kew.main_health.REPRODUCED`), a PR verification runs exactly those

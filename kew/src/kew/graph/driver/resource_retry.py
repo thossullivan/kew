@@ -1,4 +1,4 @@
-"""Re-admit a node whose run ran out of a resource, once per head (#3191).
+"""Re-admit a node whose run ran out of a resource, once per head.
 
 A sandboxed dispatch the OOM killer took (137) or that aborted on a failed
 allocation (134) reads as ``resource`` (:mod:`kew.exit_signal`): the same

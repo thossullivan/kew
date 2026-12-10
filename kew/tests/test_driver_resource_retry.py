@@ -1,4 +1,4 @@
-"""A node whose run ran out of a resource is retried once per head (#3191).
+"""A node whose run ran out of a resource is retried once per head.
 
 A sandboxed run killed by SIGABRT (134) or the OOM killer (137) reads as
 ``resource``: the same work may fit on a second attempt, not a third. The

@@ -37,12 +37,12 @@ if TYPE_CHECKING:
 LabelReset = Callable[[int, dict[str, str]], None]
 STARTUP_GRACE_SECONDS = 600
 
-#: What a run whose container never started is finalized as (#2973, #3124).
+#: What a run whose container never started is finalized as.
 CONTAINER_START_FAILED = "container_start_failed"
 
 # Every registered container carries the ledger and run that created it, so a
 # leftover holding a host-wide ``kew-<item>`` name can be traced to its owner
-# before anything removes it (#2973).
+# before anything removes it.
 KEW_LEDGER_LABEL = "io.kew.ledger"
 KEW_RUN_LABEL = "io.kew.run"
 
@@ -54,13 +54,7 @@ NEVER_STARTED_INSPECT_FORMAT = (
 
 #: How a caller hands in a container-state answer this module cannot reach for
 #: itself: ``backend_for(runtime, openshell=…).state``, taking the container
-#: identity and its recorded name. It is how ``openshell`` is answered, that
-#: boundary being a gateway call rather than the fixed ``inspect`` below — and
-#: the backend which makes it reaches the subprocess chokepoint, which sits
-#: ABOVE the store in the layered-dispatch contract (``pyproject.toml``,
-#: ``lint-imports``) while ``run_store`` imports this module. So the caller
-#: that holds the configuration supplies the probe too, and one that holds
-#: neither gets an unknown which says why — never a clean default.
+#: identity and its recorded name.
 ContainerStateProbe = Callable[[str, str], str]
 
 
@@ -126,16 +120,10 @@ def current_daemon_identity(runtime: str) -> str | None:
 
 
 def absence_refusal(runtime: str, recorded_daemon: str | None) -> str | None:
-    """Why the runtime's "No such container" proves nothing; ``None`` if it does.
-
-    A container id means something only on the daemon that holds it: asked of
-    another daemon (a switched context, another host), it is always "no such
-    container". So absence is trusted only from the daemon the run's launch
-    recorded, and a daemon that cannot be named now proves nothing.
-    """
+    """Why the runtime's "No such container" proves nothing; ``None`` if it does."""
     if recorded_daemon is None:
         # Legacy row: its launch predates recording the daemon, so the
-        # runtime's absence answer is trusted as it was before this check.
+        # runtime's absence answer is trusted.
         return None
     current = current_daemon_identity(runtime)
     if current is None:
@@ -177,14 +165,7 @@ def container_target(record: RunRecord) -> str | None:
 def record_container_state(
     runtime: str, record: RunRecord, *, probe: ContainerStateProbe | None = None
 ) -> str:
-    """The recorded container's state, asked of the runtime it launched under.
-
-    The identity a row carries differs by runtime: a docker run records the
-    64-hex container id (or a cidfile holding it), while an OpenShell run
-    records the sandbox NAME and no id at all — so reaching for
-    :func:`container_target` on a gateway row would answer "unknown" about a
-    sandbox the gateway can describe perfectly well.
-    """
+    """The recorded container's state, asked of the runtime it launched under."""
     if runtime == OPENSHELL_RUNTIME:
         # The recorded gateway id rides where docker's name evidence does: the
         # sandbox answering to the name must still be the one this run made.
@@ -210,8 +191,7 @@ def container_state(
     """Inspect only a full immutable id; names are comparison evidence.
 
     On ``openshell`` the identity IS the sandbox name and the question is a
-    gateway call, so it is answered by the caller's ``probe`` — the OpenShell
-    backend's own ``state`` — rather than by the fixed ``inspect`` below.
+    gateway call, so it is answered by the caller's ``probe``.
     ``name`` there is the recorded gateway sandbox id, the evidence the
     answering sandbox must carry.
     """
@@ -222,10 +202,7 @@ def container_state(
     try:
         # The runtime must have a backend before it is inspected: a name this
         # build cannot drive is an unknown state that says so, never a clean
-        # default. RuntimeBackendUnavailable is a ValueError, so it lands in
-        # the handler below carrying its own message. (The registry, not
-        # `backend_for`: the store layer must not reach the subprocess
-        # chokepoint — see kew.runtime_names.)
+        # default.
         require_backed_runtime(runtime)
         result = subprocess.run(  # nosec B603 — fixed read-only inspection by id
             [_tool(runtime), "inspect", "--format", CONTAINER_INSPECT_FORMAT, identity],
@@ -244,13 +221,7 @@ def container_state(
 def _gateway_sandbox_state(
     name: str, gateway_id: str, probe: ContainerStateProbe | None
 ) -> str:
-    """Ask the caller's gateway probe, failing closed to ``unknown`` with a reason.
-
-    No probe means the caller could not name the gateway — a sweep holding a
-    run row and no ``[sandbox.openshell]``. That is an unknown which says so,
-    and it retains the run's capacity; the driver reconciler, which does hold
-    the configuration, is what reaps the run.
-    """
+    """Ask the caller's gateway probe, failing closed to ``unknown`` with a reason."""
     if not name.strip():
         return "unknown"
     if probe is None:
@@ -313,8 +284,7 @@ def pending_owner_is_dead(
     A contained run's container must be absent or, when it is stopped,
     removed through *remove_stopped*, which records its intent before it
     removes anything. Without one, a stopped container keeps its run.
-    Absence counts only from *daemon*, the one the run's launch recorded
-    (:func:`absence_refusal`).
+    Absence counts only from *daemon*, the one the run's launch recorded.
     """
     if not record.container_name:
         return host_stop_is_dead(
@@ -360,9 +330,7 @@ def _container_gone_or_removed(
 ) -> bool:
     """Absent, or stopped and then removed by kew through *remove_stopped*.
 
-    A stopped container still exists, so it frees no slot on its own
-    (#3009 F2); only absence, or kew removing it, does. The caller has proven
-    both its client and its owner dead.
+    The caller has proven both its client and its owner dead.
     """
     state = record_container_state(runtime, record)
     if state == "stopped" and runtime in {"docker", "podman"}:
@@ -411,7 +379,7 @@ class DeadContainer:
 
 #: How the store hands :func:`pending_owner_is_dead` a removal it can audit,
 #: given the runtime and the run whose stopped container may go. True only
-#: once that container is gone. Without one, a stopped container keeps its run.
+#: once that container is gone.
 StoppedRemoval = Callable[[str, "RunRecord"], bool]
 
 
@@ -433,11 +401,9 @@ def never_started_verdict(
     the cidfile alone must carry those labels too. A string is the reason the
     run is retained.
 
-    A run placed on another host is always retained: this host's runtime
-    cannot see that host's container, so its answer proves nothing there.
-    Likewise "no such container" proves absence only from *daemon*, the one
-    the run's launch recorded (:func:`absence_refusal`). Nothing is removed
-    here: the caller records its intent first.
+    A run placed on another host is always retained. Likewise "no such
+    container" proves absence only from *daemon*, the one the run's launch
+    recorded. Nothing is removed here: the caller records its intent first.
     """
     refused = never_started_refusal(record, now, snapshot)
     if refused is not None:
@@ -491,12 +457,7 @@ def never_started_refusal(
 
 
 def record_placed_remotely(record: RunRecord) -> bool:
-    """Whether *record*'s agent runs on another host.
-
-    The same rule as :func:`kew.fleet_placement.is_remote`, read straight off
-    the row: the store layer may not import the placement module, which
-    reaches the runners through the config.
-    """
+    """Whether *record*'s agent runs on another host."""
     from kew.run_store import LOCAL_RUN_HOST
 
     return (record.run_host or LOCAL_RUN_HOST) != LOCAL_RUN_HOST
@@ -548,12 +509,7 @@ def _read_container(
     record: RunRecord,
     ledger_id: str | None,
 ) -> DeadContainer | str:
-    """Read one inspect answer: a container with no process that is this run's.
-
-    Only an id the row itself recorded is trusted on its own. A container
-    found by name, or by an id read back from the cidfile, must carry labels
-    naming this ledger and this run.
-    """
+    """Read one inspect answer: a container with no process that is this run's."""
     fields = stdout.strip().split(" ", 3)
     if len(fields) != 4 or not valid_container_id(fields[0]):
         return "container state unreadable"

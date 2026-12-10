@@ -1,36 +1,19 @@
-"""The node's checks, run on a resolved tree before kew pushes it (#3200).
+"""The node's checks, run on a resolved tree before kew pushes it.
 
-A base integration that git applies cleanly, or a conflict an agent resolved,
-can still leave a tree that does not build. On 2026-10-25 the merge-main step
-pushed a resolution onto agent/issue-3148 that reintroduced ``atRoute`` in
-``controller.ts``, a symbol an operator fix had removed, and the branch stopped
-compiling. Nothing between the resolution and the push ran the tree, and a
-Python-only gate would have passed it: the break was TypeScript.
-
-So every resolution kew publishes runs the operator's configured checks first
+Every resolution kew publishes runs the operator's configured checks first
 (``[resolve] python_checks`` and ``[resolve] frontend_checks``), each when the
 integration changed files of its kind. A check that fails, times out or cannot
 run raises :class:`ResolutionChecksFailed`, and the caller pushes nothing.
 
-This is a cheap guard before a push, not the merge gate: the merge verify runs
-the full suite before anything merges. A check is meant to be a whole-tree
-static gate (lint, types, ``svelte-check``), because a semantic conflict breaks
-files the integration never touched: main removes ``helper()`` from
-``util.py`` while the branch adds a caller of it, and only ``util.py`` changed.
+A check is meant to be a whole-tree static gate (lint, types, ``svelte-check``).
 ``{paths}`` is optional, for an operator who wants a narrower check.
 
 The tree is agent-written, so the commands run under the containment-first
 admission the merge queue's verify resolves, never as a bare host child unless
 the operator's own ``dangerously_skip_containment`` produced that posture.
 
-kew's own check image runs ``kew-check-frontend``, whose copy of the checkout's
-``frontend/`` points ``node_modules`` at the image's, on the container's
-read-only root. Vite bundles ``vite.config.ts`` into the nearest
-``node_modules/.vite-temp``, which it could not create there, so on 2026-11-06
-every frontend check failed with ENOENT on any tree, the operator's correct
-merge included (#3495); the check container now mounts a writable tmpfs at that
-one path (:data:`kew.sandbox.CHECK_IMAGE_SCRATCH_PATHS`). The hold names the
-check's error lines, and the run's resolution evidence keeps its whole output.
+The hold names the check's error lines, and the run's resolution evidence keeps
+its whole output.
 """
 
 from __future__ import annotations
@@ -76,7 +59,6 @@ _MAX_ERROR_LINES = 5
 #: Longest text one field of the resolution evidence keeps.
 _MAX_EVIDENCE_TEXT = 64 * 1024
 
-#: The resolution evidence beside a run's log (#3495).
 RESOLUTION_EVIDENCE_SUFFIX = ".resolution.json"
 
 _EXIT_PREFIX = re.compile(r"^command exited -?\d+: ")
@@ -115,9 +97,6 @@ class ResolutionChecksFailed(RuntimeError):
 def _changed(worktree: Path, since: str, diff_filter: str) -> list[str]:
     # The agent wrote this checkout's config: the diff hashes working-tree
     # files, so it runs with every program that config names switched off.
-    # A submodule's dirt is read by a child git under the submodule's own
-    # config, which those switches never reach, so only its recorded commit
-    # is compared (``dirty``): uncommitted submodule content is not published.
     env = checkout_content_read_env(worktree, base=os.environ)
     if env is None:
         raise ResolutionChecksFailed(
@@ -148,9 +127,8 @@ def touched_paths(worktree: Path, *, since: str) -> list[str]:
     """Files the resolution changed relative to the PR head *since*.
 
     Committed and uncommitted changes alike (``git diff <since>`` compares the
-    working tree), plus untracked files the agent left: the host commits those
-    too before it publishes. A file the resolution deleted is left out: it no
-    longer exists to check, and a check handed its path fails on it.
+    working tree), plus untracked files the agent left. A file the resolution
+    deleted is left out.
     """
     lines = _changed(worktree, since, "d")
     untracked = run(
@@ -164,12 +142,7 @@ def touched_paths(worktree: Path, *, since: str) -> list[str]:
 
 
 def deleted_paths(worktree: Path, *, since: str) -> list[str]:
-    """Files the resolution deleted relative to the PR head *since*.
-
-    A deletion is a change of its kind too: main deleting ``pkg/util.py``
-    while the branch adds a caller of it breaks the tree with no surviving
-    Python file changed, so a whole-tree Python check still has to run.
-    """
+    """Files the resolution deleted relative to the PR head *since*."""
     return sorted({p.strip() for p in _changed(worktree, since, "D") if p.strip()})
 
 
@@ -202,8 +175,7 @@ def _filled_check(
 ) -> str | None:
     """*command* for a *kind* the integration changed, or None when it is not
     run: none configured, or a ``{paths}`` command whose kind only lost files
-    (*removed*), so it has nothing left to name. Both push the kind unchecked
-    and say so at WARNING, naming the key."""
+    (*removed*)."""
     key = f"[resolve] {kind}_checks"
     if not command:
         _logger.warning(
@@ -257,9 +229,7 @@ _KEPT_SLOT = re.compile(_KEPT + r"(\d+)" + _KEPT)
 #: A relative path segment kept as printed: no encoding, no assignment.
 _PLAIN_SEGMENT = r"[\w.@+(),:\[\]-]+"
 #: A directory of a kept path: plain characters and balanced route groups
-#: (``(factory)``, ``[id]``, ``[[lang]]``), ending on a word or a close. Any
-#: other segment before a ``/`` (``a.ts[``, ``a.ts:3:1``, ``x-``) opens another
-#: absolute path, which is the rest of the line's to sanitize, not the tree's.
+#: (``(factory)``, ``[id]``, ``[[lang]]``), ending on a word or a close.
 _ROUTE_GROUP = r"\([\w.@+-]*\)|\[\[[\w.@+-]*\]\]|\[[\w.@+-]*\]"
 _DIR_SEGMENT = re.compile(rf"(?:[\w.@+-]|{_ROUTE_GROUP})*(?:\w|{_ROUTE_GROUP})")
 
@@ -270,14 +240,7 @@ def readable_output(output: str, *roots: str) -> str:
     beneath one of the *roots* the check ran in is named from the repository
     root: ``frontend/src/lib/fixtures.test.ts``, not ``<path>/fixtures.test.ts``.
 
-    Credentials are redacted before a root is stripped (#3495). A root is
-    stripped only where a path token starts with it and only when what follows
-    is a plain relative path (no ``.``/``..`` segment, no encoding), which is
-    then kept segment by segment, each segment sanitized on its own (so a
-    token in a file name is still redacted), while the rest of the line is
-    sanitized whole: so
-    ``routes/(factory)/work/+page.svelte`` keeps its route and
-    ``/work/../home/x`` is still reduced to its basename.
+    Credentials are redacted before a root is stripped.
     """
     rooted = re.compile(
         r"(?<![^\s\"'(\[=])(?:"
@@ -327,8 +290,7 @@ def error_lines(output: str) -> list[str]:
     """The error lines of a check's whole *output*, wherever they fall.
 
     A svelte-check ``Error:`` line carries the ``path:line:col`` line above
-    it. Warnings and summaries are left out: the tail of a failed
-    ``npm run check`` is warnings, and quoting them hid the error (#3495).
+    it. Warnings and summaries are left out.
     """
     found: list[str] = []
     previous = ""
@@ -407,13 +369,10 @@ def resolution_evidence_path(log_file: Path) -> Path:
 def record_resolution_evidence(
     log_file: Path, *, since: str, failure: ResolutionChecksFailed
 ) -> Path | None:
-    """Keep a refused resolution's check output beside its run's log (#3495).
+    """Keep a refused resolution's check output beside its run's log.
 
-    The check's command and whole sanitized output, against the PR head
-    *since*: the hold reason quotes only the error lines. Owner-only and
-    ``O_NOFOLLOW``, credentials redacted. Nothing here reads the agent's
-    checkout. Returns the path, or None when it could not be written: the
-    hold still stands without it.
+    Nothing here reads the agent's checkout. Returns the path, or None when it
+    could not be written: the hold still stands without it.
     """
     payload = {
         "version": 1,

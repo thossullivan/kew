@@ -1,4 +1,4 @@
-"""The kew.dev command index is generated from the live command tree (#3340).
+"""The kew.dev command index is generated from the live command tree.
 
 ``scripts/www_command_index.py`` projects ``kew schema`` into
 ``www/src/lib/data/command-index.json``; these tests hold the committed file to

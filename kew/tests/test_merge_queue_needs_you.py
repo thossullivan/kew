@@ -1,4 +1,4 @@
-"""A stopped merge queue is a durable needs-you entry until it resumes (#2883).
+"""A stopped merge queue is a durable needs-you entry until it resumes.
 
 When a train stops part-way or a merge lands a tree nobody verified, the queue
 holds itself on ``merge_queue_suspects`` and says so once, as an audit event

@@ -1,4 +1,4 @@
-"""``kew review <PR>`` refuses a PR the drive already holds (#3047).
+"""``kew review <PR>`` refuses a PR the drive already holds.
 
 The drive's ``kew epic _review-node`` child and a hand-started review used to
 race to the same ``kew-<pr>`` container name: the second launch checked out a
@@ -478,7 +478,7 @@ def test_a_live_owner_holds_past_the_in_flight_bound(
     config: DispatchConfig,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The age bound is the work view's reading, not proof of death (#2337).
+    """The age bound is the work view's reading, not proof of death.
 
     A remediation with several attempts can run past four hours; while its
     owner answers alive, the PR stays held however old the row is.

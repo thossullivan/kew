@@ -1,4 +1,4 @@
-"""Test isolation: no test may leave a checkout in the machine's temp root (#1480).
+"""Test isolation: no test may leave a checkout in the machine's temp root.
 
 kew's two checkout primitives — ``review_dispatch.materialize_reviewer_worktree``
 and ``dispatch_core._materialize_checkout`` — call ``tempfile.mkdtemp`` with no

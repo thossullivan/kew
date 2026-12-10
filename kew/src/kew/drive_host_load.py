@@ -1,5 +1,5 @@
 """The drive's host-load hold: no new admission while this machine is
-overloaded (#2813).
+overloaded.
 
 ``[drive] max_load_per_cpu`` and ``[drive] max_swap_used_pct`` are off when
 unset. With either set, the drive reads the host before every tick; above a

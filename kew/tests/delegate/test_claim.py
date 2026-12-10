@@ -1,9 +1,9 @@
-"""Unit tests for the delegation claim + dispatch seam (D4, #923).
+"""Unit tests for the delegation claim + dispatch seam.
 
 The money-path reuse core: claim atomically via the reservation primitive,
 re-verify live assignee, hand off to the shared detached dispatch sink with
 ``run_kind="delegation"``, and on a budget/preflight refusal write the terminal
-refusal row (#898) plus a Linear refusal comment. Reuses budget/breaker/
+refusal row plus a Linear refusal comment. Reuses budget/breaker/
 containment — no reimplementation.
 """
 
@@ -248,7 +248,7 @@ def test_backlog_is_claimed_but_not_transitioned(tmp_path):
 
 
 def test_budget_refusal_writes_row_and_comments(tmp_path):
-    """A budget refusal writes the terminal refusal row (#898) AND comments back."""
+    """A budget refusal writes the terminal refusal row AND comments back."""
     toml = tmp_path / "kew.toml"
     toml.write_text(
         "[budget]\nper_issue_usd = 2000.0\ndaily_usd = 2000.0\nweekly_usd = 10.0\n"

@@ -1,4 +1,4 @@
-"""The weekly mutmut job reads mutmut 3 config and counts mutmut 3 survivors (#2479).
+"""The weekly mutmut job reads mutmut 3 config and counts mutmut 3 survivors.
 
 mutmut 3 iterates ``paths_to_mutate``/``tests_dir`` as lists, so a mutmut-2
 colon-joined string is read one character at a time; and it prints lowercase

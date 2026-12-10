@@ -1,4 +1,4 @@
-"""A dispatch prepares the acceptance contract before the implementer (#2767).
+"""A dispatch prepares the acceptance contract before the implementer.
 
 These drive ``dispatch_core._launch_at_contract``, the one point both
 workspaces sequence the author and the implementer through. The implementer
@@ -235,7 +235,7 @@ def test_a_prompt_profile_refusal_comes_before_the_paid_author(
 ) -> None:
     """An active profile beside a custom ``[prompt] template`` would refuse the
     implementer's render; it is refused before the author is paid for, and the
-    refusal holds the node instead of failing it (#3022)."""
+    refusal holds the node instead of failing it."""
     activate_unchecked(store, "Prefer small commits.")
     store.reserve_epic_node_item(EPIC, str(ISSUE), "run-7")
     ctx = _ctx(store, tmp_path)
@@ -298,7 +298,7 @@ def test_the_implementer_runs_under_the_addendum_read_before_the_author(
     tmp_path: Path,
 ) -> None:
     """One read per dispatch: a profile retired while the author runs does not
-    change what the implementer renders and records (#3022)."""
+    change what the implementer renders and records."""
     activate_unchecked(store, "Prefer small commits.")
     ctx = _ctx(store, tmp_path)
     ctx.config.approval.approvers = ["alice"]

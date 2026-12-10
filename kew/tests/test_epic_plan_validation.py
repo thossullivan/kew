@@ -13,7 +13,7 @@ from kew.graph.plan import (
 
 
 def _criteria(lid: str) -> str:
-    """Two item-specific criteria — the planning contract's minimum (#2292)."""
+    """Two item-specific criteria — the planning contract's minimum."""
     return (
         "\n\n## Acceptance Criteria\n\n"
         f"- [ ] `step_{lid}()` returns the parsed row "

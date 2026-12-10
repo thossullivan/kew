@@ -1,4 +1,4 @@
-"""The merge verify runs its cheap gates and held-out before the suite (#3212).
+"""The merge verify runs its cheap gates and held-out before the suite.
 
 A verify runs as a gate job (the static gates, the containment test, then the
 held-out phase) and, only once kew judged that job clean, the suite job (the

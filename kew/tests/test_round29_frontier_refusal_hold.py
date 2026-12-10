@@ -1,4 +1,4 @@
-"""Round 29 contract regression, PR #1957.
+"""Round 29 contract regression.
 
 A credential-issuer refusal raised in the driver process reported a StuckNode
 and stopped there. The node stayed READY, so the next tick reserved it again,

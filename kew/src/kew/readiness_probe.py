@@ -1,27 +1,9 @@
-"""The exact-boundary live readiness probe (I05B).
+"""The exact-boundary live readiness probe.
 
-Static capability profiles (I03), realized launch boundaries (I03C) and the
-persisted probe ledger (I05A) all answer questions about a route without ever
-calling a provider. They are therefore *configured, live-unverified*: every
-declared fact can be right while the leg still cannot complete a single turn.
-
-This module closes exactly that gap and nothing wider. One explicit operator
-action — ``kew doctor route-live-confirm`` — spends at most
+One explicit operator action — ``kew doctor route-live-confirm`` — spends at most
 :data:`PROBE_CEILING_USD` on ONE bounded call across the exact boundary a
 dispatch would launch, and records the answer as durable evidence for that
-boundary's fingerprint. It is not a certification, it never resumes, it never
-retries, and no read-only surface can reach it.
-
-Resolving WHICH leg a confirm would cross spends nothing, and read-only
-surfaces need that answer (the dispatch launchpad, #2302), so it lives in
-:mod:`kew.probe_route` and is imported here. The split is what lets a web page
-ask "what would run?" while the code that can take a lease and make a call
-stays behind this module's single door.
-
-What the probe deliberately does NOT reuse from dispatch is the *task* shape:
-no work prompt, no permission skipping, no customer checkout, and none of the
-tracker or publication credentials a real run is handed. The boundary is
-exact; the work is empty.
+boundary's fingerprint.
 """
 
 from __future__ import annotations
@@ -67,20 +49,10 @@ if TYPE_CHECKING:
     from kew.switchyard_supervisor import SidecarAttemptSupervisor
 
 PROBE_TIMEOUT_SECONDS: Final = 90
-"""Hard wall-clock cap on the one provider call, enforced by kew, not asked for.
-
-Ninety seconds is far longer than one "reply OK" turn needs and far shorter
-than any dispatch timeout, so a hung leg is reported as hung rather than
-becoming an unbounded charge on a diagnostics command.
-"""
+"""Hard wall-clock cap on the one provider call, enforced by kew, not asked for."""
 
 PROBE_CEILING_USD: Final = 0.02
-"""The conservative planned ceiling one probe may cost.
-
-Declared before the call, persisted as the probe's planned cost, and used as
-the stand-in whenever the actual spend is unknowable (I05A). A ceiling this
-low is only honest because the call is one tool-free turn.
-"""
+"""The conservative planned ceiling one probe may cost."""
 
 PROBE_CEILING_SOURCE: Final = "doctor route live-confirm declared ceiling"
 
@@ -90,10 +62,8 @@ PROBE_EXPECTED_REPLY: Final = "OK"
 class LiveStatus(StrEnum):
     """What kew can say about one exact boundary's *live* validity right now.
 
-    ``UNVERIFIED`` is the honest default and the point of the whole slice: a
-    route whose every static check passes is still unverified until a call has
-    actually crossed the boundary. ``REFUSED`` means kew declined to spend —
-    a refusal is never evidence about the route.
+    ``REFUSED`` means kew declined to spend — a refusal is never evidence about
+    the route.
     """
 
     CONFIRMED = "confirmed"
@@ -106,21 +76,12 @@ class LiveProbeUnsupported(RuntimeError):
     """kew cannot express a single-turn, tool-free call for this runner."""
 
 
-# ---------------------------------------------------------------------------
 # The bounded call
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class ProbeBound:
-    """How ONE runner's CLI expresses a single-turn, budget-capped call.
-
-    Deliberately a declaration rather than a call into
-    ``AgentRunner.build_command``: that composes the *dispatch* shape —
-    permission skipping, the operator's whole budget, a work prompt — and a
-    probe must carry none of it. A runner with no entry here cannot be probed
-    at all (:class:`LiveProbeUnsupported`) rather than probed unbounded.
-    """
+    """How ONE runner's CLI expresses a single-turn, budget-capped call."""
 
     stream: tuple[str, ...]
     one_turn: tuple[str, ...]
@@ -139,12 +100,6 @@ class ProbeBound:
 
 
 PROBE_BOUNDS: Final[Mapping[str, ProbeBound]] = {
-    # Claude Code. ``--max-turns 1`` is the ENFORCED bound; "no tools" is not a
-    # second flag but a consequence — a turn spent calling a tool is a turn
-    # that never emits the exact reply the probe demands, so a tool-using
-    # answer fails the probe rather than passing it quietly. Note the absence
-    # of ``--dangerously-skip-permissions``: without it a non-interactive turn
-    # cannot get tool permission in the first place.
     "claude-code": ProbeBound(
         stream=("--verbose", "--output-format", "stream-json"),
         one_turn=("--max-turns", "1"),
@@ -169,11 +124,7 @@ def probe_bound(runner_name: str) -> ProbeBound:
 
 @dataclass(frozen=True)
 class ProbeLaunch:
-    """One bounded call's argv, environment, and the resources it must release.
-
-    ``workspace`` is an empty host-owned repository created for this probe and
-    deleted with it: no customer checkout is ever mounted or entered.
-    """
+    """One bounded call's argv, environment, and the resources it must release."""
 
     argv: tuple[str, ...]
     env: Mapping[str, str]
@@ -193,18 +144,10 @@ def new_probe_id() -> str:
 
 
 def create_probe_workspace(probe_id: str) -> Path:
-    """An EMPTY host-owned git repository for one probe, and nothing else.
-
-    Host-owned because the operator's machine created it and owns its lifetime;
-    empty because a probe proves the boundary, not the ability to read someone's
-    code. A git repository rather than a bare directory so runners that refuse
-    to start outside one still launch at their production boundary.
-    """
+    """An EMPTY host-owned git repository for one probe, and nothing else."""
     workspace = work_dirs.make_work_dir("kew-readiness-probe-")
     # `kew doctor` can run outside a dispatch preflight, so bind the resolved
-    # git path the same way `kew sandbox smoke` does rather than widening the
-    # allowlist. No git on PATH leaves a plain empty directory, which is still
-    # an honest empty workspace.
+    # git path.
     found = shutil.which("git")
     if found is not None:
         subprocess_utils.TOOL_PATHS.setdefault("git", found)
@@ -215,7 +158,6 @@ def create_probe_workspace(probe_id: str) -> Path:
 def probe_env() -> dict[str, str]:
     """The child environment: inference credentials in, customer access out."""
     env = launch_environment(subprocess_utils.strip_publication_credentials(), None)
-    # A probe answers a question; it never publishes one.
     env["KEW_READINESS_PROBE"] = "1"
     return env
 
@@ -261,8 +203,6 @@ def _contained_launch(
 
     assert route.image is not None  # nosec B101 — caller branched on it
     runtime = route.sandbox.runtime or "docker"
-    # The container's entrypoint feeds the mounted prompt file to the CLI, so
-    # the prompt travels as a file exactly as it does for a dispatch.
     write_prompt_handoff(workspace, PROBE_PROMPT)
     # No open-egress gate: a fixed prompt in an empty workspace gives no
     # untrusted input a way to steer the agent at the credential.
@@ -288,14 +228,12 @@ def _contained_launch(
     )
 
 
-# ---------------------------------------------------------------------------
 # Executing it, once, under a hard cap
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class ProbeExecution:
-    """What one bounded call actually did. No interpretation yet."""
+    """What one bounded call actually did."""
 
     exit_code: int
     reply: str = ""
@@ -303,8 +241,8 @@ class ProbeExecution:
     reported_cost_usd: float | None = None
     timed_out: bool = False
     detail: str = ""
-    # Defaults preserve direct/native execution. Sidecar lifecycle failures
-    # distinguish an unattempted call from an unverified resource release.
+    # Sidecar lifecycle failures distinguish an unattempted call from an
+    # unverified resource release.
     call_attempted: bool = True
     cleanup_acknowledged: bool = True
 
@@ -315,13 +253,7 @@ class ProbeExecution:
 
 
 def _terminate(launch: ProbeLaunch, proc: subprocess.Popen[str]) -> None:
-    """Stop the call at the cap, container first, then the process group.
-
-    Killing the local client does not stop a container, so a contained probe is
-    reached by the id its launch recorded, as a dispatch kill switch reaches
-    one. With no id recorded the daemon has not started it, and killing the
-    client keeps it from starting (#1963).
-    """
+    """Stop the call at the cap, container first, then the process group."""
     target = _recorded_container_id(launch)
     if target is not None and launch.runtime is not None:
         subprocess_utils.run([launch.runtime, "kill", target], check=False)
@@ -361,16 +293,10 @@ def execute_probe(
     """Run the one call, bounded, and report what came back.
 
     ``on_started`` fires with the live process BEFORE anything is read or
-    waited on — that ordering is what makes a process death mid-call
-    recoverable: the handles needed to clean the corpse up are already durable
-    when the crash window opens.
+    waited on.
 
-    A contained launch that the runtime refused for its CPU cap — the daemon
-    lost CPUs between the probe of its count and this launch — is retried
-    once at one CPU, under the same deadline, through the same guard dispatch
-    uses. The refused launch never reached the provider, so the one-call
-    invariant holds; without the retry the probe recorded a REFUTED result
-    for a boundary that was never exercised.
+    A contained launch that the runtime refused for its CPU cap is retried
+    once at one CPU, under the same deadline.
     """
     with proxy_redaction_scope(launch.proxy_environment, environment=launch.env):
         deadline = time.monotonic() + timeout_seconds
@@ -414,11 +340,7 @@ def _execute_probe_once(
     deadline: float,
     on_started: Callable[[subprocess.Popen[str]], None] | None,
 ) -> tuple[ProbeExecution, list[str]]:
-    """One launch, capped at *deadline*; returns the result and its raw lines.
-
-    No time left means no launch at all: a retry that reaches the provider
-    after the declared cap is a provider call nobody is watching.
-    """
+    """One launch, capped at *deadline*; returns the result and its raw lines."""
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         return (
@@ -466,8 +388,7 @@ def _execute_probe_once(
     finally:
         # An unwind with the call still live — on_started raising, an unexpected
         # error mid-read, or a BaseException like SIGINT — must not orphan the
-        # provider process. A normal return already reaped it via proc.wait(),
-        # so poll() is not None and this is a no-op on the happy/timeout paths.
+        # provider process.
         if proc.poll() is None:
             _terminate(launch, proc)
 
@@ -475,12 +396,7 @@ def _execute_probe_once(
 def _read_probe_output(
     runner: AgentRunner, lines: Iterable[str], exit_code: int
 ) -> ProbeExecution:
-    """Extract the reply and the runner's own end-of-run totals.
-
-    Parsed through the runner's own adapter (muted — a diagnostics command
-    must not narrate an agent transcript) so the probe reads the same stream
-    contract dispatch does rather than a second parser that could disagree.
-    """
+    """Extract the reply and the runner's own end-of-run totals."""
     reply = ""
     totals: RunTotals | None = None
     with display_suppressed():
@@ -501,9 +417,7 @@ def _read_probe_output(
     )
 
 
-# ---------------------------------------------------------------------------
 # Judging it
-# ---------------------------------------------------------------------------
 
 
 def models_agree(requested: str, reported: str) -> bool:
@@ -511,8 +425,6 @@ def models_agree(requested: str, reported: str) -> bool:
 
     A provider may answer a family alias with the dated snapshot behind it
     (``claude-opus-5`` → ``claude-opus-5-20260401``), which is the same route.
-    Anything else is a requested/reported MISMATCH: the boundary that answered
-    is not the boundary the operator is being told about.
     """
     if not requested or not reported:
         return True
@@ -541,17 +453,7 @@ def judge_probe(execution: ProbeExecution, *, requested_model: str) -> tuple[boo
 
 
 def interpret_probe_cost(runner_name: str, reported_usd: float | None) -> ProbeCost:
-    """Turn a runner's reported spend into a cost with honest certainty.
-
-    Three truths, kept apart because collapsing them is how $0 lies:
-
-    * **priced** — the runner reports dollars: MEASURED, verbatim.
-    * **unpriced** — local inference that genuinely costs nothing: MEASURED
-      zero, because "free" here is a fact, not an absence.
-    * **subscription / silent** — the call is real and metered somewhere kew
-      cannot see: UNKNOWN, which I05A folds into spend at the declared ceiling
-      rather than as a free call.
-    """
+    """Turn a runner's reported spend into a cost with honest certainty."""
     try:
         signal_ = capability_manifest(runner_name).cost
     except ValueError:
@@ -565,9 +467,7 @@ def interpret_probe_cost(runner_name: str, reported_usd: float | None) -> ProbeC
     )
 
 
-# ---------------------------------------------------------------------------
 # Supporting access — rechecked on every confirm, never cached
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -582,12 +482,7 @@ class SupportingAccess:
 
 
 def check_supporting_access(config: DispatchConfig) -> SupportingAccess:
-    """Recheck source and forge auth/reachability. Every confirm, from scratch.
-
-    Cached answers are exactly what this action exists to stop trusting: an
-    operator asking "is this route live right now" is not asking what was true
-    the last time something looked.
-    """
+    """Recheck source and forge auth/reachability. Every confirm, from scratch."""
     failures: list[str] = []
     forge = subprocess_utils.run(["gh", "auth", "status"], check=False)
     if forge.returncode != 0:
@@ -614,9 +509,7 @@ def _github_source_failures(config: DispatchConfig, forge_rc: int) -> list[str]:
     return []
 
 
-# ---------------------------------------------------------------------------
 # Reading stored evidence — the ONLY thing a read-only surface may call
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -648,9 +541,7 @@ def route_live_status(
 ) -> tuple[LiveStatus, StoredReadinessProbe | None]:
     """Stored live validity for one exact boundary. Reads only; never spends.
 
-    This is the whole surface a web page, a TUI pane, or any other passive
-    reader gets. Absent or expired evidence is ``UNVERIFIED`` — never
-    "probably fine because the static checks passed".
+    Absent or expired evidence is ``UNVERIFIED``.
     """
     lookup = store.lookup_readiness_probe(fingerprint, now=now)
     if lookup.verdict is not ProbeVerdict.HIT or lookup.probe is None:
@@ -678,13 +569,7 @@ def stranded_probes(
 def reclaim_stranded_probes(
     store: SqliteRunStore, *, fingerprint: str, runtime: str | None = None
 ) -> list[str]:
-    """Release what dead probes left behind, then acknowledge each — explicitly.
-
-    Acknowledgement is a deliberate act with cleanup behind it, never something
-    elapsed time confers: a lease that merely aged out says nobody reported an
-    outcome, which is precisely when a container or process group is most
-    likely still alive.
-    """
+    """Release what dead probes left behind, then acknowledge each — explicitly."""
     reclaimed: list[str] = []
     for probe in stranded_probes(store, fingerprint):
         _release_probe_resources(probe, runtime)
@@ -700,15 +585,11 @@ def _release_probe_resources(probe: StoredReadinessProbe, runtime: str | None) -
         # worker), so it cannot be another run's container.
         subprocess_utils.run([runtime, "kill", probe.container_name], check=False)
     if probe.pgid:
-        # Already reaped is the common case; the acknowledgement is still the
-        # truth we are recording, so a missing process is not an error here.
         with contextlib.suppress(OSError, ProcessLookupError):
             os.killpg(probe.pgid, signal.SIGKILL)
 
 
-# ---------------------------------------------------------------------------
 # The one spending action
-# ---------------------------------------------------------------------------
 
 
 def _refused(route: ProbeRoute, detail: str) -> LiveConfirmation:
@@ -751,9 +632,6 @@ def _sidecar_packet_refusal(
             runner="switchyard-sidecar",
             refusal="the readiness probe is refused before any charge",
         )
-        # No lookup bound passed from here: the evidence window is read in
-        # pages by the matcher itself, so proof piling up in it is proof, not
-        # an overflow (#2389 review).
         matching_sidecar_packet_evidence(
             store,
             worker_image_id=expected_worker,
@@ -815,8 +693,6 @@ def _pre_spend_refusal(
     access = check_supporting_access(config)
     if not access.ok:
         return _refused(route, "; ".join(access.failures))
-    # A probe is a paid call like any other run: the daily and weekly caps
-    # stop it too, counting it at its ceiling (#3205).
     try:
         check_window_budget(
             store,
@@ -841,10 +717,7 @@ def confirm_route_live(
 ) -> LiveConfirmation:
     """Confirm ONE exact boundary with at most one bounded provider call.
 
-    Fresh evidence answers without spending. Otherwise: recheck the supporting
-    legs, take I05A's single-spend lease, make exactly one call, settle its
-    real cost, and acknowledge cleanup. There is no retry — a failed probe is
-    evidence, and evidence is the thing being collected.
+    Fresh evidence answers without spending.
     """
     route = resolve_probe_route(
         config, complexity=complexity, store=store, create_key=True
@@ -897,10 +770,7 @@ def _spend_one_call(
             else:
                 launch = build_probe_launch(route, probe_id=probe_id)
         except (OSError, ValueError, RuntimeError) as exc:
-            # Nothing was launched, so nothing was charged. Settling at a MEASURED
-            # zero is the honest number here, and it also stops the reconciler from
-            # later billing this dangling lease at the declared ceiling for a call
-            # that never happened.
+            # Nothing was launched, so nothing was charged.
             return _settle(
                 store,
                 route,
@@ -1053,12 +923,7 @@ def _run_leased_probe(
             return execute_probe(launch, route.runner, on_started=_attach)
         except Exception as exc:
             # The call may or may not have reached the provider, so the cost is
-            # unknown — which I05A settles at the declared ceiling rather than $0.
-            # Catch broadly (not just OSError/ValueError/SubprocessError): an
-            # unexpected failure must terminalize the lease in-process via _settle
-            # rather than leak it to the reconciler. BaseException (SIGINT) still
-            # propagates — and execute_probe's own finally has already killed the
-            # call, so no provider process is orphaned on that path either.
+            # unknown.
             return ProbeExecution(
                 exit_code=-1, detail=f"the probe could not run: {exception_text(exc)}"
             )
@@ -1095,8 +960,6 @@ def _settle(
         detail=detail,
         now=now or datetime.now(UTC),
     )
-    # Settled AND released: the resources this probe owned are gone, so it is
-    # not left on the stranded list blocking the next honest confirm.
     if execution.cleanup_acknowledged:
         store.acknowledge_probe_cleanup(probe_id)
     return LiveConfirmation(

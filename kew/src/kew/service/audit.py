@@ -1,12 +1,4 @@
-"""Audit-log read web/API surface (Task 8, F4 backend).
-
-Store is injected (a RunStore-shaped object) and only the audit read methods
-(`list_audit_events`, `audit_event_histogram`, `read_chain_rows`, plus
-`latest_epic_tick` to resolve an epic's nodes) are touched — never imports
-run_store, so the import-linter "serve reads through service" contract holds. Chain
-verification reuses the exact primitives `kew audit verify` uses
-(`kew.audit_chain`), so the web status can never drift from the CLI.
-"""
+"""Audit-log read web/API surface."""
 
 from __future__ import annotations
 
@@ -34,26 +26,15 @@ from kew.service.models import (
 MAX_LIMIT = 200
 _SUMMARY_MAX = 200
 
-#: Events one run-audit page may carry. The run page's event list polls this
-#: while a run is live, so the page is capped the same way the feed is.
+#: Events one run-audit page may carry.
 MAX_RUN_AUDIT = 200
 
-#: Buckets one histogram request may ask for. The ``$.epic_ref`` arm of the
-#: epic filter is unindexed, and a dense response is charted directly, so the
-#: window/bucket pair is capped rather than silently coarsened.
+#: Buckets one histogram request may ask for.
 MAX_BUCKETS = 500
 
 # Status-verify cache. verify_chain is O(N) hashes; the audit dashboard polls
 # /api/audit/status every couple of seconds, so we memoize the verdict.
-#
-# Key = (store_db_path, row_count, entry_hash_of_tail); value = (verified_at,
-# result). The key changes on every append, so chain *growth* invalidates
-# immediately. But an in-place edit of a NON-tail row changes neither the count
-# nor the tail hash, so a warm entry would mask it — the TTL bounds that window:
-# past _STATUS_CACHE_TTL_S the verdict is recomputed from a full chain read,
-# which catches middle-row tamper. Status is therefore "verified as of at most
-# _STATUS_CACHE_TTL_S ago", not instantaneously. The store db-path partitions
-# the cache so one process serving multiple DBs can't cross-hit.
+# Status is "verified as of at most _STATUS_CACHE_TTL_S ago", not instantaneously.
 _STATUS_CACHE_TTL_S = 30.0
 _status_cache: dict[tuple[str, int, str], tuple[float, ChainResult]] = {}
 
@@ -77,12 +58,7 @@ def _summary(payload: Any) -> str | None:
 
 
 def _epic_ref(payload: Any) -> str | None:
-    """The event's epic attribution, read from the FULL payload.
-
-    Deliberately not derived from ``_summary()``: that excerpt is capped at
-    _SUMMARY_MAX characters, so a long payload would drop the attribution the
-    client groups and filters by.
-    """
+    """The event's epic attribution, read from the FULL payload."""
     if not isinstance(payload, dict):
         return None
     ref = payload.get("epic_ref")
@@ -106,13 +82,7 @@ def _to_dto(row: Any) -> AuditEventDTO:
 
 
 def _epic_node_ids(store: Any, epic: str) -> list[str]:
-    """Node ids of the epic's latest journaled snapshot (empty when unknown).
-
-    The snapshot is read as plain JSON, never through kew.graph — the same
-    layering boundary kew.service.epics holds. An epic with no journal yet
-    still resolves: the ``$.epic_ref`` payload arm matches its epic-level
-    events on its own.
-    """
+    """Node ids of the epic's latest journaled snapshot (empty when unknown)."""
     tick = store.latest_epic_tick(epic)
     snapshot = getattr(tick, "snapshot", None) if tick is not None else None
     if not isinstance(snapshot, dict):
@@ -185,8 +155,6 @@ def list_audit(
     event in it exactly once.
     """
     limit = max(1, min(limit, MAX_LIMIT))
-    # Fetch limit+1 to detect a further page; all filters are pushed into the
-    # store query — no post-filtering in Python.
     rows = store.list_audit_events(
         limit + 1,
         after_id=after,
@@ -227,19 +195,9 @@ def run_audit_page(
     after_seq: int = 0,
     limit: int = MAX_RUN_AUDIT,
 ) -> RunAuditPageDTO:
-    """One forward page of a run's ledger events, oldest first (C3/#2300).
+    """One forward page of a run's ledger events, oldest first.
 
-    The feed `/api/audit` serves pages BACKWARDS — newest first, with `after=`
-    an upper-exclusive bound — which is the wrong direction for a run page: it
-    opens at the run's first event and walks forward, and a live run resumes
-    from the cursor it last read. So the window here is the store's forward
-    cursor (``after_seq``, strict lower-exclusive, ascending), narrowed to this
-    run by the ``audit_events.run_id`` index. Both are SQL predicates, so the
-    cost of a page is the page.
-
-    An out-of-range ``limit`` is refused rather than clamped: a caller that
-    asked for 10,000 events is asking a different question from the one a
-    silently shortened page answers (the same rule :func:`list_runs` holds).
+    An out-of-range ``limit`` is refused rather than clamped.
     """
     if not 1 <= limit <= MAX_RUN_AUDIT:
         raise ValueError(f"limit must be between 1 and {MAX_RUN_AUDIT}")
@@ -249,7 +207,7 @@ def run_audit_page(
         run_id=run_id,
         events=events,
         # Where to resume, not a has-more flag: an empty page holds the cursor
-        # it was asked with, so a live reader polls on without a special case.
+        # it was asked with.
         next_seq=events[-1].seq if events else after_seq,
     )
 
@@ -260,12 +218,6 @@ def bucket_count(since: datetime, until: datetime, bucket_s: int) -> int:
     Raises ValueError when the window is empty or backwards, when the width is
     outside SQLite's integer bind range, or when it would need more than
     :data:`MAX_BUCKETS` — the caller turns that into a 422.
-
-    The width is checked against :data:`~kew.ids.SQLITE_INT_MAX` *before* it is
-    divided into the span: a width past int64 needs exactly one bucket, so the
-    cap below waves it through, and it then raises ``OverflowError`` out of the
-    sqlite3 bind (or out of the division itself, once the value is too wide to
-    convert to a float) — a 500 for a window that is simply not answerable.
     """
     if bucket_s < 1:
         raise ValueError("bucket_s must be at least 1 second")
@@ -320,9 +272,7 @@ def audit_histogram(
     for index, name, n in rows:
         # Clamped, never dropped. The store applied the same [since, until), so
         # an index outside the range can only be the millisecond rounding at the
-        # `until` edge. Dropping that row would make `total` disagree with a
-        # paged read; counting it with no bucket would make the buckets
-        # disagree with `total`. Both hold if it lands in the edge bucket.
+        # `until` edge.
         slot = buckets[min(max(index, 0), count - 1)]
         key = str(name)
         slot[key] = slot.get(key, 0) + n
@@ -344,11 +294,7 @@ def audit_histogram(
 
 
 def load_anchors(repo_dir: Path | None) -> list[Any] | None:
-    """Parsed anchors from the default file under repo_dir, or None if absent.
-
-    Public entry point shared by ``audit_status`` and the evidence-pack
-    attestation (``report_export``) so both resolve anchors identically.
-    """
+    """Parsed anchors from the default file under repo_dir, or None if absent."""
     if repo_dir is None:
         return None
     path = Path(repo_dir) / DEFAULT_ANCHORS_PATH
@@ -374,27 +320,14 @@ def _cache_lookup(store: Any) -> tuple[tuple[str, int, str] | None, ChainResult 
 
 
 def _cache_store(cache_key: tuple[str, int, str] | None, result: ChainResult) -> None:
-    """Memoize a fresh verdict. Stale keys are never re-used, so keep size O(1)."""
+    """Memoize a fresh verdict."""
     if cache_key is not None:
         _status_cache.clear()
         _status_cache[cache_key] = (_now(), result)
 
 
 def chain_verdict(store: Any) -> ChainResult | None:
-    """The memoized full-chain verdict, or None when this store has no chain.
-
-    One verdict, shared by every reader that needs it: ``/api/audit/status``
-    polls it every couple of seconds and EVERY Flight replay reports it
-    (``chain_verified``), and a Flight hover preload fires on mouse-over.
-    ``verify_chain`` hashes the whole ledger, so re-verifying per call made the
-    cost of looking at a run grow with the audit history of the whole project.
-
-    The cache is the one documented at the top of this module: keyed on
-    (store, row_count, tail hash) and TTL-bounded, so a non-tail in-place edit
-    can be masked for at most ``_STATUS_CACHE_TTL_S``. Sharing the entry does
-    not widen that window — the window is a property of the key and the TTL,
-    not of how many readers hit it.
-    """
+    """The memoized full-chain verdict, or None when this store has no chain."""
     cache_key, cached = _cache_lookup(store)
     if cached is not None:
         return cached
@@ -409,12 +342,6 @@ def chain_verdict(store: Any) -> ChainResult | None:
 def audit_status(store: Any, *, repo_dir: Path | None = None) -> AuditStatusDTO:
     """Verify the hash chain (and anchors, if present) — the CLI's verdict.
 
-    verify_chain is O(N); the dashboard hot-polls this endpoint, so the verdict
-    is memoized keyed on (store, row_count, entry_hash_of_tail) with a
-    _STATUS_CACHE_TTL_S TTL. The key changes on every append, so chain *growth*
-    invalidates immediately. An in-place edit of a non-tail row changes neither
-    the count nor the tail hash; the TTL bounds how long such a modification can
-    be masked (re-verified from a full read at most every _STATUS_CACHE_TTL_S).
     Anchor classification always runs fresh (the anchor file is external).
     """
     cache_key, cached = _cache_lookup(store)

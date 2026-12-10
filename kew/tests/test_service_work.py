@@ -1,8 +1,8 @@
-"""Tests for kew.service.work — the canonical customer work projection (I02).
+"""Tests for kew.service.work — the canonical customer work projection.
 
 Every assertion here is about ONE question: does this view tell the truth about
 one work item, at one instant, to every surface at once? The three failure
-modes it guards are the ones the product-coherence charter names:
+modes it guards:
 
 * a torn view — half of one world and half of the next, because two reads
   straddled a concurrent reconciliation;
@@ -207,8 +207,8 @@ def test_work_view_identity_joins_the_epic_node_without_parsing_a_branch(
 def test_work_view_legacy_run_without_an_admission_identity_is_honestly_partial(
     store: Any,
 ) -> None:
-    """A pre-I01 row has no identity table entry. The view must say "unknown
-    tracker", not invent one from the inference provider or the issue number."""
+    """The view must say "unknown tracker", not invent one from the inference
+    provider or the issue number."""
     store.save(
         RunRecord(
             run_id="r-legacy",
@@ -255,7 +255,7 @@ def test_work_view_every_current_run_status_projects_to_an_execution_state(
     view = _view(store)
 
     assert view.execution.state == expected_state
-    assert view.execution.run_status == status  # raw status kept, never lost
+    assert view.execution.run_status == status
 
 
 def test_work_view_no_attempt_yet_is_not_started_and_recommends_dispatch(
@@ -283,7 +283,7 @@ def test_work_view_in_flight_run_recommends_waiting_not_a_second_dispatch(
 def test_work_view_a_future_dated_reaped_run_is_not_the_current_attempt(
     store: Any,
 ) -> None:
-    """#2969: the run a host-restart marker binds is superseded whatever the
+    """The run a host-restart marker binds is superseded whatever the
     clocks say. Its clock reading ahead of the replacement must not make it the
     current attempt and offer a dispatch while the replacement is in flight."""
     assert store.reserve_epic_node_item("epic/dag", "42", "reservation-1")
@@ -323,7 +323,7 @@ def test_work_view_a_future_dated_reaped_run_is_not_the_current_attempt(
 def test_work_view_a_pending_replacement_outranks_every_cleared_attempt(
     store: Any,
 ) -> None:
-    """#2969: after an operator retry and a host-restart reap, the cleared
+    """After an operator retry and a host-restart reap, the cleared
     failure is superseded by name too. A replacement whose clock was set back
     before that failure is still the current attempt, so Work offers no
     second dispatch while it runs."""
@@ -793,7 +793,7 @@ def test_work_view_contained_run_reports_containment(store: Any) -> None:
     assert _view(store).route.containment == "contained"
 
 
-# --- Task 6: the three properties this projection exists to guarantee -------
+# --- the three properties this projection exists to guarantee -------
 
 
 def test_work_view_concurrent_publication_reconciliation_cannot_tear_the_view(
@@ -890,15 +890,7 @@ def test_work_view_awaiting_publication_never_recommends_a_retry(
     assert action.action not in {"dispatch", "inspect", "observe_remote"}
 
 
-# ===========================================================================
-# I19 — the composed exception, pressure and availability projection.
-#
-# Every test below asks the same question the six I02 dimensions ask, of the
-# four dimensions later slices made durable: does ONE view tell the truth
-# about integration health, boundary readiness, the zero-diff judgment, and
-# the human review a delivery repository is holding — and does it collapse all
-# of that into exactly ONE exception name and ONE safest action?
-# ===========================================================================
+# The composed exception, pressure and availability projection.
 
 
 def _observation(
@@ -987,13 +979,9 @@ def test_conflicted_tree_outranks_failing_checks(store: Any) -> None:
 
 
 def test_a_cached_pr_carries_the_drivers_journaled_merge_state(store: Any) -> None:
-    """#2303 — ``merge_conflict`` could never fire in serve before this.
-
-    ``cached_pull_request`` is how every serve-composed view gets its artifact,
-    and it left ``mergeability`` unset, so the dimension was ``unknown`` on every
-    real request and the blocking conflict verdict (and its PCJ-3 conformance
-    claim) was reachable only from hand-built facts. The driver reads
-    ``mergeStateStatus`` every tick and now journals it, so the fact is in hand.
+    """``cached_pull_request`` is how every serve-composed view gets its artifact.
+    The driver reads ``mergeStateStatus`` every tick and journals it, so the fact
+    is in hand.
     """
     _admit(store, pr_url="https://example.invalid/pr/7", pr_state="OPEN")
     record = next(r for r in store.list_by_item("42") if r.pr_url)
@@ -1046,19 +1034,11 @@ def test_the_merge_state_maps_only_to_what_it_proves(
     assert fact.mergeability == expected
 
 
-# --------------------------------------------------------------------------- #
-# The journaled merge state carries its AGE, or it is not acted on (#2303)
-# --------------------------------------------------------------------------- #
+# The journaled merge state carries its AGE, or it is not acted on
 
 
 def test_an_old_journaled_merge_state_raises_no_blocking_conflict(store: Any) -> None:
-    """A dead driver's last reading must not hand a person a resolved conflict.
-
-    ``merge_conflict`` is BLOCKING and suppresses every other verdict, and the
-    journal keeps its last merge state indefinitely — a driver that stopped
-    ticking (or an epic nobody drives) would otherwise go on reporting a
-    conflict that may have been rebased away hours ago.
-    """
+    """A dead driver's last reading must not hand a person a resolved conflict."""
     _admit(store, pr_url="https://example.invalid/pr/7", pr_state="OPEN")
     record = next(r for r in store.list_by_item("42") if r.pr_url)
     stale_read = FIXED_NOW - timedelta(seconds=JOURNALED_MERGE_STATE_MAX_AGE_S + 1)
@@ -1751,7 +1731,7 @@ def test_collect_reads_readiness_from_the_recorded_route_profile(store: Any) -> 
 
 
 def test_collect_survives_a_store_without_the_later_slices(store: Any) -> None:
-    """A duck-typed store missing the I10/I13 readers degrades to "nothing
+    """A duck-typed store missing the readers degrades to "nothing
     recorded" — never to a fabricated judgment or an invented pressure."""
 
     class Minimal:
@@ -1774,7 +1754,7 @@ def test_collect_survives_a_store_without_the_later_slices(store: Any) -> None:
     assert facts.pressure.engaged is False
 
 
-# --- Task 75: the three claims this projection is verified against ---------
+# --- the three claims this projection is verified against ---------
 
 
 def test_concurrent_writers_never_produce_a_torn_view(
@@ -1871,7 +1851,7 @@ def test_awaiting_publication_never_becomes_a_retry_under_any_pressure(
 
 
 def test_pre_broker_surfaces_say_configured_but_not_active(store: Any) -> None:
-    """The E5 gate is shut. Reporting a configured policy as enforced would be
+    """Reporting a configured policy as enforced would be
     a guarantee the code cannot keep."""
     from kew.publication_job import publication_jobs_active
 
@@ -1885,7 +1865,6 @@ def test_pre_broker_surfaces_say_configured_but_not_active(store: Any) -> None:
 
 
 # --- the store-backed reads behind the later-slice dimensions --------------
-#
 # Every reader below is duck-typed by design (a store that predates a slice
 # must degrade, never fabricate), so these exercise the mapping against the
 # shapes those stores return rather than against a seeded SQLite file.
@@ -2201,10 +2180,7 @@ def test_an_unrecognized_pr_state_leaves_the_judgment_unknown(store: Any) -> Non
     assert view.safest_action.action == "inspect"
 
 
-# --- I20: the offered actions ----------------------------------------------
-#
-# One question per test: can a surface be handed a button the projection does
-# not stand behind? Every "no" here is a redispatch that cannot be requested.
+# --- the offered actions ----------------------------------------------
 
 
 def _actions(view: Any) -> list[str]:
@@ -2269,12 +2245,7 @@ def test_work_actions_withhold_dispatch_while_the_source_cannot_be_read(
 def test_work_actions_never_shim_an_opaque_id_into_a_queueable_number(
     store: Any,
 ) -> None:
-    """SFD-12 has no GitHub label to set, so no dispatch is offered for it.
-
-    Withholding the offer is the honest answer. Degrading the opaque id to a
-    numeric shim so that a queue call would typecheck is exactly the lie this
-    projection exists to end.
-    """
+    """SFD-12 has no GitHub label to set, so no dispatch is offered for it."""
     view = _view(store, "SFD-12", tracker_item=_item("open"))
 
     assert view.safest_action.action == "dispatch"
@@ -2381,11 +2352,7 @@ def test_work_actions_offer_confirming_a_publication_risk_hold(store: Any) -> No
 def test_work_actions_offer_nothing_kew_cannot_do_itself(
     store: Any, checks: str, mergeability: str, expected_action: str
 ) -> None:
-    """A conflict and a red build are real next steps that belong to a person.
-
-    Offering an executable action here would mean offering the only one kew
-    has — a dispatch — over a published artifact somebody is mid-review on.
-    """
+    """A conflict and a red build are real next steps that belong to a person."""
     _admit(store, status="success", pr_url="https://example.invalid/pr/7")
     pr = replace(_pr("open"), checks=checks, mergeability=mergeability)
 
@@ -2486,13 +2453,9 @@ def test_work_actions_fail_closed_on_a_reading_that_is_merely_stale() -> None:
     assert offered_actions(facts, exception, safest) == []
 
 
-# --- certificate: the third truth, backed by the real resolver (P1.1) ------
-#
+# --- certificate: the third truth, backed by the real resolver ------
 # These compose against :mod:`kew.certificate_ref` itself — a real evidence
 # ref, a real audit binding, a real anchor — rather than a hand-built fact.
-# The frontend already renders these states (#1541/#1602) from a mock; the
-# point of this block is that the same states now come out of the resolver
-# that will actually feed it.
 
 
 @pytest.fixture
@@ -2748,9 +2711,7 @@ def test_work_view_certificate_evidence_is_not_an_operational_health_reading(
     assert "certificate_evidence" not in {o.dimension for o in view.observations}
 
 
-# --------------------------------------------------------------------------- #
-# The journaled merge state is read PAST THE FIRST PAGE (reviewer finding)
-# --------------------------------------------------------------------------- #
+# The journaled merge state is read PAST THE FIRST PAGE
 
 
 def _journal_node(item_id: str, merge_state: str, read_at: str) -> dict[str, Any]:
@@ -2771,11 +2732,7 @@ def test_a_conflict_past_the_journals_first_page_still_blocks(store: Any) -> Non
     """The merge-state read is PAGED, or truncation reads as a clean tree.
 
     ``latest_node_pr_facts`` is a bounded, cursored query whose default page is
-    ``DEFAULT_NODE_PR_FACTS_LIMIT`` rows; the projection called it with no limit
-    and no cursor, so on a host past that many open linked artifacts a
-    conflicted tree was simply ABSENT from the Work projection — the blocking
-    ``merge_conflict`` silently off, which is the shape of the defect this
-    reading is supposed to remove (#2303).
+    ``DEFAULT_NODE_PR_FACTS_LIMIT`` rows.
     """
     read_at = (FIXED_NOW - timedelta(minutes=1)).isoformat()
     # The conflicted item sorts LAST by (epic_ref, item_id), behind a full

@@ -1,4 +1,4 @@
-"""Test-diff integrity report for a ``base...head`` diff (#2483, epic #2477).
+"""Test-diff integrity report for a ``base...head`` diff.
 
 Every gate runs the head branch's own tests, so a PR that deletes asserts,
 skips a test or edits an expected value to match a regression passes all of
@@ -27,7 +27,7 @@ from typing import ClassVar
 
 #: What counts as a test file: the paths the test-integrity guard treats as
 #: tests. Path-aware globs — ``*`` does not cross ``/``, ``**`` does.
-#: The frontend's tests (#3187): vitest files and the browser checks. pytest
+#: The frontend's tests: vitest files and the browser checks. pytest
 #: never collects them, so an edit to one is named by its path.
 FRONTEND_TEST_PATH_GLOBS: tuple[str, ...] = (
     "**/*.test.ts",
@@ -169,11 +169,11 @@ class TestIntegrityReport:
     mock_any_added: tuple[Evidence, ...] = ()
     #: Existing test functions the diff edits that the PR body's **Behavior
     #: changes** section does not name — the held-out gate fails the merge on
-    #: any of them that fails against the candidate's src (#2830).
+    #: any of them that fails against the candidate's src.
     undeclared_test_edits: tuple[Evidence, ...] = ()
     #: The node ids behind ``tests_removed``, read off the base file's syntax
     #: tree with their class ancestry — the ids the held-out gate reports them
-    #: under (#2872). Empty when the base was not read; not a flag's evidence.
+    #: under. Empty when the base was not read; not a flag's evidence.
     removed_test_ids: tuple[str, ...] = ()
     flags: tuple[str, ...] = field(default=())
 
@@ -418,7 +418,7 @@ def build_report(
     return replace(report, flags=_flags(report))
 
 
-# --- edited existing tests (#2830) ------------------------------------------
+# --- edited existing tests --------------------------------------------------
 
 _FunctionDef = ast.FunctionDef | ast.AsyncFunctionDef
 

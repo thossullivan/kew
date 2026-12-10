@@ -1,31 +1,9 @@
-"""The one canonical repository the host is allowed to trust (I07).
-
-Reading a repository runs code from it. ``git fetch`` against a local path
-starts ``upload-pack`` *in that path*, reading that path's configuration, and a
-checkout an agent has been writing for the length of a dispatch is not a
-repository the host may read. So the rule the broker already follows for writes
-— never point host git at an agent-writable directory — applies just as hard to
-reads, and this module is where it is enforced once.
+"""The one canonical repository the host is allowed to trust.
 
 Everything downstream consumes a :class:`CanonicalRepository` rather than a
 path. That is the point of the type: a function that takes one cannot be handed
 the agent's checkout by a caller who forgot, because the only way to get one is
 through :func:`provision`, which refuses a source the host cannot prove it owns.
-
-## What the canonical repository holds
-
-The trusted base commit and nothing else. It is fetched shallow, from the
-source, into a freshly created bare repository — bare because nothing here
-needs a working tree, and empty-but-for-the-base because a destination that
-already held the agent's objects could not notice a promotion that never wrote
-them.
-
-## Why the base is passed in
-
-The package's manifest names a base too, and that name is agent-written. It is
-checked against the host's own trusted base in :func:`promote`, and the package
-is refused when they differ: the manifest is evidence of what the agent
-*believes*, never of what the host should publish onto.
 """
 
 from __future__ import annotations
@@ -80,8 +58,7 @@ VERIFICATION_EXACT_COMMIT = "exact_commit"
 
 _OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # A source git resolves over a transport rather than by reading a directory
-# here. Anything else is treated as a local path and has to prove the host owns
-# it before a single byte of its configuration is read.
+# here.
 _URL = re.compile(r"[a-z][a-z0-9+.-]*://\S+")
 _SCP_LIKE = re.compile(r"[^/@:]+@[^/@:]+:\S+")
 _DIR_MODE = 0o700
@@ -107,8 +84,8 @@ class HostGitPreparation:
         check: bool = False,
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        # Reuse the host boundary's GIT_* scrub. Explicit fetch auth, when
-        # supplied by _fetch_env, survives; ambient credential helpers do not.
+        # Explicit fetch auth, when supplied by _fetch_env, survives; ambient
+        # credential helpers do not.
         isolated = trusted_git_env() if env is None else env.copy()
         isolated.update(
             HOME=str(self.home),
@@ -172,12 +149,7 @@ class CanonicalRepository:
         return self.tree_blob_oids(self.base_sha)
 
     def tree_blob_oids(self, commit_sha: str) -> dict[str, str]:
-        """Each path's object id in one commit's tree, from THIS repository.
-
-        The base is the everyday argument (:meth:`base_blob_oids`). Another
-        commit is read when a publication has to say what some other tree
-        already holds at a path — the base a review checkout merged (#2362).
-        """
+        """Each path's object id in one commit's tree, from THIS repository."""
         if not _OID.fullmatch(commit_sha):
             raise CanonicalRepositoryError(f"{commit_sha!r} is not a commit id")
         listing = self._git(
@@ -244,12 +216,7 @@ class PromotedTree:
 
 
 def _read_env() -> dict[str, str]:
-    """Ambient ``GIT_*`` dropped, for the reason ``apply_to_tree`` drops it.
-
-    ``GIT_DIR`` beats ``-C``, so an inherited one would answer questions about
-    a repository this module never named — and ``GIT_CONFIG_*`` is how kew
-    carries the publication token, which has no business in a read.
-    """
+    """Ambient ``GIT_*`` dropped, for the reason ``apply_to_tree`` drops it."""
     return trusted_git_env(GIT_TERMINAL_PROMPT="0")
 
 
@@ -260,10 +227,8 @@ def _is_remote_url(source: str) -> bool:
 def _require_host_owned(source: str) -> None:
     """Refuse a local source the host cannot prove it owns.
 
-    ``upload-pack`` runs inside the source and reads the source's config. A
-    directory another uid owns, or one anybody else may write, is a directory
-    whose configuration somebody else chooses — the agent-writable-metadata
-    problem exactly, one transport removed.
+    A directory another uid owns, or one anybody else may write, is a directory
+    whose configuration somebody else chooses.
     """
     path = Path(source)
     try:
@@ -290,14 +255,11 @@ def _require_host_owned(source: str) -> None:
 def _fetch_env(source: str, git: HostGitPreparation | None = None) -> dict[str, str]:
     """The environment the fetch runs under, chosen by the source's kind.
 
-    A URL gets the publication credential, because that is what it is for. A
-    local path gets no ``GIT_*`` at all: handing a token to a directory is how
-    a credential reaches a process with no business holding one.
+    A local path gets no ``GIT_*`` at all: handing a token to a directory is
+    how a credential reaches a process with no business holding one.
     """
     if _is_remote_url(source):
         if git is not None:
-            # Verification already has an operator-selected source. Do not
-            # discover auth scope by running ambient Git in another checkout.
             parsed = urlsplit(source)
             if parsed.scheme == "https" and parsed.hostname:
                 return publication_write_env(host=parsed.hostname)
@@ -350,11 +312,7 @@ def _init_bare(dest: Path, git: HostGitPreparation | None = None) -> None:
 def _require_base(
     dest: Path, base_sha: str, git: HostGitPreparation | None = None
 ) -> None:
-    """The base is PRESENT, proven rather than assumed from an exit code.
-
-    A fetch that silently brought nothing would otherwise fail much later,
-    inside ``read-tree``, looking like a defect in the applier.
-    """
+    """The base is PRESENT, proven rather than assumed from an exit code."""
     run_git = git.run if git is not None else run
     verify = run_git(
         [
@@ -396,10 +354,9 @@ def provision(
             "--depth",
             "1",
             "--no-tags",
-            # End-of-options: source and base_sha are already validated
-            # (host-owned/URL and OID), but the separator makes an
-            # option-shaped value a hard fetch error rather than a flag even
-            # if that validation ever regresses.
+            # End-of-options: source and base_sha are already validated,
+            # but the separator makes an option-shaped value a hard fetch
+            # error rather than a flag even if that validation ever regresses.
             "--",
             source,
             base_sha,
@@ -515,15 +472,10 @@ def promote(
     """Turn a verified package into an immutable tree in *repo*.
 
     The tree is built TWICE, from two fresh indexes, and the promotion is
-    refused unless both builds produce the same sha. That is what
-    :data:`VERIFICATION_EXACT_TREE` records — not "git returned a tree" but
-    "this package names exactly one tree, and this is it". A receipt that bound
-    an unrepeatable tree would seal a coincidence.
+    refused unless both builds produce the same sha.
 
     *merged_base_digest* is forwarded to the filter's review flags and nothing
-    else: a write byte-identical to the base this checkout merged is not work
-    anybody authored here (#2362). It changes no tree — the promoted sha is the
-    same either way — only whether a person is asked about it.
+    else.
     """
     if artifact.base_sha != repo.base_sha:
         raise CanonicalRepositoryError(
@@ -575,9 +527,7 @@ class CommitIntentLike(Protocol):
     """Everything a commit is, read structurally off whatever names it.
 
     Structural rather than an import of the publication lifecycle's commit
-    intent, so that lifecycle stays off this module's import graph: I09A's
-    worker is the one place that knows about both, and nothing product-facing
-    may reach the gated lifecycle by way of the repository it happens to share.
+    intent, so that lifecycle stays off this module's import graph.
     """
 
     @property
@@ -612,17 +562,7 @@ class CommitFacts:
 
 
 def _commit_env(intent: CommitIntentLike) -> dict[str, str]:
-    """The bounded environment ``commit-tree`` runs under.
-
-    Two things are being kept out. The ambient ``GIT_*`` block — including the
-    ``GIT_AUTHOR_*`` and ``GIT_COMMITTER_*`` a dispatch may have exported — is
-    dropped by :func:`trusted_git_env` and then set from the intent alone, so
-    the commit is dated by the persisted row rather than by whoever set a
-    variable last. The user's and machine's config files are cut off entirely:
-    a global ``commit.gpgsign`` would otherwise turn a deterministic object
-    into one whose bytes change on every call, and the whole node rests on the
-    same intent naming the same SHA forever.
-    """
+    """The bounded environment ``commit-tree`` runs under."""
     return trusted_git_env(
         GIT_TERMINAL_PROMPT="0",
         GIT_AUTHOR_NAME=intent.author.name,
@@ -642,11 +582,7 @@ def commit_tree(repo: CanonicalRepository, intent: CommitIntentLike) -> str:
 
     Idempotent by construction: a commit object is its own content hash, so
     running this twice on the same intent writes the same object and returns
-    the same sha. That is what makes a crash between "the object was created"
-    and "the row says so" recoverable — the retry cannot produce a sibling.
-
-    The message travels on stdin as bytes, so nothing in it has to survive an
-    argv round-trip or a locale's idea of encoding.
+    the same sha.
     """
     if not _OID.fullmatch(intent.tree_sha):
         raise CanonicalRepositoryError(f"tree {intent.tree_sha!r} is not a tree id")
@@ -678,11 +614,7 @@ def commit_tree(repo: CanonicalRepository, intent: CommitIntentLike) -> str:
 
 
 def read_commit(repo: CanonicalRepository, sha: str) -> CommitFacts:
-    """The tree and parents *sha* names, read back out of *repo*.
-
-    Reading the object back is the difference between "git exited zero" and
-    "the commit says what the intent said". Only the second is evidence.
-    """
+    """The tree and parents *sha* names, read back out of *repo*."""
     if not _OID.fullmatch(sha):
         raise CanonicalRepositoryError(f"{sha!r} is not a commit id")
     kind = run(
@@ -707,7 +639,7 @@ def read_commit(repo: CanonicalRepository, sha: str) -> CommitFacts:
 
 
 def _parse_commit(sha: str, body: str) -> CommitFacts:
-    """The header half of a commit object. The message is not this node's."""
+    """The header half of a commit object."""
     tree = ""
     parents: list[str] = []
     for line in body.splitlines():

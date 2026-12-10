@@ -1,8 +1,4 @@
-"""Label state machine for dispatch lifecycle.
-
-All label names come from the DispatchConfig, making the system
-adaptable to different team conventions.
-"""
+"""Label state machine for dispatch lifecycle."""
 
 import dataclasses
 import enum
@@ -29,7 +25,7 @@ class SetupLabelsResult:
     created: int = 0
     updated: int = 0
     failed: int = 0
-    # Which labels landed in each count, for `kew setup --json` (#2504).
+    # Which labels landed in each count.
     names: dict[str, list[str]] = dataclasses.field(
         default_factory=lambda: {"created": [], "updated": [], "failed": []}
     )
@@ -52,15 +48,6 @@ def classify_admission(
     label_names: set[str], config: DispatchConfig, *, approve: bool = False
 ) -> ClaimResult:
     """Classify dispatch admission from already-fetched labels. Writes nothing.
-
-    The pure half of :func:`try_claim_issue`'s pre-claim check, so ``--dry-run``
-    can report the very refusal the real claim would make instead of promising a
-    dispatch that never happens (#2058).
-
-    Check in-progress BEFORE ready: a claimed issue is [in-progress,
-    agent-working] with ``ready`` removed (see :func:`mark_in_progress`), so
-    testing ``ready`` first would mislabel an in-flight issue as NOT_READY and
-    advise re-adding the label / --force — inviting a double-dispatch.
 
     *approve* mirrors ``kew dispatch --approve``, which releases an approval hold
     back to ``ready`` before claiming; a held issue is admissible only then.
@@ -89,9 +76,6 @@ def _fetch_issue_labels(issue_num: int, config: DispatchConfig) -> set[str] | No
         "--json",
         "labels",
     ]
-    # Inline retry instead of run_with_backoff() to preserve test mock surface:
-    # tests patch kew.labels.run, but run_with_backoff() calls subprocess_utils.run
-    # internally, bypassing that mock.
     result = run(cmd, check=False)
     for attempt in range(2):
         if not is_rate_limited(result):
@@ -120,17 +104,9 @@ def _update_labels(
 ) -> None:
     """Add/remove labels on a GitHub issue.
 
-    Raises ``RuntimeError`` if the ``gh`` command exits with a non-zero
-    status so callers (e.g. ``mark_ready``) can propagate the error.
+    Raises ``RuntimeError`` if the ``gh`` command exits with a non-zero status.
 
-    No-op for a non-GitHub tracker: a Linear-tracked project has no GitHub issue
-    to relabel — item state is owned by the tracker (claim on dispatch,
-    ``tracker.close()`` on the merge pass), so every ``mark_*`` transition that
-    funnels here would otherwise shell ``gh issue edit`` against the ``0``
-    sentinel and raise. Gating this single funnel keeps the Linear dispatch path
-    (L3) from crashing without touching each call site. PR labelling
-    (``update_pr_labels``) does NOT route through here — PRs live on GitHub for
-    both trackers and stay labelled.
+    No-op for a non-GitHub tracker.
     """
     if config.tracker.type != "github":
         return
@@ -150,9 +126,6 @@ def _gh_update_labels(
         cmd.extend(["--add-label", label])
     for label in remove or []:
         cmd.extend(["--remove-label", label])
-    # Inline retry instead of run_with_backoff() to preserve test mock surface:
-    # tests patch kew.labels.run, but run_with_backoff() calls subprocess_utils.run
-    # internally, bypassing that mock.
     result = run(cmd, check=False, capture=True)
     for attempt in range(2):
         if not is_rate_limited(result):
@@ -176,12 +149,7 @@ def unmark_ready(issue_num: int, config: DispatchConfig) -> None:
 
 
 def clear_failed_label(issue_num: int, config: DispatchConfig) -> None:
-    """Remove the agent-failed label from an issue (the epic-retry effector).
-
-    Non-fatal like the original inline ``kew epic retry``: uses ``check=False``
-    so a gh miss (label already absent, transient error) does not abort the
-    re-admission — the reservation release + retry marker still record it.
-    """
+    """Remove the agent-failed label from an issue."""
     run(
         [
             "gh",
@@ -198,13 +166,7 @@ def clear_failed_label(issue_num: int, config: DispatchConfig) -> None:
 
 
 def clear_pending_review_label(issue_num: int, config: DispatchConfig) -> None:
-    """Remove the pr-pending-review label from an issue (the epic-unhold effector).
-
-    Best-effort like the driver's own post-terminal strip (see
-    ``kew.graph.driver.merge._strip_pending_review_label``): uses ``check=False``
-    so a gh miss (label already absent, transient error) does not abort the
-    operator's ``kew epic unhold`` — the hold row was already cleared in the store.
-    """
+    """Remove the pr-pending-review label from an issue."""
     run(
         [
             "gh",
@@ -228,13 +190,8 @@ def mark_ready_from_failed(
 ) -> None:
     """Transition: agent-failed -> ready (for retry).
 
-    Also removes co-occurring lifecycle labels (budget-exceeded,
-    agent-needs-help) so the issue isn't excluded from the ready
-    queue by the lifecycle filter on the next poll.
-
     When *current_labels* is provided, only labels actually present on
-    the issue are included in the remove list (``gh issue edit
-    --remove-label`` fails for labels that don't exist on the issue).
+    the issue are included in the remove list.
     """
     remove = [
         config.labels.agent_failed,
@@ -254,12 +211,7 @@ def mark_ready_from_failed(
 
 
 def mark_needs_approval(issue_num: int, config: DispatchConfig) -> None:
-    """Transition: in-progress -> needs-approval (approval gate hold).
-
-    The dispatch was already claimed (ready was removed by try_claim_issue),
-    so this removes the in-flight labels and parks the issue under the
-    approval label. Without 'ready' the queue query naturally skips it.
-    """
+    """Transition: in-progress -> needs-approval (approval gate hold)."""
     _update_labels(
         issue_num,
         config,
@@ -295,10 +247,7 @@ def release_approval_hold(issue_num: int, config: DispatchConfig) -> None:
 def rollback_claim(issue_num: int, config: DispatchConfig) -> None:
     """Transition: in-progress -> ready (undo a claim that found no worker).
 
-    The mirror image of ``try_claim_issue``: it restores the ``ready`` label
-    and clears in-progress/agent-working so the queue re-selects the issue.
-    Used when ``pool.submit`` fails after the claim, to avoid stranding the
-    issue in-progress until ``kew cleanup``. Idempotent via ``_update_labels``.
+    Idempotent via ``_update_labels``.
     """
     _update_labels(
         issue_num,
@@ -311,14 +260,7 @@ def rollback_claim(issue_num: int, config: DispatchConfig) -> None:
 def try_claim_issue(issue_num: int, config: DispatchConfig) -> ClaimResult:
     """Attempt to claim an issue for dispatch, guarding against duplicates.
 
-    Uses a two-phase check:
-    1. Pre-claim: re-fetches labels to verify the issue is still 'ready'.
-    2. Post-claim: after marking in-progress, re-fetches labels to verify
-       the claim stuck (guards against TOCTOU races).
-
     Returns a :class:`ClaimResult` — truthy only for ``CLAIMED``.
-    Callers can inspect the variant to distinguish "not ready" from
-    "already claimed by another dispatch".
 
     Note: if post-claim verification fails, the issue may be left in an
     in-progress state without an active worker. The caller is responsible
@@ -328,8 +270,6 @@ def try_claim_issue(issue_num: int, config: DispatchConfig) -> ClaimResult:
     if label_names is None:
         return ClaimResult.FETCH_FAILED
 
-    # One classifier for the pre-claim check, shared with the --dry-run preview
-    # so the two can never disagree about why a dispatch is refused (#2058).
     admission = classify_admission(label_names, config)
     if admission is ClaimResult.ALREADY_CLAIMED:
         _log(
@@ -340,9 +280,6 @@ def try_claim_issue(issue_num: int, config: DispatchConfig) -> ClaimResult:
         _log(f"Skipping #{issue_num}: '{config.labels.ready}' label not present")
         return admission
 
-    # mark_in_progress -> _update_labels raises RuntimeError on a failed
-    # `gh issue edit`; keep try_claim_issue a pure enum-returning guard so
-    # callers never get an exception where they expect a ClaimResult.
     try:
         mark_in_progress(issue_num, config)
     except RuntimeError as exc:
@@ -400,14 +337,7 @@ def mark_no_change_candidate(issue_num: int, config: DispatchConfig) -> None:
     """Transition: in-progress -> agent-completed-no-changes. Decides nothing.
 
     The claim release a zero-diff completion owes the item, and only that: no
-    comment, no close, no unblock. Whether the absence of a diff was the right
-    answer is the human decision the no-change ledger records (confirm/reject),
-    and the item stays open until it is made.
-
-    Without it a correct run kept its ``agent-working`` claim forever, so a
-    finished dispatch read as in-flight to ``kew dispatch`` (a redispatch
-    refused as "already in progress") and as an orphan to ``kew cleanup``
-    (#1611).
+    comment, no close, no unblock.
     """
     _update_labels(
         issue_num,
@@ -511,10 +441,7 @@ def mark_failed(
 def mark_needs_review_incomplete(issue_num: int, config: DispatchConfig) -> None:
     """Transition a rescued (max-steps) run: -> agent-needs-help + incomplete-run.
 
-    The agent ran out of steps but left coherent work that kew brokered into a
-    draft PR. The issue is NOT completed and NOT closed — it stays open as a
-    human gate. Distinct from ``mark_failed`` (no ``agent-failed``) and from
-    ``mark_completed`` (no ``pr-pending-review``).
+    The issue is NOT completed and NOT closed — it stays open as a human gate.
     """
     _update_labels(
         issue_num,
@@ -563,10 +490,9 @@ def _setup_labels_preflight(repo: str) -> None:
         raise SetupLabelsError("Setup label preflight unavailable.") from exc
     if preflight.returncode != 0:
         stderr = (getattr(preflight, "stderr", None) or "").strip()
-        # The redactor drops the rest of a line after a credential-like key
-        # ("gh auth status:", "Bad credentials (https:"). Our advice ends its
-        # own line with no colon, and gh's text starts the next line, so a key
-        # in either can never swallow the other (F23).
+        # The redactor drops the rest of a line after a credential-like key. Our
+        # advice ends its own line with no colon, and gh's text starts the next line,
+        # so a key in either can never swallow the other.
         raise SetupLabelsError(
             f"Cannot access repo {repo}. "
             "Check project.repo in kew.toml and run gh auth status.\n"
@@ -794,11 +720,6 @@ def reset_orphaned_issue(
 def reset_issue_to_ready(issue_num: int, config: DispatchConfig) -> None:
     """Reset a killed/in-progress issue back to ready. Idempotent.
 
-    Used by the fleet kill switch (`kew stop`) and by workers whose run
-    was killed. Fetches current labels first so the remove list only
-    contains labels actually present (``gh issue edit --remove-label``
-    fails for absent labels), making double resets harmless.
-
     Raises RuntimeError when the current labels cannot be fetched.
     """
     current = _fetch_issue_labels(issue_num, config)
@@ -810,17 +731,11 @@ def reset_issue_to_ready(issue_num: int, config: DispatchConfig) -> None:
         if lbl in current
     ]
     if config.labels.ready in current and not remove:
-        return  # already reset — nothing to do
+        return
     _update_labels(issue_num, config, add=[config.labels.ready], remove=remove)
 
 
-# --- no-change outcome adapter (I11) -----------------------------------------
-#
-# Two functions, and deliberately no third. A no-change synchronization LOOKS
-# (is this item still open, and does it already carry this judgment's marker?)
-# and then WRITES ONCE (one comment carrying the marker, then the close). The
-# reconciler in ``kew.outcomes`` owns every decision between the two; this is
-# only the GitHub dialect of them.
+# --- no-change outcome adapter -----------------------------------------
 
 
 def observe_no_change_item(
@@ -882,9 +797,7 @@ def apply_no_change_outcome(
     The comment carries the marker and is written first, so a crash between
     the two leaves the item discoverable as half-written rather than closed
     with nothing on it explaining why. ``body=None`` is a resumed pass
-    finishing that closure — the note is already there. A non-zero ``gh``
-    exit — the shape a warning-only reply takes — returns False, and False
-    leaves the sync job unacknowledged.
+    finishing that closure — the note is already there.
     """
     repo = config.project.repo
     if body is not None:

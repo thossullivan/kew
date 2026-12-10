@@ -1,4 +1,4 @@
-"""`kew drive` admission and its load gate (#2616).
+"""`kew drive` admission and its load gate.
 
 The acceptance: with a fake load source above each threshold the cap drops as
 configured; a hold stops new admission while running work finishes; the cap
@@ -254,7 +254,7 @@ def test_a_held_tick_dispatches_nothing_and_says_why(
 def test_an_operator_stop_names_max_parallel_zero_not_the_drive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``kew epic advance E --max-parallel 0`` with no drive running (#3192):
+    """``kew epic advance E --max-parallel 0`` with no drive running:
     the held node names what closed admission, the operator's flag — never a
     ``kew drive`` hold nobody set."""
     from typer.testing import CliRunner

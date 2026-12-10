@@ -106,7 +106,7 @@ def test_sync_run_id_scopes_to_one_run():
 
 
 def test_kew_sync_command_reports_count(monkeypatch, tmp_path):
-    # Pin cwd so load_config() can't walk up to the repo-root kew.toml (#633).
+    # Pin cwd so load_config() can't walk up to the repo-root kew.toml.
     (tmp_path / ".git").mkdir(exist_ok=True)
     monkeypatch.chdir(tmp_path)
 
@@ -170,7 +170,7 @@ def _pr(number, branch):
 
 
 class TestDetectOrphanPrs:
-    """Orphan detection: open agent PRs with no successful run behind them (#648)."""
+    """Orphan detection: open agent PRs with no successful run behind them."""
 
     def test_flags_failed_run_and_no_record(self):
         store = SqliteRunStore(":memory:")
@@ -765,7 +765,7 @@ class TestNoChangeAuthority:
         assert not observed.available and observed.permission == ""
 
     def test_the_forge_identity_is_the_authenticated_gh_login(self):
-        """#2463: the forge grants permission to a login, not to an OS user."""
+        """The forge grants permission to a login, not to an OS user."""
         with patch("kew.outcomes.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout="thossullivan\n")
             identity = observe_forge_identity()
@@ -1475,7 +1475,7 @@ def test_round14_absent_pr_can_be_discovered_on_later_sync():
 
 def test_2264_old_absence_is_not_requeried_but_a_recent_one_is():
     """A months-old ABSENT branch never gets a PR; re-asking GitHub about it on
-    every sweep drained the GraphQL quota (#2264). A recent one still can."""
+    every sweep drained the GraphQL quota. A recent one still can."""
     from kew.outcomes import ABSENT_RECHECK_WINDOW
 
     store = SqliteRunStore(":memory:")

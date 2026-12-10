@@ -3,7 +3,7 @@
 Every host probe is faked here — docker (the runtime and image probes), gh (the
 rate-limit reading the sweep caches in the ledger) and the environment — so the
 whole surface is exercised with no container runtime, no network and no real
-credential (#2298, AC1).
+credential.
 
 The payload rule has its own test: a sentinel secret is exported into the
 process environment and the ENTIRE serialized response is grepped for it (AC2).

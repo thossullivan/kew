@@ -1,12 +1,4 @@
-"""The tick orchestrator — `advance()` — for the Epic DAG Phase 2a driver.
-
-`advance()` composes every earlier primitive (lock, overlay, merge pass,
-frontier, dispatch) into one idempotent tick, and reports a tri-state
-`TerminalSignal` so the poll wrapper (`kew epic run`) knows when to stop.
-
-`advance()` itself is a thin orchestrator: all the real logic lives in the
-``_...`` helpers below, each kept small enough to stay at xenon rank B.
-"""
+"""The tick orchestrator — `advance()` — for the Epic DAG driver."""
 
 from __future__ import annotations
 
@@ -261,12 +253,7 @@ class EmptyEpicGraphError(RuntimeError):
     """The epic's tracker query resolved to ZERO nodes — there is no work to
     drive, so the tick must error instead of reporting `COMPLETE done=0`.
 
-    A driver must never declare success for work that does not exist (a typo'd
-    epic name or a wrong-tracker cwd both resolve empty). Raised by `advance()`
-    BEFORE any tick state is journaled; the CLI catches it and prints the
-    tracker-specific diagnostic (label vs Linear project), mirroring
-    `cli._load_epic_graph`, then exits 2. `COMPLETE` stays reachable only for a
-    non-empty graph whose nodes are all DONE.
+    Raised by `advance()` BEFORE any tick state is journaled.
     """
 
     def __init__(self, name: str) -> None:
@@ -279,7 +266,6 @@ class EmptyEpicGraphError(RuntimeError):
         self.name = name
 
 
-# DriverStatus values that block a node from ever being (re)dispatched.
 _NON_FRONTIER_STATUSES = frozenset(
     {
         DriverStatus.FAILED,
@@ -292,19 +278,14 @@ _NON_FRONTIER_STATUSES = frozenset(
         DriverStatus.HELD,
         # Governed-review lifecycle: a node under review or remediation
         # has an open PR and a live review run — it must never re-enter the
-        # dispatch frontier (a second implementation run would race the code the
-        # reviewer is examining).
+        # dispatch frontier.
         DriverStatus.ADVERSARIAL_REVIEW,
         DriverStatus.REMEDIATING,
-        # A recorded zero-diff outcome (I10B) that has not settled. Nothing was
-        # published and nothing was written to the provider, but redispatching
-        # would re-run work the host already judged to be absent — and would do
-        # it while a person is being asked what that absence meant.
         DriverStatus.AWAITING_NO_CHANGE,
     }
 )
 
-# DriverStatus -> the frontier-safe NodeStatus sentinel (NON-NEGOTIABLE #3):
+# DriverStatus -> the frontier-safe NodeStatus sentinel:
 # anything that is not a raw provider DONE/TODO reads as BLOCKED so it can
 # never satisfy a dependent (in particular: CANCELLED must not read as DONE).
 _FRONTIER_STATUS_MAP: dict[DriverStatus, NodeStatus] = {
@@ -332,12 +313,7 @@ def _empty_tick_result(
     )
 
 
-#: What every node's reason reads as while the graph itself is malformed. The
-#: tick that writes it computed no overlay status and no per-node reason
-#: (``_journal_invalid`` passes neither), so this prefix is also how a LATER
-#: reader tells that snapshot apart from a real one — see
-#: ``attention_journal.read_journaled_observations``, which refuses to compose
-#: attention events off it.
+#: What every node's reason reads as while the graph itself is malformed.
 INVALID_GRAPH_REASON_PREFIX = "invalid-graph:"
 
 
@@ -400,34 +376,10 @@ def resolve_reservation_run(
 ) -> RunRecord | None:
     """Resolve the run row that decides a reservation's fate.
 
-    Primary: a child pinned to the parent reservation at admission.
-    Next: an unbound run keyed exactly to the reservation's ``run_id``.
-    Then: an unpinned child bound through its admission audit event.
-    This includes refused rows. A binding to another generation blocks fallback.
-    Fallback: the newest eligible unbound ``item_id`` run belonging to THIS
-    reservation generation. Unbound refusals cannot establish ownership.
-    Standalone review, resolve, CI-fix, and gone-item decisions cannot use this
-    fallback because they do not acquire the item's reservation.
     A terminal row from a PRIOR delegation can never release the
-    live reservation. A row belongs to this generation when it either
-
-    - started at or after the reservation (the normal case: the child is
-      spawned after the reservation is written — this alone still gates the
-      dead-child reclaim, so a stale pending row from a prior crashed run does
-      not mask a genuinely-dead child), or
-    - is a TERMINAL row that finished at or after the reservation. A prior
-      delegation is always released before this item is re-reserved, so its
-      run finished strictly before ``reserved_at``; only the current
-      generation's run can finish at/after it. Keying the terminal case on
-      ``finished_at`` admits a current-generation row that started a hair
-    before ``reserved_at`` was stamped (the two clocks are independent:
-    ``reserved_at`` is stamped in-process at reserve time, ``started_at`` by
-    the child) instead of silently dropping it.
+    live reservation.
 
     A CI-fix run never belongs to a governed reservation generation.
-
-    Shared by the driver-tick reconciler and ``kew doctor`` so the two never
-    disagree about whether a reservation is stale.
     """
     exact = _unbound_reservation_run(store, reservation)
     pinned: list[RunRecord] = []
@@ -484,26 +436,10 @@ def _reservation_binding_rank(
 
 
 # A dispatch child writes its "pending" run row within seconds of being
-# spawned, well BEFORE the agent itself starts running (see
-# `run_tracked_agent`). A reservation with NO run row at all after this
-# generous grace is therefore not a slow-starting child — it is a dead
-# spawn (the detached child crashed before writing that row: a bad import,
-# a `load_config` failure, or being killed outright; its stdio is DEVNULL,
-# so this failure is otherwise silent) and must be reclaimed, or it would
-# pin the node IN_PROGRESS forever and `kew epic run` would poll forever.
+# spawned. A reservation with NO run row at all after this generous grace is
+# a dead spawn and must be reclaimed.
 _RESERVATION_STARTUP_GRACE_SECONDS = 600
 
-# The pseudo-epics whose reservations the driver reconcile sweeps. Both come
-# from the shared registry (kew.pseudo_epics) so the same list drives
-# the driver reconcile and `kew doctor`; ``_DELEGATION_EPIC_REF`` keeps its
-# in-module alias for the many existing references below.
-#
-# Parking review work under a distinct ref — never the node's own epic — keeps a
-# live reviewer OUT of the epic's ``reserved_item_ids`` set, so overlay
-# precedence 2 (reservation → IN_PROGRESS, which is kind-blind) cannot corrupt
-# the node's status while a reviewer holds a slot. The tick sweeps it exactly as
-# it sweeps delegation, so a reviewer that dies before releasing is reclaimed
-# rather than pinned forever.
 _DELEGATION_EPIC_REF = DELEGATION_EPIC_REF
 
 
@@ -516,17 +452,6 @@ def _record_dispatch_child_died(
 ) -> None:
     """Persist a terminal ``dispatch_child_died`` RunRecord for a dead spawn,
     naming the executable the driver would have spawned.
-
-    A dispatch child that never wrote its own ``pending`` run row within the
-    startup grace crashed before startup — with DEVNULL stdio it fails
-    silently. Rather than let the node re-admit and (re)spawn the same broken
-    child forever, this writes a terminal failure keyed to the reservation's
-    ``run_id`` so the overlay reconciles the node to FAILED with a diagnostic
-    category — mirroring ``cli._record_dispatch_child_refusal`` for a child
-    that started and refused. The resolved ``kew`` console script is named in
-    the record title (and a warning log) so the operator can see WHICH kew was
-    spawned: a wrong/stale executable off PATH is the usual cause this fix
-    (venv-first resolution) targets.
     """
     from kew.run_store import RunRecord
 
@@ -556,12 +481,9 @@ def _record_dispatch_child_died(
     )
 
 
-# A liveness probe answers "is this pending run's process/container still
-# alive?" with a THREE-state verdict: True (provably alive), False (provably
-# dead), or None (undeterminable). The reconciler reaps ONLY on a positive
-# ``False`` — never on ``None`` — so a run whose liveness cannot be proven is
-# left alone (the concurrent-state invariant: prove dead, never infer it from
-# state-shape, so a live/mid-startup run is never falsely reaped).
+# A liveness probe answers with a THREE-state verdict: True (provably alive),
+# False (provably dead), or None (undeterminable). The reconciler reaps ONLY on
+# a positive ``False``.
 RunLivenessProbe = Callable[["RunRecord"], "bool | None"]
 
 
@@ -583,9 +505,7 @@ def _owner_alive(run: RunRecord) -> bool | None:
     )
 
 
-#: Why an OpenShell run is finalized with no exit code of its own. The gateway
-#: restarts every sandbox it governs: the processes inside die and the files
-#: survive, so the agent is gone while its checkout is still there to recover.
+#: Why an OpenShell run is finalized with no exit code of its own.
 OPENSHELL_GATEWAY_RESTART = "openshell_gateway_restart"
 
 
@@ -640,14 +560,8 @@ def _openshell_sandbox_state(record: RunRecord, config: DispatchConfig) -> str:
 def _openshell_exec_ended_without_exit(record: RunRecord) -> bool:
     """Did the exec stream end without ever producing an exit code?
 
-    The workload on this runtime is one ``openshell sandbox exec`` whose client
-    process kew owns, so an empty registered client group means the stream is
-    over. ``pending`` is how "no exit code" is spelled in the ledger — the
-    column is NOT NULL and carries a ``-1`` placeholder until an exit is
-    observed, at which point the row is no longer pending.
-
     A run with no registered client group at all has not reached its exec yet
-    and answers false, so a launch window is never read as an ended stream.
+    and answers false.
     """
     from kew.stop_recovery import contained_client_is_dead
 
@@ -657,20 +571,7 @@ def _openshell_exec_ended_without_exit(record: RunRecord) -> bool:
 def _openshell_gateway_restarted(record: RunRecord, config: DispatchConfig) -> bool:
     """Is this run's sandbox present while its exec stream is over?
 
-    That pairing is the gateway-restart signature. A restart re-creates every
-    sandbox's processes, so the agent kew exec'd is gone while the sandbox —
-    and the checkout inside it — is still there. The sandbox being present is
-    what separates it from an ordinary teardown, and the exec stream being over
-    with no exit code is what separates it from a live run.
-
-    The runtime the run LAUNCHED under is asked first, and the gateway last: a
-    docker run has no sandbox to ask about, and even an OpenShell one is not
-    worth a gateway call until its exec stream is known to be over.
-
-    The local client being gone is NOT the agent being gone: the
-    client can die on this host while the remote exec runs on, and recovering
-    then would download a live checkout and finalize a running run. So a
-    sandbox that is still up is asked about its agent too, and only an agent
+    A sandbox that is still up is asked about its agent too, and only an agent
     proven ended reads as this death.
     """
     from kew.run_liveness import launch_runtime
@@ -688,9 +589,7 @@ def _openshell_gateway_restarted(record: RunRecord, config: DispatchConfig) -> b
 def _openshell_remote_agent(record: RunRecord, config: DispatchConfig) -> str:
     """Ask the sandbox itself whether the agent kew exec'd is still running.
 
-    ``running`` / ``ended`` / ``unknown``, from
-    :func:`kew.openshell_launch.agent_exec_state`. A client that cannot even
-    be built reads ``unknown``, which proves nothing either way.
+    ``running`` / ``ended`` / ``unknown``.
     """
     from kew.openshell import OpenShellClient, OpenShellError
     from kew.openshell_launch import agent_exec_state
@@ -712,10 +611,8 @@ def _openshell_remote_agent(record: RunRecord, config: DispatchConfig) -> str:
 def _openshell_exec_may_start(record: RunRecord, now: datetime | None) -> bool:
     """Whether a sandbox whose exec stream is not over may still run an agent.
 
-    A registered exec may: its client is still there. A sandbox that never got
-    one — the leader died between the create and the exec — may only
-    within the startup grace; after it the sandbox is an empty shell, and
-    reading it alive would pin its reservation until the reaper deleted it.
+    A registered exec may. A sandbox that never got one may only within the
+    startup grace.
     """
     from kew.process_groups import attempt_groups
 
@@ -733,13 +630,8 @@ def _openshell_workload_alive(
 ) -> bool | None:
     """Liveness on the gateway runtime: the exec, not the sandbox.
 
-    A sandbox outlives the exec that ran in it, so presence alone is not
-    liveness here — reading it as such is what pinned a reservation forever
-    after a gateway restart. Presence plus an ended exec stream is death;
-    presence with an exec that may still be running is alive; anything the
-    gateway could not state stays undeterminable, so nothing is reaped on a
-    failed probe. An ended exec STREAM is only kew's local client: the agent's
-    own state is asked of the sandbox before the run reads dead.
+    Anything the gateway could not state stays undeterminable, so nothing is
+    reaped on a failed probe.
     """
     state = _openshell_sandbox_state(record, config)
     if state in {"absent", "stopped"}:
@@ -748,8 +640,6 @@ def _openshell_workload_alive(
         return None
     if not _openshell_exec_ended_without_exit(record):
         return _openshell_exec_may_start(record, now)
-    # The local client is gone; whether the agent is, only the sandbox can
-    # say. An agent that may still run keeps the run alive.
     return {"running": True, "ended": False}.get(
         _openshell_remote_agent(record, config)
     )
@@ -766,14 +656,8 @@ def default_run_liveness(config: DispatchConfig) -> RunLivenessProbe:
 def _run_owner_liveness(config: DispatchConfig, run: RunRecord) -> bool | None:
     if is_remote(run):
         # A run placed on another machine is UNPROBEABLE from here, never dead.
-        # Both probes below read this machine: the pgid is this
-        # kernel's process table and the container is this daemon's. A VM's
-        # agent is absent from both, and "absent" is exactly what they return as
-        # *provably dead* — so an unguarded probe would retire every remote run
-        # from the fleet count and admit a replacement beside it, which is how a
-        # three-agent cap becomes six. ``None`` keeps the slot: prove dead,
-        # never infer, and a remote death is proven by the placement's own
-        # outcome (``RemoteRunInterrupted``), which writes the terminal row.
+        # A remote death is proven by the placement's own outcome
+        # (``RemoteRunInterrupted``), which writes the terminal row.
         return None
     if run.container_name:
         return _contained_run_alive(run, config)
@@ -803,24 +687,8 @@ def _reap_orphaned_run(
     """Mark a pending run whose owning process/container is provably dead as
     ``killed`` and attest the reap.
 
-    A dispatch the epic driver owned that dies WITH the driver (the driver is
-    killed, or its sandbox container is torn down) leaves its ``pending`` run row
-    pinned forever: no terminal row is ever written, so the terminal-run release
-    below never fires and the reservation starves admissions silently. This
-    writes the missing terminal row (surfacing the node as FAILED so an operator
-    retries) and emits an attested ``orphaned_run_reaped`` audit event naming the
-    epic and run, so the reap is never silent — before the reservation is
-    released by the caller.
-
-    ``run`` is a snapshot taken before the liveness probe: a dispatch child that
-    terminated NORMALLY in that window has already written its own terminal row
-    (its process group then disappears, so the pgid probe reads dead). This
-    re-reads the row and reaps ONLY a still-``pending`` one — never clobbering a
-    fresh terminal outcome with a bogus ``killed``/137 that would mis-report a
-    finished node as FAILED (concurrent-state invariant: prove dead AND still
-    pending before reaping). The caller releases the reservation either way,
-    but continuation ownership may only be reset when this function actually
-    reaps the pending row.
+    The caller releases the reservation either way, but continuation ownership may only
+    be reset when this function actually reaps the pending row.
     """
     fresh = store.get(run.run_id)
     if fresh is None or fresh.status != "pending":
@@ -898,14 +766,8 @@ def _reap_never_started(
 ) -> bool | None:
     """Reap a dead run whose container never started; None if it did.
 
-    The rule is :func:`kew.stop_recovery.never_started_verdict`: an owner
-    proven dead past the startup grace, no attempt ever registered, and a
-    container ``created`` with pid 0 (or none at all). Such a container
-    refuses ``kill`` and is never reported dead, so the ordinary orphan proof
-    would retain its slot for good. The removal is recorded before it is
-    made, and the reap writes the same ``never_started_run_reaped`` event
-    admission and ``kew settle`` write. False when the container was removed
-    but the row could not be finalized; the removal is recorded as such.
+    False when the container was removed but the row could not be finalized;
+    the removal is recorded as such.
     """
     from kew.run_store_liveness import reap_never_started
 
@@ -986,15 +848,7 @@ def _reap_category(
 def _host_restart_category(
     store: RunStore, reservation: EpicReservation, run: RunRecord
 ) -> str:
-    """How a run the host died under is finalized.
-
-    The host dying is not the node failing, so an implementation run of a real
-    epic is re-admitted once (:data:`HOST_RESTART_REAPED`). A node the host has
-    already died under once is failed instead (:data:`HOST_RESTART_REPEATED`):
-    a host that keeps going down under the same node is a person's to look at.
-    A reviewer or pseudo-epic run keeps the ordinary orphan outcome. A
-    preserved continuation shares the node's host-death count.
-    """
+    """How a run the host died under is finalized."""
     if run.run_kind != "dispatch" or reservation.epic_ref in PSEUDO_EPIC_REFS:
         return "orphaned_pending_reaped"
     earlier = _host_deaths_recorded(
@@ -1008,11 +862,7 @@ def _host_deaths_recorded(
 ) -> bool:
     """Has the host already died under this node once?
 
-    A clean death leaves its ``host_restart`` retry, a dirty one its
-    :data:`HOST_RESTART_DIRTY_EVENT`; both spend the one host-death budget.
-    *excluding_run*'s own dirty marker is not an earlier death: it is written
-    before the preservation it budgets, so a driver that died part-way through
-    finds it on the next tick and must reach the same outcome again.
+    *excluding_run*'s own dirty marker is not an earlier death.
     """
     retried = any(
         (event.payload or {}).get("reason") == HOST_RESTART_REASON
@@ -1036,10 +886,6 @@ def _dirty_host_restart_outcome(
 ) -> str | None:
     """What a host death under preserved dirty work does to the node.
 
-    ``None`` when the host did not die under *run*, or the run is not one the
-    host-death budget covers. Else :data:`HOST_RESTART_CONTINUE` the first
-    time — the work is continued automatically once — and
-    :data:`HOST_RESTART_REPEATED` the second, which leaves it for a person.
     Read before the preservation writes anything.
     """
     if not _host_died_under(run):
@@ -1060,13 +906,7 @@ def _record_dirty_host_restart(
     """Spend the node's host-death budget on preserved dirty work.
 
     Written strictly BEFORE the preservation's first write, keyed by the dead
-    run: a driver that dies at any later boundary leaves the marker behind,
-    so the death is never forgotten, and the next tick — which still finds the
-    run's reservation, or its pending row — recomputes the same outcome
-    (:func:`_host_deaths_recorded` skips the run's own marker) and appends
-    nothing new. The marker arms only a continuation whose original run it
-    names, so one written for work that is never preserved arms nothing.
-    *owned* is the continuation the dead run was continuing, if any.
+    run.
     """
     outcome = _dirty_host_restart_outcome(store, reservation, run)
     if outcome is None:
@@ -1138,8 +978,6 @@ def _kill_orphaned_attempt(
     run: RunRecord, store: RunStore, config: DispatchConfig
 ) -> bool:
     """Persist intent, stop the container by id, stop the client, then prove both."""
-    # A dispatcher can die inside the claim hook before any attempt exists.
-    # Main's complete host-death proof also validates empty spawn evidence.
     if _host_owner_and_attempts_dead(run):
         return True
     if run.container_name:
@@ -1173,11 +1011,7 @@ def _orphaned_processes_stopped(
 
 
 def _openshell_never_execd(run: RunRecord, config: DispatchConfig) -> bool:
-    """An OpenShell run whose leader died before it registered an exec.
-
-    There is no client to prove dead: the exec is the only process the run
-    would start, and the sandbox it would start in is the one just deleted.
-    """
+    """An OpenShell run whose leader died before it registered an exec."""
     from kew.process_groups import attempt_groups
     from kew.run_liveness import launch_runtime
 
@@ -1207,12 +1041,7 @@ def _stop_orphaned_container(run: RunRecord, config: DispatchConfig) -> bool:
 
 
 def _host_died_under(run: RunRecord) -> bool:
-    """Did this machine reboot under the run's owner?
-
-    The rule is :func:`kew.run_liveness.host_died_under`, shared with
-    ``kew epic continue`` so the command a host death offers accepts the
-    same evidence that reaped the run.
-    """
+    """Did this machine reboot under the run's owner?"""
     from kew.run_liveness import host_died_under
 
     return host_died_under(run)
@@ -1223,14 +1052,9 @@ def _pending_run_is_dead(
 ) -> bool:
     """Whether a ``pending`` run should be reaped as an orphan.
 
-    Fires ONLY on a positively-dead probe (``False`` — never ``None``, so a
-    mid-startup or unprobeable run survives; concurrent-state invariant: prove
-    dead, never infer from state-shape). The startup window is the trap: a host
-    run carrying an owner ``pgid`` is dead the instant its process group
-    is gone, but a sandboxed run's ``inspect`` reads "no such container" during
-    the launch window too — before the container exists — so a contained
-    run must additionally have aged past the startup grace before a
-    not-found verdict is trusted, or a just-launched container would be reaped.
+    Fires ONLY on a positively-dead probe (``False`` — never ``None``). A
+    contained run must additionally have aged past the startup grace before a
+    not-found verdict is trusted.
     """
     if run.cleanup_runtime or _host_died_under(run):
         return True
@@ -1302,7 +1126,6 @@ def _checkout_holds_work(
     — never the checkout's own refs, which the agent can rewrite.
     """
     if config.publication.publish != "canonical":
-        # A committed but unpublished change leaves a clean tree.
         return has_uncommitted_changes(worktree) or has_commits_ahead_of_base(
             worktree,
             config.branches.base or "main",
@@ -1346,8 +1169,7 @@ def _read_small_regular(path: Path, limit: int = _SMALL_FILE_LIMIT) -> str | Non
 def _recorded_head_branch(candidate: Path) -> str | None:
     """The branch the checkout's own HEAD file names, read as data.
 
-    A plain ``.git`` directory or a ``gitdir:`` file are both followed as
-    text; nothing executes and no git process resolves inside the checkout.
+    Nothing executes and no git process resolves inside the checkout.
     """
     dot_git = candidate / ".git"
     try:
@@ -1378,9 +1200,8 @@ def _git_worktree_matches(
 ) -> bool:
     """Verify identity before inspecting a candidate worktree.
 
-    Under canonical publication the identity is the recorded reservation
-    path alone; git is not asked, because the checkout is the agent's and
-    the branch it reports is its own claim.
+    Under canonical publication git is not asked, because the checkout is the
+    agent's and the branch it reports is its own claim.
     """
     if config is not None and config.publication.publish == "canonical":
         return (
@@ -1414,8 +1235,6 @@ def _validated_recorded_worktree(
 ) -> Path | None:
     """Return the only worktree this reservation is allowed to inspect.
 
-    Dispatch worktrees have a deterministic path under the configured root, but
-    the path is not trusted merely because the item id can form a filename.
     The recorded branch, worktree root, and Git worktree metadata must all
     agree before any status command runs. A missing, escaped, detached, or
     wrong-branch worktree is indeterminate and falls back to the existing dead
@@ -1471,7 +1290,6 @@ def _orphan_run_matches_reservation(
 
     Either proof will do: the run carries the reservation's own id, or a
     pinned ``dispatch_reservation_bound`` event names this reservation for it.
-    A real dispatch child has an id of its own and only the binding.
     """
     if (
         supplied.run_id,
@@ -1734,28 +1552,17 @@ def _settle_terminal_continuation(
 ) -> bool:
     """Reopen a claim whose child wrote a non-success terminal run before exit.
 
-    The normal resume caller performs both success finalization and failure
-    reopening after its dispatch callback returns. A driver tick may safely
-    reconcile failure/publication states, but a successful run row precedes
-    host publication, so success remains owned by the resume wrapper.
-
     Return whether the reservation caller may release its claim.
     """
     continuation_run_id = record.continuation_run_id
     if not continuation_run_id:
         return True
     if run.status == "success":
-        # A successful RunRecord only proves that the agent finished. Host
-        # publication and the resume wrapper still have to complete before the
-        # continuation's reservation can be released. The wrapper owns the
-        # success finalization, so a concurrent tick must leave this claim
-        # intact rather than making publication race a stale generation.
         return False
     if run.error_category == HOST_RESTART_REPEATED:
-        # Only a clean checkout's reap writes this on a continuation run (a
-        # dirty one is preserved), and that reap died before it closed the
-        # continuation. Finish the close: there are no bytes left to
-        # validate, and reopening would offer a clean checkout as preserved.
+        # Only a clean checkout's reap writes this on a continuation run, and
+        # that reap died before it closed the continuation. Finish the close:
+        # reopening would offer a clean checkout as preserved.
         _finalize_repeated_host_restart_continuation(
             store,
             config,
@@ -1854,10 +1661,8 @@ def _finalize_dirty_orphan(
     Return ``None`` once the row is finalized, with *run* updated to the
     written terminal state; otherwise the preservation's own result.
     """
-    # Keep the recorded tokens/cost intact, but stop budget.py from treating a
-    # positively-dead run as an in-flight worst-case reservation. The CAS is
-    # also the ownership re-check: host publication may outlive the container
-    # and persist success after the liveness probe but before this write.
+    # The CAS is also the ownership re-check: host publication may outlive the
+    # container and persist success after the liveness probe but before this write.
     if (
         _owner_may_be_alive(run) and not run.cleanup_runtime
     ) or not _kill_orphaned_attempt(run, store, config):
@@ -1893,9 +1698,6 @@ def _finalize_dirty_orphan(
         current = store.get(run.run_id)
         if _is_successful_continuation(current, owned):
             return True
-        # A publisher terminalized the row between the liveness probe and this
-        # write, so no continuation is recorded for the dirty worktree. Name it
-        # here — otherwise the worktree stays on disk unreferenced and silent.
         _logger.warning(
             "epic %s: run %s went terminal before its dirty worktree could be "
             "preserved — %s is left on disk without a continuation record",
@@ -1923,17 +1725,7 @@ def _preserve_claimed_dirty_orphan(
     *,
     now: datetime,
 ) -> bool:
-    """Record dirty orphaned work and release only its old reservation.
-
-    The run's partial telemetry remains crash evidence, but the row is moved
-    out of ``pending`` once liveness has positively proven its owner dead. A
-    pending row is valued at the full runtime reservation by budget preflight;
-    leaving a confirmed-dead row pending would therefore book sunk cost at the
-    run cap and can wedge the continuation behind the per-item limit. The
-    continuation row remains the overlay's non-dispatchable state, while the
-    released reservation lets the claim transaction reserve a worker slot when
-    an operator explicitly resumes the preserved work.
-    """
+    """Record dirty orphaned work and release only its old reservation."""
     if _finalized_as_preserved(run):
         # An earlier tick proved this run dead and finalized it, then died
         # before recording the continuation below.
@@ -2075,45 +1867,10 @@ def _recover_openshell_gateway_restart(
 ) -> bool:
     """Bring a restarted sandbox's checkout home so it can be continued.
 
-    A gateway restart is the one death on this runtime that leaves the work
-    somewhere kew can still reach: the agent's processes are gone and its files
-    are not, so the bytes are in the sandbox and nowhere else. They come back
-    to the HOST DISPATCH CHECKOUT — ``<worktree_base>/agent/issue-<slug>``, the
-    one path the continuation machinery will read — and they come back HERE,
-    ahead of :func:`_preserve_dirty_orphan`, so that pass finds them as this
-    run's own dirty work and offers them as a continuation instead of reaping
-    the node FAILED with the work stranded on a gateway.
-
-    The order is not a preference. That pass finalizes the run — a clean orphan
-    is reaped and its reservation released on the spot — so a download after it
-    would be recovering work for a run nothing is waiting on any more; and it
-    binds the checkout's generation to every write it makes, so a download
-    afterwards would be a write under a bound generation, which the recovery
-    path (correctly) refuses.
-
-    The sandbox is released only once its work is on the host. A download that
-    failed leaves it on the gateway and says so — in the log and on the audit
-    event — because fetching it by hand is the only recovery left: this same
-    tick goes on to finalize the run, so no pending row survives for a later
-    tick to retry against. That is the trade taken deliberately. This returns
-    either way rather than raising, so the reservation is never held open
-    waiting for a sandbox, and the sandbox is deliberately left behind for the
-    operator who comes for it.
-
-    Which failure it was is attested, not just that there was one. A merge that
-    failed part-way leaves the host checkout holding some of the sandbox's
-    files, and anything that reads that checkout next — the orphan path, or the
-    operator — reads exactly that tree. So ``checkout_merge`` carries
-    ``part_merged`` beside the ``checkout_recovered: false``, because whoever
-    decides what to do with the tree needs to know it is half the sandbox's and
-    half theirs rather than untouched.
-
-    The event names the ``checkout`` considered whether or not bytes reached
-    it, so an operator reading one failure apart from another knows which tree
-    the verdict is about.
+    The sandbox is released only once its work is on the host.
     """
     if run.container_name is None or not _openshell_gateway_restarted(run, config):
-        return False  # not this runtime, or not this death
+        return False
     if not run.container_id:
         # No recorded gateway id: nothing proves the sandbox answering to this
         # name is the one this run created, and a download and delete of
@@ -2172,14 +1929,7 @@ def _log_sandbox_left_holding_work(
     sandbox: str,
     merge: CheckoutMerge,
 ) -> None:
-    """Name the tree the operator is left with, not just the failure.
-
-    A part-way merge and an unmerged recovery both keep the sandbox, and an
-    operator reading "did not reach the host" against a checkout that quietly
-    holds half the sandbox's files would hand-merge onto a tree they believe is
-    their own. Which refusal it was is logged where it was decided; this is the
-    one line that says what state the host is in.
-    """
+    """Name the tree the operator is left with, not just the failure."""
     _logger.error(
         "epic %s: openshell sandbox %s was restarted and its checkout %s; it is "
         "left on the gateway with run %s's work",
@@ -2202,35 +1952,8 @@ def _download_openshell_checkout(
 ) -> tuple[CheckoutMerge, Path | None]:
     """Merge the sandbox checkout into the HOST dispatch checkout for this item.
 
-    The destination is ``<worktree_base>/agent/issue-<slug>`` and nowhere else,
-    because the destination is what decides whether the work can be continued.
-    A contained dispatch launched from a standalone clone under the system
-    temp directory (``dispatch_core._materialize_checkout``), and recovering
-    into that clone is recovering into a path no continuation can name: every
-    continuation boundary — :func:`_validated_recorded_worktree`,
-    :func:`_claim_and_validate_continuation_checkout`,
-    :func:`_configured_checkout_target` — requires the deterministic host path,
-    so bytes anywhere else are reachable to nothing but a human with the
-    random directory name.
-
-    The path has to be FREE. Whatever already stands there belongs to some
-    other dispatch of this item, and merging one run's sandbox into another
-    run's tree — then attesting it recovered and deleting the sandbox holding
-    the only copy — is the one outcome worse than not recovering at all. So a
-    present path refuses the merge, with the sandbox kept, and the operator is
-    told which tree is in the way.
-
-    The path considered is returned alongside the verdict whether or not the
-    merge happened: it is what the event and the log name.
-
-    Every refusal before :func:`kew.openshell_launch.download_checkout` is
-    ``"unmerged"`` — each is decided before a byte is written, so nothing on
-    the host is touched. Only the download itself can report a tree it got
-    part-way through. ``"unmerged"`` is also what a full download gets when the
-    tree it handed back is not one a continuation can be read from
-    (:func:`_bind_readable_recovered_checkout`), because that refusal takes the
-    downloaded tree back off the host; a binding that then fails reports
-    ``"part_merged"``, because by then the tree is staying.
+    The destination is ``<worktree_base>/agent/issue-<slug>`` and nowhere else.
+    A present path refuses the merge, with the sandbox kept.
     """
     try:
         configured, expected_branch = _configured_checkout_target(
@@ -2266,17 +1989,6 @@ def _recovery_launch_evidence(
 
     ``None`` refuses the recovery outright; ``""`` is the complete answer
     under checkout publication, which binds no base at all.
-
-    Two things are required of a run before its sandbox may be brought home.
-    Its branch has to be the one the host path belongs to, because the
-    recovered tree is bound to that path under that branch. And it has to
-    carry its own launch checkout binding, which is what makes it a dispatch
-    with an attested checkout rather than a row naming a sandbox; the
-    directory that binding names is NOT read — a contained run's clone is
-    routinely gone by the time its sandbox is recovered — but under canonical
-    publication the base recorded against it is the base the recovered
-    checkout is compared with, and a continuation cannot be minted without
-    one.
     """
     if run.branch != expected_branch:
         _logger.error(
@@ -2312,17 +2024,7 @@ def _recovered_canonical_base(
 ) -> str | None:
     """The base the dead run recorded for its launch checkout, under canonical.
 
-    Read off the launch binding by its recorded generation rather than by
-    staring at the directory, because the directory is a contained dispatch's
-    clone and may well be gone. The base travels with the run, not with the
-    clone: the recovered tree is the same work cut from the same base, so it
-    is re-bound at that base and the canonical comparison that decides whether
-    there is anything to preserve has something to compare against.
-
-    ``None`` when nothing was recorded. A canonical continuation cannot be
-    minted without a base, so recovering the bytes would strand them at the
-    host path with no way to continue them — and the sandbox, which can still
-    be fetched by hand, is the better place to leave them.
+    ``None`` when nothing was recorded.
     """
     checkout, generation = bound
     base = _recorded_checkout_base(
@@ -2357,9 +2059,7 @@ def _merge_sandbox_under_claim(
     """Hold the host checkout's lease for the whole recovery.
 
     The claim covers the emptiness check, the download and the binding as one
-    boundary: a concurrent dispatch that materializes the host checkout
-    between the check and the merge would otherwise have its fresh tree
-    overwritten by a sandbox it knows nothing about.
+    boundary.
     """
     try:
         claim_checkout(checkout)
@@ -2400,11 +2100,7 @@ def _merge_sandbox_into_host_checkout(
     """Download into a free host checkout path and bind what landed.
 
     A download that brought nothing back takes its own half-made directory
-    with it: an empty tree left standing at the host dispatch path is read by
-    every later pass as an existing checkout with an untrusted identity, which
-    refuses the item's next dispatch over work that is not there. Removing it
-    is safe precisely because this path was proven free a moment ago, so
-    nothing but this recovery could have created it.
+    with it.
     """
     if os.path.lexists(checkout):
         _logger.error(
@@ -2449,25 +2145,7 @@ def _bind_readable_recovered_checkout(
 
     ``"merged"`` is what deletes the sandbox and attests
     ``checkout_recovered``, so it may only be said of a tree the continuation
-    machinery will actually accept. A sandbox hands back whatever state its
-    agent left: a detached HEAD from a half-finished rebase or a ``git
-    bisect``, or the agent's own branch instead of the item's. The identity
-    gate every continuation boundary reads — :func:`_validated_recorded_worktree`
-    — refuses exactly those, so a tree that lands here and fails it is worse
-    than one that never landed: :func:`_preserve_dirty_orphan` raises on the
-    present-but-untrusted path instead of preserving anything, the run keeps
-    its reservation on a ``pending`` row no later pass can finalize, and the
-    sandbox that held the only other copy has already been deleted.
-
-    So the SAME predicate is asked here, before any of that is committed, and a
-    tree that fails it is removed and reported ``"unmerged"``. Removing it is
-    both safe and necessary: this path was proven free moments ago so nothing
-    but this download can have created it, and a tree left standing at the host
-    dispatch path is read by every later dispatch of the item as a checkout
-    with an untrusted identity, which refuses the dispatch over work that is
-    not the item's. The host is therefore left exactly as it was, which is what
-    ``"unmerged"`` means — and the sandbox, not being merged, is kept with the
-    work for the operator the log names it to.
+    machinery will actually accept.
     """
     if _validated_recorded_worktree(reservation, run, config) is not None:
         return _bind_recovered_checkout(
@@ -2519,18 +2197,7 @@ def _bind_recovered_checkout(
 ) -> CheckoutMerge:
     """Give the recovered tree the identity the orphan path reads it by.
 
-    Recovered bytes nobody can attest are not recovered work: every boundary
-    downstream — the producer selection, the byte comparison, the continuation
-    insert — matches a checkout by the generation its producing run bound to
-    it, and this tree has no such binding because this run never had a host
-    checkout to bind. So the tree is minted with a fresh generation and that
-    generation is recorded against THIS run, under the same writer a launch
-    uses, which is what lets :func:`_preserve_dirty_orphan` recognize the
-    sandbox's work as this run's and offer it as a continuation.
-
-    A binding that fails reports ``part_merged``: the sandbox's files are on
-    the host, which is not "untouched", but nothing downstream can read them,
-    so the sandbox keeps the whole copy for the operator.
+    A binding that fails reports ``part_merged``.
     """
     from kew.dispatch_core import _bind_publication_base
     from kew.publication import PublicationError
@@ -2569,23 +2236,7 @@ def _dead_run_has_no_host_checkout(
 ) -> bool:
     """Whether this run's own checkouts are all somewhere other than *configured*.
 
-    A CONTAINED dispatch's checkout is the standalone clone under the system
-    temp directory that was uploaded to its sandbox, so the host dispatch path
-    holds nothing of that run's: whatever stands there was left by some other
-    dispatch of the same item. Preservation has nothing to read and no
-    business deciding anything about that tree — and reading it anyway is what
-    wedged the reconciler. An unrelated leftover carries no binding naming
-    this run, so producer selection refused it, and the refusal came out of
-    ``advance()`` on every tick: the run stayed ``pending``, its reservation
-    stayed held, and nothing in the epic advanced again.
-
-    A gateway-restart recovery that merged a sandbox into the host path binds
-    this run there too (:func:`_bind_recovered_checkout`), so a recovered run
-    answers false and its work IS preserved and offered as a continuation.
-
-    A run with no recorded checkout at all answers false as well: it predates
-    this evidence or never bound any, and the existing refusal — which exists
-    to stop a fresh dispatch discarding retained work — stays in force for it.
+    A run with no recorded checkout at all answers false.
     """
     recorded = recorded_run_checkouts(
         store, run_id=run.run_id, item_id=reservation.item_id, branch=run.branch
@@ -2605,36 +2256,12 @@ def _hold_for_contained_clone(
 ) -> bool:
     """Bring a contained host-restart run's dirty clone home, or hold.
 
-    A contained dispatch works in the standalone clone it launched from, under
-    the system temp directory, so the host dispatch path holds nothing of its
-    and :func:`_dead_run_has_no_host_checkout` would let a host restart reap
-    it and re-admit a fresh dispatch over whatever the clone holds. So the
-    recorded clone is read first. Clean: nothing is lost, and the ordinary
-    path re-admits the node. Dirty: its tree is copied to the host dispatch
-    path and bound to this run, the same way a gateway restart's sandbox is
-    brought home (:func:`_bind_recovered_checkout`), so
-    :func:`_preserve_dirty_orphan` preserves it as an awaiting continuation.
-    The clone itself is left as it was.
-
     ``True`` holds the node while its container is not yet proved stopped.
     A clone whose state cannot be proved — a recorded clone that is gone, or
     a contained run that recorded no clone at all, included — or whose work
     cannot be put where a continuation can read it raises the refusal
-    instead: the reconciler writes the node's hold
-    (:func:`_hold_unreconcilable_reservation`), because a retry would discard
-    that work and a silent pending row reads as live work forever.
-
-    A PSEUDO-EPIC's run is read the same way: its dirty clone is brought home
-    and preserved under the pseudo-epic before its reservation is released,
-    as a delegated run's dirty host checkout already is. The reconciler
-    writes no hold for a pseudo-epic (:func:`_hold_unreconcilable_reservation`),
-    so a refusal there keeps the run pending and the reservation held, with
-    the reason logged on every pass, until a person recovers the clone and
-    releases it with ``kew epic unhold`` (:func:`pseudo_epic_clone_refusal`).
-    A reviewer's run with no recorded clone, or a pseudo-epic run whose
-    recorded clone is gone, is the exception: a reviewer records its
-    container but never owns a clone, and gone bytes are nothing to keep a
-    reservation over, so its fleet slot would only leak.
+    instead. A reviewer's run with no recorded clone, or a pseudo-epic run
+    whose recorded clone is gone, is the exception.
     """
     if not run.container_name or not _host_died_under(run):
         return False
@@ -2665,31 +2292,17 @@ def _recorded_contained_clone(
     """The run's one recorded clone and generation, when it has bytes to read.
 
     ``None`` when the ordinary path reads the run's checkout itself: a
-    binding at the host path. More than one binding is a refusal: which tree
-    is the run's cannot be proved. So is a recorded clone that is gone: the
-    binding proves a checkout existed, and nothing now says whether it held
-    work. And so is no binding at all: a contained launch binds its clone
-    before its pending row is written, so a contained row without one
-    predates that binding or skipped it, and its clone — somewhere under the
-    system temp directory — is neither found nor proved clean. Each is
-    released only by a person (:func:`_clone_hold_released`). A reviewer's run
-    with no binding never owned a clone (:func:`_run_owns_no_clone`), and a
-    pseudo-epic run's gone clone has no bytes left to keep: each is reaped
-    and its reservation released. A delegated dispatch with no binding is
-    not excepted — its clone may hold work, so it keeps its reservation.
+    binding at the host path.
     """
     recorded = recorded_run_checkouts(
         store, run_id=run.run_id, item_id=reservation.item_id, branch=run.branch
     )
     if not recorded:
-        # A reviewer never binds a clone: refusing would keep its fleet slot
-        # held forever. Any other run may own one somewhere.
         if _run_owns_no_clone(reservation, run) or _clone_hold_released(
             store, reservation, run
         ):
             return None
         raise _PreexistingWorktreeRefusal(
-            # The guidance ends the reason: a surface capping it keeps the tail.
             f"{item_ref(reservation.item_id)}: run {run.run_id} recorded no clone, "
             "so whether its clone under "
             f"{work_dirs.configured_root() / '<ledger id>' / 'kew-sandbox-*'} held "
@@ -2709,14 +2322,11 @@ def _recorded_contained_clone(
         )
     clone, generation = bound
     if not os.path.lexists(clone):
-        # A pseudo-epic has no hold to release, and bytes that are gone
-        # cannot be recovered by anyone: its run is reaped as it was.
         if reservation.epic_ref in PSEUDO_EPIC_REFS or _clone_hold_released(
             store, reservation, run
         ):
             return None
         raise _PreexistingWorktreeRefusal(
-            # The guidance ends the reason: a surface capping it keeps the tail.
             f"{item_ref(reservation.item_id)}: run {run.run_id}'s recorded clone "
             f"{clone} is gone after the host restart, so whether it held work "
             f"cannot be proved; {_CLONE_RECOVERY_GUIDANCE}"
@@ -2728,7 +2338,6 @@ def _recorded_contained_clone(
 #: recognised: short enough that ``safe_hold_reason``'s capped tail keeps it.
 _CLONE_RECOVERY_GUIDANCE = "recover its work by hand; kew epic unhold re-dispatches it"
 
-#: Run kinds that read a PR and never own a clone of their own.
 _CLONELESS_RUN_KINDS = frozenset(
     {"review", ADVERSARIAL_REVIEW_RUN_KIND, REVIEW_STAGE_RUN_KIND}
 )
@@ -2737,9 +2346,7 @@ _CLONELESS_RUN_KINDS = frozenset(
 def _run_owns_no_clone(reservation: EpicReservation, run: RunRecord) -> bool:
     """Is this a review-pool reviewer, which records a container but no clone?
 
-    Only that proves an unbound contained run left no bytes behind. The
-    synthetic epic alone proves nothing: a delegated dispatch launched before
-    clone binding existed owns a clone no row names.
+    Only that proves an unbound contained run left no bytes behind.
     """
     return reservation.epic_ref == REVIEW_EPIC_REF and (
         run.run_kind in _CLONELESS_RUN_KINDS
@@ -2751,14 +2358,9 @@ def pseudo_epic_clone_refusal(
 ) -> EpicHold | None:
     """A pseudo-epic's unprovable-clone refusal, as a hold a person can release.
 
-    The reconciler writes no hold row under a pseudo-epic
-    (:func:`_hold_unreconcilable_reservation`), so ``kew epic unhold`` would
-    find nothing to clear and the delegated run would stay pending, its
-    reservation held, forever. This names the refusal instead: the item's
-    reservation under *epic_ref* whose contained run this machine rebooted
-    under, still pending. Its reason ends with the recovery guidance, so
-    the release the CLI attests is the one :func:`_clone_hold_released`
-    reads. ``None`` when no such run stands.
+    This names the refusal: the item's reservation under *epic_ref* whose
+    contained run this machine rebooted under, still pending. ``None`` when no
+    such run stands.
     """
     if epic_ref not in PSEUDO_EPIC_REFS:
         return None
@@ -2789,15 +2391,7 @@ def pseudo_epic_clone_refusal(
 def _clone_hold_released(
     store: RunStore, reservation: EpicReservation, run: RunRecord
 ) -> bool:
-    """Has a person released this run's unprovable-clone hold?
-
-    A gone or unrecorded clone never becomes provable, so the refusal would
-    re-hold the node on every tick after ``kew epic unhold`` and wedge it with
-    its run pending. The release is the person's word that the work is
-    accounted for: an attested ``epic_node_unhold`` of that reason, for this
-    node, since this run started, lets the ordinary path reap the run and
-    re-admit the node.
-    """
+    """Has a person released this run's unprovable-clone hold?"""
     released = store.list_audit_events(
         limit=None,
         event="epic_node_unhold",
@@ -2846,9 +2440,8 @@ def _copy_clone_home_under_claim(
     """Copy the dirty clone to a FREE host path and bind it; ``True`` holds.
 
     The host path's lease covers the emptiness check, the copy and the
-    binding, as :func:`_merge_sandbox_under_claim` does for a sandbox.
-    Whatever already stands there is another dispatch's, so it is never
-    merged into; a copy or binding that fails takes its own tree back off.
+    binding. Whatever already stands there is another dispatch's, so it is
+    never merged into; a copy or binding that fails takes its own tree back off.
     """
     try:
         claim_checkout(checkout)
@@ -2903,13 +2496,7 @@ def _finalized_as_preserved(run: RunRecord) -> bool:
 def _preserved_without_continuation(
     store: RunStore, epic_ref: str, run: RunRecord
 ) -> bool:
-    """A run finalized as preserved whose continuation was never recorded.
-
-    Preservation finalizes the dead run, then records its continuation in a
-    second transaction. A driver that dies between the two leaves the dirty
-    checkout referenced by nothing: the run is terminal, so no later tick
-    re-inspects it as pending work.
-    """
+    """A run finalized as preserved whose continuation was never recorded."""
     if not _finalized_as_preserved(run):
         return False
     return not any(
@@ -2929,9 +2516,8 @@ def _preserve_dirty_orphan(
 ) -> bool:
     """Bind, compare, and preserve dead-run bytes under one checkout claim.
 
-    A run already finalized as preserved (see
-    :func:`_preserved_without_continuation`) was proven dead and stopped
-    before that write committed; only its continuation is recorded again.
+    A run already finalized as preserved was proven dead and stopped before
+    that write committed; only its continuation is recorded again.
     """
     if not _finalized_as_preserved(run):
         if _hold_for_contained_clone(store, config, reservation, run):
@@ -3165,9 +2751,7 @@ def _reopen_reaped_continuation(
 ) -> None:
     """Reopen one clean reaped continuation under its checkout claim.
 
-    A continuation the host died under for the second time is not reopened:
-    its node failed, and a stale awaiting record would offer a
-    clean checkout back as preserved work. It is finalized instead.
+    A continuation the host died under for the second time is not reopened.
     """
     reaped = store.get(run.run_id)
     if reaped is not None and reaped.error_category == HOST_RESTART_REPEATED:
@@ -3319,13 +2903,7 @@ def _reconcile_missing_run(
 def _missing_run_may_still_start(
     store: RunStore, reservation: EpicReservation, *, now: datetime
 ) -> bool:
-    """Whether a reservation with no run row may still be a holder starting up.
-
-    A hand-run ``kew review`` records its process when it reserves,
-    and checks out and builds before its run row exists. That process, probed,
-    decides: alive keeps the reservation at any age, provably dead gives it
-    back now. Anything nobody can probe is judged by the startup grace.
-    """
+    """Whether a reservation with no run row may still be a holder starting up."""
     from kew.review_occupancy import standalone_reservation_owner
 
     owner = standalone_reservation_owner(store, reservation.run_id)
@@ -3411,13 +2989,7 @@ def _stage_may_be_reaped(
 def _reap_unstarted_stage(
     store: RunStore, reservation: EpicReservation, run: RunRecord, *, now: datetime
 ) -> None:
-    """Reclaim a detached review child that never claimed its row.
-
-    The tick writes the ``review_stage`` row before it spawns the child, and
-    the child records itself as owner the moment it starts — so an ownerless
-    row past the startup grace is a child that never ran, the stage's form of
-    a dispatch child that never wrote a row. There is no process to stop.
-    """
+    """Reclaim a detached review child that never claimed its row."""
     if now - run.started_at <= timedelta(seconds=_RESERVATION_STARTUP_GRACE_SECONDS):
         return
     reaped = store.finalize_orphaned_pending(
@@ -3443,13 +3015,9 @@ def _reap_stage_children(
 ) -> bool:
     """Reap the runs a dead detached review child left ``pending``.
 
-    The reviewer or remediation a stage child starts writes its own row, owned
-    by the child, and takes no reservation of its own — the stage row's
-    reservation covers it. So when the child dies, nothing else would ever
-    revisit those rows. Each is reaped here under the same proof the stage row
-    needed; while any is not yet provably dead (a reviewer container still
-    inside its startup grace, say) the stage keeps its reservation and slot,
-    and this returns False for the next tick to try again.
+    Each is reaped here under the same proof the stage row needed; while any
+    is not yet provably dead the stage keeps its reservation and slot, and
+    this returns False for the next tick to try again.
     """
     if stage.owner_pid is None:
         return True
@@ -3554,16 +3122,9 @@ def _restore_preserved_continuation(
 ) -> None:
     """Record the continuation a crash kept a preserved run from recording.
 
-    :func:`_preserve_claimed_dirty_orphan` terminalizes the run before it
-    records the continuation, and releases the reservation last. A driver
-    killed between the first two writes leaves an ``orphaned_pending_preserved``
-    run, its reservation still held, and nothing offering its work: releasing
-    that reservation would fail the node with the work still on disk. So the
-    missing record is rebuilt first, from the run's own checkout under its
-    claim and generation, exactly as the interrupted pass would have written
-    it. A checkout that no longer proves the run's identity, or no longer holds
-    the work (cleaned since the crash), raises the refusal instead,
-    and the reconciler holds the node with the reservation kept.
+    A checkout that no longer proves the run's identity, or no longer holds
+    the work, raises the refusal instead, and the reconciler holds the node
+    with the reservation kept.
     """
     if run.error_category != "orphaned_pending_preserved":
         return
@@ -3597,7 +3158,6 @@ def _restore_preserved_continuation(
             required_run_id=run.run_id,
         )
         if not _checkout_holds_work(config, worktree, run.branch, base_sha=base):
-            # Cleaned since the crash: nothing proves where the work went.
             raise _PreexistingWorktreeRefusal(
                 f"{item_ref(reservation.item_id)} run {run.run_id} preserved "
                 f"dirty work but recorded no continuation, and {configured} no "
@@ -3650,13 +3210,8 @@ def _reconcile_reservations(
     """Release reservations whose newest run row has already terminated,
     reap reservations whose newest run is ``pending`` but whose owning
     process/container is provably dead, and reclaim reservations for a
-    dispatch child that died before ever writing a run row (see
-    `_RESERVATION_STARTUP_GRACE_SECONDS`).
+    dispatch child that died before ever writing a run row.
 
-    An atomic reservation is written BEFORE the dispatch child's run row
-    exists, so "no runs yet" must NOT normally be treated as terminated —
-    only a newest row whose status is no longer "pending" means the
-    dispatch finished (successfully or not) and the reservation is stale.
     The exception is a reservation with NO run row at all whose
     `reserved_at` is older than the startup grace: that dispatch never
     happened (or crashed immediately). The reservation is dead, not just
@@ -3664,34 +3219,6 @@ def _reconcile_reservations(
     against its ``run_id`` (naming the spawned executable) BEFORE the
     reservation is released, surfacing the node as FAILED instead of leaving
     it to re-spawn the same broken child every grace window.
-
-    Matching is keyed on ``run_id``: pre-spawn failures (budget
-    refusal, dead child) write their terminal row using the reservation's
-    ``run_id``, so ``store.get(reservation.run_id)`` finds them directly.
-    For normal dispatches whose child generates its own ``run_id``, the
-    fallback is ``list_by_item`` filtered to eligible runs belonging to THIS
-    reservation generation (started at/after the reservation, or terminal and
-    finished at/after it) — this excludes terminal rows from a PRIOR delegation of the
-    same item that would otherwise prematurely release the live reservation
-    (see :func:`resolve_reservation_run`).
-
-    Released via ``release_epic_node_item`` keyed on BOTH ``item_id`` and the
-    reservation's ``run_id`` (generation-conditional): this reconciler runs
-    concurrently with the watch loop and other epic drivers, so a
-    plain item_id delete could race a live re-claimed reservation another actor
-    wrote between our check and our act. Passing
-    ``run_id`` releases only the generation this pass verified terminal — a
-    concurrently re-reserved live generation survives. The ``item_id`` key
-    still keeps a non-numeric tracker's reservations off the ``0`` sentinel.
-
-    The ``pending``-but-dead case: a dispatch that dies WITH the epic
-    driver that owned it (the driver is killed, or its sandbox container is torn
-    down) never writes a terminal row — its ``pending`` row would otherwise pin
-    the reservation forever, silently starving admissions. When the ``liveness``
-    probe proves the run's process/container is no longer live, the pending run
-    is reaped (marked ``killed`` + an attested ``orphaned_run_reaped`` event) and
-    its reservation released. Reaping fires ONLY on a positive dead verdict — an
-    undeterminable probe (``None``) leaves a possibly-live/mid-startup run alone.
 
     Returns the set of item ids still reserved after reconciliation.
     """
@@ -3712,17 +3239,7 @@ def _clear_settled_reservation_refusal_hold(
 ) -> None:
     """Drop the reconciler's own refusal hold once its reservation settles.
 
-    :func:`_hold_unreconcilable_reservation` keeps the reservation and holds
-    the node. When the operator clears what refused it, a later pass settles
-    that reservation — the work preserved for continuation, or the node
-    released — and nothing else would ever retire the hold: the overlay
-    would read the claimed continuation HELD over live work, and the
-    remediator refuses to run while any hold stands.
-
-    Only a pass that released THIS generation disproves the refusal; one
-    that left it in place (a run not yet provably dead) re-tested nothing.
-    The release is narrowed to the reconciler's prefix inside the delete
-    transaction, so no other writer's hold is touched.
+    Only a pass that released THIS generation disproves the refusal.
     """
     if name in PSEUDO_EPIC_REFS or any(
         r.item_id == reservation.item_id and r.run_id == reservation.run_id
@@ -3753,29 +3270,9 @@ def _hold_unreconcilable_reservation(
 ) -> None:
     """Hold the one item a checkout refusal is about; never fail the tick.
 
-    A refusal here is a statement about one reservation's checkout, and it was
-    reaching ``advance()`` unhandled: a single item whose checkout could not be
-    identified took down the whole pass, so no other reservation in the epic
-    was reconciled, no node was dispatched, and the next tick repeated it. The
-    frontier already converts this exact refusal family into a hold on the node
-    it is about (:func:`_reserve_frontier_node`); a reserved node never reaches
-    the frontier, so the reconciler has to write that hold itself or the
-    refusal has no durable trace at all.
-
-    The hold carries the frontier's own reason prefix, so every reader that
-    buckets a stall reason reads this the same way, and
-    :func:`_clear_stale_dispatch_refusal_hold` retires it once a dispatch of
-    the node disproves it. The reservation is deliberately left alone: kew
+    The reservation is deliberately left alone: kew
     could not establish what the checkout holds, so releasing it here would
-    invite a fresh dispatch over bytes nothing has accounted for. The hold is
-    what makes that visible — ``kew epic abandon`` is the recovery.
-
-    A PSEUDO-EPIC's reservation gets the log line and no hold. A hold row is
-    unique per item and both its removal and the operator's ``kew epic
-    unhold`` are scoped by epic ref, so one written under ``delegation`` or
-    ``review`` would occupy the item's only hold row under a ref the item's
-    real epic can never clear — turning a refusal that needs attention into a
-    node nothing can release.
+    invite a fresh dispatch over bytes nothing has accounted for.
     """
     reason = f"{PREEXISTING_WORKTREE_REFUSED_HOLD_PREFIX}: {exc}"
     _logger.error(
@@ -3799,13 +3296,9 @@ def _hold_unreconcilable_reservation(
 def reconcile_epic_reservations(
     name: str, store: RunStore, config: DispatchConfig, *, now: datetime
 ) -> set[str]:
-    """Public entry to the reservation reconciler (N1).
+    """Public entry to the reservation reconciler.
 
-    The epic driver reconciles its own reservations inside each tick; the
-    delegation watch loop parks reservations under a pseudo-epic no driver ever
-    ticks, so it reuses this exact reconciler (terminal-run release + dead-child
-    reclaim past the startup grace) scoped to the delegation pseudo-epic rather
-    than re-implementing the lifecycle. Returns the item ids still reserved.
+    Returns the item ids still reserved.
     """
     return _reconcile_reservations(name, store, config, now=now)
 
@@ -3819,7 +3312,6 @@ class _Overlays:
     #: Each item's continuation history, as the continue selector reads it:
     #: what a repeated host death's reason is normalized against.
     continuation_histories: dict[str, ContinuationHistory] = field(default_factory=dict)
-    #: Per-dependency acknowledged no-change dependency effects.
     dependency_effects: dict[str, frozenset[str]] = field(default_factory=dict)
     #: The runs each node's host-restart retry marker supersedes.
     superseded_runs_by_item: dict[str, frozenset[str]] = field(default_factory=dict)
@@ -3862,18 +3354,11 @@ def _continuation_reason_map(
 ) -> dict[str, str]:
     """Return active preserved-work markers for this epic.
 
-    Continuation records are written by dead-owner reconciliation or by the
-    resume path. They must be read from the store on every overlay build so a
+    They must be read from the store on every overlay build so a
     long-running poller cannot redispatch dirty preserved work after an
     operator action. A ``continuing`` row normally also has an ordinary epic
     reservation; retaining it here is the fail-closed fallback if that
     reservation is briefly absent.
-
-    An item whose history the continue selector refuses as ambiguous reads
-    :data:`CONTINUATION_AMBIGUOUS_REASON`, which names no command: continue
-    and abandon would both refuse it. An owned continuation dominates
-    its item's other rows, whatever their order: continue refuses while
-    another caller owns one, so the item reads in progress, with no command.
     """
     list_continuations = getattr(store, "list_continuations", None)
     if not callable(list_continuations):
@@ -3912,7 +3397,6 @@ def _continuation_row_reason(
     if state == "continuing":
         return "continuation_in_progress — preserved worktree is owned"
     if state != "awaiting_continuation" or (history and history.owned):
-        # An owned row of the same item sets the reason, whatever the order.
         return None
     if history and history.ambiguous:
         return CONTINUATION_AMBIGUOUS_REASON
@@ -3940,10 +3424,7 @@ def _persisted_pr_facts(
 ) -> dict[str, dict[str, Any]] | None:
     """Read durable PR identities through the reader's bounded REST seam.
 
-    LinearFactsReader keeps the GitHub reader as a private delegate.  Looking
-    for the public seam first and the delegate second lets the driver reconcile
-    both production readers without teaching the Linear adapter about driver
-    lifecycle policy.  Missing seams and exceptions are unknown facts.
+    Missing seams and exceptions are unknown facts.
     """
     resolver = getattr(facts, "pr_facts_for_urls", None)
     if not callable(resolver):
@@ -4019,12 +3500,8 @@ def _reconcile_merged_linear(
 ) -> list[str]:
     """Settle Linear items whose persisted GitHub PR is already merged.
 
-    Linear PRs do not carry a ``Closes #N`` linkage, and a merged PR can fall
-    out of the active PR listing before the Linear webhook or next graph read
-    arrives.  Resolve the run-store URLs first, then perform terminal
-    bookkeeping before the review overlay sees the nodes.  Any unavailable or
-    partial REST facts return an empty action set: no reviewer is killed and no
-    Linear item is closed on an unproven observation.
+    Any unavailable or partial REST facts return an empty action set: no
+    reviewer is killed and no Linear item is closed on an unproven observation.
     """
     if provider != "linear" or tracker is None:
         return []
@@ -4053,11 +3530,9 @@ def _reconcile_merged_linear(
 def _review_reservation_kinds(store: RunStore) -> dict[str, str]:
     """``item_id`` -> run_kind of a LIVE review reservation.
 
-    The reservation row carries no run_kind, so resolve the run row it points at
-    (``resolve_reservation_run``) and read its kind. A reservation with no run
-    row yet (reviewer mid-startup, before it writes its ``pending`` row) defaults
-    to ``adversarial_review`` — the state the node is about to occupy. Only
-    review-kind runs are mapped; nothing else parks under REVIEW_EPIC_REF.
+    A reservation with no run row yet (reviewer mid-startup, before it writes
+    its ``pending`` row) defaults to ``adversarial_review`` — the state the node
+    is about to occupy.
     """
     kinds: dict[str, str] = {}
     for res in store.list_epic_reservations(REVIEW_EPIC_REF):
@@ -4078,12 +3553,7 @@ def _review_overlay_for(
     review_res_kinds: dict[str, str],
     runs: Sequence[RunRecord] = (),
 ) -> ReviewOverlay | None:
-    """Per-node `ReviewOverlay`, or None when the governed-review stage is off.
-
-    A None overlay keeps the pre-existing IN_REVIEW path (advisory-mode/plain
-    epics). When ``[review].adversarial`` is set, the node's live review
-    reservation kind + persisted round state place it in the review lifecycle.
-    """
+    """Per-node `ReviewOverlay`, or None when the governed-review stage is off."""
     if not config.review.adversarial:
         return None
     latest = store.latest_review_round(item_id)
@@ -4096,10 +3566,7 @@ def _review_overlay_for(
         current_head_sha=node_facts.head_oid,
         observed_status=observed_status,
         # The SAME reading as the merge gate: both the chain event and
-        # the round's own mark. On the chain event alone the node would read
-        # READY here (IN_REVIEW), which the review stage does not drive — so the
-        # mark the gate is waiting for would never be retried, and a half-written
-        # or pre-v59 acceptance would sit unmergeable forever.
+        # the round's own mark.
         residuals_accepted=acceptance_on_record(store, item_id, latest),
         attempted=any(run.run_kind in REVIEW_RUN_KINDS for run in runs),
     )
@@ -4108,9 +3575,8 @@ def _review_overlay_for(
 def _continuation_state_by_item(store: RunStore, epic_ref: str) -> dict[str, str]:
     """Return non-terminal continuation states keyed by durable item id.
 
-    Multiple original runs may have records for one item. An awaiting record
-    wins over a continuing one so preserved work can never be hidden by a newer
-    state from a different generation.
+    An awaiting record wins over a continuing one so preserved work can never
+    be hidden by a newer state from a different generation.
     """
     states: dict[str, str] = {}
     for continuation in store.list_continuations(epic_ref):
@@ -4128,10 +3594,7 @@ def _dependency_effect_grants(
 ) -> dict[str, frozenset[str]]:
     """Per-dependency id: the dependents an acknowledged no-change satisfied.
 
-    This is the ONLY way a zero-diff outcome advances an epic edge. It is
-    read from the durable judgment, never from a provider status: nothing was
-    written to the provider, so nothing the provider says is evidence that this
-    outcome landed.
+    It is read from the durable judgment, never from a provider status.
     """
     return {
         item_id: fact.acked_dependents
@@ -4145,10 +3608,8 @@ def _record_effect_intents(
 ) -> None:
     """Write one durable intent per declared dependent, before anything moves.
 
-    Written once. A dependent that joined the graph after the decision is not
-    added to a recorded set — the list a restarted host resumes from must be
-    the list the decision was made against; a late arrival waits for the
-    judgment to complete and is satisfied by the node's own terminal state.
+    A dependent that joined the graph after the decision is not added to a
+    recorded set.
     """
     if not dependents or fact.effects or not fact.may_enqueue_effects:
         return
@@ -4160,13 +3621,7 @@ def _record_effect_intents(
 def _apply_one_dependency_effect(
     store: RunStore, fact: NoChangeFacts, *, now: datetime
 ) -> None:
-    """Acknowledge at most ONE dependent per tick, in the recorded order.
-
-    One at a time is the exactly-once property: the store exposes only the
-    lowest unsettled dependent, so a host that died mid-apply resumes the row
-    it interrupted (acknowledging what it already did rather than doing it
-    twice) and the next dependent stays invisible until this one settles.
-    """
+    """Acknowledge at most ONE dependent per tick, in the recorded order."""
     if not fact.may_apply_effect:
         return
     effect = store.next_dependency_effect(fact.judgment_id)  # type: ignore[attr-defined]
@@ -4192,12 +3647,7 @@ def _reconcile_no_change_effects(
     """Record and advance the per-dependent effects an authorized no-change owes.
 
     Runs before the overlays so an effect acknowledged by THIS tick is visible
-    to this tick's frontier. Nothing here reads provider state: a zero-diff
-    outcome writes nothing remote, so only the durable judgment — authorized,
-    then acknowledged by every authority — can move an edge. A refusal from the
-    store (a converged set that no longer matches, a row another host is
-    applying) holds the dependent rather than failing the tick: holding costs a
-    tick, and the alternative is advancing an epic on a guess.
+    to this tick's frontier.
     """
     for item_id, fact in read_no_change_facts(store, provider).items():
         if item_id not in graph.nodes:
@@ -4285,8 +3735,7 @@ def _continuation_marker_status(ds: DriverStatus, reason: str) -> DriverStatus:
     """Apply a continuation marker to the overlaid status *ds*."""
     if ds in (
         DriverStatus.IN_PROGRESS,
-        # The continuation is a recovery handle created alongside the
-        # completed run.  The run's publication state is authoritative and
+        # The run's publication state is authoritative and
         # must not be downgraded to the recovery verb.
         DriverStatus.AWAITING_PUBLICATION,
     ):
@@ -4295,8 +3744,6 @@ def _continuation_marker_status(ds: DriverStatus, reason: str) -> DriverStatus:
     # over a stale failure/TODO overlay but not over an actively reserved
     # continuation or a same-tick authoritative merge.
     if reason.startswith(HOST_RESTART_REPEATED_CONTINUATION_REASON):
-        # The host died under this node twice: it failed, like
-        # its clean twin, though its checkout still holds the work.
         return DriverStatus.FAILED
     return DriverStatus.HELD
 
@@ -4359,8 +3806,6 @@ def _repair_closes_markers(
     node_facts: dict[str, NodeFacts], *, facts: GitHubFactsReader, repo: str
 ) -> None:
     """Restore missing closing markers on open dispatch PRs."""
-    # The repair is GitHub-only (the caller gates on the provider) and needs
-    # a `gh` runner; hand-built test readers may carry none.
     run = getattr(facts, "run", None)
     if run is None:
         return
@@ -4412,8 +3857,6 @@ def _read_pr_body(repo: str, number: int, run: Any) -> str | None:
         result = run(["gh", "api", "--method", "GET", endpoint], check=False)
         payload = json.loads(result.stdout or "{}") if result.returncode == 0 else {}
     except (AttributeError, json.JSONDecodeError, TypeError, OSError) as exc:
-        # None means "not observable"; the caller skips the repair, so the
-        # reason has to be said here or the skip is silent (silence gate).
         _logger.warning("PR #%s body unreadable: %s", number, exc)
         return None
     if not isinstance(payload, dict) or "body" not in payload:
@@ -4494,11 +3937,9 @@ def _release_moved_head_refusals(
 ) -> None:
     """Release each ``admission_refused@<head>`` hold whose PR head has moved.
 
-    The hold was about that head: a new one is new evidence, so it is eligible
-    once — a refusal on it holds again under its own head. The delete is
-    narrowed to the exact head the reason names inside the store transaction,
-    so a hold another writer upserted for the new head in between survives.
-    A hold with no head, or a PR head the tick could not read, is left alone.
+    The delete is narrowed to the exact head the reason names inside the store
+    transaction, so a hold another writer upserted for the new head in between
+    survives.
     """
     holds = {hold.item_id: hold for hold in store.list_epic_holds(epic_ref)}
     for node_id, observed in node_facts.items():
@@ -4532,11 +3973,8 @@ def _forget_finished_review_checkouts(
 ) -> None:
     """Remove the review checkouts of a PR this tick saw merged or closed.
 
-    Nothing reviews that PR again, so its live checkout and every preserved
-    copy are disk with no reader — except, for a PR closed unmerged, the copy
-    each deferred publication of it names. Best-effort: a
-    removal that fails is logged and the next sighting tries again; it never
-    fails the tick.
+    Best-effort: a removal that fails is logged and the next sighting tries
+    again; it never fails the tick.
     """
     if observed.pr_number is None or observed.pr_state not in {"MERGED", "CLOSED"}:
         return
@@ -4550,9 +3988,6 @@ def _forget_finished_review_checkouts(
             merged=observed.pr_state == "MERGED",
         )
     except Exception as exc:  # noqa: BLE001 — best-effort cleanup, never the tick
-        # ``discard_checkout`` runs bounded git subprocesses (one can time out,
-        # ``TimeoutExpired``) and retires the checkout identity (which raises
-        # ``RuntimeError``): each is logged like a failed removal.
         _logger.warning(
             "could not remove the review checkouts of PR #%s: %s",
             observed.pr_number,
@@ -4583,17 +4018,9 @@ def _closed_unmerged_stuck(
 ) -> StuckNode | None:
     """A ready node whose linked PR closed unmerged is stuck until restarted.
 
-    The overlay reads such a node TODO, so on that alone `kew epic status`
-    would list it ready while the tick's dispatch is refused, silently, by the
-    closed PR's branch still on the remote. Both read this one rule instead, so
-    they agree, and the reason names the PR. ``kew epic retry`` is the restart:
+    ``kew epic retry`` is the restart:
     a retry marker newer than the newest implementation run says the operator
-    wants the node started over, and the node re-enters the frontier. Its new
-    PR then outranks the closed one (state before number, ``resolve_linked_pr``).
-    The runs a host-restart marker binds are dropped before the newest is
-    picked: a superseded run whose clock reads ahead must not stand in
-    for the replacement whose PR closed, or the host marker would read as the
-    operator's restart.
+    wants the node started over, and the node re-enters the frontier.
     """
     if ds not in (DriverStatus.TODO, DriverStatus.QUEUED):
         return None
@@ -4633,7 +4060,7 @@ def _build_overlays(
 
     External boundary nodes (`Node.external`) carry no facts of their own —
     they keep whatever `NodeStatus` `build_graph` already resolved for
-    them, so they are skipped here (see `_frontier_status`'s default).
+    them, so they are skipped here.
     """
     statuses: dict[str, DriverStatus] = {}
     node_facts: dict[str, NodeFacts] = {}
@@ -4642,10 +4069,9 @@ def _build_overlays(
     prepare = getattr(facts, "prepare", None)
     if callable(prepare):
         prepare([node.id for node in graph.nodes.values() if not node.external])
-    # Materialize provider facts before reading continuation overlays. Facts
-    # adapters reconcile awaiting_publication from the same remote observation;
-    # taking continuation snapshots first would retain the just-terminalized
-    # recovery handle for this tick and still mask an open/merged PR.
+    # Materialize provider facts before reading continuation overlays: taking
+    # continuation snapshots first would retain the just-terminalized recovery
+    # handle for this tick and still mask an open/merged PR.
     prepared_node_facts = _materialize_node_facts(graph, provider, facts)
     if reconcile_links:
         _reconcile_github_links(
@@ -4753,16 +4179,8 @@ def _kill_reviewer_reservations(
 ) -> None:
     """Kill + reconcile every LIVE review reservation for *item_id*.
 
-    Writes a terminal ``killed`` run row under each reservation's ``run_id``
-    (run_kind preserved, so node-status derivation still ignores it) and
-    releases the reservation generation-conditionally (``run_id``-keyed) so a
-    concurrently re-reserved live generation can't be clobbered. This is the
-    "reviewer killed + reconciled" side of the human-action races. It retires
-    the run row and the reservation only: it signals no reviewer process or
-    container.
-
-    A live hand-run ``kew review`` is not the drive's reviewer to kill:
-    it is left to finish and gives its reservation back itself.
+    It retires the run row and the reservation only: it signals no reviewer
+    process or container.
     """
     from kew.review_occupancy import hand_run_review_running
 
@@ -4784,18 +4202,7 @@ def _killed_reviewer_row(
     """The terminal ``killed`` row for a reviewer cut short mid-review.
 
     Overwrites the terminal fields ON the live row when one is keyed to THIS
-    reservation, rather than constructing a fresh record: a reviewer killed
-    mid-review really did spend tokens, and a fresh record would zero the
-    token/cost columns and null ``planned_cost_usd``, dropping the run's spend
-    from the ledger and its cost pair from the planning-accuracy ratio.
-
-    Only the exactly-``run_id``-keyed row is carried forward.
-    ``resolve_reservation_run`` may fall back to the newest ``item_id`` row of
-    the generation — a DIFFERENT run, whose telemetry copied under ``res.run_id``
-    would double-count that spend. Nothing else is inherited from a fallback row
-    either: the synthetic row is a reviewer kill by construction, so it is
-    stamped ``ADVERSARIAL_REVIEW_RUN_KIND`` rather than borrowing (say) a
-    ``dispatch`` kind that would land it in the wrong scorecard bucket.
+    reservation, rather than constructing a fresh record.
     """
     from kew.run_store import RunRecord
 
@@ -4867,20 +4274,7 @@ def _review_race_for_node(
     """Resolve one live-reviewer node's human-action race, or None if no race.
 
     Keyed on a POSITIVELY-READ PR/issue state — never a state-shape inference,
-    and never a failed read. A transient `gh` hiccup must not look like a
-    vanished PR and supersede a live reviewer, so both reads fail toward
-    "keep the reviewer, retry next tick":
-
-    - issue read fails (``fetch_issue_or_none`` → None) → return None (survive);
-    - issue read OK but no linked PR ref → *confirmed* vanished reference →
-      superseded (kill + HELD review_pr_closed);
-    - PR read fails (empty ``pr_facts`` / no ``state``) → return None (survive);
-    - PR OPEN → reviewer legitimately in flight → return None (survive);
-    - PR MERGED → out-of-band merge (kill + attest MERGED_UNREVIEWED);
-    - PR positively CLOSED → superseded (kill + HELD review_pr_closed, so the
-      node never derives back to TODO).
-
-    Returns "merged" / "pr_closed" / None.
+    and never a failed read.
     """
     fetch_issue = getattr(facts, "fetch_issue_or_none", None)
     if not callable(fetch_issue):
@@ -4890,7 +4284,7 @@ def _review_race_for_node(
         return None
     issue = fetch_issue(_facts_key(item_id, provider))
     if issue is None:
-        return None  # transient issue-read failure — keep the reviewer, retry.
+        return None
     branch_prefix = getattr(facts, "_branch_prefix", config.branches.prefix)
     branch = f"{branch_prefix}{branch_slug(item_id)}"
     closing_refs = issue.get("closedByPullRequestsReferences") or []
@@ -4902,7 +4296,6 @@ def _review_race_for_node(
         closing_refs=closing_refs,
     )
     if link.number is None:
-        # The issue read succeeded and every resolver source returned empty.
         _kill_reviewer_reservations(store, item_id, config, now=now)
         _hold_review_node(
             store, epic_ref, item_id, "review_pr_closed", provider=provider
@@ -4914,7 +4307,7 @@ def _review_race_for_node(
     if pr_state == "UNKNOWN":
         return None
     if pr_state == "OPEN":
-        return None  # reviewer legitimately live — survive the pass.
+        return None
     if pr_state == "MERGED":
         _kill_reviewer_reservations(store, item_id, config, now=now)
         _attest_merged_unreviewed(
@@ -4926,8 +4319,6 @@ def _review_race_for_node(
             head_sha=str(pr["headRefOid"]) if pr.get("headRefOid") else None,
         )
         return "merged"
-    # Positively-read CLOSED (the only remaining PR state): superseded + HELD so
-    # a live reviewer's node cannot wedge back to TODO.
     _kill_reviewer_reservations(store, item_id, config, now=now)
     _hold_review_node(store, epic_ref, item_id, "review_pr_closed", provider=provider)
     return "pr_closed"
@@ -4947,16 +4338,12 @@ def _handle_review_races(
     """React to human actions taken while a reviewer/remediator is live.
 
     Iterates the epic's nodes that hold a LIVE review reservation — the
-    authoritative "reviewer in flight" signal, NOT the derived node status (an
-    out-of-band merge auto-closes the issue, so the node would already read DONE,
-    not ADVERSARIAL_REVIEW). Each node's race is resolved by the PR's live state.
+    authoritative "reviewer in flight" signal, NOT the derived node status.
     """
     from kew.review_occupancy import standalone_reservation
 
     # A hand-run ``kew review`` is not the drive's reviewer to kill: it
-    # gives its reservation back itself, or the reconciler proves it dead. Its
-    # holder record commits with its reservation, so no reservation is ever
-    # read here as a drive reviewer's for want of it.
+    # gives its reservation back itself, or the reconciler proves it dead.
     live_items = {
         res.item_id
         for res in store.list_epic_reservations(REVIEW_EPIC_REF)
@@ -5002,11 +4389,7 @@ def _merge_verifier(
 ) -> MergeVerifier | None:
     """The serial merge queue's verifier, or None when the epic hasn't opted in.
 
-    ``repo_root`` must be the git toplevel for the same reason the review stage
-    passes it: the scratch clone is cut from it. *keepalive* refreshes
-    this driver's lock heartbeat while a verification blocks the tick — without it
-    a verification longer than ``HEARTBEAT_STALE_SECONDS`` marks a healthy driver
-    stale and invites a concurrent second driver of the same epic.
+    ``repo_root`` must be the git toplevel: the scratch clone is cut from it.
     """
     if not config.epic.merge_queue:
         return None
@@ -5052,15 +4435,8 @@ def _run_merge_pass(
 ) -> list[MergeVerdict]:
     """Merge-pass candidates are every node currently IN_REVIEW or HELD.
 
-    In a review-enabled BLOCKING epic (*blocking_review*), the merge pass also
-    applies the governed-review invariant (N1) to each candidate — HELD stays a
-    candidate on purpose, so an approved+green HELD node with a non-READY verdict
-    is caught by the gate rather than auto-merged.
-
     ``spent_facts`` are the nodes whose head the review stage's merge-main step
-    just moved: this tick's facts for them describe the branch BEFORE the
-    step, so the pass has nothing it can honestly classify them on and skips them
-    for this one tick. It re-reads them, fresh, on the next one.
+    just moved: the pass skips them for this one tick.
     """
     candidates = sorted(
         (
@@ -5144,11 +4520,8 @@ def _dispatch_exclusions(
     """Node ids that must never be handed to `compute_frontier`/dispatch."""
     excluded = set(in_flight)
     excluded |= {nid for nid, ds in statuses.items() if ds in _NON_FRONTIER_STATUSES}
-    # Reserved item ids ARE node ids (the graph is keyed on the item id).
     excluded |= reserved_item_ids
     excluded |= already_stuck_ids
-    # External boundary nodes (out-of-epic deps) are observed for
-    # dependency-satisfaction only — never dispatched by this epic's driver.
     excluded |= {nid for nid, n in graph.nodes.items() if n.external}
     return excluded
 
@@ -5209,34 +4582,9 @@ def _compute_dispatch_budget(
 ) -> _DispatchBudget:
     """New-dispatch budget for this tick under the fleet-wide worker cap.
 
-    ``fleet_cap`` is ``[parallel] max_workers`` shared across ALL
-    concurrently-driven epics: a node reserved by any epic consumes one slot
-    (reservations are counted fleet-wide and deduped by item id — see
-    ``RunStore.live_run_count``). ``fleet_cap <= 0`` disables the cap, leaving
-    only the per-epic budget (mirrors ``dispatch_core``'s unbounded contract).
-
-    Fairness: when more than one epic is concurrently CONTENDING, no epic may
-    grow its own footprint past its fair share ``ceil(fleet_cap /
-    active_epics)`` — so a single epic can never hold every slot while another
-    contending epic still has ready nodes; the lone contender keeps the whole
-    cap. The returned budget is the tightest of the per-epic budget, the free
-    fleet slots, and this epic's remaining fair share (floored at zero, never
-    negative).
-
-    The contender count spans every epic holding a live reservation AND every
-    registered-but-not-yet-terminal epic (``RunStore.contending_epic_refs`` —
-    seeded by ``kew epic plan``). Counting the cold-start siblings is what
-    closes a starvation gap: without them the first epic to tick
-    would see itself as the only active epic, take the whole cap, and
-    permanently starve a ready sibling that never acquires a reservation to
-    become visible. Both halves are probed with ``liveness`` so a
-    stale epic's leaked reservation cannot put it back in the denominator the
-    contention age-out just took it out of.
-
     Best-effort by design: two epics ticking concurrently could both read the
     same free-slot count here — the authoritative last-slot guard is the atomic
-    ``dispatch_core.try_admit_run`` insert. This gate just keeps an epic from
-    spawning children that would only requeue, and enforces fairness up front.
+    ``dispatch_core.try_admit_run`` insert.
     """
     if fleet_cap <= 0:
         return _DispatchBudget(
@@ -5249,12 +4597,7 @@ def _compute_dispatch_budget(
             live_runs=0,
             cap_disabled=True,
         )
-    # Owner-liveness-aware: a hard-killed run (breaker
-    # process-group kill, driver restart, crash) orphans its ``pending`` row and
-    # the reservation backing it — the tick reconciler above reaps only THIS
-    # epic's, so an epic abandoned mid-drive keeps both forever. Unprobed, that
-    # leak would steal a fleet slot AND keep its epic in the fairness
-    # denominator. Every read below takes the same probe so no one of them can
+    # Every read below takes the same probe so no one of them can
     # re-admit a contender the others just retired; a row that is not provably
     # dead still counts (prove dead, never infer).
     by_epic = store.live_reservation_counts_by_epic(liveness=liveness)
@@ -5285,8 +4628,7 @@ def _fleet_dispatch_budget(
     fleet_cap: int,
     per_epic_budget: int,
 ) -> int:
-    """New-dispatch budget as a plain int (thin wrapper over
-    :func:`_compute_dispatch_budget`; see it for the fleet-cap/fairness contract)."""
+    """New-dispatch budget as a plain int."""
     return _compute_dispatch_budget(
         store, epic_ref=epic_ref, fleet_cap=fleet_cap, per_epic_budget=per_epic_budget
     ).budget
@@ -5302,13 +4644,8 @@ def _review_concurrency(
 ) -> int:
     """How many governed reviews/remediations this tick may run at once.
 
-    ``--max-parallel`` bounds the epic and the fleet cap (with its fair share,
-    :func:`_compute_dispatch_budget`) bounds the machine, read once on the tick
-    thread before any worker starts. The floor is one: a full fleet still lets
-    the stage attempt its nodes in turn, where each reviewer's atomic
-    under-cap reservation refuses and retries next tick. A
-    ``max_parallel`` of 0 is admission closed by ``kew drive``: no
-    review or remediation starts, and the ones already running are still read.
+    A ``max_parallel`` of 0 is admission closed by ``kew drive``: no review or
+    remediation starts, and the ones already running are still read.
     """
     if max_parallel <= 0:
         return 0
@@ -5681,13 +5018,8 @@ def _checkout_preexisting_producer(
     """Return one producer and its immutable continuation checkout binding.
 
     A caller that names the producer (*required_run_id*) is answered by that
-    run alone, before anything is counted: an item retried once after a host
-    restart carries the first attempt's terminal row on the same branch, and
-    counting it too would refuse the second attempt's dirty work on every
-    pass. The named run is still held to its own recorded checkout
-    binding at *candidate* (:func:`_checkout_producer_generation`), so an
-    earlier run cannot be passed off as it. Unnamed, exactly one terminal run
-    has to stand.
+    run alone. The named run is still held to its own recorded checkout
+    binding at *candidate*, so an earlier run cannot be passed off as it.
     """
     if required_run_id is not None:
         terminal_runs = [r for r in terminal_runs if r.run_id == required_run_id]
@@ -5965,12 +5297,7 @@ def _register_preexisting_dirty_worktree(
 ) -> ContinuationRegistrationResult:
     """Register dirty retry work before the child dispatch boundary.
 
-    ``setup_worktree`` recreates an existing dispatch directory.  A retry must
-    therefore acquire the durable continuation identity before it can reach the
-    child at all.  The reservation guard calls this after its atomic node claim;
-    a losing concurrent tick never inspects or registers the other owner's
-    worktree.  The continuation registration and temporary reservation release
-    are one conditional RunStore transaction.
+    The reservation guard calls this after its atomic node claim.
     """
     item_id = validate_item_id(item_id, provider)
     slug = branch_slug(item_id)
@@ -6089,8 +5416,6 @@ def _reserve_frontier_node(
             ),
         )
     except (_PreexistingWorktreeRefusal, CheckoutAdmissionRefusal) as exc:
-        # Either way the target cannot be dispatched afresh without risking
-        # retained work; the node is reported stuck and the tick goes on.
         return (
             PREEXISTING_WORKTREE_REFUSED_HOLD_PREFIX,
             _refusal_stuck(
@@ -6098,20 +5423,12 @@ def _reserve_frontier_node(
             ),
         )
     if outcome == "dispatched":
-        # This attempt disproved any earlier refusal of the same node.
         _clear_stale_dispatch_refusal_hold(store, name, nid)
     return outcome, None
 
 
 def _refusal_stuck(nid: str, graph: Graph, category: str, detail: str) -> StuckNode:
-    """The stuck row for a frontier refusal, under its own reason prefix.
-
-    The prefix leads because every reader of a waiting/stuck reason buckets on
-    one (``attention.STALL_BUCKETS``, and `kew epic status`'s dominant-cause
-    stall line through it). A bare detail would fall through to the unbucketed
-    fallback, so the refusal the frontier just hit would arrive unlabelled
-    while the hold row written from the same refusal carries the prefix.
-    """
+    """The stuck row for a frontier refusal, under its own reason prefix."""
     return StuckNode(
         node_id=nid,
         reason=f"{category}: {detail}" if detail else category,
@@ -6124,14 +5441,8 @@ def _hold_refused_frontier_node(
 ) -> None:
     """Hold a node the parent process refused before any child started.
 
-    The refusal is a property of the node, not of this tick: the issuer route
-    is unsupported, or a dirty worktree is already on disk. Reporting it
-    without holding leaves the node READY, so every later tick repeats the
-    whole refusal and writes one more terminal row for it.
-
     ``reason`` is the refusal's own already-prefixed reason
-    (:func:`_refusal_stuck`), so the hold row and the stuck row an operator
-    reads carry the same text.
+    (:func:`_refusal_stuck`).
     """
     if provider == "github":
         store.hold_epic_node(epic_ref, item_id, reason)
@@ -6144,18 +5455,8 @@ def _clear_stale_dispatch_refusal_hold(
 ) -> None:
     """Drop the refusal hold a node that just dispatched is still carrying.
 
-    :func:`_hold_refused_frontier_node` writes a hold the overlay deliberately
-    does NOT honor, because leaving the node dispatchable is its recovery path.
-    So the very next tick can dispatch the node successfully while the refusal
-    row survives it — and that stale row is read as an operator park by every
-    pass that honors a hold, so it blocks remediation of a node whose PR is
-    open and reviewed. The dispatch that disproves the refusal is what clears
-    it.
-
     ``only_reason_prefixes`` keeps the release to the driver's own two reasons
-    AND inside the store's delete transaction: the detached dispatch child this
-    very reservation started can upsert an ``admission_refused`` hold over the
-    row, and deleting that one would un-hold a refusal nothing disproved.
+    AND inside the store's delete transaction.
     """
     released = store.remove_epic_hold(
         epic_ref, item_id, only_reason_prefixes=DISPATCH_REFUSAL_HOLD_PREFIXES
@@ -6201,7 +5502,7 @@ def _apply_frontier_outcome(
         return 0, False
     if outcome == "fleet_full":
         # The atomic reservation is the capacity authority: the fleet can
-        # fill between budget calculation and admission. Hold the node.
+        # fill between budget calculation and admission.
         admission_held.append(nid)
         return 0, True
     return 0, False
@@ -6212,9 +5513,7 @@ class _ReviewBrake:
     """This tick's human-review backpressure, resolved once per tick.
 
     ``fresh`` is the set of ready ids whose dispatch would START new
-    independent work — classified once from the run history the overlay
-    already reads, so the split that REPORTS the brake and the guard that
-    ENFORCES it at the dispatch door can never disagree with each other.
+    independent work.
     """
 
     pressure: ReviewPressure
@@ -6235,11 +5534,7 @@ class _ReviewBrake:
 def _review_brake(
     store: RunStore, frontier: list[str], pressure: ReviewPressure
 ) -> _ReviewBrake:
-    """Classify this tick's frontier against the delivery repo's review pressure.
-
-    Below capacity nothing is classified and nothing is read: the brake is off
-    and the ordinary frontier passes through untouched.
-    """
+    """Classify this tick's frontier against the delivery repo's review pressure."""
     if not pressure.saturated:
         return _ReviewBrake(pressure, frozenset())
     return _ReviewBrake(
@@ -6253,13 +5548,7 @@ def _review_brake(
 def _review_pressure(
     store: RunStore, *, config: DispatchConfig, repo: str, now: datetime
 ) -> ReviewPressure:
-    """Read the delivery repository's authoritative human-review pressure.
-
-    The system policy is the one `[human_review]` states, bound to the epic's
-    own canonical GitHub delivery repository — capacity belongs to a
-    repository, never to a driver, so a busy repo cannot brake a quiet one.
-    The store resolves any durable override (and its expiry) on top.
-    """
+    """Read the delivery repository's authoritative human-review pressure."""
     section = config.human_review
     system = ReviewPolicy(
         delivery_repo=repo,
@@ -6282,9 +5571,7 @@ class _FrontierOutcome:
     stuck: list[StuckNode]
     admission_held: list[str]
     hold_reason: str | None
-    # Ready nodes human-review backpressure withheld this tick. Reported
-    # separately from `admission_held` because the constraint is a different
-    # one: people, not workers — and it names its own reason.
+    # Ready nodes human-review backpressure withheld this tick.
     review_withheld: list[str]
     # Why each dispatched node went when it did, in dispatch order.
     dispatch_ranks: tuple[FrontierRank, ...] = ()
@@ -6373,10 +5660,6 @@ def _dispatch_frontier(
         dependency_effects=dependency_effects,
         priorities=priorities,
     )
-    # Human-review backpressure: while the delivery repository is at (or
-    # past) its effective cap, or its remote truth may not be counted from,
-    # fresh independent work waits. Everything else in the frontier — nodes
-    # this host has already started — passes through untouched.
     brake = _review_brake(store, frontier, pressure)
     frontier, review_withheld = brake.split(frontier)
 
@@ -6392,12 +5675,8 @@ def _dispatch_frontier(
         per_epic_budget=max_parallel - len(in_flight),
         liveness=liveness,
     )
-    # A runner lane the provider refused for quota: nothing dispatches
-    # into it until the reset, and the ready nodes say why they wait.
     quota_hold = _runner_quota_hold(store, config)
     budget = dispatch_budget.budget if quota_hold is None else 0
-    # A continuation is a dispatch launch too: it yields to a running local
-    # merge verify exactly as a fresh frontier node does.
     withhold = _FrontierWithhold(store, config)
     budget, continuations_deferred, retrying, fleet_full_at_admission = (
         _auto_continue_host_restarts(
@@ -6412,10 +5691,6 @@ def _dispatch_frontier(
             withhold=withhold,
         )
     )
-    # Ready frontier nodes we run out of admission budget for: a node
-    # that IS dispatchable but is skipped because the worker cap is consumed.
-    # Surfaced as a "waiting" reason so a tick that dispatches nothing under a
-    # full cap SAYS WHY, instead of silently skipping ready work.
     admission_held: list[str] = list(continuations_deferred)
     for nid in frontier:
         if withhold.withholds(nid, budget):
@@ -6443,9 +5718,7 @@ def _dispatch_frontier(
             stuck.append(refusal)
             continue
         if outcome == REVIEW_SATURATED:
-            # The door refused what the split already withheld. Report it
-            # rather than skipping it silently: a ready node that does
-            # not dispatch has to say which limiter stopped it.
+            # The door refused what the split already withheld.
             review_withheld.append(nid)
             continue
         if outcome == "branch_exists":
@@ -6465,8 +5738,6 @@ def _dispatch_frontier(
         if fleet_full:
             fleet_full_at_admission = True
             budget = 0
-        # "reserved_conflict": another process beat us to it — skip quietly,
-        # it is not this tick's problem to report.
     hold_reason = _frontier_hold_reason(
         quota_hold,
         dispatch_budget,
@@ -6507,14 +5778,9 @@ def _auto_continue_host_restarts(
 ) -> tuple[int, list[str], list[str], bool]:
     """Continue preserved work the host restarted under, once.
 
-    Each continuation is admitted like fresh work: it spends one unit of this
-    tick's budget (per-epic, worker cap and fair share), and the claim takes
-    its worker slot under the fleet cap; *withhold* defers it, like a fresh
-    node, while a local merge verify runs. Return the budget left over, the
-    armed continuations admission deferred to a later tick — held like a
-    ready node the budget ran out for, never dropped — the continuations whose
-    spawn failed and that a later tick retries, and whether the fleet cap
-    refused a claim.
+    Return the budget left over, the armed continuations admission deferred to
+    a later tick, the continuations whose spawn failed and that a later tick
+    retries, and whether the fleet cap refused a claim.
     """
     if not can_continue_claimed(sink):
         return budget, [], [], False
@@ -6534,8 +5800,6 @@ def _auto_continue_host_restarts(
             statuses[record.item_id] = DriverStatus.IN_PROGRESS
             in_flight.append(record.item_id)
         elif outcome == "spawn_failed" and _auto_continuation_due(store, record):
-            # The retry the cancelled claim left is a later tick's to make; a
-            # tick that reported STALLED here would end `kew epic run` first.
             retrying.append(record.item_id)
     return budget, deferred, retrying, fleet_full
 
@@ -6598,10 +5862,7 @@ def _auto_continuation_due(store: RunStore, record: Any) -> bool:
     """Is *record* preserved work the driver still continues on its own?
 
     Only work a FIRST host death preserved is armed, and only once: a second
-    host death leaves it for a person. One claim the driver cancelled before
-    its agent launched (a transient spawn failure, say) is retried once; a
-    refusal that repeats, such as a deleted checkout, stops after the second
-    cancellation and leaves the continuation waiting.
+    host death leaves it for a person.
     """
     if record.state != "awaiting_continuation":
         return False
@@ -6658,9 +5919,7 @@ def _auto_continue(
 
     ``"launched"``, ``"fleet_full"`` when the worker cap refused the claim,
     ``"already_claimed"`` when a concurrent caller's claim won and still holds
-    it, ``"spawn_failed"`` when the child did not launch, else ``"refused"``. A
-    spawn that fails cancels the unlaunched claim, which spends one of the two
-    attempts :func:`_auto_continuation_due` allows.
+    it, ``"spawn_failed"`` when the child did not launch, else ``"refused"``.
     """
     try:
         claimed = claim_continuation(
@@ -6689,7 +5948,7 @@ def _auto_continue(
         )
         return "refused"
     run_id = claimed.continuation_run_id
-    assert run_id is not None  # a claim always names its owner run
+    assert run_id is not None
     try:
         launched = continue_claimed_child(sink, claimed.item_id, run_id)
     except ChildSpawnedError as exc:
@@ -6733,13 +5992,7 @@ def _auto_continue(
 
 
 def _branch_exists_stuck(nid: str, graph: Graph, branch_prefix: str) -> StuckNode:
-    """The stuck row for a ready node whose remote branch already exists.
-
-    This node holds no reservation, so no driver dispatch owns that branch: it
-    is left over, most often by a PR that closed unmerged. Skipping it
-    quietly would leave the node READY in `kew epic status` and absent from
-    every tick.
-    """
+    """The stuck row for a ready node whose remote branch already exists."""
     branch = f"{branch_prefix}{branch_slug(nid)}"
     return StuckNode(
         node_id=nid,
@@ -6764,11 +6017,7 @@ def _frontier_hold_reason(
     """Why ready frontier nodes were withheld this tick, binding limiter first.
 
     ``closed`` is why ``kew drive`` closed admission — a per-epic
-    budget of 0 — named as such rather than as an exhausted budget. It comes
-    before a runner quota hold: the drive's hold or the host load it
-    recorded keeps the node waiting whatever the quota does, so naming only the
-    quota would hide an overloaded host. ``verify`` is a running local merge
-    verify's deferral, named next for the same reason.
+    budget of 0 — named as such rather than as an exhausted budget.
     """
     if admission_held and (closed or verify):
         return closed or verify
@@ -6867,11 +6116,7 @@ def _verify_deferred_reasons(
 ) -> dict[str, str]:
     """Node -> why it waits on the local merge verify running now, for
     ``kew epic status``: no live tick to say so, this verify's
-    ``launch_deferred`` events do. A ready node reads as admission-held, as
-    the tick reports it; a review-stage node shows the deferral itself; a node
-    held on ``ci_pending`` keeps its hold line, with its deferred ci-fix
-    named after it. A node in any other state is not waiting on a launch,
-    whatever was deferred."""
+    ``launch_deferred`` events do."""
     deferred = standing_deferrals(store)
     if not deferred:
         return {}
@@ -6917,12 +6162,8 @@ def _runner_quota_hold(
 ) -> RunnerQuotaHold | None:
     """The live quota hold on a runner lane this config dispatches to, or None.
 
-    Every lane the config can route a node to is checked — the default and
-    each complexity route — because the tick does not know a node's route
-    until the child resolves it. A route that names no valid runner is left to
-    the child to refuse. A hold recorded under another credential
-    than the one now in the environment does not apply: the next dispatch
-    re-probes the provider with the new one.
+    A hold recorded under another credential than the one now in the
+    environment does not apply.
     """
     lanes: set[str] = set()
     for complexity in (None, *_ROUTED_COMPLEXITIES):
@@ -6947,13 +6188,8 @@ def _admission_held_waiting(
 ) -> tuple[StuckNode, ...]:
     """Turn ready-but-admission-held frontier nodes into "waiting" entries.
 
-    A ready node an admission limiter kept from dispatching this tick would
-    otherwise vanish from the report entirely (its deps ARE met, so
-    `_waiting_nodes` never prints it).
     ``reason`` (from :meth:`_DispatchBudget.admission_hold_reason`) names the
-    BINDING limiter — per-epic budget, fleet worker cap, or fair share — so the
-    line reaches stdout and the journal pointing at the real constraint, not
-    always the worker cap."""
+    BINDING limiter."""
     if not admission_held:
         return ()
     return tuple(
@@ -6975,8 +6211,7 @@ class _MergeOutcome:
     deferred_closed: list[str] = field(default_factory=list)
     # The subset of `held` this tick holds only until GitHub answers: they carry
     # no hold row and no stall clock, and their PRs are still open awaiting a
-    # human's merge. See `is_self_healing_hold` and
-    # `_awaiting_merge_only`.
+    # human's merge.
     held_transient: list[str] = field(default_factory=list)
 
 
@@ -6990,39 +6225,18 @@ def _classify_held_verdict(
 ) -> tuple[str | None, StuckNode | None, bool, bool]:
     """Return (held_id, stuck_node, held_live, self_healing) for a "held" verdict.
 
-    ``self_healing`` marks a hold GitHub clears by itself (see
-    `is_self_healing_hold`): no hold row, no stall clock, and the PR under it
-    is still open awaiting a merge, so the signal must keep reading it that way.
-
-    The row — `holds_after`, read back AFTER the pass — is what decides which
-    of the two shapes this node is in, never the verdict word alone. A verdict
-    `is_self_healing_hold` accepts describes only what the pass just observed;
-    a node already held on ANY honored reason (a refused containment posture, a
-    rounds-exhausted review, a base-integration conflict, a budget preflight)
-    has the row and the running stall clock regardless, and folding it into the
-    merge wait because GitHub happened not to have computed its mergeability
-    this tick is the `ci_pending` divergence generalized to every hold: nothing
-    is awaiting a human's merge, and `status` reads STALLED off the same row.
+    ``self_healing`` marks a hold GitHub clears by itself: no hold row, no
+    stall clock, and the PR under it is still open awaiting a merge.
     """
     if is_queue_contention(verdict.reason):
         # The merge queue's repo-wide lock, or this PR's review checkout, is held
-        # by another live process: real work in flight elsewhere, which
-        # is the same reading `locked_out` gets for a contended epic-driver lock
-        # — PROGRESSING, so `kew epic run` sleeps and re-ticks. Read as a stall,
-        # the by-design serialization outcome would end the run with a repair
-        # exit code. No hold row, so no stall clock either: the
-        # holder releases the flock (or dies) and the next tick wins it.
+        # by another live process: real work in flight elsewhere — PROGRESSING.
+        # No hold row, so no stall clock either.
         return verdict.node_id, None, True, False
     hold = holds_after.get(verdict.node_id)
     if hold is None and not is_ci_pending_hold(verdict.held_reason):
         # Transient: no persisted hold row, so no stall clock — it simply
-        # re-polls fresh next tick. Only the holds GitHub itself clears
-        # (`is_self_healing_hold`: mergeability still being computed, head
-        # checks still running) re-poll into a merge, though; the merge queue's
-        # own held reasons (an unverifiable head, a refused containment posture,
-        # a gate that could not run) name a broken pipeline an operator must
-        # fix, and STALLED is the signal that says so — so they are NOT
-        # self-healing.
+        # re-polls fresh next tick.
         return (
             verdict.node_id,
             None,
@@ -7034,9 +6248,7 @@ def _classify_held_verdict(
     ):
         blast = tuple(sorted(graph.transitive_dependents(verdict.node_id)))
         # The SAME word `_held_signal` gives `kew epic status` for this row
-        # (`_aged_hold_reason`): `ci-stalled` for the CI gate, its own
-        # reason for every other honored hold, so the two paths name one state
-        # one way.
+        # (`_aged_hold_reason`).
         return (
             None,
             StuckNode(verdict.node_id, _aged_hold_reason(hold.reason), blast),
@@ -7050,27 +6262,7 @@ def _is_awaiting_merge(verdict: MergeVerdict) -> bool:
     """A merge candidate that is waiting on a human gate, not a broken pipeline —
     the AWAITING_MERGES signal, distinct from a genuine stall.
 
-    Covers a PR with no verified approval yet (``awaiting-approval``) and a
-    candidate the governed-review invariant skipped: a non-READY verdict,
-    a post-verdict force-push, or a stale approval all mean the node is awaiting
-    re-review or re-approval — an operator-visible waiting state, NOT a stall
-    (`REVIEW_BLOCK_REASONS`). Without this, an invariant-skipped candidate
-    would read STALLED and misfire the blast-radius alarm.
-
-    A merge-queue refusal is the same kind of state: a red combined tree
-    is now a recorded NEEDS_CHANGES round the review stage remediates next tick
-    (which `[epic] merge_queue` requires to exist — see the config validator), and
-    a head that moved during verification gets a fresh round on the new head —
-    both are awaiting re-review, exactly like `REVIEW_SKIP_NOT_READY`, which is
-    the reason the very next tick reports for the same node. A BASE that moved
-    under the verification is the same shape: nothing is broken, the
-    combined tree the next tick builds is simply a different one. The queue's *held*
-    outcomes are deliberately NOT here: an unconfigured verify command, a refused
-    containment posture, an unreadable head, or a gate that could not run is a
-    broken pipeline an operator must fix, and STALLED is the signal that says so.
-    The one exception is live contention, which `_classify_held_verdict` reads as
-    PROGRESSING rather than routing here — nothing is awaiting a merge, another
-    driver is mid-verification."""
+    The queue's *held* outcomes are deliberately NOT here."""
     if verdict.action != "skip":
         return False
     return (
@@ -7093,12 +6285,7 @@ def _classify_held_verdicts(
     now: datetime,
     stall_days: int,
 ) -> tuple[list[str], list[str], dict[str, StuckNode], bool]:
-    """Fold the "held" verdicts into (held, self-healing held, stuck, held_live).
-
-    Split out of `_classify_verdicts` so each stays readable: the held branch is
-    the only one of the four with its own sub-classification (see
-    `_classify_held_verdict`).
-    """
+    """Fold the "held" verdicts into (held, self-healing held, stuck, held_live)."""
     held: list[str] = []
     transient: list[str] = []
     stuck_by_id: dict[str, StuckNode] = {}
@@ -7141,7 +6328,6 @@ def _classify_verdicts(
         elif verdict.reason == MERGED_OUT_OF_BAND_REASON:
             closed.append(verdict.node_id)
             if not report_merged_closed:
-                # GitHub waits for the next provider read before DONE.
                 deferred_closed.append(verdict.node_id)
         elif verdict.action == "stuck":
             blast = tuple(sorted(graph.transitive_dependents(verdict.node_id)))
@@ -7150,9 +6336,6 @@ def _classify_verdicts(
             )
         elif verdict.action == "held":
             held_verdicts.append(verdict)
-        # "skip": awaiting approval (an AWAITING_MERGES signal, folded in
-        # `_run_tick` via `_is_awaiting_merge`), already merged out-of-band
-        # (handled above), or no PR yet — nothing else to report here.
     held, held_transient, held_stuck, held_live = _classify_held_verdicts(
         held_verdicts,
         graph=graph,
@@ -7185,13 +6368,7 @@ def _stale_review_stuck(
 
     ``self_healing_holds`` carries the nodes THIS tick's merge pass rewrote
     IN_REVIEW -> HELD while GitHub finishes computing mergeability, or while
-    the head's own checks finish. That rewrite is the tick's own
-    bookkeeping, not a change of state: the PR under it is the same open PR,
-    and its last push is the same last push, so the review stall clock keeps
-    running. Skipping them would let a transient hold hide a review already
-    past `stall_days`: `advance` would report AWAITING_MERGES where
-    `summarize` reports `review-stalled`, and `kew epic run` would poll forever
-    instead of exiting with the repair code.
+    the head's own checks finish.
     """
     out: list[StuckNode] = []
     for nid, ds in statuses.items():
@@ -7210,12 +6387,8 @@ def _stale_review_stuck(
 def _failed_terminal_reason(
     nid: str, store: RunStore, superseded_run_ids: frozenset[str] = frozenset()
 ) -> str:
-    """`failed-terminal (exit N, category)` from the node's newest terminal run:
-    the exit code + error_category name WHY the node died so the
-    operator can act without opening the log. Degrades to plain
-    `failed-terminal` when the node has no terminal run row. Keyed on the
-    durable item id (``nid``), so a non-numeric tracker never crashes here.
-    A run a host-restart marker supersedes is not the reason."""
+    """`failed-terminal (exit N, category)` from the node's newest terminal run.
+    Degrades to plain `failed-terminal` when the node has no terminal run row."""
     runs = store.list_by_item(nid)
     newest = _newest_run(
         [
@@ -7283,17 +6456,12 @@ def _terminal_ds_stuck(
     histories: Mapping[str, ContinuationHistory] | None = None,
 ) -> list[StuckNode]:
     """FAILED/CANCELLED are terminal-but-blocking: surface their blast radius
-    (via `stuck`) alongside listing them in `failed`/`cancelled` — an
-    operator needs to see exactly what a dead node holds up (spec
-    "Failure & surfacing").
+    (via `stuck`) alongside listing them in `failed`/`cancelled`.
 
-    A node failed with its work still preserved after a second dirty host
-    death names the continuation that recovers it, not a fresh retry.
     A node the host died under twice while it kept resumable preserved work
-    reads :data:`HOST_RESTART_REPEATED_PRESERVED_REASON`, whose command is
-    continue, not retry — or :data:`HOST_RESTART_REPEATED_AMBIGUOUS_REASON`,
-    with no command, when the continue selector would refuse it
-    (:func:`kew.continuation_recovery.preserved_host_death_reason`)."""
+    reads :data:`HOST_RESTART_REPEATED_PRESERVED_REASON` — or
+    :data:`HOST_RESTART_REPEATED_AMBIGUOUS_REASON` when the continue selector
+    would refuse it."""
     by_item = histories or {}
     out: list[StuckNode] = []
     for nid, ds in statuses.items():
@@ -7324,12 +6492,7 @@ def _review_heads(
 
 
 def _unreviewed_head(pr_head: str | None, latest: ReviewRound | None) -> str | None:
-    """The PR head when the newest round reviewed a different one, else None.
-
-    Either head can be the newer: a push after a verdict moves the PR head, and
-    a round recorded after the facts were read moves the reviewed one.
-    Both are a pairing no verdict covers, so neither may read as merge-ready.
-    """
+    """The PR head when the newest round reviewed a different one, else None."""
     if not pr_head or latest is None or not latest.head_sha:
         return None
     return pr_head if latest.head_sha != pr_head else None
@@ -7389,8 +6552,6 @@ def _with_ci_gate_reasons(
     ]
 
 
-#: The empty review-stage reason map (see `_with_review_stage_reasons`), as an
-#: immutable module-level default — the report takes two of these.
 _NO_REVIEW_REASONS: Mapping[str, str] = MappingProxyType({})
 
 
@@ -7402,17 +6563,6 @@ def _with_review_stage_reasons(
     stuck_ids: set[str],
 ) -> list[StuckNode]:
     """Name what the review stage actually did on the node's waiting line.
-
-    Two reasons land here, and they share one shape: the stage acted, held
-    nothing, and left the node's status unchanged — so the status-derived line
-    would report the node as quietly in-review and hide the action.
-
-    * a pre-launch sandbox refusal: the node still reads
-      ADVERSARIAL_REVIEW and the next tick re-reviews it, but no reviewer is in
-      flight, and reporting one hides an infrastructure failure behind a
-      healthy-looking line;
-    * a merge-main step: the node keeps its review status while the
-      driver integrates the base, and the next tick reviews the moved head.
 
     The stage's reason replaces the status-derived one.
     """
@@ -7459,9 +6609,7 @@ def _status_ci_gate_reasons(
 
 
 #: What a node whose PR merged while its issue stayed open is waiting on:
-#: nobody. The next tick's merge pass closes the issue. Named here because the
-#: journal-backed watch reaches the same state by elimination — a ``held`` node
-#: with no ``epic_holds`` row — and must say it in the same words.
+#: nobody.
 MERGED_UNCLOSED_WAIT_REASON = (
     "merged_unclosed — the merge pass closes the issue on this tick"
 )
@@ -7535,9 +6683,7 @@ def _first_held_path(store: RunStore, run_id: str) -> str:
     """The first path the publication filter held this run's diff on, or "".
 
     Read off the newest ``publication_deferred`` event, whose ``error`` is the
-    hold's own ``publication needs human review — <path>: <why>; ...`` text:
-    the run row keeps only the category, and a hint naming no path sends the
-    operator looking for one.
+    hold's own ``publication needs human review — <path>: <why>; ...`` text.
     """
     try:
         events = store.list_audit_events(1, event="publication_deferred", run_id=run_id)
@@ -7574,9 +6720,7 @@ def _awaiting_publication_reason(
 ) -> str:
     """Name publication recovery from the authoritative implementation run.
 
-    A preserved-work continuation is deliberately retained after a host
-    publication failure, but it is a last-resort recovery handle.  The newest
-    implementation run determines the primary operator action and category.
+    The newest implementation run determines the primary operator action and category.
     """
     implementation_runs = [
         run
@@ -7602,11 +6746,7 @@ def _review_identity(
 ) -> str:
     """The head and review round that make this node's review state what it is.
 
-    The PR head leads: a force-push after a READY verdict IS a new state, and
-    the round number separates two verdicts on one head. When the newest round
-    reviewed a different head than the PR's, both are named — a bare
-    ``head:`` there paired one round's number with another commit. A node with
-    neither reads as no identity rather than a fake one.
+    A node with neither reads as no identity rather than a fake one.
     """
     pr_head, latest = _review_heads(nid, node_facts, store)
     head = pr_head or (latest.head_sha if latest is not None else None)
@@ -7619,11 +6759,7 @@ def _review_identity(
 
 
 def _publication_identity(nid: str, store: RunStore) -> str:
-    """The run kew could not publish — the identity of a publication hold.
-
-    Same authoritative run `_awaiting_publication_reason` names, so the event's
-    identity and its reason can never be about two different runs.
-    """
+    """The run kew could not publish — the identity of a publication hold."""
     latest = _newest_run(
         [
             run
@@ -7642,9 +6778,7 @@ def _node_identities(
 ) -> dict[str, str]:
     """Per-node state identity for the attention stream.
 
-    Only the nodes an event can be about (the waiting and stuck rows) are keyed
-    — a read that walked every node would pay a per-node store query for rows
-    nobody reports on.
+    Only the nodes an event can be about (the waiting and stuck rows) are keyed.
     """
     identities: dict[str, str] = {}
     for nid in sorted({node.node_id for node in reported}):
@@ -7704,8 +6838,7 @@ def _waiting_nodes(
     """Non-terminal, non-progressing nodes (IN_REVIEW / HELD / BLOCKED /
     queued/admission-held/blocked/dependency-blocked TODO) with a reason line —
     the "waiting" half of a STALLED explanation. Nodes already surfaced
-    as stuck are skipped so
-    each node appears once."""
+    as stuck are skipped."""
     out: list[StuckNode] = []
     for nid, ds in statuses.items():
         if nid in stuck_ids:
@@ -7734,8 +6867,7 @@ def _reconcile_budget_holds(
     """Clear ``budget_preflight`` holds whose cap now admits the node.
 
     Runs before overlays so raising ``budget.per_issue_usd`` un-holds the node
-    on the very next tick: a hold that still exceeds is left in place; one that
-    now passes ``check_budget`` is cleared and the node returns to the frontier.
+    on the very next tick.
     """
     from kew.budget import BudgetExceeded, check_budget
 
@@ -7743,9 +6875,6 @@ def _reconcile_budget_holds(
         if not hold.reason.startswith("budget_preflight"):
             continue
         try:
-            # Per-item keyed: the budget check reads the node's own spend
-            # via ``item_id`` so a non-numeric node isn't gated on the shared
-            # ``0`` sentinel bucket — the same currency the clear below uses.
             check_budget(
                 store, config.budget, hold.issue_num, item_id=hold.item_id, now=now
             )
@@ -7759,11 +6888,7 @@ def _reconcile_review_budget_holds(
 ) -> None:
     """Clear ``review_budget`` holds whose pool now admits the node.
 
-    The review mirror of :func:`_reconcile_budget_holds`: an exhausted review or
-    remediation pool HOLDs the node rather than dropping it, and raising the
-    named cap resumes it on the very next tick — no ``kew epic unhold`` needed.
-    Each hold is re-checked against the cap ITS reason names, because both pools
-    sum the same review rows and differ only in their limit.
+    Each hold is re-checked against the cap ITS reason names.
     """
     from kew.budget import BudgetExceeded, check_review_budget, review_budget_hold_cap
 
@@ -7791,17 +6916,8 @@ def _reconcile_window_budget_holds(
 ) -> None:
     """Clear daily and weekly cap holds once the window admits a launch.
 
-    A governed review or remediation the caps refused holds its node under
-    ``budget: <daily|weekly> cap ...``. The hold names no launch, so it is
-    re-checked as the dearer of the two (the larger review ceiling counted as
-    one more run): the UTC day rolling over, the week's oldest spend ageing
-    out, or a raised cap clears it, and the next tick launches once.
-
-    A hold whose window no longer binds while the other still does (held on
-    ``daily``, still past the weekly cap after UTC midnight) is rewritten to
-    name the window that binds now. Only a change of window rewrites it, so a
-    standing hold is not rewritten each tick as spend moves, and the operator
-    gets one attention event for the change.
+    A hold whose window no longer binds while the other still does is
+    rewritten to name the window that binds now.
     """
     from kew.budget import (
         BudgetExceeded,
@@ -7865,16 +6981,7 @@ def _rewrite_window_budget_hold(
 
 
 def _log_admission_refusals(store: RunStore, name: str) -> None:
-    """Say out loud, every tick, which nodes a dispatch child refused.
-
-    The child runs detached with all three streams on ``DEVNULL``, so the hold
-    it wrote is the ONLY surviving trace of why admission refused the node —
-    and a hold nobody reads says no more than the exit status, which is
-    logged only at debug. Read
-    them back here, before the overlays, so the reason reaches the driver log
-    within one tick of the refusal. Logged every tick on purpose: the node is
-    stuck until an operator acts, and the driver log is where they look.
-    """
+    """Say out loud, every tick, which nodes a dispatch child refused."""
     for hold in store.list_epic_holds(name):
         if hold.reason.startswith(ADMISSION_REFUSED_HOLD_PREFIX):
             _logger.warning(
@@ -7895,11 +7002,6 @@ def _review_live(
     REMEDIATING) or when this tick just took a review-stage action on one —
     ``launched`` carries the remediations it dispatched and the merge-main
     steps it ran, neither of which is visible in the node's status.
-    Both `advance()` and `summarize()` read it, so `epic status` and `epic run`
-    can never disagree about whether a remediating epic is progressing. A
-    snapshot that missed it would print `Signal: stalled` for an epic whose
-    every non-done node is remediating or blocked behind one, and `epic run`
-    exits non-zero on STALLED.
     """
     return bool(launched) or any(
         ds in (DriverStatus.ADVERSARIAL_REVIEW, DriverStatus.REMEDIATING)
@@ -7919,15 +7021,7 @@ def _terminal_signal(
     if remaining == 0:
         return TerminalSignal.COMPLETE
     if dispatched or in_flight or held_live or review_live:
-        # A live reviewer/remediator (ADVERSARIAL_REVIEW / REMEDIATING) is real
-        # compute in flight — the governed-review stage is progressing, not a
-        # stalled pipeline.
         return TerminalSignal.PROGRESSING
-    # Frontier empty, nothing in-flight, no live hold: normally STALLED. But if
-    # the only thing keeping the epic from done is PRs awaiting a human merge
-    # (and nothing is stuck), that's the benign human-gate state, not a broken
-    # pipeline. Both callers decide that with `_awaiting_merge_only`,
-    # so a tick and a read-only snapshot of one epic state agree.
     if awaiting_merges:
         return TerminalSignal.AWAITING_MERGES
     return TerminalSignal.STALLED
@@ -8075,21 +7169,14 @@ def _write_journal(
     frontier: list[str],
 ) -> tuple[int, bool]:
     """Shared journal-append glue: stamp, build, record. Runs inside the
-    single-driver lock; append failure propagates (fails the tick loudly).
-    Returns the journal row's id and whether this tick inserted it."""
+    single-driver lock; append failure propagates (fails the tick loudly)."""
     tick_ts = datetime.now(UTC).isoformat()
-    # The snapshot alone, read tolerantly: a latest row that is not JSON is
-    # no predecessor, not a failed tick on every later tick.
     prev_snapshot = store.latest_epic_tick_snapshot(name)
     snapshot = journal.build_snapshot(
         epic_ref=name,
         graph=graph,
         statuses=statuses,
         node_facts=node_facts,
-        # Both terminal-stuck and non-progressing "waiting" reasons flow into
-        # the snapshot's per-node stuck map, so the epics API DTO's `stuck` field
-        # carries the reason for held/in_review/blocked nodes too.
-        # stuck/waiting are disjoint.
         stuck={s.node_id: s.reason for s in (*result.waiting, *result.stuck)},
         frontier=frontier,
         signal=result.signal.value,
@@ -8141,9 +7228,7 @@ def _yielding_to_verify(
 ) -> DispatchFixFn:
     """*dispatcher*, deferring each ci-fix launch while a local merge verify
     runs: the node stays held on ``ci_pending``, unchanged, and the
-    first tick after the verify dispatches its fix. The deferral names the
-    node by its id, as every other launch's does — the pass hands over the
-    very facts object it read for that node. A closed admission already
+    first tick after the verify dispatches its fix. A closed admission already
     dispatches nothing, and records no deferral."""
     if dispatcher is _admission_closed:
         return dispatcher
@@ -8176,14 +7261,7 @@ def _run_ci_recovery(
 ) -> CiRecoveryOutcome:
     """Auto-ci-fix / infra-park pass, gated on ``[epic] auto_ci_fix``.
 
-    With admission closed by ``kew drive`` the fix dispatcher is
-    :func:`_admission_closed`: classification and parking still run, and a
-    code-failure node stays held until admission reopens.
-
-    Runs only when the operator has opted in AND this tick actually held nodes
-    on ``ci_pending``. Infra-dead nodes are pulled out of ``merge_outcome.held``
-    (they become stuck); code-failure nodes get a bounded ci-fix run dispatched
-    and stay held while it runs. Returns an empty outcome (no-op) otherwise.
+    Infra-dead nodes are pulled out of ``merge_outcome.held`` (they become stuck).
     """
     if not config.epic.auto_ci_fix:
         return CiRecoveryOutcome()
@@ -8236,14 +7314,9 @@ def _post_action_report(
 ) -> tuple[TickResult, dict[str, DriverStatus], list[str]]:
     """Fold THIS tick's own actions (dispatch + merge/close outcomes) back onto
     the pre-action overlay, then derive every reported field from that POST-action
-    view — so stdout and the journal agree on what the tick just did (SFD-139).
+    view — so stdout and the journal agree on what the tick just did.
 
-    The merge pass runs on the tick-start snapshot, so a node it merges or
-    closes still reads IN_REVIEW in `overlays.statuses`; reporting straight off
-    that snapshot printed `in_review — awaiting merge` (and STALLED) for a node
-    the tick had just closed. Patching first fixes both the summary and the
-    frontier/signal: a merge that unblocks a dependent reads PROGRESSING, not
-    STALLED. Returns `(result, patched_statuses, post_tick_frontier)`; the
+    Returns `(result, patched_statuses, post_tick_frontier)`; the
     latter two feed the journal so it records the same patched view.
     """
     deferred_closed = set(merge_outcome.deferred_closed)
@@ -8272,8 +7345,6 @@ def _post_action_report(
             overlays.node_facts,
             now=now,
             stall_days=stall_days,
-            # `patched` carries this tick's own IN_REVIEW -> HELD rewrites; the
-            # self-healing ones keep the stall clock they had before it.
             self_healing_holds=frozenset(merge_outcome.held_transient),
         ),
         _terminal_ds_stuck(
@@ -8300,8 +7371,6 @@ def _post_action_report(
     waiting = _with_deferred_continuation_reasons(
         waiting, admission_held, continuations_deferred
     )
-    # Fold in ready-but-cap-held nodes so a full-cap tick reports WHY it
-    # skipped ready work. Skip any already surfaced as stuck/waiting (no dup).
     waiting_ids = {w.node_id for w in waiting}
     waiting = sorted(
         [
@@ -8327,16 +7396,6 @@ def _post_action_report(
         priorities=_frontier_priorities(overlays.node_facts),
     )
     done, remaining = _done_and_remaining(graph, frontier_status)
-    # AWAITING_MERGES only when PRs awaiting a human merge are the sole reason
-    # the epic isn't done: a stuck node (failed/cancelled/ci-stalled) still
-    # needs an operator, so it stays STALLED, and so does any other
-    # waiting row the merge would not clear. `_awaiting_merge_only` is the same
-    # reading `summarize` gives this epic — a tick that answered it from the
-    # verdicts alone would report AWAITING_MERGES where `status` reports stalled.
-    # A self-healing HOLD counts as an awaiting-merge candidate too — GitHub
-    # still computing mergeability, or the head's own checks still running: its
-    # PR is open and approved, and it is the same node `summarize` sees as
-    # plain IN_REVIEW.
     awaiting_merges = bool(awaiting_merge or merge_outcome.held_transient) and (
         _awaiting_merge_only(
             waiting,
@@ -8345,23 +7404,12 @@ def _post_action_report(
             graph=graph,
             frontier_status=frontier_status,
             dependency_effects=overlays.dependency_effects,
-            # `patched` carries this tick's own IN_REVIEW -> HELD rewrites; hand
-            # the self-healing ones back so the closure still sees the open PR
-            # under them.
             self_healing_holds=frozenset(merge_outcome.held_transient),
         )
     )
-    # A merge-main step is review-stage work in progress just as a launched
-    # remediation is: the node it ran for reads IN_REVIEW, so without
-    # this a tick whose only action was integrating a base reports STALLED and
-    # `kew epic run` exits non-zero on an epic that just made progress.
     review_live = _review_live(patched, [*remediating, *integrated])
     signal = _terminal_signal(
         remaining=remaining,
-        # A non-empty post-action frontier means the tick's own merges unblocked
-        # work the next tick will dispatch — progress, not a stall (matches
-        # `summarize`'s frontier-as-progress reading). An armed continuation
-        # admission deferred is the same: a later tick claims it.
         dispatched=[*dispatched, *post_frontier, *continuations_deferred],
         in_flight=in_flight,
         held_live=merge_outcome.held_live,
@@ -8392,8 +7440,8 @@ def _with_deferred_continuation_reasons(
 ) -> list[StuckNode]:
     """Name the limiter an armed continuation waits on this tick.
 
-    Its continuation wait stays first — it is the same row ``summarize``
-    reports — and the admission reason that deferred the claim follows it.
+    Its continuation wait stays first, and the admission reason that deferred
+    the claim follows it.
     """
     limiters = {s.node_id: s.reason for s in admission_held if s.node_id in deferred}
     return [
@@ -8408,7 +7456,7 @@ def _journal_invalid(
     name: str, graph: Graph, result: TickResult, *, store: RunStore
 ) -> tuple[int, bool]:
     """Invalid graph mid-drain still journals: the page must show WHY the
-    drain froze, not silently freeze (control-flow table row 3)."""
+    drain froze, not silently freeze."""
     return _write_journal(
         name, graph, result, store=store, statuses={}, node_facts={}, frontier=[]
     )
@@ -8492,18 +7540,11 @@ def _run_tick(
     lock_keepalive: Callable[[], None] | None = None,
     operator_stop: bool = False,
 ) -> tuple[TickResult, tuple[int, bool]]:
-    """The lock-held, graph-validated body of one tick. See `advance`.
+    """The lock-held, graph-validated body of one tick.
 
     Returns the result and :func:`_write_journal`'s (journal id, inserted).
-
-    *lock_keepalive* refreshes the driver lock's heartbeat mid-tick. `advance`
-    supplies it; only the merge queue — the one step that can block the tick for
-    longer than the lock's staleness window — uses it.
     """
     provider = provider_from_config(config)
-    # One liveness probe for every reservation sweep this tick: reaps a
-    # pending run whose owning process/container is provably dead across the
-    # driven epic AND the delegation/review pseudo-epics.
     liveness = (
         run_liveness if run_liveness is not None else default_run_liveness(config)
     )
@@ -8512,30 +7553,21 @@ def _run_tick(
     reserved_item_ids = _reconcile_reservations(
         name, store, config, now=now, liveness=liveness
     )
-    # Also sweep the delegation pseudo-epic. A watcher that crashes
-    # after dispatch leaves reservations pinned under _DELEGATION_EPIC_REF
-    # until it restarts; the driver tick is the catch-all sweep site.
     _reconcile_reservations(
         _DELEGATION_EPIC_REF, store, config, now=now, liveness=liveness
     )
-    # Also sweep the governed-review pseudo-epic, where a reviewer or
-    # remediation run that dies before its release leaves its reservation. The
-    # returned set is discarded: in reserved_item_ids it would corrupt node status.
+    # The returned set is discarded: in reserved_item_ids it would corrupt node status.
     _reconcile_reservations(REVIEW_EPIC_REF, store, config, now=now, liveness=liveness)
     reconcile_driver_keys(store, now=now, seen=revoked_hashes)
     _attest_continuation_states(store, config, name)
     # Un-hold budget-preflight nodes whose cap now admits them BEFORE overlays,
     # so a raised cap re-admits the node to the frontier this very tick.
     _reconcile_budget_holds(name, store, config, now=now)
-    # Same contract for the review pools: a node held on an exhausted
-    # review/remediation pool re-enters the review stage this tick once the
-    # operator raises the cap its hold reason names.
     _reconcile_review_budget_holds(name, store, config, now=now)
     _reconcile_window_budget_holds(name, store, config, now=now)
     # A node whose run ran out of a resource is re-admitted once per head,
     # BEFORE overlays so it re-enters this very tick's frontier.
     retry_resource_failures(graph, epic_ref=name, store=store, config=config)
-    # Surface a detached child's admission refusal in the driver log.
     # After the budget un-hold above, so a hold the raised cap just cleared is
     # not reported as still-refused.
     _log_admission_refusals(store, name)
@@ -8571,9 +7603,7 @@ def _run_tick(
         _repair_closes_markers(overlays.node_facts, facts=facts, repo=repo)
 
     # Resolve human actions taken while a reviewer is live BEFORE
-    # the merge pass — kill+reconcile the reviewer and either attest an
-    # out-of-band MERGED_UNREVIEWED, or HELD review_pr_closed so a superseded
-    # node never re-derives to TODO and re-enters the frontier.
+    # the merge pass.
     review_races = _handle_review_races(
         [n.id for n in graph.nodes.values() if not n.external],
         epic_ref=name,
@@ -8602,9 +7632,7 @@ def _run_tick(
         repo=repo,
         # The reviewer worktree is cloned from repo_root, so it MUST be the git
         # toplevel — NOT Path.cwd(), which is the `kew/` package subdir when kew
-        # is run from there, making `git clone <cwd>` fail (128) and crash the
-        # tick. policy.repo_root walks up from the project to the .git
-        # anchor, never from the cwd, so it names the copy `kew prompts` previews.
+        # is run from there.
         repo_root=_git_repo_root(project_root()),
         base=base,
         reviewer_launcher=reviewer_launcher,
@@ -8619,9 +7647,6 @@ def _run_tick(
             liveness=liveness,
         ),
         now=now,
-        # With a detacher wired, each due node's action runs in a
-        # detached child holding its review reservation, so this returns in
-        # seconds; the next tick reaps the child and reads what it recorded.
         detacher=review_detacher,
     )
 
@@ -8646,8 +7671,7 @@ def _run_tick(
             keepalive=lock_keepalive,
         ),
         # A node the merge-main step just integrated is NOT a merge candidate
-        # this tick: its head moved after `facts` was read, so the stale `DIRTY`
-        # fact would re-hold it out of reach of review and merge. A step that
+        # this tick: its head moved after `facts` was read. A step that
         # conflicted or could not run leaves the branch as is: still a candidate.
         spent_facts=frozenset(review_outcome.integrated)
         | frozenset(review_outcome.detached),
@@ -8661,8 +7685,6 @@ def _run_tick(
         stall_days=config.epic.stall_days,
         report_merged_closed=provider == "linear",
     )
-    # Fold the review-race outcomes into this tick's action summary: a bypassed
-    # (merged-unreviewed) node is terminal-done; a superseded one is HELD.
     merge_outcome.closed.extend(review_races.merged_unreviewed)
     merge_outcome.held.extend(review_races.held_pr_closed)
     merge_outcome.closed.extend(merged_linear)
@@ -8731,13 +7753,8 @@ def _run_tick(
         admission_held=admission_waiting,
         continuations_deferred=frontier_outcome.continuations_deferred,
         ci_gate_reasons=_ci_gate_reasons(verdicts),
-        # A ci-fix an operator's merge claim held back reads `merge_claimed`,
-        # not the bare `ci_pending` hold it sits on.
         review_refusals={**review_outcome.refused, **recovery.claimed},
         remediating=tuple(review_outcome.remediating),
-        # A detached review child is review-stage work in flight exactly as a
-        # merge-main step run in-tick was: same waiting line, and never
-        # a STALLED tick while it runs.
         integrated={**review_outcome.integrated, **review_outcome.detached},
     )
     result = replace(
@@ -8768,10 +7785,7 @@ def _tick_gate_skips(
 ) -> tuple[tuple[str, str], ...]:
     """Every review-stage node's pre-review gate skip, for the tick line.
 
-    A detached review child records its gate's skip in the run store, never
-    on this tick's outcome, so the store is read for each node at its
-    current head. A node the merge-main step just moved is left out: the head
-    the tick read is no longer its head.
+    A node the merge-main step just moved is left out.
     """
     recorded = recorded_gate_skips(
         overlays.statuses, overlays.node_facts, config=config, store=store
@@ -8788,12 +7802,8 @@ def _tick_gate_skips(
 def _lock_keepalive(lock_path: Path, holder: str | None) -> Callable[[], None]:
     """A mid-tick heartbeat refresh for this driver's own lock.
 
-    The tick-end refresh alone leaves a tick that legitimately blocks for longer
-    than ``HEARTBEAT_STALE_SECONDS`` looking like a hung driver, and a stale
-    heartbeat is stolen automatically — two live drivers on one epic. A
-    step that can block that long (the merge queue's combined-tree verification)
-    beats this instead of going silent. ``refresh_lock_heartbeat`` is
-    ownership-checked, so this never resurrects a lock genuinely stolen from us.
+    ``refresh_lock_heartbeat`` is ownership-checked, so this never resurrects
+    a lock genuinely stolen from us.
     """
 
     def _beat() -> None:
@@ -8816,14 +7826,7 @@ def _locked_out_signal(lock_path: Path) -> TerminalSignal:
 
 
 def _tick_outcome(result: TickResult) -> str:
-    """What one finished tick DID, as an ``epic_tick_log`` outcome.
-
-    Read in the order an operator cares about rather than by severity: a tick
-    that dispatched is the one somebody was waiting for, even if it also merged
-    something on the way past. A tick that did none of the three is ``nothing``
-    — which is the roughly nine-in-ten case the change journal never recorded,
-    and the whole reason this row exists.
-    """
+    """What one finished tick DID, as an ``epic_tick_log`` outcome."""
     if result.locked_out:
         return "locked_out"
     if result.dispatched:
@@ -8840,20 +7843,14 @@ class _TickLog:
 
     The row is opened before the tick does anything and closed by
     :meth:`record` on every path that produces a result, or by ``__exit__``
-    with the exception's class on the paths that raise — the empty graph and
-    anything unclassified. A row left open (no ``ts_finished``) is a tick still
-    running, which is the one state the strip draws as live, so a driver killed
-    mid-tick leaves an honest open row rather than a missing one.
+    with the exception's class on the paths that raise. A row left open (no
+    ``ts_finished``) is a tick still running.
 
     Nothing closes THAT row from inside the dead process, so
-    :meth:`sweep_abandoned` closes it from the next tick of the same epic —
-    without it a strip paints that attempt as a tick still running for the rest
-    of the epic's life.
+    :meth:`sweep_abandoned` closes it from the next tick of the same epic.
 
-    Every write here is BEST-EFFORT, unlike the change journal's append: this
-    table is how an operator reads what the driver has been doing, and a
-    diagnostic that can fail a tick is worse than a diagnostic with a gap. A
-    failed write is logged and the tick proceeds.
+    Every write here is BEST-EFFORT. A failed write is logged and the tick
+    proceeds.
     """
 
     def __init__(self, store: RunStore, epic_ref: str) -> None:
@@ -8875,20 +7872,7 @@ class _TickLog:
     def sweep_abandoned(self) -> None:
         """Close rows this epic's earlier drivers left open.
 
-        Call only while this process HOLDS the epic's single-driver lock: that
-        is what makes the inference sound — no other driver can be mid-tick on
-        this epic, so a row of it still open from before ours belongs to a tick
-        nothing will ever close.
-
-        The reader owns the other half of the bound. An epic whose driver dies
-        and never returns has no next tick to run this sweep, so the strip also
-        stops reading an open row as live once it is older than
-        ``TICK_LIVE_MAX_MS`` (``frontend/src/lib/factory/tick-strip.ts``) AND
-        the served ``driver_status`` no longer says ``live``. Both halves,
-        because that constant is an age of the tick's START, not of the last
-        heartbeat: on its own it would call a tick that legitimately outlasts
-        it — the very case :func:`_lock_keepalive` exists to support —
-        abandoned while this driver is demonstrably beating.
+        Call only while this process HOLDS the epic's single-driver lock.
         """
         if self._row_id is None:
             return
@@ -8908,9 +7892,7 @@ class _TickLog:
     def reached(self) -> None:
         """Mark the open row as having reached its tick.
 
-        Call right after ``begin_epic_tick`` commits. The row was opened before
-        the lock, the preflight and the graph build, so an open row alone is no
-        heartbeat: one blocked in preflight read as live while no tick ran.
+        Call right after ``begin_epic_tick`` commits.
         """
         if self._row_id is None:
             return
@@ -8934,15 +7916,10 @@ class _TickLog:
         """Close the row with what the tick did.
 
         *journaled* says whether this tick inserted the journal row
-        *journal_tick_id* names; a quiet tick carries the id of the row it
-        matched, and the change strip must not draw it as the change.
-        It defaults to False: a row is the change only when its caller says
-        its own append inserted it.
+        *journal_tick_id* names. It defaults to False.
 
         ``n_merged`` counts the out-of-band-merged set (``closed``) alongside
-        the merges kew performed: the strip's question is "did this tick take a
-        node to done", and both answers are yes. The ``actions`` column of the
-        journal row this points at keeps them apart.
+        the merges kew performed.
         """
         self._close(
             outcome=_tick_outcome(result),
@@ -8960,10 +7937,6 @@ class _TickLog:
             return
         # The class name only — never str(exc), which carries repo paths and
         # occasionally a token-bearing URL into a row the console shows.
-        #
-        # The empty-graph outcome is read back by `list_epic_refs`, which keeps
-        # a ref whose attempts all end here OFF the roster — a typo'd name is
-        # not an epic — so writer and reader share the one constant.
         self._close(
             outcome=(
                 EPIC_TICK_OUTCOME_EMPTY_GRAPH
@@ -8971,8 +7944,6 @@ class _TickLog:
                 else "failed"
             ),
             error_class=exc_type.__name__,
-            # A raised tick closes with no journal id; a row its append did
-            # commit is drawn off the journal itself.
             journaled=False,
         )
 
@@ -9000,8 +7971,8 @@ def _with_graphql_points(name: str, result: TickResult, *readers: Any) -> TickRe
     """Stamp and log the GraphQL points this tick's GitHub reads spent.
 
     Each reader meters its own queries (``graphql_points``); one that does not
-    — a Linear epic's, a test double — contributes nothing, and a tick none of
-    whose readers meter prints no figure rather than a false zero.
+    contributes nothing, and a tick none of whose readers meter prints no
+    figure rather than a false zero.
     """
     spent = [
         points
@@ -9048,28 +8019,11 @@ def advance(
     ``--max-parallel 0``, so the held frontier names that and not
     ``kew drive``.
 
-    See the module docstring / spec for the full sequence. Returns a
-    `TickResult` with a tri-state `signal`; never raises for anything the
-    tick itself can classify as stuck (invalid graph, non-int ids, a dead
+    Returns a `TickResult` with a tri-state `signal`; never raises for anything
+    the tick itself can classify as stuck (invalid graph, non-int ids, a dead
     merge) — those are reported, not thrown. The ONE exception is an EMPTY
-    graph: zero nodes means the tracker query matched no work at all (a typo'd
-    epic name or a wrong-tracker cwd), so `advance` raises `EmptyEpicGraphError`
-    instead of falsely reporting `COMPLETE done=0` — the CLI turns it into an
-    exit-2 diagnostic. `advance` itself is a thin orchestrator: lock ->
-    preflight -> build -> (empty guard) -> heartbeat(1) -> validate ->
-    `_run_tick` -> heartbeat(2). Journaling/heartbeat are only engaged AFTER
-    the lock is acquired, preflight succeeds, and the graph is non-empty
-    (control-flow table, spec Decision 4); a journal-append failure fails the
-    tick loudly.
-
-    `_TickLog` is the one writer that deliberately sits OUTSIDE that table:
-    it opens before the lock and closes on every path out, including
-    the lock-out, the empty graph and anything that raises, because those are
-    exactly the attempts the journal has never been able to record. Its writes
-    are best-effort for the same reason the journal's are not — it is a
-    diagnostic, and one that could fail a tick would be worse than a gap. Once
-    the lock IS held it also sweeps the rows earlier drivers of this epic died
-    holding open, which is the only point at which that is provable.
+    graph: `advance` raises `EmptyEpicGraphError`. A journal-append failure
+    fails the tick loudly.
 
     Journal and heartbeat timestamps use the real wall clock, not
     `now` (which only freezes staleness math for this tick's overlays).
@@ -9093,11 +8047,8 @@ def advance(
             )
             tick_log.record(locked, journal_tick_id=None, journaled=False)
             return locked
-        # We hold the lock, so no other driver is mid-tick on this epic: any
-        # row of it still open was left by one that died mid-tick.
         tick_log.sweep_abandoned()
-        # Credential reconciliation (issuance recovery, revocation retries, the
-        # issuer orphan sweep) belongs to the driver that HOLDS this epic's
+        # Credential reconciliation belongs to the driver that HOLDS this epic's
         # lock; entered beside the lock it would also run in the locked-out
         # process.
         revoked_hashes = driver_scope.enter_context(driver_key_cleanup(store))
@@ -9105,9 +8056,6 @@ def advance(
         preflight_tools()
 
         graph = build_graph(deps, name)
-        # The GitHub-native adapter read every node's issue payload to build the
-        # graph; hand it to the facts reader so the overlay pass does not read
-        # each issue a second time.
         prime_issue_snapshots_from(deps, facts)
         if not graph.nodes:
             # Zero nodes = no work exists. Raise BEFORE `begin_epic_tick` so no
@@ -9118,10 +8066,6 @@ def advance(
         started = datetime.now(UTC)
         store.begin_epic_tick(name, started.isoformat())
         tick_log.reached()
-        # Durably record the tracker this epic is driven under. The
-        # active tracker is ground truth — we only reach here having built a
-        # graph from it — so `epic run --all` classification reads this instead
-        # of guessing from item-id shape (a numeric Linear twin reads GitHub).
         store.record_epic_tracker(name, config.tracker.type)
 
         report = validate(graph)
@@ -9166,9 +8110,7 @@ def advance(
         )
         result = _with_graphql_points(name, result, deps, facts)
         if not refresh_lock_heartbeat(lock_path, holder):
-            # We no longer own the lock — a stealer reclaimed it mid-tick. The
-            # refresh already logged loudly; the next tick's acquire will see the
-            # thief's fresh lock and correctly fall to observer mode.
+            # We no longer own the lock — a stealer reclaimed it mid-tick.
             _logger.warning(
                 "epic %s: lost driver lock during tick — another driver holds it",
                 name,
@@ -9212,14 +8154,7 @@ def _aged_hold_reason(reason: str) -> str:
     """What a hold reads as once its stall clock expires.
 
     The CI gate is the only hold that ages into a diagnosis of its own —
-    `ci-stalled`. Every other honored hold keeps its own reason: an aged
-    `sandbox_containment` hold relabelled `ci-stalled` would send the operator
-    to a PR that is not the problem, and cost the attention stream the hold's
-    own kind and action, so the node would name nobody at all.
-
-    Shared with `_classify_held_verdict`, which ages the same rows on the
-    `advance` path: one vocabulary, so `status` and `advance` cannot
-    name one expired hold two ways.
+    `ci-stalled`.
     """
     return "ci-stalled" if is_ci_pending_hold(reason) else reason
 
@@ -9259,22 +8194,7 @@ def _held_signal(
 def _hold_is_a_live_wait(hold: EpicHold | None) -> bool:
     """Whether a HELD node inside its stall clock is somebody's legitimate wait.
 
-    Normally yes, and `held_live` is what says so: CI is running, an operator
-    is reading a budget refusal, a self-healing merge hold re-polls next tick.
-
-    A dispatch-refusal row is the exception. It is the driver's OWN
-    superseded bookkeeping — written by a frontier refusal, cleared by the
-    dispatch that disproves it (`_clear_stale_dispatch_refusal_hold`) — so a
-    node still HELD on one is held by a row no further pass will clear: the
-    overlay routes it there (precedence 8a, `overlay._remediation_wedged`)
-    exactly because nothing can advance it. Nobody is waiting on anything, so
-    it must not buy the epic a PROGRESSING signal, which `TerminalSignal`
-    reserves for something that moved or a `ci_pending` gate inside its clock.
-    Read as progress, such an epic would report `signal=progressing` for up to
-    `epic.stall_days` before the stall clock re-reported it. The node keeps
-    its place in `held`/`waiting` (so `kew epic status` and the attention
-    stream still name the reason, unchanged); only the signal stops calling it
-    progress.
+    A dispatch-refusal row is the exception.
     """
     return hold is None or not is_dispatch_refusal_hold(hold.reason)
 
@@ -9297,13 +8217,9 @@ def _merge_pending_rows(
 ) -> set[str]:
     """The waiting rows that ARE an open PR awaiting a human's merge.
 
-    Normally that is exactly the IN_REVIEW rows. ``self_healing_holds`` carries
-    the nodes THIS tick's merge pass rewrote IN_REVIEW -> HELD while GitHub
-    finishes computing mergeability, or while the head's own check runs finish:
-    the PR under them is still open and still awaiting the same merge,
-    so they belong here too. `summarize` never runs the merge pass and so sees
-    those nodes as plain IN_REVIEW — passing the rewrite back in is what keeps
-    one epic state from getting two readings.
+    ``self_healing_holds`` carries the nodes THIS tick's merge pass rewrote
+    IN_REVIEW -> HELD while GitHub finishes computing mergeability, or while the
+    head's own check runs finish, so they belong here too.
     """
     return {
         w.node_id
@@ -9323,13 +8239,9 @@ def _merge_freed(
 ) -> set[str]:
     """The waiting nodes a human MERGE of the open PRs would by itself free.
 
-    Seeded with the merge-pending rows (the PRs awaiting that merge, see
-    `_merge_pending_rows`), then closed over the graph: a blocked TODO row joins
-    only when every dependency still owing it is already in the set, so merging
-    really does clear it. A TODO blocked on an out-of-epic issue nobody is
-    reviewing never joins, and neither does a TODO with no unmet dependency at
-    all — a ready node waiting on a parallelism cap is waiting on kew, not on a
-    human's merge.
+    Seeded with the merge-pending rows, then closed over the graph: a blocked
+    TODO row joins only when every dependency still owing it is already in the
+    set.
     """
     blocked = {
         w.node_id: _unmet_dependencies(
@@ -9369,30 +8281,8 @@ def _awaiting_merge_only(
 ) -> bool:
     """Whether open PRs awaiting a human merge are the ONLY thing left.
 
-    One derivation for both callers, so `kew epic status` and `kew epic advance`
-    can never read one epic state two ways: `_run_tick` gates it on the merge
-    pass's own `_is_awaiting_merge` verdicts as well, while `summarize` — which
-    never runs the merge pass — reads the same fact off the in-review waiting
-    rows (`_in_review_reason`, and the head-check gate line `_with_ci_gate_reasons`
-    rewrites onto it — a human gate is a human too).
-
-    The one thing the two callers cannot see alike is a status the tick's own
-    merge pass rewrote under them, so `_run_tick` passes those back in through
-    ``self_healing_holds``: a self-healing HOLD (`is_self_healing_hold`) reads
-    IN_REVIEW to `summarize` and HELD here, and reading it off the rewrite alone
-    would flip an epic whose only other work is a PR awaiting a human merge to
-    STALLED, and `kew epic run` would exit with the repair code instead of
-    polling.
-
     A stuck node still needs an operator, so it keeps the reading STALLED, and
-    so does any waiting row a merge would not free, because ONLY is the
-    whole claim: an epic one `kew epic publish` away from moving, or one whose
-    last node waits on an issue outside the epic, is not waiting on anyone's
-    merge — and `kew epic run` sleeps and polls on AWAITING_MERGES forever
-    rather than exiting for the repair such an epic actually owes. Without this,
-    the documented AWAITING_MERGES state was unreachable from `kew epic status`,
-    which called the normal human-merge gate `stalled` and sent operators
-    looking for a break.
+    so does any waiting row a merge would not free.
     """
     if stuck_by_id:
         return False
@@ -9419,14 +8309,11 @@ def summarize(
 ) -> TickSummary:
     """A read-only per-node status snapshot for `kew epic status`.
 
-    Shares the overlay/frontier/stuck-detection helpers with `_run_tick` so
-    `status` and `advance` never disagree about what a node's `DriverStatus`
-    means — but never mutates the run-store (reservations are read exactly
-    as persisted; no stale-reservation reconciliation) and never runs
-    `merge_pass` (no `gh` writes from a status call). Callers are
-    responsible for building `graph` themselves (see `_load_epic_graph`);
-    an invalid graph is reported the same way `advance` reports one — as
-    all-nodes-stuck.
+    Never mutates the run-store (reservations are read exactly as persisted;
+    no stale-reservation reconciliation) and never runs `merge_pass` (no `gh`
+    writes from a status call). Callers are responsible for building `graph`
+    themselves; an invalid graph is reported the same way `advance` reports
+    one — as all-nodes-stuck.
     """
     when = now if now is not None else datetime.now(UTC)
     report = validate(graph)
@@ -9552,11 +8439,7 @@ def summarize(
         store,
     )
     # No dispatch happens in a read-only snapshot, so stand `frontier` in for
-    # `_terminal_signal`'s `dispatched` argument: a non-empty frontier means
-    # there IS a path to progress (the next real `advance()` tick would
-    # dispatch it) — the same thing `_run_tick` means by "something moved".
-    # An armed host-restart continuation is that too: the next tick claims it
-    # once admission lets it.
+    # `_terminal_signal`'s `dispatched` argument.
     signal = _terminal_signal(
         remaining=remaining,
         dispatched=[*frontier, *_armed_continuations(store, overlays.statuses, name)],

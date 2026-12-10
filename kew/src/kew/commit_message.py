@@ -1,12 +1,9 @@
-"""The subject and body of the commit kew builds for an agent's work (#2062).
+"""The subject and body of the commit kew builds for an agent's work.
 
 The host writes this commit whenever it publishes work the agent did not commit
-itself — canonical publication, the #518 broker, the rescue path. It used to say
-only ``complete work for #123 (committed by kew)``: a subject that names the
-ceremony and not the change, so a merged history read as a wall of identical
-titles while the PR (built from the issue title) said something useful.
+itself — canonical publication, the broker, the rescue path.
 
-The subject now describes the change — the agent's own one-line account of what
+The subject describes the change — the agent's own one-line account of what
 it did when its Dispatch Report carries one, otherwise the issue title — and the
 provenance moves down into the body, where a trailer names the run.
 

@@ -1,4 +1,4 @@
-"""The harness refuses silent skips and loose markers (#2480).
+"""The harness refuses silent skips and loose markers.
 
 Each case runs a real pytest in a subprocess against kew's own
 ``pyproject.toml`` (``-c``), so what is pinned is the configuration and plugin

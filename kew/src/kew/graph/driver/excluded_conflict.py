@@ -1,4 +1,4 @@
-"""The base-conflict hold of an epic the standing merge rule excludes (#2862).
+"""The base-conflict hold of an epic the standing merge rule excludes.
 
 The drive's merge pass never reaches an excluded epic, so whether its READY PR
 still merges into the base is read here: a conflict at the reviewed head gets
@@ -6,7 +6,7 @@ the merge pass's own ``ci_pending:dirty`` hold, and the review stage's merge-mai
 step (the resolve) runs on it exactly as for any other epic.
 
 Both transitions are single store operations scoped to the item and to this
-one reason (#2869). Review actions run detached, so a resolver a previous tick
+one reason. Review actions run detached, so a resolver a previous tick
 started can write ``base_integration_conflict`` or ``base_integration_exhausted``
 at any moment; a read followed by a separate write or delete would replace or
 erase that permanent hold, losing its conflict detail and its retry bound.

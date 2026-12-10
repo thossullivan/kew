@@ -177,7 +177,7 @@ def test_assemble_drops_group_with_empty_observed_at():
 
 
 def test_contract_fixture_extracts_expected_usage():
-    """Drift contract (#256). Multi-subagent fixture: main, subagent, auxiliary
+    """Drift contract. Multi-subagent fixture: main, subagent, auxiliary
     datapoints with query_source on BOTH cost and token metrics.
     """
     import json

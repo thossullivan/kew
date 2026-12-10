@@ -1,4 +1,4 @@
-"""#2111: delta review rounds and the full-pass READY rule.
+"""Delta review rounds and the full-pass READY rule.
 
 Round 1 is a full review. From round 2 the reviewer gets the previous reviewed
 head as ``refs/kew/review/prev-head`` plus the previous findings (quoted as
@@ -300,7 +300,7 @@ def test_unreadable_sidecar_falls_back_to_full(tmp_path: Path, broken: str):
     elif broken == "truncated":
         # A write cut inside a multi-byte character: the bytes are not UTF-8,
         # so decoding them raises. plan_review_mode runs on the driver tick,
-        # outside the fail-closed body around dispatch (#1002), so it has to
+        # outside the fail-closed body around dispatch, so it has to
         # come back with a reason rather than an exception.
         sidecar_path = str(tmp_path / "truncated.json")
         Path(sidecar_path).write_bytes(
@@ -490,8 +490,8 @@ def test_delta_ready_without_full_round_triggers_a_full_round(tmp_path: Path):
 def test_the_delta_round_asks_about_a_criterion_finding_on_a_declared_test(
     tmp_path: Path,
 ):
-    """The stage re-reads the previous round against the criteria it recorded
-    (#3516). Its WIDGET finding failed AC1, so it stood though the body
+    """The stage re-reads the previous round against the criteria it recorded.
+    Its WIDGET finding failed AC1, so it stood though the body
     declares WIDGET; GADGET's came off as declared. Re-read without the ids,
     WIDGET's criterion is stripped, it is excused too, and the delta reviewer
     is told the round recorded no findings."""
@@ -673,7 +673,7 @@ def test_needs_full_holds_the_review_check_pending(
         assert verdicts == [("o/r", head, "READY")]
 
 
-# --- a PR that touches merge gate paths needs a second full READY (#3422) ---
+# --- a PR that touches merge gate paths needs a second full READY ---
 
 HEAD = "h" * 40
 MOVED = "m" * 40

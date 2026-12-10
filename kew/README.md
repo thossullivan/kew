@@ -50,8 +50,12 @@ see [Authentication](https://kew.dev/docs/authentication/).
 A first contained dispatch needs the agent image and a network.
 `kew sandbox build` builds the image. `kew sandbox network` creates
 `kew-allowlist` as a plain bridge. kew installs no firewall rules on it, so the
-container has unrestricted egress while it holds your provider key until you
-add rules. `kew init` offers to run both.
+container has unrestricted egress while it holds your provider key. Because kew
+cannot verify egress rules on a plain bridge, `kew doctor` fails and every
+credentialed container launch refuses until you route inference through the
+Switchyard sidecar, use an internal network, or set
+`[sandbox] acknowledge_open_egress = true` in `kew.toml` (which still warns on
+each launch). `kew init` offers to build the image and create the network.
 See [Getting Started](https://kew.dev/docs/getting-started/) and
 [Security](https://kew.dev/docs/security/).
 

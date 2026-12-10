@@ -1,17 +1,17 @@
-"""The selection sizing report and its two what-if graphs (#3189).
+"""The selection sizing report and its two what-if graphs.
 
 ``kew verify --selection-report`` replays merged commits through
 :mod:`kew.verify_selection` three ways: today's graph, and two refactors the
 reliability epic may make, modelled from the same ``ast`` facts.
 
-- **thin kew.cli** (F1): ``kew/cli/__init__.py`` assembles nothing, and each
+- **thin kew.cli**: ``kew/cli/__init__.py`` assembles nothing, and each
   top-level name it defines lives where only its users import it. A file that
   takes ``X`` from ``kew.cli`` then reaches only what ``X``'s definition uses.
   A test that drives the root ``app`` reaches the root callback and the
   commands its strings name — every command when its strings name none.
   A file that uses ``kew.cli`` as a whole (``import kew.cli``, a bare
   ``from kew import cli`` passed around) keeps today's edges.
-- **core cycle cut** (F2): the largest import cycle keeps only its module-level
+- **core cycle cut**: the largest import cycle keeps only its module-level
   edges, as if its function-local imports had been hoisted out of it.
 
 Neither changes what a verify runs; both only measure.
@@ -30,7 +30,6 @@ from pathlib import Path
 
 from kew import verify_selection as vs
 
-#: The package whose init F1 thins.
 THIN = "kew.cli"
 _ROOT_APP = "app"
 _WHOLE = f"{THIN}:*"
@@ -406,9 +405,6 @@ def _read_use(source: bytes, module: str, package: str) -> _Use:
     return _UseReader(module=module, package=package).read(tree)
 
 
-# ── the F1 what-if ──────────────────────────────────────────────────────────
-
-
 @dataclass
 class _Model:
     """One what-if run's view of ``kew.cli``: its table and its users."""
@@ -425,7 +421,7 @@ class _Model:
 
 
 class ThinCli:
-    """What-if (F1): a thin ``kew.cli``, read from both trees' facts."""
+    """What-if: a thin ``kew.cli``, read from both trees' facts."""
 
     def __init__(self, repo: Path) -> None:
         self.repo = repo
@@ -604,7 +600,7 @@ class ThinCli:
         return found
 
     def _changed(self, model: _Model) -> set[str]:
-        """``kew.cli`` changed: under F1, only the names whose definitions
+        """``kew.cli`` changed: only the names whose definitions
         changed did — unless a statement that defines no name changed too."""
         changed = set(model.view.changed)
         if THIN not in changed:
@@ -629,9 +625,6 @@ def _closure(refs: Mapping[str, set[str]], names: Iterable[str]) -> set[str]:
                 seen.add(used)
                 stack.append(used)
     return seen
-
-
-# ── the F2 what-if ──────────────────────────────────────────────────────────
 
 
 def _postorder(
@@ -676,7 +669,7 @@ def largest_cycle(graph: vs.Graph) -> set[str]:
 
 
 def cut_core_cycle(view: vs.GraphView) -> tuple[vs.Graph, set[str]]:
-    """What-if (F2): the largest import cycle is cut by hoisting its lazy
+    """What-if: the largest import cycle is cut by hoisting its lazy
     imports out of it — inside the cycle, only module-level edges remain."""
     core = largest_cycle(view.graph)
     graph = {
@@ -759,7 +752,7 @@ class _Replay:
     shares: dict[str, list[float]] = field(default_factory=dict)
     free: dict[str, list[float]] = field(default_factory=dict)
     tally: dict[str, Counter[str]] = field(default_factory=dict)
-    #: Today's shares without the file-read rule (#3211).
+    #: Today's shares without the file-read rule.
     before_reads: list[float] = field(default_factory=list)
     slowest: float = 0.0
 

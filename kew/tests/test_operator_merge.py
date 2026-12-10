@@ -1,12 +1,4 @@
-"""`kew epic merge`: the operator merges one READY node (#2203).
-
-The driver's merge pass needs a verified approval from a non-author human, which
-a repo whose owner authors every agent PR cannot produce. The operator performs
-the merge instead — and every invariant except that approval still has to hold.
-These tests are the proof the issue asks for: one test per refusal (a verdict
-recorded against another head, a forge head that moved, a verify that is red or
-absent, a base that moved, a held node, the queue switched off) and one success
-that records the attested event.
+"""`kew epic merge`: the operator merges one READY node.
 
 Only the forge and the queue's verification are faked. The store is real, the
 gate's own reads are real, and the merge argv is asserted verbatim.
@@ -283,14 +275,12 @@ def _refusal(exc_info: Any) -> str:
     return exc_info.value.reason
 
 
-# --------------------------------------------------------------------------
 # Refusals
-# --------------------------------------------------------------------------
 
 
 def test_the_queue_switched_off_refuses(store: Any) -> None:
     """`[epic] merge_queue = false` verifies no combined tree, so this command
-    would merge a head proven green only against itself — #2148's hole."""
+    would merge a head proven green only against itself."""
     _ready(store)
     config = _config()
     config.epic.merge_queue = False
@@ -555,9 +545,7 @@ def test_the_attested_round_is_the_one_re_proven_inside_the_lease(store: Any) ->
     assert event.payload["review_round"] == reproven
 
 
-# --------------------------------------------------------------------------
-# The CI gates (#2033) — the operator replaces the approval, not the tests
-# --------------------------------------------------------------------------
+# The CI gates — the operator replaces the approval, not the tests
 
 
 @pytest.mark.parametrize(
@@ -600,7 +588,7 @@ def test_a_red_required_check_refuses(store: Any, merge_state: str | None) -> No
 def test_a_head_whose_own_checks_are_not_green_refuses(
     store: Any, checks: tuple[str, str]
 ) -> None:
-    """The #2033 gate. `mergeStateStatus` counts a SKIPPED required check as
+    """`mergeStateStatus` counts a SKIPPED required check as
     passing, so a private-repo agent PR whose self-hosted tests never ran reads
     CLEAN while nothing tested it — the exact case this repo is in. Pending and
     unreadable are not green either: they are "not proven", and a merge needs
@@ -671,9 +659,7 @@ def test_head_checks_that_go_red_during_the_verification_refuse(store: Any) -> N
     assert store.list_audit_events(event=OPERATOR_MERGE_EVENT) == []
 
 
-# --------------------------------------------------------------------------
-# The node is still live work (#2203 review)
-# --------------------------------------------------------------------------
+# The node is still live work
 
 
 def _no_change_judgment(store: Any, *, item_id: str = ITEM) -> Any:
@@ -681,7 +667,7 @@ def _no_change_judgment(store: Any, *, item_id: str = ITEM) -> Any:
 
     Fresh out of `open_no_change_judgment` it is `candidate`: the run is over,
     but what its empty diff MEANT is still open — the overlay's
-    AWAITING_NO_CHANGE (I10B), and nothing a merge may run against.
+    AWAITING_NO_CHANGE, and nothing a merge may run against.
     """
     return store.open_no_change_judgment(
         intent=NoChangeIntent(
@@ -731,7 +717,7 @@ def test_a_closed_tracker_item_refuses(
 
 
 def test_a_live_no_change_judgment_refuses(store: Any) -> None:
-    """AWAITING_NO_CHANGE sits AHEAD of provider closure in the overlay (I10B):
+    """AWAITING_NO_CHANGE sits AHEAD of provider closure in the overlay:
     a zero-diff exit whose meaning has not settled is neither done nor work to
     merge, and the driver's pass never considers it either."""
     _ready(store)
@@ -841,7 +827,7 @@ def test_an_unreadable_tracker_item_refuses(store: Any) -> None:
 
 
 def test_an_item_unreadable_inside_the_lease_refuses(store: Any) -> None:
-    """The reviewer's case on PR #2218: the item is OPEN when the verification
+    """The item is OPEN when the verification
     starts and the in-lease re-read FAILS. Read as live work, that read would
     merge and attest an item a human cancelled under the verification — from
     here the cancellation and the failed read are indistinguishable, so the
@@ -878,9 +864,7 @@ def test_the_live_work_gate_reads_the_overlay_precedence(store: Any) -> None:
     assert _om.DriverStatus.HELD not in _om._NOT_LIVE_STATUSES
 
 
-# --------------------------------------------------------------------------
 # Epic membership
-# --------------------------------------------------------------------------
 
 
 def test_a_mistyped_epic_name_refuses(_bare_store: Any) -> None:
@@ -922,7 +906,7 @@ def test_membership_is_the_shared_journaled_membership_reader(
 ) -> None:
     """One reader, not two: the gate's membership IS
     `kew.service.epics.epic_member_ids`, so a snapshot shape the shared reader
-    handles can never be read differently here (#2203 review).
+    handles can never be read differently here.
 
     The snapshot below is the awkward one — a non-dict entry, an entry with no
     id — which a second hand-rolled copy of the parse is exactly where the two
@@ -1093,9 +1077,7 @@ def test_a_merge_whose_landed_tree_cannot_be_read_keeps_why(store: Any) -> None:
     assert store.list_audit_events(event=OPERATOR_MERGE_EVENT) == []
 
 
-# --------------------------------------------------------------------------
 # The merge
-# --------------------------------------------------------------------------
 
 
 def test_a_ready_node_merges_and_records_the_attested_event(store: Any) -> None:
@@ -1139,7 +1121,6 @@ def test_a_ready_node_merges_and_records_the_attested_event(store: Any) -> None:
     assert payload["epic"] == EPIC
     assert payload["trigger"] == "operator"
     assert payload["review_round"] == store.latest_review_round(ITEM).round
-    # The queue was asked about exactly this head, base and branch.
     assert verify.calls[0]["head_oid"] == HEAD
     assert verify.calls[0]["base"] == BASE
     assert verify.calls[0]["branch"] == BRANCH
@@ -1171,7 +1152,7 @@ def test_the_merge_happens_inside_the_queue_lease(store: Any) -> None:
 
 def test_an_accepted_needs_changes_round_merges(store: Any) -> None:
     """The stop rule's attested acceptance of the latest NEEDS_CHANGES round
-    reads as READY (#2112) — and only when BOTH of its records agree (#2151)."""
+    reads as READY — and only when BOTH of its records agree."""
     from kew.review_residuals import record_acceptance
 
     round_num = store.record_review_round(
@@ -1190,7 +1171,7 @@ def test_an_accepted_needs_changes_round_merges(store: Any) -> None:
         findings=[],
     )
 
-    # Attested but not yet MARKED: a half-written acceptance is refused (#2151).
+    # Attested but not yet MARKED: a half-written acceptance is refused.
     with pytest.raises(OperatorMergeRefused) as exc:
         _merge(store)
     assert _refusal(exc) == REVIEW_SKIP_NOT_READY
@@ -1230,9 +1211,7 @@ def test_the_default_verifier_is_the_real_merge_queue() -> None:
     assert default is _mq.verify_combined_tree
 
 
-# --------------------------------------------------------------------------
 # CLI wiring
-# --------------------------------------------------------------------------
 
 
 class TestEpicMergeCli:
@@ -1321,9 +1300,7 @@ class TestEpicMergeCli:
         merge.assert_not_called()
 
 
-# --------------------------------------------------------------------------
-# The one merge verdict rule (#3196), applied by the drive's merge step
-# --------------------------------------------------------------------------
+# The one merge verdict rule, applied by the drive's merge step
 
 
 def _attest_verdict(store: Any, verdict: str, **extra: Any) -> None:
@@ -1392,7 +1369,7 @@ def test_a_ready_verdict_after_needs_changes_merges(store: Any) -> None:
 
 
 def test_an_accepted_needs_changes_verdict_still_merges(store: Any) -> None:
-    """The stop rule's accepted residuals (#2112) read as READY under the
+    """The stop rule's accepted residuals read as READY under the
     verdict rule too: the attested NEEDS_CHANGES is the round it accepted. The
     acceptance is written as the stop rule writes it: the chain event, then the
     round's READY_WITH_RESIDUALS mark."""

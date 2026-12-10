@@ -83,11 +83,7 @@ def _opens_fence(fence: re.Match[str]) -> bool:
 
 
 def _closed_openers(lines: list[str]) -> set[int]:
-    """Indices of the fence openers that some later line closes.
-
-    One backward pass tracks, per fence character, the longest bare closer
-    still ahead: an opener is closed iff that run is at least its own length.
-    """
+    """Indices of the fence openers that some later line closes."""
     longest = {"`": 0, "~": 0}
     closed: set[int] = set()
     for index in range(len(lines) - 1, -1, -1):
@@ -110,19 +106,7 @@ def _starts_fence(fence: re.Match[str], index: int, closed: set[int] | None) -> 
 def _marker_candidate_lines(
     body: str, *, skip_indented: bool = True, unclosed_fence_is_code: bool = True
 ) -> Iterator[str]:
-    """Yield the body's lines that can carry active metadata.
-
-    Fenced blocks are skipped. Four-space-indented lines are treated as
-    indented code: stricter than CommonMark, which also requires a preceding
-    blank line, but the safe direction here. ``skip_indented=False`` keeps
-    them, for a marker that has always been honoured inside a nested list.
-
-    CommonMark runs an unclosed fence to the end of the document.
-    ``unclosed_fence_is_code=False`` instead reads its opener as ordinary text
-    and scans on from the next line, for a caller that must fail closed. The
-    closed openers are found up front, so this stays one linear pass however
-    many fences never close -- no rescan, no recursion per unclosed fence.
-    """
+    """Yield the body's lines that can carry active metadata."""
     lines = body.splitlines()
     closed = None if unclosed_fence_is_code else _closed_openers(lines)
     char = ""
@@ -148,15 +132,8 @@ def epic_container_name(body: str | None) -> str | None:
     """Return the marked epic name, or None when the body is not a container.
 
     The marker counts only as a WHOLE line, outside fenced and indented blocks.
-    The whole-line rule is what ends the code-span class: a marker quoted in
-    prose, in an inline span, or in a multiline span sits beside other text on
-    its line, so none of them can make a work issue vanish from membership.
-    Tracking span state to reach the same answer was more code and less
-    certain -- the fence tracker alone still lost to a multiline span.
 
     The residual hole is a marker alone on a line inside a multiline code span.
-    `kew epic plan` writes the marker unindented and on its own line, so the
-    canonical container always reads correctly.
     """
     if not body:
         return None
@@ -190,13 +167,7 @@ def plan_node_identity(body: str | None) -> PlanNodeIdentity | None:
 
 
 def _depends_markers(body: str | None) -> list[str]:
-    """Return the token text of every active ``kew:depends`` comment.
-
-    A comment inside a fenced block or an inline code span is documentation of
-    the syntax, not a dependency, so it is skipped. A fence that never closes
-    hides nothing: `kew epic plan` appends the marker after the author's text,
-    and a stray fence above it must not drop the edge and open dispatch.
-    """
+    """Return the token text of every active ``kew:depends`` comment."""
     if not body:
         return []
     markers: list[str] = []
@@ -209,11 +180,7 @@ def _depends_markers(body: str | None) -> list[str]:
 
 
 def depends_marker_count(body: str | None) -> int:
-    """How many active ``kew:depends`` comments the body carries.
-
-    One is the documented form; more are still unioned, but ``kew epic
-    validate`` warns so the author can merge them.
-    """
+    """How many active ``kew:depends`` comments the body carries."""
     return len(_depends_markers(body))
 
 
@@ -221,8 +188,7 @@ def _normalize_depends_token(tok: str) -> str:
     """Read a bare ``#N`` or ``N`` token as issue ``N``; leave every other form.
 
     A zero-padded number reads as the member number, so ``#02`` and ``02``
-    both match member ``2``. ``owner/repo#N`` and native ids such as
-    ``ENG-123`` are not bare numbers, so they pass through unchanged.
+    both match member ``2``.
     """
     digits = tok[1:] if tok.startswith("#") else tok
     if digits.isascii() and digits.isdigit():
@@ -253,11 +219,10 @@ def parse_depends_ids(body: str | None) -> list[str]:
     """Extract dependency ids (provider-native tolerant) from every
     ``<!-- kew:depends ... -->`` comment.
 
-    Unlike :func:`parse_depends` (which returns ints for the legacy one-hop
-    unblock path), this returns raw string tokens so native ids like
-    ``ENG-123`` survive. Deduplicates preserving first-seen order; drops empty
-    tokens. A bare ``#N`` token reads as ``N``, so it matches member id ``N``.
-    Used by the epic-graph adapter.
+    Unlike :func:`parse_depends`, this returns raw string tokens so native ids
+    like ``ENG-123`` survive. Deduplicates preserving first-seen order; drops
+    empty tokens. A bare ``#N`` token reads as ``N``, so it matches member id
+    ``N``.
     """
     seen: dict[str, None] = {}
     for marker in _depends_markers(body):
@@ -271,8 +236,7 @@ def parse_depends_ids(body: str | None) -> list[str]:
 def check_dependencies_resolved(issue_nums: list[int], repo: str) -> bool:
     """Return True if every issue in *issue_nums* is closed.
 
-    Uses ``gh issue view`` for each dependency. Treats any API failure
-    or parse error as "still open" (safe default).
+    Treats any API failure or parse error as "still open" (safe default).
     """
     if not issue_nums:
         return True

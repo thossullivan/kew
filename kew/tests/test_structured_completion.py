@@ -1,4 +1,4 @@
-"""The structured JSON call against a fake OpenAI-compatible server (#2293, AC3).
+"""The structured JSON call against a fake OpenAI-compatible server.
 
 Every test here talks to a real ``http.server`` on loopback — not a mock — so
 the transport, the ``response_format`` negotiation, the repair retry and the
@@ -207,7 +207,7 @@ class TestOneRepairRetryThenFailClosed:
         assert len(script.requests) == 2, "exactly one repair retry, no more"
 
     def test_a_repaired_answer_reports_both_turns_tokens(self, server: Any) -> None:
-        """Both calls were billed, so the result totals both (#2518 review)."""
+        """Both calls were billed, so the result totals both."""
         base_url, _ = server(
             [
                 (200, _completion("not json")),

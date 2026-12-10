@@ -1,12 +1,12 @@
-"""Item description read (FUI-31) — the tracker body, cached, and its route.
+"""Item description read — the tracker body, cached, and its route.
 
-The DWork description panel (x 468–853, y ≈624–928) is the only *remote* read
+The description panel is the only *remote* read
 on the Work screen: every other projection is composed from the local store.
 That asymmetry is what this file guards, from four directions.
 
 * **A failure is never an empty description.** ``availability`` carries the
   answer — a body is reportable as empty only under ``available`` — and every
-  other answer carries a reason for FUI-21's "Open on GitHub" fallback to show.
+  other answer carries a reason.
 * **The cache bounds the reads, not the truth.** A second read inside the TTL
   touches no tracker; past it the tracker is read again; and a refresh that
   fails serves the last reading as ``stale`` with the failure attached rather
@@ -27,13 +27,9 @@ That asymmetry is what this file guards, from four directions.
   really code.
 
 The tracker seam is the only thing mocked: ``run`` (for ``gh``) and Linear's
-tracker class. Guard coverage starts where ``test_serve_api_evidence`` does —
-the router carries ``read_guard``, so the read is session-gated under
-``--expose`` and for every non-loopback peer, loopback-open otherwise — and adds
-the one thing this route does not share with its neighbours: ``offbox_read``
+tracker class. ``offbox_read``
 refuses a cross-site driver, because a page the operator merely visits must not
 be able to spend a subprocess and a tracker request it can never read back.
-``tests/test_serve_security.py`` owns that guard's own unit coverage.
 """
 
 from __future__ import annotations
@@ -139,9 +135,7 @@ def _reads(monkeypatch: pytest.MonkeyPatch, *results: Any) -> _Calls:
     return calls
 
 
-# --------------------------------------------------------------------------- #
 # The read itself.
-# --------------------------------------------------------------------------- #
 
 
 def test_a_github_read_asks_only_for_the_fields_the_panel_draws(
@@ -228,9 +222,7 @@ def test_a_very_long_body_is_clipped_rather_than_refused(
     assert dto.description.endswith("…")
 
 
-# --------------------------------------------------------------------------- #
 # The cache.
-# --------------------------------------------------------------------------- #
 
 
 def _clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
@@ -297,8 +289,7 @@ def test_the_cache_cannot_grow_without_bound(
     _reads(monkeypatch, _gh())
     for n in range(desc.CACHE_MAX_ENTRIES + 5):
         # A window apart, because walking this many novel ids back to back is
-        # exactly what the read budget refuses; that bound has its own tests
-        # below, and this one is about the cache.
+        # exactly what the read budget refuses.
         ticks[0] += READ_BUDGET_WINDOW_S
         item_description(str(n), config=_config(), now=MOMENT)
     assert len(desc._cache) == desc.CACHE_MAX_ENTRIES
@@ -306,9 +297,7 @@ def test_the_cache_cannot_grow_without_bound(
     assert ("github", "github:kew-dev/kew", "0") not in desc._cache
 
 
-# --------------------------------------------------------------------------- #
 # Unavailability — a reason, never a silent empty body.
-# --------------------------------------------------------------------------- #
 
 
 def _failed(stderr: str = "HTTP 503") -> subprocess.CompletedProcess[str]:
@@ -409,9 +398,7 @@ def test_a_failure_is_not_cached_as_a_reading(
     )
 
 
-# --------------------------------------------------------------------------- #
 # Linear.
-# --------------------------------------------------------------------------- #
 
 
 def _linear_config() -> DispatchConfig:
@@ -474,8 +461,7 @@ def test_a_linear_api_error_is_unavailable_with_its_reason(
 def test_a_linear_read_is_one_attempt_inside_the_read_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The client's defaults are the epic driver's: three attempts, a 30s socket
-    and 1s+2s of backoff — ~93s that a browser would spend waiting. This read
+    """This read
     takes one attempt on its own ``READ_TIMEOUT_S`` and answers with the reason.
 
     Driven through the real client and the real tracker, with only the socket
@@ -506,9 +492,7 @@ def test_a_linear_read_is_one_attempt_inside_the_read_timeout(
     assert elapsed < 1.0
 
 
-# --------------------------------------------------------------------------- #
 # The in-flight bound.
-# --------------------------------------------------------------------------- #
 
 
 class _Poll(threading.Thread):
@@ -646,10 +630,7 @@ def test_the_bound_is_released_so_a_later_read_is_not_refused(
 def test_a_failed_read_releases_the_item_it_was_reading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The per-key gate is given back on failure too. Otherwise one failed read
-    would make its item unreadable for the life of the process — refused as a
-    duplicate of a read that is long over — while every other item kept working.
-    """
+    """The per-key gate is given back on failure too."""
     ticks = _clock(monkeypatch)
     calls = _reads(monkeypatch, _failed(), _gh())
     assert item_description(ITEM, config=_config(), now=MOMENT).reason != ""
@@ -698,9 +679,7 @@ def test_a_duplicate_poll_still_serves_a_reading_already_held(
     assert stale.observed_at == fresh.observed_at
 
 
-# --------------------------------------------------------------------------- #
 # The read budget — what a caller may spend over time, not just hold at once.
-# --------------------------------------------------------------------------- #
 
 
 def _walk(
@@ -717,11 +696,7 @@ def _walk(
 def test_a_caller_walking_novel_ids_cannot_spend_without_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The in-flight bound caps what one instant holds; it does not cap what a
-    caller spends, because four slots recycled as fast as the tracker answers is
-    an unbounded request rate against credentials the dispatch driver shares. The
-    cache cannot cap it either: a novel id is a miss, and the id comes from the
-    client. So the reads are rationed per window, and past the ration the
+    """The reads are rationed per window, and past the ration the
     tracker is not touched at all."""
     ticks = _clock(monkeypatch)
     calls = _reads(monkeypatch, _gh())
@@ -883,9 +858,7 @@ def test_a_read_refused_as_busy_charges_no_budget(
         assert thread.dto.availability == "available"
 
 
-# --------------------------------------------------------------------------- #
 # The serve route.
-# --------------------------------------------------------------------------- #
 
 
 def _mk_app(tmp_path: Path, *, expose: bool = False) -> Any:

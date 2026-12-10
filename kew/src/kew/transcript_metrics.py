@@ -1,43 +1,28 @@
 """Derive sanitized run evidence from a dispatch stream — and keep nothing else.
 
-Kew reads a provider's stream-json to learn two things a receipt needs: the
-*measurement substrate* the context-memory epic depends on — **steps-to-first-
-edit** and **tokens-to-first-edit** — and the agent's own bounded **Dispatch
-Report**. Both used to be recovered by *replaying the raw transcript from disk*
-after the run, which meant the raw transcript had to be kept: private
-reasoning, quoted source, whatever credential or absolute path the provider
-echoed back, all of it durable, all of it later re-ingestible as free text.
-
-This module is the other half of that trade (I06T). Everything is derived
-**while streaming** by :class:`StreamDerivation`, one line at a time, and each
-raw line is discarded as soon as it has been folded in. What persists is:
+Everything is derived **while streaming** by :class:`StreamDerivation`, one line
+at a time, and each raw line is discarded as soon as it has been folded in. What
+persists is:
 
 * a **sanitized operational log** — one structural line per event
-  (``step 3 tokens=155 tools=Edit``), never a byte of provider prose, so an
-  operator can still watch a run without the transcript existing;
+  (``step 3 tokens=155 tools=Edit``), never a byte of provider prose;
 * a **derived evidence sidecar** beside that log
   (:func:`evidence_path_for`), owner-only, holding exactly the closed fact set
   :class:`DerivedRunEvidence` declares — first-edit metrics, per-tool counts,
   terminal event type, runner token/cost totals, and the bounded report.
 
 Consumers read the sidecar. Nothing reads the log back: a run whose sidecar is
-missing — every run recorded before this landed — reports **unavailable**
-(``None``), never a number guessed from a legacy raw transcript. That is the
-point. A historical log is history; it is not evidence, and re-parsing it would
-reintroduce exactly the free-text ingest this module exists to end.
+missing reports **unavailable** (``None``), never a number guessed from a legacy
+raw transcript.
 
-A "step" here is one usage-bearing assistant message — the same model-response
-unit the runner counts as a ``step`` StreamEvent (``runners/claude_code.py``),
-so the two never diverge. The token sum is the running total of
-``input + output + cache_creation + cache_read`` tokens across every step up to
-*and including* the step whose message contains the first ``Edit``/``Write``
-``tool_use``. OpenCode error events retain only their bounded error name and
-valid HTTP status. Provider messages, response bodies, and headers are dropped.
+A "step" here is one usage-bearing assistant message. The token sum is the
+running total of ``input + output + cache_creation + cache_read`` tokens across
+every step up to *and including* the step whose message contains the first
+``Edit``/``Write`` ``tool_use``. OpenCode error events retain only their bounded
+error name and valid HTTP status. Provider messages, response bodies, and headers
+are dropped.
 
-Zero-edit runs (a run that opened no edit — e.g. a lemonade/30B completion-rate
-probe) stay **NULL**, never ``0``: ``FirstEditMetrics.none()`` carries two
-``None`` fields so the persisted columns distinguish "measured, edited at step
-N" from "measured, never edited".
+Zero-edit runs stay **NULL**, never ``0``.
 """
 
 from __future__ import annotations
@@ -73,13 +58,10 @@ from kew.tracking import MAX_RESOURCE_CAP_OBSERVATIONS
 
 _logger = logging.getLogger(__name__)
 
-#: The tool names that count as a first *edit*. ``Edit`` and ``Write`` are the
-#: two file-mutating Claude Code tools; ``MultiEdit`` (a batched ``Edit``) is
-#: folded in for forward-compat with runners that emit it.
+#: The tool names that count as a first *edit*.
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
 
-#: The usage keys that mark an assistant message as a real model-response step
-#: (mirrors the ``any(usage.get(k) is not None ...)`` gate in claude_code.py).
+#: The usage keys that mark an assistant message as a real model-response step.
 _USAGE_KEYS = (
     "input_tokens",
     "output_tokens",
@@ -91,7 +73,7 @@ DISPATCH_REPORT_MARKER = "## Dispatch Report"
 """The marker that makes a terminal message the agent's own Dispatch Report."""
 
 MAX_REPORT_CHARS = 20_000
-"""Hard bound on the retained report. A runner cannot make it a transcript."""
+"""Hard bound on the retained report."""
 
 MAX_TOOL_NAMES = 64
 """Hard bound on distinct tool names counted — a closed set, not a stream."""
@@ -159,7 +141,7 @@ def _usage_tokens(usage: dict[str, object]) -> int:
 
 
 def _is_usage_bearing(usage: object) -> bool:
-    """True when *usage* is a real model-response step (matches the runner)."""
+    """True when *usage* is a real model-response step."""
     return isinstance(usage, dict) and any(
         usage.get(key) is not None for key in _USAGE_KEYS
     )
@@ -182,9 +164,6 @@ def _message_has_edit(content: object) -> bool:
 def derive_first_edit_metrics(lines: Iterable[str]) -> FirstEditMetrics:
     """Derive first-edit metrics from stream-json transcript *lines*.
 
-    Streams the JSONL: each usage-bearing ``assistant`` message is one step,
-    accumulating its tokens; the first such message that carries an
-    ``Edit``/``Write`` ``tool_use`` fixes both metrics and short-circuits.
     Non-JSON lines and non-assistant events are skipped defensively so a
     partial or interleaved log never raises.
     """
@@ -210,9 +189,7 @@ def derive_first_edit_metrics(lines: Iterable[str]) -> FirstEditMetrics:
     return FirstEditMetrics.none()
 
 
-# ---------------------------------------------------------------------------
 # Streaming derivation: fold a line in, keep the facts, drop the bytes
-# ---------------------------------------------------------------------------
 
 
 _PROTOCOL_EVENT_TYPES = frozenset(
@@ -243,13 +220,7 @@ def _event_type_token(value: object) -> str:
 
 
 def _safe_token(value: object, field: str = "protocol_identifier") -> str:
-    """A bounded identifier-shaped token, or ``""``.
-
-    Applied to every provider-supplied string that reaches the sanitized log or
-    the sidecar (unknown labels, tool names, model ids). Anything outside the
-    allowlist is dropped rather than escaped: a token is a name, and a name
-    that needs escaping is prose wearing a name's clothes.
-    """
+    """A bounded identifier-shaped token, or ``""``."""
     if isinstance(value, str):
         if is_fixed_identity(value, field):
             return value
@@ -258,13 +229,11 @@ def _safe_token(value: object, field: str = "protocol_identifier") -> str:
             return value
     text = runner_text(value)
     # Reject possible userinfo before punctuation removal can conceal it.
-    # This also handles malformed URLs without parsing untrusted authorities.
     if ":" in text and "@" in text:
         return "redacted"
     text = text[:_MAX_TOKEN_CHARS]
     normalized = "".join(ch for ch in text if ch in _SAFE_TOKEN_CHARS)
     # Filtering can join harmless fragments into a complete host credential.
-    # Recheck before either the operational log or evidence retains the token.
     return reported_identity(normalized, field)
 
 
@@ -306,15 +275,6 @@ def _terminal_error_facts(event: Mapping[str, Any]) -> tuple[str | None, int | N
 def clean_report_body(text: str) -> str:
     """Return the Dispatch Report markdown alone — stripped of any preamble the
     agent wrote before it and of a single wrapping code fence.
-
-    Sandboxed agents sometimes end their run with the report prefixed by prose
-    ("Committed. Here is my dispatch report.") and/or wrapped in a ``` fence
-    (PR #1020 incident). Posted verbatim, GitHub renders the whole report as a
-    literal code block instead of native markdown. Slicing from the marker drops
-    the preamble AND any opening wrapper fence; the wrapper's CLOSING ``` then
-    dangles at the end. Real code blocks inside the report come in balanced
-    pairs, so an ODD count of remaining fence lines means the last one is that
-    dangling wrapper closer — drop it, leaving internal fences intact.
     """
     idx = text.find(DISPATCH_REPORT_MARKER)
     if idx == -1:
@@ -350,11 +310,8 @@ def report_text_from_event(event: object) -> str | None:
 class RunnerTotals:
     """Runner-reported usage totals — a closed numeric set, never free text.
 
-    The sandbox path folds these through the runner's OWN ``parse_line`` while
-    the container streams, so a contained run's spend survives the transcript
-    it was derived from. ``from_result_event`` distinguishes "the run genuinely
-    reported these zeros" from "the stream never reached a terminal result
-    event", exactly as ``_SandboxTelemetry`` does.
+    ``from_result_event`` distinguishes "the run genuinely reported these zeros"
+    from "the stream never reached a terminal result event".
     """
 
     cost_usd: float = 0.0
@@ -412,9 +369,7 @@ class DerivedRunEvidence:
     """The complete set of facts a finished dispatch stream may leave behind.
 
     Closed by construction: there is no field a raw response, a reasoning block
-    or a prompt could land in. ``report`` is the one agent-authored string, and
-    it is admitted only from a terminal message, only when it carries the
-    Dispatch Report marker, and only up to :data:`MAX_REPORT_CHARS`.
+    or a prompt could land in.
     """
 
     first_edit: FirstEditMetrics = field(default_factory=FirstEditMetrics.none)
@@ -430,9 +385,9 @@ class DerivedRunEvidence:
     oom_probe_diagnostic: str | None = None
     resource_cap_observations: tuple[tuple[str, str], ...] = ()
     resource_cap_observations_truncated: bool = False
-    #: Why the agent stopped for a human (#2601), or None when it did not.
+    #: Why the agent stopped for a human, or None when it did not.
     needs_human: str | None = None
-    #: The provider refused the runner for quota (#2643), or None.
+    #: The provider refused the runner for quota, or None.
     quota_exhausted: QuotaRejection | None = None
 
     @property
@@ -478,12 +433,7 @@ class DerivedRunEvidence:
 
     @classmethod
     def from_json(cls, raw: Mapping[str, Any]) -> DerivedRunEvidence | None:
-        """Rebuild from a sidecar mapping, or None when it is not this contract.
-
-        A sidecar written by a NEWER kew replays as unavailable rather than as
-        a partially-understood fact set — the same rule the evidence ledger
-        applies to a newer payload version.
-        """
+        """Rebuild from a sidecar mapping, or None when it is not this contract."""
         version = _supported_evidence_version(raw.get("version"))
         if version is None:
             return None
@@ -592,10 +542,8 @@ class StreamDerivation:
     """Folds provider stream lines into :class:`DerivedRunEvidence`, in order.
 
     One instance per run (retries included — an attempt that resumes keeps
-    accumulating, so the first edit stays the run's first edit). :meth:`observe`
-    is the whole contract: hand it a raw line, take back the one *sanitized*
-    line the operational log may keep, and drop the raw one. The instance never
-    stores a raw line, and no method returns one.
+    accumulating, so the first edit stays the run's first edit). The instance
+    never stores a raw line, and no method returns one.
     """
 
     def __init__(self) -> None:
@@ -667,16 +615,16 @@ class StreamDerivation:
         message: str,
         metadata: Mapping[str, object] | None = None,
     ) -> None:
-        """Note whether the agent's closing words stop for a human (#2601).
+        """Note whether the agent's closing words stop for a human.
 
         Fed the runner-parsed events in order, so it reads every runner's
         stream the same way: an agent message that begins ``KEW_NEEDS_HUMAN:``
         after the agent's last tool call is a stop, and a later tool call means
         the agent carried on. Only the bounded, sanitized reason is kept.
 
-        A runner's ``quota_exhausted`` event (#2643) is kept too, the latest
+        A runner's ``quota_exhausted`` event is kept too, the latest
         one winning: it carries the reset time the lane hold is set to. So is
-        its ``quota_warning`` (#3329), the latest one winning.
+        its ``quota_warning``, the latest one winning.
         """
         if event_type == QUOTA_EVENT_TYPE:
             rejection = (metadata or {}).get(QUOTA_REJECTION_KEY)
@@ -797,9 +745,7 @@ def _tool_names(content: object) -> tuple[str, ...]:
     return tuple(name for name in names if name)
 
 
-# ---------------------------------------------------------------------------
 # The sidecar: the only durable product of a stream
-# ---------------------------------------------------------------------------
 
 
 def sanitized_log_banner() -> str:
@@ -818,10 +764,7 @@ def write_derived_evidence(
 ) -> Path | None:
     """Persist *evidence* beside *log_file*, owner-only. Returns the path.
 
-    Owner-only (``0o600``) and ``O_NOFOLLOW``: the sidecar sits in the host log
-    directory, and a planted symlink must not redirect the write. Returns None
-    and logs when it could not be written — an unwritable sidecar is a run with
-    no evidence, and the next reader must see the gap rather than a stale file.
+    Returns None and logs when it could not be written.
     """
     if log_file is None:
         return None
@@ -873,9 +816,7 @@ def write_container_evidence(
 def read_derived_evidence(log_file: Path | str | None) -> DerivedRunEvidence | None:
     """Read the sidecar beside *log_file*, or None when there is none.
 
-    None means **unavailable**, and every caller must treat it that way: a run
-    from before this contract has a raw log and no sidecar, and re-parsing that
-    log is exactly what this module ended.
+    None means **unavailable**, and every caller must treat it that way.
     """
     if log_file is None:
         return None
@@ -889,11 +830,9 @@ def read_derived_evidence(log_file: Path | str | None) -> DerivedRunEvidence | N
 def first_edit_metrics_for(log_file: Path | str | None) -> FirstEditMetrics:
     """The run's first-edit metrics from its sidecar — NULL when unavailable.
 
-    Replaces the old ``derive_first_edit_metrics_from_file`` raw-log replay.
     Both the "no evidence" and the "measured, never edited" answers are the
     NULL pair, and they are distinguished by :func:`read_derived_evidence`
-    returning None — the columns themselves cannot carry that difference and
-    never could.
+    returning None.
     """
     evidence = read_derived_evidence(log_file)
     return FirstEditMetrics.none() if evidence is None else evidence.first_edit

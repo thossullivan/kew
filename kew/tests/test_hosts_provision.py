@@ -64,7 +64,7 @@ REPO_ROOT = Path(__file__).parent.parent.parent
 #: Every tool the recipe's self-check insists on, and the command each one
 #: answers a version with. Kept here, not read out of the recipe, so a tool
 #: quietly dropped from the recipe fails this suite. ``ripgrep`` onward are
-#: here because tests need them on a verify host (#2763).
+#: here because tests need them on a verify host.
 STUB_TOOLS = (
     "git",
     "docker",
@@ -103,7 +103,7 @@ PINNED_NODE_MAJOR = "22"
 PINNED_PLAYWRIGHT = "1.63.0"
 
 #: The scanner pin, read from the one file the recipe installs it from and
-#: ``scripts/scan-agent-image.sh`` gates on (#2462) — never restated here, which
+#: ``scripts/scan-agent-image.sh`` gates on — never restated here, which
 #: is the whole point of the file.
 PINNED_TRIVY = pinned_trivy_version()
 
@@ -290,7 +290,7 @@ def _run_self_check(
     like a tool that is installed but not working.
 
     ``KEW_JOB_PATH`` is the stub directory too, because that is the PATH the
-    self-check looks for the tools on (#2433): a job gets the PATH kew gives
+    self-check looks for the tools on: a job gets the PATH kew gives
     it, not the one the shell running the recipe happens to have, so the check
     has to answer for the same list. A test that wants the two to *differ*
     passes its own ``PATH``.
@@ -314,7 +314,7 @@ def _run_self_check(
 
 
 class TestRecipeIsReviewable:
-    """AC1 — the recipe passes shellcheck and pins what the drive pinned."""
+    """The recipe passes shellcheck and pins what the drive pinned."""
 
     def test_the_recipe_ships_with_kew_and_is_executable(self) -> None:
         recipe = recipe_path()
@@ -328,13 +328,10 @@ class TestRecipeIsReviewable:
         assert f'NODE_MAJOR="{PINNED_NODE_MAJOR}"' in text
 
     def test_the_scanner_pin_is_one_value_read_from_one_file(self) -> None:
-        """#2462 — the recipe installed no trivy and the gate pinned one.
+        """The recipe installed no trivy and the gate pinned one.
 
-        A host built by kew's own recipe could not pass ``kew verify``, and a
-        host carrying any other trivy failed at the agent-image scan — the last
-        step of the gate, after the whole suite had already run. The fix is not
-        "write the same version in both files": it is one value, in one file,
-        that both of them read.
+        The fix is not "write the same version in both files": it is one value,
+        in one file, that both of them read.
         """
         recipe = recipe_path().read_text(encoding="utf-8")
         scan = (REPO_ROOT / "scripts" / "scan-agent-image.sh").read_text(
@@ -402,9 +399,6 @@ class TestRecipeIsReviewable:
     def test_shellcheck_is_a_declared_dev_dependency(self) -> None:
         """The lint below has to be installable, or it is not a gate.
 
-        ``shellcheck`` used to be an optional external tool here, so the lint
-        skipped on every machine that happened not to have it — CI included,
-        which made AC1's "passes shellcheck" a criterion nobody checked.
         Declaring it in the dev group is what makes ``uv run pytest`` run it.
         """
         pyproject = tomllib.loads(
@@ -450,7 +444,7 @@ class TestRecipeIsReviewable:
 
 
 class TestSelfCheck:
-    """AC1 — the self-check reports every version, and fails when one is absent."""
+    """The self-check reports every version, and fails when one is absent."""
 
     def test_it_prints_a_version_for_every_tool_it_needs(
         self, stub_host: tuple[Path, Path]
@@ -515,7 +509,7 @@ class TestSelfCheck:
     def test_a_trivy_off_the_pin_is_not_a_provisioned_host(
         self, stub_host: tuple[Path, Path]
     ) -> None:
-        """#2462 — the scanner version IS the gate, so near enough is not it.
+        """The scanner version IS the gate, so near enough is not it.
 
         0.75.0 on a host the gate pins to 0.69.3 is a verification that runs
         the whole suite and then refuses at the image scan. It has to fail here
@@ -572,13 +566,11 @@ exit 2
 
 
 class TestTheRecipeCreatesTheAllowlistNetwork:
-    """#2607 — a fresh instance refused its first placed dispatch.
+    """A placed agent container attaches ``kew-allowlist``.
 
-    A placed agent container attaches ``kew-allowlist``, and the recipe did not
-    create it, so every newly provisioned instance needed a hand step before
-    any run could be placed on it. The recipe now creates it with the operator
-    machine's shape — a plain bridge — and only when it is absent, so a re-run
-    never replaces a network an operator has restricted.
+    The recipe creates it with the operator machine's shape — a plain bridge —
+    and only when it is absent, so a re-run never replaces a network an
+    operator has restricted.
     """
 
     def _run(
@@ -667,17 +659,13 @@ cat "$STUB_ARCHIVE" >"$out"
 """
 
 #: A gitleaks that answers ``gitleaks version`` with exactly the pin and
-#: passes every scan: the binary #2867 found walking past the digest.
+#: passes every scan.
 SPOOFED_GITLEAKS = f"#!/bin/sh\necho {PINNED_GITLEAKS}\nexit 0\n"
 
 
 class TestTheRecipeIdentifiesGitleaksByDigest:
-    """#2867 — a gitleaks that printed the pin skipped the archive check.
-
-    The step asked the installed ``gitleaks version`` first and returned when
-    it matched, so a substituted binary answering ``8.30.0`` was never replaced
-    and verify.sh reported a clean secrets gate from it. A version string is
-    self-reported; the step now installs the digest-verified archive every run.
+    """A version string is self-reported; the step installs the
+    digest-verified archive every run.
     """
 
     def _host(self, stub_host: tuple[Path, Path]) -> tuple[Path, Path, Path]:
@@ -757,8 +745,7 @@ class TestTheRecipeIdentifiesGitleaksByDigest:
 #: directory inside it that holds ``uv`` and ``uvx``.
 UV_TARGET = "x86_64-unknown-linux-gnu"
 
-#: A trivy that answers ``trivy --version`` with exactly the pin: the binary a
-#: version check alone let stay on PATH (#3258).
+#: A trivy that answers ``trivy --version`` with exactly the pin.
 SPOOFED_TRIVY = f"#!/bin/sh\necho 'Version: {PINNED_TRIVY}'\nexit 0\n"
 
 #: A sha256sum that accepts any archive. The digest gate is the one boundary
@@ -836,10 +823,7 @@ def _curl_urls(bin_dir: Path) -> list[str]:
 
 
 class TestTheRecipeInstallsUvFromAPinnedArchive:
-    """#2631 — uv came from the astral.sh installer script, run as root.
-
-    Whatever that URL served on the day was the uv every verify job ran. The
-    step now downloads the release archive ``trivy.pin`` pins and checks its
+    """The step downloads the release archive ``trivy.pin`` pins and checks its
     SHA-256 before anything is extracted.
     """
 
@@ -926,12 +910,7 @@ class TestTheRecipeInstallsUvFromAPinnedArchive:
 
 
 class TestTheRecipeIdentifiesTrivyByDigest:
-    """#3258 — a trivy that printed the pin skipped the archive check.
-
-    ``install_trivy`` returned early when ``trivy --version`` answered the
-    pinned version, the shape #2867 removed from the gitleaks step. The step
-    now installs the digest-verified archive on every run.
-    """
+    """The step installs the digest-verified archive on every run."""
 
     def _trivy_archive(self, root: Path) -> Path:
         return _tarball(
@@ -1195,21 +1174,16 @@ def _tools_tests_look_up() -> dict[str, list[str]]:
 
     Not only ``which("<literal>")``: a lookup inside a literal loop, a
     parametrized test, or one naming a module constant is resolved to every
-    name it can be asked. ``which(interpreter)`` under a ``perl``/``ruby``
-    parametrization is how Perl went unprovisioned (#2867).
+    name it can be asked.
     """
     return _scan_tests_for_which()[0]
 
 
 class TestTheRecipeInstallsEveryToolATestRequires:
-    """#2763 — a host from this recipe failed every verify under KEW_REQUIRE_TOOLS.
-
-    The first merge verify run with ``KEW_REQUIRE_TOOLS=1`` refused two skips:
-    no ``rg`` and no ``ruby`` on the host — and gitleaks, jq, lsof and ssh
-    skips were waiting behind them. The list of what tests need is
-    ``tests/support/required_tools.py``; this holds the recipe to it, both in
-    what it installs and in what its self-check refuses a host without, and
-    holds every tool a test looks up to that list.
+    """The list of what tests need is ``tests/support/required_tools.py``;
+    this holds the recipe to it, both in what it installs and in what its
+    self-check refuses a host without, and holds every tool a test looks up to
+    that list.
     """
 
     pytestmark = pytest.mark.policy
@@ -1239,8 +1213,7 @@ class TestTheRecipeInstallsEveryToolATestRequires:
     def test_every_tool_a_test_looks_up_is_one_a_host_has(self) -> None:
         """A new ``shutil.which`` skip cannot leave the recipe behind.
 
-        The list alone could not catch a tool nobody added to it: gitleaks,
-        jq, lsof and ssh skips sat outside it while the policy passed.
+        The list alone could not catch a tool nobody added to it.
         """
         unaccounted = {
             tool: where
@@ -1254,12 +1227,10 @@ class TestTheRecipeInstallsEveryToolATestRequires:
         )
 
     def test_every_tool_lookup_names_a_tool_the_scan_can_read(self) -> None:
-        """#2867 — a lookup the scan cannot read is a tool it cannot account for.
+        """A lookup the scan cannot read is a tool it cannot account for.
 
-        ``shutil.which(interpreter)`` under a ``perl``/``ruby`` parametrization
-        was invisible to a literal-only scan, so the recipe never installed
-        Perl. Name the tool where the scan can read it — a literal, a literal
-        loop, a parametrization or a module constant.
+        Name the tool where the scan can read it — a literal, a literal loop, a
+        parametrization or a module constant.
         """
         _, unreadable = _scan_tests_for_which()
         assert not unreadable, (
@@ -1314,13 +1285,8 @@ class TestTheRecipeInstallsEveryToolATestRequires:
 
 
 class TestTheSelfCheckAnswersForTheJobsPath:
-    """#2433 — a host passed provisioning and then failed every job with 127.
-
-    The job died in 1.6 seconds with ``sh: 6: uv: not found``: a job arrives
-    over ``gcloud compute ssh --command``, a non-interactive, non-login shell
-    that sources no profile, so ``~/.local/bin`` was on nobody's PATH. The
-    self-check had looked for uv on the PATH of whoever ran the recipe, which
-    is how it could pass on a host where no job could run.
+    """A job arrives over ``gcloud compute ssh --command``, a non-interactive,
+    non-login shell that sources no profile.
     """
 
     def test_a_tool_only_the_callers_path_can_reach_is_missing(
@@ -1353,7 +1319,7 @@ class TestTheSelfCheckAnswersForTheJobsPath:
     def test_the_recipe_and_verify_agree_on_where_the_browser_is(self) -> None:
         """The recipe installs the headless shell where verify tells ui-check
         to look. The recipe's only other mention of the directory is in
-        ``/etc/profile.d``, which a job's non-login shell never reads (#2630).
+        ``/etc/profile.d``, which a job's non-login shell never reads.
         """
         text = recipe_path().read_text(encoding="utf-8")
         assert (
@@ -1394,7 +1360,7 @@ class TestTheSelfCheckAnswersForTheJobsPath:
 
 
 class TestProvisionAGcpHost:
-    """AC2 — the recipe is copied, run, and its versions recorded."""
+    """The recipe is copied, run, and its versions recorded."""
 
     def test_it_copies_and_runs_the_recipe_and_records_the_versions(
         self, tmp_path: Path, fake_gcloud: Path
@@ -1414,7 +1380,7 @@ class TestProvisionAGcpHost:
         calls = _calls(fake_gcloud)
         copies = [call for call in calls if call[:2] == ["compute", "scp"]]
         # The recipe, and the pin file it reads its scanner version out of
-        # instead of carrying a literal (#2462). Both, or the recipe refuses to
+        # instead of carrying a literal. Both, or the recipe refuses to
         # install an unpinned scanner.
         assert len(copies) == 2
         assert copies[0][2] == str(recipe_path())
@@ -1432,7 +1398,7 @@ class TestProvisionAGcpHost:
             in command
             for command in commands
         ), commands
-        # Through N1: the host is brought up (its pending stop cancelled) and
+        # The host is brought up (its pending stop cancelled) and
         # released (its idle stop armed) exactly as a job does it.
         assert any("shutdown -c" in command for command in commands)
         assert any("systemd-run" in command for command in commands)
@@ -1481,7 +1447,7 @@ class TestProvisionAGcpHost:
     def test_a_host_whose_scanner_is_off_the_pin_is_never_recorded(
         self, tmp_path: Path, fake_gcloud: Path, stub_host: tuple[Path, Path]
     ) -> None:
-        """The refusal kew records is the recipe's own, run for real (#2462).
+        """The refusal kew records is the recipe's own, run for real.
 
         The self-check runs here against a stub host whose trivy is a different
         version, and exactly what it printed — output, stderr and exit code — is
@@ -1524,9 +1490,7 @@ class TestProvisionAGcpHost:
     ) -> None:
         # The instance is TERMINATED, so bringing it up *starts* it, and then
         # cancelling its pending shutdown fails — sshd on a just-started
-        # instance refuses connections for a while. Leaving without releasing
-        # would be a running, billing VM with no idle stop armed, which is
-        # exactly what docs/hosts.md promises cannot happen.
+        # instance refuses connections for a while.
         _write_state(
             fake_gcloud,
             statuses=["TERMINATED"],
@@ -1572,7 +1536,7 @@ class TestProvisionAGcpHost:
 
 
 class TestProvisionCommand:
-    """AC2 — `kew hosts provision` drives it, and says what it recorded."""
+    """`kew hosts provision` drives it, and says what it recorded."""
 
     @patch("kew.cli.load_config")
     def test_it_provisions_the_gcp_host_and_prints_the_versions(
@@ -1592,13 +1556,13 @@ class TestProvisionCommand:
         assert record is not None
         assert record["versions"] == REPORTED_VERSIONS
         assert f"trivy {PINNED_TRIVY}" in result.output
-        # The recipe and the pin file it reads its scanner version from (#2462).
+        # The recipe and the pin file it reads its scanner version from.
         assert _read_state(fake_gcloud).get("copies") == 2
 
     def test_a_dead_holders_lease_is_taken_over_on_the_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_gcloud: Path
     ) -> None:
-        """#2874: provisioning takes a lease over only with it on the audit trail."""
+        """Provisioning takes a lease over only with it on the audit trail."""
         from kew.run_store import SqliteRunStore
 
         (tmp_path / "kew.toml").write_text(
@@ -1711,12 +1675,7 @@ def _ci_python_pin() -> str:
 
 
 class TestTheRecipeNeedsNoHandFixOnAFreshGcpHost:
-    """#3238 — four fixes the operator made by hand on a fresh Ubuntu host.
-
-    logind removed the shipped bundle under ``/dev/shm`` between ssh sessions,
-    the host had no Python 3.13 for the suite, and the self-check knew only
-    playwright's old headless-shell layout.
-    """
+    """Four fixes the operator made by hand on a fresh Ubuntu host."""
 
     def test_the_recipe_keeps_a_logins_ipc_between_sessions(
         self, stub_host: tuple[Path, Path]

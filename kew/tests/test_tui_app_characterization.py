@@ -179,7 +179,7 @@ class TestUpdateWidgetsQueuePanel:
         """Ready + failed + backlog renders all sections in order.
 
         The one pin for queue composition: every section's separator, item type
-        and item identity (#2343).
+        and item identity.
         """
         app = KewApp(config=DispatchConfig(), db_path=":memory:")
         async with app.run_test() as pilot:
@@ -224,7 +224,7 @@ class TestUpdateWidgetsQueuePanel:
         ``test_mixed_state_ready_failed_backlog`` always populates
         ``queue_ready``, so it cannot tell a separator guarded on its own
         section from one additionally guarded on ``queue_ready``. This pins the
-        isolated-section case for both separators (#2343).
+        isolated-section case for both separators.
         """
         app = KewApp(config=DispatchConfig(), db_path=":memory:")
         async with app.run_test() as pilot:

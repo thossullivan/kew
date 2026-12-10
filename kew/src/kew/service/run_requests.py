@@ -1,4 +1,4 @@
-"""Queue and read run requests for the console and the CLI (#2537).
+"""Queue and read run requests for the console and the CLI.
 
 Both surfaces queue through :func:`queue_request`, so a Run pressed in the
 console and ``kew run-request queue`` typed in a terminal write the same row and
@@ -36,15 +36,15 @@ class NoDriveRunning(RuntimeError):
     """No live ``kew drive`` holds this ledger, so nothing would run a request."""
 
 
-#: A submission key sent again with another command or model (#2975).
+#: A submission key sent again with another command or model.
 KeyReused = rr.KeyReused
-#: A pair still queued or running, pressed again under another key (#2975).
+#: A pair still queued or running, pressed again under another key.
 PairBusy = rr.PairBusy
 
 
 def drive_state(store: Any, *, now: datetime | None = None) -> dict[str, Any]:
     """Whether a drive runs to pick a request up — the reading the console's
-    driver health shows (#2617): the lock holder's own heartbeat, inside its
+    driver health shows: the lock holder's own heartbeat, inside its
     stall line. ``state`` is ``live``, ``gone`` (holds the lock, stopped
     beating) or ``none`` (no drive holds the lock)."""
     beat = read_drive_heartbeat(store)
@@ -77,7 +77,7 @@ def queue_request(
 ) -> dict[str, Any]:
     """Queue *command* for the drive; the request and whether it is new.
 
-    A submission *key* (#2975) makes the call safe to repeat: the console sends
+    A submission *key* makes the call safe to repeat: the console sends
     one per Run press with every attempt, and an attempt whose answer was lost
     is asked again. The request the key queued comes back (``created`` false)
     before any check, since a check that has changed since — the drive
@@ -104,7 +104,7 @@ def _queue(
 ) -> dict[str, Any]:
     """Queue *command* for the drive; the request and whether it is new.
 
-    A *model* (#2741, the launchpad's per-dispatch choice) must be a catalog id
+    A *model* (the launchpad's per-dispatch choice) must be a catalog id
     on the runner the dispatch resolves under the effective config — the file,
     the DB overrides and the environment the drive's child loads too — and the
     drive checks it again when it takes the request.
@@ -160,10 +160,10 @@ def list_requests(
     only one model's requests, an empty one only those sent without a model:
     the drive holds one active request per (command, model), and the filter
     runs before the limit, so a model's queued request behind
-    :data:`LIST_LIMIT` newer ones for other models is still found (#2878).
+    :data:`LIST_LIMIT` newer ones for other models is still found.
     Only the last :data:`LIST_WINDOW` is read; `kew run-request show` reads
     any one request — except a pair's own (*command* and *model* both given):
-    the request still holding it comes first however old it is (#2975), since
+    the request still holding it comes first however old it is, since
     it is what blocks another Run of the pair, and the console gates Run and
     Copy on this read.
     """

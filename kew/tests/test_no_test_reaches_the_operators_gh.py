@@ -1,4 +1,4 @@
-"""No test reaches the operator's ``gh`` (#3069).
+"""No test reaches the operator's ``gh``.
 
 ``preflight_tools()`` registers whatever ``gh`` is on PATH, and on the
 operator's machine that is an authenticated GitHub CLI. Review-stage tests
@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 from support import repo_inventory
 
-# Only the import-path test carries the policy mark (#3487). kew's pre-review
+# Only the import-path test carries the policy mark. kew's pre-review
 # gate runs `pytest -m policy` in the check image, which has no gh and mounts
 # /tmp noexec, so the two guard tests below have nothing to guard there and no
 # place for their gh stub; they run in the full suite, on hosts with a gh.

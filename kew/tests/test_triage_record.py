@@ -1,4 +1,4 @@
-"""Recording an item's extracted plan for the run that dispatches it (#2290).
+"""Recording an item's extracted plan for the run that dispatches it.
 
 The host writes the plan; the chain attests it. An unchanged body adds nothing,
 an edited body attests both the supersession and the new plan, and a ledger that

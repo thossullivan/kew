@@ -1,41 +1,6 @@
-"""Receipt-backed evidence: what the Flight Recorder is allowed to show (I16).
+"""Receipt-backed evidence: what the Flight Recorder is allowed to show.
 
-The recorder used to answer "what happened in this run?" out of two mutable
-places — a speculative tree of git snapshots captured from the agent's own
-worktree, and a diff computed against whatever the host repository directory
-contained when the page was opened. Both could change after the run ended, and
-neither was bound to the thing that would actually be published.
-
-This module is the replacement read model. It projects the two durable things
-I06 and I07 already produce:
-
-* **The host sequence** — evidence rows on the ``audit_events`` chain, ordered
-  by row id rather than by any clock and replayed by :mod:`kew.evidence`.
-* **The sealed artifact** — the receipt whose ``through_seq`` names the exact
-  prefix of that sequence it covers (:mod:`kew.artifact_receipt`), addressing a
-  preserved work package by digest (:mod:`kew.artifact_store`).
-
-Three rules keep the projection honest.
-
-1. **The prefix is the seal.** Every event at or before ``through_seq`` is
-   covered by the receipt; everything after it is a later chained fact and is
-   labelled :attr:`FlightEvent.sealed` ``False``. The split is recorded on each
-   event rather than left to be inferred from its position in a list.
-2. **A diff is bound to the artifact or it is refused.** The package is opened
-   by the receipt's own ``package_digest`` — which re-verifies every blob and
-   re-derives the name — and its base has to be the base the receipt sealed.
-   There is no repository path in this module, so there is nothing to point at
-   a working tree that has moved on.
-3. **Missing is missing.** Absent runner telemetry becomes an explicit
-   ``unavailable`` dimension, never a zero and never a value taken from another
-   run. The same goes for what this route structurally cannot know: the sealed
-   package carries final content only, so line counts have no base to be
-   counted against and say so.
-
-Nothing here reads the run table, a worktree, or a git object database. The
-inputs are a replayed ledger, a receipt row, and bytes under the host's own
-private package root; :mod:`kew.service.runs` is what fetches those and turns
-what comes back into DTOs.
+Nothing here reads the run table, a worktree, or a git object database.
 """
 
 from __future__ import annotations
@@ -92,11 +57,9 @@ DIM_DIFF_LINE_COUNTS = "diff_line_counts"
 DIM_RUNNER_PROGRESS = "runner_progress"
 DIM_RUNNER_USAGE = "runner_usage"
 
-#: Per-file and whole-diff ceilings on the text this route will carry. A
-#: package may legitimately hold 20,000 entries; a read surface that tried to
+#: A package may legitimately hold 20,000 entries; a read surface that tried to
 #: inline all of them would be a denial of service written by the agent whose
-#: work it is displaying. Over the ceiling the bytes are not shown and the
-#: entry says why — the file is still listed, with its digest and length.
+#: work it is displaying.
 MAX_FILE_TEXT_BYTES = 256 * 1024
 MAX_TOTAL_TEXT_BYTES = 2 * 1024 * 1024
 
@@ -118,14 +81,7 @@ class EventOrigin(StrEnum):
 
 
 class TelemetryMode(StrEnum):
-    """How much the runner actually told the host about this run.
-
-    Kept as three values rather than a boolean because they are three
-    different states: a run with usage metrics, a run that reported only that
-    it was doing something, and a run that reported nothing. Collapsing the
-    last two would let "we never heard from the runner" read as "the runner
-    was idle".
-    """
+    """How much the runner actually told the host about this run."""
 
     STRUCTURED = "structured"
     ACTIVITY_ONLY = "activity_only"
@@ -133,13 +89,7 @@ class TelemetryMode(StrEnum):
 
 
 class ChangeKind(StrEnum):
-    """What the package says became of one path.
-
-    Deliberately two values, not three: a package carries the final content of
-    every path it touched, and nothing that would distinguish a file the agent
-    created from one it edited. Reporting ``added`` would be a guess about a
-    base this route never reads.
-    """
+    """What the package says became of one path."""
 
     CHANGED = "changed"
     DELETED = "deleted"
@@ -151,8 +101,7 @@ class EvidenceAvailability:
 
     ``provenance`` separates the two ways a dimension goes missing: nothing was
     ever recorded (``unobserved``) versus something was recorded and could not
-    be trusted (``error``). A consumer must be able to tell "the runner sent no
-    usage" from "the ledger is broken".
+    be trusted (``error``).
     """
 
     dimension: str
@@ -240,19 +189,11 @@ class ArtifactDiff:
 
 
 def artifact_node_id(receipt: ArtifactReceipt) -> str:
-    """The one node a diff may be asked for: the seal's ledger position.
-
-    A receipt covers the sequence *through* ``through_seq``, so that id is
-    exactly the point in the timeline the artifact is bound to. Naming the node
-    after it means "diff at this node" and "diff of the sealed artifact" cannot
-    drift apart — there is no second identifier to keep in step.
-    """
+    """The one node a diff may be asked for: the seal's ledger position."""
     return f"{receipt.run_id}:{receipt.through_seq}"
 
 
-# --------------------------------------------------------------------------- #
 # Timeline
-# --------------------------------------------------------------------------- #
 
 
 def _evidence_event(record: Any, through_seq: int | None) -> FlightEvent:
@@ -449,8 +390,7 @@ def build_flight_timeline(
 
     ``seal_detail`` and ``diff_detail`` are how the caller reports a read it
     attempted and could not complete — a receipt that stopped verifying, a
-    package root that is not there. They become ``error``/``unobserved``
-    dimensions rather than a silently shorter list of events.
+    package root that is not there.
     """
     seal = _seal_of(receipt)
     events = _ordered_events(replay, attestations, seal.through_seq)
@@ -486,9 +426,7 @@ def build_flight_timeline(
     )
 
 
-# --------------------------------------------------------------------------- #
 # Diff
-# --------------------------------------------------------------------------- #
 
 
 class ArtifactUnbound(RuntimeError):
@@ -544,13 +482,7 @@ def _deleted_files(artifact: Artifact) -> list[ArtifactFile]:
 
 
 def _render(receipt: ArtifactReceipt, files: Sequence[ArtifactFile]) -> str:
-    """A deterministic, honestly-labelled rendering of the change set.
-
-    Not a unified diff: a unified diff shows what the base held, and this route
-    does not read a base. Presenting the package's final content between ``---``
-    and ``+++`` markers would look like a comparison that never happened, so the
-    text says what it is — one line per path, bound to the lineage above it.
-    """
+    """A deterministic, honestly-labelled rendering of the change set."""
     header = [
         f"artifact {receipt.package_digest}",
         f"base {receipt.base_sha}",

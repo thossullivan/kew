@@ -1,4 +1,4 @@
-"""Evaluate a workflow job's agent PR gate (#2033) over every PR event shape.
+"""Evaluate a workflow job's agent PR gate over every PR event shape.
 
 While the repository is private, a job that runs pull-request code on the
 self-hosted runner must skip an agent-authored PR until a human adds the

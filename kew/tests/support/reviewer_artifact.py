@@ -1,7 +1,7 @@
 """Put a deployed reviewer artifact on a Git ref, not in the working tree.
 
 The review launch and the prompt preview read the deployed copy out of the
-base ref (#3087), so a test that means "the base ref deploys this copy" has to
+base ref, so a test that means "the base ref deploys this copy" has to
 commit it there. This writes the blob through plumbing — a private index, then
 ``commit-tree`` and ``update-ref`` — so neither the working tree, the real
 index nor ``HEAD`` moves.

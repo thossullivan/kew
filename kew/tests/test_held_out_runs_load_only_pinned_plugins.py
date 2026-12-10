@@ -1,4 +1,4 @@
-"""Held-out and contract runs load only kew's plugins and read kew's report (#3194).
+"""Held-out and contract runs load only kew's plugins and read kew's report.
 
 A candidate's environment can register a ``pytest11`` entry point, and pytest
 resolves ``-p NAME`` through any distribution's entry point of that name; its
@@ -1012,7 +1012,7 @@ def test_a_log_with_no_opening_line_has_no_held_out_section() -> None:
 def test_the_held_out_phase_is_the_last_phase_of_the_gate_job(tmp_path: Path) -> None:
     """Nothing the head's code prints may follow the phase's opening line: the
     held-out phase ends the gate job, and ``ui-check`` runs in the suite job
-    kew starts only after it judged the held-out section (#3212)."""
+    kew starts only after it judged the held-out section."""
     repo, _contract = _repo(tmp_path, {"frontend/x.js": "1\n"})
     candidate = resolve_candidate(repo)
     script = job_script(candidate, images=[])

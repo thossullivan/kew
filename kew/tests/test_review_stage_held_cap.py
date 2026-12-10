@@ -1,6 +1,6 @@
 """A run started under a detached review stage's held slot fits under the cap.
 
-#2628 makes the fleet cap count runs, so a pending ``review_stage`` row (#2459)
+#2628 makes the fleet cap count runs, so a pending ``review_stage`` row
 holds a slot of its own. The remediation that stage starts runs under that very
 reservation; counting the stage row against it would mean that under a small
 cap a review stage could never start its own work. These pin the exclusion at

@@ -1,19 +1,13 @@
 """Acceptance criteria on a planned issue: read them, refuse boilerplate.
 
-`kew epic plan` used to stamp the same four lines into every issue it
-generated ("All new and existing tests pass", "CI gate passes", ...). A review
-station that extracts an issue's criteria and judges the merged work against
-them would, given that body, judge it against nothing. So the planning
-contract now demands 2-6 item-specific, checkable criteria per issue — each a
-statement of an observable outcome plus, where possible, the command that
-proves it — and this module is the gate.
+The planning contract now demands 2-6 item-specific, checkable criteria per
+issue — each a statement of an observable outcome plus, where possible, the
+command that proves it — and this module is the gate.
 
 :func:`extract_criteria` reads the ``## Acceptance Criteria`` checklist out of
 a rendered issue body; :func:`criteria_problems` reports the four ways a draft
 fails it (missing, too few or too many, generic, still a placeholder). The
-deny-list is fixed and deliberately small: it names the boilerplate kew itself
-used to emit, so a draft that merely copies the old template is refused by name
-rather than silently accepted.
+deny-list is fixed and deliberately small.
 """
 
 from __future__ import annotations

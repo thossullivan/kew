@@ -170,7 +170,7 @@ def test_install_runs_in_a_disposable_copy_and_only_the_venv_moves_back(
         # empty proxy assignments.
         nonce_arg = next(a for a in env_args if a.startswith("KEW_AGENT_START_NONCE="))
         assert re.fullmatch(r"KEW_AGENT_START_NONCE=[0-9a-f]{32}", nonce_arg)
-        # The test-pool sizes match the container's CPU cap (#2887).
+        # The test-pool sizes match the container's CPU cap.
         cpus = argv[argv.index("--cpus") + 1]
         assert re.fullmatch(r"[1-9][0-9]*", cpus), cpus
         pool_args = [a for a in env_args if a.split("=", 1)[0] in TEST_WORKER_ENV_NAMES]
@@ -871,7 +871,7 @@ def test_absence_is_an_exact_name_comparison_on_either_runtime(
             review_environment._run_bounded(argv, mount, 5.0, label="uv sync").exit_code
             == 0
         )
-        # Removed by the id the launch recorded, never the name (#1963).
+        # Removed by the id the launch recorded, never the name.
         assert daemon.calls == [PS, ["docker", "rm", "-f", "abc123"], PS]
 
 
@@ -1479,7 +1479,7 @@ def test_an_absence_probe_the_daemon_never_answers_is_a_runtime_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A loaded daemon that does not answer ``ps`` is retried later, not held
-    on the first try (#3246)."""
+    on the first try."""
     fake = _launch_docker(tmp_path, monkeypatch, ps_hangs=True)
     monkeypatch.setattr(review_environment, "_CONTAINER_PROBE_TIMEOUT_SECONDS", 0.5)
 

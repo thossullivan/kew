@@ -1,4 +1,4 @@
-"""Which base tests the held-out phase runs (#2816).
+"""Which base tests the held-out phase runs.
 
 The held-out phase runs base's tests against the candidate's ``src``. A test
 file the candidate did not touch is byte-identical on both sides, and the main

@@ -1,4 +1,4 @@
-"""W1.1 node 4c: the in-container producer, driven end to end (D3).
+"""The in-container producer, driven end to end.
 
 The producer is a shell script because the kew-agent image has git, jq and
 coreutils but no python3. It is exercised here against real git repositories on
@@ -243,13 +243,7 @@ class TestTheWholeChain:
 
 
 class TestTheWholeWorkspaceIsTheWorkPackage:
-    """Committed, staged, unstaged and untracked work are one package.
-
-    Extracting ``base..HEAD`` published only what the agent remembered to
-    commit, and an agent that edited files and never ran ``git commit`` looked
-    exactly like one that did nothing at all. Every case below is work that a
-    commit-only producer silently threw away.
-    """
+    """Committed, staged, unstaged and untracked work are one package."""
 
     def test_staged_work_that_was_never_committed_is_carried(self, tmp_path: Path):
         repo, base = _repo(tmp_path, {"a.txt": "one\n"})
@@ -785,13 +779,7 @@ class TestWhatTheProducerRefusesToCarry:
 
 
 class TestWhatTheWiderWorkspaceRefusesToCarry:
-    """The refusal matrix, extended to work that was never committed.
-
-    Every case here was previously invisible: a commit-only producer never saw
-    it, so it could neither carry it nor refuse it. Widening what is captured
-    widens what must be refused by exactly the same amount, or the widening is
-    itself the hole.
-    """
+    """The refusal matrix, extended to work that was never committed."""
 
     def test_an_untracked_symlink_is_refused(self, tmp_path: Path):
         repo, base = _repo(tmp_path, {"a.txt": "one\n"})
@@ -1120,12 +1108,7 @@ class TestTheChainEndToEnd:
         assert _git(repo, "rev-parse", "HEAD") == head
 
     def test_an_untouched_workspace_is_the_only_empty_package(self, tmp_path: Path):
-        """Empty is accepted, and only ever means what it says.
-
-        The refusal matrix above is the other half: every shape the producer
-        cannot carry stops the run, so nothing reaches the host as an empty
-        package by having been quietly dropped.
-        """
+        """Empty is accepted, and only ever means what it says."""
         repo, base = _repo(tmp_path, {"a.txt": "one\n"})
 
         assert _produce(repo, base, tmp_path / "artifact").returncode == 0

@@ -1,4 +1,4 @@
-"""A real process that holds the local verify lease (#3190).
+"""A real process that holds the local verify lease.
 
 The helper takes the lease through the production
 :func:`kew.verify_lease.hold_verify_lease`, prints ``held`` once the lock and

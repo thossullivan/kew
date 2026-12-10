@@ -1,13 +1,13 @@
-"""``kew epic send-back`` — an operator's NEEDS_CHANGES on a READY epic node (#3070).
+"""``kew epic send-back`` — an operator's NEEDS_CHANGES on a READY epic node.
 
 kew's own reviewer can pass a head that a second review — the operator's own,
-or another tool's — finds blockers on. Before this verb the only ways to get
+or another tool's — finds blockers on. The only ways to get
 those fixed ended the drive's ownership of the node: ``kew review <PR>``
 records the PR number as the run's item, and an operator commit on the agent
 branch trips the publication-ancestor refusal.
 
 The send-back instead records the operator's blockers as a review round, the
-same way the serial merge queue records a red combined tree (#2148): a
+same way the serial merge queue records a red combined tree: a
 NEEDS_CHANGES round against the head the READY verdict stands on, whose stored
 sidecar carries one ``high`` finding with the operator's reason. That head must
 still be the pull request's current head, read from the forge: a round recorded

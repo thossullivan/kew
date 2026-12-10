@@ -26,7 +26,7 @@ MAX_ISSUE_NUM_DIGITS = 18
 #: The same limit as a range, for values that arrive already parsed as ints.
 #: An integer query param is bound straight into SQLite, so a reader must bound
 #: it at the boundary or sqlite3 answers the request with ``OverflowError`` —
-#: HTTP 500 for a value no column could hold (#2247).
+#: HTTP 500 for a value no column could hold.
 SQLITE_INT_MIN = -(2**63)
 SQLITE_INT_MAX = 2**63 - 1
 

@@ -1,4 +1,4 @@
-"""Reviewer-authored text never carries a credential to a sink (#1920).
+"""Reviewer-authored text never carries a credential to a sink.
 
 The contained reviewer runs with a provider credential forwarded by name. Its
 sidecar text reaches three sinks: the PR verdict comment (public), the
@@ -309,8 +309,7 @@ def test_remediation_prompt_says_findings_are_not_file_content() -> None:
 
 
 # Credential-free prose must survive byte-for-byte: reviewer text is prose
-# about code, so redaction is by value and key shape, never by field parsing
-# (PR #1998 review round 1).
+# about code, so redaction is by value and key shape, never by field parsing.
 _PROSE_COMMAND = (
     "uv run pytest tests/test_serve_auth.py::test_session_cookie_is_httponly -q"
 )

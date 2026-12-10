@@ -1,4 +1,4 @@
-"""Fleet-wide placement and slot accounting across the Mac and the VMs (#2398).
+"""Fleet-wide placement and slot accounting across the Mac and the VMs.
 
 The acceptance these cover, in the owner's words:
 
@@ -504,7 +504,7 @@ def test_the_idle_stop_is_skipped_while_a_run_is_still_on_the_instance(store, ca
     assert released == []
     assert "not arming the idle stop" in caplog.text
     # The stop is the other run's to arm, but this run's lease is given up,
-    # or the other run would be refused the instance (#2627).
+    # or the other run would be refused the instance.
     assert dropped == [True]
 
 

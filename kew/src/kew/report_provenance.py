@@ -1,4 +1,4 @@
-"""``kew report provenance``: the build history behind each console feature (#3143).
+"""``kew report provenance``: the build history behind each console feature.
 
 The operator lists the console's features in a TOML file — per feature an id,
 a title, its routes, and the epics and issue numbers that built it. This
@@ -11,20 +11,7 @@ module joins that list to the ledger and writes two files:
   corpus recorded for the feature's runs.
 * ``runs.json`` — one row per run, built from the run report's own frontmatter
   (:func:`kew.run_report_sink._frontmatter_fields`) and cut down to
-  :data:`RUN_EXPORT_KEYS`. A model id the catalog does not name becomes
-  ``"other"``: the corpus holds private provider ids. So does an error
-  category outside :data:`PUBLISHED_ERROR_CATEGORIES`, and an empty item id
-  is ``null``.
-
-Only the runs recorded against the project repo are read (:func:`in_repo`),
-and of those only the ones whose PR link, if any, is on that repo
-(:func:`pr_in_repo`) and whose run id is a uuid; only that repo's review
-verdicts and merge verifies count
-(:func:`_in_repo_verdicts`; ``repo=`` of :func:`item_merge_verify`), and
-those recorded against a slug ``kew rename-repo`` renamed to it before the
-rename (:func:`kew.repo_rename.repo_match`). Both
-files carry ``as_of``, the newest exported ``finished_at``, never the clock:
-the same ledger always writes the same bytes.
+  :data:`RUN_EXPORT_KEYS`.
 
 Only counts, ids, URLs, shas and kew's own vocabulary cross into either file:
 no log, prompt, title, branch, error text or held-out node id ever does.
@@ -76,8 +63,7 @@ RUNS_SCHEMA = "kew/provenance-runs@1"
 PROVENANCE_FILENAME = "provenance.json"
 RUNS_FILENAME = "runs.json"
 
-#: The ONLY keys a ``runs.json`` row may carry. Everything else the run report
-#: holds — title, branch, self-check, repo, token splits — stays behind.
+#: The ONLY keys a ``runs.json`` row may carry.
 RUN_EXPORT_KEYS: tuple[str, ...] = (
     "run_id",
     "item_id",
@@ -105,12 +91,7 @@ OTHER_MODEL = "other"
 OTHER_ERROR_CATEGORY = "other"
 
 #: The ONLY error categories ``runs.json`` names; any other code is published as
-#: :data:`OTHER_ERROR_CATEGORY`, as a model id off the catalog is (#3144): an
-#: error category is a code, but nothing stops a writer recording one kew never
-#: reviewed. These are the codes kew itself writes where it records a run,
-#: seeded from the real ledger's in-repo runs. The public demo's schema reads
-#: the same list from ``frontend/demo/error-categories.json``, held equal to
-#: this one by ``tests/test_error_category_vocabulary.py``.
+#: :data:`OTHER_ERROR_CATEGORY`.
 PUBLISHED_ERROR_CATEGORIES: frozenset[str] = frozenset(
     {
         "admission_refused",
@@ -182,7 +163,7 @@ PUBLISHED_ERROR_CATEGORIES: frozenset[str] = frozenset(
     }
 )
 
-#: A run with no ``run_kind`` is a dispatch (the column predates the others).
+#: A run with no ``run_kind`` is a dispatch.
 _DEFAULT_RUN_KIND = "dispatch"
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -296,8 +277,6 @@ def _report_flags(text: str) -> tuple[str, list[str]] | None:
     """The run id and integrity flags one run report records, else ``None``.
 
     Raises ``ValueError`` when the frontmatter or its ``run_id`` is malformed.
-    The ``run_id`` is a JSON string, as the sink writes it, or a bare uuid, as
-    a YAML emitter writes one; any other bare value is malformed.
     """
     frontmatter, _ = _split_frontmatter(text)
     raw: dict[str, str] = {}
@@ -446,16 +425,6 @@ def _in_repo_verdicts(
 ) -> Counter[RoundKey]:
     """How many review verdicts recorded against *repo* name each round key.
 
-    ``review_rounds`` records no repo, and a ledger shared by several repos
-    holds same-numbered items of each. A governed review or an operator
-    send-back attests its round as an ``adversarial_review_verdict`` audit
-    row, which does record the repo, and only such a row recorded against
-    *repo* vouches for a round. Not every round has one: the merge queue
-    attests the round a failed merge verify records as ``merge_verify``, and a
-    send-back on a project with no ``project.repo`` records no repo. Those
-    rounds are not counted, and the export says how many (:func:`_vouched`).
-    A row recorded against a slug ``kew rename-repo`` renamed to *repo*
-    vouches too, when it came before the rename (:class:`RepoMatch`).
     Fails closed: a row with no repo, or another repo's, vouches for nothing.
     """
     verdicts: Counter[RoundKey] = Counter()
@@ -533,11 +502,7 @@ def _review_rounds(
 def _in_repo_heads(
     store: Any, item: str, repo: RepoMatch, verdicts: Counter[RoundKey]
 ) -> tuple[list[Any], tuple[Any, ...]]:
-    """The cycle's in-repo rounds and the item's newest in-repo head events.
-
-    The join's head set is built from these alone, so another repo's newer
-    round or event can never push this repo's newest head out of it.
-    """
+    """The cycle's in-repo rounds and the item's newest in-repo head events."""
     try:
         cycle = store.review_rounds_in_cycle(item)
     except Exception as exc:
@@ -555,11 +520,7 @@ def _held_out(
 ) -> dict[str, int]:
     """Held-out failures of each item's latest project-repo merge verify, counted.
 
-    *items* maps each item to the epic whose snapshot names its PR head. The
-    heads come from in-repo rounds and events only (:func:`_in_repo_heads`),
-    and only a verify recorded against the ledger's repo joins: one with no
-    repo never does. Every item joins against the ledger's one read of the
-    verify history.
+    *items* maps each item to the epic whose snapshot names its PR head.
     """
     totals = {"items_failed": 0, "tests_failed": 0, "tests_undeclared": 0}
     for item, epic_ref in items.items():
@@ -661,24 +622,14 @@ def _feature_entry(
 
 
 def in_repo(record: RunRecord, repo: str) -> bool:
-    """Whether *record* was dispatched against *repo*. Fails closed.
-
-    The ledger is shared by every repo the machine dispatches into, and a
-    private repo's runs must never reach a public export. A run with no
-    recorded repo is dropped whatever its ``pr_url`` says: only the recorded
-    repo vouches for where a run belongs.
-    """
+    """Whether *record* was dispatched against *repo*. Fails closed."""
     return bool(repo) and record.repo == repo
 
 
 def pr_in_repo(record: RunRecord, repo: str) -> bool:
     """Whether *record*'s pull request, when it names one, is on *repo*. Fails closed.
 
-    The recorded repo vouches for the run, and the PR link must agree with it:
-    a run of the project repo whose ``pr_url`` points at any other repository,
-    or is not exactly a GitHub pull request URL of *repo* (``/<repo>/pull/<n>``
-    on the GitHub host, as :data:`_PR_URL` reads one), contributes nothing to
-    either file. A run with no PR at all is kept.
+    A run with no PR at all is kept.
     """
     if record.pr_url is None:
         return True
@@ -697,11 +648,8 @@ def _dropped_note(dropped: int, why: str) -> list[str]:
 def _project_runs(store: Any, repo: str) -> tuple[list[RunRecord], list[str]]:
     """The runs of *repo* the export may name, oldest first; and the notes.
 
-    A run of *repo* is dropped whole when its PR, if any, is elsewhere
-    (:func:`pr_in_repo`), or when its run id is not the uuid kew mints: a
-    legacy id is not a shape the public demo's schema admits. The notes count
-    each kind of dropped run and never name one: the dropped value is what
-    must not get out.
+    The notes count each kind of dropped run and never name one: the dropped
+    value is what must not get out.
     """
     scoped = [r for r in store.list_since(_EPOCH) if in_repo(r, repo)]
     on_repo = [r for r in scoped if pr_in_repo(r, repo)]
@@ -722,11 +670,7 @@ def _run_sort_key(record: RunRecord) -> tuple[str, str]:
 
 
 def _verify_history(store: Any) -> Sequence[Any] | VerifyUnreadable:
-    """Every ``verify_completed`` row, read once per export, or why not.
-
-    Every row, not the work page's newest window: the export covers the whole
-    history.
-    """
+    """Every ``verify_completed`` row, read once per export, or why not."""
     try:
         return read_verify_rows(store, window=None)
     except VerifyUnreadable as exc:
@@ -790,8 +734,7 @@ def _aware(value: datetime) -> datetime:
 def _as_of(records: Sequence[RunRecord]) -> str | None:
     """The newest ``finished_at`` of the exported runs, as its row states it.
 
-    Read from the ledger, never the clock, so the same ledger always exports
-    the same bytes. ``None`` when no exported run has finished.
+    ``None`` when no exported run has finished.
     """
     finished = [r.finished_at for r in records if r.finished_at is not None]
     return max(finished, key=_aware).isoformat() if finished else None
@@ -818,8 +761,7 @@ def _write_temp(out_dir: Path, name: str, text: str) -> Path:
 def write_provenance(export: ProvenanceExport, out_dir: Path) -> tuple[Path, Path]:
     """Write ``provenance.json`` and ``runs.json`` into *out_dir*: both or neither.
 
-    Both documents are rendered first, each is written to a temp file in
-    *out_dir*, and only then are both moved into place. A target that exists
+    A target that exists
     but is not a regular file is refused before either move. When the second
     move fails, the first target is put back as it was (its old bytes, or no
     file). Raises :class:`OSError` when *out_dir* cannot be written; no temp

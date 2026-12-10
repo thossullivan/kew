@@ -1,5 +1,5 @@
-"""``kew verify nightly``, ``kew verify main-health`` (#3195) and
-``kew verify report`` (#3215).
+"""``kew verify nightly``, ``kew verify main-health`` and
+``kew verify report``.
 
 Both are words ``kew verify`` reads in place of a ref, so ``kew verify REF``
 keeps its meaning: ``nightly`` runs the nightly full verify of main (``install``

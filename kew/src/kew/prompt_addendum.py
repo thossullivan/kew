@@ -1,4 +1,4 @@
-"""Prompt-profile addendum types and prompt configuration refusals (#3022).
+"""Prompt-profile addendum types and prompt configuration refusals.
 
 A leaf module: it imports only the standard library (``kew.config`` for
 typing only), so :mod:`kew.service.prompt_profiles` and
@@ -61,7 +61,7 @@ class ProfileAddendumRefusedError(PromptConfigurationError):
 
 @dataclass(frozen=True)
 class ProfileAddendum:
-    """An approved operator addendum to a role's base prompt (#3022).
+    """An approved operator addendum to a role's base prompt.
 
     Read only from the host store
     (:func:`kew.service.prompt_profiles.launch_addendum`), never from a
@@ -90,7 +90,7 @@ def refuse_custom_template_with_addendum(
     dispatch also runs this before any paid launch that precedes the render
     (the acceptance author), so the refusal costs nothing, and the prompt
     preview runs it against the served configuration so it shows the refusal
-    the launch would make (#3023).
+    the launch would make.
     """
     if addendum is not None and config.prompt.template:
         raise ProfileAddendumNotRenderedError(

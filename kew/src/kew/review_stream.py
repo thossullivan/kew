@@ -1,4 +1,4 @@
-"""The governed reviewer's verdict channel: its own final result event (#2021).
+"""The governed reviewer's verdict channel: its own final result event.
 
 The contained reviewer runs the code under review (its tests, as acceptance
 evidence) in the same container, as the same user, over the same ``/work``
@@ -14,27 +14,14 @@ ordinary stdout reaches the stream only as the content of a ``tool_result``
 inside a ``user`` event, which is never read here.
 
 That stream is the container's stdout ALONE: a review launch gives the runtime
-client a second pipe for the container's stderr (#2053), which the client would
-otherwise merge into the same one. The reviewer's own channel is therefore the
-only thing counted here, and a stray non-event line — a runtime warning from
-the reviewed code, a daemon notice — no longer fails a genuine round. The
-separated lines are drained and counted by ``sandbox.ContainerStderrDrain``,
-never folded into a verdict.
+client a second pipe for the container's stderr.
 
 A same-user child can still write a raw line into the agent's own stdout
 through ``/proc/<pid>/fd/1``. That line cannot displace the agent's genuine
 result: the capture requires EXACTLY ONE result event and requires it to be the
 stream's last event other than the runner's own routine notices (``system``,
-``rate_limit_event``), so an injected record next to the real one makes the
-round ambiguous (failed). Every line that is not a
-typed event (blank lines aside) also ends a result's claim to be last, and so
-does a line the host reader split: a newline-free write glued onto the agent's
-genuine result makes that line unparseable, so the forged record before it is
-not the last event either.
-A forged record can stand alone only if the reviewed code stops the agent
-before its own result; a killed agent exits non-zero, which the collector
-fails on its own. See ``docs/security.md`` for the residual boundary (an agent
-stopped by a catchable signal).
+``rate_limit_event``). See ``docs/security.md`` for the residual boundary (an
+agent stopped by a catchable signal).
 
 What persists is a closed capture beside the host log: counts, the terminal
 flags, and the text between the verdict delimiters — not the reviewer's prose.
@@ -66,23 +53,13 @@ STREAM_VERDICT_RUNNERS: frozenset[str] = frozenset({"claude-code"})
 """Review runners whose typed terminal record kew can bind a verdict to.
 
 claude-code ends ``--print --output-format stream-json`` with exactly one
-top-level ``result`` event. Other runners have no single typed final record kew
-reads here (opencode streams ``text`` parts; codex's containment lane has no
-reviewer image), so the reviewer launcher refuses them before any worktree or
-container access rather than reading a verdict from somewhere forgeable.
+top-level ``result`` event.
 """
 
 VERDICT_BYTE_CAP = MAX_LINE_BYTES - 64 * 1024
-"""Largest reviewer final message kew will hold (S3, #1431).
+"""Largest reviewer final message kew will hold.
 
-Nearly a megabyte, orders of magnitude above any real verdict. Over-cap is
-REFUSED, never truncated-and-parsed: a truncated verdict either fails to decode
-or decodes to a shorter findings list than the reviewer wrote. The cap sits
-64 KiB under the host reader's line limit (``sandbox.MAX_LINE_BYTES``), so a
-result line just over it still reaches the capture whole, with room for the
-event's other fields and JSON escaping, and gets this cap's refusal. A line
-over the reader's limit is cut before the capture sees it and is refused as a
-split line.
+Over-cap is REFUSED, never truncated-and-parsed.
 """
 
 CAPTURE_SUFFIX = ".review-result.json"
@@ -93,30 +70,15 @@ _RESULT_EVENT_TYPE = "result"
 # background tasks settle (task_updated, background_tasks_changed, ...).
 _SYSTEM_EVENT_TYPE = "system"
 
-#: The runner's rate-limit notice (#2219). The runner emits one whenever its
-#: rate-limit info CHANGES, so most of them say the run is fine; only the
-#: ``rejected`` ones below are the provider refusing to serve the reviewer, and
-#: only those are counted. Counted, never trusted: the count is how a reviewer
-#: run a usage limit CUT OFF is told apart from a reviewer that ran to
-#: completion and wrote a bad verdict — the first is infrastructure to retry,
-#: the second is a verdict defect a human reads.
+#: The runner's rate-limit notice. Counted, never trusted.
 _RATE_LIMIT_EVENT_TYPE = "rate_limit_event"
 
 #: The ``rate_limit_info.status`` that means the provider REFUSED the request.
-#: Its siblings — ``allowed`` and ``allowed_warning`` — are a usage window
-#: filling up, which a long run reports routinely and no run is ended by. They
-#: never touch a verdict; an ``allowed_warning`` is recorded against the
-#: reviewer's agent token by the contained stream fold this capture taps
-#: (``dispatch_sandbox.sandbox_log_fold``, #3329).
 _REJECTED_STATUS = "rejected"
 
 
 def _at_reader_limit(line: str) -> bool:
-    """True for a newline-free line as long as the host reader's cut.
-
-    The reader decodes with ``errors="replace"``, which never shortens the
-    bytes it read, so a cut line is at least ``MAX_LINE_BYTES`` long here.
-    """
+    """True for a newline-free line as long as the host reader's cut."""
     if line.endswith("\n"):
         return False
     return len(line.encode("utf-8", "surrogatepass")) >= MAX_LINE_BYTES
@@ -138,9 +100,7 @@ def _strip_fence(text: str) -> str:
 def extract_verdict_block(text: str) -> tuple[str | None, str | None]:
     """Return ``(block, None)`` or ``(None, reason)`` for one final message.
 
-    Strict: exactly one opening and one closing delimiter, opening first. Two
-    blocks are ambiguous, not "take the last one" — a message that carries a
-    quoted or planted block beside the real one must not choose between them.
+    Strict: exactly one opening and one closing delimiter, opening first.
     """
     begins = text.count(VERDICT_BEGIN)
     ends = text.count(VERDICT_END)
@@ -162,8 +122,8 @@ def extract_verdict_block(text: str) -> tuple[str | None, str | None]:
 class ReviewResultCapture:
     """Folds a reviewer's raw stream lines into the facts the verdict needs.
 
-    Never raises on a line: the container's stdout is untrusted output, and a
-    malformed line is simply not a result event. A result counts only as the
+    Never raises on a line: the container's stdout is untrusted output. A
+    result counts only as the
     stream's last event other than the runner's own routine notices —
     ``system`` and ``rate_limit_event``: every line that is not a typed event
     (blank lines aside), and every typed event that is none of those three,
@@ -202,18 +162,11 @@ class ReviewResultCapture:
             return
         if event["type"] == _SYSTEM_EVENT_TYPE:
             # Neither sets nor clears the flag: a system notice cannot make a
-            # result final, and a genuine result stays final behind one. A
-            # second result still fails on the result count, and a notice a
-            # newline-free write was glued onto does not parse as an event, so
-            # it is counted unparsed — and the collector refuses any unparsed
-            # line.
+            # result final, and a genuine result stays final behind one.
             return
         if event["type"] == _RATE_LIMIT_EVENT_TYPE:
-            # Counted, and — like a ``system`` notice — neither sets nor clears
-            # the flag. The runner forwards this asynchronously off the
-            # provider's response headers, so one can land after the result;
-            # clearing the flag there turned a reviewer's valid READY verdict
-            # into an unparseable one over a notice the reviewer did not write.
+            # The runner forwards this asynchronously off the provider's
+            # response headers, so one can land after the result.
             self._record_rate_limit(event)
             return
         self.terminal_is_result = event["type"] == _RESULT_EVENT_TYPE
@@ -221,19 +174,7 @@ class ReviewResultCapture:
             self._record_result(event)
 
     def _record_rate_limit(self, event: dict[str, Any]) -> None:
-        """Count one notice, and only where the provider REFUSED the request.
-
-        The runner emits ``rate_limit_event`` on every change to its rate-limit
-        info, ``allowed`` and ``allowed_warning`` included — routine traffic a
-        run nowhere near a limit still carries. Counting those read any failed
-        round as a usage limit, which replaced the needs-human hold a bad
-        verdict earns with hours of silent relaunching and then a hold telling
-        the operator to raise a limit that was never reached.
-
-        The status lives in ``rate_limit_info``; a notice in any other shape is
-        one this host does not recognise, and an unrecognised notice is never
-        evidence that a limit ended the run.
-        """
+        """Count one notice, and only where the provider REFUSED the request."""
         info = event.get("rate_limit_info")
         if isinstance(info, dict) and info.get("status") == _REJECTED_STATUS:
             self.rate_limit_rejections += 1
@@ -255,7 +196,7 @@ class ReviewResultCapture:
         self.text = text
         # Every result's block is kept apart from the last one's, so a stream
         # whose results disagree on the verdict is told from one that repeats
-        # or drops it (#3174).
+        # or drops it.
         block, _ = extract_verdict_block(text)
         if block is not None:
             self._verdict_blocks.add(block)
@@ -345,7 +286,6 @@ def read_capture(log_file: Path) -> Mapping[str, Any] | None:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError as exc:
-        # No verdict follows: collect_stream_verdict fails the round on None.
         _logger.warning("review: no stream capture at %s (%s)", path, exc)
         return None
     try:

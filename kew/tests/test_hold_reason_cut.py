@@ -1,4 +1,4 @@
-"""The hold-reason cap cuts between words, never inside one (#2847 P10).
+"""The hold-reason cap cuts between words, never inside one.
 
 The live Monitor's needs-you caption printed ``the conflict...lve executed,
 exit 1)``: the cap kept a fixed number of characters either side of its

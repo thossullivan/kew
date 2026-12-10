@@ -1,4 +1,4 @@
-"""epic_ticks journal + epic_driver_state heartbeat storage (#454 Phase A)."""
+"""epic_ticks journal + epic_driver_state heartbeat storage."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,7 +50,7 @@ def test_migration_reaches_v31(store: SqliteRunStore) -> None:
     # forces this file into the scope of every schema-bumping change.
     row = store._conn.execute("SELECT version FROM schema_version").fetchone()
     assert row["version"] == CURRENT_SCHEMA_VERSION
-    # V33: durable tracker column present on epic_driver_state (#927/N3)
+    # V33: durable tracker column present on epic_driver_state
     driver_cols = {
         r["name"] for r in store._conn.execute("PRAGMA table_info(epic_driver_state)")
     }
@@ -62,14 +62,14 @@ def test_migration_reaches_v31(store: SqliteRunStore) -> None:
         )
     }
     assert {"epic_ticks", "epic_driver_state"}.issubset(tables)
-    # V28: epic_graph_cache table present (W2/#894)
+    # V28: epic_graph_cache table present
     assert "epic_graph_cache" in tables
-    # V29: review_rounds table present (F8/#977)
+    # V29: review_rounds table present
     assert "review_rounds" in tables
     # V22: container_name column present on runs table
     cols = {r["name"] for r in store._conn.execute("PRAGMA table_info(runs)")}
     assert "container_name" in cols
-    # V30: first-edit metric columns present on runs table (D2)
+    # V30: first-edit metric columns present on runs table
     assert "steps_to_first_edit" in cols
     assert "tokens_to_first_edit" in cols
     # V24: item_id column present on runs table
@@ -240,12 +240,8 @@ def test_list_epic_refs(store: SqliteRunStore) -> None:
 
 
 def test_list_epic_refs_reaches_an_attempt_only_epic(store: SqliteRunStore) -> None:
-    # #2304 review round 4: every tick of this epic was refused before
-    # `begin_epic_tick` — failed preflight, locked out — so it has attempt rows
-    # and NOTHING else. Enumerating only the heartbeat and the change journal
-    # left those rows with no reader: the roster dropped the epic and
-    # /api/epics/<ref>/tick-strip 404'd on it through `known_epic_refs`, which
-    # is this list.
+    # Every tick of this epic was refused before `begin_epic_tick` — failed preflight,
+    # locked out — so it has attempt rows and NOTHING else.
     row_id = store.begin_epic_tick_log("attempt-only", "2026-07-02T00:00:00+00:00")
     store.finish_epic_tick_log(
         row_id,
@@ -262,13 +258,9 @@ def test_list_epic_refs_reaches_an_attempt_only_epic(store: SqliteRunStore) -> N
 
 
 def test_an_empty_graph_only_ref_never_becomes_an_epic(store: SqliteRunStore) -> None:
-    """Reviewer finding (PR #2438). `advance` raises `EmptyEpicGraphError` for
+    """`advance` raises `EmptyEpicGraphError` for
     exactly two things — a typo'd epic name and a wrong-tracker cwd — so an
-    attempt row is NOT evidence the ref names an epic. Admitting it made one
-    mistyped `kew epic advance` a permanent member of the `kew epic run --all`
-    roster (this list), which re-raised its empty graph as STALLED and a
-    non-zero exit on every later run, with nothing able to take it back off:
-    no code path deletes an epic's attempt rows.
+    attempt row is NOT evidence the ref names an epic.
     """
     store.register_epic("real-epic")
     typo = store.begin_epic_tick_log("typoo", "2026-07-02T00:00:00+00:00")
@@ -312,7 +304,7 @@ def test_an_open_attempt_row_is_an_epic_mid_tick(store: SqliteRunStore) -> None:
 
 def test_register_epic_makes_unstarted_epic_visible(store: SqliteRunStore) -> None:
     # A planned-but-never-driven epic (zero ticks, zero driver history) is
-    # invisible to list_epic_refs until registered (#740).
+    # invisible to list_epic_refs until registered.
     assert store.list_epic_refs() == []
     store.register_epic("stitches")
     assert store.list_epic_refs() == ["stitches"]
@@ -324,7 +316,7 @@ def test_register_epic_makes_unstarted_epic_visible(store: SqliteRunStore) -> No
 
 def test_register_epic_never_clobbers_live_state(store: SqliteRunStore) -> None:
     # Registering an already-driven epic is a no-op: it must not reset the
-    # heartbeat's tick_count or started_at (#740).
+    # heartbeat's tick_count or started_at.
     store.begin_epic_tick("stitches", "2026-07-02T00:00:00+00:00")
     store.register_epic("stitches")
     state = store.get_epic_driver_state("stitches")
@@ -335,11 +327,9 @@ def test_register_epic_never_clobbers_live_state(store: SqliteRunStore) -> None:
 def test_epic_trackers_infers_tracker_from_item_id_shape(
     store: SqliteRunStore,
 ) -> None:
-    # `epic run --all` scopes itself to the active project's tracker (#882/B1).
-    # An epic's tracker is inferred from the shape of its recorded work-item
-    # ids: a numeric id ("882") is GitHub, an opaque key ("SFD-12") is Linear,
-    # and an epic with no items yet resolves to None (drive under the active
-    # tracker rather than guess).
+    # An epic's tracker is inferred from the shape of its recorded work-item ids: a
+    # numeric id ("882") is GitHub, an opaque key ("SFD-12") is Linear, and an epic with
+    # no items yet resolves to None (drive under the active tracker rather than guess).
     store.register_epic("gh-epic")
     store.register_epic("lin-epic")
     store.register_epic("fresh-epic")
@@ -385,12 +375,8 @@ def _insert_pre_recording_reservation(
 def test_epic_trackers_backfills_tracker_from_run_item_id(
     store: SqliteRunStore,
 ) -> None:
-    # #877/R2: an epic driven BEFORE the epic tables recorded item_id (v25) has
-    # a reservation row whose own item_id is NULL, so the #887 heuristic saw an
-    # empty set and resolved None — driving it under the active tracker and
-    # misclassifying a complete Linear epic as STALLED. The durable id still
-    # lives on the run the reservation points at (runs.item_id, recorded since
-    # v24), so inference must join through run_id to recover it.
+    # The durable id still lives on the run the reservation points at (runs.item_id,
+    # recorded since v24), so inference must join through run_id to recover it.
     store.register_epic("lin-old")
     _save_run(store, "run-old", "SFD-7")
     _insert_pre_recording_reservation(
@@ -403,7 +389,7 @@ def test_epic_trackers_backfills_tracker_from_run_item_id(
 def test_epic_trackers_still_none_for_never_driven_epic(store: SqliteRunStore) -> None:
     # The backfill must NOT resolve a tracker for a genuinely never-driven epic
     # (no reservation, no run): empty set ⇒ None still means "drive under the
-    # active tracker rather than guess" (#877/R2).
+    # active tracker rather than guess".
     store.register_epic("fresh-old")
 
     assert store.epic_trackers()["fresh-old"] is None
@@ -412,12 +398,9 @@ def test_epic_trackers_still_none_for_never_driven_epic(store: SqliteRunStore) -
 def test_epic_trackers_prefers_recorded_tracker_over_numeric_item_ids(
     store: SqliteRunStore,
 ) -> None:
-    # #927/N3 (third leak of #877): a complete Linear epic whose runs carry
-    # NUMERIC GitHub-twin item ids (a pre-SFD recording era) would infer
-    # "github" from shape alone — then `epic run --all` probes it against GitHub
-    # labels, false-STALLS it, and poisons the fleet exit code. The durable
-    # tracker recorded at drive time is ground truth and must WIN over the
-    # misleading numeric shape.
+    # A complete Linear epic whose runs carry NUMERIC GitHub-twin item ids would infer
+    # "github" from shape alone. The durable tracker recorded at drive time is ground
+    # truth and must WIN over the misleading numeric shape.
     store.register_epic("lin-twin")
     store.reserve_epic_node_item("lin-twin", "784", "run-twin")  # numeric twin
     assert store.epic_trackers()["lin-twin"] == "github"  # shape-only: wrong
@@ -432,7 +415,7 @@ def test_record_epic_tracker_is_authoritative_and_survives_ticks(
 ) -> None:
     # Recording is an upsert that never clobbers an in-flight heartbeat's
     # tick_count, and re-recording the (ground-truth) active tracker is
-    # idempotent (#927/N3).
+    # idempotent.
     store.begin_epic_tick("e", "2026-07-02T00:00:00+00:00")
     store.record_epic_tracker("e", "linear")
     store.record_epic_tracker("e", "linear")
@@ -483,13 +466,7 @@ def _drive(
 def test_a_one_shot_drive_retires_the_dead_pollers_recorded_cadence(
     store: SqliteRunStore,
 ) -> None:
-    """#2297 review: COALESCE(?, interval_s) made a retired poller's measured
-    cadence permanently unclearable, and _cadence always prefers it over the
-    expectation — so an epic moved from "epic run --interval 60" to a 5-minute
-    cron "epic advance" read gone two minutes after a SUCCESSFUL advance,
-    forever, and [epic] driver_expected_interval_seconds never took effect.
-
-    The cron's own 5-minute gap is what proves the 60s cadence dead: nothing
+    """The cron's own 5-minute gap is what proves the 60s cadence dead: nothing
     polled at it while the cron was away.
     """
     _drive(
@@ -527,13 +504,9 @@ def test_a_one_shot_drive_retires_the_dead_pollers_recorded_cadence(
 def test_a_one_shot_drive_in_a_live_pollers_gap_keeps_its_cadence(
     store: SqliteRunStore,
 ) -> None:
-    """#2297 review round 2: the unconditional interval_s write was the
-    mirror-image bug. The driver lock is held for the duration of a tick, not
+    """The driver lock is held for the duration of a tick, not
     between ticks, so a one-shot "kew epic advance" in a LIVE "epic run
-    --interval 1800" poller's inter-tick gap is NOT locked out — it reached this
-    write and blanked the poller's cadence, and the console then read gone
-    (expectation 300s, poller legitimately silent for up to 1800s) until the
-    poller's next tick.
+    --interval 1800" poller's inter-tick gap is NOT locked out.
 
     The one-shot observed a 10-minute gap, which a 30-minute poller honours, so
     the recorded cadence stays and the reading stays live.
@@ -662,9 +635,6 @@ def test_the_expected_cadence_lands_in_its_own_column(store: SqliteRunStore) -> 
 def test_a_later_drive_refreshes_the_recorded_expectation(
     store: SqliteRunStore,
 ) -> None:
-    """#2297 review: COALESCE(?, interval_s, ?) froze the FIRST expectation
-    forever — a later [epic] driver_expected_interval_seconds was inert, so an
-    epic driven slower than that first guess read gone permanently."""
     for ordinal, expected in ((0, 300.0), (1, 3600.0)):
         store.begin_epic_tick("o", f"2026-07-02T00:0{ordinal}:00+00:00")
         store.finish_epic_tick(
@@ -833,7 +803,7 @@ def test_an_observed_lock_can_be_recorded_before_the_first_tick(
 
 
 def test_v64_adds_epic_tick_log_and_preserves_pre_v64_rows(tmp_path: Path) -> None:
-    """AC1 (#2304). A pre-v64 DB migrates without losing its journal rows.
+    """A pre-v64 DB migrates without losing its journal rows.
 
     Hand-built at v63 with one `epic_ticks` row, reopened through
     `SqliteRunStore`: the row survives, the new table exists with every column
@@ -921,7 +891,7 @@ def test_v64_adds_epic_tick_log_and_preserves_pre_v64_rows(tmp_path: Path) -> No
 def test_v70_adds_merge_state_reads_and_preserves_pre_v70_rows(
     tmp_path: Path,
 ) -> None:
-    """#2879. A pre-v70 DB migrates without losing its journal rows, and gains
+    """A pre-v70 DB migrates without losing its journal rows, and gains
     the mutable table a quiet tick writes its merge-state read time to."""
     import sqlite3
 
@@ -980,7 +950,7 @@ def test_v70_adds_merge_state_reads_and_preserves_pre_v70_rows(
 def test_an_open_row_is_abandoned_only_by_a_later_row_of_its_own_epic(
     store: SqliteRunStore,
 ) -> None:
-    """Reviewer finding (PR #2438): nothing closed the row of a driver that
+    """Nothing closed the row of a driver that
     died mid-tick, so every strip painted that attempt as a tick still running,
     permanently. The epic's next tick closes it — bounded by row id, which is
     the only bound that needs no clock.
@@ -1025,7 +995,7 @@ def test_an_open_row_is_abandoned_only_by_a_later_row_of_its_own_epic(
 def test_reached_tick_marks_only_an_open_attempt_and_survives_a_bare_close(
     store: SqliteRunStore,
 ) -> None:
-    """#2882: the mark ``begin_epic_tick`` leaves on an open attempt. It moves
+    """The mark ``begin_epic_tick`` leaves on an open attempt. It moves
     the strip stamp (it lands between the open and the close), is never served
     as a signal, survives a close that records no signal (a tick that raised
     after it began) and the abandoned sweep, and is replaced by the real
@@ -1080,7 +1050,7 @@ def test_reached_tick_marks_only_an_open_attempt_and_survives_a_bare_close(
 def test_attempt_stamp_moves_for_every_attempt_a_heartbeat_cannot_see(
     store: SqliteRunStore,
 ) -> None:
-    """Reviewer finding (PR #2438, round 3). The strip readers re-read a strip
+    """The strip readers re-read a strip
     when a stamp moves, and the only stamps on offer were written by
     ``begin_epic_tick`` — the far side of the lock, the preflight and the
     non-empty-graph guard. This is the stamp that moves for the attempts those
@@ -1169,7 +1139,7 @@ def _closed_attempt(
 def test_a_change_whose_tick_log_begin_failed_still_draws_one_mark(
     store: SqliteRunStore,
 ) -> None:
-    """#2882: the journal append is committed, the tick-log writes around it
+    """The journal append is committed, the tick-log writes around it
     are best-effort. A tick whose ``begin_epic_tick_log`` failed leaves no
     attempt row at all, yet CHANGE counts its journal row — so the change strip
     reads the journal, and draws that change as one closed mark."""
@@ -1188,7 +1158,7 @@ def test_a_change_whose_tick_log_begin_failed_still_draws_one_mark(
 def test_a_change_whose_tick_log_finish_failed_still_draws_one_mark(
     store: SqliteRunStore,
 ) -> None:
-    """#2882: the attempt row opened, the journal appended, and the finish
+    """The attempt row opened, the journal appended, and the finish
     write failed — so the row carries no journal id. Once the next tick sweeps
     it as abandoned it is no mark of its own; the journal row is the one."""
     opened = store.begin_epic_tick_log("e", "2026-07-02T00:00:00+00:00")
@@ -1263,7 +1233,7 @@ def test_a_malformed_journal_row_is_drawn_quietly_not_raised(
 
 
 def test_latest_attempts_read_only_the_refs_passed(store: SqliteRunStore) -> None:
-    """#2900 C4: the roster's attempts read is bounded to the roster. An
+    """The roster's attempts read is bounded to the roster. An
     archived epic's newest attempt is made unreadable — a count that is not a
     number — so reading it at all would raise; the read for the live refs
     neither raises nor returns it, and still answers each ref with its own
@@ -1289,7 +1259,7 @@ def test_latest_attempts_read_only_the_refs_passed(store: SqliteRunStore) -> Non
 
 
 def test_attempt_stamps_read_only_the_refs_passed(store: SqliteRunStore) -> None:
-    """#2900 C4: the roster's stamp read is bounded to the roster, the same
+    """The roster's stamp read is bounded to the roster, the same
     way its attempts read is — a ref not passed is not stamped, and an empty
     roster asks nothing."""
     store.begin_epic_tick_log("live", "2026-10-07T00:00:00+00:00")
@@ -1309,7 +1279,7 @@ def test_attempt_stamps_read_only_the_refs_passed(store: SqliteRunStore) -> None
 def test_pruning_the_change_attempt_never_promotes_a_quiet_tick(
     store: SqliteRunStore, quiet_stamp: str
 ) -> None:
-    """#2949: every quiet tick after a change carries the change's journal id.
+    """Every quiet tick after a change carries the change's journal id.
     Once the cap prunes the attempt that appended it, the oldest kept quiet
     tick is still no change: the strip draws the journal row itself, once."""
     row = store.begin_epic_tick_log("e", "2026-07-02T00:00:00+00:00")
@@ -1347,7 +1317,7 @@ def test_pruning_the_change_attempt_never_promotes_a_quiet_tick(
 def test_v75_marks_the_first_attempt_per_journal_row_as_the_change(
     tmp_path: Path,
 ) -> None:
-    """#2949. A pre-v75 tick log gains ``journaled``, backfilled as the strip
+    """A pre-v75 tick log gains ``journaled``, backfilled as the strip
     read it before: the first kept attempt carrying each journal id."""
     db_path = str(tmp_path / "dispatch.db")
     SqliteRunStore(db_path).close()
@@ -1384,7 +1354,7 @@ def test_v75_marks_the_first_attempt_per_journal_row_as_the_change(
 def test_the_predecessor_snapshot_of_an_unreadable_row_is_none_and_said(
     store: SqliteRunStore, stored: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """#2949: the driver's predecessor read decodes only the snapshot, and a
+    """The driver's predecessor read decodes only the snapshot, and a
     latest row whose snapshot is not a JSON object reads as no predecessor,
     with a warning naming the row, where the full row read raises or returns
     a non-snapshot."""

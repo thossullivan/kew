@@ -1,9 +1,9 @@
-"""Config-manager write API — GET/POST/DELETE budget overrides (#369).
+"""Config-manager write API — GET/POST/DELETE budget overrides.
 
 Reuses the approval-inbox auth spine (require_session / require_write).
 
-The three ``human_review.*`` thresholds ride the same three verbs (I13C) but
-resolve against I13's durable policy row, so their responses additionally carry
+The three ``human_review.*`` thresholds ride the same three verbs but
+resolve against the durable policy row, so their responses additionally carry
 the generation, the optional UTC expiry, the pending reversion and the over-cap
 rendering. Every one of those facts is computed in ``kew.service.config``: this
 module derives no policy truth of its own, and neither may the web client.
@@ -54,12 +54,8 @@ _OVERRIDABLE_FIELDS = sorted(OVERRIDABLE_FIELDS)
 def _file_config() -> DispatchConfig:
     """The config file's own layer — no DB override, and no environment.
 
-    ``load_config()`` applies the ``KEW_*`` layer, so ``file_value`` used to be
-    whatever the environment said (#2298). With ``KEW_MAX_BUDGET`` exported, the
-    console showed the env number as the file's value AND the DB override beside
-    it as if that override were in force, when env outranks it: the one surface
-    whose job is to say which layer wins described a web override that changed
-    nothing. ``env={}`` composes defaults → file → (no DB) and stops.
+    ``load_config()`` applies the ``KEW_*`` layer. ``env={}`` composes
+    defaults → file → (no DB) and stops.
     """
     return load_config(env={})
 

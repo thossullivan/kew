@@ -17,7 +17,7 @@ from kew.ids import item_id_sort_key, item_ref
 #: effect has explicitly satisfied (I12). Empty for every ordinary epic.
 DependencyEffects = Mapping[str, Collection[str]]
 
-#: The rank an unlabelled node gets: the same as ``p2-medium`` (#2575).
+#: The rank an unlabelled node gets: the same as ``p2-medium``.
 DEFAULT_PRIORITY = 2
 
 # ``p0-critical`` … ``p3-low`` (``kew.graph.plan.Priority``), and the bare
@@ -40,7 +40,7 @@ def priority_of(labels: Iterable[str]) -> int:
 
 @dataclass(frozen=True)
 class FrontierRank:
-    """Why a ready node sits where it does in the frontier (#2575)."""
+    """Why a ready node sits where it does in the frontier."""
 
     node_id: str
     priority: int

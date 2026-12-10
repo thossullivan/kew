@@ -1,4 +1,4 @@
-"""Every launch the drive makes yields to a running local merge verify (#3190).
+"""Every launch the drive makes yields to a running local merge verify.
 
 The reviewer and frontier-dispatch guards are pinned in
 ``tests/test_verify_lease.py``. These cover the rest of the drive's launches:
@@ -57,7 +57,7 @@ DEFERRED = f"deferred: verify running ({REF}, since "
 
 @pytest.fixture(autouse=True)
 def _placeholder_forge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No ``gh`` call reaches GitHub (#3069)."""
+    """No ``gh`` call reaches GitHub."""
     install_placeholder_forge(monkeypatch)
 
 

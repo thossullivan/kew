@@ -248,7 +248,7 @@ def test_poll_failure_is_isolated_from_the_fast_local_read(caplog) -> None:
 def test_fatal_poll_error_is_not_swallowed() -> None:
     # An expired/revoked key (mapped to FatalTrackerError) from the poll leg must
     # NOT be swallowed like a transient blip — it propagates out of tick() so the
-    # watch loop can terminate instead of retrying forever (Task 3, #971).
+    # watch loop can terminate instead of retrying forever.
     events = FakeEvents([])
     poll = FakePoll([], error=FatalTrackerError("Linear authentication failed"))
     watcher = _watcher(events, poll, InMemoryCursorStore())
@@ -259,7 +259,7 @@ def test_fatal_poll_error_is_not_swallowed() -> None:
 
 def test_run_watch_loop_terminates_on_a_fatal_poll_error(caplog) -> None:
     # A FatalTrackerError surfacing from the poll leg terminates the loop with the
-    # fatal message and a non-zero exit (Task 3, #971) — never a silent retry.
+    # fatal message and a non-zero exit — never a silent retry.
     class _AuthFailWatcher:
         def tick(self):
             raise FatalTrackerError("Linear authentication failed")

@@ -138,7 +138,7 @@ def test_the_unbucketed_hint_is_the_same_sentence_on_both_sides() -> None:
 
 
 def test_the_server_sentence_never_prints_a_hold_prefix_raw() -> None:
-    """The console prints the server's sentence verbatim (#2539), so the guard
+    """The console prints the server's sentence verbatim, so the guard
     the console's own table used to keep — no hold prefix printed raw, for any
     prefix it knows — is the server's to keep now, over that same vocabulary."""
     for prefix in _categories():

@@ -1,4 +1,4 @@
-"""Tests for the startup staleness nudge (#394)."""
+"""Tests for the startup staleness nudge."""
 
 from __future__ import annotations
 
@@ -459,7 +459,7 @@ def test_check_staleness_never_raises_when_home_unset(
 
 
 # ---------------------------------------------------------------------------
-# Install-identity fingerprint (#421)
+# Install-identity fingerprint
 # ---------------------------------------------------------------------------
 
 
@@ -481,7 +481,7 @@ def test_install_fingerprint_is_stable() -> None:
 
 
 def test_cross_install_cache_isolation(tmp_path: Path) -> None:
-    """Editable-install warnings must not leak to a clean wheel install (#421)."""
+    """Editable-install warnings must not leak to a clean wheel install."""
     editable_du: dict[str, object] = {
         "url": "file:///dev/kew",
         "dir_info": {"editable": True},
@@ -511,7 +511,7 @@ def test_cross_install_cache_isolation(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Orchestrator skew — repo pyproject.toml version (#433)
+# Orchestrator skew — repo pyproject.toml version
 # ---------------------------------------------------------------------------
 
 
@@ -559,7 +559,7 @@ def test_read_repo_kew_version_returns_none_on_corrupt(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Orchestrator skew — dispatch.db schema version (#433)
+# Orchestrator skew — dispatch.db schema version
 # ---------------------------------------------------------------------------
 
 
@@ -595,7 +595,7 @@ def test_read_db_schema_version_returns_none_on_corrupt(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Integrated check_orchestrator_skew (#433)
+# Integrated check_orchestrator_skew
 # ---------------------------------------------------------------------------
 
 
@@ -681,7 +681,7 @@ def test_orchestrator_skew_never_raises(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# check_governance_config_drift (#638)
+# check_governance_config_drift
 # ---------------------------------------------------------------------------
 
 _TOML_WITH_BUDGET = """\
@@ -797,7 +797,7 @@ def test_governance_drift_includes_field_values_in_warning(tmp_path: Path) -> No
 
 
 # ---------------------------------------------------------------------------
-# Override-suppression: keys with an active config_overrides row (#690)
+# Override-suppression: keys with an active config_overrides row
 # ---------------------------------------------------------------------------
 
 
@@ -885,7 +885,7 @@ def test_governance_drift_survives_broken_store(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Real-git integration: ref-fallback chain against a live object store (#690)
+# Real-git integration: ref-fallback chain against a live object store
 # ---------------------------------------------------------------------------
 
 

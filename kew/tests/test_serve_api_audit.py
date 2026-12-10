@@ -405,7 +405,7 @@ def seeded_store():
             snapshot_hash="h-other",
         )
         # A snapshot node id too wide to bind as a SQLite int64 — the epic read
-        # must drop it from the issue_num arm, not 500 (#2247).
+        # must drop it from the issue_num arm, not 500.
         store.append_epic_tick(
             epic_ref="wide-ids",
             tick_ts=_at(0),
@@ -527,7 +527,7 @@ def test_a_filter_value_too_wide_for_int64_reads_empty_rather_than_500(
     its journaled snapshot, so neither is bounded before the read. Bound as an
     integer, a 19-digit value raises `OverflowError` out of sqlite3 (and a
     4300-digit one raises `ValueError` out of `int()`) — HTTP 500 for a value
-    no `issue_num` column could ever hold (#2247).
+    no `issue_num` column could ever hold.
     """
     c = _client(seeded_store, tmp_path, inbox_client)
 
@@ -620,7 +620,7 @@ def test_histogram_refuses_more_than_500_buckets(tmp_path, inbox_client, seeded_
 def test_histogram_rejects_a_bucket_width_past_the_sqlite_bind_range(
     tmp_path, inbox_client, seeded_store
 ):
-    """A width wider than int64 is a 422, not a 500 (#2247).
+    """A width wider than int64 is a 422, not a 500.
 
     The MAX_BUCKETS cap cannot catch it: a width that large splits any window
     into exactly one bucket, so `bucket_count` waves it through and the width
@@ -649,7 +649,7 @@ def test_an_integer_filter_past_the_sqlite_bind_range_is_a_422_not_a_500(
     """`issue=`/`after=` bind as integers too, so they need the same range.
 
     Unbounded, a 19-digit value raises `OverflowError` out of the sqlite3 bind
-    — a 500 off a query string anyone on loopback can type (#2247).
+    — a 500 off a query string anyone on loopback can type.
     """
     c = _client(seeded_store, tmp_path, inbox_client)
     window = f"since={_q(0)}&until={_q(60)}&bucket_s=600"

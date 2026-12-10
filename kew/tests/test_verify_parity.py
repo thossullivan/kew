@@ -1,32 +1,7 @@
 """Regression guard: scripts/verify.sh must mirror the PR-gating CI.
 
-This repo has a history of "local gate passes, CI red" incidents caused by
-verify commands drifting from CI: #406 (ruff ran on src/ locally, whole tree
-in CI), #315 (xenon missing locally), #252/#344 (bandit missing locally).
-This test makes that failure class impossible to reintroduce silently:
-
-* It finds every PR-gating workflow (any ``.github/workflows/*.yml`` with a
-  ``pull_request`` trigger) and extracts each non-infra ``run`` step.
-* It parses ``scripts/verify.sh`` and extracts each command it runs.
-* Both sides are normalized to a ``(tool, args)`` signature with path
-  arguments resolved relative to the repo root (so ``src/`` run from ``kew/``
-  and ``kew/src/`` run from the repo root compare equal — scope mismatches
-  are caught, not just missing tools).
-* Every CI gate must have an identical signature in verify.sh, and vice
-  versa, so the script's "mirrors CI" header stays honest in both directions.
-
-Intentional deltas (the explicit allowlist):
-
-* Python matrix — CI runs the pytest job on every version in
-  ``EXPECTED_TEST_MATRIX``; verify.sh runs the active interpreter only
-  (forcing dual local interpreters is not worth it; CI covers the other
-  leg). The gate *command* is identical so no signature is exempted, but
-  the matrix is pinned below: adding a leg (e.g. 3.14) fails this test
-  until someone consciously updates the pin and the verify.sh header.
-* ``INFRA_STEP_NAME_PREFIXES`` — CI plumbing steps (checkout, uv/python
-  setup, ``uv sync``, the gitleaks *installer*, Docker daemon locking) are not
-  gates. The gitleaks *scan* step is a gate; verify.sh mirrors the installer
-  by failing loudly with a remediation line when gitleaks is absent.
+Every CI gate must have an identical signature in verify.sh, and vice
+versa, so the script's "mirrors CI" header stays honest in both directions.
 """
 
 from __future__ import annotations
@@ -64,7 +39,7 @@ from support.workflow_runners import (
 
 try:
     import yaml
-except ImportError as exc:  # pragma: no cover — loud, not silent (#406 class)
+except ImportError as exc:  # pragma: no cover — loud, not silent
     raise ImportError(
         "test_verify_parity needs PyYAML, currently satisfied transitively "
         "(bandit/libcst depend on it). If this import ever breaks, add "
@@ -103,11 +78,9 @@ INFRA_STEP_NAME_PREFIXES = (
 # a conscious decision (update this pin + the verify.sh header comment).
 EXPECTED_TEST_MATRIX = ["3.13"]
 
-# Frontend gate (#640). PR #629 shipped a svelte-check type error through the
-# whole chain because CI had no frontend job and verify.sh nothing to mirror.
-# The bidirectional tests below enforce parity, but deleting the gate from BOTH
-# sides keeps them in parity while silently dropping coverage — so pin the exact
-# signatures here. These must equal the normalized form of
+# Frontend gate. The bidirectional tests below enforce parity, but deleting the
+# gate from BOTH sides keeps them in parity while silently dropping coverage — so
+# pin the exact signatures here. These must equal the normalized form of
 # ``npm ci && npm test -- --run && npm run check``.
 FRONTEND_GATE_SIGNATURES = {
     ("npm", ("ci",)),
@@ -115,75 +88,47 @@ FRONTEND_GATE_SIGNATURES = {
     ("npm", ("check", "run")),
 }
 
-# Containment proof gate (#948). The CI `containment` job runs on hosted Ubuntu.
-# Its Docker preflight ensures the @_REQUIRES_DOCKER mount-escape test executes.
-# Locally, docker may be absent and that test skips. The non-docker tests run.
-# Deliberate delta from the `test` job: `pytest -v` covers all tests; this
-# targeted command exists so the containment boundary is proven in its own
-# dedicated job with guaranteed docker access.
+# Containment proof gate. Deliberate delta from the `test` job: `pytest -v` covers
+# all tests; this targeted command exists so the containment boundary is proven in
+# its own dedicated job with guaranteed docker access.
 CONTAINMENT_GATE_SIGNATURES = {
     ("pytest", ("-v", "kew/tests/test_sandbox_containment.py")),
 }
 
-# Lesson-channel guard gate (Task 8, spec D8). The CI `memory-channel` job runs
-# this per-commit check; verify.sh mirrors it. The bidirectional parity tests
-# would stay green if the command were deleted from BOTH sides at once — that
-# keeps parity while dropping the D8 inline-smuggling guard entirely. Pin the
-# signature + its provenance (dedicated ci.yml job) so a dual deletion or a move
-# to a non-gating spot fails a dedicated test (frontend/containment pin pattern).
+# Lesson-channel guard gate. Pin the signature + its provenance (dedicated ci.yml
+# job) so a dual deletion or a move to a non-gating spot fails a dedicated test.
 MEMORY_CHANNEL_GATE_SIGNATURES = {
     ("python", ("kew/scripts/check_memory_channel.py",)),
 }
 
-# API-surface drift gate (A3, #1438). `export_openapi.py --check` shipped with a
-# docstring saying CI verified the committed schema, and nothing ran it — so the
-# contract the frontend and docs are counted off was honour-system. It is a gate
-# on both sides now; pin the signature (frontend/containment pin pattern) so a
-# deletion from CI *and* verify.sh together cannot keep the bidirectional parity
-# tests green while putting the schema back to honour-system.
+# API-surface drift gate. Pin the signature so a deletion from CI *and* verify.sh
+# together cannot keep the bidirectional parity tests green while putting the
+# schema back to honour-system.
 OPENAPI_GATE_SIGNATURES = {
     ("python", ("--check", "kew/scripts/export_openapi.py")),
 }
 
-# Launch-site gate (#1166). The CI `www` job runs the site's three drift gates —
-# token sync against frontend/src/app.css, svelte-check, and the build, which
-# carries the no-dashes copy gate. Those gates exist so brand drift cannot recur
-# silently, which is worth nothing if the job that runs them can be deleted from
-# both sides at once; pin the signature (frontend/containment pin pattern).
-#
-# One `npm run gates` rather than three commands is deliberate: _normalize_token
-# resolves path-like argument tokens against the working directory, so a bare
-# `npm run build` normalizes to `www/build` wherever the site has been built and
-# to `build` on a fresh checkout — green in CI, red locally. `gates` collides
-# with no path on either side.
+# One `npm run gates` rather than three commands is deliberate: a bare `npm run
+# build` normalizes to `www/build` wherever the site has been built and to `build`
+# on a fresh checkout — green in CI, red locally.
 WWW_GATE_SIGNATURES = {
     ("npm", ("gates", "run")),
 }
 
-# Docs gate (#1684). Both callers must use the same repository-root script.
+# Docs gate. Both callers must use the same repository-root script.
 # Pinning the signature prevents a coordinated deletion from keeping the
 # bidirectional parity checks green while dropping the docs gate entirely.
 DOCS_GATE_SIGNATURE = ("bash", ("scripts/check-docs.sh",))
 
-# Coverage floor gate (#951, delta-audit N12). The `test` job runs pytest with
-# these flags; verify.sh mirrors them. The bidirectional parity tests above
-# would stay green if the flags were deleted from BOTH sides at once — that
-# keeps parity while silently dropping the coverage floor. Pin the flag tokens
-# on both sides so a dual deletion fails a dedicated test (frontend/containment
-# pin pattern). The floor *value* is intentionally not pinned (an honest floor
-# adjustment shouldn't trip this); only the flags' presence is.
+# Coverage floor gate. The floor *value* is intentionally not pinned (an honest
+# floor adjustment shouldn't trip this); only the flags' presence is.
 COVERAGE_GATE_FLAGS = ("--cov=src/kew", "--cov-fail-under=")
 
-# Semgrep timeout guard (W2.5). The default five-second rule/file timeout left
-# the largest modules partly unscanned, while the command still exited zero.
-# Pin both the raised limit and strict warning handling. A timeout must either
-# finish within the raised limit or make the gate fail. The limit is 120 s, not
-# 30 s, because the gate runs on the developer's own machine: under a load spike
-# from other work, 30 s failed scans of unchanged files that finish in seconds.
-# --timeout-threshold 0: never skip a file after N rule timeouts, so EVERY
-# timing-out rule is named, not only the first. --max-target-bytes 0: semgrep
-# silently skips files over 1 MB with exit 0 even under --strict; a module
-# that grows past that must still be scanned (or fail loudly).
+# Semgrep timeout guard. The limit is 120 s, not 30 s, because the gate runs on the
+# developer's own machine. --timeout-threshold 0: never skip a file after N rule
+# timeouts, so EVERY timing-out rule is named, not only the first.
+# --max-target-bytes 0: semgrep silently skips files over 1 MB with exit 0 even
+# under --strict.
 SAST_GATE_FLAGS = (
     "--strict",
     "--timeout 120",
@@ -193,23 +138,12 @@ SAST_GATE_FLAGS = (
 
 # Hosted-runner pin for portable PR gates. Every job names `ubuntu-latest`
 # literally or uses the one fixed visibility expression, which selects the
-# self-hosted runner only in a private repository. Two failure modes are
-# pinned out:
-#
-#   1. An unplanned self-hosted assignment outside the listed host jobs, or
-#      any spelling that reaches self-hosted outside a private repository
-#      (tests/test_workflow_runner_visibility.py evaluates every job).
-#   2. `${{ vars.RUNNER_TARGET || ... }}` — worse, because the routing decision
-#      lives in a repo variable that is invisible in review and whose blast
-#      radius silently inverts when the repo goes public.
-#
-# The exact staged matrix below distinguishes each approved assignment.
+# self-hosted runner only in a private repository.
 HOSTED_RUNNER = "ubuntu-latest"
 
-# SFD-222 staged migration. These are the only CI and Docs runner assignments
-# authorized. The two CI execution jobs use the self-hosted runner while the
-# repository is private, until their host inputs have portable replacements.
-# Each opens with the runner boundary step. Docs has no self-hosted job.
+# These are the only CI and Docs runner assignments authorized. The two CI
+# execution jobs use the self-hosted runner while the repository is private,
+# until their host inputs have portable replacements.
 STAGED_RUNNER_MATRIX = {
     "ci.yml": {
         "lint": HOSTED_RUNNER,
@@ -228,25 +162,19 @@ STAGED_RUNNER_MATRIX = {
 }
 
 # The only workflows allowed on the self-hosted runner, each because the host's
-# own state is the subject of the job — not because it is faster or cheaper:
-#   approval.yml     — decides against the live run-store (KEW_DISPATCH_DB)
-#   audit-anchor.yml — anchors the canonical local ledger's hash chain
-#   canary.yml       — exercises the runner CLIs installed on that machine
-# None of the three is PR-triggered. Adding a fourth is a deliberate act.
+# own state is the subject of the job — not because it is faster or cheaper.
+# None of the three is PR-triggered.
 HOST_STATE_WORKFLOWS = {"approval.yml", "audit-anchor.yml", "canary.yml"}
 
-# Workflows self-hosted for a REASON THAT EXPIRES. CI retains two host-dependent
-# jobs. Release temporarily uses the trusted runner for serial tests requiring
-# provisioned Docker inputs. Each workflow must return to hosted runners when
-# its blocker ends. Keep this set separate from permanent host-state workflows.
+# Workflows self-hosted for a REASON THAT EXPIRES. Each workflow must return to
+# hosted runners when its blocker ends.
 GUARDED_TEMPORARY_WORKFLOWS = {"ci.yml", "release.yml"}
 
-# The guard itself. `runs-on` is a claim about a machine; this is a check on
-# where the job actually landed. Pinned as three separate strings because each
-# one is independently load-bearing: the step must come first, the condition
-# must refuse a non-hosted runner outside a private repository, and it must
-# FAIL rather than warn. It is a second line: a fork PR can edit it, and the
-# boundary is that a public repository registers no self-hosted runner.
+# The guard itself. Pinned as three separate strings because each one is
+# independently load-bearing: the step must come first, the condition must refuse
+# a non-hosted runner outside a private repository, and it must FAIL rather than warn.
+# It is a second line: a fork PR can edit it, and the boundary is that a public
+# repository registers no self-hosted runner.
 RUNNER_BOUNDARY_STEP = "Runner boundary — self-hosted requires a private repository"
 RUNNER_BOUNDARY_CONDITION = (
     "runner.environment != 'github-hosted' && "
@@ -254,16 +182,10 @@ RUNNER_BOUNDARY_CONDITION = (
 )
 RUNNER_BOUNDARY_FAILS = "exit 1"
 
-# The shared-clone heal. PR #938 added it, 7d9f3a1f deleted it when every job
-# moved to a hosted runner with a fresh clone — correctly, and with a note that
-# it "has to come back" if a job ever returned to a persistent runner. A job
-# returned and the heal did not, and the first self-hosted run failed exactly
-# as that note predicted. A note is not a mechanism; this is.
+# The shared-clone heal.
 SPARSE_HEAL_STEP = "Preflight — ensure kew/ checkout layout"
 
-# What the heal must actually DO. Asserting only that a step with the right NAME
-# exists is the same mistake the runner-boundary check made: a step named
-# correctly and running `echo "trust me"` satisfied it — verified.
+# What the heal must actually DO.
 SPARSE_HEAL_COMMANDS = (
     "sparse-checkout disable",
     "checkout -f HEAD",
@@ -274,12 +196,7 @@ SPARSE_HEAL_COMMANDS = (
 def _workflow_paths() -> list[Path]:
     """Every workflow file, both extensions.
 
-    GitHub reads `.yml` AND `.yaml`. Globbing only `.yml` meant a workflow named
-    `x.yaml` was invisible to every policy in this file at once — verified: a
-    pull_request-triggered, self-hosted, repo-checking-out `.yaml` workflow with
-    no guard and no heal passed all 14 tests. One collection, used by all of
-    them, so a rule can never be added against a narrower set than the one it
-    is meant to police.
+    GitHub reads `.yml` AND `.yaml`.
     """
     return sorted(
         [*WORKFLOWS_DIR.glob("*.yml"), *WORKFLOWS_DIR.glob("*.yaml")],
@@ -311,11 +228,7 @@ DOCKER_PREFLIGHT_COMMAND = "docker info"
 
 # The secrets gate's gitleaks version is part of the gate. 8.24.3 does not
 # understand `.gitleaks.toml`'s `[[allowlists]]` syntax and discards it with no
-# warning, so it reported this repo's history as DIRTY while 8.30.0 reported it
-# CLEAN — same commits, same config. The bidirectional parity tests compare
-# command *signatures*, which are identical either way, so nothing here would
-# have noticed the two sides running different tools. Pin that ci.yml and
-# verify.sh name the same version.
+# warning. Pin that ci.yml and verify.sh name the same version.
 GITLEAKS_VERSION_DECLARATION = 'GITLEAKS_VERSION: "8.30.0"'
 GITLEAKS_VERSION_SHELL = 'GITLEAKS_VERSION="8.30.0"'
 
@@ -328,9 +241,6 @@ _WRAPPERS = {"uv", "run", "uvx"}
 # Shell lines in verify.sh that are control flow / plumbing, not gates.
 # `cd` is directory plumbing (the frontend gate cds into frontend/); CI expresses
 # the same via a step's ``working-directory:`` so it never appears as a run command.
-# `unset` and `hash` are plumbing too: verify.sh drops inherited shell state
-# (BASH_ENV, hashed paths, functions) for its tools before the first gate
-# (tests/test_serial_phase.py proves the effect).
 _SHELL_CONTROL = re.compile(
     r"^(#|set\s|unset\s|hash\s|cd\s|if\s|then\b|else\b|elif\s|fi\b|echo\b|printf\b"
     r"|exit\b|\w+=)"
@@ -351,18 +261,15 @@ def _is_bare_assignment(line: str) -> bool:
     return len(words) == 1 and _BARE_ASSIGNMENT.match(words[0]) is not None
 
 
-# The ONE export verify.sh may carry: the xdist worker cap, which CI expresses
-# via the test job's ``env:`` block (tests/test_serial_phase.py pins the two
-# against each other). Matched as the exact standalone line, so an export that
-# smuggles a command (`export X=1; uv run ...`) still reaches signature
-# extraction and fails parity as an unmatched gate.
+# Matched as the exact standalone line, so an export that smuggles a command
+# (`export X=1; uv run ...`) still reaches signature extraction and fails parity
+# as an unmatched gate.
 _XDIST_CAP_EXPORT = re.compile(
     r'^export PYTEST_XDIST_AUTO_NUM_WORKERS="\$\{PYTEST_XDIST_AUTO_NUM_WORKERS:-\d+\}"$'
 )
 
-# The other export: KEW_REQUIRE_TOOLS=1 (#2480), which CI sets workflow-wide.
-# Exact line, for the same reason; test_require_tools_mode_set_in_ci_and_verify
-# pins the pair.
+# The other export: KEW_REQUIRE_TOOLS=1, which CI sets workflow-wide.
+# Exact line, for the same reason.
 _REQUIRE_TOOLS_EXPORT = re.compile(r"^export KEW_REQUIRE_TOOLS=1$")
 
 Signature = tuple[str, tuple[str, ...]]
@@ -370,8 +277,7 @@ Signature = tuple[str, tuple[str, ...]]
 
 # Tools whose invocation is a gate. A control or assignment line is skipped
 # as plumbing only when no command position after `;`, `&&`, `||`, `|`,
-# `then`, `else` or `do` starts with one of these: `if true; then uv run
-# pytest tests/hidden.py; fi` is a gate wearing an `if`, not plumbing.
+# `then`, `else` or `do` starts with one of these.
 _GATE_TOOLS = frozenset(
     {"uv", "uvx", "npm", "npx", "gitleaks", "bash", "python", "python3"}
 )
@@ -541,12 +447,7 @@ REQUIRE_TOOLS_VAR = "KEW_REQUIRE_TOOLS"
 
 @pytest.mark.policy
 def test_require_tools_mode_set_in_ci_and_verify() -> None:
-    """No silent skips on either gate (#2480): both run pytest with the mode on.
-
-    CI sets it once for the whole workflow, and no job, step or run line may
-    take it back. verify.sh exports it before its first pytest and never
-    mentions it again outside comments.
-    """
+    """No silent skips on either gate: both run pytest with the mode on."""
     ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text())
     assert ci["env"][REQUIRE_TOOLS_VAR] == "1"
     for job_name, job in ci["jobs"].items():
@@ -569,11 +470,7 @@ def test_require_tools_mode_set_in_ci_and_verify() -> None:
 
 @pytest.mark.policy
 def test_frontend_gate_present_in_ci_and_verify() -> None:
-    """The frontend gate (#640) exists on both sides — deletion can't slip by.
-
-    Removing it from CI *and* verify.sh together would keep the bidirectional
-    parity tests green while dropping the gate entirely; this pins its presence.
-    """
+    """The frontend gate exists on both sides — deletion can't slip by."""
     ci = set(_ci_gate_signatures())
     verify = _verify_signatures()
     for sig in sorted(FRONTEND_GATE_SIGNATURES):
@@ -583,13 +480,7 @@ def test_frontend_gate_present_in_ci_and_verify() -> None:
 
 @pytest.mark.policy
 def test_www_gate_present_in_ci_and_verify() -> None:
-    """The launch-site gate (#1166) exists on both sides — deletion can't slip by.
-
-    The site shipped with three drift gates and no job to run them, so they were
-    honour-system for as long as that lasted. Removing the job from CI *and*
-    verify.sh together would keep the bidirectional parity tests green while
-    putting them back to honour-system; this pins its presence.
-    """
+    """The launch-site gate exists on both sides — deletion can't slip by."""
     ci = _ci_gate_signatures()
     verify = _verify_signatures()
     for sig in sorted(WWW_GATE_SIGNATURES):
@@ -617,25 +508,7 @@ def test_docs_gate_present_in_docs_workflow_and_verify() -> None:
 
 @pytest.mark.policy
 def test_containment_gate_present_in_ci_and_verify() -> None:
-    """The containment gate (#948) exists on both sides — deletion can't slip by.
-
-    Removing it from CI *and* verify.sh together would keep the bidirectional
-    parity tests green while silently dropping the containment boundary proof;
-    this pins its presence. When docker is absent locally the @_REQUIRES_DOCKER
-    test skips, but the gate command still runs and exercises the non-docker
-    egress/guard tests.
-
-    Provenance is pinned, not just existence: the gate must live in the
-    dedicated ``ci.yml:containment`` job, and that job must keep its fail-closed
-    docker preflight. Otherwise the test would still pass if the command were
-    moved to a job on a runner without docker (where the escape test silently
-    skips) or the dedicated containment job were deleted — exactly the
-    green-but-unproven gate this guards against.
-
-    The docker *preflight* is what's pinned, not a runner label: a label is a
-    claim about a machine, while `docker info` is a check. That distinction is
-    why the job could move to a hosted runner at all.
-    """
+    """The containment gate exists on both sides — deletion can't slip by."""
     ci = _ci_gate_signatures()  # keep provenance (Signature -> "wf:job:step")
     verify = _verify_signatures()
     for sig in sorted(CONTAINMENT_GATE_SIGNATURES):
@@ -662,14 +535,7 @@ def test_containment_gate_present_in_ci_and_verify() -> None:
 
 @pytest.mark.policy
 def test_memory_channel_gate_present_in_ci_and_verify() -> None:
-    """The D8 lesson-channel guard (Task 8) exists on both sides.
-
-    Deleting the guard from CI *and* verify.sh together would keep the
-    bidirectional parity tests green while silently reopening the inline-
-    smuggling channel D8 closes; this pins its presence. Provenance is pinned
-    too: the gate must live in the dedicated ``ci.yml:memory-channel`` job, so
-    moving it to a non-PR-gating spot also fails here.
-    """
+    """The lesson-channel guard exists on both sides."""
     ci = _ci_gate_signatures()  # keep provenance (Signature -> "wf:job:step")
     verify = _verify_signatures()
     for sig in sorted(MEMORY_CHANNEL_GATE_SIGNATURES):
@@ -688,14 +554,7 @@ def test_memory_channel_gate_present_in_ci_and_verify() -> None:
 
 @pytest.mark.policy
 def test_openapi_drift_gate_present_in_ci_and_verify() -> None:
-    """The API-surface drift gate (A3) exists on both sides.
-
-    ``openapi.json`` is committed and read as the API contract; before this
-    gate ran, nothing checked it against the app. Deleting the check from CI
-    *and* verify.sh together would keep the bidirectional parity tests green
-    while returning the contract to honour-system, so pin its presence and its
-    provenance: it must live in ci.yml's ``lint`` job, which is PR-gating.
-    """
+    """The API-surface drift gate exists on both sides."""
     ci = _ci_gate_signatures()  # keep provenance (Signature -> "wf:job:step")
     verify = _verify_signatures()
     for sig in sorted(OPENAPI_GATE_SIGNATURES):
@@ -812,9 +671,8 @@ _MATRIX_COMMAND = re.compile(r"\$\{\{\s*matrix\.")
 _MAKE = re.compile(_CMD + r"make\b", re.M)
 _NPM_RUN = re.compile(r"\bnpm run\b")
 # Ways a step or a followed script could move uv off the job-level pin: any
-# mention of a selector (an `UV_PYTHON<<EOF >> $GITHUB_ENV` write, an
-# `unset`, an `env -u` included), a uv-level interpreter flag, a project
-# pin file, or a redirected environment.
+# mention of a selector, a uv-level interpreter flag, a project pin file, or a
+# redirected environment.
 _SELECTOR_MUTATION = re.compile(
     r"\bUV_PYTHON\w*\b|\bUV_PROJECT_ENVIRONMENT\b|\bVIRTUAL_ENV\b"
     r"|\buv python pin\b|\.python-version\b"
@@ -1008,9 +866,7 @@ def test_python_test_matrix_pin() -> None:
     """The 3.13 leg is the one allowlisted CI-vs-verify.sh delta — pin it.
 
     The whole ``matrix`` mapping is compared, not just ``python-version``: a
-    ``matrix.include`` entry adds a real leg with the list untouched (Codex
-    review of #1820). The interpreter wiring is pinned with it, so the leg
-    that exists is the leg that runs.
+    ``matrix.include`` entry adds a real leg with the list untouched.
     """
     data = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text())
     job = data["jobs"]["test"]
@@ -1033,14 +889,7 @@ def test_every_job_running_kew_python_pins_the_tested_interpreter() -> None:
     """Live workflows must run the interpreter CI tests, not "whatever fits".
 
     ``requires-python = ">=3.13"`` accepts 3.14; a job with no pin runs kew on
-    whichever compatible interpreter the runner has (Codex review of #1820:
-    approval.yml, audit-anchor.yml, canary.yml). Every job that executes kew
-    (see ``_runs_kew``, including through repo scripts and npm scripts) runs
-    it through uv, pins ``UV_PYTHON`` to the tested version at job level,
-    installs exactly that version, and nothing moves off the pin: no
-    selector in a step env, run body or followed script, no ``--python``
-    flag, no pin file, no ``setup-python``. Only the matrix-pinned test job
-    may use the matrix expression.
+    whichever compatible interpreter the runner has.
     """
     running = _job_inventory()
     assert len(running) >= 8, f"inventory found only {len(running)} kew-running jobs"
@@ -1065,8 +914,7 @@ def test_every_job_running_kew_python_pins_the_tested_interpreter() -> None:
     )
 
 
-# Committed adversarial fixtures for the classifier (each row is a defeat a
-# review found, or a legitimate form that must stay clean).
+# Committed adversarial fixtures for the classifier.
 @pytest.mark.parametrize(
     ("text", "runs", "direct", "mutation"),
     [
@@ -1150,12 +998,7 @@ def _steps_run_text(steps: list[dict]) -> str:
 
 
 def test_coverage_floor_gate_present_in_ci_and_verify() -> None:
-    """The coverage floor (#951, N12) lives in BOTH ci.yml and verify.sh.
-
-    Deleting ``--cov-fail-under`` from CI *and* verify.sh together keeps the
-    bidirectional parity tests green while dropping the floor entirely; this
-    pins the flags' presence on both sides (frontend/containment pin pattern).
-    """
+    """The coverage floor lives in BOTH ci.yml and verify.sh."""
     ci_data = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text())
     ci_test_runs = _steps_run_text(ci_data["jobs"]["test"].get("steps", []))
     verify_text = VERIFY_SH.read_text()
@@ -1337,33 +1180,21 @@ def test_every_pr_triggered_job_is_hosted_or_guarded() -> None:
 
     This is a security boundary. ci.yml runs PR-authored dependencies, test code
     and npm scripts; the self-hosted machine holds credentials lateral to
-    several unrelated projects. While the repo is private no fork PR can reach
-    it — but that protection is a property of repo VISIBILITY, not of the
-    workflow, and it inverts the moment the repo is published.
-
-    This used to be a flat ban, which was the right shape while hosted runners
-    were available. When hosted minutes ran out the ban had to be broken to
-    have any CI at all, and a ban that gets broken under pressure protects
-    nothing. So a PR-triggered job may reach the self-hosted machine only
-    through the fixed visibility expression, which selects it only in a
-    private repository, and it must open with a step that hard-fails on a
+    several unrelated projects. So a PR-triggered job may reach the self-hosted
+    machine only through the fixed visibility expression, which selects it only
+    in a private repository, and it must open with a step that hard-fails on a
     non-hosted runner outside a private repository. A fork PR can edit both,
     so neither is the boundary: a public repository registers no self-hosted
     runner (docs/operations.md, "Public repository runner rule").
-
-    ``runs-on`` is a literal or that one fixed expression, never a variable:
-    routing the decision through ``vars.RUNNER_TARGET`` puts it somewhere
-    review cannot see it, which is how it would come back.
     """
     for path in _workflow_paths():
         data = yaml.safe_load(path.read_text())
         _assert_pr_jobs_are_hosted_or_guarded(path.name, data)
 
 
-# Every script a gate runs a `uvx` tool from, beside every workflow (#3245). A
-# script loads kew/scripts/tool-pins.env by a path relative to its own
-# directory or that directory's parent (where each of them cds), and a
-# workflow step by one relative to its working-directory.
+# Every script a gate runs a `uvx` tool from, beside every workflow. A script loads
+# kew/scripts/tool-pins.env by a path relative to its own directory or that
+# directory's parent, and a workflow step by one relative to its working-directory.
 UVX_GATE_SCRIPT_GLOBS = ("kew/scripts/*.sh", "scripts/*.sh", "www/*.sh")
 # The pages whose semgrep command a contributor copies and runs by hand.
 COPYABLE_SEMGREP_PAGES = ("AGENTS.md", "CONTRIBUTING.md")
@@ -1448,12 +1279,8 @@ def test_every_uvx_tool_in_a_gate_is_pinned_to_one_exact_version() -> None:
 
     An unversioned `uvx semgrep` resolves the newest release on the day it
     runs, and a range rebuilds its environment whenever a release lands in it,
-    so two runs of one gate could run two different tools (#3245). That holds
-    for `uv tool run` and `uv run --with` too, for a call behind an
-    environment prefix or a wrapper such as `timeout`, and for the semgrep
-    kew's check image installs. Each call reads the pin rather than copying
-    it. Every pin must also be used, so the file cannot keep a version no gate
-    runs.
+    so two runs of one gate could run two different tools. Every pin must also
+    be used, so the file cannot keep a version no gate runs.
     """
     pins = tool_pins()
     calls, unloaded = _gate_uvx_calls()
@@ -1475,14 +1302,7 @@ def test_every_uvx_tool_in_a_gate_is_pinned_to_one_exact_version() -> None:
 
 @pytest.mark.policy
 def test_no_gate_sets_a_pinned_version_outside_the_pin_file() -> None:
-    """A pin is set in tool-pins.env and nowhere else.
-
-    `TWINE_VERSION=6.1.0` after `source scripts/tool-pins.env`, or an
-    `ARG SEMGREP_VERSION=1.0` default in the check image's recipe, would run a
-    version no pin names while every call still reads `${TWINE_VERSION}`. The
-    only lines that may set one are the awk read of the file and passing it on
-    under its own name.
-    """
+    """A pin is set in tool-pins.env and nowhere else."""
     pins = tool_pins()
     texts = [(where, text) for where, text, _ in _gate_texts()]
     texts.append(
@@ -1631,16 +1451,8 @@ def test_a_line_that_reads_or_passes_on_a_pin_is_allowed(line: str) -> None:
 def test_gitleaks_version_is_pinned_and_agrees_across_ci_and_verify() -> None:
     """CI and verify.sh must run the SAME gitleaks build, pinned on both sides.
 
-    A secrets scanner's version is part of the gate. The `secrets` job used to
-    prefer any gitleaks already on PATH, then brew, and only fall back to a
-    pinned download — so the ruleset was whatever the machine had. That is how
-    this repo's history scanned clean on the self-hosted Mac (8.30.0) and dirty
-    on a hosted runner (8.24.3): 8.24.3 does not support `.gitleaks.toml`'s
-    `[[allowlists]]` and drops the allowlist silently.
-
     The bidirectional parity tests compare normalized command signatures, which
-    are byte-identical whichever binary runs, so they could never have caught
-    this. Hence a dedicated pin.
+    are byte-identical whichever binary runs.
     """
     ci_text = (WORKFLOWS_DIR / "ci.yml").read_text()
     verify_text = VERIFY_SH.read_text()
@@ -1662,15 +1474,7 @@ def test_gitleaks_version_is_pinned_and_agrees_across_ci_and_verify() -> None:
 
 
 def test_gitleaks_history_audit_runs_the_same_pinned_build() -> None:
-    """The weekly history scan is the same gate as the PR gate, or it lies.
-
-    scheduled-audits.yml kept the prefer-PATH / brew / fall-back-to-8.24.3
-    install after ci.yml moved to the pin, so on a hosted runner it ran
-    8.24.3, dropped `.gitleaks.toml`'s `[[allowlists]]` silently, and re-filed
-    two allowlisted false positives every week as "secrets in git history"
-    (#1869) while the pinned gate and a local 8.30.0 scan were clean over the
-    same commits. Pin it here too, and keep the pins equal.
-    """
+    """The weekly history scan is the same gate as the PR gate, or it lies."""
     audit_text = (WORKFLOWS_DIR / "scheduled-audits.yml").read_text()
     ci_text = (WORKFLOWS_DIR / "ci.yml").read_text()
 
@@ -1819,15 +1623,7 @@ def test_the_apt_reader_sees_only_packages() -> None:
 
 @pytest.mark.policy
 def test_self_hosted_is_confined_to_host_state_or_guarded_workflows() -> None:
-    """Only two kinds of workflow may go self-hosted, and they are not the same.
-
-    Enumerated rather than pattern-matched: each entry is a claim someone made
-    on purpose. HOST_STATE_WORKFLOWS are self-hosted permanently, because the
-    machine's own state is the subject of the job. GUARDED_TEMPORARY_WORKFLOWS
-    are self-hosted for a reason that expires, and are expected to leave the
-    set — which is why they are a separate set rather than three more entries
-    in the first one.
-    """
+    """Only two kinds of workflow may go self-hosted, and they are not the same."""
     found = {
         path.name
         for path in _workflow_paths()
@@ -1855,10 +1651,10 @@ def test_self_hosted_checkouts_carry_the_shared_clone_heal() -> None:
     """Any self-hosted job that checks out the repo must heal a pruned clone.
 
     A persistent runner reuses one clone. A workflow that takes a NON-CONE
-    sparse checkout (the retired trivy-runner job did) leaves that clone with
-    an empty worktree for whatever runs next — and `actions/checkout`'s own
-    `sparse-checkout disable` does not reliably undo it: the observed failure
-    had core.sparseCheckout still true after checkout reported success.
+    sparse checkout leaves that clone with an empty worktree for whatever runs
+    next — and `actions/checkout`'s own `sparse-checkout disable` does not
+    reliably undo it: the observed failure had core.sparseCheckout still true
+    after checkout reported success.
 
     Pinned per JOB rather than per workflow, because the heal is only useful in
     the job that would trip over it, and a job added later would otherwise
@@ -1931,7 +1727,7 @@ def test_self_hosted_docker_jobs_wait_on_runner_lock(
     expected_concurrency = {
         "ci.yml": {
             # A labeled event for a label other than the CI approval runs no
-            # job, so it gets its own group and cannot cancel a real run (#2033).
+            # job, so it gets its own group and cannot cancel a real run.
             "group": (
                 "ci-${{ github.event.pull_request.number || github.ref }}"
                 "${{ github.event.action == 'labeled' && "
@@ -2002,7 +1798,7 @@ def test_self_hosted_docker_jobs_wait_on_runner_lock(
     )
     # The holder's own bound exceeds the protected work but stays BELOW the
     # acquire timeout: an abandoned holder (worker died without the release
-    # step) frees the daemon before any waiter times out (review round 2).
+    # step) frees the daemon before any waiter times out.
     hold_max_seconds = 2700
     assert work_minutes * 60 < hold_max_seconds < 5400
 
@@ -2013,7 +1809,7 @@ SLOWEST_HOSTED_TEST_STEP_MINUTES = 38 + 21 / 60
 
 
 def test_hosted_pytest_step_has_headroom_the_lock_budget_cannot_give() -> None:
-    """The lock budget caps the private runner's pytest limit (the test above).
+    """The lock budget caps the private runner's pytest limit.
     A hosted VM holds no lock, and its speed varies by more than 1.6x, so its
     limit is higher: at least 1.5x the slowest hosted step seen. It stays
     bounded: with every other step a hosted job runs, it fits inside the job's
@@ -2044,29 +1840,13 @@ def test_hosted_pytest_step_has_headroom_the_lock_budget_cannot_give() -> None:
 
 @pytest.mark.policy
 def test_no_workflow_reuses_a_clone_it_did_not_create() -> None:
-    """A non-cone sparse-checkout may only appear in a job nobody else follows.
-
-    Replaces `test_scheduled_workflows_carry_sparse_heal`. That test pinned the
-    *remedy* — self-heal steps in every job that might inherit a pruned clone —
-    which was the right shape while many jobs shared one persistent clone.
-    Portable jobs now use fresh hosted clones. Host jobs retain their repairs.
-
-    What still needs guarding is the cause: `sparse-checkout-cone-mode: false`
-    prunes the tree, and it is safe *only* because the job that does it runs
-    alone on a disposable runner. Putting one on a self-hosted job would
-    reintroduce #932/#938 silently — the failure lands in whatever workflow runs
-    next, which is why it took two incidents to find the first time.
-    """
+    """A non-cone sparse-checkout may only appear in a job nobody else follows."""
     for path in _workflow_paths():
         data = yaml.safe_load(path.read_text())
         for job_name, job in data["jobs"].items():
             steps = job.get("steps", [])
             # Normalized, not compared to str(False). YAML gives a bool for
-            # `false`, a string for `"false"`, and either case — so the old
-            # `== "False"` matched exactly one spelling, and a raw-text
-            # prefilter above it skipped the file entirely for the others.
-            # Verified: `sparse-checkout-cone-mode: "False"` on a self-hosted
-            # job passed.
+            # `false`, a string for `"false"`, and either case.
             uses_sparse = any(
                 str(step.get("with", {}).get("sparse-checkout-cone-mode", ""))
                 .strip()
@@ -2087,8 +1867,8 @@ def test_no_workflow_reuses_a_clone_it_did_not_create() -> None:
 
 
 def test_setup_node_preserves_no_github_cache() -> None:
-    """#1752: setup-node's `cache:` post step uploads the runner's 10 GB ~/.npm,
-    which previously caused 40–55 minute runs. Keep that input absent."""
+    """setup-node's `cache:` post step uploads the runner's 10 GB ~/.npm.
+    Keep that input absent."""
     data = yaml.safe_load((WORKFLOWS_DIR / "ci.yml").read_text())
     for job_name, job in data["jobs"].items():
         for step in job.get("steps", []):

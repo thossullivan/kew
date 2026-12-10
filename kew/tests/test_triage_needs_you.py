@@ -1,8 +1,8 @@
-"""A triage proposal reaches the needs-you set with its command (#2293, AC4).
+"""A triage proposal reaches the needs-you set with its command.
 
 Every proposal in shadow mode is a thing waiting on a person, so each one is a
 row in the one needs-you query the four console surfaces read
-(:func:`kew.service.needs_you.needs_you_set`, #2207). The row has to be
+(:func:`kew.service.needs_you.needs_you_set`). The row has to be
 *actionable as printed*: the command it carries is the one an operator pastes,
 and this module holds it to that by walking the Typer app — the same guard the
 ``kew.waits`` templates are under, because the failure #2244 is named for is a

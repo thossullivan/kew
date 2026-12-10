@@ -250,7 +250,7 @@ def test_round17_direct_command_worker_cap(
     config = _config(tmp_path, monkeypatch)
     config.parallel.max_workers = cap
     launched = []
-    # The cap counts runs, not items (#2628): a pending run of the SAME item is
+    # The cap counts runs, not items: a pending run of the SAME item is
     # a second run, so at cap 1 it refuses exactly like another item's run.
     refused = cap == 1
     target_item = "87" if command == "review" else "42"

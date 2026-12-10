@@ -1,11 +1,6 @@
-"""The four needs-you surfaces count the same set (#2207).
+"""The four needs-you surfaces count the same set.
 
-The header said 16, Monitor's holds list said 4, a go-live epic's legend said
-``needs you 0`` over six nodes each waiting on a human, and the Work screen drew
-one row under a banner apologising for the rest. Four surfaces, four readings of
-one English phrase, and at most one of them could have been right.
-
-So there is one query — :func:`kew.service.needs_you.needs_you_set` — and this
+There is one query — :func:`kew.service.needs_you.needs_you_set` — and this
 module holds the surfaces to it over a fixture with every kind of wait in it:
 
 * the **header**'s count and **Monitor**'s holds list and **Work**'s list all
@@ -314,9 +309,7 @@ def test_a_wait_that_is_nobody_s_move_stays_out_of_every_count() -> None:
     """In flight, done, and the CI gate are waits without a person in them.
 
     The CI-pending hold is the one hold that is deliberately silent
-    (``kew.waits.classify_wait``): an operator cannot make a check finish, and a
-    magenta diamond over it would spend the colour the UI rations for a human
-    move on a machine's own clock.
+    (``kew.waits.classify_wait``): an operator cannot make a check finish.
     """
     composed = needs_you.needs_you_set(_store(), _config(), now=NOW)
     quiet = {n["id"] for n in _QUIET_NODES}
@@ -324,7 +317,7 @@ def test_a_wait_that_is_nobody_s_move_stays_out_of_every_count() -> None:
 
 
 def test_an_archived_epic_s_waits_leave_the_set() -> None:
-    """A retired drain is nobody's outstanding work (#2206), node waits included."""
+    """A retired drain is nobody's outstanding work, node waits included."""
     store = _archived(_store())
     composed = needs_you.needs_you_set(store, _config(), now=NOW)
     assert [e for e in composed.entries if e.type == "epic_wait"] == []
@@ -387,7 +380,7 @@ def test_a_ci_pending_epic_hold_raises_no_diamond_and_displaces_nothing() -> Non
 
 
 def test_a_ci_pending_epic_hold_reaches_no_surface_s_count() -> None:
-    """The same hold, through the OTHER door into the set (#2207).
+    """The same hold, through the OTHER door into the set.
 
     The node join classifies an epic hold through ``kew.waits`` and so stays
     silent on the CI gate; the needs-you set reads the same holds table for its
@@ -420,7 +413,7 @@ def test_a_ci_pending_epic_hold_reaches_no_surface_s_count() -> None:
 
 
 def test_the_node_join_reads_holds_scoped_to_the_epic() -> None:
-    """The epic-hold read is narrowed to this epic (#2129's rule, #2207's join).
+    """The epic-hold read is narrowed to this epic.
 
     Unscoped, the join asked for every hold on the host on every 1s epic-frames
     poll — and it also let another epic's hold on an id this epic merely carries
@@ -456,12 +449,7 @@ def test_the_node_join_reads_holds_scoped_to_the_epic() -> None:
 
 
 def test_the_live_epic_walk_is_read_once_per_set() -> None:
-    """Two sources need it; the snapshot deserialization is paid once (#2207).
-
-    ``_stalled_rows`` and ``_epic_wait_rows`` each used to walk the epics
-    themselves, so one /api/dashboard poll called ``latest_epic_tick`` twice per
-    epic — on a 5-10s poll, double the full-snapshot JSON parse for one answer.
-    """
+    """Two sources need it; the snapshot deserialization is paid once."""
     reads: list[str] = []
 
     class Counting(FakeStore):
@@ -476,12 +464,7 @@ def test_the_live_epic_walk_is_read_once_per_set() -> None:
 
 
 def test_each_wait_is_classified_by_the_driver_s_own_vocabulary() -> None:
-    """A node's kind and action are ``kew.waits``'s, not a second opinion.
-
-    The epic's DAG, Monitor's row and ``kew epic run``'s own tick line read one
-    table (``STALL_BUCKETS``), so what an operator is told to do about a hold
-    does not change with the surface they happen to be looking at.
-    """
+    """A node's kind and action are ``kew.waits``'s, not a second opinion."""
     store = _store(DetailStore)
     detail = get_epic_detail(store, EPIC, config=_config(), now=NOW)
     assert detail is not None and detail.snapshot is not None
@@ -502,10 +485,7 @@ def test_a_cleared_hold_leaves_every_count_without_waiting_for_a_tick() -> None:
     """``kew epic unhold`` ends the wait, not the next snapshot the driver writes.
 
     The journaled snapshot is a RECORD of the tick that wrote it: clearing a
-    hold deletes the ``epic_holds`` row and leaves that record untouched, so a
-    set read off the snapshot alone kept serving the cleared reason — and kept
-    counting it on the header, Monitor, Work and the epic legend — until the
-    driver journaled again, which never happens on an epic nobody restarted.
+    hold deletes the ``epic_holds`` row and leaves that record untouched.
     The live hold table is the authority for the waits that HAVE a row.
     """
     store = _store(DetailStore)
@@ -565,22 +545,11 @@ def test_an_unreadable_hold_table_keeps_the_journaled_wait() -> None:
 def test_an_archived_epic_s_legend_counts_what_its_rows_count() -> None:
     """A retired epic leaves the legend exactly as far as it leaves the count.
 
-    ``_epic_roster`` (#2206) drops a retired epic's JOURNALED node waits from
-    the set, so the header, Monitor and Work stop counting them. The detail
-    route handed those same waits to the join regardless, which left a diamond
-    and a legend number on nodes no surface reading ``rows`` counted — #2207's
-    disagreement, one epic over. Its driver's own OPEN HOLDS go with them
-    (#2243): they were exempt as live reads, which kept four `budget_hold` rows
-    on two abandoned drains counting against the header with no diamond behind
-    them.
+    ``_epic_roster`` drops a retired epic's JOURNALED node waits from
+    the set, so the header, Monitor and Work stop counting them. Its driver's
+    own OPEN HOLDS go with them.
 
-    The ITEM-LEVEL readings go too, which is the last exemption to fall. The
-    work projection and the approval holds were left in on the grounds that
-    neither reaches ``rows`` carrying an epic, so the header counts them either
-    way — and that is exactly how a retired epic came to print a confident
-    ``0 needs you`` in its legend (counted from the set, where no entry can be
-    filed under a retired epic) over a DAG still drawing the magenta diamond.
-    One page, two answers. So the gate is the whole join: an archived epic is
+    The ITEM-LEVEL readings go too. The gate is the whole join: an archived epic is
     not a place a person is asked to look, and 2001's open pull request goes on
     being counted where it actually is — the header, Monitor, Work — carrying no
     epic at all.
@@ -638,14 +607,11 @@ def test_an_archived_epic_s_live_stream_lights_what_its_detail_read_lights() -> 
 
 
 def test_an_unreadable_item_keeps_saying_so_under_a_higher_entry() -> None:
-    """Collapsing an item's entries must not lose "we could not read this" (I19).
+    """Collapsing an item's entries must not lose "we could not read this".
 
     ``work_unreadable`` is the lowest consequence there is, so an item that is
     both unreadable and waiting on something else loses that entry to the other
-    one — and the payload stopped naming the item whose work facts were never
-    read. The console's per-item dismissal guard is made of exactly that fact
-    (``unreadItems`` in frontend/src/lib/dashboard.ts): without it, the review
-    an operator just decided is drawn again the moment the projection recovers.
+    one.
     """
     store = _store()
     # 2001's work facts fail per ITEM (the projection itself still answers),
@@ -669,7 +635,7 @@ def _boom(*_args: Any, **_kwargs: Any) -> Any:
 
 
 def _archived(store: FakeStore) -> FakeStore:
-    """*store*, with ``EPIC`` retired by an operator (#2206)."""
+    """*store*, with ``EPIC`` retired by an operator."""
     from kew.epic_archive import EPIC_ARCHIVED_EVENT
 
     store._audit.append(  # noqa: SLF001

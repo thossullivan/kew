@@ -1,4 +1,4 @@
-"""``AgentRunner.container_args()`` — the sandbox `"$@"` slot, per runner (#1145).
+"""``AgentRunner.container_args()`` — the sandbox `"$@"` slot, per runner.
 
 The container entrypoint owns the binary and the prompt handoff (prompt file →
 stdin); everything else in the agent's argv is the HOST's to supply, through
@@ -67,7 +67,7 @@ def test_container_args_invent_nothing_and_leak_no_prompt(
     Subsequence, not equality: a runner may legitimately DROP a host-only flag
     (pi's/lemonade's ``--session-id``, hermes' host-path ``--usage-file``) —
     but it may never invent a flag the host path has never sent, and it may
-    never carry the prompt, which travels by mounted file only (#695)."""
+    never carry the prompt, which travels by mounted file only."""
     config = _config(tmp_path)
     runner = get_runner(runner_name)
 
@@ -348,12 +348,12 @@ def test_switchyard_container_receives_only_authorized_endpoint_and_credentials(
     from kew.sandbox import CONTROLLED_PROXY_NAMES, TEST_WORKER_ENV_NAMES
 
     environment = [argv[index + 1] for index, arg in enumerate(argv) if arg == "-e"]
-    # kew blanks the ten proxy variables explicitly (#1933), in a fixed order,
+    # kew blanks the ten proxy variables explicitly, in a fixed order,
     # so the runtime cannot inject a proxy URL the posture record never named.
     proxy_blanks = [f"{name}=" for name in CONTROLLED_PROXY_NAMES]
     assert [entry for entry in environment if entry in proxy_blanks] == proxy_blanks
-    # The guard marker leads (#1691), then exactly the credential surface.
-    # The startup nonce and the --cpus-sized test pools (#2887) carry none.
+    # The guard marker leads, then exactly the credential surface.
+    # The startup nonce and the --cpus-sized test pools carry none.
     environment = [
         value
         for value in environment

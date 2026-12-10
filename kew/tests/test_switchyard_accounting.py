@@ -746,7 +746,7 @@ def test_empty_managed_adaptive_evidence_is_loudly_unreconciled(tmp_path):
     assert event.payload["accounting_status"] == "unreconciled"
     # "unpriced_model" joins the adaptive reasons rather than replacing them:
     # this run burned 165 tokens against a model with no rate card, so its
-    # $0.00 is an unknown price, not a free run (#1565).
+    # $0.00 is an unknown price, not a free run.
     assert event.payload["accounting_unreconciled_reasons"] == [
         "classifier_evidence_missing",
         "served_model_missing",
@@ -756,7 +756,7 @@ def test_empty_managed_adaptive_evidence_is_loudly_unreconciled(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# An unpriced model is "we could not price this", never "$0.00" (#1565).
+# An unpriced model is "we could not price this", never "$0.00".
 # --------------------------------------------------------------------------
 
 

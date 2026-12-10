@@ -1,6 +1,6 @@
 """The console words every event type kew records, and every reason it blocks on.
 
-``frontend/src/lib/factory/names.ts`` (#2541) maps a run event's type to the
+``frontend/src/lib/factory/names.ts`` maps a run event's type to the
 words an operator reads, and falls back to the raw code for a type it has not
 met. That fallback is right for a type kew has not shipped; it is a gap for one
 it has. The first cut of ``EVENT_LABELS`` was transcribed from the fixtures: it
@@ -28,7 +28,7 @@ page's safest action reads as ``blocked by``.
 ``ERROR_CATEGORY_LABELS`` and ``REFUSAL_REASON_LABELS`` are anchored to every
 code literal the source writes into an ``error_category`` or a ``reason``
 (:class:`_CodeScan`). Work's merge verify printed ``host_job_deadline_exceeded``
-as recorded, and a refusal reason with no label prints as its code (#2953).
+as recorded, and a refusal reason with no label prints as its code.
 """
 
 from __future__ import annotations
@@ -919,7 +919,7 @@ def test_every_recorded_error_category_has_a_label(categories: _CodeScan) -> Non
 
 
 def test_every_recorded_refusal_reason_has_a_label(reasons: _CodeScan) -> None:
-    """A reason REFUSAL_REASON_LABELS has not met prints as its code (#2953)."""
+    """A reason REFUSAL_REASON_LABELS has not met prints as its code."""
     assert len(reasons.codes) > 50, "the scan found implausibly few reasons"
     assert {"issued_key_evidence_missing", "credential_scan_missing"} <= set(
         reasons.codes

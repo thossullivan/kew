@@ -120,7 +120,7 @@ def test_error_bodies_containing_key_are_redacted():
     ],
 )
 def test_server_and_edge_failures_are_unavailable_and_retried(response):
-    # #2020: every 5xx and an edge 429 page are outages, not client errors.
+    # Every 5xx and an edge 429 page are outages, not client errors.
     sleeps = []
     t = FakeTransport([response] * 3)
     c = LinearClient(KEY, transport=t, sleep=sleeps.append)
@@ -324,7 +324,7 @@ def test_default_transport_classifies_connect_reset_as_unavailable(monkeypatch):
     ],
 )
 def test_connect_phase_network_errors_are_unavailable_and_retried(monkeypatch, failure):
-    # #1117: a DNS failure during the go-live drive surfaced as a hard
+    # A DNS failure during the go-live drive surfaced as a hard
     # LinearApiError and crashed the tick; it is an outage, not a client error.
     connection = Mock()
     connection.connect.side_effect = failure

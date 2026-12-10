@@ -1,4 +1,4 @@
-"""Acceptance contracts in the ledger (#2726).
+"""Acceptance contracts in the ledger.
 
 A node's acceptance contract is its read-only acceptance test file, written by
 an ``acceptance_author`` run before the implementer starts. The ledger records
@@ -310,7 +310,7 @@ def test_rebinding_the_current_contract_to_another_plan_mints_a_version(tmp_path
 
 
 def test_the_current_contracts_for_an_item_are_each_epics_newest(tmp_path):
-    """#2729: publication knows the item, not always the epic. It reads every
+    """Publication knows the item, not always the epic. It reads every
     epic's current version for the item, and no superseded one."""
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
         assert store.current_acceptance_contracts_for_item("2726") == []

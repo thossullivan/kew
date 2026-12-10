@@ -1,4 +1,4 @@
-"""Two-cadence delegation watcher (D3).
+"""Two-cadence delegation watcher.
 
 Each tick unions two independent sources into a deduped stream of fresh
 candidate issue ids:
@@ -10,17 +10,11 @@ candidate issue ids:
       Linear — the poll floor that still surfaces work when the webhook tunnel
       is down and no ``tracker_events`` arrive.
 
-The two cadences are deliberately independent: a remote-poll failure never
-starves the fast local read, and an empty local read never suppresses the poll
-floor. Union → dedup by item id → emit. The watcher **only emits candidates**;
-recognition (D2) filters them and claim (D4) decides — no dispatch happens here.
+The watcher **only emits candidates**; no dispatch happens here.
 
 Cursor advancement is crash-safe. The cursor advances only *past* events whose
 issue has reached a terminal claim decision, stopping at the oldest still-
-undecided event. A crash therefore re-reads (and re-emits) undecided events
-while never re-emitting decided ones — mirroring how epic-driver reservations
-survive a restart. The terminal-decision test is injected (``is_terminally_
-decided``) so this module stays decoupled from claim internals.
+undecided event.
 """
 
 from __future__ import annotations
@@ -37,11 +31,8 @@ from kew.run_store import TrackerEvent
 
 _logger = logging.getLogger(__name__)
 
-# Oldest cursor value — used when no cursor has been stored yet, so the first
-# tick reads every retained tracker_events row.
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
-# Namespaced meta key for the durable watch cursor (MetaCursorStore).
 _CURSOR_META_KEY = "delegation_watch_cursor"
 
 # Linear webhook ``updatedFrom`` keys that mark an assignee/label change — the
@@ -82,9 +73,7 @@ class CursorStore(Protocol):
 
 
 class InMemoryCursorStore:
-    """Process-local cursor store. Persists across watcher instances within a
-    process (used by tests to simulate a crash + restart); production wires a
-    durable store (:class:`MetaCursorStore`)."""
+    """Process-local cursor store."""
 
     def __init__(self, initial: str | None = None) -> None:
         self._value = initial
@@ -105,8 +94,7 @@ class _MetaStore(Protocol):
 
 class MetaCursorStore:
     """Durable cursor backed by the run_store ``meta`` table, so the cursor
-    survives a real process crash (the fast-path optimization; correctness
-    also holds via the poll floor + claim reservation even without it)."""
+    survives a real process crash."""
 
     def __init__(self, store: _MetaStore) -> None:
         self._store = store
@@ -119,13 +107,7 @@ class MetaCursorStore:
 
 
 def touches_assignee_or_labels(event: TrackerEvent) -> bool:
-    """True iff ``event`` is an Issue create/update touching assignee/labels.
-
-    Update triggers require an assignee/label change (per the webhook's
-    ``updatedFrom``); a create triggers only when the issue lands already
-    assigned or labeled. Everything else — non-Issue entities, removes, and
-    updates to unrelated fields (e.g. title) — is not a delegation candidate.
-    """
+    """True iff ``event`` is an Issue create/update touching assignee/labels."""
     if event.event_type != "Issue" or event.action not in ("create", "update"):
         return False
     try:
@@ -151,10 +133,6 @@ def _parse_cursor(raw: str | None) -> datetime:
 class DelegationWatcher:
     """Unions a fast local tracker_events read with a throttled Linear poll
     into a deduped candidate stream, advancing a replay-safe cursor.
-
-    ``tick()`` is driven by the ``kew delegate watch`` loop (D5) at roughly
-    ``fast_interval_seconds``; the remote poll is throttled to ``poll_interval_seconds``
-    inside the watcher so the two cadences stay independent.
     """
 
     def __init__(
@@ -175,9 +153,8 @@ class DelegationWatcher:
         self._cursor_store = cursor_store
         self._assignee_id = assignee_id
         self._label = label
-        # The trigger label's resolved UUID (N4). When known, the fast local
-        # read decides human-assignee churn on a *labeled* issue by comparing
-        # payload label UUIDs; None keeps the conservative assignee-only filter.
+        # The trigger label's resolved UUID. None keeps the conservative
+        # assignee-only filter.
         self._label_id = label_id
         self._is_terminally_decided = is_terminally_decided
         self._poll_interval_seconds = poll_interval_seconds
@@ -195,9 +172,7 @@ class DelegationWatcher:
             if touches_assignee_or_labels(e) and e.entity_id
         ]
         # Emit only events that might concern kew: an event the payload alone
-        # proves is not-for-kew (a human-assignee change) is dropped here, so it
-        # never becomes a candidate and never triggers a live fetch (N4). Such
-        # events are also "decided" for the cursor below, so they can't pin it.
+        # proves is not-for-kew (a human-assignee change) is dropped here.
         local_ids = [
             item_id
             for e in relevant
@@ -211,25 +186,7 @@ class DelegationWatcher:
         return candidates
 
     def _locally_not_ours(self, event: TrackerEvent) -> bool:
-        """True when the event's own payload proves it is not-for-kew (N4).
-
-        Cheap and live-fetch-free. When the trigger label's UUID is resolved
-        (``label_id``), a full Linear Issue webhook carries the issue's current
-        assignee id AND its full label UUID set, so the decision is direct: the
-        event is not-for-kew exactly when the current assignee is not the kew
-        seat AND the current labels do not include the trigger label. This
-        decides the human-assignee churn on a *labeled* issue that the old
-        assignee-only filter could never rule on (its ``labelIds`` were always
-        non-empty, so it pinned the cursor and live-fetched every tick), plus
-        the unassigned/unlabeled case — without ever dropping a genuine kew
-        delegation (a kew assignee or the trigger label short-circuits to keep).
-
-        Without a resolved ``label_id`` it falls back to the conservative
-        assignee-only rule: decide not-ours only on a positive non-kew assignee
-        with no label in play, and let every label case fall through to the live
-        fetch (a label mutation could be adding the kew trigger label, whose
-        *name* can't be matched against payload label *UUIDs*).
-        """
+        """True when the event's own payload proves it is not-for-kew."""
         try:
             payload = json.loads(event.payload)
         except (json.JSONDecodeError, TypeError, ValueError):
@@ -243,13 +200,7 @@ class DelegationWatcher:
     def _label_decides_not_ours(
         self, data: dict[str, Any], assignee: str | None
     ) -> bool:
-        """Decide not-for-kew from a full webhook payload (label_id known).
-
-        Trigger label present -> could be ours; assigned to the kew seat ->
-        ours; otherwise provably neither, so decided not-for-kew (assignee None
-        or a human both count as "not the kew seat"). Missing labelIds reads as
-        no labels.
-        """
+        """Decide not-for-kew from a full webhook payload (label_id known)."""
         label_ids = data.get("labelIds") or []
         if self._label_id in label_ids:
             return False
@@ -280,13 +231,11 @@ class DelegationWatcher:
             return self._poll.list_delegated(self._assignee_id, self._label)
         except FatalTrackerError:
             # An expired/revoked key is fatal, not a transient blip: it must
-            # propagate so the watch loop terminates loudly instead of being
-            # swallowed and retried forever, silently doing nothing (Task 3, #971).
+            # propagate so the watch loop terminates loudly.
             raise
         except Exception:
             # Cadence independence: a down tunnel / unavailable Linear must not
-            # starve the fast local read. Next tick re-polls. Log so an operator
-            # can tell "nothing delegated" from "Linear polling is failing".
+            # starve the fast local read.
             _logger.warning(
                 "delegation poll failed for assignee=%s label=%s; "
                 "returning no poll candidates, will retry next interval",
@@ -308,11 +257,6 @@ class DelegationWatcher:
         """The cursor after this tick: the oldest still-undecided received_at
         (so a crash re-reads it), or — when every event is decided — strictly
         past the newest event seen. None when there is nothing to advance.
-
-        ``list_tracker_events_since`` uses an inclusive ``received_at >= since``
-        bound, so an all-decided tick must land the cursor *one tick past* the
-        newest received_at — returning ``max(stamps)`` verbatim would re-fetch
-        and re-emit that decided event on every subsequent tick, forever.
         """
         stamps = [e.received_at for e in relevant if e.received_at]
         if not stamps:
@@ -329,9 +273,9 @@ class DelegationWatcher:
         item_id = _event_item_id(event)
         if not item_id:
             return False
-        # A locally-decidable not-for-kew event (N4) is decided the moment we
+        # A locally-decidable not-for-kew event is decided the moment we
         # read it — it must not pin the cursor waiting on a claim that will never
-        # come, or every later event re-reads per tick in an unbounded storm.
+        # come.
         if self._locally_not_ours(event):
             return False
         return not self._is_terminally_decided(item_id)
@@ -340,9 +284,7 @@ class DelegationWatcher:
 def _event_item_id(event: TrackerEvent) -> str | None:
     """Return the canonical identifier carried by a Linear webhook event.
 
-    Linear's ``data.id``/``entity_id`` is an internal UUID, while dispatch and
-    durable run identity require the human-facing identifier (for example
-    ``SFD-12``). Events without that field are left to the mandatory poll floor
+    Events without that field are left to the mandatory poll floor
     instead of risking a non-canonical dispatch.
     """
     try:

@@ -1,36 +1,14 @@
-"""What may be applied into a host-owned clone, and what must not (W1.1 / D4).
-
-The broker's shape is: the container extracts the agent's work into an artifact,
-the host reads that artifact as opaque bytes, and the host applies it into a
-clone the agent has never touched. This module is the gate in the middle. It
-decides nothing about *how* to apply anything — it says which entries are
-allowed to reach a repository the operator owns.
+"""What may be applied into a host-owned clone, and what must not.
 
 **Reject loudly, never silently drop.** That rule is enforced structurally
 rather than by convention: a verdict with any rejection has no readable set of
-approved entries — :meth:`FilterVerdict.approved` raises. A caller cannot filter
-the bad paths out and publish the rest by accident, because the API gives it no
-way to spell that.
-
-The rejection list is a denylist, which this project is otherwise wary of. It is
-sound here only because it sits behind an **allowlist of modes**: the sole
-accepted entries are regular files at ``100644`` or ``100755``. Symlinks,
-gitlinks, submodules, devices and fifos are not enumerated as attacks; they are
-simply not the two things allowed. The name-based rules exist because ``.git``
-must not be reachable *even as a regular file*.
+approved entries — :meth:`FilterVerdict.approved` raises.
 
 **Publication scope** is the one place an entry leaves without a rejection:
 untracked writes beneath a generated-cache directory (``__pycache__``,
 ``.mypy_cache`` and similar), and untracked dependency installs (a
 ``node_modules`` or ``.venv`` directory the destination tracks nothing in) are
-not work and are not published. A cache entry leaves after every rule above has
-passed. An install leaves after per-entry validation but before the flags and
-the set-level rules, which hold or refuse the whole publication — it arrives as
-thousands of paths that are then discarded, and a gate that fires over those
-protects nothing.
-
-**No callers yet, by construction** — spec node 4. Shadow mode (node 5) compares
-this path against the legacy one before anything is flipped.
+not work and are not published.
 """
 
 from __future__ import annotations
@@ -58,9 +36,7 @@ __all__ = [
 ]
 
 # The only two things a publication may contain: a regular file, executable or
-# not. Everything else — 120000 symlink, 160000 gitlink, 040000 tree, and any
-# device or fifo a packer might encode — falls outside this set and is refused
-# without needing to be named as an attack.
+# not.
 MODE_FILE = "100644"
 MODE_EXECUTABLE = "100755"
 ALLOWED_MODES = frozenset({MODE_FILE, MODE_EXECUTABLE})
@@ -74,13 +50,11 @@ _MODE_NAMES = {
 }
 
 # The 8.3 short-name alias for ``.git`` on Windows filesystems (``GIT~1``).
-# A checkout there resolves it to the real directory, so it is the same reach.
 _SHORT_NAME_GIT = re.compile(r"^git~[0-9]+$")
 
 # Code points HFS+ IGNORES when comparing filenames — so on macOS every one of
 # these spellings of ".git" opens the real .git directory. Taken from git's own
-# `next_hfs_char` (utf8.c), which backs `core.protectHFS`; keeping the same set
-# means kew refuses exactly what git refuses rather than a set someone guessed.
+# `next_hfs_char` (utf8.c), which backs `core.protectHFS`.
 _HFS_IGNORABLE = dict.fromkeys(
     [
         0x200C,  # zero width non-joiner
@@ -103,12 +77,7 @@ _HFS_IGNORABLE = dict.fromkeys(
 )
 
 # Paths that are not attacks but ARE code the repository executes later, with
-# the repository's own credentials. They stop the publication for a human to
-# look at rather than being refused outright.
-#
-# This list is POLICY, not a boundary. It cannot be complete — "everything a
-# repository might execute" is open-ended — so it is a best-effort stop for a
-# human, and nothing else in this module depends on it being exhaustive.
+# the repository's own credentials. This list is POLICY, not a boundary.
 _REVIEW_PREFIXES = (
     ".github/workflows/",
     ".github/actions/",
@@ -117,10 +86,7 @@ _REVIEW_PREFIXES = (
     ".buildkite/",
 )
 # Editor and dev-container config, which the editor runs when the checkout is
-# opened — tasks, launch configs, settings that name an interpreter or a
-# formatter, a dev container's lifecycle commands — before any build or git
-# command runs (#2012). Matched as whole path components at ANY depth, because
-# a dev container or a project can be opened from a subdirectory.
+# opened. Matched as whole path components at ANY depth.
 _EDITOR_DIRS = frozenset({".vscode", ".idea", ".devcontainer"})
 # The single-file form of `.devcontainer/devcontainer.json`.
 _EDITOR_BASENAMES = frozenset({".devcontainer.json"})
@@ -158,7 +124,7 @@ _REVIEW_BASENAMES = frozenset(
         # An in-tree build backend runs at install time.
         "pyproject.toml",
         ".envrc",
-        # Build scripts, task runners and image recipes (#2012). An `.npmrc`
+        # Build scripts, task runners and image recipes. An `.npmrc`
         # can name the registry and the scripts' shell for every install.
         "build.rs",
         "noxfile.py",
@@ -166,7 +132,6 @@ _REVIEW_BASENAMES = frozenset(
         "justfile",
         ".justfile",
         ".npmrc",
-        # Make's other default names, and task runners (#3350).
         "gnumakefile",
         "bsdmakefile",
         "taskfile.yml",
@@ -200,24 +165,12 @@ _REVIEW_BASENAMES = frozenset(
 )
 
 # The verification hosts' provisioning: the recipe that installs the toolchain
-# on a fresh host, and the scanner pins (#2462) that CI, the image gate and
-# that recipe all read from one file. Nothing here runs with the repository's
-# credentials, but it decides what the supply-chain gates actually check and
-# what lands on a machine that builds and scans images — and a moved pin or
-# digest reads like a routine version bump in a diff nobody stops on.
+# on a fresh host, and the scanner pins that CI, the image gate and
+# that recipe all read from one file.
 _REVIEW_PROVISION_PREFIXES = ("kew/src/kew/hosts/provision/",)
 
-# `filter`, `diff` and `merge` attributes each name a driver COMMAND resolved
-# from git config. An agent that lands one has arranged for a program to run on
-# the operator's machine later — on checkout, on diff, or during a merge,
-# revert or cherry-pick. All three, because two of them being caught is what
-# makes the third look safe.
 # Win32 resolves these stems to DEVICES, with or without an extension, so a
-# file named CON or NUL.txt is not a regular file there at all. kew's
-# destination is a POSIX clone, so this is a hazard for a collaborator's later
-# checkout rather than reach against this host — which is why it is a hold for
-# a human rather than a refusal. Refusing outright would also reject ordinary
-# names like aux.py, and over-rejection is what gets a gate turned off.
+# file named CON or NUL.txt is not a regular file there at all.
 _DOS_DEVICES = frozenset(
     {"con", "prn", "aux", "nul"}
     | {f"com{n}" for n in range(1, 10)}
@@ -226,13 +179,10 @@ _DOS_DEVICES = frozenset(
 
 _DRIVER_ATTRIBUTE = re.compile(r"(?:^|\s)(?:filter|diff|merge)\s*=", re.MULTILINE)
 
-# git ignores a line whose first non-blank character is '#'. Scanning it anyway
-# rejects a file that does nothing — and over-rejection is how a gate gets
-# turned off.
+# git ignores a line whose first non-blank character is '#'.
 _GITATTRIBUTES_COMMENT = re.compile(r"^\s*#.*$", re.MULTILINE)
 
-# These directories contain local analysis output, not source work. The list is
-# deliberately exact and small. It is publication scope, not gitignore policy.
+# These directories contain local analysis output, not source work.
 _GENERATED_CACHE_DIRECTORIES = frozenset(
     {
         ".mypy_cache",
@@ -244,12 +194,6 @@ _GENERATED_CACHE_DIRECTORIES = frozenset(
 )
 
 # Directories a package manager fills from a lockfile (`npm ci`, `uv sync`).
-# They hold symlinks (`node_modules/.bin/*`, `.venv/bin/python`) that no
-# publication can carry, and none of it is work. Also publication scope, not
-# gitignore policy, and exact: only a DIRECTORY with one of these names that
-# the base tracks nothing at or beneath is outside scope. The host walker does
-# not descend into one (kew.publication_extract), and the scope step below
-# drops any untracked entry that still arrives from beneath one.
 _DEPENDENCY_INSTALL_DIRECTORIES = frozenset({"node_modules", ".venv"})
 
 
@@ -258,8 +202,7 @@ class ManifestEntry:
     """One file the container claims the agent produced.
 
     ``sha256`` is the host's hash over the artifact bytes, not the container's
-    claim about them — this module never verifies it, it only carries it so a
-    rejection can name the entry unambiguously.
+    claim about them — this module never verifies it.
     """
 
     path: str
@@ -285,13 +228,7 @@ class Flag:
 
 
 class ReviewRequired(Exception):
-    """Raised when a flagged publication is read without acknowledging the flags.
-
-    Flags used to be advisory: ``needs_human`` reported them and ``approved()``
-    handed the entries back anyway, so a caller reaching for the obvious
-    accessor got ``.github/workflows/pwn.yml`` with no human in the loop. A
-    hold that the API does not enforce is a comment.
-    """
+    """Raised when a flagged publication is read without acknowledging the flags."""
 
     def __init__(self, flags: tuple[Flag, ...]) -> None:
         self.flags = flags
@@ -314,10 +251,8 @@ class PublicationRefused(Exception):
 class FilterVerdict:
     """The outcome of filtering one manifest.
 
-    There is deliberately no attribute holding "the entries that passed". The
-    only way to read them is :meth:`approved`, which refuses when anything was
-    rejected — so "drop the bad ones and publish the rest" cannot be written by
-    accident.
+    There is no attribute holding "the entries that passed". The only way to read
+    them is :meth:`approved`, which refuses when anything was rejected.
     """
 
     _approved: tuple[ManifestEntry, ...] = field(default_factory=tuple)
@@ -336,14 +271,7 @@ class FilterVerdict:
 
     @property
     def review_required(self) -> bool:
-        """Work a person can clear — never a refusal, which nobody can (I13).
-
-        The human-review policy reads this rather than :attr:`needs_human`
-        because the two answers diverge on a refused-and-flagged verdict. A
-        rejection is not a heavier flag: no approver, allowlist entry or
-        threshold releases it, so reporting one as "needs review" would offer
-        a person a decision they are not allowed to make.
-        """
+        """Work a person can clear — never a refusal, which nobody can."""
         return bool(self.flags) and not self.rejections
 
     def review_reasons(self) -> tuple[str, ...]:
@@ -364,52 +292,24 @@ class FilterVerdict:
     def approved(self, *, reviewed: bool = False) -> tuple[ManifestEntry, ...]:
         """The entries safe to apply. Raises if ANY entry was rejected.
 
-        A partial publication is not a safe subset of a rejected one: the
-        rejected entry is evidence about the agent that produced all of them.
-
         Also raises :class:`ReviewRequired` while anything is flagged. Passing
-        ``reviewed=True`` is the caller stating that a person looked — it has
-        to be typed, so that releasing a hold is a deliberate act rather than
-        the default behaviour of the convenient accessor.
+        ``reviewed=True`` is the caller stating that a person looked.
         """
         self._gate(reviewed=reviewed)
         return self._approved
 
     def deletions(self, *, reviewed: bool = False) -> tuple[str, ...]:
-        """The paths safe to remove. Raises on the same terms as :meth:`approved`.
-
-        A deletion is not the harmless direction. ``rm`` on an attacker-chosen
-        path removes the operator's file just as surely as a write overwrites
-        it, and a path through a symlinked ancestor leaves the destination
-        while pointing somewhere else entirely — so these carry exactly the
-        same rules as an entry.
-        """
+        """The paths safe to remove. Raises on the same terms as :meth:`approved`."""
         self._gate(reviewed=reviewed)
         return self._deletions
 
 
 def _normalize(component: str) -> str:
-    """A path component reduced to what a filesystem will actually match.
-
-    Four reductions, each for a filesystem that does it for us:
-
-    * **NFKC** folds the compatibility forms — a fullwidth ``ｇ`` is ``g`` to a
-      normalising volume.
-    * **HFS-ignorable code points are removed.** HFS+ omits these entirely when
-      comparing filenames, so ``.gi<U+200C>t`` *is* ``.git`` on macOS. This is
-      the whole reason git ships ``core.protectHFS`` (on by default there), and
-      macOS is this project's primary platform.
-    * **casefold** handles case-insensitive volumes.
-    * **trailing dots and spaces** are stripped, because Windows drops them —
-      ``.git.`` and ``.git`` name one directory there.
-    """
+    """A path component reduced to what a filesystem will actually match."""
     folded = unicodedata.normalize("NFKC", component)
     stripped = folded.translate(_HFS_IGNORABLE)
     # Normalize AGAIN: deleting an ignorable can leave characters adjacent that
-    # were not before, and those may now compose. `a<U+200C><combining acute>`
-    # becomes the DECOMPOSED `a<combining acute>`, which is a different string
-    # from the precomposed `á` — while HFS, which ignores U+200C and decomposes
-    # canonically, considers them one file. One pass is not a fixed point.
+    # were not before, and those may now compose.
     recomposed = unicodedata.normalize("NFKC", stripped)
     return recomposed.casefold().rstrip(". ")
 
@@ -424,13 +324,7 @@ def _control_characters(path: str) -> bool:
 
 
 def _unencodable(path: str) -> bool:
-    """True if the path cannot be encoded as UTF-8.
-
-    JSON permits lone surrogates, so a manifest can carry a ``str`` Python
-    holds happily and every filesystem call rejects — turning what should be
-    a refusal into a UnicodeEncodeError somewhere downstream. Deciding it
-    here keeps the failure a refusal.
-    """
+    """True if the path cannot be encoded as UTF-8."""
     try:
         path.encode("utf-8")
     except UnicodeEncodeError:
@@ -453,13 +347,8 @@ def _check_path_text(path: str) -> Rejection | None:
         # on Windows, so the same manifest would mean two different trees.
         return Rejection(path, "backslash", "path contains a backslash separator")
     if ":" in path:
-        # Same class as the backslash, and the reason the absolute-path check
-        # cannot be a drive-letter pattern: `C:file` is DRIVE-RELATIVE on
-        # Windows (no separator, so `^[A-Za-z]:[\\/]` misses it), and
-        # `notes.txt:hidden` is an NTFS alternate data stream — content that
-        # does not appear in an ordinary listing of `notes.txt`. A colon is
-        # legal in a POSIX name, so refusing it outright is what keeps one
-        # manifest from meaning two different trees.
+        # A colon is legal in a POSIX name, so refusing it outright is what
+        # keeps one manifest from meaning two different trees.
         return Rejection(path, "colon", "path contains a colon")
     return None
 
@@ -468,29 +357,14 @@ _TRAVERSAL_COMPONENTS = frozenset({"", ".", ".."})
 
 
 def _traverses(component: str) -> bool:
-    """True if this component is a traversal, RAW or after normalization.
-
-    Checking only the raw form was a gap: NFKC maps FULLWIDTH FULL STOP to
-    ``.``, so ``．．`` is not ``..`` to a string comparison but is afterwards —
-    and every other rule here already compares normalized. A component that
-    means one thing to this check and another to the rest of the module is the
-    ambiguity the whole filter exists to refuse, whether or not a particular
-    filesystem would act on it.
-    """
+    """True if this component is a traversal, RAW or after normalization."""
     return component in _TRAVERSAL_COMPONENTS or _normalize(component) in (
         _TRAVERSAL_COMPONENTS
     )
 
 
 def _hides_a_separator(component: str) -> bool:
-    """True if normalization turns this single component into several.
-
-    NFKC maps FULLWIDTH SOLIDUS to ``/`` and FULLWIDTH REVERSE SOLIDUS to
-    ``\\``. Such a component is one path segment to ``split("/")`` and two to
-    anything that normalizes first, so the manifest would not describe one
-    tree. git carries ``core.protectHFS``/``protectNTFS`` for this family of
-    mappings; refusing is cheaper than modelling them.
-    """
+    """True if normalization turns this single component into several."""
     folded = unicodedata.normalize("NFKC", component)
     return "/" in folded or "\\" in folded
 
@@ -513,41 +387,26 @@ def _check_shape(path: str) -> Rejection | None:
     """Refusals that depend only on the path string.
 
     Split in two because the component rules are meaningless until the string
-    rules have passed — an absolute or backslash-separated path does not have
-    components you can reason about.
+    rules have passed.
     """
     return _check_path_text(path) or _check_path_components(path)
 
 
 def path_shape_refusal(path: str) -> Rejection | None:
-    """The filter's string and component rules for one path, as a writer asks.
-
-    For a caller that writes a path onto a filesystem itself: a padded,
-    absolute, traversing or ``.git``-reaching name is refused by the same rule
-    the filter applies, rather than by a second copy of it.
-    """
+    """The filter's string and component rules for one path, as a writer asks."""
     return _check_shape(path)
 
 
 def _check_mode(
     entry: ManifestEntry, *, existing_modes: Mapping[str, str]
 ) -> Rejection | None:
-    """Refusals that depend on the entry's mode.
-
-    The allowlist is the whole defence; the ``_MODE_NAMES`` lookup only makes
-    the message legible when the mode happens to be one git itself uses.
-    """
+    """Refusals that depend on the entry's mode."""
     if entry.mode not in ALLOWED_MODES:
         named = _MODE_NAMES.get(entry.mode, "not a regular file")
         return Rejection(
             entry.path, "mode_not_allowed", f"mode {entry.mode} is {named}"
         )
-    # Keyed the SAME way collisions are. `existing_modes` and
-    # `destination_paths` both describe the destination, so comparing one by
-    # exact string and the other by folded name left a hole: a caller that
-    # passes modes but not paths got no escalation check at all for a
-    # case-differing name, because the collision rule that would have caught it
-    # never ran.
+    # Keyed the SAME way collisions are.
     was = existing_modes.get(_collision_key(entry.path))
     if was == MODE_FILE and entry.mode == MODE_EXECUTABLE:
         # Making an existing tracked file executable is how a repo's own script
@@ -565,10 +424,8 @@ def _check_gitattributes(
 ) -> Rejection | None:
     """A ``.gitattributes`` may not introduce a ``filter`` or ``diff`` driver.
 
-    Those name a command git runs on checkout. With no reader supplied the
-    content cannot be inspected — so the entry is REFUSED rather than assumed
-    innocent, because "we did not look" must never read as "we looked and it
-    was fine".
+    With no reader supplied the content cannot be inspected — so the entry is
+    REFUSED rather than assumed innocent.
     """
     if posixpath.basename(_normalize(entry.path)) != ".gitattributes":
         return None
@@ -598,13 +455,7 @@ def _collision_key(path: str) -> str:
 
 
 def _within_manifest_collision(path: str, prior: str) -> Rejection:
-    """Two manifest entries that resolve to one file. Which one wins is undecided.
-
-    The exact-duplicate case is NOT the harmless one: two entries naming the
-    same path carry different content, and the apply step would write both, so
-    the result depends on iteration order rather than on anything the manifest
-    states.
-    """
+    """Two manifest entries that resolve to one file. Which one wins is undecided."""
     if prior == path:
         return Rejection(path, "duplicate_path", "appears more than once")
     return Rejection(
@@ -621,21 +472,7 @@ def _ancestor_keys(path: str) -> list[str]:
 def _check_prefix_conflicts(
     paths: Iterable[str], file_keys: set[str]
 ) -> list[Rejection]:
-    """An entry whose PARENT is already a file, not a directory.
-
-    Two ways this bites, and the dangerous one is not obvious:
-
-    * The destination tracks a symlink ``admin -> .git``. Nothing in
-      ``admin/hooks/pre-commit`` contains ``.git``, every component is clean,
-      and the mode is a regular file — but the write follows ``admin`` and
-      lands in the repository's own hooks directory. The path rules cannot see
-      this, because the ``.git`` is in the *destination*, not in the name.
-    * One manifest carries both ``a`` and ``a/b``. No filesystem can hold ``a``
-      as a file and a directory at once, so the outcome depends on apply order.
-
-    Both are the same question — is any ancestor of this path already a file? —
-    so they are one rule over one set of known file names.
-    """
+    """An entry whose PARENT is already a file, not a directory."""
     rejections: list[Rejection] = []
     for path in paths:
         for ancestor in _ancestor_keys(path):
@@ -654,15 +491,7 @@ def _check_prefix_conflicts(
 def _check_collisions(
     operations: Iterable[tuple[str, bool]], destination_paths: Iterable[str]
 ) -> list[Rejection]:
-    """Two names that a filesystem cannot tell apart.
-
-    ``README.md`` and ``readme.md`` are distinct to git and the same file on a
-    case-insensitive volume, so applying both means one silently overwrites the
-    other — and which one wins is not something the manifest decides.
-
-    An entry matching a destination path EXACTLY is an ordinary update and the
-    common case; only a case- or normalization-differing match is a collision.
-    """
+    """Two names that a filesystem cannot tell apart."""
     destination = {_collision_key(p): p for p in destination_paths}
     seen: dict[str, tuple[str, bool]] = {}
     rejections: list[Rejection] = []
@@ -705,8 +534,7 @@ def collision_refusals(
     """:func:`_check_collisions` for a caller outside the filter.
 
     *operations* are ``(path, writes)`` pairs; *destination_paths* is every path
-    the destination already tracks. The placed-artifact writer runs this over a
-    whole tree difference before it writes a byte (#2591).
+    the destination already tracks.
     """
     return _check_collisions(operations, destination_paths)
 
@@ -716,8 +544,7 @@ def _fold_destination_modes(existing_modes: Mapping[str, str]) -> dict[str, str]
 
     Where two destination paths fold together (a case-sensitive checkout can
     track both ``README.md`` and ``readme.md``), the NON-executable mode wins:
-    it is the one that makes an escalation detectable, and guessing wrong in
-    the other direction would silently drop the check.
+    it is the one that makes an escalation detectable.
     """
     folded: dict[str, str] = {}
     for path, mode in existing_modes.items():
@@ -744,10 +571,7 @@ def _is_untracked_generated_cache(path: str, destination_keys: set[str]) -> bool
 def tracked_path_keys(paths: Iterable[str]) -> frozenset[str]:
     """Folded keys of every tracked path and of every directory above one.
 
-    A directory is tracked when anything at or beneath it is. The folding is
-    :func:`_collision_key`'s, so a case or normalisation variant of a tracked
-    directory counts as tracked; over-matching only means a directory is
-    walked and validated as ordinary content.
+    A directory is tracked when anything at or beneath it is.
     """
     return _with_ancestor_keys(_collision_key(path) for path in paths)
 
@@ -764,10 +588,7 @@ def _with_ancestor_keys(keys: Iterable[str]) -> frozenset[str]:
 def is_untracked_dependency_directory(path: str, tracked: frozenset[str]) -> bool:
     """True when *path* names a dependency install the base tracks nothing in.
 
-    The last segment must match a reserved name exactly, as the cache rule
-    does. Whether *path* is really a directory is the caller's question: the
-    host walker asks ``lstat``, so a symlink or file with this name is never
-    skipped.
+    Whether *path* is really a directory is the caller's question.
     """
     return (
         path.rsplit("/", 1)[-1] in _DEPENDENCY_INSTALL_DIRECTORIES
@@ -812,19 +633,8 @@ def _remove_untracked_installs(
 ) -> list[ManifestEntry]:
     """Remove entries beneath a dependency install the destination tracks nothing in.
 
-    Dropped by DIRECTORY, as the host walker skips one: any entry beneath a
-    ``node_modules`` or ``.venv`` with nothing tracked at or beneath it. A
-    tracked install directory stays ordinary content, untracked additions
+    A tracked install directory stays ordinary content, untracked additions
     included.
-
-    This half of publication scope leaves BEFORE the set-level rules and the
-    review flags rather than after them (#2105). An install arrives whole: every
-    package carries its own ``package.json``, so a flag per package would hold
-    the publication for a person, and any two of its files whose names fold
-    together would refuse it — over paths this step then discards. Per-entry
-    validation has already run and still refuses, because a symlink or a driver
-    ``.gitattributes`` reaching the filter is evidence about the producer rather
-    than routine install output.
     """
     tracked = _with_ancestor_keys(destination_keys)
     return [
@@ -839,11 +649,7 @@ def _remove_untracked_caches(
 ) -> list[ManifestEntry]:
     """Remove untracked writes beneath a reserved generated-cache directory.
 
-    Dropped when the ENTRY itself is untracked, and last of all — unlike an
-    install, which leaves earlier. A cache holds one run's analysis output
-    rather than a vendored tree, so a file there with a CI-shaped name or a
-    driver ``.gitattributes`` is a signal worth a person's attention, not a
-    gate firing over routine bulk.
+    Dropped when the ENTRY itself is untracked, and last of all.
     """
     return [
         entry
@@ -856,10 +662,7 @@ def _flag_for(path: str, *, writes: bool) -> Flag | None:
     normalized = _collision_key(path)
     basename = posixpath.basename(normalized)
     if not writes and basename == ".gitattributes":
-        # REMOVING one can activate a driver rather than introduce it: a nested
-        # .gitattributes may unset an attribute a parent or global file sets, so
-        # deleting it lets the inherited `filter`/`diff`/`merge` command apply
-        # with no new content anywhere in the manifest.
+        # REMOVING one can activate a driver rather than introduce it.
         return Flag(path, "removing it can activate an inherited attribute driver")
     if _DOS_DEVICES & {basename, basename.split(".", 1)[0]}:
         return Flag(path, "a Windows reserved device name, not a file on Win32")
@@ -905,12 +708,7 @@ def _is_executed_tool_config(parts: list[str]) -> bool:
 
 
 def protected_path_reason(path: str) -> str | None:
-    """Why writing *path* is in a protected publication class, or None.
-
-    The publication filter's own human-review classes, read by ``kew drive``'s
-    standing merge rule (#2618) so a path that stops a publication for a person
-    can never be merged without one either.
-    """
+    """Why writing *path* is in a protected publication class, or None."""
     flag = _flag_for(path, writes=True)
     return None if flag is None else flag.reason
 
@@ -921,11 +719,8 @@ def _already_in_merged_base(
 ) -> bool:
     """Whether this write is byte-identical to the merged base's own version.
 
-    Those bytes are already in the repository and already run there, so the
-    write is not this publication's authorship — it is what merging the base
-    into the checkout brought along (#2362). An entry with no digest (a caller
-    that builds :class:`ManifestEntry` without one) is never exempt: an unknown
-    answer must read like "different", never like "the base already has it".
+    An entry with no digest (a caller that builds :class:`ManifestEntry` without
+    one) is never exempt.
     """
     if entry is None or merged_base_digest is None or not entry.sha256:
         return False
@@ -939,10 +734,7 @@ def _review_flags(
 ) -> list[Flag]:
     """The human-review stops this operation set earns.
 
-    A write the merged base already carries is skipped. A REMOVAL never is:
-    "the base does not have this path either" and "nobody could tell us" are
-    the same answer from that reader, and the safe reading of either is to ask
-    a person.
+    A write the merged base already carries is skipped. A REMOVAL never is.
     """
     flags: list[Flag] = []
     for path, writes in operations:
@@ -980,12 +772,7 @@ def _screen_writes(
 
 
 def _screen_deletions(deletions: Iterable[str]) -> tuple[list[str], list[Rejection]]:
-    """Per-operation rules for removals.
-
-    A removal carries no new mode and no new content, so only the PATH rules
-    apply here. Everything set-level — collisions, ancestors — is shared with
-    writes rather than duplicated, which is the whole point of the split.
-    """
+    """Per-operation rules for removals."""
     approved: list[str] = []
     rejections: list[Rejection] = []
     for path in deletions:
@@ -1008,39 +795,19 @@ def filter_manifest(
 ) -> FilterVerdict:
     """Decide which operations may reach a host-owned clone.
 
-    Every input here is REQUIRED, deliberately. Each one silently weakens a
-    different rule when it is left out, and all of them defaulted before:
-    omitting ``deletions`` dropped every removal the manifest asked for,
-    omitting ``destination_paths`` disabled the collision and ancestor-symlink
-    checks, and omitting ``existing_modes`` disabled mode-escalation. A caller
-    got a clean verdict and less checking than it thought, which is exactly the
-    silent-weakening this module exists to prevent. Pass ``{}`` / ``()`` to say
-    "there is genuinely nothing here" — but say it.
-
     *existing_modes* and *destination_paths* describe the DESTINATION and must
     come from the host's own clone, never from anything the agent could write,
     or it would be answering its own question.
 
     *merged_base_digest* answers "what does the base this checkout merged hold
-    at this path?", and only the REVIEW FLAGS consult it. A checkout cut from a
-    branch head that then merged its base publishes every path the base moved
-    in between, so the protected-path stop fired over ``.github/workflows/``
-    edits that were already merged upstream and nobody had authored here
-    (#2362: three remediation runs deferred and re-dispatched over main's own
-    CI workflow). It must likewise come from the host's clone of the remote.
-    ``None`` — the default, and every non-review publication — flags exactly as
-    before. Nothing about a REJECTION consults it: no base content makes a
-    symlink, a mode escalation or a ``.git`` path acceptable.
+    at this path?", and only the REVIEW FLAGS consult it. It must likewise come
+    from the host's clone of the remote.
 
     *read_text* supplies artifact content for the few entries whose bytes must
     be inspected. Its absence is not permissive: an entry that cannot be
     inspected is refused.
 
-    Writes and deletions share every SET-level rule. They are handled as one
-    list of operations rather than two, because the alternative is two columns
-    of rules kept level by hand — and a rule that reached one operation and not
-    the other is precisely how a deletion came to bypass the ancestor-symlink
-    defence.
+    Writes and deletions share every SET-level rule.
     """
     entries = list(entries)
     deletions = list(deletions)
@@ -1070,13 +837,9 @@ def filter_manifest(
     # Collisions and prefix conflicts are properties of the SET, so they run
     # over every surviving operation — writes and removals alike.
     rejections.extend(_check_collisions(operations, destination_paths))
-    # Every name known to be a FILE rather than a directory: the destination's
-    # tracked paths (a symlink among them is exactly the dangerous case) and
-    # the manifest's own writes.
-    # A destination file this same artifact deletes is no longer a file for
-    # the writes beneath it (a file replaced by a directory), and a deletion
-    # beneath a path this artifact now writes as a file is the inverse
-    # replacement; both are what the contained producer reports (round 6).
+    # A destination file this same artifact deletes is no longer a file for the
+    # writes beneath it (a file replaced by a directory), and a deletion beneath a
+    # path this artifact now writes as a file is the inverse replacement.
     deleted_keys = {_collision_key(p) for p in approved_deletions}
     base_file_keys = (
         {_collision_key(p) for p in destination_paths} | set(modes)
@@ -1087,10 +850,8 @@ def filter_manifest(
     )
     rejections.extend(_check_prefix_conflicts(list(approved_deletions), base_file_keys))
 
-    # Cache exclusion comes last. Every cache entry has therefore passed the
-    # same path, mode, content, collision, prefix, and review controls as code.
-    # A tracked cache path remains ordinary repository content. Deletions are
-    # tracked by definition and are never excluded.
+    # Cache exclusion comes last. Deletions are tracked by definition and are
+    # never excluded.
     scoped_approved = _remove_untracked_caches(approved, destination_keys)
 
     return FilterVerdict(
@@ -1104,17 +865,9 @@ def filter_manifest(
 class _ArtifactLike(Protocol):
     """The three things an artifact must offer, checked rather than asserted.
 
-    ``object`` plus ``type: ignore`` would have switched type checking off at
-    precisely the seam whose job is to stop these three drifting apart — so the
-    adapter states the shape and lets mypy verify all three accesses, including
-    ``text_for``'s signature.
-
     Declared as read-only PROPERTIES rather than attributes. A bare
     ``entries: Sequence[...]`` in a Protocol means a *settable* variable, which
-    a frozen dataclass can never satisfy — so this protocol excluded
-    :class:`kew.publication_artifact.Artifact`, the only thing it was ever meant
-    to describe. Nothing noticed while node 4 had no callers; the first one in
-    ``src/`` failed to type-check immediately.
+    a frozen dataclass can never satisfy.
     """
 
     @property
@@ -1133,16 +886,7 @@ def filter_artifact(
     destination_paths: Iterable[str],
     merged_base_digest: Callable[[str], str | None] | None = None,
 ) -> FilterVerdict:
-    """Filter a whole :class:`kew.publication_artifact.Artifact`.
-
-    The adapter exists because the seam is where things get dropped. Calling
-    ``filter_manifest(artifact.entries)`` and forgetting ``artifact.deletions``
-    type-checks, reads naturally, passes tests, and silently discards every
-    removal — and pairing ``read_text`` with some other reader would let a
-    ``.gitattributes`` be approved on bytes other than the ones later applied.
-    Forwarding all three together is the only way to be sure they describe one
-    artifact.
-    """
+    """Filter a whole :class:`kew.publication_artifact.Artifact`."""
     return filter_manifest(
         artifact.entries,
         deletions=artifact.deletions,

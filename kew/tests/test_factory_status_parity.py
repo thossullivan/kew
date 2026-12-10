@@ -1,56 +1,4 @@
-"""The factory UI knows every status the backend can serve (FUI-04, #2068).
-
-``frontend/src/lib/factory/status.ts`` maps a status word to a mark — a shape
-and a colour — and deliberately falls back to the muted todo ring for a word it
-does not recognise, so a server that grows a state renders honestly instead of
-blanking a row. That fallback is right for a state kew has not shipped; it is a
-bug for one it has, because the mark then says "nothing has started" about a
-live adversarial-review round or a run stopped at its budget cap, and nothing
-but the word tells the two apart.
-
-The frontend cannot import a Python enum, and its own test was anchored to
-``STATUS_COLOR`` in ``epic/render.ts`` — a frontend constant covering eight of
-the fourteen ``DriverStatus`` members, so it passed while five statuses painted
-as todo. This module is the missing anchor: it reads the TypeScript and fails if
-:class:`DriverStatus`, ``RunStatus`` or ``LoopStatus`` holds a word the mark
-table, or the frontend test's transcription of that vocabulary, has never heard
-of. The ``publication`` field of ``WorkArtifactDTO`` is anchored the same way —
-it is a bare ``str`` with no Literal to import, so the check reads the source of
-the builder that fills it.
-
-The same anchor is extended to one derived reading: ``LOOP_GATE`` in
-``frontend/src/lib/factory/loops.ts``, which turns a ``LoopStatus`` into the
-loops page's verification line. It has the same forward-compatible fallback
-("gate pending") and therefore the same failure mode — a shipped terminal status
-nobody mapped reads as still-in-progress forever, and the page has already
-stopped polling by then.
-
-``LOOP_TERMINAL`` in the same file is anchored to ``_RESUMABLE`` in
-``kew/loops/delegate.py`` for the same reason. That set is what arms and disarms
-the loops page's 4s poll, and it excluded ``needs_human`` and ``paused`` on the
-stated rule that a resumable loop must keep polling — while listing
-``budget_limited``, which ``kew loop resume --budget`` restarts, so the page
-disarmed itself for a loop that went back to ``pursuing`` behind its back.
-
-The committed fixture set is anchored the same way at the end of this module,
-for the readings of it the host DERIVES rather than chooses: the wording
-``_rule_in_flight`` builds out of an execution dimension's own ``run_status``;
-``PENDING_RUN_MAX_AGE_S``, the bound ``fixtures.test.ts`` holds every in-flight
-fixture row inside; and the two readings taken straight off the committed run
-ledger — a work view's execution dimension (``_execution_dto`` of the newest
-row on that item at the instant the view was composed) and every committed
-reading of ``fleet_status(store).pending`` (``len(store.list_pending())``: the
-root of ``/api/fleet/status``, a dashboard's ``glance.fleet`` and the health
-report's ``fleet``). All of them are #2377
-— the fixtures carried a status the enum has never held, and correcting the
-status left the derived sentence, the pending count and the compose ORDER
-standing beside it.
-
-Nothing here asserts WHICH mark a status gets — that is a design decision, and
-``status.test.ts`` pins it. This test only asserts that the decision was made,
-plus the invariants a design decision cannot break: no terminal loop status may
-read as pending, and no resumable one may be terminal at all.
-"""
+"""The factory UI knows every status the backend can serve."""
 
 from __future__ import annotations
 
@@ -183,12 +131,7 @@ def _loop_statuses() -> set[str]:
 
 
 def _literal_words(node: ast.expr) -> set[str]:
-    """The string literals one keyword value can evaluate to.
-
-    A plain literal, or a conditional choosing between two of them — the forms
-    ``_artifact_dto`` uses. Anything else is a computed word no static anchor
-    can see, so it fails loudly instead of narrowing the check in silence.
-    """
+    """The string literals one keyword value can evaluate to."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return {node.value}
     if isinstance(node, ast.IfExp):
@@ -200,11 +143,7 @@ def _literal_words(node: ast.expr) -> set[str]:
 
 
 def _publication_states() -> set[str]:
-    """Every word ``_artifact_dto`` can put in ``WorkArtifactDTO.publication``.
-
-    The field is a bare ``str`` with no Literal to import, so the ``publication=``
-    keywords of the builder's own syntax tree are the only authority there is.
-    """
+    """Every word ``_artifact_dto`` can put in ``WorkArtifactDTO.publication``."""
     states = {
         word
         for call in calls(definition(work_service._artifact_dto))
@@ -239,14 +178,7 @@ def test_meaning_of_covers_every_run_status() -> None:
 
 
 def test_meaning_of_covers_every_loop_status() -> None:
-    """Every goal-loop status has a mark of its own.
-
-    ``MEANING_OF`` learned the six ``LoopStatus`` words with only
-    ``LOOP_STATUSES`` in ``status.test.ts`` transcribing them, so a seventh loop
-    state added to ``run_store.py`` satisfied every test while painting the muted
-    todo ring — "nothing has started" about a loop that is pursuing a goal, or
-    one that stopped needing a human.
-    """
+    """Every goal-loop status has a mark of its own."""
     table = _meaning_of()
     missing = sorted(s for s in _loop_statuses() if s not in table)
     assert not missing, (
@@ -258,13 +190,7 @@ def test_meaning_of_covers_every_loop_status() -> None:
 
 @pytest.mark.policy
 def test_meaning_of_covers_every_publication_state() -> None:
-    """The publication field is mapped whole, not two words out of three.
-
-    ``MEANING_OF`` held ``not_required`` and ``pending`` but not ``published``,
-    so a work item whose pull request is open painted the same muted todo ring
-    as one nobody has published — from the same three-valued field, half of it
-    mapped.
-    """
+    """The publication field is mapped whole, not two words out of three."""
     table = _meaning_of()
     missing = sorted(s for s in _publication_states() if s not in table)
     assert not missing, (
@@ -286,11 +212,7 @@ def test_frontend_test_transcribes_the_whole_publication_field() -> None:
 
 
 def test_frontend_test_transcribes_the_whole_driver_status_enum() -> None:
-    """The frontend guard is anchored to the enum, not to a frontend subset.
-
-    Without this, `DRIVER_STATUSES` can quietly shrink back to the eight words
-    `STATUS_COLOR` colours and pass vacuously again.
-    """
+    """The frontend guard is anchored to the enum, not to a frontend subset."""
     transcribed = _test_vocabulary("DRIVER_STATUSES")
     expected = {s.value for s in DriverStatus}
     assert transcribed == expected, (
@@ -301,8 +223,7 @@ def test_frontend_test_transcribes_the_whole_driver_status_enum() -> None:
 
 
 def test_frontend_test_transcribes_the_whole_run_status_literal() -> None:
-    """Same anchor for `RunStatus`, whose stale six-word copy in kpi.ts's
-    comment is what the first transcription was taken from."""
+    """Same anchor for `RunStatus`."""
     transcribed = _test_vocabulary("RUN_STORE_STATUSES")
     expected = _run_statuses()
     assert transcribed == expected, (
@@ -313,15 +234,7 @@ def test_frontend_test_transcribes_the_whole_run_status_literal() -> None:
 
 
 def test_the_consoles_backend_run_status_set_is_the_run_status_literal() -> None:
-    """`BACKEND_RUN_STATUSES` is the set every fixture run status is held to.
-
-    `frontend/src/lib/fixtures.test.ts` checks every committed fixture run
-    status against it, which is only worth anything if the set itself is the
-    enum. It is a hand transcription (the frontend cannot import a Python
-    Literal), so this is its anchor — and the reason it needs one is #2377: the
-    fixtures had drifted to `failed` and `running`, words the enum has never
-    held, and nothing on either side said so.
-    """
+    """`BACKEND_RUN_STATUSES` is the set every fixture run status is held to."""
     declared = _backend_run_statuses()
     expected = _run_statuses()
     assert declared == expected, (
@@ -332,12 +245,7 @@ def test_the_consoles_backend_run_status_set_is_the_run_status_literal() -> None
 
 
 def test_frontend_test_transcribes_the_whole_loop_status_literal() -> None:
-    """Same anchor for `LoopStatus`, so `LOOP_STATUSES` cannot lag the Literal.
-
-    Without this the coverage check above still passes when the transcription
-    shrinks, and `pinsEveryServedWord` in `status.test.ts` then stops demanding a
-    pinned mark for the dropped word.
-    """
+    """Same anchor for `LoopStatus`, so `LOOP_STATUSES` cannot lag the Literal."""
     transcribed = _test_vocabulary("LOOP_STATUSES")
     expected = _loop_statuses()
     assert transcribed == expected, (
@@ -348,13 +256,7 @@ def test_frontend_test_transcribes_the_whole_loop_status_literal() -> None:
 
 
 def test_run_vocabulary_overrides_only_refine_served_words() -> None:
-    """`RUN_MEANING_OF` refines a served word's meaning; it never adds a word.
-
-    A word only the override table holds would be a status neither enum check
-    above covers, because both read `MEANING_OF` alone. Keeping the override a
-    strict subset is what makes "the run vocabulary reads the same words, one of
-    them differently" true rather than hopeful.
-    """
+    """`RUN_MEANING_OF` refines a served word's meaning; it never adds a word."""
     overrides = _run_meaning_of()
     table = _meaning_of()
     unknown = sorted(key for key in overrides if key not in table)
@@ -381,15 +283,7 @@ def test_every_meaning_of_entry_names_a_real_meaning() -> None:
 
 
 def test_loop_gate_covers_every_loop_status() -> None:
-    """Every goal-loop status has a verification reading of its own.
-
-    ``loopGate`` falls back to "gate pending" for a word it does not know, which
-    is right for a state kew has not shipped and wrong for one it has: the first
-    draft of the loops page named only ``achieved`` and ``needs_human``, so
-    ``unmet`` — in ``LOOP_TERMINAL``, so the page had already stopped polling —
-    reported its verification as still in progress forever, beside a StatusMark
-    on the same row reading cancelled.
-    """
+    """Every goal-loop status has a verification reading of its own."""
     table = _loop_gate()
     missing = sorted(s for s in _loop_statuses() if s not in table)
     assert not missing, (
@@ -400,13 +294,7 @@ def test_loop_gate_covers_every_loop_status() -> None:
 
 
 def test_no_terminal_loop_status_reads_as_pending() -> None:
-    """The invariant behind the table: a stopped poll cannot leave a pending gate.
-
-    ``LOOP_TERMINAL`` is what stops the 4s poll, so any reading derived from a
-    terminal status is the LAST one the page will ever paint. Asserted here as
-    well as in ``loops.test.ts`` because this module is the one that knows the
-    Python ``LoopStatus`` literal the two tables are supposed to cover.
-    """
+    """The invariant behind the table: a stopped poll cannot leave a pending gate."""
     table = _loop_gate()
     terminal = _loop_terminal()
     unknown = sorted(terminal - set(typing.get_args(LoopStatus)))
@@ -421,15 +309,7 @@ def test_no_terminal_loop_status_reads_as_pending() -> None:
 
 
 def test_loop_terminal_excludes_every_resumable_status() -> None:
-    """A loop an operator can restart must not stop the loops page's poll.
-
-    ``LOOP_TERMINAL`` arms and disarms the 4s poll on the loops page, and its
-    docstring says the exclusion rule is resumability — but nothing held it to
-    the frozenset that actually decides resumability. ``budget_limited`` was
-    listed as terminal while ``kew loop resume --budget`` bumps the cap and puts
-    the loop straight back into ``pursuing``, so the page permanently disarmed
-    its poll for a running loop and the row read "held" until a manual reload.
-    """
+    """A loop an operator can restart must not stop the loops page's poll."""
     terminal = _loop_terminal()
     resumable = terminal & _RESUMABLE
     assert not resumable, (
@@ -442,12 +322,7 @@ def test_loop_terminal_excludes_every_resumable_status() -> None:
 
 
 def test_every_unresumable_finished_loop_status_stops_the_poll() -> None:
-    """The other half: a genuinely finished loop must not poll forever.
-
-    ``pursuing`` is the only live state; everything else is either resumable or
-    over. Without this, the fix for the check above could be "empty the set",
-    which trades a frozen row for a poll that never stops.
-    """
+    """The other half: a genuinely finished loop must not poll forever."""
     finished = _loop_statuses() - _RESUMABLE - {"pursuing"}
     assert finished, "LoopStatus has no finished-and-unresumable state left to check"
     missing = sorted(finished - _loop_terminal())
@@ -459,12 +334,7 @@ def test_every_unresumable_finished_loop_status_stops_the_poll() -> None:
 
 
 def test_loop_test_transcribes_the_whole_resumable_frozenset() -> None:
-    """`RESUMABLE` in loops.test.ts cannot lag `_RESUMABLE` either.
-
-    The frontend cannot import the frozenset, so its own guard iterates a copy.
-    A copy that drops a word stops guarding it, which is exactly how
-    ``budget_limited`` reached ``LOOP_TERMINAL`` in the first place.
-    """
+    """`RESUMABLE` in loops.test.ts cannot lag `_RESUMABLE` either."""
     text = _frontend_file(_LOOPS_TEST_TS).read_text(encoding="utf-8")
     _, sep, after = text.partition("const RESUMABLE = [")
     assert sep, f"RESUMABLE not found in {_LOOPS_TEST_TS}"
@@ -479,11 +349,7 @@ def test_loop_test_transcribes_the_whole_resumable_frozenset() -> None:
 
 
 def test_loop_test_transcribes_the_whole_loop_status_literal() -> None:
-    """`LOOP_STATUSES` in loops.test.ts cannot lag the Literal either.
-
-    Its per-status coverage check iterates that array, so a shrunken
-    transcription stops demanding a reading for the dropped word.
-    """
+    """`LOOP_STATUSES` in loops.test.ts cannot lag the Literal either."""
     text = _frontend_file(_LOOPS_TEST_TS).read_text(encoding="utf-8")
     _, sep, after = text.partition("const LOOP_STATUSES = [")
     assert sep, f"LOOP_STATUSES not found in {_LOOPS_TEST_TS}"
@@ -498,38 +364,7 @@ def test_loop_test_transcribes_the_whole_loop_status_literal() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# The committed fixture set, held to the readings the host DERIVES (#2377).
-#
-# A status word is not the only thing a fixture can carry that the backend
-# cannot produce. These are anchored here because each is computed, not chosen,
-# and the frontend has no way to import any of them:
-#
-# * the in-flight verdict's wording, which `_rule_in_flight` builds out of the
-#   execution dimension's own `run_status` — so a fixture that changes the
-#   status and leaves the sentence standing serves a view where the two
-#   disagree. #2377 changed `run_status` to `pending` and left "run running"
-#   in the derived detail;
-# * `PENDING_RUN_MAX_AGE_S`, the bound past which a pending row is no longer a
-#   run kew is executing. `fixtures.test.ts` holds every in-flight fixture row
-#   inside it, which is worth something only if the number it holds them to is
-#   this one. The rows that needed it were served 8d23h old, which is a fixture
-#   claiming "2 working" about two runs the host reads as abandoned;
-# * a work view's execution dimension, which `_execution_dto` reads off
-#   `facts.latest` — the newest row the ledger holds on that item. Correcting
-#   the two in-flight start times moved the projection's `composed_at` PAST
-#   item 2055's pending review round, so the view beside it reported a
-#   nine-day-old success the host could no longer have read as latest;
-# * `fleet.pending`, which is `len(store.list_pending())`. `0` was true of a
-#   ledger whose live rows sat at `running`, a status that query does not
-#   select, and silently false once they became `pending`. Three payloads carry
-#   that one reading, each read at the instant it states (or, where it states
-#   none, at the epoch the set is served as), and all three are held.
-#
-# The last two are read against the committed ledger itself rather than against
-# a constant, so both need the real records: `_fixture_ledger` builds them and
-# the composer's own `_attempt_order` decides which is newest.
-# ---------------------------------------------------------------------------
+# The committed fixture set, held to the readings the host DERIVES.
 
 _FIXTURES_TEST_TS = "frontend/src/lib/fixtures.test.ts"
 _PLUGIN_TS = "frontend/fixtures/plugin.ts"
@@ -547,10 +382,10 @@ _TS_MS_RE = re.compile(
 # was read at.
 _EPOCH_RE = re.compile(r"export const FIXTURE_EPOCH = '([^']+)';")
 
-# Every committed reading of `fleet_status(store).pending`, as the
-# `<payload><path>` keys `_fleet_readings` builds. A floor, not a whitelist:
-# a payload that grows the reading is checked by arriving, and this only keeps
-# the check from passing because it found nowhere to look.
+# Every committed reading of `fleet_status(store).pending`, as the `<payload><path>`
+# keys `_fleet_readings` builds. A floor, not a whitelist: a payload that grows the
+# reading is checked by arriving, and this only keeps the check from passing because
+# it found nowhere to look.
 _FLEET_READINGS = frozenset(
     {
         "fleet-status.json",
@@ -561,11 +396,7 @@ _FLEET_READINGS = frozenset(
 
 
 def _template(node: ast.expr) -> str:
-    """An f-string as a ``str.format`` template over the one value it reads.
-
-    Each interpolation becomes ``{status}`` whatever expression fills it, so the
-    template is the wording ``_rule_in_flight`` chose, not the name of a local.
-    """
+    """An f-string as a ``str.format`` template over the one value it reads."""
     assert isinstance(node, ast.JoinedStr), (
         f"_rule_in_flight words its verdict with {ast.unparse(node)!r}, not an "
         "f-string over the run status"
@@ -617,9 +448,9 @@ def _fixture_payloads() -> list[tuple[str, object]]:
 def _fixture_ledger() -> list[RunRecord]:
     """The committed run ledger — ``factory/runs.json`` as the host's own rows.
 
-    Built into real :class:`RunRecord`s so the checks below can read them with
-    the composer's own functions rather than with a second opinion about which
-    attempt is newest or what an execution dimension says.
+    Built into real :class:`RunRecord`s so the checks below can read them with the
+    composer's own functions rather than with a second opinion about which attempt is
+    newest or what an execution dimension says.
     """
     rows = dict(_fixture_payloads())[_RUNS_JSON]
     assert isinstance(rows, list) and rows, f"{_RUNS_JSON} holds no run rows"
@@ -627,11 +458,7 @@ def _fixture_ledger() -> list[RunRecord]:
 
 
 def _as_record(row: dict[str, object]) -> RunRecord:
-    """One committed run row as the record ``service.work`` would read.
-
-    Only the fields the execution dimension is composed from; everything else
-    on the row is another surface's business and takes its dataclass default.
-    """
+    """One committed run row as the record ``service.work`` would read."""
     return RunRecord(
         run_id=str(row["run_id"]),
         issue_num=int(str(row["issue_num"])),
@@ -676,9 +503,7 @@ def _fixture_epoch() -> datetime:
     """``FIXTURE_EPOCH`` in plugin.ts — the instant the whole set is read as.
 
     Fixture mode serves the set under ONE delta, ``now - FIXTURE_EPOCH``, so a
-    payload carrying no instant of its own is served as of the epoch. Read off
-    the plugin's source rather than restated here: ``fixtures.test.ts`` already
-    pins it to the newest instant in the committed set.
+    payload carrying no instant of its own is served as of the epoch.
     """
     text = _frontend_file(_PLUGIN_TS).read_text(encoding="utf-8")
     match = _EPOCH_RE.search(text)
@@ -732,12 +557,7 @@ def _fleet_readings(payload: object) -> list[tuple[str, dict[str, object]]]:
 
 
 def _fixture_work_views() -> list[tuple[str, dict[str, object]]]:
-    """Every work view in the committed fixture set, as `(where, view)`.
-
-    Recognised by the pairing `compose_work_view` emits — an ``execution``
-    dimension beside an ``exception`` one — rather than per file, so a payload
-    that grows a view is covered by arriving.
-    """
+    """Every work view in the committed fixture set, as `(where, view)`."""
     found: list[tuple[str, dict[str, object]]] = []
 
     def walk(value: object, where: str) -> None:
@@ -761,18 +581,7 @@ def _fixture_work_views() -> list[tuple[str, dict[str, object]]]:
 
 @pytest.mark.policy
 def test_the_fixtures_word_an_in_flight_view_as_the_host_derives_it() -> None:
-    """A fixture in-flight view says what ``_rule_in_flight`` would say.
-
-    Both sentences are built from the execution dimension's ``run_status``, so
-    neither can be edited away from it: #2377 moved the fixture's in-flight run
-    off the display-only ``running`` and onto ``pending`` while the derived
-    detail went on reading "run running" — the removed word surviving in the
-    one field that is not a free-text caption.
-
-    Only the ``in_flight`` exception state is held to this. ``review_in_flight``
-    is a different verdict with wording of its own, and the other states carry
-    captions a person wrote.
-    """
+    """A fixture in-flight view says what ``_rule_in_flight`` would say."""
     detail_template, reason_template = _in_flight_templates()
     views = [
         (where, view)
@@ -803,14 +612,7 @@ def test_the_fixtures_word_an_in_flight_view_as_the_host_derives_it() -> None:
 
 
 def test_the_fixture_tests_pending_bound_is_the_hosts_own() -> None:
-    """The TypeScript mirror of ``PENDING_RUN_MAX_AGE_S`` cannot drift from it.
-
-    ``fixtures.test.ts`` holds every in-flight fixture row inside that bound,
-    because a pending row older than it is one the host reads as a dead host
-    rather than as work in progress — and the fixture would then claim "2
-    working" about two abandoned runs. The frontend cannot import the constant,
-    so this is its anchor.
-    """
+    """The TypeScript mirror of ``PENDING_RUN_MAX_AGE_S`` cannot drift from it."""
     text = _frontend_file(_FIXTURES_TEST_TS).read_text(encoding="utf-8")
     expression = _TS_MS_RE.search(text)
     assert expression, f"PENDING_RUN_MAX_AGE_MS not found in {_FIXTURES_TEST_TS}"
@@ -827,25 +629,10 @@ def test_the_fixture_tests_pending_bound_is_the_hosts_own() -> None:
 def test_the_fixtures_compose_each_work_view_off_its_own_latest_run() -> None:
     """A fixture work view reports the run its own ledger makes LATEST.
 
-    ``_execution_dto`` reads ``facts.latest``, and ``_snapshot_facts`` fills
-    ``runs`` with every row on the item — a review round included — ordered by
-    ``_attempt_order``. So a view's execution dimension is not a reading a
-    fixture may choose: it is the newest ledger row on that item as of the
-    instant the view says it was ``composed_at``.
-
-    That is what broke here. #2377 gave the two in-flight rows the start times
-    the ledger really holds, and the projection's ``composed_at`` moved with
-    them to 13m50s AFTER item 2055's pending review round had started — while
-    the view beside it went on serving ``completed / success`` off the
-    nine-day-old implementation run. The host composing at that instant would
-    have read the review row as latest and emitted ``in_flight / pending``
-    (reviewer finding, PR #2441).
-
-    A row that starts AFTER the view was composed is no contradiction: the set
-    is a collection of captures, each taken at its own instant (the pipeline
-    and evidence payloads for the same item are nine days behind this
-    projection), and a capture cannot have read a row that did not yet exist.
-    The rule is only that a capture must reflect every row that DID.
+    A row that starts AFTER the view was composed is no contradiction: the set is a
+    collection of captures, each taken at its own instant (the pipeline and evidence
+    payloads for the same item are nine days behind this projection), and a capture
+    cannot have read a row that did not yet exist.
     """
     ledger = _fixture_ledger()
     checked: list[str] = []
@@ -857,9 +644,8 @@ def test_the_fixtures_compose_each_work_view_off_its_own_latest_run() -> None:
         item_id = str(identity["item_id"])
         visible = _visible_at(ledger, item_id, composed)
         if not visible:
-            # The ledger payload is one PAGE of the runs table, so a view can
-            # name an attempt it does not carry (SFD-229's does). Nothing to
-            # hold the view to, rather than a licence to hold it to nothing.
+            # The ledger payload is one PAGE of the runs table, so a view can name an
+            # attempt it does not carry.
             continue
         checked.append(where)
         latest = visible[0]
@@ -888,8 +674,8 @@ def test_the_fixtures_compose_each_work_view_off_its_own_latest_run() -> None:
                 f"_execution_dto off the ledger at {view['composed_at']} "
                 f"derives {getattr(expected, field)!r}"
             )
-        # ``attempts`` is ``len(facts.runs)`` over the WHOLE table, so the page
-        # can only bound it from below (#2053's first attempt is off it).
+        # ``attempts`` is ``len(facts.runs)`` over the WHOLE table, so the page can only
+        # bound it from below.
         assert int(str(execution["attempts"])) >= len(visible), (
             f"{where}: execution.attempts is {execution['attempts']}, fewer "
             f"than the {len(visible)} rows {_RUNS_JSON} already shows on "
@@ -905,23 +691,8 @@ def test_the_fixtures_compose_each_work_view_off_its_own_latest_run() -> None:
 def test_the_fixtures_count_the_pending_rows_their_own_ledger_holds() -> None:
     """``fleet.pending`` is a COUNT, not a caption — in every payload holding it.
 
-    ``fleet_status`` fills it with ``len(store.list_pending())`` — every row at
-    ``status == 'pending'`` — so a capture cannot disagree with the ledger it
-    was taken from. Pending rows are the newest rows there are and ``runs.json``
-    is served newest-first, so none of them can be off that page.
-
-    #2377 moved the two in-flight rows off the display-only ``running`` and
-    onto ``pending``, which took this count from right to wrong without
-    touching it: ``0`` was true of a ledger whose live rows were at a status
-    ``list_pending`` does not select.
-
-    Three committed payloads carry that one reading — the root of
-    ``/api/fleet/status``, a dashboard's ``glance.fleet`` and the health
-    report's ``fleet`` — and the first round of this guard read only the
-    dashboards, so the other two stayed unheld while it passed (reviewer
-    finding, PR #2441). They are found by SHAPE here, and the floor below names
-    all three, so neither a payload that grows the reading nor one that loses
-    its ``as_of`` can slip out of the check.
+    Pending rows are the newest rows there are and ``runs.json`` is served newest-first,
+    so none of them can be off that page.
     """
     ledger = _fixture_ledger()
     undated = [

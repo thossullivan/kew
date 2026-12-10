@@ -149,9 +149,9 @@ def _build_resolve_prompt(
     *profile_addendum* renders once, under its own heading, before the safety
     and publication sections; without one the bytes are the base render's.
     """
-    # Fence the attacker-influenced conflicted paths with a per-render sentinel
-    # (H7); the unfenceable branch names lose the fence vocabulary at the render
-    # boundary instead (#2454 round 4).
+    # Fence the attacker-influenced conflicted paths with a per-render sentinel;
+    # the unfenceable branch names lose the fence vocabulary at the render
+    # boundary instead.
     sentinel = make_sentinel()
     files_text = "\n".join(f"- `{f}`" for f in conflict_info.conflicted_files)
     conflicted_files_fenced = fence_untrusted(files_text, sentinel)
@@ -215,12 +215,8 @@ def _checkout_git(worktree_dir: Path, *args: str) -> subprocess.CompletedProcess
 
     The agent can write the checkout's config, and plain git runs programs it
     names (``core.fsmonitor`` on an index read, hooks): these reads run on the
-    host after the agent, so each one switches them off (#3499). None of them
-    hashes a working-tree file, so no filter driver runs. The environment is
-    the operator's own, as before: the marker-size check must resolve the
-    attributes git used when it wrote the conflict, a global
-    ``core.attributesFile`` included, but lazy fetch is off: a partial-clone
-    config would otherwise run its transport on a missing object.
+    host after the agent, so each one switches them off. None of them
+    hashes a working-tree file, so no filter driver runs.
     """
     return subprocess_run(
         _checkout_read_command(worktree_dir, *args),
@@ -241,16 +237,7 @@ _CHECK_ATTR_CHUNK = 400
 
 
 def _assert_standard_conflict_marker_size(worktree_dir: Path) -> None:
-    """Refuse a checkout whose EFFECTIVE conflict-marker-size is below seven.
-
-    The marker scan looks for runs of seven or more, git's default. An
-    effective ``conflict-marker-size`` of one to six on any tracked path —
-    from a tracked ``.gitattributes``, ``info/attributes``, or a global
-    ``core.attributesFile`` — makes git emit markers the scan cannot see,
-    and a three-character scan would flag every doctest prompt in the tree.
-    ``git check-attr`` answers with the value git itself resolves, so every
-    spelling (``03``, ``+3``) and every source is covered at once.
-    """
+    """Refuse a checkout whose EFFECTIVE conflict-marker-size is below seven."""
     listed = _checkout_git(worktree_dir, "ls-files", "-z")
     if listed.returncode != 0:
         raise RuntimeError("cannot list the checkout's tracked paths")
@@ -275,8 +262,7 @@ def _marker_size_below_seven(value: str) -> bool:
     """Whether a ``check-attr`` value resolves to a size git would treat as 1..6.
 
     A value that is not a number cannot be proven to leave the default in
-    place, so it counts as short: the scan must not trust a marker width it
-    cannot compute.
+    place, so it counts as short.
     """
     if value in ("unspecified", "unset", "set", ""):
         return False
@@ -297,10 +283,6 @@ def _assert_resolved_worktree(worktree_dir: Path) -> None:
         raise RuntimeError("the worktree still has unmerged entries")
 
     _assert_standard_conflict_marker_size(worktree_dir)
-    # Only the opening, base and closing markers identify a conflict: git
-    # writes all of them together, so a lone `=======` line is never one on
-    # its own — it is a reStructuredText table rule, a Markdown setext
-    # underline, or a banner comment, and this repository carries several.
     markers = _checkout_git(
         worktree_dir, "grep", "-I", "-n", "-E", r"^(<{7,}|\|{7,}|>{7,})( |$)", "--"
     )
@@ -311,22 +293,13 @@ def _assert_resolved_worktree(worktree_dir: Path) -> None:
     _assert_no_short_marker_blocks(worktree_dir)
 
 
-# Widths are matched independently and the divider may carry trailing
-# whitespace: a runner that touches one marker of a block has still left
-# the conflict in place, and the block shape — an opening, then a divider,
-# then a closing — is what identifies it.
 _SHORT_OPENING = re.compile(r"^<{1,6}(?!<)( |$)")
 _ANY_DIVIDER = re.compile(r"^=+[ \t]*$")
 _SHORT_CLOSING = re.compile(r"^>{1,6}(?!>)( |$)")
 
 
 def _file_has_short_marker_block(text: str) -> bool:
-    """Whether *text* holds a complete conflict block below the default width.
-
-    A block is a short opening line, then a divider, then a short closing
-    line, in that order. Single lines are not enough: ``>>> x`` is a doctest
-    prompt and ``===`` a heading rule, and neither ever appears as a block.
-    """
+    """Whether *text* holds a complete conflict block below the default width."""
     stage = 0
     for line in text.splitlines():
         if stage == 0 and _SHORT_OPENING.match(line):
@@ -339,13 +312,7 @@ def _file_has_short_marker_block(text: str) -> bool:
 
 
 def _assert_no_short_marker_blocks(worktree_dir: Path) -> None:
-    """Refuse residual conflict blocks written at a marker width below seven.
-
-    The attribute check proves the width git would use NOW; git may already
-    have written narrower markers under a rule the runner then removed. A
-    complete block at any width 1..6 in any tracked text file is that
-    residue, whatever the current attributes say.
-    """
+    """Refuse residual conflict blocks written at a marker width below seven."""
     listed = _checkout_git(worktree_dir, "ls-files", "-z")
     if listed.returncode != 0:
         raise RuntimeError("cannot list the checkout's tracked paths")
@@ -360,7 +327,7 @@ def _assert_no_short_marker_blocks(worktree_dir: Path) -> None:
         except OSError:
             continue
         if b"\0" in raw:
-            continue  # binary by git's own heuristic; its -I skips these too
+            continue
         # A byte-order mark would sit in front of a first-line marker and
         # defeat the anchored pattern; invalid UTF-8 is still text to git,
         # so bad bytes are escaped rather than making the file unscannable.
@@ -392,8 +359,7 @@ def _publish_resolved_branch(
 ) -> None:
     """Publish a resolution as a merge commit from a host-owned repository.
 
-    Canonical publication always creates a merge commit. A rebase checkout's
-    rewritten history cannot be reproduced from file data alone.
+    Canonical publication always creates a merge commit.
     """
     if not expected_head_sha:
         raise RuntimeError("the PR head SHA is missing")
@@ -424,15 +390,8 @@ def _publish_resolved_branch(
         return
 
     _assert_resolved_worktree(worktree_dir)
-    # Commit first, prove second, push last. When the runner leaves edits
-    # uncommitted, the host commit is the resolution commit, and it must pass
-    # the same ancestry proof as a runner-made commit BEFORE anything reaches
-    # the remote. Proving only the pre-commit HEAD let an aborted merge plus a
-    # stray file publish a non-resolution commit that the later verification
-    # then rejected — after the remote had already moved.
+    # Commit first, prove second, push last.
     _commit_publication_worktree(worktree_dir, commit_message)
-    # The pre-commit check only sees tracked files; the host commit has just
-    # tracked whatever the runner left untracked, so prove the tree again.
     _assert_resolved_worktree(worktree_dir)
     local_head = _worktree_head_sha(worktree_dir)
     if not local_head or local_head == expected_head_sha:
@@ -469,11 +428,7 @@ def _publish_resolved_branch(
 def _resolve_acceptance(
     store: RunStore | None, run_id: str | None, branch_name: str
 ) -> tuple[AcceptanceContract, ...]:
-    """The PR's acceptance contracts, read for the item the resolve run names.
-
-    A resolution is agent-written like any remediation, so a merge that edits
-    the node's acceptance test is held, never pushed (#2729).
-    """
+    """The PR's acceptance contracts, read for the item the resolve run names."""
     item = _intent_item_id(store, run_id=run_id, item_id=None, branch=branch_name)
     return acceptance_contracts(store, item)
 
@@ -557,14 +512,7 @@ def _publish_resolved_branch_canonical(
 def _require_base_fast_forward(
     remote: str, *, base_sha: str, observed_base: str, scratch: Path
 ) -> None:
-    """Refuse publication unless the base still holds the resolved-against commit.
-
-    A base that only moved forward keeps the resolution correct: the merge
-    with parents ``(branch_head, base_sha)`` integrates part of the base, and
-    the next merge-main integrates the commits after ``base_sha`` (#2654).
-    A rewritten base drops ``base_sha`` from its history, and publishing a
-    merge of it would bring abandoned commits back.
-    """
+    """Refuse publication unless the base still holds the resolved-against commit."""
     if not observed_base:
         raise PublicationError("push", "the base branch head is unavailable")
     if observed_base == base_sha:
@@ -717,7 +665,7 @@ def _check_conflict_resolution(
     log_file: Path | None, worktree_dir: Path, config: DispatchConfig, *, since: str
 ) -> None:
     """Run the resolved tree's checks; a refusal keeps the check's whole
-    output beside the run's log (#3495)."""
+    output beside the run's log."""
     try:
         run_resolution_checks(worktree_dir, config, since=since)
     except ResolutionChecksFailed as exc:
@@ -756,14 +704,10 @@ def _finish_conflict_resolution(
     try:
         _require_remediation_publication(store, result, producer_run_id)
         if host_publication:
-            # Not onto a head a merge verify claimed meanwhile (#3198): the
-            # resolution waits, intact, and publishes once the claim ends.
+            # Not onto a head a merge verify claimed meanwhile.
             wait_out_merge_claim(
                 store, pr_number, expected_head_sha, flow="conflict resolution"
             )
-            # A resolution that does not build is never pushed (#3200).
-            # The log file only places the run's evidence; a result without
-            # one never decides the push (#3495).
             _check_conflict_resolution(
                 getattr(result, "log_file", None),
                 worktree_dir,
@@ -775,7 +719,6 @@ def _finish_conflict_resolution(
             )
             _publish_resolved_branch(
                 worktree_dir=worktree_dir,
-                # A new resolution head needs fresh human CI approval (#2033).
                 before_push=partial(revoke_ci_approval, branch_name, config),
                 branch_name=branch_name,
                 expected_head_sha=expected_head_sha,
@@ -836,8 +779,7 @@ def _finish_conflict_resolution(
 
 
 def _execute_resolve(**kwargs: Any) -> CommandOutcome:
-    """Run the resolution; the checkout lease ends with it on every exit
-    (review round 12 of #1440)."""
+    """Run the resolution; the checkout lease ends with it on every exit."""
     try:
         return _run_resolve(**kwargs)
     finally:
@@ -852,8 +794,7 @@ def _clean_integration_run_id(
         return None
     ensure_publication_credentials(store, run_id=producer_run_id)
     if not store.list_route_profiles(producer_run_id):
-        # Legacy native runs have no immutable profile. Keep their legacy
-        # lookup instead of creating an intent that requires missing evidence.
+        # Legacy native runs have no immutable profile.
         return None
     ensure_publication_credentials(
         store, run_id=producer_run_id, producer_run_id=producer_run_id
@@ -897,13 +838,12 @@ def _finish_clean_resolution(
         branch=branch_name,
         repo=config.project.repo or None,
     )
-    # Not onto a head a merge verify claimed meanwhile (#3198).
+    # Not onto a head a merge verify claimed meanwhile.
     wait_out_merge_claim(store, pr_number, expected_head_sha, flow="base integration")
-    # A clean merge can still break the build: check before the push (#3200).
+    # A clean merge can still break the build: check before the push.
     run_resolution_checks(worktree_dir, config, since=expected_head_sha)
     push_status = _push_clean_integration(
         worktree_dir=worktree_dir,
-        # A new integration head needs fresh human CI approval (#2033).
         before_push=partial(revoke_ci_approval, branch_name, config),
         branch_name=branch_name,
         base_branch=base_branch,
@@ -941,8 +881,7 @@ def _checks_failed(
     pr_number: int, worktree_dir: Path, exc: ResolutionChecksFailed
 ) -> CommandOutcome:
     """A resolution its checks refused: nothing pushed, and the reason says
-    which check and its first failing line (#3200), so the hold that follows
-    names them instead of a bare exit code."""
+    which check and its first failing line."""
     _error(f"PR #{pr_number}: the resolution was not pushed: {exc}")
     _warn(f"Worktree preserved for debugging: {worktree_dir}")
     return CommandOutcome("executed", 1, reason=exc.summary)
@@ -975,7 +914,7 @@ def _resolve_containment_for_run(
             config,
             runner=runner,
             # Threaded, not omitted: the OpenShell egress gate reads its
-            # certification off this store (#2389 review).
+            # certification off this store.
             store=store,
             inference_transport=inference_transport,
         )
@@ -1024,9 +963,7 @@ def _run_resolve(
     """Checkout worktree, build prompt, and dispatch agent.
 
     *on_conflict* observes the conflicts the base integration left, before any
-    attempt to resolve them. The epic driver's merge-main step (#2149) needs the
-    conflicting paths to name them in the hold a resolution failure earns; the
-    exit code alone cannot say which files an operator must look at.
+    attempt to resolve them.
     """
     # Refuse before fetching refs or changing a preserved checkout.
     resolved = resolve_runner(config)
@@ -1062,9 +999,6 @@ def _run_resolve(
         on_conflict(conflict_info)
 
     if conflict_info is None:
-        # Base integrated with zero conflicts. Distinguish a real integration
-        # commit (which the PR needs pushed) from a branch already up to date
-        # with base — the pre-#790 code conflated both as "merged cleanly".
         return _complete_clean_resolution(
             worktree_dir=worktree_dir,
             pr_number=pr_number,
@@ -1183,7 +1117,7 @@ def _run_conflicted_resolve(
         return CommandOutcome("not_run", 1)
     launch_state = LaunchState()
     try:
-        # Off the host store, never the checkout being resolved (#3023).
+        # Off the host store, never the checkout being resolved.
         addendum = launch_addendum(store, "resolve")
         prompt = _build_resolve_prompt(
             pr_number=pr_number,
@@ -1223,7 +1157,7 @@ def _run_conflicted_resolve(
             force_budget=force_budget,
             # No override here, so the ceiling is agent.max_budget_usd. It reaches
             # claude-code as an argv flag on the host and NOT inside a container,
-            # so a contained run needs kew to watch instead (#1462).
+            # so a contained run needs kew to watch instead.
             budget_check=budget_watchdog(
                 config.agent.max_budget_usd,
                 runner_name=resolved.runner.name,
@@ -1255,7 +1189,6 @@ def _run_conflicted_resolve(
         _error(f"Resolve dispatch for PR #{pr_number} could not run: {exc}")
         return CommandOutcome(launch_state.kind, 1)
     except PromptConfigurationError as exc:
-        # The operator's resolve profile refused before any runner (#3023).
         _error(f"Resolve dispatch for PR #{pr_number} refused: {exc}")
         record_prompt_refusal(
             store,
@@ -1294,15 +1227,11 @@ def _push_clean_integration(
 ) -> Literal["pushed", "up_to_date", "push_failed"]:
     """Publish a clean integration as a merge commit in canonical mode.
 
-    A clean merge/rebase against a moved base is still a branch update the PR
-    needs — discarding it silently is what let #790's "merged cleanly" lie.
-
     Returns ``"pushed"`` when the worktree advanced beyond ``origin/<branch_name>``
     and the update was published; ``"up_to_date"`` when the branch was already up
     to date with base (nothing to push); ``"push_failed"`` when there was a real
     integration commit but the push was rejected (e.g. a stale
-    ``--force-with-lease`` or a non-fast-forward) — reporting that as success is
-    the exact class of lie #790 exists to kill. A ``rebase`` strategy rewrites
+    ``--force-with-lease`` or a non-fast-forward). A ``rebase`` strategy rewrites
     history, so its push uses ``--force-with-lease`` (safe: base was just fetched).
     """
     mode = select_publication_mode(
@@ -1546,7 +1475,7 @@ def _resolve_source_identity(
 def _admitted_source_identity(
     store: RunStore | None, ctx: _ResolveContext, pr_number: int, config: DispatchConfig
 ) -> tuple[int, str | None] | None:
-    """Store-first resolution (canonical PR<->item join, A6), gh parse fallback.
+    """Store-first resolution (canonical PR<->item join), gh parse fallback.
 
     A credential-lineage refusal is recorded before launch and yields ``None``.
     """
@@ -1572,7 +1501,7 @@ def _resolve_item_id(
 
     A producer that abstains from branch ownership (a ``kew review <PR>`` row,
     keyed by the PR number) resolves to the branch's owning item, so the resolve
-    row does not leave the branch naming two items (#3067).
+    row does not leave the branch naming two items.
     """
     parsed_item = _resolve_issue_number(ctx.pr_body, ctx.branch_name)
     return (
@@ -1589,13 +1518,7 @@ def _resolve_item_id(
 def _moved_head(
     pr_number: int, ctx: _ResolveContext, expected_head_sha: str | None
 ) -> CommandOutcome | None:
-    """Refuse a resolve whose PR head moved since the caller checked it.
-
-    The merge-main step decides from the head it read whether an operator owns
-    the branch. An operator who pushed on top in between would otherwise get
-    the base merged into their commit and pushed (the 3148 incident), so the
-    resolve checks nothing out, pushes nothing, and the caller re-reads.
-    """
+    """Refuse a resolve whose PR head moved since the caller checked it."""
     if not expected_head_sha or ctx.head_sha == expected_head_sha:
         return None
     reason = (
@@ -1619,7 +1542,7 @@ def dispatch_resolve(
     """Orchestrate merge conflict resolution for a PR.
 
     *expected_head_sha* pins the resolve to the head its caller checked (the
-    merge-main step's ownership check, #3200): a PR whose head has moved since
+    merge-main step's ownership check): a PR whose head has moved since
     is not resolved, and the outcome says so under :data:`PR_HEAD_MOVED`.
 
     Returns:

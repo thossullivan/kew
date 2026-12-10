@@ -111,7 +111,7 @@ def linear_child(pinned_dispatch_scene, monkeypatch):
     scene.config.tracker.type = "linear"
     scene.config.tracker.linear.team = "SFD"
     # The replacement B admits while the stale A's pending row is still live;
-    # the cap counts runs (#2628), so it needs a second slot.
+    # the cap counts runs, so it needs a second slot.
     scene.config.parallel.max_workers = 2
     client = RecordingLinearClient(scene.store)
     monkeypatch.setenv("LINEAR_API_KEY", "test-key")

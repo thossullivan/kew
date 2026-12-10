@@ -195,7 +195,7 @@ def test_a_dependency_effect_naming_an_unknown_dependency_stays_closed() -> None
     )
 
 
-# --- Frontier order: priority, then blast radius, then id (#2575) ----------
+# --- Frontier order: priority, then blast radius, then id ----------
 
 
 def _ready(*nids: str, edges: list[Edge] | None = None) -> tuple[Graph, dict]:

@@ -1,4 +1,4 @@
-"""Comment ratchet: issue references and history in comments may only fall.
+"""Comment ratchet: issue references, history and long comment blocks may only fall.
 
 ``scripts/comment_scan.py`` counts them per file; ``ratchets/comment_history.json``
 records the counts. The probes edit the scan of real files, so a scanner or a
@@ -38,6 +38,7 @@ def _added_by_the_ratchet_probe():
     """Fixed in PR 9999."""
 '''
 _HISTORY_COMMENT_PROBE = "\n# Review round 3 found this edge.\n"
+_LONG_BLOCK_PROBE = "\n# One.\n# Two.\n# Three.\n# Four.\n"
 _CLEAN_KEY = "src/kew/review_contract.py"
 
 
@@ -76,17 +77,19 @@ def test_the_ledger_lives_outside_tests() -> None:
         (_ISSUE_COMMENT_PROBE, "issue_refs"),
         (_ISSUE_DOCSTRING_PROBE, "issue_refs"),
         (_HISTORY_COMMENT_PROBE, "history"),
+        (_LONG_BLOCK_PROBE, "long_blocks"),
     ],
 )
-def test_one_more_history_line_fails_naming_file_and_count(
+def test_one_more_counted_line_or_block_fails_naming_file_and_count(
     counts: dict, baseline: dict, probe: str, metric: str
 ) -> None:
     probed = _with(counts, _CLEAN_KEY, probe)
+    was = baseline.get(_CLEAN_KEY, {}).get(metric, 0)
 
     problems = scan.ratchet_problems(probed, baseline)
 
     assert len(problems) == 1
-    assert f"{_CLEAN_KEY}: {metric} 1 (baseline 0)" in problems[0]
+    assert f"{_CLEAN_KEY}: {metric} {was + 1} (baseline {was})" in problems[0]
     assert "rose above the baseline" in problems[0]
 
 
@@ -110,7 +113,9 @@ def test_lowering_banks_a_fall_and_never_admits_a_rise() -> None:
 
     lowered = scan.lowered(have, {"src/kew/x.py": recorded})
 
-    assert lowered == {"src/kew/x.py": {"issue_refs": 3, "history": 2}}
+    assert lowered == {
+        "src/kew/x.py": {"issue_refs": 3, "history": 2, "long_blocks": 0}
+    }
 
 
 @pytest.mark.parametrize(
@@ -169,6 +174,26 @@ def test_an_issue_reference_in_prose_is_counted(source: str) -> None:
 )
 def test_history_phrasing_is_counted(source: str) -> None:
     assert scan.scan_source(source, "probe.py").history == 1
+
+
+@pytest.mark.parametrize(
+    ("source", "blocks"),
+    [
+        ("# 1\n# 2\n# 3\nX = 1\n", 0),
+        ("# 1\n# 2\n\n# 3\n# 4\nX = 1\n", 0),
+        ("X = 1  # 1\nY = 2  # 2\nZ = 3  # 3\nW = 4  # 4\n", 0),
+        ('X = """\n# 1\n# 2\n# 3\n# 4\n"""\n', 0),
+        ("# 1\n# 2\n# 3\n# 4\nX = 1\n", 1),
+        ("# 1\n#\n# 2\n# 3\n# 4\n# 5\n# 6\n# 7\nX = 1\n", 1),
+        ("def f():\n    # 1\n    # 2\n    # 3\n    # 4\n    return 1\n", 1),
+        ("# 1\n# 2\n# 3\n# 4\nX = 1\n# 5\n# 6\n# 7\n# 8\n", 2),
+        ("X = 1  # 1\n# 2\n# 3\n# 4\n", 0),
+    ],
+)
+def test_a_comment_block_over_three_lines_is_counted_once(
+    source: str, blocks: int
+) -> None:
+    assert scan.scan_source(source, "probe.py").long_blocks == blocks
 
 
 def _tiny_tree(root: Path, comment: str) -> None:

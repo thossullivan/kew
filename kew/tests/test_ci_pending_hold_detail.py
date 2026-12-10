@@ -1,4 +1,4 @@
-"""The CI gate's hold reason now carries the merge state that earned it (#2303).
+"""The CI gate's hold reason now carries the merge state that earned it.
 
 ``ci_pending`` was one word for two very different worlds: a tree a person has
 to rebase (``DIRTY``) and a base the factory catches up to on its own

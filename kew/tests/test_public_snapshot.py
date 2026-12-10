@@ -302,7 +302,7 @@ def test_the_temp_directory_can_execute_the_stub_tools_written_to_it(
 ) -> None:
     """``_run_snapshot`` runs stubs it writes under ``tmp_path``. The pre-review
     gate's container mounts ``/tmp`` ``noexec`` and points ``TMPDIR`` at an
-    ``exec`` tmpfs (#3595); if a mount change moves ``tmp_path`` back onto a
+    ``exec`` tmpfs; if a mount change moves ``tmp_path`` back onto a
     ``noexec`` filesystem, this fails by name instead of the gate reading the
     snapshot tests' failure as a red base and checking no PR."""
     probe = tmp_path / "probe"

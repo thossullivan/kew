@@ -199,7 +199,7 @@ def test_each_dockerfile_asserts_the_native_binary_its_policy_governs(
 
     Grepping the install line alone proved nothing: it let the OpenCode policy
     name ``bin/opencode`` while the image materializes ``bin/opencode.exe``, and
-    the test named for checking that passed anyway (PR #2364 review). So each
+    the test named for checking that passed anyway. So each
     Dockerfile ``test -x``'s the exact path its policy governs, and this test
     requires the two to be the same string — a wrong path now fails the BUILD
     instead of every dispatch.

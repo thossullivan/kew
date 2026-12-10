@@ -1,42 +1,8 @@
-"""Materialize the checkout a review run executes in — collision-free (#1290).
-
-Reviews used to reuse the *implementation* worktree primitive
-(:func:`kew.worktree.checkout_existing_worktree`), which creates a LOCAL branch
-named after the PR head. When that exact branch is already checked out — in an
-isolated implementation worktree, or in the operator's own clone — ``git
-worktree add -b`` exits 255 and the review never launches. When the collision
-instead landed on the *same* directory the implementation agent was using, the
-review silently shared a dirty checkout and could clobber in-flight work.
-
-This module owns a checkout that is safe by construction:
-
-* it is a **standalone clone with its own ``.git``**, never a linked worktree
-  of the operator's repository (W1.1 / D2, doors 2-4). A linked worktree's
-  ``.git`` is a *file* pointing into the operator's main ``.git``, so an agent
-  running ``git config core.hooksPath`` inside it writes the OPERATOR's config,
-  and ``--git-common-dir`` resolves to the operator's ``.git`` — letting the
-  agent plant ``hooks/pre-commit`` there directly. That trap then fires on the
-  operator's own interactive ``git commit``, with no kew dispatch involved.
-  Verified end to end before this was changed, not inferred;
-* it lives under its own ``<worktree_base>/review/pr-<n>`` directory, so it is
-  never the implementation worktree;
-* it fetches a PR branch that exists ONLY on origin into the clone, so
-  reviewing a branch the operator has never checked out works rather than
-  refusing with "pathspec did not match" (#1655);
-* it detects the worktree that already holds the exact branch BEFORE
-  materializing and, when there is one, checks out DETACHED at the PR head
-  rather than creating a second local branch — no reset, no clean, no removal
-  of somebody else's checkout;
-* it refuses (never overwrites) a dirty review checkout, and holds an ``flock``
-  claim for the life of the review so a second concurrent reviewer refuses
-  instead of sharing the tree;
-* it records the head sha it was cut at, so publication can bind to the
-  intended PR head and reject an identity mismatch
-  (:func:`kew.worktree.publish_existing_pr_branch`).
+"""Materialize the checkout a review run executes in — collision-free.
 
 Every refusal raises :class:`ReviewCheckoutError` carrying a stable
 ``classification``; the caller persists and notifies it as a classified
-pre-launch failure (see :mod:`kew.review_outcome`).
+pre-launch failure.
 """
 
 from __future__ import annotations
@@ -68,20 +34,17 @@ if TYPE_CHECKING:
     from kew.run_store import RunRecord, RunStore
 
 # Stable classification strings — persisted and notified verbatim, so treat
-# them as a contract (dashboards and the audit trail key off them).
+# them as a contract.
 HEAD_UNRESOLVABLE = "head_unresolvable"
 HEAD_MISMATCH = "head_mismatch"
 CHECKOUT_BUSY = "checkout_busy"
 CHECKOUT_DIRTY = "checkout_dirty"
 CHECKOUT_UNUSABLE = "checkout_unusable"
-# The checkout is fine; git could not run the base integration in it (#1455).
-# Distinct from CHECKOUT_UNUSABLE so the operator is not sent to inspect a
-# checkout that is not the problem.
+# The checkout is fine; git could not run the base integration in it.
 BASE_INTEGRATION_FAILED = "base_integration_failed"
 # The review directory holds (or, the ledger unreadable, may hold) a deferred
 # publication's unpublished work, and the record of where that work moves to
-# could not be written (#3186): the directory is left in place and the launch
-# refused, so a fresh clone never takes the path the deferral names.
+# could not be written: the directory is left in place and the launch refused.
 DEFERRED_CHECKOUT_UNRECORDED = "deferred_checkout_unrecorded"
 
 _REVIEW_DIRNAME = "review"
@@ -107,26 +70,18 @@ class ReviewCheckout:
     conflict: ConflictInfo | None
     #: The base commit kew's own base integration merged into this tree, before
     #: the agent ran — host-resolved, never read back from the agent's work.
-    #: Publication reads it to tell the base content IT brought from base
-    #: content an agent copied in (#2457), and to make the protected-path
-    #: exemption exact rather than "whatever the base branch has drifted to"
-    #: (#2362). Empty when there was no base to integrate, or when the ref
-    #: could not be read: the publication then judges nothing for a copy.
+    #: Empty when there was no base to integrate, or when the ref could not be read.
     integrated_base_sha: str = ""
-    #: The tree the checkout holds once kew's own base integration ran, before
-    #: the agent runs — host-resolved like *integrated_base_sha*. A remediation
-    #: that publishes exactly this tree changed nothing, however far the merge
-    #: moved the commit (#3276). Empty when the merge stopped on conflicts the
-    #: agent must finish, or when HEAD could not be read.
+    #: The tree the checkout holds once kew's own base integration ran, before the agent
+    #: runs — host-resolved like *integrated_base_sha*. Empty when the merge stopped on
+    #: conflicts the agent must finish, or when HEAD could not be read.
     integrated_tree: str = ""
     claim: IO[str] | None = field(default=None, repr=False, compare=False)
 
     def release(self) -> None:
         """Drop the exclusive claim so the next reviewer can take the tree.
 
-        Idempotent. The claim is an ``flock`` on an open descriptor, so a
-        crashed or killed process releases it too — a stale claim can never
-        wedge the checkout permanently.
+        Idempotent.
         """
         if self.claim is None:
             return
@@ -135,12 +90,7 @@ class ReviewCheckout:
 
 
 def review_checkout_path(config: DispatchConfig, pr_number: int) -> Path:
-    """Where PR *pr_number*'s review checkout lives.
-
-    Deliberately a sibling of — never equal to — the ``agent/issue-*``
-    implementation worktrees, so a review can never be handed a tree an
-    implementation agent is still writing to.
-    """
+    """Where PR *pr_number*'s review checkout lives."""
     return Path(config.branches.worktree_base) / _REVIEW_DIRNAME / f"pr-{pr_number}"
 
 
@@ -178,8 +128,7 @@ def _integrated_base_sha(review_dir: Path, base_branch: str) -> str:
 
     Read right after the integration, so it is the commit the merge actually
     used — the host's own fact about what it brought in. Best-effort: an
-    unreadable ref returns ``""``, which only takes away the copy-sync hold and
-    the exact #2362 exemption.
+    unreadable ref returns ``""``.
     """
     if not base_branch:
         return ""
@@ -202,7 +151,7 @@ def _head_tree(review_dir: Path) -> str:
     """The tree HEAD holds in *review_dir*, or ``""`` when it cannot be read.
 
     Read right after kew's base integration and before the agent runs, so it
-    is the host's own record of the tree the agent was handed (#3276).
+    is the host's own record of the tree the agent was handed.
     """
     result = run(
         [
@@ -244,19 +193,14 @@ def _quarantine_review_dir(
     """Move an existing review directory aside under canonical mode; a rename
     that fails is a classified refusal, never a reason to run git there.
 
-    Only the newest preserved copy is kept (#2961): every failed review used to
-    leave one more, and two refusal loops filled 33 GB. The caller holds the
-    PR's claim, so no other reviewer is moving a copy aside meanwhile. The copy
-    each deferred publication names is kept besides (#3186,
-    :func:`_live_deferrals`): when the moved directory is the one a deferral
-    was recorded in, its evidence is re-pointed at the preserved copy, so the
-    deferral (and its hold) keep naming where the work is. A re-point that
-    cannot be written puts the directory back and refuses the launch
-    (``deferred_checkout_unrecorded``): a fresh clone at the recorded path
-    would read as the deferred work. A ledger that cannot be read refuses the
-    move the same way: which deferral the directory holds, and so which record
-    must follow it, is unknown. A deferral whose copy the hold would call
-    unknown prunes nothing.
+    Only the newest preserved copy is kept. The caller holds the PR's claim,
+    so no other reviewer is moving a copy aside meanwhile. The copy
+    each deferred publication names is kept besides: when the moved directory
+    is the one a deferral was recorded in, its evidence is re-pointed at the
+    preserved copy. A re-point that cannot be written puts the directory back
+    and refuses the launch (``deferred_checkout_unrecorded``). A ledger that
+    cannot be read refuses the move the same way. A deferral whose copy the
+    hold would call unknown prunes nothing.
     """
     from kew.worktree import quarantine_agent_checkout
 
@@ -271,9 +215,6 @@ def _quarantine_review_dir(
         raise ReviewCheckoutError(CHECKOUT_UNUSABLE, str(exc)) from exc
     if preserved is None or deferrals is None or store is None:
         return
-    # Every known deferral follows the move, even when another one's copy is
-    # unknown: only the prune waits on that, never the record of where a
-    # known deferral's work went.
     protected = _follow_moved_deferrals(store, deferrals.known, review_dir, preserved)
     if deferrals.unknown is None:
         _prune_preserved(review_dir, keep=1, protected=protected)
@@ -281,8 +222,7 @@ def _quarantine_review_dir(
 
 def _refuse_unrecorded_move(review_dir: Path, config: DispatchConfig) -> None:
     """Refuse to move *review_dir* aside when the ledger saying which deferral
-    it holds could not be read (#3186): moved unrecorded, a deferral's work
-    would become an unprotected copy, its evidence naming the fresh clone."""
+    it holds could not be read."""
     if config.publication.publish != "canonical" or not review_dir.exists():
         return
     raise ReviewCheckoutError(
@@ -294,9 +234,7 @@ def _refuse_unrecorded_move(review_dir: Path, config: DispatchConfig) -> None:
 
 
 #: The run states whose work is finished but unpublished, waiting for a person
-#: to publish or discard it from the review checkout it was built in (#3186):
-#: the deferred-publication status, and the categories a held or
-#: owner-reviewed publication records.
+#: to publish or discard it from the review checkout it was built in.
 _DEFERRED_PUBLICATION_STATUSES = frozenset({"awaiting_publication"})
 _DEFERRED_PUBLICATION_CATEGORIES = frozenset(
     {"publication_held", "publication_review_required", "held_publication"}
@@ -338,18 +276,12 @@ def _live_deferrals(store: RunStore | None, pr_number: int) -> _Deferrals | None
     """The deferred publications of *pr_number* whose copy is still on disk.
 
     A deferral protects exactly the one copy its evidence names while its run
-    is in a deferred state and that copy exists — WHATEVER the PR head (#3186):
-    kew's own merge-main step, GitHub's "Update branch", a rebase or a
-    force-push all move the head without publishing the deferred work. Its row
-    never settles, so a discarded deferral is told by its absent copy; at most
-    one copy per deferral is ever kept.
+    is in a deferred state and that copy exists — WHATEVER the PR head.
 
     ``None`` — keep every copy, and re-point nothing — when there is no
     ledger or it cannot be read. A deferred run of the PR whose evidence the
     review stage's hold would read as "preserved checkout unknown" is named in
-    ``unknown``: no copy can be told apart from the one holding its work, so
-    nothing is pruned, but the known deferrals are still returned so their
-    records follow a move.
+    ``unknown``.
     """
     if store is None:
         return None
@@ -402,8 +334,7 @@ def _parsed_evidence(raw: str | None) -> dict[str, object] | None:
 
 
 def _recorded_checkout(evidence: dict[str, object]) -> Path | None:
-    """The absolute checkout *evidence* records, or None (unknown, as the
-    review stage's hold reads a missing or relative one)."""
+    """The absolute checkout *evidence* records, or None."""
     recorded = Path(str(evidence.get("checkout") or ""))
     return recorded if recorded.is_absolute() else None
 
@@ -443,8 +374,8 @@ def _live_deferral(
 
 
 def _copy_is_gone(path: Path) -> bool:
-    """Whether *path* is DEFINITELY not on disk — the review stage's own
-    reading: a path that cannot be checked counts as present."""
+    """Whether *path* is DEFINITELY not on disk: a path that cannot be checked
+    counts as present."""
     try:
         path.stat()
     except (FileNotFoundError, NotADirectoryError):
@@ -512,11 +443,7 @@ def _undo_moved_deferrals(
 
 
 def _preserved_copies(review_dir: Path) -> list[Path]:
-    """The preserved copies of *review_dir*, oldest first.
-
-    The stamp ``quarantine_agent_checkout`` writes sorts by time, and the
-    literal ``.preserved-`` keeps ``pr-1`` from matching ``pr-10``'s copies.
-    """
+    """The preserved copies of *review_dir*, oldest first."""
     parent = review_dir.parent
     if not parent.is_dir():
         return []
@@ -531,7 +458,7 @@ def _prune_preserved(
     review_dir: Path, *, keep: int, protected: AbstractSet[Path] = frozenset()
 ) -> list[Path]:
     """Remove all but the newest *keep* preserved copies, never one in
-    *protected* (a live deferral's, #3186); return the removed."""
+    *protected* (a live deferral's); return the removed."""
     copies = [
         path
         for path in _preserved_copies(review_dir)
@@ -544,11 +471,9 @@ def _prune_preserved(
 
 
 def discard_review_checkout(checkout: ReviewCheckout) -> None:
-    """Remove the tree of a review no agent ever ran in (#2961).
+    """Remove the tree of a review no agent ever ran in.
 
-    A launch refused before start leaves nothing worth debugging — a fresh
-    clone at a known head — so it is not kept for the next launch to move
-    aside. Only a checkout this process still claims is removed.
+    Only a checkout this process still claims is removed.
     """
     if checkout.claim is None:
         return
@@ -562,18 +487,15 @@ def forget_review_checkouts(
     store: RunStore | None,
     merged: bool,
 ) -> list[Path]:
-    """Remove every review checkout of a PR kew saw merged or closed (#2961).
+    """Remove every review checkout of a PR kew saw merged or closed.
 
-    The live checkout and each preserved copy go; nothing will review the PR
-    again. A checkout another reviewer still claims is left whole — logged,
-    and the next sighting tries again. A PR closed WITHOUT merging keeps the
-    copy each deferred publication names (#3186): its unpublished work may
-    still be wanted; a merged PR keeps none, since a person merged it without
-    that work. A ledger that cannot be read keeps everything. Returns what was
-    removed.
+    The live checkout and each preserved copy go. A checkout another reviewer
+    still claims is left whole — logged, and the next sighting tries again. A
+    PR closed WITHOUT merging keeps the copy each deferred publication names;
+    a merged PR keeps none. A ledger that cannot be read keeps everything.
+    Returns what was removed.
     """
     review_dir = review_checkout_path(config, pr_number)
-    # First, before any ledger read: a PR with nothing on disk costs a stat.
     if not review_dir.exists() and not _preserved_copies(review_dir):
         return []
     try:
@@ -637,9 +559,8 @@ def _claim(review_dir: Path) -> IO[str]:
 def _repo_root() -> Path:
     """The repository the review checkout is cloned from.
 
-    This is the operator's own checkout, which is exactly why the clone must
-    exist: it is the thing being protected. Cloning FROM it is safe — an
-    agent-writable source would already mean the boundary was lost.
+    Cloning FROM it is safe — an agent-writable source would already mean the
+    boundary was lost.
     """
     result = run(["git", "rev-parse", "--show-toplevel"], check=False)
     root = result.stdout.strip() if result.returncode == 0 else ""
@@ -663,18 +584,11 @@ def _has_ref(review_dir: Path, ref: str) -> bool:
 
 
 def _fetch_origin_only_branch(review_dir: Path, branch_name: str) -> None:
-    """Materialize a PR branch that exists ONLY on origin (#1655).
-
-    The narrow clone deliberately carries no source branch refs. A PR branch
-    therefore reaches the review clone under no name until this helper fetches
-    it. That is also the ordinary shape of reviewing somebody else's PR. The
-    old checkout failed with "pathspec did not match" before the review
-    launched.
+    """Materialize a PR branch that exists ONLY on origin.
 
     The shared fetch helper authenticates through the operator repository.
     It transfers the branch into the clone's origin tracking ref.
     It creates no local branch in the operator repository.
-    Skip the fetch when either clone ref already exists.
     """
     if _has_ref(review_dir, f"refs/heads/{branch_name}") or _has_ref(
         review_dir, f"refs/remotes/origin/{branch_name}"
@@ -734,10 +648,8 @@ def _repoint(
             CHECKOUT_UNUSABLE,
             f"cannot place {review_dir} on {head_sha[:12]}: {detail}",
         )
-    # The branch is fetched again here, after head_sha was resolved: if the PR
-    # moved in between, the checkout lands on the newer commit and the
-    # fast-forward to head_sha is a no-op. The reviewer must run exactly the
-    # head kew records, so anything else is refused.
+    # The reviewer must run exactly the head kew records, so anything else is
+    # refused.
     actual = run(
         ["git", "-C", str(review_dir), "rev-parse", "HEAD"], check=False
     ).stdout.strip()
@@ -783,11 +695,6 @@ def _materialize(
                 f"review checkout {review_dir} has uncommitted changes — "
                 f"refusing to overwrite it",
             )
-        # A reused checkout needs the fetch as much as a fresh one. As a linked
-        # worktree it shared the operator's object store, so a fetch over there
-        # made new commits visible here for free. A standalone clone has its
-        # own store — which is the entire point — so the head of a PR that has
-        # been pushed since the last round must be fetched explicitly.
         _fetch_head_or_refuse(review_dir, head_sha)
         _repoint(
             review_dir, branch_name=branch_name, head_sha=head_sha, detached=detached
@@ -798,9 +705,7 @@ def _materialize(
 
     review_dir.parent.mkdir(parents=True, exist_ok=True)
     # A CLONE, not `git worktree add`. The agent that runs here must not be able
-    # to reach the operator's `.git` — see the module docstring. This is the
-    # same clone seam sandboxed dispatch and the graph reviewer already use, so
-    # there is one definition of "a checkout an agent may be handed".
+    # to reach the operator's `.git`.
     try:
         clone_local_checkout(_repo_root(), review_dir, head_sha)
         _fetch_head_or_refuse(review_dir, head_sha)
@@ -810,14 +715,13 @@ def _materialize(
         if base_branch:
             fetch_ref(review_dir, base_branch, repo_root=_repo_root())
     except BaseException:
-        # A half-built clone must not be left behind: the next round would take
-        # the reuse path into it and repoint a checkout that was never finished.
+        # A half-built clone must not be left behind.
         shutil.rmtree(review_dir, ignore_errors=True)
         raise
 
 
 def _fetch_head_or_refuse(review_dir: Path, head_sha: str) -> None:
-    """Ensure *head_sha*'s objects are in *review_dir*, or refuse (#1004)."""
+    """Ensure *head_sha*'s objects are in *review_dir*, or refuse."""
     try:
         fetch_missing_head(review_dir, head_sha, repo_root=_repo_root())
     except Exception as exc:
@@ -849,7 +753,7 @@ def materialize_review_checkout(
             means the head moved under us — refused (``head_mismatch``) rather
             than reviewing, and later publishing to, a different commit.
         store: The run ledger the preserved-copy prune reads for deferred
-            publications (#3186). Without one, no copy is pruned.
+            publications. Without one, no copy is pruned.
 
     Returns:
         A :class:`ReviewCheckout`. The caller MUST call ``release()`` on every
@@ -860,8 +764,7 @@ def materialize_review_checkout(
     """
     review_dir = review_checkout_path(config, pr_number)
     # The claim comes first: a second reviewer must refuse (``checkout_busy``)
-    # before anything moves or reads the first reviewer's live tree (review
-    # round 11 of #1440).
+    # before anything moves or reads the first reviewer's live tree.
     claim = _claim(review_dir)
     try:
         _quarantine_review_dir(review_dir, config, pr_number=pr_number, store=store)
@@ -903,9 +806,7 @@ def materialize_review_checkout(
             )
         except BaseIntegrationError as exc:
             # A merge that could not run is a pre-launch refusal, not conflicts
-            # for an agent to resolve (#1455). Carry git's own diagnosis: the
-            # first instance of this cost a CI round-trip because the symptom
-            # named the wrong subsystem entirely.
+            # for an agent to resolve. Carry git's own diagnosis.
             raise ReviewCheckoutError(BASE_INTEGRATION_FAILED, str(exc)) from exc
     except BaseException:
         claim.close()

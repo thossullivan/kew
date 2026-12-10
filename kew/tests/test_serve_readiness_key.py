@@ -1,4 +1,4 @@
-"""A passive read never creates the readiness HMAC key (#2564).
+"""A passive read never creates the readiness HMAC key.
 
 ``kew serve`` opens a WRITABLE store, so choosing "create or read" by store
 mode let ``GET /api/dispatch/resolve`` write the operator's secret to disk the

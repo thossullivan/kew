@@ -1,26 +1,4 @@
-"""Auto-ci-fix recovery pass for the epic driver (F5).
-
-When a tick's merge pass holds a node on ``ci_pending`` because its PR's CI
-went red, this pass decides — per node, at most once per tick — what to do:
-
-* **infra-dead** (zero executed steps across the run: billing failure /
-  runner-offline) → park the node with an infra diagnostic. NOT fixable; no
-  agent run is dispatched (see the 2026-07-20 zero-step billing-red incident).
-* **code-failure** (a step ran and something under our control went red) →
-  dispatch a bounded ci-fix run reusing the existing ``dispatch_ci_fix``
-  machinery, provided the node is within budget.
-* **still pending / unknown** → keep holding, unchanged.
-* **profile refused** (the active ``ci_fix`` prompt profile refused the launch
-  before any runner, #3023) → replace ``ci_pending`` with an operator hold that
-  names the refusal and its remedy, and skip the node until it is released:
-  every later attempt would refuse identically.
-
-The whole pass is gated by the caller on ``[epic] auto_ci_fix`` (default
-False): when the operator has not opted in, this pass never runs and the
-driver's behaviour is exactly as before. Everything the pass touches the
-network for is injected (``classify`` / ``dispatch_fix``) so it is unit-tested
-with zero real ``gh`` calls.
-"""
+"""Auto-ci-fix recovery pass for the epic driver."""
 
 from __future__ import annotations
 
@@ -47,8 +25,7 @@ if TYPE_CHECKING:
     from kew.notifier import Notifier
     from kew.run_store import RunStore
 
-# The stuck reason surfaced for an infra-dead park. Deliberately explicit so an
-# operator reading `kew epic status` sees WHY no fix was attempted.
+# The stuck reason surfaced for an infra-dead park.
 INFRA_DEAD_REASON = "ci-infra-dead (zero executed steps — billing/runner-offline)"
 
 RecoveryDecision = Literal["park", "dispatch", "hold"]
@@ -57,7 +34,7 @@ RecoveryDecision = Literal["park", "dispatch", "hold"]
 # (still pending, or gh couldn't be reached). None keeps the node held.
 ClassifyFn = Callable[["NodeFacts"], CiFailureClass | None]
 # (node_facts) -> True iff a ci-fix run was actually dispatched, or the
-# refusal of the active ci_fix prompt profile that stopped it (#3023).
+# refusal of the active ci_fix prompt profile that stopped it.
 DispatchFixFn = Callable[["NodeFacts"], "bool | PromptRefusal"]
 
 # The hold a refused ci_fix profile earns: an operator hold, never cleared by
@@ -80,7 +57,7 @@ class CiRecoveryOutcome:
     # Node id -> the profile hold a refused ci_fix prompt profile earned.
     profile_held: dict[str, str] = field(default_factory=dict)
     # Node id -> why no fix was dispatched: an operator's merge verify claims
-    # the head the fix would push onto (#3198). Still held meanwhile.
+    # the head the fix would push onto. Still held meanwhile.
     claimed: dict[str, str] = field(default_factory=dict)
 
 
@@ -95,7 +72,7 @@ def _merge_claim_wait(store: RunStore, facts: NodeFacts, now: datetime) -> str |
 
 
 def profile_refusal_hold_reason(refusal: PromptRefusal, item_id: str) -> str:
-    """The operator hold a refused ``ci_fix`` prompt profile earns (#3023)."""
+    """The operator hold a refused ``ci_fix`` prompt profile earns."""
     return admission_refused_hold_reason(
         f"{PROMPT_CONFIGURATION_REFUSAL}: {refusal.reason}", item_id
     )
@@ -116,12 +93,7 @@ def decide_ci_recovery(
     failure_class: CiFailureClass | None, *, budget_ok: bool
 ) -> RecoveryDecision:
     """Pure policy: given a node's CI failure class and whether it is within
-    budget, decide whether to park it, dispatch a fix, or keep holding.
-
-    * ``None`` (not yet classifiable) → ``hold`` — never act on an unknown.
-    * ``infra_dead`` → ``park`` — never fixable, so no agent run.
-    * ``code_failure`` within budget → ``dispatch``; over budget → ``hold``.
-    """
+    budget, decide whether to park it, dispatch a fix, or keep holding."""
     if failure_class is None:
         return "hold"
     if failure_class == "infra_dead":
@@ -132,11 +104,7 @@ def decide_ci_recovery(
 def _budget_refusal(
     store: RunStore, config: DispatchConfig, now: datetime
 ) -> BudgetExceeded | None:
-    """The ci-fix admit gate's refusal of one more fix run, or None.
-
-    The same gate ``dispatch_ci_fix`` admits under, asked before the run's row
-    exists, so a fix the gate would refuse never checks out a worktree.
-    """
+    """The ci-fix admit gate's refusal of one more fix run, or None."""
     from kew.budget import BudgetExceeded, check_pr_subject_budget
 
     try:
@@ -167,23 +135,12 @@ def ci_recovery_pass(
     """Run the auto-ci-fix / infra-park decision over this tick's red-CI nodes.
 
     ``held_ci_ids`` are node ids held on ``ci_pending`` this tick (the node id
-    is the durable item id). Each is classified and acted on at most once —
-    the per-node-per-tick attempt guard is simply that this loop visits each id
-    once. Callers gate the whole pass on ``config.epic.auto_ci_fix``.
+    is the durable item id). Callers gate the whole pass on
+    ``config.epic.auto_ci_fix``.
 
-    A code failure the ci-fix admit gate would refuse is not dispatched this
-    tick, so no worktree is checked out. The node stays on its ``ci_pending``
-    hold unchanged (the closed-PR cleanup and the stall_days path still see
-    it), and the refusal is logged as a warning naming the node.
-
-    A fix the active ``ci_fix`` profile refused (#3023) holds the node under
+    A fix the active ``ci_fix`` profile refused holds the node under
     *epic_ref* with the refusal and its remedy, replacing ``ci_pending``; a node
     on that hold is skipped until an operator releases it.
-
-    A node whose PR head an operator's merge verify claims (#3198) is not
-    classified or fixed this tick: the fix would push onto the head the verify
-    is testing. It stays on ``ci_pending`` and is looked at again once the
-    claim ends; ``claimed`` names it with the wait.
     """
     outcome = CiRecoveryOutcome()
     profile_held = _profile_held_ids(store, epic_ref)
@@ -240,17 +197,14 @@ def _record_dispatch(
         outcome.dispatched.append(nid)
 
 
-# ---------------------------------------------------------------------------
-# Production defaults (real gh). Injected fakes replace these in tests.
-# ---------------------------------------------------------------------------
+# Production defaults (real gh).
 
 
 def _resolve_failed_run_id(repo: str, sha: str) -> str | None:
     """The newest failed Actions run id for commit ``sha``, or None.
 
-    Uses the completed-runs-for-a-head-sha endpoint and picks the first
-    ``conclusion == "failure"`` run. A gh failure returns None (unclassifiable
-    → the pass keeps the node held rather than acting on a guess).
+    A gh failure returns None (unclassifiable → the pass keeps the node held
+    rather than acting on a guess).
     """
     result = subprocess_utils.run(
         [
@@ -298,7 +252,7 @@ def default_dispatch_fix(
     ``dispatch_ci_fix``. Returns True iff a fix run was actually dispatched
     (``dispatch_ci_fix`` exit 0/1; skips and pre-launch refusals return False),
     or the :class:`~kew.prompt_refusals.PromptRefusal` of a refused ``ci_fix``
-    profile (#3023)."""
+    profile."""
 
     def _dispatch(facts: NodeFacts) -> bool | PromptRefusal:
         from kew.ci_fix import attempt_ci_fix

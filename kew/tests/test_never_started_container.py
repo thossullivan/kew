@@ -1,4 +1,4 @@
-"""A container left ``created`` must not block its item's later launches (#2973).
+"""A container left ``created`` must not block its item's later launches.
 
 A sandboxed launch that created ``kew-<item>`` and then failed to start it
 left a never-started container holding the name, so every later create for
@@ -327,7 +327,7 @@ def test_a_create_whose_client_failed_is_not_certified_clean_and_stays_held(
     """The daemon may have made the container, so cleanup is left unconfirmed.
 
     A container under the name that does not carry this run's labels is not
-    provably this create's, so it is read and never removed (#3007).
+    provably this create's, so it is read and never removed.
     """
     daemon.create_response_lost = True
     daemon.unlabelled = True
@@ -353,11 +353,11 @@ def test_a_create_whose_client_failed_is_not_certified_clean_and_stays_held(
 def test_a_create_committed_under_this_runs_labels_is_removed_and_relaunches(
     tmp_path: Path, daemon: FakeDaemon
 ) -> None:
-    """A create the daemon committed while its client exited 1 (#3007).
+    """A create the daemon committed while its client exited 1.
 
     The container under the name carries this ledger's and this run's labels,
     so it is this create's own: its id is persisted, it is removed by that id,
-    and the create runs once more (#3246). Here the daemon loses that answer
+    and the create runs once more. Here the daemon loses that answer
     too, so the second container goes the same way, the run fails as a
     container start, and the item's next launch succeeds.
     """

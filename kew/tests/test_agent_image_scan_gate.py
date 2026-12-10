@@ -1,15 +1,5 @@
 """The agent-image CVE gate, and the invariants that hold for EVERY agent image.
 
-Two gaps the round-1 adversarial review on PR #1790 found (Minor 8):
-
-* ``test_agent_image.py`` reads only ``docker/agent.Dockerfile``. Deleting the
-  base digest from ``docker/agent-opencode.Dockerfile`` failed no test, even
-  though that image is what the ``simple`` routing tier dispatches into.
-* ``scripts/scan-agent-image.sh`` had no test at all. Its refusals — an
-  unpinned scanner, an empty vulnerability database, a scan that read nothing —
-  are the guards that stop the gate passing while proving nothing, and a guard
-  with no test reports coverage that does not exist.
-
 The script tests run it for real against fake ``docker`` and ``trivy`` shims on
 PATH, rather than grepping its source: a static assertion that the string
 ``exit 1`` appears would survive the branch never being reached.
@@ -74,7 +64,7 @@ _CREDENTIAL_NAME_RE = re.compile(
 )
 
 # The pinned scanner, read from the one file the gate, the provisioning recipe
-# and CI all read it from (#2462), so no test here can drift from it.
+# and CI all read it from, so no test here can drift from it.
 _TRIVY_PIN = pin_path()
 _PINNED_TRIVY = pinned_trivy_version()
 
@@ -171,12 +161,7 @@ def _overlay_packages(dockerfile: Path) -> tuple[dict[str, str], set[str]]:
 
 @pytest.mark.parametrize("dockerfile", _AGENT_DOCKERFILES, ids=lambda p: p.name)
 class TestEveryAgentDockerfile:
-    """Invariants for every image kew dispatches an agent into.
-
-    Parameterized over BOTH agent Dockerfiles. The claude-specific shape tests
-    stay in test_agent_image.py; these are the ones whose absence from the
-    opencode image would be a hole, not a difference.
-    """
+    """Invariants for every image kew dispatches an agent into."""
 
     def test_base_image_pinned_by_digest(self, dockerfile: Path) -> None:
         content = _join_continuations(dockerfile.read_text())
@@ -230,9 +215,6 @@ class TestEveryAgentDockerfile:
             )
 
     def test_npm_is_pinned_not_latest(self, dockerfile: Path) -> None:
-        # #1432 round-1 review, Major 5: `npm install -g npm@latest` lets an
-        # unreviewed npm into the containment boundary on any rebuild, with no
-        # repository change to review and no CVE for Trivy to catch.
         content = _join_continuations(dockerfile.read_text())
         globals_installed = re.findall(r"npm\s+install\s+-g\s+(\S+)", content)
         npm_pins = [p for p in globals_installed if p.startswith("npm@")]
@@ -248,14 +230,9 @@ class TestEveryAgentDockerfile:
             )
 
     def test_overlay_is_verified_at_build_time(self, dockerfile: Path) -> None:
-        # The overlay replaces packages inside npm's vendored tree and relies on
-        # the surviving siblings satisfying their ranges. The verifier turns
-        # that reliance into a build failure instead of a broken dispatch.
         # Assert the INVOCATION, not the string: the COPY line above also
         # contains the destination path, so a substring check passes even when
-        # nothing ever runs it. (Mutation R8 survived exactly that test.)
-        # Its failure must reach the build. A semicolon or OR list can swallow
-        # the status even when a later command succeeds.
+        # nothing ever runs it.
         _assert_overlay_verifier_is_enforced(dockerfile)
 
     def test_overlay_packages_have_exact_versions(self, dockerfile: Path) -> None:
@@ -299,15 +276,9 @@ def test_overlay_verifier_followed_by_semicolon_true_is_rejected(
 # The ci.yml steps that run a pull request's code on the self-hosted runner.
 _PR_CODE_STEPS = ("Test (pytest)", "Agent image CVE gate")
 # ci.yml holds no secret at all, so the guard applies a line rule to raw text
-# and decoded strings. Raw text preserves comments and exact allowed lines.
-# Decoded keys and values cover YAML escapes and continued double-quoted
-# scalars. Case-insensitively, a line is refused when it holds the word
-# `secrets` anywhere or uses `github.token`.
-# An index into `github` is also refused. Every expression must name a
-# non-token property after `github`; this rejects `github` and `github.*`.
-# Two lines of today's ci.yml use the word legitimately and are allowed by
-# their exact content: a comment naming "the `secrets` job" and that job's id.
-# Any other spelling is refused.
+# and decoded strings. Decoded keys and values cover YAML escapes and continued
+# double-quoted scalars. Every expression must name a non-token property after
+# `github`; this rejects `github` and `github.*`.
 _SECRETS_WORD = re.compile(r"(?<![a-z])secrets(?![a-z])", re.IGNORECASE)
 _UNSAFE_GITHUB_CONTEXT = (
     r"(?<![a-z0-9_-])github"
@@ -421,8 +392,6 @@ class TestScanScriptIsWiredIn:
         )
 
     def test_ci_job_runs_the_shared_script(self) -> None:
-        # Parity with verify.sh is enforced by test_verify_parity; this pins the
-        # other half — that the CI job exists and calls the script at all.
         content = _CI_WORKFLOW.read_text()
         assert "agent-image-scan:" in content, "ci.yml lost the agent-image-scan job"
         assert "bash scripts/scan-agent-image.sh" in content, (
@@ -434,8 +403,7 @@ class TestScanScriptIsWiredIn:
         self, step_name: str
     ) -> None:
         """Both run a pull request's code on the self-hosted runner, so
-        neither gets a mapped variable a test could read: the Switchyard
-        build that once needed one now builds from public source."""
+        neither gets a mapped variable a test could read."""
         (step,) = _named_ci_steps(_ci_workflow(), step_name)
         _assert_no_environment(step)
 
@@ -578,12 +546,7 @@ _TOOLCHAIN_CALL_RE = re.compile(
 
 
 def _unpinned_toolchain_calls(script: str) -> list[str]:
-    """Every cargo or rustc call that does not name the pinned toolchain.
-
-    Upstream's ``rust-toolchain.toml`` names the ``1.99`` channel, so a plain
-    ``cargo`` inside the checkout asks rustup to sync that channel and fails
-    without the network. ``+1.99.1`` is the toolchain the builder image ships.
-    """
+    """Every cargo or rustc call that does not name the pinned toolchain."""
     calls = [match.groups() for match in _TOOLCHAIN_CALL_RE.finditer(script)]
     assert calls, "no cargo or rustc call found; has the shape changed?"
     return [
@@ -778,7 +741,7 @@ def _run_in_own_session(
 
     ``subprocess.run(..., timeout=...)`` kills only the process it started, so
     a ``docker build`` the scan script runs would outlive a timed-out test and
-    keep compiling. Here the whole process group gets TERM, then KILL.
+    keep compiling.
     """
     process = subprocess.Popen(
         arguments,
@@ -1035,11 +998,8 @@ def test_proxy_image_builds_from_exact_pinned_revision(tmp_path: Path) -> None:
         # On timeout the script's whole group is stopped, docker build too.
         timeout=1800,
         failure="the Switchyard image build failed or timed out",
-        # --build-switchyard-only is a Switchyard-only action, and the script
-        # refuses one unless the run opts in. The test runs only on an opted-in
-        # run, but the conftest autouse fixture keeps the ambient switch out of
-        # every test, so the opt-in is restated here
-        # (tests/test_switchyard_image_skip.py).
+        # The test runs only on an opted-in run, but the conftest autouse fixture keeps
+        # the ambient switch out of every test, so the opt-in is restated here.
         env={**os.environ, "KEW_SWITCHYARD_IMAGE": "1"},
     )
     assert built.returncode == 0, "the Switchyard image build failed"
@@ -1555,18 +1515,7 @@ def _synthetic_scan_script(
 
 
 def _plant_trivy_pin(repo_root: Path) -> Path:
-    """Copy the shipped scanner pin into a synthetic checkout.
-
-    The gate reads its pinned scanner out of the tree it is called from, at the
-    path kew ships that file at (#2462), so a synthetic repository needs a copy
-    of it exactly there. The location is derived from the package's own
-    ``pin_path()`` rather than restated: if the script's path and kew's ever
-    disagree, these tests say so instead of a verification host saying it an
-    hour into a run.
-
-    The inputs-digest module the gate labels its images with is planted beside
-    it, for the same reason (:mod:`support.scan_checkout`).
-    """
+    """Copy the shipped scanner pin into a synthetic checkout."""
     return plant_scan_inputs(repo_root)
 
 
@@ -1578,7 +1527,7 @@ def _run_scan_script(
     pin_stub: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     # The stub trivy stands in for the pinned binary, so the synthetic
-    # checkout's pin names the stub's digest (#3258). A test about that binary
+    # checkout's pin names the stub's digest. A test about that binary
     # check passes ``pin_stub=False`` and keeps the shipped digests.
     if pin_stub and (binroot / "trivy").exists():
         pin_stub_trivy(script.parent.parent, binroot / "trivy")
@@ -1609,13 +1558,7 @@ def _run_gate(
 
 
 class TestAStoppedScanStopsItsBuild:
-    """A signal that stops the gate stops the ``docker build`` it started.
-
-    The Switchyard build compiles upstream source for minutes. A caller that
-    times out or is cancelled signals the script; if ``docker build`` ran as an
-    unowned child it kept building after the caller gave up. The fake docker
-    here blocks in ``build`` and records whether it was terminated.
-    """
+    """A signal that stops the gate stops the ``docker build`` it started."""
 
     @pytest.fixture()
     def binroot(self, tmp_path: Path) -> Path:
@@ -1833,8 +1776,6 @@ class TestScanScriptRefusals:
     """Run the gate for real against fake docker/trivy, one refusal at a time.
 
     Each test breaks exactly ONE precondition and asserts the script refuses.
-    Grepping the source for `exit 1` would pass even if the branch were
-    unreachable, which is the failure mode these guards exist to prevent.
     """
 
     @pytest.fixture()
@@ -1865,14 +1806,7 @@ class TestScanScriptRefusals:
 
     @staticmethod
     def _fresh_stamp() -> str:
-        """A database timestamp that is recent, and in the PAST.
-
-        The first version of these tests used 2099 as the "good" value. That
-        made every one of them assert the very defect they were meant to guard:
-        a future timestamp produced a negative age, which sailed under a
-        `-gt limit` check and was read as freshness (round-2 review, Major 3).
-        A fixture must never be the only thing that makes a guard look correct.
-        """
+        """A database timestamp that is recent, and in the PAST."""
         return (
             datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1920,8 +1854,6 @@ class TestScanScriptRefusals:
         )
 
     def test_a_mismatched_scanner_version_refuses(self, binroot: Path) -> None:
-        # Round-1 review, Major 3: this warned and then reported success, so a
-        # gate run by an unknown scanner claimed to have proven something.
         self._trivy(binroot, version="9.9.9", db_updated=self._fresh_stamp())
         result = _run_gate(binroot)
         assert result.returncode != 0, (
@@ -1950,10 +1882,7 @@ class TestScanScriptRefusals:
         assert "days old" in result.stderr
 
     def test_an_os_only_inventory_refuses(self, binroot: Path) -> None:
-        # The floor used to be a whole-image total, so a run that inventoried
-        # Debian and analysed NO Node packages cleared it — while every fixable
-        # CRITICAL/HIGH this gate exists to catch is an npm finding. One
-        # ecosystem's absence must not hide behind the other's size.
+        # One ecosystem's absence must not hide behind the other's size.
         self._trivy(binroot, version=_PINNED_TRIVY, db_updated=self._fresh_stamp())
         trivy = binroot / "trivy"
         trivy.write_text(
@@ -1967,10 +1896,7 @@ class TestScanScriptRefusals:
         assert "npm packages" in result.stderr
 
     def test_a_pip_only_inventory_refuses(self, binroot: Path) -> None:
-        # `lang-pkgs` is EVERY language ecosystem, not Node. Counting the class
-        # alone meant a scan that inventoried 100 pip packages and zero npm
-        # packages reported "100 Node packages" and cleared the floor — while
-        # every fixable CRITICAL/HIGH in these images is an npm finding.
+        # `lang-pkgs` is EVERY language ecosystem, not Node.
         self._trivy(binroot, version=_PINNED_TRIVY, db_updated=self._fresh_stamp())
         trivy = binroot / "trivy"
         trivy.write_text(trivy.read_text().replace('"Type":"node-pkg"', '"Type":"pip"'))
@@ -1988,7 +1914,7 @@ class TestScanScriptRefusals:
         packages — the last from the `uv` and `uvx` binaries. Counting the bare
         `lang-pkgs` class gave 1217 and called them all Node, so a TOTAL failure
         of the Node analysis would still have cleared a floor of 50 on Rust
-        alone. Every fixable CRITICAL/HIGH in these images is a Node finding.
+        alone.
         """
         self._trivy(binroot, version=_PINNED_TRIVY, db_updated=self._fresh_stamp())
         trivy = binroot / "trivy"
@@ -2017,7 +1943,7 @@ class TestScanScriptRefusals:
 
     def test_a_future_database_timestamp_refuses(self, binroot: Path) -> None:
         # A database dated in the future is a broken clock or a forged stamp,
-        # not freshness. Flooring the age to days let it pass a `-gt` limit.
+        # not freshness.
         self._trivy(binroot, version=_PINNED_TRIVY, db_updated="2099-01-01T00:00:00Z")
         result = _run_gate(binroot)
         assert result.returncode != 0, (
@@ -2050,10 +1976,8 @@ class TestScanScriptRefusals:
         assert "did not report a full image digest" in result.stderr
 
     def test_a_partial_or_crafted_image_id_refuses(self, binroot: Path) -> None:
-        # The first guard matched `sha256:[0-9a-f]*` with shell globbing, which
-        # has no counted repetition — one hex character followed by anything at
-        # all passed, including 'sha256:abc/../../etc'. A prefix is not a digest, and a
-        # check that validates one character is not a check.
+        # A prefix is not a digest, and a check that validates one character is not a
+        # check.
         self._trivy(binroot, version=_PINNED_TRIVY, db_updated=self._fresh_stamp())
         _shim(
             binroot,
@@ -2369,13 +2293,9 @@ def _verifier_env(home: Path) -> dict[str, str]:
     return env
 
 
-#: Preloaded into the verifier's Node process. Node resolves a bare require by
-#: walking every ancestor ``node_modules`` directory, and no flag turns that
-#: off, so a ``balanced-match`` sitting in ``/tmp/node_modules`` on a
-#: persistent runner could satisfy a fixture that deliberately omitted it.
-#: This hook makes any resolution that lands outside the bundle a
-#: ``MODULE_NOT_FOUND``, exactly as if the ancestor copy were absent. The main
-#: script and Node's builtins are exempt; nothing else may load from outside.
+#: Preloaded into the verifier's Node process. This hook makes any resolution that lands
+#: outside the bundle a ``MODULE_NOT_FOUND``. The main script and Node's builtins are
+#: exempt; nothing else may load from outside.
 _CONFINE_JS = """
 "use strict";
 const Module = require("module");
@@ -2405,11 +2325,7 @@ Module._resolveFilename = function (request, parent, ...rest) {
 def _run_verifier(
     bundle: Path, *, node_flags: tuple[str, ...] = ()
 ) -> subprocess.CompletedProcess[str]:
-    """Run the overlay verifier against *bundle* in a host-isolated Node.
-
-    *node_flags* are extra Node options a test wants exercised (for example
-    ``--preserve-symlinks``); the environment never supplies any.
-    """
+    """Run the overlay verifier against *bundle* in a host-isolated Node."""
     home = bundle.parent / "verifier-home"
     home.mkdir(exist_ok=True)
     confine = home / "confine.js"
@@ -2435,15 +2351,7 @@ def _run_verifier(
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 class TestThePinnedToolPreflight:
-    """``--check-tools``: the pinned-tool check, and nothing else (#2462).
-
-    The whole suite used to pass on a verification host and then the run failed
-    at this gate's version check — the last step of ``scripts/verify.sh`` —
-    because the host's trivy was not the pinned one. Twelve minutes burned per
-    attempt. ``kew verify`` now runs this mode on the host first
-    (:data:`kew.merge_verify.PREFLIGHT_COMMAND`), so the same refusal arrives in
-    seconds.
-    """
+    """``--check-tools``: the pinned-tool check, and nothing else."""
 
     def _preflight(
         self,
@@ -2510,12 +2418,10 @@ class TestThePinnedToolPreflight:
     def test_a_trivy_binary_off_the_pinned_digest_is_refused(
         self, tmp_path: Path, binroot: Path
     ) -> None:
-        """#3258 — a scanner answering the pinned version is not thereby it.
+        """A scanner answering the pinned version is not thereby it.
 
-        ``trivy --version`` is self-reported: a Homebrew build, or anything at
-        all, can print the pin and return clean scans forever. The gate holds
-        the installed binary to the SHA-256 ``trivy.pin`` records for the trivy
-        inside the pinned release archive.
+        The gate holds the installed binary to the SHA-256 ``trivy.pin`` records
+        for the trivy inside the pinned release archive.
         """
         result = self._preflight(tmp_path, binroot, trivy=_PINNED_TRIVY, pin_stub=False)
 
@@ -2562,14 +2468,6 @@ class TestThePinnedToolPreflight:
 class TestOverlayVerifier:
     """The overlay check RUNS the replaced packages; it does not model npm.
 
-    It used to walk the dependency graph and compare semver ranges — a proxy
-    for "npm still works" that had to be right about npm's resolver, and four
-    review rounds found it wrong four different ways (caret below 0.1.0,
-    compound ranges, optional peers, ancestor lookup). Requiring and calling
-    the packages is both smaller and stronger: Node does the resolution for
-    real, so a dependency that cannot resolve throws instead of being
-    adjudicated by a rule of ours.
-
     These tests drive the real script against fixture bundles.
     """
 
@@ -2577,14 +2475,7 @@ class TestOverlayVerifier:
     def bundle(self, tmp_path: Path) -> Path:
         """A hermetic bundle implementing the package behavior under test.
 
-        Every package is written here, never copied from the host. The
-        previous fixture copied ``brace-expansion``, ``ip-address`` and ``tar``
-        out of the host npm and rewrote only the version string; on
-        ubuntu-latest (Node 22, whose bundled npm vendors brace-expansion 2.x
-        with a default export only) the "healthy" bundle then failed the
-        verifier's named-export check, so the Release job was red on Linux
-        while the macOS runners (npm 12, brace-expansion 5.x) stayed green.
-        Do not reintroduce host copying.
+        Every package is written here, never copied from the host.
 
         The bundle sits one level down so that ``tmp_path / "node_modules"``
         is a test-controlled *ancestor* of it: the search-path regression
@@ -2727,8 +2618,6 @@ class TestOverlayVerifier:
         assert "does not look like npm's bundled node_modules" in result.stderr
 
     def test_a_missing_transitive_dependency_fails(self, bundle: Path) -> None:
-        # The case the graph walk existed for. Requiring the package finds it
-        # too, because Node performs the resolution rather than modelling it.
         shutil.rmtree(bundle / "brace-expansion" / "node_modules", ignore_errors=True)
         shutil.rmtree(bundle / "balanced-match", ignore_errors=True)
         result = _run_verifier(bundle)
@@ -2738,10 +2627,9 @@ class TestOverlayVerifier:
     def test_a_symlink_spelled_bundle_path_still_verifies(
         self, bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Temp roots are often symlinks (/var -> /private/var on macOS). The
-        # confine hook must compare canonical paths on both sides, so a
-        # healthy bundle reached through a link is not rejected as "outside",
-        # even when the host asks Node to preserve symlink spellings.
+        # The confine hook must compare canonical paths on both sides, so a healthy
+        # bundle reached through a link is not rejected as "outside", even when the host
+        # asks Node to preserve symlink spellings.
         link = tmp_path / "link"
         link.symlink_to(bundle.parent, target_is_directory=True)
         # The env form is dropped by _verifier_env; the flag form is what
@@ -2756,11 +2644,11 @@ class TestOverlayVerifier:
     def test_a_host_package_on_any_search_path_cannot_stand_in(
         self, bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # The fixture must not depend on the host: a balanced-match reachable
-        # only through NODE_PATH, through HOME's global search paths, or
-        # through an ANCESTOR node_modules of the bundle must not satisfy the
-        # missing-dependency case. The ancestor is the one no Node flag can
-        # switch off; the confine preload in _run_verifier is what stops it.
+        # The fixture must not depend on the host: a balanced-match reachable only
+        # through NODE_PATH, through HOME's global search paths, or through an ANCESTOR
+        # node_modules of the bundle must not satisfy the missing-dependency case. The
+        # ancestor is the one no Node flag can switch off; the confine preload in
+        # _run_verifier is what stops it.
         host = tmp_path / "host_modules"
         _write_balanced_match(host)
         poisoned_home = tmp_path / "poisoned_home"
@@ -2800,10 +2688,8 @@ class TestOverlayVerifier:
     ) -> None:
         """Each replaced package is CALLED, not merely required.
 
-        Requiring proves the dependency chain resolves. It does not prove the
-        package does its job — a stub that loads cleanly and returns nonsense
-        passes a require-only check. These stubs load fine and answer wrongly,
-        so they pin the functional assertions rather than the imports.
+        These stubs load fine and answer wrongly, so they pin the functional
+        assertions rather than the imports.
         """
         pkg = bundle / package
         (pkg / "stub.js").write_text(stub)
@@ -2892,14 +2778,10 @@ _SHARED_SCAN_REFS = frozenset(
 def _daemon_docker(binroot: Path) -> None:
     """A fake docker whose images exist only while some reference names them.
 
-    It keeps one file per image reference under ``refs/``, and an image ID is
-    present exactly when at least one reference still holds it: the containerd
-    image store the operator Mac's daemon uses, which keeps no dangling images
-    and deletes an image the moment its last name goes. ``build`` writes the ID
-    the way the shared gate fake does (derived from the tag), so the trivy fake
-    still tells the proxy image from an agent image. With
-    ``FAKE_REBUILD_DURING_BUILD`` set, another run moves the shared tag before
-    ``build`` returns, so the ID it reports is already gone.
+    ``build`` writes the ID the way the shared gate fake does (derived from the
+    tag), so the trivy fake still tells the proxy image from an agent image.
+    With ``FAKE_REBUILD_DURING_BUILD`` set, another run moves the shared tag
+    before ``build`` returns, so the ID it reports is already gone.
     """
     _shim(
         binroot,
@@ -2981,13 +2863,7 @@ def _daemon_docker(binroot: Path) -> None:
 
 
 def _concurrent_rebuild_before_every_read(binroot: Path) -> None:
-    """Put a second gate run on the same daemon in front of every trivy read.
-
-    Before each ``trivy image <id>``, the other run rebuilds every shared
-    ``:ci-scan`` tag, so each moves to an ID this run never built, and the
-    daemon fake drops any image no reference still holds. Then trivy reads
-    the target or fails the way the real one did: "No such image".
-    """
+    """Put a second gate run on the same daemon in front of every trivy read."""
     (binroot / "trivy").rename(binroot / "trivy-inner")
     _shim(
         binroot,
@@ -3070,18 +2946,7 @@ def _os_inventory_result(count: int = 100) -> dict[str, object]:
 
 
 class TestTheGateActuallyGates:
-    """The `--exit-code 3` scan IS the gate. Nothing tested it.
-
-    (It was `--exit-code 1` until #3195: trivy's own fatal errors exit 1 too,
-    so a findings exit of its own is what tells a finding from a scan that
-    could not run.)
-
-    Every other refusal test fails BEFORE the gate command runs, so the suite
-    passed with `--exit-code 1` changed to `--exit-code 0`, with `|| true`
-    appended, and with a `break` after the first image (round-4 review,
-    Minor 4). The guard deciding whether a CVE stops the build was the one
-    guard in this file with no test at all.
-    """
+    """The `--exit-code 3` scan IS the gate."""
 
     @pytest.fixture()
     def binroot(self, tmp_path: Path) -> Path:
@@ -3197,7 +3062,7 @@ class TestTheGateActuallyGates:
     def test_a_finding_in_one_image_does_not_stop_the_scan_of_the_next(
         self, binroot: Path, tmp_path: Path
     ) -> None:
-        """Every image is gated, and the run fails at the end (#3195)."""
+        """Every image is gated, and the run fails at the end."""
         log = tmp_path / "calls.log"
         self._trivy(binroot, gate_exit=1, log=log)
         result = _run_gate(binroot)
@@ -3215,12 +3080,7 @@ class TestTheGateActuallyGates:
     def test_a_failed_build_of_one_image_still_scans_the_rest_and_fails_at_the_end(
         self, binroot: Path, tmp_path: Path
     ) -> None:
-        """One image's broken build is recorded, and every other image is gated.
-
-        A failed ``docker build`` used to end the run under ``set -e``, so the
-        images after it were never scanned. Now it is recorded with the image
-        and why, the scan goes on, and the run fails at the end naming it.
-        """
+        """One image's broken build is recorded, and every other image is gated."""
         log = tmp_path / "calls.log"
         self._trivy(binroot, gate_exit=0, log=log)
         docker = binroot / "docker"
@@ -3287,7 +3147,7 @@ class TestTheGateActuallyGates:
     def test_a_scanner_error_in_the_gate_is_reported_apart_from_a_finding(
         self, binroot: Path, tmp_path: Path
     ) -> None:
-        """trivy's own fatal exit is a scan that could not run (#3195)."""
+        """trivy's own fatal exit is a scan that could not run."""
         log = tmp_path / "calls.log"
         self._trivy(binroot, gate_exit=0, gate_error=1, log=log)
         result = _run_gate(binroot)
@@ -3306,8 +3166,7 @@ class TestTheGateActuallyGates:
         result = _run_gate(binroot)
         assert result.returncode == 0, result.stderr
         calls = log.read_text()
-        # Every image, not just the first: a `break` after one iteration left
-        # the opencode image unscanned and the suite green.
+        # Every image, not just the first.
         expected = len(_AGENT_DOCKERFILES)
         assert calls.count("--ignore-unfixed") == expected, (
             f"the gate scan must run once per agent image, and there are "
@@ -3387,36 +3246,23 @@ class TestTheGateActuallyGates:
     def test_the_success_line_certifies_the_number_actually_gated(
         self, binroot: Path, tmp_path: Path
     ) -> None:
-        """The gate's own certification has to be arithmetic, not a word.
-
-        It read "both agent images" while `IMAGES` held three, so a clean run
-        of the three-image gate signed off on two — an operator reading the
-        certification could not tell the codex lane had been scanned at all
-        (#2317 review). Derived from the Dockerfiles here, so the next agent
-        image fails this instead of quietly widening the gap.
-        """
+        """The gate's own certification has to be arithmetic, not a word."""
         self._trivy(binroot, gate_exit=0, log=tmp_path / "calls.log")
 
         # The default run: every machine that has not opted into the
-        # Switchyard layer takes this branch, and it is the branch whose
-        # certification named a number.
+        # Switchyard layer takes this branch.
         result = _run_gate(binroot, {"KEW_SWITCHYARD_IMAGE": ""})
 
         assert result.returncode == 0, result.stderr
         expected = len(_AGENT_DOCKERFILES)
         assert f"\u2713 all {expected} agent images" in result.stdout, result.stdout
-        # And no counting word can stand in for the number again.
+        # And no counting word can stand in for the number.
         assert "both agent images" not in result.stdout
 
     def test_a_partial_sweep_refuses_to_certify_anything(
         self, binroot: Path, tmp_path: Path
     ) -> None:
-        """The certification counts what the loop gated, not what it declared.
-
-        A `break` after the first image is the exact mutation this class was
-        written for, and a count read off `IMAGES` alone would have printed
-        "all 3 agent images passed" over a run that scanned one.
-        """
+        """The certification counts what the loop gated, not what it declared."""
         self._trivy(binroot, gate_exit=0, log=tmp_path / "calls.log")
         script = _synthetic_scan_script(tmp_path)
         original = script.read_text()
@@ -3770,11 +3616,7 @@ class TestTheGateActuallyGates:
 
         CI and a local merge verify share one Docker daemon on the operator
         Mac, and it uses the containerd image store, which keeps no dangling
-        images. The other run rebuilt the shared tags, this run's image lost
-        its last name and was deleted at once, no prune involved, and trivy
-        failed with "No such image" on an ID it had been handed a second
-        earlier. Mutation caught: dropping the per-run reference taken right
-        after each build.
+        images.
         """
         log = tmp_path / "calls.log"
         _daemon_docker(binroot)
@@ -3814,13 +3656,7 @@ class TestTheGateActuallyGates:
         gate_exit: int,
         proxy_gate_exit: int,
     ) -> None:
-        """The per-run references go on every exit path; the shared tags stay.
-
-        A passing run leaves each `:ci-scan` tag on the image it built, as
-        before: CI and a re-pin read those. A failing run leaves the shared
-        tags of what it built and nothing else. Mutations caught: removing the
-        per-run references only on success, and removing by the shared tag.
-        """
+        """The per-run references go on every exit path; the shared tags stay."""
         log = tmp_path / "calls.log"
         _daemon_docker(binroot)
         self._trivy(
@@ -3841,7 +3677,7 @@ class TestTheGateActuallyGates:
             "remain, each still on its own build"
         )
         # A gate finding stops nothing: every image is built and gated, and
-        # the run fails at the end (#3195).
+        # the run fails at the end.
         assert set(built) == _SHARED_SCAN_REFS
 
     def test_an_image_gone_before_it_is_held_refuses_before_any_scan(
@@ -3851,7 +3687,6 @@ class TestTheGateActuallyGates:
 
         Here the other run moves the shared tag before this run's build has
         returned, so the reported ID has no name left when the script tags it.
-        Mutation caught: ignoring a failed `docker tag` and scanning anyway.
         """
         log = tmp_path / "calls.log"
         _daemon_docker(binroot)
@@ -3875,8 +3710,7 @@ class TestTheGateActuallyGates:
         """A SIGKILLed run never runs its trap; the next run removes what it leaked.
 
         Only a reference of the exact per-run form, in a repository this
-        script builds, whose PID is not running. Mutations caught: removing a
-        live run's hold, removing a tag of any other form, skipping the sweep.
+        script builds, whose PID is not running.
         """
         log = tmp_path / "calls.log"
         _daemon_docker(binroot)
@@ -3912,15 +3746,7 @@ class TestTheGateActuallyGates:
     def test_the_scan_tag_is_overridable_for_a_re_pin(
         self, binroot: Path, tmp_path: Path
     ) -> None:
-        """KEW_SCAN_TAG names the built images directly.
-
-        A re-pin used to build under the shared `:ci-scan` tag and retag it
-        afterwards. A concurrent verify run (kew review runs the repo gate in
-        its own checkout) rebuilt `:ci-scan` from another tree in between, so
-        the retag recorded the wrong images while the scan, bound to the
-        iidfile ID, was fine. Naming the images at build time removes the
-        retag step. Mutation caught: hard-coding the tag.
-        """
+        """KEW_SCAN_TAG names the built images directly."""
         log = tmp_path / "calls.log"
         self._trivy(
             binroot,
@@ -3955,11 +3781,7 @@ class TestTheGateActuallyGates:
     def test_an_unexpected_scan_tag_is_refused_before_any_build(
         self, binroot: Path, tmp_path: Path, bad_tag: str
     ) -> None:
-        """Only ci-scan or docker-<12 hex> may name a scanned image.
-
-        Mutation caught: deleting the validation lets `5000/re-pin` build an
-        image under a registry-shaped name nothing in kew.toml can pin.
-        """
+        """Only ci-scan or docker-<12 hex> may name a scanned image."""
         log = tmp_path / "calls.log"
         self._trivy(binroot, gate_exit=0, log=log)
         result = _run_gate(binroot, {"KEW_SCAN_TAG": bad_tag})
@@ -3971,12 +3793,7 @@ class TestTheGateActuallyGates:
 
 
 class TestInstallerIsPinnedByDigest:
-    """The CI installer step, which parity testing deliberately ignores.
-
-    `INFRA_STEP_NAME_PREFIXES` excludes installers from verify.sh parity — the
-    gate is the scan, not the download. That exclusion also means nothing else
-    checks this step, and it is where the scanner's identity is established.
-    """
+    """The CI installer step, which parity testing deliberately ignores."""
 
     def test_every_platform_archive_has_a_pinned_sha256(self) -> None:
         content = _CI_WORKFLOW.read_text()
@@ -3990,8 +3807,8 @@ class TestInstallerIsPinnedByDigest:
             f"{len(assets)} platform archives but {len(keys)} pinned digests — "
             "every downloaded artifact must be verifiable"
         )
-        # The digests are read from the one pin file, not written out here
-        # (#2462), so the installer and the gate cannot drift. A key that
+        # The digests are read from the one pin file, not written out here,
+        # so the installer and the gate cannot drift. A key that
         # resolves to nothing would install an unverified archive.
         pins = read_pins()
         for key in keys:
@@ -4000,12 +3817,10 @@ class TestInstallerIsPinnedByDigest:
             )
 
     def test_the_installer_reads_the_one_pin_file_and_restates_nothing(self) -> None:
-        """#2462 — a fourth literal is a fourth place for the four to disagree.
+        """A fourth literal is a fourth place for the four to disagree.
 
         The runner's scanner, the gate's pin and the version kew's provisioning
-        recipe installs are one value from one file. A host built off that pin
-        passed its own provisioning and then failed every verification at the
-        final image scan, after the whole suite had already run.
+        recipe installs are one value from one file.
         """
         content = _CI_WORKFLOW.read_text()
         block = content.split("Install Trivy (pinned by digest)", 1)[1].split(
@@ -4053,20 +3868,9 @@ class TestInstallerIsPinnedByDigest:
 class TestTheGateRunsOnTheHostInterpreter:
     """The gate's inline Python runs under the HOST's `python3`, not the repo's.
 
-    `scripts/scan-agent-image.sh` pipes trivy's JSON through a python3 heredoc.
-    That interpreter is whatever the machine provides — on the self-hosted CI
-    runner it is older than the uv-managed 3.13 the test suite uses, and older
-    than the 3.14 on this developer machine.
-
-    `datetime.UTC` (3.11+) therefore passed every local run and every one of
-    five adversarial review rounds, then crashed the job on CI:
-
-        AttributeError: module 'datetime' has no attribute 'UTC'
-
-    Nothing else in this repository executes under the host interpreter, so
-    nothing else would have caught it. This is a static ratchet against the
-    newest-version-only spellings, which is the only check that does not
-    require provisioning an old interpreter to run against.
+    This is a static ratchet against the newest-version-only spellings, which is
+    the only check that does not require provisioning an old interpreter to run
+    against.
     """
 
     # Spellings that exist only in recent Pythons, with the portable form.
@@ -4107,13 +3911,7 @@ class TestTheGateRunsOnTheHostInterpreter:
 
 
 class TestTheCommittedPinsAreNotStale:
-    """`kew.toml` names the images every dispatch launches. Nothing checked it.
-
-    #1432's fix shipped and changed nothing for real runs, because the pins
-    still named an image built before that fix,
-    still carrying the CRITICAL node-tar CVE. CI scans freshly built `:ci-scan`
-    tags that nothing dispatches into, so it could not see the gap, and no test
-    asserted the pins at all: reverting them would have failed nothing.
+    """`kew.toml` names the images every dispatch launches.
 
     This ratchet names the complete docker input digest. It survives squash
     merges and includes uncommitted changes without consulting git history.
@@ -4121,8 +3919,7 @@ class TestTheCommittedPinsAreNotStale:
 
     def _pins(self) -> dict[str, str]:
         # Parse the TOML, do not split on the table name: kew.toml explains
-        # `[sandbox.images]` in a comment ABOVE the real table, and a text split
-        # landed in the comment and read zero pins.
+        # `[sandbox.images]` in a comment ABOVE the real table.
         with (_REPO_ROOT / "kew.toml").open("rb") as fh:
             config = tomllib.load(fh)
         return dict((config.get("sandbox") or {}).get("images") or {})
@@ -4186,11 +3983,8 @@ class TestTheCommittedPinsAreNotStale:
     def test_the_input_list_covers_every_file_the_images_copy(self) -> None:
         """The ratchet is only as complete as the list it walks.
 
-        `_AGENT_IMAGE_BUILD_INPUTS` named the claude Dockerfile and its
-        entrypoint only, so a change to `extract-artifact.sh` — copied into
-        BOTH images — marked neither stale, and nothing in the opencode image
-        counted at all. Derive the expectation from the Dockerfiles rather than
-        restating it, or the list drifts again the moment a COPY is added.
+        Derive the expectation from the Dockerfiles rather than restating it, or
+        the list drifts the moment a COPY is added.
         """
         from kew.sandbox import _AGENT_IMAGE_BUILD_INPUTS
 
@@ -4308,13 +4102,7 @@ class TestTheCommittedPinsAreNotStale:
         assert agent_image_inputs_digest(tmp_path) != first
 
     def test_the_digest_ignores_the_checkout_umask(self, tmp_path: Path) -> None:
-        """Only the executable bit is identity; read/write bits are not.
-
-        Git records nothing but the executable bit, so two checkouts of the
-        same commit differ in the other bits exactly by the operator's umask.
-        Folding those into the digest would make the committed pin correct on
-        CI and wrong on a contributor's machine with identical inputs.
-        """
+        """Only the executable bit is identity; read/write bits are not."""
         from kew.sandbox import agent_image_inputs_digest
 
         docker = tmp_path / "docker"
@@ -4335,9 +4123,7 @@ class TestTheCommittedPinsAreNotStale:
     ) -> None:
         """One git pathname, two filesystem spellings, one pin.
 
-        macOS may return a decomposed (NFD) spelling of a name git stores
-        composed (NFC). The pin must not change with the filesystem that
-        produced the checkout (round-4 review).
+        The pin must not change with the filesystem that produced the checkout.
         """
         import unicodedata
 

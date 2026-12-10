@@ -1,4 +1,4 @@
-"""The E15 post-merge certification-ready gate (P1.3, #1617).
+"""The E15 post-merge certification-ready gate.
 
 P1.2 gave the release an instrument that can run the deterministic pack and,
 separately, record an approved candidate. This is the wiring that makes those
@@ -139,7 +139,7 @@ def test_the_cli_seeds_its_own_git_allowlist_in_a_clean_process(
     invocation -- a fresh process with an empty subprocess allowlist, not the
     seeded one every other test rides on. ``main()`` must preflight the git
     allowlist itself, or the carrier's first git read raises an uncaught
-    "not in allowlist" before any work is done (#1617)."""
+    "not in allowlist" before any work is done."""
     monkeypatch.setattr(subprocess_utils, "TOOL_PATHS", {})
     assert "git" not in subprocess_utils.TOOL_PATHS
 

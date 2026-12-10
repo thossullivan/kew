@@ -1,4 +1,4 @@
-"""``kew sandbox network`` creates the allowlist network the doctor checks (#2501)."""
+"""``kew sandbox network`` creates the allowlist network the doctor checks."""
 
 from __future__ import annotations
 

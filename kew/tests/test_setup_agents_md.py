@@ -1,6 +1,6 @@
 """`kew setup --agents-md` writes a kew block into the target repo's AGENTS.md.
 
-The block is written only on request (#2507, #3577).
+The block is written only on request.
 """
 
 from __future__ import annotations

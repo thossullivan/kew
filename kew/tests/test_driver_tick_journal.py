@@ -271,7 +271,7 @@ def test_audit_corroboration_journal_superset_of_chain(tmp_path, driver_env) -> 
     # `reserve_epic_node_item` stamps `reserved_at` with real wall-clock, but
     # this scripted timeline pins every run row to the frozen `NOW`. Pin the
     # reservation into the same clock domain so the reconciler admits the
-    # terminal `run-1` row and "1" reads DONE (#972 review Finding 1).
+    # terminal `run-1` row and "1" reads DONE.
     _pin_reservation(driver_env.store, "1")
 
     # Tick 2: "1" completes -> DONE, unblocking "2" into dispatch.

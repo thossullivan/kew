@@ -1,28 +1,18 @@
-"""Factory health: "is the factory able to work?", as one read-only reading (#2298).
-
-The page this composes has the grouping of Dagster's Settings tabs — runtimes and
-images, per-lane posture, runners and credentials, trackers, daemons,
-configuration — in kew's own vocabulary. Nothing here is ported: the grouping is
-an idea, and the facts are kew's.
+"""Factory health: "is the factory able to work?", as one read-only reading.
 
 Three rules shape every field below.
 
 **Names, never values.** A credential is ``{name, set}``; an environment
-variable is ``{name, purpose, required_by, set}``. No value of any environment
-variable reaches this payload, which is pinned by a test that exports a sentinel
-secret and greps the whole response.
+variable is ``{name, purpose, required_by, set}``.
 
 **Absence is not failure.** Every reading is one of three states, not two:
 running; not running but required; not enabled. A watcher that is off by design
 is reported as not enabled and never as a fault, and a fact that cannot be
-observed at all is ``None`` — never ``False``, which would read as a proven
-negative.
+observed at all is ``None`` — never ``False``.
 
 **No GitHub call per request.** The tracker reading is the one the serve sweep
-already cached in the ledger (``github_rate_limit``), so this endpoint is free
-and offline-safe. The probes that touch the host — the container runtime, the
-image list — are behind :class:`ProbeCache`, so a page refresh does not re-probe
-and the sweep can warm them instead.
+already cached in the ledger (``github_rate_limit``). The probes that touch the
+host — the container runtime, the image list — are behind :class:`ProbeCache`.
 """
 
 from __future__ import annotations
@@ -72,26 +62,17 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The window the observed-runtime counts are taken over. A week is long enough
-#: to include a project that dispatches a few times a day and short enough that
-#: a posture changed on Monday is visible by Friday.
+#: The window the observed-runtime counts are taken over.
 OBSERVED_WINDOW_DAYS = 7
 
-#: How long a host probe (runtime binary, image presence) is reused. The serve
-#: sweep runs every 60s and warms the same cache, so an open health page costs
-#: nothing; a page opened on a serve with no sweep probes at most once a minute.
+#: How long a host probe (runtime binary, image presence) is reused.
 PROBE_TTL_S = 60.0
 
 #: The dispatch lanes a routing table defines, in the order the page lists them.
 ROUTING_TIERS = ("simple", "medium", "complex")
 
 #: The environment variables the factory reads, with what each is for and who
-#: needs it. NAMES ONLY — this table exists so the page can say "the serve
-#: process cannot see GH_TOKEN" without ever reading one.
-#:
-#: ``required_by`` is prose on purpose: "which runner needs which credential" is
-#: the runners' own declaration (``required_credentials``), reported per runner
-#: in ``runners[]``, and restating it here would be a second table to drift.
+#: needs it.
 ENV_SURFACE: tuple[tuple[str, str, str], ...] = (
     ("GITHUB_TOKEN", "GitHub API and git push", "every repo read and publication"),
     ("GH_TOKEN", "GitHub API (gh CLI's own name)", "the gh CLI"),
@@ -114,12 +95,7 @@ def _iso(value: datetime | None) -> str | None:
 
 
 def _age_s(stamp: str | None, now: datetime) -> float | None:
-    """Seconds since an ISO stamp, or None when there is none to read.
-
-    An unreadable stamp ages to None — "we cannot age this" — never 0, which
-    would read as "written just now". A naive stamp is read as UTC, the only
-    timezone any kew writer stamps in. Tolerated, never repaired.
-    """
+    """Seconds since an ISO stamp, or None when there is none to read."""
     if not stamp:
         return None
     try:
@@ -136,37 +112,14 @@ def _age_s(stamp: str | None, now: datetime) -> float | None:
 
 
 def _probe_runtime(runtime: str) -> bool | None:
-    """Is ``runtime`` usable on this host? None when this build has no backend.
-
-    Both halves go through the runtime seam (#2314) rather than reaching for
-    ``shutil.which`` here: the registry says which runtimes are backed, and the
-    backend says whether this host has one. ``openshell`` appeared in
-    ``runtimes[]`` as a named, unbacked runtime until its backend landed (epic
-    node N8) and became a real probe without this module learning its name.
-
-    The membership test comes FIRST, so "no backend" is a reading rather than a
-    refusal swallowed off ``backend_for``: ``None`` means "no backend here", and
-    the row carries ``backed: false`` as the reason beside it.
-    """
+    """Is ``runtime`` usable on this host? None when this build has no backend."""
     if runtime not in BACKED_RUNTIMES:
         return None
     return backend_for(runtime).probe() is not None
 
 
 def _probe_image(runtime: str, ref: str) -> bool | None:
-    """Is image ``ref`` present locally? None when the question cannot be put.
-
-    The slow probe of the set, which is why it sits behind the cache. A runtime
-    this build cannot drive, or one that is not installed, cannot answer at all —
-    that is unknown, not absent, because reporting "missing" for an image on a
-    host with no docker would paint a red × over a question nobody asked.
-
-    A wedged daemon is the same reading. ``run`` raises
-    :class:`subprocess.TimeoutExpired` when the 15s bound expires, and that is a
-    :class:`subprocess.SubprocessError` rather than an ``OSError`` — so it is
-    caught here with the rest. A docker that never answers must leave this row
-    unknown, not take the whole ``/api/health`` response down with it.
-    """
+    """Is image ``ref`` present locally? None when the question cannot be put."""
     if runtime not in DOCKER_COMPATIBLE_RUNTIMES:
         return None
     from kew.subprocess_utils import run
@@ -180,22 +133,13 @@ def _probe_image(runtime: str, ref: str) -> bool | None:
 
 
 def _probe_env(name: str) -> bool:
-    """Is ``name`` set to something non-empty in THIS process's environment?
-
-    The only thing ever asked of an environment variable here. The answer is a
-    boolean; the value is not read, returned, logged or compared.
-    """
+    """Is ``name`` set to something non-empty in THIS process's environment?"""
     return bool(os.environ.get(name))
 
 
 @dataclass(frozen=True)
 class HealthProbes:
-    """The host questions this reading asks, injected so they can be faked.
-
-    Tests pass fakes for all three (docker, gh, env); production takes the
-    defaults. Each returns a plain value, never a subprocess result, so the
-    assembly below cannot accidentally come to depend on a probe's internals.
-    """
+    """The host questions this reading asks, injected so they can be faked."""
 
     runtime_present: Callable[[str], bool | None] = _probe_runtime
     image_present: Callable[[str, str], bool | None] = _probe_image
@@ -205,11 +149,7 @@ class HealthProbes:
 class ProbeCache:
     """TTL cache in front of the host probes, with one lock per question.
 
-    The health endpoint must not shell out once per request: a tab left open on
-    ``/health`` would run ``docker image inspect`` for every image every few
-    seconds. Entries are refreshed on a miss and by
-    :meth:`warm`, which the serve sweep calls — so on a live serve the page
-    reads a value somebody else paid for.
+    Entries are refreshed on a miss and by :meth:`warm`.
     """
 
     def __init__(self, probes: HealthProbes, *, ttl_s: float = PROBE_TTL_S) -> None:
@@ -239,8 +179,6 @@ class ProbeCache:
         )
 
     def env_set(self, name: str) -> bool:
-        # Not cached: reading one environment variable's presence costs nothing,
-        # and a stale "not set" would outlive the restart that fixed it.
         return self._probes.env_set(name)
 
     def warm(self, config: DispatchConfig) -> None:
@@ -268,13 +206,7 @@ class Lane:
 
 
 def review_lane_runner(config: DispatchConfig) -> str:
-    """The runner the reviewer runs as.
-
-    Mirrors ``kew.graph.driver.review_launcher.review_runner``, which the
-    service layer may not import (``kew.service`` is the far side of the
-    ``kew.graph`` boundary). ``tests/test_service_health.py`` holds the two to
-    each other, so the mirror cannot drift into a second answer.
-    """
+    """The runner the reviewer runs as."""
     return config.review.runner or DEFAULT_IMAGE_RUNNER
 
 
@@ -303,13 +235,7 @@ def _lane_runners(config: DispatchConfig) -> set[str]:
 def _image_entry(
     sandbox: SandboxConfig, runner: str, *, routed: bool
 ) -> dict[str, Any]:
-    """One row of ``images[]``: which image runs this runner, and where from.
-
-    The ref comes from ``resolve_runner_image`` — the same resolution dispatch
-    and the reviewer launcher both use — so the page cannot name an image a
-    launch would not pick. Its refusal is the honest ``unmapped`` reading, which
-    is a real configuration state and not an error to raise at a reader.
-    """
+    """One row of ``images[]``: which image runs this runner, and where from."""
     try:
         ref: str | None = resolve_runner_image(sandbox, runner)
     except SandboxImageUnmapped:
@@ -319,12 +245,7 @@ def _image_entry(
 
 
 def _image_entries(sandbox: SandboxConfig, routed: set[str]) -> list[dict[str, Any]]:
-    """The images worth listing: every routed runner, plus every mapped one.
-
-    A mapped image no lane routes to is listed and marked ``routed: false``,
-    because an operator who mapped it wants to see it — and it is exactly the
-    row the header must NOT count when it is missing.
-    """
+    """The images worth listing: every routed runner, plus every mapped one."""
     runners = set(routed) | set(sandbox.images)
     if sandbox.image:
         runners.add(DEFAULT_IMAGE_RUNNER)
@@ -335,12 +256,7 @@ def _image_entries(sandbox: SandboxConfig, routed: set[str]) -> list[dict[str, A
 
 
 def _credential_mode(runner: str, cache: ProbeCache) -> str:
-    """``real`` when the runner has an in-container credential it can use here.
-
-    ``placeholder`` is the other reading: the runner declares credential names
-    and this process has none of them set, so a contained launch would
-    authenticate as nothing. Truthiness is all that is read — never the value.
-    """
+    """``real`` when the runner has an in-container credential it can use here."""
     names = runner_required_credentials(runner)
     if any(cache.env_set(name) for name in names):
         return "real"
@@ -350,14 +266,7 @@ def _credential_mode(runner: str, cache: ProbeCache) -> str:
 def _lane_posture(
     lane: Lane, config: DispatchConfig, cache: ProbeCache
 ) -> dict[str, Any]:
-    """This lane's containment posture, resolved by the dispatch code itself.
-
-    ``resolve_effective_sandbox`` is the one site that decides containment, and
-    it is asked here rather than re-derived: a health page that computed its own
-    answer could call a lane contained that dispatch would refuse. Its refusals
-    are readings too — a refusal means this lane cannot run at all — so each is
-    reported with the reason it carried, and nothing is raised at a reader.
-    """
+    """This lane's containment posture, resolved by the dispatch code itself."""
     sandbox = config.sandbox
     entry: dict[str, Any] = {
         "lane": lane.name,
@@ -378,11 +287,6 @@ def _lane_posture(
     except SandboxRuntimeUnavailable as exc:
         reason = getattr(exc, "reason", None) or "unavailable"
         if reason == REFUSAL_CREDENTIAL_MISSING:
-            # The resolve read THIS process's environment, and the console is
-            # not what dispatches: the loops and the daemon run from the
-            # operator's shell, which holds the credential (#2534). So the
-            # lane's posture is unknown from here, and the console's own
-            # inability to launch is reported beside it, not as a refusal.
             entry["posture"] = "unknown"
             entry["console_refusal"] = reason
             return entry
@@ -401,14 +305,7 @@ def _lane_posture(
 
 
 def _runtimes(config: DispatchConfig, cache: ProbeCache) -> list[dict[str, Any]]:
-    """Every runtime kew has a NAME for — a list, so a new one simply appears.
-
-    A name in ``SUPPORTED_RUNTIMES`` with no backend in this build is listed
-    with ``backed: false`` and ``present: null``: named, honestly unusable, and
-    never a red × for being unfinished. Every supported name is backed today,
-    so the honest-unknown row is the shape the list keeps rather than one it
-    currently shows.
-    """
+    """Every runtime kew has a NAME for — a list, so a new one simply appears."""
     return [
         {
             "name": runtime,
@@ -430,19 +327,12 @@ def _images(config: DispatchConfig, cache: ProbeCache) -> list[dict[str, Any]]:
 
 
 #: What the runner row says when its credential is missing from THIS process
-#: only (#2566): the loops dispatch from the operator's shell, which holds it.
+#: only.
 SERVE_ONLY_CREDENTIAL_NOTE = "not visible to kew serve; the loops hold their own"
 
 
 def _credential_note(credentials: list[dict[str, Any]], succeeded: int) -> str | None:
-    """The quiet note for a credential only ``kew serve`` lacks, or None.
-
-    ``kew serve`` reads its OWN environment, and it is not what dispatches. A
-    runner that declares credentials, has none of them set here, and still
-    finished a run successfully inside the observed window is proof that the
-    processes which DO dispatch hold one — so the gap is a note, not an outage.
-    With no such run there is no proof, and the runner stays down.
-    """
+    """The quiet note for a credential only ``kew serve`` lacks, or None."""
     if not credentials or any(cred["set"] for cred in credentials):
         return None
     return SERVE_ONLY_CREDENTIAL_NOTE if succeeded > 0 else None
@@ -486,16 +376,7 @@ def _runners(
     cache: ProbeCache,
     succeeded: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Per-runner reachability, one row per runner any lane resolves to.
-
-    The credential check is each runner's OWN ``required_credentials`` (#1146),
-    not ``CLAUDE_AUTH_ENVS``: that tuple is claude-only and does not contain
-    ``CLAUDE_CODE_OAUTH_TOKEN``, so an operator authenticated by the
-    subscription path — the common one — was reported as having no credential.
-    The ``[review]`` lane is included for the same reason: it has its own runner
-    pin, and a reachability reading that skipped it said nothing about the stage
-    that holds every PR.
-    """
+    """Per-runner reachability, one row per runner any lane resolves to."""
     lanes_by_runner: dict[str, list[str]] = {}
     for lane in _lanes(config):
         lanes_by_runner.setdefault(lane.runner, []).append(lane.name)
@@ -509,38 +390,23 @@ def _runners(
 
 
 #: ``read_rate_limit`` reasons that mean "no answer came back at all" — gh could
-#: not be run, or it ran and returned nothing. For a project whose work lives on
-#: GitHub that is a real outage, not an unknown, so it reads as unreachable.
+#: not be run, or it ran and returned nothing.
 _GH_NO_ANSWER = frozenset({"unavailable"})
 
 
 def _github_verdict(ok: bool, reason: str) -> tuple[bool | None, bool | None]:
-    """``(reachable, auth_ok)`` from the cached reading's own two fields.
-
-    Deliberately separate, because they are different repairs: a 401 is a
-    credential to fix and an unreachable API is a network or a missing ``gh``.
-    ``None`` is the third answer in both columns — a reading that answered with
-    something kew cannot parse says nothing about the credential, and a reading
-    nobody has taken says nothing about either.
-    """
+    """``(reachable, auth_ok)`` from the cached reading's own two fields."""
     if ok:
         return True, True
     if reason in _GH_NO_ANSWER:
         return False, None
     if reason == "unauthorized":
         return True, False
-    # An http_4xx/5xx or an unparseable body: something answered, so the API is
-    # reachable; whether the credential is good is not what it told us.
     return True, None
 
 
 def _github_tracker(cached: str | None, now: datetime) -> dict[str, Any]:
-    """The GitHub reading the sweep cached — no call of this endpoint's own.
-
-    Both columns are ``None`` when no sweep has taken a reading here, because
-    never having looked is not a failure. A reading that cannot be parsed is
-    tolerated and reported as unparseable; it is never rewritten.
-    """
+    """The GitHub reading the sweep cached — no call of this endpoint's own."""
     import json
 
     entry: dict[str, Any] = {
@@ -580,13 +446,7 @@ def _github_tracker(cached: str | None, now: datetime) -> dict[str, Any]:
 
 
 def _linear_tracker(config: DispatchConfig, cache: ProbeCache) -> dict[str, Any]:
-    """Whether Linear is this project's tracker and whether its key is present.
-
-    ``reachable`` is ``None``, always: nothing caches a Linear probe yet, and
-    this endpoint makes no call. An unknown reading says so rather than
-    guessing — and a project on GitHub is ``configured: false``, which the page
-    draws grey, never red.
-    """
+    """Whether Linear is this project's tracker and whether its key is present."""
     configured = config.tracker.type == "linear"
     return {
         "configured": configured,
@@ -614,15 +474,7 @@ def _retired_epic_refs(store: Any, refs: list[str]) -> set[str]:
 def _fresh_waiting(
     store: Any, ref: str, reading: Any, now: datetime
 ) -> DriverWaiting | None:
-    """The waiting heartbeat that turns a silent driver into ``waiting`` (#2566).
-
-    Only a driver that is NOT already ticking is re-read: ``live`` and ``busy``
-    are stronger evidence than a loop's own word. And only inside twice the
-    cadence, so a loop that said "waiting" and then died reads ``gone`` again
-    one missed cadence later. A dead lock pid does not veto it: the lock's
-    holder is the last tick's process, and a loop parked in a slot gate holds
-    no lock — its fresh heartbeat is the only live evidence there is.
-    """
+    """The waiting heartbeat that turns a silent driver into ``waiting``."""
     if reading.status in (DRIVER_LIVE, DRIVER_BUSY):
         return None
     waiting = read_driver_waiting(store, ref)
@@ -634,20 +486,7 @@ def _driver_rows(
 ) -> list[dict[str, Any]]:
     """Per-epic driver liveness, thresholded by the service's own reading.
 
-    ``liveness`` is ``live``/``busy``/``gone``/``unknown`` from
-    ``kew.service.epics.liveness_from_state`` — the same function the Epics list
-    and an epic page read — so this page cannot paint a driver green that the
-    rest of the console calls gone. A silent driver whose loop has said it is
-    waiting on purpose reads ``waiting`` instead (:func:`_fresh_waiting`).
-
-    ``active`` is false for an archived or complete epic (#2534): it has no
-    driver left to lose, so its silence is history, not an outage, and the
-    header must not count it. The predicate is ``epic_is_retired`` over the
-    reconciled snapshot — the same one the needs-you set retires epics by.
-
-    ``drive`` is the project drive's heartbeat: an epic in its rotation reads
-    ``busy`` while it waits its turn or its detached review runs, and ``gone``
-    only once the drive's own heartbeat stalls (#2617).
+    ``active`` is false for an archived or complete epic.
     """
     states = {ref: store.get_epic_driver_state(ref) for ref in store.list_epic_refs()}
     driven = sorted(ref for ref, state in states.items() if state is not None)
@@ -694,9 +533,7 @@ def _driver_row(
 def _drive_reading(
     drive: DriveHeartbeat | None, now: datetime
 ) -> dict[str, Any] | None:
-    """The project drive's own heartbeat (#2617), or None when no drive holds
-    the lock. ``status`` is ``gone`` once the heartbeat is older than its stall
-    line (three of its write intervals), else ``live``."""
+    """The project drive's own heartbeat, or None when no drive holds the lock."""
     if drive is None:
         return None
     return {
@@ -716,14 +553,7 @@ def _drive_reading(
 def _watcher_rows(
     config: DispatchConfig, store: Any, now: datetime, epic_pollers: int | None
 ) -> list[dict[str, Any]]:
-    """The watchers, each with whether it is ENABLED before whether it is running.
-
-    Two states would be a lie here. ``kew delegate watch`` is off by design on a
-    GitHub project and on a Linear project with no assignee configured, and a
-    surface that only knows running/not-running paints that a failure. It also
-    writes no heartbeat — only a cursor — so even when enabled its liveness is
-    honestly ``None`` rather than a guess in either direction.
-    """
+    """The watchers, each with whether it is ENABLED before whether it is running."""
     delegation_enabled = config.tracker.type == "linear" and bool(
         config.delegation.assignee
     )
@@ -740,8 +570,6 @@ def _watcher_rows(
         {
             "name": "epic_stream",
             "enabled": True,
-            # Zero live pollers is the normal state with no browser attached, so
-            # this is not a fault either — the page says "no subscriber".
             "running": None if epic_pollers is None else epic_pollers > 0,
             "detail": "serve SSE fan-out, one poller per watched epic",
             "pollers": epic_pollers,
@@ -775,12 +603,7 @@ class HealthReader:
             self.cache = ProbeCache(self.probes)
 
     def warm(self, config: DispatchConfig) -> None:
-        """Re-probe the host facts, so an open page reads a warm value.
-
-        Called by the serve sweep. Fail-soft at the caller: a probe that cannot
-        answer leaves the previous reading, and nothing here may break a cycle
-        that also syncs outcomes.
-        """
+        """Re-probe the host facts, so an open page reads a warm value."""
         assert self.cache is not None  # nosec B101 — set in __post_init__
         self.cache.warm(config)
 
@@ -814,10 +637,8 @@ def assemble_health(
 ) -> dict[str, Any]:
     """One health reading. Bounded, cached, and free of any GitHub call.
 
-    ``checked_at`` is when THIS reading was assembled, which is what the
-    refresh control's "data is at most N s old" is measured from. The host
-    probes behind it may be up to :data:`PROBE_TTL_S` older, and say so in their
-    own fields rather than pretending to the freshness of the envelope.
+    ``checked_at`` is when THIS reading was assembled. The host probes behind it
+    may be up to :data:`PROBE_TTL_S` older.
     """
     moment = now or datetime.now(UTC)
     probe_cache = cache if cache is not None else ProbeCache(HealthProbes())
@@ -865,7 +686,7 @@ def _observed_runtimes(store: Any, since: datetime) -> dict[str, int]:
 
 
 def _succeeded_runners(store: Any, since: datetime) -> dict[str, int]:
-    """Successful runs per runner over the window, counted SQL-side (#2566)."""
+    """Successful runs per runner over the window, counted SQL-side."""
     try:
         return dict(store.count_successful_runs_by_runner(since))
     except (AttributeError, OSError, ValueError) as exc:
@@ -876,13 +697,7 @@ def _succeeded_runners(store: Any, since: datetime) -> dict[str, int]:
 def _sweep_reading(
     sweep: dict[str, Any] | None, heartbeat: str | None, now: datetime
 ) -> dict[str, Any]:
-    """The serve sweep's own liveness, plus the heartbeat it writes.
-
-    ``present: false`` is a real reading — a ``kew serve`` started without the
-    sweep (which every test does) is not a broken one — and the stored heartbeat
-    is reported either way, because it is the only evidence a sweep ran here at
-    all before this process started.
-    """
+    """The serve sweep's own liveness, plus the heartbeat it writes."""
     reading: dict[str, Any] = {
         "present": sweep is not None,
         "heartbeat_at": heartbeat,
@@ -916,9 +731,7 @@ def _fleet(store: Any) -> dict[str, Any]:
 def env_report(cache: ProbeCache | None = None) -> list[dict[str, Any]]:
     """``[{name, purpose, required_by, set}]`` — as seen by the serve process.
 
-    Names only. ``set`` is the single bit read from each variable, and no code
-    path here can return a value: the whole point of the endpoint is to let an
-    operator answer "does the server see my token?" without printing it.
+    Names only.
     """
     probe = cache if cache is not None else ProbeCache(HealthProbes())
     return [

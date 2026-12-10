@@ -43,9 +43,7 @@ class CheckoutGenerationRefusal(CheckoutAdmissionRefusal):
     """Abandonment cannot bind a valid checkout generation.
 
     ``cause`` names what the evidence failed at, without the recovery verbs
-    the full message carries: a caller whose own recovery verb differs (a
-    loop cannot be abandoned as an epic node) reports the cause and names its
-    own verb (governed review round 2, 2026-09-21).
+    the full message carries.
     """
 
     cause = "checkout generation is unusable"
@@ -67,15 +65,7 @@ class RetainedReplacementRefusal(CheckoutAdmissionRefusal):
 
 
 def checkout_refusal_categories() -> frozenset[str]:
-    """Every category a checkout refusal reports, read from the hierarchy.
-
-    A caller that enumerates these strings by hand drifts: the checkout
-    identity refusal carries its own category and was missing from the CLI
-    guard, so a refused dispatch exited 0 and read as an empty queue
-    (governed review round 4, 2026-09-21). Subclasses defined in modules the
-    caller has not imported cannot refuse its dispatch either, so walking the
-    loaded hierarchy names exactly the reachable set.
-    """
+    """Every category a checkout refusal reports, read from the hierarchy."""
     seen: set[type[CheckoutAdmissionRefusal]] = {CheckoutAdmissionRefusal}
     frontier = [CheckoutAdmissionRefusal]
     while frontier:
@@ -126,10 +116,7 @@ def recorded_run_checkout_generation(
 
 
 #: The two events a dispatch binds a checkout with — one per publication
-#: mode, written by the same ``_bind_publication_base`` call — so a LAUNCH
-#: records at most one of them whichever mode it ran under. A recovery that
-#: binds a second checkout to the same run afterwards is the one exception
-#: (see :func:`recorded_run_checkouts`).
+#: mode.
 _RUN_CHECKOUT_BINDING_EVENTS = ("dispatch_checkout_bound", "publication_base")
 
 
@@ -137,15 +124,6 @@ def recorded_run_checkout(
     store: RunStore, *, run_id: str, item_id: str, branch: str
 ) -> tuple[Path, str] | None:
     """The checkout a run bound at launch, and the generation it bound it at.
-
-    The inverse of :func:`recorded_run_checkout_generation`, which can only
-    confirm the identity of a path its caller already holds. A recovery that
-    has to WRITE into a dead run's checkout cannot derive that path: a
-    CONTAINED dispatch's checkout is the standalone clone
-    ``dispatch_core._materialize_checkout`` makes under the system temp
-    directory, not the deterministic ``<worktree_base>/agent/issue-<slug>``
-    the host path uses. So the path is read back off the run's own durable
-    launch evidence instead of recomputed from the item id.
 
     ``None`` when the run bound no checkout and when the evidence disagrees
     with itself — both mean "this run has no checkout a writer may touch" —
@@ -170,14 +148,6 @@ def recorded_run_checkouts(
 ) -> frozenset[str]:
     """Every checkout path a run's launch evidence names, as recorded.
 
-    :func:`recorded_run_checkout` answers "which single checkout may a writer
-    touch" and deliberately answers nothing once the evidence names more than
-    one. A reader that only has to know WHETHER a given path is among them
-    asks this instead, and a gateway-restart recovery is why: it merges a
-    restarted sandbox into the host dispatch checkout and binds the run there
-    as well as at the clone it launched from, so from then on the run names
-    two — and the orphan path still has to recognize the host one as its own.
-
     Unvalidated, like the bindings it reads: a caller deciding "is this path
     one of mine" is not harmed by a second path it does not recognize, and
     the writer-facing accessor above is the one that must refuse ambiguity.
@@ -197,9 +167,7 @@ def _run_checkout_bindings(
 ) -> set[tuple[Any, Any]]:
     """Every (checkout, generation) pair one event binds to this run's branch.
 
-    Unvalidated on purpose: the caller decides what a disagreement means, and
-    it cannot tell one apart from a single binding unless every recorded pair
-    reaches it.
+    Unvalidated on purpose: the caller decides what a disagreement means.
     """
     found: set[tuple[Any, Any]] = set()
     for recorded in store.list_audit_events(limit=None, event=event, item_id=item_id):
@@ -528,9 +496,7 @@ def selectable_continuation(
     """The one continuation ``kew epic continue`` would claim from *records*.
 
     *records* are one item's unabandoned rows. None while one is owned, or
-    unless exactly one is recoverable and exactly one is incomplete: anything
-    else is an ambiguous history the selector refuses, so no surface may offer
-    a command that resolves it (#2960).
+    unless exactly one is recoverable and exactly one is incomplete.
     """
     if any(record.state == "continuing" for record in records):
         return None
@@ -548,9 +514,7 @@ class ContinuationHistory:
     ``selected`` is the row ``kew epic continue`` claims
     (:func:`selectable_continuation`), or None. ``preserved`` are the rows a
     retry would dispatch past: recoverable ones that still hold the node's
-    work. A history with preserved rows and nothing selected, while nobody
-    owns a continuation, is ambiguous: continue and abandon both refuse it,
-    so no surface may offer either (#2960).
+    work.
     """
 
     rows: tuple[ContinuationRecord, ...]
@@ -574,11 +538,7 @@ class ContinuationHistory:
 def continuation_histories(
     store: RunStore, epic_ref: str
 ) -> dict[str, ContinuationHistory]:
-    """Per item of *epic_ref* with an unabandoned continuation row, its history.
-
-    Selection uses the same rule as the continue verb
-    (:func:`selectable_continuation`), over the same unabandoned rows.
-    """
+    """Per item of *epic_ref* with an unabandoned continuation row, its history."""
     by_item: dict[str, list[ContinuationRecord]] = {}
     for record in store.list_continuations(epic_ref):
         if not store.continuation_was_abandoned(
@@ -595,20 +555,13 @@ def continuation_histories(
     }
 
 
-#: The actor id of the driver's own continuation closes: the one that closes a
-#: continuation the host died under twice over a clean checkout (#2964) is
-#: the evidence :func:`_closed_by_clean_host_death` reads.
+#: The actor id of the driver's own continuation closes.
 CLEAN_HOST_DEATH_CLOSE_ACTOR = "driver_reconcile"
 
 
 def _closed_by_clean_host_death(store: RunStore, record: ContinuationRecord) -> bool:
     """Did the driver close *record* because the host died twice under its
-    continuation over a clean checkout (#2964)?
-
-    Such a row holds no bytes and its node is retried, so it is read like an
-    abandoned row and preserves nothing (#2960). The proof is the close the
-    driver itself records, not the run's category, which the tick's own
-    terminal attestation repeats for every terminal row.
+    continuation over a clean checkout?
     """
     if record.state != "terminal" or record.continuation_run_id is None:
         return False
@@ -628,27 +581,7 @@ def _closed_by_clean_host_death(store: RunStore, record: ContinuationRecord) -> 
 def preserved_host_death_reason(
     reason: str, history: ContinuationHistory | None
 ) -> str:
-    """*reason*, read against the item's CURRENT continuation history (#2960).
-
-    A node the host died under twice reads :data:`HOST_RESTART_REPEATED_REASON`,
-    whose command is retry. While the node still keeps a recoverable preserved
-    continuation, retry would dispatch past those bytes, so the reason becomes
-    the preserved one (command: continue) whenever the continue selector picks
-    a row — terminal, or awaiting again after a continue whose dispatch exited
-    nonzero or raised — or, when the selector would refuse the history, the
-    ambiguous one (no command).
-
-    Every variant is read again, not only the plain one, because the history
-    moves without a tick: a continuation that owns the work, or preserved work
-    abandon re-admitted or a continuation completed, reads
-    :data:`HOST_RESTART_REPEATED_TAKEN_UP_REASON` — nobody's move, no command.
-    A plain reason with no preserved work in its history stays retry. Every
-    other reason is returned as is.
-
-    The driver applies it when it writes the reason; a journal written before
-    the history changed is read through it again, because a stalled epic may
-    never write another tick.
-    """
+    """*reason*, read against the item's CURRENT continuation history."""
     if reason not in HOST_RESTART_REPEATED_REASONS:
         return reason
     if history is not None and history.owned:

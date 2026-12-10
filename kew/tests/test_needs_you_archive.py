@@ -1,4 +1,4 @@
-"""An archived epic leaves the needs-you set — live holds included (#2243).
+"""An archived epic leaves the needs-you set — live holds included.
 
 `kew epic archive` promises that a retired epic "is excluded from the console's
 needs-you count". Only the JOURNALED waits honoured it: ``_live_epic_refs``
@@ -117,7 +117,7 @@ def test_a_live_epic_s_hold_is_the_baseline_entry() -> None:
 
 
 def test_an_archived_epic_s_open_hold_reaches_no_row() -> None:
-    """The header counted it; the legend never did. Now neither does (#2243)."""
+    """The header counted it; the legend never did. Now neither does."""
     store = _store(archive=[_archive_event(EPIC_ARCHIVED_EVENT, 1)])
 
     composed = needs_you.needs_you_set(store, _config(), now=NOW)
@@ -202,7 +202,7 @@ def test_the_archive_is_read_once_per_set() -> None:
     composed = needs_you.needs_you_set(store, _config(), now=NOW)
 
     assert composed.unavailable == []
-    # Two event-scoped queries make ONE archive decision (#2206); the approval
+    # Two event-scoped queries make ONE archive decision; the approval
     # read asks by prefix, so it is not one of these.
     assert reads.count(EPIC_ARCHIVED_EVENT) == 1
     assert reads.count(EPIC_UNARCHIVED_EVENT) == 1

@@ -1,4 +1,4 @@
-"""Extract-only acceptance-criteria reading (#2290).
+"""Extract-only acceptance-criteria reading.
 
 The extractor is pure: a body in, criteria out, no model and no network. These
 tests pin the real issue-body shapes kew's own tracker produces.

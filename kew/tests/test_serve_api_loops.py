@@ -139,7 +139,7 @@ def test_get_loop_unknown_404(client: TestClient):
 
 
 def test_loop_iterations_is_its_own_bounded_read(client: TestClient):
-    """#2304 — the iteration strip reads a bounded page, not the whole loop.
+    """The iteration strip reads a bounded page, not the whole loop.
 
     `/loops/{id}` returns every iteration a loop ever ran, so the roster's
     strip could not read it per row. This route is tail-bounded in SQL.

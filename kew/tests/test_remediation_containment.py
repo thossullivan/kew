@@ -26,7 +26,7 @@ CLAUDE_IMAGE = SandboxConfig().image
 # These cases are all `runtime = "docker"`, which has no certification contract
 # (:func:`kew.sandbox.require_certified_boundary`), so there is no ledger for
 # the decision to read. `store` is still passed explicitly: it is keyword-only
-# and has no default, so a new caller cannot omit it by accident (#2389 review).
+# and has no default, so a new caller cannot omit it by accident.
 
 
 def _config(**sandbox: object) -> DispatchConfig:
@@ -272,7 +272,7 @@ def test_shared_posture_writer_does_not_consult_remediation_policy(posture, flow
 
 
 def _egress_gate_open(module: str):
-    """Pass the OpenShell egress-certification gate (#2319) where ``module`` reads it.
+    """Pass the OpenShell egress-certification gate where ``module`` reads it.
 
     It runs in front of the launch-path gate these tests assert, and has its
     own refusal tests in ``tests/test_openshell_certification.py``.
@@ -392,7 +392,7 @@ class TestOpenShellHasNoRemediationLaunchPath:
         question with the configured runtime here therefore refused every Codex
         `kew review` / `kew resolve` / `kew ci-fix` / plan run outright under
         `[sandbox] enabled = true`, where the same config on `docker` contains
-        it natively (PR #2461 review round 2).
+        it natively.
 
         All three `enabled` values, because they reach the answer by different
         routes — `true` through `resolve_effective_sandbox`, the other two

@@ -1,4 +1,4 @@
-"""An excluded epic's base conflict is held inside its tick (#2869).
+"""An excluded epic's base conflict is held inside its tick.
 
 End to end through one ``kew drive`` round in production order: the epic's own
 tick (the real ``advance``), then the standing merge rule's pass. Only the

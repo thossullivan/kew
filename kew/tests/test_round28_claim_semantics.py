@@ -325,7 +325,7 @@ def test_round28_sidecar_creation_unwind(monkeypatch, kind):
     monkeypatch.setattr(sandbox, "_run", runtime)
     with pytest.raises(kind) as caught:
         sandbox._create_registered_sidecar(None, None, supervisor, ["docker", "create"])
-    # No id was reported, and the worker's name may be another run's (#1963).
+    # No id was reported, and the worker's name may be another run's.
     assert runtime.calls == [], "An unidentified sidecar is never stopped by name"
     assert caught.value is failure
 

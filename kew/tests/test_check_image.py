@@ -1,4 +1,4 @@
-"""``[sandbox] check_image``: the image kew's own checks run in (#3281).
+"""``[sandbox] check_image``: the image kew's own checks run in.
 
 The pre-review gate's static and ui-check halves and the resolver's checks run
 in the check image when one is set, and in the runner image when not. The
@@ -36,7 +36,7 @@ from kew.loops.verification import (
 from kew.resolve_checks import ResolutionChecksFailed, run_resolution_checks
 from kew.subprocess_utils import TOOL_PATHS
 
-RUNNER_IMAGE = "kew-agent:docker-236e8d2ed49d"
+RUNNER_IMAGE = "kew-agent:docker-23cc27b2277e"
 CHECK_IMAGE = "kew-check:0123456789ab"
 RUNNER_ID = "sha256:" + "a" * 64
 CHECK_ID = "sha256:" + "c" * 64
@@ -271,7 +271,7 @@ def test_resolution_checks_run_in_the_check_image_when_one_is_set(
 def test_a_check_image_run_gives_vite_a_writable_temp_on_a_read_only_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tools: None
 ) -> None:
-    """The exact argv of a resolution check in the check image (#3495).
+    """The exact argv of a resolution check in the check image.
 
     ``kew-check-frontend`` links the tree's ``node_modules`` to the image's,
     where Vite bundles ``vite.config.ts`` into ``node_modules/.vite-temp``:
@@ -342,7 +342,7 @@ def test_a_runner_image_run_mounts_nothing_writable_over_its_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tools: None
 ) -> None:
     """Without a check image the scratch mount is not added: only ``/tmp`` and
-    the executable ``TMPDIR`` (#3595) are writable in the runner image."""
+    the executable ``TMPDIR`` are writable in the runner image."""
     runtime = _runtime(monkeypatch, tmp_path, {RUNNER_IMAGE: RUNNER_ID})
     worktree, since = _resolved_worktree(tmp_path)
 
@@ -565,7 +565,7 @@ def test_the_check_image_tag_moves_when_a_lock_file_moves(tmp_path: Path) -> Non
 def test_kew_toml_pins_the_check_image_this_tree_builds() -> None:
     """kew's own ``[sandbox] check_image`` is the tag the build script prints
     for this tree, so a lock, Dockerfile, base-pin or tool-pin change that
-    moves the tag cannot land without the re-pin (#3344)."""
+    moves the tag cannot land without the re-pin."""
     with (REPO_ROOT / "kew.toml").open("rb") as fh:
         pinned = tomllib.load(fh)["sandbox"]["check_image"]
 

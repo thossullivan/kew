@@ -1,4 +1,4 @@
-"""A remediation that changes nothing holds the node after one run (#3233).
+"""A remediation that changes nothing holds the node after one run.
 
 A standing NEEDS_CHANGES round whose remediation ran on the same head and
 published nothing used to be remediated again on every tick: a no-op
@@ -239,7 +239,7 @@ def test_a_remediation_row_without_an_outcome_at_an_unmoved_head_holds_no_progre
 ) -> None:
     """A run row says a remediation ran, not what it published, so it is no
     ``remediation_no_change``. But the PR still stands at the round's head, so
-    it pushed nothing, and no second remediation runs there (#3475)."""
+    it pushed nothing, and no second remediation runs there."""
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _round(store, tmp_path)
         recorded = store.latest_review_round(ITEM).recorded_at
@@ -257,7 +257,7 @@ def test_an_outcome_without_a_cut_head_at_an_unmoved_head_holds_no_progress(
     tmp_path: Path,
 ) -> None:
     """An outcome recorded before the cut head was proves no no-op, but the
-    head it published is the round's own: nothing was pushed (#3475)."""
+    head it published is the round's own: nothing was pushed."""
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _round(store, tmp_path)
         _remediated_after_the_round(store, tmp_path, cut="")

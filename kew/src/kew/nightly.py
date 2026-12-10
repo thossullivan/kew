@@ -1,4 +1,4 @@
-"""``kew verify nightly``: the nightly full verify of main (#3195).
+"""``kew verify nightly``: the nightly full verify of main.
 
 Holds the verify lease — the merge-queue lock the drive verifies and merges
 under — for its whole run, so the drive yields to it. Verifies ``origin/main``

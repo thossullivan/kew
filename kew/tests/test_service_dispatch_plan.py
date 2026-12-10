@@ -1,4 +1,4 @@
-"""The dispatch launchpad's reading, per source layer (#2302, AC1).
+"""The dispatch launchpad's reading, per source layer.
 
 One test per layer the plan is assembled from, because "each field with a
 ``source``" is the whole feature and every layer gets its provenance from a
@@ -316,7 +316,7 @@ def test_an_environment_runner_is_reported_as_the_environment(
     ``load_config`` applies the env layer last, so a row that named ``kew.toml
     [agent].runner`` pointed the operator at a file line that does not exist,
     and one that named the DB override pointed at a layer the env had already
-    beaten (#2302 review).
+    beaten.
     """
     monkeypatch.setenv("KEW_RUNNER", "codex")
     store = FakeStore(
@@ -408,7 +408,7 @@ def test_the_review_lane_model_mirrors_the_launcher(
     the mirror's own answers. This is the test that keeps the mirror from
     becoming a second answer: dropping the ``[agent].model`` fallback from the
     launcher side left every one of those cases green, so the defect could be
-    reintroduced from the launcher with nothing red (#2302 review).
+    reintroduced from the launcher with nothing red.
     """
     from kew.graph.driver.review_launcher import review_model
     from kew.service.dispatch_plan import _review_model
@@ -676,7 +676,7 @@ def test_a_resolved_route_carries_the_fingerprint_evidence_is_filed_under() -> N
 
 
 def test_a_credential_refusal_reaches_the_reader_with_its_remedy_whole() -> None:
-    """#2445: the cap cut the one instruction a refused lane exists to hand over.
+    """The cap cut the one instruction a refused lane exists to hand over.
 
     The longest refusal kew writes is the credential preflight's — the
     diagnosis, then ``Export ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (…)
@@ -808,7 +808,7 @@ def test_an_item_reference_that_is_only_a_hash_keys_nothing() -> None:
 
 
 def test_the_command_is_composed_for_an_implement_issue_and_nothing_else() -> None:
-    """The console copies this string verbatim (#2517), so the server says it."""
+    """The console copies this string verbatim, so the server says it."""
     assert _plan(item="#2302")["command"] == "kew dispatch 2302"
     assert _plan(item="SFD-12")["command"] is None
     assert _plan()["command"] is None
@@ -991,7 +991,7 @@ def test_an_uncertified_host_is_not_re_probed_until_something_is_certified() -> 
     re-running the resolution. Re-deriving it instead put `docker image
     inspect` and `openshell --version` behind every read of an unrate-limited
     endpoint the launchpad re-reads on each complexity change, which is the
-    exact behaviour ROUTE_TTL_S exists to prevent (#2302 review).
+    exact behaviour ROUTE_TTL_S exists to prevent.
     """
     calls: list[int] = []
     plan_module = __import__("kew.service.dispatch_plan", fromlist=["x"])

@@ -1,5 +1,5 @@
-"""Factory health read API (#2298) — ``/api/health`` and ``/api/health/env``,
-plus ``/api/readiness`` (#2514), the ``kew doctor`` checks as JSON.
+"""Factory health read API — ``/api/health`` and ``/api/health/env``,
+plus ``/api/readiness``, the ``kew doctor`` checks as JSON.
 
 Both routes are read-only, sit behind ``read_guard``, and make no GitHub call:
 the tracker reading is whatever the serve sweep already cached in the ledger,
@@ -41,7 +41,7 @@ READINESS_TTL_SECONDS = 60.0
 def health_reader(request: Request) -> HealthReader:
     """The app's health reader, created on first use.
 
-    Public because the dispatch launchpad reads through it too (#2302): the
+    Public because the dispatch launchpad reads through it too: the
     probe cache behind it is the factory's one answer to "is this image here,
     is this credential set", and a second cache would let the two pages
     disagree about the same host.

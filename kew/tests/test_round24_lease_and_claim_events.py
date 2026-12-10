@@ -534,7 +534,7 @@ def _spawn_after_release(
     issued_key_handoff,
     retain_credentials,
 ):
-    # Main's detached launch (#1957) passes the child env and bounded-key
+    # Main's detached launch passes the child env and bounded-key
     # arguments; this scene's non-OpenRouter route mints no key.
     assert cmd and start_new_session is True
     assert stdin == stdout == stderr == subprocess.DEVNULL
@@ -646,7 +646,7 @@ def test_round24_planning_claims_before_setup_and_releases(scene, monkeypatch):
     monkeypatch.setattr(
         plan_run, "_setup_plan_worktree", partial(_claim_then_stop, checkout)
     )
-    # Main's two-axis scheme (#1943) returns planning failures as an outcome:
+    # Main's two-axis scheme returns planning failures as an outcome:
     # setup that fails under the lease is could-not-run, never a raise.
     outcome = plan_run._dispatch_plan_agent(
         name="test",

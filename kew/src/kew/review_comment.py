@@ -1,15 +1,13 @@
-"""Publish the adversarial-review verdict as an edit-in-place PR comment (#1046).
+"""Publish the adversarial-review verdict as an edit-in-place PR comment.
 
 One machine comment per PR per verdict: kew searches for its sentinel comment,
-patches it when found, and creates it when not.  A second verdict round updates
-the same comment instead of appending — the PR thread stays clean.
+patches it when found, and creates it when not.
 
 GitHub comments are DISPLAY only — kew parses only host-stored sidecar
-artifacts (F10 / spec §Reviewer contract).  The comment cites the sidecar
-digest so a reader can locate the host-stored copy.
+artifacts.
 
 Best-effort: any ``gh`` or GitHub failure is logged and swallowed so a comment
-hiccup never crashes the driver tick (same fail-safe contract as review_status).
+hiccup never crashes the driver tick.
 """
 
 from __future__ import annotations
@@ -32,12 +30,7 @@ from kew.review_criteria import UnjudgedCriteria
 _logger = logging.getLogger(__name__)
 
 NO_CRITERIA_NOTE = "no acceptance criteria recorded for this item"
-"""What the comment says when the item has no recorded plan (#2291).
-
-Stated rather than omitted: an absent criteria table is indistinguishable from
-a reviewer that ignored the criteria, and the two mean opposite things to
-whoever reads the verdict before approving the merge.
-"""
+"""What the comment says when the item has no recorded plan."""
 
 UNJUDGED_CRITERIA_NOTE = (
     "⚠ **{count} recorded acceptance criteri{plural} for this item "
@@ -45,41 +38,24 @@ UNJUDGED_CRITERIA_NOTE = (
     "verdict covers the diff only; it says nothing about whether the item does "
     "what the issue asked for."
 )
-"""What the comment says when the LEDGER records criteria this round skipped.
-
-The opposite of :data:`NO_CRITERIA_NOTE` and never interchangeable with it: one
-says the issue asked for nothing checkable, the other says kew holds a contract
-it failed to put in front of the reviewer. Printing the first for the second is
-how a host-side gap gets approved as a met plan.
-"""
+"""What the comment says when the LEDGER records criteria this round skipped."""
 
 OMITTED_CRITERIA_NOTE = (
     "⚠ **{count} further criteri{plural} of plan `{plan_sha}` {verb} not judged** "
     "— {ids} did not fit the reviewer prompt, so the table above is not the whole "
     "plan."
 )
-"""What the comment says when the plan section could not carry every criterion.
-
-The rows are a judged SUBSET; without this the table reads as the full plan
-(#2291).
-"""
+"""What the comment says when the plan section could not carry every criterion."""
 
 GATE_SKIPPED_NOTE = (
     "> ⚠ **The pre-review gate did not check this head** — {reason}. The merge "
     "gate's static checks were not run on it before this review."
 )
-"""What the comment says when the pre-review gate skipped the reviewed head
-(#3280): a refused launch, a timeout, a tool the check image lacks, a red base.
-
-Stated rather than omitted, as :data:`UNJUDGED_CRITERIA_NOTE` is: a verdict
-with no gate line otherwise reads as a head the gate passed. A head the gate
-passed, or a repository with no gate configured, gets no line.
-"""
+"""What the comment says when the pre-review gate skipped the reviewed head:
+a refused launch, a timeout, a tool the check image lacks, a red base."""
 
 _CRITERION_ICONS = {"pass": "✓", "fail": "✗", "unverifiable": "?"}  # nosec B105 — criterion outcomes, not a password
 
-# HTML sentinel embedded in every kew verdict comment so subsequent rounds can
-# find and patch the same comment rather than appending.
 _COMMENT_SENTINEL = "<!-- kew-review-verdict -->"
 
 _VERDICT_READY = "READY"
@@ -87,7 +63,7 @@ _VERDICT_NEEDS_CHANGES = "NEEDS_CHANGES"
 _VERDICT_NEEDS_FULL = "NEEDS_FULL"
 
 _GATE_PATHS_NAMED = 20
-"""The most touched gate paths the second-review note names (#3422)."""
+"""The most touched gate paths the second-review note names."""
 
 _GATE_PATH_CHARS = 200
 """The most characters of one named gate path: a file name is the PR's to
@@ -96,10 +72,7 @@ choose, and this note sits in the part of the comment that is never cut."""
 _BACKTICK_RUN = re.compile(r"`+")
 
 COMMENT_BODY_CAP = 60_000
-"""The most UTF-8 bytes a verdict comment body carries. GitHub refuses a body
-over 65,536 characters, and a refused PATCH is logged and swallowed — the PR
-would keep the PREVIOUS round's comment under this round's status. Bytes are
-never fewer than characters, so the cap holds however GitHub counts."""
+"""The most UTF-8 bytes a verdict comment body carries."""
 
 _COMMENT_LINE_CAP = 4_000
 """The most characters one reviewer-derived line keeps, so one oversized
@@ -139,7 +112,7 @@ def _append_acceptance_status(
 
 COVERAGE_LIST_CAP = 30
 """The most coverage or not-checked entries the comment lists; the rest are
-counted as ``(+N more)`` — the full lists stay in the stored sidecar (#3419)."""
+counted as ``(+N more)`` — the full lists stay in the stored sidecar."""
 
 
 def _more_line(lines: list[str], total: int) -> None:
@@ -148,22 +121,12 @@ def _more_line(lines: list[str], total: int) -> None:
 
 
 def _inline(text: str) -> str:
-    """Reviewer-authored text as ONE line of a list item, outside any table.
-
-    A newline would end the item, so whitespace collapses. A pipe is left as
-    it is: outside a table it is plain text, and ``\\|`` would show its
-    backslash.
-    """
+    """Reviewer-authored text as ONE line of a list item, outside any table."""
     return " ".join(text.split()) or "—"
 
 
 def _code(text: str) -> str:
-    """Reviewer-authored text as ONE inline code span, outside any table.
-
-    The fence is one backtick longer than the longest backtick run inside, so
-    a command quoting ``date`` in backticks cannot close the span early; a
-    space pads an edge backtick, and Markdown strips it again.
-    """
+    """Reviewer-authored text as ONE inline code span, outside any table."""
     inner = _inline(text)
     longest = max((len(run) for run in _BACKTICK_RUN.findall(inner)), default=0)
     fence = "`" * (longest + 1)
@@ -193,14 +156,7 @@ def _append_coverage(
     not_checked: list[NotCheckedEntry] | None,
     not_checked_dropped: int = 0,
 ) -> None:
-    """What the reviewer checked and cleared, and what it could not check (#3419).
-
-    ``not_checked`` is ``None`` when the round was not held to the coverage
-    contract (an older prompt), and then neither list is shown; an empty list
-    is shown as such, so a reader sees the reviewer claimed nothing unchecked
-    — unless entries were dropped as malformed, which is said instead. Every
-    entry is reviewer prose and goes through ``_inline`` or ``_code``.
-    """
+    """What the reviewer checked and cleared, and what it could not check."""
     if verdict == _VERDICT_READY and coverage:
         lines.append("")
         lines.append("### Checked and cleared")
@@ -224,15 +180,7 @@ def _append_coverage(
 
 
 def _cell(text: str) -> str:
-    """Reviewer-authored text as ONE markdown table cell.
-
-    A newline would split the row and a bare pipe would add a column, so a
-    reason the reviewer wrote across two lines would garble the table a human
-    reads before approving the merge — and a crafted one would forge whole rows
-    in it. Both are neutralized here rather than trusted: the text is already
-    credential-redacted, but it is still the reviewer's prose. Every cell of
-    every table in this comment goes through here.
-    """
+    """Reviewer-authored text as ONE markdown table cell."""
     return " ".join(text.replace("|", "\\|").split()) or "—"
 
 
@@ -290,17 +238,11 @@ def _append_criteria_table(
     omitted_criterion_ids: tuple[str, ...] = (),
     unjudged: UnjudgedCriteria | None = None,
 ) -> None:
-    """Render the per-criterion verdict, and whatever it does NOT cover (#2291).
+    """Render the per-criterion verdict, and whatever it does NOT cover.
 
     ``plan_sha`` is the host's fact about whether a plan section was rendered
     at all — never the length of *criteria_results*, which a reviewer could
-    make empty. No plan sha and no *unjudged* plan means the item has no
-    recorded criteria, and the note says exactly that. No plan sha WITH an
-    *unjudged* plan means kew holds criteria it could not put in front of this
-    round's reviewer: a different sentence, because reading it as the first one
-    approves a host-side gap as an issue that asked for nothing. And a rendered
-    table names the ids the prompt could not carry, so its rows are never
-    mistaken for the whole plan.
+    make empty.
     """
     lines.append("")
     if plan_sha is None:
@@ -317,12 +259,7 @@ def _append_criteria_table(
 
 
 def _append_run_cap_warning(lines: list[str], branch_runs: int) -> None:
-    """Warn before the branch reaches the producer guard's run cap (#3193).
-
-    The cap is hard: at it, kew cannot bind another head it pushes to the
-    branch, and the next send-back is held for a person. Saying so from
-    ``BRANCH_RUNS_WARNING`` runs on gives the operator time to finish the PR.
-    """
+    """Warn before the branch reaches the producer guard's run cap."""
     if branch_runs < BRANCH_RUNS_WARNING:
         return
     lines.append("")
@@ -337,12 +274,7 @@ def _append_run_cap_warning(lines: list[str], branch_runs: int) -> None:
 def _append_gate_paths_note(
     lines: list[str], verdict: str, gate_paths: tuple[str, ...], *, residuals: bool
 ) -> None:
-    """Say why a full round awaits a second full review (#3422).
-
-    Only for a round recorded ``NEEDS_FULL`` with gate paths: the reviewer
-    returned READY, or (*residuals*) only findings the stop rule would accept,
-    and the diff changes what the merge gates are made of.
-    """
+    """Say why a full round awaits a second full review."""
     if verdict != _VERDICT_NEEDS_FULL or not gate_paths:
         return
     returned = "only findings kew would accept as residuals" if residuals else "READY"
@@ -361,7 +293,7 @@ def _append_gate_paths_note(
 
 
 def _append_excused(lines: list[str], excused_tests: tuple[str, ...]) -> None:
-    """The tests kew took off the reviewer's declaration findings (#3516): the
+    """The tests kew took off the reviewer's declaration findings: the
     verdict can read READY over a sidecar that says NEEDS_CHANGES, and this
     line is why."""
     if excused_tests:
@@ -395,11 +327,7 @@ def _build_body(
     gate_paths: tuple[str, ...] = (),
     excused_tests: tuple[str, ...] = (),
 ) -> str:
-    """Build the comment body for the given verdict.
-
-    The sentinel must be the FIRST line so ``_find_existing_comment`` matches it
-    reliably without reading the full body structure.
-    """
+    """Build the comment body for the given verdict."""
     lines: list[str] = [_COMMENT_SENTINEL]
 
     sidecar_note = f"sidecar: `{sidecar_id[:16]}…`" if sidecar_id else "no sidecar"
@@ -414,7 +342,6 @@ def _build_body(
         f"**Verdict: {verdict} {icon}** — round {review_round} · head `{head_sha[:12]}`"
     )
 
-    # Stale-verdict marker: the verdict's head differs from the current PR head.
     if head_sha != current_head_sha:
         lines.append("")
         lines.append(
@@ -432,8 +359,6 @@ def _build_body(
         lines.append("")
         lines.append(GATE_SKIPPED_NOTE.format(reason=_inline(gate_skipped)))
 
-    # The per-criterion verdict against the item's recorded plan (#2291) — what
-    # the work was FOR, above the defects found in how it was done.
     _append_criteria_table(
         lines,
         plan_sha,
@@ -442,10 +367,6 @@ def _build_body(
         unjudged_criteria,
     )
 
-    # NEEDS_CHANGES: emit the evidenced findings table. Every cell is reviewer
-    # prose, so every cell goes through ``_cell``: a summary carrying a newline
-    # and pipes would otherwise forge extra rows in the table a human reads
-    # before approving the merge.
     if findings:
         lines.append("")
         lines.append("### Findings")
@@ -460,15 +381,12 @@ def _build_body(
 
     _append_excused(lines, excused_tests)
 
-    # READY: emit acceptance-evidence commands + digests, or the explicit
-    # unavailable result.
     _append_acceptance_status(
         lines, acceptance_evidence, acceptance_executed, acceptance_reason
     )
 
     _append_coverage(lines, verdict, coverage or [], not_checked, not_checked_dropped)
 
-    # Blocking mode: state the merge invariant so a human knows why merge is held.
     foot: list[str] = []
     if blocking:
         foot.append("")
@@ -486,14 +404,11 @@ def _size(lines: list[str]) -> int:
 
 
 def _bounded(head: list[str], content: list[str], foot: list[str]) -> str:
-    """The comment body, cut to :data:`COMMENT_BODY_CAP` bytes (#3419).
+    """The comment body, cut to :data:`COMMENT_BODY_CAP` bytes.
 
-    *head* (the sentinel and the verdict line) and *foot* (the blocking
-    invariant) are always kept. *content* comes in priority order — criteria,
-    findings, acceptance, then the coverage lists — so cutting its tail drops
-    the lowest-value sections first. A cut is never silent: a visible note
-    says how many lines went, and an acceptance ``<details>`` block it split is
-    closed so the note is not folded inside it.
+    *content* comes in priority order — criteria, findings, acceptance, then
+    the coverage lists — so cutting its tail drops the lowest-value sections
+    first.
     """
     content = [
         line if len(line) <= _COMMENT_LINE_CAP else line[: _COMMENT_LINE_CAP - 1] + "…"
@@ -518,8 +433,8 @@ def _bounded(head: list[str], content: list[str], foot: list[str]) -> str:
 def _find_existing_comment(repo: str, pr_number: int) -> int | None:
     """Return the GitHub comment ID of the existing kew verdict comment, or None.
 
-    Lists issue comments on the PR and scans for the sentinel.  Returns None on
-    any ``gh`` failure — the caller will POST a new comment instead.
+    Returns None on any ``gh`` failure — the caller will POST a new comment
+    instead.
     """
     try:
         result = subprocess_utils.run(

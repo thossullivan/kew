@@ -1,67 +1,23 @@
-"""The project's merge queue, verified with ``kew verify`` (#2814).
+"""The project's merge queue, verified with ``kew verify``.
 
-While GitHub Actions cannot run, a merge needs some other proof that the tree
-it produces is green. ``kew merge queue add <PR> --head <sha>`` puts a head
+``kew merge queue add <PR> --head <sha>`` puts a head
 kew's review found READY in line; the line is a FIFO in the ledger
-(:mod:`kew.run_store_merge_queue`) that every session on the host shares, so
-two sessions no longer starve each other and a reboot loses nothing.
+(:mod:`kew.run_store_merge_queue`) that every session on the host shares.
 
 **One pass** (:meth:`QueueRunner.run_once`, from ``kew drive`` or ``kew merge
 queue run``) holds the repo-wide merge-queue lock that ``kew epic merge`` and
 the drive's standing rule take, and a second lock beside the ledger file, so
 one verification and one merge run at a time whoever started them and
-whichever config they read. It takes the first ``[merge_queue] train``
-entries, and:
+whichever config they read.
 
-1. reads each PR fresh: a merged PR is recorded merged; a closed one, one that
-   no longer targets the configured repository and base branch, and a head
-   that changed while queued are dropped with the reason;
-2. fetches main once — the base every verify of the pass, bisection included,
-   is built on and is told about — and builds the candidate exactly as GitHub
-   will land it: each head squashed, in queue order, onto the squash before
-   it. It runs ``kew verify --host <[verify] host>`` on that commit with the
-   persisted **Behavior changes** declarations and every entry's current
-   acceptance contract. A declaring entry verifies alone, and a declaration
-   edit after enqueue drops it. A gate-definition edit, an unanswered
-   test-integrity flag or a check the review sandbox could not run is held
-   before verify, under one reason, until a human-release receipt names that
-   exact head; a browser check a verify can still record waits for one. Either
-   way the pass skips that PR and goes on to the next queued one. Each head is
-   bound to the one node kew reviewed it
-   READY as (:func:`review_refusal`), and a head READY for two nodes is not
-   queued;
-3. before each merge, re-reads main and the PR: main must be the base the train
-   was verified on, then each squash this pass made, and the PR still open at
-   its head on the configured base. It also requires the same acceptance
-   contract versions that passed. A change requeues the remaining train and
-   raises attention. A head-bound merge rejected after a push drops the old
-   entry with requeue guidance. Main moving before the first merge sends entries
-   back once. A second move drops an entry. Main moving later stops the train;
-4. claims the entry in the ledger, squash-merges it through the REST API bound
-   to its queued head, requires GitHub's answer to say it merged, compares the
-   tree main then holds with the tree verified for that prefix, and records
-   the landed state before comparing its tree. A mismatch becomes terminal and
-   holds the queue until main moves and verifies green. A PR that landed the
-   verified tree gets a confirmed post-merge mutation-report queue write
-   (:class:`~kew.drive_merge.ReportQueue`) before it becomes terminal. A later
-   runner resumes this sequence after a crash. Terminal verdict comments stay
-   pending in the ledger until an idempotent delivery succeeds.
-   :meth:`QueueRunner.run_reports` runs owed reports after the pass.
+A train whose verify fails is bisected over its prefixes down to the first PR
+whose prefix fails. ``train = 1`` is a plain one-at-a-time queue.
 
-A train whose verify fails is bisected over its prefixes — the first half, then
-the rest — down to the first PR whose prefix fails. That PR is failed with the
-reason, and the train without it is verified again. A PR that does not merge
-cleanly onto main and the PRs before it is that PR. ``train = 1`` is a plain
-one-at-a-time queue.
-
-A train verifies only its final tree, so one that stops part-way — a refused
-merge, a moved main, a crash that left a claim — leaves a main nobody
-verified. The next pass verifies main itself first; while main is red it
+A train verifies only its final tree, so one that stops part-way leaves a main
+nobody verified. The next pass verifies main itself first; while main is red it
 merges nothing and raises attention, once per main.
 
-TRUST BOUNDARY: an entry is an operator's word, typed at a shell on the host,
-for a head kew's own review found READY — the authority ``kew epic merge``
-acts on. Nothing an agent writes is read: not a label, not a comment; the
+Nothing an agent writes is read: not a label, not a comment; the
 heads come from GitHub, the review verdict from the ledger and the verify
 verdict from ``kew verify``.
 """
@@ -133,11 +89,9 @@ SETTLED_EVENT = "merge_queue_settled"
 BODY_CHANGED = "body changed after enqueue; re-enqueue after review"
 
 #: How many times main may move under an entry's verification before the
-#: entry is dropped rather than sent back to its place.
+#: entry is dropped.
 MAX_REQUEUES = 1
 
-#: The review verdict that admits a head on its own; a NEEDS_CHANGES round
-#: the stop rule accepted on both of its records admits it too.
 _READY = "READY"
 
 _SHA_RE = re.compile(r"\A[0-9a-f]{40}\Z")
@@ -303,8 +257,7 @@ class GhForge:
     def merge(self, pull: PullState, head: str) -> str:
         """Squash-merge *pull* only while its head is still *head*.
 
-        The commit main landed as, read from GitHub's answer — which must say
-        ``merged: true`` with a commit id, or the merge is not believed.
+        The commit main landed as, read from GitHub's answer.
         """
         return _merge_landed_sha(pull, self._merge_api(pull, head))
 
@@ -353,8 +306,7 @@ def ready_reviews(store: RunStore, head: str) -> list[ReviewBinding]:
     """Every node whose latest kew review round found *head* READY.
 
     READY, or a NEEDS_CHANGES round whose residuals the stop rule accepted on
-    both of its records — the verdicts ``kew epic merge`` acts on. A round for
-    another head, or a later round that is not READY, admits nothing.
+    both of its records.
     """
     bound = []
     for item_id in store.review_items_at_head(head):
@@ -367,17 +319,11 @@ def ready_reviews(store: RunStore, head: str) -> list[ReviewBinding]:
 
 
 def review_refusal(store: RunStore, head: str) -> str | None:
-    """Why *head* is not bound to exactly one node kew reviewed READY, or None.
-
-    The node is whose acceptance contract the verify runs, so a head READY
-    for two nodes is refused rather than one of their contracts picked.
-    """
+    """Why *head* is not bound to exactly one node kew reviewed READY, or None."""
     bound = ready_reviews(store, head)
     refused = _bound_refusal(head, bound)
     if refused is not None:
         return refused
-    # The one merge verdict rule (#3196). The bound round passed while not
-    # READY only as an accepted NEEDS_CHANGES.
     latest = store.latest_review_round(bound[0].item_id)
     check = judge_head(
         store, head, accepted=latest is not None and latest.verdict != _READY
@@ -547,13 +493,7 @@ class GitCandidate:
     def build(
         self, entries: Sequence[MergeQueueEntry], base_sha: str
     ) -> Iterator[Candidate]:
-        """The candidate for *entries* on *base_sha*; main itself when empty.
-
-        Each head is squashed onto the squash before it, so the commit is the
-        tree squash-merging the PRs in order lands, not the one a chain of
-        merge commits would make: a PR stacked on an earlier one that deletes
-        that one's file still three-way-merges against main, as on GitHub.
-        """
+        """The candidate for *entries* on *base_sha*; main itself when empty."""
         if not entries:
             yield Candidate(base_sha, base_sha)
             return
@@ -578,10 +518,9 @@ class GitCandidate:
 
 @dataclass(frozen=True)
 class _Verdict:
-    #: ``passed``, ``failed`` (the culprit is unknown: bisect), ``culprit``
-    #: (the PR at ``index`` is the one), ``held`` (no verdict; retry later) or
-    #: ``skip`` (the PR at ``index`` waits for a person or a browser check;
-    #: the pass goes on without it).
+    #: ``passed``, ``failed`` (the culprit is unknown: bisect), ``culprit``,
+    #: ``held`` (no verdict; retry later) or ``skip`` (the PR at ``index`` waits
+    #: for a person or a browser check).
     kind: str
     reason: str = ""
     base_sha: str = ""
@@ -598,9 +537,7 @@ class _Verdict:
 def combined_body(entries: Sequence[MergeQueueEntry]) -> str | None:
     """A one-entry train's declarations, exactly as persisted at enqueue.
 
-    A multi-entry train never receives declarations. The batch selector keeps
-    a declaring entry alone, and this function fails closed if that invariant
-    is broken by granting no behavior exception.
+    A multi-entry train never receives declarations.
     """
     if len(entries) != 1 or not entries[0].behavior_changes:
         return None
@@ -640,7 +577,6 @@ class QueueRunner:
     base: str = "main"
     run: RunFn = _default_run
     verify: Callable[..., Any] = run_verify
-    #: The post-merge mutation report job (:func:`run_mutation_report`).
     report: Callable[..., Any] = run_mutation_report
     probe: Callable[[DispatchConfig], str | None] = probe_verify_host
     say: Callable[[str], None] = _logger.info
@@ -650,7 +586,7 @@ class QueueRunner:
     candidate: GitCandidate | None = None
     owner: str = field(default_factory=_pass_owner)
     #: The mains this runner knows green: verified alone, or landed as a
-    #: verified tree. Bisection verifies any other main before blaming a PR.
+    #: verified tree.
     _green: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
@@ -671,12 +607,7 @@ class QueueRunner:
 
     @contextlib.contextmanager
     def _locks(self) -> Iterator[str | None]:
-        """Hold the repo-wide lock and the ledger's; None, or why one is held.
-
-        The repo-wide lock (from config) is the one ``kew epic merge`` and the
-        standing rule take. The ledger's is derived from the ``dispatch.db``
-        file, so two configs that share one ledger cannot both take its rows.
-        """
+        """Hold the repo-wide lock and the ledger's; None, or why one is held."""
         paths = (
             merge_queue_lock_path(self.config),
             self.store.merge_queue_ledger_lock_path(),
@@ -692,11 +623,7 @@ class QueueRunner:
             yield None
 
     def run_once(self) -> QueuePass:
-        """One pass over the head of the queue, under the queue's locks.
-
-        A held main is work even with nothing queued: an operator merge or a
-        landed mismatch can leave one behind, and only a pass verifies it.
-        """
+        """One pass over the head of the queue, under the queue's locks."""
         done = QueuePass()
         if not self._has_work() and not self.store.list_pending_merge_reports(
             self.repo
@@ -730,11 +657,7 @@ class QueueRunner:
         )
 
     def run_reports(self) -> None:
-        """Run the owed post-merge mutation reports, after the pass's merges.
-
-        The verify host is probed first: a report that reaches a host that is
-        gone is lost, while one that waits stays owed for a later pass.
-        """
+        """Run the owed post-merge mutation reports, after the pass's merges."""
         reports = self._reports
         if reports.owed() and self.probe(self.config) is None:
             reports.run_owed()
@@ -752,13 +675,7 @@ class QueueRunner:
         self._settle_queue(base_sha, done)
 
     def _settle_queue(self, base_sha: str, done: QueuePass) -> None:
-        """Settle the first train of the queue on *base_sha*.
-
-        A PR held for a person or waiting on a browser check is stepped past,
-        never a wall in front of the PRs queued behind it (#3421): the pass
-        takes the next train without it. A pass that skipped every PR it could
-        take is held, by the first skip's reason.
-        """
+        """Settle the first train of the queue on *base_sha*."""
         skipped: list[tuple[MergeQueueEntry, str]] = []
         while True:
             passed = {entry.id for entry, _ in skipped}
@@ -785,9 +702,7 @@ class QueueRunner:
         """Settle the claims a pass cut off mid-merge left, from GitHub's state.
 
         Under the queue's locks no other pass is merging, so every claim seen
-        here is stale. A PR GitHub merged is recorded merged; any other goes
-        back to its place and is verified again. Either way the train it was
-        part of stopped part-way, so main is verified before anything else.
+        here is stale.
         """
         for entry in self.store.list_merge_queue(self.repo):
             if entry.state == LANDED:
@@ -876,8 +791,6 @@ class QueueRunner:
         self, why: str, base_sha: str, verdict: _Verdict, done: QueuePass
     ) -> None:
         """Hold the queue on a main a verify found red, and say so once."""
-        # The failure is kept beside the cause: the event below is said once,
-        # and the durable row is what tells a person what to repair (#2883).
         self.store.suspect_merge_queue_main(
             self.repo, why, red_on=base_sha, failure=verdict.reason
         )
@@ -954,8 +867,6 @@ class QueueRunner:
         body_change = self._body_change_reason(entry, pull)
         if body_change is not None:
             return body_change
-        # Re-proved before the verify and again just before the merge: a
-        # later round on this head that is not READY withdraws admission.
         refused = review_refusal(self.store, entry.head)
         if refused is not None:
             return f"no longer admitted: {refused}"
@@ -964,12 +875,7 @@ class QueueRunner:
     def _settle_merged_outside(
         self, entry: MergeQueueEntry, pull: PullState, done: QueuePass
     ) -> None:
-        """Record a PR GitHub already merged: merged only at the queued head.
-
-        A merge the queue makes is bound to the queued head, so a merged head
-        that differs was merged by someone else, as code no review the queue
-        admitted read; the entry is dropped, never recorded merged.
-        """
+        """Record a PR GitHub already merged: merged only at the queued head."""
         if pull.head != entry.head:
             reason = (
                 f"merged on GitHub outside the queue at {pull.head[:12]}, not the "
@@ -997,11 +903,8 @@ class QueueRunner:
     ) -> list[tuple[MergeQueueEntry, str]]:
         """Verify *batch* on *base_sha*; merge it, or fail its culprit and retry.
 
-        An entry the verify cannot prove without a person or a browser check is
-        skipped, its refusal recorded (the hold, the attention), and the rest
-        of the batch verified without it. Returns the skipped entries when
-        they were the whole batch, so the pass takes the PRs queued behind
-        them; empty once anything else settled the batch.
+        Returns the skipped entries when they were the whole batch; empty once
+        anything else settled the batch.
         """
         skipped: list[tuple[MergeQueueEntry, str]] = []
         failed = False
@@ -1030,10 +933,7 @@ class QueueRunner:
     ) -> _Verdict | None:
         """The first PR whose prefix of *batch* fails (its ``index``), and why.
 
-        Bisects over prefixes — the whole train is known to fail — so each PR
-        is judged on main plus the PRs queued before it, the tree it would
-        merge onto. Every probe is built on the train's base, never a main
-        fetched again. None when a verify in between reached no verdict.
+        None when a verify in between reached no verdict.
         """
         if verdict.kind == "culprit":
             return verdict
@@ -1057,12 +957,7 @@ class QueueRunner:
     def _main_passes(
         self, first: MergeQueueEntry, base_sha: str, done: QueuePass
     ) -> bool:
-        """Whether main alone verifies, before its first queued PR is blamed.
-
-        Main may have gone red outside the queue (a human or standing-rule
-        merge, a flake); every PR would then fail in turn. A red main holds
-        the queue instead, as after a partial train.
-        """
+        """Whether main alone verifies, before its first queued PR is blamed."""
         if base_sha in self._green:
             return True
         verdict = self._verify([], base_sha, done)
@@ -1094,8 +989,6 @@ class QueueRunner:
                     return verdict
                 done.verifies += 1
                 contracts = self._contracts(batch)
-                # Said only when it is so: a batch that names no full_suite
-                # calls the verify exactly as one that predates the rule.
                 full: dict[str, bool] = (
                     {"force_full": True} if self._names_full_suite(batch) else {}
                 )
@@ -1125,8 +1018,6 @@ class QueueRunner:
         except _GitError as exc:
             return _Verdict("held", f"no candidate to verify: {exc}", base_sha=base_sha)
         except VerifyLeaseRefused as exc:
-            # Another local verify has the machine (#3190): the pass waits for
-            # it, and the next one verifies this train.
             return _Verdict(
                 "held", f"{MERGE_VERIFY_LEASE_BUSY}: {exc}", base_sha=base_sha
             )
@@ -1140,8 +1031,8 @@ class QueueRunner:
         self, batch: Sequence[MergeQueueEntry], base_sha: str
     ) -> tuple[MergeQueueEntry, _Verdict] | None:
         """The first entry the queue's verify cannot prove without a person or a
-        browser check (:func:`merge_gate_refusal`), as a ``skip`` the pass
-        steps past; ``held`` when its diff could not be read."""
+        browser check (:func:`merge_gate_refusal`), as a ``skip``; ``held`` when
+        its diff could not be read."""
         for index, entry in enumerate(batch):
             binding = self._binding(entry, index)
             refusal = merge_gate_refusal(
@@ -1155,8 +1046,6 @@ class QueueRunner:
                 head_oid=entry.head,
             )
             if refusal is not None:
-                # A person's hold or a browser wait is this PR's alone; an
-                # unreadable diff is the checkout's, and holds the pass.
                 skips = refusal.action == "skip" or refusal.reason.startswith(
                     MERGE_GATE_TOUCHED_HOLD_PREFIX
                 )
@@ -1170,9 +1059,7 @@ class QueueRunner:
 
     def _names_full_suite(self, batch: Sequence[MergeQueueEntry]) -> bool:
         """Whether a READY in *batch* names a ``full_suite`` its reviewer could
-        not run (#3421). The queue waives that entry only because its verify
-        runs the full suite, so this verify does, whatever ``[verify] suite``
-        says: a tiered run of selected tests answers nothing about the rest."""
+        not run."""
         return any(
             UNCHECKED_FULL_SUITE
             in review_unchecked_kinds(
@@ -1195,12 +1082,7 @@ class QueueRunner:
     ) -> list[AcceptanceContractRow]:
         """Each entry's current acceptance contract, in queue order.
 
-        Read fresh for every verify, so an amended contract is the one run.
-        Admission is re-proved here too: a review round recorded while an
-        earlier verify of the pass ran — the bisection's probes come later —
-        can withdraw it, and such an entry is dropped (:class:`_Withdrawn`)
-        rather than one of its contracts guessed. One without a contract adds
-        none.
+        Admission is re-proved here too (:class:`_Withdrawn`).
         """
         rows = []
         for index, entry in enumerate(batch):
@@ -1254,11 +1136,7 @@ class QueueRunner:
     def _merge_verified(
         self, batch: Sequence[MergeQueueEntry], verdict: _Verdict, done: QueuePass
     ) -> None:
-        """Merge a verified train in order, each onto the main it was verified on.
-
-        A train that stops after some of it merged leaves a main no verify
-        read, so the next pass verifies main first.
-        """
+        """Merge a verified train in order, each onto the main it was verified on."""
         expected = verdict.base_sha
         for index in range(len(batch)):
             landed = self._merge_entry(batch, index, expected, verdict, done)
@@ -1291,8 +1169,6 @@ class QueueRunner:
             expected_base=expected,
             expected_tree=verdict.trees[index],
         ):
-            # Removed while it was verified: an operator's no stands, and
-            # the PRs behind it were verified on top of it, so stop here.
             self.say(f"kew merge queue: PR #{entry.pr} left the queue; stopping.")
             return None
         try:
@@ -1361,12 +1237,7 @@ class QueueRunner:
         verdict: _Verdict,
         done: QueuePass,
     ) -> PullState | None:
-        """The PR re-read just before its merge, or None when it must not merge.
-
-        main must be *expected* — the base the train was verified on, then each
-        squash this pass made — and the PR still open at its queued head on the
-        configured repository and base branch.
-        """
+        """The PR re-read just before its merge, or None when it must not merge."""
         entry = batch[index]
         try:
             now = self._tree.base_now()
@@ -1443,13 +1314,7 @@ class QueueRunner:
         exc: _Withdrawn,
         done: QueuePass,
     ) -> None:
-        """Drop the head a review round withdrew; requeue the train after it.
-
-        The round landed between the head's last re-read and the contracts'
-        final one. That is not an amended contract: the entry has no review
-        authority left, so it is dropped now rather than requeued to be dropped
-        next pass, and the rest of the train, verified with it, verifies again.
-        """
+        """Drop the head a review round withdrew; requeue the train after it."""
         lost = batch[exc.index]
         if exc.index >= index:
             self._settle_entry(lost, DROPPED, f"not merged: {exc}", done)
@@ -1471,12 +1336,7 @@ class QueueRunner:
     def _record_merge_failure(
         self, entry: MergeQueueEntry, exc: QueueError, done: QueuePass
     ) -> str | None:
-        """Settle a refused merge, or retain an ambiguous request's claim.
-
-        Only an authoritative refusal can fail an unmerged entry. A transport
-        failure or unusable response may hide an accepted PUT, so it stays
-        claimed until GitHub reports a full landed SHA or withdrawal.
-        """
+        """Settle a refused merge, or retain an ambiguous request's claim."""
         _logger.warning("kew merge queue: PR #%s not merged: %s", entry.pr, exc)
         unknown = isinstance(exc, _MergeOutcomeUnknown)
         if unknown and not self.store.record_unknown_merge(
@@ -1581,7 +1441,7 @@ class QueueRunner:
         """Say, record and notify something an operator has to look at.
 
         *reason* is a :mod:`kew.merge_queue_attention` code; it names the event
-        and the severity, so only a person's next move is raised as attention.
+        and the severity.
         """
         self.say(message)
         event = ATTENTION_EVENT if attention.person_next(reason) else NOTICE_EVENT
@@ -1713,12 +1573,7 @@ def admission_refusal(
 def _edited_declaration_refusal(
     store: RunStore, repo: str, pr: int, head: str
 ) -> str | None:
-    """Why *head*, once dropped for an edited declaration, may not return yet.
-
-    The drop asks for a re-review: the edited **Behavior changes** were never
-    approved, so the head is queued again only after a review round recorded
-    later than the drop found it READY.
-    """
+    """Why *head*, once dropped for an edited declaration, may not return yet."""
     drops = [
         entry.updated_at
         for entry in store.list_merge_queue(repo, include_settled=True)
@@ -1776,9 +1631,8 @@ def dequeue(
 ) -> MergeQueueEntry | None:
     """Take *pr* out of the queue; None when it is not queued.
 
-    Refused while a pass has claimed it: its merge call may already be on its
-    way, and the ledger must never say ``removed`` of a PR main holds.
-    A terminal landed-tree mismatch remains removable for operator cleanup.
+    Refused while a pass has claimed it.
+    A terminal landed-tree mismatch remains removable.
     """
     active = next(
         (entry for entry in store.list_merge_queue(repo) if entry.pr == pr), None

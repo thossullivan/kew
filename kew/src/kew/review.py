@@ -148,9 +148,9 @@ if TYPE_CHECKING:
     from kew.runners.registry import ResolvedRoute
     from kew.tracking import DispatchResult
 
-# Pseudo-epic under which governed-review reservations park (N2/#977).
+# Pseudo-epic under which governed-review reservations park.
 # Mirrors REVIEW_EPIC_REF in graph/driver/tick.py — kept local to avoid a
-# cross-layer import (same pattern as _DELEGATION_EPIC_REF in tick.py).
+# cross-layer import.
 _REVIEW_EPIC_REF = "review"
 
 
@@ -170,11 +170,7 @@ class ReviewComment:
 
 @dataclass
 class _RenderComment:
-    """A comment row prepared for prompt rendering (body already fenced/capped).
-
-    Kept separate from :class:`ReviewComment` so the caller's objects are never
-    mutated and the source type (dataclass, mock, ...) is irrelevant.
-    """
+    """A comment row prepared for prompt rendering (body already fenced/capped)."""
 
     path: str | None
     author: str
@@ -209,7 +205,6 @@ def _fetch_resolved_threads(pr_number: int, repo: str) -> dict[int, bool]:
     """Fetch review thread resolution state via GraphQL.
 
     Returns dict mapping comment database ID to resolved status.
-    Uses gh api graphql to query pullRequest.reviewThreads.
     """
     owner, name = repo.split("/", 1)
     query = """
@@ -275,22 +270,7 @@ def fetch_review_comments(
     include_resolved: bool,
     author_filter: str | None,
 ) -> list[ReviewComment]:
-    """Fetch and normalize comments from all three GitHub review endpoints.
-
-    Queries:
-    - pulls/{pr}/reviews — top-level review bodies (skips empty body)
-    - pulls/{pr}/comments — inline file-level comments
-    - issues/{pr}/comments — general conversation comments
-
-    Args:
-        pr_number: The PR number to fetch comments for.
-        config: Dispatch configuration (for repo name).
-        include_resolved: Whether to include resolved comments.
-        author_filter: If set, only include comments from this author.
-
-    Returns:
-        List of normalized ReviewComment objects.
-    """
+    """Fetch and normalize comments from all three GitHub review endpoints."""
     repo = config.project.repo
     comments: list[ReviewComment] = []
 
@@ -298,11 +278,9 @@ def fetch_review_comments(
     comments.extend(_inline_review_comments(pr_number, repo))
     comments.extend(_conversation_comments(pr_number, repo))
 
-    # Filter by author if specified
     if author_filter is not None:
         comments = [c for c in comments if c.author == author_filter]
 
-    # Filter resolved comments if not included
     if not include_resolved:
         comments = [c for c in comments if not c.resolved]
 
@@ -311,7 +289,6 @@ def fetch_review_comments(
 
 def _review_bodies(pr_number: int, repo: str) -> list[ReviewComment]:
     comments: list[ReviewComment] = []
-    # 1. Top-level review bodies
     reviews = _run_gh_api(f"pulls/{pr_number}/reviews", repo)
     for item in reviews:
         body = item.get("body")
@@ -337,17 +314,14 @@ def _review_bodies(pr_number: int, repo: str) -> list[ReviewComment]:
 
 def _inline_review_comments(pr_number: int, repo: str) -> list[ReviewComment]:
     comments: list[ReviewComment] = []
-    # Fetch thread resolution state
     resolved_map = _fetch_resolved_threads(pr_number, repo)
 
-    # 2. Inline file-level comments
     inline = _run_gh_api(f"pulls/{pr_number}/comments", repo)
     for item in inline:
         user = item.get("user")
         author = user.get("login", "") if isinstance(user, dict) else ""
         comment_id = item["id"]
         in_reply_to = item.get("in_reply_to_id")
-        # Resolved if this comment or its parent thread is resolved
         is_resolved = resolved_map.get(comment_id, False)
         if not is_resolved and in_reply_to is not None:
             is_resolved = resolved_map.get(in_reply_to, False)
@@ -370,9 +344,6 @@ def _inline_review_comments(pr_number: int, repo: str) -> list[ReviewComment]:
 def _conversation_comments(pr_number: int, repo: str) -> list[ReviewComment]:
     """General conversation (issue) comments, without kew's posted Dispatch
     Reports: those quote an agent's own text, which is not review to act on.
-
-    A report kew posted opens with its banner and carries its run marker; a
-    comment that only quotes the marker is someone's review and stays.
     """
     comments: list[ReviewComment] = []
     issue_comments = _run_gh_api(f"issues/{pr_number}/comments", repo)
@@ -403,14 +374,7 @@ def _conversation_comments(pr_number: int, repo: str) -> list[ReviewComment]:
 def group_comments_by_file(
     comments: list[ReviewComment],
 ) -> dict[str | None, list[ReviewComment]]:
-    """Group comments by file path. General comments grouped under None key.
-
-    Args:
-        comments: List of ReviewComment objects.
-
-    Returns:
-        Dict mapping file path (or None for general) to comments.
-    """
+    """Group comments by file path. General comments grouped under None key."""
     grouped: dict[str | None, list[ReviewComment]] = {}
     for comment in comments:
         grouped.setdefault(comment.path, []).append(comment)
@@ -418,16 +382,11 @@ def group_comments_by_file(
 
 
 def governed_test_targets(worktree_dir: Path, base_branch: str) -> list[TargetGroup]:
-    """Test modules named after the source modules this branch changed (#2200).
+    """Test modules named after the source modules this branch changed.
 
     Read from the checkout's own diff rather than through the publication
     boundary: the answer only decides which test paths the brief names, so a
-    checkout that lied about its diff could at worst ask for extra tests. It
-    can never remove one — the set the agent must run is a floor, not a cap.
-
-    Args:
-        worktree_dir: The review checkout.
-        base_branch: The branch the PR merges into.
+    checkout that lied about its diff could at worst ask for extra tests.
 
     Returns:
         Test paths grouped by the directory they are relative to — the package
@@ -451,7 +410,7 @@ def round_test_targets(
 
     Scoped to the files the round's findings (or review comments) name plus the
     round's own delta — the files a base merge left conflicted — and expanded
-    through the import-graph selector (#3201). A round whose findings name no
+    through the import-graph selector. A round whose findings name no
     file in the checkout keeps the whole-diff rule of
     :func:`governed_test_targets`. The flag says which rule answered.
     """
@@ -469,7 +428,7 @@ def round_test_targets(
 def _conflict_slots(
     branch_name: str, conflict_info: ConflictInfo | None
 ) -> dict[str, Any] | None:
-    """The merge-conflict section's values, each fenced as data (#3348).
+    """The merge-conflict section's values, each fenced as data.
 
     The branch names and conflicted paths are read off the PR and the merge,
     so a path or ref can spell the fence vocabulary like any other slot.
@@ -507,49 +466,36 @@ def build_review_prompt(
     """Build the review prompt from Jinja2 template and context.
 
     Args:
-        pr_number: The pull request number.
-        issue_number: The related issue number.
-        branch_name: The working branch name.
-        comments: List of review comments to address.
-        config: Dispatch configuration.
-        base_branch: The base branch for the PR.
         conflict_info: If set, prepend conflict resolution instructions.
         host_publication: The host commits and pushes; tell the agent not to.
-        governed: A governed remediation round (#2109): the agent runs only the
+        governed: A governed remediation round: the agent runs only the
             tests covering its changes plus each finding's regression test, not
             the full suite, which runs before any merge.
         sandboxed: The round runs inside a contained runtime under its memory
-            cap (#2984). The brief, governed or standalone, then names only
+            cap. The brief, governed or standalone, then names only
             targeted tests and static gates and leaves the full suite, semgrep,
-            the docs checks and the repo-wide policy gates to the merge verify;
-            a host round keeps the policy gates, which it has the memory for.
-        targeted_tests: Test modules the host computed from the diff (#2200),
+            the docs checks and the repo-wide policy gates to the merge verify.
+        targeted_tests: Test modules the host computed from the diff,
             grouped by the directory they must be run from. The brief names
             them as required; the agent may add to the set, never remove from
             it. Only rendered in a governed or sandboxed round.
         targets_scoped: *targeted_tests* cover the files the round's findings
-            name (#3201), not every module the PR changes; the brief says so.
+            name, not every module the PR changes; the brief says so.
         failing_criterion_ids: Recorded acceptance criteria the reviewer judged
-            failed (#2291). Listed FIRST in the brief, above the findings: a
-            remediation that fixes every finding and still misses what the item
-            was for has not addressed the round.
-        declaration: The round asks only for **Behavior changes** lines
-            (#2872). The brief names each test to declare and the reviewer's
+            failed. Listed FIRST in the brief, above the findings.
+        declaration: The round asks only for **Behavior changes** lines.
+            The brief names each test to declare and the reviewer's
             reasons, and says no code change is wanted.
         proposal: The round's findings ask only for **Behavior changes** lines
-            the host cannot carry itself (#3493). The brief names each test and
+            the host cannot carry itself. The brief names each test and
             makes one proposed line per test the remediation's whole job.
-        profile_addendum: The approved ``review_remediation`` addendum (#3023),
+        profile_addendum: The approved ``review_remediation`` addendum,
             rendered once under its heading before the safety and publication
             sections; None renders the base bytes.
-
-    Returns:
-        Rendered prompt string.
     """
     # Fence attacker-reachable comment bodies with a per-render sentinel and cap
-    # each body (H7). guard_untrusted rejects a body that already contains the
-    # sentinel, so the fence cannot be spoofed. Render rows are plain objects so
-    # the caller's comment type is never mutated.
+    # each body. guard_untrusted rejects a body that already contains the
+    # sentinel, so the fence cannot be spoofed.
     sentinel = make_sentinel()
     grouped: dict[str | None, list[_RenderComment]] = {}
     for c in comments:
@@ -587,7 +533,7 @@ def build_review_prompt(
         ),
         commands_static=config.commands.static,
         commands_ui_check=config.commands.ui_check,
-        # The cap kew actually enforces, never a hard-coded one (#3201); a host
+        # The cap kew actually enforces, never a hard-coded one; a host
         # round names none and reads no [sandbox] setting.
         memory_cap=brief_memory_cap(config, sandboxed=sandboxed),
         host_publication=host_publication,
@@ -620,15 +566,10 @@ def build_review_prompt(
 def _get_pr_metadata(pr_number: int, repo: str) -> dict[str, Any] | None:
     """Fetch PR metadata via gh pr view.
 
-    Args:
-        pr_number: The PR number.
-        repo: The owner/repo string.
-
     Returns:
         Parsed dict with number, headRefName, headRefOid, baseRefName, body,
         title — or None on failure. ``headRefOid`` is the head the review binds
-        to: the checkout refuses a mismatch and publication refuses a moved head
-        (#1290).
+        to: the checkout refuses a mismatch and publication refuses a moved head.
     """
     try:
         result = subprocess_run(
@@ -671,10 +612,7 @@ def _worktree_head_sha(worktree_dir: Path) -> str:
 def _commit_tree(worktree_dir: Path, sha: str) -> str:
     """The tree commit *sha* holds, read in *worktree_dir*; ``""`` if unknown.
 
-    Only for the checkout publication modes, which already read the head from
-    the checkout itself; canonical publication proves its tree without
-    checkout-rooted Git. An unknown tree proves nothing: the driver then judges
-    the run on its commit ids (#3276), so the failure is said, not swallowed.
+    Only for the checkout publication modes.
     """
     if not sha:
         return ""
@@ -716,12 +654,10 @@ def _canonical_review_publication(
     """Return a remote-proven review SHA without checkout-rooted Git.
 
     *item_id* is the governed remediation's node. A review handed none
-    publishes for the branch's owning item, so the publication reads the
-    acceptance contract recorded under that item — never under the PR number,
-    which no contract is keyed by (#2729).
+    publishes for the branch's owning item.
 
     *record_tree* is handed the tree of the returned SHA whenever the
-    publication's own evidence proves it (#3276); a SHA read back from the
+    publication's own evidence proves it; a SHA read back from the
     remote alone proves no tree, and nothing is recorded.
     """
     keep_tree = record_tree or (lambda _tree: None)
@@ -733,8 +669,7 @@ def _canonical_review_publication(
         if observed != expected_head_sha:
             # The agent's own commit graph is never adopted. The host proves the
             # pushed head carries exactly the checkout's tree and republishes
-            # that tree as one host commit on the reviewed head, under a lease
-            # bound to the agent's head (review round 4).
+            # that tree as one host commit on the reviewed head.
             republished = republish_agent_head(
                 worktree_dir,
                 branch_name,
@@ -765,14 +700,13 @@ def _canonical_review_publication(
         expected_remote_sha=expected_head_sha,
         repo=repo,
         publish="canonical",
-        # A remediation that merged its base publishes the base's own edits too
-        # (the checkout was cut from a head that predates them), so the host
-        # needs the base branch to tell those apart from this run's work before
-        # it stops a protected path for a person (#2362).
+        # A remediation that merged its base publishes the base's own edits too,
+        # so the host needs the base branch to tell those apart from this run's
+        # work before it stops a protected path for a person.
         merged_base_branch=base_branch,
         # The commit kew's own checkout integration merged, so the host can
         # tell the base content IT brought from base content the agent copied
-        # in instead of merging (#2457).
+        # in instead of merging.
         integrated_base_sha=integrated_base_sha or None,
         before_push=before_push,
         **publication_context,
@@ -791,10 +725,7 @@ def _canonical_review_publication(
 
 
 #: What a remediation whose publication the host DEFERRED is classified as —
-#: distinct from ``publication_failed``, which is a publication that broke. The
-#: work is intact in a preserved checkout and a person has to look at it
-#: (#2362), so the driver reads this classification rather than inferring the
-#: deferral from a failure string.
+#: distinct from ``publication_failed``, which is a publication that broke.
 REVIEW_PUBLICATION_HELD = "publication_held"
 
 
@@ -802,11 +733,7 @@ def deferred_publication_flags(exc: BaseException) -> tuple[str, ...] | None:
     """The review flags one exception carries, or ``None`` if it carries none.
 
     The cause chain is walked because the canonical publication path re-raises
-    a deferral as ``PublicationError("push", held)`` for its callers' sake
-    (:func:`kew.worktree._publish_existing_pr_branch_canonical`), and this is
-    the one caller that has to tell "a person must look at this" apart from "the
-    push broke". Reading ``str(exc)`` for the words instead is what left all
-    three of #2352's deferred runs recorded as successes.
+    a deferral as ``PublicationError("push", held)``.
     """
     for cause in _publication_causes(exc):
         if isinstance(cause, PublicationHeld):
@@ -825,15 +752,7 @@ def _publication_causes(exc: BaseException) -> Iterator[BaseException]:
 
 
 def exhausted_transient_push(exc: BaseException) -> TransientPushFailure | None:
-    """The server-side push failure one exception carries, if it carries one.
-
-    Same cause-chain read as :func:`deferred_publication_flags`, for the other
-    publication outcome that leaves the work intact: the remote failed the push
-    on its own side and kept failing it (#2455). The commit was built and the
-    checkout is preserved, so the remediation is held for another push rather
-    than failed — a failed one is what sent the epic loop off to redo a finished
-    97-step fix from scratch.
-    """
+    """The server-side push failure one exception carries, if it carries one."""
     for cause in _publication_causes(exc):
         if isinstance(cause, TransientPushFailure):
             return cause
@@ -844,9 +763,8 @@ def _split_location(location: str) -> tuple[str | None, int | None]:
     """Split a finding ``file:line`` location into ``(path, line)``.
 
     A location without a parseable trailing line number keeps the whole string
-    as the path and a ``None`` line (the grouping/render tolerates both), and
-    so does one kew wrote itself (a merge verify's base, a send-back's head),
-    whose tail is never a line.
+    as the path and a ``None`` line, and so does one kew wrote itself (a merge
+    verify's base, a send-back's head), whose tail is never a line.
     """
     if is_host_location(location):
         return location, None
@@ -857,13 +775,7 @@ def _split_location(location: str) -> tuple[str | None, int | None]:
 
 
 def failing_criteria(findings: list[Finding] | None) -> list[str]:
-    """The recorded criterion ids the round's findings fail, first-seen order.
-
-    Read off the findings themselves (#2291): the parser already refused any
-    ``fail`` result without an evidenced finding naming its criterion, so the
-    kept findings carry the whole failing set and the brief needs no second
-    source for it.
-    """
+    """The recorded criterion ids the round's findings fail, first-seen order."""
     seen: list[str] = []
     for finding in findings or []:
         if finding.criterion and finding.criterion not in seen:
@@ -872,15 +784,7 @@ def failing_criteria(findings: list[Finding] | None) -> list[str]:
 
 
 def _findings_as_comments(findings: list[Finding]) -> list[ReviewComment]:
-    """Render evidenced sidecar findings (#1030) as review comments.
-
-    The governed remediation leg feeds the HOST-STORED sidecar findings — never
-    the deletable PR comments (F10) — into the same ``build_review_prompt`` the
-    standalone ``kew review`` path uses. Each finding becomes one comment keyed to
-    its ``file:line`` so the existing per-file grouping and untrusted-fencing
-    apply unchanged; the reviewer's severity + summary + executed evidence go in
-    the body so the remediator addresses the exact evidenced defect.
-    """
+    """Render evidenced sidecar findings as review comments."""
     comments: list[ReviewComment] = []
     for idx, finding in enumerate(findings):
         path, line = _split_location(finding.location)
@@ -908,30 +812,11 @@ def _findings_as_comments(findings: list[Finding]) -> list[ReviewComment]:
 def _branch_owner_item(store: RunStore | None, branch: str) -> str | None:
     """Return the tracker item the PR's head branch belongs to, or None.
 
-    A hand-started ``kew review <PR>`` is handed no item (#2446). Without one
-    the ownership check below sees the branch's implementation runs as foreign
-    owners and the remediation row names no branch, so its publication records
-    no intent and the next round is refused until an operator attests the head
-    by hand — onto whichever run the heuristic names, not the one that pushed.
-    This resolves whose branch it is for that check alone. The row keeps its own
-    ``item_id``: on a standalone review that field is the key the fleet counts
-    the run by, so writing the branch's item into it would hand this review the
-    worker slot of whatever else is live on that item.
-
-    The ledger's PR linkage is the only answer read, and it works on any
-    tracker: the branch's retained runs name one tracker item. Two items on one
-    branch resolve to no owner, exactly as the ownership guard treats them, and
-    so does a branch whose runs name no item — that branch is already branch
-    scoped, and adopting an item for it would make the next round's ownership
-    read ambiguous instead of binding. A branch the ledger retains no run for
-    needs no owner either: the ownership check it feeds already names such a
-    branch whatever item it is handed, so naming one here buys nothing (a
-    branch-prefix fallback was carried here and removed for that reason).
+    Two items on one branch resolve to no owner, exactly as the ownership guard
+    treats them, and so does a branch whose runs name no item.
 
     A run on the PR opened from the branch (a ``ci-fix``, an older review row)
-    records the PR number as its item, which made an ``agent/issue-N`` branch
-    read as owned by N and its PR, so the review's claim landed in a scope the
-    operator could not attest under (#3193). Such a run is set aside here: it
+    records the PR number as its item. Such a run is set aside here: it
     served the owner's PR and says nothing about who the owner is.
     """
     if store is None:
@@ -943,7 +828,7 @@ def _branch_owner_item(store: RunStore | None, branch: str) -> str | None:
     except Exception as exc:  # noqa: BLE001 — refused below, never swallowed
         # Resolving no owner is not "unowned": the ownership check reads the
         # same evidence next and refuses the remediation before launch, naming
-        # the unreadable read. Say why this resolution gave up first.
+        # the unreadable read.
         _warn(
             f"Review of {branch!r}: cannot read the branch's runs to resolve "
             f"its owning item ({exc}); the ownership check refuses next."
@@ -962,13 +847,10 @@ def _remediation_row_branch(
 ) -> str:
     """Return the PR branch when the remediation preserves its ownership.
 
-    Item-scoped remediation must match the branch's retained tracker item;
-    :func:`_owned_remediation_row_branch` resolves one for a review handed none.
+    Item-scoped remediation must match the branch's retained tracker item.
     A review of a branch with no tracker item at all uses branch scope.
-    Their PR-number accounting keys do not identify tracker items.
     Conflicting items retain an empty branch and the legacy producer checks.
     Unreadable ownership or evidence overflow refuses remediation before launch.
-    The duplicate-PR guard skips these PR-subject run kinds.
     """
     if store is None:
         return ""
@@ -986,8 +868,7 @@ def _remediation_row_branch(
         )
         raise CredentialPublicationRefused("publication_evidence_unavailable") from exc
     if len(rows) > _MAX_BRANCH_RUNS:
-        # The branch already exceeds the guard's evidence window (a row landed
-        # after the producer lookup that admitted this review); the guard
+        # The branch already exceeds the guard's evidence window; the guard
         # refuses every later lookup on it, so no head published now could be
         # reviewed, whichever item the row would carry.
         _warn(
@@ -1013,12 +894,8 @@ def _remediation_row_branch(
         return ""
     if len(rows) >= _MAX_BRANCH_RUNS:
         # Only a row that would name the branch counts against the guard's
-        # evidence window (an empty-branch row above adds nothing). The guard
-        # counts at most _MAX_BRANCH_RUNS potential producers and refuses a deeper
-        # history outright: this row would be the one too many, and a row kept
-        # off the branch could not bind its head either (protected history
-        # then refuses the next round as ambiguous). Paid work whose head can
-        # never be reviewed is refused before launch instead.
+        # evidence window (an empty-branch row above adds nothing). Paid work
+        # whose head can never be reviewed is refused before launch.
         _warn(
             f"Review of {branch!r}: the branch already carries {len(rows)} runs, "
             f"the producer guard's evidence window ({_MAX_BRANCH_RUNS}); a "
@@ -1034,17 +911,8 @@ def _owned_remediation_row_branch(
 ) -> str:
     """Return the branch the remediation row records, resolving its owner first.
 
-    A governed remediation is handed its item by the epic loop. A hand-started
-    ``kew review <PR>`` is handed none, so the PR's owning item is resolved from
-    the head branch (#2446) for the ownership check: the row then names the
-    branch the way a governed remediation's does, its publication records an
-    item-scoped intent under the owner, and the next round binds the head to the
-    run that pushed it without a manual ``kew publication attest``.
-
     The resolved owner reaches the ownership check only. The row's ``item_id``
-    stays the one the caller was handed — a standalone review's is its fleet
-    concurrency key, never a tracker item — so adopting a branch owner can never
-    draw another live run's worker slot (``parallel.max_workers``).
+    stays the one the caller was handed.
     """
     owner = item_id if item_id is not None else _branch_owner_item(store, branch)
     return _remediation_row_branch(store, owner, branch)
@@ -1069,45 +937,32 @@ def dispatch_review(
 ) -> CommandOutcome:
     """Orchestrate the full review dispatch cycle.
 
-    1. Get PR metadata and extract branch name / issue number.
-    2. Fetch review comments.
-    3. If no comments, report success (nothing to do).
-    4. If dry_run, print grouped comments and report success.
-    5. Build review prompt, checkout worktree, execute claude via run_tracked_agent.
-    6. On success: clean up the worktree and report success.
-    7. On failure: preserve worktree, return exit_code.
-
     Args:
-        pr_number: The PR number to review.
-        config: Dispatch configuration.
-        author_filter: If set, only include comments from this author.
-        dry_run: If True, show comments without dispatching.
-        store: Optional run store for tracking run lifecycle.
         emit_events: Deprecated — run_tracked_agent handles event emission internally.
         log_file_path: Deprecated — run_tracked_agent manages log file paths internally.
         force_budget: If True, skip budget pre-check before dispatching.
-        item_id: When set, activates governed mode (F3/F5 — Task 9): the run
+        item_id: When set, activates governed mode: the run
             carries the node's item_id, uses run_kind ``review_remediation``,
             reserves under the review pseudo-epic, and draws budget from the
             review pool (max_review_usd) rather than the per-issue cap.
             Standalone ``kew review <PR>`` callers leave this None.
-        findings: When set (the governed NEEDS_CHANGES remediation leg, #1030),
+        findings: When set (the governed NEEDS_CHANGES remediation leg),
             the review input is these host-stored sidecar findings rather than
             the PR's GitHub comments — the source of truth is the attested
-            sidecar, never a deletable comment (F10). The GitHub-comment fetch is
+            sidecar, never a deletable comment. The GitHub-comment fetch is
             skipped entirely; an empty list is a no-op (nothing to remediate).
         on_outcome: Receives the terminal result once, after the audit attempt.
             The driver holds admission refusals even if cleanup fails.
         reservation_held: The governed caller already holds the item's review
-            reservation (a detached review-stage child, #2459): the run takes
+            reservation (a detached review-stage child): the run takes
             none of its own and releases none — the holder does both.
         declaration: Set when the round's only blocking findings are test-change
-            answers a **Behavior changes** line settles (#2872): the brief asks
+            answers a **Behavior changes** line settles: the brief asks
             for those lines in the report and no code change, and the lines the
             report declares are carried into the PR body.
         proposal: Set when the round's findings ask only for **Behavior
             changes** lines but no flagged-test record makes it a declaration
-            round (#3493): the brief makes one proposed line per test the whole
+            round: the brief makes one proposed line per test the whole
             job, and the lines reach the PR body's proposed block alone.
 
     Returns:
@@ -1173,7 +1028,7 @@ class _ReviewDispatch:
     producer_run_id: str | None = None
     _reservation_run_id: str | None = None
     _reservation_item: str | None = None
-    """The item a hand-run review reserved, which is not ``item_id`` (#3208)."""
+    """The item a hand-run review reserved, which is not ``item_id``."""
     meta: dict[str, Any] = field(init=False)
     branch_name: str = field(init=False)
     pr_title: str = field(init=False)
@@ -1192,18 +1047,17 @@ class _ReviewDispatch:
     flow_run_id: str = field(init=False)
     result: DispatchResult = field(init=False)
     published_sha: str = field(init=False)
-    #: The tree of *published_sha*, as the publication proved it (#3276).
+    #: The tree of *published_sha*, as the publication proved it.
     published_tree: str = field(init=False, default="")
     already_published: bool = field(init=False)
     launch_state: LaunchState = field(default_factory=LaunchState)
 
     def _with_run_id(self, outcome: CommandOutcome) -> CommandOutcome:
-        """Name the run this review minted, for the ``--json`` summary (#2505)."""
+        """Name the run this review minted, for the ``--json`` summary."""
         run_id = getattr(self, "flow_run_id", None)
         return replace(outcome, run_id=run_id) if run_id else outcome
 
     def _metadata(self) -> CommandOutcome | None:
-        # 1. Get PR metadata
         meta: dict[str, Any] | None = _get_pr_metadata(
             self.pr_number, self.config.project.repo
         )
@@ -1227,8 +1081,6 @@ class _ReviewDispatch:
         return None
 
     def _comments(self) -> CommandOutcome | None:
-        # 2. Determine the review input: host-stored sidecar findings (governed
-        #    remediation, #1030) OR the PR's GitHub comments (standalone path).
         if self.findings is not None:
             self.comments = _findings_as_comments(self.findings)
         else:
@@ -1245,7 +1097,6 @@ class _ReviewDispatch:
                 )
                 return CommandOutcome("not_run", 1)
 
-        # 3. No input → nothing to do
         if not self.comments:
             _log(f"PR #{self.pr_number}: no review comments to address.")
             return CommandOutcome("executed", 0)
@@ -1265,7 +1116,6 @@ class _ReviewDispatch:
         return CommandOutcome("executed", 0)
 
     def _prepare(self) -> None:
-        # 5. Determine base branch — prefer PR's actual base ref over config/auto-detect
         self.base_branch = self.meta.get("baseRefName") or detect_base_branch(
             self.config.branches.base
         )
@@ -1290,7 +1140,7 @@ class _ReviewDispatch:
                 if checkout is not None:
                     if outcome.stage == STAGE_PRE_LAUNCH and self._agent_never_ran():
                         # No agent ran in it, in any attempt: nothing to debug,
-                        # nothing for the next launch to preserve (#2961).
+                        # nothing for the next launch to preserve.
                         finish_command_cleanup(
                             partial(discard_review_checkout, checkout),
                             command=f"review PR #{self.pr_number}",
@@ -1344,15 +1194,9 @@ class _ReviewDispatch:
         )
 
     def _occupied(self) -> CommandOutcome | None:
-        # Refuse a hand-started review of a PR the drive already holds (#3047),
+        # Refuse a hand-started review of a PR the drive already holds,
         # before a worktree exists: the second launch would otherwise fail late
-        # on the container name and report that instead. It is the last
-        # admission step, right before the checkout, so the window between
-        # this check and the launch it guards is as short as it gets without a
-        # checkout to undo. The check is followed by the lock: the item's
-        # review reservation, the one the drive takes before it reviews or
-        # remediates (#3208), so the drive sees this review and either side
-        # refuses the other whatever their containers are named.
+        # on the container name and report that instead.
         if self.item_id is not None:
             return None  # a governed launch is the holder's own
         owner = _branch_owner_item(self.store, self.branch_name)
@@ -1427,16 +1271,11 @@ class _ReviewDispatch:
             self.issue_number = stored_issue_number
 
     def _budget(self) -> CommandOutcome | None:
-        # 6. Pre-flight checks (before worktree checkout to avoid orphaned worktrees)
-        #
-        # Governed mode (item_id set + store available): review-pool budget and
-        # REVIEW_EPIC_REF reservation.  Standalone mode: per-issue impl cap only.
+        # Pre-flight checks (before worktree checkout to avoid orphaned worktrees)
         if self.item_id is not None and self.store is not None:
             # Governed remediation: draws from the remediation pool
             # (max_remediation_usd), NOT the adversarial-reviewer pool
             # (max_review_usd) and NOT the per-issue implementation cap.
-            # The two review pools have very different cost profiles: one reviewer
-            # pass vs. a full fix cycle (#993).
             if not self.force_budget:
                 try:
                     check_review_budget(
@@ -1451,7 +1290,7 @@ class _ReviewDispatch:
                     )
                     return CommandOutcome("not_run", 1)
                 # ...and the daily and weekly caps, counting this launch at its
-                # ceiling (#3205). Checked again where the row is admitted.
+                # ceiling. Checked again where the row is admitted.
                 try:
                     check_window_budget(
                         self.store,
@@ -1475,7 +1314,7 @@ class _ReviewDispatch:
     def _window_refused(
         self, exc: BudgetExceeded, *, checkout: ReviewCheckout | None = None
     ) -> CommandOutcome:
-        """A daily or weekly cap refused this run before launch (#3205)."""
+        """A daily or weekly cap refused this run before launch."""
         reason = window_budget_hold_reason(exc)
         _error(f"Review of PR #{self.pr_number} skipped: {reason}")
         self._finish(
@@ -1502,17 +1341,9 @@ class _ReviewDispatch:
         return None
 
     def _reserve(self) -> CommandOutcome | None:
-        # Governed mode: reserve a slot under the review pseudo-epic BEFORE
-        # launching the run so the reconciler can find it (F3/#978).
-        # Reuse its ID for the run and any pre-launch refusal.
-        #
-        # Honor the reserve result (F1/#987): item_id is UNIQUE across the whole
-        # epic_reservations table, so a False return means another actor already
-        # holds it — an unreleased implementation reservation, a concurrent driver
-        # tick, or a stale prior-round generation.  Running anyway would let the
-        # terminal release DELETE that foreign reservation (the #975-class
-        # false-release this epic exists to prevent).  Refuse instead; the
-        # reconciler clears a genuinely stale reservation and a later tick retries.
+        # Honor the reserve result: a False return means another actor already
+        # holds it. Running anyway would let the terminal release DELETE that
+        # foreign reservation.
         if (
             self.item_id is not None
             and self.store is not None
@@ -1556,7 +1387,7 @@ class _ReviewDispatch:
                 self.config,
                 runner=self.resolved.runner.name,
                 # The same ledger this flow attests its posture onto is the one
-                # the OpenShell egress gate reads its proof from (#2389 review).
+                # the OpenShell egress gate reads its proof from.
                 store=self.store,
                 inference_transport=self.inference_transport,
             )
@@ -1601,10 +1432,8 @@ class _ReviewDispatch:
         return CommandOutcome("not_run", 2, str(exc))
 
     def _checkout(self) -> CommandOutcome | None:
-        # 7. Materialize a review checkout that can neither collide with nor share
-        #    an implementation worktree (#1290).  A branch already checked out
-        #    elsewhere yields a DETACHED review checkout at the recorded PR head
-        #    instead of a second `git worktree add -b` (which exits 255).
+        # Materialize a review checkout that can neither collide with nor share
+        # an implementation worktree.
         try:
             _log(
                 f"Checking out worktree for PR #{self.pr_number} (branch: "
@@ -1658,9 +1487,8 @@ class _ReviewDispatch:
                 self.config.sandbox.dangerously_skip_containment
             ),
             store=self.store,
-            # A held reservation (#2459) is not this run's to name; its own
-            # run id carries the governed posture instead, as it did when the
-            # run reserved under that same id.
+            # A held reservation is not this run's to name; its own
+            # run id carries the governed posture instead.
             run_id=(
                 self.flow_run_id if self.reservation_held else self._reservation_run_id
             ),
@@ -1669,28 +1497,9 @@ class _ReviewDispatch:
             branch=self.branch_name,
             repo=self.config.project.repo or None,
         )
-        # ONE predicate for "the host publishes this", used by both the prompt
-        # and the publication decision. They were computed separately and
-        # disagreed in the detached case (#1485): the prompt told an agent-style
-        # runner to `git push origin <branch>` while the host also intended to
-        # publish. A detached review clone inherits a LOCAL branch of that name
-        # from the operator's checkout (git clone creates one for the source's
-        # HEAD, and `detached` is true precisely when a worktree holds the
-        # branch), pointing at the operator's commit rather than the PR head.
-        # The agent following that instruction pushed the operator's unpushed
-        # commits to the PR and left its own remediation behind on detached
-        # HEAD. Keeping the two in one name is the fix; they cannot drift again.
-        #
-        # A CONTAINED run is the same shape for a different reason (#1673): the
-        # container deliberately holds no GitHub token, so an agent told to push
-        # from inside one cannot, and its commits died with the clone that
-        # `discard_checkout` deletes on the success path. The host has the
-        # credential and the same bind-mounted tree the container wrote to, so
-        # it publishes through the same canonical broker as dispatch, before
-        # cleanup.
-        # Under canonical publication the host publishes for every runner,
-        # so the prompt says not to push and the child env carries no
-        # publication credential (review round 6).
+        # ONE predicate for "the host publishes this". Under canonical publication
+        # the host publishes for every runner, so the prompt says not to push and
+        # the child env carries no publication credential.
         self.host_publishes = (
             self.resolved.runner.publication_style == "host"
             or self.checkout.detached
@@ -1715,10 +1524,10 @@ class _ReviewDispatch:
         return None
 
     def _launch_agent(self) -> None:
-        # Only kew's own container runs under the memory cap (#2984). A native
+        # Only kew's own container runs under the memory cap. A native
         # runner isolates itself on the host and keeps the host's memory.
         capped = self.containment.posture == POSTURE_SANDBOXED
-        # Off the host store, never the checkout under review (#3023).
+        # Off the host store, never the checkout under review.
         addendum = launch_addendum(self.store, "review_remediation")
         targets, targets_scoped = (
             round_test_targets(
@@ -1750,8 +1559,6 @@ class _ReviewDispatch:
         )
 
         # Surface the effective cap so an operator sees it before spending.
-        # Governed remediations draw from max_remediation_usd; standalone
-        # reviews have no review-pool cap (they use the per-issue impl cap).
         if self.item_id is not None:
             _log(
                 f"Dispatching review for PR #{self.pr_number} "
@@ -1761,14 +1568,13 @@ class _ReviewDispatch:
         else:
             _log(f"Dispatching review for PR #{self.pr_number}...")
         # In governed mode the runtime kill cap is max_remediation_usd, not the
-        # global agent.max_budget_usd — a single remediation can legitimately
-        # cost more than a normal implementation run (#993).
+        # global agent.max_budget_usd.
         remediation_budget_override = (
             self.config.review.max_remediation_usd if self.item_id is not None else None
         )
         # That cap reaches claude-code as an argv flag on the host, and NOT
         # inside a container — the container command omits it. Without a
-        # kew-side watchdog, containing this flow would delete the cap (#1462).
+        # kew-side watchdog, containing this flow would delete the cap.
         effective_cap_usd = (
             remediation_budget_override
             if remediation_budget_override is not None
@@ -1782,7 +1588,7 @@ class _ReviewDispatch:
             )
         # Resolved BEFORE the row is written: a hand-started review names the
         # branch it was handed no item for, so its publication records an
-        # item-scoped intent under the branch's owner (#2446).
+        # item-scoped intent under the branch's owner.
         row_branch = _owned_remediation_row_branch(
             self.store, self.item_id, self.branch_name
         )
@@ -1843,7 +1649,6 @@ class _ReviewDispatch:
         )
 
     def _launch(self) -> CommandOutcome | None:
-        # 8. Execute via run_tracked_agent
         try:
             failure = self._prepare_launch()
             if failure is not None:
@@ -1908,11 +1713,10 @@ class _ReviewDispatch:
             return CommandOutcome(self.launch_state.kind, 1)
 
     def _prompt_refused(self, exc: PromptConfigurationError) -> CommandOutcome:
-        """Refuse the remediation the operator's profile stopped (#3023).
+        """Refuse the remediation the operator's profile stopped.
 
         Raised while the prompt is built, so no runner started. Only the
-        operator can fix it, so the outcome carries its own category: the
-        driver holds the node on it instead of retrying every tick.
+        operator can fix it, so the outcome carries its own category.
         """
         _error(f"Review of PR #{self.pr_number} refused: {exc}")
         try:
@@ -1950,13 +1754,7 @@ class _ReviewDispatch:
             _warn(f"Worktree preserved for debugging: {self.worktree_dir}")
 
     def _agent_never_ran(self) -> bool:
-        """No attempt of this review launched an agent (#3186).
-
-        Launch evidence is cumulative across attempts, and the final attempt's
-        refusal names the stage: a second attempt refused at startup does not
-        undo the first attempt's edits, so that checkout is kept. Only a review
-        whose every attempt never launched has a checkout nothing ran in.
-        """
+        """No attempt of this review launched an agent."""
         result: DispatchResult | None = getattr(self, "result", None)
         return self.launch_state.kind == "not_run" and (
             result is None or result.launched is False
@@ -1995,7 +1793,7 @@ class _ReviewDispatch:
         return command_outcome(self.result)
 
     def _needs_human_refused(self) -> CommandOutcome:
-        """Refuse publication the agent stopped for (#2601).
+        """Refuse publication the agent stopped for.
 
         A remediation that ends ``KEW_NEEDS_HUMAN: <reason>`` — a policy gate it
         could not make pass, say — usually exits 0, so the exit code alone would
@@ -2052,7 +1850,7 @@ class _ReviewDispatch:
 
     def _publish(self) -> None:
         # A merge verify that claimed this head after the run launched would
-        # see it move under it (#3198): the finished work waits here, intact,
+        # see it move under it: the finished work waits here, intact,
         # and publishes once the claim ends.
         wait_out_merge_claim(
             self.store,
@@ -2061,7 +1859,7 @@ class _ReviewDispatch:
             flow="review remediation",
         )
         self._require_publication()
-        # A new remediation head needs fresh human CI approval (#2033).
+        # A new remediation head needs fresh human CI approval.
         before_push = partial(revoke_ci_approval, self.branch_name, self.config)
         publication_context = self._publication_context()
         if self.publication_mode == "canonical":
@@ -2116,9 +1914,7 @@ class _ReviewDispatch:
         self.already_published = False
         # A detached review checkout must not be pushed by the runner (the local
         # branch it would push is the operator's, not the PR head), so the host
-        # publishes it regardless of the runner's publication style — bound to
-        # the head the review was cut at. Same predicate the prompt was built
-        # from, so the agent was told not to push.
+        # publishes it regardless of the runner's publication style.
         try:
             self._publish()
         except CredentialPublicationRefused as exc:
@@ -2167,11 +1963,7 @@ class _ReviewDispatch:
         """Copy the report's requested **Behavior changes** lines to the PR body,
         and its other lines to the body's proposed block.
 
-        The reviewer reads the host report, but the merge's held-out gate reads
-        the PR body (#2872). A line no round asked for is only a proposal: it
-        goes under **Proposed behavior changes**, where the next reviewer rules
-        on it (#3475). Fail-soft: a line not carried leaves the round
-        standing, which the driver holds for a person.
+        Fail-soft: a line not carried leaves the round standing.
         """
         repo = self.config.project.repo
         try:
@@ -2190,20 +1982,13 @@ class _ReviewDispatch:
     def _publication_failed(self, exc: Exception) -> CommandOutcome:
         """Record a publication that did not land — deferred, or broken.
 
-        The run row is the thing that matters here. ``run_tracked_agent``
-        finalizes it as ``success`` when the AGENT exits cleanly, which happens
-        before publication runs, and only the credential refusal above ever
-        moved it afterwards — so all three of #2352's deferred remediation runs
-        read ``status=success`` while the branch head never moved. The driver's
-        re-dispatch guard reads that status, so it is corrected FIRST, before
-        the best-effort outcome record and the cleanup that follow.
+        The driver's re-dispatch guard reads the run row status, so it is
+        corrected FIRST, before the best-effort outcome record and the cleanup
+        that follow.
 
         Two outcomes are deferrals rather than breakages: a publication the
-        filter held for a person (#2362), and one the REMOTE failed on its own
-        side after every retry (#2455). Both leave the commit built and the
-        checkout preserved, so both record ``awaiting_publication`` with the
-        evidence the driver holds the node from — never a fresh remediation that
-        redoes work which is already on disk.
+        filter held for a person, and one the REMOTE failed on its own
+        side after every retry. Both record ``awaiting_publication``.
         """
         flags = deferred_publication_flags(exc)
         transient = None if flags is not None else exhausted_transient_push(exc)
@@ -2251,10 +2036,9 @@ class _ReviewDispatch:
     def _demote_published_run(self, category: str, *, deferred: bool) -> None:
         """Move this run off ``success``: it published nothing.
 
-        ``awaiting_publication`` for a deferral — the work is intact and a
-        person can still publish it — and ``failure`` for a publication that
-        broke. The transition is conditional on ``success``, so a row some
-        other writer already terminalized is left exactly as it is.
+        ``awaiting_publication`` for a deferral and ``failure`` for a
+        publication that broke. The transition is conditional on ``success``, so
+        a row some other writer already terminalized is left exactly as it is.
         """
         if self.store is None or not self.result.run_id:
             return
@@ -2269,13 +2053,7 @@ class _ReviewDispatch:
             _warn(f"could not record the publication outcome on the run row: {exc}")
 
     def _record_deferred_publication(self) -> None:
-        """Leave the driver the two facts a deferral's hold is written from.
-
-        The head this remediation was cut at, so a later tick can tell a LIVE
-        deferral from a row whose head has since moved on, and the preserved
-        checkout, so the hold names what a person has to look at. The run row
-        itself carries neither.
-        """
+        """Leave the driver the two facts a deferral's hold is written from."""
         if self.store is None or not self.result.run_id:
             return
         try:
@@ -2302,12 +2080,9 @@ class _ReviewDispatch:
             _success(
                 f"Review dispatch for PR #{self.pr_number} completed successfully."
             )
-        # A CLONE, not a linked worktree (3b/3c), and it sits on the PR branch
-        # by name. Worktree-shaped cleanup deleted the OPERATOR's local copy of
-        # that branch — unpushed commits included — while `git worktree remove`
-        # silently failed and left the clone on disk (#1487). Discarding the
-        # checkout is the whole job here: the branch belongs to the PR, not to
-        # kew, so nothing should delete it.
+        # A CLONE, not a linked worktree, and it sits on the PR branch by name.
+        # Discarding the checkout is the whole job here: the branch belongs to
+        # the PR, not to kew, so nothing should delete it.
         discard_checkout(self.worktree_dir)
         self._finish(
             ReviewOutcome(
@@ -2323,7 +2098,7 @@ class _ReviewDispatch:
                 cut_head_sha=self.checkout.head_sha,
                 # Against the tree kew's base integration handed the agent, the
                 # published tree tells an agent's change from kew's own merge
-                # of the base (#3276).
+                # of the base.
                 integrated_tree=self.checkout.integrated_tree,
                 published_tree=self.published_tree,
             ),

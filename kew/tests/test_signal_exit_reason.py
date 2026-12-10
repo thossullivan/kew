@@ -1,4 +1,4 @@
-"""A runner killed by SIGKILL or SIGABRT says so, and is not ``permanent`` (#2887).
+"""A runner killed by SIGKILL or SIGABRT says so, and is not ``permanent``.
 
 An OOM kill (137) or an abort (134) prints no protocol result. The PR #2885
 review died with exit 134 and recorded ``failed (exit 134):`` with nothing
@@ -164,7 +164,7 @@ def test_every_runner_names_a_signal_exit_never_a_placeholder(
     exit_code: int,
     signal: str,
 ) -> None:
-    # Codex reports a run that saw no turn complete as ``incomplete`` (#3191):
+    # Codex reports a run that saw no turn complete as ``incomplete``:
     # the signal and the runner's last stderr line say more, and replace it.
     lines = ["<--- JS stacktrace --->\n", "Aborted\n"]
     result = _run_with(tmp_path, runner(), exit_code, lines, model)

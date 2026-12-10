@@ -1,15 +1,6 @@
-"""A needs-you row carries its kind, its words and a command to run (#2244).
+"""A needs-you row carries its kind, its words and a command to run.
 
-The go-live snapshot's SFD-232 row told an operator to "resume with
-``kew epic resume go-live-2026-09 SFD-232``". There has never been a
-``kew epic resume``. Beside it, every ``epic_holds`` row reached the console as
-``budget_hold`` with ``primary_action: "approve"`` — a category that is
-historical (the budget preflight was that table's first writer) and a button
-that answers ``not_held`` on an epic hold — and the one real hint the payload
-did carry, ``kew epic continue <name> <node>``, arrived with its placeholders
-still in it.
-
-So :class:`~kew.service.models.DashboardRowDTO` carries three more fields, and
+:class:`~kew.service.models.DashboardRowDTO` carries three more fields, and
 this module holds them to the only things that make them worth printing:
 
 * ``attention_kind`` is ``kew.waits``'s own kind, so a surface reads the
@@ -21,10 +12,8 @@ this module holds them to the only things that make them worth printing:
   that reads like a command and is not one.
 
 :class:`~kew.service.models.NodeAttentionDTO` carries ``command`` for the same
-reason and under the same guard (#2250, the last section here): the epic DAG's
-popover prints a command under a ``$`` prompt and a Copy button, and its first
-round composed that command in the browser out of ``attention.action`` — which
-is PROSE about the move, so every line it could produce was argument-less.
+reason and under the same guard (the last section here): the epic DAG's
+popover prints a command under a ``$`` prompt and a Copy button.
 """
 
 from __future__ import annotations
@@ -152,19 +141,11 @@ def _one(rows: list[Any], item: str) -> Any:
     return matching[0]
 
 
-# --------------------------------------------------------------------------- #
 # The rows from the screenshots
-# --------------------------------------------------------------------------- #
 
 
 def test_the_round_cap_row_names_its_kind_its_words_and_its_unhold() -> None:
-    """``review_rounds_exhausted`` was the row with nothing readable on it.
-
-    Unbucketed, it reached every surface as the generic HELD fallback: the raw
-    reason in place of words, no label at all for ``kew epic status``'s
-    dominant-cause line, and a ``primary_action`` of "approve" that cannot
-    clear a row in ``epic_holds``.
-    """
+    """``review_rounds_exhausted`` was the row with nothing readable on it."""
     row = _one(_rows(holds=[_hold(ROUNDS_EXHAUSTED_HOLD_REASON)]), ITEM)
 
     assert row.type == "budget_hold"  # the historical wire type is unchanged
@@ -187,9 +168,8 @@ def test_the_review_budget_row_is_a_budget_kind_that_keeps_its_cap_key() -> None
 
 
 def test_a_wait_row_carries_its_node_s_title() -> None:
-    """Work titles a row by the item, not by its wait (#2786): SFD-229 read
-    "the review round cap was reached" on Work and "budget caps per epic" on
-    its epic card. The title is the snapshot node's, the one the card prints."""
+    """Work titles a row by the item, not by its wait. The title is the
+    snapshot node's, the one the card prints."""
     node = _node(ITEM, "awaiting_continuation", title="budget caps per epic")
     row = _one(_rows(nodes=(node,)), ITEM)
 
@@ -240,7 +220,7 @@ def test_a_repeated_host_restart_wait_carries_the_epic_retry_command() -> None:
 def test_a_repeated_host_restart_wait_names_its_own_attention_kind() -> None:
     """Nothing holds a node the host restarted under twice; it failed. Its row
     says so in a kind of its own, which is what the console draws the
-    needs-you mark from, never the reason text (#2971)."""
+    needs-you mark from, never the reason text."""
     node = _node("2055", "failed", stuck=HOST_RESTART_REPEATED_REASON)
 
     row = needs_you._epic_wait_row("factory-ui", node, frozenset())
@@ -263,7 +243,7 @@ def test_a_repeated_host_restart_sentence_is_the_label_without_its_code() -> Non
 
 
 def test_a_repeated_host_restart_over_preserved_work_carries_epic_continue() -> None:
-    """The dirty twin (#2964): the checkout still holds the work, so the row
+    """The dirty twin: the checkout still holds the work, so the row
     offers the command that resumes it, never a fresh retry."""
     node = _node(
         "2055",
@@ -279,10 +259,8 @@ def test_a_repeated_host_restart_over_preserved_work_carries_epic_continue() -> 
 
 
 def test_a_command_quoted_in_the_stored_reason_never_reaches_the_row() -> None:
-    """The go-live journal predates #2244 and still stores the old sentence,
-    so the row's words printed `kew epic resume` beside the computed `kew epic
-    continue` (Tom's screenshot, 2026-10-03). Commands are computed, never read
-    out of text: the quoted one and its "resume with" clause are dropped."""
+    """Commands are computed, never read out of text: the quoted one and its
+    "resume with" clause are dropped."""
     stored = (
         "awaiting_continuation — preserved worktree; "
         f"resume with `kew epic resume {EPIC} {ITEM}`"
@@ -301,17 +279,12 @@ def test_a_reason_that_is_only_a_quoted_command_falls_back_to_the_label() -> Non
     assert row.command == f"kew epic continue {EPIC} {ITEM}"
 
 
-# --------------------------------------------------------------------------- #
 # A dropped command takes its clause with it, and is only dropped for a
-# computed one (#2276)
-# --------------------------------------------------------------------------- #
+# computed one
 
 #: Where the driver writes a backticked ``kew`` command into a waiting reason
 #: TODAY, and what each must read as once the computed command replaces the
-#: quoted one. Taken from the producers themselves where they are reachable,
-#: because the first pass at this lifted the backticked span ALONE and left
-#: every one of these mid-sentence: "preserved dirty work; use or",
-#: "fix the cause, then un-", "no image is mapped for runner claude —".
+#: quoted one. Taken from the producers themselves where they are reachable.
 TODAYS_QUOTED_COMMANDS = (
     pytest.param(
         _FIXED_WAITING_REASONS[DriverStatus.AWAITING_CONTINUATION],
@@ -343,11 +316,10 @@ def _wait_line(stored: str, status: str = "held", epic_ref: str = EPIC) -> str:
     """One journaled wait's words, as the row and the popover both compose them.
 
     Both surfaces fill the bucket's template first and hand the result to
-    ``wait_reason`` (they are held to one command by
-    ``test_the_row_and_the_diamond_over_one_wait_print_one_command``), so the
-    join they share is read here directly — an admission or containment reason
-    only reaches it when the hold table is UNREADABLE, since a readable one
-    answers that node with its own hold row instead.
+    ``wait_reason``, so the join they share is read here directly — an
+    admission or containment reason only reaches it when the hold table is
+    UNREADABLE, since a readable one answers that node with its own hold row
+    instead.
     """
     wait = node_wait(status, stored)
     assert wait is not None, stored
@@ -407,8 +379,8 @@ def test_a_publication_wait_keeps_the_only_handle_anybody_wrote_down() -> None:
 
 def test_a_wait_whose_template_filled_nothing_keeps_the_quoted_command() -> None:
     """The same rule one step further in: a join that named no epic serves no
-    command (``test_a_join_that_names_no_epic_serves_no_command``), so there is
-    nothing to replace the driver's own sentence with, and it stays."""
+    command, so there is nothing to replace the driver's own sentence with, and
+    it stays."""
     stored = (
         "awaiting_continuation — preserved worktree; continue with "
         f"`kew epic continue {EPIC} {ITEM}`"
@@ -476,15 +448,6 @@ def test_the_committed_console_fixture_serves_a_merge_row_no_command() -> None:
     """The browser's own fixture payload carries the command this module's
     tables really serve for that row, and not one chosen for a screenshot.
 
-    A design round wanted a command block photographed on ``/work``, and the
-    fixture's merge-decision row was given
-    ``kew epic merge <epic> <item> --head <sha>`` to produce one. No reachable
-    server state serves that: a merge-decision row is :func:`_work_row`'s, its
-    command is ``SAFEST_COMMAND[safest_action]``, and ``await_human_decision``
-    has no entry in that table because the merge is made on the host. So the
-    Copy affordance the console drew over it, and the two frontend tests
-    anchored on it, asserted a value nothing could ever produce.
-
     The expectation is READ OFF the server rather than written down here, so a
     table that grows a merge command one day updates this with it.
     """
@@ -505,17 +468,7 @@ def _commanded_fixture_rows() -> list[dict[str, Any]]:
 
 
 def test_the_committed_console_fixture_reaches_a_command_block() -> None:
-    """The console's Do this block has to be reachable from committed state.
-
-    Emptying the invented merge command (above) left the fixture with no
-    command on any row, and the Copy affordance is drawn only where one is
-    (``block.command !== ''`` in NeedsYouBlock.svelte). So fixture-mode
-    ``/work`` and Monitor's holds column had nothing to copy and nothing to
-    photograph: a design round cannot check an affordance no committed payload
-    reaches. The honest fix is not a command written onto the merge row, it is
-    a row whose wait kew really does have a command for — which is what the
-    payload now also carries.
-    """
+    """The console's Do this block has to be reachable from committed state."""
     commanded = _commanded_fixture_rows()
     known = _cli_command_paths()
 
@@ -551,15 +504,13 @@ def test_every_commanded_fixture_row_is_the_row_the_server_serves() -> None:
         served = needs_you._epic_wait_row(row["epic_ref"], node, frozenset({item}))
 
         assert served is not None, row
-        # The set writes the sentence once its entries are collapsed (#2539).
+        # The set writes the sentence once its entries are collapsed.
         say_wait(served, served.attention_kind)
         for field, value in row.items():
             assert getattr(served, field) == value, (field, item)
 
 
-# --------------------------------------------------------------------------- #
 # Every command is a command
-# --------------------------------------------------------------------------- #
 
 
 def _cli_command_paths() -> set[str]:
@@ -613,10 +564,7 @@ def test_every_command_template_names_a_subcommand_the_app_has(
 ) -> None:
     """The failure this issue is named for, caught from the vocabulary side.
 
-    ``kew epic resume`` was printed for months because nothing compared the
-    sentence against the app: the commands are ``continue``, ``retry``,
-    ``unhold`` and the rest of ``@epic_app.command`` in ``cli/epic.py``. So the
-    check walks the real Typer app rather than listing names a second time.
+    The check walks the real Typer app rather than listing names a second time.
     """
     filled = fill_command(template, epic=EPIC, item=ITEM, run="r-1")
 
@@ -649,9 +597,9 @@ def test_every_command_a_row_serves_is_runnable_as_printed() -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        # The sentence #2244 is named for. `epic` is a real group and `resume`
-        # is not one of its commands, so a guard that matched the group alone
-        # passed the very string it exists to reject.
+        # `epic` is a real group and `resume` is not one of its commands, so a
+        # guard that matched the group alone passed the very string it exists
+        # to reject.
         f"kew epic resume {EPIC} {ITEM}",
         # The same shape in any future template: a real group, an invented
         # subcommand under it.
@@ -685,9 +633,7 @@ def test_the_guard_accepts_the_commands_the_table_really_names(command: str) -> 
     assert _names_a_real_command(command, _cli_command_paths())
 
 
-# --------------------------------------------------------------------------- #
 # fill_command: a command is served only when it is runnable
-# --------------------------------------------------------------------------- #
 
 
 @pytest.mark.parametrize(
@@ -733,21 +679,7 @@ def test_a_dash_inside_a_ref_is_still_a_ref() -> None:
     )
 
 
-# --------------------------------------------------------------------------- #
-# The epic DAG's node join carries the same command (#2250)
-# --------------------------------------------------------------------------- #
-#
-# The popover beside a selected DAG node prints a command under a `$` prompt
-# and a Copy button, and its first round composed that command in TypeScript by
-# taking the leading words of ``attention.action``. But ``action`` is
-# ``kew.waits``' PROSE about the move, so every command it could yield was
-# argument-less: ``kew epic unhold`` exits 2 on "Missing argument 'NAME'",
-# ``kew epic retry the`` exits 2 on "Missing argument 'NODE'", and ``kew epic
-# continue <name> <node>`` exits 2 on the placeholder. A Copy button over a
-# line that exits 2 is worse than no button.
-#
-# So the node join carries ``command`` as well, filled through the same guard
-# as the rows above, and the frontend prints it verbatim.
+# The epic DAG's node join carries the same command
 
 
 def _join(
@@ -779,16 +711,14 @@ def test_a_node_s_attention_carries_a_filled_command_not_its_own_prose() -> None
     attention = _join(holds=[_hold(ROUNDS_EXHAUSTED_HOLD_REASON)])[ITEM]
 
     assert attention.command == f"kew epic unhold {EPIC} {ITEM}"
-    # The prose is unchanged, and is still not a command: its leading words
-    # are the whole of what the first round of the popover offered.
+    # The prose is unchanged, and is still not a command.
     assert attention.action == "kew epic unhold, which also restarts the review cycle"
     assert attention.action.split(",")[0] == "kew epic unhold"
 
 
 def test_an_awaiting_continuation_node_fills_the_placeholders_too() -> None:
     """``kew epic continue <name> <node>`` is the hint the console shipped with
-    its placeholders still in it (#2244) — the same sentence the DAG popover
-    was scraping a year of screenshots later."""
+    its placeholders still in it."""
     attention = _join(nodes=(_node(ITEM, "awaiting_continuation"),))[ITEM]
 
     assert attention.command == f"kew epic continue {EPIC} {ITEM}"
@@ -819,7 +749,7 @@ def test_a_join_that_names_no_epic_serves_no_command() -> None:
 
 
 def test_every_command_the_node_join_serves_is_runnable_as_printed() -> None:
-    """The rows' own check (above), over the other reading of the same set: a
+    """The rows' own check, over the other reading of the same set: a
     popover cannot acquire a command by a route the template table misses."""
     known = _cli_command_paths()
     by_node = _join(
@@ -840,9 +770,9 @@ def test_every_command_the_node_join_serves_is_runnable_as_printed() -> None:
 
 
 def test_the_row_and_the_diamond_over_one_wait_print_one_command() -> None:
-    """Two readings of one wait, which is the disagreement #2207 exists to
-    remove: the judgment row and the DAG popover for SFD-232 are composed by
-    different modules off the same bucket, so they must agree word for word."""
+    """Two readings of one wait: the judgment row and the DAG popover for SFD-232
+    are composed by different modules off the same bucket, so they must agree
+    word for word."""
     nodes = (_node(ITEM, "awaiting_continuation"),)
     row = _one(_rows(nodes=nodes), ITEM)
     attention = _join(nodes=nodes)[ITEM]
@@ -851,9 +781,7 @@ def test_the_row_and_the_diamond_over_one_wait_print_one_command() -> None:
     assert row.attention_kind == attention.kind
 
 
-# --------------------------------------------------------------------------- #
-# One sentence per wait (#2539)
-# --------------------------------------------------------------------------- #
+# One sentence per wait
 
 
 def test_the_row_and_the_diamond_over_one_merge_say_one_sentence() -> None:

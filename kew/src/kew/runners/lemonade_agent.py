@@ -178,7 +178,7 @@ def _tool_run_bash(root: Path, args: dict[str, Any]) -> str:
     bash tool — so it is UNSANDBOXED at the process level. Routing it through the
     subprocess_utils allowlist (which permits only known executables like git/gh)
     would defeat the tool, not secure it. Blast-radius containment is the
-    sandboxed-dispatch epic's job (#520): every runner, this loop included, is
+    sandboxed-dispatch epic's job: every runner, this loop included, is
     meant to run inside the hardened ephemeral container. cwd is scoped to the
     worktree.
     """

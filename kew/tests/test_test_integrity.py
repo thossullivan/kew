@@ -1,4 +1,4 @@
-"""Test-diff integrity report (#2483): each case is a small real unified diff."""
+"""Test-diff integrity report: each case is a small real unified diff."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 """`kew gc` lists what closed work left on disk and, with ``--apply``, removes
-exactly that (#2417).
+exactly that.
 
 Each test builds a worktree base and a work root holding checkouts of one
 closed item (issue #7, its merged PR #70) and one open item (issue #8, its open

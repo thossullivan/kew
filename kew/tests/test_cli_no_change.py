@@ -1,4 +1,4 @@
-"""`kew no-change` decides a no-change hold from the terminal (#2463).
+"""`kew no-change` decides a no-change hold from the terminal.
 
 Before this group existed, the only way out of a no-change hold was the web
 console — and the console was refusing the repository's own owner, because

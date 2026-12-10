@@ -1,4 +1,4 @@
-"""The model-eol docs list and the www lifecycle view are generated (#2710).
+"""The model-eol docs list and the www lifecycle view are generated.
 
 Both files copy ``kew/src/kew/models.json``; ``scripts/model_catalog_docs.py``
 renders them, and these tests hold the committed files to its output.

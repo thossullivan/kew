@@ -1,8 +1,6 @@
-"""Item pipeline projection (FUI-11) — the stages one work item moved through.
+"""Item pipeline projection — the stages one work item moved through.
 
-The DWork swimlane draws a grid, but the payload here is deliberately NOT one:
-it is a list of lanes, each a list of stages, so the surface renders whatever
-it is given. kew composes exactly ONE lane — the delivery repository's
+kew composes exactly ONE lane — the delivery repository's
 base branch — over four stages:
 
 * **implement** — the newest implementation run (review, CI-fix and resolve
@@ -17,18 +15,14 @@ base branch — over four stages:
 * **merge** — the human decision on the artifact, which is the one stage that
   becomes ``needs_you``.
 
-kew has no Reproduce stage and no backport lane; nothing here emits them.
-
 Two rules this module holds to:
 
 * **Nothing is invented.** A stage with no recorded fact behind it carries no
   evidence, and a stage whose fact could not be read is ``unknown`` with its
-  reason NAMED in ``unavailable`` — never quietly ``pending``, which is a
-  different world ("we looked, it has not happened") from "we could not look".
+  reason NAMED in ``unavailable`` — never quietly ``pending``.
 * **Progress, not attestation.** ``state`` says how far the stage got. Whether
   the facts behind it are attested by the host and chain-verified is the
-  evidence chain's question (FUI-12), and answering it loosely here is exactly
-  how a green check ends up over an unverified chain.
+  evidence chain's question.
 """
 
 from __future__ import annotations
@@ -76,36 +70,22 @@ UNREADABLE_AUDIT = "pipeline:audit"
 UNREADABLE_JUDGMENT = "pipeline:judgment"
 UNREADABLE_MERGE_VERIFY = "pipeline:merge_verify"
 
-#: Runs that are not the implementation attempt: a probe pays money but
-#: carries no tracker work, and every PR-subject kind runs *on* an artifact
-#: some earlier implementation run already produced.
+#: Runs that are not the implementation attempt.
 _NOT_IMPLEMENTATION = frozenset({READINESS_PROBE_RUN_KIND, *PR_SUBJECT_RUN_KINDS})
 
-#: Execution dimension -> implement-stage state. ``terminal`` is the work
-#: view's own catch-all, so an unlisted state reads as ``failed`` (loud)
-#: rather than as ``done`` (quiet).
+#: Execution dimension -> implement-stage state.
 _IMPLEMENT_STATE: dict[str, str] = {
     "in_flight": "working",
     "completed": "done",
 }
-#: ``RunStatus`` -> the cell's second line. ``awaiting_publication`` is the
-#: compatibility encoding of a run that DID succeed (only publication is
-#: outstanding), which the publish cell answers for.
+#: ``RunStatus`` -> the cell's second line.
 _IMPLEMENT_DETAIL: dict[str, str] = {
     "pending": "in flight",
     "awaiting_publication": "success",
     "success": "success",
 }
 
-#: Recorded round disposition -> (state, the cell's second line). An unlisted
-#: verdict is a degenerate one the driver attests to short-circuit the stage
-#: (DEGRADED, MERGED_UNREVIEWED, PRE_POLICY): the round is over, so ``done``,
-#: worded from the verdict itself rather than from a guess about it.
-#: ``READY_WITH_RESIDUALS`` is the stop rule's acceptance of a low/medium-only
-#: NEEDS_CHANGES round (#2151), read from the round's ``effective_verdict``.
-#: A not-ready verdict is ``not_ready``, the console's amber: the round is over
-#: and went against the change, which is neither work in flight (the cyan
-#: ``working`` it used to serve) nor a person's move.
+#: Recorded round disposition -> (state, the cell's second line).
 _REVIEW_VERDICT: dict[str, tuple[str, str]] = {
     "READY": ("done", "ready"),
     "READY_WITH_RESIDUALS": ("done", "ready with residuals"),
@@ -114,34 +94,23 @@ _REVIEW_VERDICT: dict[str, tuple[str, str]] = {
     "UNPARSEABLE": ("needs_you", "reviewer output unreadable"),
 }
 
-#: Recorded scan verdict -> (state, label, detail) for the publish cell. The
-#: two the host records are the only two rendered: an unparseable payload (which
-#: ``list_audit_events`` coerces to ``None``) and a verdict from some newer host
-#: are facts this projection could not read, and reading either as "clean"
-#: paints a green cell over a scan nobody here understood — where the host's own
-#: reader (``recorded_scan_verdict``) answers ``missing`` and refuses the push.
+#: Recorded scan verdict -> (state, label, detail) for the publish cell.
 _SCAN_CELL: dict[str, tuple[str, str, str]] = {
     "found": ("needs_you", "scan found", "a credential reached the pushed objects"),
     # An empty detail is the scanned head, short form — filled in by the cell.
     "clean": ("done", "scan clean", ""),
 }
 
-#: The one actor whose scan records the push gate reads (``recorded_scan_verdict``).
+#: The one actor whose scan records the push gate reads.
 _SCAN_ACTOR = ("policy", "host-publication")
 
 #: Judgment state -> (state, label, detail) for the merge cell.
 _MERGE_CELL: dict[str, tuple[str, str, str]] = {
     "awaiting_human_decision": ("needs_you", "needs you", "merge decision"),
-    # kew's own review cycle still holds the artifact (#2279/D8). The merge is
-    # ahead of us, not owed by anybody: the swimlane used to print "round 1 ·
-    # reviewing" beside "needs you · merge decision", which is one pull
-    # request waiting on two different people at once.
+    # kew's own review cycle still holds the artifact.
     "under_review": ("pending", "after review", "the review verdict decides"),
-    # Between two rounds of that cycle (#2328) — a NEEDS_CHANGES or NEEDS_FULL
-    # verdict landed and kew owes the next round. The merge is the same
-    # distance away as it is mid-round, so it reads the same; without an entry
-    # here the cell fell through to "not started", which is the one thing the
-    # merge is not.
+    # Between two rounds of that cycle — a NEEDS_CHANGES or NEEDS_FULL
+    # verdict landed and kew owes the next round.
     "between_review_rounds": ("pending", "after review", "the review verdict decides"),
     "changes_requested": ("needs_you", "needs you", "changes requested"),
     "accepted": ("done", "merged", ""),
@@ -159,12 +128,7 @@ def _short(ref: str | None) -> str:
 
 
 def _reader(store: Any, name: str) -> Any:
-    """A store method if this store has one, else None.
-
-    Same degradation rule ``kew.service.work`` uses: a store that predates a
-    table (or a duck-typed double that never had it) must read as "could not
-    tell", which this module then NAMES, rather than as a clean answer.
-    """
+    """A store method if this store has one, else None."""
     reader = getattr(store, name, None)
     return reader if callable(reader) else None
 
@@ -179,13 +143,12 @@ class _Facts:
     #: recorded scan could not be read (named in :attr:`unavailable`).
     scan_verdict: str
     #: The newest ``credential_already_published`` record, when the host found
-    #: a credential on commits the agent had already pushed. Standing, not
-    #: superseded: the value is on the remote branch until a person rotates it.
+    #: a credential on commits the agent had already pushed.
     already_published: Any | None
     verdict: Any | None
     rounds: tuple[Any, ...]
     reviewing: bool
-    #: The latest merge verify of the item's pull request (#3140), or None.
+    #: The latest merge verify of the item's pull request, or None.
     merge_verify: MergeVerifyDTO | None = None
     #: Every fact that could not be read, named. Owned by :func:`_collect`:
     #: a stage renders what is here, it never appends to it.
@@ -193,7 +156,7 @@ class _Facts:
 
 
 def _sorted_runs(store: Any, item_id: str) -> list[Any]:
-    """This item's runs, newest attempt first (``kew.service.work``'s order)."""
+    """This item's runs, newest attempt first."""
     return sorted(
         store.list_by_item(item_id),
         key=lambda rec: (
@@ -205,14 +168,7 @@ def _sorted_runs(store: Any, item_id: str) -> list[Any]:
 
 
 def _implementation_runs(runs: Sequence[Any]) -> tuple[Any, ...]:
-    """The runs that produced the artifact, not the ones that ran on it.
-
-    Scoping matters here in a way it does not for the aggregate work view: a
-    live reviewer is the newest run on the item, and a view composed with it
-    as "latest" reads the artifact off a row that never had a pull request —
-    so publish and merge would collapse to "absent" for exactly the state the
-    swimlane exists to draw (published, reviewing, awaiting a decision).
-    """
+    """The runs that produced the artifact, not the ones that ran on it."""
     return tuple(
         rec
         for rec in runs
@@ -243,15 +199,7 @@ def _review_rounds(store: Any, item_id: str, unavailable: list[str]) -> tuple[An
 
 
 def _legacy_run_ids(runs: Sequence[Any]) -> tuple[str, ...]:
-    """Every run id on this item, newest first — the pre-item_id join keys.
-
-    WHICH run holds a given fact differs per event: the host records the
-    publication scan under the run that pushed, the driver records the review
-    verdict under the reviewer's own run. Trying only the newest row's id
-    loses whichever of the two did not happen to run last — a live reviewer
-    (or a ci_fix, or a resolve) on top of a legacy item would hide a recorded
-    ``found`` verdict behind a green "no scan recorded".
-    """
+    """Every run id on this item, newest first — the pre-item_id join keys."""
     return tuple(
         dict.fromkeys(
             run_id for rec in runs if (run_id := str(getattr(rec, "run_id", "") or ""))
@@ -267,12 +215,7 @@ def _latest_event(
     run_ids: Sequence[str],
     unavailable: list[str],
 ) -> Any | None:
-    """The newest *event* for this item, joined by item id then by its runs.
-
-    Pre-item_id rows carry the key on ``run_id`` alone, so the run walk is
-    what keeps a legacy GitHub item's scan verdict visible. It stops at the
-    first run that recorded the event, and a modern item never enters it.
-    """
+    """The newest *event* for this item, joined by item id then by its runs."""
     reader = _reader(store, "list_audit_events")
     if reader is None:
         unavailable.append(UNREADABLE_AUDIT)
@@ -293,11 +236,7 @@ def _latest_event(
 
 
 def _payload(row: Any) -> Mapping[str, Any]:
-    """An audit row's payload, or an empty mapping when it has none.
-
-    ``list_audit_events`` coerces an unparseable payload to ``None``: that is
-    a recorded row nobody can read, never an empty one.
-    """
+    """An audit row's payload, or an empty mapping when it has none."""
     payload = getattr(row, "payload", None)
     return payload if isinstance(payload, Mapping) else {}
 
@@ -309,14 +248,7 @@ def _row_verdict(scan: Any) -> str:
 
 
 def _scan_verdict(store: Any, scan: Any) -> str:
-    """The verdict for the scanned head, by the push gate's own rule.
-
-    ``publication_scan.recorded_scan_verdict`` — what the gate reads before it
-    pushes — answers ``found`` for a head any scan found a credential in,
-    however many clean records of that head came after. Rendering the newest
-    row alone would put a green cell over a push the host refuses, so a clean
-    row is confirmed against every verdict recorded for the same run and head.
-    """
+    """The verdict for the scanned head, by the push gate's own rule."""
     verdict = _row_verdict(scan)
     reader = _reader(store, "head_audit_verdicts")
     run_id = str(getattr(scan, "run_id", "") or "")
@@ -339,12 +271,7 @@ def _scan_verdict(store: Any, scan: Any) -> str:
 def _scan_facts(
     store: Any, item_id: str, *, run_ids: Sequence[str], unavailable: list[str]
 ) -> tuple[Any | None, str, Any | None]:
-    """The newest recorded scan, its verdict, and any already-published finding.
-
-    A scan whose verdict this projection cannot read is NAMED here, so the
-    publish cell degrades to ``unknown`` on the same rule as an unreadable
-    table rather than falling through to "clean".
-    """
+    """The newest recorded scan, its verdict, and any already-published finding."""
     scan = _latest_event(
         store,
         OUTPUT_SCAN_EVENT,
@@ -374,14 +301,7 @@ def _merge_verify(
     events: Sequence[Any],
     unavailable: list[str],
 ) -> MergeVerifyDTO | None:
-    """The latest verify linked to this item's pull-request heads, or None.
-
-    The head set and the join are :mod:`kew.service.merge_verify_reading`'s;
-    this passes the rounds and audit rows already read in this snapshot. When
-    the rounds or the head-naming audit rows did not answer, "none linked" is
-    a claim the head set cannot back, so it is named rather than served as a
-    clean ``None``.
-    """
+    """The latest verify linked to this item's pull-request heads, or None."""
     try:
         verify = item_merge_verify(
             store,
@@ -405,8 +325,7 @@ def _collect(
 ) -> _Facts | None:
     """Read every fact the lane needs inside ONE held snapshot.
 
-    ``None`` means this item has no runs at all: there is no pipeline to
-    project, which the route answers as 404 rather than as four empty cells.
+    ``None`` means this item has no runs at all.
     """
     with store.read_snapshot():
         runs = _sorted_runs(store, item_id)
@@ -414,10 +333,7 @@ def _collect(
             return None
         unavailable: list[str] = []
         # The in-flight bound this host's agent budget implies. Read here and
-        # passed to BOTH readings below, because the review cell and the merge
-        # cell are the two halves of #2279/D8: one predicate, and a bound that
-        # differed between them would be the same disagreement with an extra
-        # step.
+        # passed to BOTH readings below.
         max_age_s = pending_run_max_age_s(config)
         facts = collect_work_facts(
             store,
@@ -432,12 +348,7 @@ def _collect(
                 pending_max_age_s=max_age_s,
                 runs=_implementation_runs(facts.runs),
                 # The narrowing above is for the implement and publish cells
-                # only. The judgment is about the artifact, and the run it has
-                # to see — a round reading that artifact — is one of the rows
-                # just dropped, so the whole list travels with the facts
-                # (``WorkFacts.runs_on_item``). Without it the merge cell read
-                # "needs you · merge decision" beside "round 1 · reviewing"
-                # (#2279/D8), which is one pull request owed to two people.
+                # only.
                 all_runs=facts.runs,
             ),
             composed_at=now,
@@ -500,12 +411,7 @@ def _scan_evidence(head: str, pr_url: str | None) -> PipelineEvidenceDTO | None:
 
 
 def _scan_cell(facts: _Facts, pr_url: str | None) -> PipelineStageDTO:
-    """The published cell, worded from the host's own scan of the push.
-
-    Only the verdicts in :data:`_SCAN_CELL` are rendered; a scan this
-    projection cannot read is ``unknown`` (``_collect`` named it), never a
-    quiet "scan clean".
-    """
+    """The published cell, worded from the host's own scan of the push."""
     head = str(_payload(facts.scan).get("head_sha") or "")
     cell = _SCAN_CELL.get(facts.scan_verdict)
     if cell is None:
@@ -533,13 +439,8 @@ def _publish_unknown() -> PipelineStageDTO:
 def _published_cell(facts: _Facts, pr_url: str | None) -> PipelineStageDTO:
     """The cell for an artifact that IS published, worded from the audit."""
     if UNREADABLE_AUDIT in facts.unavailable:
-        # The audit table (or the row) did not answer, so "no scan recorded"
-        # and "scan clean" are both claims this projection cannot make.
         return _publish_unknown()
     if facts.already_published is not None:
-        # A credential reached the remote before the host could refuse the
-        # push. That is a standing fact about the branch, so a later clean
-        # scan of a different head does not clear it — only a person does.
         head = str(_payload(facts.already_published).get("head_sha") or "")
         return PipelineStageDTO(
             stage="publish",
@@ -550,10 +451,7 @@ def _published_cell(facts: _Facts, pr_url: str | None) -> PipelineStageDTO:
         )
     if facts.scan is None:
         # Published, but nothing scanned it: an agent-pushed or hand-made
-        # branch. The stage is over, but it is not a success: ``done`` drew
-        # the green dot beside "no scan recorded". It is ``pending``, the scan
-        # it still lacks, and ``passed`` says the PR is up all the same, which
-        # the evidence ledger reads as a ``missing`` scan.
+        # branch.
         return PipelineStageDTO(
             stage="publish",
             state="pending",
@@ -584,13 +482,7 @@ def _publish_stage(facts: _Facts) -> PipelineStageDTO:
 
 
 def _verdict_evidence(facts: _Facts, round_row: Any) -> PipelineEvidenceDTO | None:
-    """The attested verdict behind a finished round.
-
-    The chain's join key is ``{pr_number, item_id, head_sha}``, so the head sha
-    is what turns "show me this round's verdict" into a lookup. The round row
-    carries it; the attested event is the fallback for a pre-v32 or refusal
-    row that recorded none.
-    """
+    """The attested verdict behind a finished round."""
     ref = str(getattr(round_row, "head_sha", "") or "") or str(
         _payload(facts.verdict).get("head_sha") or ""
     )
@@ -658,11 +550,7 @@ def _merge_stage(facts: _Facts) -> PipelineStageDTO:
 
 
 def _lane_name(config: DispatchConfig | None) -> str:
-    """The lane is the branch the work lands on — the configured base, or main.
-
-    Same resolution ``kew.publication_shadow_hook`` uses, so the swimlane's row
-    label and the branch the push actually targets cannot disagree.
-    """
+    """The lane is the branch the work lands on — the configured base, or main."""
     return (config.branches.base if config else "") or "main"
 
 
@@ -716,9 +604,8 @@ def _known_without_runs(
 ) -> bool:
     """Whether a console row can name ``item_id`` although nothing ran for it.
 
-    Local facts only: the ready queue as last read (the Work screen's idle
-    rows) and the epics' newest ticks (the Epic screen's unstarted nodes). A
-    tracker read here would turn every unknown id into a remote request.
+    Local facts only: the ready queue as last read and the epics' newest ticks.
+    A tracker read here would turn every unknown id into a remote request.
     """
     if item_id in ready_queue_item_ids(config):
         return True
@@ -748,12 +635,11 @@ def route_pipeline(
     config: DispatchConfig | None = None,
     now: datetime | None = None,
 ) -> ItemPipelineDTO | None:
-    """What ``GET /api/work/{id}/pipeline`` answers (#2572).
+    """What ``GET /api/work/{id}/pipeline`` answers.
 
     :func:`item_pipeline` for an item with runs; four pending stages for an
     item the console knows but nothing has run for; ``None`` — a 404 — only
-    for an id nothing here knows. :func:`item_pipeline` keeps its own ``None``
-    for "no runs", which the evidence chain reads as "nothing to attest".
+    for an id nothing here knows.
     """
     moment = now or datetime.now(UTC)
     dto = item_pipeline(store, item_id, config=config, now=moment)

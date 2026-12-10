@@ -1,4 +1,4 @@
-"""``kew models refresh``: fetched prices and lifecycle are untrusted (#2711).
+"""``kew models refresh``: fetched prices and lifecycle are untrusted.
 
 Every test here runs over stored responses in ``fixtures/model_catalog/``. The
 autouse guard refuses any socket connection and fails the test if the real

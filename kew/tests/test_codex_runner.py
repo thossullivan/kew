@@ -327,7 +327,7 @@ _HOST_BUILDS = [
 
 @pytest.mark.parametrize("build", _HOST_BUILDS)
 def test_a_native_run_cannot_write_the_shared_temp_dirs(build) -> None:
-    """#2023: Codex's workspace-write sandbox adds ``$TMPDIR`` and ``/tmp`` to
+    """Codex's workspace-write sandbox adds ``$TMPDIR`` and ``/tmp`` to
     its writable roots unless told not to, so every native run could write
     where every other run on the host reads."""
     argv = build(CodexRunner(), {"TMPDIR": "/tmp"})
@@ -894,7 +894,7 @@ def test_resume_command_has_fixed_order_and_ignores_caller_prompt():
 
 
 def test_policy_gate_stop_refuses_publication_naming_the_test():
-    """#2601: the stop line the dispatch prompt prescribes for a failing policy
+    """The stop line the dispatch prompt prescribes for a failing policy
     gate classifies as needs_human, which dispatch never publishes, and the
     reason carries the failing test id."""
     failing = "tests/test_silence_on_failure.py::test_no_new_silent_clean_defaults"

@@ -149,7 +149,7 @@ def test_ignored_sigterm_container_is_gone_after_hard_timeout(
     assert docker is not None
     # The production path resolves `docker` and `timeout` through the
     # executable allowlist; fill it the way a real dispatch does (the conftest
-    # fixture restores it after the test, #1631).
+    # fixture restores it after the test).
     from kew.subprocess_utils import preflight_tools
 
     preflight_tools()
@@ -326,7 +326,7 @@ def test_containment_argv_excludes_sensitive_paths(tmp_path: Path) -> None:
 
 
 def test_sandbox_network_default_is_not_open() -> None:
-    """Egress default must be restricted, never full-open (#935 Task 8).
+    """Egress default must be restricted, never full-open.
 
     The sandbox forwards ANTHROPIC_API_KEY into the container; shipping
     ``network="open"`` by default would let one outbound request exfiltrate the
@@ -726,7 +726,7 @@ def test_direct_flow_egress_uses_frozen_value(tmp_path: Path, flow: str) -> None
     assert event.payload["network_boundary"] == sandbox.DIRECT_ROUTE_EGRESS_VERIFICATION
 
 
-# ── Per-runner env allowlist (#1146 / #779 N5) ────────────────────────────────
+# ── Per-runner env allowlist ────────────────────────────────
 #
 # The containment property, stated directly: the env allowlist is keyed by the
 # RESOLVED runner, so a contained run only ever sees the credentials its own
@@ -856,7 +856,7 @@ def test_contained_claude_run_does_not_carry_openrouter_credentials(
 
 
 def test_credentials_travel_by_name_only_for_every_runner(tmp_path: Path) -> None:
-    """Widening the allowlist must not widen HOW credentials travel (#1146).
+    """Widening the allowlist must not widen HOW credentials travel.
 
     Every declared runner's injection is ``-e NAME`` — never ``-e NAME=value``,
     never a mounted credential file, never a host path.
@@ -884,8 +884,8 @@ def test_credentials_travel_by_name_only_for_every_runner(tmp_path: Path) -> Non
             assert "/" not in name, f"{runner} forwards a path, not a name: {name!r}"
         # The only ``=`` entries besides the guard marker, main's per-launch
         # startup nonce (a fresh random acknowledgement token, not a
-        # credential) and the positive-integer test-runner pool sizes (#2887)
-        # are the ten proxy blanks (#1933), and a blank carries no value:
+        # credential) and the positive-integer test-runner pool sizes
+        # are the ten proxy blanks, and a blank carries no value:
         # exactly ``NAME=``.
         raw = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
         assignments = {
@@ -907,7 +907,7 @@ def test_credentials_travel_by_name_only_for_every_runner(tmp_path: Path) -> Non
 def test_open_egress_warning_names_the_injected_credential(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The #935 warning still fires and now names the credential at risk (#1146)."""
+    """The #935 warning still fires and now names the credential at risk."""
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
@@ -915,7 +915,7 @@ def test_open_egress_warning_names_the_injected_credential(
     warning = open_egress_warning("open", runner="opencode")
     assert warning is not None
     assert "OPENROUTER_API_KEY" in warning
-    # The VALUE never appears — only the name (#1146).
+    # The VALUE never appears — only the name.
     assert "sk-or-test" not in warning
 
     # claude's credential is absent, so claude's contained run has nothing to

@@ -1,4 +1,4 @@
-"""A second host death of preserved work offers continue, not retry (#2960).
+"""A second host death of preserved work offers continue, not retry.
 
 With ``[publication] publish = "checkout"``, a continuation that keeps dirty
 bytes through its node's second host death is left terminal and incomplete.
@@ -379,7 +379,7 @@ def test_retry_refuses_a_mixed_history_and_names_the_rows(
 
 @pytest.fixture
 def _pinned_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Pin the machine id: the host running the tests may have none (#2812)."""
+    """Pin the machine id: the host running the tests may have none."""
     from kew import process_groups
 
     machine_id = tmp_path / "pinned-machine-id"

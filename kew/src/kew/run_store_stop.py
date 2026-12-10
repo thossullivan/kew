@@ -135,11 +135,7 @@ class StopLabelStoreMixin:
 
         The repo match is deliberately asymmetric: two *known* slugs that differ
         are two different items, but an unknown slug on either side matches
-        every repo. Rows written before #2097 left ``runs.repo`` NULL whenever
-        ``project.repo`` was auto-detected, so a reset requested before the
-        upgrade and delivered after it compares NULL against a resolved slug —
-        an equality match read that as a different item and stripped the live
-        run's labels. Suppressing a stale reset costs one leftover label;
+        every repo. Suppressing a stale reset costs one leftover label;
         missing a supersede strips a live run's.
         """
         return (

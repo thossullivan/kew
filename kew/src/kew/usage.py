@@ -1,4 +1,4 @@
-"""Shared token accumulation over a runner's StreamEvents (#265).
+"""Shared token accumulation over a runner's StreamEvents.
 
 The single source of truth for turning parsed stream events into run token
 totals, used by BOTH the orchestrator (production metering) and the canary, so
@@ -25,7 +25,7 @@ def event_contributes_usage(ev: StreamEvent) -> bool:
     """True when an event carries usage and is NOT a 'step' event.
 
     claude-code and opencode each emit a paired 'usage'+'step' for the same turn
-    (claude_code.py / opencode.py); summing both double-counts tokens (#310/#311).
+    (claude_code.py / opencode.py); summing both double-counts tokens.
     'step' is therefore excluded from accumulation here — the one gate both the
     orchestrator and the canary share.
     """

@@ -1,46 +1,18 @@
-"""Weekly outcome aggregation, computed in SQLite (C3/#2301).
-
-The `/scorecard` outcome section answers one question — *what did the factory
-deliver, week by week* — and every number on it except one comes from this
-module. The exception is "merged on main", which is a local ``git log`` read
-(:mod:`kew.merged_main`); the ledger cannot know about a PR nobody dispatched.
-
-Four reads, four shapes, one week expression. They are SQL rather than a
-Python fold over ``list_all`` for the reason the rest of C3 is: the ledger
-grows forever and a report must not read all of it to print eight weeks.
+"""Weekly outcome aggregation, computed in SQLite.
 
 The rules, which the reader may not quietly re-interpret:
 
-* **Weeks are UTC, Monday-first.** ``date(ts, 'weekday 0', '-6 days')`` is the
-  Monday of the week containing *ts*: ``weekday 0`` moves to the coming Sunday
-  (or stays put on a Sunday), and six days back from that Sunday is its
-  Monday. Stored timestamps carry their offset, and SQLite normalizes an
-  ISO-8601 value with an offset to UTC before applying a modifier, so a run
-  dispatched at 23:30-05:00 lands in the following UTC day's week — the same
-  week the audit chain and the budget windows put it in.
+* **Weeks are UTC, Monday-first.**
 
-* **PRs are counted distinct, never summed off run rows.** ``runs.pr_state`` is
-  a snapshot written when the row was written, so three rows for one PR are
-  three snapshots of one fact, not three merges. Every PR figure here groups
-  by ``pr_url`` first and counts groups.
+* **PRs are counted distinct, never summed off run rows.**
 
-* **Base-integration markers are not runs.** ``record_base_integration_step``
-  writes a $0 ``run_kind='resolve'`` row to bound a merge-main streak. It is a
-  marker, not work: counted as a run it inflates the run count of every week a
-  branch needed rebasing. Excluded by (run_kind, error_category) — the pair,
-  not the kind alone, because a real ``kew resolve`` run is also ``resolve``.
+* **Base-integration markers are not runs.** Excluded by (run_kind, error_category)
+  — the pair, not the kind alone, because a real ``kew resolve`` run is also
+  ``resolve``.
 
-* **A merged PR belongs to the week it merged.** The scan behind each read is
-  bounded (:data:`ATTRIBUTION_LOOKBACK_DAYS`) so a report cannot cost the whole
-  ledger, but that bound buys cheap *attribution*, never membership: a PR
-  dispatched long before it merged is still in its merge week, or the oldest
-  weeks of "kew's share of merged" count it in the ``git log`` denominator and
-  drop it from the numerator (#2387).
+* **A merged PR belongs to the week it merged.**
 
-* **Nothing is repaired.** A row with no ``pr_merged_at`` behind a merged
-  ``pr_state``, a READY round with no dispatch before it, a non-numeric node
-  id: each is tolerated by the query (``COALESCE``, an ``IS NOT NULL`` filter,
-  a ``DISTINCT`` over whichever key the row has) and left exactly as written.
+* **Nothing is repaired.**
 """
 
 from __future__ import annotations
@@ -59,17 +31,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 _WEEK_OF = "date({column}, 'weekday 0', '-6 days')"
 
 #: ``error_category`` of the two marker rows ``record_base_integration_step``
-#: writes. Restated rather than imported: this module sits at the bottom of the
-#: dispatch stack and ``kew.graph.driver.base_integration`` is near the top.
-#: ``tests/test_outcome_scorecard.py`` guards the two against drift.
+#: writes.
 MARKER_ERROR_CATEGORIES = ("base_integration_step", "base_integration_exhausted")
 
-#: Run kinds whose subject is an already-open PR (restating
-#: ``run_store.PR_SUBJECT_RUN_KINDS``, which is defined above this module's
-#: importer) plus the kinds that are not implementation work at all. A merged
-#: PR is "authored by kew" when some run outside this set carries its URL:
-#: reviewing, fixing CI on, or rebasing a PR a person opened is touching it,
-#: not writing it.
+#: Run kinds whose subject is an already-open PR plus the kinds that are not
+#: implementation work at all. A merged PR is "authored by kew" when some run
+#: outside this set carries its URL.
 NON_AUTHORING_RUN_KINDS = (
     "review",
     "ci_fix",
@@ -82,39 +49,20 @@ NON_AUTHORING_RUN_KINDS = (
     "acceptance_author",
 )
 
-#: The verdicts that read as merge-ready. ``accepted_verdict`` is the driver's
-#: own disposition when the review stop rule took a round as
-#: ``READY_WITH_RESIDUALS`` (#2151); reading ``verdict`` alone would date the
-#: item's readiness to a round that never happened.
+#: The verdicts that read as merge-ready.
 READY_VERDICTS = ("READY", "READY_WITH_RESIDUALS")
 
 #: How far before the window a run may have started and still be attributed to
-#: a PR or an item inside it. The scan has to be bounded by *something* —
-#: "every run that ever carried a PR URL" is the read C3 exists to remove — and
-#: a fortnight is well past the lifetime of the runs of one PR.
-#:
-#: It bounds *attribution* only. Whether a merged PR is IN a week is decided by
-#: the merge evidence on its rows and never by when its runs started: a PR
-#: dispatched a month before it merged would otherwise be counted by the git
-#: denominator and dropped from the kew numerator, understating the oldest
-#: weeks of the headline share chart (#2387). See
-#: :meth:`OutcomeStoreMixin.merged_prs_by_week`.
+#: a PR or an item inside it. It bounds *attribution* only.
 ATTRIBUTION_LOOKBACK_DAYS = 14
 
-#: Largest window ``outcome_*`` reads will serve. A year of weeks is already
-#: more than the surface draws; past that a caller is asking for the whole
-#: ledger again.
+#: Largest window ``outcome_*`` reads will serve.
 MAX_OUTCOME_WEEKS = 52
 
-#: ``runs.pr_state`` for a PR the sync saw merged. GitHub's ``state`` is
-#: upper case and ``kew.outcomes`` stores it verbatim, so the ledger never
-#: holds a lower-case spelling of it.
+#: ``runs.pr_state`` for a PR the sync saw merged.
 MERGED_PR_STATE = "MERGED"
 
-#: The node status whose arrival is the "issue closed" proxy. The authority is
-#: ``kew.graph.domain.NodeStatus.DONE``; this module may not import
-#: ``kew.graph`` (and neither may the service layer above it), so the literal
-#: is restated and pinned by a test.
+#: The node status whose arrival is the "issue closed" proxy.
 NODE_STATUS_DONE = "done"
 
 #: The driver's per-node transition event, as ``journal.record_tick`` emits it.
@@ -135,8 +83,7 @@ class MergedPrWeek:
     """Ledger spend on every run carrying this URL within the read window."""
     observed_at: str | None
     """When the newest merged snapshot for this PR was written, or None when no
-    row carried a timestamp. This is how fresh the merge count is — the ledger
-    learns a PR merged only when something wrote a row saying so."""
+    row carried a timestamp."""
 
 
 @dataclass(frozen=True)
@@ -151,7 +98,7 @@ class ReadyItemWeek:
     first implementation run that started at or before it."""
     rounds: int
     """Review rounds recorded for the item between that dispatch and that
-    round, inclusive — the rounds this readiness actually cost."""
+    round, inclusive."""
 
 
 @dataclass(frozen=True)
@@ -161,9 +108,7 @@ class SpendWeek:
     week_start: str
     spend_total: float
     spend_unattributed: float
-    """Spend on runs carrying no PR URL. Not waste — a run that failed before
-    opening a PR, a probe, a triage pass — but not spend any merge can be
-    divided by, which is why a cost-per-merged figure must print it beside."""
+    """Spend on runs carrying no PR URL."""
     runs: int
 
 
@@ -184,8 +129,7 @@ class OutcomeStoreMixin:
         """``(window_start, scan_start)`` as stored ISO text.
 
         The second is the first the scan may read: earlier than the window by
-        :data:`ATTRIBUTION_LOOKBACK_DAYS` so a PR that merged on the Monday of
-        the first week still owns the runs that opened it.
+        :data:`ATTRIBUTION_LOOKBACK_DAYS`.
         """
         from kew.run_store import _dt_to_iso
 
@@ -198,30 +142,12 @@ class OutcomeStoreMixin:
     def merged_prs_by_week(self, *, since: datetime) -> list[MergedPrWeek]:
         """Every PR the ledger saw merged on or after *since*, one row each.
 
-        Grouped by ``pr_url``, so a PR with an implementation run, two review
-        runs and a CI fix is one row. The merge week comes from
-        ``pr_merged_at`` when any row carried it and from the newest merged
-        snapshot's own timestamp when none did — a tolerated bad row, read for
-        what it does say rather than rewritten.
-
-        A row is read when it started inside the attribution window
-        (:data:`ATTRIBUTION_LOOKBACK_DAYS` before *since*) **or** when it
-        carries merge evidence inside the window itself: a ``pr_merged_at``, or
-        a finish that dates a merged snapshot carrying no timestamp. That
-        second half is what keeps a PR dispatched long before it merged in the
-        numerator of its merge week. Deciding membership by the attribution
-        scan alone understated the oldest weeks of "kew's share of merged",
-        because the ``git log`` denominator counts such a PR regardless
-        (#2387).
+        The merge week comes from ``pr_merged_at`` when any row carried it and
+        from the newest merged snapshot's own timestamp when none did.
         """
         start, scan = self._outcome_bounds(since)
         markers = MARKER_ERROR_CATEGORIES
         authoring = NON_AUTHORING_RUN_KINDS
-        # ``pr_state`` holds GitHub's own spelling, which is upper case
-        # (``MERGED``/``OPEN``/``CLOSED``, plus kew's ``ABSENT``), and SQLite
-        # compares TEXT case-sensitively — so the tolerance for a merged
-        # snapshot that carries no ``pr_merged_at`` only exists if the literal
-        # matches what the writer wrote.
         merged = f"(pr_state = '{MERGED_PR_STATE}' OR pr_merged_at IS NOT NULL)"
         sql = (
             # Every clause below is a literal; the window, the marker
@@ -242,11 +168,6 @@ class OutcomeStoreMixin:
             "   COALESCE(SUM(estimated_cost_usd), 0.0) AS cost_usd"
             "  FROM runs"
             "  WHERE pr_url IS NOT NULL AND pr_url != ''"
-            # Attribution window OR merge evidence inside the window: three
-            # plain column ranges, which the planner reads as a MULTI-INDEX OR
-            # of three seeks (idx_runs_started, idx_runs_pr_merged,
-            # idx_runs_finished). A COALESCE around any of them, or a column
-            # without its index, collapses the whole OR into a ledger scan.
             "   AND (started_at >= ? OR pr_merged_at >= ? OR finished_at >= ?)"
             "   AND NOT (COALESCE(run_kind, 'dispatch') = 'resolve'"
             f"    AND error_category IN ({_placeholders(markers)}))"
@@ -275,9 +196,7 @@ class OutcomeStoreMixin:
         """Dispatch → READY for every item that first read ready in the window.
 
         An item whose earliest READY round has no implementation run at or
-        before it — a round recorded against work dispatched before the scan
-        window, or a ledger that lost the run — is omitted rather than dated
-        from nothing.
+        before it is omitted.
         """
         start, scan = self._outcome_bounds(since)
         authoring = NON_AUTHORING_RUN_KINDS
@@ -329,8 +248,7 @@ class OutcomeStoreMixin:
         """Ledger spend per dispatch week, with the unattributed part split out.
 
         Bucketed on ``started_at``: this is what the factory spent that week,
-        not what that week's merges cost (which is
-        :meth:`merged_prs_by_week`).
+        not what that week's merges cost.
         """
         start, _scan = self._outcome_bounds(since)
         markers = MARKER_ERROR_CATEGORIES
@@ -361,17 +279,13 @@ class OutcomeStoreMixin:
     def nodes_done_by_week(self, *, since: datetime) -> dict[str, int]:
         """Distinct nodes that reached ``done`` per week — the closed-issue proxy.
 
-        Distinct by node, not by event: a node the driver re-observed as done
-        after a reconcile emits the transition twice and closed one issue. The
-        key is ``item_id`` when the row has one and the issue number otherwise,
-        so a pre-``item_id`` row still counts once.
+        Distinct by node, not by event.
         """
         start, _scan = self._outcome_bounds(since)
         week = _WEEK_OF.format(column="timestamp")
         sql = (
             # Literal clauses; the event name, the window and the status are
-            # bound. The JSON arm is unindexed, which is why the event name and
-            # the window — both covered by idx_audit_events_event_ts — lead.
+            # bound.
             f"SELECT {week} AS week_start,"  # nosec B608
             " COUNT(DISTINCT COALESCE(NULLIF(item_id, ''), CAST(issue_num AS TEXT)))"
             "  AS nodes_done"

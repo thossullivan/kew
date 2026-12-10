@@ -1,4 +1,4 @@
-"""``GET /api/prompts`` serves the read-only prompt catalog (#3018)."""
+"""``GET /api/prompts`` serves the read-only prompt catalog."""
 
 from __future__ import annotations
 
@@ -238,7 +238,7 @@ def test_a_deployed_reviewer_copy_git_cannot_read_answers_503_not_500(
         assert ".claude/kew/adversarial-reviewer.md" in detail
 
 
-# --- Operator profile writes (#3025) -----------------------------------------
+# --- Operator profile writes -----------------------------------------
 
 _BODY = "Keep every change minimal and name the file you touched."
 
@@ -366,7 +366,7 @@ def test_a_non_approver_is_refused_and_nothing_is_written(
 def test_an_empty_approver_list_refuses_an_approval_with_the_setting_named(
     tmp_path: Path, inbox_client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Profiles fail closed (#3086): the 403 tells the operator what to set."""
+    """Profiles fail closed: the 403 tells the operator what to set."""
     monkeypatch.setenv("KEW_ACTOR", "alice")
     app = _write_app(tmp_path, [])
     seeded = DispatchConfig()
@@ -549,7 +549,7 @@ def test_a_role_no_profile_applies_to_has_no_versions(writer) -> None:
     assert writer.get("/api/prompts/no_such_role/versions").status_code == 404
 
 
-# --- One generation's view (#3025) -------------------------------------------
+# --- One generation's view -------------------------------------------
 
 
 class _DecisionAfterRowsRead:

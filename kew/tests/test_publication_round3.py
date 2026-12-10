@@ -816,7 +816,7 @@ def _canonical_loop_harness(
 
     def _prepare(*_a, **kwargs):
         # The loop revalidates the generation recorded at setup at every paid
-        # boundary (#1931 round 20); the seam records it as production does.
+        # boundary; the seam records it as production does.
         binding = kwargs.get("binding")
         if binding is not None:
             binding.checkout_generation = worktree.read_checkout_generation(checkout)

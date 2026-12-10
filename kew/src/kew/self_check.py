@@ -1,45 +1,4 @@
-"""Pre-publish implementer self-check: the reviewer's rubric, before round 1.
-
-The review loop is where the drive's agent time goes — roughly 3.6 adversarial
-rounds per implementation, most of them ending NEEDS_CHANGES. Re-review is
-already incremental (:mod:`kew.review_delta`); what was missing is the cheap
-step BEFORE round 1, where the implementer reads its own diff the way the
-reviewer will.
-
-So the dispatch prompt grows one bounded section, rendered HERE from the pinned
-rubric artifact the review stage loads, never from a second hand-written copy
-that could drift from it. It reads the operator checkout's copy
-(:func:`kew.review_contract.load_reviewer_prompt`), where the review stage
-reads the base ref's tree (#3087):
-
-- :func:`rubric_checklist` keeps the rubric's review-focus sections and drops
-  its OUTPUT CONTRACT — the verdict block, the sidecar schema, the
-  criteria-results rules. The implementer must not produce a verdict or a
-  sidecar; only the reviewer's lenses carry over.
-- :func:`self_check_section` wraps that checklist in host-authored instructions:
-  one pass, pinned to a ``<base>...HEAD`` diff, the recorded criterion ids to
-  confirm, and an explicit refusal to record findings.
-
-Trust: the rubric text is interpolated as INSTRUCTIONS, not fenced as data —
-deliberately, because the point is that the implementer applies it. That is the
-same trust the review stage already gives the artifact: a sha-pinned file whose
-deployed copy is only reachable by a PR that merged into the base branch.
-
-Which makes WHERE the deployed copy is read from load-bearing. It is read from
-*rubric_root*, and the only admissible value is a root the run under dispatch
-cannot write: the operator's own checkout, the repository the review stage
-reads its base ref from. An agent checkout is NOT admissible — a retry, a
-continuation or a loop resume materializes it from the prior attempt's branch,
-so a rubric read
-there is the previous agent's text, promoted into the next prompt as
-instructions. The launch paths therefore pass
-:func:`kew.worktree.operator_repo_root`, never the checkout they are dispatching
-(#2454 round 2).
-
-A rubric whose focus sections are all output contract renders NO section and
-says so in the log (never a silent empty self-check), and the run then records
-``self_check`` false — which is the truth about that prompt.
-"""
+"""Pre-publish implementer self-check: the reviewer's rubric, before round 1."""
 
 from __future__ import annotations
 
@@ -56,10 +15,7 @@ SELF_CHECK_HEADING = "## Pre-Publish Self-Check"
 """Heading of the rendered section. Also how a run reports that it rendered."""
 
 # The rubric's output contract, matched by vocabulary rather than by heading
-# name so a tuned rubric cannot smuggle verdict/sidecar instructions into the
-# implementer's prompt by renaming a section. The verdict tokens are
-# case-sensitive on purpose: a case-insensitive ``READY`` also matches the
-# "already" in the rubric's own prose.
+# name.
 _OUTPUT_CONTRACT = re.compile(
     r"(?i:\b(?:verdict|sidecar|unverifiable|criteria_results|acceptance_executed"
     r"|acceptance_evidence|acceptance_reason|output_digest|head_sha)\b)"
@@ -67,12 +23,7 @@ _OUTPUT_CONTRACT = re.compile(
 )
 
 # One fence boundary of :func:`kew.prompt.make_sentinel`, anchored to a whole
-# line because that is the only shape the renderers emit: every fence kew builds
-# is ``\n<sentinel>\n``. A token quoted MID-line is therefore not a boundary and
-# cannot move a span — which is what an issue TITLE, interpolated unfenced into
-# a markdown heading, was able to do (#2454 round 4). Spelled here rather than
-# imported because ``kew.prompt`` imports this module; ``test_self_check`` pins a
-# freshly made sentinel against it so the two cannot drift.
+# line.
 _SENTINEL = re.compile(r"^<<<KEW-UNTRUSTED-[0-9a-f]{32}>>>$", re.MULTILINE)
 _HEADING_LINE = re.compile(rf"^{re.escape(SELF_CHECK_HEADING)}\s*$", re.MULTILINE)
 
@@ -118,22 +69,7 @@ removed, because none of that is yours to produce:
 
 
 def _host_authored(prompt: str) -> str:
-    """*prompt* with every sentinel-fenced untrusted span removed.
-
-    The renderer opens a fence with one sentinel token ON ITS OWN LINE and
-    closes it with the SAME token, so that — not the parity of the boundaries —
-    is what this walks. Parity alone was forgeable in both directions: a single
-    sentinel-SHAPED token typed into quoted content added a boundary, shifting
-    every span after it, which both claimed a self-check for a prompt that
-    rendered none and denied one for a prompt that rendered it (#2454 round 3).
-    ``kew.prompt`` now strips that vocabulary out of every value it interpolates,
-    fenced or not; matching the opening token, and only where the renderer can
-    put one, is the layer that does not depend on it.
-
-    A fence left open at the end of the prompt cannot be produced by a content
-    author either, and dropping its span anyway errs toward reporting no
-    self-check rather than claiming one.
-    """
+    """*prompt* with every sentinel-fenced untrusted span removed."""
     host: list[str] = []
     opened: str | None = None
     cursor = 0
@@ -152,10 +88,8 @@ def _host_authored(prompt: str) -> str:
 def _split_blocks(lines: Sequence[str]) -> list[tuple[str, list[str]]]:
     """Section body as ``(separator_before, lines)`` blocks.
 
-    A block is one paragraph, one list item with its continuation lines, or a
-    whole fenced span. ``separator_before`` records the blank line that stood
-    between this block and the previous one, so dropping a block never reflows
-    the ones that survive it.
+    ``separator_before`` records the blank line that stood between this block
+    and the previous one.
     """
     blocks: list[tuple[str, list[str]]] = []
     current: list[str] | None = None
@@ -181,8 +115,7 @@ def _split_blocks(lines: Sequence[str]) -> list[tuple[str, list[str]]]:
 def _render_section(title: str, body: Sequence[str]) -> str:
     """One rubric section as the implementer reads it, output contract removed.
 
-    Empty when every block in it was output contract: a bare heading would
-    claim a focus area the rubric no longer states.
+    Empty when every block in it was output contract.
     """
     kept = [
         (sep, lines)
@@ -191,8 +124,6 @@ def _render_section(title: str, body: Sequence[str]) -> str:
     ]
     if not kept:
         return ""
-    # Demoted one level: the rubric's own ``##`` sections nest under the
-    # self-check's heading in the dispatch prompt.
     out = f"### {title}"
     for index, (sep, lines) in enumerate(kept):
         out += ("\n\n" if index == 0 else sep or "\n\n") + "\n".join(lines)
@@ -202,9 +133,7 @@ def _render_section(title: str, body: Sequence[str]) -> str:
 def _sections(prompt_text: str) -> list[tuple[str, list[str]]]:
     """The rubric's ``##`` sections as ``(title, body lines)``.
 
-    The frontmatter and the ``#`` preamble are deliberately dropped: they are
-    the reviewer's role framing ("you did NOT write this code"), which is false
-    for the implementer, not a review focus area.
+    The frontmatter and the ``#`` preamble are deliberately dropped.
     """
     sections: list[tuple[str, list[str]]] = []
     body: list[str] = []
@@ -246,17 +175,11 @@ def self_check_section(
 
     *rubric_root* is the checkout the rubric is read from, working tree and
     uncommitted bytes included (:func:`kew.review_contract.load_reviewer_prompt`):
-    a copy deployed there wins over the packaged default. That is not the
-    review stage's read, which takes the deployed copy out of the base ref's
-    tree (:func:`kew.review_contract.resolve_reviewer_prompt`, #3087), so the
-    implementer and the reviewer see the same rubric only while the checkout's
-    copy matches the base ref's. It MUST name an operator-controlled checkout — the
-    quoted text becomes instructions, so a root the dispatched run can write
-    would let the prior attempt's branch author the next prompt. ``None``
-    ships the packaged artifact.
+    a copy deployed there wins over the packaged default. It MUST name an
+    operator-controlled checkout. ``None`` ships the packaged artifact.
 
     Empty only when the loaded rubric states no review focus at all; that is
-    logged, never silently rendered as an empty self-check.
+    logged.
     """
     prompt_text, sha = load_reviewer_prompt(base_ref_root=rubric_root)
     checklist = rubric_checklist(prompt_text)
@@ -278,20 +201,6 @@ def self_check_section(
 def rendered_self_check(prompt: str) -> bool:
     """Whether *prompt* — the exact bytes a run was dispatched with — carries it.
 
-    Read off the rendered prompt rather than tracked alongside it, so the
-    ``self_check`` fact on the run cannot claim a section the agent never saw.
-
-    Only a HOST-authored heading counts. The prompt also carries the issue
-    body and the acceptance criteria quoted verbatim inside sentinel-fenced
-    untrusted blocks, so a plain substring test let an issue that merely typed
-    the heading record ``self_check`` true for a prompt with no section in it
-    (#2454 round 2). The fenced spans are dropped first — the sentinel is drawn
-    per render from a CSPRNG, :func:`kew.prompt.guard_untrusted` rejects a body
-    that contains it, ``kew.prompt`` strips a sentinel-shaped token of its own
-    out of every value it interpolates (an unfenceable issue title as much as a
-    fenced body), and :func:`_host_authored` closes a fence only on the token
-    that opened it and only where the renderer puts one, so a content author can
-    neither forge nor close a fence — and the heading is then matched as a whole
-    line, which is the only shape the renderer emits.
+    Only a HOST-authored heading counts.
     """
     return bool(_HEADING_LINE.search(_host_authored(prompt)))

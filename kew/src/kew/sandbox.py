@@ -1,20 +1,8 @@
 """Container-launch helpers for sandboxed dispatch.
 
-Pure argv construction and runtime detection, which spawn no process, and
-ContainerHandle and launch_container, which run argv and stream stdout.
-
-Container entrypoint contract
-----------------------------
 ``docs/sandbox-entrypoint-contract.md`` is the CANONICAL text: mounted checkout,
-prompt-file→stdin handoff, ``"$@"`` extra-args slot, one JSON event per line on
-stdout, and the reviewer verdict sidecar. Change it there first — this module is
-the host half of that contract, not a second copy of it. The constants below and
-``docker/agent-entrypoint.sh`` are asserted against the page by
-``tests/test_docs_truthfulness.py``.
-
-The one thing worth repeating here, because it is the reason this module exists:
-the prompt travels in a **mounted file**, never in argv and never on a
-host-piped stdin.
+prompt-file→stdin handoff, ``"$@"`` extra-args slot, and one JSON event per line
+on stdout.
 """
 
 from __future__ import annotations
@@ -307,95 +295,35 @@ if TYPE_CHECKING:
     from kew.openshell import OpenShellClient
     from kew.openshell_broker import ProviderAdmission
 
-#: The per-container process/thread ceiling: a fork bomb's bound, and a HARD
-#: cap like the ones below — no config key, env var or flag reads into it.
-#: Docker counts THREADS toward it, and an ordinary frontend run reaches 256
-#: (the runner then dies with exit 134):
-#: ``npm run ui-check`` (vite plus headless chrome) beside the agent CLI and a
-#: second dev server. 1024 fits that workload; memory (swap off) still bounds
-#: the bomb.
 _PIDS_LIMIT: Final = 1024
 
-#: Permanent acceptance of operator-asserted direct egress.
 DIRECT_ROUTE_EGRESS_VERIFICATION: Final = "operator-managed-unverified"
 
 #: What a dispatch on ``[sandbox] runtime = "openshell"`` records once a fresh
-#: passing egress certification matches its exact boundary tuple. A separate
-#: value from ``sidecar-certified`` because the evidence is different: the
-#: sidecar's comes from a packet filter kew generated and a proxy it launched,
-#: this one from a self-test run inside the boundary under the runner's own
-#: policy. A ledger query that could not tell them apart would read one
-#: boundary's proof as the other's.
+#: passing egress certification matches its exact boundary tuple.
 OPENSHELL_ROUTE_EGRESS_VERIFICATION: Final = "openshell-certified"
 
-#: The basis recorded beside it: the proof came from kew's own in-sandbox probe,
-#: not from an operator's assertion and not from a sidecar admission.
 OPENSHELL_EGRESS_VERIFICATION_BASIS: Final = "openshell-selftest"
 
-#: The basis for an OpenShell container posture kew holds NO proof for. Not a
-#: "pending" twin of the sidecar's: nothing later upgrades it. It is what an
-#: attestation records when its caller states the boundary was not certified —
-#: see :func:`openshell_boundary_certified` for when a flow may state the
-#: opposite. Recorded beside ``egress_verification = "unavailable"``, never
-#: beside a certified value.
+#: The basis for an OpenShell container posture kew holds NO proof for.
 OPENSHELL_UNCERTIFIED_VERIFICATION_BASIS: Final = "openshell-uncertified"
 
-#: The egress route name for the OpenShell boundary. The same string as the
-#: runtime, because here the runtime IS the route: there is no proxy to choose.
 OPENSHELL_EGRESS_ROUTE: Final = OPENSHELL_RUNTIME
 
-#: The OpenShell policy flow a caller that names none is asking about. Spelled
-#: here rather than imported from :mod:`kew.openshell_egress`, which imports
-#: this module; ``tests/test_openshell_policy.py`` holds the two equal so the
-#: duplicate cannot become a second answer.
+#: The OpenShell policy flow a caller that names none is asking about.
 OPENSHELL_DISPATCH_FLOW: Final = "dispatch"
 
-# ── Hard resource limits ─────────────────────────────────────────────────────
-# ``--pids-limit`` alone bounds ONE exhaustion primitive. A container that can
-# still allocate every page of host RAM, spin every core, fill the bind-mounted
-# checkout, or stream output forever is contained but not isolated: the agent
-# cannot escape the boundary and can still take the machine down through it.
-#
-# Every value below is a HARD cap, deliberately not an operator knob: a knob is
-# a way to set the cap back to "none", and the caps exist because "none" is the
-# state they remove. They are pinned by tests/test_sandbox.py.
-#
-# Two of them — memory and CPU — carry a LOWER-ONLY seam (``[sandbox]
-# max_memory`` / ``max_cpus``) so an operator whose container VM is
-# smaller than max_workers x 8 GiB can fit the caps to the VM. Lowering a cap
-# is not the knob the rule above forbids: the values here remain the ceilings,
-# nothing raises or removes them, and ``kew.sandbox_caps`` refuses an
-# out-of-range value at config load rather than clamping it. The defaults in
-# this module stay the single source of "unset".
-#
-# Memory and swap are set EQUAL, which is how Docker spells "no swap": with a
-# swap allowance a memory-bomb agent pushes the host into swap-thrash — the
-# machine survives the cgroup limit and dies of IO instead. That equality is
-# structural (``ResourceCaps.memory_swap``), so it holds at every lowered value.
 _MEMORY_LIMIT = HARD_MAX_MEMORY
 _CPU_LIMIT = str(HARD_MAX_CPUS)
 _DAEMON_CPU_COUNT_TIMEOUT_SECONDS = 5.0
 
-# `info --format` template that yields the daemon's CPU count, per runtime.
-# Docker exposes it at the top level; Podman nests it under Host. Asking
-# Podman for Docker's field returns an error, which would look like "daemon
-# unavailable" and silently degrade every Podman launch.
 _DAEMON_CPU_COUNT_TEMPLATES: dict[str, str] = {
     "docker": "{{.NCPU}}",
     "podman": "{{.Host.CPUs}}",
 }
-#: Cap used when the daemon cannot be asked. One CPU is the only value every
-#: daemon accepts; a client-side guess can exceed a small VM and be rejected,
-#: which means no container at all.
 _CPU_LIMIT_UNKNOWN_DAEMON = "1"
 
 #: Test-runner pool sizes, set to the container's ``--cpus`` value.
-#: ``--cpus`` is a CFS quota, not a CPU set: ``nproc`` inside the container
-#: still prints the HOST's count, so ``pytest -n auto`` and vitest size their
-#: worker pools to the host and run a 3-CPU container out of memory.
-#: ``VITEST_MAX_WORKERS`` is what kew's own ``frontend/vite.config.ts`` reads;
-#: ``VITEST_MAX_THREADS`` and ``VITEST_MAX_FORKS`` are the names vitest itself
-#: honoured before 4.0, for the repos kew dispatches into.
 TEST_WORKER_ENV_NAMES = (
     "PYTEST_XDIST_AUTO_NUM_WORKERS",
     "VITEST_MAX_WORKERS",
@@ -403,101 +331,46 @@ TEST_WORKER_ENV_NAMES = (
     "VITEST_MAX_FORKS",
 )
 
-# Docker rejects an invalid --cpus value before container creation with this
-# stable error. Other failures must retain their original diagnosis.
 _CPU_CAP_REJECTION = re.compile(
     r"^docker: Error response from daemon: Range of CPUs is from "
     r"(?P<minimum>[0-9]+(?:\.[0-9]+)?) to "
     r"(?P<maximum>[0-9]+(?:\.[0-9]+)?), as there are only "
-    # Docker 29 ends the sentence without a period ("... 2 CPUs available");
-    # older daemons ended it with one. Both are the same refusal.
     r"(?P<available>[0-9]+) CPUs available\.?$",
     re.IGNORECASE,
 )
 _DOCKER_LAUNCH_REFUSAL_EXIT_STATUS = 125
 
-# tmpfs pages are HOST RAM, charged to the container's memory cgroup. An
-# unbounded tmpfs is therefore a second, unmetered path to the same exhaustion
-# the memory limit closes, so both mounts carry an explicit size. Sized under
-# ``_MEMORY_LIMIT`` so filling them is an OOM kill of the container, never of
-# the host — and they are the CEILINGS of that sizing, so a lowered
-# ``max_memory`` pulls both mounts down with it (:func:`derived_tmpfs_size`)
-# instead of leaving a tmpfs larger than the memory cap it belongs to.
 _TMP_TMPFS_SIZE = "1g"
 _HOME_TMPFS_SIZE = "4g"
-#: The divisor each mount's share of the memory cap is taken with.
 _HOME_TMPFS_MEMORY_SHARE = 2
 _TMP_TMPFS_MEMORY_SHARE = 4
-#: The size of each :data:`CHECK_IMAGE_SCRATCH_PATHS` mount.
 _SCRATCH_TMPFS_SIZE = "64m"
 #: Paths inside ``[sandbox] check_image`` that a check writes beside the
 #: image's own files, each mounted as a small tmpfs while the root stays
-#: ``--read-only``. kew's check image links ``kew-check-frontend``'s
-#: ``frontend/node_modules`` to the image's, and Vite bundles
-#: ``vite.config.ts`` into the nearest ``node_modules/.vite-temp``: without a
-#: writable one there, every frontend check fails with ENOENT on any tree.
+#: ``--read-only``.
 CHECK_IMAGE_SCRATCH_PATHS = ("/opt/kew-check/frontend/node_modules/.vite-temp",)
 #: The temp directory a verification container's ``TMPDIR`` names: a tmpfs
 #: mounted ``exec``, because ``/tmp`` keeps Docker's default ``noexec``.
-#: pytest puts ``tmp_path`` under ``TMPDIR``, and a test that writes a stub
-#: tool there and runs it fails under ``noexec``. Same size cap as ``/tmp``,
-#: uid-pinned, gone with the container — the agent's ``HOME`` is ``exec`` on
-#: the same terms.
 EXEC_TMPDIR = "/var/tmp"  # nosec B108 - in-container tmpfs, not a host temp path
 
-# Per-process rlimits, enforced by the kernel rather than by a watchdog.
-# ``fsize`` is the single-file write cap: it is what stops one ``dd`` or one
-# runaway log from filling the bind-mounted checkout's filesystem, and it is
-# per-FILE, so the aggregate checkout quota below still has work to do.
-# ``core=0`` keeps a crashing agent from dumping GiB-scale cores into the mount.
-# ``nproc`` is deliberately NOT set: it is a per-UID HOST limit, and every agent
-# container runs as the same uid 1001, so one container's limit would apply
-# across all of them. Fork bombs are bounded per container by --pids-limit.
 _ULIMIT_NOFILE = "4096:8192"
 _ULIMIT_FSIZE = str(1 * 1024**3)
 _ULIMIT_CORE = "0"
 
-#: Aggregate cap on the bind-mounted checkout. Docker has no quota flag for a
-#: bind mount — the host filesystem is the host's — so this one is enforced by
-#: :class:`ContainerHandle` while it streams, and a breach kills the container.
 CHECKOUT_QUOTA_BYTES = 4 * 1024**3
-# An inode bomb measures 0 bytes: 200k empty files defeat a byte quota while
-# making every walk slower. Entries are counted in the same walk.
 CHECKOUT_QUOTA_ENTRIES = 500_000
 
-#: Largest single line kew will buffer from a container's stdout. The stream is
-#: another process's untrusted output: ``readline()`` with no bound turns one
-#: newline-free write into unbounded HOST memory, before any parser sees it.
 MAX_LINE_BYTES = 1 * 1024**2
 
-#: Total bytes of container stdout admitted for one run. A huge-log agent is a
-#: disk-fill primitive aimed at the operator's log directory, not just noise.
 TRANSCRIPT_BYTE_CAP = 64 * 1024**2
 
-#: Wall-clock ceiling on one contained run, enforced host-side while streaming.
-#: Distinct from ``agent.timeout_minutes`` (an operator's budget, applied by the
-#: orchestrator): this is the backstop for the sandbox stream path, which had no
-#: wall-clock kill of its own at all.
 WALL_CLOCK_LIMIT_SECONDS = 4 * 60 * 60
 
-#: How often the checkout quota is re-measured. The measurement walks the
-#: checkout, so it is throttled rather than run per line.
 WATCHDOG_INTERVAL_SECONDS = 2.0
-# Runtime control commands must not pin a watchdog or terminal finalizer behind
-# an unresponsive daemon. Reapers can retry after each bounded failure.
 RUNTIME_CONTROL_TIMEOUT_SECONDS = 10.0
-# A checkout walk that took t seconds is not repeated for QUOTA_WALK_BACKOFF*t:
-# the quota probe never spends more than ~1/QUOTA_WALK_BACKOFF of wall time
-# walking a large tree (a node_modules checkout is seconds per walk).
 QUOTA_WALK_BACKOFF = 10.0
-# ...but the walk time is agent-controlled, so the blind window it buys is
-# capped: an agent cannot make its own quota probe wait longer than this.
 QUOTA_WALK_MAX_BACKOFF_SECONDS = 20.0
-# The walk can be outrun (disk speed x the back-off window); statvfs cannot.
-# Checked every interval, O(1), independent of the tree size.
 HOST_FREE_SPACE_FLOOR_BYTES = 1 * 1024**3
-# The guard reason for the host watchdog's own deadline; the orchestrator
-# classifies this one as a timeout, every other reason as a resource cap.
 WALL_CLOCK_REASON = "wall-clock limit reached"
 
 
@@ -521,29 +394,16 @@ class ResourceCapObservation:
 
 
 #: Stream event type emitted, in the container's own stdout shape, when a cap is
-#: breached. It is the LAST line of the stream and it carries the reason, so a
-#: capped run lands in the run evidence as a named terminal instead of looking
-#: like an agent that simply stopped talking (rule 4: no silent clean default).
+#: breached. It is the LAST line of the stream and it carries the reason.
 RESOURCE_CAP_EVENT = "kew_resource_cap"
 
-# The agent user baked into docker/agent.Dockerfile (`useradd -u 1001 agent`).
-# Its HOME is tmpfs-mounted writable per container — the read-only
-# root otherwise breaks Claude Code's Bash tool at shell-init (EROFS on
-# ~/.claude). Keep in sync with the Dockerfile.
 AGENT_HOME = "/home/agent"
 _AGENT_UID = 1001
 
-# The runner whose image the legacy ``sandbox.image`` field names: the stock
-# kew-agent image ships only the claude CLI, so a committed ``image`` has only
-# ever meant "the claude-code image".
 DEFAULT_IMAGE_RUNNER = "claude-code"
 
 # Actionable "how do I get one" guidance per credential env var, appended to the
-# provider-specific "not logged in" preflight message. A tuple of pairs
-# rather than a dict because bandit reads a dict key ending in `_TOKEN` as a
-# hardcoded password (B105) — these are NAMES and hints, never values.
-# The API key leads: subscription OAuth is for interactive use, and
-# docs/authentication.md warns against it for autonomous dispatch.
+# provider-specific "not logged in" preflight message.
 _CREDENTIAL_MINT_HINTS: tuple[tuple[str, str], ...] = (
     ("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY is issued at console.anthropic.com"),
     (
@@ -558,25 +418,13 @@ _CREDENTIAL_MINT_HINTS: tuple[tuple[str, str], ...] = (
     ),
 )
 
-# The Docker network name used in allowlist egress mode. Operators must provision
-# this network with restrictions for approved endpoints. kew never creates it.
-# If the network does not exist, Docker will refuse to start the container.
 ALLOWLIST_NETWORK = "kew-allowlist"
 
-# Bound for the read-only `network inspect` on the dispatch admission path;
-# a daemon that cannot answer in this time must not stall the fleet driver.
 _NETWORK_INSPECT_TIMEOUT_SECONDS = 5
 
 #: Where the extraction container writes, and the entrypoint that writes it.
-#: Content is addressed by digest under this directory — see
-#: docs/sandbox-entrypoint-contract.md element 6.
 EXTRACT_MOUNT_PATH = "/artifact"
 
-# The security guard's dispatched-agent marker. orchestrator.run_agent sets it
-# on the host child env; a container never inherits that env, so
-# build_run_argv sets it again as the container path of the mount. Without
-# it the guard's agent-only rules (the .claude Write/Edit block and the
-# cross-checkout ref rule) are inert inside containment.
 AGENT_MARKER_ENV = "AGENT_ASSIGNED_WORKTREE"
 WORK_MOUNT_PATH = "/work"
 EXTRACT_ENTRYPOINT = "/usr/local/bin/kew-extract-artifact"
@@ -586,11 +434,6 @@ EXTRACT_ENTRYPOINT = "/usr/local/bin/kew-extract-artifact"
 #: git commands it runs.
 _FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
-# A Switchyard endpoint enters a container only through a runner's proven,
-# child-local override. Codex carries its endpoint in governed argv provider
-# configuration, while Claude Code uses this documented environment name.
-# Unsupported runners never reach argv construction because the shared launch
-# primitive resolves their empty transport capability first.
 _SWITCHYARD_ENDPOINT_ENV_VARS: tuple[tuple[str, str], ...] = (
     ("claude-code", "ANTHROPIC_BASE_URL"),
 )
@@ -599,22 +442,10 @@ _SWITCHYARD_ENDPOINT_ENV_VARS: tuple[tuple[str, str], ...] = (
 def runner_credential_env_vars(runner: str) -> tuple[str, ...]:
     """The container env allowlist for ``runner`` — SECURITY SURFACE.
 
-    The names :func:`build_run_argv` forwards (by name only) for a contained
-    ``runner`` dispatch, and the names the credential preflight checks. Derived
-    from the runner's own ``required_credentials`` declaration via the registry,
-    so there is exactly ONE runner→credential table in the codebase and a
-    contained run only ever sees its own provider's credentials — an opencode
-    container that could read ``CLAUDE_CODE_OAUTH_TOKEN`` would be able to spend
-    the operator's Anthropic subscription, and vice versa.
-
     ``()`` means the runner declares no in-container credential (or is unknown),
     which is un-containable: see :class:`SandboxCredentialUndeclared`. There is
     deliberately no fallback to another runner's names: a guessed name would
     forward another provider's credential into this container.
-
-    Imported lazily: ``kew.runners.registry`` pulls in the runner modules, which
-    are the heavy half of the import graph, and dispatch reaches this on the
-    contained path only.
     """
     from kew.runners.registry import runner_required_credentials
 
@@ -624,16 +455,10 @@ def runner_credential_env_vars(runner: str) -> tuple[str, ...]:
 def runner_native_containment(runner: str, *, runtime: str | None = None) -> str | None:
     """Return ``runner``'s code-declared native containment posture.
 
-    ``runtime`` names the container boundary kew would otherwise put this
-    launch inside, and ``None`` — the default — means kew is offering none
-    (a first-class loop's agent, a remediation flow on its documented host
-    fallback). Pass the configured runtime only where a contained launch is
-    actually on the table, because a runner may decline its own posture in
-    favour of kew's boundary on that runtime and the host-launch sites would
-    then refuse a run they can contain perfectly well. The admission resolver
-    answers that per DISPATCH rather than per config — see
-    :func:`_offered_runtime`, which hands this a runtime only when the
-    boundary is one it can really launch that dispatch into.
+    Pass the configured runtime only where a contained launch is actually on the table,
+    because a runner may decline its own posture in favour of kew's boundary on that
+    runtime and the host-launch sites would then refuse a run they can contain perfectly
+    well.
     """
     from kew.runners.registry import runner_containment_posture
 
@@ -808,12 +633,7 @@ def _container_proxy_environment_args(
 def _require_parseable_inherited_proxies(
     inherited: list[str], *, runtime: str | None = None, image: str | None = None
 ) -> None:
-    """Refuse a launch or build that would forward an unparseable proxy URL.
-
-    Posture resolution calls this first, with the runtime and image it saw, so
-    dispatch attests the refusal on the ledger. The launch and build paths
-    keep it as the fail-closed backstop.
-    """
+    """Refuse a launch or build that would forward an unparseable proxy URL."""
     for name in inherited:
         value = os.environ.get(name, "")
         if not value or name.lower() == "no_proxy":
@@ -850,23 +670,7 @@ def _proxy_variable_actions(
 def _attested_proxy_variables(
     posture: str, proxy_environment: str, runtime: str | None
 ) -> dict[str, list[str]]:
-    """What this launch's proxy argv ACTUALLY did with the ten controlled names.
-
-    Not what ``[sandbox] proxy_environment`` asks for — what happened — because
-    only a launch that builds a container argv can act on that setting:
-    :func:`_container_proxy_environment_args` passes an inherited name through
-    and assigns every other one empty. Two launches build no such argv, and
-    both record "nothing inherited, nothing blanked":
-
-    * a posture that launched no container at all, and
-    * the OpenShell runtime, whose agent environment is the exec allowlist
-      :data:`kew.openshell.SANDBOX_EXEC_ENV_NAMES` and carries no proxy name
-      under either policy, so recording ``proxy_environment = "inherit"``
-      here would claim names the exec never forwarded. The setting it asks
-      for is a docker-argv setting; what the operator is told about it is
-      :func:`openshell_ignored_argv_settings_warning`, not a ledger entry
-      claiming it took effect.
-    """
+    """What this launch's proxy argv ACTUALLY did with the ten controlled names."""
     if posture != POSTURE_SANDBOXED or runtime == OPENSHELL_RUNTIME:
         return {"inherited": [], "blanked": []}
     return _proxy_variable_actions(proxy_environment)
@@ -877,24 +681,7 @@ def _sandboxed_credential_names(
     synthetic_credential_name: str | None,
     openshell_provider: str | None,
 ) -> list[str]:
-    """The credential names ONE contained launch exposes, by boundary kind.
-
-    Three boundaries, three different facts, and the field they share is a flat
-    list of names where a bare name means "this value was injected". A brokered
-    launch injects no value, so recording ``ANTHROPIC_API_KEY`` there would be
-    a false claim — :func:`kew.openshell_broker.attested_credential_names`
-    prefixes the provider that holds the credential and the variables that hold
-    only a placeholder.
-
-    Checked in order of narrowing ownership, the sidecar first: its worker
-    credential is minted per attempt by the supervisor and no gateway provider
-    holds it, so a brokered name cannot be the right answer for a launch that
-    has one. A sidecar launch on the OpenShell runtime is handed no provider at
-    all (:func:`kew.openshell_broker.broker_route`) and the order is belt to
-    that brace — a provider name here would both claim the operator's
-    long-lived credential authenticated the launch and drop the per-attempt
-    credential that did.
-    """
+    """The credential names ONE contained launch exposes, by boundary kind."""
     from kew.openshell_broker import attested_credential_names
 
     declared = runner_credential_env_vars(runner)
@@ -918,8 +705,7 @@ def _posture_credential_names(
     ``proxy_variables`` (:func:`_attested_proxy_variables`), handed in rather
     than re-derived from ``proxy_environment``: an inherited proxy URL can
     carry userinfo, so it belongs in the credential surface, and deriving "did
-    they cross?" twice would let the two fields disagree. On the OpenShell
-    runtime the list is empty: the exec forwards no proxy variable.
+    they cross?" twice would let the two fields disagree.
     """
     if posture == "refused":
         return []
@@ -943,13 +729,7 @@ def _network_boundary(posture: str, egress_verification: str) -> str:
 
 
 def posture_network_boundary(posture: str, egress_verification: str) -> str:
-    """The network boundary a posture established, for a reader outside dispatch.
-
-    The health page reports the same label the ledger records, rather than
-    recomposing "what does egress look like for this lane?" from the config —
-    two answers to that question is how a surface comes to claim a boundary the
-    run row does not.
-    """
+    """The network boundary a posture established, for a reader outside dispatch."""
     return _network_boundary(posture, egress_verification)
 
 
@@ -991,10 +771,6 @@ def posture_record_fields(
     credential on the OpenShell runtime, and is ``None`` on every other
     boundary — so ``credential_names`` says "a provider holds it, these
     variables hold a placeholder" exactly where that is true.
-
-    ``runtime`` is read for more than the attachment network: it is also which
-    boundary this launch crossed, and so whether a docker-argv setting could
-    have taken effect at all (:func:`_attested_proxy_variables`).
     """
     proxy_variables = _attested_proxy_variables(posture, proxy_environment, runtime)
     return {
@@ -1033,9 +809,7 @@ def posture_record_fields(
 POSTURE_UNCONTAINABLE_FLOW = "uncontained_flow"
 
 # The two postures that mean "the agent is not running loose on this machine":
-# a container boundary, or a runner that contains itself. Named because three
-# modules now branch on them, and a set of bare strings duplicated per module is
-# how one of them silently stops matching.
+# a container boundary, or a runner that contains itself.
 POSTURE_SANDBOXED = "sandboxed"
 POSTURE_NATIVE = "native"
 CONTAINED_POSTURES = frozenset({POSTURE_SANDBOXED, POSTURE_NATIVE})
@@ -1044,18 +818,7 @@ CONTAINED_POSTURES = frozenset({POSTURE_SANDBOXED, POSTURE_NATIVE})
 def openshell_boundary_certified(
     config: SandboxConfig, *, posture: str, sidecar: bool
 ) -> bool:
-    """Whether a contained flow's OpenShell boundary carries its own proof.
-
-    Derived, not plumbed: a sandboxed OpenShell posture is only reachable
-    through :func:`require_certified_boundary`, which refuses unless a fresh
-    certification matching this exact boundary tuple was read off the ledger.
-    Every flow that can attest one resolves through a module the launch-path
-    gate in ``tests/test_openshell_certification.py`` holds to that.
-
-    A sidecar route answers no whatever the runtime: its proof is the packet
-    certification, which is a different observation on different images, and
-    the egress gate says nothing about it.
-    """
+    """Whether a contained flow's OpenShell boundary carries its own proof."""
     return (
         not sidecar
         and posture == POSTURE_SANDBOXED
@@ -1084,9 +847,7 @@ def attest_flow_posture(
     """Record — and return — the containment posture of a non-dispatch flow.
 
     The posture is DECIDED by the caller and only recorded here, so the ledger
-    shows what a non-dispatch flow actually ran under. An attestation function
-    that computed its own subject could attest a reason that is no longer
-    true.
+    shows what a non-dispatch flow actually ran under.
     """
     from kew.inference_transport import direct_route
 
@@ -1094,9 +855,6 @@ def attest_flow_posture(
         _warn_uncontained_flow(flow, config, reason, posture=posture)
     sidecar = inference_transport is not None and inference_transport.sidecar
     runtime = config.runtime if posture == POSTURE_SANDBOXED else None
-    # Derived here rather than at each call site, because the fact is the
-    # same one at all of them: the flow reached a sandboxed OpenShell posture,
-    # which the egress gate is the only way past.
     certified = certified or openshell_boundary_certified(
         config, posture=posture, sidecar=sidecar
     )
@@ -1131,22 +889,7 @@ def attest_flow_posture(
 def contained_egress_route(
     *, posture: str, runtime: str | None, sidecar: bool
 ) -> Literal["direct", "sidecar", "openshell"]:
-    """Identify a launch's egress route from the containment it resolved.
-
-    One function because two writers answer this question — dispatch, from its
-    :class:`SandboxDecision`, and :func:`attest_flow_posture`, from the config
-    the flow resolved against — and a route derived two ways can record
-    another route's verification value for the boundary it actually ran,
-    such as a sandboxed OpenShell flow attested with the direct route's
-    permanent ``operator-managed-unverified``.
-
-    The sidecar is a transport choice and wins when it is in play: the worker's
-    packets leave through the proxy whatever the container runtime is. The
-    OpenShell boundary is a runtime choice, so it is read off the runtime — and
-    only for :data:`POSTURE_SANDBOXED`, because a posture with no container has
-    no contained route to name and records ``direct`` like every other
-    non-container posture.
-    """
+    """Identify a launch's egress route from the containment it resolved."""
     if sidecar:
         return "sidecar"
     if posture == POSTURE_SANDBOXED and runtime == OPENSHELL_EGRESS_ROUTE:
@@ -1157,22 +900,7 @@ def contained_egress_route(
 def _route_verification_basis(
     egress_route: str, *, posture: str, certified: bool
 ) -> dict[str, object]:
-    """Name WHERE a contained route's egress claim came from, per route.
-
-    Only the routes kew can produce evidence for record a basis here; the
-    direct route's ``operator-asserted`` is written by
-    :func:`_direct_route_network_evidence` beside the network shape it read, and
-    a non-sandboxed posture has no contained route to describe.
-
-    Neither OpenShell value is a guess. Dispatch admission refuses an
-    uncertified OpenShell boundary before any posture is written, so a dispatch
-    reaching here is always certified; the remediation flows resolve
-    containment without a ledger, so a flow reaching here may not be, and
-    :data:`OPENSHELL_UNCERTIFIED_VERIFICATION_BASIS` says which happened. The
-    uncertified case does not raise: it is reachable, and raising out of an
-    attestation writer would abort a flow that is already running rather than
-    refuse it before it started.
-    """
+    """Name WHERE a contained route's egress claim came from, per route."""
     if posture != POSTURE_SANDBOXED:
         return {}
     if egress_route == "sidecar":
@@ -1201,24 +929,7 @@ def _attested_openshell_provider(
     egress_route: str,
     direct: bool,
 ) -> str | None:
-    """The gateway provider THIS posture record names, or ``None``.
-
-    Only a container boundary routes through the gateway, so a ``native`` runner
-    — contained by itself, on the host, whatever ``[sandbox] runtime`` says —
-    names no provider, and neither does a refusal or an uncontained run.
-
-    The provider named is the one the launch authenticates through
-    (:func:`~kew.openshell_broker.attested_provider`), not the operator's
-    mapping: a run whose minted key goes into ``kew-run-<run_id>`` would
-    otherwise put two ledger facts about one launch on the chain, this one
-    naming the long-lived provider and the realized route profile naming the
-    per-run one.
-
-    ``direct`` is the transport's own fact, not ``egress_route``'s: every
-    launch without a sidecar has egress route ``direct``, switchyard included,
-    and only a transport that talks straight to its upstream mints the key the
-    per-run provider holds.
-    """
+    """The gateway provider THIS posture record names, or ``None``."""
     from kew.openshell_broker import attested_provider
 
     if posture != POSTURE_SANDBOXED:
@@ -1233,36 +944,7 @@ def _attested_openshell_provider(
 
 
 def _attested_caps(posture: str, config: SandboxConfig) -> dict[str, object]:
-    """The EFFECTIVE per-container caps this dispatch ran under.
-
-    So a run report answers "what did it run under?" from the ledger rather
-    than from whatever the config says today. Both keys are present on every
-    posture for the same reason ``reason`` is present-as-None on every
-    posture: one payload schema, no consumer KeyError.
-
-    Only :data:`POSTURE_SANDBOXED` launches a kew container, so only there is
-    a cap a fact. On every other attested posture — ``uncontained``,
-    ``uncontained_flow``, ``native``, ``host`` (the fallback token a tracked
-    launch records when nothing resolved a posture) and ``refused`` — no cgroup
-    enforced anything, and the value is ``None`` rather than a concrete ``8g``
-    attesting a limit that did not exist. This is not the sentinel ``runtime``
-    and ``image`` carry: ``refused`` deliberately records both, naming the
-    runtime and image the launch tried and could not get.
-
-    ``max_cpus`` is the ceiling the launch asked for — ``--cpus`` is
-    additionally clamped to the daemon's own CPU count, which only the launch
-    can know.
-
-    The OpenShell runtime answers ``None`` for the same reason, one layer up:
-    its container is created by :meth:`kew.openshell.OpenShellClient.
-    sandbox_create`, whose verified v0.1.2 argv surface carries an image,
-    providers, a policy and labels — and no memory or CPU flag. So kew sets no
-    cgroup limit there, whatever ``[sandbox] max_memory`` says, and attesting a
-    concrete ``8g`` would claim a cap that never existed on the only
-    runtime where it is not kew that enforces one. An
-    operator who configured a cap hears that it does not apply from
-    :func:`openshell_ignored_argv_settings_warning`.
-    """
+    """The EFFECTIVE per-container caps this dispatch ran under."""
     if posture != POSTURE_SANDBOXED or config.runtime == OPENSHELL_RUNTIME:
         return {"max_memory": None, "max_cpus": None}
     caps = resource_caps(config)
@@ -1296,10 +978,6 @@ def emit_resolved_posture(
     ``direct_transport`` is ``transport.mode == "direct"``
     (:func:`kew.inference_transport.direct_route`), and defaults to the answer
     for a caller that resolved no transport at all: no switchyard in the path.
-    It is a separate fact from ``egress_route``, which is ``direct`` for every
-    launch without a sidecar — and on the OpenShell runtime only a transport
-    that talks straight to its upstream mints the bounded key whose per-run
-    provider this record would otherwise name.
     """
     from kew import audit
     from kew.audit import resolve_actor
@@ -1418,27 +1096,7 @@ def resolve_flow_containment(
     item_id: str | None = None,
     inference_transport: ResolvedInferenceTransport | None = None,
 ) -> SandboxDecision:
-    """Resolve dispatch containment and attest it before a flow launch.
-
-    ``gateway_launch`` is REQUIRED and has no default, unlike every other
-    caller of :func:`resolve_transport_sandbox`. This function's whole purpose
-    is to put a posture on the audit chain, so a flow that forgot to state its
-    launch shape would attest ``sandboxed`` for the OpenShell runtime and only
-    be refused afterwards, at the argv-build site — the admit-then-refuse
-    ordering :func:`_require_launchable_boundary` exists to eliminate. Both of
-    today's flows (``kew ci-fix`` and graph ``plan_run``) pass ``False``: they
-    swap one execution step for a container argv
-    (:func:`kew.dispatch_core._contained_execution_for`) rather than handing
-    their launch to the gateway, exactly like the two remediation flows that
-    resolve through :mod:`kew.remediation_containment`. Asking the question
-    here means a flow added later has to answer it too.
-
-    ``store`` is both the ledger this attests onto AND the one the OpenShell
-    egress gate reads its certification from, so it is threaded into the
-    resolution as well as the attestation: a flow that resolved without it
-    would refuse every OpenShell launch on "no ledger to check" while the
-    proof sat on that exact store.
-    """
+    """Resolve dispatch containment and attest it before a flow launch."""
     try:
         decision = resolve_transport_sandbox(
             config,
@@ -1557,8 +1215,6 @@ def _present_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
 def _injected_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
     """The declared names this launch will hand the container, names only.
 
-    A bounded OpenRouter key is minted for the run rather than inherited, so it
-    is absent from the host environment and still reaches the container.
     Reading the environment alone would record an empty credential exposure
     and silence the open-egress warning on a provisioning-only host, which is
     the configuration a direct OpenRouter route requires.
@@ -1575,15 +1231,7 @@ def _injected_credentials(names: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def credential_missing_message(runner: str, names: tuple[str, ...]) -> str:
-    """Provider-specific "not logged in" guidance for ``runner``.
-
-    One sentence naming the env var(s) this runner authenticates with plus how
-    to obtain one — claude points at ``claude setup-token``, an OpenRouter-backed
-    runner at ``OPENROUTER_PROVISIONING_KEY``, from which kew issues each run's
-    ``OPENROUTER_API_KEY``. Shared by the dispatch preflight refusal
-    and ``kew sandbox smoke`` so an operator sees the same actionable text
-    whichever surface tells them first.
-    """
+    """Provider-specific "not logged in" guidance for ``runner``."""
     joined = " or ".join(names)
     hints = [hint for name, hint in _CREDENTIAL_MINT_HINTS if name in names]
     suffix = f" ({'; '.join(hints)})" if hints else ""
@@ -1677,10 +1325,6 @@ def open_egress_warning(
 ) -> str | None:
     """Warning text when a credentialed container's egress is not shown closed.
 
-    The default ``"allowlist"`` attaches ``kew-allowlist``. When that is a plain
-    bridge, as ``kew sandbox network`` creates it, egress is open unless the host
-    filters it. A sidecar worker sits on its own per-run internal network.
-
     Names the credentials this runner is handed, never their values: the
     ``credentials`` given, else those this host's environment supplies. With
     none there is nothing to exfiltrate, and the answer is ``None``.
@@ -1771,17 +1415,8 @@ def openshell_ignored_argv_settings_warning(config: SandboxConfig) -> str | None
     and have no counterpart on the gateway: ``max_memory`` and ``max_cpus`` are
     ``--memory`` / ``--cpus`` flags, and ``proxy_environment = "inherit"``
     passes proxy names through as ``-e`` arguments
-    (:func:`_container_proxy_environment_args`). An OpenShell sandbox is created
-    from an image, a policy and its providers
-    (:meth:`kew.openshell.OpenShellClient.sandbox_create`) and its agent
-    environment is the exec allowlist, so none of the three has anywhere to go.
-
-    The ledger already records that truthfully — no caps, no inherited proxy
-    names (:func:`_attested_caps`, :func:`_attested_proxy_variables`) — and
-    this is the other half of the same fix: a setting that does not apply has
-    to be said out loud rather than left for an operator to discover from a run
-    report. Returns ``None`` on every other runtime, and on this one when the
-    operator configured none of the three.
+    (:func:`_container_proxy_environment_args`). Returns ``None`` on every other
+    runtime, and on this one when the operator configured none of the three.
     """
     if config.runtime != OPENSHELL_RUNTIME:
         return None
@@ -1817,10 +1452,7 @@ PROMPT_MOUNT_PATH = "/work/.kew-prompt.txt"
 # (kew.review_stream).
 
 #: Ledger-stable tokens naming WHY containment was refused, carried on the
-#: exception and attested in the ``sandbox_resolved`` payload. The
-#: message is for humans and free to be reworded; these are what the audit
-#: ledger is queried on, so a refusal's cause survives a message edit and the
-#: several distinct causes are never byte-identical on the chain.
+#: exception and attested in the ``sandbox_resolved`` payload.
 REFUSAL_RUNTIME_UNAVAILABLE = "runtime_unavailable"
 REFUSAL_CONTINUATION_HOST_ONLY = "continuation_host_only"
 REFUSAL_IMAGE_UNMAPPED = "image_unmapped"
@@ -1830,47 +1462,27 @@ REFUSAL_HOST_FREE_SPACE = "host_free_space"
 REFUSAL_CHECKOUT_OVER_QUOTA = "checkout_over_quota"
 REFUSAL_PROXY_UNPARSEABLE = "proxy_unparseable"
 REFUSAL_OPEN_EGRESS_UNACKNOWLEDGED = "open_egress_unacknowledged"
-#: ``[sandbox] placement`` names a host this dispatch cannot be put on now —
-#: every instance is at ``max_runs``, or the run is one no instance
-#: can carry (a sidecar transport, or a model credential this machine does not
-#: hold). Its own token: the boundary is not missing and this host is not out
-#: of disk — the run has nowhere to go *yet*, and the fix is to wait, free an
-#: instance, or change the policy.
+#: ``[sandbox] placement`` names a host this dispatch cannot be put on now — every
+#: instance is at ``max_runs``, or the run is one no instance can carry (a sidecar
+#: transport, or a model credential this machine does not hold).
 REFUSAL_PLACEMENT_UNAVAILABLE = "placement_unavailable"
-#: A validated ``[sandbox] runtime`` name kew cannot launch into. Its own
-#: token, not ``runtime_unavailable``: the host is not missing a runtime, kew
-#: is missing the boundary it was told to use, and the two need different
-#: fixes. It is the refusal for any name ``kew.config`` accepts before this
-#: build can launch into it, and on ``openshell`` for a dispatch shape or
-#: runner the gateway path cannot serve.
+#: A validated ``[sandbox] runtime`` name kew cannot launch into.
 REFUSAL_OPENSHELL_UNAVAILABLE = "openshell-runtime-unavailable"
 #: No fresh passing egress certification matches the OpenShell boundary this
-#: dispatch would launch. Its own token, distinct from the two refusals it
-#: would otherwise be confused with: the host is not missing a runtime
-#: (``runtime_unavailable``) and kew is not missing the boundary
-#: (``openshell-runtime-unavailable``) — the boundary is there and unproven,
-#: and the fix is one shipped command (``kew sandbox certify``).
+#: dispatch would launch.
 REFUSAL_OPENSHELL_UNCERTIFIED = "openshell-egress-uncertified"
 
 #: kew ships no OpenShell policy for this runner, so there is no boundary for
-#: ``kew sandbox certify`` to probe and nothing it could ever prove. Its own
-#: token because the remedy is the opposite one: every other uncertified cause
-#: is cleared by running that command, and this one is cleared only by kew
-#: packaging a policy, so it must not send the operator to a command that
-#: cannot succeed.
+#: ``kew sandbox certify`` to probe and nothing it could ever prove.
 REFUSAL_OPENSHELL_POLICY_UNPACKAGED = "openshell-policy-unpackaged"
 
 #: On the OpenShell runtime a credential lives in a gateway PROVIDER, not in
 #: the environment, so "export the variable" is the wrong remedy and
-#: ``credential_missing`` the wrong cause. Its own token: a query for runs that
-#: refused over a broker gap must not return the ones that refused over an
-#: unexported token.
+#: ``credential_missing`` the wrong cause.
 REFUSAL_BROKER_PROVIDER_MISSING = "broker_provider_missing"
 
 #: Ledger posture for a run the operator deliberately took outside containment
-#: (``dangerously_skip_containment``). Its own token ON PURPOSE: host
-#: execution is never recorded as a downgrade or a config state, so the chain
-#: tells a host that lacked Docker apart from an operator who chose the risk.
+#: (``dangerously_skip_containment``).
 POSTURE_UNCONTAINED = "uncontained"
 
 #: Banner for every uncontained dispatch. Deliberately not a one-line notice:
@@ -1904,14 +1516,10 @@ class SandboxRuntimeUnavailable(RuntimeError):
     plus whatever containment facts WERE resolved before the refusal:
     ``runtime`` is the detected runtime (present for every cause except a
     missing runtime) and ``image`` the runner's mapped image (present once
-    resolution got that far). Both default to ``None`` for raise sites that
-    resolved neither, and both exist so a refusal attests what it actually
-    saw — a refusal that happened *because* a runtime was present must not be
-    recorded as runtime-null.
+    resolution got that far).
     """
 
-    #: Cause attested when a raise site does not name one. Each subclass has
-    #: exactly one cause, so it sets this instead of every raise repeating it.
+    #: Cause attested when a raise site does not name one.
     _DEFAULT_REASON = REFUSAL_RUNTIME_UNAVAILABLE
 
     def __init__(
@@ -1931,12 +1539,6 @@ class SandboxRuntimeUnavailable(RuntimeError):
 class SandboxImageUnmapped(SandboxRuntimeUnavailable):
     """Raised when a dispatch must be contained but its resolved runner has no
     container image mapped.
-
-    Subclasses :class:`SandboxRuntimeUnavailable` so every existing fail-closed
-    handler covers it — an unmapped runner is a reason not to launch, exactly
-    like a missing runtime. It is NEVER a reason to fall back to the claude
-    image: that fallback hands the claude CLI a model string meant for another
-    runner's provider.
     """
 
     _DEFAULT_REASON = REFUSAL_IMAGE_UNMAPPED
@@ -1946,13 +1548,6 @@ class SandboxCredentialUndeclared(SandboxRuntimeUnavailable):
     """Raised when a runner has a mapped image but declares no in-container
     credential (an empty ``required_credentials``), so nothing it can
     authenticate with would be forwarded into the container.
-
-    Mapping an image is not enough to contain a runner: ``build_run_argv``
-    forwards exactly the runner's OWN declared names, so a runner that
-    declares none — lemonade, whose endpoint is host-local, or a runner kew does
-    not know — would start with no provider credential and fail to authenticate.
-    Refusing is the fail-closed answer; borrowing another runner's credential is
-    never the alternative.
     """
 
     _DEFAULT_REASON = REFUSAL_CREDENTIAL_UNDECLARED
@@ -1961,8 +1556,6 @@ class SandboxCredentialUndeclared(SandboxRuntimeUnavailable):
 class SandboxProxyUnparseable(SandboxRuntimeUnavailable):
     """An inherited proxy URL does not parse, so its userinfo cannot be redacted.
 
-    Only the complete value is recognized in agent output then, and a password
-    the agent prints on its own survives redaction.
     The launch is refused; the message names the variable, never its value.
     """
 
@@ -1985,11 +1578,7 @@ _PACKAGED_IMAGE_TAGS = {
 
 
 def missing_image_message(image: str, *, runner: str, runtime: str = "docker") -> str:
-    """Return the actionable build instruction for an absent local ``image``.
-
-    kew ships inputs for Claude Code, Codex and OpenCode. Custom tags can still name
-    operator-owned images, so their guidance remains conditional.
-    """
+    """Return the actionable build instruction for an absent local ``image``."""
     current_pin = _packaged_pin_hint(runner)
     if image == current_pin:
         return (
@@ -1998,9 +1587,6 @@ def missing_image_message(image: str, *, runner: str, runtime: str = "docker") -
             f"it. Build the packaged inputs: kew sandbox build --runner {runner}."
         )
     if AGENT_IMAGE_PIN_TAG_RE.fullmatch(image):
-        # Pin-shaped but not THIS install's pin for THIS runner: a stale pin
-        # from an older release, or another runner's. The bare build would
-        # produce the current pin and leave the configured tag absent.
         return (
             f"Sandbox: image {image!r} for runner {runner!r} is not present "
             f"in the local container runtime ({runtime}), and kew never pulls "
@@ -2009,9 +1595,6 @@ def missing_image_message(image: str, *, runner: str, runtime: str = "docker") -
             f"at {current_pin} and run kew sandbox build --runner {runner}."
         )
     if image == _PACKAGED_IMAGE_TAGS.get(runner):
-        # The legacy stock tag. `kew sandbox build` produces the digest pin
-        # now, so the bare build instruction would leave THIS tag absent and
-        # the operator following it still unable to dispatch.
         return (
             f"Sandbox: image {image!r} for runner {runner!r} is not present "
             f"in the local container runtime ({runtime}), and kew never pulls "
@@ -2054,13 +1637,8 @@ def resolve_runner_image(config: SandboxConfig, runner: str) -> str:
     Resolution order:
     1. ``[sandbox] images.<runner>`` — the explicit per-runner mapping.
     2. ``[sandbox] image`` — but only for :data:`DEFAULT_IMAGE_RUNNER`, since
-       the stock kew-agent image ships only the claude CLI. This is how
-       claude-code gets an image when ``images`` has no entry for it: the
-       configured ``image``, or its built-in default.
+       the stock kew-agent image ships only the claude CLI.
     3. Otherwise raise :class:`SandboxImageUnmapped`.
-
-    Shared by dispatch and the reviewer launcher so the two cannot diverge on
-    which image a runner gets.
     """
     mapped = config.images.get(runner)
     if mapped:
@@ -2081,15 +1659,8 @@ def resolve_runner_image(config: SandboxConfig, runner: str) -> str:
 class SandboxDecision:
     """Effective sandbox posture for one dispatch.
 
-    ``posture`` is the ledger token: ``"sandboxed"`` (container-contained),
-    ``"native"`` (contained by the runner itself), or ``"uncontained"`` (host
-    execution explicitly admitted with ``dangerously_skip_containment``; see
-    :data:`POSTURE_UNCONTAINED` for why it is a token of its own).
-
     ``image`` is the container image resolved for THIS dispatch's runner, and
-    is the only image a caller may launch (``None`` when not contained). Both
-    container callers take it from here rather than reading
-    ``config.sandbox.image``, so dispatch and the reviewer cannot diverge.
+    is the only image a caller may launch (``None`` when not contained).
     """
 
     sandboxed: bool
@@ -2105,8 +1676,6 @@ def detect_runtime(config: SandboxConfig) -> str | None:
     return shutil.which(config.runtime)
 
 
-# Cache positive detections by runtime name until process exit or explicit reset.
-# Missing runtimes must be probed again so installation repairs a running driver.
 _RUNTIME_CACHE: dict[str, str] = {}
 
 
@@ -2135,18 +1704,13 @@ def image_id_runtime(config: SandboxConfig, detected: str | None) -> str | None:
     surface at all, so asking it to ``image inspect`` refuses every dispatch at
     admission, before the launch path it was supposed to reach. The ID is
     instead read from the local docker-compatible driver the gateway runs
-    images under — the arrangement the 2026-10-03 feasibility spike proved
-    (OpenShell's Docker driver on the dispatching host).
+    images under.
 
     That is a host-locality assumption, and it is deliberately NOT hidden: a
     gateway whose driver lives on another machine has no local image to read,
     and this answers with the absent runtime so ``require_image_id`` refuses
     saying the image is not here — rather than launching from an ID resolved
     against a different machine's image store.
-
-    ``detected`` is passed in rather than probed here so this stays a pure
-    choice BETWEEN runtimes: each caller keeps the detection seam it already
-    had, and only the openshell answer is new.
     """
     if config.runtime != OPENSHELL_RUNTIME:
         return detected
@@ -2177,36 +1741,11 @@ def _require_containable_runner(
 
     ``runtime`` is the runtime label already detected by the caller; it rides on
     whichever refusal is raised so the audit ledger attests that a runtime WAS
-    present — a refusal recorded as runtime-null is indistinguishable from the
-    no-runtime refusal it is the opposite of.
-
-    Both refusals raise even under ``enabled="auto"``, and deliberately so. The
-    runtime is present, so this host CAN contain, and ``auto`` means "contain
-    when the host can" — not "contain the runners kew happens to know about".
-    Downgrading a containment-capable host to an uncontained run because of a
-    gap on *kew's* side — an unmapped image, an undeclared credential — is a
-    posture drop no operator asked for, riding a warning line in a driver log.
-    The refusal is per-dispatch: sibling claude nodes in the same epic keep
-    dispatching contained.
-
-    The credential refusal is asked only where the credential travels in the
-    agent's ENVIRONMENT. On the brokered runtime it does not: the gateway holds
-    it in a named provider and injects it at the endpoint its policy governs,
-    and the sandbox is handed placeholders. An empty ``required_credentials``
-    is therefore not a gap there but the accurate declaration — ``codex``
-    authenticates through the ChatGPT-mode ``auth.json`` the in-sandbox
-    launcher writes, with no env name to forward — and whether
-    anything can authenticate the launch is answered by
-    :func:`~kew.openshell_broker.brokered_admission` a few lines above the
-    caller's own credential check, which refuses as ``broker_provider_missing``
-    when nothing can. Keeping the env question here would refuse every such
-    runner on the one runtime kew built a boundary for it.
+    present.
     """
     try:
         image = resolve_runner_image(config, runner)
     except SandboxImageUnmapped as exc:
-        # Annotate rather than re-wrap: `resolve_runner_image` is the shared
-        # resolver and has no runtime to report, but this call site does.
         exc.runtime = runtime
         raise
     if config.runtime != OPENSHELL_RUNTIME and not runner_credential_env_vars(runner):
@@ -2227,9 +1766,7 @@ def _require_containable_runner(
 def _uncontained_decision(because: str) -> SandboxDecision:
     """The one shape every uncontained outcome takes.
 
-    Single constructor on purpose: one place to attach the banner and one
-    ledger token to query. Anything that skips the boundary comes through here
-    or it does not happen.
+    Anything that skips the boundary comes through here or it does not happen.
     """
     return SandboxDecision(
         sandboxed=False,
@@ -2242,16 +1779,7 @@ def _uncontained_decision(because: str) -> SandboxDecision:
 def _broker_provider_missing_outcome(
     config: SandboxConfig, runner: str, admission: ProviderAdmission, *, image: str
 ) -> SandboxDecision:
-    """Refuse a brokered dispatch whose provider the gateway does not have.
-
-    The remedy is never "export a variable": on this runtime the credential
-    value never enters the agent's environment, so the gap is in
-    ``[sandbox.openshell] providers`` or on the gateway, and ``admission`` —
-    the SAME answer that refused, not a second question to the gateway —
-    already resolved which. Re-asking is how a provider created between the two
-    calls produced a refusal whose own text said the gateway holds the provider
-    it was refusing over.
-    """
+    """Refuse a brokered dispatch whose provider the gateway does not have."""
     detail = admission.detail
     if not config.dangerously_skip_containment:
         raise SandboxRuntimeUnavailable(
@@ -2279,13 +1807,6 @@ def _credential_missing_outcome(
 ) -> SandboxDecision:
     """Refuse — or, if explicitly opted out, go uncontained — when ``runner``'s
     own credential is absent.
-
-    The runtime is present and the runner is containable, but none of the names
-    it authenticates with is in the environment — so the container would come up
-    "Not logged in" and burn the dispatch at $0. The message is
-    provider-specific (:func:`credential_missing_message`): claude is told about
-    ``claude setup-token``, an OpenRouter-backed runner about
-    ``OPENROUTER_API_KEY``, rather than every runner being told about claude's.
 
     Raises before any container is launched, so this is a preflight refusal —
     no dispatch is spent. Names only ever appear here; the value is never read.
@@ -2322,30 +1843,6 @@ def resolve_effective_sandbox(
 
     ``store`` is the ledger the OpenShell egress gate reads its certification
     from; without one an OpenShell resolution is refused.
-
-    ``direct`` is ``transport.mode == "direct"``
-    (:func:`kew.inference_transport.direct_route`), and defaults to the answer
-    for a caller that resolved no transport. It reaches two branches, both on
-    the OpenShell runtime: only a direct OpenRouter route mints its own bounded
-    key, so only such a route may be admitted without a provider on the
-    gateway; and only a direct route has a launch path at all, because the
-    gateway exec carries no endpoint override and the packaged egress policies
-    permit no switchyard destination
-    (:data:`kew.openshell_launch.SWITCHYARD_LAUNCH_REFUSAL`).
-
-    ``gateway_launch`` is whether the CALLER can launch through the OpenShell
-    gateway, and defaults to the dispatch path's answer because that is the
-    path this function models. The tracked remediation flows pass ``False``:
-    they swap one execution step for a container argv
-    (:func:`kew.dispatch_core._contained_execution_for`) and have no gateway
-    launch at all, so admitting ``sandboxed`` for them on that runtime attested
-    a boundary nothing would hold.
-
-    ``host_only`` is the preserved-continuation shape
-    (``kew.dispatch_core._resolve_and_apply_sandbox``): its worktree is already
-    on the host, so no container is on offer for it whatever the runtime says.
-    It only picks which posture question the runner is asked; the continuation
-    refusal for a runner that needs kew's boundary is unchanged.
     """
     return _resolve_effective_sandbox(
         config,
@@ -2392,24 +1889,7 @@ def resolve_effective_sidecar_sandbox(
     store: object | None = None,
     host_only: bool = False,
 ) -> SandboxDecision:
-    """Resolve containment using the selected sidecar's worker credential.
-
-    No ``direct`` flag: a sidecar route is never the direct one, and its worker
-    credential is minted per attempt rather than brokered or minted as a
-    bounded key, so where the route IS launchable it resolves the same way on
-    every runtime (:func:`kew.openshell_broker.broker_route`).
-
-    ``sidecar=True`` is the route fact rather than
-    ``synthetic_credential_env_name is not None``, which only approximated it:
-    a sidecar route that named no worker credential is still a sidecar route,
-    and on the OpenShell runtime it is refused for its topology before its
-    credential is ever considered.
-
-    ``host_only`` carries the preserved-continuation shape for the same reason
-    :func:`resolve_effective_sandbox` takes it: a continuation whose route is a
-    sidecar is still a run against an existing host worktree, and the two entry
-    points must not disagree about whether kew is offering a boundary.
-    """
+    """Resolve containment using the selected sidecar's worker credential."""
     return _resolve_effective_sandbox(
         config,
         runner=runner,
@@ -2427,24 +1907,7 @@ def require_certified_boundary(
     store: object | None,
     flow: str = OPENSHELL_DISPATCH_FLOW,
 ) -> None:
-    """Gate the runtimes whose boundary kew can prove, and only those.
-
-    ``docker`` and ``podman`` have no certification contract: kew installs no
-    destination rules there and
-    :data:`DIRECT_ROUTE_EGRESS_VERIFICATION` says so permanently. OpenShell
-    does, so it is checked.
-
-    Public because the remediation flows resolve containment through their own
-    decision module and have to apply the SAME rule, or they would return a
-    sandboxed OpenShell posture this gate never consulted.
-
-    ``flow`` names which boundary on this runtime is being claimed. It defaults
-    to the dispatch one because that is what every caller but the adversarial
-    reviewer resolves; the reviewer passes
-    :data:`~kew.openshell_egress.REVIEW_FLOW`, so the proof it demands is bound
-    to the reviewer's own policy digest and a dispatch certification cannot
-    satisfy it.
-    """
+    """Gate the runtimes whose boundary kew can prove, and only those."""
     if config.runtime == OPENSHELL_RUNTIME:
         require_openshell_egress_certification(
             config, runner=runner, store=store, flow=flow
@@ -2454,24 +1917,7 @@ def require_certified_boundary(
 def _require_packaged_openshell_policy(
     config: SandboxConfig, *, runner: str, flow: str = OPENSHELL_DISPATCH_FLOW
 ) -> None:
-    """Refuse a runner this build ships no OpenShell policy for.
-
-    Asked first, and before the ledger: whether kew packages a policy for a
-    runner is a fact about the build, and no ledger, image mapping or
-    certification run changes the answer. Reached through the egress gate
-    because it is the same question one step earlier: a runner with a mappable
-    image and declared credentials but no policy would otherwise fail the
-    certification match and be sent to a ``kew sandbox certify`` that cannot
-    succeed for it.
-
-    The message names the missing policy and deliberately names no command:
-    there is nothing the operator can run to produce one.
-
-    ``flow`` is read for the same reason the gate above reads it: ``claude-code``
-    is the only runner with a review policy, so a reviewer pinned to another
-    runner is refused HERE, naming the flow — rather than at the certification
-    match, which would prescribe a certify command that cannot succeed.
-    """
+    """Refuse a runner this build ships no OpenShell policy for."""
     from kew.openshell_egress import packaged_openshell_policy_runners
 
     packaged = packaged_openshell_policy_runners(flow)
@@ -2498,27 +1944,7 @@ def require_openshell_egress_certification(
 ) -> None:
     """Refuse an OpenShell dispatch whose boundary has no fresh passing proof.
 
-    Admission must not claim a boundary it has not seen hold. The proof
-    is the certification ``kew sandbox certify`` appends, matched on the exact
-    tuple a dispatch would launch — this runner's immutable image ID, the byte
-    digest of the policy it runs under, the gateway version that enforces it,
-    and the digest of the in-sandbox launcher — and no older than the 24-hour
-    evidence window the readiness probe already uses.
-
-    Every way of not having that proof refuses identically, with one token and
-    one remedy: absent, expired, bound to a different image or policy, signed
-    by the wrong actor, self-contradictory, or unreadable because no ledger was
-    supplied. "kew could not check" is not a pass.
-
-    The one exception is a runner kew ships no policy for, which is refused
-    first and under its own token by
-    :func:`_require_packaged_openshell_policy` — that remedy is not the shipped
-    command, so it must not be named with the causes the command clears.
-
-    ``flow`` selects the policy whose digest the proof must be bound to, and so
-    WHICH boundary is being proven. The remedy names the same flow, because a
-    reviewer refused for want of a review certification must not be sent to run
-    the dispatch certify it may already have.
+    Admission must not claim a boundary it has not seen hold.
     """
     from kew.audit import EgressCertificationUnavailable
     from kew.egress_certification import file_digest
@@ -2538,10 +1964,6 @@ def require_openshell_egress_certification(
             reason=REFUSAL_OPENSHELL_UNCERTIFIED,
             runtime=config.runtime,
         )
-    # Through the shared admission helper, not `resolve_runner_image`: an
-    # unmapped image and an undeclared credential are kew-side gaps with their
-    # OWN refusal reasons, and raising them reason-less from here would make
-    # two fixable problems look like an unproven boundary.
     image = _require_containable_runner(config, runner, runtime=config.runtime)
     try:
         image_id = require_image_id(
@@ -2582,11 +2004,7 @@ def require_openshell_boundary_match(
 ) -> None:
     """Require a passing certification for this boundary on ``client``'s gateway.
 
-    The one place the bound tuple is assembled for a match, shared by admission
-    and by the launch itself (:mod:`kew.openshell_launch`): the gateway's
-    version and identity are read from the SAME client the caller is about to
-    use, so a proof taken against one gateway cannot clear a sandbox created on
-    another. Raises
+    Raises
     :class:`~kew.audit.EgressCertificationUnavailable` or the gateway's own
     error; the caller decides which refusal it becomes.
     """
@@ -2612,32 +2030,7 @@ def _runner_credential_available(
     synthetic_credential_env_name: str | None,
     brokered: ProviderAdmission | None,
 ) -> bool:
-    """Report whether anything can authenticate the worker for this launch.
-
-    Which question that is depends on the container boundary. On docker and
-    podman the credential travels in the environment, so the environment (plus
-    a mintable bounded key, plus a selected sidecar's synthetic name) is the
-    whole answer. On the OpenShell runtime no credential VALUE enters the
-    agent's environment at all, so the environment says nothing and
-    ``brokered`` carries the gateway's own answer instead. Asking the
-    environment there would admit a dispatch on the strength of a host token
-    the sandbox is never handed, and the container would come up unauthenticated
-    with the dispatch already paid for.
-
-    ``brokered`` is ``None`` for every launch the gateway is not in the
-    credential path of (:func:`~kew.openshell_broker.brokered_admission`).
-    Those fall through to the env-and-synthetic answer below, the same one
-    docker gives them; reading ``brokered.available`` for a sidecar launch
-    refused it over a long-lived provider the launch never uses. A sidecar
-    route is now refused on this runtime for its topology before it reaches
-    here at all (:func:`_refuse_unlaunchable_openshell`) — the ``None`` arm
-    still answers it on docker and podman, and stays the arm any future
-    non-brokered route lands in.
-
-    ``brokered`` is passed in rather than resolved here because the refusal
-    below explains THIS answer: a second call to the gateway could disagree with
-    the one that refused.
-    """
+    """Report whether anything can authenticate the worker for this launch."""
     from kew.credential_issuer import has_provisioning_key
 
     if brokered is not None:
@@ -2655,23 +2048,7 @@ def _runner_credential_available(
 def _refuse_unlaunchable_openshell(
     runner: str, *, sidecar: bool, gateway_launch: bool, direct: bool
 ) -> None:
-    """Refuse an OpenShell dispatch this build has no launch path for.
-
-    Two kinds of gap, one refusal token, both asked before a posture is
-    recorded. The dispatch SHAPE
-    (:func:`kew.openshell_launch.gateway_launch_refusal`): only a direct,
-    non-sidecar streaming dispatch hands its whole launch to the gateway, so a
-    sidecar topology, a flow that runs its agent as a container argv and a
-    Switchyard transport whose endpoint this runtime cannot deliver have
-    nowhere to go. The RUNNER
-    (:func:`kew.openshell_launch.require_launchable_runner`): a program for the
-    in-sandbox launcher to exec, and a packaged egress policy to create the
-    sandbox under.
-
-    Shape first: a runner with no program on a flow with no launch path should
-    hear about the flow, which is the fact that will still be true after the
-    runner is added.
-    """
+    """Refuse an OpenShell dispatch this build has no launch path for."""
     from kew.openshell_launch import (
         OpenShellLaunchRefused,
         gateway_launch_refusal,
@@ -2704,21 +2081,7 @@ def _require_launchable_boundary(
     gateway_launch: bool = True,
     direct: bool = True,
 ) -> None:
-    """Refuse a boundary this build cannot actually launch ``runner`` into.
-
-    More than the runtime NAME, because the name is only the first of three
-    questions. ``openshell`` admits the runtime through
-    :func:`require_launchable_runtime`, but a launch there also needs a
-    dispatch shape and a runner the gateway path can serve
-    (:func:`_refuse_unlaunchable_openshell`). Asked here so the refusal arrives
-    before any sandboxed posture is attested, with the runtime's own cause,
-    rather than at the gateway seam after ``sandboxed`` is on the chain.
-
-    The skip flag is not consulted, for the reason the runtime check does not
-    consult it either: naming a runtime is asking for containment, and
-    answering that with a host run is the silent downgrade
-    :func:`_resolve_effective_sandbox` exists to prevent.
-    """
+    """Refuse a boundary this build cannot actually launch ``runner`` into."""
     try:
         require_launchable_runtime(config.runtime)
     except RuntimeBackendUnavailable as exc:
@@ -2753,58 +2116,7 @@ def _offered_runtime(
     direct: bool,
     host_only: bool,
 ) -> str | None:
-    """The runtime kew would actually put THIS dispatch inside, else ``None``.
-
-    The question :meth:`~kew.runners.protocol.AgentRunner.containment_posture`
-    is asked with, and it is NOT the configured runtime name. A runner may
-    decline its own posture in favour of kew's boundary on a runtime
-    (``codex`` under ``openshell``), and handing it a name kew
-    is not going to launch into turns that deferral into a refusal of a run
-    the runner contains perfectly well: the remediation flows
-    (``kew review``, ``kew resolve``, ``kew ci-fix``, an epic's plan run) and
-    every sidecar topology reach this resolver with ``openshell`` configured
-    and no launch path on it.
-
-    ``None`` — kew is offering nothing — on each way that can be true:
-
-    - ``enabled = false``: containment is off by request, which is the one
-      setting that cannot be answered by holding a boundary anyway.
-    - ``host_only``: a preserved continuation. Its worktree already exists on
-      the host and the container path cannot take it without replacing the
-      very checkout the operator asked to keep, which is why
-      :func:`kew.dispatch_core._ensure_host_only_sandbox_posture` refuses a
-      sandboxed decision there. Without this arm a ``codex`` continuation on
-      this runtime would resolve ``sandboxed`` and then be refused
-      ``continuation_host_only``, where the same continuation on docker runs
-      ``native``.
-    - a runtime this build cannot launch an agent into at all.
-    - on the gateway runtime, a dispatch SHAPE with no launch path
-      (:func:`~kew.openshell_launch.gateway_launch_refusal`) or a runner with
-      no program and no packaged policy on it
-      (:func:`~kew.openshell_launch.launchable_runner_refusal`) — the same two
-      questions :func:`_require_launchable_boundary` asks a few lines down, in
-      their reason-returning spelling, so the two cannot disagree.
-    - a runtime that is not on this HOST, but ONLY when the operator opted
-      into the host path with ``dangerously_skip_containment``. Then there is
-      nothing for the runner to defer TO, and a runner holding its own boundary
-      keeps it (``native``) rather than running with none at all. Without that
-      opt-in the configured name is answered as configured: the operator asked
-      for containment by naming the runtime, so ``codex`` under ``openshell``
-      on a host with no gateway CLI falls through to the refusal naming the
-      missing runtime instead of quietly running ``native``. Probed
-      LAST, after the facts that cost nothing, so detection happens only on a
-      dispatch kew was otherwise about to contain.
-
-    An UNCERTIFIED boundary is deliberately not one of those arms. That
-    boundary exists on this host and the operator can prove it with a shipped
-    command, so a runner that declines its own posture there is refused by
-    :func:`require_certified_boundary` rather than quietly answered with a host
-    run — which is the whole point of naming the runtime.
-
-    Answering ``None`` here drops nothing: a runner with no posture of its own
-    falls through to that same gate unguarded and is refused there, with its
-    own cause, exactly as before.
-    """
+    """The runtime kew would actually put THIS dispatch inside, else ``None``."""
     offered = declared_offered_runtime(
         config,
         runner,
@@ -2829,13 +2141,7 @@ def declared_offered_runtime(
     direct: bool,
     host_only: bool = False,
 ) -> str | None:
-    """:func:`_offered_runtime` from code and config alone, probing nothing.
-
-    Every arm but the last: the host-detection one, which only the launching
-    process can answer. The prompt preview (:mod:`kew.prompt_previews`) asks
-    this so it puts the runner's native-containment question the way a launch
-    does without starting a process.
-    """
+    """:func:`_offered_runtime` from code and config alone, probing nothing."""
     from kew.openshell_launch import (
         gateway_launch_refusal,
         launchable_runner_refusal,
@@ -2866,72 +2172,7 @@ def _resolve_effective_sandbox(
     gateway_launch: bool = True,
     host_only: bool = False,
 ) -> SandboxDecision:
-    """Resolve the effective sandbox posture for ``runner``'s dispatch.
-
-    ``runner`` is the ALREADY-RESOLVED runner name (``resolve_runner()`` runs
-    first at the dispatch call site). It is required, not defaulted: a
-    decision keyed off runtime+credential alone would contain one runner in
-    another's image whenever a sibling node's token is in the driver env.
-
-    Nothing here reaches host execution unless ``dangerously_skip_containment``
-    is set. Every branch that would downgrade raises instead, and the
-    operator opts in by name or not at all.
-
-    - runner declares native containment FOR THIS RUNTIME: use its hardened
-      host path (posture ``"native"``), independently of image/credentials and
-      independently of ``enabled`` — the runner's own boundary is not kew's to
-      switch off, and this is checked first so a natively-contained runner is
-      never asked for the skip flag. The declaration is asked with the runtime
-      kew would actually launch THIS dispatch into (:func:`_offered_runtime`),
-      so a runner that contains itself on one runtime and defers to kew's
-      boundary on another (``codex`` under ``openshell``) falls
-      through to the container branches below — but only where that boundary
-      is really on offer for this dispatch.
-    - ``enabled=False``: uncontained by request. Requires
-      ``dangerously_skip_containment``; without it, raise. With it, posture
-      ``"uncontained"`` and a banner.
-    - runtime found + runner credential + a mapped image: sandbox (posture
-      ``"sandboxed"``, loud banner), carrying that image on the decision.
-    - runtime found but the runner has NO mapped image, or no declared
-      in-container credential: raise (``SandboxImageUnmapped`` /
-      ``SandboxCredentialUndeclared``) whatever ``enabled`` says, and whatever
-      the skip flag says — see :func:`_require_containable_runner`. These are
-      kew-side gaps the operator cannot fix by accepting risk. Never fall back
-      to the claude image.
-    - runtime found, runner declares a credential, but it is NOT in the
-      environment and no selected sidecar supplies that credential: containers
-      cannot inherit CLI login. Raise, naming how to provision it — the
-      machine *can* contain, so leaving containment over a fixable credential
-      gap trades a solvable problem for an unsolvable one.
-      ``dangerously_skip_containment`` still takes the host path if that is
-      genuinely what the operator wants.
-    - runtime missing: raise ``SandboxRuntimeUnavailable`` naming both ways
-      forward, or — with ``dangerously_skip_containment`` — posture
-      ``"uncontained"``.
-
-    ``enabled=True`` combined with ``dangerously_skip_containment`` is rejected
-    at config load as contradictory, so it cannot arrive here.
-
-    ``host_only`` is the preserved-continuation shape, and it reaches exactly
-    one branch: :func:`_offered_runtime`, so the runner posture question is
-    asked with no boundary in it. Every other arm is unchanged, which is what
-    keeps the continuation refusal itself intact — a runner holding no boundary
-    of its own still resolves ``sandboxed`` here and is still refused
-    ``continuation_host_only`` by the caller.
-    """
-    # Checked BEFORE `enabled`: a runner that contains itself is contained no
-    # matter what the container settings say, and must not be dragged through
-    # the uncontained gate. (This ordering also means `enabled = false` no
-    # longer silently turns a native runner's own boundary off.)
-    #
-    # Asked with the runtime kew would actually put THIS dispatch inside
-    # (`_offered_runtime`) rather than the configured name, so that a runner
-    # whose own sandbox is weaker than kew's on this runtime can say so and be
-    # contained — while a dispatch kew has no launch path for still gets the
-    # no-runtime question, which is the only one with a true answer when no
-    # boundary is on offer. The pure host-launch sites
-    # (`kew.loops.delegate.resolve_loop_agent_posture`,
-    # `kew.remediation_containment`'s fallback arm) ask that question directly.
+    """Resolve the effective sandbox posture for ``runner``'s dispatch."""
     native_posture = runner_native_containment(
         runner,
         runtime=_offered_runtime(
@@ -2952,13 +2193,6 @@ def _resolve_effective_sandbox(
             image=None,
         )
 
-    # Checked before runtime detection, because whether Docker happens to be
-    # installed says nothing about a runner that cannot be contained anyway.
-    # Without this branch such a runner hits the image/credential admission
-    # gate, which fails closed EVEN WITH the skip flag — correct for a gap kew
-    # can still close, wrong here, where there is nothing to wait for. That
-    # combination made an uncontainable runner simply undispatchable on any
-    # host with a runtime, and the error named a fix that would never arrive.
     uncontainable = runner_uncontainable(runner)
     if uncontainable is not None:
         if not config.dangerously_skip_containment:
@@ -2979,36 +2213,8 @@ def _resolve_effective_sandbox(
             )
         return _uncontained_decision("[sandbox] enabled = false")
 
-    # Before the launch-path gate and the probe this resolution acts on:
-    # certification is a fact about the BOUNDARY, clearable with a shipped
-    # command, and the reverse order would hide this gate behind a build limit.
-    #
-    # `_offered_runtime` above does consult `detect_runtime_cached` — a cached
-    # `shutil.which`, which refuses nothing and attests nothing — and that is
-    # not this ordering: it only does so under `dangerously_skip_containment`,
-    # where a runner holding its own boundary keeps it rather than running
-    # with none; without the opt-in an absent runtime reaches this gate and
-    # the refusals below exactly as it does for a runner with no boundary.
     require_certified_boundary(config, runner=runner, store=store)
 
-    # Checked where the container runtime starts to matter, and before it is
-    # probed: a validated runtime kew has no LAUNCH path for could be installed
-    # on this host and still not be usable, and sandboxing on it would claim a
-    # boundary kew cannot actually hold. The skip flag is not consulted: the
-    # operator asked for containment by naming a runtime, and answering that
-    # with a host run is the silent downgrade this function exists to prevent.
-    #
-    # `require_launchable_runtime`, NOT `require_backed_runtime`: on
-    # `openshell` kew owns the gateway client and the sandbox it creates for
-    # the length of one dispatch (`kew.openshell_launch`) while
-    # still being unable to answer, from a sweep holding only a run row,
-    # whether that sandbox is running. Gating admission on the second fact
-    # would refuse a boundary kew really can hold. The rest of the same question is
-    # asked there too — this dispatch's SHAPE (a sidecar topology, a flow that
-    # launches its agent as a container argv, or a Switchyard transport whose
-    # endpoint the gateway exec cannot deliver) and this RUNNER's program and
-    # policy — so nothing the gateway seam would refuse records a sandboxed
-    # posture first.
     _require_launchable_boundary(
         config, runner, sidecar=sidecar, gateway_launch=gateway_launch, direct=direct
     )
@@ -3017,14 +2223,8 @@ def _resolve_effective_sandbox(
     if resolved is not None:
         from kew.openshell_broker import brokered_admission
 
-        # The BARE configured name, matching what a sandboxed decision carries
-        # into the ledger's ``runtime`` field — a refusal and a success must
-        # describe the same host in the same currency.
         image = _require_containable_runner(config, runner, runtime=config.runtime)
         required = runner_credential_env_vars(runner)
-        # Asked ONCE, and only on the brokered runtime (``None`` elsewhere): the
-        # refusal below explains this answer, because a second gateway query
-        # can disagree with it if a provider is created in between.
         brokered = brokered_admission(
             config,
             runner,
@@ -3037,8 +2237,6 @@ def _resolve_effective_sandbox(
             return _credential_missing_outcome(
                 config, runner, required, image=image, brokered=brokered
             )
-        # Refuse here, before any sandboxed posture is recorded, so the
-        # refusal is attested with its own cause.
         _require_parseable_inherited_proxies(
             _proxy_variable_actions(config.proxy_environment)["inherited"],
             runtime=config.runtime,
@@ -3056,8 +2254,6 @@ def _resolve_effective_sandbox(
             image=image,
         )
 
-    # Runtime missing: refuse, naming the two ways forward — an operator who
-    # wants the host path can have it, by asking for it.
     if not config.dangerously_skip_containment:
         install = (
             "Install the OpenShell CLI (`openshell` on PATH)"
@@ -3075,15 +2271,7 @@ def _resolve_effective_sandbox(
 
 
 def _daemon_cpu_count(runtime: str) -> int | None:
-    """Ask the selected daemon for its CPU count; ``None`` when it cannot say.
-
-    Asked once per launch, never cached: a daemon can be restarted, resized or
-    switched (Docker context) between launches, and a cached answer from the
-    old one is exactly the value the new one rejects. Only a positive integer
-    counts as an answer; a non-zero exit, a timeout, a missing binary,
-    malformed output, zero or a negative number are all "no answer". The
-    template is per runtime because Podman nests the field under ``Host``.
-    """
+    """Ask the selected daemon for its CPU count; ``None`` when it cannot say."""
     from kew.progress import _warn
 
     template = _DAEMON_CPU_COUNT_TEMPLATES.get(
@@ -3121,21 +2309,7 @@ def _daemon_cpu_count(runtime: str) -> int | None:
 
 
 def resource_caps(config: SandboxConfig | None = None) -> ResourceCaps:
-    """The effective per-container caps for *config*, ceilings when it is unset.
-
-    ``None`` — and an unset ``max_memory`` — resolve to the module constants
-    themselves rather than to a value derived from them. That is what makes
-    "unset keeps today's caps exactly" true by construction instead of by
-    arithmetic that happens to agree, and it leaves each constant
-    independently authoritative: the live cgroup-OOM probe in
-    ``tests/test_sandbox_containment.py`` lowers ``_MEMORY_LIMIT`` ALONE and
-    needs the tmpfs mounts left above it, because a ``/tmp`` resized with the
-    cap would answer its 32 MiB write with ``ENOSPC`` instead of the OOM kill
-    it exists to prove. Derivation belongs to the configured branch, where the
-    operator's cap is the only number there is. ``tests/test_sandbox.py`` pins
-    the two branches to the same answer at the default, so they cannot drift
-    apart.
-    """
+    """The effective per-container caps for *config*, ceilings when it is unset."""
     requested_cpus = None if config is None else config.max_cpus
     cpus = int(_CPU_LIMIT) if requested_cpus is None else requested_cpus
     requested = None if config is None else config.max_memory
@@ -3161,38 +2335,7 @@ def resource_caps(config: SandboxConfig | None = None) -> ResourceCaps:
 def resource_limit_args(
     runtime: str = "docker", caps: ResourceCaps | None = None
 ) -> list[str]:
-    """The hard resource caps every kew container carries.
-
-    One list, shared by the agent and extraction argvs, because a cap that
-    exists on only one of them is a cap an attacker picks the other container
-    to avoid. Unlike the six hardening flags those two functions assert equal
-    by test, these are new surface with no byte-stability history, so they are
-    factored rather than duplicated — the drift they would otherwise develop is
-    the whole failure mode.
-
-    *caps* is the effective cap set (:func:`resource_caps`), which an operator
-    may have LOWERED from the ceilings in this module; omitted, it is the
-    ceilings. Lowering travels as an argument rather than as module state so
-    two concurrent launches under different configs cannot read each other's.
-
-    The CPU ceiling — lowered or not — is clamped to the daemon's reported CPU
-    count, asked once per launch. The client's ``os.cpu_count()`` is never
-    used: a Docker Desktop, OrbStack, remote or Podman daemon can be a smaller
-    machine than the client, and a cap above the daemon's count is rejected
-    outright, which means no container at all. When the daemon cannot be asked
-    the cap is one CPU, the only value every daemon accepts; the launch is
-    slower, never refused. The final value is never below one CPU.
-
-    What is NOT here, and why:
-
-    * the checkout quota, the transcript byte cap and the wall-clock kill —
-      Docker has no flag for any of them (a bind mount has no quota, stdout has
-      no size, ``docker run`` has no deadline), so :class:`ContainerHandle`
-      enforces all three host-side while it streams;
-    * ``--storage-opt size=`` — it needs an xfs/devicemapper backing store and
-      is silently ignored on the overlay2 default, which is a cap that reports
-      success while doing nothing (rule 4).
-    """
+    """The hard resource caps every kew container carries."""
     effective = resource_caps() if caps is None else caps
     daemon_cpu_count = _daemon_cpu_count(runtime)
     cpu_limit = (
@@ -3204,8 +2347,6 @@ def resource_limit_args(
     return [
         "--memory",
         effective.memory,
-        # Equal to --memory: swap off. See the constant's note — a swap
-        # allowance converts a memory bomb into host IO starvation.
         "--memory-swap",
         effective.memory_swap,
         "--cpus",
@@ -3222,13 +2363,7 @@ def resource_limit_args(
 
 
 def worker_pool_environment_args(limit_args: list[str]) -> list[str]:
-    """``-e NAME=<n>`` for every test-runner pool size, *n* from ``--cpus``.
-
-    Reads the ``--cpus`` value *limit_args* actually carries, so the pool can
-    never be sized to a cap the container does not have — including the
-    one-CPU fallback for a daemon that cannot be asked. No ``--cpus``, no
-    sizing. Agent containers only: extraction runs no test suite.
-    """
+    """``-e NAME=<n>`` for every test-runner pool size, *n* from ``--cpus``."""
     if "--cpus" not in limit_args[:-1]:
         return []
     return _worker_pool_assignments(limit_args[limit_args.index("--cpus") + 1])
@@ -3257,13 +2392,7 @@ def check_host_capacity(
     runtime: str | None = None,
     image: str | None = None,
 ) -> None:
-    """Refuse a launch the watchdog would kill at its first tick.
-
-    A host already under the free-space floor, or a checkout already over
-    the quota, breaches at t=0 — before the container exists — and the run
-    would then be reported as a cap kill it never had. Refusing here names
-    the operator's condition instead of blaming the agent.
-    """
+    """Refuse a launch the watchdog would kill at its first tick."""
     probe = checkout_dir if checkout_dir is not None else anchor
     if probe is not None:
         try:
@@ -3303,25 +2432,14 @@ def check_host_capacity(
 def check_runtime_memory_capacity(
     runtime: str, config: SandboxConfig | None = None
 ) -> None:
-    """Warn when Docker's available memory is below the per-container cap.
-
-    Measured against the EFFECTIVE cap, so an operator who lowered
-    ``max_memory`` to fit the VM stops being warned about a cap they removed —
-    and one who lowered it but not enough is still warned.
-
-    Skipped entirely on the OpenShell runtime: there is no per-container cap to
-    measure (:func:`_attested_caps`) and no daemon to ask for a total, so the
-    preflight could only run ``openshell info`` — a subcommand the CLI does not
-    have — and print a "docker info did not return MemTotal" line about a cap
-    that was never going to be set.
-    """
+    """Warn when Docker's available memory is below the per-container cap."""
     if runtime == OPENSHELL_RUNTIME:
         return
     from kew.progress import _warn
 
     try:
         # By tool NAME: the allowlist refuses the which()-resolved absolute
-        # path detect_runtime() hands out (same trap as ContainerHandle.kill).
+        # path detect_runtime() hands out.
         result = subprocess_utils.run(
             [Path(runtime).name, "info", "--format", "{{.MemTotal}}"],
             check=False,
@@ -3347,12 +2465,7 @@ def check_runtime_memory_capacity(
 
 
 def _new_container_cidfile(slug: str) -> Path:
-    """Return a collision-resistant host path for Docker's container ID.
-
-    Call-local, and small: the file lives only while its container starts, so
-    it stays in the OS temp directory rather than under the work root, which
-    may sit under a home directory a contained child cannot write.
-    """
+    """Return a collision-resistant host path for Docker's container ID."""
     token = uuid.uuid4().hex
     return Path(tempfile.gettempdir()) / f"kew-{slug}-{os.getpid()}-{token}.cid"
 
@@ -3388,13 +2501,7 @@ def _container_launch_environment_args(
 
 
 def _read_only_mount_args(mounts: Sequence[tuple[Path, str]]) -> list[str]:
-    """``-v host:container:ro`` for each extra mount, refused unless it is safe.
-
-    The host side must be absolute, and the container side must sit strictly
-    beneath the checkout mount: an extra bind is for dependencies the agent
-    reads under ``/work``, never for shadowing the image. Neither side may
-    carry ``:`` or ``,``, which the ``-v`` syntax would read as options.
-    """
+    """``-v host:container:ro`` for each extra mount, refused unless it is safe."""
     args: list[str] = []
     for host, container in mounts:
         host_text = str(host)
@@ -3440,54 +2547,15 @@ def build_run_argv(
     only — values inherited from the caller's env; an unset name stays unset
     in the container.
 
-    ``runner`` keys the credential env allowlist and is REQUIRED, with
-    no default: the injected names are exactly
-    ``runner_credential_env_vars(runner)``, so a contained run sees its own
-    provider's credentials and no other runner's. A default here would silently
-    hand one runner's credentials to another's container — an opencode container
-    handed ``CLAUDE_CODE_OAUTH_TOKEN`` can spend the operator's Anthropic
-    subscription, which is exactly the surface the allowlist exists to close.
-    Widening a runner's declaration must not widen HOW credentials travel: the
-    by-name-only invariant above holds for every runner.
-
-    ``inference_transport`` adds only the selected runner's proven endpoint
-    override. Endpoint origins are validated non-secrets and may therefore be
-    assigned in argv; credentials remain names only.
-
     ``proxy_environment`` defaults to ``"none"`` and blanks all ten controlled
     proxy variables. This overrides Docker client configuration and Podman host
     forwarding. ``"inherit"`` forwards only the six inheritable names present in
     the host environment; the other four are always blanked.
 
-    ``command`` (the args after the image) becomes the container command, which
-    the image entrypoint receives as ``"$@"`` — the host uses it to pass claude
-    flags. ``entrypoint`` overrides the image ENTRYPOINT (used by
-    ``kew sandbox smoke`` to exercise launch/mount/prompt-file without invoking
-    claude). See ``docs/sandbox-entrypoint-contract.md`` for the canonical text.
-
     ``slug`` is the branch-safe work-item id (:func:`kew.ids.branch_slug`) — it
-    names the container ``kew-<slug>``. Lowercased Linear ids (``sfd-12``) and
-    numeric GitHub ids (``42``) both stay inside the docker container-name
-    charset.
+    names the container ``kew-<slug>``.
 
-    Resource caps come from :func:`resource_limit_args`, and the two tmpfs
-    mounts carry explicit sizes. Containment without them stops the
-    agent leaving the box but not taking the host down from inside it.
-
-    ``caps`` is the effective cap set (:func:`resource_caps` of the operator's
-    ``[sandbox]`` block), which may be LOWER than this module's
-    ceilings and is never higher. Omitted, it is the ceilings — so a caller
-    that forgets it gets today's argv rather than an uncapped container.
-
-    ``openshell`` is refused here rather than argv-ified. This is THE
-    argv-build site, so it is the one place that can state the invariant for
-    every caller: a gateway sandbox is reached through
-    :mod:`kew.openshell_launch`, and the ``openshell`` CLI has no ``run`` or
-    ``create`` subcommand — ``runtime`` as ``argv[0]`` would hand that CLI a
-    docker command line. Admission refuses every shape that gets here
-    (:func:`_refuse_unlaunchable_openshell`) before a sandboxed posture is
-    attested; this backstop is what makes "no docker argv on the gateway" true
-    for a caller that resolved containment some other way.
+    ``openshell`` is refused here rather than argv-ified.
     """
     if runtime == OPENSHELL_RUNTIME:
         from kew.openshell_launch import ARGV_LAUNCH_REFUSAL
@@ -3503,10 +2571,6 @@ def build_run_argv(
         name in _PROXY_BUILD_NAMES for name in credential_environment
     ):
         raise ValueError("proxy environment assignments are not permitted")
-    # "open" is the explicit full-egress opt-out: omit --network (Docker bridge).
-    # "allowlist" (default) uses the pre-configured kew-allowlist Docker network;
-    # Docker fails closed if that network does not exist.
-    # Any other value is passed through as --network <value>.
     network_args = _container_network_args(network)
     entrypoint_args: list[str] = (
         ["--entrypoint", entrypoint] if entrypoint is not None else []
@@ -3530,13 +2594,6 @@ def build_run_argv(
         operation,
         *identity_args[:1],
         "--init",
-        # Never resolve the image over the network at launch. kew's default
-        # image tag is unqualified (``kew-agent:latest``) because nothing
-        # publishes a kew agent image; an unqualified name is completed to
-        # ``docker.io/library/<name>``, so without this flag a missing local
-        # image is a PULL of whatever a stranger has registered under that
-        # name on Docker Hub. The containment boundary comes from the image
-        # this checkout built, or from nothing at all.
         "--pull=never",
         "--name",
         container_name or f"kew-{slug}",
@@ -3548,18 +2605,8 @@ def build_run_argv(
         "--security-opt",
         "no-new-privileges",
         "--read-only",
-        # `size=` is the cap: a tmpfs is host RAM, so an unsized one is
-        # an unmetered second route to the exhaustion --memory closes. No
-        # `exec` option — /tmp keeps Docker's default noexec.
         "--tmpfs",
         f"/tmp:size={effective.tmp_tmpfs}",  # nosec B108 - in-container mount point, not a host temp path
-        # Writable ephemeral HOME for the agent user: on the read-only root
-        # Claude Code's Bash tool fails shell-init (EROFS on ~/.claude). Pinned
-        # to the image's `agent` user (uid 1001); contents die with the container.
-        #
-        # `exec` overrides Docker's default `noexec` here, so tooling installed
-        # into HOME (uv binaries, npm globals) runs without littering /work.
-        # /tmp keeps noexec; only HOME opts in.
         "--tmpfs",
         (
             f"{AGENT_HOME}:exec,size={effective.home_tmpfs},"
@@ -3568,24 +2615,15 @@ def build_run_argv(
         *limit_args,
         *entrypoint_args,
         "-v",
-        # Absolute: the docker CLI expands a dot-prefixed relative bind source
-        # against its own cwd (checkout_dir here), so a relative checkout would
-        # mount an empty directory nested in itself and the entrypoint exits 64.
         f"{Path(checkout_dir).absolute()}:{WORK_MOUNT_PATH}",
         *extra_mount_args,
         "-w",
         WORK_MOUNT_PATH,
-        # Not a credential: the guard's agent marker as the container path, for
-        # every runner and before the credential surface, so the guard scopes
-        # its agent-only rules to this checkout in-container as on the host.
         "-e",
         f"{AGENT_MARKER_ENV}={WORK_MOUNT_PATH}",
         "-e",
         f"{STARTUP_NONCE_ENV}={uuid.uuid4().hex}",
-        # Not a credential: test pools sized to --cpus, not the host.
         *worker_pool_environment_args(limit_args),
-        # Reusable credential values never reach argv. Sidecar workers receive
-        # one fresh synthetic client value and their verified endpoint here.
         *environment_args,
         *_container_proxy_environment_args(proxy_environment),
         image,
@@ -3619,45 +2657,11 @@ def build_extract_argv(
     uid: int,
     gid: int,
 ) -> list[str]:
-    """The container-run argv for ONE extraction (contract element 6).
-
-    A second container over the finished checkout, not a change to the agent
-    entrypoint: extraction is additive, can fail without touching the run, and
-    stays identical whichever runner produced the work.
-
-    It is deliberately *narrower* than :func:`build_run_argv`, and every
-    difference is a reduction:
-
-    * ``--network none``. The agent needs egress; extraction needs none at all,
-      so it gets none rather than the allowlist.
-    * **No runner credential environment.** Nothing here reads a model.
-      Proxy variables are blanked: :func:`build_checkout_program_argv` passes
-      ``none`` whatever the dispatch's proxy policy.
-    * **The checkout is mounted read-only.** Extraction reads committed objects
-      and writes only to ``/artifact``.
-    * ``kew-extract-<slug>``, not ``kew-<slug>``: a name collision with the
-      agent's own container would make ``docker kill`` ambiguous about which of
-      the two it stops.
-
-    The hardening flags it *shares* — ``--rm``, ``--cap-drop ALL``,
-    ``no-new-privileges``, read-only root, a sized tmpfs ``/tmp`` — are asserted
-    equal to ``build_run_argv``'s by test rather than factored into a common
-    helper, because that function's argv is contractually byte-stable and a
-    refactor to share five flags is not worth reordering it. The resource caps
-    are the exception: they come from :func:`resource_limit_args` in
-    both, because a cap present on only one container is a cap an attacker
-    avoids by choosing the other one.
-
-    ``uid``/``gid`` are the HOST's. The artifact is written for the host to
-    read, so writing it as anyone else means either a dir the host cannot read
-    or one loosened until it can. Matching uid also settles git's dubious-
-    ownership check on the mounted checkout instead of working around it.
-    ``runtime`` stays the BARE name from config for the subprocess allowlist.
-    """
+    """The container-run argv for ONE extraction (contract element 6)."""
     if not _FULL_OID.fullmatch(base_sha):
         # argv is a list, so there is no shell to inject into — but the producer
         # takes this as $1, and a value beginning with "-" becomes an OPTION to
-        # the git commands it runs. A resolved oid is what every caller has.
+        # the git commands it runs.
         raise ValueError(f"base must be a full hex object id, got {base_sha!r}")
     return build_checkout_program_argv(
         runtime=runtime,
@@ -3687,16 +2691,12 @@ def build_checkout_program_argv(
 ) -> list[str]:
     """Run a program over a checkout without network or runner credentials.
 
-    Extraction supplies its output mount. Verification needs only the checkout.
     Only operator configuration may request a writable checkout.
     *scratch_paths* are in-image paths mounted as small writable tmpfs over
     the read-only root (:data:`CHECK_IMAGE_SCRATCH_PATHS`).
     *exec_tmpdir* adds :data:`EXEC_TMPDIR` and points ``TMPDIR`` at it, for a
     verification command whose tests run what they write to their temp dir.
     These launches take no proxy policy.
-    Every proxy variable receives an empty assignment: they carry
-    ``--network none``, so a forwarded proxy value can never be used and only
-    puts its embedded credentials inside the container.
     """
     if not program:
         raise ValueError("checkout program must not be empty")
@@ -3772,18 +2772,7 @@ def checkout_usage(
     stop_at_bytes: int | None = None,
     stop_at_entries: int | None = None,
 ) -> tuple[int, int]:
-    """(bytes of regular files, entries of any kind) under *root*.
-
-    ``lstat``, never ``stat``: the tree being measured is the one an agent
-    writes, so following a symlink would let it point the measurement at
-    something small and hide the fill underneath. Unreadable entries are skipped
-    rather than raising — a quota probe that dies on one racing unlink stops
-    enforcing the quota.
-
-    The *stop_at_* bounds short-circuit as soon as a running total exceeds
-    them. The caller only ever asks "is this over the quota", and a checkout
-    that IS over is the most expensive possible tree to walk to the end.
-    """
+    """(bytes of regular files, entries of any kind) under *root*."""
     total = 0
     entries = 0
     for path in root.rglob("*"):
@@ -3804,9 +2793,6 @@ def checkout_usage(
 class _StreamGuard:
     """The three caps Docker has no flag for, measured against one live stream.
 
-    Wall clock, transcript bytes and checkout bytes are all breached *while* a
-    container runs, so they are enforced where kew is already looping over its
-    output rather than by a separate watchdog that could itself die.
     :meth:`admit` is called once per line and returns the breach reason, or
     None to keep going.
     """
@@ -3831,8 +2817,6 @@ class _StreamGuard:
         self._now = now
         self._spent = 0
         self._watchdog_interval = watchdog_interval
-        # Record the window after guard setup. Time spent constructing an
-        # enforcement owner is not time that owner enforced.
         self.started_at = now()
         self._next_quota_check = self.started_at
         self._deadline = self.started_at + wall_clock_seconds
@@ -3864,8 +2848,6 @@ class _StreamGuard:
         except OSError as exc:
             from kew.progress import _warn
 
-            # No breach is reported because the probe failed, not because
-            # space is fine; say so rather than default silently.
             _warn(
                 f"free-space probe of {self._checkout_dir} failed: "
                 f"{exception_text(exc)}; skipping"
@@ -3906,32 +2888,16 @@ class _StreamGuard:
         )
 
 
-# ── cgroup OOM identification ────────────────────────────────────────────────
-# A container the kernel OOM-kills exits 137 — the same code as the wall-clock
-# ``timeout -k``, as the watchdog's own ``docker kill``, and as an in-container
-# SIGKILL. ``docker inspect`` would settle it (``State.OOMKilled``), but every
-# sandboxed run carries ``--rm``: the container is gone before the client
-# returns, and the inspect fails. The daemon's EVENT STREAM outlives the
-# container, so an ``oom`` event in the run's own time window is the only
-# evidence left that the memory cap, and not the clock, ended the run.
 OOM_EVENT_ACTION = "oom"
 KILL_EVENT_ACTION = "kill"
 
-#: The cap reason a confirmed OOM event names. Says which limit was hit, so the
-#: operator reads "raise the memory cap or shrink the workload", not "it timed
-#: out" — the misdirection this probe exists to remove. Formatted at kill time
-#: rather than at import, so the reason always names the limit the container
-#: actually ran under.
+#: The cap reason a confirmed OOM event names.
 OOM_CAP_REASON_TEMPLATE = "memory cap ({limit}) hit: OOM-killed"
 
 
-#: The probe covers both sides of the daemon clock-skew range. A future
-#: ``--until`` can make the CLI wait for that instant. The timeout therefore
-#: exceeds the complete ten-second skew range and still bounds a wedged daemon.
 OOM_PROBE_TIMEOUT_SECONDS = 12.0
 
-#: Symmetric slack on both event-window bounds. The daemon stamps events with
-#: its own clock, which can differ from the host on VM-backed runtimes.
+#: Symmetric slack on both event-window bounds.
 OOM_PROBE_CLOCK_SLACK_SECONDS = 5.0
 
 #: A daemon error is durable evidence, but stderr is untrusted and unbounded.
@@ -3977,22 +2943,14 @@ class OOMProbeResult:
 def oom_cap_reason(limit: str | None = None) -> str:
     """The cap reason a confirmed OOM event names, under the current limit.
 
-    *limit* is read off the launch argv by the caller, because the cap an
-    operator lowered is the cap the kernel enforced: naming this
-    module's ceiling instead would tell the operator their 3 GiB container
-    died at 8 GiB. Falls back to the ceiling when the argv is unavailable.
+    *limit* is read off the launch argv by the caller.
+    Falls back to the ceiling when the argv is unavailable.
     """
     return OOM_CAP_REASON_TEMPLATE.format(limit=limit or _MEMORY_LIMIT)
 
 
 def _resource_cap_line(reason: str) -> str:
-    """The terminal stdout line a capped run ends on.
-
-    Shaped like the container's own stream events so the ordinary derivation
-    folds it into the run's evidence as a named terminal type. A cap that killed
-    a container and said nothing would read downstream as an agent that merely
-    went quiet — the exact silent-clean-default this project keeps paying for.
-    """
+    """The terminal stdout line a capped run ends on."""
     return json.dumps({"type": RESOURCE_CAP_EVENT, "reason": reason}) + "\n"
 
 
@@ -4047,24 +3005,7 @@ def bounded_pipe_lines(
     now: Callable[[], float] = time.monotonic,
     watchdog_interval_seconds: float = WATCHDOG_INTERVAL_SECONDS,
 ) -> Iterator[str]:
-    """Stream a pipe no :class:`ContainerHandle` owns, under the caps that fit it.
-
-    The handle enforces the wall clock and the transcript cap for a runtime
-    client it launched. A plain ``openshell sandbox exec`` pipe has neither,
-    and the two failures that leaves open are ones this project has already
-    paid for on docker: a workload that stays ALIVE AND SILENT holds the reader
-    forever, because a blocking ``readline`` has no deadline; and a workload
-    that floods ends with the host buffering whatever the reader refused to
-    take off the pipe.
-
-    So the read is output-independent — the deadline is checked while a read
-    is outstanding, on the watchdog interval, through the same guard the handle
-    uses — and EITHER breach ends the workload through *end_workload* before
-    this generator stops, which is what the docker path's kill does on the same
-    breach. The breach reason is passed to that callback and yielded as one
-    :data:`RESOURCE_CAP_EVENT` line, so the transcript the caller keeps says
-    why it ends rather than merely ending.
-    """
+    """Stream a pipe no :class:`ContainerHandle` owns, under the caps that fit it."""
     from kew.progress import _warn
 
     guard = _StreamGuard(
@@ -4113,13 +3054,7 @@ _STARTUP_ACK_LINE = re.compile(r"KEW_AGENT_START [A-Za-z0-9_-]*\r?\n?")
 
 
 def is_startup_ack(line: str) -> bool:
-    """Keep wrapper acknowledgements outside agent parsers and event files.
-
-    The WHOLE line must be an acknowledgement: the prefix and one nonce-shaped
-    token. A prefix match would also drop a line the reviewed code began with
-    the prefix and left without a newline, together with whatever the agent
-    wrote next, which could be the reviewer's result event.
-    """
+    """Keep wrapper acknowledgements outside agent parsers and event files."""
     return _STARTUP_ACK_LINE.fullmatch(line) is not None
 
 
@@ -4176,11 +3111,10 @@ class ContainerStream(Protocol):
     """Required handle contract for the container stream consumer.
 
     ContainerIdentity and WorkloadStartObserver are independent OPTIONAL
-    capabilities. Python protocols cannot express optional members directly.
+    capabilities.
     Callers read these capabilities through getattr, with None as the default.
     Missing identity means no ID; identity alone never proves workload startup.
     Without an observer, output cannot confirm startup.
-    Native ContainerHandle checks the attempt acknowledgement or direct exec event.
     """
 
     def __iter__(self) -> Iterator[str]: ...
@@ -4244,34 +3178,11 @@ class LaunchObservedStream:
 
 STDERR_SETTLE_SECONDS = 5.0
 """How long a finished stdout stream waits for its stderr drain to end.
-
-Bounded: both pipes close when the runtime client exits, so the drain is
-normally already at EOF; a client that somehow keeps one pipe open must not
-hold the stream consumer forever.
 """
 
 
 class ContainerStderrDrain:
-    """The container's stderr on its OWN pipe, off the verdict path.
-
-    The runtime client merges the container's stderr into the pipe carrying its
-    stdout unless it is given a second one. For a governed review that merge is
-    a correctness bug: the verdict is the reviewer's typed terminal event as the
-    host reads the stream, and any line that is not a typed event fails the
-    round — so one stray runtime warning from the reviewed code would fail an
-    otherwise genuine round. With a second pipe only the agent's own stdout
-    reaches the review capture.
-
-    A second pipe must be READ: an undrained one blocks the container as soon as
-    the kernel buffer fills, so the lines are pulled off by a thread. Nothing
-    here is verdict-bearing evidence — the text is counted and dropped, exactly
-    as the sanitized operational log already dropped it, so a flood on stderr
-    grows no host memory (nor does it count toward the transcript cap, which
-    bounds what the host reads AS the agent's stream). The two RUNTIME facts
-    stderr carries are handed to *observer* (the handle that
-    already derives them): the daemon's CPU-cap refusal and the entrypoint's
-    pre-acknowledgement diagnostic.
-    """
+    """The container's stderr on its OWN pipe, off the verdict path."""
 
     def __init__(self, observer: Callable[[str], None] | None = None) -> None:
         self._observer = observer
@@ -4311,9 +3222,6 @@ class ContainerStderrDrain:
         try:
             while True:
                 line = _readline_bytes(stream)
-                # EOF, or anything that did not come back as decoded text:
-                # either way this pipe has nothing left to drain, and a loop
-                # that could never reach EOF would spin for the whole run.
                 if not isinstance(line, str) or not line:
                     return
                 self._observe(line)
@@ -4335,15 +3243,10 @@ class ContainerStderrDrain:
 class ContainerHandle:
     """Handle to a running sandboxed container.
 
-    Exposes a line-streaming stdout iterable (same contract as popen's stdout),
-    wait() for the exit code, and kill() that issues `docker kill <id>`.
-
     Iteration also ENFORCES the three resource caps that have no Docker flag
     — wall clock, transcript bytes, and the bind-mounted checkout's
     quota. On a breach it kills the container, yields one
-    :data:`RESOURCE_CAP_EVENT` line naming the reason, and stops. *checkout_dir*
-    is normally derived from the launch argv's ``/work`` bind mount, so callers
-    get the quota without opting in; None simply disables that one cap.
+    :data:`RESOURCE_CAP_EVENT` line naming the reason, and stops.
     """
 
     def __init__(
@@ -4407,9 +3310,6 @@ class ContainerHandle:
         self._startup_nonce = startup_nonce or _startup_nonce(launch_argv or [])
         self._cpu_retry_launcher = cpu_retry_launcher
         self._cpu_cap_rejection_maximum: Decimal | None = None
-        # WALL-CLOCK, not the injectable monotonic ``now``: it is the lower
-        # bound of the `docker events` probe window, and the daemon stamps
-        # events in epoch time.
         self._launched_at = (
             time.time() if event_window_start is None else event_window_start
         )
@@ -4424,8 +3324,6 @@ class ContainerHandle:
         self._kill_failure_reported = False
         self._reaper_thread: threading.Thread | None = None
         self._diagnostic_tail = DiagnosticTail()
-        # A separated stderr pipe is drained from the moment the client is
-        # spawned; the iterable below yields the container's stdout alone.
         self._stderr_drain = (
             ContainerStderrDrain(self.observe_client_diagnostic)
             if separate_stderr
@@ -4455,16 +3353,7 @@ class ContainerHandle:
         return 0 if self._stderr_drain is None else self._stderr_drain.lines
 
     def observe_client_diagnostic(self, line: str) -> None:
-        """Derive the runtime facts a separated stderr pipe still carries.
-
-        Called on the drain's thread, NOT from the stream consumer, and it
-        deliberately derives less than :meth:`observe_workload_output`: a
-        startup acknowledgement and an agent event are the agent's own stdout,
-        so stderr can neither start a workload nor be an agent event. What it
-        keeps is what stderr carries for the host — the daemon's
-        CPU-cap maximum, which drives the one relaunch, and the entrypoint's
-        pre-acknowledgement diagnostic.
-        """
+        """Derive the runtime facts a separated stderr pipe still carries."""
         self._diagnostic_tail.add(line)
         maximum = _cpu_cap_rejection_maximum(line)
         if maximum is not None:
@@ -4580,8 +3469,6 @@ class ContainerHandle:
             if len(observations) < MAX_RESOURCE_CAP_OBSERVATIONS:
                 observations.append(observation)
                 return
-            # Keep the first breach because it triggered the watchdog. Keep the
-            # newest observations because they can include the final OOM probe.
             observations[1:] = [*observations[2:], observation]
             self._resource_cap_observations_truncated = True
 
@@ -4593,13 +3480,7 @@ class ContainerHandle:
         self._resource_cap_reason = f"{self._name}: {breach.reason}"
 
     def _start_reaper(self, breach: ResourceCapObservation) -> None:
-        """Keep issuing `docker kill` until the client process is gone.
-
-        A breach can fire before the container exists (the first quota walk
-        runs at t=0; `docker run` takes seconds to create it) — that kill
-        returns "No such container" and, latched, would leave the container
-        to run its whole budget unwatched and then be labelled a cap kill.
-        """
+        """Keep issuing `docker kill` until the client process is gone."""
         with self._kill_lock:
             if self._reaper_thread is not None:
                 return
@@ -4611,13 +3492,7 @@ class ContainerHandle:
         self._reaper_thread.start()
 
     def _reap(self, breach: ResourceCapObservation) -> None:
-        """Re-issue the kill each interval until it lands or the client exits.
-
-        A handle given neither a cidfile nor an id can never record one, so no
-        kill could ever be sent: the reaper stops at once rather than polling a
-        client forever. The interval is an :class:`threading.Event`
-        wait, which no patched ``time.sleep`` can turn into a spin.
-        """
+        """Re-issue the kill each interval until it lands or the client exits."""
         interval = threading.Event()
         while not self._killed:
             if self._cidfile is None and self._container_id is None:
@@ -4660,7 +3535,7 @@ class ContainerHandle:
             while not stop.is_set():
                 reason = guard.timed_breach()
                 if reason is not None:
-                    self._breach(reason)  # re-issues the kill until it lands
+                    self._breach(reason)
                     if self._killed:
                         return
                 stop.wait(self._watchdog_interval_seconds)
@@ -4791,25 +3666,7 @@ class ContainerHandle:
             return
 
     def __iter__(self) -> Iterator[str]:
-        """Yield the container's output, never a retried launch's refusal.
-
-        The runtime client writes the daemon's refusal on the pipe that carries
-        the container's stdout. A handle that can retry holds that line back
-        until the attempt ends: when the retry launches, the line is the
-        runtime's diagnostic for a launch that created nothing, so it goes to
-        the operator's stderr and not into the agent-event stream, where a
-        governed review counts any unparsed line against the round. When no
-        retry launches, the line is yielded as the launch's failure.
-
-        A launch that separated stderr never carries the refusal in this
-        stream at all: the drain observes it, reports it to the operator, and
-        the retry decision below reads it from there.
-
-        Only the attempt's latest refusal is held: it alone drives the retry,
-        so a flood of refusal-shaped lines cannot grow a host-memory list. The
-        earlier refusals of the same attempt are dropped — the launch's failure
-        is still the one line the retry decision was made on.
-        """
+        """Yield the container's output, never a retried launch's refusal."""
         guard = self._guard()
         while True:
             held: str | None = None
@@ -4818,10 +3675,6 @@ class ContainerHandle:
                     held = line
                 else:
                     yield line
-            # A separated stderr pipe carries the refusal instead of the
-            # stream: its drain must be settled before the retry decision, and
-            # it is cleared by the relaunch, not by this loop, so a refusal seen
-            # before the first read is not discarded.
             self._settle_stderr_drain()
             if (
                 self._cpu_cap_rejection_maximum is not None
@@ -4857,8 +3710,6 @@ class ContainerHandle:
         the cleanup does not run); the default keeps the unbounded wait.
         """
         exit_code = self._proc.wait(timeout=timeout)
-        # Both pipes close with the client, so the drain is at EOF by now:
-        # settle it before the startup facts below are read off it.
         self._settle_stderr_drain()
         self.finish_startup_observation()
         self._cache_container_id()
@@ -4875,12 +3726,6 @@ class ContainerHandle:
         if self._workload_started:
             self._record_admitted_startup(settled=self._agent_event_observed)
             return True
-        # Every contained agent runs under /usr/local/bin/kew-agent-entrypoint,
-        # which acknowledges this run's startup nonce on its own output; a
-        # container or exec that merely started proves the wrapper ran, never
-        # the agent. tests/test_entrypoint_contract.py pins that argv shape, so
-        # an exec that skipped the entrypoint would fail there rather than run
-        # without startup evidence.
         self._cache_container_id()
         return False
 
@@ -4921,11 +3766,7 @@ class ContainerHandle:
 
     @property
     def exec_failed_before_agent_event(self) -> bool:
-        """Shell exec failures revoke an acknowledgement with no agent event.
-
-        Only the entrypoint acknowledges, so an acknowledgement followed by a
-        shell exec failure is always the entrypoint failing to exec the agent.
-        """
+        """Shell exec failures revoke an acknowledgement with no agent event."""
         return (
             self._startup_stream_complete
             and self._startup_acknowledged
@@ -4967,10 +3808,7 @@ class ContainerHandle:
     def settle_client(self, timeout: float) -> bool:
         """Make sure the runtime client process has exited; kill it if needed.
 
-        The container is not touched. A caller that must know the container
-        is gone probes the daemon only after this returns True: a client with
-        a launch request still in flight can create the container after such
-        a probe.
+        The container is not touched.
         """
         if self._proc.poll() is None:
             try:
@@ -4987,12 +3825,7 @@ class ContainerHandle:
         return True
 
     def note_oom_kill(self) -> OOMProbeResult:
-        """Probe a relevant 137 and retain a confirmed OOM observation.
-
-        An accepted watchdog kill proves which action ended the container.
-        A concurrent OOM can have killed only a child process, so it remains
-        evidence without replacing that accepted watchdog cause.
-        """
+        """Probe a relevant 137 and retain a confirmed OOM observation."""
         probe = self._daemon_saw_oom()
         self._oom_probe = probe
         if probe.status is not OOMProbeStatus.SEEN:
@@ -5022,8 +3855,7 @@ class ContainerHandle:
             return OOMProbeResult(OOMProbeStatus.UNAVAILABLE, diagnostic)
         now = time.time()
         argv = [
-            # By tool NAME: the allowlist refuses an absolute runtime path,
-            # which is how the same bug once made every kill a no-op.
+            # By tool NAME: the allowlist refuses an absolute runtime path.
             Path(self._runtime).name,
             "events",
             "--filter",
@@ -5141,14 +3973,9 @@ class ContainerHandle:
             self._cidfile.unlink(missing_ok=True)
 
     def _recorded_target(self, action: str) -> str | None:
-        """This launch's recorded container id, or None with the reason logged.
-
-        A name is never a target: it is host-wide, and the container under it
-        may be another launch's. Without a recorded id nothing is sent.
-        """
+        """This launch's recorded container id, or None with the reason logged."""
         identity, diagnostic = self._container_identity()
         if identity is None and action not in self._unrecorded_reported:
-            # Once per action: the bounded reaper asks again every interval.
             self._unrecorded_reported.add(action)
             logging.getLogger(__name__).warning(
                 "Sandbox: no container id recorded for %s (%s); %s not sent",
@@ -5165,21 +3992,10 @@ class ContainerHandle:
         return self._killed
 
     def kill(self) -> KillStatus:
-        """Try one bounded runtime kill and report accepted, refused, or unknown.
-
-        Only the recorded id is killed: unknown, and nothing sent, while this
-        launch has recorded none, never the name.
-        """
-        # Use the same runtime that launched the container (docker / OrbStack /
-        # podman), not a hardcoded "docker".
+        """Try one bounded runtime kill and report accepted, refused, or unknown."""
         with self._kill_lock:
             if self._killed:
                 return KillStatus.REFUSED
-            # The allowlist resolves executables by tool NAME; the absolute
-            # runtime path is refused ("Unknown executable"), which is how the
-            # live kill test found this kill never firing. Latch ONLY on a kill
-            # the runtime accepted: "No such container" (not created yet) must
-            # leave the next attempt open (round-5 orphan).
             target = self._recorded_target("kill")
             if target is None:
                 return KillStatus.UNKNOWN
@@ -5277,12 +4093,7 @@ class ContainerHandle:
         return KillStatus.REFUSED
 
     def remove_if_never_started(self) -> bool:
-        """Remove this launch's container when its start never happened.
-
-        A refused ``start`` leaves the container ``created`` under the item's
-        name. Only this handle's own full id is read and removed, never a name,
-        and only once the client has exited: a live client may yet start it.
-        """
+        """Remove this launch's container when its start never happened."""
         if self._proc.poll() is None:
             return False
         return remove_unstarted_start(
@@ -5290,11 +4101,7 @@ class ContainerHandle:
         )
 
     def remove(self) -> bool:
-        """Remove the owned container even when it never reached Running.
-
-        Only the id this launch recorded is removed, never the name: under
-        load another launch's container can hold ``kew-<item>`` by then.
-        """
+        """Remove the owned container even when it never reached Running."""
         target = self._recorded_target("removal")
         if target is None:
             return False
@@ -5382,8 +4189,6 @@ def collect_container_hard_stop_evidence(
     timeout_seconds: float,
 ) -> OOMProbeResult | None:
     """Probe a relevant 137 and copy its bounded evidence onto a result."""
-    # Read the enforcing owner's window before a future-bound daemon query.
-    # No guard or watchdog means None, which forbids inferred wall-clock blame.
     duration_reader = getattr(handle, "enforced_duration_seconds", None)
     enforced_duration = (
         duration_reader(timeout_seconds) if callable(duration_reader) else None
@@ -5429,26 +4234,7 @@ def finalize_container_hard_stop(
 
 
 def write_prompt_handoff(checkout_dir: Path, prompt: str) -> Path:
-    """Place the prompt handoff file in an AGENT-WRITABLE checkout, safely.
-
-    Every caller writes into a directory an agent can modify — mounted rw into
-    the container, and on the reuse paths an earlier agent has already run
-    there. A plain ``write_text`` FOLLOWS a symlink, so an agent that leaves
-    ``.kew-prompt.txt`` pointing at an absolute host path gets the next run's
-    prompt written to that path instead. Unlinking afterwards removes the link,
-    not the damage — the victim keeps the content.
-
-    The prompt is not inert, either: a review prompt embeds PR comment bodies,
-    which anyone with access to the pull request can author. That makes this a
-    write primitive with partially chosen content, aimed anywhere the operator
-    can write.
-
-    So: unlink whatever is at the path (that removes a symlink, never its
-    target), then create exclusively with ``O_NOFOLLOW`` so a link planted in
-    the gap is refused rather than followed. A non-file squatting the name — a
-    directory, say — raises here instead of being cleared, because silently
-    removing whatever an agent left is its own hazard.
-    """
+    """Place the prompt handoff file in an AGENT-WRITABLE checkout, safely."""
     path = checkout_dir / PROMPT_FILENAME
     path.unlink(missing_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -5458,31 +4244,17 @@ def write_prompt_handoff(checkout_dir: Path, prompt: str) -> Path:
 
 
 def remove_prompt_handoff(checkout_dir: Path) -> None:
-    """Remove the prompt handoff file.
-
-    Safe by construction where the write is not: ``unlink`` operates on the link
-    itself, so a planted symlink is removed and its target left alone.
-    """
+    """Remove the prompt handoff file."""
     (checkout_dir / PROMPT_FILENAME).unlink(missing_ok=True)
 
 
 def _argv_runtime_and_name(argv: list[str]) -> tuple[str, str]:
-    """The runtime and container name carried by a container-run *argv*.
-
-    One derivation site, used by both launch paths, so the container a watchdog
-    kills is always the container that was launched.
-    """
+    """The runtime and container name carried by a container-run *argv*."""
     return argv[0], argv[argv.index("--name") + 1]
 
 
 def _argv_checkout_dir(argv: list[str]) -> Path | None:
-    """The HOST side of the argv's ``/work`` bind mount, if it has one.
-
-    Read off the argv rather than threaded through every caller, for the same
-    reason :func:`_argv_runtime_and_name` is: the directory a quota is enforced
-    over must be the directory that was actually mounted, and a second parameter
-    is a second thing that can disagree with the argv.
-    """
+    """The HOST side of the argv's ``/work`` bind mount, if it has one."""
     for flag, spec in zip(argv, argv[1:], strict=False):
         if flag != "-v":
             continue
@@ -5493,13 +4265,7 @@ def _argv_checkout_dir(argv: list[str]) -> Path | None:
 
 
 def _argv_memory_limit(argv: list[str] | None) -> str | None:
-    """The ``--memory`` value this launch actually carried, if it is readable.
-
-    Read off the argv for the reason :func:`_argv_checkout_dir` is: the cap a
-    report names must be the cap the container ran under, and a second
-    parameter threaded through the handle is a second thing that can disagree
-    with the argv.
-    """
+    """The ``--memory`` value this launch actually carried, if it is readable."""
     launched = argv or []
     for flag, value in zip(launched, launched[1:], strict=False):
         if flag == "--memory":
@@ -5682,22 +4448,11 @@ def _completed_cpu_cap_rejection_maximum(
 
 
 class ContainerCleanupFailed(subprocess.TimeoutExpired):
-    """A launch timed out AND its container could not be proven gone.
-
-    Still a timeout to every caller, but the cidfile is kept: it is the only
-    durable identity of a container that may be running under a cap nobody is
-    watching, and deleting it would make that container untraceable.
-    """
+    """A launch timed out AND its container could not be proven gone."""
 
 
 def _remove_launched_container(argv: list[str]) -> bool:
-    """Kill and remove only this launch's recorded ID; confirm removal.
-
-    ``subprocess.run`` on timeout kills only the local ``docker run`` client;
-    the container keeps running under its cap, holding the name that the next
-    launch needs and the CPUs it was given. A ``rm -f`` that fails is followed
-    by an absence check, because "no such container" is also a stable end.
-    """
+    """Kill and remove only this launch's recorded ID; confirm removal."""
     runtime, name = _argv_runtime_and_name(argv)
     container_id = _launched_container_id(argv)
     if container_id is None:
@@ -5764,8 +4519,6 @@ def _run_container_attempt(
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise subprocess.TimeoutExpired(argv, 0)
-    # Retain runtime state until completion is inspected. These internal run
-    # builders place --rm immediately after the operation, before project args.
     launch_argv = argv[:2] + argv[3:] if argv[2:3] == ["--rm"] else argv
     launch_env = launch_environment(os.environ, None, contained=True)
     try:
@@ -5833,8 +4586,6 @@ def _container_completion_confirmed(argv: list[str], returncode: int) -> bool:
         return False
     if not isinstance(data, dict):
         return False
-    # Docker reports the name as "/<name>"; Podman reports "<name>". Accept exactly
-    # those two encodings of the configured name and nothing else.
     if data.get("Name") not in {name, "/" + name}:
         return False
     state = data.get("State")
@@ -5939,8 +4690,6 @@ def _cleanup_incomplete_container_exit(
     else:
         reason = container_client_failure(outcome)
         if outcome.returncode is not None and _launched_container_id(argv) is None:
-            # The client exited without recording an identity. There is nothing
-            # to trace; this says nothing about another launch with the same name.
             return True
         if reason is None:
             return _remove_completed_container(argv)
@@ -5974,10 +4723,7 @@ def run_container_with_cpu_cap_retry(
     """Run one container, with one guarded retry after a CPU-cap refusal.
 
     Both attempts share ONE deadline of *timeout* seconds from entry, so a slow
-    first refusal cannot double the wall-clock budget. Exceptions and abnormal
-    runtime-client exits require confirmed removal before the cidfile goes.
-    Other statuses need matching exited runtime state. Defer auto-removal until
-    inspection, then remove normally. Keep the cidfile if removal is unconfirmed.
+    first refusal cannot double the wall-clock budget.
     """
     cidfile = _argv_cidfile(argv)
     deadline = time.monotonic() + timeout
@@ -6000,11 +4746,8 @@ def run_container_with_cpu_cap_retry(
         keep_cidfile = True
         raise
     except subprocess.TimeoutExpired:
-        # The attempt already confirmed removal, or never launched.
         raise
     except BaseException as exc:
-        # This boundary owns both attempts and their identity file. Preserve
-        # that identity until cleanup succeeds, even if cleanup is interrupted.
         keep_cidfile = True
         keep_cidfile = not _cleanup_incomplete_container_exit(argv, exc)
         raise
@@ -6018,11 +4761,7 @@ CONTAINER_START_FAILED = stop_recovery.CONTAINER_START_FAILED
 
 
 class ContainerStartFailed(RuntimeError):
-    """kew could not create or start the container it named.
-
-    The name is the operator's lead: a refusal here costs no tokens, so as a
-    bare exception it would read like a rate limit rather than a container.
-    """
+    """kew could not create or start the container it named."""
 
     category = CONTAINER_START_FAILED
 
@@ -6033,16 +4772,11 @@ class ContainerStartFailed(RuntimeError):
 
 
 #: A ``create`` the runtime did not answer in time, on every attempt.
-#: The host was too slow, not the run wrong: no agent ever started.
 RUNTIME_TIMEOUT = "runtime_timeout"
 
 
 class ContainerCreateTimedOut(ContainerStartFailed):
-    """Every ``create`` of the container timed out before the runtime answered.
-
-    Still ambiguous like any failed create: the daemon may have made the
-    container after its client was killed, so nothing is stopped by name.
-    """
+    """Every ``create`` of the container timed out before the runtime answered."""
 
     category = RUNTIME_TIMEOUT
 
@@ -6058,7 +4792,7 @@ class ContainerCreateTimedOut(ContainerStartFailed):
 
 # Every registered container carries the ledger and run that created it, so a
 # leftover holding a host-wide ``kew-<item>`` name can be traced to its owner
-# before anything removes it. The store's reaper reads them too.
+# before anything removes it.
 KEW_LEDGER_LABEL = stop_recovery.KEW_LEDGER_LABEL
 KEW_RUN_LABEL = stop_recovery.KEW_RUN_LABEL
 
@@ -6163,14 +4897,7 @@ def container_absent(runtime: str, container_id: str) -> bool:
 
 
 def runtime_daemon_identity(runtime: str) -> str | None:
-    """Name the daemon *runtime* talks to now; ``None`` when it cannot say.
-
-    A container id only means something on the daemon that holds it, so a
-    fact about one (its absence) is only read back from that same daemon.
-    The template and the answer's shape are the store layer's
-    (:func:`kew.stop_recovery.daemon_identity_answer`), so a daemon recorded
-    here compares equal to the one recovery names later.
-    """
+    """Name the daemon *runtime* talks to now; ``None`` when it cannot say."""
     name = Path(runtime).name
     template = stop_recovery.DAEMON_IDENTITY_TEMPLATES.get(name)
     if template is None:
@@ -6190,13 +4917,7 @@ def runtime_daemon_identity(runtime: str) -> str | None:
 
 
 def remove_never_started_container(runtime: str, container_id: str) -> bool:
-    """Remove one never-started container by id, without force.
-
-    ``rm`` without ``-f`` refuses a running container, so a start that lands
-    between the state read and the removal keeps its container. A refused
-    ``rm`` still succeeds when the runtime then answers that this exact id is
-    gone: a concurrent remover got there first, and the name is free.
-    """
+    """Remove one never-started container by id, without force."""
     try:
         result = subprocess_utils.run(
             [Path(runtime).name, "rm", container_id],
@@ -6219,12 +4940,7 @@ def remove_never_started_container(runtime: str, container_id: str) -> bool:
 def remove_unstarted_start(
     runtime: str, container_id: str | None, argv: Sequence[str] | None
 ) -> bool:
-    """Remove the container a ``start`` launch named, if it never started.
-
-    Only a ``start`` of a container kew created itself qualifies: an ``exec``
-    into a sidecar worker belongs to that worker's supervisor. The container
-    is read and removed by its full id, never by name.
-    """
+    """Remove the container a ``start`` launch named, if it never started."""
     if container_id is None or argv is None or list(argv[1:2]) != ["start"]:
         return False
     if never_started_container(runtime, container_id) is None:
@@ -6233,12 +4949,7 @@ def remove_unstarted_start(
 
 
 def settle_never_started_start(handle: object, result: DispatchResult) -> None:
-    """A start that never ran its container fails as a container start.
-
-    The client can exit (``docker start`` refusing with 1) while the container
-    it was to start stays ``created`` under the item's name. Removing it is
-    what proves it never ran, so only then is the refusal renamed.
-    """
+    """A start that never ran its container fails as a container start."""
     remove_unstarted = getattr(handle, "remove_if_never_started", None)
     if result.launched is True or not callable(remove_unstarted):
         return
@@ -6303,7 +5014,6 @@ def _create_refused(
 ) -> ContainerStartFailed:
     """Name the container a ``create`` failed to make, in the runtime's words."""
     _, name = _argv_runtime_and_name(argv)
-    # `create` reports a daemon refusal as 1 where `run` reports 125.
     refusal = subprocess.CompletedProcess(
         result.args,
         125 if result.returncode == 1 else result.returncode,
@@ -6374,13 +5084,9 @@ def launch_container(
     """Launch a sandboxed container and return a handle for streaming its stdout.
 
     argv must be the full docker-run argv (as produced by build_run_argv).
-    The runtime is argv[0]; the container name follows the --name argument, and
-    the checkout the quota applies to is the argv's ``/work`` bind source.
 
     With *separate_stderr* the client gets a SECOND pipe and the returned
-    handle's iterable is the container's stdout alone. The stderr pipe
-    is drained by the handle, because an unread one blocks the container; the
-    caller that needs the merged operator view keeps the default.
+    handle's iterable is the container's stdout alone.
     """
     startup_nonce = _startup_nonce(argv)
     if prepare is not None:
@@ -6462,17 +5168,7 @@ def _reap_interrupted_client(proc: subprocess.Popen[str] | None) -> None:
 class ContainedExecution:
     """A run that executes inside a container instead of on the operator's host.
 
-    Carries the launch argv plus the two facts that killing it needs. The kill
-    is why this is a type and not a bare argv: terminating the local
-    ``docker run`` client does not stop the container, so a budget, breaker or
-    pause kill has to reach it by name (``docker kill kew-<slug>``). A caller
-    that passed only the argv would launch a contained run the watchdogs could
-    not stop.
-
-    Handed to :func:`kew.orchestrator.run_agent` in place of building a host
-    command. Everything around execution — retry, budget, breaker, pause,
-    cost accounting — is then the same code the host path runs, rather than a
-    second implementation of it.
+    Carries the launch argv plus the two facts that killing it needs.
     """
 
     argv: tuple[str, ...]
@@ -6504,12 +5200,7 @@ class ContainedExecution:
     def handle_for(
         self, proc: subprocess.Popen[str], *, event_window_start: float | None = None
     ) -> ContainerHandle:
-        """The kill handle for an already-launched *proc* running :attr:`argv`.
-
-        The launching caller owns the process (it needs the pipe for streaming),
-        so the handle is built around it afterwards rather than by
-        :func:`launch_container`.
-        """
+        """The kill handle for an already-launched *proc* running :attr:`argv`."""
         return ContainerHandle(
             proc,
             self.name,
@@ -6523,25 +5214,10 @@ class ContainedExecution:
         )
 
 
-# ── kew sandbox smoke ────────────────────────────────────────────────────────
-# A one-shot preflight that launches ONE real container through kew's own
-# build_run_argv/launch_container and names the failure layer. It proves the
-# live path the mock suite cannot: runtime resolution, image presence (building
-# locally if absent), container launch, and the prompt-file handoff — WITHOUT
-# needing an API key (the container just echoes the mounted prompt file back).
-# A final env-only "auth" layer then checks the credential a real dispatch
-# needs — no API call is made.
-
 _SMOKE_TOKEN = "kew-sandbox-smoke-ok"  # nosec B105 - marker echoed by the smoke container, not a secret
 
-# Emitted only after the container proves the agent HOME is writable: a
-# read-only HOME breaks Claude Code's Bash tool at shell-init (EROFS on
-# ~/.claude).
 _SMOKE_HOME_TOKEN = "kew-sandbox-home-writable"  # nosec B105 - marker, not a secret
 
-# The smoke's in-container script: echo the mounted prompt file (mount/handoff
-# proof), then probe that $HOME accepts the exact write Claude Code's shell
-# init performs (mkdir ~/.claude).
 _SMOKE_SCRIPT = (
     f"cat {PROMPT_MOUNT_PATH}"
     ' && mkdir -p "$HOME/.claude"'
@@ -6549,10 +5225,7 @@ _SMOKE_SCRIPT = (
     f" && echo {_SMOKE_HOME_TOKEN}"
 )
 
-# Ordered failure layers, most-upstream first (used for docs + tests). "auth"
-# is last: the container plumbing is proven credential-free (the smoke echoes
-# the prompt file, never invokes claude), then the env credential a REAL
-# dispatch needs is checked.
+# Ordered failure layers, most-upstream first (used for docs + tests).
 SMOKE_LAYERS = ("runtime", "image", "launch", "execution", "auth")
 
 
@@ -6574,7 +5247,6 @@ class SmokeResult:
 
 def _repo_root() -> Path | None:
     """Return the source root used by the git-based staleness check."""
-    # sandbox.py = <repo>/kew/src/kew/sandbox.py → parents[3] = <repo>
     root = Path(__file__).resolve().parents[3]
     if (root / "docker" / "agent.Dockerfile").is_file():
         return root
@@ -6642,13 +5314,7 @@ def packaged_image_dockerfile(runner: str) -> Path:
 
 
 def packaged_image_entrypoint(runner: str) -> tuple[str, ...]:
-    """The ENTRYPOINT *runner*'s packaged image declares, read off its Dockerfile.
-
-    Read from the same file the image is built from, so a launch that has to
-    start the entrypoint itself names the one the image runs. The LAST
-    ``ENTRYPOINT`` wins, as it does for the builder, and only the exec form
-    (a JSON array) is accepted: the shell form is not one kew writes.
-    """
+    """The ENTRYPOINT *runner*'s packaged image declares, read off its Dockerfile."""
     declared = [
         line.removeprefix("ENTRYPOINT").strip()
         for line in packaged_image_dockerfile(runner)
@@ -6707,8 +5373,6 @@ def build_agent_image(
                 str(context / "docker" / dockerfile),
                 "-t",
                 image,
-                # What the image was built from, carried by the image itself: a
-                # launch reads it back before trusting a docker-<digest> tag.
                 "--label",
                 inputs_label(context),
                 str(context),
@@ -6721,10 +5385,9 @@ def build_agent_image(
         return result
 
 
-#: Host variables a packaged image build may see. The runtime's own settings
-#: (DOCKER_HOST, BUILDX_*, ...) and what a process needs to run at all; never a
-#: provider key or a GitHub token, which a build has no use for and which a
-#: Dockerfile step or a failure tail could otherwise echo into a terminal log.
+#: The runtime's own settings (DOCKER_HOST, BUILDX_*, ...) and what a process needs to
+#: run at all; never a provider key or a GitHub token, which a build has no use for and
+#: which a Dockerfile step or a failure tail could otherwise echo into a terminal log.
 _BUILD_ENV_NAMES = frozenset(
     {
         "PATH",
@@ -6902,7 +5565,6 @@ def _proxy_build_args(proxy_environment: str) -> list[str]:
     ]
 
 
-# Compatibility for callers of the original authorization-only classifier.
 is_authorization_key = is_opaque_credential_key
 
 
@@ -6949,16 +5611,8 @@ def classify_egress_verification(
 ) -> str:
     """Classify contained egress with permanent direct-route acceptance.
 
-    Direct egress is operator-asserted and unverifiable by kew.
-    Docker exposes no destination rules through its network API.
-    Docker Desktop keeps the host firewall inside its VM.
-    Network existence, operator configuration, and sidecar evidence cannot
-    upgrade the direct route's frozen value.
-
     ``certified`` is the route's OWN certification verdict, read off the audit
-    chain by the route's own admission gate — never a caller's opinion. The
-    route decides which proven value it may carry, which is what keeps one
-    boundary's evidence from promoting another's.
+    chain by the route's own admission gate — never a caller's opinion.
     """
     if route == "direct":
         return DIRECT_ROUTE_EGRESS_VERIFICATION
@@ -7501,12 +6155,7 @@ def _network_attribute(network: object, *keys: str) -> object:
 
 
 def network_attributes(inspected: str) -> tuple[str, bool | str]:
-    """Pull the driver and ``Internal`` flag out of one inspect document.
-
-    Docker capitalizes both keys; Podman's native libpod endpoint names them
-    in lowercase. Podman is a supported runtime, so its own output has to read
-    as evidence rather than as an unreadable daemon.
-    """
+    """Pull the driver and ``Internal`` flag out of one inspect document."""
     try:
         [network, *_] = json.loads(inspected)
         driver = _network_attribute(network, "Driver", "driver")
@@ -7522,18 +6171,7 @@ def network_attributes(inspected: str) -> tuple[str, bool | str]:
 def inspect_attachment_network(
     runtime: str | None, name: str | None = ALLOWLIST_NETWORK
 ) -> tuple[str, bool | str]:
-    """Report *name*'s driver and ``Internal`` flag as kew can observe them.
-
-    The direct route attaches containers to a network kew never creates and
-    whose destination rules it cannot read, so the label stays
-    ``operator-managed-unverified``. The network's *shape* is readable, and a
-    plain bridge with ``Internal=false`` has open egress, so the posture
-    records that much rather than nothing.
-
-    ``name=None`` is ``network = "open"``: no kew-named network is attached, so
-    there is nothing to read. Reading some *other* network's shape there would
-    be exactly the false record this evidence exists to replace.
-    """
+    """Report *name*'s driver and ``Internal`` flag as kew can observe them."""
     if runtime is None or name is None:
         return NETWORK_ATTRIBUTE_UNKNOWN, NETWORK_ATTRIBUTE_UNKNOWN
     try:
@@ -7543,8 +6181,6 @@ def inspect_attachment_network(
             timeout=_NETWORK_INSPECT_TIMEOUT_SECONDS,
         )
     except (OSError, ValueError, subprocess.SubprocessError):
-        # This is evidence collection on the admission path: a daemon that
-        # cannot answer must leave the record honest, not fail the dispatch.
         return NETWORK_ATTRIBUTE_UNKNOWN, NETWORK_ATTRIBUTE_UNKNOWN
     if inspected.returncode != 0:
         return NETWORK_ATTRIBUTE_UNKNOWN, NETWORK_ATTRIBUTE_UNKNOWN
@@ -7560,9 +6196,6 @@ def allowlist_network_exists(runtime: str, name: str = ALLOWLIST_NETWORK) -> boo
             timeout=_NETWORK_INSPECT_TIMEOUT_SECONDS,
         )
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        # This sits on every contained dispatch's admission path: an
-        # unresponsive daemon must neither hang the fleet nor read as
-        # "network absent" without saying why.
         from kew.progress import _warn
 
         _warn(f"Sandbox: could not inspect network {name!r}: {exception_text(exc)}")
@@ -7781,11 +6414,6 @@ def _ensure_smoke_image(
 
     Only the current packaged pin is buildable for each of the three runners.
     Other tags may name operator-owned images, so smoke never replaces them.
-
-    That is gated on the RUNNER **and the IMAGE REFERENCE**. Guarding on the
-    runner alone was not enough: a ``claude-code`` route pointed at an
-    operator's hardened image took this branch and silently rebuilt stock bytes.
-    ``--pull=never`` then launched the replacement forever.
     """
     if _image_exists_locally(runtime, image):
         return None
@@ -7828,24 +6456,8 @@ def run_smoke(
     runner: str = DEFAULT_IMAGE_RUNNER,
     build_if_missing: bool = True,
 ) -> SmokeResult:
-    """Launch one container end-to-end and report the first failing layer.
-
-    Exercises the LIVE path unit tests can't: runtime resolution, image presence
-    (built locally if absent), container launch through ``build_run_argv`` /
-    ``launch_container``, and the prompt-file handoff. The container overrides
-    the entrypoint to ``cat`` the mounted prompt file, so no API key is needed
-    for those layers; a final env-only ``auth`` layer then checks that a real
-    dispatch credential is present.
-
-    ``runner`` names WHICH containment is being proven. The image comes from
-    :func:`resolve_runner_image` — the same resolver dispatch uses — so the
-    operator's only pre-dispatch containment proof is against the image
-    dispatch will actually launch, and a non-claude runner can be smoked at
-    all. Reading ``config.image`` here instead would build and prove the
-    claude image while dispatch runs a mapped one, or refuses.
-    """
+    """Launch one container end-to-end and report the first failing layer."""
     with proxy_redaction_scope(config.proxy_environment):
-        # Layer: runtime.
         resolved = detect_runtime(config)
         if resolved is None:
             return SmokeResult(
@@ -7857,14 +6469,11 @@ def run_smoke(
                 ),
             )
         runtime = config.runtime
-        # `kew sandbox smoke` runs outside dispatch preflight, so the subprocess
-        # allowlist is empty. Register the runtime we JUST resolved via shutil.which
-        # (same mechanism preflight_tools uses for optional tools) — this does not
-        # broaden the allowlist, it binds the configured runtime to its known path.
+        # Register the runtime we JUST resolved via shutil.which (same mechanism
+        # preflight_tools uses for optional tools) — this does not broaden the
+        # allowlist, it binds the configured runtime to its known path.
         subprocess_utils.TOOL_PATHS.setdefault(runtime, resolved)
 
-        # Layer: image — runner-derived (never config.image directly), built
-        # locally only when it is the stock image kew knows how to build.
         try:
             image = resolve_runner_image(config, runner)
         except SandboxImageUnmapped as exc:
@@ -7879,7 +6488,6 @@ def run_smoke(
         if image_failure is not None:
             return image_failure
 
-        # Layers: launch + execution.
         with work_dirs.work_tempdir("kew-sandbox-smoke-") as tmp:
             checkout = Path(tmp)
             (checkout / PROMPT_FILENAME).write_text(
@@ -7898,12 +6506,6 @@ def run_smoke(
                     command=["-c", _SMOKE_SCRIPT],
                     caps=resource_caps(config),
                 )
-            # Every refusal the build can raise — an unparseable inherited
-            # proxy, and a runtime with no container command line at all — is
-            # the launch layer failing, which is what `kew sandbox smoke`
-            # exists to report. The base class, not just the proxy subclass:
-            # the smoke run is a diagnostic, so a new refusal must reach the
-            # operator as a failed layer rather than a traceback.
             except SandboxRuntimeUnavailable as exc:
                 return SmokeResult(ok=False, layer="launch", detail=exception_text(exc))
             try:
@@ -7932,25 +6534,14 @@ class ContainedImageUnresolvedError(RuntimeError):
 class AgentImageInputsMismatchError(ContainedImageUnresolvedError):
     """A ``docker-<digest>`` pin tag names an image built from other inputs.
 
-    The tag is only a name (``docker tag`` points it anywhere); the inputs
-    label is what kew wrote into the image when it built it. A pinned tag
-    whose label is absent or names other inputs is refused before a container
-    is created. This catches a STALE image — one built before the
-    label existed, from other inputs, or retagged by mistake. It is not a
-    defence against tampering: anyone who can run ``docker`` can build an
-    image with any label.
+    A pinned tag whose label is absent or names other inputs is refused before a
+    container is created. It is not a defence against tampering: anyone who can run
+    ``docker`` can build an image with any label.
     """
 
 
 class ImageIdStatus(StrEnum):
-    """Why an image reference did or did not resolve to an immutable ID.
-
-    ``ABSENT`` and ``UNAVAILABLE`` are kept apart for the same reason
-    :class:`OOMProbeStatus` splits ``absent`` from ``unavailable``: "the image
-    is not here" and "I could not tell" have different remedies, and reporting
-    the second as the first hands the operator a build command for a problem a
-    build will not fix.
-    """
+    """Why an image reference did or did not resolve to an immutable ID."""
 
     RESOLVED = "resolved"
     ABSENT = "absent"
@@ -7973,26 +6564,15 @@ class ImageResolution:
         object.__setattr__(self, "detail", redact_credentials(self.detail))
 
 
-#: A full content-addressed image ID. Docker and OrbStack report
-#: ``sha256:<64 hex>``; Podman reports the BARE 64 hex digits for the same
-#: image. Both are accepted and normalised to the prefixed form, because a
-#: refusal here blocks the dispatch entirely — rejecting Podman's spelling
-#: would be a false refusal, which is as bad as the false pass this replaced.
-#:
-#: What is NOT accepted is anything that is not a full digest: a tag, a prefix,
-#: uppercase or non-hex text. Those are not evidence of what ran.
+#: A full content-addressed image ID. What is NOT accepted is anything that is not a
+#: full digest: a tag, a prefix, uppercase or non-hex text. Those are not evidence of
+#: what ran.
 _FULL_IMAGE_ID = re.compile(r"(?:sha256:)?([0-9a-f]{64})")
 
 
 #: What a runtime says when the reference simply is not in its local store.
 #: Docker says "No such image"; Podman says "image not known" on current
-#: releases and "no such object" on older ones (round-1 review, Minor 7).
-#:
-#: This is a substring match on an error string, which is the weakest part of
-#: the classification: a runtime kew has not seen, or a non-English locale,
-#: falls through to UNAVAILABLE. That direction is the safe one — it withholds
-#: the build instruction rather than giving a wrong one — but it is a judgement,
-#: not a proof, so any new phrasing belongs here rather than in a caller.
+#: releases and "no such object" on older ones.
 _ABSENT_IMAGE_PHRASES = (
     "no such image",
     "image not known",
@@ -8029,9 +6609,6 @@ def _read_inspected_id(stdout: str) -> ImageResolution:
         return ImageResolution(
             ImageIdStatus.UNAVAILABLE, detail="image inspect returned no Id"
         )
-    # A tag, a prefix or a non-hex string is not an immutable ID, and would be
-    # recorded on the route profile as content-addressed. The same check runs
-    # on `docker build --iidfile` in scripts/scan-agent-image.sh.
     match = _FULL_IMAGE_ID.fullmatch(image_id)
     if match is None:
         return ImageResolution(
@@ -8043,9 +6620,6 @@ def _read_inspected_id(stdout: str) -> ImageResolution:
                 "partial reference as immutable evidence"
             ),
         )
-    # One spelling downstream, whichever runtime answered: the run row, the
-    # route-profile fingerprint and the launch argv must all name the same
-    # bytes the same way, or the same image compares unequal across runtimes.
     label = labels.get(AGENT_IMAGE_INPUTS_LABEL) if isinstance(labels, dict) else None
     return ImageResolution(
         ImageIdStatus.RESOLVED,
@@ -8055,14 +6629,7 @@ def _read_inspected_id(stdout: str) -> ImageResolution:
 
 
 def inspect_image_id(runtime: str, image: str) -> ImageResolution:
-    """Resolve ``image`` to its immutable ID, saying WHY when it does not.
-
-    A tag is a pointer: ``kew-agent:latest`` names different bytes before and
-    after a rebuild, so retaining it as a run's containment boundary retains
-    nothing. This reads the content-addressed ``Id`` the runtime resolved the
-    tag to, which is what the attempt actually ran. Never pulls — ``image
-    inspect`` is local-only, matching the ``--pull=never`` launch.
-    """
+    """Resolve ``image`` to its immutable ID, saying WHY when it does not."""
     # ``detect_runtime`` returns an absolute shutil.which path, not a bare-name
     # TOOL_PATHS key, so the inspect would be refused. That path is already the
     # allowlist's resolution, so it is registered under itself rather than
@@ -8081,8 +6648,6 @@ def inspect_image_id(runtime: str, image: str) -> ImageResolution:
             },
         )
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
-        # ValueError: tool not allowlisted; OSError: exec failure;
-        # TimeoutExpired: a wedged daemon must never hang an admission.
         return ImageResolution(
             ImageIdStatus.UNAVAILABLE,
             detail=f"{type(exc).__name__}: {exception_text(exc)}",
@@ -8095,10 +6660,8 @@ def inspect_image_id(runtime: str, image: str) -> ImageResolution:
 def resolve_image_id(runtime: str, image: str) -> str | None:
     """The immutable image ID behind a (mutable) image reference, or ``None``.
 
-    Thin wrapper over :func:`inspect_image_id` for callers that only need the
-    id-or-nothing answer. Callers that REFUSE on ``None`` should use
-    :func:`require_image_id` instead, so the refusal can name which of the two
-    causes it was.
+    Callers that REFUSE on ``None`` should use :func:`require_image_id` instead, so the
+    refusal can name which of the two causes it was.
     """
     return inspect_image_id(runtime, image).image_id
 
@@ -8107,18 +6670,6 @@ def require_image_id(
     runtime: str | None, image: str, *, runner: str, refusal: str
 ) -> str:
     """Resolve ``image`` to its immutable ID, or raise with the right remedy.
-
-    The single seam behind every :class:`ContainedImageUnresolvedError`. Before
-    this existed each raise site wrote its own message, and all of them said
-    "check the container runtime and the [sandbox.images] pin" — which is the
-    wrong instruction for by far the most common cause, an image that has
-    simply never been built on this machine. Three causes, three remedies:
-
-    * no container runtime — install one, or turn the sandbox off;
-    * runtime present, image not in its store — build it (the command is in
-      the message);
-    * runtime present but it could not answer — a daemon problem, and the
-      detail it gave is quoted rather than guessed at.
 
     ``refusal`` is the caller's own clause naming what is being refused, so a
     dispatch, a launch and a readiness probe still read as themselves.
@@ -8158,13 +6709,10 @@ def require_pinned_inputs_label(
 ) -> None:
     """Refuse a kew pin tag whose image was not built from the inputs it names.
 
-    ``kew-agent:docker-<12 hex>`` says the image was built from inputs whose
-    digest starts with those 12 hex; *inputs_digest* is the image's own
-    :data:`AGENT_IMAGE_INPUTS_LABEL`. A label that is absent, malformed or
-    names other inputs means the tag points at an image kew did not build
-    from those inputs — an old build retagged, or anything else — so the
-    launch is refused with the rebuild command. Any image that is not a kew
-    pin tag (an operator's own image, an ID) is left alone.
+    A label that is absent, malformed or names other inputs means the tag points at an
+    image kew did not build from those inputs — an old build retagged, or anything else
+    — so the launch is refused with the rebuild command. Any image that is not a kew pin
+    tag (an operator's own image, an ID) is left alone.
     """
     problem = pinned_inputs_label_problem(image, inputs_digest)
     if problem is None:
@@ -8174,8 +6722,6 @@ def require_pinned_inputs_label(
         f"Rebuild it from kew's packaged inputs: kew sandbox build --runner {runner}."
     )
     if image != current:
-        # Building the current inputs under this tag would only make the next
-        # mismatch: the remedy is the pin this install produces.
         rebuild = (
             f"This install's inputs build {current}: point "
             f"{_image_config_field(runner)} at it and run kew sandbox build "
@@ -8191,9 +6737,7 @@ def pinned_inputs_label_problem(image: str, inputs_digest: str | None) -> str | 
 
     ``None`` when *image* is not a kew pin tag, or when *inputs_digest* is a
     full digest starting with the tag's 12 hex. Otherwise the reason, worded
-    to follow the image's name. The one rule a local launch
-    (:func:`require_pinned_inputs_label`) and a placed one
-    (:func:`kew.hosts.remote_dispatch.ensure_agent_image`) both apply.
+    to follow the image's name.
     """
     match = AGENT_IMAGE_PIN_TAG_RE.fullmatch(image)
     if match is None:
@@ -8229,7 +6773,6 @@ def _parse_docker_created(raw: str) -> datetime | None:
         return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    # Normalize to UTC so a non-UTC offset renders correctly with a ``Z`` suffix.
     return dt.astimezone(UTC)
 
 
@@ -8247,8 +6790,6 @@ def _get_image_created_ts(runtime: str, image: str) -> datetime | None:
             },
         )
     except (ValueError, OSError, subprocess.TimeoutExpired):
-        # ValueError: tool not allowlisted; OSError: exec failure;
-        # TimeoutExpired: a wedged daemon must never hang a dispatch preflight.
         return None
     if result.returncode != 0 or not result.stdout.strip():
         return None
@@ -8256,8 +6797,6 @@ def _get_image_created_ts(runtime: str, image: str) -> datetime | None:
         data = json.loads(result.stdout)
         raw = data[0].get("Created", "") if data else ""
     except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError):
-        # A non-array top-level object (``data[0]`` → KeyError/TypeError) or any
-        # other malformed inspect output is swallowed — never blocks a dispatch.
         return None
     return _parse_docker_created(raw)
 
@@ -8265,43 +6804,21 @@ def _get_image_created_ts(runtime: str, image: str) -> datetime | None:
 # Packaged build-input manifest. The values record each executable bit.
 # Package validation requires this exact file set before Docker receives it.
 _PACKAGED_AGENT_IMAGE_MANIFEST = {
-    # Every file COPY'd into ANY agent image. A commit touching any of them
-    # changes what an image contains, and a staleness check blind to one calls
-    # a stale image fresh — which is the whole failure this exists to prevent.
-    #
-    # Deliberately the UNION across every image rather than a per-image list.
-    # An image TAG carries no record of which Dockerfile produced it, so there
-    # is nothing to key a per-image lookup on; and this check only ever warns,
-    # so over-warning on an unrelated input is the safe direction. The images
-    # are pinned and rebuilt together in kew.toml anyway.
+    # Every file COPY'd into ANY agent image.
     "docker": None,
     "docker/agent.Dockerfile": False,
     "docker/agent-entrypoint.sh": True,
     "docker/agent-opencode.Dockerfile": False,
     "docker/agent-opencode-entrypoint.sh": False,
-    # The Codex image is OpenShell-only and so has no entrypoint of its own:
-    # `openshell sandbox exec` replaces one, and the docker lane for codex does
-    # not exist (CodexRunner declares native containment and no in-container
-    # credential). docker/agent-codex-entrypoint.sh was deleted with that
-    # image's arrival rather than carried as an unreachable reference.
     "docker/agent-codex.Dockerfile": False,
     # The OpenShell containment runtime replaces the image ENTRYPOINT, so this
     # launcher does the pre-runner work the entrypoints do and EVERY image
-    # installs it. Its policies are host-side inputs to `openshell sandbox
-    # exec`, never COPY'd into a layer, but they live under docker/ and so are
-    # covered by the digest the pins name — re-pinning on a policy change is
-    # the point: what a dispatch is allowed to reach is part of the image's
-    # identity to kew.
+    # installs it.
     "docker/kew-openshell-launch": True,
     "docker/openshell": None,
     "docker/openshell/policy-claude-code.yaml": False,
     "docker/openshell/policy-codex.yaml": False,
     "docker/openshell/policy-opencode.yaml": False,
-    # The adversarial reviewer and its environment provisioning are separate
-    # boundaries from a dispatch on the same image: the
-    # reviewer executes the reviewed PR's tests, so its egress is certified on
-    # its own digest and the provisioning install runs under a package-index
-    # policy in a sandbox of its own.
     "docker/openshell/policy-review-claude-code.yaml": False,
     "docker/openshell/policy-review-provision-claude-code.yaml": False,
     "docker/opencode.json": False,
@@ -8390,7 +6907,6 @@ def _get_dockerfile_ts(root: Path) -> datetime | None:
         return None
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=UTC)
-    # Normalize to UTC so a non-UTC git offset renders correctly with ``Z``.
     return ts.astimezone(UTC)
 
 
@@ -8444,10 +6960,8 @@ def evaluate_agent_image_staleness(
     """Compare the local image's created-at timestamp against the last git commit
     touching any agent-image build input (Dockerfile + copied entrypoint).
 
-    Distinguishes ``fresh``, ``stale``, and ``unknown`` so callers can tell a
-    passing check from one that could not run. Best-effort: any failure yields
-    ``unknown`` (never raises) so a missing docker daemon or git repo never
-    blocks a dispatch.
+    Best-effort: any failure yields ``unknown`` (never raises) so a missing docker
+    daemon or git repo never blocks a dispatch.
     """
     image_created = _get_image_created_ts(runtime, image)
     if image_created is None:
@@ -8501,12 +7015,6 @@ _SMOKE_MINTED_KEY_NOTE = (
 def _smoke_auth_layer(runner: str) -> SmokeResult | None:
     """Auth layer: ``None`` when a REAL dispatch of ``runner`` could
     authenticate in-container, else the failing ``SmokeResult``.
-
-    Keyed on the runner's own declared vars rather than claude's, so the smoke
-    answers the question dispatch will ask of the same runner, with the
-    same provider-specific guidance the dispatch refusal gives. A runner
-    that declares no credential is an auth failure here for the same reason it
-    is a dispatch refusal: nothing it can authenticate with is forwarded.
     """
     declared = runner_credential_env_vars(runner)
     if not declared:

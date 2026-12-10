@@ -1,4 +1,4 @@
-"""Every audit row kew writes goes through ``chained_insert_statement`` (#3332).
+"""Every audit row kew writes goes through ``chained_insert_statement``.
 
 From schema v77 a row's ``chain_format`` decides its hash, and the
 ``audit_chain_format_no_downgrade`` trigger refuses a legacy-format row once

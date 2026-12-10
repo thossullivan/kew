@@ -1,4 +1,4 @@
-"""O1 (#892): enforcement resolves effective config = kew.toml + DB overrides.
+"""O1: enforcement resolves effective config = kew.toml + DB overrides.
 
 Live incident 2026-07-20: a ``budget.weekly_usd`` override raised via the web
 /config surface was ignored by the dispatch budget preflight, which read the
@@ -86,7 +86,7 @@ def test_db_override_governs_weekly_budget_preflight(tmp_path):
 def test_delegation_dispatch_preflight_resolves_config_with_store(tmp_path):
     """A delegation dispatch preflight resolves config through the SHARED resolver.
 
-    Assign-to-kew delegation (D1/#920) is the foundation the rest of the epic
+    Assign-to-kew delegation is the foundation the rest of the epic
     builds on; its budget preflight must honor a DB override exactly as the
     epic-driver and ``_dispatch-node`` paths already do. File says $600, a DB
     override raises it to $1500, and $700 of spend is recorded: a file-only read
@@ -189,7 +189,7 @@ def test_dispatch_node_child_resolves_config_with_store(monkeypatch, tmp_path):
         from kew.overlap import DispatchOutcome
 
         captured["config"] = kwargs["config"]
-        # The child reads the outcome's exit code and exits with it (#1658), so
+        # The child reads the outcome's exit code and exits with it, so
         # the double has to return a real outcome, not None.
         return DispatchOutcome(exit_code=0, changed_files=[])
 
@@ -243,7 +243,7 @@ def test_epic_driver_resolves_config_with_store(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# R1 (#902): every dispatch kind resolves effective config = file + DB override
+# R1: every dispatch kind resolves effective config = file + DB override
 # ---------------------------------------------------------------------------
 #
 # The enumeration guard below parametrizes over every budget/enforcement
@@ -266,7 +266,7 @@ def _override_tracking_load_config(calls):
     def _tracking(config_path=None, *, store=None):
         calls.append({"store": store})
         cfg = DispatchConfig()
-        cfg.publication.publish = "checkout"  # loops refuse canonical (#1844)
+        cfg.publication.publish = "checkout"  # loops refuse canonical
         cfg.sandbox.dangerously_skip_containment = True
         cfg.budget.weekly_usd = (
             OVERRIDE_WEEKLY_USD if store is not None else FILE_WEEKLY_USD
@@ -465,7 +465,7 @@ def test_tui_command_resolves_config_with_store(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# #908: repo auto-detect must survive the store re-resolve
+# Repo auto-detect must survive the store re-resolve
 # ---------------------------------------------------------------------------
 #
 # After #905 every dispatch kind re-resolves config via load_config(store=store).
@@ -482,7 +482,7 @@ def _repo_tracking_load_config(calls):
     def _tracking(config_path=None, *, store=None):
         calls.append({"store": store})
         cfg = DispatchConfig()
-        cfg.publication.publish = "checkout"  # loops refuse canonical (#1844)
+        cfg.publication.publish = "checkout"  # loops refuse canonical
         cfg.sandbox.dangerously_skip_containment = True
         return cfg
 

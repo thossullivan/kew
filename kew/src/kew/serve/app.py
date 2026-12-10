@@ -194,11 +194,11 @@ def create_app(
     app.state.readiness_cache = (
         ReadinessCache(readiness_checks) if readiness_checks is not None else None
     )
-    # The prompt catalog's per-role preview builders (#3018), injected by
+    # The prompt catalog's per-role preview builders, injected by
     # `kew serve`: they reach kew.graph, which serve cannot import. None leaves
     # GET /api/prompts/{role} answering 503.
     app.state.prompt_renderers = prompt_renderers
-    # The launchpad's route resolver (#2302), created on first use by
+    # The launchpad's route resolver, created on first use by
     # `api_dispatch` over the health reader's probe cache.
     app.state.dispatch_resolver = None
     app.state.repo_dir = Path(repo_dir)
@@ -208,7 +208,7 @@ def create_app(
         plan_monthly_usd=0.0,
         version=_kew_version(),
     )
-    # Whether the palette offers ask mode (#2518) is the config's answer, not
+    # Whether the palette offers ask mode is the config's answer, not
     # the injected meta's, so every caller of create_app agrees with the route.
     app.state.meta = app.state.meta.model_copy(
         update={"palette_ask": palette_ask_enabled(config)}

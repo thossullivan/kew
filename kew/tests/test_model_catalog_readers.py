@@ -1,4 +1,4 @@
-"""Pricing, routing and lifecycle read the model catalog (#2709).
+"""Pricing, routing and lifecycle read the model catalog.
 
 These check rules over ``models.json``, never its contents: adding a model is
 a data change, so no test here names a list of models or a row count.
@@ -252,7 +252,7 @@ def test_pricing_override_prices_an_id_the_catalog_does_not_name() -> None:
 
 
 def test_openrouter_rows_are_priced_by_the_catalog_alone() -> None:
-    # The OpenRouter overlay is gone (#2711): `kew models refresh` writes these
+    # The OpenRouter overlay is gone: `kew models refresh` writes these
     # prices into the catalog, so no config layer is needed to price them.
     rows = [r for r in load_catalog().rows if r.price_source == "openrouter"]
     assert rows

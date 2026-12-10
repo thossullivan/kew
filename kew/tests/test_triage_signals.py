@@ -1,4 +1,4 @@
-"""Host-side triage signals: measured, not judged (#2293).
+"""Host-side triage signals: measured, not judged.
 
 :mod:`kew.triage.signals` is the half of triage that needs no model, so it is
 the half a reader has to be able to trust absolutely. Two properties matter:

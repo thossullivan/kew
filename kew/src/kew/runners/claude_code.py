@@ -63,12 +63,7 @@ def _coerce_int(value: object) -> int:
 
 
 def _model_usage_totals(model_usage: object) -> RunTotals | None:
-    """Sum a result event's per-model ``modelUsage`` block, or None if absent.
-
-    Cost and tokens sum across models (a sonnet worker plus a haiku sub-agent is
-    one run); the busiest model — highest ``costUSD`` — names it, matching the
-    single ``resolved_model`` a host run records.
-    """
+    """Sum a result event's per-model ``modelUsage`` block, or None if absent."""
     if not isinstance(model_usage, dict):
         return None
     totals = RunTotals()
@@ -103,11 +98,7 @@ def _model_usage_totals(model_usage: object) -> RunTotals | None:
 
 
 def _fill_usage_fallback(totals: RunTotals, usage: object) -> None:
-    """Populate *totals* from the result event's top-level ``usage`` block.
-
-    Only reached when ``modelUsage`` supplied no input/output tokens, so a bare
-    result event with no per-model breakdown still records what it carries.
-    """
+    """Populate *totals* from the result event's top-level ``usage`` block."""
     if not isinstance(usage, dict):
         return
     totals.input_tokens = _coerce_int(usage.get("input_tokens"))
@@ -117,13 +108,9 @@ def _fill_usage_fallback(totals: RunTotals, usage: object) -> None:
 
 
 def _result_run_totals(event: dict[str, Any]) -> RunTotals:
-    """The whole-run totals a claude ``result`` event restates (#761/#1147).
+    """The whole-run totals a claude ``result`` event restates.
 
-    ``modelUsage`` is authoritative; ``total_cost_usd``/``usage`` are the
-    fallbacks for a bare result event. Always returned, never None — a claude
-    result event IS the run summary, so an empty one means "this run reported
-    nothing", which is a different claim from "this runner sends no summary"
-    (see :class:`RunTotals`).
+    Always returned, never None.
     """
     totals = _model_usage_totals(event.get("modelUsage")) or RunTotals()
     if totals.cost_usd is None:
@@ -136,14 +123,7 @@ def _result_run_totals(event: dict[str, Any]) -> RunTotals:
 
 
 def _quota_events(line: str, rejection: QuotaRejection | None) -> list[StreamEvent]:
-    """The provider refusing this run for quota, as a typed event (#2643).
-
-    Two shapes say it: a ``rate_limit_event`` whose ``rate_limit_info.status``
-    is ``rejected`` (carrying the limit and its reset), and the CLI's
-    out-of-credits error result. Either reaches the stream fold as one
-    ``quota_exhausted`` event, so dispatch can tell a refused run from a failed
-    one without re-reading claude-shaped JSON itself.
-    """
+    """The provider refusing this run for quota, as a typed event."""
     if rejection is None:
         return []
     return [
@@ -156,12 +136,7 @@ def _quota_events(line: str, rejection: QuotaRejection | None) -> list[StreamEve
 
 
 def _rate_limit_events(line: str, event: dict[str, Any]) -> list[StreamEvent]:
-    """A ``rate_limit_event`` as a typed refusal or warning event, or nothing.
-
-    ``rejected`` is the refusal above; ``allowed_warning`` is the window filling
-    up (#3329) and becomes one ``quota_warning`` event, so the stream folds can
-    record it before the refusal stalls the fleet. ``allowed`` is routine.
-    """
+    """A ``rate_limit_event`` as a typed refusal or warning event, or nothing."""
     warning = warning_from_rate_limit_event(event)
     if warning is None:
         return _quota_events(line, rejection_from_rate_limit_event(event))
@@ -209,13 +184,11 @@ class ClaudeCodeRunner:
 
     @property
     def required_credentials(self) -> tuple[str, ...]:
-        """Anthropic's two container-forwardable auth paths (#1146).
+        """Anthropic's two container-forwardable auth paths.
 
-        ``CLAUDE_CODE_OAUTH_TOKEN`` is the subscription path (minted once via
-        ``claude setup-token``); ``ANTHROPIC_API_KEY`` is the API-account path.
         CLI login (macOS Keychain / ``~/.claude``) can never reach a container —
         ``~/.claude`` is deliberately not mounted — so one of these env names is
-        the ONLY auth path in (#721).
+        the ONLY auth path in.
         """
         return ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
 
@@ -233,20 +206,18 @@ class ClaudeCodeRunner:
         config: DispatchConfig,
         model: str = "",
     ) -> list[str]:
-        """Sandbox ``"$@"`` args — see :meth:`AgentRunner.container_args`.
+        """Sandbox ``"$@"`` args.
 
         No ``-p``/prompt (the image's entrypoint feeds the mounted prompt file
-        to stdin). The run cap rides in the same position as on the host
-        (#1462); a caller holding a runtime override hands in a config copy
+        to stdin). The run cap rides in the same position as on the host;
+        a caller holding a runtime override hands in a config copy
         carrying it (``dispatch_sandbox.config_with_run_cap``), so
         ``max_remediation_usd`` wins in the container as it does on the host.
         """
         args = self._agent_flags(config)
         if config.agent.max_budget_usd:
             args.extend(["--max-budget-usd", str(config.agent.max_budget_usd)])
-        # The ROUTED model, with no config fallback — the caller already
-        # resolved the effective model, and re-deriving one here is how routing
-        # stops reaching the container (#761).
+        # The ROUTED model, with no config fallback.
         if model:
             args.extend(["--model", model])
         return args
@@ -331,11 +302,6 @@ class ClaudeCodeRunner:
                 else None,
                 "subtype": event.get("subtype", ""),
                 "stop_reason": event.get("stop_reason", ""),
-                # The run summary, in protocol terms, so consumers that
-                # accumulate per-turn events (the sandbox telemetry path) can
-                # take the authoritative totals without re-reading claude-shaped
-                # JSON fields of their own (#1147). Only a result event carries
-                # the run summary, so only a result event is parsed for it.
                 RUN_TOTALS_KEY: _result_run_totals(event),
             }
             if "total_cost_usd" in event:
@@ -357,7 +323,7 @@ class ClaudeCodeRunner:
         raw_msg = event.get("message", "")
         results: list[StreamEvent] = []
 
-        # List of blocks (legacy format) — handle per block type
+        # List of blocks (legacy format)
         if isinstance(raw_msg, list):
             for block in raw_msg:
                 if isinstance(block, str):
@@ -390,7 +356,7 @@ class ClaudeCodeRunner:
                             )
                         )
                     elif block_type == "thinking":
-                        pass  # suppress thinking blocks
+                        pass
                     else:
                         text = runner_text(
                             block.get("text") or block.get("content") or ""
@@ -408,7 +374,6 @@ class ClaudeCodeRunner:
             return results
 
         if not isinstance(raw_msg, dict):
-            # Simple string message — activity only
             msg = runner_text(raw_msg or "")
             if len(msg) > 200:
                 msg = msg[:200] + "..."
@@ -422,7 +387,6 @@ class ClaudeCodeRunner:
                 )
             return results
 
-        # Dict message — extract content blocks first, then usage
         content = raw_msg.get("content", [])
         if isinstance(content, list):
             for block in content:
@@ -454,7 +418,6 @@ class ClaudeCodeRunner:
                                 message=text,
                             )
                         )
-                # "thinking" blocks are intentionally skipped
         elif isinstance(content, str) and content.strip():
             msg = runner_text(content).strip()
             if len(msg) > 200:
@@ -467,7 +430,6 @@ class ClaudeCodeRunner:
                 )
             )
 
-        # Usage — always appended last, followed by the step boundary event.
         usage = raw_msg.get("usage", {})
         if isinstance(usage, dict) and any(
             usage.get(k) is not None
@@ -478,9 +440,6 @@ class ClaudeCodeRunner:
                 "cache_read_input_tokens",
             )
         ):
-            # Cache tokens are kept separate so they can be priced at their
-            # real (discounted) rates downstream rather than folded into input
-            # at the full input rate (#255).
             input_tokens = protocol_int(usage.get("input_tokens"), "usage.input_tokens")
             cache_creation = protocol_int(
                 usage.get("cache_creation_input_tokens"),
@@ -502,8 +461,6 @@ class ClaudeCodeRunner:
                     cache_read_tokens=cache_read,
                 )
             )
-            # One step per usage-bearing assistant event — the natural
-            # model-response unit and the loop's iteration boundary (spec R13).
             # cost_usd is best-effort; the parser has no pricing context so it
             # is None here and computed downstream by the driver/orchestrator.
             results.append(
@@ -518,7 +475,6 @@ class ClaudeCodeRunner:
                 )
             )
 
-        # If dict message had no content and no usage, try fallback text.
         # Skip when content was a list — all-filtered lists (e.g. thinking-only)
         # must not be stringified and re-emitted as activity events.
         if not results and not isinstance(content, list):
@@ -541,7 +497,6 @@ class ClaudeCodeRunner:
     ) -> list[StreamEvent]:
         subtype = event.get("subtype", "")
 
-        # Init event — return model metadata + session_id for early capture
         if subtype == "init":
             return [
                 StreamEvent(
@@ -559,8 +514,7 @@ class ClaudeCodeRunner:
             ]
 
         # Autocompaction boundary — the CLI rewrote its context, adding a
-        # cache-creation spike. Surface it so the breaker can discount the
-        # compaction overhead before judging a cost anomaly (#859).
+        # cache-creation spike.
         if subtype == "compact_boundary":
             metadata = event.get("compact_metadata")
             trigger = metadata.get("trigger", "") if isinstance(metadata, dict) else ""
@@ -689,13 +643,9 @@ class ClaudeCodeRunner:
         retriable_exit_codes: list[int],
         budget_cap_usd: float | None = None,
     ) -> str:
-        # Cost-aware budget guard (#642): a `--max-budget-usd` termination can
+        # Cost-aware budget guard: a `--max-budget-usd` termination can
         # surface without a budget subtype — a plain nonzero exit, or the
-        # SIGTERM-143 shape that otherwise reads as an operator kill. Whenever
-        # the result reports cost at/over the cap, classify it as a budget kill
-        # regardless of subtype or exit code so the retry ladder never re-runs a
-        # deterministic budget kill. 143/137 with no cost signal falls through
-        # to "watchdog_kill" below, keeping operator kills resumable.
+        # SIGTERM-143 shape that otherwise reads as an operator kill.
         if budget_cap_usd:
             cost = result_json.get("total_cost_usd") if result_json else None
             if isinstance(cost, (int, float)) and cost >= budget_cap_usd:
@@ -709,9 +659,7 @@ class ClaudeCodeRunner:
         if exit_code == 124:
             return "transient"
         # 128+SIGTERM(15)=143, 128+SIGKILL(9)=137: our own _terminate_group
-        # sends these when the budget watchdog trips.  Classify as
-        # "watchdog_kill" so the retry loop can auto-resume instead of
-        # treating it as a permanent failure (#401).
+        # sends these when the budget watchdog trips.
         if exit_code in (143, 137):
             return "watchdog_kill"
         if exit_code not in retriable_exit_codes:

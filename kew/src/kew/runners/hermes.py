@@ -1,43 +1,7 @@
 """Hermes runner implementation.
 
 Hermes is a headless coding agent (installed via its ``install.sh``) that runs
-against OpenRouter. This runner shells out to::
-
-    hermes -z "<prompt>" --usage-file <run-scoped path> \
-        --provider openrouter --model <vendor/model>
-
-Unlike pi/opencode there is **no mid-run event stream** — hermes writes the
-final response text to stdout and, on completion, drops a single JSON *usage
-file* carrying tokens and its own models-API cost estimate. That file, not the
-exit code, is the authoritative signal:
-
-1. **The usage file outranks the exit code.** hermes exits ``0`` even on a
-   credential/config failure (it prints "No LLM provider configured…" as plain
-   text) while the usage file has ``failed: true`` with null cost/tokens. So
-   ``classify_result`` reads the usage file: ``failed`` → permanent (or
-   transient on a rate-limit/network marker), ``completed`` → success. Only a
-   missing/ambiguous file falls back to the exit code.
-2. **enrich_result** reads the usage file for tokens + ``estimated_cost_usd``
-   (the runner-reported native cost feeding #1082). hermes's figure is its own
-   models-API estimate — the same fidelity class as opencode's, framed honestly
-   via the ``openrouter:via-hermes`` endpoint (#251).
-3. **A SIGTERM/SIGKILL leaves no usage file.** enrich tolerates a missing or
-   partial file (killed runs meter $0 native; bounded by budget + the #291
-   watchdog) rather than crashing.
-
-Policy (Tom, 2026-07-25): hermes runs **OpenRouter only**. kew model strings are
-``openrouter/<vendor>/<model>``; the ``openrouter/`` prefix is stripped and the
-rest handed to ``--model`` under ``--provider openrouter``. Any non-openrouter
-model fails closed — anthropic is deliberately not wired.
-
-The usage-file path is run-scoped under the log dir (never cwd-relative inside
-the worktree, so it can't land in the PR branch) and is cleaned up on every exit
-path, mirroring the sandbox prompt-file precedent (#725).
-
-Known v1 gaps (deferred):
-- No native ``--max-budget-usd`` flag; the outer dispatch budget gate applies
-  (same as the OpenCode/pi runners).
-- No sandbox image (#779); no ``hermes chat -q`` transcript activity lines (v2).
+against OpenRouter.
 """
 
 from __future__ import annotations
@@ -101,7 +65,6 @@ class HermesRunner:
 
     def __init__(self, session_id: str | None = None) -> None:
         self._session_id = session_id
-        # Set by build_command/build_resume_command; read by classify/enrich.
         self._usage_file: Path | None = None
 
     @property
@@ -132,17 +95,13 @@ class HermesRunner:
 
     @property
     def required_credentials(self) -> tuple[str, ...]:
-        """OpenRouter only, matching the runner's OpenRouter-only policy (#1146)."""
+        """OpenRouter only, matching the runner's OpenRouter-only policy."""
         return ("OPENROUTER_API_KEY",)
 
     # -- command construction ---------------------------------------------
 
     def _provider_model_flags(self, config: DispatchConfig, model: str) -> list[str]:
-        """`--provider openrouter --model <vendor/model>`; fail closed otherwise.
-
-        hermes runs OpenRouter only. kew model strings are
-        ``openrouter/<vendor>/<model>``; strip the prefix for ``--model``.
-        """
+        """`--provider openrouter --model <vendor/model>`; fail closed otherwise."""
         effective = model or config.agent.model
         if not effective.startswith(_OPENROUTER_PREFIX):
             raise ValueError(
@@ -158,12 +117,7 @@ class HermesRunner:
         return ["--provider", "openrouter", "--model", stripped]
 
     def _fresh_usage_file(self, config: DispatchConfig) -> Path:
-        """A run-scoped usage-file path under the log dir (never cwd-relative).
-
-        Living under the log dir keeps it out of the worktree, so it can never
-        land in the PR branch (#725 precedent). A fresh id per invocation gives
-        resume its own file, as the contract requires.
-        """
+        """A run-scoped usage-file path under the log dir (never cwd-relative)."""
         log_dir = Path(config.logging.dir).resolve()
         log_dir.mkdir(parents=True, exist_ok=True)
         path = log_dir / f"hermes-usage-{uuid.uuid4().hex}.json"
@@ -180,8 +134,7 @@ class HermesRunner:
 
         ``-z <prompt>`` is the prompt handoff (the image's job) and
         ``--usage-file`` is a HOST log-dir path the container cannot write, so
-        neither crosses the boundary. In-container hermes telemetry therefore
-        needs the stdout parser path (#779 N4) before it is routable.
+        neither crosses the boundary.
         """
         return [
             *self._provider_model_flags(config, model),
@@ -212,7 +165,7 @@ class HermesRunner:
         model: str = "",
     ) -> list[str]:
         # Lock this instance to the prior session so classify_result reports it
-        # for any further retries (mirrors pi).
+        # for any further retries.
         self._session_id = session_id
         usage_file = self._fresh_usage_file(config)
         cmd = [
@@ -231,11 +184,7 @@ class HermesRunner:
     # -- streaming ---------------------------------------------------------
 
     def parse_line(self, line: str) -> list[StreamEvent]:
-        """hermes has no event stream; stdout is the final response text.
-
-        Emit a single activity event for a nonempty line so the run is not
-        silent; tokens/cost come from the usage file in ``enrich_result``.
-        """
+        """hermes has no event stream; stdout is the final response text."""
         stripped = line.strip()
         if not stripped:
             return []
@@ -316,8 +265,6 @@ class HermesRunner:
             if usage.get("completed"):
                 return "", "completed"
 
-        # No usage file (SIGTERM/kill leaves none) or an ambiguous one — fall
-        # back to the exit code.
         if exit_code in _KILL_EXIT_CODES:
             return "transient", ""
         if exit_code == 0:
@@ -354,12 +301,7 @@ class HermesRunner:
         result: DispatchResult,
         config: DispatchConfig,
     ) -> None:
-        """Read tokens + native cost from the usage file, then clean it up.
-
-        hermes emits no stream usage events, so this is the sole source of the
-        run's tokens and cost. A killed run leaves no file — meter $0 native and
-        do not crash (#291 watchdog bounds it).
-        """
+        """Read tokens + native cost from the usage file, then clean it up."""
         try:
             usage = self._read_usage()
             if usage is not None:
@@ -376,13 +318,11 @@ class HermesRunner:
             cache_creation_tokens=_as_int(usage.get("cache_write_tokens")),
             cache_read_tokens=_as_int(usage.get("cache_read_tokens")),
         )
-        # hermes's own models-API estimate is the runner-reported native cost
-        # (#1082); honest fidelity is framed by the endpoint (#251). Leave it
-        # None when absent (failed/killed) so the run meters $0 native.
+        # hermes's own models-API estimate is the runner-reported native cost.
+        # Leave it None when absent (failed/killed) so the run meters $0 native.
         cost = usage.get("estimated_cost_usd")
         if isinstance(cost, (int, float)) and not isinstance(cost, bool):
             result.reported_cost_usd = protocol_float(cost, "estimated_cost_usd")
-        # Reconstruct the kew-side model string for #251's resolved_model.
         model = reported_model_identity(usage.get("model"))
         provider = reported_identity(
             runner_text(usage.get("provider") or ""), "provider"

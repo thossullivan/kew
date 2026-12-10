@@ -1,14 +1,4 @@
-"""Refuse a base sync made by COPYING files instead of merging (#2457).
-
-The incident, on PR #2438: a review-remediation run produced one ordinary
-commit that changed 68 files, 63 of which were byte-identical to versions on
-``main`` the branch had never authored. The agent had brought the base's newer
-content in by copying files — not by merging it — so the PR's diff against its
-unmoved merge base grew from ~45 files to 108. The next review rounds then
-reviewed the base's own code as if this node had written it, and when the base
-moved again five of the copies conflicted and the node was held as
-``base_integration_conflict``. A copy that had landed on a file the branch DID
-change would have erased the branch's work silently; that one missed by luck.
+"""Refuse a base sync made by COPYING files instead of merging.
 
 What this module decides, for one publication, is which written or deleted
 paths are such a copy. A written path qualifies when all of these hold:
@@ -20,11 +10,11 @@ paths are such a copy. A written path qualifies when all of these hold:
 * the base the host itself INTEGRATED into this checkout does not hold it
   either. That integration is kew's own ``git merge origin/<base>`` from
   checkout materialization, so the content it brought is expected and must
-  never stop a publication (#2362). It is also what keeps a legitimate
+  never stop a publication. It is also what keeps a legitimate
   remediation — "revert this file to how the base has it" — out of the way of
   this rule: the base's version is exactly what the integration holds.
 
-A deletion is the same copy with absence for content (#2633): the base head
+A deletion is the same copy with absence for content: the base head
 no longer holds the path, while the branch and the integration both still do.
 An agent that deletes what the base deleted since kew integrated it has synced
 the base by hand exactly as surely as one that copies a newer file.
@@ -32,7 +22,7 @@ the base by hand exactly as surely as one that copies a newer file.
 Every one of those three trees has to actually answer. A tree that would not
 say what it holds is not a tree that lacks the content — nor one that holds it
 — so the rule cannot judge, and an unjudged publication is HELD rather than
-pushed (#2633): failing open let a single unreadable tree wave a copy through
+pushed: failing open let a single unreadable tree wave a copy through
 — see :func:`kew.publication_canonical._guard_copy_sync`.
 
 What is left is content from a base head the host never merged into this tree,
@@ -88,7 +78,7 @@ class CopySync:
 
     *integrated* is the commit the host's own base integration merged, when it
     is not the publication's ``merged_base_sha``. That sha earns the
-    protected-path exemption only as a declared parent (#2632), while this
+    protected-path exemption only as a declared parent, while this
     rule's question — did the content arrive by kew's merge or by a copy? —
     is answered by the host's record of what it merged, parent or not.
     """

@@ -1,4 +1,4 @@
-"""Container launches on a loaded host (#1963, #3246).
+"""Container launches on a loaded host.
 
 The runtime is a real executable on ``TOOL_PATHS`` (:class:`LaunchDocker`), so
 every ``create``, ``inspect``, ``rm`` and ``kill`` kew issues is read back from

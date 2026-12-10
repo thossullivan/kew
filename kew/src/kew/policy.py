@@ -1,4 +1,4 @@
-"""Policy binding: hash the governance policy in force at dispatch (#250).
+"""Policy binding: hash the governance policy in force at dispatch.
 
 A SHA-256 over a redacted, allowlisted snapshot of the governance config plus
 the deployed security-hook digest. The snapshot is *construct-only* — an
@@ -94,7 +94,7 @@ def repo_root(start: Path | None = None) -> Path:
     A ``.git`` git itself would refuse is skipped: an empty directory, which
     ``git rev-parse --show-toplevel`` skips too, and a file whose ``gitdir:``
     target is gone, from inside which git reports no toplevel at all — so the
-    root is the toplevel git reports above it, never the stale checkout (#3108).
+    root is the toplevel git reports above it, never the stale checkout.
     """
     current = (start or Path.cwd()).resolve()
     for candidate in (current, *current.parents):
@@ -170,7 +170,7 @@ def policy_snapshot(config: DispatchConfig, hook_digest_value: str) -> dict[str,
             "agent_timeout_minutes": config.agent.timeout_minutes,
             "retry_max_attempts": config.retry.max_attempts,
             "parallel_max_workers": config.parallel.max_workers,
-            # The concurrency ceiling actually IN FORCE (#2398). `[fleet]
+            # The concurrency ceiling actually IN FORCE. `[fleet]
             # max_concurrent` overrides `[parallel] max_workers` for every
             # admission check, so attesting only the latter would let an
             # operator raise the real cap from 3 to 10 and leave policy_hash

@@ -286,7 +286,7 @@ def _epic_retry_items(db: str, epic_ref: str = "epic:x") -> list[str]:
 
 
 class TestRetryGate:
-    """#2546: retry re-admits a node for new spend, so it is gated like queue."""
+    """Retry re-admits a node for new spend, so it is gated like queue."""
 
     @pytest.mark.parametrize("payload", [None, {}, {"confirm": False}])
     def test_retry_without_confirm_400_writes_nothing(self, client, payload):
@@ -402,7 +402,7 @@ class TestRetryVerb:
         assert _audit_events(db, "epic_node_retry") == []
 
     def test_retry_held_node_400_and_hold_survives(self, client):
-        """#2154: the web surface must refuse a held node too, not claim a retry."""
+        """The web surface must refuse a held node too, not claim a retry."""
         c, db = client
         store = SqliteRunStore(db)
         store.hold_epic_node_item("epic:x", "12", "review_unparseable")
@@ -986,7 +986,7 @@ class TestWorkViewInFlightBound:
     """The single-item read composes under THIS host's in-flight bound.
 
     ``view_revision`` digests the composed view, and ``pending_run_max_age_s``
-    (#2279/D8) is part of what composes it: a pending review round is a round
+    is part of what composes it: a pending review round is a round
     kew is still reading until twice the operator's ``agent.timeout_minutes``,
     floored at four hours. The aggregate projection, the DAG's needs-you join
     and ``perform_work_action`` all pass that bound, so a single-item read that
@@ -1091,7 +1091,7 @@ class TestWorkViewInFlightBound:
     def test_the_published_revision_is_the_one_the_action_gate_recomposes(
         self, tmp_path, inbox_client, monkeypatch
     ):
-        """The gate's "current view" IS this route's revision (#2279/D8).
+        """The gate's "current view" IS this route's revision.
 
         ``perform_work_action`` recomposes the view under
         ``pending_run_max_age_s(config)`` before checking the caller's

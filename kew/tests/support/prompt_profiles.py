@@ -1,4 +1,4 @@
-"""Prompt-profile test helpers: rows the service would refuse, and run rows (#3022)."""
+"""Prompt-profile test helpers: rows the service would refuse, and run rows."""
 
 from __future__ import annotations
 

@@ -1,11 +1,7 @@
 """Immutable admission identity: the durable join from a run to its work.
 
-Before this module a governed run could only be tied back to the work it was
-admitted for by *guessing*: parse the title, read the branch/worktree path,
-read ``runs.issue_num`` (a ``0`` sentinel for every non-numeric tracker), or —
-worst — read ``runs.provider``, which names the INFERENCE provider and has
-nothing to do with the work tracker. This module persists the composite
-identity once, at admission, in its own normalized table:
+This module persists the composite identity once, at admission, in its own
+normalized table:
 
     source tracker + opaque item id + delivery repository + epic/node + run
     + attempt
@@ -15,26 +11,15 @@ Design rules this module enforces:
 * **Tracker is not a provider.** ``source_tracker`` accepts only a known work
   tracker (:data:`KNOWN_TRACKERS`). An inference-provider name (``anthropic``,
   ``openrouter``, ...) or a runner name is rejected with
-  :class:`AdmissionIdentityError` rather than silently persisted — the field
-  confusion this table exists to end must not be re-introduced through it.
+  :class:`AdmissionIdentityError` rather than silently persisted.
 * **Opaque ids stay opaque.** ``item_id`` is validated against the tracker's
   canonical form (:func:`kew.ids.validate_item_id`); it is never derived from a
   numeric shim and never rewritten into one.
 * **Synthetic runs stay nullable.** A run with no work item (``epic plan``, a
-  review pass) records ``item_id = NULL``. ``runs.item_id`` backfills such a
-  row with its ``run_id`` so the fleet key stays distinct; copying that shim in
-  here would assert a work item that does not exist.
+  review pass) records ``item_id = NULL``.
 * **Identity is immutable.** ``(run_id, attempt_number)`` is the primary key.
   Re-recording byte-identical values is an idempotent no-op; recording
   *different* values raises :class:`AdmissionIdentityConflictError`.
-
-The write primitive (:meth:`AdmissionIdentityStoreMixin.admit_run_with_identity`)
-is the ONE path both admission writers use — host dispatch
-(``dispatch_core._save_pending_run``) and contained dispatch
-(``dispatch_sandbox._record_sandbox_start``) — so the two can never drift.
-It also exposes one bounded transactional enricher hook: later attempt-scoped
-facts join the same transaction, and any enricher failure rolls the run row and
-its identity back together.
 """
 
 from __future__ import annotations
@@ -103,22 +88,12 @@ def _require_expected_reservation(
 
 
 KNOWN_TRACKERS = frozenset({"github", "linear"})
-"""Work trackers a source identity may name — mirrors ``TrackerConfig.type``.
-
-Deliberately a closed set: the whole point of the column is that it answers
-"which tracker owns this id", so an unknown value would make the answer a
-guess again.
-"""
+"""Work trackers a source identity may name — mirrors ``TrackerConfig.type``."""
 
 TRACKER_WORK_RUN_KINDS = frozenset(
     {"dispatch", "loop", "delegation", "review_remediation", "ci_fix", "resolve"}
 )
-"""Run kinds admitted on behalf of a concrete tracker work item.
-
-All other kinds are synthetic unless they are deliberately added here.  In
-particular, PR review, adversarial review, planning, and canary activity can
-carry numeric or fleet-budget keys without those keys becoming source items.
-"""
+"""Run kinds admitted on behalf of a concrete tracker work item."""
 
 _ADMISSION_COLS = (
     "run_id",
@@ -186,9 +161,7 @@ class AdmissionIdentity:
 
     Every field except ``run_id`` is nullable and means "not applicable or not
     known" — never a placeholder. ``node_id`` is the epic DAG node key (the
-    item id the reservation was taken on), kept alongside ``epic_ref`` so a run
-    can be joined to its position in an epic without re-deriving it from a
-    branch name.
+    item id the reservation was taken on).
     """
 
     run_id: str
@@ -217,8 +190,7 @@ def normalize_admission_identity(identity: AdmissionIdentity) -> AdmissionIdenti
     """Return *identity* with blanks nulled, or raise if it is dishonest.
 
     Rejects, in order: an empty ``run_id``, an attempt number below 1, a
-    ``source_tracker`` that is not a known work tracker (this is where an
-    inference-provider or runner name gets caught), an ``item_id`` with no
+    ``source_tracker`` that is not a known work tracker, an ``item_id`` with no
     tracker to interpret it, and an ``item_id`` that is not canonical for its
     tracker.
     """
@@ -274,34 +246,18 @@ AdmissionEnricher = Callable[[sqlite3.Cursor], None]
 
 It receives a cursor on the open ``BEGIN IMMEDIATE`` transaction *after* the
 run row and its identity are inserted and before COMMIT. Raising rolls back the
-run and its identity together — there is deliberately no way to keep half.
+run and its identity together.
 """
 
 
 class AdmissionIdentityStoreMixin:
-    """The *work* slice of ``SqliteRunStore``: admission identity + read snapshot.
+    """The *work* slice of ``SqliteRunStore``: admission identity + read snapshot."""
 
-    Mixed into ``SqliteRunStore``; relies on the composition root for the
-    connection, the execute wrapper, and the shared admission transaction
-    (``_admit_run_txn`` — the same cap-count-then-insert body ``try_admit_run``
-    uses), declared below.
-
-    Besides the write primitive it owns the one *read* primitive the customer
-    work projection needs: :meth:`read_snapshot`. Both live here because both
-    answer "what work is this run", from the two ends — the write that records
-    it and the untorn read that composes it.
-    """
-
-    # Thread-LOCAL snapshot marker, not a shared owner id: a numeric
-    # thread-id comparison can alias when the OS reuses an id after a thread
-    # dies inside an unbalanced snapshot, letting the impostor reenter a stale
-    # transaction. A thread-local dies with its thread, so it cannot lie.
+    # Thread-LOCAL snapshot marker, not a shared owner id: a numeric thread-id
+    # comparison can alias when the OS reuses an id after a thread dies inside an
+    # unbalanced snapshot, letting the impostor reenter a stale transaction.
     _read_snapshot_local: threading.local
-    """Thread owning this connection's open read snapshot, if any.
-
-    A class-level default so the mixin needs no ``__init__`` of its own; each
-    instance shadows it while a snapshot is open.
-    """
+    """Thread owning this connection's open read snapshot, if any."""
 
     if TYPE_CHECKING:
         # Provided by the composed SqliteRunStore — declared here so the mixin
@@ -340,26 +296,16 @@ class AdmissionIdentityStoreMixin:
     def read_snapshot(self) -> Iterator[None]:
         """Hold ONE consistent read snapshot for the body of the block.
 
-        ``WorkView`` composition reads several tables (runs, admission
-        identity, epic reservations, tick journal). Read individually, a
-        concurrent reconciliation — a publication finalize, a driver tick —
-        can land between two of those reads, and the composed view then shows
-        half of one world and half of the next. That torn view is what this
-        primitive makes impossible: under WAL an open read transaction pins
-        the database image it first saw, so every read inside the block agrees.
-
         Read-only by construction: the block reads through its own read-only
         connection and always ends in ROLLBACK, so it can never become an
         accidental writer (a write in it raises ``ReadSnapshotWriteError``),
         and a raise inside the body releases the transaction. Writers on other
         threads keep the writer connection to themselves: their commits neither
-        end this snapshot nor are undone by it (#1958). Without WAL their
-        commits wait for the block to end instead. Only a memory ledger, which
-        cannot be reopened, snapshots on the writer connection.
+        end this snapshot nor are undone by it. Without WAL their
+        commits wait for the block to end instead.
 
         Nesting is safe and deliberate: an inner block joins the outer
-        snapshot instead of opening a second one, so composers are free to call
-        each other without silently re-reading a *newer* image halfway through.
+        snapshot instead of opening a second one.
         """
         local = self.__dict__.setdefault("_read_snapshot_local", threading.local())
         if getattr(local, "inside", False):
@@ -370,11 +316,7 @@ class AdmissionIdentityStoreMixin:
                 yield
             return
         # The snapshot owns a private read-only connection in every journal
-        # mode. The writer connection is shared across threads
-        # (``check_same_thread=False`` for the TUI and serve), so a
-        # BEGIN/ROLLBACK there would swallow another thread's uncommitted save,
-        # and that thread's COMMIT would end this snapshot early (#1958). This
-        # thread's store reads go through it.
+        # mode. This thread's store reads go through it.
         connection = self._open_pinned_snapshot()
         try:
             local.connection = connection
@@ -395,13 +337,7 @@ class AdmissionIdentityStoreMixin:
                 connection.close()
 
     def _open_pinned_snapshot(self) -> sqlite3.Connection:
-        """Open the snapshot connection with its read transaction pinned.
-
-        Without WAL a writer process that died mid-commit leaves a hot rollback
-        journal, which a read-only connection cannot roll back
-        (``SQLITE_READONLY_ROLLBACK``). One read on the writer connection rolls
-        it back, then the snapshot opens again.
-        """
+        """Open the snapshot connection with its read transaction pinned."""
         try:
             return _pin_snapshot(self._open_snapshot_connection())
         except sqlite3.OperationalError as exc:
@@ -414,11 +350,7 @@ class AdmissionIdentityStoreMixin:
 
     @contextmanager
     def _writer_connection_snapshot(self, local: threading.local) -> Iterator[None]:
-        """Memory databases cannot reopen their data: snapshot on the writer.
-
-        The lock is the same one every BEGIN IMMEDIATE section takes, because
-        SQLite cannot nest two transactions on one connection.
-        """
+        """Memory databases cannot reopen their data: snapshot on the writer."""
         with self._txn_lock:
             local.inside = True
             try:
@@ -447,16 +379,13 @@ class AdmissionIdentityStoreMixin:
     ) -> bool:
         """Admit *record* and persist its immutable *identity* in one transaction.
 
-        The single primitive both admission writers use. ``cap`` > 0 makes the
-        pending row an atomic worker-slot claim exactly as
+        ``cap`` > 0 makes the pending row an atomic worker-slot claim exactly as
         :meth:`RunStore.try_admit_run` does (count and insert under one
-        ``BEGIN IMMEDIATE``, returning ``False`` without writing when the fleet
-        is full); ``cap`` <= 0 always inserts. Either way the identity row is
-        written in the same transaction as the run row, so a run can never
-        exist without its identity.
+        ``BEGIN IMMEDIATE``, returning ``False`` without writing when the fleet is
+        full); ``cap`` <= 0 always inserts. Either way the identity row is written in
+        the same transaction as the run row, so a run can never exist without its
+        identity.
 
-        Order: run row, budget gate, identity, dispatcher identity,
-        optional reservation binding, then ``enrich``.
         Any failure rolls back the entire admission.
         A supplied reservation must still own its captured generation.
         Its audit binding survives later terminal updates to the child row.
@@ -601,20 +530,13 @@ class AdmissionIdentityStoreMixin:
     ) -> AdmissionIdentity:
         """Compose one admission identity, joining the epic node from the store.
 
-        ``epic_ref``/``node_id`` are read from ``epic_reservations`` rather than
-        threaded down from the driver: the reservation is the durable record
-        that this item is a node of that epic, and it is written before the
-        child dispatch starts. A run with no reservation is simply not epic
-        work, and both fields stay NULL — the honest answer, not a guess from
-        the branch name.
+        ``epic_ref``/``node_id`` are read from ``epic_reservations``. A run with no
+        reservation is simply not epic work, and both fields stay NULL.
 
         A run with no work item (``item_id is None`` — an ``epic plan`` run, a
-        review pass) records neither an item nor a tracker: naming a tracker
-        for no item would imply a work item that does not exist.
+        review pass) records neither an item nor a tracker.
         """
         if item_id is None:
-            # Synthetic, but the delivery repo is still honest fact — the v42
-            # legacy backfill keeps it for the same reason.
             return AdmissionIdentity(
                 run_id=run_id, attempt_number=attempt_number, delivery_repo=repo
             )
@@ -652,12 +574,7 @@ class AdmissionIdentityStoreMixin:
     def find_admissions_for_item(
         self, source_tracker: str, item_id: str
     ) -> list[AdmissionIdentity]:
-        """Every admission recorded for one tracker's opaque item id.
-
-        The join the numeric ``issue_num`` shim could never express: a Linear
-        item and a GitHub issue that happen to stringify alike stay distinct
-        because the tracker is part of the key.
-        """
+        """Every admission recorded for one tracker's opaque item id."""
         rows = self._conn.execute(
             f"{_ADMISSION_SELECT} WHERE source_tracker = ? AND item_id = ?"
             " ORDER BY run_id, attempt_number",

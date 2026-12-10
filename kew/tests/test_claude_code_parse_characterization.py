@@ -652,7 +652,7 @@ def test_every_message_shape_truncates_at_200_with_an_ellipsis(message):
 
     The plain-string shape is pinned at the same layer by
     tests/test_claude_code_runner.py::TestClaudeCodeActivityEvents
-    ::test_long_message_truncated_at_200_chars (#2343).
+    ::test_long_message_truncated_at_200_chars.
     """
     line, events = _parse({"type": "assistant", "message": message})
     assert events == [

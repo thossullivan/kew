@@ -1,5 +1,5 @@
 # tests/test_audit_anchor_workflow.py
-"""The audit-anchor workflow's contract with the canonical ledger (#1408).
+"""The audit-anchor workflow's contract with the canonical ledger.
 
 ``KEW_PROJECT`` is the workflow's *sole* state binding: the checked-out CLI
 resolves the registered database from it. The workflow may not reconstruct a DB
@@ -285,7 +285,7 @@ def _push_step():
 def test_push_step_rebases_onto_the_live_tip_before_pushing():
     # Scheduled runs can wait hours in the runner queue; a bare `git push`
     # from the checked-out github.sha was then rejected non-fast-forward on
-    # every scheduled run after 2026-08-25 (#1408). The step must fetch and
+    # every scheduled run after 2026-08-25. The step must fetch and
     # rebase first, push the rebased HEAD to main, and bound its retries.
     run = str(_push_step()["run"])
     fetch = run.index("git fetch origin main")

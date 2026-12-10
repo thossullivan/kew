@@ -1,4 +1,4 @@
-"""Task 13 (#981): the ``adversarial_review_verdict`` attested fact.
+"""Task 13: the ``adversarial_review_verdict`` attested fact.
 
 The per-round verdict is an additive hashed-payload fact (audit-chain forward
 rule — no new entry_hash slots). These tests pin the payload contract, the
@@ -105,7 +105,7 @@ def test_review_policy_block_no_longer_carries_effort():
 
 
 def test_verdict_policy_block_carries_no_severity_floor():
-    """#2017: ``min_severity_to_block`` was attested into every verdict but no
+    """``min_severity_to_block`` was attested into every verdict but no
     code ever blocked on it, so the key is gone from the policy block and from
     every payload built from it. The enforced severity knob is the stop rule's
     ``stop_rule_max_severity``, which the verdict path reads directly."""
@@ -155,7 +155,7 @@ def test_build_payload_is_complete_and_binds_run_records_spend():
     # Acceptance status is always attested, even when the caller says nothing.
     assert payload["acceptance_executed"] is None
     assert payload["acceptance_reason"] is None
-    # So is the round's scope — None on a verdict that reviewed nothing (#2111).
+    # So is the round's scope — None on a verdict that reviewed nothing.
     assert payload["review_mode"] is None
     # Spend is keyed as run_records-sourced ``spend_usd``; no bare ``spend`` key
     # (the sidecar's self-reported cost is never accepted — F10).
@@ -211,7 +211,7 @@ def test_emit_appends_a_chained_verdict_event(tmp_path):
 
 @pytest.mark.parametrize(("mode", "verdict"), [("full", "READY"), ("delta", "READY")])
 def test_emit_attests_the_round_scope(tmp_path, mode, verdict):
-    """#2111: the chain has to tell a delta READY from a full one.
+    """The chain has to tell a delta READY from a full one.
 
     The mode is persisted off-chain in ``review_rounds``; without it in the
     hashed payload the "a READY always has a full pass within the last two

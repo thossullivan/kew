@@ -1,4 +1,4 @@
-"""`kew prompts`: list, show and decide prompt profile versions (#3021).
+"""`kew prompts`: list, show and decide prompt profile versions.
 
 Every decision goes through :mod:`kew.service.prompt_profiles`; these tests
 read the outcome off the CLI's output, its exit code and the ledger rows the
@@ -126,7 +126,7 @@ def test_propose_by_a_non_approver_is_refused_and_writes_nothing(
 def test_an_empty_approver_list_refuses_propose_and_approve_and_writes_nothing(
     ledger: Path, tmp_path: Path
 ) -> None:
-    """Profiles fail closed (#3086): kew.toml with no approvers decides nothing."""
+    """Profiles fail closed: kew.toml with no approvers decides nothing."""
     assert _propose(tmp_path).exit_code == 0
     (tmp_path / "kew.toml").write_text('[logging]\ndir = "logs"\n')
     sentence = "Set [approval].approvers in kew.toml before deciding prompt profiles."
@@ -148,7 +148,7 @@ def _tree(root: Path) -> list[str]:
 def test_non_approver_on_fresh_project_creates_no_ledger_or_registry(
     ledger: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A refused propose authorizes before any create-capable open (#3080)."""
+    """A refused propose authorizes before any create-capable open."""
     addendum = tmp_path / "addendum.md"
     addendum.write_text("Be terse.")
     monkeypatch.setenv("KEW_ACTOR", "mallory")

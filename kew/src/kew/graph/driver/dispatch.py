@@ -1,11 +1,7 @@
 """Reservation-guarded detached dispatch — the epic driver's dispatch sink.
 
 The driver reserves a DAG node in the run-store BEFORE spawning any dispatch
-child — ``RunStore.reserve_epic_node`` is the authoritative in-flight signal
-(atomic INSERT, not check-then-insert). The driver's own scheduling
-deliberately does NOT call ``try_claim_issue`` (label-based, requires
-``ready``, non-atomic): ownership of "who is working this node" lives in the
-run-store reservation, not in a GitHub label race.
+child — ``RunStore.reserve_epic_node`` is the authoritative in-flight signal.
 
 ``DetachedDispatchSink`` hands off to a detached ``kew epic _dispatch-node``
 child (its own process group via ``start_new_session=True``) so the child
@@ -63,7 +59,7 @@ ContinuationRegistrar = Callable[[str], ContinuationRegistrationResult]
 #: refusal to report, or None to let the dispatch proceed. It takes nothing and
 #: releases nothing, so a refusal cannot leak a reservation.
 AdmissionGuard = Callable[[str], "DispatchResult | None"]
-#: Refusal for a node human-review backpressure is holding back (I15). The
+#: Refusal for a node human-review backpressure is holding back. The
 #: delivery repository has no review slot for fresh independent work; the node
 #: is untouched and re-enters the frontier when pressure drops.
 REVIEW_SATURATED: DispatchResult = "review_saturated"
@@ -73,15 +69,8 @@ def resolve_kew_console_script() -> str | None:
     """Resolve the ``kew`` console script, preferring the one adjacent to
     ``sys.executable`` (the running interpreter's ``bin/`` dir) over ambient PATH.
 
-    The epic driver spawns detached ``kew epic _dispatch-node`` children. When
-    the driver runs from a virtualenv whose ``bin/`` dir is not on PATH — or PATH
-    resolves a *different*, stale ``kew`` from another environment — the console
-    script sitting next to the running interpreter is the correct target: it
-    shares the very interpreter and installed ``kew`` package the driver itself
-    is using, so the child cannot die on an import/version mismatch the ambient
-    ``kew`` would introduce. Falls back to ``shutil.which`` when no adjacent
-    script exists (e.g. a bare system-Python install), and returns ``None`` when
-    ``kew`` is nowhere to be found.
+    Falls back to ``shutil.which`` when no adjacent script exists (e.g. a bare
+    system-Python install), and returns ``None`` when ``kew`` is nowhere to be found.
     """
     adjacent = Path(sys.executable).parent / "kew"
     if adjacent.is_file() and os.access(adjacent, os.X_OK):
@@ -166,9 +155,6 @@ class DetachedDispatchSink:
     def _resolve_publication_token(self) -> str | None:
         """Resolve the credential once per sink (i.e. once per driver run).
 
-        Unresolved auth falls through to ``gh auth token``, a subprocess with a
-        10-second timeout. The credential cannot change mid-run, so resolving it
-        per dispatched node would block the tick loop once per node for nothing.
         A failed resolution caches ``None`` and is not retried.
         """
         if not self._token_resolved:
@@ -201,12 +187,7 @@ class DetachedDispatchSink:
         reservation_run_id: str | None,
         reservation_generation: str | None,
     ) -> list[str]:
-        """The child argv, minus the run id and credential route the caller adds.
-
-        Non-default run kinds (for example "delegation") ride an explicit flag
-        so the child buckets spend under the right run_kind. An unreserved
-        default caller keeps the historical flag-free command.
-        """
+        """The child argv, minus the run id and credential route the caller adds."""
         cmd = ["kew", "epic", "_dispatch-node", self.epic_ref, item_id]
         if self.run_kind != "dispatch":
             cmd += ["--run-kind", self.run_kind]
@@ -231,7 +212,7 @@ class DetachedDispatchSink:
         return self._spawn(item_id, cmd, str(uuid.uuid4()))
 
     def continue_claimed(self, item_id: str, continuation_run_id: str) -> bool:
-        """Spawn the detached child that runs one claimed continuation (#2964).
+        """Spawn the detached child that runs one claimed continuation.
 
         The driver claimed the continuation, and its worker slot, before this
         call; the child validates the preserved checkout and runs the agent in
@@ -259,10 +240,9 @@ class DetachedDispatchSink:
             os.environ
         )
         decision, key = prepare_driver_key(self.store, self.config, run_id, item_id)
-        # An excluded handoff keeps exactly the resolved route's required
-        # credential names (the sidecar's declared upstream credential) through
-        # both filters; a bounded handoff keeps none, the issued key replaces
-        # the ambient one (governed review round 2, 2026-09-21).
+        # An excluded handoff keeps exactly the resolved route's required credential
+        # names (the sidecar's declared upstream credential) through both filters; a
+        # bounded handoff keeps none, the issued key replaces the ambient one.
         retained: tuple[str, ...] = ()
         if not decision.bounded_key:
             retained = tuple(sorted(decision.required_credential_names))
@@ -276,12 +256,6 @@ class DetachedDispatchSink:
             if key is not None:
                 child_env[ISSUED_KEY_HASH_ENV] = key.key_hash
             cmd += ["--run-id", run_id, "--credential-route", decision.digest]
-            # This CLI invocation exits right after dispatch returns, closing
-            # its end of any inherited pipe. popen()'s default PIPE would leave
-            # the detached child writing into a pipe with no reader, crashing it
-            # with BrokenPipeError on its first progress write. All three
-            # standard streams go to DEVNULL: the child's real output goes to
-            # the run store's per-run log file, not the console.
             child = self._popen(
                 cmd,
                 stdin=subprocess.DEVNULL,
@@ -321,7 +295,7 @@ class ChildSpawnedError(RuntimeError):
 def continue_claimed_child(
     sink: DispatchSink, item_id: str, continuation_run_id: str
 ) -> bool:
-    """Hand one claimed continuation to the sink's detached child (#2964)."""
+    """Hand one claimed continuation to the sink's detached child."""
     launch = getattr(sink, "continue_claimed", None)
     if not callable(launch):
         raise TypeError("dispatch sink cannot run continuations")
@@ -381,25 +355,20 @@ def reserve_and_dispatch(
 ) -> DispatchResult:
     """Reserve a node, guard against an already-started branch, then dispatch.
 
-    Sequence: (0) validate ``node_id`` as a canonical item id for *provider*
-    (rejecting — never coercing — a non-canonical id) and consult the optional
-    ``admit`` gate, which refuses BEFORE any slot is taken — this is the one
-    door every dispatch goes through, so a limiter installed here cannot be
-    walked around by a caller that computes its own candidate list; (1)
-    atomically reserve
-    the node in the run-store keyed on that item id — a losing caller gets
-    ``"reserved_conflict"`` and never touches the sink. When ``fleet_cap`` is
-    positive, the reservation uses the same atomic cap-and-reservation
-    transaction as delegation; (2) run the optional pre-dispatch continuation
-    registration while this caller still owns the
-    reservation; the callback receives the temporary reservation generation
-    and must release it atomically with its registration; (3) run the legacy
-    pre-dispatch guard, whose true result releases that reservation and returns
-    ``"continuation_registered"`` without touching the sink; (4) if a remote
-    branch for this item already exists, release the reservation and return
-    ``"branch_exists"`` (another process started it out-of-band); (5) hand off
-    to ``sink.dispatch`` — on ANY exception, release the reservation and
-    re-raise so the caller sees the real failure.
+    Sequence: (0) validate ``node_id`` as a canonical item id for *provider* (rejecting
+    — never coercing — a non-canonical id) and consult the optional ``admit`` gate,
+    which refuses BEFORE any slot is taken; (1) atomically reserve the node in the
+    run-store keyed on that item id — a losing caller gets ``"reserved_conflict"`` and
+    never touches the sink. When ``fleet_cap`` is positive, the reservation uses the
+    same atomic cap-and-reservation transaction as delegation; (2) run the optional
+    pre-dispatch continuation registration while this caller still owns the reservation;
+    the callback receives the temporary reservation generation and must release it
+    atomically with its registration; (3) run the legacy pre-dispatch guard, whose true
+    result releases that reservation and returns ``"continuation_registered"`` without
+    touching the sink; (4) if a remote branch for this item already exists, release the
+    reservation and return ``"branch_exists"``; (5) hand off to ``sink.dispatch`` — on
+    ANY exception, release the reservation and re-raise so the caller sees the real
+    failure.
 
     Never raises on a node id that isn't canonical for *provider* (e.g. a
     Linear id under a GitHub epic) — returns ``"non_int"`` instead.
@@ -466,7 +435,7 @@ def _dispatch_reserved(
 
     Every refusal here releases the reservation the caller just took, except
     the ``"registered"`` continuation path, which released it atomically with
-    its own registration. Raising is the caller's to clean up.
+    its own registration.
     """
     if register_continuation is not None:
         registration = register_continuation(run_id)
@@ -502,13 +471,12 @@ def resume_continuation(
 ) -> DispatchedOutcome:
     """Run one already-claimed continuation and close its generation safely.
 
-    The caller must claim the record through the run-store before invoking this
-    helper. The callback receives the durable item id, exact recorded worktree,
-    exact recorded branch, and continuation run id, so it cannot silently fall
-    back to a fresh checkout. A successful dispatch finalizes the same
+    The caller must claim the record through the run-store before invoking this helper.
+    The callback receives the durable item id, exact recorded worktree, exact recorded
+    branch, and continuation run id. A successful dispatch finalizes the same
     generation; every failed or exceptional dispatch returns it to
-    awaiting_continuation. Generation-conditional store operations make a
-    stale callback unable to release a later owner's reservation.
+    awaiting_continuation. Generation-conditional store operations make a stale callback
+    unable to release a later owner's reservation.
     """
     continuation_run_id = record.continuation_run_id
     if not continuation_run_id:

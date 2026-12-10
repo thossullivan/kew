@@ -1,4 +1,4 @@
-"""The triage policy proposes; it never decides (#2293, AC1).
+"""The triage policy proposes; it never decides.
 
 :func:`kew.triage.policy.decide` is pure, so every rule is checked here as
 arithmetic over a decision, the host's signals and ``[triage]`` config — no

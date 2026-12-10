@@ -1,4 +1,4 @@
-"""Processes a test leaves behind in the worker's own process group (#2563).
+"""Processes a test leaves behind in the worker's own process group.
 
 Admission (:func:`kew.process_groups.exclusive_owner_pid`) makes the pytest
 worker the leader of its own group and then refuses to run while any process in

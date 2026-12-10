@@ -1,4 +1,4 @@
-"""Run-request API (#2537): the console's Run button and what became of it.
+"""Run-request API: the console's Run button and what became of it.
 
 ``POST /api/run-requests`` queues one command for the supervised ``kew drive``;
 the two reads report what the drive did with it. The console process writes a
@@ -36,16 +36,16 @@ run_requests_router = APIRouter(prefix="/api/run-requests", tags=["run-requests"
 COMMAND_MAX = 200
 ITEM_MAX = 64
 MODEL_MAX = 128
-#: A submission key (#2975): the console's random hex, one per Run press.
+#: A submission key: the console's random hex, one per Run press.
 KEY_PATTERN = r"^[A-Za-z0-9_-]{16,64}$"
 
 
 class RunRequestBody(BaseModel):
     command: str = Field(max_length=COMMAND_MAX)
     item_id: str | None = Field(default=None, max_length=ITEM_MAX)
-    #: The launchpad's per-dispatch model (#2741); absent sends no override.
+    #: The launchpad's per-dispatch model; absent sends no override.
     model: str | None = Field(default=None, max_length=MODEL_MAX)
-    #: The Run press this attempt is for (#2975): every attempt at one press
+    #: The Run press this attempt is for: every attempt at one press
     #: sends the same key, and gets back the request the press queued.
     key: str | None = Field(default=None, pattern=KEY_PATTERN)
 
@@ -72,7 +72,7 @@ def post_run_request(
     except VerbDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
     except PairBusy as exc:
-        # The request holding the pair rides beside the sentence (#2975), so a
+        # The request holding the pair rides beside the sentence, so a
         # caller can follow it rather than read the ledger for it.
         return JSONResponse(
             status_code=409,

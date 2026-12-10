@@ -4,12 +4,10 @@ A run's host-written event stream reduces to a line of checkpoints (init ->
 tool calls -> result) — what the agent was *doing*, moment to moment, for the
 scrubber to walk.
 
-That is all this model claims. It used to stitch runs into a tree through
-ForkLink and hang a git tree off each node so any two steps could be diffed;
-both were speculative reconstructions from a worktree the agent still owned.
-What a run *produced* is now read from the sealed artifact and the receipt
-prefix that covers it (:mod:`kew.flight.evidence`), so nothing here needs to
-guess at lineage or hold a handle on a mutable repository.
+That is all this model claims. What a run *produced* is now read from the
+sealed artifact and the receipt prefix that covers it
+(:mod:`kew.flight.evidence`), so nothing here needs to guess at lineage or hold
+a handle on a mutable repository.
 """
 
 from __future__ import annotations

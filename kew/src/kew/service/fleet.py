@@ -78,7 +78,7 @@ class RunSettleResult:
 
 
 def settle_run(store: RunStore, run_id: str) -> RunSettleResult:
-    """Reap one dead run whose container never started, by hand (#3124).
+    """Reap one dead run whose container never started, by hand.
 
     The proof is the reconcilers' own: an owner proven dead past the startup
     grace, no attempt ever registered, and a container ``created`` with pid 0

@@ -1,4 +1,4 @@
-"""Watch-loop resilience to hard tracker errors (N3, #959).
+"""Watch-loop resilience to hard tracker errors.
 
 The per-candidate process leg was unhandled: a deleted issue or an exhausted
 rate-limit would kill the foreground loop, and — because the cursor never

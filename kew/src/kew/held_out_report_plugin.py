@@ -1,4 +1,4 @@
-"""kew's own pytest report for the held-out and contract runs (#3194).
+"""kew's own pytest report for the held-out and contract runs.
 
 Never imported by kew. The verifying kew writes this file's text outside the
 candidate's checkout, as ``kew_held_out_<random hex>.py``, and runs it as the
@@ -6,11 +6,10 @@ run's entry point: it loads itself under that name, from that path, and hands
 itself to ``pytest.main`` as the first plugin after pytest's own — before the
 head's ``addopts``, any ``-p`` and any conftest. No entry point, no module on
 ``sys.path`` and nothing the candidate ships can stand in for it, and the
-candidate cannot know its name before the run starts. xdist workers load it
-by that name through ``PYTEST_PLUGINS``, only to put the environment back.
+candidate cannot know its name before the run starts.
 
 The run's verdict is read from the JSON file it writes, never from the run's
-log, where any test can print a line shaped like a result. The report names
+log. The report names
 every test or collector that failed or errored, and — when asked — every
 test whose call passed. It refuses the run (``refused`` in the report) unless
 every plugin registered in it, every hook implementation it called and every
@@ -181,8 +180,7 @@ class _Audit:
         self, name: str, version: str | None, found: list[metadata.Distribution]
     ) -> None:
         """Map *name*'s files, if it is installed once, at *version*, from an
-        index: a ``direct_url.json`` marks one installed from a path, a VCS or
-        a URL, whose ``RECORD`` is whatever that source built."""
+        index."""
         copies = {_dist_path(d): d for d in found}
         if len(copies) != 1:
             self.refuse(f"{name} is installed {len(copies)} times, not once")
@@ -283,12 +281,7 @@ class _Audit:
                 self.vouch(getattr(module, "__file__", None), f"the module {name}")
 
     def startup(self) -> None:
-        """No ``sitecustomize`` or ``usercustomize`` the checkout ships ran.
-
-        Python imports either at start-up from anywhere on ``sys.path`` — the
-        checkout's ``src`` included, which an editable install puts there — so
-        it runs before this plugin does.
-        """
+        """No ``sitecustomize`` or ``usercustomize`` the checkout ships ran."""
         for name, path in _startup_hooks.items():
             if path is None or _inside(path, self.checkout):
                 self.refuse(f"{name} ran at start-up from {path or 'no file'}")
@@ -381,10 +374,8 @@ def pytest_xdist_node_collection_finished(node: Any, ids: list[str]) -> None:
 def _uncollected() -> tuple[list[str], str | None]:
     """The tests the base collects for this run and this run did not.
 
-    Read from the base's own collection of the same selection, under the
-    same configuration (``KEW_HELD_OUT_EXPECTED``). A test in a file whose
-    collection failed here is named too, beside that file's failure, so a
-    declaration of the file alone excuses none of its tests.
+    A test in a file whose collection failed here is named too, beside that
+    file's failure.
     """
     path = _env.get(EXPECTED_ENV)
     if path is None:

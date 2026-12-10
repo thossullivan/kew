@@ -16,7 +16,7 @@ from support.tui_wait import (
 from kew.config import DispatchConfig
 from kew.tui.app import KewApp
 
-# --- Deterministic waits (#2178, #2342) --------------------------------------
+# --- Deterministic waits --------------------------------------
 # Every wait in this module goes through support/tui_wait.py, which carries a
 # deadline and names what it waited for. A bare pilot pump would assert "the
 # app got there within N idle points", which stops being true under load; that
@@ -284,7 +284,7 @@ class TestExpandedScreen:
 
             # Cursor can't move (single item), so the screen must still ask for
             # a refresh — and that refresh must land before the harness unwinds
-            # the screen stack, or it fires against an empty stack (#2178).
+            # the screen stack, or it fires against an empty stack.
             for key in ("j", "k"):
                 call_count["n"] = 0
                 await pilot.press(key)

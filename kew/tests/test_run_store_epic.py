@@ -75,8 +75,8 @@ def store(tmp_path):
 
 def test_release_generation_conditional_spares_a_relive_reservation(store):
     """A generation-conditional release deletes only the run_id it names, so a
-    reconciler holding a stale generation can't delete a live re-claimed one
-    (#972 review Finding 2)."""
+    reconciler holding a stale generation can't delete a live re-claimed one.
+    """
     assert store.reserve_epic_node_item("delegation", "SFD-1", "run-A") is True
     store.release_epic_node_item("SFD-1")  # owner path, unconditional
     assert store.reserve_epic_node_item("delegation", "SFD-1", "run-B") is True
@@ -658,7 +658,7 @@ def test_remove_epic_hold_returns_and_deletes_atomically(store):
 
 
 def test_remove_epic_hold_restarts_the_review_cycle_for_a_named_reason(store):
-    """#2154: releasing the round cap has to restart round numbering with it.
+    """Releasing the round cap has to restart round numbering with it.
 
     The cap is read from the count, ``kew epic retry`` is the marker's only
     other writer, and retry refuses a held node — so a release that left the
@@ -707,7 +707,7 @@ def test_remove_epic_hold_leaves_the_cycle_alone_for_other_reasons(store):
 
 
 def test_remove_epic_hold_records_a_release_receipt_for_a_named_prefix(store):
-    """#2192: a DERIVED hold needs its release recorded, for the same reason the
+    """A DERIVED hold needs its release recorded, for the same reason the
     round cap needs its reset — the pass that derived it runs again.
 
     The merge queue re-intersects the PR's unchanged diff with
@@ -764,7 +764,7 @@ def test_remove_epic_hold_missing_returns_none(store):
 
 
 def test_hold_epic_node_unless_writes_over_a_hold_keep_admits(store):
-    """#2869: the conditional upsert writes a fresh hold and replaces one the
+    """The conditional upsert writes a fresh hold and replaces one the
     writer owns, keeping when that hold started."""
 
     def other_writers(reason):
@@ -795,7 +795,7 @@ def test_hold_epic_node_unless_never_replaces_a_hold_keep_names(store):
 
 
 def test_hold_epic_node_unless_writes_its_meta_record_only_with_the_hold(store):
-    """#3191: the record of why a hold was written stands or falls with it."""
+    """The record of why a hold was written stands or falls with it."""
     store.hold_epic_node("alpha", 7, "base_integration_conflict: a.py")
 
     assert not store.hold_epic_node_unless(
@@ -1816,18 +1816,18 @@ def test_the_audit_run_id_index_is_additive_and_used(store):
     on every open, so an already-migrated ledger gains it too."""
     from kew.run_store import CURRENT_SCHEMA_VERSION
 
-    # The index itself never moves the schema version. 73 = v58 review_mode
-    # (#2111), v59 accepted_verdict (#2151), v60 item_plans (#2290),
-    # v61 triage_decisions (#2293), v62 the driver's expected cadence, v63
-    # its lock snapshot (#2297), v64 the epic_tick_log (#2304), v65 the prompt's
-    # self-check section (#2454), v66 a run's fleet placement (#2398), v67
-    # the acceptance_contracts table (#2726), v68 its plan binding (#2774) and
-    # v69 the boot a run's owner ran under (#2812), v70 the
-    # epic_merge_state_reads table (#2879), and v71 the merge_queue table
-    # (#2814). v72 binds a host-restart retry marker to its run (#2969).
-    # v73 adds the queue stop's kind and failure (#2883).
-    # v74 adds prompt profiles (#3020).
-    # v75 marks the journaled tick attempt (#2949); v76 adds merge claims (#3198).
+    # The index itself never moves the schema version. 73 = v58 review_mode,
+    # v59 accepted_verdict, v60 item_plans,
+    # v61 triage_decisions, v62 the driver's expected cadence, v63
+    # its lock snapshot, v64 the epic_tick_log, v65 the prompt's
+    # self-check section, v66 a run's fleet placement, v67
+    # the acceptance_contracts table, v68 its plan binding and
+    # v69 the boot a run's owner ran under, v70 the
+    # epic_merge_state_reads table, and v71 the merge_queue table.
+    # v72 binds a host-restart retry marker to its run.
+    # v73 adds the queue stop's kind and failure.
+    # v74 adds prompt profiles.
+    # v75 marks the journaled tick attempt; v76 adds merge claims.
     assert CURRENT_SCHEMA_VERSION == 77
     names = {
         row["name"] for row in store._conn.execute("PRAGMA index_list('audit_events')")
@@ -1908,7 +1908,7 @@ def test_release_unevidenced_claim_undoes_exactly_one_claim(store, tmp_path):
     )
 
 
-# Issue #1931: released and never-launched generations are transparent.
+# Released and never-launched generations are transparent.
 
 
 def _recovery_family(store, tmp_path):
@@ -2078,7 +2078,7 @@ def test_legacy_gap_refuses_abandonment_without_erasing_history(
 
 
 # --------------------------------------------------------------------------- #
-# The journaled PR facts read back (#2303)
+# The journaled PR facts read back
 # --------------------------------------------------------------------------- #
 
 
@@ -2162,7 +2162,7 @@ def test_latest_node_pr_facts_pages_across_epics_in_one_order(store) -> None:
 
 
 def test_latest_node_pr_facts_reads_one_epic_when_asked(store) -> None:
-    """The filter a single-epic surface needs, SQL-side (#2303).
+    """The filter a single-epic surface needs, SQL-side.
 
     A page bounded by ``limit`` over EVERY epic's newest snapshot can fill
     before it reaches the epic on screen, and the console then draws no badge

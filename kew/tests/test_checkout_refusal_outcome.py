@@ -3,7 +3,7 @@
 The refusal can arrive after admission: the run's pending row already names
 its log file and start time. The refusal must finish that row, never replace it
 with a fresh pre-admission refusal row, and the outcome must say no worker
-launched (#2013).
+launched.
 """
 
 from __future__ import annotations

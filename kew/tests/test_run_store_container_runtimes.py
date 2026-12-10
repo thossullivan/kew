@@ -1,4 +1,4 @@
-"""``count_container_runtimes``: what the fleet actually ran inside (#2298).
+"""``count_container_runtimes``: what the fleet actually ran inside.
 
 The health page draws the configured posture beside the observed one, so the
 count has to come off the real column rather than off a fake. Two properties

@@ -3,7 +3,7 @@
 The operator's working tree, the reviewed head and the base ref each hold a
 different copy of ``.claude/kew/adversarial-reviewer.md``. The review launch
 and the prompt preview both run under the base ref's bytes, and the attested
-``prompt_artifact_sha`` is the digest of those bytes (#3087).
+``prompt_artifact_sha`` is the digest of those bytes.
 """
 
 from __future__ import annotations

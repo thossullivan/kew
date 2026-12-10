@@ -1,21 +1,4 @@
-"""#2112 — the review stop rule: late low/medium findings become residuals.
-
-After round ``[review].stop_rule_after_rounds`` a NEEDS_CHANGES verdict whose
-findings are all within ``[review].stop_rule_max_severity`` (#2349 — lows only,
-or lows and mediums) is accepted as READY-with-residuals: one issue is filed for
-the round, the PR is commented, the acceptance is attested, and the node goes to
-the merge gate as a READY would. Severities above the ceiling, and unknown ones,
-keep remediating; a filing failure holds (blocking) or degrades
-(advisory); a re-tick never files twice; 0 disables the rule.
-
-The filing runs inside this item's review reservation, so overlapping driver
-ticks cannot double-file, and the issue is keyed on the findings themselves, so a
-push that voids the acceptance does not orphan the issue it filed (PR #2122).
-That key matches past the reviewer's exact prose and line numbers, and only onto
-issues still open, so a residual re-reported round after round collects one
-issue carrying every round that reused it rather than one issue per round
-(#2152).
-"""
+"""The review stop rule: late low/medium findings become residuals."""
 
 from __future__ import annotations
 
@@ -197,7 +180,7 @@ def test_config_default_and_validation():
         ReviewConfig(stop_rule_after_rounds=-1)
 
 
-# --- the configurable severity ceiling (#2349) ------------------------------
+# --- the configurable severity ceiling ------------------------------
 
 
 @pytest.mark.parametrize(
@@ -293,28 +276,14 @@ def _repo_review_config():
 
 
 def test_repo_config_stop_rule_threshold_is_reachable_under_its_own_cap():
-    """The repo's threshold must sit below its own ``max_rounds``.
-
-    The rule fires strictly AFTER ``stop_rule_after_rounds`` and counts EVERY
-    recorded round, while the driver HELDs ``review_rounds_exhausted`` once
-    ``max_rounds`` REMEDIATION rounds are recorded. A threshold at or above the
-    cap therefore does not behave one way: with no merge-queue round the two
-    counts agree, the hold lands first, and releasing it restarts round
-    numbering at 1, so the threshold round never comes round (the stop-rule
-    config, ceiling included, is dead weight) — but a merge-queue round bumps
-    the round number without spending a cycle, and then the same threshold
-    fires one round PAST the cap and merges the round the cap was there to
-    hold. Both arrangements are covered end to end below. kew.toml carried
-    ``stop_rule_after_rounds = 3`` beside ``max_rounds = 2`` on the first cut of
-    #2349; this is the invariant that catches that drift.
-    """
+    """The repo's threshold must sit below its own ``max_rounds``."""
     review = _repo_review_config()
     assert review.stop_rule_after_rounds > 0, "the rule is disabled, not configured"
     assert review.stop_rule_after_rounds < review.max_rounds
 
 
 def test_repo_config_accepts_only_lows_from_round_two():
-    # The repo's own kew.toml (#2349): the rule fires strictly after round 1,
+    # The repo's own kew.toml: the rule fires strictly after round 1,
     # and only on a round of lows.
     config = DispatchConfig(review=_repo_review_config())
     assert config.review.stop_rule_after_rounds == 1
@@ -369,7 +338,7 @@ def test_review_stage_decides_on_the_configured_ceiling(
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
 
         def accepts(parsed: ParsedVerdict) -> bool:
-            # A head that touches no merge gate path (#3422).
+            # A head that touches no merge gate path.
             return review_stage._rule_accepts(
                 _round(7), parsed, config, store=store, gate_paths_touched=lambda: False
             )
@@ -544,8 +513,7 @@ def _drifted_launcher(*specs: tuple[str, str]):
     """A reviewer reporting ``(severity, location)`` pairs, prose and all.
 
     The summary carries the location, so the same finding re-reported at a
-    shifted line hashes to a different :func:`finding_id` — the drift that made
-    round 9 file a duplicate of round 8's residual issue (#2152).
+    shifted line hashes to a different :func:`finding_id`.
     """
 
     def _launch(ctx: ReviewerLaunchContext) -> CollectedSidecar:
@@ -723,7 +691,7 @@ def test_round7_low_medium_files_one_issue_and_proceeds_to_merge(tmp_path, githu
         assert event.payload["head_sha"] == head
         assert event.payload["sidecar_digest"] == latest.sidecar_digest
         assert len(event.payload["finding_ids"]) == 2
-        # Both findings sit in one file, so one match key covers them (#2152).
+        # Both findings sit in one file, so one match key covers them.
         assert event.payload["finding_keys"] == [finding_match_key(_finding("low"))]
         assert (event.actor_type, event.actor_id) == ("policy", "epic-driver")
 
@@ -736,13 +704,7 @@ def test_round7_low_medium_files_one_issue_and_proceeds_to_merge(tmp_path, githu
 
 
 def test_acceptance_is_recorded_on_the_round_every_reader_polls(tmp_path, github):
-    """#2151: the ledger, not just the chain and the PR comment, shows merge-ready.
-
-    PR #2096 round 9 sat accepted and unmerged for ~3 hours because a watcher
-    reading ``review_rounds.verdict`` saw NEEDS_CHANGES. The acceptance is now a
-    fact on the round itself, so a query for merge-ready rounds returns it —
-    while the reviewer's own verdict stays exactly as returned.
-    """
+    """The ledger, not just the chain and the PR comment, shows merge-ready."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -768,9 +730,8 @@ def test_acceptance_is_recorded_on_the_round_every_reader_polls(tmp_path, github
 def test_a_ledger_acceptance_that_cannot_be_written_holds(
     tmp_path, github, monkeypatch, caplog
 ):
-    """The chain fact alone is the state #2151 calls invisible, so a round the
-    ledger cannot mark is not merged on: it holds, names the cleanup for an
-    issue that stays on the chain, and the retry marks the round."""
+    """A round the ledger cannot mark is not merged on: it holds, names the
+    cleanup for an issue that stays on the chain, and the retry marks the round."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -815,9 +776,6 @@ def test_a_ledger_acceptance_that_cannot_be_written_blocks_the_merge_gate(
 ):
     """The hold must actually stop the merge, not just label the node HELD.
 
-    The chain acceptance is already written when the mark fails, so a merge gate
-    reading the chain alone merged the PR on the very tick that held the node —
-    with ``kew-review`` published as failure and no merge-ready round on record.
     The gate reads both halves of the acceptance, so the half-written one waits.
     """
     repo, head = _make_repo(tmp_path)
@@ -863,15 +821,7 @@ def test_a_ledger_acceptance_that_cannot_be_written_blocks_the_merge_gate(
 def test_a_failed_mark_write_leaves_the_round_for_the_next_tick(
     tmp_path, github, monkeypatch, caplog, blocking
 ):
-    """A locked ledger costs one retry, never a fresh reviewer round (#2151).
-
-    The mark is the one write the driver can redo by itself: the chain acceptance
-    stands and the round it belongs to is still the standing one. Degrading
-    (advisory) would make DEGRADED the latest round and buy the retry back with a
-    full reviewer round on the same head; holding (blocking) would park it on an
-    operator. So nothing moves, the merge gate holds the node meanwhile, and the
-    next tick marks the round the first one accepted.
-    """
+    """A locked ledger costs one retry, never a fresh reviewer round."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=blocking)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -927,12 +877,7 @@ def test_a_failed_mark_write_leaves_the_round_for_the_next_tick(
 
 
 def _half_written_acceptance(store, config, repo, head, github) -> None:
-    """Drive one accepting tick whose ledger mark fails: chain event, no mark.
-
-    The state a crash between the two writes leaves — and, byte for byte, the
-    state every pre-v59 accepted round is in after the upgrade: an attested
-    acceptance the ledger does not carry.
-    """
+    """Drive one accepting tick whose ledger mark fails: chain event, no mark."""
     _prior_rounds(store, 6)
     # Its own patcher: undoing the shared one would also undo the ``github``
     # fixture's seams, and this helper's callers assert on what they record.
@@ -960,16 +905,7 @@ def _half_written_acceptance(store, config, repo, head, github) -> None:
 def test_a_half_written_acceptance_keeps_the_node_in_the_review_lifecycle(
     tmp_path, github
 ):
-    """The overlay must read the acceptance the MERGE GATE reads (#2151).
-
-    Deriving it from the chain event alone placed a half-written acceptance at
-    READY — which the overlay reports as IN_REVIEW, a status the review stage
-    does not drive — while the gate refused the node for the missing mark. So
-    nothing retried the mark and nothing merged: the node wedged permanently and
-    silently, and so did every pre-v59 accepted-but-unmerged node after the
-    upgrade. Both readings are now ``acceptance_on_record``, so the node stays in
-    the lifecycle until the mark lands.
-    """
+    """The overlay must read the acceptance the MERGE GATE reads."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
     facts = _facts(head)
@@ -1005,17 +941,8 @@ def test_a_half_written_acceptance_keeps_the_node_in_the_review_lifecycle(
 
 
 def test_an_attested_acceptance_is_marked_without_its_sidecar(tmp_path, github):
-    """The retry belongs to the attested acceptance, not to the sidecar (#2151).
+    """The retry belongs to the attested acceptance, not to the sidecar.
 
-    A pre-v59 round is unmarked with a sidecar long since rotated away, and the
-    mark can fail on a tick whose sidecar is deleted before the next one. Re-
-    deciding the stop rule against a sidecar the driver can no longer read would
-    refuse to mark either — remediating (or converging to a review hold) a round
-    already accepted on the chain. So the acceptance is still marked, and no
-    review round is re-run.
-
-    The merge, though, cannot read what that round's reviewer could not run
-    (#3421): the sidecar that listed it is gone, and it may have named Docker.
     It is held as ``merge_gate_touched`` naming ``other``, and a person's
     release of that exact head lets it merge.
     """
@@ -1072,16 +999,10 @@ def _red_ci(head: str) -> _FakeReader:
 
 
 def test_a_half_written_acceptance_under_a_hold_is_still_finished(tmp_path, github):
-    """A HELD node's mark must be retried by something (#2151).
+    """A HELD node's mark must be retried by something.
 
-    A hold outranks the review lifecycle at overlay precedence 1, and the review
-    stage drives ADVERSARIAL_REVIEW/REMEDIATING only — so an unmarked acceptance
-    on a node also carrying (say) ``ci_pending`` had no retry at all: the merge
-    gate refused it for the missing mark BEFORE ``_classify_open`` reached the CI
-    check that releases the hold, and the stage skipped it for being HELD. The
-    node wedged until an operator unheld it, where the same state merged on the
-    build before this one. The stage now finishes the mark on a held node too:
-    ledger write plus status, no issue filed, no agent dispatched, hold intact.
+    The stage finishes the mark on a held node too: ledger write plus status,
+    no issue filed, no agent dispatched, hold intact.
     """
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
@@ -1089,9 +1010,7 @@ def test_a_half_written_acceptance_under_a_hold_is_still_finished(tmp_path, gith
     remediations: list[Any] = []
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _half_written_acceptance(store, config, repo, head, github)
-        # The hold the merge pass writes for an approved PR with red CI — the
-        # state a pre-v59 acceptance is in after the upgrade, its mark absent
-        # because the column did not exist when the round was accepted.
+        # The hold the merge pass writes for an approved PR with red CI.
         store.hold_epic_node(EPIC, ITEM, "ci_pending")
         assert _overlay(store, config, facts, held_reason="ci_pending") is (
             DriverStatus.HELD
@@ -1122,7 +1041,7 @@ def test_a_half_written_acceptance_under_a_hold_is_still_finished(tmp_path, gith
         assert (ready.round, ready.accepted_verdict) == (7, READY_WITH_RESIDUALS)
 
         # Both readers agree again, so the held node merges once CI goes green —
-        # and the merge clears the hold, as it always did.
+        # and the merge clears the hold.
         verdict, calls = _merge(store, head)
         assert verdict.action == "merged"
         assert any(c[:3] == ["gh", "pr", "merge"] for c in calls)
@@ -1130,13 +1049,7 @@ def test_a_half_written_acceptance_under_a_hold_is_still_finished(tmp_path, gith
 
 
 def test_the_held_retry_marks_nothing_that_was_not_accepted(tmp_path, github):
-    """The held-node retry finishes an ATTESTED acceptance and nothing else.
-
-    It runs outside the lifecycle, before the stop rule is re-decided for any
-    node, so it must key on the chain event alone: a held node whose standing
-    round was never accepted has no acceptance to finish, and marking one there
-    would merge a NEEDS_CHANGES round nobody accepted.
-    """
+    """The held-node retry finishes an ATTESTED acceptance and nothing else."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -1170,7 +1083,7 @@ def test_acceptance_keeps_the_other_merge_conditions(tmp_path, github):
             launcher=_launcher("low"),
             repo=repo,
         )
-        # CI human gate (#2033) still applies.
+        # CI human gate still applies.
         reader = _FakeReader(pr=_pr(head_oid=head, approved_at="2099-01-01T00:00:00Z"))
         reader.head_checks = lambda sha, gated: ("awaiting_approval", "awaiting")  # type: ignore[method-assign]
         verdict, calls = _merge(store, head, reader=reader)
@@ -1372,14 +1285,7 @@ def test_unrecorded_acceptance_holds_even_after_filing(
 def test_unrecorded_acceptance_on_a_reused_issue_says_to_leave_it_open(
     tmp_path, github, monkeypatch, caplog
 ):
-    """A REUSED issue is on the chain, so the documented close would break it.
-
-    The fresh-filing cleanup (close the issue, the retry files a new one) is the
-    exact opposite of what a reused issue needs: an earlier accepted round has it
-    on the chain and the retry reuses it again, so closing it would close the
-    live residual tracker the node later merges pointing at. The hold diagnostic
-    therefore names the cleanup that applies instead of assuming a fresh filing.
-    """
+    """A REUSED issue is on the chain, so the documented close would break it."""
     config = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         repo, head1 = _make_repo(tmp_path)
@@ -1531,14 +1437,12 @@ def test_stop_rule_runs_before_the_round_cap(tmp_path, github):
 
 
 def test_repo_config_fires_on_the_last_round_before_its_cap(tmp_path, github):
-    """This repo's committed stop rule reaches a round, end to end (#2349).
+    """This repo's committed stop rule reaches a round, end to end.
 
     The scenario is built from ``max_rounds``, not from the threshold: in a
     cycle of reviewer rounds only, round ``max_rounds`` is the LAST round
     reached before the driver HELDs `review_rounds_exhausted`, so if the rule
-    does not decide that round it decides none. An all-low round there has to
-    merge with its residuals filed, not hold — which is what a threshold raised
-    to the cap does in this same reviewer-only cycle.
+    does not decide that round it decides none.
     """
     review = _repo_review_config()
     repo, head = _make_repo(tmp_path)
@@ -1566,18 +1470,10 @@ def test_repo_config_fires_on_the_last_round_before_its_cap(tmp_path, github):
 def test_a_threshold_at_the_round_cap_is_dead_in_a_reviewer_only_cycle(
     tmp_path, github
 ):
-    """A cycle of reviewer rounds alone never reaches the threshold (#2349).
+    """A cycle of reviewer rounds alone never reaches the threshold.
 
     Same all-low round, same cap, threshold moved up to the cap: the node HELDs
-    `review_rounds_exhausted` with nothing filed. Releasing that hold restarts
-    round numbering at 1, so the threshold round never comes round either.
-
-    This is ONE arrangement, not the general case: round numbers count every
-    recorded round while the cap counts only remediation cycles, so a cycle
-    carrying a merge-queue round reaches the same threshold and accepts the
-    round instead —
-    :func:`test_a_merge_queue_round_carries_the_threshold_past_the_cap`. Both
-    are why the repo's threshold has to stay BELOW `max_rounds`.
+    `review_rounds_exhausted` with nothing filed.
     """
     review = _repo_review_config()
     repo, head = _make_repo(tmp_path)
@@ -1607,7 +1503,7 @@ def test_a_threshold_at_the_round_cap_is_dead_in_a_reviewer_only_cycle(
 
 
 def _merge_queue_round(store: SqliteRunStore, head_sha: str) -> None:
-    """A recorded merge-queue round: a round number, but not a cycle (#2148)."""
+    """A recorded merge-queue round: a round number, but not a cycle."""
     store.record_review_round(
         EPIC,
         ITEM,
@@ -1623,16 +1519,8 @@ def test_a_merge_queue_round_carries_the_threshold_past_the_cap(
 ):
     """``stop_rule_after_rounds == max_rounds`` still fires, one round late.
 
-    The cycle is a reviewer round, a merge-queue round (#2148 — a round number
-    the remediation cap deliberately does not spend), then the remediated
-    reviewer round. That makes the standing round number 3 while only 2
-    remediation cycles are spent, so a threshold of 2 — the cap itself — IS
-    passed, and the stop rule runs before the cap: the all-low round merges with
-    its residuals filed rather than HOLDing `review_rounds_exhausted`.
-
     ``after=0`` is the same cycle with the rule disabled, and pins that the cap
-    is genuinely spent here: without the rule this exact arrangement HELDs. So
-    the threshold at the cap is not inert — it converts that hold into a merge.
+    is genuinely spent here: without the rule this exact arrangement HELDs.
     """
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, after=after, max_rounds=2, max_severity="low")
@@ -1683,7 +1571,7 @@ def test_acceptance_does_not_carry_to_a_later_round(tmp_path, github):
         assert accepted_residuals(store, ITEM, store.latest_review_round(ITEM)) is None
 
 
-# --- composition with delta re-review (#2111) --------------------------------
+# --- composition with delta re-review --------------------------------
 
 
 def _delta_cycle(tmp_path: Path, store: SqliteRunStore) -> tuple[Path, str]:
@@ -1785,16 +1673,11 @@ def test_stop_rule_composes_with_delta_rounds(tmp_path, github):
         assert verdict.action == "skip"
 
 
-# --- PR #2122 review: filing is reserved, content-keyed, and blocking-aware ---
+# --- filing is reserved, content-keyed, and blocking-aware ---
 
 
 def test_two_overlapping_ticks_file_one_residual_issue(tmp_path, github, monkeypatch):
-    """`gh issue create` is not idempotent, so the check-then-act is reserved.
-
-    Two overlapping driver ticks used to each file an issue for the same round
-    while the acceptance dedup key admitted only one — an orphan bug issue plus a
-    PR comment naming an issue the chain does not.
-    """
+    """`gh issue create` is not idempotent, so the check-then-act is reserved."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
     db = str(tmp_path / "d.db")
@@ -1885,18 +1768,13 @@ def test_filing_defers_to_a_foreign_reservation(tmp_path, github):
         )
         assert github.issues == []
         assert store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT) == []
-        # The loser never releases a reservation it does not own (#975 class).
+        # The loser never releases a reservation it does not own.
         [reservation] = store.list_epic_reservations(REVIEW_EPIC_REF)
         assert reservation.run_id == "peer-run"
 
 
 def test_advisory_filing_failure_degrades_instead_of_holding(tmp_path, github):
-    """Advisory review never turns a transient gh error into a durable hold.
-
-    ``_converge`` and ``_handle_unparseable`` both attest DEGRADED and proceed
-    when review is non-blocking; the stop rule's filing failure must too, or the
-    advisory on-ramp acquires a hold only ``kew epic unhold`` clears.
-    """
+    """Advisory review never turns a transient gh error into a durable hold."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=False)
     github.fail = True
@@ -1948,12 +1826,7 @@ def test_blocking_filing_failure_still_holds(tmp_path, github):
 
 
 def test_push_after_acceptance_reuses_the_residual_issue(tmp_path, github):
-    """A push voids the acceptance, not the findings — so not the issue either.
-
-    Acceptance binds to a round and head, so the next round re-reports the same
-    unfixed low/medium findings. Filing a second issue for them would orphan the
-    first; ``finding_ids`` is the content key the acceptance already records.
-    """
+    """A push voids the acceptance, not the findings — so not the issue either."""
     config = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         repo, head1 = _make_repo(tmp_path)
@@ -2034,7 +1907,7 @@ def test_matching_residual_issue_matches_on_content(tmp_path, github):
         assert matching_residual_issue(store, ITEM, []) is None
         assert matching_residual_issue(store, "99", findings) is None
         # Same file, changed prose or extra findings: the same residual issue,
-        # matched past the exact id (#2152) — a different file is its own.
+        # matched past the exact id — a different file is its own.
         grew = [*findings, _finding("medium")]
         assert matching_residual_issue(store, ITEM, grew) == ResidualMatch(
             issue=ISSUE, exact=False
@@ -2044,13 +1917,7 @@ def test_matching_residual_issue_matches_on_content(tmp_path, github):
 
 
 def test_a_reworded_finding_after_a_merge_reuses_the_open_issue(tmp_path, github):
-    """#2152: the same residual re-reported is one issue, not one per round.
-
-    Round 7 filed the issue; round 8, after a merge, re-raised the same finding
-    at a shifted line with reworded prose. The exact finding-id key missed it and
-    a duplicate was filed and closed by hand. The match now falls back to the
-    finding's file, and the reused issue records the round that reused it.
-    """
+    """The same residual re-reported is one issue, not one per round."""
     config = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         repo, head1 = _make_repo(tmp_path)
@@ -2182,7 +2049,7 @@ def test_comment_residual_round_names_the_round_and_is_best_effort(monkeypatch):
     assert f"| `{finding_id(_finding('low'))}` | low | `code.py:1` |" in body
 
 
-# --- #2291: a failed acceptance criterion is never a residual ----------------
+# --- a failed acceptance criterion is never a residual ----------------
 
 
 def _plan_with_one_criterion(
@@ -2219,9 +2086,8 @@ def _plan_with_one_criterion(
 def _failed_criterion_sidecar() -> dict[str, Any]:
     """A low-severity NEEDS_CHANGES that also reports AC1 as ``fail``.
 
-    Admissible to the parser: the failing criterion is named by an evidenced
-    finding, and the verdict is NEEDS_CHANGES. Every severity is residual, so
-    the stop rule's severity test alone would accept the round.
+    Every severity is residual, so the stop rule's severity test alone would
+    accept the round.
     """
     finding = _raw_finding("low") | {"criterion": "AC1"}
     return {
@@ -2255,11 +2121,7 @@ def test_stop_rule_decision_failed_criterion_is_not_residual():
 
 
 def test_a_round_that_failed_a_recorded_criterion_is_not_accepted(tmp_path, github):
-    """#2291: "ready except for what it was asked to do" is not a residual.
-
-    The reviewer's own round says low — but it also says the item does not do
-    what it was recorded as being for, which no severity makes acceptable.
-    """
+    """ "ready except for what it was asked to do" is not a residual."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
     remediations: list[Any] = []
@@ -2331,17 +2193,15 @@ def test_a_standing_round_is_re_parsed_against_its_recorded_criteria(tmp_path, g
         assert len(remediations) == 1
 
 
-# --- #2732: a cited failing contract test is a failed criterion -------------
+# --- a cited failing contract test is a failed criterion -------------
 
 
 def _failed_contract_test_sidecar() -> dict[str, Any]:
     """A low-severity NEEDS_CHANGES whose reviewer calls AC1 ``pass`` while
     citing its contract test ``failed``.
 
-    The parser records AC1 as ``fail`` on the contract test's word, and the
-    evidenced finding names it, so the round is admissible. Only a parse that
-    binds AC1 to its contract test sees the failure; read without that, the
-    round is residual-only and the stop rule would accept it.
+    Only a parse that binds AC1 to its contract test sees the failure; read
+    without that, the round is residual-only and the stop rule would accept it.
     """
     finding = _raw_finding("low") | {"criterion": "AC1"}
     return {

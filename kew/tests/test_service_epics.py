@@ -1,5 +1,6 @@
-"""Tests for kew.service.epics — epic DAG reads over the tick journal
-(#454 Phase B). Seeds a real SqliteRunStore via append_epic_tick/begin_epic_
+"""Tests for kew.service.epics — epic DAG reads over the tick journal.
+
+Seeds a real SqliteRunStore via append_epic_tick/begin_epic_
 tick/finish_epic_tick/append_audit_event + RunRecord rows — no driver import,
 service tests stay below the graph layer.
 """
@@ -128,7 +129,7 @@ def _run(
 
 
 def test_list_epics_carries_the_archive_decision(store: Any) -> None:
-    """#2206: the list is where Active and Finished/Archived are split, so the
+    """The list is where Active and Finished/Archived are split, so the
     summary has to say which an epic is — and say who retired it and why, so
     the shelf is readable without a second request."""
     store.begin_epic_tick("kept", "2026-07-02T00:00:00+00:00")
@@ -201,13 +202,8 @@ def test_known_refs_and_list_epics(store: Any) -> None:
 
 
 def test_list_epics_serves_the_tick_start_beside_the_tick_finish(store: Any) -> None:
-    """#2283: the Epics list reads liveness off the START stamp, like
+    """The Epics list reads liveness off the START stamp, like
     ``driver_liveness`` does, so the summary has to carry it.
-
-    ``last_tick_ts`` only lands when a tick FINISHES. Served the finish stamp
-    alone, the list called a driver quiet for exactly as long as it was busy:
-    a tick running longer than twice its interval drew "no heartbeat" while
-    the dashboard and the epic page both called the same driver live.
     """
     tick_id, _ = store.append_epic_tick(
         epic_ref="e",
@@ -292,7 +288,7 @@ def test_get_epic_detail_maps_snapshot_and_heartbeat(store: Any) -> None:
     assert malformed.external is False
 
     # edges is typed list[tuple[str, str]] on the DTO, but must still
-    # serialize as a JSON array of 2-arrays for the frontend (#458 review).
+    # serialize as a JSON array of 2-arrays for the frontend.
     assert detail.snapshot.edges == [("1", "2")]
     assert detail.snapshot.model_dump()["edges"] == [("1", "2")]
     assert json.loads(detail.snapshot.model_dump_json())["edges"] == [["1", "2"]]
@@ -416,10 +412,9 @@ def test_linear_node_drain_and_detail_keyed_on_item_id(store: Any) -> None:
 
 def test_a_done_linear_node_with_no_journaled_pr_shows_the_ledgers(store: Any) -> None:
     """The Linear adapter reads no PR for a closed issue, so a done Linear node
-    is journaled with ``pr_url`` None and the console said "no PR" on every
-    node of a finished Linear epic. The detail read fills it from the newest
+    is journaled with ``pr_url`` None. The detail read fills it from the newest
     run that carries one; a journaled PR is kept, and a node with no PR run
-    stays None (Tom's report, 2026-10-03)."""
+    stays None."""
     store.append_epic_tick(
         epic_ref="e",
         tick_ts="2026-07-02T12:00:00+00:00",
@@ -516,9 +511,7 @@ def test_merged_actions_enriched_with_approver(store: Any) -> None:
 def test_approver_by_issue_newest_wins(store: Any) -> None:
     """list_audit_events is newest-first; two epic_merge events for the same
     issue (e.g. a re-merge after revert) must resolve to the LATEST actor,
-    not the first one seen chronologically (#458 review — setdefault over
-    a newest-first stream only does that if callers don't accidentally
-    reverse the order)."""
+    not the first one seen chronologically."""
     # Appended in chronological order: alice first (older), bob second
     # (newer) -- list_audit_events returns bob before alice (id DESC).
     store.append_audit_event(
@@ -686,15 +679,8 @@ def test_fetch_epic_frames_multi_type_cursor(store: Any) -> None:
 def test_fetch_epic_frames_emits_a_heartbeat_for_an_attempt_the_guards_refused(
     store: Any,
 ) -> None:
-    """Reviewer finding (PR #2438, round 3). The epic page redraws its tick
-    strip when the live channel hands it a heartbeat frame, and the cursor that
-    decides whether to send one was ``(tick_count, last_tick_ts, last_signal)``
-    — three fields ``begin``/``finish_epic_tick`` write, which ``advance`` only
-    reaches past the lock, the preflight and the non-empty-graph guard. A
-    driver locked out or failing every tick moved none of them, moved none of
-    the other three frame hashes either, so the stream went silent and the
-    strip sat frozen on its last reading through exactly the attempts it was
-    added to show.
+    """The epic page redraws its tick strip when the live channel hands it a
+    heartbeat frame.
     """
     _seed_heartbeat(store, "e", started_at="2026-07-02T00:00:00+00:00", interval_s=30.0)
     cursor, _ = fetch_epic_frames(store, "e", {})
@@ -723,15 +709,9 @@ def test_fetch_epic_frames_emits_a_heartbeat_for_an_attempt_the_guards_refused(
 
 
 def test_fetch_epic_frames_streams_an_attempt_only_epics_stamp(store: Any) -> None:
-    """Reviewer finding (PR #2438, round 4). An epic whose every tick is
-    refused before ``begin_epic_tick`` — locked out, failing preflight, empty
-    graph — has attempt rows and NO ``epic_driver_state`` row, which is the
-    epic this round's own ``list_epic_refs`` fix made reachable. Both the
-    cursor tuple and the heartbeat DTO returned ``None`` on a missing driver
-    row, so the stream emitted no frame for any new attempt: the epic page's
-    strip keys on ``heartbeat.tick_attempt_stamp``, so it was read once at
-    mount and then frozen through exactly the refused attempts it exists to
-    show.
+    """An epic whose every tick is refused before ``begin_epic_tick`` — locked
+    out, failing preflight, empty graph — has attempt rows and NO
+    ``epic_driver_state`` row.
     """
     # No heartbeat seed at all: only the attempt log knows this epic.
     row_id = store.begin_epic_tick_log("e", "2026-07-02T00:00:00+00:00")
@@ -775,18 +755,18 @@ def test_fetch_epic_frames_streams_an_attempt_only_epics_stamp(store: Any) -> No
 def test_no_heartbeat_is_invented_without_an_attempt_behind_it(
     store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The other half of the round-4 fix: the stamp is what makes a
-    driver-row-less heartbeat honest, so an epic no attempt row mentions still
-    has nothing to report — and neither does a store that cannot read the
-    attempt log at all, whose ``""`` must not become a heartbeat either.
+    """The stamp is what makes a driver-row-less heartbeat honest, so an epic no
+    attempt row mentions still has nothing to report — and neither does a store
+    that cannot read the attempt log at all, whose ``""`` must not become a
+    heartbeat either.
     """
     assert _heartbeat_dto(store, "no-such-epic") is None
     cursor, frames = fetch_epic_frames(store, "no-such-epic", {})
     assert "heartbeat" not in {k for k, _ in frames}
     assert cursor["hb"] is None
 
-    # A store predating ``epic_tick_log`` answers "" for the stamp (see
-    # ``_tick_attempt_stamp``); that is a read that cannot say, not an attempt.
+    # A store predating ``epic_tick_log`` answers "" for the stamp;
+    # that is a read that cannot say, not an attempt.
     store.begin_epic_tick_log("e", "2026-07-02T00:00:00+00:00")
     monkeypatch.setattr(store, "epic_tick_log_stamp", None, raising=False)
     assert _heartbeat_dto(store, "e") is None
@@ -796,12 +776,7 @@ def test_no_heartbeat_is_invented_without_an_attempt_behind_it(
 def test_list_epics_stamps_a_row_on_attempts_its_heartbeat_cannot_see(
     store: Any,
 ) -> None:
-    """Reviewer finding (PR #2438, round 3), roster half. ``epicStripRows``
-    keys a row's strip re-read on this stamp; before it the only stamps on
-    offer were the two heartbeat instants, so the strip of a row whose driver
-    is locked out, failing preflight or finding an empty graph was never
-    re-read at all.
-    """
+    """``epicStripRows`` keys a row's strip re-read on this stamp."""
     _seed_heartbeat(store, "e", started_at="2026-07-02T00:00:00+00:00", interval_s=30.0)
     before = list_epics(store)[0]
     assert before.epic_ref == "e"
@@ -823,20 +798,13 @@ def test_list_epics_stamps_a_row_on_attempts_its_heartbeat_cannot_see(
 def test_list_epics_forwards_the_liveness_reading_a_long_tick_depends_on(
     store: Any,
 ) -> None:
-    """Reviewer finding (PR #2438, round 5), roster half.
-
-    The row's tick strip bounds "running" on the age of the OPEN attempt row's
-    start, because that is the only instant such a row has. A tick that
-    legitimately runs longer than that bound — what ``_lock_keepalive`` exists
-    to support — then draws quiet and words itself "abandoned" while the driver
-    is demonstrably beating. This reading is the other half: it thresholds the
-    NEWEST heartbeat the driver writes, the lock's own included, and the roster
-    already composed it per row and dropped it on the floor.
+    """This reading thresholds the NEWEST heartbeat the driver writes, the
+    lock's own included.
     """
     started = "2026-07-02T00:00:00+00:00"
     _seed_heartbeat(store, "e", started_at=started, interval_s=30.0)
     # A second tick opens and then blocks for far longer than its own cadence
-    # (the merge queue's combined-tree verification, #2148) — so the only tick
+    # (the merge queue's combined-tree verification) — so the only tick
     # stamp that moves is a start, and it ages.
     store.begin_epic_tick("e", "2026-07-02T00:10:00+00:00")
     now = datetime(2026, 7, 2, 0, 16, 40, tzinfo=UTC)  # start + 400s
@@ -867,15 +835,9 @@ def test_list_epics_forwards_the_liveness_reading_a_long_tick_depends_on(
 def test_the_live_stream_resends_the_heartbeat_when_the_reading_goes_stale(
     store: Any,
 ) -> None:
-    """Reviewer finding (PR #2438, round 5), streaming half.
-
-    A subscriber's tick strip reads an OPEN attempt row against the served
-    ``driver_status``. Every other member of the frame's change tuple is
-    written BY a tick, so a driver that opens a row and then dies mid-tick
-    moves none of them again — and the strip would hold the ``live`` reading
-    taken when that row opened, which is the forever-running bar the strip's
-    own floor exists to prevent. The reading itself is in the tuple, so the
-    frame re-sends when it lapses.
+    """A subscriber's tick strip reads an OPEN attempt row against the served
+    ``driver_status``. The reading itself is in the tuple, so the frame re-sends
+    when it lapses.
     """
     # Against the real clock, because that is what the reading is taken
     # against: a tick that has only just opened and has not closed.
@@ -897,8 +859,8 @@ def test_the_live_stream_resends_the_heartbeat_when_the_reading_goes_stale(
     assert liveness_from_state(state, "e", now=an_hour_on).status == DRIVER_GONE
 
     # And a flip in it re-sends the frame with nothing a tick writes having
-    # moved. Driven here through the other road to ``gone`` — a dead holder pid,
-    # the #970 shape the serve sweep stores — because that one needs no wait.
+    # moved. Driven here through the other road to ``gone`` — a dead holder pid —
+    # because that one needs no wait.
     store.record_epic_driver_lock(
         "e",
         pid=4242,
@@ -1017,7 +979,7 @@ def _seed_expectation(
     store: Any, epic_ref: str, *, started_at: str, expected: float
 ) -> None:
     """Seed one tick that has NO cadence of its own, only the configured
-    expectation a one-shot ``kew epic advance`` records (#2297)."""
+    expectation a one-shot ``kew epic advance`` records."""
     tick_id, _ = store.append_epic_tick(
         epic_ref=epic_ref,
         tick_ts=started_at,
@@ -1089,7 +1051,7 @@ def test_driver_liveness_unknown_when_interval_missing(store: Any) -> None:
     assert live.driver_gone is False
 
 
-# --- I02: opaque epic-node ids, validated by bounds and exact membership ----
+# --- opaque epic-node ids, validated by bounds and exact membership ----
 
 
 def _seed_members(store: Any, *node_ids: str) -> None:
@@ -1183,9 +1145,7 @@ def test_malformed_node_id_never_reaches_a_membership_read(store: Any) -> None:
     assert get_node_detail(store, "e", "x" * 65) is None
 
 
-# --------------------------------------------------------------------------- #
-# FUI-10 — needs-you (attention) and blocked reason on epic nodes
-# --------------------------------------------------------------------------- #
+# needs-you (attention) and blocked reason on epic nodes
 
 
 def _config(repo: str = "acme/widgets") -> Any:
@@ -1324,17 +1284,7 @@ def test_one_unreadable_item_is_named_and_the_rest_still_join(store: Any) -> Non
 
 
 def test_an_unreadable_hold_reader_is_named_too(store: Any) -> None:
-    """An unreadable audit ledger degrades the route and names what it cost.
-
-    ``list_audit_events`` is where the open approval holds live AND where the
-    archive decision that decides whether this epic is retired lives (#2206),
-    so one broken reader takes both. The archive read is the one that is NAMED,
-    because it is the one that decided the answer: it degrades to retired, and
-    a retired epic asks nobody for anything, so no later source is consulted at
-    all. Naming the approval read as well would claim a read that never
-    happened. Neither may escape as an exception: this is a read route, and a
-    500 is not a degraded answer.
-    """
+    """An unreadable audit ledger degrades the route and names what it cost."""
     _seed_members(store, "101")
 
     detail = get_epic_detail(
@@ -1349,14 +1299,7 @@ def test_an_unreadable_hold_reader_is_named_too(store: Any) -> None:
 def test_an_unreadable_ledger_drops_the_journaled_waits_and_says_so(
     store: Any,
 ) -> None:
-    """The retirement gate is fail-soft: it degrades the route, never 500s it.
-
-    Whether an epic is retired (#2206) is an audit fact and nothing else, so the
-    gate on its journaled waits is a LEDGER read — and a read route may not
-    raise out of one. It degrades the way every other source here does: the
-    waits it could not place drop out, and the read is NAMED, because guessing
-    "nothing is archived" would silently resurrect a retired epic's diamonds.
-    """
+    """The retirement gate is fail-soft: it degrades the route, never 500s it."""
     _seed_members_with(store, _node("2061", status="awaiting_continuation"))
 
     detail = get_epic_detail(
@@ -1377,14 +1320,7 @@ def test_an_unreadable_ledger_drops_the_journaled_waits_and_says_so(
 def test_a_complete_epic_s_stream_drops_the_waits_its_detail_read_drops(
     store: Any,
 ) -> None:
-    """A finished epic's live frames agree with its detail read (#2207).
-
-    ``complete`` retires an epic from the active views exactly as an operator's
-    archive decision does, and the gate reads the snapshot's own signal for it.
-    The stream has to apply the same gate: serve's watch hub replaces a tab's
-    whole snapshot with a streamed one, so an ungated frame would re-light every
-    node the detail route just dropped and win.
-    """
+    """A finished epic's live frames agree with its detail read."""
     store.append_epic_tick(
         epic_ref="e",
         tick_ts="2026-07-02T00:00:00+00:00",
@@ -1406,11 +1342,7 @@ def test_a_complete_epic_s_stream_drops_the_waits_its_detail_read_drops(
 
 
 def test_a_streamed_frame_survives_an_unreadable_ledger(store: Any) -> None:
-    """The stream's gate is fail-soft too — a poll degrades, it does not raise.
-
-    A live subscriber polls this every second, and an exception here does not
-    degrade one frame: it kills the poll loop the whole view is drawn from.
-    """
+    """The stream's gate is fail-soft too — a poll degrades, it does not raise."""
     _seed_members_with(store, _node("2063", status="awaiting_continuation"))
 
     _cursor, frames = fetch_epic_frames(
@@ -1572,7 +1504,7 @@ def test_a_waiting_node_is_not_a_blocked_node(store: Any) -> None:
 def test_a_terminal_node_reports_its_blocking_reason(store: Any) -> None:
     """FAILED/CANCELLED are terminal-but-blocking: the driver records their
     blast radius under `stuck` precisely so an operator sees what a dead node
-    holds up (tick.py::_terminal_ds_stuck)."""
+    holds up."""
     _seed_members_with(
         store,
         _node("2053", status="failed", stuck="failed-terminal (exit 1, timeout)"),
@@ -1609,9 +1541,7 @@ def test_a_held_node_is_a_wait_not_a_block(store: Any) -> None:
     assert node.stuck is not None  # the raw record is still carried
 
 
-# --------------------------------------------------------------------------- #
 # The live needs-you join refreshes without a new journal row
-# --------------------------------------------------------------------------- #
 
 
 def _merge_the_pr(store: Any, item_id: str = "2055") -> None:
@@ -1637,8 +1567,7 @@ def test_attention_change_without_a_new_tick_emits_an_attention_frame(
     store: Any,
 ) -> None:
     """An attention change driven by a non-driver actor must reach a live
-    subscriber. Waiting for the next journal row would leave the diamond lit
-    over work nobody is waiting on any more."""
+    subscriber."""
     _awaiting_decision(store)
     cursor, frames = fetch_epic_frames(store, "e", {}, config=_config())
     first = dict(next(p for k, p in frames if k == "attention")["by_node"])
@@ -1705,9 +1634,7 @@ def test_the_attention_frame_agrees_with_the_snapshot_frame_beside_it(
     assert attention_frame["unavailable"] == snapshot_frame["snapshot"]["unavailable"]
 
 
-# --------------------------------------------------------------------------- #
 # A re-subscriber's replay settles on the current needs-you join
-# --------------------------------------------------------------------------- #
 
 
 def _applied_attention(frames: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
@@ -1808,9 +1735,7 @@ async def test_a_replay_on_a_ticking_epic_shows_the_current_needs_you(
     assert _applied_attention(replay) == {"2055": None}
 
 
-# --------------------------------------------------------------------------- #
 # The join is scoped to the epic, not to the whole store
-# --------------------------------------------------------------------------- #
 
 
 class _ItemReadRecorder:
@@ -1823,7 +1748,7 @@ class _ItemReadRecorder:
     guard cannot flake on a slow machine.
 
     ``merge_scopes`` records the other audit read on the same poll: the
-    ``epic_merge`` attestations the ledger reconciliation weighs (#2392).
+    ``epic_merge`` attestations the ledger reconciliation weighs.
     """
 
     def __init__(self, store: Any) -> None:
@@ -1878,12 +1803,7 @@ def _unrelated_open_prs(store: Any, count: int) -> list[str]:
 def test_the_epic_join_reads_work_facts_only_for_the_epic_s_nodes(
     store: Any,
 ) -> None:
-    """A 1s poll on a 3-node epic must not compose the whole store's work.
-
-    The join is composed on EVERY poll, so its cost scales with whatever it is
-    scoped to: unscoped, a host with thousands of open PRs spent most of the
-    poll budget building views that the node filter then discarded (#2096).
-    """
+    """A 1s poll on a 3-node epic must not compose the whole store's work."""
     _awaiting_decision(store)
     unrelated = _unrelated_open_prs(store, 50)
     recorder = _ItemReadRecorder(store)
@@ -1900,14 +1820,8 @@ def test_the_epic_join_reads_work_facts_only_for_the_epic_s_nodes(
 def test_a_quiet_poll_reads_merge_attestations_only_for_the_epic_s_nodes(
     store: Any,
 ) -> None:
-    """The ledger reconciliation (#2392) runs on every poll, so it is scoped on
+    """The ledger reconciliation runs on every poll, so it is scoped on
     every poll.
-
-    A mid-flight epic has non-terminal nodes by definition, so there is nothing
-    to short-circuit: unscoped, each quiet 1s poll of any ticking epic paid an
-    `event="epic_merge"`, `limit=None` read of the whole audit ledger — a read
-    the base path never made, growing without bound with the host's merge
-    history (#2392 review). `idx_audit_events_item_event` serves the scoped one.
     """
     _awaiting_decision(store)
     for issue_num in range(9200, 9250):
@@ -1931,10 +1845,7 @@ def test_a_quiet_poll_reads_merge_attestations_only_for_the_epic_s_nodes(
 def test_the_epic_join_reads_approval_holds_only_for_the_epic_s_nodes(
     store: Any,
 ) -> None:
-    """Same poll, the other unscoped read: the approval-hold join asked the
-    audit log for EVERY approval event on the host, which grows without bound
-    as a host accumulates audit rows (#2129). Scope it to the epic's nodes.
-    """
+    """Same poll, the other unscoped read: scope it to the epic's nodes."""
     _awaiting_decision(store)
     for issue_num in range(9100, 9150):
         store.append_audit_event(
@@ -2012,11 +1923,7 @@ def test_the_scoped_join_still_says_the_judgment_queue_s_sentence(
     assert node.attention.url == row.url
 
 
-# --- epic timeline (#2270) -------------------------------------------------
-#
-# Where an epic's time went, per node: status bands off the audit chain, runs
-# and the merge off `runs`, verdicts off `review_rounds`. Seeded the same way
-# as the rest of this module — a real store, no driver import.
+# --- epic timeline -------------------------------------------------
 
 
 def _transition(
@@ -2161,12 +2068,7 @@ def test_timeline_carries_runs_rounds_and_the_merge(store: Any) -> None:
 def test_timeline_names_each_bar_s_attempt_so_a_link_can_select_it(
     store: Any,
 ) -> None:
-    """C3/#2300 — a Gantt bar opens the run page at the attempt it draws.
-
-    A run page given no attempt selects the LATEST one, which is the wrong
-    evidence for an earlier bar on the lane; the bar carries its own attempt so
-    the link can name it.
-    """
+    """A Gantt bar opens the run page at the attempt it draws."""
     _seed_members(store, "101")
     _timeline_run(
         store,
@@ -2196,12 +2098,8 @@ def test_timeline_names_each_bar_s_attempt_so_a_link_can_select_it(
 
 def test_timeline_plots_the_accepted_verdict_not_the_reviewer_s(store: Any) -> None:
     """The stop rule accepts a late low/medium-only NEEDS_CHANGES round as
-    READY_WITH_RESIDUALS (#2151), and that acceptance lands in
+    READY_WITH_RESIDUALS, and that acceptance lands in
     ``accepted_verdict`` while ``verdict`` keeps what the reviewer returned.
-    Plotting the raw verdict draws the lane as NEEDS_CHANGES beside its own
-    merge marker, and disagrees with the review cell
-    ``/api/items/{id}/pipeline`` serves for the same node off
-    ``effective_verdict``.
     """
     _seed_members(store, "101")
     round_num = store.record_review_round(
@@ -2273,7 +2171,7 @@ def test_timeline_is_none_for_an_epic_the_store_never_journaled(store: Any) -> N
 
 
 def test_timeline_reads_each_table_once_for_the_whole_epic(store: Any) -> None:
-    """One query per table, never one per node (#2270). Counted on the live
+    """One query per table, never one per node. Counted on the live
     connection, so a per-node read reintroduced later fails here."""
     _seed_members(store, "101", "102", "103", "104", "105")
     for node_id in ("101", "102", "103", "104", "105"):
@@ -2301,7 +2199,7 @@ def test_timeline_reads_each_table_once_for_the_whole_epic(store: Any) -> None:
     assert sum("FROM audit_events" in sql for sql in seen) == 1
 
 
-# --- #2297: liveness signals that can actually fire -------------------------
+# --- liveness signals that can actually fire -------------------------
 
 
 def test_driver_liveness_status_is_gone_past_two_cadences(store: Any) -> None:
@@ -2313,7 +2211,7 @@ def test_driver_liveness_status_is_gone_past_two_cadences(store: Any) -> None:
 
 
 def test_driver_liveness_status_unknown_when_no_cadence_recorded(store: Any) -> None:
-    # A pre-#2297 row with a NULL interval: nothing to threshold against, so the
+    # A row with a NULL interval: nothing to threshold against, so the
     # reading says so instead of reporting a dead driver as "not gone".
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:00:00+00:00", interval_s=None)
     live = driver_liveness(store, "e", now=datetime(2026, 7, 16, 1, 0, 0, tzinfo=UTC))
@@ -2380,9 +2278,7 @@ def test_driver_liveness_thresholds_the_lock_heartbeat_when_state_has_none(
 def test_a_lapsed_heartbeat_with_a_live_holder_reads_busy_not_gone(
     store: Any,
 ) -> None:
-    # #2534: the host-contract loop was alive and streaming one long foreground
-    # dispatch, so it could not tick — and the console said "driver gone". A
-    # holder pid proven alive behind a lapsed heartbeat is a driver at work.
+    # A holder pid proven alive behind a lapsed heartbeat is a driver at work.
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:00:00+00:00", interval_s=60.0)
     # 4 minutes: past the 2x-cadence lapse, inside the lock's own stale line.
     now = datetime(2026, 7, 16, 0, 4, 0, tzinfo=UTC)
@@ -2402,10 +2298,9 @@ def test_a_lapsed_heartbeat_with_a_live_holder_reads_busy_not_gone(
 def test_busy_ends_where_the_lock_layer_would_reclaim_the_holder(
     store: Any,
 ) -> None:
-    # #2534 review: `is_alive` answers True for a pid it cannot prove dead (a
-    # legacy pid 0, another user's pid, a recycled one), so "alive" alone must
-    # not keep a long-silent driver `busy` forever. Past the lock layer's stale
-    # line the holder is reclaimable, and the reading is `gone` again.
+    # `is_alive` answers True for a pid it cannot prove dead, so "alive" alone
+    # must not keep a long-silent driver `busy` forever. Past the lock layer's
+    # stale line the holder is reclaimable, and the reading is `gone` again.
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:00:00+00:00", interval_s=60.0)
     stale = "2026-07-16T00:00:00+00:00"
     start = datetime(2026, 7, 16, tzinfo=UTC)
@@ -2448,10 +2343,9 @@ def test_heartbeat_dto_serves_the_cadence_the_reading_used(store: Any) -> None:
 
 
 def test_a_long_tick_with_a_beaten_lock_reads_live_not_gone(store: Any) -> None:
-    # The regression the lock keepalive exists for: one tick has been running
-    # for 10 minutes (so the tick stamps are old), but the driver has beaten its
-    # own lock heartbeat a second ago and its pid is alive. Consulting the lock
-    # only when the store had no stamp read this provably-live driver as gone.
+    # One tick has been running for 10 minutes (so the tick stamps are old),
+    # but the driver has beaten its own lock heartbeat a second ago and its pid
+    # is alive.
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:00:00+00:00", interval_s=60.0)
     now = datetime(2026, 7, 16, 0, 10, 0, tzinfo=UTC)
     facts = DriverLockFacts(
@@ -2481,7 +2375,7 @@ def test_the_tick_stamp_still_wins_when_it_is_the_fresher_one(store: Any) -> Non
 
 def test_a_dead_holder_pid_still_outranks_a_fresh_lock_heartbeat(store: Any) -> None:
     # Freshest-wins changes which stamp is thresholded, never the conclusive
-    # evidence: a dead pid is still gone (#970).
+    # evidence: a dead pid is still gone.
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:00:00+00:00", interval_s=60.0)
     facts = DriverLockFacts(
         pid=4242, pid_alive=False, heartbeat_at="2026-07-16T00:09:59+00:00"
@@ -2526,9 +2420,6 @@ def test_a_recorded_expectation_reads_as_expected_not_recorded(store: Any) -> No
 
 
 def test_a_later_expectation_replaces_the_first_one(store: Any) -> None:
-    # The frozen-guess regression: the first weakly-recorded expectation used to
-    # win forever, so an epic driven slower than that guess read gone for good
-    # and editing the config changed nothing.
     _seed_expectation(
         store, "e", started_at="2026-07-16T00:00:00+00:00", expected=300.0
     )
@@ -2541,11 +2432,8 @@ def test_a_later_expectation_replaces_the_first_one(store: Any) -> None:
 
 
 def test_a_retired_pollers_cadence_gives_way_to_the_expectation(store: Any) -> None:
-    # #2297 review: the recorded cadence used to be unclearable, and it always
-    # outranks the expectation — so an epic moved off `epic run --interval 60`
-    # onto a slow cron read `gone` two minutes after a SUCCESSFUL drive, forever.
     # The cron's own ten-minute gap is what retires that 60s: nothing polled at
-    # it while the cron was away (`finish_epic_tick`).
+    # it while the cron was away.
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:00:00+00:00", interval_s=60.0)
     _seed_expectation(
         store, "e", started_at="2026-07-16T00:10:00+00:00", expected=3600.0
@@ -2556,7 +2444,7 @@ def test_a_retired_pollers_cadence_gives_way_to_the_expectation(store: Any) -> N
 
     # A poller's own cadence still wins while it is the one driving — and a
     # cadence-less drive that lands inside an interval the poller is honouring
-    # leaves it alone rather than blanking it (test_run_store_epic_ticks).
+    # leaves it alone rather than blanking it.
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:11:00+00:00", interval_s=60.0)
     polled = driver_liveness(
         store, "e", now=datetime(2026, 7, 16, 0, 11, 10, tzinfo=UTC)
@@ -2564,19 +2452,11 @@ def test_a_retired_pollers_cadence_gives_way_to_the_expectation(store: Any) -> N
     assert (polled.interval_s, polled.cadence_source) == (60.0, "recorded")
 
 
-# --- #2297 review: one reading, every surface -------------------------------
+# --- one reading, every surface -------------------------------
 
 
 def test_the_epics_list_serves_the_cadence_the_reading_thresholded(store: Any) -> None:
-    """The roster row and the epic page must threshold the SAME number.
-
-    The C3 roster batch composed the list's heartbeat straight off the
-    ``epic_driver_state`` columns, so an externally-driven epic — which records
-    no cadence of its own, only the configured expectation — was served
-    ``interval_s=None``. The browser's own 2x threshold then withdrew the live
-    claim and the row printed "no heartbeat" while ``/api/epics/<ref>`` called
-    the same driver live (#2297 review).
-    """
+    """The roster row and the epic page must threshold the SAME number."""
     _seed_expectation(
         store, "e", started_at="2026-07-16T00:00:00+00:00", expected=300.0
     )
@@ -2611,12 +2491,7 @@ def test_the_list_row_and_the_epic_page_agree_a_driver_is_gone(store: Any) -> No
 
 
 def test_a_serve_side_reading_picks_up_the_stored_lock_snapshot(store: Any) -> None:
-    """#2297 review: every serve-side reading called ``driver_liveness`` with no
-    lock facts at all, so a driver provably alive mid-long-tick (its lock beaten
-    a second ago) read "gone" on the console while ``kew epic status``, which can
-    open the lock file, read the same driver "live".
-
-    No serve-side caller can read that file — ``kew.serve``/``kew.service`` are
+    """No serve-side caller can read that file — ``kew.serve``/``kew.service`` are
     both forbidden from importing ``kew.graph`` — so the sweep snapshots it onto
     the driver row and the reading picks it up with no caller help.
     """
@@ -2646,8 +2521,8 @@ def test_a_serve_side_reading_picks_up_the_stored_lock_snapshot(store: Any) -> N
 
 
 def test_a_dead_holder_pid_in_the_snapshot_reads_gone(store: Any) -> None:
-    # The #970 shape as the sweep sees it: the lock is still held by a pid that
-    # is no longer a process. That is conclusive, exactly as it is for the CLI.
+    # The lock is still held by a pid that is no longer a process. That is
+    # conclusive, exactly as it is for the CLI.
     _seed_heartbeat(store, "e", started_at="2026-07-16T00:09:50+00:00", interval_s=60.0)
     store.record_epic_driver_lock(
         "e",
@@ -2757,14 +2632,7 @@ def _attempt(
 
 
 def test_list_epics_serves_the_heartbeat_the_epic_page_reads(store: Any) -> None:
-    """#2844 N18: the Epics row and the epic page read one heartbeat.
-
-    The page widens its freshness window with the last tick's duration and
-    takes a newer attempt from the tick log over the driver state's stamp. The
-    row could do neither: the summary carried no duration, and the newest
-    attempt only reached the rows whose strip the list had fetched — at most
-    twenty per shelf. Both are now on every row of the summary.
-    """
+    """The Epics row and the epic page read one heartbeat."""
     _seed_heartbeat(store, "e", started_at="2026-07-02T00:00:00+00:00", interval_s=60.0)
     _attempt(
         store,
@@ -2787,7 +2655,7 @@ def test_list_epics_serves_the_heartbeat_the_epic_page_reads(store: Any) -> None
 
 
 def test_list_epics_serves_the_newest_attempts_outcome(store: Any) -> None:
-    """#2882: only an attempt that reached a tick may advance the heartbeat,
+    """Only an attempt that reached a tick may advance the heartbeat,
     so the row carries the newest attempt's outcome — a refusal (failed,
     locked out, empty graph) is told apart from a beat, and a running
     attempt has none yet."""
@@ -2808,7 +2676,7 @@ def test_list_epics_serves_the_newest_attempts_outcome(store: Any) -> None:
 def test_an_open_attempt_is_served_as_reached_only_once_its_tick_began(
     store: Any,
 ) -> None:
-    """#2882: an attempt row opens before the lock, the preflight and the
+    """An attempt row opens before the lock, the preflight and the
     graph build, so the list row and the strip both say whether the open
     attempt got past ``begin_epic_tick`` — and the mark is never served as the
     attempt's signal."""
@@ -2839,7 +2707,7 @@ def test_list_epics_leaves_the_attempt_absent_for_an_epic_with_no_log(
 
 
 def test_list_epics_reads_no_attempt_of_an_archived_epic(store: Any) -> None:
-    """#2900 C4: the roster's attempt read is bounded to the epics not
+    """The roster's attempt read is bounded to the epics not
     archived. The archived epic's newest attempt is made unreadable — a count
     that is not a number — so reading it at all would raise; the list still
     answers, the archived row carries no attempt facts, and the live row
@@ -2888,7 +2756,7 @@ class _StampReadRecorder:
 
 
 def test_list_epics_serves_an_archived_epic_no_attempt_stamp(store: Any) -> None:
-    """#2900 C4: the roster's stamp read is bounded to the epics not archived,
+    """The roster's stamp read is bounded to the epics not archived,
     like its attempt read. The archived row serves an empty stamp although it
     has attempt rows; the live row keeps its own; and the stamp query is asked
     for the live ref alone."""
@@ -2944,7 +2812,7 @@ def _journaled_attempt(store: Any, epic_ref: str, stamp: str, status: str) -> in
 def test_the_change_strip_draws_one_mark_per_change_not_per_repeated_journal_id(
     store: Any,
 ) -> None:
-    """#2844 D23: an unchanged snapshot's attempt carries the PREVIOUS change's
+    """An unchanged snapshot's attempt carries the PREVIOUS change's
     journal id (``append_epic_tick`` returns the existing row), so a journal id
     alone does not mean the attempt changed anything. A change is the first
     attempt carrying its id.
@@ -2968,9 +2836,7 @@ def test_the_change_strip_draws_one_mark_per_change_not_per_repeated_journal_id(
 def test_the_change_strip_keeps_a_change_past_two_hundred_no_op_attempts(
     store: Any,
 ) -> None:
-    """#2844 D23: the change sparkline read the last 200 attempts and filtered
-    them, so one change followed by 201 no-op ticks drew no mark while CHANGE
-    still said 1. ``changes=True`` reads the marks themselves — the changes,
+    """``changes=True`` reads the marks themselves — the changes,
     the failed ticks and the tick still running — however many no-ops sit
     between them.
     """

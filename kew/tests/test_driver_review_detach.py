@@ -1,4 +1,4 @@
-"""#2459 — the review stage launches detached, so a tick never waits on a review.
+"""The review stage launches detached, so a tick never waits on a review.
 
 With a detacher wired, ``drive_review_stage`` reserves each due node under the
 ``review`` pseudo-epic, writes its ``review_stage`` run row and hands the action
@@ -525,7 +525,7 @@ def test_width_and_fleet_cap_bound_the_children_started(tmp_path: Path) -> None:
 def test_children_still_running_from_earlier_ticks_count_against_the_width(
     tmp_path: Path,
 ) -> None:
-    """A live child from an earlier tick holds a width slot (#2459 review).
+    """A live child from an earlier tick holds a width slot.
 
     The synchronous stage never ran more than ``max_concurrent`` reviews at
     once; a detached child that outlives its tick must not let the next tick
@@ -749,7 +749,7 @@ def _spawned_review(store: SqliteRunStore, tmp_path: Path) -> DetachedReview:
 def test_a_raised_stage_leaves_its_exception_on_the_row_and_its_log(
     tmp_path: Path, no_setpgid: None
 ) -> None:
-    """#2656: the child's output is /dev/null, so it keeps its own evidence."""
+    """The child's output is /dev/null, so it keeps its own evidence."""
 
     def _raising_stage(*_args: object, **_kwargs: object) -> None:
         raise ValueError("base integration\nlost its worktree")

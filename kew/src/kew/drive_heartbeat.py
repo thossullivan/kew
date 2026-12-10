@@ -1,4 +1,4 @@
-"""The project drive's heartbeat: what `kew drive` is doing right now (#2617).
+"""The project drive's heartbeat: what `kew drive` is doing right now.
 
 A running drive writes one ``meta`` row, ``drive:heartbeat``, on its own
 thread every ``every_s`` seconds and again whenever its stage changes: the
@@ -8,11 +8,11 @@ and finished a tick and how that tick exited.
 
 Every surface that reads a driver's health reads it here — ``kew drive
 status``, the console's header and ``/health`` (through
-:func:`kew.service.epics.liveness_from_state`). The reason is #2534's false
-"down": one drive ticks its epics in turn, and each tick hands its review to a
-detached stage, so an epic waiting its turn — or whose review is still running
-— has no fresh tick stamp and no live lock of its own. It is not gone: the
-drive is working. Only the drive's own heartbeat going silent is.
+:func:`kew.service.epics.liveness_from_state`). One drive ticks its epics in
+turn, and each tick hands its review to a detached stage, so an epic waiting
+its turn — or whose review is still running — has no fresh tick stamp and no
+live lock of its own. It is not gone: the drive is working. Only the drive's
+own heartbeat going silent is.
 
 The reading rule:
 

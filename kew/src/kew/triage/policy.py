@@ -6,7 +6,7 @@ reads a :class:`~kew.triage.schema.TriageDecision`, the host's
 an :class:`Outcome`. It takes no store, makes no call, touches no tracker, and
 has no clock — so every rule below is testable as arithmetic.
 
-In shadow mode (#2293) **every outcome is a proposal.** ``propose_dispatch``
+In shadow mode **every outcome is a proposal.** ``propose_dispatch``
 proposes a dispatch; it does not perform one, apply ``ready``, or remove a
 human's label. The only thing that acts on a proposal is a person running
 ``kew triage decide``.

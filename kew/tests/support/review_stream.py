@@ -1,4 +1,4 @@
-"""Doubles that deliver a reviewer verdict the way production does (#2021).
+"""Doubles that deliver a reviewer verdict the way production does.
 
 The verdict travels in the reviewer's own terminal ``result`` event in the
 runner stream; nothing reads a verdict file. These helpers build that stream so
@@ -37,7 +37,7 @@ def verdict_message(verdict: dict[str, Any] | str, head_sha: str | None) -> str:
 
     A dict without ``head_sha`` gets *head_sha* filled in, as a cooperative
     reviewer would write it; pass a dict that names one to test a mismatch.
-    The coverage contract (#3419) is filled the same way: an empty
+    The coverage contract is filled the same way: an empty
     ``not_checked`` on every verdict and one executed ``coverage`` entry on a
     READY, unless the dict names its own.
     """
@@ -92,7 +92,7 @@ def reviewer_stream(
 
 
 def rate_limit_notice(status: str = "rejected") -> str:
-    """One runner ``rate_limit_event`` line, in the runner's own shape (#2219).
+    """One runner ``rate_limit_event`` line, in the runner's own shape.
 
     claude-code emits this whenever its rate-limit info changes and carries the
     window's state in ``rate_limit_info.status`` — one of ``allowed``,
@@ -114,7 +114,7 @@ def rate_limit_notice(status: str = "rejected") -> str:
 
 
 def rate_limited_stream(*, killed: bool = False, status: str = "rejected") -> list[str]:
-    """The stream of a reviewer a provider usage limit cut off (#2219).
+    """The stream of a reviewer a provider usage limit cut off.
 
     The incident's shape: the provider's rejection notices arrive mid-run, then
     the run ends on an error result carrying no verdict block at all.
@@ -149,7 +149,7 @@ def stream_rate_limited(
     killed: bool = False,
     status: str = "rejected",
 ) -> CollectedSidecar:
-    """Collect a usage-limited reviewer run as a launcher double (#2219)."""
+    """Collect a usage-limited reviewer run as a launcher double."""
     return collect_stream_verdict(
         capture_of(rate_limited_stream(killed=killed, status=status)),
         head_sha=ctx.head_sha,

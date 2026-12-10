@@ -741,7 +741,7 @@ class TestNothingHereCanPublishYet:
             # above it reserves nothing, publishes nothing, and never reaches
             # the effect gate below.
             src / "service" / "work.py",
-            # kew rename-repo (#3527) rewrites ``publication_job.delivery_repo``
+            # kew rename-repo rewrites ``publication_job.delivery_repo``
             # from a renamed repository's old slug to its new one, in the same
             # transaction as the rest of the ledger. It changes no job's state,
             # publishes nothing, and never reaches the effect gate below.

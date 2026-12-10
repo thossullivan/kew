@@ -1,4 +1,4 @@
-"""One motion vocabulary: only what kew is executing moves (#2305).
+"""One motion vocabulary: only what kew is executing moves.
 
 The table itself is held to the frontend's copy by ``test_motion_parity.py``.
 This module is about the readings the table alone cannot make — a pending run
@@ -86,7 +86,7 @@ def test_a_queued_run_is_kews_own_turn_and_a_queued_node_is_a_persons() -> None:
     """The one word the two vocabularies spell alike and read oppositely.
 
     An epic node is `queued` while nobody has armed it — the Linear adapter
-    reports it precisely when the marker a PERSON adds is absent (#2209). A run
+    reports it precisely when the marker a PERSON adds is absent. A run
     is `queued` only as the console's own display word for an untouched
     `pending` row (`displayStatus` in kpi.ts), which the dispatcher picks up on
     its own turn. Read in the wrong vocabulary, every queued run would be
@@ -275,7 +275,7 @@ def test_a_loop_with_no_updated_at_ages_off_its_creation() -> None:
 
 
 def test_a_loop_whose_iteration_is_the_only_fresh_write_keeps_its_halo() -> None:
-    """`add_iteration` never bumps `updated_at` (#2305).
+    """`add_iteration` never bumps `updated_at`.
 
     Aged off `updated_at` alone, a loop iterating past LOOP_STALE_AFTER_SECS was
     served motion="waiting_kew" beside stale=False on the same DTO.

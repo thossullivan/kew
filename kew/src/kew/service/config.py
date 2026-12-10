@@ -1,18 +1,6 @@
 """Service shim for config overrides: validate → gate → audit → write.
 
-The serve route reaches config-override writes only through here (kew.serve may
-not import kew.audit / kew.run_store / kew.approval). Spend-authorizing overrides
-pass the ``[approval].approvers`` allowlist gate and bind governance policy —
-exactly as ``apply_approval_decision`` does — and the chained audit event is
-emitted BEFORE the store write (Core security stance: attest, then act).
-
-The same flow edits the three numeric ``[human_review]`` thresholds (I13C),
-except that those land in I13's durable policy row rather than in
-``config_overrides`` — see :data:`HUMAN_REVIEW_FIELDS`. Three authorities stay
-distinct here: **spend approval** and **policy-change authority** are the
-``[approval].approvers`` gate below, while **terminal judgment** (releasing one
-publication hold) is ``[human_review].approvers``, enforced in
-``kew.human_review.authorize_approver`` and never from this surface.
+The serve route reaches config-override writes only through here.
 """
 
 from __future__ import annotations
@@ -42,10 +30,6 @@ from kew.config import (
     load_config,
     validate_override,
 )
-
-# ``ReviewPolicyError`` is imported (and re-exported below) so the serve edge
-# can map "this config names no canonical delivery repository" onto a 400
-# without reaching past this shim into the domain module.
 from kew.human_review import (
     REVERSION_EXPIRED,
     ReviewPolicy,
@@ -100,19 +84,12 @@ class OverrideResult:
 
 
 #: Fields explicitly classified as NON-spend-authorizing (settable without the
-#: approver gate). Empty today: every OVERRIDABLE_FIELD moves money or the model,
-#: so unlisted fields default to the strong gate (spend-authorizing).
+#: approver gate).
 _NON_SPEND_FIELDS: frozenset[str] = frozenset()
 
 
 def is_spend_authorizing(field: str) -> bool:
-    """Default-strong: a field is spend-authorizing unless explicitly classified.
-
-    Every currently-overridable field (``budget.*``, ``agent.max_budget_usd``,
-    ``agent.model``, ``routing.*``) authorizes spend or steers the model, so a
-    future field is gated unless it is deliberately added to
-    ``_NON_SPEND_FIELDS``.
-    """
+    """Default-strong: a field is spend-authorizing unless explicitly classified."""
     return field not in _NON_SPEND_FIELDS
 
 
@@ -121,7 +98,7 @@ def resolve_config_field(cfg: Any, dotted: str) -> Any:
 
     A nested model (RouteEntry, section models) is dumped to a plain dict, and an
     absent section (no ``[routing]`` in the file) reads as ``None`` rather than
-    raising — both needed by the routing/model overrides (#659).
+    raising.
     """
     section, attr = dotted.split(".", 1)
     section_obj = getattr(cfg, section, None)
@@ -138,10 +115,7 @@ def _gate_and_bind(
 ) -> str | None:
     """Approver gate + policy binding for spend-authorizing fields.
 
-    Raises :class:`OverrideDenied` when *actor_id* is not permitted. Mirrors
-    ``apply_approval_decision``'s ``bind_policy_context`` / ``record_current_policy``
-    sequencing (no behavior change). Returns the bound ``policy_hash`` (or None
-    for a non-spend field).
+    Raises :class:`OverrideDenied` when *actor_id* is not permitted.
     """
     if not is_spend_authorizing(field):
         return None
@@ -161,11 +135,7 @@ def _provenance(
     source: str,
     reason: str,
 ) -> dict[str, Any]:
-    """Structured provenance always carried by an override audit event.
-
-    ``reason`` is an optional human annotation (may be empty); the rest is
-    auto-composed: field, old→new, actor, and the source surface.
-    """
+    """Structured provenance always carried by an override audit event."""
     return {
         "field": field,
         "file_value": old_value,
@@ -176,19 +146,14 @@ def _provenance(
     }
 
 
-#: Model fields whose override must name a catalog row (#2741). The reviewer's
-#: model decides who judges agent PRs, so it is held to the catalog on write:
-#: an id the catalog does not list, a retired or unroutable row, or a model on
-#: a runner the reviewer does not run is refused before anything is attested.
+#: Model fields whose override must name a catalog row.
 _CATALOG_MODEL_FIELDS: frozenset[str] = frozenset({"review.model"})
 
 
 def _require_catalog_model(field: str, value: str, config: DispatchConfig) -> None:
     """Raise ``ValueError`` unless *value* is a usable catalog id for *field*.
 
-    Only the write is gated. A stored override whose row is later retired keeps
-    loading (``validate_override`` does not read the catalog), so a catalog
-    refresh can never silently move the reviewer onto another model.
+    Only the write is gated.
     """
     from kew.model_catalog import load_catalog
     from kew.service.health import review_lane_runner
@@ -223,7 +188,7 @@ def set_config_override(
     maps this to 400) and :class:`OverrideDenied` for a blocked actor (403). The
     audit event is appended before the store write.
     """
-    validate_override(field, value)  # ValueError -> 400 at the edge
+    validate_override(field, value)
     if field in _CATALOG_MODEL_FIELDS:
         _require_catalog_model(field, value, config)
 
@@ -304,22 +269,12 @@ def revert_config_override(
     return OverrideResult(field=field, effective=file_val)
 
 
-# ── the human-review policy (I13C) ──────────────────────────────────
-#
-# The three numeric human_review fields are edited through this same
-# validate → gate → audit → write flow, but they do NOT land in
-# ``config_overrides``. They land in I13's durable policy row, which is what
-# carries the monotonic generation, the optional UTC expiry, and the audited
-# system reversion an expiry produces. Aliasing the two stores would give the
-# policy an edit with no generation and no reversion evidence, and would let a
-# ``load_config`` layer disagree with the policy the publication path enforces.
+# ── the human-review policy ──────────────────────────────────
 
 HUMAN_REVIEW_SECTION = "human_review"
 _HR_ATTRS = ("max_pending_reviews", "max_diff_lines", "max_paths")
 
-#: The three numbers this surface may edit. ``approvers`` is deliberately not
-#: here: who may give terminal judgement is a different authority from what
-#: the thresholds are, and it is not editable from a config surface.
+#: The three numbers this surface may edit.
 HUMAN_REVIEW_FIELDS: frozenset[str] = frozenset(
     f"{HUMAN_REVIEW_SECTION}.{attr}" for attr in _HR_ATTRS
 )
@@ -329,23 +284,14 @@ _HR_REVERT_EVENT = "human_review_override_reverted"
 
 
 class StaleGeneration(Exception):
-    """The caller edited a generation that is no longer the one in force.
-
-    Two surfaces editing the same policy is the ordinary case (web, CLI, an
-    operator's script), so an edit may state the generation it saw. A stale
-    one is refused rather than applied on top: it would silently discard the
-    newer edit, and — for a delete — a stale expiry would remove a generation
-    its author never saw.
-    """
+    """The caller edited a generation that is no longer the one in force."""
 
 
 @dataclass(frozen=True)
 class ReviewPolicyState:
     """The human-review policy in force, as every surface must render it.
 
-    ``over_cap`` is a *rendering*, never an eviction. Lowering capacity below
-    occupancy leaves every hold exactly where it is; what it changes is that
-    no new one may be taken until occupancy falls back under the limit.
+    ``over_cap`` is a *rendering*, never an eviction.
     """
 
     delivery_repo: str
@@ -447,9 +393,7 @@ def human_review_state(
     """Render the policy in force for this delivery repository. Never writes.
 
     An expired override reads as the system policy under the generation the
-    reversion will carry, but rendering it does not *perform* the reversion:
-    a read is not an effect, and the durable, audited reversion belongs to the
-    writers (an edit here, or the publication path in I14).
+    reversion will carry, but rendering it does not *perform* the reversion.
     """
     moment = now or datetime.now(UTC)
     system = policy_from_config(config)
@@ -474,12 +418,7 @@ def human_review_state(
 def _current_policy(
     store: SqliteRunStore, config: DispatchConfig, now: datetime
 ) -> ReviewPolicy:
-    """The policy an edit builds on, durably reverting an expired one first.
-
-    This is the write path's first act on purpose: an edit computed on top of
-    an override the clock already killed would resurrect it under a new
-    generation, and the reversion would never be attested.
-    """
+    """The policy an edit builds on, durably reverting an expired one first."""
     return store.effective_human_review_policy(
         system=policy_from_config(config), now=now
     )
@@ -496,7 +435,7 @@ def _hr_audit(
     policy_hash: str | None,
     now: datetime,
 ) -> int | None:
-    """Attest, then act — the same ordering the generic override path uses."""
+    """Attest, then act."""
     return store.append_audit_event(
         timestamp=now.isoformat(),
         event=event,
@@ -592,10 +531,7 @@ def revert_human_review_override(
 ) -> ReviewPolicyState:
     """Restore one threshold — or the whole policy — to its system value.
 
-    Deleting the last overridden threshold is expressed through I13's expiry
-    primitive rather than a bare row delete, so the store appends the chained
-    reversion event *before* the row goes away. Raises
-    :class:`OverrideNotFound` when nothing is overridden (404).
+    Raises :class:`OverrideNotFound` when nothing is overridden (404).
     """
     moment = now or datetime.now(UTC)
     attrs = _revert_attrs(field)
@@ -666,23 +602,14 @@ def _write_revert(
     )
     if fully_reverted:
         # The store attests the reversion and then drops the row, in one
-        # transaction — the same path a clock-driven expiry takes.
+        # transaction.
         store.effective_human_review_policy(system=system, now=now)
 
 
 # ── 4-layer provenance: the snapshot both `kew config effective` and
-#    `GET /api/config/effective` serve (#2298) ───────────────────────────────
-#
-# Lifted out of `kew.cli.config` so the CLI and the web console answer "what is
-# in force, and which layer put it there?" from ONE computation. Two surfaces
-# resolving provenance separately is how `/api/config/budget` came to call an
-# env-sourced number the config file's own value.
+#    `GET /api/config/effective` serve ───────────────────────────────
 
-#: Caps that govern how much work and money a dispatch may consume, which the
-#: console's override page does not list because none of them is overridable
-#: from the DB. A health reader needs them anyway: "is the factory able to
-#: work?" is partly a question about its ceilings, and a ceiling nobody can see
-#: is the one that surprises an operator at 2am.
+#: Caps that govern how much work and money a dispatch may consume.
 CAP_FIELDS: frozenset[str] = frozenset(
     {
         "review.max_rounds",
@@ -704,13 +631,7 @@ _SANDBOX_FIELDS: frozenset[str] = frozenset(
 
 
 def tracked_config_fields() -> tuple[str, ...]:
-    """Fields whose effective value can differ from the packaged default.
-
-    The DB layer is allowlisted (``OVERRIDABLE_FIELDS``), the environment layer
-    contributes its operational selectors (repo, log directory, worker count),
-    and the rest are the policy and capacity ceilings a reader has to be able
-    to see — :data:`CAP_FIELDS` and the two sandbox posture switches.
-    """
+    """Fields whose effective value can differ from the packaged default."""
     env_fields = {f"{section}.{field}" for section, field, _ in _ENV_OVERRIDES.values()}
     return tuple(
         sorted(
@@ -724,12 +645,7 @@ def tracked_config_fields() -> tuple[str, ...]:
 
 
 def file_layer_values(path: Path | None, fields: tuple[str, ...]) -> dict[str, Any]:
-    """Read only the values *path* states explicitly — no DB layer, no env layer.
-
-    This is the ``kew.toml`` layer of the provenance, and it is read off the
-    TOML rather than off a loaded config precisely so no other layer can be
-    mistaken for it.
-    """
+    """Read only the values *path* states explicitly — no DB layer, no env layer."""
     if path is None or not path.is_file():
         return {}
     with path.open("rb") as handle:
@@ -746,8 +662,7 @@ def file_layer_values(path: Path | None, fields: tuple[str, ...]) -> dict[str, A
 def valid_db_overrides(store: Any) -> dict[str, Any]:
     """Decode the usable DB overrides; an invalid legacy row wins no provenance.
 
-    A row that no longer validates is TOLERATED and skipped, never rewritten —
-    the ledger is read-only to every reader.
+    A row that no longer validates is TOLERATED and skipped, never rewritten.
     """
     result: dict[str, Any] = {}
     for row in store.list_config_overrides():
@@ -772,13 +687,7 @@ def _policy_source(review: ReviewPolicyState) -> str:
 
 
 def _review_entry(field: str, review: ReviewPolicyState) -> dict[str, Any]:
-    """One human_review threshold as the durable policy states it.
-
-    The value comes from the policy rather than from the config layer: an
-    override that ``kew.toml`` cannot see is exactly the case this exists to
-    make visible. ``over_cap`` rides along because a capacity that is under its
-    own occupancy is the one policy fact a bare number hides.
-    """
+    """One human_review threshold as the durable policy states it."""
     return {
         "value": review.values[field],
         "source": _policy_source(review)
@@ -801,9 +710,7 @@ def config_snapshot(
     """Every tracked field's effective value and the layer that won it.
 
     The four layers, highest first: ``env (NAME)``, ``DB override``,
-    ``kew.toml``, ``default``. The ``kew.toml`` layer is the file's own text
-    (:func:`file_layer_values`), so an environment variable can never be
-    reported as something the file said.
+    ``kew.toml``, ``default``.
     """
     fields = tracked_config_fields()
     file_values = file_layer_values(config_path, fields)

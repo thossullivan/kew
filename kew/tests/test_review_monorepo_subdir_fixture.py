@@ -1,9 +1,9 @@
-"""Monorepo / code-in-subdir CI fixture for the review + dispatch paths (#1039).
+"""Monorepo / code-in-subdir CI fixture for the review + dispatch paths.
 
-Bug E (#1026) — the reviewer verdict file written cwd-relative and lost on a
+Bug E — the reviewer verdict file written cwd-relative and lost on a
 subdir-code repo — was only caught because kew's own repo nests its package under
 ``kew/``. That is the SAME general shape as any monorepo target
-(``services/app/``, ``packages/web/``). Bug A (#1002, ``repo_root = cwd``) was the
+(``services/app/``, ``packages/web/``). Bug A (``repo_root = cwd``) was the
 same family. Since #2021 the verdict travels in the reviewer's own result event,
 so no verdict path depends on the reviewer's cwd, and no file in the checkout —
 root or subdir — is read as a verdict.
@@ -22,7 +22,7 @@ and drives the REAL review path against it:
      ``repo_root`` from the git toplevel (not ``Path.cwd()``) so the reviewer
      clone succeeds and a verdict is recorded — Bug A's family.
 
-Acceptance (#1039): a return of file-based verdict collection OR a mutation to
+Acceptance: a return of file-based verdict collection OR a mutation to
 the git-root resolution fails a test here. Hermetic like
 ``test_review_stage_production_wiring.py`` (local git repos in ``tmp_path``, no
 network).
@@ -84,7 +84,7 @@ CODE_SUBDIR = ("services", "app")
 
 @pytest.fixture(autouse=True)
 def _reviewer_image_resolves(monkeypatch):
-    """The reviewer now launches by the resolved immutable image ID (#1552);
+    """The reviewer now launches by the resolved immutable image ID;
     without a runtime these tests would refuse at resolution, so resolve to a
     stable fake ID."""
     monkeypatch.setattr(
@@ -203,7 +203,7 @@ def test_launcher_takes_the_stream_verdict_not_a_subdir_file_on_a_real_monorepo(
     ``services/app/`` shape), the production launcher runs its orchestration,
     and a READY file with the recorded head SHA sits in ``services/app/`` — the
     shape #1026's subdir recovery used to collect. The reviewer's own result
-    event says NEEDS_CHANGES, and that is the verdict collected (#2021).
+    event says NEEDS_CHANGES, and that is the verdict collected.
     """
     repo_root, head, _code = _make_monorepo(tmp_path)
     config = _review_config(tmp_path, blocking=False)

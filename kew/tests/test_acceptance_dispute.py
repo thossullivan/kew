@@ -1,4 +1,4 @@
-"""Acceptance disputes and amendments: the implementer never edits (#2731)."""
+"""Acceptance disputes and amendments: the implementer never edits."""
 
 from __future__ import annotations
 

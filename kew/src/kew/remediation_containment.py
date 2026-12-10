@@ -1,17 +1,4 @@
-"""The containment DECISION for the remediation flows (W1.1 / D2, node 3d).
-
-Review remediation and conflict resolution run an agent against an EXISTING PR
-branch and then publish to it from the host, bound to the head the work was cut
-from (#1290). This module answers one question for them — can this run be
-contained, and if not, precisely why — and nothing else.
-
-Execution is deliberately NOT here. It belongs to
-:func:`kew.orchestrator.run_agent`, which swaps its execution step for a
-container while keeping retry, budget, breaker, pause and cost accounting
-shared with the host path. This module once carried its own launcher too; that
-was written before measuring what a parallel contained lifecycle costs, which
-turned out to be the per-run cost governor (#1462). One execution path, one
-lifecycle, one place a run can be stopped.
+"""The containment DECISION for the remediation flows.
 
 Required containment fails closed unless ``allow_uncontained_flows = true``.
 Auto mode retains host fallback and records the prerequisite gap.
@@ -21,11 +8,7 @@ Direct routes require host credentials when containment is available.
 Other remediation resolution preserves the historical host fallback.
 
 ``store`` is the ledger the OpenShell egress gate reads its certification
-from, and it is REQUIRED rather than defaulted: resolving without it refused
-every OpenShell remediation on "no ledger is available" while the operator's
-fresh proof sat on that exact store, and the auto sub-path — which does not
-delegate to :func:`~kew.sandbox.resolve_effective_sandbox` — returned a
-sandboxed posture with the gate never consulted at all (#2389 review).
+from, and it is REQUIRED rather than defaulted.
 """
 
 from __future__ import annotations
@@ -71,9 +54,7 @@ class RemediationContainment:
 
     ``image`` is set only for ``posture="sandboxed"``. ``reason`` is set only
     when containment did NOT happen, and it names the specific obstacle rather
-    than the category: an operator reading the ledger needs to tell "this host
-    has no runtime" from "kew has no image for this runner", because one is
-    theirs to fix and the other is not.
+    than the category.
     """
 
     posture: str
@@ -95,13 +76,12 @@ def resolve_remediation_containment(
 ) -> RemediationContainment:
     """Decide containment using the selected route's worker credentials.
 
-    Two arms. A selected sidecar route and required containment both resolve
+    A selected sidecar route and required containment both resolve
     through the dispatch admission, which RAISES the specific refusal; anything
     else falls through to :func:`_resolve_permitted_host_fallback`, which
     answers with a posture and a reason instead.
 
-    ``store`` is keyword-only and has no default on purpose — see the module
-    docstring. Pass ``None`` only where there genuinely is no ledger.
+    Pass ``None`` only where there genuinely is no ledger.
 
     Every arm that contains the run in a container answers to the open-egress
     rule, which raises its refusal the same way.
@@ -141,14 +121,6 @@ def _resolve_remediation_route(
         return RemediationContainment(posture=decision.posture, image=decision.image)
 
     if config.sandbox.enabled is True and not config.sandbox.uncontained_flows_allowed:
-        # ``gateway_launch=False`` is what carries this flow's shape into the
-        # resolver, and it decides the runner-posture question there too: a
-        # runner that defers to kew's boundary on the configured runtime
-        # (``codex`` under ``openshell``) is asked the NO-RUNTIME question when
-        # that boundary has no launch path for a container argv, so it keeps
-        # its own posture instead of being refused for a boundary neither side
-        # was ever going to hold (:func:`kew.sandbox._offered_runtime`,
-        # PR #2461 review round 2).
         decision = resolve_effective_sandbox(
             config.sandbox,
             runner=runner,
@@ -167,10 +139,7 @@ def _resolve_permitted_host_fallback(
     """Contain this run if every prerequisite is there, else name the one missing.
 
     The arm host execution is permitted on — ``enabled = "auto"``, or
-    ``allow_uncontained_flows = true``. Ordered so that the most specific answer
-    wins: a runner that contains itself is contained whatever the container
-    settings say, and a runner that can never be contained is not a
-    missing-image problem.
+    ``allow_uncontained_flows = true``.
     """
     native = runner_native_containment(runner)
     if native is not None:
@@ -185,19 +154,7 @@ def _resolve_permitted_host_fallback(
             posture="uncontained_flow", reason="[sandbox] enabled = false"
         )
 
-    # Asked before the runtime is probed, and for the same reason the strict
-    # branch above passes ``gateway_launch=False``: a gateway runtime can be
-    # installed and reachable and still not be a boundary these flows can
-    # launch into, because their execution step is a container argv
-    # (:func:`kew.dispatch_core._contained_execution_for`) and the gateway has
-    # no argv. Auto mode answers that the way it answers every other
-    # prerequisite gap — host fallback with the gap recorded — rather than
-    # resolving ``sandboxed`` and failing at the launch.
     if is_openshell(config.sandbox):
-        # The egress gate is still asked first, as on every other path
-        # (#2319): it is the OpenShell gap a shipped command clears, and it
-        # must not be hidden behind this build limitation. Either way the run
-        # falls back to the host with the gap recorded — nothing is claimed.
         try:
             require_certified_boundary(config.sandbox, runner=runner, store=store)
         except SandboxRuntimeUnavailable as exc:
@@ -255,14 +212,7 @@ def _resolve_remediation_credential(
 def _certified_remediation_posture(
     config: DispatchConfig, runner: str, image: str, store: object | None
 ) -> RemediationContainment:
-    """Contain only a boundary kew has seen hold, else record the gap.
-
-    Last of the prerequisites, so the obstacle named is the one the operator
-    can act on: a host with no runtime has nothing to certify in the first
-    place. Auto mode keeps its host fallback here as it does for every other
-    gap — the point of the gate is that kew must not CLAIM a boundary it
-    cannot prove, and a recorded fallback claims nothing.
-    """
+    """Contain only a boundary kew has seen hold, else record the gap."""
     try:
         require_certified_boundary(config.sandbox, runner=runner, store=store)
     except SandboxRuntimeUnavailable as exc:

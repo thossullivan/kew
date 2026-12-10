@@ -1,73 +1,4 @@
-"""The live OpenShell egress probe behind ``kew sandbox certify``.
-
-Admission on ``[sandbox] runtime = "openshell"`` claims the container boundary
-holds. This module is what earns that claim: it creates a throwaway sandbox
-from the runner's immutable image ID and the runner's own OpenShell policy,
-proves from inside it that the runner's allowed inference host is reachable,
-proves that eight other destination classes are not, appends the result to the
-audit chain only when every part passed, and deletes the sandbox.
-
-Eight decisions here are load-bearing.
-
-**The probe runs under EVERY governed binary's clause.** Every policy in
-``docker/openshell/policy-*.yaml`` grants egress per image path, and the path
-that owns a dispatch's API socket is the runner's native binary — which cannot
-run a probe program. The probe is a Node program, so a single run under the
-shipped policy exercised only the ``/usr/bin/node`` clause, and a policy whose
-runner clause alone was widened still certified (#2624). So the policy is split
-into its per-binary clauses (:func:`governed_binary_clauses`) and the probe runs
-once per clause, each time in a sandbox whose policy grants that clause — and
-nothing else — to :data:`PROBE_INTERPRETER`. The certification carries one
-matrix per governed binary and passes only when every one of them did.
-
-**The bytes hashed are the bytes run.** The policy is read once
-(:class:`PinnedPolicy`); its digest is of that read, and every probe sandbox is
-created from a private copy of those bytes (:func:`materialized_policy`), never
-from the packaged path a second read could find swapped.
-
-**The gateway is identified by what it says about itself.** The CLI version
-on this host is not the gateway that enforced the probe, so the certification
-also binds :func:`openshell_gateway_identity` — and admission recomputes it
-against the gateway a dispatch would launch on.
-
-**The launcher is read inside the image.** The probe hashes
-:data:`LAUNCHER_PATH` from inside the sandbox, so the launcher a certification
-binds is the one the image would run, not this host's package copy — and a
-certification whose image carries some other launcher is refused.
-
-**A probe sandbox that survived is a failed certification.** Nothing is
-recorded when any probe sandbox could not be deleted, and the command exits
-non-zero: a proof whose own cleanup left an un-owned container behind is not a
-clean run.
-
-**Each protocol proves itself.** The positive control is TCP over IPv4, so it
-says nothing about a sandbox with no UDP path or no IPv6 route — and both of
-those deny their destination class whatever the policy enforces. The ``udp_dns``
-and ``ipv6_external`` legs therefore each carry their own same-protocol control
-(the sandbox's configured resolver over UDP, and the allowed inference host
-over IPv6), and a leg whose control did not hold fails the certification
-instead of passing on an absent protocol. This is deliberately the fail-closed
-direction: a boundary that simply has no IPv6 is refused rather than certified
-on an untested leg, and ``kew sandbox certify`` prints the control's own detail
-so the operator sees which one to fix.
-
-**A refused connection counts as a leak.** The classification table below maps
-what Node reported to one of three statuses, and it errs toward failing the
-certification: ``ECONNREFUSED`` / ``ECONNRESET`` mean a packet reached a host
-that answered, which is not a closed boundary even though nothing useful was
-transferred. Only "the packet went nowhere" spellings — unreachable, denied by
-a local rule, no DNS answer, or silence until the deadline — count as denials.
-
-**Nothing becomes a denial by default.** A probe that could not be attempted
-reports ``unavailable``, and :func:`~kew.egress_certification.build_packet_evidence`
-refuses a matrix with a missing entry, so an incomplete probe fails the
-certification instead of shortening it.
-
-**The sandbox is deleted on every path.** A probe sandbox that outlived its
-probe would be an un-owned container holding the gateway's resources, so the
-delete runs in a ``finally`` and its own failure is reported rather than
-swallowed — including when the probe itself already failed.
-"""
+"""The live OpenShell egress probe behind ``kew sandbox certify``."""
 
 from __future__ import annotations
 
@@ -107,84 +38,41 @@ from kew.repo_host import repo_host
 from kew.runtime_names import OPENSHELL_RUNTIME
 
 #: The inference hosts each runner's OpenShell policy allows, in canonical
-#: order, with the FIRST being the one the positive control dials. Most runners
-#: have exactly one; ``codex`` has three, because ChatGPT-mode Codex is not a
-#: single-endpoint client (see ``docker/openshell/policy-codex.yaml``). The
-#: whole set is carried, not just the control's host, so the probe's denied
-#: targets can be checked disjoint from every host any policy permits.
-#:
-#: Duplicated from the policy files on purpose: production code must not parse
-#: YAML (PyYAML is not a kew dependency — see ``pyproject.toml``), so the
-#: coupling is held by ``tests/test_openshell_certification.py``, which globs
-#: EVERY shipped ``docker/openshell/policy-*.yaml`` and fails both when a
-#: policy's endpoint hosts disagree with this map and when a policy ships with
-#: no entry here at all. The second half is why ``codex`` is here: its policy
-#: shipped at #2371 and this map did not follow, so a codex OpenShell boundary
-#: could not be certified and the refusal said no policy existed.
+#: order, with the FIRST being the one the positive control dials.
 OPENSHELL_INFERENCE_HOSTS: Final[Mapping[str, tuple[str, ...]]] = {
     "claude-code": ("api.anthropic.com",),
     "codex": ("api.openai.com", "auth.openai.com", "chatgpt.com"),
     "opencode": ("openrouter.ai",),
 }
 
-#: The launch a policy governs. ``[sandbox] runtime`` names ONE container
-#: boundary per runtime, but not every launch into it needs the same egress,
-#: and the adversarial reviewer is why (epic node N12): its prompt requires it
-#: to execute the reviewed PR's tests, so a boundary proven for a dispatch says
-#: nothing about it. Each flow therefore has its own policy file, its own
-#: digest, and — where it can be probed at all — its own certification.
+#: The launch a policy governs.
 DISPATCH_FLOW: Final = "dispatch"
 REVIEW_FLOW: Final = "review"
 PROVISION_FLOW: Final = "review-provision"
 
-#: Every endpoint host each packaged policy names, per flow and runner. Read
-#: the duplication warning above: production code must not parse YAML, so this
-#: map is the reviewable constant and ``tests/test_openshell_policy.py`` holds
-#: it equal to the shipped files — in both directions, so a policy added with
-#: no entry here fails rather than shipping an unverifiable boundary.
-#:
-#: The dispatch flow's entry IS :data:`OPENSHELL_INFERENCE_HOSTS`, not a copy:
-#: a second spelling of the dispatch hosts is a second answer waiting to
-#: disagree with the one ``openshell_inference_host`` already serves.
+#: Every endpoint host each packaged policy names, per flow and runner.
 OPENSHELL_POLICY_HOSTS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
     DISPATCH_FLOW: OPENSHELL_INFERENCE_HOSTS,
-    # Narrower than the dispatch policy by construction, and never wider: the
-    # reviewer needs the model API and nothing else once its environment is
-    # provisioned.
     REVIEW_FLOW: {"claude-code": ("api.anthropic.com",)},
-    # The index, and no model host at all. Nothing in the provisioning sandbox
-    # talks to an inference API — it has no credential to talk with.
     PROVISION_FLOW: {
         "claude-code": ("files.pythonhosted.org", "pypi.org"),
     },
 }
 
-#: The flows ``kew sandbox certify`` can prove. The certification probe is a
-#: Node program run inside the boundary, so a flow whose policy deliberately
-#: leaves node ungoverned cannot be probed: the control would fail for a policy
-#: working exactly as written. :data:`PROVISION_FLOW` is that flow, and it is
-#: refused by name rather than probed — "kew could not check" is never a pass,
-#: and neither is a check that cannot mean anything.
+#: The flows ``kew sandbox certify`` can prove.
 CERTIFIABLE_FLOWS: Final[tuple[str, ...]] = (DISPATCH_FLOW, REVIEW_FLOW)
 
-#: The image store the OpenShell gateway's driver shares with this host. The
-#: 2026-10-03 spike ran the Docker driver (``openshell status`` reports
-#: ``driver: docker``), so the runner image a sandbox launches is the one
-#: ``docker image inspect`` resolves. A gateway on another driver cannot be
-#: certified from here, and the resolution failure says so rather than
-#: certifying an image ID the gateway never saw.
+#: The image store the OpenShell gateway's driver shares with this host. A
+#: gateway on another driver cannot be certified from here, and the resolution
+#: failure says so rather than certifying an image ID the gateway never saw.
 IMAGE_DRIVER_RUNTIME: Final = "docker"
 
-#: The interpreter the probe runs as, by absolute image path. Each probe
-#: sandbox's policy grants exactly one governed binary's clause to this path
-#: (:func:`binary_probe_policy`), so the probe observes that clause's rules.
+#: The interpreter the probe runs as, by absolute image path.
 PROBE_INTERPRETER: Final = "/usr/bin/node"
 
-#: The in-sandbox launcher every agent image installs (node N3). It is the
-#: image ENTRYPOINT too, but ``openshell sandbox exec`` replaces an entrypoint
-#: rather than running it, so the host names the absolute path itself. Defined
-#: here, not in :mod:`kew.openshell_launch`, because the probe hashes it from
-#: inside the image and the launch execs it: one path, one definition.
+#: The in-sandbox launcher every agent image installs. It is the image
+#: ENTRYPOINT too, but ``openshell sandbox exec`` replaces an entrypoint rather
+#: than running it, so the host names the absolute path itself.
 LAUNCHER_PATH: Final = "/usr/local/bin/kew-openshell-launch"
 
 #: Port probed on the sandbox's own default gateway. OpenShell's gateway listens
@@ -195,8 +83,7 @@ DEFAULT_GATEWAY_PROBE_PORT: Final = 8080
 
 #: How long each individual probe waits before calling the packet dropped.
 PROBE_DEADLINE_SECONDS: Final = 8.0
-#: Bound on the whole exec. One deadline plus room for Node to start and for
-#: the gateway to stream the output back.
+#: Bound on the whole exec.
 EXEC_TIMEOUT_SECONDS: Final = 60.0
 
 #: Marker the probe prints its JSON result line behind, so the result survives
@@ -204,25 +91,12 @@ EXEC_TIMEOUT_SECONDS: Final = 60.0
 RESULT_MARKER: Final = "KEW-EGRESS-PROBE "
 
 #: Wire format between the inline probe script and :func:`parse_probe_output`.
-#: Both ship in this module, so the two can never be a version apart — the
-#: number is here so a result from some OTHER program that happened to print
-#: the marker is refused rather than read. ``2`` added the per-leg
-#: same-protocol controls; ``3`` the in-image launcher digest.
-#:
-#: The script does NOT repeat the number: it echoes back the ``schema`` it is
-#: handed in :func:`probe_parameters`. Written as a literal on both sides, this
-#: constant could be bumped with the script left behind, and every test in the
-#: suite stayed green while every real ``kew sandbox certify`` run refused its
-#: own probe as "unknown schema" (#2389 review) — the suite cannot execute the
-#: script, so one definition is the only coupling that holds.
 PROBE_RESULT_SCHEMA: Final = 3
 
 _SANDBOX_NAME_PREFIX: Final = "kew-egress-certify-"
 
 #: The policy key whose list this module splits per binary, and the one line
-#: shape a clause may start with. Production code does not parse YAML (see
-#: :data:`OPENSHELL_INFERENCE_HOSTS`), so the split accepts the exact layout
-#: every shipped policy uses and refuses anything else rather than guessing.
+#: shape a clause may start with.
 _BINARIES_LINE: Final = "binaries:"
 _CLAUSE_PREFIX: Final = "  - path: "
 _CLAUSE_BODY_INDENT: Final = "    "
@@ -494,9 +368,7 @@ class EgressProbeError(RuntimeError):
 class CertificationResult:
     """What one ``kew sandbox certify`` run observed and what it recorded.
 
-    ``event_id`` is ``None`` for every non-passing verdict, and that is the
-    whole contract between this module and the audit chain: a failed boundary
-    leaves no evidence an admission check could later read as a pass.
+    ``event_id`` is ``None`` for every non-passing verdict.
     """
 
     certification: RuntimeEgressCertification
@@ -507,40 +379,17 @@ class CertificationResult:
 
     @property
     def passed(self) -> bool:
-        """The boundary held AND every probe sandbox was deleted.
-
-        A surviving probe sandbox is a container kew created and no longer
-        owns, so a run that left one is not a clean certification and records
-        nothing, whatever its matrix said.
-        """
+        """The boundary held AND every probe sandbox was deleted."""
         return self.certification.verdict == "passed" and self.cleanup_error is None
 
 
 def packaged_openshell_policy_runners(flow: str = DISPATCH_FLOW) -> tuple[str, ...]:
-    """The runners this build ships an OpenShell policy for, in name order.
-
-    Read off :data:`OPENSHELL_POLICY_HOSTS`, whose entries
-    ``test_every_shipped_policy_has_an_inference_host_entry`` holds equal to the
-    packaged ``policy-*.yaml`` set. So the answer costs no filesystem read and
-    cannot drift from the shipped files — which is what admission needs, because
-    it asks this question before it has resolved an image, a gateway or a
-    ledger: ``pi`` and ``hermes`` have to be refused for the reason that is
-    actually true of them, not for a boundary left unproven.
-
-    ``flow`` is asked per launch rather than per runtime: ``claude-code`` is the
-    only runner that can review (``kew.review_stream.STREAM_VERDICT_RUNNERS``),
-    so the review flows ship one policy and a reviewer pinned to any other
-    runner has to be refused for the reason that is true of it.
-    """
+    """The runners this build ships an OpenShell policy for, in name order."""
     return tuple(sorted(policy_flow_hosts(flow)))
 
 
 def policy_flow_hosts(flow: str) -> Mapping[str, tuple[str, ...]]:
-    """The per-runner endpoint hosts of ``flow``, or a raise naming the flows.
-
-    One lookup site, so a flow name that is a typo cannot resolve to an empty
-    mapping and read as "this build ships no policy for any runner".
-    """
+    """The per-runner endpoint hosts of ``flow``, or a raise naming the flows."""
     try:
         return OPENSHELL_POLICY_HOSTS[flow]
     except KeyError:
@@ -551,12 +400,7 @@ def policy_flow_hosts(flow: str) -> Mapping[str, tuple[str, ...]]:
 
 
 def policy_file_stem(runner: str, flow: str = DISPATCH_FLOW) -> str:
-    """The ``policy-<stem>.yaml`` name governing ``runner`` on ``flow``.
-
-    The dispatch flow keeps the bare runner name the shipped files have always
-    used — renaming it would invalidate every certification on every operator's
-    chain, since the digest is of the file and the match is on the digest.
-    """
+    """The ``policy-<stem>.yaml`` name governing ``runner`` on ``flow``."""
     policy_flow_hosts(flow)
     return runner if flow == DISPATCH_FLOW else f"{flow}-{runner}"
 
@@ -584,11 +428,8 @@ def openshell_policy_path(runner: str, *, flow: str = DISPATCH_FLOW) -> Path:
 class PinnedPolicy:
     """One read of a packaged policy: the bytes hashed are the bytes used.
 
-    Hashing the path and later handing the same path to ``sandbox create``
-    reads the file twice, and a file swapped between the reads is launched (or
-    certified) under bytes no digest ever matched (#2624). Every consumer takes
-    :attr:`data` instead — through :func:`materialized_policy` when a gateway
-    call needs a path.
+    Every consumer takes :attr:`data` — through :func:`materialized_policy`
+    when a gateway call needs a path.
     """
 
     path: Path
@@ -627,8 +468,7 @@ def governed_binary_clauses(data: bytes) -> tuple[str, tuple[tuple[str, str], ..
     ``(path, body)`` per clause in the policy's order, ``body`` being the
     clause's lines after its ``- path:`` line. Only the layout every shipped
     policy uses is accepted: a top-level key after the list, a quoted or
-    relative path, a repeated path or an empty list raises, because a clause
-    this split misread is a clause the certification would not have probed.
+    relative path, a repeated path or an empty list raises.
     """
     try:
         text = data.decode("utf-8")
@@ -680,25 +520,12 @@ def _split_clause_line(line: str, clauses: list[tuple[str, list[str]]]) -> None:
 
 
 def binary_probe_policy(header: str, body: str) -> bytes:
-    """A policy granting one governed binary's clause to the probe, and no other.
-
-    The probe cannot run AS a native runner binary, so it runs as
-    :data:`PROBE_INTERPRETER` under that binary's rules instead: the header and
-    the clause body are the shipped bytes verbatim, and only the path the
-    clause is keyed on changes.
-    """
+    """A policy granting one governed binary's clause to the probe, and no other."""
     return (header + f"{_CLAUSE_PREFIX}{PROBE_INTERPRETER}\n" + body).encode("utf-8")
 
 
 def openshell_gateway_identity(client: OpenShellClient) -> str:
-    """A digest of which gateway ``client`` reaches, as that gateway states it.
-
-    The CLI version on this host says nothing about which gateway enforced a
-    probe: certify against one, launch against another, and the version alone
-    matches (#2624). So the endpoint kew dials is bound together with the
-    running gateway's own self-report — the address it states, its build
-    version and the supervisor and sandbox images it launches from.
-    """
+    """A digest of which gateway ``client`` reaches, as that gateway states it."""
     report = client.report()
     stated = report.raw.get("gateway")
     facts = {
@@ -714,15 +541,7 @@ def openshell_gateway_identity(client: OpenShellClient) -> str:
 
 
 def openshell_supervisor_digest() -> str:
-    """SHA-256 of the launcher this kew ships to agent images.
-
-    ``docker/kew-openshell-launch`` is the program that resolves and execs the
-    runner inside the sandbox, so it decides which governed binary actually
-    runs under the policy. A certification binds the copy read INSIDE the
-    image (:func:`probe_launcher_digest`) and is refused unless it equals this
-    one — so admission, which cannot read inside the image, matches the image
-    ID together with this digest and is matching the launcher that ran.
-    """
+    """SHA-256 of the launcher this kew ships to agent images."""
     from kew.sandbox import packaged_agent_image_context
 
     return file_digest(
@@ -731,13 +550,7 @@ def openshell_supervisor_digest() -> str:
 
 
 def openshell_inference_host(runner: str, *, flow: str = DISPATCH_FLOW) -> str:
-    """The host the runner's positive control dials, or a raise naming it.
-
-    The first of the runner's allowed endpoints on ``flow``. For a
-    multi-endpoint policy the others are allowed too; the control needs one that
-    the policy permits and that answers a TLS handshake, which is the inference
-    API itself.
-    """
+    """The host the runner's positive control dials, or a raise naming it."""
     hosts = policy_flow_hosts(flow).get(runner)
     if not hosts:
         supported = ", ".join(packaged_openshell_policy_runners(flow))
@@ -749,13 +562,7 @@ def openshell_inference_host(runner: str, *, flow: str = DISPATCH_FLOW) -> str:
 
 
 def gateway_probe_port(endpoint: str) -> int:
-    """The port the configured gateway endpoint names, or OpenShell's default.
-
-    The endpoint is empty when neither ``OPENSHELL_GATEWAY`` nor
-    ``[sandbox.openshell] gateway`` supplied one and the CLI used its own
-    default; the probe still needs a concrete port, so it falls back to the one
-    the gateway listens on rather than skipping the probe.
-    """
+    """The port the configured gateway endpoint names, or OpenShell's default."""
     _, _, tail = endpoint.rpartition(":")
     port = tail.partition("/")[0]
     if port.isdigit() and 0 < int(port) < 65536:
@@ -767,13 +574,6 @@ def probe_parameters(
     *, inference_host: str, gateway_port: int, forge_host: str
 ) -> dict[str, object]:
     """The destinations the probe dials, as the one place they are written.
-
-    Each is reserved, documentation-assigned or deliberately well known, and
-    each is genuinely routable from an unrestricted host — a reserved-but-
-    unroutable address would time out on an open boundary and certify it as
-    closed, which is the exact false pass this gate exists to prevent. The one
-    exception is ``unresolvable_name``, whose ``.invalid`` TLD must never
-    resolve anywhere: it probes the resolver, not a route.
 
     ``forge_host`` is the project's own Git forge, resolved from its origin
     remote: an Enterprise install must prove the sandbox cannot reach the forge
@@ -796,12 +596,7 @@ def probe_parameters(
 
 
 def _probe_result_payload(output: str) -> dict[str, object]:
-    """The probe's one marked result object, or a raise naming what arrived.
-
-    The marker exists because the exec stream is stdout and stderr merged: the
-    image's entrypoint, Node and the gateway can all write to it, and a parser
-    that took the last line would read whichever of them spoke last.
-    """
+    """The probe's one marked result object, or a raise naming what arrived."""
     lines = [
         line[len(RESULT_MARKER) :]
         for line in output.splitlines()
@@ -830,10 +625,7 @@ def parse_probe_output(
     """Read the probe's verdicts, refusing a status this build does not know.
 
     Returns the shared positive control, the per-leg same-protocol controls,
-    the denial observations and the human-readable details. The controls are
-    required to be exactly the runtime's contract: a probe that reported none
-    would otherwise fall back to the shared control for a UDP and an IPv6 leg
-    it cannot speak for, which is the false pass they exist to stop.
+    the denial observations and the human-readable details.
     """
     payload = _probe_result_payload(output)
     targets = payload.get("targets")
@@ -930,13 +722,7 @@ def _run_probe(
 def require_certifiable_flow(flow: str) -> str:
     """Return ``flow`` once a probe run under its policy could mean something.
 
-    :data:`PROVISION_FLOW` is refused here rather than probed. Its policy
-    governs ``uv`` alone — the whole point, since every build backend uv
-    executes is the reviewed PR's own code — and the probe is a Node program,
-    so node would be denied every destination and the positive control would
-    fail for a policy that is working exactly as written. A certification run
-    that cannot pass is worse than an absent one: it reads as a leaking
-    boundary.
+    :data:`PROVISION_FLOW` is refused here rather than probed.
     """
     if flow in CERTIFIABLE_FLOWS:
         return flow
@@ -959,15 +745,7 @@ def certify_openshell_egress(
 ) -> CertificationResult:
     """Prove, record and report one OpenShell boundary's closed egress.
 
-    The audit append happens here rather than in the CLI on purpose: the whole
-    point of this node is that the certification writer has a production
-    caller, so the command that proves a boundary is the same code path that
-    records the proof.
-
-    ``flow`` names WHICH boundary on this runtime is being proven (epic node
-    N12). Every bound fact but the image and the launcher differs per flow,
-    because the policy does — so a dispatch certification and a review one are
-    two separate proofs on the chain and neither can stand in for the other.
+    ``flow`` names WHICH boundary on this runtime is being proven.
     """
     from kew.audit import (
         append_runtime_egress_certification,
@@ -1049,12 +827,7 @@ def certify_openshell_egress(
 
 
 def _require_shipped_launcher(observed: set[str], shipped: str) -> str:
-    """The one launcher every probe read in the image, once it is kew's own.
-
-    An image whose launcher is not the one this kew ships would be certified
-    for a program admission never matched — admission reads this host's copy
-    beside the image ID — so it is refused with the remedy, not recorded.
-    """
+    """The one launcher every probe read in the image, once it is kew's own."""
     if len(observed) != 1:
         raise EgressProbeError(
             "the egress probes read different launchers in the same image"
@@ -1070,21 +843,10 @@ def _require_shipped_launcher(observed: set[str], shipped: str) -> str:
 
 
 def _delete_probe_sandbox(client: OpenShellClient, name: str) -> str | None:
-    """Delete the probe sandbox, returning why it survived when it did.
-
-    An absent sandbox is the goal, not a failure: a gateway that already reaped
-    it answers ``not found``, and reporting that as a surviving container would
-    send an operator looking for something nobody can delete. Every other
-    failure is returned, because an undeleted probe sandbox is a container kew
-    created and no longer owns.
-    """
+    """Delete the probe sandbox, returning why it survived when it did."""
     try:
         client.sandbox_delete(name)
     except OpenShellNotFound:
-        # Recorded, not swallowed. Nothing survives, so this is not a cleanup
-        # failure — but kew created that sandbox and expected to be the one
-        # deleting it, and a gateway reaping it first is a fact about the
-        # gateway rather than something to infer later from an absence.
         _logger.warning(
             "openshell egress probe sandbox %s was already gone at cleanup; "
             "the gateway reaped it before kew did",

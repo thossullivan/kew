@@ -1,6 +1,6 @@
-"""#2455: a push the REMOTE fails on its own side is retried, never redone.
+"""A push the REMOTE fails on its own side is retried, never redone.
 
-The incident, on openshell-runtime #2322 (PR #2451): a review-remediation run
+The incident, on openshell-runtime #2322: a review-remediation run
 finished a 97-step fix, host publication pushed it, and GitHub answered
 
     remote: Internal Server Error ... [remote rejected] df93aeea...

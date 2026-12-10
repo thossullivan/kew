@@ -132,16 +132,15 @@ def _first_turn_cache_read_tokens(log_file: Path | None) -> int | None:
     """Extract a run's *first-turn* ``cache_read_input_tokens`` from its
     stream-json transcript.
 
-    Spec D3 requires run 2's **first-turn** cache reads, not the whole-run
-    total. Every multi-turn run self-caches from turn 2 onward, so the run-level
+    Every multi-turn run self-caches from turn 2 onward, so the run-level
     ``cache_read_tokens`` total is almost always large — using it would mask the
-    exact miss D3 is built to catch (the first turn served zero *cross-agent*
+    exact miss (the first turn served zero *cross-agent*
     cache read). We therefore read the first usage-bearing ``assistant`` event
     in the transcript, which is the only turn whose cache reads reflect a warm
     line left by a *sibling* run rather than this run's own earlier turns.
 
     Returns the first turn's ``cache_read_input_tokens`` (0 counts — that is the
-    D3 kill signal), or None when the transcript is absent, unreadable, or has
+    kill signal), or None when the transcript is absent, unreadable, or has
     no usage-bearing assistant event.
     """
     if log_file is None:
@@ -168,7 +167,7 @@ def prefix_pair_probe(
     """Find run pairs with equal prefix_key started within ttl_seconds and
     report each second run's first-turn cache_read tokens.
 
-    D3 falsification test (context-memory design decision D3):
+    Falsification test:
     if run 2's first-turn cache_read tokens ≈ 0, fleet amortization is not
     occurring and the amortization language should be deleted from the docs.
     The first-turn value is parsed from run 2's stream-json transcript

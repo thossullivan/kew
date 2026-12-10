@@ -1,4 +1,4 @@
-"""Each PR keeps at most one preserved review checkout (#2961, #3186).
+"""Each PR keeps at most one preserved review checkout.
 
 A failed or refused review used to leave its checkout for the next launch to
 rename aside, with no cap and no prune: two refusal loops filled 33 GB. The
@@ -240,7 +240,7 @@ def test_another_prs_copies_are_never_pruned(
 def test_a_deferrals_copy_survives_the_prune(
     tmp_path: Path, work: Path, store: SqliteRunStore, deferral: dict[str, str]
 ) -> None:
-    """#3186: a deferral keeps the one copy it names while its run is deferred
+    """A deferral keeps the one copy it names while its run is deferred
     and the copy is on disk. The next review moves its checkout aside; the
     evidence follows the move, that copy is never pruned, and the rest keep
     the normal rule."""
@@ -281,7 +281,7 @@ def _markers(cfg: DispatchConfig) -> list[str]:
 def test_a_deferral_keeps_its_copy_whatever_the_pr_head(
     tmp_path: Path, work: Path, store: SqliteRunStore, move_head: Any
 ) -> None:
-    """#3186: kew's merge-main step (or "Update branch", a rebase, a push)
+    """kew's merge-main step (or "Update branch", a rebase, a push)
     moves the PR head without publishing the deferred work, so the head says
     nothing about it. The deferred copy survives any number of later reviews;
     the other copies are still pruned to the newest one."""
@@ -340,7 +340,7 @@ def test_two_deferrals_each_keep_their_own_copy(
 def test_a_move_whose_record_cannot_be_written_leaves_the_work_in_place(
     tmp_path: Path, work: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3186: moving the deferred checkout aside without re-recording where it
+    """Moving the deferred checkout aside without re-recording where it
     went would leave the evidence naming ``review/pr-N``, where the next
     launch clones afresh — and that clone would read as the deferred work. The
     launch is refused instead, the directory stays put, and the next launch
@@ -390,7 +390,7 @@ def test_a_move_whose_record_cannot_be_written_leaves_the_work_in_place(
 def test_a_deferral_whose_checkout_is_unknown_keeps_every_copy(
     tmp_path: Path, work: Path, store: SqliteRunStore, evidence: str | None
 ) -> None:
-    """#3186: when the deferral's hold would read its checkout as unknown, no
+    """When the deferral's hold would read its checkout as unknown, no
     copy can be told apart from the one holding the work, so none is pruned."""
     cfg = _cfg(tmp_path)
     _remediation_run(store)
@@ -406,7 +406,7 @@ def test_a_deferral_whose_checkout_is_unknown_keeps_every_copy(
 def test_an_unknown_deferral_stops_the_prune_but_not_a_known_ones_record(
     tmp_path: Path, work: Path, store: SqliteRunStore
 ) -> None:
-    """#3186: a deferred run whose copy is unknown keeps every copy, but a
+    """A deferred run whose copy is unknown keeps every copy, but a
     known deferral's record still follows its checkout when the next review
     moves it aside — or the next fresh clone at ``review/pr-N`` would read as
     its work. Once the unknown run settles, the prune keeps the known copy."""
@@ -499,7 +499,7 @@ def test_without_a_ledger_every_copy_is_kept(tmp_path: Path, work: Path) -> None
 def test_an_unreadable_ledger_leaves_the_checkout_in_place(
     tmp_path: Path, work: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3186: a ledger that cannot be read cannot say which deferral the
+    """A ledger that cannot be read cannot say which deferral the
     checkout holds, so its move could not be recorded. Moved anyway, the
     deferral's evidence would name the fresh clone at ``review/pr-N`` and its
     work would become an unprotected copy the next readable prune deletes. The
@@ -581,7 +581,7 @@ def test_launches_refused_before_start_leave_no_review_checkout(
 def test_a_startup_refusal_after_an_attempt_that_ran_keeps_its_work(
     tmp_path: Path, work: Path, first_attempt_ran: bool, category: str
 ) -> None:
-    """#3186: launch evidence is cumulative across attempts. A second attempt
+    """Launch evidence is cumulative across attempts. A second attempt
     refused at startup does not undo the first attempt's edits, so the
     checkout they are in is kept; a review no attempt of which ran is
     discarded. A create the runtime never answered is that startup refusal
@@ -686,7 +686,7 @@ def test_a_pr_closed_after_its_head_moved_keeps_the_deferred_copy(
 def test_a_pr_closed_unmerged_keeps_only_its_deferrals_copy(
     tmp_path: Path, work: Path, store: SqliteRunStore
 ) -> None:
-    """#3186: closed without merging, the PR's unpublished deferred work may
+    """Closed without merging, the PR's unpublished deferred work may
     still be wanted, so the copy a deferral names stays; every other copy
     goes."""
     cfg = _cfg(tmp_path)
@@ -723,7 +723,7 @@ def test_a_removal_whose_git_times_out_never_fails_the_tick(
     tmp_path: Path, work: Path, store: SqliteRunStore
 ) -> None:
     """``discard_checkout`` runs bounded git subprocesses; one that times out
-    is logged and the next sighting tries again (#3186)."""
+    is logged and the next sighting tries again."""
     cfg = _cfg(tmp_path)
     _failed_review(cfg, "review-1", store)
 

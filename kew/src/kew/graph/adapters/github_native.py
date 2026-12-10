@@ -1,18 +1,8 @@
 """GitHub-native adapter: sub-issue membership + `blocked_by` dependency edges.
 
-The convention adapter keys membership on the `epic:<name>` label and edges on
-the `<!-- kew:depends -->` HTML comment — both prose an operator can rewrite
-from outside kew, and both invisible to GitHub's own UI. GitHub now ships the
-same primitives Linear always had (sub-issues and issue dependencies), so this
-adapter reads those instead: one GraphQL query per epic per tick returns
-membership, state, labels, `blockedBy` and the closing PR references for every
-node, replacing the per-node `gh issue view` fan-out.
-
-Neither key is mandatory. A repository whose API does not expose the fields
-(GHES) fails the capability probe and gets `GitHubConventionSource`; an epic
-whose nodes have no marked parent issue falls back to the label query. During
-the one-release write overlap, edge reads union `blockedBy` relations with body
-markers. A partial native write therefore cannot lose a blocker.
+A repository whose API does not expose the fields (GHES) fails the capability
+probe and gets `GitHubConventionSource`; an epic whose nodes have no marked
+parent issue falls back to the label query.
 """
 
 from __future__ import annotations
@@ -43,8 +33,6 @@ _logger = logging.getLogger(__name__)
 _SUB_ISSUE_PAGE = 100
 _BLOCKED_BY_PAGE = 50
 _LABEL_PAGE = 100
-# A bound on the label query's pagination: the convention adapter reads up to
-# 1000 labelled issues, so match it rather than silently reading fewer.
 _MAX_PAGES = 10
 
 _NODE_FIELDS = f"""
@@ -130,15 +118,11 @@ _probe_cache: dict[str, LinkageProbe] = {}
 _FIELD_MISSING_RE = re.compile(
     r"Field '(blockedBy|subIssues)' doesn't exist on type 'Issue'"
 )
-# GitHub's real undefined-field error (verified live) carries no `type`; it has
-# extensions.code == "undefinedField" plus extensions.fieldName. Match that
-# shape or the exact message, nothing looser.
 _LINKAGE_FIELDS = {"blockedBy", "subIssues"}
 
 
 def reset_linkage_probe_cache() -> None:
-    """Drop the per-process probe cache (tests; a long-lived driver re-probes
-    only by restarting, which is the "once per driver run" contract)."""
+    """Drop the per-process probe cache."""
     _probe_cache.clear()
 
 
@@ -276,12 +260,7 @@ def _connection(container: dict[str, Any], key: str) -> list[dict[str, Any]]:
 
 
 def _snapshot(issue: dict[str, Any]) -> dict[str, Any]:
-    """Flatten one GraphQL issue into the shape `gh issue view --json` returns.
-
-    Keeping the `labels` / `closedByPullRequestsReferences` shape identical is
-    what lets the same payload serve both the graph adapter and the driver's
-    facts reader without a second read.
-    """
+    """Flatten one GraphQL issue into the shape `gh issue view --json` returns."""
     repository = (issue.get("repository") or {}).get("nameWithOwner")
     blockers = [
         {
@@ -327,13 +306,7 @@ def _named_parent_candidate(
 
 
 def _hand_built_containers(issues: list[dict[str, Any]], *, epic_name: str) -> set[int]:
-    """Labelled top-level issues with children that may serve as containers.
-
-    The label on such an issue is an explicit opt-in for an epic whose
-    container was built by hand. One marked for a DIFFERENT epic is that
-    epic's container, not this one's: accepting it would let one epic hijack
-    another's membership.
-    """
+    """Labelled top-level issues with children that may serve as containers."""
     return {
         int(i["number"])
         for i in issues
@@ -348,14 +321,8 @@ def _unique_parent(
 ) -> int | None:
     """The epic's parent issue for the labelled issues, or None.
 
-    A parent named by a labelled issue qualifies only when it is local and its
-    body carries this epic's container marker. A labelled issue that is itself
-    no one's sub-issue and has sub-issues of its own also qualifies. This second
-    form supports a hand-built container whose label is an explicit opt-in.
-
-    Two candidates are ambiguous and raise, exactly as Linear's two-projects
-    case does; zero means "this epic is not modelled with sub-issues" and the
-    caller uses the label query.
+    Two candidates are ambiguous and raise; zero means "this epic is not
+    modelled with sub-issues" and the caller uses the label query.
     """
     named = {
         candidate
@@ -393,9 +360,6 @@ class GitHubNativeSource:
         self.repo = repo
         self.epic_prefix = epic_prefix
         self.run = _default_run if run is None else run
-        # The label query and out-of-epic `status_of` stay exactly as the
-        # convention adapter does them — this adapter changes the keys, not
-        # the semantics of a status.
         self._fallback = GitHubConventionSource(
             repo=repo,
             epic_prefix=epic_prefix,
@@ -405,16 +369,15 @@ class GitHubNativeSource:
         self._using_fallback = False
         self.linkage_probe: LinkageProbe | None = None
         self.linkage_reported = False
-        # number -> the flattened issue payload, published for the facts reader
-        # (`prime_issue_snapshots`) so a tick reads each issue once, not twice.
+        # number -> the flattened issue payload.
         self.issue_snapshots: dict[int, dict[str, Any]] = {}
         self._snapshots: dict[str, dict[str, Any]] = {}
         # Node ids whose body carries more than one kew:depends comment.
         self.multi_depends: list[str] = []
         #: GraphQL points the last epic read spent, from each query's own
-        #: ``rateLimit.cost`` — the tick prints it (#2582).
+        #: ``rateLimit.cost``.
         self.graphql_points = 0
-        # Which key this epic's membership came from; printed by `epic status`.
+        # Which key this epic's membership came from.
         self.membership_key: str = ""
 
     # -- membership ----------------------------------------------------
@@ -515,7 +478,7 @@ class GitHubNativeSource:
         if foreign_count:
             _log(f"skipped {foreign_count} cross-repo sub-issues of #{parent}")
         # A container nested under another parent is still a container, never a
-        # node. Every read path filters markers, not just the label fallback.
+        # node.
         members = [
             issue
             for issue in local
@@ -570,17 +533,7 @@ class GitHubNativeSource:
     # -- edges ---------------------------------------------------------
 
     def list_edges(self, nodes: list[Node]) -> list[Edge]:
-        """Union `blockedBy` relations with markers during the overlap release.
-
-        An edge whose source is outside the epic is kept, not dropped: the
-        graph resolves it through `status_of` and `compute_frontier` fails
-        closed on one it cannot resolve. Silently dropping it would turn an
-        unreadable dependency into a dispatchable node.
-
-        The union is the fail-closed choice while both keys are written. It
-        preserves marker blockers after a partial native write. The marker
-        half is removed when the one-release overlap ends.
-        """
+        """Union `blockedBy` relations with markers during the overlap release."""
         if self._using_fallback:
             fallback_edges = self._fallback.list_edges(nodes)
             self.multi_depends = list(self._fallback.multi_depends)
@@ -666,8 +619,6 @@ class GitHubNativeSource:
             flag = "-F" if isinstance(value, int) else "-f"
             cmd += [flag, f"{key}={value}"]
         result = self.run(cmd, check=False)
-        # A gh failure is an error, never an empty epic — same contract as the
-        # convention adapter's `gh issue list`.
         if getattr(result, "returncode", 1) != 0:
             raise RuntimeError(
                 f"gh api graphql failed (rc={result.returncode}): "

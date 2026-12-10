@@ -1,10 +1,4 @@
-"""Persist and notify the terminal outcome of a review dispatch (#1291).
-
-A review used to report itself only to whoever was watching: an exit code and
-some progress lines. Run ``kew review <PR>`` from a cron slot, a service unit,
-or any other non-interactive context and a completion — or, worse, a *failure
-before launch* — left no durable trace: nothing to query afterwards, nobody
-notified. The outcome existed only for as long as a watcher was attached.
+"""Persist and notify the terminal outcome of a review dispatch.
 
 This module makes the outcome a watcher-independent fact. Every terminal path
 of :func:`kew.review.dispatch_review` records a :class:`ReviewOutcome`, which is
@@ -43,7 +37,7 @@ _ACTOR = Actor("policy", "review-dispatch")
 
 STATUS_COMPLETED = "completed"
 STATUS_FAILED = "failed"
-#: Stopped before launch by the operator's own configuration (#3023): nothing
+#: Stopped before launch by the operator's own configuration: nothing
 #: failed, and only the operator's change resumes it.
 STATUS_REFUSED = "refused"
 
@@ -67,7 +61,7 @@ class ReviewOutcome:
     exit_code: int = 0
     cut_head_sha: str = ""
     """The head a completed run's checkout was cut at, beside the *head_sha* it
-    published (#3276). Empty when not recorded. Only the trees below tell an
+    published. Empty when not recorded. Only the trees below tell an
     agent's change from kew's own merge of the base; outcomes recorded before
     them are judged on these two commit ids."""
     integrated_tree: str = ""
@@ -77,7 +71,7 @@ class ReviewOutcome:
     published_tree: str = ""
     """The tree of the *head_sha* a completed run published. Equal to
     *integrated_tree* when the agent changed nothing, however far kew's merge
-    of the base moved the commit (#3276). Empty when not recorded."""
+    of the base moved the commit. Empty when not recorded."""
 
     @property
     def ok(self) -> bool:

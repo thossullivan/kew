@@ -1,4 +1,4 @@
-"""Dispatch runs the base prompt plus the active addendum, and records it (#3022).
+"""Dispatch runs the base prompt plus the active addendum, and records it.
 
 A profile is approved through :mod:`kew.service.prompt_profiles` into the host
 store; these tests read the outcome off the rendered prompt, the arguments the
@@ -211,7 +211,7 @@ def test_a_custom_template_is_refused_while_a_profile_is_active(
 def test_a_custom_template_sees_profile_addendum_undefined_without_a_profile(
     config: DispatchConfig, tmp_path: Path
 ) -> None:
-    """With no profile the variable is absent, not ``None`` (#3044)."""
+    """With no profile the variable is absent, not ``None``."""
     template = tmp_path / "custom.md.j2"
     template.write_text(
         "{% if profile_addendum is defined %}defined{% else %}undefined{% endif %}"
@@ -786,7 +786,7 @@ def test_a_dispatch_refuses_an_active_row_with_a_mismatched_digest(
     assert "approved digest" in output
 
 
-# ------------------------------- a claim the refusal could not hand back (#3045)
+# ------------------------------- a claim the refusal could not hand back
 
 
 class _ReadyRelabelFailsForge(FakeForge):
@@ -954,7 +954,7 @@ def test_an_over_cap_refusal_names_its_run_on_the_stranded_claim(
     assert forge.labels(42) == {"in-progress", "agent-working"}
 
 
-# ------------------------------ a launched run that ends not-failed (#3045)
+# ------------------------------ a launched run that ends not-failed
 
 
 def _claimed_forge(tmp_path: Path, number: int) -> _ReadyRelabelFailsForge:
@@ -1148,8 +1148,8 @@ def test_a_killed_run_with_no_label_claim_is_never_reported_stranded(
 def test_a_reloaded_run_store_module_still_reads_the_host_profile(
     store: SqliteRunStore, config: DispatchConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A second ``kew.run_store`` import leaves two ``SqliteRunStore`` classes
-    (#3115). The host store, built from the first, still answers the launch and
+    """A second ``kew.run_store`` import leaves two ``SqliteRunStore`` classes.
+    The host store, built from the first, still answers the launch and
     the preview with its profile, never a silent "none"."""
     import importlib
     import sys

@@ -1,4 +1,4 @@
-"""The console's polls are bounded reads, not full-ledger reads (C3/#2296).
+"""The console's polls are bounded reads, not full-ledger reads.
 
 Every assertion here is about COST, on a store seeded with 2,000 runs: a
 request's query count must not be a function of how much history the project
@@ -245,7 +245,7 @@ def test_batched_roster_facts_match_the_per_epic_reads(seeded: Any) -> None:
 def test_windowed_drain_sums_are_keyed_by_window_not_by_item_alone(
     seeded: Any,
 ) -> None:
-    """The same item under two windows is two answers, not one (#2375 review).
+    """The same item under two windows is two answers, not one.
 
     Seeded run ``r00001`` for item ``1`` finished at 00:00:02, so a window
     opened after it must exclude it — and must not be able to overwrite the
@@ -332,7 +332,7 @@ class _NoWindowBatch:
 
 def test_the_roster_drain_fallback_matches_the_batched_answer(tmp_path: Path) -> None:
     """Both drain paths answer per-epic-window, so neither can report a
-    shared node as the other epic's spend (#2375 review)."""
+    shared node as the other epic's spend."""
     with SqliteRunStore(str(tmp_path / "fallback.db")) as store:
         _seed_shared_node(store)
         batched = {row.epic_ref: row.drain_total_usd for row in list_epics(store)}

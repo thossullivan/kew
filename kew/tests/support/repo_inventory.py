@@ -1,4 +1,4 @@
-"""One repository inventory per session, shared by the repo-wide gates (#2340).
+"""One repository inventory per session, shared by the repo-wide gates.
 
 Several gates here ask a question about the WHOLE repository: which tracked
 files the gate runners name (``tests/test_merge_gate_paths.py``), which
@@ -8,7 +8,7 @@ carries ``requires_switchyard_image``
 assertion — a ``git ls-files`` per sweep, a nested whole-tree ``pytest
 --collect-only`` per probe — and the repeated scanning, not the assertions,
 dominated the parallel phase: nine tests, about 190 CPU-seconds, with two of
-them 40 s each (#2340).
+them 40 s each.
 
 So each inventory is computed once per session and the gates assert against
 it. Nothing about what they assert changes; a probe that used to ask a child
@@ -129,7 +129,7 @@ def share() -> dict[str, str]:
     A child that collects a subset of the tree cannot answer "which test in
     the suite carries this marker", so it collects the whole tree again to
     answer it — which is the whole cost of a nested run that happens to drive
-    a gate (#2340). This hands it the record this session already has. Empty
+    a gate. This hands it the record this session already has. Empty
     when this session has no complete record to hand over, and the child then
     collects for itself.
 

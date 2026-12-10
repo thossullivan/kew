@@ -1,4 +1,4 @@
-"""Merge claims: an operator's merge verify of a PR head, held in the ledger (#3198).
+"""Merge claims: an operator's merge verify of a PR head, held in the ledger.
 
 ``kew verify --pr`` (and ``kew merge claim`` for a hand flow) claims the
 ``(pr, head)`` it is verifying for as long as the verify runs. While the claim

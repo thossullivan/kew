@@ -1,4 +1,4 @@
-"""The mutation report runs after the merge, off the verify's critical path (#2817).
+"""The mutation report runs after the merge, off the verify's critical path.
 
 A gating ``kew verify`` runs no mutation phase and reports ``mutation=deferred``;
 the report is its own job (:func:`run_mutation_report`) against the merged

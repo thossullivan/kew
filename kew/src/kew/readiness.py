@@ -1,9 +1,8 @@
 """Pure composition of capability-aware route profiles, and host readiness.
 
 The host-readiness section at the end of this module is the structured result
-``kew doctor`` renders as prose or as ``--json``. The checks that produce it
-live in ``kew.cli.doctor`` (``run_checks``); this module holds only the shape,
-because the dispatch stack imports it and must never import the CLI.
+``kew doctor`` renders as prose or as ``--json``. This module holds only the
+shape, because the dispatch stack imports it and must never import the CLI.
 """
 
 from __future__ import annotations
@@ -603,11 +602,7 @@ class ProfileFact:
 
 @dataclass(frozen=True)
 class ResolvedRouteProfile:
-    """Immutable configured profile for one resolved route.
-
-    Realized executable/image and admission evidence are intentionally absent;
-    the following slice captures those at the launch boundary.
-    """
+    """Immutable configured profile for one resolved route."""
 
     schema_version: int
     runner: str
@@ -706,7 +701,7 @@ def _transport_fact(transport: ResolvedInferenceTransport | None) -> ProfileFact
         if field.name != "credential_env_names"
     }
     # Credential names are auth-path identity, not secrets, but admission owns
-    # their capture in the next slice; do not accidentally retain them here.
+    # their capture; do not accidentally retain them here.
     return ProfileFact(
         value=value,
         provenance=Provenance.ENFORCED,
@@ -886,7 +881,7 @@ _BOUNDARY_FACTS: Final[tuple[tuple[str, Provenance, str], ...]] = (
 class RealizedRouteProfile:
     """The immutable profile of one paid attempt, bound to that attempt.
 
-    ``route`` is the configured profile I03 composes; the remaining facts are
+    ``route`` is the configured profile; the remaining facts are
     what the launch boundary actually resolved. The pair is fingerprinted
     together, so either a route/config change or a boundary change (a moved
     tag, a rebuilt image, a different executable) yields a different
@@ -952,9 +947,7 @@ class RealizedRouteProfile:
         """The fingerprinted material: every fact EXCEPT run/attempt identity.
 
         Identical executable/image/model/endpoint material must share one
-        fingerprint across runs and attempts — that comparison is what
-        readiness and certification reuse are built on. Row identity lives in
-        the table keys, not in the material.
+        fingerprint across runs and attempts.
         """
         material = self.to_dict()
         material.pop("run_id", None)
@@ -996,10 +989,8 @@ class RealizedRouteProfile:
     def column_values(self) -> Mapping[str, str | None]:
         """The persistence-facing column mapping of this profile.
 
-        Flattens each fact to its plain value (``None`` where unavailable) so
-        the store can retain a queryable projection without importing — or
-        interpreting — this module. The canonical record stays
-        :meth:`to_json`; these are an index over it.
+        Flattens each fact to its plain value (``None`` where unavailable). The
+        canonical record stays :meth:`to_json`; these are an index over it.
         """
         columns: dict[str, str | None] = {
             "runner": self.runner,
@@ -1018,8 +1009,7 @@ class RealizedRouteProfile:
 
         ``None`` (a run admitted before profiles existed) and an unreadable
         payload get the SAME answer: all facts unavailable. Neither is
-        reconstructed from whatever columns happen to sit beside it — that
-        reconstruction is exactly the borrowed evidence this profile refuses.
+        reconstructed from whatever columns happen to sit beside it.
         """
         if profile_json is None:
             return cls.unknown(run_id, attempt_number)
@@ -1071,9 +1061,7 @@ def compose_realized_profile(
     """Bind a configured route profile to the boundary one attempt launched on.
 
     The configured profile's ``containment`` fact is overwritten with the
-    enforced boundary rather than trusted from the caller: two disagreeing
-    answers to "was this contained" is exactly the ambiguity this profile
-    exists to end.
+    enforced boundary rather than trusted from the caller.
     """
     if attempt_number < 1:
         raise RealizedProfileError("attempt numbers start at 1")
@@ -1104,9 +1092,7 @@ def compose_realized_profile(
 READINESS_PROBE_RUN_KIND: Final = "readiness_probe"
 """``RunRecord.run_kind`` of the one operational row a readiness probe pays on.
 
-Mirrored as a literal in :data:`kew.run_store.READINESS_PROBE_RUN_KIND` — the
-store sits below :mod:`kew.runners` (which this module imports) and so cannot
-import it from here. ``tests/test_run_store.py`` guards the two against drift.
+Mirrored as a literal in :data:`kew.run_store.READINESS_PROBE_RUN_KIND`.
 """
 
 _MONEY_CERTAINTIES: Final = frozenset(
@@ -1126,11 +1112,6 @@ class ProbeCost:
     * ``certainty`` — *how well it is known*: ``DECLARED`` for a planned bound
       kew asserted up front, ``MEASURED`` for spend an execution reported back,
       ``UNAVAILABLE`` when nothing is known at all.
-
-    ``OBSERVED``/``ENFORCED`` are deliberately not money certainties: they
-    describe boundary facts kew watched or imposed, and reusing them here would
-    make "$0.02 observed" ambiguous between "the runner reported it" and "we
-    saw the container we launched".
     """
 
     amount_usd: float
@@ -1178,12 +1159,7 @@ class ProbeCost:
         source: str | None,
         certainty: str | None,
     ) -> ProbeCost:
-        """Rebuild a cost from stored columns; anything unreadable is unknown.
-
-        Persistence is structural (the store may not import this module), so a
-        row that predates a column, or was written by a newer build, restores
-        as :meth:`unknown` rather than as a fabricated zero.
-        """
+        """Rebuild a cost from stored columns; anything unreadable is unknown."""
         try:
             known = Provenance(str(certainty))
         except ValueError:

@@ -1,4 +1,4 @@
-"""#2110 — the review stage runs due reviews and remediations concurrently.
+"""The review stage runs due reviews and remediations concurrently.
 
 Five NEEDS_CHANGES nodes once took an hour of serial remediation because the
 stage launched each node's (minutes-long) review or remediation one after
@@ -241,7 +241,7 @@ def _pool_widths(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
     Observed overlap alone cannot tell "two ran together" from "three were
     allowed and the third happened to start late", so the ceiling itself is
-    asserted here as well (#2114 review).
+    asserted here as well.
     """
     widths: list[int] = []
     real_pool = review_stage.ThreadPoolExecutor
@@ -383,7 +383,7 @@ def test_a_locked_sibling_handle_degrades_only_its_own_node(
 
     Opening the handle runs before the per-node fail-closed boundary inside the
     drive, so a transient ledger write lock there once took every other due node
-    down with it (#2114 review).
+    down with it.
     """
     _, head = _make_repo(tmp_path)
     recorder = _Recorder(threading.Barrier(2, timeout=BARRIER_TIMEOUT_S))
@@ -532,7 +532,7 @@ def test_line_scope_prefixes_only_its_own_thread(capsys: pytest.CaptureFixture):
     """The tick thread's line stays unprefixed WHILE a worker holds a scope.
 
     The scope has to be live on the other thread when the tick thread logs —
-    with the worker joined first, a process-global would pass too (#2114 review).
+    with the worker joined first, a process-global would pass too.
     """
     scoped = threading.Event()
     tick_logged = threading.Event()

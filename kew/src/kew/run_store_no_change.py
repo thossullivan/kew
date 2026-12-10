@@ -1,9 +1,9 @@
-"""The no-change surface of ``SqliteRunStore`` (I10A, Tasks 43-44).
+"""The no-change surface of ``SqliteRunStore``.
 
-Three tables, one meaning. ``no_change_judgment`` is the projection of one
-zero-diff exit; ``outcome_sync_jobs`` is what the host means to write to each
-authority once that judgment is authorized; ``no_change_dependency_effect`` is
-what each dependent is owed, one row per dependent, in order.
+``no_change_judgment`` is the projection of one zero-diff exit;
+``outcome_sync_jobs`` is what the host means to write to each authority once
+that judgment is authorized; ``no_change_dependency_effect`` is what each
+dependent is owed, one row per dependent, in order.
 
 Every write is a check-then-act on state another host may be touching, so every
 one of them runs inside ``BEGIN IMMEDIATE``: the read that decides whether a
@@ -12,32 +12,18 @@ move is legal and the write that makes it are one serialized step.
 Four rules give the tables their meaning:
 
 * **Nothing here causes an effect.** These are intents and acknowledgements.
-  I10B creates the candidates, I11 performs the synchronization and I12
-  reconciles the dependents; a row written here is a promise the host has not
-  kept yet, which is exactly what makes a crash recoverable.
 * **Evidence is written before the state it justifies.** Each transition
-  appends one strict I06 receipt fact FIRST (dedup-keyed on the row and the
-  target state, so a replay converges on one ledger row) and only then makes
-  the compare-and-set write, recording the event id on the row. A transition
+  appends one strict receipt fact FIRST and only then makes the compare-and-set
+  write, recording the event id on the row. A transition
   whose evidence cannot be recorded does not happen. The audit append takes
-  the same write lock, so it cannot be nested inside the state transaction —
-  ordering it first is what keeps "state without evidence" impossible.
+  the same write lock, so it cannot be nested inside the state transaction.
 * **Effect is generation-bound.** A sync job and a dependency effect carry the
   judgment generation they were created under. A worker holding a job from a
-  superseded generation is refused, so a replay cannot acknowledge a remote
-  write that belongs to a decision somebody has since replaced.
-* **Dependents are exposed one at a time.** :meth:`next_dependency_effect`
-  returns the lowest unsettled ordinal and nothing else, and
-  :meth:`begin_dependency_effect` refuses a row already ``applying``. A host
-  that died after the first dependent comes back to the SAME row, in a state
-  that forces it to observe rather than apply again — and the second dependent
-  is not visible until the first is acknowledged.
+  superseded generation is refused.
+* **Dependents are exposed one at a time.**
 
 Legacy rows are read, never written: :meth:`legacy_no_change_views` decodes
 successful runs that opened no pull request as :data:`kew.no_change.LEGACY_UNKNOWN`.
-No legacy run recorded a trusted base, a sealed work package or a named check,
-so a candidate backfilled on its behalf would attest to evidence that never
-existed.
 """
 
 from __future__ import annotations
@@ -160,8 +146,7 @@ _EFFECT_COLS = (
 
 # Every SQL string below is built from these column names and from the
 # lifecycle constants — never from caller input, whose values are all bound
-# parameters. bandit flags the concatenation sites, so the suppressions live
-# here rather than being scattered over the call sites.
+# parameters.
 _JUDGMENT_SELECT = f"SELECT {', '.join(_JUDGMENT_COLS)} FROM no_change_judgment"  # nosec B608
 _JUDGMENT_INSERT = (
     f"INSERT INTO no_change_judgment ({', '.join(_JUDGMENT_COLS)})"  # nosec B608
@@ -190,12 +175,6 @@ _ALL_JUDGMENTS = _JUDGMENT_SELECT + " ORDER BY id ASC"  # nosec B608
 _MAX_GENERATION = (
     "SELECT MAX(generation) AS g FROM no_change_judgment WHERE lineage_key = ?"
 )
-# COALESCE everywhere a later transition does not carry the field: who
-# confirmed, what they confirmed and the contract they confirmed it against
-# are facts about the judgment, not about the move that happened to be
-# writing when they were learned. Overwriting them with the NULLs of a
-# subsequent move would erase the person from the row that authorized an item
-# to close.
 _UPDATE_JUDGMENT = (
     "UPDATE no_change_judgment SET state = ?, decision_reason = ?,"
     " decided_by = COALESCE(?, decided_by), decided_at = COALESCE(?, decided_at),"
@@ -251,9 +230,7 @@ _UPDATE_EFFECT = (
 
 # Deliberately ``*`` and deliberately unfiltered on the pull request: this
 # read has to work against a database that predates every column a no-change
-# would care about, and naming one that a given legacy schema lacks would turn
-# "what do the old rows mean?" into an OperationalError. The columns are read
-# defensively below and the pull-request filter lives in Python.
+# would care about.
 _LEGACY_SELECT = "SELECT * FROM runs WHERE status = 'success' ORDER BY started_at ASC"
 
 
@@ -267,19 +244,10 @@ def _append_receipt_fact(
     detail: str,
     now: datetime,
 ) -> int:
-    """Append the strict I06 receipt fact one transition rests on, or refuse.
+    """Append the strict receipt fact one transition rests on, or refuse.
 
-    Written through the store's OWN dedup-keyed audit append rather than
-    :func:`kew.evidence.record_evidence`: evidence reaches the audit ledger,
-    which reaches the config, which reaches the runners, and the store sits
-    below all three in the layered dispatch stack. The payload is built by
-    :func:`kew.no_change.build_receipt_fact_payload` to be byte-identical to
-    what the evidence writer would have produced, and ``test_no_change.py``
-    fails if the two ever drift.
-
-    The dedup key is the row and the target state, so a transition replayed
-    after a crash converges on one ledger row. A missing row id is a refusal:
-    a transition the ledger did not record must not happen.
+    A missing row id is a refusal: a transition the ledger did not record must
+    not happen.
     """
     payload = build_receipt_fact_payload(
         fact=fact,
@@ -354,12 +322,7 @@ def _judged_base(judgment: NoChangeJudgment) -> str:
 def _same_or_conflict(
     existing: NoChangeJudgment, intent: NoChangeIntent, policy: str
 ) -> NoChangeJudgment:
-    """A retry of the SAME intent converges; a different one is a conflict.
-
-    A rejudged judgment (``kew no-change rejudge``) stands on a newer base than
-    the one its run was judged on, which its evidence still records; the run's
-    own intent, retried after that, is the same intent and converges too.
-    """
+    """A retry of the SAME intent converges; a different one is a conflict."""
     if existing.policy == policy and intent.base_sha == _judged_base(existing):
         return existing
     for field, wanted in (("base_sha", intent.base_sha), ("policy", policy)):
@@ -444,14 +407,13 @@ class NoChangeStoreMixin:
         """The lowest unsettled dependent, and nothing beyond it.
 
         One at a time is the invariant: a dependent that is still ``applying``
-        keeps its place, so a restarted host resumes the row it interrupted
-        rather than moving on and exposing the next dependent early.
+        keeps its place.
         """
         row = self._execute(_NEXT_EFFECT, (judgment_id,)).fetchone()
         return None if row is None else _row_to_effect(row)
 
     def legacy_no_change_views(self) -> tuple[LegacyNoChangeView, ...]:
-        """Pre-I10A zero-change rows, read as ``unknown``. Writes nothing."""
+        """Zero-change rows, read as ``unknown``. Writes nothing."""
         views = []
         for row in self._execute(_LEGACY_SELECT):
             keys = set(row.keys())
@@ -481,9 +443,7 @@ class NoChangeStoreMixin:
     ) -> NoChangeJudgment:
         """Persist one zero-diff exit as a candidate, refusing a second live one.
 
-        Idempotent for an identical intent: the judgment id is derived from the
-        lineage, run and attempt, so a creation retried after a crash returns
-        the row that already exists instead of forking the item's outcome.
+        Idempotent for an identical intent.
         """
         intent.validate()
         _require_policy(policy)
@@ -655,8 +615,7 @@ class NoChangeStoreMixin:
 
         The outcome is ``authorized`` only where the policy authorizes with no
         person involved. Everything else lands in ``pending_confirmation``
-        carrying the reason, including ``never_accept`` — which lands there and
-        stays, because :meth:`confirm_no_change` refuses it too.
+        carrying the reason, including ``never_accept``.
         """
         judgment = self._judgment_or_refuse(judgment_id)
         if judgment.state != ATTESTED:
@@ -718,11 +677,9 @@ class NoChangeStoreMixin:
     def rebase_no_change_judgment(
         self, *, judgment_id: str, expected_base_sha: str, base_sha: str, now: datetime
     ) -> NoChangeJudgment:
-        """Move a judgment still waiting on a person onto a new base (#2828).
+        """Move a judgment still waiting on a person onto a new base.
 
-        The state does not move: a person rejudged the base, and confirming
-        the outcome is still their separate decision. Compare-and-set on the
-        base it was read with, so two rejudges cannot both claim one move.
+        The state does not move. Compare-and-set on the base it was read with.
         """
         judgment = self._judgment_or_refuse(judgment_id)
         if judgment.state != PENDING_CONFIRMATION:
@@ -763,8 +720,7 @@ class NoChangeStoreMixin:
         """Record one generation-bound sync intent per authority. No writes.
 
         Idempotent for the same target set; a different set is a conflict
-        rather than a second intent, because two intent sets for one authorized
-        outcome is how one authority gets told and another silently does not.
+        rather than a second intent.
         """
         judgment = self._judgment_or_refuse(judgment_id)
         if judgment.state not in (AUTHORIZED, SYNC_PENDING):
@@ -776,9 +732,7 @@ class NoChangeStoreMixin:
         existing = self.list_outcome_sync_jobs(judgment_id)
         if existing:
             # The intents are already durable. The judgment may still be
-            # `authorized` — a host that died between the two writes comes back
-            # here — so the state move below runs either way rather than
-            # returning early and leaving the judgment stranded.
+            # `authorized`, so the state move below runs either way.
             _refuse_different_targets(existing, targets, judgment_id)
         else:
             self._insert_sync_jobs(judgment, targets, _iso(now))
@@ -931,11 +885,7 @@ class NoChangeStoreMixin:
         if job.state == SYNC_ACKED:
             # A host that died between the ack and the judgment advance comes
             # back here: the settle is already durable, so re-run only the
-            # (idempotent) advance rather than raising on an acked->acked
-            # transition and stranding the judgment in `sync_pending`.
-            # Symmetric with enqueue_outcome_sync's resume. A judgment that
-            # already advanced past `sync_pending` is refused earlier by
-            # _sync_or_refuse (terminal) or no-ops in _advance_after_sync.
+            # (idempotent) advance.
             acked = job
         else:
             acked = self._move_sync(
@@ -979,9 +929,7 @@ class NoChangeStoreMixin:
         """Record one durable intent per dependent, in a stable order.
 
         Written before any dependent is touched and before synchronization
-        finishes, so the list a restarted host resumes from is the list the
-        decision was made against — not one recomputed from a graph that has
-        since moved.
+        finishes.
         """
         judgment = self._judgment_or_refuse(judgment_id)
         if judgment.state not in (AUTHORIZED, SYNC_PENDING, EFFECT_PENDING):
@@ -1064,12 +1012,7 @@ class NoChangeStoreMixin:
     def begin_dependency_effect(
         self, *, effect_id: str, now: datetime
     ) -> DependencyEffect:
-        """Claim one dependent's effect. Refused for a row already applying.
-
-        The refusal is the crash-safety property: a host that died mid-apply
-        left ``applying`` behind, and the only safe next move is to observe
-        what happened and acknowledge it — never to apply a second time.
-        """
+        """Claim one dependent's effect. Refused for a row already applying."""
         effect, judgment = self._effect_or_refuse(effect_id)
         return self._move_effect(
             effect,
@@ -1087,10 +1030,7 @@ class NoChangeStoreMixin:
         if effect.state == EFFECT_ACKED:
             # Resume a host that died between the ack and the completion move:
             # the ack is already durable, so re-run only the (idempotent)
-            # completion rather than raising on an acked->acked transition and
-            # stranding the judgment in `effect_pending`. Symmetric with the
-            # outcome-sync ack; a completed judgment no-ops in
-            # _complete_after_effects.
+            # completion.
             acked = effect
         else:
             acked = self._move_effect(

@@ -1,4 +1,4 @@
-"""The checkout escape hatch's commit and filter, held to canonical's terms (#2634).
+"""The checkout escape hatch's commit and filter, held to canonical's terms.
 
 Checkout publication (``publish = "checkout"``) commits inside the agent's own
 checkout and pushes that commit. It used to do so with a plain ``git add -A`` /
@@ -385,7 +385,7 @@ def _merged_base_digests(
 ) -> Callable[[str], str | None] | None:
     """The merged base's content reader, or ``None`` when there is no answer.
 
-    The checkout escape hatch's counterpart of canonical's reader (#2362): a
+    The checkout escape hatch's counterpart of canonical's reader: a
     remediation checkout merges its base, so a protected path whose bytes are
     the merged base's own was brought in by that merge, not authored here.
     *merged_base_sha* is the HOST's answer — kew's own integration or the
@@ -447,7 +447,7 @@ def filter_checkout_range(
 
     *merged_base_sha* is the base commit this checkout merged, as the host
     knows it. A protected-path write byte-identical to that commit's own is
-    not held, exactly as canonical publication exempts it (#2362).
+    not held, exactly as canonical publication exempts it.
     """
     entries, deletions, oids = _range_manifest(
         checkout_dir, base_sha=base_sha, head_sha=head_sha, env=env

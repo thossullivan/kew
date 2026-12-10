@@ -1,36 +1,4 @@
-"""The artifact receipt: one immutable row that seals a lineage (I07).
-
-By the time a package has been preserved (:mod:`kew.artifact_store`) and
-promoted to a tree (:mod:`kew.publication_repository`), the host knows a chain
-of facts: which source and which run/attempt, which trusted base, which
-recoverable work package, which immutable tree, and how the tree was verified.
-Individually each is a row somewhere. Together they are the answer to "what was
-about to be published, and on the strength of what?" — and that answer is only
-worth anything if it cannot be revised afterwards.
-
-## What a seal is
-
-* **One transaction, two writes.** The receipt row and its chained audit event
-  are inserted together. A receipt without an event is an unattested claim; an
-  event without a receipt attests nothing. Neither half can survive a crash
-  alone.
-* **A prefix, not a moment.** The receipt records ``through_seq`` — the id of
-  its own seal event — and ``chain_head``, the entry hash of that row. Every
-  audit event written before it is therefore covered: re-chaining the log to
-  change any of them changes the head the receipt already recorded.
-* **Immutable in the schema.** ``BEFORE UPDATE`` and ``BEFORE DELETE`` triggers
-  refuse to let the row change at all. The digest is the second line of
-  defence, for the database where somebody got past the first.
-
-## What a seal is NOT
-
-It is not the publication. Commit, head, branch and PR are E5's facts and they
-arrive *after* this receipt, as chained attestations that reference it by
-digest. :meth:`ArtifactReceiptStoreMixin.attest_artifact_receipt` is the only
-way to add one, and it writes an audit event — never a column. That is the
-whole reason the receipt can be immutable: nothing that happens later needs to
-edit it.
-"""
+"""The artifact receipt: one immutable row that seals a lineage."""
 
 from __future__ import annotations
 
@@ -79,7 +47,7 @@ RECEIPT_SEALED_EVENT = "artifact_receipt_sealed"
 """The chained event a receipt is sealed by. One per receipt, ever."""
 
 RECEIPT_ATTESTED_EVENT = "artifact_receipt_attested"
-"""A later fact ABOUT a receipt — E5's commit/head/branch/PR, and after them
+"""A later fact ABOUT a receipt — commit/head/branch/PR, and after them
 judgment and sync. Always an event, never an edit."""
 
 RECEIPT_DIGEST_VERSION = 1
@@ -118,14 +86,7 @@ _RECEIPT_INSERT = (
 
 
 class PromotedLike(Protocol):
-    """The three facts a receipt needs from a promoted tree.
-
-    Structural rather than an import of
-    :class:`kew.publication_repository.PromotedTree`: that module shells out to
-    git, which would put the runner registry on ``run_store``'s import graph
-    and break the layered-dispatch contract. The receipt reads three strings
-    off it and has no business depending on how they were produced.
-    """
+    """The three facts a receipt needs from a promoted tree."""
 
     @property
     def base_sha(self) -> str: ...
@@ -150,7 +111,7 @@ class ReceiptConflictError(ReceiptError):
 
 
 class ReceiptMissingError(ReceiptError):
-    """There is no receipt to attest to. Never invented on the caller's behalf."""
+    """There is no receipt to attest to."""
 
 
 class ReceiptSealedError(ReceiptError):
@@ -194,12 +155,7 @@ class ArtifactLineage:
     locator: str | None = None
 
     def validate(self) -> None:
-        """Refuse a lineage with a broken link, BEFORE anything is written.
-
-        A receipt is only as good as its weakest field: a ``tree_sha`` of ``""``
-        or a ``package_digest`` that is not a digest would seal a statement
-        nobody can check later, which is worse than sealing nothing.
-        """
+        """Refuse a lineage with a broken link, BEFORE anything is written."""
         _require(bool(self.source_kind), "a receipt needs a source kind")
         _require(bool(self.source_id), "a receipt needs a source id")
         _require(bool(self.run_id), "a receipt needs a run id")
@@ -231,13 +187,7 @@ class ArtifactLineage:
 
 
 def receipt_digest(lineage: ArtifactLineage, *, sealed_at: str) -> str:
-    """A hex digest over the WHOLE lineage plus the moment it was sealed.
-
-    Fixed-order array rather than a sorted dict, for the same reason
-    :func:`kew.audit_chain.entry_hash` uses one: the order is part of the
-    contract, so a field cannot be renamed into a different slot without the
-    digest noticing.
-    """
+    """A hex digest over the WHOLE lineage plus the moment it was sealed."""
     preimage = json.dumps(
         [
             RECEIPT_DIGEST_VERSION,
@@ -344,12 +294,9 @@ class ArtifactReceiptStoreMixin:
         """Seal *lineage* and the audit prefix it closes, in one transaction.
 
         Idempotent for an identical LINEAGE: re-sealing returns the receipt
-        that already exists and appends no second event, so a retry after a
-        crash converges instead of forking the evidence. The retry's clock is
-        deliberately not part of that comparison — the first seal is the one
-        that happened, and re-stamping it would move the very fact the digest
-        binds. A *different* lineage for the same run and attempt is a
-        conflict, never an overwrite.
+        that already exists and appends no second event. The retry's clock is
+        deliberately not part of that comparison. A *different* lineage for the
+        same run and attempt is a conflict, never an overwrite.
         """
         lineage.validate()
         stamp = _iso(sealed_at)
@@ -379,13 +326,7 @@ class ArtifactReceiptStoreMixin:
     def _insert_sealed(
         self, lineage: ArtifactLineage, *, stamp: str, digest: str
     ) -> ArtifactReceipt:
-        """The two writes that make a seal, inside the caller's transaction.
-
-        The event goes first so its id can be the receipt's ``through_seq`` and
-        its entry hash the receipt's ``chain_head`` — the receipt seals a prefix
-        that ends with its own attestation, which is what makes "everything up
-        to here" a checkable statement rather than a phrase.
-        """
+        """The two writes that make a seal, inside the caller's transaction."""
         payload = {**lineage.facts(), "receipt_digest": digest, "sealed_at": stamp}
         seq = self._chained_insert_in_transaction(
             (
@@ -459,9 +400,7 @@ class ArtifactReceiptStoreMixin:
         """Record a later fact ABOUT a sealed receipt. Never edits one.
 
         The receipt's digest and ``through_seq`` are stamped into the payload
-        by this method, overriding anything the caller passed under those keys:
-        an attestation that could name a different receipt than the one it was
-        written against would be a way to launder a lineage.
+        by this method, overriding anything the caller passed under those keys.
         """
         _require(bool(kind), "an attestation needs a kind")
         stamp = _iso(timestamp)
@@ -540,14 +479,7 @@ class ArtifactReceiptStoreMixin:
     def verify_artifact_receipt(
         self, *, run_id: str, attempt_number: int
     ) -> ReceiptVerification:
-        """Recompute a receipt from the database rather than believing it.
-
-        Three questions, in the order they can fail: does the row still hash to
-        the digest it was sealed with, does the sealed event still hash to the
-        recorded head, and does the audit prefix through ``through_seq`` still
-        chain? A "yes" to all three is the only reading of this receipt as
-        evidence.
-        """
+        """Recompute a receipt from the database rather than believing it."""
         receipt = self._read_receipt(run_id, attempt_number)
         if receipt is None:
             return ReceiptVerification(
@@ -635,14 +567,7 @@ def seal_package_receipt(
     attempt_number: int,
     sealed_at: datetime | str,
 ) -> ArtifactReceipt:
-    """Index a durable placement, then seal the lineage that spans it.
-
-    The ``run_artifact`` row is written first and separately, on purpose: it is
-    the metadata index over bytes that already exist on disk, and it is
-    idempotent, so a crash between the two steps leaves an indexed placement
-    with no receipt — recoverable — rather than a receipt pointing at an
-    unindexed one.
-    """
+    """Index a durable placement, then seal the lineage that spans it."""
     store.record_artifact(
         run_id=run_id,
         attempt_number=attempt_number,

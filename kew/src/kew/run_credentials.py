@@ -49,12 +49,7 @@ class CredentialLifetimeRefused(credential_issuer.IssuerRefused):
 
 
 class ProvisioningRequired(credential_issuer.IssuerRefused):
-    """A direct OpenRouter route has no issuer, so no bounded credential can exist.
-
-    Host launches strip the ambient credential like contained ones, so a host
-    run without provisioning would start with no credential at all; it is
-    refused before launch instead (governed review round 1, 2026-09-21).
-    """
+    """A direct OpenRouter route has no issuer, so no bounded credential can exist."""
 
     reason = "OpenRouter provisioning key required for direct routes"
 
@@ -169,34 +164,7 @@ def launch_environment(
 def openshell_launch_environment(
     environment: Mapping[str, str], runner: str
 ) -> dict[str, str]:
-    """The child environment for an OpenShell launch: names, never values.
-
-    This is :func:`launch_environment`'s counterpart for the runtime where the
-    gateway owns every credential, and the two differ in SHAPE, not only in
-    which names they name. ``launch_environment`` copies the caller's
-    environment and removes authority from the copy, because its child is a
-    host process that needs the host's environment. Here the child is a
-    CONTAINED AGENT — ``openshell sandbox exec`` forwards this mapping into the
-    sandbox — so it is built from :func:`kew.openshell.sandbox_exec_environment`
-    instead: an allowlist of the few names the launcher and the CLI need, and
-    nothing else.
-
-    That shape is the fix for the leak the denylist was. Stripping management,
-    inference and handoff authority plus the GitHub tokens left every OTHER
-    host variable in place, so a secret kew does not enumerate — a CI token, a
-    cloud key, an IDE session token — reached the agent, while the docker
-    boundary beside it forwarded the runner's declared credential names and
-    nothing else (PR #2401 review).
-
-    On top of the allowlist goes the one binding the sandbox cannot get any
-    other way: each credential variable the runner declares, bound to
-    :data:`~kew.openshell_broker.PLACEHOLDER_CREDENTIAL_VALUE`. The names stay
-    because the runner CLIs require them — an unset or empty variable makes
-    claude and the OpenRouter-backed runners exit before the first model call,
-    which is why the 2026-10-03 spike ran them on placeholders — while the
-    VALUES are what this function exists to remove, the bounded key for this
-    run included, since that one lives in the per-run provider instead.
-    """
+    """The child environment for an OpenShell launch: names, never values."""
     from kew.openshell import sandbox_exec_environment
     from kew.openshell_broker import credential_placeholders
 
@@ -332,16 +300,10 @@ def bounded_run_credentials(
     Direct OpenRouter routes require provisioning or a verified key, host or
     contained; host launches filter ambient OpenRouter authentication too.
 
-    Containment is not a parameter to whether a key EXISTS: that question has
-    the same answer on the host and in a container, and each launch site filters
-    the ambient credential out of the environment it hands its child (governed
-    review round 7, 2026-09-22). ``contained`` governs only WHERE the minted
-    secret is put, and matters on one runtime: a contained launch on
-    ``[sandbox] runtime = "openshell"`` is handed no credential value at all, so
-    the key goes into a per-run gateway provider. An uncontained run on that
-    same config executes on the host with the value in its environment, and
-    minting a provider for it would attest a gateway boundary it does not have
-    — on a host that need not have the ``openshell`` CLI installed to run it.
+    ``contained`` governs only WHERE the minted secret is put, and matters on
+    one runtime: a contained launch on ``[sandbox] runtime = "openshell"`` is
+    handed no credential value at all, so the key goes into a per-run gateway
+    provider.
     """
     supported = direct_openrouter_route(model, credential_names, direct=direct)
     if ISSUED_KEY_HASH_ENV in os.environ:
@@ -353,15 +315,9 @@ def bounded_run_credentials(
         )
         require_credential_lifetime(key, duration)
         _record(store, run_id, key, phase="inherited")
-        # An inherited key is this run's bounded key too, so it goes into this
-        # run's gateway provider exactly as a locally minted one does. Leaving
-        # the broker out here created no provider while the launch sites still
-        # recorded `broker:openshell:kew-run-<run_id>` as what authenticated
-        # the attempt — an auth path naming a provider that does not exist,
-        # beside a posture event naming the operator's long-lived one (#2318
-        # review). Revocation belongs to the driver that minted the key, so
-        # there is no `finally` to nest this inside: the provider is deleted
-        # when this child's dispatch ends, before the driver revokes.
+        # Revocation belongs to the driver that minted the key, so there is no
+        # `finally` to nest this inside: the provider is deleted when this
+        # child's dispatch ends, before the driver revokes.
         with run_credential_provider(
             config.sandbox, run_id, key.secret, contained=contained
         ):
@@ -393,16 +349,8 @@ def bounded_run_credentials(
         retry=retry,
     )
     try:
-        # Inside the revoking try: a failed issuance record must not leave the
-        # minted key live (re-audit F9, 2026-09-22).
         _record(store, run_id, key, phase="issuance")
         settle_issued_intent(store, run_id)
-        # The per-run provider is nested INSIDE the revoking `finally`, which
-        # is what orders the two teardowns: the provider holding the key is
-        # gone before the key is revoked, never a revoked key left sitting in
-        # a live provider for the gateway to inject. For any launch this
-        # runtime does not broker — another runtime, or an uncontained run on
-        # this one — the broker yields without touching a gateway.
         with (
             issued_secret_redaction(key.secret),
             run_credential_provider(

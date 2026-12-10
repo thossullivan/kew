@@ -1,11 +1,7 @@
-"""The realized checkout: download, caps, modes, denial evidence (node N7).
+"""The realized checkout: download, caps, modes, denial evidence.
 
-Nothing here contacts a gateway. :class:`FakeGateway` stands in for the N2
-client and implements ``sandbox download`` as a host-to-host COPY of a tree the
-test prepared — which is the only way to express the failures this node exists
-for: a transfer that merges into an existing tree, one that flattens file modes,
-one that loses ``.git``, and one that brings back more than the checkout caps
-allow.
+Nothing here contacts a gateway. :class:`FakeGateway` implements
+``sandbox download`` as a host-to-host COPY of a tree the test prepared.
 
 The copy is a copy rather than a move for a reason the assertions depend on:
 the "sandbox" tree stays readable afterwards, so a test can show that the
@@ -56,7 +52,7 @@ SANDBOX = "kew-2322"
 SANDBOX_ID = "sbx_01HN4Q8ZJ2WME5T"
 
 #: A sandbox log carrying one denial among ordinary lines, in the shape the
-#: 2026-10-03 spike's gateway printed: a timestamp, a level, a sentence.
+#: gateway printed: a timestamp, a level, a sentence.
 LOG_WITH_DENIAL = (
     "2026-10-03T18:04:12Z info sandbox started\n"
     "2026-10-03T18:04:19Z warn egress denied: connect to 10.0.0.9:443 "
@@ -85,7 +81,6 @@ def _a_host_with_room(monkeypatch: pytest.MonkeyPatch) -> None:
     have — a 1 GiB tmpfs ``/tmp`` is a normal container shape, and every test
     here would then assert against a refusal it is not about. So the probe is
     faked for the whole module and the runner's disk stops being an input.
-    :class:`TestTheHostRoom` fakes it the other way.
     """
     _fake_free_space(monkeypatch, 64 * 1024**3)
 
@@ -174,15 +169,8 @@ def _copy_tree(
 ) -> None:
     """Copy *source* into *destination*, optionally flattening file modes.
 
-    ``drop_modes`` and ``all_executable`` are the two transfers this node has
-    to survive: every file arrives ``0o644``, so the executables the index
-    names are no longer executable, or every file arrives ``0o755``, so the
-    plain ones the index names now are.
-
     Symlinks are recreated as symlinks, because a transfer that resolved them
-    would hide the escape :class:`TestTheIndexPaths` is about. ``rglob`` does
-    not descend into one (``recurse_symlinks=False``), so a link pointing out
-    of the tree copies its target path and nothing else.
+    would hide the escape :class:`TestTheIndexPaths` is about.
     """
     destination.mkdir(parents=True, exist_ok=True)
     for path in sorted(source.rglob("*")):
@@ -254,9 +242,8 @@ def _add_executable(tree: Path, name: str) -> None:
     The flatten signature needs a side of the index it can read a WHOLE-TREE
     normalization off: with a single indexed executable, "all of them came
     back non-executable" is equally what the agent's own ``chmod -x`` on it
-    produces, and that tie goes to the agent's edit
-    (``_MIN_FLATTEN_EVIDENCE``, PR #2451 review). The flatten tests below
-    therefore index two of the mode they are about.
+    produces, and that tie goes to the agent's edit (``_MIN_FLATTEN_EVIDENCE``).
+    The flatten tests below therefore index two of the mode they are about.
     """
     (tree / name).write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
     (tree / name).chmod(0o755)
@@ -297,9 +284,6 @@ class TestTheDownload:
         realized = realization.checkout.path
         assert realized == realized_checkout_dir(uploaded)
         assert not (realized / "doomed.txt").exists()
-        # The uploaded tree is untouched: it is still the launch snapshot, and
-        # a refused realization has to be able to fall back to refusing rather
-        # than to a half-overwritten tree.
         assert (uploaded / "doomed.txt").read_text(encoding="utf-8") == "delete me\n"
 
     def test_the_download_refuses_a_destination_that_already_holds_files(
@@ -321,7 +305,7 @@ class TestTheDownload:
     def test_the_prompt_handoff_does_not_come_back_with_the_work(
         self, tmp_path: Path
     ) -> None:
-        """It was uploaded with the checkout; it must not reach a PR (#725)."""
+        """It was uploaded with the checkout; it must not reach a PR."""
         gateway = FakeGateway(_checkout(tmp_path / "sandbox"))
 
         realization = _realize(gateway, _checkout(tmp_path / "work"))
@@ -393,13 +377,7 @@ class TestTheCaps:
     def test_a_refused_download_does_not_keep_the_host_disk(
         self, tmp_path: Path
     ) -> None:
-        """The over-cap tree is the agent's fill; the refusal gives it back.
-
-        The size is only knowable once the tree has landed, so a refusal that
-        left it there would let an agent that filled its sandbox hold the
-        host's free space until the dispatch cleanup came past — having
-        already been refused publication for exactly that.
-        """
+        """The over-cap tree is the agent's fill; the refusal gives it back."""
         uploaded = _checkout(tmp_path / "work")
         gateway = FakeGateway(_checkout(tmp_path / "sandbox"))
 
@@ -426,13 +404,7 @@ class TestTheCaps:
     def test_an_occupied_destination_is_refused_and_never_removed(
         self, tmp_path: Path
     ) -> None:
-        """The one refusal that must not delete: that tree is not this run's.
-
-        Every other refusal removes what it refused, and this destination was
-        refused precisely because something else put it there — an earlier
-        run, or an operator. Deleting it would turn a conservative refusal
-        into data loss.
-        """
+        """The one refusal that must not delete: that tree is not this run's."""
         uploaded = _checkout(tmp_path / "work")
         occupied = realized_checkout_dir(uploaded)
         occupied.mkdir(parents=True)
@@ -448,12 +420,10 @@ class TestTheCaps:
     def test_a_symlinked_destination_is_occupied_and_never_written_through(
         self, tmp_path: Path, dangling: bool
     ) -> None:
-        """A pre-created ``<checkout>-realized -> /outside-empty`` (#2626).
+        """A pre-created ``<checkout>-realized -> /outside-empty``.
 
-        Following the link read it as the empty directory it points at, and
-        the download landed outside. The link is refused whatever its target
-        holds, nothing is downloaded, and neither the link nor its target is
-        touched.
+        The link is refused whatever its target holds, nothing is downloaded,
+        and neither the link nor its target is touched.
         """
         uploaded = _checkout(tmp_path / "work")
         outside = tmp_path / "outside-empty"
@@ -478,12 +448,7 @@ class TestTheCaps:
     def test_a_destination_that_cannot_be_listed_counts_as_occupied(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The probe may not raise, because a raise is what removes the tree.
-
-        Every later refusal discards the destination, so the one stage whose
-        destination might not be kew's has to answer rather than throw: a
-        directory it cannot even list is occupied, and stays.
-        """
+        """The probe may not raise, because a raise is what removes the tree."""
         blocked = realized_checkout_dir(tmp_path / "work")
         blocked.mkdir(parents=True)
         (blocked / "left-over.txt").write_text("from an earlier run\n")
@@ -508,13 +473,7 @@ class TestTheCaps:
 
 
 class TestTheHostRoom:
-    """The half of the caps that has to be decided BEFORE the transfer.
-
-    The download is the gateway CLI's: kew hands it a destination and gets
-    control back when it is finished, so there is no chunk to charge against a
-    budget the way the docker path's bounded copier charges its own writes.
-    What is left is the room taken before the first byte.
-    """
+    """The half of the caps that has to be decided BEFORE the transfer."""
 
     def test_a_host_without_room_for_a_cap_sized_checkout_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -545,12 +504,7 @@ class TestTheHostRoom:
     def test_the_floor_the_run_is_held_to_is_the_hosts_own(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Room for the cap plus the floor is enough; a byte less is not.
-
-        The floor is the one the launch already required of this device and
-        the docker watchdog enforces while a container runs — not a figure
-        this module invented.
-        """
+        """Room for the cap plus the floor is enough; a byte less is not."""
         from kew.sandbox import CHECKOUT_QUOTA_BYTES, HOST_FREE_SPACE_FLOOR_BYTES
 
         exactly_enough = CHECKOUT_QUOTA_BYTES + HOST_FREE_SPACE_FLOOR_BYTES
@@ -623,9 +577,7 @@ class TestTheFileModes:
     ) -> None:
         """One executable losing its bit is an edit, not a broken transfer.
 
-        Two scripts are indexed ``100755`` and the agent stripped one. The
-        transfer plainly kept modes — the other one is still executable — so
-        restoring from the index would silently undo the agent's work.
+        Two scripts are indexed ``100755`` and the agent stripped one.
         """
         sandbox_tree = _checkout(tmp_path / "sandbox")
         (sandbox_tree / "second.sh").write_text("#!/bin/sh\n", encoding="utf-8")
@@ -645,13 +597,7 @@ class TestTheFileModes:
     def test_a_download_that_makes_everything_executable_is_repaired_too(
         self, tmp_path: Path
     ) -> None:
-        """The other direction a flatten goes, and the one that reached a PR.
-
-        A transfer that normalizes to ``0o755`` leaves every indexed
-        ``100755`` file executable, so the lost-bit signature says nothing —
-        and a ``100644`` → ``100755`` mode change on every tracked file went
-        to publication reported as ``modes_preserved=True``.
-        """
+        """The other direction a flatten goes."""
         sandbox_tree = _checkout(tmp_path / "sandbox", files={"NOTES.md": "notes\n"})
         gateway = FakeGateway(sandbox_tree, all_executable=True)
 
@@ -666,7 +612,7 @@ class TestTheFileModes:
     def test_the_agents_own_chmod_plus_x_survives_the_verification(
         self, tmp_path: Path
     ) -> None:
-        """The twin of the ``chmod -x`` case, in the direction just added.
+        """The twin of the ``chmod -x`` case.
 
         Two plain files, one of which the agent made executable. The transfer
         plainly carried modes — the other one is still ``0o644`` — so the
@@ -701,10 +647,7 @@ class TestTheFileModes:
         """A side of the index holding ONE file cannot tell the two apart.
 
         ``_checkout`` indexes a single ``100755`` script, and the agent
-        stripped its bit. "Every indexed executable came back
-        non-executable" is then true of a deliberate ``chmod -x`` with nothing
-        else on that side to break the tie — and the repair fired on it,
-        silently reverting the agent's work (PR #2451 review).
+        stripped its bit.
         """
         sandbox_tree = _checkout(tmp_path / "sandbox")
         (sandbox_tree / "script.sh").chmod(0o644)
@@ -738,15 +681,7 @@ class TestTheFileModes:
     def test_an_index_read_that_times_out_refuses_rather_than_raising(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The read's own timeout is this realization's refusal.
-
-        ``realize_sandbox_checkout`` catches typed failures only, so the
-        ``TimeoutExpired`` the index read raises escaped it: a download that
-        had SUCCEEDED wrote no realization evidence at all, lost the denial
-        events already collected, left the undiscarded tree on host disk, and
-        finalized the run saying the work was never downloaded off the sandbox
-        (PR #2451 review).
-        """
+        """The read's own timeout is this realization's refusal."""
 
         def _never_answers(cmd: list[str], **_: Any) -> Any:
             raise subprocess.TimeoutExpired(
@@ -762,9 +697,7 @@ class TestTheFileModes:
         assert realization.checkout is None
         assert realization.refusal_code == REFUSAL_INDEX_UNREADABLE
         assert "did not come back" in realization.refusal
-        # The denial evidence read before the download is still reported…
         assert len(realization.denials) == 1
-        # …and the download kew will not publish keeps no host disk either.
         assert not realized_checkout_dir(uploaded).exists()
 
     def test_an_index_read_that_fails_refuses_rather_than_raising(
@@ -793,14 +726,7 @@ class TestTheIndexPaths:
     def test_an_entry_behind_a_symlinked_parent_chmods_nothing(
         self, tmp_path: Path
     ) -> None:
-        """The escape no relative-path check catches.
-
-        ``escape -> <outside>`` on disk and an index entry for
-        ``escape/victim.sh`` name a path with no ``..`` and no leading slash,
-        and ``lstat`` follows every component but the last — so the entry read
-        as a regular file to restore, and the repair chmodded a HOST file
-        outside the realized checkout entirely.
-        """
+        """The escape no relative-path check catches."""
         outside = tmp_path / "outside"
         outside.mkdir()
         victim = outside / "victim.sh"
@@ -821,8 +747,6 @@ class TestTheIndexPaths:
 
         realized = _realize(gateway, _checkout(tmp_path / "work")).checkout
 
-        # The flatten IS repaired — the tree's own scripts are restored — and
-        # the entry pointing out of the tree is simply not one of the paths.
         assert realized.mode_repairs == ("script.sh", "setup.sh")
         assert stat.S_IMODE(victim.lstat().st_mode) == 0o600
         assert (realized.path / "escape").is_symlink()
@@ -945,12 +869,7 @@ class TestTheHandleRealization:
         assert handle.realization.refusal
 
     def test_an_unmodelled_download_failure_still_deletes(self, tmp_path: Path) -> None:
-        """Releasing the sandbox is the obligation that cannot be skipped.
-
-        A failure the realization does not model propagates — the run fails —
-        but not before the sandbox is gone: an orphan would otherwise hold a
-        provider on the operator's gateway forever.
-        """
+        """Releasing the sandbox is the obligation that cannot be skipped."""
         gateway = FakeGateway(
             _checkout(tmp_path / "sandbox"),
             download_error=MemoryError("no host memory for the transfer"),
@@ -963,11 +882,7 @@ class TestTheHandleRealization:
         assert gateway.names[-1] == "sandbox_delete"
 
     def test_a_second_cleanup_does_not_download_again(self, tmp_path: Path) -> None:
-        """Every path releases the sandbox, so cleanup can run more than once.
-
-        A second download would land on the destination the first one filled,
-        and be refused for it — replacing a good realization with a refusal.
-        """
+        """Every path releases the sandbox, so cleanup can run more than once."""
         gateway = FakeGateway(_checkout(tmp_path / "sandbox"))
         handle = _handle(gateway, _checkout(tmp_path / "work"))
 
@@ -981,13 +896,7 @@ class TestTheHandleRealization:
     def test_a_kill_deletes_without_waiting_for_a_download(
         self, tmp_path: Path
     ) -> None:
-        """A cap breach ends the sandbox; it does not first pull a tree back.
-
-        The breach is the host refusing this run, and the realization of a run
-        that will not publish is a transfer nobody reads. The LOG is read
-        anyway: it is the only account of what the gateway denied the agent,
-        and the delete below is the end of the only thing that holds it.
-        """
+        """A cap breach ends the sandbox; it does not first pull a tree back."""
         gateway = FakeGateway(_checkout(tmp_path / "sandbox"))
         handle = _handle(gateway, _checkout(tmp_path / "work"))
 
@@ -1001,39 +910,26 @@ class TestTheHandleRealization:
     ) -> None:
         """Every cancel and interrupt path kills FIRST, then cleans up.
 
-        ``ContainerHandle.cancel_launch`` is the shape of it: kill, remove,
-        reap, then ``cleanup_identity`` — so the realization that records the
-        denials was reached with the sandbox already deleted, and the run kept
-        no account of what the gateway refused the agent (PR #2451 review).
-        The kill therefore reads the log, and the realization it reaches
-        afterwards carries what it read.
+        The kill reads the log, and the realization it reaches afterwards
+        carries what it read.
         """
         gateway = FakeGateway(_checkout(tmp_path / "sandbox"))
         handle = _handle(gateway, _checkout(tmp_path / "work"))
 
         handle.cancel_launch()
 
-        # One log read, before the delete, and no second one afterwards: the
-        # sandbox is gone by then and a retry would record nothing.
         assert gateway.names == ["logs", "sandbox_delete"]
         realization = handle.realization
         assert realization is not None
         assert len(realization.denials) == 1
         assert "egress denied" in realization.denials[0]
-        # No tree came back — the sandbox was released before the download —
-        # and the refusal says that rather than reporting a failed transfer.
         assert realization.checkout is None
         assert realization.refusal_code == REFUSAL_SANDBOX_RELEASED
 
     def test_the_denials_a_kill_read_are_not_read_a_second_time(
         self, tmp_path: Path
     ) -> None:
-        """The realization inherits the kill's read instead of repeating it.
-
-        A second ``openshell logs`` after the delete is a call against a
-        sandbox that no longer exists; the evidence has to come from the read
-        that happened while it did.
-        """
+        """The realization inherits the kill's read instead of repeating it."""
         gateway = FakeGateway(_checkout(tmp_path / "sandbox"))
         handle = _handle(gateway, _checkout(tmp_path / "work"))
 
@@ -1044,11 +940,7 @@ class TestTheHandleRealization:
         assert gateway.names.count("logs") == 1
 
     def test_a_cost_stop_downloads_before_it_deletes(self, tmp_path: Path) -> None:
-        """A cost stop is not a cap breach: the work is the agent's (#1462).
-
-        The stopped run fails and keeps its work for the operator, so the
-        governor brings the tree back before the delete that ends the sandbox.
-        """
+        """A cost stop is not a cap breach: the work is the agent's."""
         from kew.dispatch_sandbox import ContainedCostGovernor
 
         gateway = FakeGateway(_checkout(tmp_path / "sandbox"))
@@ -1083,16 +975,7 @@ class TestTheHandleRealization:
 
 
 class TestASecondAttemptOnTheSameCheckout:
-    """The retry loop threads ONE ``worktree_dir`` through every attempt.
-
-    So the destination the realization derives from the checkout is the same
-    directory on every attempt, and the tree the previous attempt realized is
-    still sitting in it. The launch retires that tree
-    (:func:`openshell_checkout.retire_realized_checkout`); without it every
-    attempt after the first was refused as destination-occupied and its work
-    was deleted with its sandbox having never been downloaded (PR #2451
-    review).
-    """
+    """The retry loop threads ONE ``worktree_dir`` through every attempt."""
 
     def test_the_second_attempts_work_is_realized_not_refused(
         self, tmp_path: Path
@@ -1110,8 +993,6 @@ class TestASecondAttemptOnTheSameCheckout:
         assert second.refusal == "" and second.refusal_code == ""
         realized = second.checkout.path
         assert (realized / "second.txt").is_file()
-        # And it is this attempt's tree, not a merge over the last one's: a
-        # download onto an existing checkout is what the refusal exists for.
         assert not (realized / "first.txt").exists()
 
     def test_retiring_nothing_is_not_an_error(self, tmp_path: Path) -> None:
@@ -1138,11 +1019,7 @@ class TestASecondAttemptOnTheSameCheckout:
     def test_a_tree_that_cannot_be_removed_leaves_the_refusal_to_fire(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Fail-soft: a launch does not refuse to start over this.
-
-        The realization then meets the destination it always did and refuses
-        it, which is a named refusal rather than a dispatch that never ran.
-        """
+        """Fail-soft: a launch does not refuse to start over this."""
         uploaded = _checkout(tmp_path / "work")
         occupied = realized_checkout_dir(uploaded)
         occupied.mkdir()
@@ -1287,15 +1164,7 @@ def _success_context(tmp_path: Path) -> SimpleNamespace:
 
 
 class TestTheReportedChangedFiles:
-    """What a finished dispatch tells its caller it changed.
-
-    Publication swaps to the realized tree (:class:`TestThePublicationGate`),
-    so the outcome has to follow it. Read off the uploaded checkout instead, a
-    successful OpenShell dispatch reported an EMPTY changed-file set to the
-    overlap coordinator that consumes ``DispatchOutcome.changed_files``: that
-    tree is the launch snapshot and holds none of the agent's edits
-    (PR #2451 review).
-    """
+    """What a finished dispatch tells its caller it changed."""
 
     def test_a_successful_openshell_dispatch_reports_the_realized_tree(
         self, tmp_path: Path
@@ -1372,8 +1241,6 @@ class TestTheCapturedEvidence:
         assert event["mode_repairs"] == ["script.sh"]
         assert event["modes_preserved"] is False
         assert result.realized_checkout == realized
-        # The realized tree carries its own generation: the original's binds
-        # the original's inode, so it could never speak for this one.
         assert result.realized_checkout_generation
 
     def test_a_refusal_lands_in_the_evidence_with_no_checkout(
@@ -1443,12 +1310,7 @@ def test_the_realized_directory_is_a_sibling_of_the_checkout(tmp_path: Path) -> 
 
 
 def test_the_dispatch_cleanup_removes_the_realized_tree_too(tmp_path: Path) -> None:
-    """Both trees are kew's; neither may outlive the dispatch that made them.
-
-    The realized one is reached from the original's path, so the cleanup needs
-    nothing remembered — and on every other runtime there is no sibling there
-    to remove.
-    """
+    """Both trees are kew's; neither may outlive the dispatch that made them."""
     from kew.dispatch_core import _cleanup_dispatch_dir
 
     checkout = _checkout(tmp_path / "kew-sandbox-2322")
@@ -1488,14 +1350,6 @@ def test_every_denial_spelling_the_markers_cover(line: str) -> None:
 
 class TestTheSubtreeRealization:
     """One directory out of a sandbox, under the same caps as a checkout.
-
-    The review-environment provisioner (epic node N12) runs the reviewed PR's
-    locked install in its OWN sandbox and has to bring the built ``.venv`` back
-    to the host, where ``_promote`` moves it into the reviewed checkout. That
-    tree is deliberately NOT a git checkout, so the two checks a published tree
-    gets — the ``.git`` requirement and the index-mode comparison — would refuse
-    every provisioning download for a property it is never going to have. Every
-    check that bounds the TRANSFER is shared.
 
     BOTH of the CLI's copy semantics are exercised, because the realization
     supports both: ``_subtree`` prepares the one that nests the source
@@ -1554,15 +1408,7 @@ class TestTheSubtreeRealization:
     def test_a_download_of_the_contents_alone_is_realized_not_refused(
         self, tmp_path: Path
     ) -> None:
-        """The CLI's OTHER copy semantic, which the checkout path already took.
-
-        ``openshell sandbox download`` may write the source's contents into the
-        destination instead of nesting the source directory under it, and
-        ``_download_root`` has accepted either since node N7. A subtree
-        realization that assumed the nesting refused EVERY provisioning
-        download as ``realized_subtree_absent`` under the other one — on a
-        gateway build no test double exercised (PR #2520 review).
-        """
+        """The CLI's OTHER copy semantic, which the checkout path already took."""
         gateway, destination = self._subtree_contents(tmp_path)
 
         root = self._realize(gateway, destination)
@@ -1590,11 +1436,7 @@ class TestTheSubtreeRealization:
     def test_a_download_that_brought_nothing_back_is_refused_not_returned(
         self, tmp_path: Path
     ) -> None:
-        """A transfer the gateway called fine with no tree at the other end.
-
-        Returning the path anyway would have the caller move nothing into the
-        reviewed checkout and report a provisioned environment.
-        """
+        """A transfer the gateway called fine with no tree at the other end."""
         from kew.openshell_checkout import (
             REFUSAL_SUBTREE_ABSENT,
             RealizedCheckoutRefused,
@@ -1612,12 +1454,7 @@ class TestTheSubtreeRealization:
     def test_a_tree_without_the_marker_is_refused_under_either_semantic(
         self, tmp_path: Path
     ) -> None:
-        """The marker is the proof, so a tree that is not an environment refuses.
-
-        A download that brought SOMETHING back — the sandbox's own ``.venv``
-        emptied by the PR's build backend, say — must not be promoted into the
-        reviewed checkout as the installed environment it is not.
-        """
+        """The marker is the proof, so a tree that is not an environment refuses."""
         from kew.openshell_checkout import (
             REFUSAL_SUBTREE_ABSENT,
             RealizedCheckoutRefused,

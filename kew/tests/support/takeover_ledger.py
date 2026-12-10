@@ -1,7 +1,7 @@
 """An in-memory :class:`~kew.hosts.provider.TakeoverLedger`, for provider tests.
 
 A gcp provider refuses to take a dead holder's lease over with no ledger
-installed (#2874). A test about the takeover itself, not its audit trail,
+installed. A test about the takeover itself, not its audit trail,
 installs this one and can read back what went on record, in order; a
 takeover it holds pending is one this process asked for, which a later hold
 settles.

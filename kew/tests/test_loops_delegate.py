@@ -1,4 +1,4 @@
-"""Node I2 (#507): loop-dispatched RunRecords must record their worktree branch.
+"""Node I2: loop-dispatched RunRecords must record their worktree branch.
 
 Loop-dispatched runs previously stored an empty ``RunRecord.branch``, so
 ``sync_outcomes`` could not link a loop's spend to its PR. These tests pin the
@@ -55,7 +55,7 @@ def _declare_native_agent(monkeypatch) -> None:
     """Admit the loop agent under ``enabled = true`` for verification tests.
 
     A loop agent on the host is refused under ``enabled = true`` unless its
-    runner contains itself (#1977). These tests are about verification, so
+    runner contains itself. These tests are about verification, so
     they state that the agent's runner is natively contained.
     """
 

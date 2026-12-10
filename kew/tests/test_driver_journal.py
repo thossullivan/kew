@@ -162,7 +162,7 @@ def test_hash_state_only_and_order_insensitive() -> None:
 
 
 def test_build_actions() -> None:
-    # `closed` is the out-of-band-merged set (#2304): the snapshot already
+    # `closed` is the out-of-band-merged set: the snapshot already
     # paints those nodes DONE, so an `actions` column without them records a
     # tick that moved a node to done while claiming it did nothing.
     acts = build_actions(
@@ -265,7 +265,7 @@ def test_record_tick_raises_on_append_failure(tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# The driver's PR facts, journaled (#2303)
+# The driver's PR facts, journaled
 # --------------------------------------------------------------------------- #
 
 
@@ -333,7 +333,7 @@ def test_an_unreadable_merge_state_is_never_written_as_a_state(
 def test_an_unknown_mergeability_neither_churns_the_hash_nor_restarts_the_clock(
     unreadable: str | None,
 ) -> None:
-    """The flip is GitHub's, not this host's (reviewer finding, #2303).
+    """The flip is GitHub's, not this host's (reviewer finding).
 
     GitHub recomputes mergeability on its own schedule, so a node flips
     BEHIND -> UNKNOWN -> BEHIND with nothing happening here. Dropping the key
@@ -354,12 +354,12 @@ def test_an_unknown_mergeability_neither_churns_the_hash_nor_restarts_the_clock(
     # reported it: the middle tick read nothing, so it keeps the first's stamp.
     assert [n["merge_state_at"] for n in nodes] == [TS, TS, TS3]
     # The reading instant is an observation, not state: none of it moves the
-    # hash the journal dedups on (#2879).
+    # hash the journal dedups on.
     assert snapshot_hash(first) == snapshot_hash(blind) == snapshot_hash(again)
 
 
 def test_rereading_the_same_merge_state_does_not_move_the_hash() -> None:
-    """#2879: every tick GitHub answers stamps its own ``merge_state_at``, and
+    """Every tick GitHub answers stamps its own ``merge_state_at``, and
     hashing that stamp made every quiet tick a journal row."""
     first = _snap_with_facts(_pr_facts(merge_state="CLEAN"))
     again = _snap_with_facts(_pr_facts(merge_state="CLEAN"), prev=first, tick_ts=TS2)
@@ -389,7 +389,7 @@ def _merge_state_at(store: SqliteRunStore) -> str | None:
 def test_an_unchanged_graph_hours_apart_journals_one_fresh_row(
     tmp_path: Path,
 ) -> None:
-    """#2879: two ticks well past the merge-state readers' one-hour bound
+    """Two ticks well past the merge-state readers' one-hour bound
     (``JOURNALED_MERGE_STATE_MAX_AGE_S``) over an unchanged graph leave ONE
     journal row, so the served change count holds still, and that row carries
     the second tick's reading instant, so the merge state stays usable."""
@@ -421,7 +421,7 @@ def test_an_unchanged_graph_hours_apart_journals_one_fresh_row(
 def test_a_quiet_tick_leaves_the_journal_row_byte_identical(
     tmp_path: Path,
 ) -> None:
-    """#2879: ``epic_ticks`` is an immutable change journal. The read time a
+    """``epic_ticks`` is an immutable change journal. The read time a
     quiet tick learns goes to separate mutable state, never into the row."""
     store = SqliteRunStore(str(tmp_path / "d.db"))
     first = _snap_with_facts(_pr_facts(merge_state="CLEAN"))
@@ -555,7 +555,7 @@ def test_a_moved_head_changes_the_snapshot_hash() -> None:
 
 
 def test_a_merge_state_is_not_carried_onto_a_head_that_moved() -> None:
-    """The reviewer finding (#2303): a pushed head is the canonical reason
+    """The reviewer finding: a pushed head is the canonical reason
     GitHub answers UNKNOWN next, so carrying the previous reading across it
     journals the OLD head's merge state as a fact about the new one — a
     blocking ``merge_conflict`` on a branch that was just rebased clean."""
@@ -614,7 +614,7 @@ def test_a_state_read_on_the_moved_head_is_journaled_as_this_ticks_own() -> None
 
 
 def test_snapshot_keeps_the_frontier_in_dispatch_order() -> None:
-    """#2575: "next up" reads the order the driver will take, so the journal
+    """ "next up" reads the order the driver will take, so the journal
     must not re-sort it — and reordering alone is not a state change."""
     statuses = {"1": DriverStatus.TODO, "2": DriverStatus.TODO}
     ordered = _snap(statuses, frontier=["2", "1"])

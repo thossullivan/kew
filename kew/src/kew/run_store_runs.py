@@ -1,14 +1,7 @@
-"""Run-record store operations, extracted from ``run_store`` (Task 4).
+"""Run-record store operations.
 
-This module owns a cohesive slice of the run-record CRUD surface of
-``SqliteRunStore``: the upsert writer (``save``), the item-keyed reader
-(``list_by_item``), and the cost-baseline aggregate (``median_cost_for_bucket``).
-Run saves preserve committed stop intent and registered ownership by default.
-Cost reads retain the shared bucket-exclusion rules.
-
-``SqliteRunStore`` mixes :class:`RunRecordStoreMixin` in. The upsert SQL
-constant (``_UPSERT_SQL``), the bind-tuple builder (``_run_record_params``,
-shared with ``try_admit_run``), and the row builder (``_row_to_record``) stay in
+The upsert SQL constant (``_UPSERT_SQL``), the bind-tuple builder
+(``_run_record_params``), and the row builder (``_row_to_record``) stay in
 ``run_store``; the module-level ones are reached here as attributes of the
 ``kew.run_store`` module at call time, which also breaks the import cycle
 (``run_store`` imports this mixin at module load).
@@ -35,13 +28,11 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 # The two cost-baseline reads differ *only* in the sense of the run-kind
-# predicate, so they are composed from shared literal halves: the "which rows
-# count as normal" rules (#668) can then never drift between the bucket median
-# and the other-kind reference the breaker gates arming on (#1116).
+# predicate, so they are composed from shared literal halves.
 _COST_ROWS_HEAD = (
     "SELECT estimated_cost_usd FROM runs WHERE model = ? AND complexity = ? "
 )
-# A run the breaker flagged as anomalous after it finished (#1798) is a plain
+# A run the breaker flagged as anomalous after it finished is a plain
 # success with an anomalous cost: it is kept out of the baseline it tripped.
 _COST_ROWS_TAIL = (
     "AND status IN ('success', 'failure') AND estimated_cost_usd >= 0.01 "
@@ -51,8 +42,7 @@ _BUCKET_COST_SQL = _COST_ROWS_HEAD + "AND run_kind = ? " + _COST_ROWS_TAIL
 _OTHER_KINDS_COST_SQL = _COST_ROWS_HEAD + "AND run_kind != ? " + _COST_ROWS_TAIL
 
 # Appended to ``_UPSERT_SQL``'s DO UPDATE: the conflict update applies only to
-# the row the epic driver writes for a child it judged dead
-# (``graph.driver.tick._record_dispatch_child_died``).
+# the row the epic driver writes for a child it judged dead.
 _ONLY_OVER_DEAD_CHILD = (
     " WHERE runs.status = 'failure' AND runs.error_category = 'dispatch_child_died'"
 )
@@ -216,11 +206,10 @@ def _retry_orphan_in_transaction(
     reason: str | None,
     repo: str | None,
 ) -> None:
-    """Re-admit and attest the node in the reap's own transaction (#2812).
+    """Re-admit and attest the node in the reap's own transaction.
 
     A driver that died after this commit must leave both the retry marker and
-    its reason. The next tick can then dispatch without inventing an audit row.
-    The marker binds *run_id* itself, not the reap's clock (#2969).
+    its reason.
     """
     if reservation is None or reason is None:
         return
@@ -254,12 +243,7 @@ def _retry_orphan_in_transaction(
 
 
 class RunRecordStoreMixin:
-    """A cohesive slice of the run-record CRUD surface of ``SqliteRunStore``.
-
-    Mixed into ``SqliteRunStore``; relies on the composition root for the
-    connection, the busy-retry / execute wrappers, and the shared
-    ``_run_record_params`` bind-tuple builder declared below.
-    """
+    """A cohesive slice of the run-record CRUD surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
         # Provided by the composed SqliteRunStore — declared here so the mixin
@@ -366,10 +350,7 @@ class RunRecordStoreMixin:
     ) -> bool:
         """Atomically transition a run status when its current state matches.
 
-        The expected status is the persisted state-version for the narrow
-        publication state machine.  Only the status, error category, and an
-        optional PR URL are touched, so a concurrent writer's other terminal
-        fields cannot be overwritten by a stale publication worker.
+        Only the status, error category, and an optional PR URL are touched.
         """
 
         def _do_transition() -> bool:
@@ -398,7 +379,7 @@ class RunRecordStoreMixin:
         """Finish a live ``pending`` row as refused, in one conditional write.
 
         A row an operator asked to stop (``pending`` with ``error_category``
-        killed, see ``request_run_stop``) is left as it is, so the stop
+        killed) is left as it is, so the stop
         reconciler still finishes it as killed. Only the status, category,
         exit code and finish time change. True when the row was finished.
         """
@@ -449,13 +430,10 @@ class RunRecordStoreMixin:
         Launched claims retain guidance and use the existing continuation path.
 
         ``finished_at`` goes through the store's canonical serializer, so the
-        stored text is UTC and rejects naive datetimes: cost-window reads
-        compare ``finished_at`` lexically, and a preserved non-UTC offset would
-        silently drop reaped runs out of their window.
+        stored text is UTC and rejects naive datetimes.
 
         ``retry_reason`` writes *reservation*'s retry marker and audit event in
-        this transaction. A re-admission therefore keeps its reason after a
-        driver crash.
+        this transaction.
         """
         self.reap_cancelled_runs()
         finished_iso = kew.run_store._dt_to_iso(finished_at)
@@ -563,7 +541,7 @@ class RunRecordStoreMixin:
         return self._with_busy_retry("record_managed_transport_admission", _do_record)
 
     def list_by_item(self, item_id: str) -> list[RunRecord]:
-        """``list_by_issue`` twin keyed on the durable ``item_id`` (A3), the
+        """``list_by_issue`` twin keyed on the durable ``item_id``, the
         currency for non-numeric trackers. Index-backed by ``idx_runs_item_id``.
         """
         rows = self._conn.execute(
@@ -581,24 +559,13 @@ class RunRecordStoreMixin:
         other_kinds: bool = False,
     ) -> tuple[float | None, int]:
         """Median estimated_cost_usd over normally-completed runs in a
-        (model, complexity, run_kind) bucket, plus the sample count. Keying on
-        ``run_kind`` (I1/#445) keeps heavyweight review runs (~$5.37) out of the
-        cheap first-dispatch median that used to false-kill them. Killed /
-        pending / budget_exceeded rows are excluded so abnormal terminations
-        don't poison the baseline. Degenerate near-zero-cost rows (< $0.01, e.g.
-        local lemonade/no-op runs) are also excluded so a bucket of $0.00
-        samples can't collapse the median to $0 and make any real spend read as
-        anomalous (#668). Empty bucket -> (None, 0).
+        (model, complexity, run_kind) bucket, plus the sample count. Killed /
+        pending / budget_exceeded rows are excluded. Degenerate near-zero-cost
+        rows (< $0.01, e.g. local lemonade/no-op runs) are also excluded. Empty
+        bucket -> (None, 0).
 
         ``other_kinds=True`` inverts only the run-kind predicate, giving the
-        median over every kind on the route *except* this one. That is the
-        breaker's reference for a bucket too fresh to judge itself (#1116).
-        The exclusion is the point: a reference read over a superset that still
-        contains the bucket's own rows is not independent evidence, and when
-        the bucket is the only kind the route has ever run it collapses into
-        the bucket median exactly, making any "has this bucket cleared the
-        route?" gate a tautology (#1138 review). It shares this query otherwise
-        so the two can never disagree about which rows count as normal (#668).
+        median over every kind on the route *except* this one.
         """
         sql = _OTHER_KINDS_COST_SQL if other_kinds else _BUCKET_COST_SQL
         params = (model, complexity, run_kind, FLAGGED_ANOMALY_CATEGORY)

@@ -1,4 +1,4 @@
-"""The checkout escape hatch commits inertly and is filtered like canonical (#2634).
+"""The checkout escape hatch commits inertly and is filtered like canonical.
 
 Every assertion is on an EFFECT — a marker file a planted program would have
 written, a blob's bytes, a raised refusal — never on captured output.

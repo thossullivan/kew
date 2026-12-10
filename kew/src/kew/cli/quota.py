@@ -1,4 +1,4 @@
-"""`kew quota` command group: release a runner lane held for quota (#2643).
+"""`kew quota` command group: release a runner lane held for quota.
 
 A provider quota rejection holds the runner's lane until the reset the
 provider gave — up to seven days for a weekly limit. The operator often knows

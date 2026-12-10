@@ -438,7 +438,7 @@ def test_conflicting_sidecar_packet_certification_refuses_earlier_pass(
 
 
 def test_a_window_full_of_valid_packet_proof_is_proof_not_an_overflow(tmp_path):
-    """Valid evidence must never accumulate into a refusal (#2389 review).
+    """Valid evidence must never accumulate into a refusal.
 
     The lookup used to read one page of 65 and refuse when it filled, so a
     window holding that many good certifications refused every sidecar
@@ -664,7 +664,7 @@ class TestEmit:
             assert ev.repo == "octo/widgets"
             assert ev.payload == {"exit_code": 0}
             assert ev.policy_hash is None
-            assert ev.prev_hash == "0" * 64  # GENESIS_PREV for first row (#249)
+            assert ev.prev_hash == "0" * 64  # GENESIS_PREV for first row
             # timestamp is ISO 8601 UTC, parseable
             parsed = datetime.fromisoformat(ev.timestamp)
             assert parsed.tzinfo is not None
@@ -1479,7 +1479,7 @@ class TestAuditExport:
         assert data[0]["actor_id"] == "alice"
         assert data[0]["payload"] == {"n": 0}
         assert data[0]["policy_hash"] is None
-        assert data[0]["prev_hash"] == "0" * 64  # GENESIS_PREV for first row (#249)
+        assert data[0]["prev_hash"] == "0" * 64  # GENESIS_PREV for first row
 
     def test_export_csv_has_envelope_columns(self, tmp_path):
         _seed_store(tmp_path)
@@ -1570,7 +1570,7 @@ class TestAuditExportHelpers:
 
 
 # ---------------------------------------------------------------------------
-# kew audit verify (#249)
+# kew audit verify
 # ---------------------------------------------------------------------------
 from typer.testing import CliRunner as VerifyRunner  # noqa: E402
 
@@ -1716,7 +1716,7 @@ def test_verify_tamper_exits_1(tmp_path, monkeypatch):
 
 
 def test_verify_lagging_anchor_beyond_window_exits_1(tmp_path, monkeypatch):
-    # #912: a count-shrink / stale-lagging anchor (live chain far behind the
+    # A count-shrink / stale-lagging anchor (live chain far behind the
     # latest anchor) is no longer advisory — it fails closed by default.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
@@ -1797,7 +1797,7 @@ def test_verify_count_shrink_relative_to_latest_anchor_exits_1(tmp_path, monkeyp
 
 
 def test_verify_rechained_anchor_history_exits_1(tmp_path, monkeypatch):
-    # #912: anchor-chain continuity break (re-chained anchor history) fails.
+    # Anchor-chain continuity break (re-chained anchor history) fails.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=2)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -1822,7 +1822,7 @@ def test_verify_rechained_anchor_history_exits_1(tmp_path, monkeypatch):
 
 
 def test_verify_stripped_prev_after_linked_anchor_exits_1(tmp_path, monkeypatch):
-    # #1122: an anchor whose "prev" was deleted, sitting after a linked anchor,
+    # An anchor whose "prev" was deleted, sitting after a linked anchor,
     # is a continuity break — not a legacy skip.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
@@ -1859,7 +1859,7 @@ def test_verify_stripped_prev_after_linked_anchor_exits_1(tmp_path, monkeypatch)
 
 
 def test_verify_warns_when_no_anchor_links_were_verified(tmp_path, monkeypatch):
-    # #1122: "intact (0 link(s) verified)" over a multi-anchor legacy file means
+    # "intact (0 link(s) verified)" over a multi-anchor legacy file means
     # the re-chain defence never ran — say so instead of reporting a clean bill.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
@@ -2052,7 +2052,7 @@ def test_verify_anchors_json_list_line_exits_2(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# kew audit anchor (#249)
+# kew audit anchor
 # ---------------------------------------------------------------------------
 
 
@@ -2087,7 +2087,7 @@ def test_anchor_appends_second_line(tmp_path, monkeypatch):
 
 
 def test_anchor_first_binds_genesis_prev(tmp_path, monkeypatch):
-    # #912: the first-ever anchor's prev is GENESIS_PREV (bootstraps the chain).
+    # The first-ever anchor's prev is GENESIS_PREV (bootstraps the chain).
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=2)
     anchors = tmp_path / "audit-anchors.jsonl"
@@ -2097,7 +2097,7 @@ def test_anchor_first_binds_genesis_prev(tmp_path, monkeypatch):
 
 
 def test_anchor_second_binds_previous_and_chain_verifies(tmp_path, monkeypatch):
-    # #912: the second anchor's prev binds the first anchor; the resulting file
+    # The second anchor's prev binds the first anchor; the resulting file
     # passes verify_anchor_chain end to end.
     from kew.audit_chain import parse_anchors, verify_anchor_chain
 
@@ -2180,7 +2180,7 @@ def test_anchor_refuses_existing_v2_history_for_another_ledger(tmp_path, monkeyp
 def test_anchor_default_path_lands_at_the_project_root_not_the_cwd(
     tmp_path, monkeypatch
 ):
-    """#1156/#1120: `kew audit anchor` from a subdir wrote a stray anchors file."""
+    """`kew audit anchor` from a subdir wrote a stray anchors file."""
     project = (tmp_path / "repo").resolve()
     (project / ".git").mkdir(parents=True)
     (project / "kew.toml").write_text('[project]\nname = "repo"\n', encoding="utf-8")
@@ -2284,7 +2284,7 @@ def test_anchor_refuses_broken_chain(tmp_path, monkeypatch):
 
 
 def test_anchor_new_file_warns_for_non_empty_chain(tmp_path, monkeypatch):
-    """#1120: creating a new anchors file for a chain with events emits a warning."""
+    """Creating a new anchors file for a chain with events emits a warning."""
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=2)
     anchors = tmp_path / "audit-anchors.jsonl"
@@ -2298,7 +2298,7 @@ def test_anchor_new_file_warns_for_non_empty_chain(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Policy context binding (#250)
+# Policy context binding
 # ---------------------------------------------------------------------------
 
 
@@ -2386,7 +2386,7 @@ def test_record_current_policy_swallows_store_error(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# kew audit policy (#250)
+# kew audit policy
 # ---------------------------------------------------------------------------
 
 
@@ -2465,7 +2465,7 @@ def test_audit_policy_refuses_unregistered_ledger(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Audit reads open the *registered* ledger read-only (#1408, #1661)
+# Audit reads open the *registered* ledger read-only
 # ---------------------------------------------------------------------------
 
 
@@ -2597,7 +2597,7 @@ def test_anchor_resolves_the_database_from_the_explicit_project(tmp_path, monkey
 
 
 # ---------------------------------------------------------------------------
-# Anchor age in the verify path (#1408 / #1121)
+# Anchor age in the verify path
 # ---------------------------------------------------------------------------
 
 
@@ -2633,7 +2633,7 @@ def _anchor_aged(tmp_path, *, days_old: float, timestamp: str | None = None):
 
 def test_verify_prints_the_age_of_the_newest_anchor(tmp_path, monkeypatch):
     """An intact chain still leaves the operator blind if the witness stopped:
-    `verify --anchors` reports how old the newest anchor is (#1408)."""
+    `verify --anchors` reports how old the newest anchor is."""
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     anchors = _anchor_aged(tmp_path, days_old=10)
 

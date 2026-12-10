@@ -394,7 +394,7 @@ def _round20_paid_attempts(
 
     def tracked(**kwargs):
         launch_state = LaunchState()
-        # main's retry helper attests a posture per attempt (#1955) and reads the
+        # main's retry helper attests a posture per attempt and reads the
         # tracked run's identity fields; supply the full _TrackedRun shape.
         run = SimpleNamespace(
             paid_launch_check=kwargs["paid_launch_check"],
@@ -427,7 +427,7 @@ def _round20_paid_attempts(
             map_tokens=None,
             lesson_corpus_tokens=None,
             source_tracker="github",
-            # Fields main added to _TrackedRun (#1943/#1957): launch evidence,
+            # Fields main added to _TrackedRun: launch evidence,
             # admission receipt, bounded key and launch callback. The launch
             # state is real so the paid boundary's evidence can be checked.
             launched=False,
@@ -441,7 +441,7 @@ def _round20_paid_attempts(
         for attempt in range(2 if change_at == "retry" else 1):
             if change_at == "first" or (change_at == "retry" and attempt == 1):
                 change()
-            # main (#1955/#1956) runs the retry guard before this helper: it now
+            # main runs the retry guard before this helper: it now
             # returns (result, terminal) and takes no current_result.
             result, _ = dispatch_core._run_retry_attempt(
                 run,

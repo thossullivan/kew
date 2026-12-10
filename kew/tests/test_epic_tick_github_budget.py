@@ -1,4 +1,4 @@
-"""#2582 — one epic tick's GitHub budget.
+"""One epic tick's GitHub budget.
 
 Three epic loops and the console spent ~5,300 GraphQL points an hour against
 GitHub's 5,000: every tick read every node's PRs one ``gh`` call at a time,

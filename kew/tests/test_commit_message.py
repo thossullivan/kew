@@ -1,4 +1,4 @@
-"""The host-built publication commit describes the change, not the ceremony (#2062)."""
+"""The host-built publication commit describes the change, not the ceremony."""
 
 from __future__ import annotations
 
@@ -405,7 +405,7 @@ def test_the_canonical_broker_path_publishes_the_agents_summary_line(
 def test_the_rescue_path_publishes_the_agents_summary_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The incomplete-run rescue draft (#518) describes the change too."""
+    """The incomplete-run rescue draft describes the change too."""
     from kew import dispatch_core
 
     work = _dirty_worktree(tmp_path, monkeypatch)

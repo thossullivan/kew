@@ -1,18 +1,8 @@
-"""Epic-reservation store operations, extracted from ``run_store`` (Task 2).
+"""Epic-reservation store operations.
 
-This module owns the epic-DAG node reservation surface of ``SqliteRunStore``:
-the atomic reserve idioms (``reserve_epic_node_item`` and the ``BEGIN
-IMMEDIATE`` cap-admission ``reserve_epic_node_item_under_cap``), the run_id-keyed
-release (``release_epic_node_item`` — #939/#972/#982), the GitHub int-shims, and
-the reservation listing. It is a pure seam extraction: the concurrency semantics
-(the ``BEGIN IMMEDIATE`` fold of count-and-claim, the generation-conditional
-DELETE) are UNCHANGED.
-
-``SqliteRunStore`` mixes :class:`EpicReservationStoreMixin` in. The shared
-row/id/timestamp helpers stay in ``run_store`` (they are used by the epic-hold
-and epic-retry surfaces too); they are reached here as attributes of the
-``kew.run_store`` module at call time, which also breaks the import cycle
-(``run_store`` imports this mixin at module load).
+The shared row/id/timestamp helpers stay in ``run_store``; they are reached
+here as attributes of the ``kew.run_store`` module at call time, which also
+breaks the import cycle (``run_store`` imports this mixin at module load).
 """
 
 from __future__ import annotations
@@ -227,15 +217,7 @@ class EpicReservationStoreMixin:
             raise RuntimeError("continuation claim evidence was not durably recorded")
 
     def reserve_epic_node_item(self, epic_ref: str, item_id: str, run_id: str) -> bool:
-        """Atomically reserve a DAG node keyed on the durable ``item_id`` (L3).
-
-        Uses a plain ``INSERT`` and catches the ``IntegrityError`` raised by the
-        UNIQUE ``item_id`` index on a second caller — deliberately NOT a
-        check-then-insert (that races). A GitHub id stores its numeric
-        ``issue_num``; a non-numeric id stores ``issue_num=NULL`` (an auto-rowid,
-        distinct per row) so multiple Linear items never collide on a sentinel.
-        The epic driver calls this instead of ``try_claim_issue``.
-        """
+        """Atomically reserve a DAG node keyed on the durable ``item_id``."""
         issue_num = kew.run_store._epic_db_issue_num(item_id)
 
         def _do_reserve() -> bool:
@@ -274,9 +256,7 @@ class EpicReservationStoreMixin:
     ) -> bool:
         """:meth:`reserve_epic_node_item` and an audit event, in one commit.
 
-        The event is written under *run_id* and *item_id*. No reader ever sees
-        the reservation without the event that names its holder, and an event
-        that cannot be written leaves no reservation behind (#3208). ``False``
+        The event is written under *run_id* and *item_id*. ``False``
         when another generation already holds *item_id*: nothing is written.
         """
         return self._with_busy_retry(
@@ -449,20 +429,15 @@ class EpicReservationStoreMixin:
     def reserve_epic_node_item_under_cap(
         self, epic_ref: str, item_id: str, run_id: str, cap: int
     ) -> ReserveResult:
-        """Atomically reserve a node only if the fleet is below ``cap`` (N10).
+        """Atomically reserve a node only if the fleet is below ``cap``.
 
-        The delegation admit path read ``live_run_count()`` and THEN reserved
-        (``delegate/run.py``), so two concurrent surfaces (watcher + driver, or
-        two watchers) could each read the same sub-cap count and each reserve,
-        pushing the fleet past ``[parallel] max_workers``. This folds the count
-        and the slot claim into one ``BEGIN IMMEDIATE`` transaction — the exact
-        idiom :meth:`try_admit_run` uses for the budget cap — so a second
-        contender cannot slip between the check and the insert.
+        This folds the count and the slot claim into one ``BEGIN IMMEDIATE``
+        transaction, so a second contender cannot slip between the check and
+        the insert.
 
         Returns ``"reserved"`` on success, ``"fleet_full"`` when the cap is
         already met (nothing inserted), or ``"lost_claim"`` when the item is
-        already reserved (the UNIQUE ``item_id`` index rejects the insert — the
-        same clean double-dispatch no-op :meth:`reserve_epic_node_item` gives).
+        already reserved (the UNIQUE ``item_id`` index rejects the insert).
         A ``cap`` of 0 or less disables the cap check (always reserves unless the
         item is already taken). Owns its rollback so no partial write survives.
         """
@@ -766,11 +741,8 @@ class EpicReservationStoreMixin:
         """Undo one claim whose evidence was never recorded, conditionally.
 
         Unlike :meth:`mark_continuation_awaiting` this restores the previous
-        generation: no run and no evidence exist for the claim, so the next
-        claim must take the same generation number and record it, keeping the
-        evidence history contiguous (a released generation without evidence
-        would refuse every later launch). The predicate names the exact owner
-        and generation, so a newer claim is never touched.
+        generation. The predicate names the exact owner and generation, so a
+        newer claim is never touched.
         """
 
         def _do_release() -> bool:
@@ -960,9 +932,9 @@ class EpicReservationStoreMixin:
         (``WHERE item_id = ? AND run_id = ?``): a reconciler that verified a
         specific reservation generation as terminal can release only THAT
         generation and never a live re-claimed reservation another actor wrote
-        between the reconciler's check and its act (check-then-act TOCTOU —
-        #972 review Finding 2). Owners must pass their acquired ``run_id``.
-        Omitting it retains the legacy unconditional administrative delete.
+        between the reconciler's check and its act. Owners must pass their
+        acquired ``run_id``. Omitting it retains the unconditional
+        administrative delete.
         """
 
         def _do_release() -> None:
@@ -993,12 +965,8 @@ class EpicReservationStoreMixin:
 
         *keep* runs INSIDE the ``BEGIN IMMEDIATE`` transaction that deletes,
         so a decision taken from an earlier read (a slow tracker lookup) is
-        re-tested where no other writer can commit. A dispatch child binds to
-        its reservation inside its own admission transaction
-        (``_bind_dispatch_reservation``), so the child either committed its
-        run row before *keep* reads, or finds the reservation gone and is
-        refused — never a pending run whose reservation was deleted under it
-        (#3192). *keep* may read the store; it must not write.
+        re-tested where no other writer can commit. *keep* may read the store;
+        it must not write.
         """
 
         def _do_release() -> bool:
@@ -1026,11 +994,7 @@ class EpicReservationStoreMixin:
         self.release_epic_node_item(str(issue_num), run_id=run_id)
 
     def item_reservation(self, item_id: str) -> EpicReservation | None:
-        """The one reservation holding *item_id* under any epic, if any.
-
-        ``item_id`` is unique across ``epic_reservations``, so this is the row
-        a second reserve of the item would collide with.
-        """
+        """The one reservation holding *item_id* under any epic, if any."""
         row = self._execute(
             "SELECT issue_num, epic_ref, run_id, reserved_at, item_id"
             " FROM epic_reservations WHERE item_id = ?",

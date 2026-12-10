@@ -1,100 +1,7 @@
 """``kew verify`` — one merge verification on a host, recorded as it happened.
 
-The operator's drive ran a merge verify as two shell scripts: one built the
-candidate and bundled it, the other ran the gate on a Compute Engine instance
-and wrote a CSV row of timings. None of it was a kew command, so kew could not
-attest that a merge had been verified at all. This module is that job, in kew.
-
-What runs on the host (:func:`job_script`) is deliberately kew's own gate and
-nothing of its own invention:
-
-* ``umask 022``, so files the job writes are readable by the next job.
-* the pinned agent images from ``[sandbox] images``, built **when missing** —
-  a host that already has them rebuilds nothing.
-* ``bash scripts/verify.sh``, the one local gate that mirrors PR-gating CI
-  (``tests/test_verify_parity.py`` is what keeps the two the same). The
-  Switchyard layer inside it compiles the pinned upstream source and needs
-  network access. The operator can opt in through ``KEW_SWITCHYARD_IMAGE``.
-  A Switchyard input change opts in automatically. Both paths apply only to
-  the operator machine
-  (:attr:`~kew.hosts.provider.HostProvider.builds_private_images`).
-* ``npm run ui-check`` when, and only when, ``frontend/`` differs from the
-  base. A console change verified without a browser is the failure mode that
-  rule exists for; a backend change does not pay for a browser run. It runs
-  requiring a browser (:data:`UI_CHECK_COMMAND`): here, no Chromium fails the
-  verification rather than skipping the checks.
-
-The candidate goes in as a git bundle whose ``HEAD`` is the ref being verified,
-built through a temporary bare repository that borrows the project's objects
-(``objects/info/alternates``). That indirection buys two things: an arbitrary
-ref — a sha, a tag, a branch kew is not standing on — becomes the bundle's
-``HEAD``, which is what makes ``git clone`` of the bundle produce a checkout at
-all; and the operator's repository is never written to, not even a temporary
-ref.
-
 Nothing the host returns is read as an instruction: the result is an exit code,
-a duration and log text, and the audit event records exactly that. Only what
-the *job* answered decides the outcome — a host kew could not release is
-recorded beside whatever the job answered, never in place of it and never
-dropped when the job answered nothing, and a job a signal killed is recorded as
-having answered nothing at all, in whichever shape the kill reached kew
-(:func:`killing_signal`).
-
-``--shards N`` runs that same gate across N hosts instead of one: the parallel
-pytest phase as N jobs, ``--shard=K/N`` each, and everything that runs once on
-the first host of the pool beside its own shard (:func:`run_sharded`). The
-verification passes only when every job does and the shards' selected counts
-sum to one unsharded collection (:func:`count_check`), and every shard's run
-reported every test it collected; a host that answered nothing fails it rather
-than being skipped.
-
-The verification runs in two jobs (#3212). The **gate job**
-(:func:`job_script`) runs ``verify.sh``'s static gates and containment test
-(:data:`STAGE_GATES`), then the held-out phase; kew judges it, and only a
-clean one is followed by the **suite job** (:func:`suite_job_script`): the
-pytest phases and every gate after them (:data:`STAGE_SUITE`), ``ui-check``
-and the red-main phase. A red gate job, or an undeclared held-out failure,
-ends the verification in minutes, with no pytest phase started and the phase
-it stopped in named (:func:`stopped_phase`). A sharded verification runs the
-gate job on the first host, and every host holds its suite jobs until kew has
-judged it (:class:`GateOpening`). ``verify.sh`` run by hand or in CI sets no
-stage and runs every gate, as before.
-
-The **held-out** phase (#2485) runs the base branch's own
-tests, which the candidate cannot have edited, run against the candidate's
-``src`` in a temporary tree outside the checkout (:func:`held_out_lines`). A
-base test that fails there fails the verification unless the PR body's
-**Behavior changes** section names its node id with a reason
-(:func:`declared_behavior_changes`, :func:`held_out_report`). A declared test
-with no ``[...]`` part also declares every parametrization of it, so an id a
-PR body cannot spell — one with spaces or quotes in it — is declared through
-its test function (#2795); a declared test never covers another test, and a
-declared file covers none of the tests in it. Only the base
-versions of the test files the candidate changed are run, unless it changed
-something they share (:mod:`kew.held_out_selection`, #2816).
-
-A node with an **acceptance contract** (#2730) adds its contract file to that
-held-out tree, taken from the commit the ledger recorded it at, never from the
-head (:func:`read_contract`). A contract test that fails there fails the
-verification, and no PR body can declare it away. The contract also gets a run
-of its own, by path and with ``addopts`` cleared, which must pass at least one
-of its tests (:func:`_contract_run_lines`): a contract never collected did not
-pass.
-
-Every held-out and contract run has plugin autoload off and loads only the
-pinned plugins (:mod:`kew.pinned_pytest_plugins`), plus kew's own report plugin
-(:mod:`kew.held_out_report_plugin`), whose JSON report — not the run's log — is
-where its verdict is read from (#3194). Each takes the base's pytest
-configuration, never the head's (:func:`held_out_config`), and must collect
-every test the base's own collection of the same run does (:func:`_run_lines`).
-
-The **mutation** report (#2495) is not part of the gate (#2817): it never
-changed a verdict, and every merge waited on it. A gating verification reports
-``mutation=deferred``; after the merge, :func:`run_mutation_report` runs mutmut
-as its own job on the verify host — only the mutants that sit on the ``src/``
-lines the merged commit changed against the base it was verified on, under
-:data:`MUTATION_CAP_SECONDS` (``scripts/mutmut-sampler.py --diff-scope``) — and
-records its survivors, file, line and mutation, as :data:`MUTATION_EVENT`.
+a duration and log text, and the audit event records exactly that.
 """
 
 from __future__ import annotations
@@ -191,8 +98,7 @@ VERIFY_EVENT = "verify_completed"
 #: in the host's lock diagnostics.
 JOB_NAME = "merge-verify"
 
-#: The opt-in switch for the Switchyard image layer, read by
-#: ``scripts/scan-agent-image.sh`` and ``tests/conftest.py``. Forwarded only to
+#: The opt-in switch for the Switchyard image layer. Forwarded only to
 #: the operator machine.
 SWITCHYARD_IMAGE_ENV = "KEW_SWITCHYARD_IMAGE"
 
@@ -209,8 +115,7 @@ BUILDABLE_RUNNERS = ("claude-code", "codex", "opencode")
 _BUNDLE_REF = "refs/heads/kew-verify"
 
 #: What a POSIX shell adds to a signal number when a command it ran was killed
-#: by one: ``$?`` reads ``128 + N``. What either host runs the gate under is a
-#: *shell*, so this is the form a kill usually arrives in.
+#: by one: ``$?`` reads ``128 + N``.
 _SHELL_SIGNAL_BASE = 128
 
 #: The highest signal number a shell can report that way. Past it a status is
@@ -223,7 +128,7 @@ class VerifyRefused(RuntimeError):
 
 
 class VerifyLeaseRefused(VerifyRefused):
-    """Another local verify holds the lease (#3190): nothing is broken, the
+    """Another local verify holds the lease: nothing is broken, the
     machine is busy, and the same verify goes once that one ends."""
 
 
@@ -280,18 +185,14 @@ class VerifyCandidate:
     contract: TrustedContract | None = None
 
     #: More contracts run exactly as ``contract`` is — a merge-queue train
-    #: verifies every entry's at once (#2814).
+    #: verifies every entry's at once.
     contracts: tuple[TrustedContract, ...] = ()
 
-    #: Which base test files the held-out phase runs (#2816): the whole tree
+    #: Which base test files the held-out phase runs: the whole tree
     #: unless :func:`resolve_candidate` read a narrower selection off the diff.
     held_out: HeldOutSelection = HeldOutSelection()
 
-    #: The parents of ``ref_sha``, as git listed them (#3140). The drive and an
-    #: operator's ad hoc merge verify a merge commit of the base and the PR
-    #: head — the drive's has the head first, the ad hoc one (main checked out,
-    #: the PR merged in) has it second — so the parent that is not
-    #: ``base_sha`` is the head the event joins its item by.
+    #: The parents of ``ref_sha``, as git listed them.
     #: Empty when the parents could not be read.
     ref_parents: tuple[str, ...] = ()
 
@@ -301,19 +202,15 @@ class VerifyCandidate:
     held_out_pins: Pins = NO_PINS
 
     #: The base's own pytest configuration, which every held-out and contract
-    #: run is given by ``-c`` (:func:`held_out_config`). The default is an
-    #: empty configuration.
+    #: run is given by ``-c`` (:func:`held_out_config`).
     held_out_config: BaseConfig = EMPTY_CONFIG
 
     #: The Python the held-out runs ask uv for, as the base's ``kew/`` asks
-    #: for it (:func:`held_out_python`); found by uv outside any project. A
-    #: job that synced the checkout asks for its exact interpreter instead
-    #: (:func:`main_python_lines`).
+    #: for it (:func:`held_out_python`); found by uv outside any project.
     held_out_python: str = "3"
 
     #: Whether the diff touches an input of the agent images
-    #: (:func:`image_inputs_changed`). A candidate that touches none skips the
-    #: image scan, and says so; the nightly scans every image in its own job.
+    #: (:func:`image_inputs_changed`).
     image_inputs_changed: bool = True
 
     #: The candidate's tree, which a squash merge of exactly what was verified
@@ -328,7 +225,7 @@ class VerifyCandidate:
     #: a landed PR clears that red only when each one passed here.
     red_tests: tuple[str, ...] = ()
 
-    #: What the two pytest phases run (#3202): the full suite, unless
+    #: What the two pytest phases run: the full suite, unless
     #: ``[verify] suite = "tiered"`` chose the selection (:mod:`kew.verify_suite`).
     suite: SuiteSelection = FULL_SUITE
 
@@ -337,18 +234,14 @@ class VerifyCandidate:
     #: (:func:`kew.verify_ledger.changed_inputs`).
     changed_paths: tuple[str, ...] = ()
 
-    #: What vitest and ``ui-check`` run (#3213): everything, unless
+    #: What vitest and ``ui-check`` run: everything, unless
     #: ``[verify] frontend = "scoped"`` chose what the change owns
     #: (:mod:`kew.verify_frontend`).
     frontend: FrontendSelection = FULL_FRONTEND
 
     @property
     def runs_ui_check(self) -> bool:
-        """Whether the job runs the browser ``ui-check``.
-
-        A candidate runs it when its diff moved the console. The nightly
-        verifies main against itself, so its diff is empty: it runs it always.
-        """
+        """Whether the job runs the browser ``ui-check``."""
         return self.frontend_changed or self.kind == "nightly"
 
     @property
@@ -394,10 +287,7 @@ class VerifyResult:
 
     #: How the host classified the failure that ended the session, when it
     #: classified it at all (``host_connection_lost``,
-    #: ``host_job_deadline_exceeded``). The category is what tells a *retryable
-    #: interruption* — a session the network killed, which says nothing about
-    #: the code under test — from a host that answered, and the reason text
-    #: alone cannot be read for that by anything but a person.
+    #: ``host_job_deadline_exceeded``).
     error_category: str | None = None
 
     #: One report per job when the verification was sharded across hosts, in
@@ -468,14 +358,7 @@ def _git(repo_root: Path, *args: str, check: bool = True) -> str:
 
 
 def _object_store(repo_root: Path) -> str:
-    """Where this checkout's objects really live.
-
-    A linked worktree's ``.git`` is a *file* naming the real git directory, so
-    ``repo_root/.git/objects`` is no directory at all there and the alternates
-    file written from it is refused ("unable to normalize alternate object
-    path"). Asking git is the one reading that holds for either layout, and it
-    answers with the *common* object store — the one holding the candidate.
-    """
+    """Where this checkout's objects really live."""
     return _git(
         repo_root, "rev-parse", "--path-format=absolute", "--git-path", "objects"
     )
@@ -500,20 +383,14 @@ def _resolve_base_ref(repo_root: Path, base: str) -> str:
     )
 
 
-#: The tree the browser ``ui-check`` checks. A candidate whose diff touches it
-#: runs ``ui-check`` (:attr:`VerifyCandidate.runs_ui_check`); one that touches
-#: nothing under it never does, ``--full`` or not.
+#: The tree the browser ``ui-check`` checks.
 UI_CHECK_ROOT = "frontend"
 
 
 def touches_ui_check(paths: Iterable[str]) -> bool:
     """Whether a diff with these *paths* runs ``ui-check`` in ``kew verify``.
 
-    The one rule :func:`resolve_candidate` sets ``frontend_changed`` by, and
-    the merge paths read to know whether a verify of a head can ever record a
-    browser check of it (#3421): a path at or under :data:`UI_CHECK_ROOT`, as
-    git's ``-- frontend`` pathspec matches one. *paths* lists both sides of a
-    rename (``git diff --no-renames``).
+    *paths* lists both sides of a rename (``git diff --no-renames``).
     """
     under = f"{UI_CHECK_ROOT}/"
     return any(path == UI_CHECK_ROOT or path.startswith(under) for path in paths)
@@ -527,13 +404,7 @@ UNVERIFIED_BROWSER_ROOTS: tuple[str, ...] = ("www",)
 
 def verify_answers_browser(paths: Iterable[str]) -> bool:
     """Whether a ui-check ``kew verify`` of a diff with these *paths* answers
-    every browser check the diff needs (#3421).
-
-    True only when the verify runs ``ui-check`` (:func:`touches_ui_check`) and
-    the diff touches no tree whose browser check it never runs
-    (:data:`UNVERIFIED_BROWSER_ROOTS`): a review that could not run the browser
-    check of a diff touching ``www/`` is not answered by the console's.
-    """
+    every browser check the diff needs."""
     listed = list(paths)
     unverified = any(
         path == root or path.startswith(f"{root}/")
@@ -563,9 +434,8 @@ def resolve_candidate(
         else _git(repo_root, "rev-parse", "--verify", f"{base_sha}^{{commit}}")
     )
     base_sha = _git(repo_root, "merge-base", base_ref, ref_sha)
-    # Both sides of every rename, NUL-separated so no path is quoted: what the
-    # ``-- frontend`` pathspec this replaced matched (a file moved out of
-    # ``frontend/`` still moved the console).
+    # Both sides of every rename, NUL-separated so no path is quoted (a file
+    # moved out of ``frontend/`` still moved the console).
     both_sides = _git(
         repo_root, "diff", "--no-renames", "--name-only", "-z", base_sha, ref_sha
     ).split("\0")
@@ -589,15 +459,9 @@ def resolve_candidate(
 
 
 def claim_heads(repo_root: Path, *, ref: str) -> tuple[str, ...]:
-    """The PR heads a verify of *ref* may be testing, for its merge claim (#3198).
+    """The PR heads a verify of *ref* may be testing, for its merge claim.
 
-    *ref* itself and, when it is a merge, both its parents: an operator's ad
-    hoc merge (main checked out, the PR merged in) verifies the PR head as its
-    second parent, and the drive's merge of main into the head has it first.
-    Every reading is claimed rather than one guessed at. A claim is keyed by
-    the PR too, so claiming a commit that is not that PR's current head holds
-    nothing back, while missing the current head would let a remediation move
-    it under the verify.
+    *ref* itself and, when it is a merge, both its parents.
     """
     ref_sha = _git(repo_root, "rev-parse", "--verify", f"{ref}^{{commit}}")
     parents = commit_parents(repo_root, ref_sha)
@@ -606,12 +470,7 @@ def claim_heads(repo_root: Path, *, ref: str) -> tuple[str, ...]:
 
 def held_out_python(repo_root: Path, base_sha: str) -> str:
     """The Python the base's ``kew/`` asks for: its ``.python-version``, else
-    its ``requires-python``, else any Python 3.
-
-    Read here, from the base, never from the head on the host: uv runs the
-    file a ``.python-version`` names to learn what it is. Only a version or a
-    version range is passed on; anything else asks for any Python 3.
-    """
+    its ``requires-python``, else any Python 3."""
     pinned = _git(
         repo_root, "show", f"{base_sha}:{HELD_OUT_PROJECT}/.python-version", check=False
     )
@@ -655,14 +514,7 @@ _CONFIG_MARKS = {
 
 
 def held_out_config(repo_root: Path, base_sha: str) -> BaseConfig:
-    """The pytest configuration the base's ``kew/`` carries, read here.
-
-    The first file pytest would take as the base's own, in pytest's order:
-    the held-out and contract runs are given it by ``-c``, so the head's
-    configuration — its ``addopts``, ``python_files``, ``testpaths`` or
-    ``pythonpath``, in whatever file — never reaches a run of the base's
-    tests. Read from the operator's checkout, as the pins are.
-    """
+    """The pytest configuration the base's ``kew/`` carries, read here."""
     for source, name in _CONFIG_FILES:
         text = _git(
             repo_root, "show", f"{base_sha}:{HELD_OUT_PROJECT}/{source}", check=False
@@ -678,7 +530,7 @@ def held_out_pins(repo_root: Path, base_sha: str, ref_sha: str) -> Pins:
 
     Read here, from the operator's own checkout, never on the host: the
     host's copy of the repository is the candidate's to rewrite while the main
-    phase runs. A head without the lock moves every pin.
+    phase runs.
     """
     lock = f"{HELD_OUT_PROJECT}/uv.lock"
     base = _git(repo_root, "show", f"{base_sha}:{lock}", check=False)
@@ -690,12 +542,7 @@ _FULL_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def commit_parents(repo_root: Path, sha: str) -> tuple[str, ...]:
-    """*sha*'s parent commits, first parent first; ``()`` when unreadable.
-
-    Read once, when the candidate is resolved, so the verify event says which
-    heads the verified commit was made from. A list git would not give, or one
-    that is not all full shas, is recorded as none rather than guessed at.
-    """
+    """*sha*'s parent commits, first parent first; ``()`` when unreadable."""
     try:
         listed = _git(repo_root, "rev-list", "--parents", "-n", "1", sha)
     except VerifyRefused:
@@ -768,15 +615,7 @@ def _base_mentions(
 
 
 def write_bundle(repo_root: Path, candidate: VerifyCandidate, workspace: Path) -> Path:
-    """Bundle the candidate with its full history and *itself* as ``HEAD``.
-
-    A bundle without a ``HEAD`` entry clones into an empty working tree, and
-    ``git bundle create`` only writes one for a ref it is handed by name — so
-    naming the candidate is not enough. The bundle is therefore written from a
-    temporary bare repository that reads the project's objects through
-    ``objects/info/alternates`` and whose ``HEAD`` is the candidate: the
-    operator's repository is only ever read.
-    """
+    """Bundle the candidate with its full history and *itself* as ``HEAD``."""
     mirror = workspace / "candidate.git"
     _git(workspace, "init", "--quiet", "--bare", str(mirror))
     alternates = mirror / "objects" / "info" / "alternates"
@@ -800,16 +639,8 @@ def pinned_images(config: DispatchConfig) -> list[tuple[str, str]]:
     ]
 
 
-#: The pinned-tool preflight, run on the host before anything expensive. It is
-#: the gate's own check, in the gate's own script, in a mode that builds no
-#: image and downloads no database — seconds. A host whose trivy is not the
-#: pinned one used to fail at the *last* step of ``scripts/verify.sh``, after
-#: the whole suite had passed: twelve minutes burned per attempt, every attempt
-#: (#2462). The path is relative to ``kew/``, which is where the job script has
-#: just ``cd``-ed, exactly as verify.sh's own call to the gate is.
-#:
-#: Once it passes it prints :data:`PREFLIGHT_PASSED_MARK` (the script runs
-#: under ``set -e``, so a refused preflight never reaches the ``echo``): a job
+#: The pinned-tool preflight, run on the host before anything expensive.
+#: Once it passes it prints :data:`PREFLIGHT_PASSED_MARK`: a job
 #: whose log lacks it was refused before any gate ran (:func:`gate_ran`).
 PREFLIGHT_PASSED_MARK = "KEW_VERIFY_PREFLIGHT passed"
 PREFLIGHT_COMMAND = (
@@ -822,14 +653,7 @@ PREFLIGHT_COMMAND = (
 HOST_BROWSERS_PATH = "/opt/playwright-browsers"
 
 #: ``ui-check`` as a merge verify runs it: told where a provisioned host keeps
-#: its browser, and told that no browser is a failure. The recipe names that
-#: directory only in ``/etc/profile.d``, which the job's non-login shell never
-#: sources, so a freshly provisioned host found no Chromium and the runner's
-#: own default — print ``skipped: no Chromium``, exit 0 — let a frontend change
-#: pass a gate that made none of its checks (#2630). A value the job's shell
-#: already has is kept, so an operator verifying locally with their own
-#: browser directory is not overridden; the runner also searches the user's
-#: Playwright cache after it.
+#: its browser, and told that no browser is a failure.
 UI_CHECK_COMMAND = (
     f'PLAYWRIGHT_BROWSERS_PATH="${{PLAYWRIGHT_BROWSERS_PATH:-{HOST_BROWSERS_PATH}}}" '
     "KEW_UI_CHECK_REQUIRE_CHROMIUM=1 npm run ui-check"
@@ -896,9 +720,7 @@ def switchyard_inputs_changed(paths: Iterable[str]) -> bool:
 def _image_lines(images: list[tuple[str, str]]) -> list[str]:
     """Build each pinned image that is missing, on a host that has docker.
 
-    A host without docker builds nothing: the gate's own container checks
-    already refuse or skip on that host, and a `docker` that is absent must
-    not be reported as a failed image build.
+    A host without docker builds nothing.
     """
     if not images:
         return []
@@ -919,10 +741,7 @@ def _switchyard_image_lines(switchyard_image: bool) -> list[str]:
     *switchyard_image* is whether the job's environment carries the opt-in
     (:func:`switchyard_variables`), which is also what selects the
     ``requires_switchyard_image`` tests, so the build and the selection
-    cannot disagree. The sidecar tests derive their proxy tag from the
-    digest-tagged worker image. The image scan runs after pytest and builds
-    ``ci-scan``, so the digest tag is built here, before any test phase. A
-    host without docker builds nothing, as :func:`_image_lines` does.
+    cannot disagree.
     """
     if not switchyard_image:
         return []
@@ -950,9 +769,7 @@ ENVIRONMENT_BROKEN_MARK = "KEW_VERIFY_ENV broken:"
 ENVIRONMENT_BROKEN_EXIT = 70
 
 #: Modules the suite cannot run without, each by the distribution that ships
-#: it. ``kew verify`` verifies any project, so the probe imports a module only
-#: when the virtualenv has its distribution installed: a project that never
-#: installs one has not lost it.
+#: it.
 PROBE_MODULES: Mapping[str, str] = MappingProxyType(
     {
         "pytest": "pytest",
@@ -970,15 +787,7 @@ PROBE_MODULES: Mapping[str, str] = MappingProxyType(
 _PROBE_MANIFEST = ".venv/kew-site-manifest"
 
 #: The probe, run by the virtualenv's own interpreter and never through
-#: ``uv run``, which would re-sync and repair what it is meant to find. It
-#: imports each :data:`PROBE_MODULES` entry whose distribution the
-#: virtualenv's own metadata lists as installed (whether the module imports
-#: never decides that), checks every file each installed
-#: distribution's ``RECORD`` lists under ``site-packages`` is present, and
-#: compares a digest of the ``site-packages`` file list (name and size) with
-#: the one ``record`` took. #3171's verify lost files out of its virtualenv
-#: while the suite ran and reported 311 test failures; this reports one
-#: environment error instead.
+#: ``uv run``, which would re-sync and repair what it is meant to find.
 _PROBE_SOURCE = r"""
 import csv, hashlib, importlib, pathlib, sys, sysconfig
 from importlib import metadata
@@ -1052,11 +861,7 @@ def environment_probe_lines(modules: Mapping[str, str] = PROBE_MODULES) -> list[
 
 
 def environment_record_lines(sync: str = "uv sync") -> list[str]:
-    """Sync the virtualenv and record its digest, when there is a project.
-
-    A checkout with no ``pyproject.toml`` has no virtualenv to probe, so it
-    syncs and records nothing, and :func:`probed_suite_lines` checks nothing.
-    """
+    """Sync the virtualenv and record its digest, when there is a project."""
     return [
         "kew_env_probed=0",
         "if [ -f pyproject.toml ]; then",
@@ -1076,18 +881,7 @@ def main_python_lines() -> list[str]:
     """Record the exact version of the interpreter ``uv sync`` built on.
 
     Run right after :func:`environment_record_lines`, from the synced
-    ``.venv``, so the held-out, base-collection and contract runs ask uv for
-    the interpreter the main phase runs on (:func:`_python_lines`), never
-    another one the base's range also admits. Empty when no project was
-    synced.
-
-    The interpreter runs isolated, ``-I -S``, so neither a ``.pth`` file nor
-    the environment can print into the answer. A synced environment whose own
-    interpreter answers with no version, or with anything but digits and
-    dots, is a broken environment (:data:`ENVIRONMENT_BROKEN_MARK`), as one
-    with no interpreter is to :func:`environment_probe_lines`: falling back to
-    the base's request would run the held-out phase on a Python the suite
-    does not run on, and the request is only ever a version.
+    ``.venv``. Empty when no project was synced.
     """
     version = "import sys; print('%d.%d.%d' % sys.version_info[:3])"
     return [
@@ -1107,13 +901,7 @@ def main_python_lines() -> list[str]:
 
 
 def probed_suite_lines(command: str) -> list[str]:
-    """Probe, run *command*, and probe again if it fails.
-
-    The probe right before the suite catches an environment that broke after
-    ``uv sync`` — while images were built, say — before any test runs; the one
-    after a failure catches files lost while the suite ran, and reports them
-    instead of the test failures they caused.
-    """
+    """Probe, run *command*, and probe again if it fails."""
     return [
         '[ "$kew_env_probed" = 0 ] || kew_env_probe check',
         "verify_status=0",
@@ -1135,9 +923,7 @@ def environment_broken(log: str) -> str | None:
     return None
 
 
-#: What ``scripts/verify.sh`` reads to run only part of its gate (#3212):
-#: :data:`STAGE_GATES` runs the static gates and the containment test and
-#: stops, :data:`STAGE_SUITE` runs everything after them. Only these exact
+#: What ``scripts/verify.sh`` reads to run only part of its gate. Only these exact
 #: values split it, so a typo runs the whole gate, and CI sets neither.
 STAGE_ENV = "KEW_VERIFY_STAGE"
 STAGE_GATES = "gates"
@@ -1177,23 +963,9 @@ def job_script(
     images: list[tuple[str, str]],
     switchyard_image: bool = False,
 ) -> str:
-    """The shell the host runs first: the cheap gates, then held-out (#3212).
+    """The shell the host runs first: the cheap gates, then held-out.
 
-    ``cd kew`` because the bundle's checkout root is the repository root and
-    ``scripts/verify.sh`` runs from ``kew/``.
-
-    The pinned-tool preflight goes first, before any image is built and long
-    before the suite runs (:data:`PREFLIGHT_COMMAND`). The virtualenv probe
-    records ``site-packages`` after ``uv sync``, checks it again right before
-    the gate and once more if the gate fails (:func:`probed_suite_lines`),
-    so a broken environment ends the job with :data:`ENVIRONMENT_BROKEN`
-    rather than a page of failures.
-
-    Then ``verify.sh``'s static gates and containment test
-    (:data:`STAGE_GATES`), then the held-out phase. kew judges this job before
-    it starts :func:`suite_job_script`: a red here, or a held-out failure no
-    **Behavior changes** line declares, never starts a pytest phase. The
-    held-out phase is this job's last: kew reads only the log after the
+    The held-out phase is this job's last: kew reads only the log after the
     phase's own opening line (:func:`held_out_section`), so nothing the
     candidate's code prints may follow it.
     """
@@ -1217,12 +989,8 @@ def job_script(
 def suite_job_script(candidate: VerifyCandidate) -> str:
     """The shell the host runs once :func:`job_script` passed: the rest.
 
-    The pytest phases, the image scan, the docs, frontend and www gates
-    (:data:`STAGE_SUITE`), ``ui-check`` from ``frontend/`` when the console
-    moved, and the red-main phase. It runs in the same checkout, so the
-    environment is synced again rather than rebuilt. A selected verify
-    (#3202) runs its two pytest phases on the selection and every ``policy``
-    test here (:func:`suite_command`).
+    It runs in the same checkout, so the environment is synced again rather
+    than rebuilt.
     """
     lines = ["set -eu", "umask 022", phase_line(SETUP, "start"), "cd kew"]
     lines += [*environment_probe_lines(), *environment_record_lines()]
@@ -1235,7 +1003,7 @@ def suite_job_script(candidate: VerifyCandidate) -> str:
     return "\n".join(lines) + "\n"
 
 
-#: What tells verify.sh that the job runs vitest on the change itself (#3213):
+#: What tells verify.sh that the job runs vitest on the change itself:
 #: verify.sh skips its whole ``npm test -- --run`` and nothing else, and the
 #: job runs :data:`VITEST_RELATED` after it. Only this exact value skips it.
 FRONTEND_ENV = "KEW_VERIFY_FRONTEND"
@@ -1257,10 +1025,7 @@ _VERIFY_SH = "bash scripts/verify.sh"
 def frontend_gate(candidate: VerifyCandidate, command: str) -> str:
     """*command* with verify.sh told to skip its full vitest run, for a
     scoped verify only, and only when :func:`_ui_check_lines` runs, which runs
-    vitest instead. The variable is set on the suite job's verify.sh command
-    line, beside :data:`STAGE_ENV` and ``KEW_VERIFY_SUITE``, never exported:
-    nothing after verify.sh (the selected pytest phases, the red-main check)
-    sees it, and the gate job (:func:`job_script`) never sets it."""
+    vitest instead."""
     if not candidate.frontend.scoped or not candidate.runs_ui_check:
         return command
     told = f"{FRONTEND_ENV}={FRONTEND_SCOPED} {_VERIFY_SH}"
@@ -1269,9 +1034,7 @@ def frontend_gate(candidate: VerifyCandidate, command: str) -> str:
 
 def _ui_check_lines(candidate: VerifyCandidate) -> list[str]:
     """``ui-check`` when it runs (:attr:`VerifyCandidate.runs_ui_check`), back
-    in ``kew/`` afterwards. A scoped verify runs ``vitest related`` first, on
-    the changed files and every file-reading test (``vitest related`` runs a
-    test file it is handed), and only the selected modules, with both builds."""
+    in ``kew/`` afterwards."""
     if not candidate.runs_ui_check:
         return []
     frontend = candidate.frontend
@@ -1284,9 +1047,6 @@ def _ui_check_lines(candidate: VerifyCandidate) -> list[str]:
             "cd ../kew",
             phase_line("ui_check", "end"),
         ]
-    # The ledger's ui_check phase holds the scoped `vitest related` run too:
-    # the job runs it inside its ui-check phase, so its seconds and a failure
-    # of it are that phase's.
     lines = [_phase(PHASE_UI_CHECK), phase_line("ui_check", "start")]
     lines.append("cd ../frontend")
     named = dict.fromkeys((*frontend.related, *frontend.always))
@@ -1302,9 +1062,7 @@ def _ui_check_lines(candidate: VerifyCandidate) -> list[str]:
 def ui_check_modules(candidate: VerifyCandidate) -> list[str] | None:
     """The browser modules a scoped ``ui-check`` ran, possibly none, as the
     ``verify_completed`` event's ``ui_check_modules``; ``None`` when ui-check
-    ran every module or did not run (``ui_check`` tells which). A scoped run
-    of no module made the builds and checked nothing in a browser
-    (``drive_merge.browser_checked``)."""
+    ran every module or did not run (``ui_check`` tells which)."""
     if not candidate.runs_ui_check or not candidate.frontend.scoped:
         return None
     return list(candidate.frontend.modules)
@@ -1316,13 +1074,7 @@ def switchyard_variables(
     builds_private_images: bool,
     changed_paths: Iterable[str] = (),
 ) -> dict[str, str]:
-    """The Switchyard-layer opt-in, or nothing at all.
-
-    An image-building host receives it when the operator opted in with exactly
-    ``"1"`` or when a candidate changes a Switchyard input. A remote verify
-    host skips that layer in every case. The proxy image compiles public
-    upstream source and needs network access.
-    """
+    """The Switchyard-layer opt-in, or nothing at all."""
     opted_in = source.get(SWITCHYARD_IMAGE_ENV, "") == "1"
     if not builds_private_images or not (
         opted_in or switchyard_inputs_changed(changed_paths)
@@ -1394,14 +1146,7 @@ def build_suite_job(
 
 
 def _release(provider: HostProvider) -> str | None:
-    """Release the host, reporting a failure instead of raising it.
-
-    A release that fails is a host problem — an instance that may keep running
-    and billing — and never the gate's verdict. Letting it raise is how a
-    verification that *passed* gets attested as ``incomplete`` with no exit
-    code and no log, so the failure comes back as text to be recorded beside
-    the result the job did produce.
-    """
+    """Release the host, reporting a failure instead of raising it."""
     try:
         provider.release()
     except HostError as exc:
@@ -1416,29 +1161,13 @@ def _recorded(*reasons: str | None) -> str | None:
 
 
 def _category(exc: HostError) -> str | None:
-    """The category *exc* classifies itself as, if it classifies itself.
-
-    Read off the exception rather than matched against its message: the host
-    providers own which of their failures are retryable interruptions
-    (:class:`kew.hosts.errors.HostInterrupted`), and a gate re-deriving that
-    from wording would disagree with them the first time the wording changed.
-    """
+    """The category *exc* classifies itself as, if it classifies itself."""
     category = getattr(exc, "error_category", None)
     return category if isinstance(category, str) and category else None
 
 
 def killing_signal(exit_code: int) -> int | None:
     """The signal that killed the job, read off the status kew was handed.
-
-    Two readings, because what either host runs the gate under is a *shell*,
-    and a kill reaches kew through it one of two ways. Python reports a shell
-    the kernel killed as ``-N``, which is the local host's own ``returncode``.
-    A shell reports a *command* the kernel killed as ``128 + N`` in ``$?`` —
-    which is what the gcp host's exit marker carries, and what the local
-    host's ``sh`` propagates when the OOM killer reaches the gate rather than
-    the shell above it. Reading only the first is how a killed gate on the
-    remote host came back as a ``failed`` verdict with the signal's own status
-    as the CLI's exit code.
 
     ``None`` for anything else: a status outside the signal range is the
     gate's own, and reading one as a kill would discard a real verdict.
@@ -1478,22 +1207,7 @@ def _completed(result: JobResult, release_error: str | None) -> VerifyResult:
 
 
 def _run_on_host(provider: HostProvider, bundle: Path, job: Job) -> VerifyResult:
-    """Ship, run and release — one claim over the whole session.
-
-    Bringing the host up is inside the released scope, not above it.
-    ``ensure_up()`` is the step that *starts* a machine, so a gcp instance kew
-    had just started and then could not reach over ssh ended the verification
-    right there: running, billing, no idle stop armed and no release so much
-    as attempted, because the release only covered the job. Whatever ends the
-    session now — the gate's verdict, a host kew could not bring up, a job it
-    could not ship — the host is released once on the way out, and a release
-    that fails is recorded beside the reason it was needed
-    (:func:`_release`).
-
-    Timed from the outside as well as the inside: a verification that never
-    produced an exit code still took time, and recording that as zero would
-    read as "it never started" for a job that ran for an hour and timed out.
-    """
+    """Ship, run and release — one claim over the whole session."""
     started = time.monotonic()
     released: str | None = None
     try:
@@ -1526,13 +1240,9 @@ def _run_staged(
     suite: Job,
     judge: Callable[[VerifyResult], VerifyResult],
 ) -> VerifyResult:
-    """The gate job, judged, then the suite job only behind a clean one (#3212).
+    """The gate job, judged, then the suite job only behind a clean one.
 
-    One claim over the whole session, as in :func:`_run_on_host`, so the suite
-    runs in the checkout the gate job synced. *judge* reads the gate job's
-    held-out section against the PR body: a red gate, or a held-out failure
-    nobody declared, ends the session without starting a pytest phase, and the
-    result names the phase it stopped in.
+    *judge* reads the gate job's held-out section against the PR body.
     """
     started = time.monotonic()
     released: str | None = None
@@ -1595,12 +1305,7 @@ def _staged_result(answered: list[VerifyResult], released: str | None) -> Verify
 
 
 def _shard_payload(result: VerifyResult) -> dict[str, object]:
-    """What a sharded verification adds to the event: every job, named.
-
-    Nothing is summarised away. The acceptance asks for each shard's exit
-    code, selected count and seconds, and an attestation that kept only the
-    aggregate could not answer which host failed, or which one went silent.
-    """
+    """What a sharded verification adds to the event: every job, named."""
     if not result.shards:
         return {}
     return {
@@ -1623,14 +1328,7 @@ def _shard_payload(result: VerifyResult) -> dict[str, object]:
 
 
 def gate_ran(result: VerifyResult) -> bool:
-    """Whether the job really ran its gates, so a failure is a verdict.
-
-    Not when the job reached no exit (a kill, an OOM: :func:`killing_signal`),
-    when the host's environment broke (:data:`ENVIRONMENT_BROKEN`), or when a
-    job refused at the pinned-tool preflight (no :data:`PREFLIGHT_PASSED_MARK`
-    in its log). Any other failure — a test, a conftest that will not import,
-    the coverage floor, a static gate, the browser check — is a verdict.
-    """
+    """Whether the job really ran its gates, so a failure is a verdict."""
     if result.exit_code is None or result.error_category == ENVIRONMENT_BROKEN:
         return False
     # The single-run job runs the preflight; a sharded verify's shard jobs
@@ -1676,21 +1374,12 @@ def record_verify_event(
 ) -> int | None:
     """Record what was verified and return its durable row identifier.
 
-    A failed or incomplete verification records the same event: the point of
-    the attestation is that the gate ran at all, and a run only recorded when
-    it passed would make the absence of a row unreadable.
+    A failed or incomplete verification records the same event.
 
-    *claim* is the merge claim the verify held on a PR head (#3198); the event
-    names it, and whether it lapsed before the verify finished — a verify whose
-    claim lapsed may have tested a head the drive has since moved.
+    *claim* is the merge claim the verify held on a PR head; the event
+    names it, and whether it lapsed before the verify finished.
 
-    The event carries what the verify ledger reads (:mod:`kew.verify_ledger`):
-    each phase's seconds and outcome, the failing phase and its failing ids,
-    a digest of *pr_body*'s **Behavior changes** section (``None`` without a
-    body), and the path the log is kept at.
-
-    *pr* is the PR the verify was for when it held no claim — the drive's
-    merge pass — so the ledger pairs the PR's verifies across its heads.
+    *pr* is the PR the verify was for when it held no claim.
     """
     payload: dict[str, object] = {
         "ref": candidate.ref,
@@ -1818,8 +1507,7 @@ def run_verify(
 
     The event is written whatever the hosts answer; only a refusal before the
     jobs — an unknown ref, an unconfigured gcp instance, a bundle kew could
-    not write — raises :class:`VerifyRefused`, because then there is nothing
-    to attest.
+    not write — raises :class:`VerifyRefused`.
 
     *pr_body* is the PR description whose **Behavior changes** section may
     excuse a held-out base test failure by node id; without one, none is
@@ -1828,8 +1516,7 @@ def run_verify(
     *contract* is the node's current acceptance contract from the ledger; its
     file joins the held-out tree as the contract commit carries it, and a
     contract test failure is never excused (:func:`read_contract`).
-    *contracts* adds more, each run the same way: a merge-queue train's, one
-    per PR it carries.
+    *contracts* adds more, each run the same way.
 
     *base_sha* pins the base the held-out phase and the event read, for a
     caller that fetched main itself (:func:`resolve_candidate`).
@@ -1843,7 +1530,7 @@ def run_verify(
     and a failure is refused because of it (:meth:`VerifyResult.main_red_refusal`).
 
     *merge_claim* is the claim ``kew verify --pr`` holds on the PR head while
-    this runs (#3198); the event records it and whether it lapsed.
+    this runs; the event records it and whether it lapsed.
 
     With ``[verify] suite = "tiered"`` the two pytest phases may run the
     change's selection instead of the full suite (:mod:`kew.verify_suite`);
@@ -1851,8 +1538,7 @@ def run_verify(
     *now* is the clock the selection's 26-hour window reads.
 
     *pr* is the PR the drive's merge pass verifies for, which holds no
-    claim; the event records it so the PR's verifies pair across its heads
-    (:mod:`kew.verify_ledger`). Once the event is recorded, the PR's previous
+    claim. Once the event is recorded, the PR's previous
     red verify is resolved, and a flake files its ``flaky`` issues with *gh*
     — only when the verify is bound to a PR (*pr* or *merge_claim*); nothing
     that does can change this verify's result.
@@ -1925,8 +1611,6 @@ def run_verify(
         pr_body=pr_body,
         pr=pr,
     )
-    # The PR's previous verify, if red, is resolved now that this one is
-    # recorded (:mod:`kew.verify_ledger`); a flake files its flaky issues.
     resolve_after(
         store, result.receipt, repo_root=root, repo=config.project.repo, gh=gh
     )
@@ -1934,12 +1618,7 @@ def run_verify(
 
 
 def held_out_job_script(candidate: VerifyCandidate) -> str:
-    """The held-out phase alone, for a candidate before review (#3212).
-
-    The same runs the gate job makes (:func:`held_out_lines`), with nothing
-    of the candidate's own run first: the runs sync their own environment
-    from the lock, outside the checkout. The contract is left to the merge.
-    """
+    """The held-out phase alone, for a candidate before review."""
     lines = ["set -eu", "umask 022", "cd kew", _phase(PHASE_HELD_OUT)]
     lines += held_out_lines(
         candidate, (HELD_OUT_PARALLEL, HELD_OUT_SERIAL), run_contract=False
@@ -1959,11 +1638,10 @@ HELD_OUT_CHECK_LOCAL_REFUSAL = (
 def held_out_check_candidate(
     repo_root: Path, *, ref: str, base_sha: str, only: Sequence[str] = ()
 ) -> VerifyCandidate:
-    """The candidate a held-out check before review runs on (#3212).
+    """The candidate a held-out check before review runs on.
 
     *ref* is a commit in *repo_root* built on *base_sha*. With *only*, the
-    runs cover just those base node ids instead of the change's own selection:
-    the control run on the base, which asks whether a failure is the head's.
+    runs cover just those base node ids instead of the change's own selection.
     """
     candidate = resolve_candidate(repo_root, ref=ref, base_sha=base_sha)
     if not only:
@@ -1981,12 +1659,10 @@ def run_held_out_check(
 ) -> HeldOutReport:
     """Run the held-out phase on *candidate* on the verify host, and judge it.
 
-    *candidate* comes from :func:`held_out_check_candidate`: the pre-review
-    step's throwaway merge of a head with the current base, or the base itself
-    for the control run. The verdict is the merge verify's own
-    (:func:`held_out_report`) against *pr_body*'s **Behavior changes**
-    section, so a failure that is undeclared here is undeclared at the merge.
-    Nothing is recorded: this run attests no merge. The job runs under
+    *candidate* comes from :func:`held_out_check_candidate`. The verdict is
+    the merge verify's own (:func:`held_out_report`) against *pr_body*'s
+    **Behavior changes** section, so a failure that is undeclared here is
+    undeclared at the merge. Nothing is recorded. The job runs under
     ``[verify] held_out_before_review_timeout_seconds``, not the merge
     verify's ceiling.
 
@@ -2020,12 +1696,9 @@ def run_held_out_check(
 def _held_out_session(provider: HostProvider, bundle: Path, job: Job) -> JobResult:
     """Ship and run one held-out job under one claim, and release the host.
 
-    Unlike :func:`_run_on_host`, a host that is busy, unreachable or outran
-    the ceiling raises (:class:`~kew.hosts.HostError`): the caller must tell
-    "the host did not answer" from "the head's tests did not report". Only
-    the job outrunning its own ceiling raises :class:`~kew.hosts.HostTimeout`:
-    a host that took too long to start or to take the bundle is a host that
-    did not answer, and says so.
+    A host that is busy, unreachable or outran the ceiling raises
+    (:class:`~kew.hosts.HostError`). Only the job outrunning its own ceiling
+    raises :class:`~kew.hosts.HostTimeout`.
     """
     with provider.claim():
         try:
@@ -2045,10 +1718,9 @@ def _held_out_session(provider: HostProvider, bundle: Path, job: Job) -> JobResu
 
 
 def red_on_main(store: RunStore | None, repo_root: Path, base: str) -> tuple[str, ...]:
-    """The test ids main's health lists as failing while main is red (T2).
+    """The test ids main's health lists as failing while main is red.
 
-    A health that cannot be read is logged and lists nothing: the pre-review
-    held-out check still runs its own control run on the base.
+    A health that cannot be read is logged and lists nothing.
     """
     from kew.main_health import MainHealthError, read_main_health
 
@@ -2079,16 +1751,12 @@ def _suite_request(
 def _take_local_verify_lease(
     leased: contextlib.ExitStack[bool | None], candidate: VerifyCandidate, host: str
 ) -> None:
-    """Hold the verify lease for a local job's whole run (#3190), so the drive
+    """Hold the verify lease for a local job's whole run, so the drive
     launches no new agent work beside it; a gcp job loads no machine kew
     launches on, and takes none.
 
     A lease another local verify holds refuses this one before any job, at
-    once: :class:`VerifyLeaseRefused`, which a hand ``kew verify`` reports as
-    a verification that never ran and the drive's merge pass reads as
-    contention, held without a hold row, and retries next round. Never a
-    wait: the drive runs its verifies in its own process, and a wait behind a
-    stuck verify would freeze it.
+    once: :class:`VerifyLeaseRefused`.
     """
     if host != "local":
         return
@@ -2112,8 +1780,7 @@ def _verify_on_hosts(
     pr: int | None = None,
 ) -> tuple[VerifyResult, bool]:
     """Run the jobs and the held-out phase; True says the hosts refused before
-    any work, and that refusal is already recorded — with the PR and its body,
-    so the PR's next verify resolves it (:mod:`kew.verify_ledger`)."""
+    any work, and that refusal is already recorded."""
     _sweep_work_root(store, root)
     try:
         record_lapsed_leases(store, providers, config=config)
@@ -2154,13 +1821,7 @@ def _staged_on_hosts(
     bundle: Path,
     judge: Callable[[VerifyResult], VerifyResult],
 ) -> VerifyResult:
-    """The gate job on the first host, then the suite: there, or on the pool.
-
-    A sharded verification ships to every host at once, and each holds its
-    shard until the first host's gate job has been judged clean
-    (:class:`GateOpening`), so a red gate or an undeclared held-out failure
-    starts no shard at all.
-    """
+    """The gate job on the first host, then the suite: there, or on the pool."""
     first = providers[0]
     gate = build_job(candidate, config=config, provider=first)
     if len(providers) == 1:
@@ -2184,11 +1845,7 @@ def _red_outcomes(
 
 
 def _red_tests(main_red: Any) -> tuple[str, ...]:
-    """The failing ids a PR verification runs again while main is red.
-
-    Only a red that reproduced alone can be cleared by a landing, so only its
-    ids are worth the run.
-    """
+    """The failing ids a PR verification runs again while main is red."""
     from kew.main_health import REPRODUCED
 
     if main_red is None or main_red.reproduced != REPRODUCED:
@@ -2201,8 +1858,7 @@ def _red_main(
 ) -> Any:
     """Main's health while it is red, for a PR verification; else ``None``.
 
-    A health that cannot be read is logged and blocks nothing: the
-    verification still runs the full suite.
+    A health that cannot be read is logged and blocks nothing.
     """
     from kew.main_health import PR_KIND, MainHealthError, read_main_health
 
@@ -2229,11 +1885,9 @@ def run_host_job(
 ) -> VerifyResult:
     """Run one *script* at commit *sha* on ``[verify] host``: ship, run, release.
 
-    What the nightly's bisect probes and image scan run (:mod:`kew.nightly`).
     Nothing is recorded here; the caller records what it reads off the result.
     The job carries the Switchyard opt-in a merge verify would forward to
-    this host (:func:`switchyard_variables`): PR verifies leave the image scan
-    to the nightly, so the nightly's scan must cover that layer too.
+    this host (:func:`switchyard_variables`).
     """
     candidate = VerifyCandidate(
         ref=sha, ref_sha=sha, base_ref=sha, base_sha=sha, frontend_changed=False
@@ -2261,11 +1915,7 @@ def run_host_job(
 def terminate_unwinds() -> Iterator[None]:
     """Turn ``SIGTERM`` into an exit that unwinds, for as long as this is held.
 
-    Python's default for ``SIGTERM`` ends the process where it stands, so the
-    ``finally`` that releases a host — and drops its lease — never ran, and a
-    verify killed mid-job left the instance leased to a dead process for
-    hours (#2811). ``SIGINT`` already unwinds as ``KeyboardInterrupt``. Only
-    the main thread can install a handler; anywhere else this is a no-op.
+    Only the main thread can install a handler; anywhere else this is a no-op.
     """
     if threading.current_thread() is not threading.main_thread():
         yield
@@ -2355,8 +2005,7 @@ def _candidate_epic(
     """The epic the candidate's node belongs to, or a refusal.
 
     An explicit *epic_ref* must be one the ledger ties to *item*, by a node or
-    a contract: a typo would otherwise bind the candidate to an epic with no
-    contract and skip the real one. Without it, exactly one epic listing the
+    a contract. Without it, exactly one epic listing the
     item settles it; when none or several do and any epic holds a contract for
     the item, the candidate's epic cannot be told and the verify is refused.
     """
@@ -2389,9 +2038,7 @@ def resolve_contract(
     """The candidate's node and its current acceptance contract, from the ledger.
 
     *item_id* binds the candidate explicitly; without it the branch *ref*
-    names is joined back to the run that opened it. The node's epic is then
-    established first (:func:`_candidate_epic`), and only that epic's contract
-    runs: never another epic's, and never one picked out of several.
+    names is joined back to the run that opened it.
     """
     if store is None:
         return ContractBinding()
@@ -2409,9 +2056,8 @@ def resolve_contract(
 def contract_executed(candidate: VerifyCandidate, result: VerifyResult) -> bool:
     """Whether the candidate's contract run reported, by its own exit marker.
 
-    A gate that failed before the held-out phase, or a host that never started
-    the job, selected a contract and ran none. The marker counts only inside
-    the held-out phase's own section (:func:`held_out_sections`).
+    The marker counts only inside the held-out phase's own section
+    (:func:`held_out_sections`).
     """
     return candidate.contract is not None and bool(
         _CONTRACT_EXIT.search(held_out_sections(result))
@@ -2465,28 +2111,7 @@ def _suite_summary(suite: SuiteSelection) -> str:
     return " suite=full" if suite.tiered else ""
 
 
-# --- Sharded verification (N3) ----------------------------------------------
-# The parallel pytest phase is the verify's wall clock on one VM, and #2344
-# made it splittable: `--shard=K/N` deselects all but the K-th of N balanced
-# groups. So a sharded verify is N jobs of that phase on N hosts, plus one job
-# for everything that must run exactly once — the static gates, the serial
-# phase and `ui-check`, on the first host of the pool, beside its own shard.
-#
-# Two rules make the split safe to attest, and both are checked here rather
-# than trusted:
-#
-# * A shard that does not report is a **failed** verification, never a skipped
-#   one. Nothing is inferred from a host's silence.
-# * The shards' selected counts must sum to the unsharded selection's count,
-#   which the first host measures with a collect-only pass. A partition that
-#   can drop a test would otherwise go green having never run it, which is
-#   worse than not sharding at all.
-# * Every test a shard collected must be a test its run reported. Collection
-#   and the run are two pytest processes, so a count of the first says nothing
-#   about the second: a conftest hook can keep a test at --collect-only and
-#   deselect it at run time (#2629). The run writes junit, and the shard checks
-#   it against its collect log (:mod:`kew.verify_executed`) and reports the
-#   number executed, which kew holds to the number selected.
+# --- Sharded verification ----------------------------------------------
 
 
 #: The job name the single-run phases run under, as it appears in a report.
@@ -2498,10 +2123,9 @@ SINGLE_JOB = "single"
 SUITE_ENV = "KEW_VERIFY_SUITE"
 SUITE_ELSEWHERE = "elsewhere"
 
-#: What tells verify.sh that the job runs the two phases on a selection
-#: instead (#3202): verify.sh skips them, and the coverage floor with them,
-#: and the job runs :func:`selected_run_lines` itself, with the file list kew
-#: computed. Like :data:`SUITE_ELSEWHERE`, only this exact value skips them.
+#: What tells verify.sh that the job runs the two phases on a selection instead:
+#: verify.sh skips them, and the coverage floor with them, and the job runs
+#: :func:`selected_run_lines` itself, with the file list kew computed.
 SUITE_SELECTED = "selected"
 
 #: The shell function a selected verify runs its pytest phases through.
@@ -2512,9 +2136,9 @@ def selected_run_lines(suite: SuiteSelection) -> list[str]:
     """Define :data:`_SELECTED_RUN` for a selected verify; nothing otherwise.
 
     One selected phase may hold no test at all — selected files with no
-    serial test, say — and pytest exits 5 for that, which is no failure. Any
-    other status is the phase's own. ``KEW_REQUIRE_TOOLS=1`` is verify.sh's
-    own no-silent-skips switch (#2480), which a run outside it must set too.
+    serial test, say — and pytest exits 5 for that, which is no failure.
+    ``KEW_REQUIRE_TOOLS=1`` is verify.sh's own no-silent-skips switch, which a
+    run outside it must set too.
     """
     if not suite.selected:
         return []
@@ -2555,9 +2179,8 @@ def suite_command(suite: SuiteSelection) -> str:
 
 
 #: The xdist worker cap a shard runs under — ci.yml's and verify.sh's own
-#: number, so a shard is the same parallel phase as the one it is a slice of
-#: and an N=1 reading is comparable with an N=3 one. Pinned against both in
-#: ``tests/test_verify_shards.py``; raise it in all three places or none.
+#: number. Pinned against both in ``tests/test_verify_shards.py``; raise it in
+#: all three places or none.
 XDIST_WORKERS_ENV = "PYTEST_XDIST_AUTO_NUM_WORKERS"
 XDIST_WORKERS = 6
 
@@ -2567,14 +2190,11 @@ XDIST_WORKERS = 6
 _COLLECT_LOG = "../.kew-verify-collect.log"
 
 #: How many of the collect log's lines are reported when it carries no count.
-#: A collection error that reaches nobody is a verification nobody can debug.
 _COLLECT_TAIL = 40
 
 #: pytest's own collect-only summary, in both the shapes it is printed in:
-#: ``"6300/18900 tests collected (12600 deselected) in 20.02s"`` when
-#: something was deselected, ``"18900 tests collected in 20.02s"`` when
-#: nothing was. The first number is the selection either way.
-#: ``tests/test_verify_shards.py`` runs a real collect-only pass against this.
+#: ``"6300/18900 tests collected (12600 deselected) in 20.02s"`` when something
+#: was deselected, ``"18900 tests collected in 20.02s"`` when nothing was.
 COLLECTED_PATTERN = re.compile(r"^(\d+)(?:/\d+)? tests collected", re.MULTILINE)
 
 #: Where a shard's run writes its junit report: beside the collect log, and
@@ -2616,7 +2236,7 @@ class ShardReport:
 
     @property
     def line(self) -> str:
-        """One line per shard, which is what the acceptance asks to see."""
+        """One line per shard."""
         exit_code = (
             "none" if self.result.exit_code is None else str(self.result.exit_code)
         )
@@ -2633,21 +2253,13 @@ class ShardReport:
 
 
 def read_selected(log: str) -> int | None:
-    """The selection a job's collect-only pass counted, read off its log.
-
-    The *first* match: the collect-only pass is each job's own first act, and
-    what follows it is a run whose own collection reports in another shape.
-    """
+    """The selection a job's collect-only pass counted, read off its log."""
     match = COLLECTED_PATTERN.search(log)
     return None if match is None else int(match.group(1))
 
 
 def read_executed(log: str) -> int | None:
-    """How many collected tests a shard's run reported, read off its log.
-
-    The *last* match: the check is the shard's last act, and the run before it
-    prints whatever its tests print, so an earlier line is not the check's.
-    """
+    """How many collected tests a shard's run reported, read off its log."""
     matches = EXECUTED_PATTERN.findall(log)
     return int(matches[-1][0]) if matches else None
 
@@ -2657,8 +2269,7 @@ def executed_lines(run: str) -> list[str]:
 
     The check's source is the operator's kew (:mod:`kew.verify_executed`),
     shipped in the script, so the candidate's checkout cannot rewrite the code
-    that checks it. A failing run still gets checked, and keeps its own status:
-    the check only turns a green run red. The status is left in ``run_status``
+    that checks it. The status is left in ``run_status``
     for the caller to exit with, after whatever else the job runs.
     """
     source = Path(verify_executed.__file__).read_text(encoding="utf-8")
@@ -2676,15 +2287,7 @@ def executed_lines(run: str) -> list[str]:
 
 
 def collect_lines(shard: str | None) -> list[str]:
-    """Count this job's selection before it runs it, and fail if it cannot.
-
-    The count is pytest's own, off a ``--collect-only`` pass of exactly the
-    selection the job is about to run, so the union check compares what the
-    shards really selected against what one unsharded collection really
-    selects. Both failures — a pass that errored, a pass that printed no
-    count — end the job with the tail of the log that explains them, because
-    a shard whose count is unknown must not be read as a shard that passed.
-    """
+    """Count this job's selection before it runs it, and fail if it cannot."""
     select = "" if shard is None else f" --shard={shard}"
     rescue = f"{{ tail -n {_COLLECT_TAIL} {_COLLECT_LOG} >&2; exit 1; }}"
     return [
@@ -2709,9 +2312,6 @@ def shard_job_script(
 ) -> str:
     """The parallel phase for one shard, and the count it is checked against.
 
-    Only that phase: the serial phase and ``ui-check`` run once, in
-    :func:`single_job_script`, on the first host of the pool, and the static
-    gates and the held-out phase ran before any shard (:func:`job_script`).
     A shard runs before the single-run job on its host, so it builds the
     Switchyard proxy itself when the opt-in selects the tests that need it.
     """
@@ -2745,21 +2345,7 @@ def single_job_script(
     images: list[tuple[str, str]],
     switchyard_image: bool = False,
 ) -> str:
-    """Everything a sharded verification runs exactly once, on the first host.
-
-    The gate after its static gates and containment test, which the gate job
-    ran before any shard (:data:`STAGE_SUITE`), told that the suite is running
-    elsewhere (:data:`SUITE_ENV`), then the serial phase, then ``ui-check``
-    when the console moved. The serial phase is run here rather than left to verify.sh
-    because the floor verify.sh applies with it reads one machine's joined
-    coverage data, and a sharded run has none: the shards' data never leaves
-    their own hosts. That floor is the one gate a sharded verify does not
-    discharge, and kew says so in its own output and in docs/cli/verify.md.
-
-    The unsharded collect-only pass runs first, because its count is the
-    number the shards' counts are summed against — after the pinned-tool
-    preflight, which is cheaper still (:data:`PREFLIGHT_COMMAND`).
-    """
+    """Everything a sharded verification runs exactly once, on the first host."""
     lines = ["set -eu", "umask 022", phase_line(SETUP, "start"), "cd kew"]
     lines += [PREFLIGHT_COMMAND, *collect_lines(None)]
     lines += _image_lines(images)
@@ -2777,9 +2363,7 @@ def single_job_script(
     return "\n".join(lines) + "\n"
 
 
-#: What a report says when its host never reached the job at all. Rule 3: a
-#: shard that does not report is a failed verification, never a skipped one,
-#: so this is recorded as the reason rather than left blank.
+#: What a report says when its host never reached the job at all.
 _UNREPORTED = "the job never ran on this host, so it reported nothing"
 
 
@@ -2790,14 +2374,7 @@ def shard_jobs(
     provider: HostProvider,
     shards: int,
 ) -> list[tuple[str, Job]]:
-    """The N shard jobs and the single-run job, labelled, in dispatch order.
-
-    One environment for all of them: the same candidate, the same guard base,
-    the same deselects. The hosts in a pool are one provider type, so what
-    the private image layer is told
-    (:attr:`~kew.hosts.provider.HostProvider.builds_private_images`) is the
-    same answer on each.
-    """
+    """The N shard jobs and the single-run job, labelled, in dispatch order."""
     ceiling = config.verify.timeout_seconds
     timeout = None if ceiling == 0 else float(ceiling)
     environment = job_environment(
@@ -2841,15 +2418,7 @@ def shard_jobs(
 def shard_sessions(
     providers: list[HostProvider], labelled: list[tuple[str, Job]]
 ) -> list[tuple[HostProvider, list[tuple[str, Job]]]]:
-    """Which host runs which jobs: one shard each, the single-run job first.
-
-    The first host takes two jobs, and takes them in that order on purpose.
-    One host runs one job at a time (that is kew's own lock), so the two queue
-    there — and the shard goes first so every host starts its slice of the
-    parallel phase at once, which is the wall clock the sharding exists to
-    cut. The single-run job then uses the time the other hosts spend finishing
-    their shards.
-    """
+    """Which host runs which jobs: one shard each."""
     shards, single = labelled[:-1], labelled[-1]
     sessions = [[shard] for shard in shards]
     sessions[0].append(single)
@@ -2869,8 +2438,7 @@ def _session_reports(
     """One report per job this host was given, answered or not.
 
     The release failure belongs to the session rather than to a job, so it is
-    recorded once, on the last report — the point at which the host was
-    actually let go.
+    recorded once, on the last report.
     """
     reports: list[ShardReport] = []
     last = len(jobs) - 1
@@ -2905,12 +2473,10 @@ GATE_JOB = "gate"
 
 
 class GateOpening:
-    """Where a sharded verification's suite jobs wait for the gate job (#3212).
+    """Where a sharded verification's suite jobs wait for the gate job.
 
-    The first host's session runs the gate job first and hands its answer
-    here; every session waits here before its first suite job, and runs it
-    only when the judged gate job passed. A session that ends before the gate
-    job answered closes it, so no host waits on a verdict that never comes.
+    A session that ends before the gate job answered closes it, so no host
+    waits on a verdict that never comes.
     """
 
     def __init__(
@@ -2940,9 +2506,6 @@ class GateOpening:
         host takes to come up and take the bundle (*grace*, by default
         :data:`GATE_WAIT_GRACE`):
         past it, no verdict is coming, and the session fails rather than hangs.
-        An unbounded gate job (``timeout_seconds = 0``) waits unbounded, as
-        the gate job itself does; the first host's session closes the opening
-        however it ends.
         """
         ceiling = self.job.timeout_seconds
         bound = None if ceiling is None else ceiling + self._grace
@@ -2984,17 +2547,11 @@ def _run_session(
 ) -> list[ShardReport]:
     """Ship to one host once, run its jobs in order, release it once.
 
-    The claim spans the whole session for the reason it does in the unsharded
-    case (:func:`_run_on_host`): bringing the host up and shipping to it are
-    writes another process must not land in the middle of. A job that answered
-    before the host failed keeps its answer — the results collected so far are
-    returned beside the failure, instead of the whole session being reduced to
-    the reason its last job never ran.
+    A job that answered before the host failed keeps its answer.
 
     With an *opening*, each suite job waits for the gate job's verdict
     (:class:`GateOpening`), and the session that runs the gate job closes the
-    opening as it ends, however it ends: a host that was busy before the
-    claim, a release that raised, anything.
+    opening as it ends, however it ends.
     """
     started = time.monotonic()
     released: str | None = None
@@ -3038,12 +2595,7 @@ def _unreported(reports: list[ShardReport]) -> list[str]:
 
 
 def _executed_error(shards: list[ShardReport]) -> str | None:
-    """Why the shards' runs did not each report every test they collected.
-
-    Collection and the run are separate pytest processes, so a selected count
-    proves nothing about what ran (#2629): the run's own junit, checked on the
-    host against the collect log, is the only evidence a test executed.
-    """
+    """Why the shards' runs did not each report every test they collected."""
     silent = [report.job for report in shards if report.executed is None]
     if silent:
         return (
@@ -3064,20 +2616,7 @@ def _executed_error(shards: list[ShardReport]) -> str | None:
 
 
 def count_check(reports: Iterable[ShardReport]) -> tuple[int | None, str | None]:
-    """The unsharded count, and why the shards do not add up to it.
-
-    The union check: `--shard=K/N` is only safe if the N groups partition the
-    collection, so the sum of what the shards selected has to equal what one
-    unsharded collection selects. A sharded run that silently dropped a group
-    of tests would otherwise report green having never run them, which is a
-    worse outcome than never sharding.
-
-    A count that did not come back is named, not assumed: a shard whose
-    collect-only pass reported nothing is not a shard that selected zero.
-    Then each shard's executed count is held to its selected one
-    (:func:`_executed_error`), because a selection that adds up is still only
-    a collection.
-    """
+    """The unsharded count, and why the shards do not add up to it."""
     rows = list(reports)
     shards = [report for report in rows if report.job != SINGLE_JOB]
     collected = _collected_count(rows)
@@ -3100,11 +2639,9 @@ def count_check(reports: Iterable[ShardReport]) -> tuple[int | None, str | None]
 def _sharded_exit(reports: list[ShardReport], count_error: str | None) -> int | None:
     """The verification's own status: every job's, plus the union check's.
 
-    ``None`` the moment one job answered nothing — rule 3, so a host's silence
-    cannot be read as a pass. Otherwise the first non-zero status any job
-    returned, verbatim, exactly as the unsharded verify passes a gate's status
-    through. A clean set of jobs whose counts do not add up still fails: the
-    gate answered, and kew's own check did not.
+    ``None`` the moment one job answered nothing. Otherwise the first non-zero
+    status any job returned, verbatim. A clean set of jobs whose counts do not
+    add up still fails.
     """
     if any(report.result.exit_code is None for report in reports):
         return None
@@ -3157,15 +2694,11 @@ _UNWINDING_SIGNALS = frozenset({signal.SIGTERM, signal.SIGINT})
 
 
 def _leave_signals_to_main() -> None:
-    """Block the unwinding signals in a shard worker thread (#3121).
+    """Block the unwinding signals in a shard worker thread.
 
     A ``SIGTERM`` sent to the process lands on any thread that does not block
-    it. Landing on a worker, it never woke the main thread out of its wait on
-    the futures, so the unwind that interrupts the hosts waited out every job
-    first. Blocked here, the kernel hands it to the main thread. A child the
-    worker starts inherits the mask, so neither signal ends it: the unwind
-    ends the hosts' sessions with ``SIGKILL`` (:meth:`HostProvider.interrupt`),
-    and a timeout ends a call the same way, neither of which a mask holds off.
+    it. Blocked here, the kernel hands it to the main thread. A child the
+    worker starts inherits the mask, so neither signal ends it.
     """
     signal.pthread_sigmask(signal.SIG_BLOCK, _UNWINDING_SIGNALS)
 
@@ -3179,9 +2712,6 @@ def run_sharded(
     opening: GateOpening | None = None,
 ) -> VerifyResult:
     """Run the shards and the single-run job at once, and read them together.
-
-    Timed from the outside: the whole point of the node is the wall clock, and
-    the sum of the jobs' own durations is not it.
 
     With an *opening*, the first host runs its gate job before anything else,
     and no host starts a suite job until kew judged it clean
@@ -3206,8 +2736,7 @@ def run_sharded(
     except BaseException:
         # A SIGTERM (:func:`terminate_unwinds`) or ^C lands here, in the main
         # thread, while the workers wait on their jobs: end those jobs, so each
-        # worker reaches its release now and the wait below is short (#2811).
-        # A worker waiting on the gate job's verdict is let go the same way.
+        # worker reaches its release now and the wait below is short.
         _interrupt_pool(sessions, opening)
         raise
     finally:
@@ -3271,47 +2800,14 @@ def _stopped_pool(gate: VerifyResult, reports: list[ShardReport]) -> VerifyResul
     return replace(gate, error=_recorded(gate.error, *left))
 
 
-# --- Held-out base tests (#2485) --------------------------------------------
-# Every gate above runs the candidate's own tests, which the implementer can
-# edit. The base branch's tests were written before the implementer started
-# and no PR can edit them, so they are the cheapest held-out check there is:
-# run them against the candidate's src, and a failure has to be declared.
-#
-# The base tests go into a temporary clone OUTSIDE the checkout, never into it
-# — the checkout is what every other phase of the job runs against, and a test
-# tree swapped inside it would be the tree they ran. The clone shares the
-# checkout's objects, sits at the candidate, and has its test tree replaced
-# wholesale by base's: a base test the PR deleted comes back, and a test only
-# the PR added is not there to be run.
-#
-# The host reports, the operator judges: the job prints what failed and how
-# the run exited, and never fails on it, because only the PR body can say
-# which failures are intended, and the PR body never leaves this machine.
-#
-# The job's log is the only thing a host sends back, and the candidate's own
-# code prints into it first. So the phase opens with a line naming a nonce it
-# draws only once the static gates have ended, tags every line it reports with
-# it, and kew reads nothing but the tagged lines after the LAST such opening
-# (:func:`held_out_section`). Each run's verdict inside it is the base64 of
-# the JSON report kew's own plugin wrote to a file outside the checkout; the
-# run's own output goes to a file of its own and is never read as a result.
+# --- Held-out base tests --------------------------------------------
 
 #: The project directory and the test tree the held-out phase swaps for base's.
 HELD_OUT_PROJECT = "kew"
 HELD_OUT_TESTS = f"{HELD_OUT_PROJECT}/tests"
 
-#: The interpreter a held-out run starts, from its project directory. ``uv
-#: run`` there syncs a fresh environment from the lock, so the src under test
-#: is the candidate's and nothing is borrowed from the checkout. It runs kew's
-#: report plugin as the script, which starts pytest with itself as the first
-#: plugin (:func:`_held_out_pytest`).
-#:
-#: ``--frozen`` installs exactly what ``uv.lock`` says and never re-locks, so a
-#: ``[tool.uv.sources]`` the head adds to its ``pyproject.toml`` cannot swap a
-#: pinned distribution while the lock stays the base's. ``--no-config`` reads
-#: no ``uv.toml`` or ``[tool.uv]`` settings of the head's, and ``--python``
-#: names the interpreter kew found itself (:func:`_python_lines`), so no
-#: ``.python-version`` of the head's is ever read — uv runs what one names.
+#: The interpreter a held-out run starts, from its project directory.
+#: ``--no-config`` reads no ``uv.toml`` or ``[tool.uv]`` settings of the head's.
 HELD_OUT_RUNNER = 'uv run --frozen --no-config --python "$held_out_python" python'
 
 #: A Python request kew passes to ``uv python find``: a version or a range.
@@ -3346,20 +2842,10 @@ def _held_out_pytest(
 ) -> str:
     """The command a held-out run is, with only kew's plugins in it.
 
-    Autoload is off, so no ``pytest11`` entry point loads of its own accord.
-    kew's report plugin (:mod:`kew.held_out_report_plugin`) is the script:
-    loaded from its own path under a name drawn at random, it registers
-    before any ``-p`` or conftest can load anything, and writes the run's
-    verdict to ``$held_out_report`` — refused unless all the run loaded is
-    what the candidate's pins allow. The pinned plugins follow by name;
-    ``PYTEST_PLUGINS`` and ``PYTHONPATH`` let an xdist worker load the report
-    plugin too. *name_passes* has the report name the tests that passed.
-
-    The configuration is the base's (``-c``, :func:`held_out_config`), and the
-    rootdir the project directory, as on the base: nothing in the head's
-    pytest configuration reaches the run. *collect* is the base's own
-    ``--collect-only`` of the same run, in the base's own tree, which lists
-    what it collected; the head's run is held to that list (:data:`_EXPECTED`).
+    *name_passes* has the report name the tests that passed. *collect* is the
+    base's own ``--collect-only`` of the same run, in the base's own tree,
+    which lists what it collected; the head's run is held to that list
+    (:data:`_EXPECTED`).
     """
     tree = "$held_out_root/base" if collect else "$held_out_root/repo"
     report = _EXPECTED if collect else '"$held_out_report"'
@@ -3387,13 +2873,7 @@ def _held_out_pytest(
 def _run_lines(
     candidate: VerifyCandidate, args: str, log: str, *, name_passes: bool = False
 ) -> list[str]:
-    """The base's own collection of a run, then the run against the head.
-
-    The collection runs first, in the base's own tree with the base's own
-    ``src`` and environment, so what the head's run must collect is fixed
-    before the head's code runs. Its output goes to a log of its own, shown
-    only when it reported nothing.
-    """
+    """The base's own collection of a run, then the run against the head."""
     base = '"$held_out_root/base.log"'
     collect = _held_out_pytest(candidate, args, collect=True)
     command = _held_out_pytest(candidate, args, name_passes=name_passes)
@@ -3411,10 +2891,8 @@ def _run_lines(
 def _report_plugin_lines() -> list[str]:
     """Write kew's report plugin, as this kew ships it, under a random name.
 
-    Beside the held-out tree, never in it, and drawn on the host once the
-    static gates have ended, so the candidate can neither shadow the module
-    nor know its name in advance. An environment the head committed under
-    ``kew/.venv`` is removed, so the one the run uses is the one uv builds.
+    An environment the head committed under ``kew/.venv`` is removed, so the
+    one the run uses is the one uv builds.
     """
     source = resources.files("kew").joinpath("held_out_report_plugin.py")
     encoded = base64.b64encode(source.read_bytes()).decode("ascii")
@@ -3431,20 +2909,11 @@ def _report_plugin_lines() -> list[str]:
 def _python_lines(candidate: VerifyCandidate, *, main_python: bool) -> list[str]:
     """Find the interpreter every held-out run is given, outside any project.
 
-    From the held-out root, with no configuration and no project, so no
-    ``.python-version`` or ``uv.toml`` in the tree steers the find itself.
     With *main_python* the request is ``==X.Y.Z``, the exact version of the
     interpreter the job's ``uv sync`` built the checkout environment on
-    (:func:`main_python_lines`). That sync read the checkout's own
-    ``.python-version`` and ``requires-python``, the head's among them, so
-    the head can steer which X.Y.Z it is; what reaches this request is only
-    that version number, and the base-collection run, in a clone of the
-    base, is refused by uv on an interpreter outside the base's own
-    ``requires-python``. Otherwise, or when the job synced none, the request
-    is the base's own (:func:`held_out_python`), read by kew from the base.
-    A request nothing on the host answers is the host's problem, not the
-    candidate's: the job says so with :data:`ENVIRONMENT_BROKEN_MARK` and
-    ends with :data:`ENVIRONMENT_BROKEN_EXIT`.
+    (:func:`main_python_lines`). Otherwise, or when the job synced none, the
+    request is the base's own (:func:`held_out_python`), read by kew from the
+    base.
     """
     request = shlex.quote(candidate.held_out_python)
     lines = [f"    held_out_request={request}"]
@@ -3495,10 +2964,8 @@ def held_out_section(log: str) -> str:
     """The held-out phase's own lines in one job's *log*, untagged.
 
     Only the lines after the opening line that carry its nonce. The phase
-    opens once per job; a log that opens it more than once carries a line
-    something else printed — before it or, from a process left running, after
-    it — and is read as the one line ``opened <n>``, which fails the phase
-    (:func:`held_out_report`) rather than letting either opening win. ``""``
+    opens once per job; a log that opens it more than once is read as the one
+    line ``opened <n>``, which fails the phase (:func:`held_out_report`). ``""``
     when no phase opened.
     """
     opened = list(_HELD_OUT_BEGIN.finditer(log))
@@ -3528,9 +2995,7 @@ _CONTRACT_EXIT = re.compile(rf"^{_HELD_OUT_MARK} contract-exit (\d+)$", re.MULTI
 _HELD_OUT_STALE_LOCK = re.compile(rf"^{_HELD_OUT_MARK} stale-lock$", re.MULTILINE)
 
 #: What the held-out phase's error says first when the head's ``uv.lock`` no
-#: longer matches its ``pyproject.toml`` (#3234): ``--frozen`` installs the
-#: stale lock, so a dependency the head added is missing and its import
-#: fails every base test file that reaches it.
+#: longer matches its ``pyproject.toml``.
 STALE_LOCK_ERROR = "the head's uv.lock is stale: run `uv lock` and commit it"
 _CONTRACT_REPORT = re.compile(
     rf"^{_HELD_OUT_MARK} contract-report (\S+)$", re.MULTILINE
@@ -3575,7 +3040,7 @@ class HeldOutReport:
     contract: str | None = None
 
     #: Every contract file the phase ran, ``contract`` first — more than one
-    #: for a merge-queue train (#2814).
+    #: for a merge-queue train.
     contracts: tuple[str, ...] = ()
 
     #: Why a ``skipped`` phase ran nothing, as the job reported it.
@@ -3598,10 +3063,7 @@ def read_contract(repo_root: Path, row: AcceptanceContractRow) -> TrustedContrac
     """The contract file *row* records, read at its contract commit.
 
     Never from the head: the head's copy is the implementer's to edit, and the
-    contract is the version the ledger recorded. The text must still hash to
-    the recorded sha256, and the path must sit in the test tree the held-out
-    phase runs, or the contract could be recorded and never run; either way
-    the verification is refused rather than run without it.
+    contract is the version the ledger recorded.
     """
     path = row.path
     name = path.rsplit("/", 1)[-1]
@@ -3686,13 +3148,7 @@ def _config_lines(candidate: VerifyCandidate, tree: str) -> list[str]:
 
 
 def _held_out_tree_lines(candidate: VerifyCandidate, tree: str) -> list[str]:
-    """Clone the candidate, swap its test tree for base's, add the contract.
-
-    The base's pytest configuration is written beside the head's, under a
-    name of kew's (:func:`held_out_config`). Then the base itself is cloned
-    beside it, with the contracts and that configuration, for the base's own
-    collection of each run (:func:`_run_lines`).
-    """
+    """Clone the candidate, swap its test tree for base's, add the contract."""
     base = shlex.quote(candidate.base_sha)
     base_tests = f"git -C {tree} checkout {base} -- {HELD_OUT_TESTS}"
     if candidate.held_contracts:
@@ -3724,17 +3180,7 @@ def _has_base_tests(candidate: VerifyCandidate) -> str:
 
 
 def _contract_run_lines(candidate: VerifyCandidate, log: str) -> list[str]:
-    """Run the contracts alone, by path, in one run, and report what passed.
-
-    The base-test runs above take the base's ``addopts``, which could narrow
-    the contract away; this run clears them, and its report names every test
-    it passes, so :func:`held_out_report` can tell a contract that passed from
-    one that never ran. ``--confcutdir`` keeps conftests above the base's test
-    tree — the head's own, whose hooks could rewrite a failing report as a
-    pass — out of the run. The rest of its configuration is the base's,
-    ``pythonpath`` included, so the head's own ``src`` is imported where the
-    base's would be, and nothing of the head's configuration is read.
-    """
+    """Run the contracts alone, by path, in one run, and report what passed."""
     contracts = candidate.held_contracts
     if not contracts:
         return []
@@ -3768,23 +3214,13 @@ def held_out_lines(
 ) -> list[str]:
     """Run the base branch's tests against the candidate's src, and report.
 
-    Run from the job's project directory, so the checkout root is ``..``. A
-    base without a test tree has nothing to hold out and says so, unless the
-    node has an acceptance contract, which is run regardless. The phase never
-    fails the job on a test failure — it opens its section of the log with a
-    nonce (:func:`held_out_section`), then reports one ``report`` line and one
-    ``exit`` line per run, each tagged with it, which :func:`held_out_report`
-    reads. A setup step that fails (the clone, the checkout) does fail the
-    job, under the script's own ``set -e``.
+    Run from the job's project directory, so the checkout root is ``..``. The
+    phase never fails the job on a test failure.
 
-    *run_contract* adds the contract's own run (:func:`_contract_run_lines`);
-    the gate job runs it once, sharded or not. *main_python* gives every run
-    the job's own synced interpreter (:func:`_python_lines`); a job that
-    synced no checkout environment leaves it off.
-
-    Each run covers the candidate's held-out selection (#2816): the whole base
-    tree, or only the base files the candidate changed, and nothing at all —
-    reported as skipped, never as a pass — when it changed no test file.
+    *run_contract* adds the contract's own run (:func:`_contract_run_lines`).
+    *main_python* gives every run the job's own synced interpreter
+    (:func:`_python_lines`); a job that synced no checkout environment leaves
+    it off.
     """
     paths = _held_out_paths(candidate)
     if paths == ():
@@ -3829,15 +3265,11 @@ def held_out_lines(
 def _lock_check_lines(candidate: VerifyCandidate, tree: str) -> list[str]:
     """Say so when the head's ``uv.lock`` is stale, before the frozen runs.
 
-    Only for a head that changed its ``pyproject.toml`` or ``uv.lock``: a lock
-    the head left as the base had it is the base's, not a cause the head can
-    be told to fix. The check (:mod:`kew.held_out_lock_check`, as this kew
-    ships it) reads the two files and nothing else — no resolver, no network,
-    so a host that cannot reach an index still names a dependency the head
-    added without locking it (#3234). It is written outside the head's tree
-    and run by the interpreter kew found, isolated (``-I``), so nothing of the
-    head's is imported; a check that cannot run prints nothing. It only ever
-    adds a cause to the phase's error, never a failure of its own.
+    Only for a head that changed its ``pyproject.toml`` or ``uv.lock``. It is
+    written outside the head's tree and run by the interpreter kew found,
+    isolated (``-I``), so nothing of the head's is imported; a check that
+    cannot run prints nothing. It only ever adds a cause to the phase's error,
+    never a failure of its own.
     """
     project = f'"$held_out_root/repo/{HELD_OUT_PROJECT}"'
     changed = (
@@ -3895,9 +3327,9 @@ def _declared_on(line: str) -> list[str]:
 def declared_behavior_changes(body: str | None) -> frozenset[str]:
     """The node ids the PR body's **Behavior changes** section declares.
 
-    A node id counts only on a line that also gives a reason: a bare id is a
-    failure nobody explained. The section runs from its heading to the next
-    heading or bold section title; nothing outside it declares anything.
+    A node id counts only on a line that also gives a reason. The section runs
+    from its heading to the next heading or bold section title; nothing outside
+    it declares anything.
     """
     declared: set[str] = set()
     for line in behavior_change_lines(body):
@@ -3914,7 +3346,7 @@ def behavior_change_lines(body: str | None) -> list[str]:
     """The lines inside *body*'s **Behavior changes** section(s), as written.
 
     The section runs from its heading to the next heading or bold section
-    title, the span :func:`declared_behavior_changes` reads.
+    title.
     """
     lines: list[str] = []
     inside = False
@@ -3953,13 +3385,7 @@ def _held_out_error(
     contracts: tuple[str, ...] = (),
     uncollected: frozenset[str] = frozenset(),
 ) -> str | None:
-    """Why the held-out phase fails, or ``None`` when it passes.
-
-    A run that broke rather than reached a verdict, a run whose own report
-    does not count, a red run that named no test, a run that never reported,
-    then any acceptance contract test that failed, then any other failure
-    nobody declared, then the contracts' own run (:func:`_contract_run_error`).
-    """
+    """Why the held-out phase fails, or ``None`` when it passes."""
     return (
         _verdictless_error(log, statuses, failed, runs)
         or _undeclared_error(undeclared, contracts, uncollected)
@@ -3970,9 +3396,7 @@ def _held_out_error(
 def _verdictless_error(
     log: str, statuses: list[int], failed: tuple[str, ...], runs: int
 ) -> str | None:
-    """Why the runs reached no verdict to judge, or ``None`` when they did: a
-    run that broke, a report that does not count, a red run that named no
-    test, a run that never reported."""
+    """Why the runs reached no verdict to judge, or ``None`` when they did."""
     broken = _broken_error(statuses) or _report_error(_HELD_OUT_RUN_REPORT.findall(log))
     if broken:
         return broken
@@ -4005,11 +3429,7 @@ def _undeclared_error(
     contracts: tuple[str, ...],
     uncollected: frozenset[str] = frozenset(),
 ) -> str | None:
-    """Why the failures nobody may or did declare fail the held-out phase.
-
-    A test the base collects for a run and the run never collected is named
-    as such: a head that kept a base test from being collected did not pass it.
-    """
+    """Why the failures nobody may or did declare fail the held-out phase."""
     broken_contract = [node for node in undeclared if _in_contract(node, contracts)]
     if broken_contract:
         return (
@@ -4038,13 +3458,7 @@ def _never_collected(nodes: Sequence[str], uncollected: frozenset[str]) -> str:
 
 
 def _contract_run_error(log: str, contracts: tuple[str, ...]) -> str | None:
-    """Why the contracts' own run does not show every contract passing.
-
-    Their failures are named with the base tests' and judged there; this is
-    the run that never reported, broke, wrote no report of its own, exited
-    red with no failure inside a contract to show for it, or passed none of a
-    contract's tests — a contract the head's config dropped or skipped.
-    """
+    """Why the contracts' own run does not show every contract passing."""
     if not contracts:
         return None
     named = ", ".join(contracts)
@@ -4196,11 +3610,7 @@ def _test_function(node: str) -> str:
 
 
 def declaration_excuses(node: str, declared: frozenset[str]) -> bool:
-    """Whether *declared* names *node* exactly, or the test it parametrizes.
-
-    The one rule a held-out failure is excused by: a line for the function
-    covers each of its cases, and a line for one case covers that case only.
-    """
+    """Whether *declared* names *node* exactly, or the test it parametrizes."""
     return node in declared or _test_function(node) in declared
 
 
@@ -4210,13 +3620,7 @@ def _undeclared(
     contracts: tuple[str, ...],
     uncollected: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
-    """The failures the PR body did not declare, and every contract failure.
-
-    A line for a test file whose collection failed declares that collector and
-    each test of the file the run never collected (:func:`_uncollected_by`):
-    one cause, one line. A test of that file that was collected and failed
-    stays undeclared until a line names it.
-    """
+    """The failures the PR body did not declare, and every contract failure."""
     excused = declared | _uncollected_by(failed, declared, uncollected)
     return tuple(
         node
@@ -4250,12 +3654,7 @@ def held_out_report(
 
     *log* is the phase's own section, as :func:`held_out_section` takes it out
     of a job's log — never the whole log, which the candidate prints into.
-    Silence is not a pass: a log reporting fewer runs than *runs* fails, as
-    does a run that broke rather than reaching a verdict. Every reported
-    failure is either declared or fails the verification by name — and a
-    failure in the *contract* file fails it whatever the PR body declares,
-    because the contract is what the change is judged against. *contracts*
-    are more contract files, judged the same way.
+    *contracts* are more contract files, judged the same way.
     """
     nodes = _contract_set(contract, contracts)
     first = nodes[0] if nodes else None
@@ -4299,8 +3698,7 @@ def held_out_report(
 
 def _stale_lock_first(log: str, error: str | None) -> str | None:
     """*error*, led by :data:`STALE_LOCK_ERROR` when the phase found the
-    head's lock stale: that is the likely cause of the failures it names. A
-    phase that passed anyway is left passing."""
+    head's lock stale. A phase that passed anyway is left passing."""
     if error is None or not _HELD_OUT_STALE_LOCK.search(log):
         return error
     return f"{STALE_LOCK_ERROR}; {error}"
@@ -4330,11 +3728,7 @@ def apply_held_out(
 ) -> VerifyResult:
     """*result* with its held-out phase read, and failed by it when it fails.
 
-    Only a verification the gate passed can be failed here: one that already
-    failed keeps its own status, and one with no answer stays incomplete. A
-    held-out phase that never reported, behind a gate that passed, fails it.
-
-    Only each job's own held-out section is read (:func:`held_out_sections`).
+    Only a verification the gate passed can be failed here.
     """
     report = held_out_report(
         held_out_sections(result),
@@ -4354,11 +3748,7 @@ def apply_held_out(
 
 
 def _held_out_payload(report: HeldOutReport | None) -> dict[str, object] | None:
-    """The held-out phase as the verify event records it.
-
-    The contract is recorded only for a node that has one, so a node without
-    one records exactly what the phase recorded before contracts existed.
-    """
+    """The held-out phase as the verify event records it."""
     if report is None:
         return None
     payload: dict[str, object] = {
@@ -4384,11 +3774,9 @@ def _held_out_summary(report: HeldOutReport) -> str:
     return f" held_out={report.outcome}{seconds}"
 
 
-# --- Diff-scoped mutation report (#2495, #2817) ------------------------------
-# Mutation testing per change, on the changed code only: the weekly job mutates
-# whole modules, so a PR's new tests were never asked whether they kill mutants
-# in the code the PR changed. Report only, so it is off the gate: it runs after
-# the merge as a job of its own, and is read back off that job's log.
+# --- Diff-scoped mutation report ------------------------------
+# Report only, so it is off the gate: it runs after the merge as a job of its
+# own, and is read back off that job's log.
 
 #: The audit event a post-merge mutation report writes.
 MUTATION_EVENT = "mutation_reported"
@@ -4440,9 +3828,8 @@ class MutationReport:
     """What the diff-scoped mutation phase answered."""
 
     #: ``completed``, ``capped`` (the cap stopped it; results are partial),
-    #: ``skipped`` (nothing to mutate or no tests to run), ``error``,
-    #: ``not_run`` (no job reported the phase at all), or ``deferred`` (a
-    #: gating verification: the report runs after the merge).
+    #: ``skipped`` (nothing to mutate or no tests to run), ``error``, ``not_run``
+    #: (no job reported the phase at all), or ``deferred``.
     outcome: str
 
     #: Every survivor, located.
@@ -4467,7 +3854,7 @@ class MutationReport:
     reason: str | None = None
 
     #: The tests left out because they failed mutmut's baseline run under
-    #: mutants/ (#2804): mutants they alone would kill read as survivors.
+    #: mutants/: mutants they alone would kill read as survivors.
     deselected: tuple[str, ...] = ()
 
 
@@ -4480,9 +3867,7 @@ DEFERRED = MutationReport(
 def mutation_lines(candidate: VerifyCandidate) -> list[str]:
     """Run the mutation phase on the lines *candidate* changed since its base.
 
-    Run from the job's project directory. The phase never fails the job: the
-    sampler exits 0 whatever mutmut answered, and one that dies anyway is
-    reported as an error line rather than stopping the script.
+    Run from the job's project directory. The phase never fails the job.
     """
     command = (
         "uv run python scripts/mutmut-sampler.py "
@@ -4520,7 +3905,6 @@ def mutation_report(log: str) -> MutationReport:
     elif exit_code != "0":
         # mutmut that dies (a scoped test failing under mutants/) leaves every
         # mutant unchecked: zero survivors there is no answer, not a clean run.
-        # The sampler names mutmut's own reason when it has one (#2804).
         outcome, reason = "error", f"mutmut exited {exit_code} before finishing"
         why = _MUTATION_REASON.search(log)
         if why:
@@ -4603,8 +3987,7 @@ def run_mutation_report(
 
     Runs on *host* (``[verify] host`` by default) and records
     :data:`MUTATION_EVENT`. ``None`` — nothing run, nothing recorded — while
-    another job holds the host: a report is never worth a gating
-    verification's wait, so it yields and is asked again later.
+    another job holds the host.
     """
     candidate = VerifyCandidate(
         ref=merged_sha,

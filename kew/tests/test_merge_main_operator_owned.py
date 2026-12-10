@@ -1,4 +1,4 @@
-"""The merge-main step leaves an operator-owned branch alone (#3200).
+"""The merge-main step leaves an operator-owned branch alone.
 
 On 2026-10-25 the step pushed "resolve merge conflicts with main" commits onto
 two branches the operator had taken, and one of them reintroduced a symbol the

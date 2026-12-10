@@ -286,7 +286,6 @@ class TestRunRecordRunnerName:
         conn.commit()
         conn.close()
 
-        # Open with SqliteRunStore — should migrate to V2
         with SqliteRunStore(db_path) as store:
             record = store.get("v1-run")
             assert record is not None
@@ -343,7 +342,7 @@ def _db_version(db_path: str) -> int:
 
 
 def test_v33_backfills_linear_era_epics_and_preserves_state(tmp_path):
-    """#927/N3: opening a pre-v33 DB adds ``epic_driver_state.tracker`` and
+    """Opening a pre-v33 DB adds ``epic_driver_state.tracker`` and
     backfills the four complete Linear-era epics (numeric GitHub-twin item ids)
     to ``linear`` — without touching an unrelated epic's row or its tick_count.
 
@@ -381,13 +380,10 @@ def test_v33_backfills_linear_era_epics_and_preserves_state(tmp_path):
 
 
 def test_v35_adds_loop_route_columns_and_preserves_existing_loops(tmp_path):
-    """#1111: a pre-v35 DB gains ``loops.model``/``complexity``, losing no loop.
+    """A pre-v35 DB gains ``loops.model``/``complexity``, losing no loop.
 
     Simulates a v34 DB by dropping the new columns and rewinding the version, so
     the real ``_apply_v35`` runs on reopen (the same path a live upgrade takes).
-    A migrated loop reads both as ``""`` — "no recorded route / no recorded tier"
-    — which resume treats as "fall back to the config route at the default tier",
-    exactly as it behaved pre-v35.
     """
     db = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db) as store:
@@ -554,7 +550,7 @@ def test_v39_backfills_one_continuation_dedup_key_without_rewriting_chain(tmp_pa
 
 
 class TestBackupBeforeMigrate:
-    """Opening an older-schema DB snapshots it before applying migrations (#688)."""
+    """Opening an older-schema DB snapshots it before applying migrations."""
 
     def test_backup_written_before_version_bump(self, tmp_path):
         from kew.run_store import CURRENT_SCHEMA_VERSION
@@ -617,7 +613,7 @@ class TestBackupBeforeMigrate:
 
 class TestLiveRunCount:
     """live_run_count(): fleet-wide concurrency = pending runs + active epic
-    reservations, deduped by issue_num (#721)."""
+    reservations, deduped by issue_num."""
 
     @staticmethod
     def _run(issue_num: int, run_id: str, status: str = "pending") -> RunRecord:
@@ -673,12 +669,11 @@ class TestLiveRunCount:
 
     def test_liveness_excludes_provably_dead_owner(self, tmp_path):
         """A ``pending`` row whose owner is provably dead (probe -> False) is
-        dropped from the fleet count when a liveness probe is supplied (#1059):
+        dropped from the fleet count when a liveness probe is supplied:
         a killed/crashed run orphans its pending row (no in-process ``finally``),
         and without this it would permanently steal a worker slot. The dead
         orphan's REVIEW-style reservation is dropped too, so the item frees its
-        slot entirely. A mutation that restores "orphan counts as live forever"
-        (ignoring the probe) fails this test."""
+        slot entirely."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             # Two live pending runs + one orphan that ALSO holds a reservation
             # (the reviewer shape: pending row + REVIEW_EPIC_REF reservation).
@@ -697,8 +692,7 @@ class TestLiveRunCount:
     def test_liveness_keeps_undeterminable_and_live_owners(self, tmp_path):
         """The probe frees a slot ONLY on a positive dead verdict: an
         undeterminable owner (probe -> None, e.g. a mid-startup run) and a live
-        owner (probe -> True) both keep counting (#1059 concurrent-state
-        invariant: prove dead, never infer from state-shape). A reservation with
+        owner (probe -> True) both keep counting. A reservation with
         no run row (a claim before its child's pending row) is unprobeable and
         always counts."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
@@ -711,8 +705,7 @@ class TestLiveRunCount:
 
 class TestTryAdmitRun:
     """try_admit_run(): atomic worker-slot admission — count + pending-row
-    insert in one transaction, closing the #721 read-then-admit overshoot
-    window (#745)."""
+    insert in one transaction."""
 
     @staticmethod
     def _run(issue_num: int, run_id: str) -> RunRecord:
@@ -755,7 +748,7 @@ class TestTryAdmitRun:
 
     def test_exclude_issue_ignores_own_reservation(self, tmp_path):
         """The run's own reserved slot must not count against it, exactly like
-        the preflight (#721)."""
+        the preflight."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.reserve_epic_node("epic-z", 1, "r-1")
             store.save(self._run(2, "r-2"))
@@ -765,7 +758,7 @@ class TestTryAdmitRun:
             assert admitted is True
 
     def test_exclude_issue_still_counts_its_pending_runs(self, tmp_path):
-        """#2628: a second run of an already-pending issue takes its own slot —
+        """A second run of an already-pending issue takes its own slot —
         excluding the issue never hides a run that is already live."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.save(self._run(1, "r-1"))
@@ -785,10 +778,7 @@ class TestTryAdmitRun:
 
     def test_two_connection_barrier_only_one_admits_at_cap_one(self, tmp_path):
         """Two dispatchers racing at cap 1 — BEGIN IMMEDIATE serializes them so
-        exactly one admits; the loser sees the winner's slot and is rejected.
-
-        This is the invariant #721 could not hold: with a plain read-then-insert
-        both contenders read live=0 and both admitted (transient overshoot)."""
+        exactly one admits; the loser sees the winner's slot and is rejected."""
         db_path = str(tmp_path / "barrier.db")
         SqliteRunStore(db_path).close()  # migrate up front so threads don't race it
 
@@ -817,7 +807,7 @@ class TestTryAdmitRun:
 
         assert not t1.is_alive() and not t2.is_alive()
         assert errors == [], f"unexpected errors: {errors}"
-        # exactly one contender admitted — never both (the overshoot #745 fixes)
+        # exactly one contender admitted — never both
         assert sorted(results.values()) == [False, True]
         # and the fleet holds at the cap: exactly one live pending row
         check = SqliteRunStore(db_path)
@@ -828,7 +818,7 @@ class TestTryAdmitRun:
 
 
 class TestItemIdKeying:
-    """A3: item_id is the durable fleet-concurrency currency. GitHub rows
+    """item_id is the durable fleet-concurrency currency. GitHub rows
     backfill item_id from issue_num; non-numeric items ride the issue_num=0
     sentinel with a distinct item_id so the worker cap counts them separately.
     """
@@ -942,7 +932,7 @@ class TestItemIdKeying:
             assert store.sum_costs_by_item([], since=since) == {}
 
     def test_live_count_keys_on_item_not_sentinel_issue_num(self, tmp_path):
-        """The core A3 correctness fix: two non-numeric items both write
+        """Two non-numeric items both write
         issue_num=0, but their distinct item_ids must count as TWO live slots —
         keying on issue_num would collapse the whole fleet into one."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
@@ -960,7 +950,7 @@ class TestItemIdKeying:
             assert store.live_run_count(exclude_issue=42) == 1
 
     def test_live_count_exclude_item_keeps_that_items_pending_runs(self, tmp_path):
-        """#2628: the exclusion is the admitting run's own reserved slot, never
+        """The exclusion is the admitting run's own reserved slot, never
         another pending run of the same item — the cap counts runs."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.reserve_epic_node_item("epic-x", "SFD-1", "r1")
@@ -985,7 +975,7 @@ class TestItemIdKeying:
             assert admitted is True
 
     def test_try_admit_run_cap_counts_runs_not_items(self, tmp_path):
-        """#2628: two runs of one item under cap 1 — the first admits, the
+        """Two runs of one item under cap 1 — the first admits, the
         second refuses, even though both exclude their own item."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             first = store.try_admit_run(
@@ -1002,10 +992,9 @@ class TestItemIdKeying:
             assert store.get("r2") is None
 
     def test_admission_count_with_dead_proofs_counts_runs_not_items(self, tmp_path):
-        """#2628 on the in-transaction path a dead-pending proof selects: both
-        live runs of SFD-1 count even though SFD-1 is excluded, its own backed
-        reservation does not, a proven-dead item drops out, and an unbacked
-        reservation still holds its slot."""
+        """Both live runs of SFD-1 count even though SFD-1 is excluded, its own
+        backed reservation does not, a proven-dead item drops out, and an
+        unbacked reservation still holds its slot."""
         from kew.run_store_liveness import DeadPending, count_admission_runs
 
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
@@ -1443,10 +1432,9 @@ class TestSqliteRunStoreSave:
         assert store.median_cost_for_bucket("nope", "medium") == (None, 0)
 
     def test_sum_costs_by_issue_window_inclusive_and_grouped(self):
-        """Aggregate query backing kew.service.epics._drain_costs (#458
-        review): windowing is inclusive on both ends, results are grouped
-        per issue_num, and runs with no finished_at (still pending) are
-        excluded regardless of the window."""
+        """Aggregate query backing kew.service.epics._drain_costs: windowing is
+        inclusive on both ends, results are grouped per issue_num, and runs with
+        no finished_at (still pending) are excluded regardless of the window."""
         store = SqliteRunStore(":memory:")
         store.save(
             self._make_record(
@@ -1812,9 +1800,7 @@ class TestCleanupStalePending:
     def test_retries_under_momentary_write_contention(self, tmp_path):
         """The age-gated sweep is the fleet's backstop for reclaiming a crashed
         run's stolen worker slot; it must NOT silently return 0 when the DB is
-        momentarily busy under a peer's concurrent write (#1059). A peer holding
-        the write lock briefly is waited/retried through, and the orphan IS
-        reclaimed — never a silent no-op that leaves the slot pinned."""
+        momentarily busy under a peer's concurrent write."""
         import time as _time
 
         db_path = str(tmp_path / "busy.db")
@@ -2027,22 +2013,18 @@ def test_compound_index_exists_via_v4_migration(tmp_path):
     )
     conn.close()
 
-    # Open store — triggers v4→v5 migration
     store = SqliteRunStore(db)
 
     conn = sqlite3.connect(db)
-    # Verify index exists with correct columns
     cols = conn.execute("PRAGMA index_info('idx_runs_status_started')").fetchall()
     col_names = [row[2] for row in cols]
     assert col_names == ["status", "started_at"]
 
-    # Verify schema version bumped to at least 6 (V6 adds complexity column)
     version = conn.execute(
         "SELECT version FROM schema_version WHERE id = 1"
     ).fetchone()[0]
     assert version >= 6
 
-    # Verify the complexity column was added by V6 migration
     col_names_all = [
         row[1] for row in conn.execute("PRAGMA table_info(runs)").fetchall()
     ]
@@ -2207,13 +2189,7 @@ class TestSqliteBusyRetry:
 class TestSqliteConcurrentWrites:
     """Concurrent writers using separate store instances must not raise SQLITE_BUSY.
 
-    In production, the orchestrator and worker processes each open their own
-    database connection. SQLite WAL mode allows concurrent writes from multiple
-    connections by serializing them internally. This class verifies that WAL
-    mode prevents SQLITE_BUSY from reaching callers.
-
-    Note: sharing a single sqlite3 Connection across threads is not safe (see
-    CPython docs). Each thread must open its own SqliteRunStore (connection).
+    Each thread must open its own SqliteRunStore (connection).
     """
 
     def _make_record(self, run_id: str, issue_num: int) -> RunRecord:
@@ -2263,7 +2239,6 @@ class TestSqliteConcurrentWrites:
 
         assert errors == [], f"Unexpected errors during concurrent writes: {errors}"
 
-        # Verify both records were persisted
         store2 = SqliteRunStore(db_path)
         run_ids = {r.run_id for r in store2.list_all()}
         store2.close()
@@ -3006,7 +2981,7 @@ class TestFleetStoppedLatch:
 
 
 class TestSchemaV8AuditEnvelope:
-    """V8 adds envelope + #261 outcome columns to runs, and audit_events."""
+    """V8 adds envelope + outcome columns to runs, and audit_events."""
 
     def _record(self, **overrides):
         base = dict(
@@ -3054,10 +3029,10 @@ class TestSchemaV8AuditEnvelope:
             assert loaded.actor_id == "alice"
             assert loaded.repo == "octo/widgets"
             assert loaded.endpoint == "anthropic:default"
-            assert loaded.policy_hash is None  # null until #250
+            assert loaded.policy_hash is None
 
     def test_outcome_261_columns_exist_and_stay_null(self, tmp_path):
-        """#261 columns are schema-only: exist, nullable, nothing writes them."""
+        """Columns are schema-only: exist, nullable, nothing writes them."""
         db_path = str(tmp_path / "test.db")
         with SqliteRunStore(db_path) as store:
             store.save(self._record())
@@ -3245,8 +3220,8 @@ class TestAuditEventsStore:
             assert ev.actor_type == "human"
             assert ev.actor_id == "alice"
             assert ev.endpoint == "anthropic:default"
-            assert ev.policy_hash is None  # null until #250
-            assert ev.prev_hash == "0" * 64  # GENESIS_PREV for first row (#249)
+            assert ev.policy_hash is None
+            assert ev.prev_hash == "0" * 64  # GENESIS_PREV for first row
             assert ev.payload == {"exit_code": 0}
 
     def test_minimal_event_all_optionals_null(self, tmp_path):
@@ -3338,10 +3313,8 @@ class TestAuditEventsStore:
         return next(s for s in seen if "FROM audit_events" in s)
 
     def test_event_prefix_seeks_the_index_instead_of_scanning(self, tmp_path):
-        """`event LIKE ? ESCAPE '\\'` is never index-served, so the prefix read
-        full-scanned audit_events — one 1s epic poll went from 0.09ms to 26.79ms
-        at 300k rows, growing without bound (#2129). A half-open range on the
-        same column seeks idx_audit_events_event_ts."""
+        """`event LIKE ? ESCAPE '\\'` is never index-served. A half-open range on
+        the same column seeks idx_audit_events_event_ts."""
         with SqliteRunStore(str(tmp_path / "plan.db")) as store:
             sql = self._captured_prefix_sql(store, event_prefix="approval_")
             plan = " ".join(
@@ -3371,7 +3344,7 @@ class TestAuditEventsStore:
 
     def test_issue_nums_scopes_the_read_without_changing_the_rule(self, tmp_path):
         """A caller that wants a handful of issues (an epic's nodes on a 1s
-        poll) must not pay to parse every matching event on the host (#2129)."""
+        poll) must not pay to parse every matching event on the host."""
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             for num in (7, 8, 9):
                 self._append(store, event="approval_hold", issue_num=num)
@@ -3395,7 +3368,7 @@ class TestAuditEventsStore:
     def test_item_ids_scopes_the_read_by_durable_id(self, tmp_path):
         """`issue_nums`' sibling for a tracker whose ids are not numbers, and
         for a caller holding ids: an epic's unsettled nodes, read on a 1s poll,
-        must not pay for every `epic_merge` the host ever wrote (#2392)."""
+        must not pay for every `epic_merge` the host ever wrote."""
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             for item in ("SFD-1", "SFD-2", "SFD-3"):
                 self._append(store, event="epic_merge", issue_num=0, item_id=item)
@@ -3428,9 +3401,7 @@ class TestAuditEventsStore:
 
         The index is named, not just the absence of a SCAN: an `event=` read
         with the whole scope clause REMOVED is served by
-        `idx_audit_events_event_ts` and is not a SCAN either, so "not a SCAN"
-        alone passed identically either way and verified nothing about the
-        scope (#2392 review).
+        `idx_audit_events_event_ts` and is not a SCAN either.
         """
         with SqliteRunStore(str(tmp_path / "plan.db")) as store:
             sql = self._captured_prefix_sql(
@@ -3446,7 +3417,7 @@ class TestAuditEventsStore:
         assert "SCAN audit_events" not in plan
 
     def test_several_event_prefixes_or_together(self, tmp_path):
-        """Two prefixes are a union, not an impossible conjunction (A3)."""
+        """Two prefixes are a union, not an impossible conjunction."""
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             for event in ("approval_hold", "dispatch_started", "epic_tick"):
                 self._append(store, event=event)
@@ -3464,12 +3435,7 @@ class TestAuditEventsStore:
             assert sorted(e.event for e in both) == ["approval_hold", "epic_tick"]
 
     def test_several_prefixes_still_seek_the_index(self, tmp_path):
-        """The OR of ranges must stay index-served — the whole point of #2129.
-
-        SQLite's OR optimization runs one index seek per arm; a plan that
-        SCANs audit_events instead would reintroduce the 1s-poll regression at
-        a larger table.
-        """
+        """The OR of ranges must stay index-served."""
         with SqliteRunStore(str(tmp_path / "plan.db")) as store:
             sql = self._captured_prefix_sql(
                 store, event_prefixes=["approval_", "dispatch_"]
@@ -3532,13 +3498,7 @@ class TestAuditEventsStore:
             ]
 
     def test_an_or_group_is_parenthesized_against_the_other_filters(self, tmp_path):
-        """Every OR group narrows as a whole when a second filter is AND-ed.
-
-        The groups are AND-joined by the caller, so a bare ``' OR '.join``
-        would bind looser than that AND: the narrowing filter would attach to
-        the group's LAST arm only and every other arm would come back
-        unfiltered, silently widening the read.
-        """
+        """Every OR group narrows as a whole when a second filter is AND-ed."""
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             self._append(store, event="epic_tick", issue_num=2219)
             self._append(store, event="epic_node_status", issue_num=2219)
@@ -3565,13 +3525,7 @@ class TestAuditEventsStore:
             assert ids(event_prefixes=["epic_t", "epic_n"], issue_num=2219) == [1, 2]
 
     def test_a_numeric_filter_too_wide_for_int64_is_not_bound_as_one(self, tmp_path):
-        """A filter value past the int64 digit bound reads as an item id only.
-
-        sqlite3 refuses to bind an int wider than int64 (``OverflowError``) and
-        CPython refuses ``int()`` on a very long digit string at all
-        (``ValueError``) — both a 500 on a value no ``issue_num`` could hold.
-        It drops out of the numeric arm instead and matches ``item_id`` (#2247).
-        """
+        """A filter value past the int64 digit bound reads as an item id only."""
         wide = "9" * (MAX_ISSUE_NUM_DIGITS + 1)
         huge = "9" * 5000  # past CPython's int()-from-str digit limit
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
@@ -3681,9 +3635,7 @@ class TestAuditTimestampNormalization:
             assert store.list_audit_events()[0].timestamp == "not-a-date"
 
 
-# ---------------------------------------------------------------------------
-# Loop pause helpers — schema V10 (#303)
-# ---------------------------------------------------------------------------
+# Loop pause helpers — schema V10
 
 
 def _make_loop_record(loop_id: str, *, status: str = "pursuing") -> LoopRecord:
@@ -3765,9 +3717,7 @@ def test_v10_adds_pause_requested_column(tmp_path):
     assert store.get_loop("L1").pause_requested is False
 
 
-# ---------------------------------------------------------------------------
-# Outcome persistence (#261) — set_outcome + list_syncable_runs
-# ---------------------------------------------------------------------------
+# Outcome persistence — set_outcome + list_syncable_runs
 
 
 def _a_run(run_id: str, *, status: str = "success") -> RunRecord:
@@ -3863,7 +3813,7 @@ def test_list_syncable_runs_excludes_terminal_and_non_success(tmp_path):
 
 def test_list_syncable_runs_includes_orphan_failure(tmp_path):
     """A failed run whose branch has NO successful sibling is syncable — its PR
-    may have merged out-of-band (a rescued run that failed its own gate, #611).
+    may have merged out-of-band (a rescued run that failed its own gate).
     """
     store = SqliteRunStore(":memory:")
     # issue_num 595 -> branch agent/issue-595, no successful run on that branch.
@@ -3917,9 +3867,7 @@ def test_list_syncable_runs_scope_narrows_without_changing_the_rule():
     assert scoped == [r for r in store.list_syncable_runs() if r.issue_num == 42]
 
 
-# ---------------------------------------------------------------------------
-# Audit chain tests (#249)
-# ---------------------------------------------------------------------------
+# Audit chain tests
 from kew.audit_chain import GENESIS_PREV, verify_chain  # noqa: E402
 
 
@@ -4047,7 +3995,7 @@ def test_v12_backfill_chains_existing_null_rows(tmp_path):
 
     db = str(tmp_path / "d.db")
     store = SqliteRunStore(db)
-    # Simulate pre-#249 rows: insert directly with prev_hash NULL, bypassing
+    # Insert directly with prev_hash NULL, bypassing
     # the chained append, then force version back to 11 and re-open.
     for i in range(4):
         store._conn.execute(
@@ -4141,7 +4089,7 @@ def test_record_policy_snapshot_is_store_once(tmp_path):
 
 
 def test_two_stores_one_process_both_retain_same_hash(tmp_path):
-    # F4: no process-level guard — each store retains independently.
+    # No process-level guard — each store retains independently.
     from kew.run_store import SqliteRunStore
 
     db_a = tmp_path / "a" / "dispatch.db"
@@ -4216,8 +4164,8 @@ def test_reported_model_column_added_by_v14(tmp_path):
 
 def test_run_kind_column_added_by_v26_backfills_dispatch(tmp_path):
     """A pre-v26 runs row (no run_kind column) gains run_kind='dispatch' on
-    reopen, so heavyweight review runs stop polluting the dispatch bucket
-    (#445)."""
+    reopen, so heavyweight review runs stop polluting the dispatch bucket.
+    """
     db_path = str(tmp_path / "dispatch.db")
     # Build a current DB with a run, then simulate a pre-v26 state: drop the
     # run_kind column/index and stamp the version back to 25.
@@ -4257,7 +4205,7 @@ def test_run_kind_column_added_by_v26_backfills_dispatch(tmp_path):
 
 def test_v27_creates_tracker_events_preserves_data(tmp_path):
     """Reopening a pre-v27 DB creates the off-chain tracker_events table
-    without disturbing existing rows (W1/#893)."""
+    without disturbing existing rows."""
     import sqlite3 as _sqlite3
 
     from kew.run_store import TrackerEvent
@@ -4316,7 +4264,7 @@ def test_v27_creates_tracker_events_preserves_data(tmp_path):
 
 def test_v28_creates_epic_graph_cache_preserves_data(tmp_path):
     """Reopening a pre-v28 DB creates the off-chain epic_graph_cache table
-    without disturbing existing rows (W2/#894)."""
+    without disturbing existing rows."""
     import sqlite3 as _sqlite3
 
     db_path = str(tmp_path / "dispatch.db")
@@ -4366,7 +4314,7 @@ def test_v28_creates_epic_graph_cache_preserves_data(tmp_path):
 
 def test_v30_adds_first_edit_columns_preserves_data(tmp_path):
     """Reopening a pre-v30 DB adds the first-edit metric columns as NULL
-    without disturbing existing rows (D2)."""
+    without disturbing existing rows."""
     db_path = str(tmp_path / "dispatch.db")
     # Build a current DB with a run, then simulate a pre-v30 state: drop the
     # two first-edit columns and stamp the version back to 29.
@@ -4408,7 +4356,7 @@ def test_v30_adds_first_edit_columns_preserves_data(tmp_path):
 
 
 def test_first_edit_metrics_round_trip(tmp_path):
-    """A run persisted with first-edit metrics reads them back unchanged (D2)."""
+    """A run persisted with first-edit metrics reads them back unchanged."""
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
         store.save(
             RunRecord(
@@ -4430,7 +4378,7 @@ def test_first_edit_metrics_round_trip(tmp_path):
 
 def test_v30_adds_injected_context_columns_preserves_data(tmp_path):
     """Reopening a pre-v30 DB adds the injected-context size columns as NULL
-    without disturbing existing rows (Task 2, spec D2 / R1-8)."""
+    without disturbing existing rows."""
     db_path = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db_path) as store:
         store.save(
@@ -4465,11 +4413,9 @@ def test_v30_adds_injected_context_columns_preserves_data(tmp_path):
 
 
 def test_v31_repairs_v30_db_missing_injected_context_columns(tmp_path):
-    """A DB stamped v30 by Task 1's merged code (before Task 2 amended
-    _apply_v30) lacks map_tokens/lesson_corpus_tokens; because the v30 step is
-    gated on version < 30 it never re-runs, so without a v31 step every
-    store.save() raises OperationalError (PR #1033 adversarial-review finding,
-    the amended-v30 bricking window). v31 must add the columns idempotently."""
+    """A DB stamped v30 lacks map_tokens/lesson_corpus_tokens; because the v30
+    step is gated on version < 30 it never re-runs, so without a v31 step every
+    store.save() raises OperationalError. v31 must add the columns idempotently."""
     db_path = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db_path) as store:
         store.save(
@@ -4484,7 +4430,7 @@ def test_v31_repairs_v30_db_missing_injected_context_columns(tmp_path):
         )
         store._conn.execute("ALTER TABLE runs DROP COLUMN map_tokens")
         store._conn.execute("ALTER TABLE runs DROP COLUMN lesson_corpus_tokens")
-        # Version stays 30 — the live-DB state Task 1's code left behind.
+        # Version stays 30.
         store._conn.execute("UPDATE schema_version SET version = 30 WHERE id = 1")
         store._conn.commit()
 
@@ -4497,7 +4443,7 @@ def test_v31_repairs_v30_db_missing_injected_context_columns(tmp_path):
         rec = store.get("r-v30-window")
         assert rec is not None
         assert rec.map_tokens is None
-        # save() must work again — the bricked operation in the live incident.
+        # save() must work again.
         store.save(
             RunRecord(
                 run_id="r-post-repair",
@@ -4666,7 +4612,7 @@ def test_ingestion_does_not_touch_audit_chain(tmp_path):
         assert len(before) == len(after) == 0  # off-chain by construction
 
 
-# ── interactive_usage per-subagent attribution (v18 migration) (#382) ────
+# ── interactive_usage per-subagent attribution (v18 migration) ────
 
 
 def test_v18_adds_query_source_and_agent_name_columns(tmp_path):
@@ -4747,7 +4693,7 @@ def test_v18_migration_pre_existing_rows_read_null(tmp_path):
         assert rows[0].agent_name is None
 
 
-# ── config_overrides (v17 migration + CRUD) (#368) ──────────────────
+# ── config_overrides (v17 migration + CRUD) ──────────────────
 
 
 def test_v17_creates_config_overrides_table(tmp_path):
@@ -4855,7 +4801,7 @@ def test_config_override_crud_round_trip(tmp_path):
 
 
 class TestMedianCostForBucket:
-    """median_cost_for_bucket drops degenerate near-zero-cost samples (#668)."""
+    """median_cost_for_bucket drops degenerate near-zero-cost samples."""
 
     def test_excludes_near_zero_cost_rows_from_median_and_count(self, tmp_path):
         db_path = str(tmp_path / "median.db")
@@ -4891,7 +4837,7 @@ class TestMedianCostForBucket:
             assert count == 3
 
     def test_excludes_a_success_flagged_as_a_cost_anomaly(self, tmp_path):
-        """#1798: a run flagged on its closing line finished as a success, but
+        """A run flagged on its closing line finished as a success, but
         its cost was anomalous, so it does not raise the median it crossed."""
         with SqliteRunStore(str(tmp_path / "median.db")) as store:
             for i, cost in enumerate((4.0, 6.0)):
@@ -4935,7 +4881,7 @@ class TestMedianCostForBucket:
 
 
 class TestOrphanPrsMigration:
-    """v23 adds the orphan_prs table (schema-migration skill: data-preserving)."""
+    """v23 adds the orphan_prs table."""
 
     def test_v22_db_migrates_up_and_preserves_runs(self, tmp_path):
         """A pre-v23 DB (no orphan_prs table) migrates without losing runs data."""
@@ -5169,9 +5115,7 @@ class TestEpicItemIdMigrationV25:
     def test_clear_epic_hold_keys_on_item_id_not_issue_num(self, tmp_path):
         """The epic-hold API is item-id currency: ``clear_epic_hold`` and
         ``hold_epic_node`` declare ``item: str`` and coerce a legacy int at the
-        boundary. Regression for the 2026-07-19 incident where an operator
-        cleared a hold row ``{issue_num: 1, item_id: '792'}`` by its rowid and
-        it silently matched nothing."""
+        boundary."""
         import inspect
 
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -5204,7 +5148,7 @@ class TestEpicItemIdMigrationV25:
             assert store.live_run_count() == 2
 
     def test_linear_reservation_does_not_wedge_a_later_github_issue(self, tmp_path):
-        """Regression: a Linear reservation must not consume a GitHub issue
+        """A Linear reservation must not consume a GitHub issue
         number in the PK column — reserving a GitHub node whose number equals a
         prior Linear row's auto-rowid must still succeed (issue_num is a
         vestigial auto-rowid; item_id is the only atomic key)."""
@@ -5261,7 +5205,7 @@ class TestSyncOrphanPrs:
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
             store.sync_orphan_prs([(10, "https://u/10", "agent/issue-1", "no-record")])
             first = {o.pr_number: o for o in store.list_orphan_prs()}[10]
-            # Simulate an ack (Group 3 owns the verb; here we set the column).
+            # Simulate an ack.
             store._conn.execute(
                 "UPDATE orphan_prs SET acked_at = ? WHERE pr_number = 10",
                 ("2026-07-16T00:00:00+00:00",),
@@ -5333,7 +5277,7 @@ class TestListAllEpicHolds:
 
 
 class TestSharedConnectionSerialization:
-    """I7: a single connection shared across threads (check_same_thread=False,
+    """A single connection shared across threads (check_same_thread=False,
     as the TUI opens it) needs an in-process lock so two threads cannot
     interleave a BEGIN IMMEDIATE...COMMIT section — a second BEGIN IMMEDIATE
     mid-transaction raises "cannot start a transaction within a transaction"."""
@@ -5395,7 +5339,7 @@ class TestSharedConnectionSerialization:
 
 
 class TestListSinceIndex:
-    """I8: list_since's started_at range must seek an index, not full-scan."""
+    """list_since's started_at range must seek an index, not full-scan."""
 
     def _make_record(self, run_id: str, started_at: datetime) -> RunRecord:
         return RunRecord(
@@ -5435,7 +5379,7 @@ class TestListSinceIndex:
 
     def test_list_since_returns_legacy_naive_and_tz_rows(self, tmp_path):
         """The single-bound query still returns legacy 19-char rows and
-        tz-suffixed rows alike (the OR branch it replaced covered both)."""
+        tz-suffixed rows alike."""
         db_path = str(tmp_path / "legacy.db")
         with SqliteRunStore(db_path) as store:
             store.save(self._make_record("tz-row", datetime(2026, 6, 1, tzinfo=UTC)))
@@ -5455,7 +5399,7 @@ class TestListSinceIndex:
 def test_v34_adds_planned_cost_column_preserves_data(tmp_path):
     """Reopening a pre-v34 DB adds ``planned_cost_usd`` as NULL without
     disturbing existing rows — historical runs have no recorded planned bound,
-    which is distinct from a bound of $0 (#1092)."""
+    which is distinct from a bound of $0."""
     db_path = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db_path) as store:
         store.save(
@@ -5486,8 +5430,7 @@ def test_v34_adds_planned_cost_column_preserves_data(tmp_path):
 
 
 def test_planned_actual_cost_pair_round_trips(tmp_path):
-    """A run persisted with both halves of the pair reads them back unchanged
-    (the #351 baseline: planned bound $1.0787 vs native actual $0.1064)."""
+    """A run persisted with both halves of the pair reads them back unchanged."""
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
         store.save(
             RunRecord(
@@ -5508,12 +5451,7 @@ def test_planned_actual_cost_pair_round_trips(tmp_path):
 
 
 class TestAdmissionIdentity:
-    """I01: the immutable composite identity persisted at admission.
-
-    Every assertion here is about the question the run store could not answer
-    before: *what work was this run admitted for* — without parsing a title, a
-    branch, a numeric shim, or the inference-provider column.
-    """
+    """The immutable composite identity persisted at admission."""
 
     def _record(self, run_id: str, **overrides):
         fields = {
@@ -5828,10 +5766,8 @@ class TestAdmissionIdentity:
             item = store.get_admission_identity("old-item")
             assert item is not None
             # Never inferred: the tracker was not persisted before v42, an
-            # item without a tracker to interpret it is not an identity, and
-            # v24/v26 relabeling makes old review shims indistinguishable from
-            # dispatches — so legacy rows keep NO item here. runs.item_id
-            # still holds the legacy key for accounting.
+            # item without a tracker to interpret it is not an identity — so
+            # legacy rows keep NO item here.
             assert item.item_id is None
             assert item.is_synthetic
             assert item.delivery_repo == "acme/widgets"
@@ -5870,14 +5806,7 @@ class TestAdmissionIdentity:
 
 
 class TestReadSnapshot:
-    """I02: one consistent read snapshot, so a composed view cannot be torn.
-
-    ``WorkView`` composition reads several tables (runs, admission identity,
-    epic reservations). Without a held read transaction a concurrent
-    reconciliation could land between two of those reads and the composed view
-    would show half of one world and half of the next — the exact torn state
-    this primitive exists to make impossible.
-    """
+    """One consistent read snapshot, so a composed view cannot be torn."""
 
     def _record(self, run_id: str, **overrides):
         fields = {
@@ -6078,7 +6007,7 @@ class TestReadSnapshot:
     def test_save_on_another_thread_survives_a_snapshot_closing(self, tmp_path):
         """A ``save()`` that returned is never undone by another thread's
         snapshot ending: its INSERT lands while the snapshot is open, and the
-        snapshot closes before the save commits (#1958)."""
+        snapshot closes before the save commits."""
         snapshot_open = threading.Event()
         writer_paused = threading.Event()
         snapshot_closed = threading.Event()
@@ -6134,7 +6063,7 @@ class TestReadSnapshot:
 
     def test_commit_on_another_thread_does_not_end_an_open_snapshot(self, tmp_path):
         """Two reads inside one block agree while another thread sharing the
-        store commits between them (#1958)."""
+        store commits between them."""
         snapshot_open = threading.Event()
         writer_done = threading.Event()
         views: list[list[str]] = []
@@ -6187,7 +6116,7 @@ class TestReadSnapshot:
         """Without WAL the snapshot still reads through its own connection: a
         save on another thread whose INSERT lands while the block is open, and
         whose COMMIT runs after it closes, is kept, not rolled back with the
-        snapshot (#1958). Its commit may wait for the block; it is never lost."""
+        snapshot. Its commit may wait for the block; it is never lost."""
         snapshot_open = threading.Event()
         writer_paused = threading.Event()
         snapshot_closed = threading.Event()
@@ -6437,12 +6366,7 @@ class TestReadSnapshot:
 
 
 class TestKnownRunKinds:
-    """``KNOWN_RUN_KINDS`` answers "is this a run kind at all".
-
-    Config validates a key that *names* a run kind against it (``[sandbox]
-    hosts``), so a kind this build launches and the set does not list would be
-    refused at load — a working override rejected rather than a typo caught.
-    """
+    """``KNOWN_RUN_KINDS`` answers "is this a run kind at all"."""
 
     def test_it_covers_every_role_set_this_module_defines(self):
         from kew.run_store import (
@@ -6481,7 +6405,7 @@ class TestKnownRunKinds:
 
 
 class TestReadinessProbeAccounting:
-    """I05A: probe spend is real money that never becomes epic economics."""
+    """Probe spend is real money that never becomes epic economics."""
 
     def _probe(self, store, probe_id="probe-1", fingerprint="f" * 64):
         from kew.readiness import ProbeCost
@@ -6551,7 +6475,7 @@ class TestReadinessProbeAccounting:
             ) == (None, 0)
 
     def test_probe_spend_is_visible_to_the_budget_window(self, tmp_path):
-        """Task 18: a probe cannot disappear from spend. ``list_since`` is what
+        """A probe cannot disappear from spend. ``list_since`` is what
         kew.budget folds into the daily/weekly caps, so the probe row must be
         in it — before it settles (as pending) and after."""
         from kew.readiness import ProbeCost
@@ -6571,7 +6495,7 @@ class TestReadinessProbeAccounting:
             assert row.run_kind == "readiness_probe"
 
     def test_a_probe_cannot_reuse_an_id_and_pay_twice(self, tmp_path):
-        """Task 18: the spend row is the probe row's twin, one for one."""
+        """The spend row is the probe row's twin, one for one."""
         from kew.run_store_readiness import ProbeLeaseHeldError
 
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -6592,7 +6516,7 @@ def test_store_unavailable_certainty_literal_matches_the_domain_enum() -> None:
 
 
 class TestPromptArtifactRows:
-    """I06: normalized artifact rows hold metadata and a digest — never bytes."""
+    """Normalized artifact rows hold metadata and a digest — never bytes."""
 
     KIND = "compiled_prompt"
     DIGEST = "sha256:" + "a" * 64
@@ -6755,7 +6679,7 @@ class TestPromptArtifactRows:
 
 
 class TestThePublicationJobTableArrivesWithoutDisturbingAnything:
-    """I08 v47: a new table, no backfill, and legacy rows read as they are."""
+    """v47: a new table, no backfill, and legacy rows read as they are."""
 
     def test_migrating_to_v47_preserves_rows_and_adds_publication_job(self, tmp_path):
         db = str(tmp_path / "v46.db")
@@ -6835,20 +6759,7 @@ class TestThePublicationJobTableArrivesWithoutDisturbingAnything:
 
 
 class TestTheHumanReviewPolicyAndRiskRideTheExistingJob:
-    """I13 v48: risk, effective policy and the review slot live on the job row.
-
-    Three things are proved here that the pure policy module cannot prove on
-    its own, because they are properties of the *store*:
-
-    * **Occupancy belongs to one delivery repository.** Repository A at its
-      limit leaves repository B free, and there is no call that counts holds
-      without naming whose they are.
-    * **Lowering evicts nothing.** Dropping the limit under existing holds
-      leaves every hold exactly where it was; what it changes is that no new
-      one may be taken.
-    * **A confirmation cannot follow a successor SHA.** Remediation opens a new
-      job with a new tree, and yesterday's approval does not match it.
-    """
+    """v48: risk, effective policy and the review slot live on the job row."""
 
     _BASE = "b" * 40
     _TREE = "c" * 40
@@ -7233,7 +7144,7 @@ class TestTheHumanReviewPolicyAndRiskRideTheExistingJob:
 
 
 class TestTheDurableHumanReviewPolicyOverride:
-    """I13: an override is a durable row with a generation and an expiry."""
+    """An override is a durable row with a generation and an expiry."""
 
     _REPO = "acme/widgets"
     _NOW = datetime(2026, 8, 21, 12, 0, tzinfo=UTC)
@@ -7405,7 +7316,7 @@ class TestTheDurableHumanReviewPolicyOverride:
 
 
 class TestAMeasurementSomeoneActedOnIsNotRewritten:
-    """I13: re-measuring after a hold is taken would orphan the approval."""
+    """Re-measuring after a hold is taken would orphan the approval."""
 
     _NOW = datetime(2026, 8, 21, 12, 0, tzinfo=UTC)
 
@@ -7452,12 +7363,9 @@ class TestAMeasurementSomeoneActedOnIsNotRewritten:
 
 
 def test_v49_creates_the_no_change_tables_without_losing_existing_state(tmp_path):
-    """I10A: the no-change projection, sync jobs and dependency effects (v49).
+    """The no-change projection, sync jobs and dependency effects (v49).
 
-    Not backfilled. A legacy successful run with no pull request recorded no
-    trusted base, sealed work package or named check, so a judgment written on
-    its behalf would attest to evidence that never existed — those rows stay
-    ``unknown`` and are decoded on read instead.
+    Not backfilled.
     """
     import sqlite3 as _sqlite3
 
@@ -7631,13 +7539,7 @@ def test_continuation_origins_ignores_pr_subject_runs_on_a_continued_branch(
 
 
 def test_v66_records_a_runs_placement_and_reads_history_as_local(tmp_path):
-    """A pre-v66 row ran on the operator machine: that is a fact, not a default.
-
-    The migration must not lose the row, and it must not invent an unknown host
-    for one — there was exactly one host when it was written, so ``local`` is
-    what it says, and the per-host capacity check and the idle-stop guard both
-    read that answer (#2398).
-    """
+    """A pre-v66 row ran on the operator machine: that is a fact, not a default."""
     path = tmp_path / "placement.db"
     with SqliteRunStore(str(path)) as store:
         store.save(
@@ -7669,9 +7571,6 @@ def test_v66_records_a_runs_placement_and_reads_history_as_local(tmp_path):
 
 
 def test_v57_adds_retention_independent_continuation_expiries(tmp_path):
-    # Renumbered v55 -> v57 at the merge with main (main owns v55 and v56), so
-    # the ledger starts one step below this migration and must land on the
-    # current version (60 since the item_plans table, #2290).
     from kew.run_store import CURRENT_SCHEMA_VERSION
 
     path = tmp_path / "migration.db"
@@ -7689,19 +7588,8 @@ def test_v57_adds_retention_independent_continuation_expiries(tmp_path):
         )
         before = store.read_chain_rows()
     with SqliteRunStore(str(path)) as store:
-        # The literal is deliberate (tests/test_schema_version_literal_gate.py):
-        # a schema bump has to be an explicit edit here, not a tautology
-        # against the constant. 73 = ... v62 the driver's expected cadence,
-        # v63 its lock snapshot (#2297), v64 the epic_tick_log (#2304), v65 the
-        # prompt's self-check section (#2454), v66 a run's fleet placement
-        # (#2398), v67 the acceptance_contracts table (#2726), v68 its plan
-        # binding (#2774), v69 the boot a run's owner ran under (#2812), v70 the
-        # epic_merge_state_reads table (#2879), and v71 the merge queue (#2814).
-        # v72 binds a host-restart retry marker to the superseded run (#2969).
-        # v73 adds the queue stop's kind and failure (#2883).
-        # v74 adds prompt profiles (#3020).
-        # v75 marks the tick attempt that journaled each change (#2949).
-        # v76 adds the merge claims an operator verify holds (#3198).
+        # The literal is deliberate: a schema bump has to be an explicit edit
+        # here, not a tautology against the constant.
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]
             == CURRENT_SCHEMA_VERSION
@@ -7877,13 +7765,7 @@ def test_round11_label_reset_superseded(tmp_path, source):
 
 
 def test_round11_label_reset_superseded_by_a_contained_dispatch(tmp_path):
-    """Supersede matches on ``runs.repo``, so both dispatch writers must set it.
-
-    The contained writer stamped the delivery repo on the admission identity
-    but left the run row's column NULL, so a newer CONTAINED run of the same
-    item was invisible to this predicate and a stopped run's delayed reset
-    stripped that live run's labels (#2097).
-    """
+    """Supersede matches on ``runs.repo``, so both dispatch writers must set it."""
     from kew.dispatch_sandbox import _record_sandbox_start
 
     calls = []
@@ -7909,16 +7791,10 @@ def test_round11_label_reset_superseded_by_a_contained_dispatch(tmp_path):
 
 
 def test_round11_label_reset_supersede_tolerates_a_null_repo(tmp_path):
-    """A pre-#2097 row's NULL repo must not hide the run that superseded it.
+    """A row's NULL repo must not hide the run that superseded it.
 
-    Before #2097 the host writer stored ``project.repo`` verbatim, so a run
-    dispatched while the slug was "auto-detected from gh" left ``runs.repo``
-    NULL. A reset requested on such a row straddles the upgrade: the run
-    dispatched after it now carries a resolved slug, and an equality match on
-    the column read that as a different item, so the delayed reset stripped the
-    live run's labels. An unknown repo on either side matches every repo —
-    suppressing a stale reset costs one leftover label, while missing a
-    supersede strips a live run's (#2097).
+    An unknown repo on either side matches every repo — suppressing a stale
+    reset costs one leftover label, while missing a supersede strips a live run's.
     """
     from dataclasses import replace
     from datetime import timedelta
@@ -7944,7 +7820,7 @@ def test_round11_label_reset_supersede_tolerates_a_null_repo(tmp_path):
 
 
 def test_round11_label_reset_supersede_ignores_a_different_repo(tmp_path):
-    """Two known, different slugs still mean two different items (#2097)."""
+    """Two known, different slugs still mean two different items."""
     from dataclasses import replace
     from datetime import timedelta
 

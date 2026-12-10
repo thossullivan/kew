@@ -86,7 +86,7 @@ def replay_host_sequence(
     ``run_id`` is pushed into the query, not applied to the result:
     ``audit_events.run_id`` is indexed (``idx_audit_events_run_id``), so one
     run's evidence is a seek rather than a read of every evidence row ever
-    appended followed by a filter in Python (C3/#2296).
+    appended followed by a filter in Python.
 
     ``chain`` lets a caller that already holds a verdict for this ledger hand
     it in instead of paying another O(N) hash walk — the memoized verdict in

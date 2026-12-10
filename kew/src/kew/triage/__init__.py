@@ -1,6 +1,6 @@
 """Triage station: host-side reading of an item's spec into a recorded plan.
 
-The factory pattern kew is adopting (#2290 and its epic) separates *reading an
+The factory pattern kew is adopting separates *reading an
 item* from *working on it*. This package owns the reading half, and only the
 part of it that needs no model: :mod:`kew.triage.plan` extracts the acceptance
 criteria an issue body already states, and :mod:`kew.triage.schema` is the shape

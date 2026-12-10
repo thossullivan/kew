@@ -1,5 +1,5 @@
 # src/kew/audit_chain.py
-"""Pure hash-chain logic for the audit log (#249).
+"""Pure hash-chain logic for the audit log.
 
 No I/O: callers pass raw row values in, get hashes/verdicts out. This is the
 single source of truth for how an audit row hashes, so the writer (run_store)
@@ -19,7 +19,7 @@ GENESIS_PREV = "0" * 64
 #: twelve slots, ``item_id`` and ``dedup_key`` left out. Frozen — the
 #: published anchors cover rows hashed this way.
 CHAIN_FORMAT_LEGACY = 1
-#: The preimage every writer uses from v77 on (#2029): the literal ``2``, the
+#: The preimage every writer uses from v77 on: the literal ``2``, the
 #: twelve legacy slots, then ``item_id`` and ``dedup_key``.
 CHAIN_FORMAT_ITEM_KEYS = 2
 CHAIN_FORMATS = (CHAIN_FORMAT_LEGACY, CHAIN_FORMAT_ITEM_KEYS)
@@ -51,10 +51,10 @@ class ChainRow:
 def entry_hash(row: ChainRow) -> str:
     """SHA-256 hex over a canonical fixed-order JSON array of raw values.
 
-    A legacy-format row hashes the twelve original slots, exactly as before
-    the format step. Any other format prepends the format number and appends
-    ``item_id`` and ``dedup_key``, so the format itself is in the preimage:
-    flipping a row's format changes its hash like any other edit.
+    A legacy-format row hashes the twelve original slots. Any other format
+    prepends the format number and appends ``item_id`` and ``dedup_key``, so
+    the format itself is in the preimage: flipping a row's format changes its
+    hash like any other edit.
     """
     slots: list[object] = [
         row.id,
@@ -125,10 +125,8 @@ class Anchor:
     entry_hash: str
     count: int
     timestamp: str
-    #: Hash binding the PREVIOUS anchor record (the anchor chain, T1/#912).
-    #: ``GENESIS_PREV`` for the first anchor; ``None`` for legacy anchors
-    #: written before the anchor chain existed (their link is unverifiable but
-    #: they still form the preimage for the next anchor's ``prev``).
+    #: Hash binding the PREVIOUS anchor record. ``GENESIS_PREV`` for the first
+    #: anchor; ``None`` for legacy anchors written before the anchor chain existed.
     prev: str | None = None
     #: Explicitly absent for legacy anchors. Identity-aware anchors are v2.
     version: int | None = None
@@ -243,7 +241,7 @@ def _parse_anchor_line(
             entry_hash=obj["entry_hash"],
             count=obj["count"],
             timestamp=obj["timestamp"],
-            # Absent in legacy anchor files (pre-#912) — treated as unlinked.
+            # Absent in legacy anchor files — treated as unlinked.
             prev=obj.get("prev"),
             version=version,
             ledger_id=ledger_id,
@@ -277,7 +275,7 @@ class AnchorChainResult:
     checked: int
     head_hash: str | None
     #: How many anchors were walked, so a caller can tell a vacuously-clean
-    #: verdict (``checked == 0`` over many anchors) from a real one (#1122).
+    #: verdict (``checked == 0`` over many anchors) from a real one.
     total: int = 0
 
 
@@ -285,12 +283,12 @@ def verify_anchor_chain(anchors: list[Anchor]) -> AnchorChainResult:
     """Walk anchors in file order; each ``prev`` must bind the previous anchor.
 
     The first anchor's ``prev`` must be ``GENESIS_PREV``. Legacy anchors whose
-    ``prev`` is ``None`` predate the anchor chain (#912): their link cannot be
+    ``prev`` is ``None`` predate the anchor chain: their link cannot be
     checked, but they still contribute their ``anchor_hash`` as the preimage the
     next anchor's ``prev`` must match. That tolerance is confined to the LEADING
     prefix — once any anchor carries a ``prev``, a later anchor without one is a
     break, not a skip, so an adversary cannot opt out of the defence by deleting
-    the field (#1122). A PRESENT ``prev`` that does not equal the previous
+    the field. A PRESENT ``prev`` that does not equal the previous
     anchor's ``anchor_hash`` is likewise a break — evidence the anchor history
     was rewritten (re-chaining). ``head_hash`` is the last anchor's
     ``anchor_hash`` so a caller can continue the chain.
@@ -331,8 +329,7 @@ class AnchorReport:
     lagging: list[int]
     #: True when the anchored event count went backwards — either the anchor
     #: file itself is non-monotonic, or the LIVE chain has fewer events than the
-    #: highest anchored count by more than ``staleness_window`` (truncation /
-    #: re-chain-and-shrink, or a stale/lagging anchor beyond tolerance). #912.
+    #: highest anchored count by more than ``staleness_window``.
     count_shrink: bool = False
     #: Identity-aware anchors name a different ledger. This verdict takes
     #: precedence over count/hash arithmetic against an unrelated chain.
@@ -419,14 +416,14 @@ def classify_anchors(
 ) -> AnchorReport:
     """Compare anchors to the local chain, distinguishing tamper from lag.
 
-    Assumes ``rows`` is sorted ascending by id (same contract as verify_chain);
-    uses ``rows[-1].id`` as the local head.
+    Assumes ``rows`` is sorted ascending by id; uses ``rows[-1].id`` as the
+    local head.
 
     id > local head        -> lag (a clone/anchor ahead of the local head)
     id <= head, present     -> recompute hash; match or mismatch (tamper)
     id <= head, absent      -> tamper (a gap where a row should exist)
 
-    Count-shrink (#912, fail-closed): counts must be monotonically
+    Count-shrink (fail-closed): counts must be monotonically
     non-decreasing across non-lagging anchors, AND the live chain must not trail
     the highest anchored count by more than ``staleness_window``. In honest
     operation the live DB is always at or ahead of every anchor (anchors trail
@@ -443,10 +440,9 @@ def classify_anchors(
     head_id = rows[-1].id if rows else 0
     live_count = len(rows)
     part = _partition_anchors(anchors, by_id, head_id)
-    # Count-shrink relative to the LATEST (highest-count) anchor — the field a
-    # DB-level adversary would demote to advisory. Includes lagging anchors, so
-    # a truncation that pushes the anchored head beyond the (shrunken) local
-    # head still fails once the gap exceeds the staleness window.
+    # Includes lagging anchors, so a truncation that pushes the anchored head
+    # beyond the (shrunken) local head still fails once the gap exceeds the
+    # staleness window.
     anchored_high = max((a.count for a in anchors), default=0)
     live_shrink = anchored_high - live_count > staleness_window
     count_shrink = part.anchor_nonmonotonic or live_shrink

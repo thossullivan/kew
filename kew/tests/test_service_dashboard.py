@@ -1,4 +1,4 @@
-"""Unit tests for the pure dashboard aggregator (#700, Group 1).
+"""Unit tests for the pure dashboard aggregator (Group 1).
 
 Covers the DTO shape, the discriminated-union row types + additivity, per-source
 fail-soft degradation (one flaky reader never sinks the payload), and the banner
@@ -99,7 +99,7 @@ def test_all_five_row_types_present_with_consequence_classes():
         ],
         # An operator-clearable hold: ``ci_pending`` is the CI gate, which
         # ``kew.waits.classify_wait`` keeps OUT of the needs-you set (a person
-        # cannot make a check finish), so it raises no budget_hold row (#2207).
+        # cannot make a check finish), so it raises no budget_hold row.
         epic_holds=[EpicHold(42, "epic:x", f"{BUDGET_HOLD_PREFIX}: cap reached", NOW)],
         orphan_prs=[
             OrphanPRRecord(99, "http://pr/99", "agent/99", "no-record", NOW, None)
@@ -138,7 +138,7 @@ def test_all_five_row_types_present_with_consequence_classes():
 
 
 def test_a_ci_pending_hold_raises_no_budget_hold_row():
-    """The CI gate is the one hold that is a wait, not somebody's move (#2207).
+    """The CI gate is the one hold that is a wait, not somebody's move.
 
     A regression guard for this payload: the seed above used to be ``ci_pending``
     and asserted a ``budget_hold`` row off it, so the set's exclusion of the gate
@@ -244,7 +244,7 @@ def test_banner_truth_table(
 
 
 def test_an_all_archived_roster_is_not_a_no_live_driver_alarm():
-    """#2206: the alarm's own rule is "epics exist that should be driven, and
+    """The alarm's own rule is "epics exist that should be driven, and
     none is" — a fresh repo with no epics is exempt because it has nothing to
     drive. A roster whose every epic an operator retired has nothing to drive
     either, so it is exempt for exactly the same reason."""
@@ -337,7 +337,7 @@ def test_recent_completions_newest_first_and_capped():
 
 
 # --------------------------------------------------------------------------- #
-# queue_candidates glance field: additive, populated, fail-soft (#729)
+# queue_candidates glance field: additive, populated, fail-soft
 # --------------------------------------------------------------------------- #
 
 
@@ -419,7 +419,7 @@ def test_queue_candidates_reader_raises_on_gh_error(monkeypatch):
 
 
 def test_2264_queue_candidates_are_read_once_per_ttl(monkeypatch):
-    """Many polls inside the TTL cost one gh read; the cache expires (#2264)."""
+    """Many polls inside the TTL cost one gh read; the cache expires."""
     dashboard._candidates_cache.clear()
     calls = []
 
@@ -437,7 +437,7 @@ def test_2264_queue_candidates_are_read_once_per_ttl(monkeypatch):
     assert len(calls) == 1
     clock[0] += dashboard._CANDIDATES_CACHE_TTL_S + 1
     # An expired entry is answered as it stands while one refill runs off the
-    # request path (#2789, K8); the poll after it lands reads the new value.
+    # request path; the poll after it lands reads the new value.
     assert dashboard._queue_candidates_cached(config)[0].issue_num == 1
     _wait_for(lambda: dashboard._candidates_cache["o/r"][1][0].issue_num == 2)
     assert dashboard._queue_candidates_cached(config)[0].issue_num == 2
@@ -621,7 +621,7 @@ def test_queue_candidates_reader_empty_when_repo_unset():
 
 
 # --------------------------------------------------------------------------- #
-# Stalled epic row: filtering, humanized age, epic ref in reason (#709)
+# Stalled epic row: filtering, humanized age, epic ref in reason
 # --------------------------------------------------------------------------- #
 
 
@@ -661,7 +661,7 @@ def test_stalled_epic_without_complete_signal_still_produces_row():
 
 
 def test_an_archived_epic_produces_no_stalled_row():
-    """#2206: an archived epic is retired, not ignored — its drain stays in the
+    """An archived epic is retired, not ignored — its drain stays in the
     ledger, but it stops counting against the header's "needs you". Sixty-six
     epics put twelve dead drains in that count with no way to retire one."""
     ref = "epic:abandoned"
@@ -737,7 +737,7 @@ def test_stalled_row_reason_includes_epic_ref():
 )
 def test_humanize_age(seconds, expected):
     """The helper the stalled_epic reason is worded with — it lives in
-    ``needs_you`` with the row it words, not in ``dashboard`` (#2207)."""
+    ``needs_you`` with the row it words, not in ``dashboard``."""
     assert needs_you._humanize_age(seconds) == expected
 
 
@@ -855,7 +855,7 @@ def test_stale_pr_with_no_persisted_state_asks_for_a_refresh_not_a_dispatch():
     """A published artifact whose forge state was never read is unknown — the
     projection asks to look, and never proposes work on top of it. The read
     failure is not a person's move, so the console serves no needs-you row for
-    it (#2893): the view keeps saying it could not read."""
+    it: the view keeps saying it could not read."""
     store = FakeStore(
         syncable=[FakeRun("r1", 43, pr_url="http://pr/43", finished_at=NOW)]
     )
@@ -890,7 +890,7 @@ def test_merged_work_asks_whether_the_source_item_was_closed():
     That is exactly the point at which the source item may still be open, so
     the projection keeps it visible — as a tracker read to make, not a review
     to do, and never as work to dispatch again. An unread tracker is a read
-    failure, not a person's move (#2893), so it is the view that says so, and
+    failure, not a person's move, so it is the view that says so, and
     the needs-you rows carry nothing for it."""
     store = FakeStore(
         syncable=[

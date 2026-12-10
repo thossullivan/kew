@@ -1,4 +1,4 @@
-"""Tests for the kew health check module (#247)."""
+"""Tests for the kew health check module."""
 
 from datetime import UTC, datetime, timedelta
 

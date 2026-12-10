@@ -528,7 +528,7 @@ def test_driver_issues_before_spawn(store, driver_config, monkeypatch, run_kind)
 def test_a_claimed_continuation_child_runs_under_the_claims_own_run_id(
     store, driver_config
 ):
-    """The driver's automatic continuation (#2964) spawns the hidden
+    """The driver's automatic continuation spawns the hidden
     ``_continue-node`` child, keyed to the claim's run id end to end."""
     from kew import credential_issuer
 
@@ -870,8 +870,8 @@ def test_detached_sink_prefers_console_script_adjacent_to_interpreter(
     store: Any, driver_config: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The venv's ``bin/kew`` next to ``sys.executable`` wins over an ambient
-    PATH ``kew`` — the child then shares the driver's interpreter+package
-    (#808), and the resolved path is registered as the allowlist target."""
+    PATH ``kew`` — the child then shares the driver's interpreter+package,
+    and the resolved path is registered as the allowlist target."""
     bindir = tmp_path / "venv" / "bin"
     bindir.mkdir(parents=True)
     adjacent = bindir / "kew"
@@ -959,12 +959,12 @@ class _FakeStore:
         return {}
 
     def list_config_overrides(self) -> list[dict[str, Any]]:
-        # The driver now re-resolves config WITH the store each tick (#892/O1)
+        # The driver now re-resolves config WITH the store each tick
         # so DB overrides govern enforcement; this double carries none.
         return []
 
     def list_audit_events(self, limit: int | None = 100, **_kw: Any) -> list[Any]:
-        # `--all` reads the archive decisions off the chain (#2206); no epic
+        # `--all` reads the archive decisions off the chain; no epic
         # here has been archived, so the roster is driven whole.
         return []
 
@@ -1148,7 +1148,7 @@ def _tick_log(root: Path) -> list[str]:
 def test_epic_run_kew_binary_pins_each_tick_to_the_kew_current_resolves_at_start(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kew_root: Path
 ) -> None:
-    """#2458: a merge repoints `current` while tick 1 runs. Tick 1 still ends
+    """A merge repoints `current` while tick 1 runs. Tick 1 still ends
     on v1 (it was launched on the resolved v1 path); tick 2 runs v2."""
     _wire_epic_run(monkeypatch, tmp_path, refs=["alpha"], advance_by_epic={})
     root = kew_root
@@ -1319,7 +1319,7 @@ def test_dispatch_node_command_is_hidden_from_help() -> None:
     assert "_dispatch-node" not in result.stdout
 
 
-# --- Linear dispatch-execution vertical (#809) ---------------------------------
+# --- Linear dispatch-execution vertical ---------------------------------
 
 
 def _linear_config() -> Any:
@@ -1780,7 +1780,7 @@ def test_no_caller_can_walk_around_the_gate_with_its_own_candidate_list(
     assert sink.calls == ["44"]
 
 
-# --- Detached-child admission refusals (#1658) --------------------------------
+# --- Detached-child admission refusals --------------------------------
 
 
 def _wire_dispatch_child(
@@ -2196,7 +2196,7 @@ def test_dispatch_child_post_spawn_exception_stays_a_failure(
 def test_dispatch_child_never_exits_zero_on_a_refusal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, store: Any
 ) -> None:
-    """The regression itself (#1658): the child used to drop the outcome on the
+    """The regression itself: the child used to drop the outcome on the
     floor, so every refusal exited 0 and the driver read it as a clean spawn."""
     _wire_dispatch_child(
         monkeypatch,
@@ -3577,7 +3577,7 @@ def _round8_real_child(store, config, tmp_path, monkeypatch):
     output = tmp_path / "round8-child.json"
     # The child's WHOLE environment used to land in this file, so a real
     # OPENROUTER_API_KEY belonging to the operator was written to a pytest
-    # temp dir on every run (#2197). Report the names these tests assert on
+    # temp dir on every run. Report the names these tests assert on
     # and nothing else — the assertions are about presence and absence within
     # that set, so nothing outside it was ever read.
     reported = sorted(

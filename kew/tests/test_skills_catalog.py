@@ -67,7 +67,7 @@ _RELEASED: dict[str, tuple[tuple[int, str], ...]] = {
 
 @pytest.mark.parametrize("name", sorted(_RELEASED))
 def test_released_shas_stay_updatable(name: str):
-    """#2310: re-pinning plan-to-issues over v3 kept `version` at 3 and dropped
+    """Re-pinning plan-to-issues over v3 kept `version` at 3 and dropped
     the released sha, so every repo holding v3 read as locally modified."""
     a = next(a for a in load_manifest() if a.name == name)
     known = {a.sha256, *a.previous_sha256}
@@ -86,7 +86,7 @@ def test_released_shas_stay_updatable(name: str):
 
 @pytest.mark.parametrize("name", sorted(_RELEASED))
 def test_released_table_covers_the_current_pin(name: str):
-    """#2310: the table above only guards the pins it lists, so a re-pin that
+    """The table above only guards the pins it lists, so a re-pin that
     leaves it alone is unguarded — the round after can drop that sha. Requiring
     the current pin closes the loop: appending the row is part of re-pinning."""
     a = next(a for a in load_manifest() if a.name == name)
@@ -290,7 +290,7 @@ def test_diff_reports_drift(tmp_path: Path):
 #
 # The plan/handoff/audit skills write internal working material. It must not
 # land in the project's published `docs/` tree — that tree is what MkDocs builds
-# and deploys, and the 2026-08-06 leak (PR #1407) is what happens when internal
+# and deploys, and the 2026-08-06 leak is what happens when internal
 # pages reach it. The convention that replaced those paths: resolve an internal
 # docs directory, defaulting to `.kew/docs/`, and write under it.
 
@@ -470,7 +470,7 @@ class TestDocsGateSeparatesTheInternalDocsRoot:
         assert self.FIXTURE in output, output
 
 
-# --- operate-kew (#2507) ---
+# --- operate-kew ---
 
 
 def test_skills_install_operate_kew_matches_manifest_hash(
@@ -525,19 +525,19 @@ def test_skill_commands_exist_check_refuses_what_does_not_ship():
     ],
 )
 def test_adversarial_reviewer_names_each_test_change_pattern(pattern: str):
-    """#2486: the reviewer prompt names every test-weakening pattern it checks."""
+    """The reviewer prompt names every test-weakening pattern it checks."""
     assert pattern in _shipped_skill_text("adversarial-reviewer")
 
 
 def test_adversarial_reviewer_states_the_test_changes_contract():
-    """#2486: the prompt tells the reviewer what the parser holds a READY to."""
+    """The prompt tells the reviewer what the parser holds a READY to."""
     text = _shipped_skill_text("adversarial-reviewer")
     for needle in ('"test_changes"', "ACCEPTED", "REJECTED", "**Test changes**"):
         assert needle in text
 
 
 def test_adversarial_reviewer_states_the_declaration_finding_contract():
-    """#2872: a declaration-only round is read off the reviewer's structured
+    """A declaration-only round is read off the reviewer's structured
     ``kind``/``node_ids`` answer, so the prompt must tell it to give one."""
     text = _shipped_skill_text("adversarial-reviewer")
     for needle in ('"kind": "declaration"', '"node_ids"', "no `kind`"):

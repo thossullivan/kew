@@ -75,7 +75,7 @@ def _seed(db: Path) -> None:
             signal="progressing",
             tick_id=tick_id,
         )
-        # Three tick ATTEMPTS, one of them still open (#2304): the strip reads
+        # Three tick ATTEMPTS, one of them still open: the strip reads
         # these, never the snapshots above.
         for outcome, error_class in (("dispatched", None), ("failed", "HTTPError")):
             row = store.begin_epic_tick_log("e", "2026-07-02T00:00:00+00:00")
@@ -169,7 +169,7 @@ def test_ticks_negative_limit_and_after_rejected(
 def test_tick_strip_is_bounded_and_reads_attempts_not_snapshots(
     tmp_path: Path, inbox_client: Any
 ) -> None:
-    """The strip read is its own endpoint (#2304).
+    """The strip read is its own endpoint.
 
     `/ticks` returns full DAG snapshots; building a strip there would parse
     two hundred of them to colour two hundred slots. So the strip has its own
@@ -206,11 +206,11 @@ def test_tick_strip_is_bounded_and_reads_attempts_not_snapshots(
 def test_tick_strip_serves_only_the_marks_a_change_strip_draws(
     tmp_path: Path, inbox_client: Any
 ) -> None:
-    """`?changes=true` (#2844 D23): the Epics list's sparkline draws changes,
+    """`?changes=true`: the Epics list's sparkline draws changes,
     failed ticks and the live tick, so it asks for those rows alone. The seeded
     dispatched attempt journaled nothing and is left out. The seeded journal
-    row is a change no attempt carries, so it is drawn off the journal itself
-    (#2882): CHANGE counts it, and the strip draws one mark for it."""
+    row is a change no attempt carries, so it is drawn off the journal itself:
+    CHANGE counts it, and the strip draws one mark for it."""
     app = _mk_app(tmp_path)
     client = inbox_client(app, loopback_peer=True)
 
@@ -224,7 +224,7 @@ def test_tick_strip_serves_only_the_marks_a_change_strip_draws(
 def test_the_roster_and_the_heartbeat_both_carry_the_attempt_stamp(
     tmp_path: Path, inbox_client: Any
 ) -> None:
-    """Reviewer finding (PR #2438, round 3), on the wire.
+    """Reviewer finding, on the wire.
 
     Both strip readers re-read on a stamp, and the only stamps the payloads
     carried were written by ``begin_epic_tick`` — past the lock, the preflight
@@ -253,7 +253,7 @@ def test_the_roster_and_the_heartbeat_both_carry_the_attempt_stamp(
 
 
 def test_an_attempt_only_epic_is_reachable(tmp_path: Path, inbox_client: Any) -> None:
-    """Reviewer finding (PR #2438, round 4), on the wire.
+    """Reviewer finding, on the wire.
 
     An epic whose every tick was refused before ``begin_epic_tick`` — failed
     preflight, locked out — has attempt rows and no heartbeat and no journal.
@@ -261,7 +261,7 @@ def test_an_attempt_only_epic_is_reachable(tmp_path: Path, inbox_client: Any) ->
     reader anywhere: this route 404'd through ``known_epic_refs`` and the
     roster left the epic out entirely.
 
-    An ``empty_graph``-only ref is the one exclusion (PR #2438 review) and is
+    An ``empty_graph``-only ref is the one exclusion and is
     pinned below, because that outcome says the ref never named an epic.
     """
     app = _mk_app(tmp_path)
@@ -293,7 +293,7 @@ def test_an_attempt_only_epic_is_reachable(tmp_path: Path, inbox_client: Any) ->
 def test_an_empty_graph_only_ref_is_not_served_as_an_epic(
     tmp_path: Path, inbox_client: Any
 ) -> None:
-    """Reviewer finding (PR #2438), on the wire. A mistyped
+    """Reviewer finding, on the wire. A mistyped
     ``kew epic advance`` name leaves one ``empty_graph`` attempt row and
     nothing else, and that outcome means the tracker query matched no work at
     all — so the ref is a typo, not an epic. It must not join the roster the
@@ -755,20 +755,20 @@ def test_epic_detail_serves_attention_and_blocked_reason(
         "url": "https://example.invalid/pr/2059",
         # The projection's own kinds name no single next move: the artifact IS
         # the move, and the rail's call to action is a link to it. Only the
-        # epic's journaled waits carry an action (#2207).
+        # epic's journaled waits carry an action.
         "action": "",
         # And no kew command makes a merge decision — it happens on the host.
-        # The popover prints THIS field and nothing read out of `action`
-        # (#2250), so an empty one here is an empty command line on screen.
+        # The popover prints THIS field and nothing read out of `action`,
+        # so an empty one here is an empty command line on screen.
         "command": "",
         # Its move is the link instead, and the wait is said in the one
-        # sentence the needs-you row for #2055 carries too (#2539).
+        # sentence the needs-you row for #2055 carries too.
         "sentence": "PR #2059 is open — the merge decision is yours",
         "link": {
             "label": "Open PR #2059 to merge",
             "href": "https://example.invalid/pr/2059",
         },
-        # No merge verify failed at its head, so the PR is its only move (#3460).
+        # No merge verify failed at its head, so the PR is its only move.
         "verify_link": None,
     }
     assert nodes["2053"]["attention"] is None
@@ -780,7 +780,7 @@ def test_epic_detail_serves_attention_and_blocked_reason(
 def test_epic_detail_serves_a_journaled_wait_s_command_already_filled(
     tmp_path: Path, inbox_client: Any
 ) -> None:
-    """The DAG popover's Copy button prints THIS field, verbatim (#2250).
+    """The DAG popover's Copy button prints THIS field, verbatim.
 
     Its first round composed the command in the browser out of ``action``, and
     ``action`` is ``kew.waits``' prose — ``kew epic continue <name> <node>``

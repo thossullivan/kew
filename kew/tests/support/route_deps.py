@@ -3,7 +3,7 @@
 A read-only router is one no route of which resolves ``require_write``, and a
 guarded one is one whose every route resolves ``read_guard``. Both are facts
 about the dependency tree FastAPI builds, so the tests ask that tree rather
-than grep the module for the names (#2492).
+than grep the module for the names.
 """
 
 from __future__ import annotations

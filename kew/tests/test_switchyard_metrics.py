@@ -328,7 +328,7 @@ def test_http_transport_rejects_urls_outside_exact_metrics_endpoint(url: str) ->
 
 
 # --------------------------------------------------------------------------
-# The metric names Switchyard ACTUALLY exports (#1565 follow-up).
+# The metric names Switchyard ACTUALLY exports.
 #
 # The fixture above is a documented-shape invention: it gives token counters a
 # ``direction`` label on a metric called ``switchyard_tokens_total``. Switchyard

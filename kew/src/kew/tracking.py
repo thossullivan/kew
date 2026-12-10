@@ -59,28 +59,19 @@ def preserve_dispatch_result(result: DispatchResult | None) -> Iterator[None]:
         raise
 
 
-#: The category of a contained run the no-output watchdog stopped (#2240): its
+#: The category of a contained run the no-output watchdog stopped: its
 #: stream said nothing for ``[agent] no_output_minutes`` while a model call was
-#: outstanding. Infrastructure, not a verdict, so a reviewer round is retried.
+#: outstanding.
 STREAM_SILENT_CATEGORY = "stream_silent"
 
 
 #: The categories kew sets only where a container it made for the run never
-#: ran its agent: the agent's startup refused (``sandbox_startup_refused``), a
-#: create or start the runtime refused (#2973), and a create the runtime never
-#: answered on any attempt (``runtime_timeout``, #3103). Each is settled as a
-#: startup refusal under its own, more specific name.
+#: ran its agent.
 CONTAINER_NEVER_STARTED_CATEGORIES = frozenset(
     {"sandbox_startup_refused", "container_start_failed", "runtime_timeout"}
 )
 
-#: Every category that proves no agent started, on every lane (#3186): the
-#: container ones above, and the review lane's own refusals before any
-#: container exists (a sandbox refusal, a lane that failed before the
-#: container, a runner kew cannot authenticate, a refused reviewer profile).
-#: The review stage's pre-launch hold table is keyed by exactly this set, so a
-#: category means "never started" to ``kew review``, ``ci_fix`` and the drive
-#: alike.
+#: Every category that proves no agent started, on every lane.
 STARTUP_REFUSED_CATEGORIES = CONTAINER_NEVER_STARTED_CATEGORIES | frozenset(
     {
         "sandbox_refused",
@@ -128,16 +119,11 @@ class DispatchResult:
     tool_uses: int = 0
     estimated_cost_usd: float = 0.0
     reported_cost_usd: float | None = None
-    # The planned bound (#1092): this run's REALIZED tokens priced at the
-    # snapshot/override bound — the conservative max-across-provider-endpoints
-    # rate dispatch plans against. Derived by compute_cost from the final
-    # accumulated usage, so the pair isolates *pricing-model* calibration, not
-    # prompt-size forecasting. None until compute_cost runs, and None whenever
-    # there is no usable rate to price against ("no bound recorded", distinct
-    # from a $0 bound). Paired with estimated_cost_usd (the authoritative
-    # actual) it yields the planning-accuracy ratio.
+    # The planned bound: this run's REALIZED tokens priced at the
+    # snapshot/override bound. None until compute_cost runs, and None whenever
+    # there is no usable rate to price against.
     planned_cost_usd: float | None = None
-    resolved_model: str = ""  # runner-reported resolved model (#251); "" if unreported
+    resolved_model: str = ""  # runner-reported resolved model; "" if unreported
     resolved_model_source: str = ""  # runner_reported | switchyard_proxy_metrics
     configured_model: str = (
         ""  # Validated launch identity; fallback for rejected reports.
@@ -169,8 +155,8 @@ class DispatchResult:
     containment_refusal: str = ""
     subtype: str = ""  # e.g. "error_max_budget_usd"
     stop_reason: str = ""  # e.g. "end_turn", "tool_use"
-    # The runner's last non-protocol output lines, redacted and bounded
-    # (kew.exit_signal); read only to name a signal exit (#2887).
+    # The runner's last non-protocol output lines, redacted and bounded; read
+    # only to name a signal exit.
     diagnostic_tail: list[str] = field(default_factory=list, repr=False)
     event_file: Path | None = None  # path to .events.jsonl file when emit_events=True
     run_id: str = ""  # real RunRecord id (FK into runs); set by run_tracked_agent
@@ -183,20 +169,20 @@ class DispatchResult:
     breaker_threshold_usd: float | None = None
     # The breaker fired on the line that carried the runner's typed terminal
     # event: the run was flagged, not stopped, and its finished work takes the
-    # publication path (#1798).
+    # publication path.
     breaker_after_terminal: bool = False
     # The line being judged carries the runner's typed terminal event
     # (claude-code ``result``, codex ``turn.completed``). It holds until the
     # next usage-bearing event clears it. False is "unknown", never "finished".
     terminal_observed: bool = False
-    # How the runtime answered a contained run's cost-stop kill (#1462):
+    # How the runtime answered a contained run's cost-stop kill:
     # accepted | refused | unknown, or "" when kew never asked.
     cost_stop_kill: str = ""
-    # The provider's quota refusal behind a ``quota_exhausted`` run (#2643).
+    # The provider's quota refusal behind a ``quota_exhausted`` run.
     quota_rejection: QuotaRejection | None = None
-    # The provider's latest "window filling up" notice on this run (#3329).
+    # The provider's latest "window filling up" notice on this run.
     quota_warning: QuotaWarning | None = None
-    resource_cap_reason: str = ""  # set when a host cap killed the container (#1431)
+    resource_cap_reason: str = ""  # set when a host cap killed the container
     resource_cap_code: str = ""  # stable retry-policy identity for that cap
     resource_cap_observations: list[dict[str, str]] | None = None
     resource_cap_observations_truncated: bool = False
@@ -204,8 +190,6 @@ class DispatchResult:
     oom_probe_diagnostic: str = ""  # bounded daemon failure detail
     # How a 124/137 exit is classified by the orchestrator once elapsed time and
     # the watchdog reason are known: wall_clock | resource_cap | hard_kill | "".
-    # A 137 before the deadline with no host cap is an OOM or an in-container
-    # SIGKILL, never a timeout.
     hard_stop: str = ""
     compaction_count: int = 0  # autocompaction events seen; discounts anomaly cost
     attempt_number: int = 0  # total attempts made; stamped by run_tracked_agent
@@ -215,14 +199,11 @@ class DispatchResult:
     # Retries accumulate this evidence; error_category describes the final attempt.
     launched: bool | None = False
     container_id: str | None = None
-    # The OpenShell runtime's realized checkout (epic openshell-runtime, N7):
-    # the host directory the agent's work was DOWNLOADED into once its sandbox
-    # ended, with the generation bound to that directory. The uploaded checkout
-    # holds none of the agent's work on that runtime, so publication follows
-    # this path instead — and a realization that refused leaves the path unset
-    # and says why here, which refuses publication rather than pushing the
-    # launch snapshot as if the agent had produced it. All three stay unset on
-    # every other runtime, where the agent writes the host tree directly.
+    # The OpenShell runtime's realized checkout: the host directory the agent's work was
+    # DOWNLOADED into once its sandbox ended, with the generation bound to that
+    # directory — and a realization that refused leaves the path unset and says why
+    # here, which refuses publication rather than pushing the launch snapshot as if the
+    # agent had produced it. All three stay unset on every other runtime.
     realized_checkout: Path | None = None
     realized_checkout_generation: str = ""
     realized_checkout_refusal: str = ""
@@ -278,12 +259,7 @@ class DispatchResult:
         self._merge_classifier_evidence(other)
 
     def _merge_routing_identity(self, other: DispatchResult) -> None:
-        """Adopt the later attempt's model/tier identity when it evidenced one.
-
-        Identity is last-writer-wins rather than accumulated: a retry that ran
-        on a different route describes the run that actually produced the
-        result, and an attempt that evidenced nothing must not blank it.
-        """
+        """Adopt the later attempt's model/tier identity when it evidenced one."""
         if other.configured_model:
             self.configured_model = other.configured_model
         if other.pricing_model:
@@ -300,11 +276,7 @@ class DispatchResult:
             self.reported_service_tier = other.reported_service_tier
 
     def _merge_classifier_evidence(self, other: DispatchResult) -> None:
-        """Adopt the later attempt's classifier overhead and proxy evidence.
-
-        Overhead tokens travel with the model that evidenced them, so they are
-        replaced as a unit rather than summed across attempts.
-        """
+        """Adopt the later attempt's classifier overhead and proxy evidence."""
         if other.classifier_overhead_model:
             self.classifier_overhead_model = other.classifier_overhead_model
             self.classifier_overhead_input_tokens = (
@@ -334,19 +306,15 @@ class DispatchResult:
         classifier_input_tokens: int = 0,
         classifier_output_tokens: int = 0,
     ) -> None:
-        """Compute and store the run's planned/actual cost pair (#1092).
+        """Compute and store the run's planned/actual cost pair.
 
         ``planned_cost_usd`` is the token-bound figure — this run's realized
         usage priced at the snapshot/override bound. ``estimated_cost_usd`` is
         the authoritative spend: the runner-reported native cost when there is
-        one (#1082), else the same token bound. Recording both keeps the bound
-        the native figure replaced, so the planning-accuracy ratio stays
-        computable per model instead of being silently discarded.
+        one, else the same token bound.
 
         A model with no usable rate (or none at all — the runner ran on its own
-        default) records NO bound, on this path exactly as on the sandbox path:
-        a $0 planned bound would read as an infinite over-run and would count
-        the run into the planned-backed total it cannot back.
+        default) records NO bound.
         """
         from kew.pricing import is_priced_model
 
@@ -363,7 +331,7 @@ class DispatchResult:
         overhead = self.classifier_overhead_cost_usd
         if self.reported_cost_usd is None:
             # No native figure: the token bound IS the recorded spend, and an
-            # unpriced model still warns and meters $0, exactly as before.
+            # unpriced model still warns and meters $0.
             task_cost = self._token_bound_cost(model, overrides)
             self.estimated_cost_usd = task_cost + overhead
             self.planned_cost_usd = task_cost + overhead if priced or overhead else None
@@ -384,9 +352,7 @@ class DispatchResult:
     ) -> float:
         """Price only separately evidenced classifier traffic.
 
-        The classifier model is never inferred from the task model.  When the
-        proxy cannot identify it unambiguously this returns zero while the
-        overhead token fields remain visible for review.
+        The classifier model is never inferred from the task model.
         """
         if not model or not (input_tokens or output_tokens):
             return 0.0

@@ -1,8 +1,4 @@
-"""Shared dispatch execution logic.
-
-Provides execute_dispatch() -- the core dispatch function used by
-both single-issue (_dispatch_one) and parallel (scheduler) paths.
-"""
+"""Shared dispatch execution logic."""
 
 from __future__ import annotations
 
@@ -331,9 +327,6 @@ if TYPE_CHECKING:
     from kew.breaker import RunBaseline
     from kew.run_store import EpicReservation, RunRecord, RunStatus, RunStore
 
-# Re-exported (the `as` form) from dispatch_sandbox and dispatch_broker, the
-# host-brokered PR path: the review launcher and the suites import or patch these
-# at kew.dispatch_core.*, and both modules reach back through it at call time.
 from kew.dispatch_broker import (
     _broker_agent_work as _broker_agent_work,
 )
@@ -344,9 +337,7 @@ from kew.dispatch_broker import (
     _finalize_brokered_pr as _finalize_brokered_pr,
 )
 
-# Re-exported from dispatch_preflight, the budget-refusal helpers: the admission
-# gates call _refuse_budget, delegate/claim.py imports _record_budget_refusal_row
-# from here, and dispatch_preflight reaches back through this module at call time.
+# Re-exported from dispatch_preflight, the budget-refusal helpers.
 from kew.dispatch_preflight import (
     _BUDGET_HOLD_PREFIX as _BUDGET_HOLD_PREFIX,
 )
@@ -428,13 +419,7 @@ WORKER_CAP_REACHED_MESSAGE = "Worker cap reached — cannot start another run."
 
 
 class WorkerCapReached(Exception):
-    """The fleet-wide worker cap was hit at the atomic slot insert.
-
-    Raised when ``try_admit_run`` refuses a dispatch that passed the cheap
-    preflight but lost the count+insert race to concurrent dispatchers. The
-    caller catches it, requeues the issue, and tears down the (unused)
-    worktree — no run row was written, so there is no slot to release.
-    """
+    """The fleet-wide worker cap was hit at the atomic slot insert."""
 
     def __init__(self, issue_num: int) -> None:
         super().__init__(f"worker cap reached admitting #{issue_num}")
@@ -464,12 +449,7 @@ def _accumulated_cost_usd(
     classifier_input_tokens: int = 0,
     classifier_output_tokens: int = 0,
 ) -> float:
-    """Best-available accumulated cost for the run so far.
-
-    ``compute_cost`` prefers the runner-reported total and falls back to a
-    token-based estimate, so the budget guard works even for runners that
-    never report a cost figure. Recomputed authoritatively after the loop.
-    """
+    """Best-available accumulated cost for the run so far."""
     result.compute_cost(
         model=model or None,
         overrides=overrides,
@@ -480,8 +460,6 @@ def _accumulated_cost_usd(
     return result.estimated_cost_usd
 
 
-# Categories that mean "the run stopped because it hit a budget cap" — these get
-# the budget-tailored reason + next-step block.
 _BUDGET_CATEGORIES = frozenset({"budget_stopped", "budget_stop", "budget_exceeded"})
 
 # A clean budget-preflight refusal, distinct from "failure": the tick reconciles
@@ -502,19 +480,7 @@ def _warn_if_cap_conflict(
     issue_num: int,
     item_id: str | None = None,
 ) -> None:
-    """Warn pre-dispatch when the runtime kill cap can overshoot per-issue budget.
-
-    The preflight gate only sees *historical* spend, so a run under a low
-    per-issue cap sails through on its first dispatch (prior spend $0). Surface
-    the mismatch before the run starts.
-
-    Only fires when the per-issue cap was *explicitly configured* — the shipped
-    default (per-issue $15 vs kill cap $25) is expected, not a misconfiguration,
-    and nagging on every default run would be noise.
-
-    Best-effort: an advisory banner must never break a dispatch, so any store
-    hiccup is swallowed.
-    """
+    """Warn pre-dispatch when the runtime kill cap can overshoot per-issue budget."""
     if "per_issue_usd" not in config.budget.model_fields_set:
         return
     try:
@@ -535,11 +501,6 @@ def _note_if_over_per_issue(
     """After a run, note when recorded issue spend has passed the per-issue cap.
 
     Call *after* the run record is saved so the spend total includes this run.
-    The note tells the operator the next dispatch for this issue will be blocked
-    at the budget preflight.
-
-    Best-effort: a completion note must never break the terminal path, so any
-    store hiccup is swallowed.
     """
     try:
         view = effective_budget_view(config, store, issue_num, item_id=item_id)
@@ -559,12 +520,7 @@ def _failure_reason(
     breaker_rule: str = "",
     breaker_threshold_usd: float | None = None,
 ) -> str | None:
-    """Human phrase naming a hard-fail cause, or None when unknown (CS-8).
-
-    Keyed off the already-tracked ``error_category`` so the operator sees the
-    real reason instead of a bare exit code. Returning None lets the caller
-    fall back to ``(exit N)``.
-    """
+    """Human phrase naming a hard-fail cause, or None when unknown."""
     if error_category in _BUDGET_CATEGORIES:
         cap = budget_cap_usd or cost_usd
         return f"budget cap hit (${cap:.2f})" if cap else "budget cap hit"
@@ -603,10 +559,7 @@ def _failure_summary_line(
     breaker_rule: str = "",
     breaker_threshold_usd: float | None = None,
 ) -> str:
-    """One-line hard-fail summary naming the reason + attempt count (CS-8).
-
-    Never prints ``(exit N)`` alone when a category is known.
-    """
+    """One-line hard-fail summary naming the reason + attempt count."""
     attempts = max(1, total_attempts)
     plural = "attempt" if attempts == 1 else "attempts"
     reason = _failure_reason(
@@ -630,7 +583,7 @@ def _next_step_lines(
     epic_ref: str | None = None,
     item_id: str | None = None,
 ) -> list[str]:
-    """Category-tailored 'Next:' recovery block (CS-8): 2-3 lines, exact cmds."""
+    """Category-tailored 'Next:' recovery block: 2-3 lines, exact cmds."""
     lines = ["Next:"]
     if epic_ref and item_id:
         lines.append(f"  retry fresh: `kew epic retry {epic_ref} {item_id}`")
@@ -654,7 +607,7 @@ def _print_failure_next_steps(
     epic_ref: str | None = None,
     item_id: str | None = None,
 ) -> None:
-    """Emit the 'Next:' recovery block to the operator (CS-8)."""
+    """Emit the 'Next:' recovery block to the operator."""
     for line in _next_step_lines(
         issue_num=issue_num,
         error_category=error_category,
@@ -673,14 +626,7 @@ def _terminal_outcome(
     category: str = "",
     detail: str = "",
 ) -> DispatchOutcome:
-    """A nonzero worker outcome that keeps the runner's error category.
-
-    The scheduler prints ``category — reason`` for every finished child, so a
-    killed, timed-out, or needs-human run must name itself instead of the
-    tautology ``failed — dispatch ended with exit code 1``.
-    """
-    # ``getattr``: some callers hand in a partial result (tests pass a
-    # SimpleNamespace); a missing field degrades the line, never the outcome.
+    """A nonzero worker outcome that keeps the runner's error category."""
     category = category or getattr(result, "error_category", "") or "failed"
     attempts = max(int(getattr(result, "attempt_number", 0) or 0), 1)
     reason = f"run ended as {category} after {attempts} attempt(s)"
@@ -701,11 +647,7 @@ def _terminal_outcome(
 
 
 def _normalize_reported_model(value: str | None) -> str | None:
-    """Normalize legacy identity inputs; preserve valid pricing ids unchanged.
-
-    Runner adapters validate the complete protocol value before this boundary.
-    Legacy callers still receive control stripping and the historical length cap.
-    """
+    """Normalize legacy identity inputs; preserve valid pricing ids unchanged."""
     from kew.runner_fields import reported_identity, reported_model_identity
 
     if not value:
@@ -739,26 +681,13 @@ def _emit_early_exit(
     reason: str | None = None,
     strict: bool = False,
 ) -> None:
-    """Emit ``dispatch_completed`` for paths that never created a run row.
-
-    ``item_id`` carries the durable work-item key (``SFD-133``) on non-GitHub
-    dispatches so the run-less early-exit row is findable by item. A claimed
-    continuation may also pass its durable owner id and epic, allowing audit
-    enrichment to retain the preserved-work lineage. ``item_id`` is threaded
-    to the ``audit_events.item_id`` column (v24, hashed on rows from v77 on)
-    AND kept present-as-None in the payload — the payload copy keeps the
-    ``dispatch_completed`` schema uniform (mirroring ``reported_model``) and is
-    asserted by tests.
-    """
+    """Emit ``dispatch_completed`` for paths that never created a run row."""
     payload = {
         **_orchestrator_provenance(),
         "complexity": complexity,
         "runner": runner,
         "model": model,
         "item_id": item_id,
-        # No run/result on this path -> nothing reported. Key kept
-        # present-as-None so every dispatch_completed payload has a uniform
-        # schema and consumers never KeyError.
         "reported_model": None,
         "exit_code": exit_code,
         "duration_seconds": round(duration_seconds, 2),
@@ -793,7 +722,6 @@ class GitHubAuthError(Exception):
 
 _AUTH_KEYWORDS = ("401", "unauthorized", "bad credentials")
 
-#: gh exits 4 when it holds no credential at all, and tells the user to log in.
 _GH_NOT_LOGGED_IN_EXIT_CODE = 4
 _NOT_LOGGED_IN_KEYWORDS = ("gh auth login", "not logged in")
 _NOT_LOGGED_IN_MESSAGE = "GitHub CLI is not logged in — run `gh auth login`"
@@ -825,11 +753,7 @@ def _refused_credential_message() -> str:
 
 
 def _gh_auth_failure(result: subprocess.CompletedProcess[str]) -> str | None:
-    """Return the operator-facing auth failure in *result*, or None.
-
-    Exit 4 is gh holding no credential at all. Otherwise a 401 wins over a
-    login hint: gh prints ``gh auth login`` beside a refused token too.
-    """
+    """Return the operator-facing auth failure in *result*, or None."""
     if result.returncode == _GH_NOT_LOGGED_IN_EXIT_CODE:
         return _NOT_LOGGED_IN_MESSAGE
     stderr_lower = (result.stderr or "").lower()
@@ -846,7 +770,6 @@ def _check_github_connectivity(_config: DispatchConfig) -> bool:
     Raises GitHubAuthError when the failure is an authentication error (a gh
     that was never logged in, or an expired or invalid token) rather than a
     network connectivity issue.
-    Retries up to 3 times with backoff when rate-limited.
     """
     for attempt in range(3):
         try:
@@ -876,16 +799,11 @@ def _check_github_connectivity(_config: DispatchConfig) -> bool:
 
         return False
 
-    return False  # unreachable — loop always returns or continues
+    return False
 
 
 def check_pr_exists(branch: str, config: DispatchConfig) -> int | None:
-    """Return the PR number for *branch* via REST, or ``None`` if absent.
-
-    ``gh pr list`` uses GraphQL. Publication is deliberately kept on REST so
-    an exhausted GraphQL budget cannot turn a completed implementation into a
-    failed PR lookup.
-    """
+    """Return the PR number for *branch* via REST, or ``None`` if absent."""
     repo = _project_repo_slug(config)
     if not repo:
         raise RuntimeError(
@@ -969,14 +887,10 @@ def _open_pull_requests_for_head(repo: str, branch: str) -> list[dict[str, Any]]
 def revoke_ci_approval(branch: str, config: DispatchConfig) -> tuple[int, ...]:
     """Remove the human CI approval label from every open PR on *branch*.
 
-    The host calls this, as a publication's ``before_push`` hook, once it
-    knows it has a new head to push to a branch that may already have a PR.
-    A no-change publication never calls it. Private-repository CI
-    runs an agent PR on the self-hosted runner only while
-    ``labels.ci_approved`` is present, so
-    clearing it first means the ``synchronize`` event for the new head is
-    skipped until a human approves that head. A branch with no open PR (a
-    first publication) has nothing to clear; this never adds the label.
+    Private-repository CI runs an agent PR on the self-hosted runner only while
+    ``labels.ci_approved`` is present, so clearing it first means the
+    ``synchronize`` event for the new head is skipped until a human approves
+    that head.
 
     Fails closed: when the lookup or the removal fails, it raises
     :class:`PublicationError` and the caller does not push.
@@ -1030,12 +944,7 @@ def extract_label_names(obj: dict[str, Any]) -> list[str]:
 
 
 def extract_issue_number(pr_body: str, branch_name: str = "") -> int | None:
-    """Extract issue number from PR body or branch name.
-
-    Checks for GitHub closing keywords first, then falls back to
-    extracting the trailing number from the branch name
-    (e.g. ``agent/issue-42`` -> 42).
-    """
+    """Extract issue number from PR body or branch name."""
     match = GITHUB_CLOSES_RE.search(pr_body)
     if match:
         return int(match["item_id"])
@@ -1052,23 +961,7 @@ def resolve_issue_number(
     *,
     store: RunStore | None = None,
 ) -> int | None:
-    """Resolve a PR back to its issue number, store-first.
-
-    The run store is the canonical PR<->item join: ``find_run_by_branch``
-    maps the PR's head branch to the run that opened it, which carries the
-    durable ``issue_num``. Only when the store has no matching run (or no
-    store is given) does this fall back to the GitHub-native
-    :func:`extract_issue_number` (``Closes #N`` marker, then trailing branch
-    digits).
-
-    A Linear run carries ``issue_num == 0`` (the non-numeric-item sentinel);
-    that is not a usable GitHub number, so those rows fall through to the gh
-    fallback like an unmatched branch would.
-
-    ``graph/driver/facts.py`` stays GitHub-native and does NOT route through
-    here — its ``closedByPullRequestsReferences`` linkage is exempt. Linear
-    nodes read their facts through ``graph/adapters/linear_facts.py``.
-    """
+    """Resolve a PR back to its issue number, store-first."""
     if store is not None and branch_name:
         record = store.find_run_by_branch(branch_name)
         if record is not None and record.issue_num > 0:
@@ -1080,12 +973,6 @@ def resolve_issue_number(
 class _TrackedRun:
     """Resolved per-run state shared across the extracted phases of
     ``run_tracked_agent``.
-
-    Built once at the top of ``run_tracked_agent`` from the resolved runner/model
-    and call arguments, then threaded read-only into each phase helper so the
-    phases stay independently readable without re-deriving the run id, log path,
-    or audit envelope (actor/endpoint/repo). ``dispatch_start`` is the shared
-    monotonic clock used for every duration measurement.
     """
 
     config: DispatchConfig
@@ -1112,38 +999,26 @@ class _TrackedRun:
     transport: AdmittedInferenceTransport
     transport_health_check: Callable[[], bool] | None = None
     # Set when this run executes in a container: the image to run it in. None
-    # means host execution. The argv is rebuilt per
-    # attempt rather than stored, because a retry re-derives the container name
-    # and the runner flags from the state at that moment.
+    # means host execution.
     contained_image: str | None = None
     # The immutable image ID captured by THIS attempt's profile; the container
-    # argv launches by this ID, never the tag. Set by
-    # _launch_boundary each time an attempt's boundary is resolved.
+    # argv launches by this ID, never the tag.
     resolved_image_id: str | None = None
     # The resolved SandboxDecision posture for a host-side launch ("native",
-    # "uncontained", "host", ...). A codex run that contains itself and an
-    # operator's dangerously-uncontained run are different facts from plain
-    # host execution, and the realized profile must not flatten them. None
-    # means the caller resolved no explicit posture.
+    # "uncontained", "host", ...).
+    # None means the caller resolved no explicit posture.
     sandbox_posture: str | None = None
-    # Injected-context sizes, persisted on the pending row.
     # ``map_tokens`` is the repo map actually rendered; ``lesson_corpus_tokens``
     # is always None: no lessons layer injects into the prompt.
     map_tokens: int | None = None
     lesson_corpus_tokens: int | None = None
     # Whether the rendered dispatch prompt carried the pre-publish self-check.
-    # Persisted on the pending row, like the sizes above.
     self_check: bool = False
     # The operator addendum version the rendered prompt carried.
     prompt_profile_version_id: int | None = None
-    # The WORK TRACKER this run's item came from ("github" / "linear") — the
-    # dispatch-time ``provider`` argument, which names a tracker even though
-    # the same word names an inference provider one field up.
-    # Persisted as ``run_admission_identity.source_tracker``.
+    # The WORK TRACKER this run's item came from ("github" / "linear").
     source_tracker: str = "github"
     # Revalidate the pre-admission checkout generation at each paid boundary.
-    # None preserves legacy and review callers that do not own a canonical
-    # checkout identity.
     paid_launch_check: Callable[[], None] | None = None
     # Set at spawn, even when streaming raises before run_agent returns.
     launched: bool = False
@@ -1153,7 +1028,6 @@ class _TrackedRun:
     on_launch: Callable[[], None] | None = None
     reservation: EpicReservation | None = None
     reservation_pinned: bool = False
-    #: The breaker baseline armed for this run, kept for its audit event.
     breaker_baseline: RunBaseline | None = None
 
 
@@ -1168,10 +1042,7 @@ class _RetryOutcome:
 
     ``early_return`` is a terminal ``DispatchResult`` produced by the loop's
     exception path that the caller must return immediately, skipping
-    finalization (mirrors the original ``except`` block's early ``return``). On
-    the normal path it is ``None`` and ``result`` / ``last_exit_code`` /
-    ``total_attempts`` / ``pr_confirmed`` carry the loop's final state forward
-    into ``_finalize_result``.
+    finalization.
     """
 
     result: DispatchResult | None = None
@@ -1191,12 +1062,7 @@ def _resolve_runner_and_model(
     runner: AgentRunner | None,
     model: str | None,
 ) -> tuple[AgentRunner, str]:
-    """Resolve the runner/model pair, defaulting the model for cost estimates.
-
-    Fills any missing runner/model from ``resolve_runner`` and defaults an unset
-    model to the catalog's ``default`` lane (warning once so cost estimates
-    stay meaningful). Returns the resolved runner and effective model.
-    """
+    """Resolve the runner/model pair, defaulting the model for cost estimates."""
     if runner is None or model is None:
         resolved = resolve_runner(config)
         if runner is None:
@@ -1228,18 +1094,6 @@ def _admit_tracked_transport(
 def _admission_item_id(run: _TrackedRun) -> str | None:
     """The opaque work item this run was admitted for, or None if synthetic.
 
-    Only tracker-work run kinds may contribute a source item. Other kinds can
-    still carry ``RunRecord.item_id`` as a fleet or budget bucket, and reviews
-    can carry a PR number in ``issue_num``; neither key identifies admitted
-    tracker work.
-
-    A GitHub dispatch may carry only ``issue_num``: on that tracker the item id
-    and the issue number are the same value, so callers on the classic path
-    never set ``item_id`` (``execute_dispatch`` does the same substitution
-    before validating). That is a rename, not an inference. Any other tracker
-    must supply its opaque id explicitly — deriving one from ``issue_num``
-    would resurrect the numeric shim this identity exists to retire. The ``0``
-    sentinel means "no work item", so it stays synthetic.
     An explicit empty ``item_id`` also means no tracker item, even with a PR number.
     """
     if run.run_kind not in TRACKER_WORK_RUN_KINDS or run.item_id == "":
@@ -1252,13 +1106,7 @@ def _admission_item_id(run: _TrackedRun) -> str | None:
 
 
 def _profilable_runner(runner_name: str) -> bool:
-    """True when this runner has a capability manifest to compose a profile from.
-
-    False only for a runner kew does not know — in practice a test double, since
-    ``get_runner`` fails closed on an unknown name long before a launch. Such a
-    run records no profile rather than a fabricated one, and the pre-launch gate
-    stands down for it in the same breath, so the two can never disagree.
-    """
+    """True when this runner has a capability manifest to compose a profile from."""
     from kew.runners.capabilities import capability_manifest
 
     try:
@@ -1269,13 +1117,7 @@ def _profilable_runner(runner_name: str) -> bool:
 
 
 def _auth_path_identifier(run: _TrackedRun, runner_name: str) -> str | None:
-    """WHICH credential this launch authenticated with — never the credential.
-
-    An environment variable NAME is auth-path identity: it says the launch went
-    through, say, the Bedrock path rather than a direct API key. The value is
-    never read, and a runner authenticated some other way (a CLI login) has no
-    env-var path, which is recorded as an unknown.
-    """
+    """WHICH credential this launch authenticated with — never the credential."""
     from kew.sandbox import runner_credential_env_vars
 
     if run.transport.resolved.sidecar:
@@ -1286,9 +1128,6 @@ def _auth_path_identifier(run: _TrackedRun, runner_name: str) -> str | None:
     present = next((name for name in names if os.environ.get(name)), None)
     if present is not None:
         return f"env:{present}"
-    # A HOST launch with no populated credential env authenticates through the
-    # runner's own CLI login (codex declares no env names at all; claude falls
-    # back to its keychain session) — an honest, nameable path, not an unknown.
     # A contained launch cannot inherit CLI login, so absence there stays None.
     if run.contained_image is None:
         return "cli-login"
@@ -1296,13 +1135,7 @@ def _auth_path_identifier(run: _TrackedRun, runner_name: str) -> str | None:
 
 
 def _require_contained_image_id(run: _TrackedRun, *, refusal: str) -> str:
-    """The immutable ID behind this attempt's image tag, or refuse saying why.
-
-    Both contained sites go through here so the operator gets the remedy that
-    matches the cause. ``contained_image`` is not None at either call site —
-    both are inside a ``contained_image is None`` early return — so an empty
-    one here is a programming error, not an operator-facing state.
-    """
+    """The immutable ID behind this attempt's image tag, or refuse saying why."""
     from kew.sandbox import image_id_runtime, require_image_id
 
     assert run.contained_image is not None  # nosec B101 - call-site invariant
@@ -1322,14 +1155,9 @@ def _boundary_shared_facts(run: _TrackedRun, runner_name: str) -> dict[str, str 
     from kew.run_store_work import TRACKER_WORK_RUN_KINDS as _WORK_KINDS
 
     return {
-        # A planning bucket or review pass has no source work item, so it has
-        # no source provider either — copying the default tracker in would
-        # assert an admission that never happened.
         "source_provider": (
             (run.source_tracker or None) if run.run_kind in _WORK_KINDS else None
         ),
-        # The inference provider is a property of the resolved route, not of
-        # the caller remembering to pass one.
         "inference_provider": run.provider
         or infer_provider(run.effective_model, runner_name)
         or None,
@@ -1342,12 +1170,7 @@ def _boundary_shared_facts(run: _TrackedRun, runner_name: str) -> dict[str, str 
 def _host_boundary(
     run: _TrackedRun, runner_name: str, shared: dict[str, str | None]
 ) -> RealizedLaunchBoundary:
-    """A host-side launch boundary, honest about its resolved posture.
-
-    The boundary records the native executable's version, so the bounded probe
-    runs here; its failure records unavailable rather than blocking a launch.
-    The digest still identifies the exact bytes.
-    """
+    """A host-side launch boundary, honest about its resolved posture."""
     native = observe_runner_executable(runner_name, probe_version=True)
     posture = {
         "native": Containment.NATIVE,
@@ -1365,12 +1188,8 @@ def _host_boundary(
 def _launch_boundary(run: _TrackedRun) -> RealizedLaunchBoundary:
     """Resolve the exact boundary this attempt is about to launch across.
 
-    Host and contained launches record the SAME owned facts (tracker, inference
-    provider, endpoint, tier, auth path) and differ only in the identity each
-    can honestly own: a host launch identifies its native executable, a
-    contained one identifies its resolved image ID. An image whose ID the
-    runtime will not report REFUSES the attempt before any charge — the
-    mutable tag alone is not evidence of what ran.
+    An image whose ID the runtime will not report REFUSES the attempt before any
+    charge — the mutable tag alone is not evidence of what ran.
     """
     runner_name = _tracked_runner_name(run)
     shared = _boundary_shared_facts(run, runner_name)
@@ -1384,8 +1203,7 @@ def _launch_boundary(run: _TrackedRun) -> RealizedLaunchBoundary:
         run.resolved_image_id = None
         # Refuse rather than record UNKNOWN and launch anyway: the profile would
         # claim nothing while the attempt spent money across a boundary nobody can
-        # name. require_image_id raises with the remedy that
-        # matches the cause — build it, install a runtime, or fix the daemon.
+        # name.
         image_id = _require_contained_image_id(
             run, refusal="the attempt is refused before any charge"
         )
@@ -1395,10 +1213,6 @@ def _launch_boundary(run: _TrackedRun) -> RealizedLaunchBoundary:
         image_id=image_id,
         **shared,
     )
-    # Assigned only after the boundary validated the ID: the LAUNCH binds to
-    # this same value (see _contained_execution_for) — capturing one artifact
-    # and running whatever the tag points at by then is the retag race this
-    # field exists to end.
     run.resolved_image_id = image_id
     return boundary
 
@@ -1454,14 +1268,8 @@ def _admit_attempt_route_profile(
 ) -> None:
     """Bind THIS attempt to its own immutable profile before it is paid for.
 
-    Attempt 1's profile is written inside the admission transaction; every
-    later attempt resolves its boundary again here, immediately before the
-    child starts, because a retry re-reads the routed model, the runner flags,
-    and the image — none of which attempt 1's evidence describes any more.
-
     The closing ``require`` is the fail-closed gate: an attempt with no profile
-    of its own does not launch. It stands down only for runners with no
-    capability manifest (test doubles), which never had a profile to require.
+    of its own does not launch.
     """
     store = run.store
     if store is None or not hasattr(store, "require_route_profile"):
@@ -1471,9 +1279,6 @@ def _admit_attempt_route_profile(
         if profile is not None:
             identity = store.get_admission_identity(run.run_id)
             if identity is not None and hasattr(store, "record_attempt_admission"):
-                # Identity and profile land in ONE transaction before the
-                # retry's provider call, so a crash window can never leave a
-                # profiled paid attempt with no attempt identity.
                 store.record_attempt_admission(
                     profile, replace(identity, attempt_number=attempt_number)
                 )
@@ -1514,12 +1319,7 @@ def _admission_budget_gate(
     force_budget: bool,
     ceiling_usd: float,
 ) -> Callable[[], None] | None:
-    """The budget check the admission transaction runs for *run*.
-
-    The caller's own gate when it has one (dispatch's ``check_budget``, ci-fix's
-    window gate): each already binds the daily and weekly caps. Otherwise the
-    window check alone, so no run kind reaches a paid launch past a cap.
-    """
+    """The budget check the admission transaction runs for *run*."""
     if caller_gate is not None:
         return caller_gate
     if force_budget or run.store is None:
@@ -1539,21 +1339,9 @@ def _save_pending_run(
 ) -> None:
     """Write the initial ``pending`` RunRecord, atomically claiming a worker slot.
 
-    The TUI needs ``log_file`` set while the run is still "pending" so it can
-    locate the companion ``.events.jsonl`` file, so the row is written up front.
     With ``worker_cap`` > 0 the pending row IS the worker slot — count +
     insert run in one transaction, raising ``WorkerCapReached`` (no row
     written) if the fleet is already at the cap so the caller requeues.
-    A disabled cap (``worker_cap`` == 0) permits unconditional admission.
-
-    The dispatch's own PGID anchors liveness before any attempt starts.
-    Retry callbacks record separate attempt groups and preserve this owner.
-
-    The row is written through ``admit_run_with_identity``, the same
-    normalized primitive the contained path uses, so the run's immutable
-    admission identity (tracker, opaque item id, delivery repo, epic node)
-    lands in the same transaction as the run row. A run can therefore never
-    exist without the identity that says what work it was admitted for.
     """
     if run.store is None:
         return
@@ -1603,11 +1391,6 @@ def _save_pending_run(
         transport_config_sha256=run.transport.resolved.config_sha256,
         transport_preflight_verdict=run.transport.preflight_verdict,
     )
-    # The dispatcher identity commits with admission, before any claim hook.
-    # A killed hook owner must remain probeable even before an agent exists.
-    # Attempt 1's realized launch boundary joins the SAME transaction through the
-    # identity module's bounded enricher hook, so no run exists without the
-    # profile of what it launched.
     profile = None if run.transport.resolved.sidecar else _attempt_route_profile(run, 1)
     enrich = (
         run.store.route_profile_enricher(profile)
@@ -1654,7 +1437,6 @@ class _BreakerBucket(Protocol):
     @property
     def run_kind(self) -> str: ...
 
-    #: Where the computed baseline is kept for the breaker's audit event.
     breaker_baseline: RunBaseline | None
 
 
@@ -1671,26 +1453,7 @@ class _ContainedBreakerBucket:
 
 
 def _breaker_reference_cost(run: _BreakerBucket) -> float | None:
-    """What the rest of this route costs, for a bucket too fresh to judge itself.
-
-    The same baseline read with the run-kind predicate *inverted*: the median
-    over every kind the (model, complexity) route has run except this one. It
-    answers "has this bucket been observed to cost at least what the route's
-    other work costs" — a gate on arming, never a threshold.
-
-    Excluding the run's own kind is what makes it evidence. Read across all
-    kinds it would be a superset of the bucket, and on a route whose only kind
-    is this one it would equal the bucket median exactly, so the gate would
-    pass for free. A route with no other kinds therefore has no reference, and
-    the bucket stays dormant.
-
-    Deliberately *not* ``estimate_dispatch_cost``: that population carries none
-    of the baseline's exclusions, so sub-$0.01 no-op rows and killed runs
-    count toward it. A history polluted with those yields a reference of cents,
-    which any bucket clears — a gate that never says no. Sharing the baseline's
-    own query also keeps this a one-column filtered scan instead of
-    materializing every ``runs`` row into a record on the dispatch hot path.
-    """
+    """What the rest of this route costs, for a bucket too fresh to judge itself."""
     if run.store is None:  # pragma: no cover -- caller gates on a live store
         return None
     med, _count = run.store.median_cost_for_bucket(
@@ -1700,11 +1463,7 @@ def _breaker_reference_cost(run: _BreakerBucket) -> float | None:
 
 
 def _log_breaker_baseline(baseline: RunBaseline) -> None:
-    """Record the armed threshold and which term produced it.
-
-    Drills need to verify that the breaker is armed at a sane value without
-    having to trip it, so the winning term is named explicitly.
-    """
+    """Record the armed threshold and which term produced it."""
     from kew.breaker import baseline_basis
 
     if baseline.anomaly_threshold_usd is None:
@@ -1730,13 +1489,7 @@ def _log_breaker_baseline(baseline: RunBaseline) -> None:
 def _compute_breaker_baseline(run: _BreakerBucket) -> tuple[float | None, float]:
     """Compute the circuit-breaker cost-anomaly baseline once, before the loop.
 
-    Returns ``(anomaly_threshold_usd, anomaly_compaction_allowance_usd)``.
-    ``effective_model`` is fixed across attempts so the bucket is consistent.
-    The compaction allowance is discounted before the anomaly rule fires
-    and keys to the run-kind baseline median — which is what every armed
-    threshold is proportionate to, on the under-sampled path as much as the
-    established one, so the discount and the bar move together. A missing or
-    failed baseline leaves the anomaly rule dormant (threshold ``None``).
+    A missing or failed baseline leaves the anomaly rule dormant (threshold ``None``).
     """
     anomaly_threshold_usd: float | None = None
     anomaly_compaction_allowance_usd: float = 0.0
@@ -1753,8 +1506,6 @@ def _compute_breaker_baseline(run: _BreakerBucket) -> tuple[float | None, float]
                 min_samples=run.config.breaker.min_samples,
                 min_anomaly_threshold_usd=run.config.breaker.min_anomaly_threshold_usd,
                 floor_multiple=run.config.breaker.anomaly_floor_multiple,
-                # Passed as a thunk: it costs a second store read that every
-                # path except an under-sampled-but-sampled bucket discards.
                 reference_cost_usd=lambda: _breaker_reference_cost(run),
             )
             _log_breaker_baseline(_baseline)
@@ -1781,34 +1532,26 @@ def _check_existing_pr(
     result: DispatchResult | None,
     store: RunStore | None,
 ) -> tuple[bool, DispatchResult | None]:
-    """Retry-time duplicate-PR guard. If a PR already exists for this run's
-    branch (an earlier attempt opened it), persist its identity, label it
-    pending-review, and signal the loop to stop. Returns ``(hit, result)`` — on
-    a hit ``result`` is the effective result to finalize (the prior attempt's);
-    otherwise ``(False, result)`` to proceed with the retry.
+    """Retry-time duplicate-PR guard.
 
-    Runs whose subject IS an open PR (a review, its remediation) skip the
-    lookup: a PR on their branch is the work they were launched against, not
-    evidence that an earlier attempt of this run opened one.
+    Returns ``(hit, result)`` — on a hit ``result`` is the effective result to
+    finalize (the prior attempt's); otherwise ``(False, result)`` to proceed
+    with the retry.
     """
     from kew.run_store import PR_SUBJECT_RUN_KINDS
 
     if run.run_kind in PR_SUBJECT_RUN_KINDS:
         return False, result
     config = run.config
-    # On retries, check if a PR was already created (avoid duplicates)
     try:
         existing_pr = (
             check_pr_exists(run.branch, config) if attempt > 0 and run.branch else None
         )
     except Exception:
-        existing_pr = None  # Lookup failed -- proceed with retry
+        existing_pr = None
     if not existing_pr:
         return False, result
     _success(f"PR already exists for #{run.issue_num} — skipping retry")
-    # Persist the discovered PR identity at guard time: the agent opened
-    # this PR on an earlier attempt, so capture it now rather than waiting for a
-    # later sync to backfill it.
     if config.project.repo:
         _persist_pr_url(
             store,
@@ -1841,10 +1584,7 @@ def _check_cost_guard(
     pricing_overrides: dict[str, tuple[float, float]] | None,
 ) -> bool:
     """Cost-aware budget guard: before retrying ANY failure, compare
-    accumulated cost against the effective runtime cap. A --max-budget-usd kill
-    can escape subtype/exit classification (plain exit 1, or SIGTERM-143 read as
-    watchdog_kill), and a retry would just burn the same cap again. Routes to
-    the budget_stopped handling (worktree preserved, no auto-resume). Returns
+    accumulated cost against the effective runtime cap. Returns
     True when the cap is hit (mutating ``result.error_category``)."""
     if not budget_cap_usd:
         return False
@@ -1881,24 +1621,13 @@ def _classify_attempt(
     """Classify a completed attempt's terminal status. Returns True when the
     retry loop must stop (mutating ``result.error_category`` for the budget /
     kill terminal states), False to allow another attempt."""
-    # Operator pause: a cooperative pause stops the loop here. The agent was
-    # SIGTERM'd (nonzero exit), but it must NOT be relaunched by the retry loop.
     if _attempt_stops_without_retry(result, run):
         return True
-    # Budget watchdog (sustained over cap, debounced): the runner had a wrap-up
-    # grace before SIGKILL, so this is a graceful, non-retriable "budget_stop" whose
-    # outcome path commits leftover WIP to the branch. Does NOT auto-resume.
     if result.budget_exceeded:
         result.error_category = "budget_stop"
         return True
-    # Circuit breaker (cost anomaly): also terminal — no retry.
     if result.breaker_rule:
         return True
-    # Checkout quotas are terminal because a retry re-enters the same tree.
-    # A confirmed OOM already reads as ``resource``: it earns the one
-    # retry ``_resource_retry_spent`` allows, so the cap's termination below
-    # applies only to an OOM that was not classified (an intentional stop).
-    # Host free-space and transcript state can change during retry backoff.
     if _unclassified_resource_cap(result):
         return _resource_cap_stops_retry(result)
     if _check_operator_kill(result, run, store):
@@ -1907,11 +1636,9 @@ def _classify_attempt(
         return True
     if _check_cost_guard(result, run, budget_cap_usd, pricing_overrides):
         return True
-    # The provider refused for quota: a retry hits the same wall.
     if result.error_category == QUOTA_EXHAUSTED_CATEGORY:
         _warn("Runner quota exhausted -- not retrying")
         return True
-    # Permanent error -- no retry
     if result.error_category == "permanent":
         _warn("Permanent failure detected -- not retrying")
         return True
@@ -2117,8 +1844,7 @@ def _retry_exception_outcome(
 ) -> _RetryOutcome:
     """Terminal handling for a mid-loop exception: mark the pending row failed
     (unless operator-killed), emit the terminal ``dispatch_completed`` audit
-    row, and return an ``early_return`` result the caller finalizes as-is —
-    identical to the original loop ``except`` block."""
+    row, and return an ``early_return`` result the caller finalizes as-is."""
     _persist_failed_launch_receipt(run)
     store = run.store
     require_claim_recovery(store, run.run_id)
@@ -2126,11 +1852,9 @@ def _retry_exception_outcome(
     exc_exit_code = _retry_exception_exit_code(exc)
     failed_result = _exception_result(run, total_attempts, completed_result)
     exc_category = _retain_exception_reason(failed_result, exc, exc_category)
-    # Mark the run as failed so it doesn't stay "pending" forever
     if store is not None:
         stored = store.get(run.run_id)
         if stored is not None:
-            # Preserve operator stop intent until termination is confirmed.
             if _stop_requested(stored):
                 exc_exit_code = stored.exit_code or 1
                 exc_category = "killed"
@@ -2149,8 +1873,6 @@ def _retry_exception_outcome(
     failed_result.exit_code = exc_exit_code
     failed_result.error_category = exc_category
     _emit_credential_launch_refusal(run, credential_refusal)
-    # Only a failure before any completed attempt has zero accounting.
-    # Cleanup and later startup failures retain accumulated measured usage.
     audit_cost_usd, audit_tokens = _audit_result_accounting(failed_result)
     audit.emit(
         store,
@@ -2178,9 +1900,6 @@ def _retry_exception_outcome(
             "complexity": run.complexity,
             "runner": str(getattr(run.runner, "name", "")) if run.runner else "",
             "model": str(run.effective_model) if run.effective_model else "",
-            # The run died before any model could be reported; None
-            # keeps the dispatch_completed payload schema uniform so
-            # consumers never KeyError on this key.
             "reported_model": None,
             "exit_code": exc_exit_code,
             "duration_seconds": round(time.monotonic() - run.dispatch_start, 2),
@@ -2257,8 +1976,6 @@ def _record_retry_pgid(store: RunStore, run_id: str, pid: int) -> Callable[[], N
         and previous.attempt_pgid != pid
         and group_alive(previous.attempt_pgid) is not False
     ):
-        # Preserve ownership through both completion and exception handling.
-        # The new child still waits behind the gate and cannot execute work.
         store.request_run_stop(run_id)
         raise RuntimeError(
             f"Previous attempt group {previous.attempt_pgid} is not proven empty "
@@ -2288,20 +2005,7 @@ def _check_spawn_permit(store: RunStore, run_id: str) -> None:
 
 
 def _check_container_spawn_identity(stored: RunRecord) -> None:
-    """Require the durable identity a stop needs, in this runtime's spelling.
-
-    On a docker-compatible runtime the id column IS that identity: it is the
-    only handle ``stop_recovery`` can inspect or kill with, so a row that has a
-    container name and no id means the cidfile read-back never landed and the
-    launch is refused. A gateway sandbox has no such id to hold —
-    ``openshell_launch._record_identity`` records the NAME and leaves the
-    column empty on purpose, because ``sbx_01HN4Q8ZJ2WME5T`` is not a 64-hex
-    container identity — and the name is what the gateway's delete answers to.
-
-    So only the gateway runtime is exempt: demanding an id there would refuse
-    every store-backed OpenShell launch at its spawn registration. An
-    unrecognized runtime still has to produce an id it cannot forge.
-    """
+    """Require the durable identity a stop needs, in this runtime's spelling."""
     from kew.runtime_names import OPENSHELL_RUNTIME
     from kew.stop_recovery import valid_container_id
 
@@ -2396,7 +2100,6 @@ def _save_attempt_record(store: RunStore, record: RunRecord) -> None:
 
     identity = store.get_admission_identity(record.run_id)
     if not isinstance(identity, AdmissionIdentity):
-        # Compatibility for identity-less stores and legacy test doubles.
         store.save(record)
         return
     store.admit_run_with_identity(
@@ -2431,19 +2134,7 @@ def _record_retry_managed_transport(
 def budget_watchdog(
     cap_usd: float | None, *, runner_name: str, contained: bool
 ) -> Callable[[float], bool] | None:
-    """A kew-side cost watchdog for this run, or None when the agent self-caps.
-
-    claude-code receives ``--max-budget-usd`` in its argv and stops itself, so
-    on the host kew has deliberately not double-enforced for it. A CONTAINED
-    run carries the flag too, but kew still watches it: the stop must
-    reach the container by name, and the cost kew records at the trip is the
-    one its own budgets account.
-
-    The returned predicate feeds ``run_tracked_agent(budget_check=...)``: kew
-    polls accumulated cost and stops the agent gracefully so it can commit work
-    in progress. On a contained run that stop reaches the container by
-    name rather than killing the local runtime client.
-    """
+    """A kew-side cost watchdog for this run, or None when the agent self-caps."""
     if runner_name == "claude-code" and not contained:
         return None
     if not cap_usd or cap_usd <= 0:
@@ -2458,18 +2149,7 @@ def _contained_execution_for(
     sidecar_supervisor: Any = None,
     budget_override_usd: float | None = None,
 ) -> ContainedExecution | None:
-    """The container this attempt runs in, or None for host execution.
-
-    Rebuilt per attempt rather than once per run: the runner's flags and the
-    routed model are read at launch, so a retry that resolved differently must
-    not reuse the first attempt's argv.
-
-    The already-ADMITTED transport is passed down instead of being re-resolved,
-    which would throw away the admission ``run_tracked_agent`` performed.
-
-    A runtime ``budget_override_usd`` (``max_remediation_usd``) is the
-    cap the container's own argv carries, as it is the host argv's.
-    """
+    """The container this attempt runs in, or None for host execution."""
     if run.contained_image is None:
         return None
     from kew.dispatch_sandbox import build_agent_container_argv, config_with_run_cap
@@ -2589,7 +2269,6 @@ def _record_attempt_start(run: _TrackedRun, attempt_number: int) -> None:
     record = store.get(run.run_id) if store is not None else None
     if store is None or record is None:
         if not run.transport.resolved.sidecar:
-            # Preserve explicitly unrecorded callers and legacy store doubles.
             return
         raise RuntimeError("sidecar attempt identity was not durably recorded")
     record.attempt_number = attempt_number
@@ -2731,7 +2410,6 @@ def _run_retry_attempt(
                 emit_events=True,
                 budget_override_usd=budget_override_usd,
                 timeout_override_minutes=timeout_override_minutes,
-                # Always pass the pre-computed path so retries share one event file.
                 log_file_path=run.log_file,
                 on_spawn=on_spawn,
                 should_pause=should_pause,
@@ -2817,26 +2495,12 @@ def _run_retry_loop(
     anomaly_threshold_usd: float | None,
     anomaly_compaction_allowance_usd: float,
 ) -> _RetryOutcome:
-    """Run the resume-escalating retry loop and classify its terminal outcome.
-
-    Owns the full attempt loop ``run_tracked_agent`` ran inline: the
-    PR-already-exists guard, the ``run_agent`` invocation, cross-attempt cost
-    accumulation, the terminal-status classifiers (pause, budget watchdog,
-    breaker, operator kill, cost-aware budget guard, permanent failure), and the
-    resume/fresh backoff. A mid-loop exception is caught here and turned into a
-    terminal ``early_return`` result exactly as the original ``except`` block
-    did (marking the pending row failed and emitting the terminal audit row).
-    """
+    """Run the resume-escalating retry loop and classify its terminal outcome."""
     config = run.config
     store = run.store
 
-    # Record the agent's process group on spawn so `kew stop` can find it.
-    # With start_new_session=True the pid IS the pgid.
     on_spawn = partial(_record_retry_spawn, run)
 
-    # Effective runtime cap: the same value handed to the runner as
-    # --max-budget-usd (override wins over the config default). Used by the
-    # cost-aware retry guard below. Falsy/0 means "no cap set".
     _budget_cap_usd = (
         budget_override_usd
         if budget_override_usd is not None
@@ -2852,7 +2516,6 @@ def _run_retry_loop(
     managed_switchyard = None
     managed_context_entered = False
 
-    # Retry loop with resume escalation
     result: DispatchResult | None = None
     resume_session_id: str | None = None
     try:
@@ -2870,7 +2533,6 @@ def _run_retry_loop(
                 pr_confirmed = True
                 break
 
-            # A skipped retry retains the last attempt's identity and posture.
             total_attempts = attempt + 1
 
             result, terminal = _run_retry_attempt(
@@ -2894,8 +2556,6 @@ def _run_retry_loop(
             )
             last_exit_code = result.exit_code
 
-            # Terminal-status classification (pause / budget watchdog / breaker /
-            # operator kill / success / cost guard / permanent failure).
             if terminal:
                 break
 
@@ -2903,16 +2563,12 @@ def _run_retry_loop(
             if is_last:
                 break
 
-            # Save current result for cost accumulation on next attempt
             prev_result = result
 
             resume_session_id, strategy = _resume_or_fresh(attempt, result, run)
 
             wait = retry_backoff_seconds(config.retry, attempt)
             wait *= random.uniform(0.75, RETRY_JITTER_MAX)  # nosec B311 — retry jitter, not security
-            # Ladder position + strategy so the operator can see the retry
-            # unfolding in the foreground (CS-8). Runs in every dispatch mode:
-            # single, --drain, and --workers all share this path.
             _warn(
                 f"Attempt {attempt + 1}/{config.retry.max_attempts} failed "
                 f"({result.error_category or 'error'}) — "
@@ -2961,9 +2617,7 @@ def _apply_completion_status(
     stored: RunRecord, result: DispatchResult, last_exit_code: int
 ) -> bool:
     """Map ``result.error_category`` → ``stored.status`` for the terminal row.
-    Preserve operator stop intent and report it through the result.
     Pending stop rows retain ownership until fleet or reconciliation confirms death.
-    Already finalized stop rows retain their terminal status and timestamp.
     """
     was_killed = _stop_requested(stored)
     if was_killed:
@@ -2982,13 +2636,10 @@ def _apply_completion_status(
     elif result.error_category == "budget_exceeded":
         stored.status = "budget_exceeded"
     elif result.error_category == QUOTA_EXHAUSTED_CATEGORY:
-        # Not the work's failure: the overlay never latches "refused".
         stored.status = _REFUSAL_STATUS
     elif result.error_category in ("permanent", "transient", "needs_human"):
         stored.status = "failure"
     else:
-        # Detect budget exhaustion -- exit 0 but not a real success is caught
-        # above; here a plain exit 0 is a real success.
         stored.status = "success" if last_exit_code == 0 else "failure"
     return was_killed
 
@@ -3025,11 +2676,7 @@ def _copy_result_accounting(stored: RunRecord, result: DispatchResult) -> None:
 def _resolved_model_source(
     result: DispatchResult, reported_model: str | None
 ) -> str | None:
-    """Provenance of the served model, shared by persistence and the audit event.
-
-    An explicit source set by Switchyard reconciliation wins; otherwise a model
-    only counts as runner-reported when the runner actually reported one.
-    """
+    """Provenance of the served model, shared by persistence and the audit event."""
     return result.resolved_model_source or (
         "runner_reported" if reported_model else None
     )
@@ -3056,11 +2703,7 @@ def _encoded_proxy_observation(result: DispatchResult) -> str | None:
 
 
 def _classifier_overhead_payload(result: DispatchResult) -> dict[str, object]:
-    """Classifier overhead for the audit event, labelled with its authority.
-
-    Overhead is only ever proxy-observed, so the authority is stated explicitly
-    rather than left to read as runner-reported usage.
-    """
+    """Classifier overhead for the audit event, labelled with its authority."""
     return {
         "accounting_authority": (
             "switchyard_proxy_observation" if result.classifier_overhead_model else None
@@ -3129,8 +2772,6 @@ def _persist_completion(
         stored.tokens_to_first_edit = _metrics.tokens_to_first_edit
         _save_attempt_record(store, stored)
 
-    # This run's cost is now in the store; note if the item's total spend
-    # has passed the per-issue cap (the next dispatch will be blocked — CS-7).
     _note_if_over_per_issue(run.config, store, run.issue_num, run.item_id)
 
 
@@ -3141,19 +2782,7 @@ def _runner_producer(run: _TrackedRun) -> Producer:
 
 
 def _import_runner_evidence(run: _TrackedRun, result: DispatchResult) -> None:
-    """Import the run's derived stream facts into the one evidence ledger.
-
-    Everything here came off a provider stream, so it goes in through
-    ``import_runner_evidence`` and is stamped ``producer_kind=runner`` forever:
-    a runner's account of its own work is evidence *of a claim*, never a host
-    attestation. The facts are the closed, numeric, sanitized set the streaming
-    derivation kept — no transcript, no reasoning, no report body (the report
-    is published on the PR; the ledger records only that there was one).
-
-    Telemetry, so best-effort: a ledger that cannot take these must not fail a
-    dispatch that already ran. An absent derivation is recorded explicitly as
-    ``evidence_unavailable`` rather than as a run that did nothing.
-    """
+    """Import the run's derived stream facts into the one evidence ledger."""
     if run.store is None:
         return
     evidence = read_derived_evidence(result.log_file)
@@ -3210,12 +2839,7 @@ def _emit_runner_progress(
 def _runner_usage_metrics(
     evidence: DerivedRunEvidence,
 ) -> list[tuple[str, int, str]]:
-    """The (metric, value, unit) triples a derived stream may contribute.
-
-    First-edit metrics are omitted when the run never edited: a zero-edit run
-    is NULL, never 0, and an evidence row asserting ``0`` would be the same lie
-    the persisted columns are careful not to tell.
-    """
+    """The (metric, value, unit) triples a derived stream may contribute."""
     metrics = [
         ("steps", evidence.steps, "steps"),
         ("tool_uses", evidence.tool_use_count, "calls"),
@@ -3308,16 +2932,15 @@ def _maybe_emit_breaker(
     """Emit a ``circuit_breaker`` audit event when a breaker rule (cost anomaly,
     whether it stopped the run or flagged a finished one) or the wall-clock
     timeout kill fired, with the baseline behind the threshold.
-    ``enabled = false`` disables all
-    breaker rules, including naming the existing timeout kill — emit nothing when
-    the breaker is off."""
+    ``enabled = false`` disables all breaker rules, including naming the existing
+    timeout kill — emit nothing when the breaker is off."""
     from kew.breaker import baseline_payload
 
     breaker_rule = ""
     if result.breaker_rule:
-        breaker_rule = result.breaker_rule  # cost_anomaly
+        breaker_rule = result.breaker_rule
     elif result.hard_stop:
-        breaker_rule = result.hard_stop  # wall_clock | resource_cap | hard_kill
+        breaker_rule = result.hard_stop
     elif result.exit_code == 124:
         breaker_rule = "wall_clock"  # an unclassified timeout-wrapper exit
     if breaker_rule and run.config.breaker.enabled:
@@ -3379,21 +3002,7 @@ def _mark_unpriced_accounting(
     model: str,
     overrides: dict[str, tuple[float, float]] | None,
 ) -> None:
-    """Make "we could not price this" an explicit fact, not a $0.00 claim.
-
-    A run that burned tokens against a model with no usable rate records
-    ``estimated_cost_usd = 0.0``, which is indistinguishable in the ledger from
-    a run that genuinely cost nothing — local inference under a free provider
-    prefix is priced at $0 *by design* and must stay readable as such.
-    Left unmarked, an unknown price is summed as free by every consumer of the
-    cost column: ``cost_per_merged_pr``, the ``cost_anomaly_factor`` baselines,
-    and the published evidence packs.
-
-    ``is_priced_model`` already draws the line, treating a free-provider prefix
-    as priced. Only a run with no native cost figure, no usable rate, and real
-    token usage is marked here. The reason is appended rather than assigned so
-    an adaptive route's own reconciliation reasons survive alongside it.
-    """
+    """Make "we could not price this" an explicit fact, not a $0.00 claim."""
     if result.reported_cost_usd is not None:
         return
     if not (result.input_tokens or result.output_tokens):
@@ -3408,12 +3017,7 @@ def _mark_unpriced_accounting(
 
 
 def _finalize_cost(run: _TrackedRun, result: DispatchResult) -> None:
-    """Finalize accumulated usage identically on normal and exceptional exits.
-
-    A run the breaker judged, stopped or flagged, records at least the cost it
-    crossed the bar at: a later line (a closing summary, a native per-step
-    figure) cannot restate it as cheaper than the trip.
-    """
+    """Finalize accumulated usage identically on normal and exceptional exits."""
     trip_floor_usd = (
         _recordable_usd(result.estimated_cost_usd) if result.breaker_rule else 0.0
     )
@@ -3431,20 +3035,12 @@ def _finalize_cost(run: _TrackedRun, result: DispatchResult) -> None:
 
 
 def _finalize_result(run: _TrackedRun, outcome: _RetryOutcome) -> DispatchResult:
-    """Synthesize the terminal result, record completion, and emit audit events.
-
-    Post-loop tail of ``run_tracked_agent``: fills a synthetic failure if the
-    loop never produced a result, reflects a PR-guard success, stamps the run
-    id / attempt count, computes cost, records the completion row in the store,
-    and emits the ``dispatch_completed`` (plus optional ``circuit_breaker``)
-    audit events. Behavior is identical to the original inline tail.
-    """
+    """Synthesize the terminal result, record completion, and emit audit events."""
     require_claim_recovery(run.store, run.run_id)
     result = outcome.result
     last_exit_code = outcome.last_exit_code
     total_attempts = outcome.total_attempts
 
-    # If we never ran (shouldn't happen), produce a synthetic failure result
     if result is None:
         result = DispatchResult(
             exit_code=1,
@@ -3454,14 +3050,11 @@ def _finalize_result(run: _TrackedRun, outcome: _RetryOutcome) -> DispatchResult
             run_id=run.run_id,
         )
 
-    # If PR guard broke the loop, reflect success in the result
     if outcome.pr_confirmed:
         result.exit_code = 0
         result.error_category = ""
 
-    # Stamp the tracked run id so callers (e.g. the loop driver) get a valid FK.
     result.run_id = run.run_id
-    # Surface the attempt count so the failure summary can name it (CS-8).
     result.attempt_number = total_attempts
     if not result.requested_service_tier:
         result.requested_service_tier = (
@@ -3470,7 +3063,6 @@ def _finalize_result(run: _TrackedRun, outcome: _RetryOutcome) -> DispatchResult
     if result.resolved_model and not result.resolved_model_source:
         result.resolved_model_source = "runner_reported"
 
-    # Compute cost from accumulated tokens
     _finalize_cost(run, result)
 
     _reported_model = _normalize_reported_model(result.resolved_model)
@@ -3487,16 +3079,7 @@ def _finalize_result(run: _TrackedRun, outcome: _RetryOutcome) -> DispatchResult
 
 
 def _export_run_report_snapshot(run: _TrackedRun) -> None:
-    """Decision-intelligence exhaust, best-effort by contract.
-
-    Runs LAST in the terminal tail so the report can carry the completion row,
-    the ``dispatch_completed`` event, and the imported runner evidence.
-    Outcome fields that settle later (``pr_merged_at``, ``review_cycles``) are
-    re-exported by ``sync_outcomes`` — this snapshot is the at-completion
-    truth, not the final word. The enabled gate precedes the store read so
-    the default-off majority pays nothing; the broad except is deliberate: a
-    report failure must never fail a dispatch that already ran.
-    """
+    """Decision-intelligence exhaust, best-effort by contract."""
     try:
         if run.store is None or not run.config.run_reports.enabled:
             return
@@ -3552,13 +3135,7 @@ def _require_continuation_dispatch_parts(
 
 
 def _require_continuation_kind(run_kind: str) -> None:
-    """A continuation resumes an implementation; a PR-subject kind never does.
-
-    Enforced before any store lookup: the run store exempts PR-subject rows
-    from its retained-claim check (they share a continued branch's item and
-    branch without being members of the family), so no continuation row may
-    ever carry such a kind.
-    """
+    """A continuation resumes an implementation; a PR-subject kind never does."""
     from kew.run_store import PR_SUBJECT_RUN_KINDS
 
     if run_kind in PR_SUBJECT_RUN_KINDS:
@@ -3577,15 +3154,7 @@ def _validate_continuation_dispatch_identity(
     run_id: str | None,
     run_kind: str = "dispatch",
 ) -> None:
-    """Require a claimed continuation before reusing a worktree or run id.
-
-    The continuation triplet is intentionally validated at both dispatch
-    boundaries.  The CLI proves the filesystem state, while this boundary
-    proves that the caller still owns the exact durable continuation generation
-    it is about to turn into a ``RunRecord``.  In particular, a caller cannot
-    use an arbitrary run id to overwrite an existing row or pair a preserved
-    checkout with a different branch.
-    """
+    """Require a claimed continuation before reusing a worktree or run id."""
     values = (worktree_dir, branch, run_id)
     if not any(value is not None for value in values):
         return
@@ -3618,11 +3187,7 @@ def _dispatch_log_item_id(issue_num: int, item_id: str | None) -> str:
 
 
 def _require_recorded_store(store: RunStore | None, allow_unrecorded: bool) -> None:
-    """Refuse a paid run that would leave no realized-route row at all.
-
-    Production callers always have a store; ``allow_unrecorded`` exists for tests and
-    deliberately unrecorded simulations, never as a default.
-    """
+    """Refuse a paid run that would leave no realized-route row at all."""
     if store is None and not allow_unrecorded:
         raise ValueError(
             "run_tracked_agent: paid execution requires a store so the "
@@ -3699,12 +3264,7 @@ def _invoke_launch(callback: Callable[[], None] | None) -> None:
 def _run_admission_hook(
     run: _TrackedRun, on_admitted: Callable[[str], None] | None
 ) -> DispatchResult | None:
-    """Finalize hook failures through the existing pre-launch refusal path.
-
-    A replaced reservation and a hook that started a tracker claim propagate
-    unchanged: the dispatch pipeline records retention and terminalizes the
-    admitted row itself. Every other hook failure is a refused startup.
-    """
+    """Finalize hook failures through the existing pre-launch refusal path."""
     if on_admitted is None:
         return None
     try:
@@ -3723,15 +3283,7 @@ def _run_admission_hook(
 def _require_local_contained_placement(
     config: DispatchConfig, run_kind: str, contained_image: str | None
 ) -> None:
-    """Refuse, before admission, a contained run whose placement is not here.
-
-    This core's contained execution (:func:`_contained_execution_for`) builds
-    its container on this machine and has no remote arm, so the placement
-    governing *run_kind* is honoured the only way it can be: ``prefer-gcp``
-    runs here and a ``gcp`` pin refuses with no row written
-    (:func:`kew.dispatch_placement.require_local_placement`). A
-    host run has no container to place and is not asked.
-    """
+    """Refuse, before admission, a contained run whose placement is not here."""
     if contained_image is None:
         return
     from kew.dispatch_placement import require_local_placement
@@ -3788,11 +3340,6 @@ def run_tracked_agent(
 ) -> DispatchResult:
     """Run an agent with RunRecord lifecycle, retry loop, and cost tracking.
 
-    This is the shared orchestration core used by both execute_dispatch
-    (issue dispatches) and dispatch_review (PR review dispatches).  Callers
-    handle their own prep (validation, worktree, prompt building); this
-    function handles execution + tracking.
-
     ``contained_image`` swaps the EXECUTION step for a container running that
     image, and changes nothing else — retry, budget, breaker, pause, worker cap
     and cost accounting all still apply, so a contained run keeps its per-run
@@ -3800,12 +3347,11 @@ def run_tracked_agent(
     means host execution.
 
     ``inference_transport`` binds a flow's initial attestation to its launch.
-    Sidecar attempts certify that route only after worker admission succeeds.
 
     ``worker_cap`` > 0 makes the initial ``pending`` row an atomic worker-slot
     admission: the row is inserted only if the fleet is below the cap in
     the same transaction as the count. If the cap was reached, ``WorkerCapReached``
-    is raised without writing a row. Direct commands pass their configured cap.
+    is raised without writing a row.
 
     The daily and weekly caps bind every run admitted here: unless the
     caller's ``admit_budget_check`` already gates the windows in the admission
@@ -3823,16 +3369,6 @@ def run_tracked_agent(
     the row itself. The returned result retains ``launched=False`` for public
     exit code 2. ``on_launch`` runs once the paid child has started.
     Cancellation finalizes admission before propagating the original exception.
-    Protection covers preparation through the handoff to ``run_agent``.
-
-    The body is a straight-line pipeline of extracted phases: runner/model
-    resolution (``_resolve_runner_and_model``) → pending-row admission
-    (``_save_pending_run``) → breaker baseline (``_compute_breaker_baseline``) →
-    retry loop (``_run_retry_loop``) → result finalization
-    (``_finalize_result``). The loop may short-circuit to a terminal result via
-    ``_RetryOutcome.early_return`` (exception path); otherwise its outcome is
-    finalized. Observable behavior is unchanged — the phases only name the
-    structure the single body already had.
     """
     _require_recorded_store(store, allow_unrecorded)
     _require_local_contained_placement(config, run_kind, contained_image)
@@ -3858,7 +3394,6 @@ def run_tracked_agent(
     run_id = run_id or str(uuid.uuid4())
     dispatch_start = time.monotonic()
 
-    # Resolve runner/model if not provided by caller
     runner, effective_model = _resolve_runner_and_model(config, runner, model)
     _require_public_route_model(effective_model)
     transport = _admit_tracked_transport(
@@ -3867,9 +3402,6 @@ def run_tracked_agent(
     effective_model = transport.resolved.model
     _require_public_route_model(effective_model)
 
-    # Audit envelope: who dispatched, which repo, which configured endpoint.
-    # Resolved once here; the run row records the dispatcher (audit events
-    # carry their own actor — the approver/stopper may differ).
     _actor = resolve_actor()
     _endpoint = configured_endpoint(runner.name, effective_model) or None
     # Resolved from the project origin when config leaves it "auto-detected":
@@ -3877,9 +3409,6 @@ def run_tracked_agent(
     # is the only repository binding it gets.
     _repo = _project_repo_slug(config)
 
-    # Pre-compute the log file path so we can record it on the initial
-    # RunRecord save. The TUI needs log_file set while the run is still
-    # "pending" so it can locate the companion .events.jsonl file.
     _ts = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
     _log_dir = Path(config.logging.dir).resolve()
     _log_dir.mkdir(parents=True, exist_ok=True)
@@ -3922,10 +3451,6 @@ def run_tracked_agent(
         reservation_pinned=expected_reservation_run_id is not None,
     )
 
-    # The initial posture is attested before the key is minted: every key
-    # lifecycle event carries this posture, and the admitted row carries the
-    # key. It therefore runs before admission, like transport preflight, and
-    # the retry loop's attempt 1 reuses it (_initial_tracked_posture_recorded).
     if not transport.resolved.sidecar:
         _attest_tracked_posture(run, worktree_dir, attempt_number=1)
     with (
@@ -3941,19 +3466,14 @@ def run_tracked_agent(
             retry=config.retry,
             limit_usd=budget_override_usd,
             direct=transport.resolved.mode == "direct",
-            # This core drives both boundaries: `contained_image` is the one
-            # signal that says which. Without it an uncontained run on the
-            # OpenShell runtime would push its minted key into a gateway
-            # provider while the agent runs on the host with the value in its
-            # own environment.
+            # Without `contained_image` an uncontained run on the OpenShell
+            # runtime would push its minted key into a gateway provider while the
+            # agent runs on the host with the value in its own environment.
             contained=contained_image is not None,
         ) as credential,
     ):
         run.admission = admission
         run.credential = credential
-        # Initial pending row / atomic worker-slot admission. The
-        # dispatcher identity, the reservation binding and any receipt slot
-        # commit in this one transaction, before the claim hook runs.
         try:
             _save_pending_run(
                 run,
@@ -3976,11 +3496,8 @@ def run_tracked_agent(
         refusal = _run_admission_hook(run, on_admitted)
         if refusal is not None:
             return refusal
-        # The credential this dispatch launches under: a usage warning seen
-        # under another one is for a token since replaced.
         record_runner_launch(store, runner.name)
 
-        # Compute the circuit-breaker baseline once before the retry loop.
         anomaly_threshold_usd, anomaly_compaction_allowance_usd = (
             _compute_breaker_baseline(run)
         )
@@ -4071,13 +3588,7 @@ def _get_checkout_changed_files(worktree_dir: Path, base_branch: str) -> list[st
 
 
 def _is_epic_labelled_dependent(dep_num: int, config: DispatchConfig) -> bool:
-    """Return True if dependent *dep_num* carries an ``epic:`` label.
-
-    Epic-DAG nodes are owned by the driver, not the fleet — the fleet must
-    never auto-unblock them, even if they show up as a resolved dependent.
-    Fails open (returns False) if labels cannot be fetched, matching the
-    existing best-effort semantics of auto-unblock.
-    """
+    """Return True if dependent *dep_num* carries an ``epic:`` label."""
     label_names = _fetch_issue_labels(dep_num, config)
     if not label_names:
         return False
@@ -4123,14 +3634,7 @@ def _run_governor(
     repo_map_hash: str,
     est_prompt_tokens: int | None = None,
 ) -> tuple[ResolvedRoute, GovernorDecision]:
-    """Call the cache-economics governor.
-
-    The caller attests the outcome with ``_emit_routing_decision`` once it
-    knows the route that launches (containment may refuse a swap).
-    ``est_prompt_tokens`` is derived from the actual rendered prompt on the real
-    dispatch path. Callers without an assembled prompt (the
-    ``--dry-run`` preview) pass ``None`` and let the governor use its fallback.
-    """
+    """Call the cache-economics governor."""
     from datetime import UTC, datetime
 
     ctx = PrefixKeyContext(repo=config.project.repo or "", repo_map_hash=repo_map_hash)
@@ -4145,8 +3649,6 @@ def _run_governor(
         except Exception:  # nosec B110 — best-effort warm-prefix lookup; missing → provider treated as cold
             pass
 
-    # Fall back to the governor's documented estimate when the caller has no
-    # assembled prompt (dry-run), keeping the constant single-sourced.
     _est_tokens = (
         DEFAULT_EST_PROMPT_TOKENS if est_prompt_tokens is None else est_prompt_tokens
     )
@@ -4189,17 +3691,7 @@ def _emit_routing_decision(
     decision: GovernorDecision,
     run_id: str | None = None,
 ) -> None:
-    """Attest the governor's decision once, for the route that launches.
-
-    A governor that raised is attested too, as ``reason=governor_error`` with
-    ``applied=False``: the run launched on the proposed route.
-
-    ``run_id`` names the run this route carries, so the run page can
-    read the routing decision off the ``audit_events.run_id`` index with every
-    other event of that run instead of guessing from the issue number — which
-    cannot tell one attempt from the next. The ``--dry-run`` preview launches
-    nothing and passes None. Old rows keep their null; nothing is rewritten.
-    """
+    """Attest the governor's decision once, for the route that launches."""
     from kew.audit import emit, resolve_actor
 
     try:
@@ -4218,20 +3710,12 @@ def _emit_routing_decision(
         )
 
 
-#: Model-override sources the ledger attests by name; any other path that
-#: passes ``--model`` is the CLI flag itself.
 _MODEL_OVERRIDE_SOURCES = frozenset({LAUNCHPAD_MODEL_SOURCE})
 _CLI_MODEL_SOURCE = "kew dispatch --model"
 
 
 def _override_decision(resolved: ResolvedRoute, model: str) -> GovernorDecision:
-    """The routing decision for a dispatch whose model an operator named.
-
-    ``proposed_*`` is the configured route; ``recommended_*`` is what launches —
-    the same runner with the named model. The source is the drive's word for a
-    launchpad request (:data:`kew.run_requests.MODEL_SOURCE_ENV`), else the
-    ``--model`` flag.
-    """
+    """The routing decision for a dispatch whose model an operator named."""
     runner_name = getattr(resolved.runner, "name", "")
     source = os.environ.get(MODEL_SOURCE_ENV, "")
     if source not in _MODEL_OVERRIDE_SOURCES:
@@ -4251,12 +3735,7 @@ def _override_decision(resolved: ResolvedRoute, model: str) -> GovernorDecision:
 
 
 def _attest_model_override(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
-    """Attest an operator-named model on the route that launches.
-
-    The override bypasses the governor on the host path and the contained path
-    has no governor at all, so either launch would otherwise leave no
-    ``routing_decision`` saying which model ran or who chose it.
-    """
+    """Attest an operator-named model on the route that launches."""
     if ctx.model_override and ctx.store is not None:
         _emit_routing_decision(
             ctx.store,
@@ -4289,8 +3768,7 @@ def _materialize_checkout(
 
     Local clone into a directory under the work root (not a linked worktree)
     so the container gets a self-contained .git, never seeing the main repo's
-    worktrees. The directory carries the branch-safe work-item slug so a
-    Linear id (``sfd-12``) stays inside the filesystem-path charset.
+    worktrees.
     """
     repo_root = Path(
         run(["git", "rev-parse", "--show-toplevel"], check=True).stdout.strip()
@@ -4301,19 +3779,9 @@ def _materialize_checkout(
 
     try:
         base_branch = config.branches.base or "main"
-        # Clone from the local repo + repoint origin at the upstream GitHub URL (so
-        # the host's `git push` + `gh pr create` reach GitHub, not the clone source)
-        # via the ONE shared worktree primitive the reviewer also uses.
         worktree.clone_local_checkout(repo_root, checkout_dir, base_branch)
-        # Name and refresh the TRUE upstream base before cutting the agent branch.
-        # The narrow clone has the bootstrap commit and history but carries
-        # no source refs. This fetch creates origin/<base> and catches an upstream
-        # move between the bootstrap transfer and branch creation.
         worktree.fetch_ref(checkout_dir, base_branch, repo_root=repo_root)
         if base_sha:
-            # Canonical publication diffs the checkout against this exact base, so
-            # the agent starts on it even when the remote advanced after the
-            # query, and never on rewritten history.
             worktree.require_base_fetched(checkout_dir, base_sha, base_branch)
             start_point = base_sha
         else:
@@ -4336,15 +3804,7 @@ def _materialize_checkout(
 def _agent_branch_start_point(
     checkout_dir: Path, branch: str, base_branch: str, *, repo_root: Path
 ) -> str:
-    """Pick the ref to cut the agent branch from at materialization.
-
-    Reuse an existing remote agent branch only when it carries commits ahead
-    of the default branch — real work salvaged from a prior attempt. A branch
-    with zero ahead-commits is a stale, zero-work leftover: a failed
-    first attempt cut it from a since-superseded base, so reusing it as-is only
-    preserves staleness. Reset those onto the freshly fetched ``origin/<base>``
-    so a retry builds on current main, not the stale checkout.
-    """
+    """Pick the ref to cut the agent branch from at materialization."""
     base_ref = f"origin/{base_branch}"
     exists = run(
         ["git", "ls-remote", "--exit-code", "--heads", "origin", branch],
@@ -4363,13 +3823,7 @@ def _agent_branch_start_point(
 
 
 def _write_prompt_exclude(checkout_dir: Path) -> None:
-    """Exclude the mounted prompt handoff from version control.
-
-    Writes a worktree-local exclude (``.git/info/exclude``) — NOT the tracked
-    ``.gitignore`` — so an agent's ``git add -A`` never commits
-    ``.kew-prompt.txt`` into its PR branch, and the exclusion holds for
-    arbitrary user repos that don't ignore it themselves.
-    """
+    """Exclude the mounted prompt handoff from version control."""
     exclude_file = checkout_dir / ".git" / "info" / "exclude"
     exclude_file.parent.mkdir(parents=True, exist_ok=True)
     with exclude_file.open("a", encoding="utf-8") as fh:
@@ -4379,10 +3833,6 @@ def _write_prompt_exclude(checkout_dir: Path) -> None:
 def _cleanup_dispatch_dir(path: Path, *, sandboxed: bool, branch: str) -> None:
     """Remove a dispatch's working directory.
 
-    Every dispatch checkout is a standalone clone with its own ``.git``.
-    Sandboxed clones live in temporary directories. Host clones live under
-    ``branches.worktree_base``. Each cleanup path removes its clone.
-
     *branch* is the name kew created for this dispatch, threaded from the
     caller rather than read back out of *path*: the agent has written that
     directory, and a branch name taken from it would feed a destructive host
@@ -4390,11 +3840,6 @@ def _cleanup_dispatch_dir(path: Path, *, sandboxed: bool, branch: str) -> None:
     """
     if sandboxed:
         worktree.remove_checkout_tree(path)
-        # The OpenShell runtime downloads the agent's work into a sibling of
-        # this directory (``openshell_checkout.realized_checkout_dir``) and
-        # publishes THAT. It is derived from this path rather than remembered,
-        # so it is removed here whichever runtime ran: on every other one the
-        # sibling never existed, and removing an absent tree is a no-op.
         from kew.openshell_checkout import realized_checkout_dir
 
         worktree.remove_checkout_tree(realized_checkout_dir(path))
@@ -4414,12 +3859,7 @@ def _extract_pr_url(stdout: str) -> str | None:
 def _persist_pr_url(
     store: RunStore | None, run_id: str | None, url: str | None
 ) -> None:
-    """Persist a PR URL onto its run record immediately. Fail-soft.
-
-    Captures PR identity at creation so a killed run can never leave an
-    untracked orphan — no migration, ``pr_url`` already exists. A store/db
-    hiccup must never derail the dispatch, so every failure is swallowed.
-    """
+    """Persist a PR URL onto its run record immediately. Fail-soft."""
     if store is None or not run_id or not url:
         return
     try:
@@ -4444,17 +3884,9 @@ def _run_report_marker(run_id: str) -> str:
     return f"{RUN_REPORT_MARKER_PREFIX}{safe} -->"
 
 
-#: Where any kew HTML marker in agent text opens: ``<!-- kew-review-verdict -->``,
-#: a run's report marker, and every other ``<!--\s*kew`` comment kew reads.
 _KEW_MARKER_OPEN = re.compile(r"<!--(?=\s*kew)", re.IGNORECASE)
 #: Where report text would start markup that pings someone or leaves kew's
-#: quote: a mention (``@`` before a name), raw HTML or an autolink (``<``
-#: before a letter, ``/``, ``!`` or ``?``), a footnote (``[^``, which GitHub
-#: renders below the comment), or an alert (``[!IMPORTANT]``, which would dress
-#: report text as a GitHub alert box inside kew's quote). Broken on every line,
-#: code included: kew models no code fence, because wherever such a model and
-#: GitHub's parser disagree, live markup would get through; a zero-width space
-#: is invisible in code too.
+#: quote.
 _ACTIVE_MARKUP = re.compile(r"(?<=@)(?=[\w-])|(?<=<)(?=[A-Za-z/!?])|(?<=\[)(?=[\^!])")
 
 
@@ -4463,7 +3895,6 @@ def _report_run(run_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9._:-]", "", run_id) or "unknown"
 
 
-#: How kew's posted agent report opens (:func:`_agent_report_banner`).
 AGENT_REPORT_BANNER_PREFIX = "**Agent-authored report** from kew run `"
 
 
@@ -4482,14 +3913,7 @@ def _agent_report_footer(run_id: str) -> str:
 
 
 def _quoted_report(report: str) -> str:
-    """*report* as one blockquote that no report text can leave or act from.
-
-    Every line is quoted — any line break (``\\r``, ``\\u2028``) included —
-    so all of the report renders inside the quote and none beside kew's own
-    lines. A kew marker gets a zero-width space after its ``<!--``, so no
-    marker parser reads it, and every mention, tag, footnote and alert gets one too
-    (:data:`_ACTIVE_MARKUP`), on every line.
-    """
+    """*report* as one blockquote that no report text can leave or act from."""
     lines: list[str] = []
     for raw in report.splitlines():
         line = _KEW_MARKER_OPEN.sub(f"<!--{ZERO_WIDTH_SPACE}", raw)
@@ -4513,9 +3937,7 @@ def _agent_report_comment(run_id: str, report: str) -> str:
 def _pr_comment_bodies(pr_num: int | str, config: DispatchConfig) -> list[str]:
     """The PR's comment bodies, one entry per comment.
 
-    Any gh failure or unreadable output returns no bodies fail-soft: a failed
-    check just means kew posts its report, and a duplicate report is far
-    better than a silent gap.
+    Any gh failure or unreadable output returns no bodies fail-soft.
     """
     result = run(
         [
@@ -4551,13 +3973,7 @@ def _dispatch_report_exists(
 
 
 def _run_report_on_pr(pr_num: int, config: DispatchConfig, run_id: str) -> bool:
-    """True when the PR already holds a Dispatch Report for this run.
-
-    That is a comment carrying this run's marker, or a report with no kew run
-    marker at all: the agent's own ``gh pr comment``. Another run's marked
-    report does not count, so a re-dispatch to an existing PR still gets its
-    own report.
-    """
+    """True when the PR already holds a Dispatch Report for this run."""
     marker = _run_report_marker(run_id)
     return any(
         marker in body
@@ -4584,11 +4000,7 @@ def _fallback_report_body(
     *,
     selected_model: str | None = None,
 ) -> str:
-    """Machine-generated Dispatch Report kew posts when the agent didn't.
-
-    Built from run telemetry, not the agent's own account — it flags that the
-    agent never posted one and points the reviewer at the diff.
-    """
+    """Machine-generated Dispatch Report kew posts when the agent didn't."""
     telemetry = [
         f"- Model: `{result.resolved_model or selected_model or 'unknown'}`",
         f"- Estimated cost: ${result.estimated_cost_usd:.2f}",
@@ -4633,16 +4045,7 @@ def _post_dispatch_report_fallback(
     *,
     selected_model: str | None = None,
 ) -> None:
-    """Post a machine-generated Dispatch Report when the agent posted none.
-
-    A headless run can finalize ``success`` while a background wrap-up task —
-    the agent's own Dispatch Report comment — silently never ran. After
-    the PR is confirmed, kew fills that gap: if this run has no report on the
-    PR (``_run_report_on_pr``), it posts a fallback built from the run record.
-    Skips when the agent already posted, and swallows every gh error fail-soft
-    — reporting must never derail a completed dispatch. A report this run already posted
-    (``result.dispatch_report_posted``) skips the post without reading GitHub.
-    """
+    """Post a machine-generated Dispatch Report when the agent posted none."""
     if result.dispatch_report_posted:
         return
     try:
@@ -4692,16 +4095,7 @@ def _post_dispatch_report_fallback(
 def _extract_sandbox_report(log_file: Path) -> str | None:
     """The agent's own Dispatch Report for the run that wrote *log_file*.
 
-    The sandboxed prompt tells the agent to END its run with the structured
-    report as its final message — it cannot post a comment itself (no gh, no
-    GitHub token in the container). That final message is captured while
-    the stream is being read and stored, bounded and cleaned, in the run's
-    derived-evidence sidecar; this reads it back from there.
-
-    It never opens the log. A run whose sidecar is missing returns None and
-    takes the machine fallback: the report is unavailable, and re-parsing the
-    raw transcript would re-ingest free text that can carry private reasoning
-    into a PR comment.
+    A run whose sidecar is missing returns None and takes the machine fallback.
     """
     return agent_report_for(log_file)
 
@@ -4715,13 +4109,8 @@ def _post_agent_report(
 ) -> bool:
     """Publish the sandboxed agent's own Dispatch Report on its PR.
 
-    This is the host side of the template's contract ("the host publishes the
-    branch, PR, and this report after the run"). Fail-soft throughout: reporting
-    must never derail a completed dispatch.
-
     Returns whether this run's report is on the PR, and records that on
-    *result* so a later step of the same run posts nothing. The body
-    carries the run's marker; a comment already carrying it skips the post.
+    *result* so a later step of the same run posts nothing.
     """
     if result is not None and result.dispatch_report_posted:
         return True
@@ -4732,7 +4121,7 @@ def _post_agent_report(
     try:
         report = _extract_sandbox_report(log_file)
         if report is None:
-            return False  # no report in the stream — the machine fallback covers it
+            return False
         if run_id and _dispatch_report_exists(pr_url, config, marker):
             _log(f"Agent Dispatch Report already on {pr_url}; not posting again.")
             return _record_report_posted(result)
@@ -4809,9 +4198,8 @@ def _git_push_branch(
 ) -> CanonicalPublication | CanonicalNoChange | None:
     """Push branch, retrying with bounded backoff for transient SSH/network errors.
 
-    On final failure the exception message includes ``work_dir`` so operators
-    can manually salvage the preserved checkout. ``before_push`` runs only when
-    a head will be pushed, never for a no-change publication.
+    ``before_push`` runs only when a head will be pushed, never for a no-change
+    publication.
     """
     if store is not None and run_id:
         ensure_publication_credentials(
@@ -4987,9 +4375,9 @@ def _guard_checkout_output(
 def _require_base_in_checkout(work_dir: Path, branch: str, base_sha: str) -> None:
     """Refuse, and say what to do, when the scan base is absent from the checkout.
 
-    Scanning needs the base object to know what the push leaves out. Once the
-    canonical base moves, a continuation's checkout usually lacks the new tip;
-    kew neither fetches into the agent checkout nor scans against its refs.
+    Once the canonical base moves, a continuation's checkout usually lacks the
+    new tip; kew neither fetches into the agent checkout nor scans against its
+    refs.
     """
     if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
         return  # the scan itself refuses a base that is not a full object id
@@ -5244,7 +4632,6 @@ def bind_publication_lineage(
 ) -> None:
     """Bind a continuation run to one canonical publication owner.
 
-    Dispatch continuations and loop continuations share this durable check.
     The binding must round-trip before publication can use it.
     """
     owner = _publication_owner(
@@ -5290,14 +4677,9 @@ def _record_publication_intent(
 ) -> None:
     """Bind the commit this publisher is about to push to its run, durably.
 
-    Item scope uses ``scope = "item"`` and the tracker item as the audit key.
-    Branch scope uses ``scope = "branch"`` and the PR head branch as the key.
-    Publishers without a tracker item use branch scope, never the PR number.
-    The audit envelope stores either key in ``item_id``.
-
-    Written before the push. A retry that finds the branch already on the
-    remote resumes only when the head is one of these commits; any other head
-    is a stale branch from some other dispatch and is refused.
+    A retry that finds the branch already on the remote resumes only when the
+    head is one of these commits; any other head is a stale branch from some
+    other dispatch and is refused.
     """
     if (
         store is None
@@ -5331,9 +4713,7 @@ def _record_publication_intent(
         dedup_key=f"publication-intent:v1:{run_id}:{branch}:{commit_sha}",
     )
     # emit is best-effort by design; the intent is not, so read back THIS
-    # run's own event. Commit membership alone is not ownership: another run's
-    # intent for the same commit under the same item and branch would satisfy
-    # it, and a dropped append would then push under evidence naming that run.
+    # run's own event.
     if not _own_publication_intent_recorded(
         store,
         run_id=run_id,
@@ -5412,7 +4792,6 @@ def _bind_publication_base(
     clone at the same path can never lend or borrow a base. Mandatory under
     canonical publication: the event is read back, and a continuation without
     it cannot be minted (the preserved bytes stay; the operator redispatches).
-    The escape hatch needs no base.
     """
     generation = _checkout_generation(checkout)
     _require_checkout_generation(checkout, generation, boundary="base recording")
@@ -5502,9 +4881,7 @@ def _recorded_publication_base(
     generation: str | None = None,
 ) -> str:
     """The base run *run_id* bound *checkout* on *branch* to, or "" when it
-    recorded none. The run id, the branch, the resolved path and the
-    complete persisted directory evidence (*generation*) are the proof. Another
-    run's base at the same path is never lent, and a
+    recorded none. Another run's base at the same path is never lent, and a
     directory that replaced the preserved one at that path matches nothing."""
     if store is None or not run_id:
         return ""
@@ -5711,8 +5088,7 @@ def _matching_continuation_records(ctx: _DispatchContext, wanted: str) -> list[A
 def _checkout_generation(checkout: Path) -> str:
     """Read a complete snapshot for initial binding or producer lookup.
 
-    Quarantine and removal revoke it. External directory replacement refuses
-    even when the sidecar survives. An absent sidecar returns "".
+    External directory replacement refuses even when the sidecar survives.
     """
     return worktree.read_checkout_generation(checkout)
 
@@ -5950,9 +5326,8 @@ def _intent_commit(
 ) -> str | None:
     """The commit one intent event binds to *branch* for *item_id*, else None.
 
-    The envelope proves item identity. Publication additionally requires the
-    checkout generation, original base and explicit run lineage. Older intents
-    without those fields cannot authorize publication; they are not migrated.
+    Publication additionally requires the checkout generation, original base
+    and explicit run lineage.
     """
     if getattr(event, "item_id", None) != item_id:
         return None
@@ -6069,13 +5444,7 @@ def _deliver_dispatch_no_change(
 
 
 def _repo_identity_from_remote_url(remote_url: str) -> tuple[str, str] | None:
-    """Extract a host and owner/repo slug from a Git remote URL.
-
-    Detached publication cannot rely on the config object having gone through
-    the foreground CLI's ``gh repo view`` auto-detection.  The worktree's
-    ``origin`` is the remote the branch was just pushed to, so it is the
-    authoritative publication target when config is unset.
-    """
+    """Extract a host and owner/repo slug from a Git remote URL."""
     value = remote_url.strip()
     if "://" not in value and ":" in value:
         authority, _, path = value.partition(":")
@@ -6108,14 +5477,7 @@ def _repo_slug_from_origin(work_dir: Path) -> str | None:
 
 
 def _project_repo_slug(config: DispatchConfig) -> str | None:
-    """The project's owner/repo slug: configured first, else the project origin.
-
-    ``project.repo`` is optional ("auto-detected from gh"), so every caller
-    that needs a slug has to resolve the origin itself. Resolving it here, in
-    the parent that holds the project checkout, is what lets a detached
-    canonical publication — which deliberately never reads its worktree's
-    origin — still find a slug on the run row.
-    """
+    """The project's owner/repo slug: configured first, else the project origin."""
     return (config.project.repo or "").strip() or _repo_slug_from_origin(project_root())
 
 
@@ -6170,12 +5532,7 @@ def _publication_repo(
     *,
     allow_checkout: bool = False,
 ) -> str | None:
-    """Resolve the repo slug needed by host publication.
-
-    Explicit config remains the strongest binding.  For detached children,
-    ``origin`` then supplies the binding; a persisted run-row repo is the
-    final fallback for callers that captured the parent-resolved identity.
-    """
+    """Resolve the repo slug needed by host publication."""
     for _name, resolve in _publication_repo_sources(
         work_dir, config, store, run_id, allow_checkout=allow_checkout
     ):
@@ -6328,17 +5685,8 @@ def _push_and_open_pr(
 ) -> str | None:
     """Push the branch and open a PR from the host — the git ceremony.
 
-    Shared by the sandboxed path (where the agent never has a GitHub token),
-    the host-broker path (where a weak agent skipped it), and the incomplete-run
-    rescue path (``draft=True``). ``body`` overrides default; ``extra_labels`` added
-    alongside ``agent_pr``. Returns the created PR URL (from GitHub's REST
-    response) and, when ``store``/``run_id`` are given, persists it to the run
-    record at creation so the ledger matches reality even if the run is later
-    killed.
-
-    The title and body are built from the run's report before anything is
-    pushed; ``pr_title`` overrides the title. A body too long for
-    GitHub is held for a person here, so no branch is pushed without its PR.
+    Returns the created PR URL (from GitHub's REST response) and, when
+    ``store``/``run_id`` are given, persists it to the run record at creation.
     """
     pr_title, pr_body = _agent_pr_text(
         item_id,
@@ -6480,11 +5828,7 @@ def _commit_all_if_dirty(
     run_id: str | None = None,
     log_file: Path | None = None,
 ) -> bool:
-    """Commit all changes if the worktree is dirty. Returns True if it committed.
-
-    Shared by the broker and the incomplete-run rescue path. ``title``,
-    ``run_id`` and ``log_file`` only shape the commit message.
-    """
+    """Commit all changes if the worktree is dirty. Returns True if it committed."""
     mode = select_publication_mode(
         config.publication.publish,
         dangerously_skip_containment=config.sandbox.dangerously_skip_containment,
@@ -6509,25 +5853,11 @@ def _commit_all_if_dirty(
     )
 
 
-# --- zero-change outcomes ----------------------------------------------------
-#
-# A run that changed nothing writes NOTHING to the provider: one durable no-change
-# candidate (kew.no_change), item open, dependents blocked, a person asked what the
-# absence meant. A zero diff is indistinguishable from an agent that never wrote a file.
-
-#: The host's own zero-diff observation, recorded as a named check so an
-#: attestation says which check looked for work and found none.
 _NO_CHANGE_CHECK = "host_zero_diff_observation"
 
 
 def _no_change_base_sha(worktree_dir: Path | None, config: DispatchConfig) -> str:
-    """The base commit the zero-diff run was working from, or "" if unreadable.
-
-    ``origin/<base>`` first: that is the ref the workspace was cut from and the
-    one a stale local branch would disagree with. Nothing is guessed — an
-    unreadable base returns "" and the caller records no judgment at all,
-    because a judgment bound to a base kew invented is worse than no record.
-    """
+    """The base commit the zero-diff run was working from, or "" if unreadable."""
     if worktree_dir is None:
         return ""
     if config.publication.publish == "canonical":
@@ -6539,9 +5869,6 @@ def _no_change_base_sha(worktree_dir: Path | None, config: DispatchConfig) -> st
     for ref in (f"origin/{base}", base):
         try:
             result = run(["git", "rev-parse", ref], cwd=worktree_dir, check=False)
-        # A missing workspace, an unresolvable git, a subprocess that died: the
-        # run itself already succeeded, so every one of these is "the base
-        # could not be read", never a reason to fail the dispatch.
         except (OSError, ValueError, subprocess.SubprocessError):
             return ""
         sha = (result.stdout or "").strip()
@@ -6556,11 +5883,7 @@ def _no_change_attempts(
     """Every attempted change this run's ledger records.
 
     A ledger that cannot be replayed — or that carries no row for this run at
-    all — reads as ONE unavailable attempt, never as an empty list. Suppressed
-    work is exactly what an empty diff hides, so missing attempted-change
-    evidence has to keep the outcome unattestable rather than quietly confirm
-    that nothing was tried. Only a ledger that verified AND has something to
-    say about this run may report "no attempts" as a fact.
+    all — reads as ONE unavailable attempt, never as an empty list.
     """
     unavailable = (
         AttemptedChangeRecord(
@@ -6586,9 +5909,7 @@ def _no_change_package(
 ) -> dict[str, object]:
     """The sealed package this attempt produced, as evidence fields.
 
-    Empty when nothing was sealed — which is itself a gap, and the reason the
-    legacy paths cannot attest today: they publish through the agent, so no
-    receipt names the work package a no-change would have to be empty of.
+    Empty when nothing was sealed.
     """
     receipts = [
         receipt
@@ -6624,9 +5945,6 @@ def _no_change_evidence(
     check = NamedCheck(
         name=_NO_CHANGE_CHECK,
         outcome=NO_CHANGE_CHECK_PASSED,
-        # The digest of the observation itself: which run, which attempt, and
-        # the base it read. Not a ledger row — this host appends no attested
-        # fact of its own here — but a stable name for the bytes it saw.
         digest="sha256:"
         + hashlib.sha256(
             f"{judgment.judgment_id}\n{judgment.attempt_number}\n{observed_base}".encode()
@@ -6656,8 +5974,7 @@ def _attest_no_change(
     """Bind host evidence to the candidate, or say why it does not attest.
 
     Never raises: an unattestable candidate is the SAFE outcome (it stays
-    unconfirmed and nothing downstream may act on it), so a gap is reported
-    to the operator rather than failing a dispatch that already succeeded.
+    unconfirmed and nothing downstream may act on it).
     """
     try:
         evidence = _no_change_evidence(store, judgment, observed_base, judged_paths)
@@ -6694,11 +6011,7 @@ def _seal_no_change_evidence(
 ) -> None:
     """Seal the empty work package attestation reads, or say why it could not.
 
-    Nothing else on either zero-change path seals a receipt — the host broker
-    publishes through the agent and the contained path publishes inside the
-    sandbox — so without this the candidate lands carrying no evidence
-    at all. Never raises: an unsealed package is a gap :func:`_attest_no_change`
-    reports to the operator, not a reason to fail a dispatch that succeeded.
+    Never raises.
     """
     if worktree_dir is None:  # pragma: no cover - a judgment needs a base first
         return
@@ -6738,10 +6051,7 @@ def _decide_no_change(store: RunStore, judgment: NoChangeJudgment) -> NoChangeJu
     """Resolve an attested candidate against its policy, so there is something
     to confirm.
 
-    Attestation only binds evidence; the state the human verbs act on is the
-    one the POLICY puts the row in, and ``confirm_no_change`` refuses anything
-    that is not ``pending_confirmation``. Never raises: a candidate that could
-    not be attested has nothing to decide.
+    Never raises.
     """
     if judgment.state != NO_CHANGE_ATTESTED:
         return judgment
@@ -6771,19 +6081,14 @@ def _complete_no_changes(
     trusted_base_sha: str = "",
     item_text: str = "",
 ) -> NoChangeJudgment | None:
-    """Record a zero-diff exit as a durable no-change candidate. Closes nothing.
+    """Record a zero-diff exit as a durable no-change candidate.
 
-    Shared by both zero-change paths — the host broker finding nothing to
-    publish and a contained run whose checkout carried no work — so the two
-    produce the SAME judgment for the same attempt instead of two dialects of
-    "done". Returns the judgment, or ``None`` when there was nothing durable to
+    Returns the judgment, or ``None`` when there was nothing durable to
     bind it to; either way not one byte reaches the provider.
     """
     if canonical_no_change is not None:
         base_sha = canonical_no_change.base_sha
     elif config.publication.publish == "canonical":
-        # Without the walker's evidence nothing is classified or sealed: the
-        # legacy sealer reads the checkout with git.
         _warn(
             f"{item_ref(item_id)} changed nothing, but no no-change outcome was"
             " recorded (no canonical evidence reached the judgment). Nothing"
@@ -6843,14 +6148,7 @@ def _qualifies_for_rescue(
     *,
     base_sha: str | None = None,
 ) -> bool:
-    """True when a failed run left coherent work worth rescuing to a draft PR.
-
-    Narrow by design (v1): only max-steps exhaustion. The runner emits
-    ``stop_reason == "aborted"`` ONLY when the loop hit its step ceiling at a
-    clean turn boundary (a runtime error emits ``"error"``). A timeout is an
-    external kill that can land mid-tool-write, so it is excluded here.
-    Broadening to ``{"aborted", "timeout"}`` is the documented v2 seam.
-    """
+    """True when a failed run left coherent work worth rescuing to a draft PR."""
     if result.stop_reason != "aborted":
         return False
     base = config.branches.base or "main"
@@ -6881,11 +6179,7 @@ _RESCUE_PR_BODY_PREFIX = (
 
 
 def _rescue_pr_body(item_id: str) -> str:
-    """Rescue-draft PR body — banner + item-appropriate closing reference.
-
-    GitHub items get ``Closes #N``; Linear items carry the bare id (no marker
-    GitHub can't resolve — the link comes from the branch lookup).
-    """
+    """Rescue-draft PR body — banner + item-appropriate closing reference."""
     return f"{_RESCUE_PR_BODY_PREFIX}\n\n{closes_marker(item_id)}"
 
 
@@ -6904,17 +6198,7 @@ def _rescue_incomplete_run(
 ) -> None:
     """Rescue an incomplete-but-coherent run into flagged DRAFT PR.
 
-    Commits any uncommitted work, pushes, opens *draft* PR labeled
-    ``incomplete-run`` + ``agent-pr`` with review-carefully banner, flags
-    issue ``agent-needs-help`` + ``incomplete-run`` (leaves it OPEN).
-
-    Does NOT call ``mark_completed`` and does NOT unblock dependents —
-    rescued run requires human gate, not completion. Worktree preserved for
-    caller. Raises on push/PR failure so caller can fall back to hard-fail;
-    everything after the draft PR is confirmed open is best-effort so a
-    transient gh hiccup never relabels the issue agent-failed out from
-    under an already-open draft (the draft PR + pushed branch stand either
-    way).
+    Raises on push/PR failure so caller can fall back to hard-fail.
     """
     if store is not None and run_id:
         ensure_publication_credentials(
@@ -6929,8 +6213,6 @@ def _rescue_incomplete_run(
         run_id=run_id,
         log_file=log_file,
     )
-    # Fatal (pre-confirmation): if push / PR-create fails there is no draft,
-    # so propagate — the caller falls back to a hard-fail.
     _push_and_open_pr(
         worktree_dir,
         branch,
@@ -6946,13 +6228,7 @@ def _rescue_incomplete_run(
         log_file=log_file,
     )
 
-    # The draft PR is now open on the remote. Everything below is best-effort:
-    # a transient gh hiccup must NOT relabel the issue agent-failed — the draft
-    # + pushed branch are already safe, so the draft stands.
     try:
-        # The incomplete-run label was set at create time via extra_labels; a
-        # belt-and-suspenders re-apply guards against gh dropping an unknown
-        # label.
         new_pr = check_pr_exists(branch, config)
         if isinstance(new_pr, int) and new_pr > 0:
             update_pr_labels(new_pr, config, add=[config.labels.incomplete_run])
@@ -6982,22 +6258,11 @@ def _worker_cap_reached(
     Returns ``(reached, live, cap)`` where *live* is the store-backed count of
     distinct in-flight work items (pending runs + active epic reservations,
     deduped) EXCLUDING the run being dispatched — so it never counts itself —
-    and *cap* is ``parallel.max_workers``. *reached* is True when a new agent
-    would push the fleet to (or past) the cap. A cap of 0 or less disables the
-    check (unbounded).
-
-    Exclusion keys on the durable ``item_id``, NOT ``issue_num``: every
-    non-numeric item shares the ``0`` sentinel, so excluding by ``issue_num=0``
-    would fail to drop a Linear item's own reservation and it would count
-    itself. ``item_id`` defaults to ``str(issue_num)`` (the GitHub shim, where
-    the two are byte-identical).
+    and *cap* is ``parallel.max_workers``.
     """
     cap = config.fleet_concurrency()
     if cap <= 0:
         return False, 0, cap
-    # Owner-liveness-aware, or one hard-killed run's orphaned pending row shrinks
-    # the fleet until ``kew cleanup``. The probe drops a row only on a provable
-    # False, so a starting run still counts. Local import: graph.driver imports this.
     from kew.graph.driver.tick import default_run_liveness
 
     live = store.live_run_count(
@@ -7008,12 +6273,7 @@ def _worker_cap_reached(
 
 
 def _holds_label_claim(epic_ref: str | None, provider: str, issue_num: int) -> bool:
-    """True when the dispatch's claim is a classic-queue label on a GitHub issue.
-
-    An epic-owned run (``epic_ref`` set) is claimed by the driver's reservation,
-    never by label, and a non-GitHub item has no issue to relabel; the
-    ``0`` sentinel is never a GitHub number.
-    """
+    """True when the dispatch's claim is a classic-queue label on a GitHub issue."""
     return epic_ref is None and provider == "github" and issue_num > 0
 
 
@@ -7027,18 +6287,7 @@ def _hand_claim_back(
     item_id: str | None = None,
     run_id: str | None = None,
 ) -> str | None:
-    """Return a classic-queue claim to ``ready``; name the issue when that fails.
-
-    Every refusal that hands a claim back comes through here. A failed
-    reset leaves the issue claimed with no run, and later drains skip it, so
-    the failure is not swallowed: it is returned for the caller's outcome and
-    recorded as a ``claim_rollback_failed`` audit event on the run, which is
-    what the operator or the next drain recovers the issue from.
-
-    Only a label claim is handed back here. An epic-owned run or a non-GitHub
-    item returns None untouched: its claim is not a label, so a failed relabel
-    cannot strand it.
-    """
+    """Return a classic-queue claim to ``ready``; name the issue when that fails."""
     if not _holds_label_claim(epic_ref, provider, issue_num):
         return None
     try:
@@ -7068,11 +6317,7 @@ def _hand_claim_back(
 def _with_stranded_claim(
     outcome: DispatchOutcome, stranded: str | None, *, ended: str | None = None
 ) -> DispatchOutcome:
-    """Report a refusal whose claim stayed put as a rollback failure.
-
-    ``ended`` names how the run ended when the outcome's own category and
-    reason do not: a killed or quota-refused run reads as a plain failure.
-    """
+    """Report a refusal whose claim stayed put as a rollback failure."""
     if stranded is None:
         return outcome
     head = ended or f"{outcome.category}: {outcome.reason}"
@@ -7095,18 +6340,6 @@ def _requeue_over_cap(
 ) -> str | None:
     """Return an over-cap run to the queue without dispatching it.
 
-    ``epic_ref`` is the authoritative driver-owned signal (same contract as
-    the budget-hold path) — labels can be missing or malformed. A
-    driver-dispatched node releases its atomic reservation so the driver
-    re-admits it on a later tick (its labels must never be reset here).
-    Anything else was already claimed by the caller. Restore ``ready`` here,
-    before the worker reports completion. This survives scheduler parent exits.
-
-    The reservation is released on the durable ``item_id``, NOT
-    ``issue_num``: a Linear node's reservation is keyed on ``SFD-12``, so
-    releasing on the ``0`` sentinel would leave it to dangle until grace expiry.
-    ``item_id`` defaults to ``str(issue_num)`` (the GitHub shim).
-    A caller without an expected reservation identity cannot release a reservation.
     Returns the stranded-claim reason when the classic claim stayed put.
     """
     release_id = item_id or str(issue_num)
@@ -7162,9 +6395,7 @@ def _enforce_worker_cap(
 
     Returns a requeue ``DispatchOutcome`` (and requeues the item) when the
     fleet is already at ``parallel.max_workers`` live runs, otherwise None so
-    dispatch proceeds. No-op without a store (per-process paths that don't
-    track shared concurrency). Both the count exclusion and the requeue release
-    key on the durable ``item_id``.
+    dispatch proceeds.
     """
     if store is None:
         return None
@@ -7204,11 +6435,7 @@ def _enforce_worker_cap(
 
 @dataclass(frozen=True)
 class _ProfileSnapshot:
-    """The approved addendum one dispatch read off the host store.
-
-    A holder rather than the bare value, so "read, and there is none" differs
-    from "not read yet".
-    """
+    """The approved addendum one dispatch read off the host store."""
 
     addendum: ProfileAddendum | None
 
@@ -7217,13 +6444,6 @@ class _ProfileSnapshot:
 class _DispatchContext:
     """Per-dispatch state shared across the extracted phases of
     ``execute_dispatch``.
-
-    Built once at the top of ``execute_dispatch`` from the validated issue and
-    call arguments, then threaded read-only into each phase helper so the
-    phases stay independently readable without re-deriving item id, branch, or
-    the refusal callback. ``refuse_rollback`` is the caller's best-effort
-    claim-retention hook (see ``execute_dispatch``); ``start_monotonic``
-    is the shared clock for early-exit dispatch-log durations.
     """
 
     config: DispatchConfig
@@ -7258,8 +6478,7 @@ class _DispatchContext:
     publication_style: str = "agent"
     publication_base_sha: str = ""
     # The plan sha the ledger holds for this body, set once the plan is
-    # recorded. None until then, and after a failed record: the prompt
-    # only claims a ledger row when there is one.
+    # recorded.
     recorded_plan_sha: str | None = None
     checkout_generation: str = ""
     checkout_binding: worktree.CheckoutDirectoryBinding | None = None
@@ -7268,7 +6487,6 @@ class _DispatchContext:
     # Test-only escape for the no-store-no-paid-run gate.
     allow_unrecorded: bool = False
     launch_state: LaunchState = field(default_factory=LaunchState)
-    # The dispatch's one read of the approved addendum; see _dispatch_addendum.
     profile_snapshot: _ProfileSnapshot | None = None
 
 
@@ -7278,9 +6496,7 @@ class _LaunchResult:
 
     ``early`` is a short-circuit ``DispatchOutcome`` (a pre-spawn refusal that
     lost the atomic admit race, or a mid-dispatch exception) that the caller
-    must return immediately. On a live run it is ``None`` and ``result`` /
-    ``worktree_dir`` / ``run_sandboxed`` carry the launched agent's result and
-    workspace forward to result collection.
+    must return immediately.
     """
 
     early: DispatchOutcome | None = None
@@ -7302,16 +6518,12 @@ def _capture_root_checkout_state(
 ) -> tuple[str, str, str] | None:
     """Capture the operator checkout's HEAD, symbolic branch, and base ref.
 
-    Dispatch worktrees have their own checkout, but all worktrees share the
-    repository's ref database.  This small snapshot is deliberately taken from
-    the operator project root, not from the assigned worktree, so a misplaced
-    agent command cannot rewrite ``main`` without leaving evidence.
+    This small snapshot is deliberately taken from the operator project root,
+    not from the assigned worktree, so a misplaced agent command cannot rewrite
+    ``main`` without leaving evidence.
     """
     # Some callers (notably isolated characterization tests) intentionally do
-    # not run subprocess preflight.  In that state there is no trustworthy
-    # snapshot to take; the live dispatch path has already required git during
-    # its admission gates, so this is only a compatibility guard for those
-    # callers.
+    # not run subprocess preflight.
     if "git" not in TOOL_PATHS:
         return None
     head = run(["git", "-C", str(root), "rev-parse", "HEAD"], check=False)
@@ -7340,10 +6552,7 @@ def _root_checkout_integrity_check(
     """Audit and report operator-checkout movement after an agent run.
 
     Returns the incident reason so the caller publishes the same wording it
-    attested, or ``None`` when the checkout is verified intact. A lost snapshot
-    and a moved ref are distinct incidents; collapsing them to one boolean made
-    the terminal failure claim the checkout had moved when it merely could not
-    be read.
+    attested, or ``None`` when the checkout is verified intact.
     """
     before = ctx.root_checkout_before
     if before is None:
@@ -7384,13 +6593,7 @@ def _root_checkout_integrity_check(
 def _review_capacity_pressure(
     config: DispatchConfig, store: RunStore | None
 ) -> tuple[int, int] | None:
-    """``(holds, limit)`` for the delivery repository, or None when unknowable.
-
-    Deliberately local-only and read-only: this is a courtesy warning on the
-    way into a dispatch, not the capacity decision. The decision is the atomic
-    reservation the publication itself has to win, which counts reconciled
-    remote obligations too and refuses outright when it cannot see them.
-    """
+    """``(holds, limit)`` for the delivery repository, or None when unknowable."""
     repo = config.project.repo
     counter = getattr(store, "pending_review_count", None)
     if not repo or counter is None:
@@ -7409,11 +6612,7 @@ def _review_capacity_pressure(
 def _warn_if_review_capacity_full(
     config: DispatchConfig, store: RunStore | None, epic_ref: str | None = None
 ) -> None:
-    """Tell a direct dispatcher the review queue is full, then let them through.
-
-    Only a direct dispatch is warned. A supervised driver gets frontier
-    backpressure instead, which is a decision rather than a note.
-    """
+    """Tell a direct dispatcher the review queue is full, then let them through."""
     pressure = (
         None if epic_ref is not None else _review_capacity_pressure(config, store)
     )
@@ -7609,11 +6808,8 @@ def _run_admission_gates(
 ) -> tuple[DispatchOutcome | None, Callable[[], None] | None]:
     """Pre-spawn admission gates: fleet kill-switch, worker cap, budget.
 
-    Returns ``(early_outcome, admit_budget_check)``. A non-None ``early_outcome``
-    is a refusal the caller must return immediately (callback already finished). On
-    proceed it is ``None`` and ``admit_budget_check`` is the atomic admit-time
-    reservation gate to fold into the runner launch (or ``None`` under --force /
-    no store).
+    A non-None ``early_outcome`` is a refusal the caller must return immediately
+    (callback already finished).
     """
     store = ctx.store
     config = ctx.config
@@ -7623,7 +6819,6 @@ def _run_admission_gates(
     complexity = ctx.complexity
     force_budget = ctx.force_budget
 
-    # Fleet kill-switch latch — refuse to dispatch while stopped.
     if store is not None:
         latch = store.get_fleet_stopped()
         if isinstance(latch, dict):
@@ -7632,7 +6827,6 @@ def _run_admission_gates(
 
             reason = fleet_stop_message(latch)
             _error(f"Refusing to dispatch #{issue_num}: {reason}")
-            # Caller already claimed the issue (in-progress) — undo that.
             stranded = _hand_claim_back(
                 issue_num,
                 config,
@@ -7655,19 +6849,10 @@ def _run_admission_gates(
             _emit_admission_refusal(ctx, outcome)
             return outcome, None
 
-    # Cap-conflict warning (CS-7): the runtime kill cap can overshoot the
-    # per-issue budget before the preflight gate below ever sees the spend.
-    # Fires regardless of --force so the mismatch is always surfaced.
     _warn_if_scheduler_does_not_own_cap_warning(ctx)
 
-    # Human-review capacity: a direct dispatcher is TOLD the review queue is full,
-    # not stopped. The cap governs publication, and the run's publication still
-    # has to win the atomic reservation before anything leaves the host.
     _warn_if_review_capacity_full(config, store, epic_ref)
 
-    # Fleet-wide worker cap, counted from the store (every worker and epic-driver
-    # child shares one dispatch.db), not the per-process in-flight set: N live
-    # runs requeue the N+1th dispatch from any process instead of spawning it.
     capped = _enforce_worker_cap(
         store,
         config,
@@ -7684,9 +6869,6 @@ def _run_admission_gates(
         _emit_admission_refusal(ctx, capped)
         return capped, None
 
-    # Budget pre-check — cheap read-only snapshot of committed spend. The
-    # atomic admit-time gate below (folded into try_admit_run) is what closes
-    # the parallel-overshoot race the preflight alone leaves open.
     if store is not None and not force_budget:
         try:
             check_budget(store, config.budget, issue_num, item_id=item_id)
@@ -7709,9 +6891,6 @@ def _run_admission_gates(
             outcome.reason = redact_credentials(exception_text(exc))
             return outcome, None
 
-    # The admit-time reservation gate, in the worker-slot claim's BEGIN IMMEDIATE
-    # transaction. Pending rows count at the runtime kill cap, so at most one of N
-    # admits fits under a nearly-exhausted cap. Skipped under --force or no store.
     admit_budget_check: Callable[[], None] | None = None
     if store is not None and not force_budget:
         _reservation_store = store
@@ -7822,22 +7001,11 @@ def _hold_or_confirm(
 
 
 def _run_approval_gate(ctx: _DispatchContext) -> DispatchOutcome | None:
-    """Approval gate — policy on top of budget. Runs only when configured;
-    --force (budget bypass) never bypasses it. The only ways past the
-    gate are --approve, an interactive yes, or raising the threshold.
+    """Approval gate — policy on top of budget.
 
     Returns a ``DispatchOutcome`` when the issue is held or the interactive
     prompt is declined (both exit 0, claim intentionally NOT rolled back), or
     ``None`` to proceed.
-
-    Ordering note: like the budget pre-check (which calls mark_failed before
-    the GitHub connectivity check), the gate's label updates run before that
-    check. If GitHub is unreachable the label swap fails best-effort (warned,
-    never fatal) while the local approval event is still recorded — the
-    structured log is authoritative. This is self-healing: an un-held issue
-    keeps its claimed labels (no 'ready', so the queue won't re-pick it) until
-    the orphan reset or a retry re-runs the gate. Kept consistent with the
-    budget pre-check rather than reordered.
     """
     config = ctx.config
     store = ctx.store
@@ -7956,10 +7124,7 @@ def _preflight_pricing(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
     unpriced model at $0 — that corrupts budgets, the breaker baseline, and the
     cost-per-merged-PR headline. Fail closed (raise → caller refuses to
     dispatch) so an unpriced routable model aborts instead of running "for
-    free". Only a concrete model string is checked: an empty model means the
-    runner uses its own default, and free-provider models are $0 by design —
-    both are exempt in ``require_pricing_key``. Config ``[pricing]`` overrides
-    count as priced, matching how dispatch meters cost downstream.
+    free".
     """
     config = ctx.config
     _preflight_model = ctx.model_override or resolved.model or ""
@@ -7989,21 +7154,7 @@ def _emit_sandbox_resolved(
     synthetic_credential_name: str | None = None,
     direct_transport: bool = True,
 ) -> None:
-    """Attest one dispatch's containment posture on the audit ledger.
-
-    Emitted on EVERY outcome including a refusal, so a dispatch that never ran
-    because its runner could not be contained leaves the same kind of record as
-    one that ran guard-only — otherwise the ledger's "was this contained?"
-    answer for a refused run is silence.
-
-    ``reason`` is the machine-readable refusal cause (``SandboxRuntimeUnavailable
-    .reason``), present only on ``posture="refused"``. Without it the several
-    causes ``refused`` covers — no runtime under fail-closed, an unmapped image,
-    an undeclared credential — are byte-identical on the chain, and a query
-    cannot tell "this host cannot contain" from "kew cannot contain this
-    runner". Present-as-None on every other posture so the payload schema stays
-    uniform and consumers never KeyError.
-    """
+    """Attest one dispatch's containment posture on the audit ledger."""
     sandbox_network.emit_resolved_posture(
         ctx.store,
         runner=runner,
@@ -8073,12 +7224,7 @@ def _attest_sandbox_refusal(
 def _check_initial_host_capacity(
     ctx: _DispatchContext, runner: str, decision: SandboxDecision
 ) -> None:
-    """Probe every device a launch writes to, before checkout materialization.
-
-    The checkout is cloned under the work root (possibly a different device
-    from the project); an ENOSPC inside the clone would otherwise surface
-    as "internal error during dispatch" with no refusal row.
-    """
+    """Probe every device a launch writes to, before checkout materialization."""
     try:
         for anchor in _capacity_anchors():
             check_host_capacity(
@@ -8135,8 +7281,6 @@ def _resolve_sandbox_admission(
     from kew.hosts.remote_dispatch import DISPATCH_RUN_KIND
 
     if not placed_here(ctx.config, DISPATCH_RUN_KIND):
-        # A run that may be placed on an instance has its network read there,
-        # once the placement is known (kew.dispatch_sandbox._held_placement).
         return decision, None
     warning = contained_egress_warning(
         ctx.config.sandbox,
@@ -8164,12 +7308,6 @@ def _resolve_and_apply_sandbox(
     ``runner`` is the already-resolved runner name: it picks the image, so the
     same committed config cannot contain a non-claude node in the
     claude-only image just because a claude credential is in the env.
-    ``host_only`` is used for an existing continuation worktree, which cannot
-    be handed to the container path without replacing the preserved checkout.
-    It is passed INTO the resolution as well as checked after it: a runner that
-    holds its own boundary must be asked that question with no container on
-    offer, or it defers to one this launch was never going to get and is then
-    refused by :func:`_ensure_host_only_sandbox_posture`.
     """
     config = ctx.config
     try:
@@ -8240,13 +7378,7 @@ def _contained_egress_route(
     inference_transport: ResolvedInferenceTransport | None,
     decision: SandboxDecision | None = None,
 ) -> Literal["direct", "sidecar", "openshell"]:
-    """Identify the route independently of its claimed verification value.
-
-    Delegates the derivation itself to :func:`kew.sandbox.contained_egress_route`
-    so this writer and :func:`kew.sandbox.attest_flow_posture` cannot disagree
-    about which route a container ran under; all this adds is reading the
-    posture and runtime off a :class:`SandboxDecision`.
-    """
+    """Identify the route independently of its claimed verification value."""
     return sandbox_network.contained_egress_route(
         posture=(
             sandbox_network.POSTURE_SANDBOXED
@@ -8291,15 +7423,7 @@ def _resolve_dispatch_sandbox(
     """Resolve direct or sidecar credential admission for one transport.
 
     ``store`` is the ledger the OpenShell egress gate reads its certification
-    from. A caller without one still resolves every other runtime; an OpenShell
-    dispatch is refused, because "no ledger to check" is not a proof.
-
-    ``host_only`` is the continuation shape, forwarded so the resolver asks the
-    runner's containment question with no boundary in it: this launch takes the
-    preserved worktree on the host, so there is no container on offer for it to
-    defer to. Without it a ``codex`` continuation on the gateway runtime would
-    resolve ``sandboxed`` and then be refused at
-    :func:`_ensure_host_only_sandbox_posture`.
+    from.
     """
     if inference_transport is not None and inference_transport.sidecar:
         return resolve_effective_sidecar_sandbox(
@@ -8325,12 +7449,7 @@ def _attest_direct_sandbox_resolution(
     inference_transport: ResolvedInferenceTransport | None,
     checkout_dir: Path,
 ) -> None:
-    """Attest direct egress before the contained launch.
-
-    "Direct egress" is the route, not the transport: a switchyard launch
-    without a sidecar is attested here too, which is why the transport's own
-    ``direct`` fact travels separately (:func:`direct_route`).
-    """
+    """Attest direct egress before the contained launch."""
     if inference_transport is not None and inference_transport.sidecar:
         return
     _emit_sandbox_resolved(
@@ -8390,8 +7509,6 @@ def _bind_contained_checkout(
             honor_unrecorded=True,
         )
     except BaseException:
-        # Checkout admission precedes sidecar setup; persist its pending
-        # posture before propagating this refusal.
         _attest_sidecar_launch(ctx, runner, decision, inference_transport, checkout)
         raise
     return generation
@@ -8423,8 +7540,6 @@ def _launch_sandboxed(
         ctx, early.runner, sandbox_decision, inference_transport, checkout_dir
     )
 
-    # Repo-map parity: the sandbox prompt gets its map through the same seam as
-    # the host path.
     repo_map = _build_repo_map(ctx, checkout_dir)
     # The approved addendum comes off the host store, never `checkout_dir`.
     addendum = _dispatch_addendum(ctx)
@@ -8446,13 +7561,7 @@ def _launch_sandboxed(
             and (checkout_dir / ".claude" / "skills").is_dir()
         ),
         runner_name=early.runner,
-        # getattr: the sandboxed launch is also driven with lighter contexts
-        # (tests, older callers) that lack the plan fields.
         recorded_plan_sha=getattr(ctx, "recorded_plan_sha", None),
-        # The self-check quotes the rubric the OPERATOR's repo deploys, never
-        # the one in `checkout_dir`: a retry or continuation cuts that checkout
-        # from the prior attempt's branch, so the rubric there is the previous
-        # agent's text and it is interpolated as instructions.
         rubric_root=operator_repo_root(),
         profile_addendum=addendum,
     )
@@ -8502,17 +7611,8 @@ def _launch_sandboxed(
 def _contained_cost_governor(
     ctx: _DispatchContext, early: _EarlyRunInfo
 ) -> ContainedCostGovernor:
-    """The mid-run cost authority of a contained dispatch.
-
-    The same two ceilings the host dispatch arms: the run cap through
-    ``budget_watchdog`` (contained, so claude-code is watched too) and the
-    circuit breaker's anomaly threshold off the run's (model, complexity,
-    kind) bucket. Direct dispatch has no runtime override, so the cap is
-    ``agent.max_budget_usd``.
-    """
+    """The mid-run cost authority of a contained dispatch."""
     config = ctx.config
-    # getattr: the sandboxed launch is also driven with lighter contexts
-    # (tests, older callers) that carry no bucket; theirs is dormant.
     bucket = _ContainedBreakerBucket(
         config=config,
         store=getattr(ctx, "store", None),
@@ -8555,18 +7655,11 @@ def build_repo_map(
 ) -> str:
     """Generate the repo map from a workspace for agent navigation.
 
-    The single shared seam every dispatch call site routes through — host,
-    sandbox, and loop — so the map (and the
-    future lessons layer) inject uniformly rather than only on the host path.
     Returns "" when ``include_repo_map`` is off. Failure is non-fatal: the
     dispatch continues without a map.
     """
     if not config.prompt.include_repo_map:
         return ""
-    # "stable" mode drops the caller's per-issue hint HERE, at the shared
-    # seam, so the map (and its hash, hence prefix_key) is constant between
-    # main merges on every dispatch path — host, sandbox, and loop callers
-    # keep passing their hints unconditionally and this single gate decides.
     if config.prompt.repo_map_mode != "hint":
         hint = ""
     try:
@@ -8587,7 +7680,7 @@ def build_repo_map(
 
 def _build_repo_map(ctx: _DispatchContext, worktree_dir: Path) -> str:
     """Ctx adapter over :func:`build_repo_map` for the host/sandbox paths — hint
-    from the issue title+body, exactly as the host path has always built it."""
+    from the issue title+body."""
     return build_repo_map(
         ctx.config, worktree_dir, hint=f"{ctx.issue_title} {ctx.issue_body}"
     )
@@ -8627,13 +7720,7 @@ def _governed_swap_refusal(
     """Admit a governor swap only when it launches under the attested posture.
 
     Returns ``None`` when the governed route may launch, else the short,
-    redacted refusal cause. Containment was resolved and attested for the
-    proposed runner before the governor ran. A swap to another runner
-    re-resolves containment with the same rules (transport admission, refusal,
-    the skip flag). The swap is refused, and the proposed route kept, when
-    that resolution refuses, needs a container this host path cannot give, or
-    yields a different posture. An admitted cross-runner swap is re-attested
-    so the ledger names the runner that launches.
+    redacted refusal cause.
     """
     proposed_name = str(getattr(proposed.runner, "name", ""))
     governed_name = str(getattr(governed.runner, "name", ""))
@@ -8688,10 +7775,7 @@ def _launch_host(
     governor, and launch the agent via ``run_tracked_agent``."""
     config = ctx.config
     repo_map = _build_repo_map(ctx, worktree_dir)
-    # Resolved once: the governor can re-render the prompt, and both renders
-    # must quote the same rubric.
     rubric_root = operator_repo_root()
-    # The dispatch's one snapshot, off the host store, so both renders carry it.
     addendum = _dispatch_addendum(ctx)
 
     def _render_prompt(candidate: AgentRunner) -> str:
@@ -8713,24 +7797,17 @@ def _launch_host(
             ),
             runner_name=candidate.name,
             recorded_plan_sha=getattr(ctx, "recorded_plan_sha", None),
-            # Not `worktree_dir` — see the sandboxed path.
             rubric_root=rubric_root,
             profile_addendum=addendum,
         )
 
-    # Build provisionally for governor token estimation.
     prompt = _render_prompt(runner)
 
     _repo_map_hash = hashlib.sha256(repo_map.encode()).hexdigest() if repo_map else ""
 
-    # Injected-context accounting: size the repo map actually
-    # rendered into the prompt, and derive the governor's estimate from the whole
-    # assembled prompt rather than a hard-coded constant. Lesson-corpus tokens
-    # stay unset: no lessons layer injects into the prompt.
     _map_tokens = estimate_prompt_tokens(repo_map) if repo_map else None
     _est_prompt_tokens = estimate_prompt_tokens(prompt)
 
-    # --- Cache-economics governor ---
     if not ctx.model_override and ctx.store is not None:
         _gov_resolved, _gov_decision = _run_governor(
             resolved=resolved,
@@ -8754,7 +7831,6 @@ def _launch_host(
         )
     else:
         _attest_model_override(ctx, resolved)
-    # --- End governor ---
 
     _require_final_runner_preflight(ctx, resolved, early)
     bound_checkout_generation = _bind_host_checkout_before_runner(
@@ -8768,17 +7844,12 @@ def _launch_host(
         ctx, resolved, runner, _repo_map_hash
     )
 
-    # Mid-run watchdog at config.agent.max_budget_usd for runners with no native
-    # --max-budget-usd flag (claude-code has one): kills with the WIP-commit grace.
-    # Host path only; sandboxed dispatch launches through _run_sandboxed.
     _budget_check = budget_watchdog(
         config.agent.max_budget_usd, runner_name=runner.name, contained=False
     )
 
     return run_tracked_agent(
         prompt=prompt,
-        # Off the prompt that will actually launch — after the governor's
-        # possible re-render, never before it.
         self_check=rendered_self_check(prompt),
         prompt_profile_version_id=profile_version_id(addendum),
         worktree_dir=worktree_dir,
@@ -8901,7 +7972,6 @@ def _launch_over_cap(
         f"Worker cap reached at admission — requeueing {item_ref(ctx.item_id)} "
         "instead of dispatching"
     )
-    # Finish claim retention before the terminal row or reservation release.
     _finish_refusal(ctx, "worker cap reached during atomic admission")
     stranded = _requeue_over_cap(
         ctx.issue_num,
@@ -9037,9 +8107,6 @@ def _record_issuer_refusal(ctx: _DispatchContext, early: _EarlyRunInfo) -> None:
             error_category="credential_issuer_refused",
         )
     )
-    # Generation-conditional on the identity this caller actually acquired:
-    # the driver's pin when it was given one, else this foreground run's own
-    # reservation id. Never an unconditional administrative delete.
     ctx.store.release_epic_node_item(
         ctx.item_id, run_id=ctx.expected_reservation_run_id or ctx.run_id
     )
@@ -9081,8 +8148,6 @@ def _container_launch_marker_failed(
         else None
     )
     if row is not None and row.status == "pending":
-        # The reason carries the runtime's own words on a failed create,
-        # so the run, and the node it holds, say why.
         _finalize_sandbox_run(
             ctx.store,
             row.run_id,
@@ -9090,8 +8155,6 @@ def _container_launch_marker_failed(
             error_category=launch_error_category(exc),
             reason=str(exc),
         )
-    # Only observed workload startup makes this an executed failure (exit 1);
-    # a container that never ran its agent is a pre-launch refusal (exit 2).
     result = partial_dispatch_result(exc) if isinstance(exc, Exception) else None
     return _LaunchResult(
         early=DispatchOutcome(
@@ -9119,9 +8182,6 @@ def _launch_refused_transport(
         category = "credential_issuer_refused"
         message = reason
     elif isinstance(exc, RunnerPreflightRefused):
-        # Same pre-spawn path, different fact: the RUNNER cannot launch here.
-        # Named apart from a transport refusal, which would send the operator to
-        # Switchyard when the fix is `codex login`.
         reason = exc.reason or "runner_preflight_refused"
         category = "runner_preflight_refused"
         message = f"Runner preflight refused: {reason}"
@@ -9130,18 +8190,12 @@ def _launch_refused_transport(
         category = "transport_admission_refused"
         message = f"Switchyard route admission refused: {reason}"
     _finish_refusal(ctx, reason)
-    # Recorded while this run's reservation still exists: if released first, the
-    # next call re-validates a reservation that is gone, so a pinned child reports a
-    # replaced reservation instead of the refusal and its node is never held.
     _record_prelaunch_refusal(ctx, category, exit_code=exit_code)
     if issuer_refused:
         _record_issuer_refusal(ctx, early)
     _cleanup_refused_checkout(
         ctx, worktree_dir, run_sandboxed_path, reason=f"{category}: {reason}"
     )
-    # On stderr as well as the tracker: the epic child builds its operator
-    # hold from the captured stderr tail, so a message that only reached
-    # mark_failed would leave the hold without the remedy.
     _error(message)
     with contextlib.suppress(Exception):
         mark_failed(ctx.issue_num, ctx.config, message)
@@ -9203,13 +8257,7 @@ def _require_dispatch_transport_admission(
 
 
 class RunnerPreflightRefused(TransportAdmissionError):
-    """The final route's runner cannot launch on this host.
-
-    A subclass so the refusal rides the same pre-spawn path as a transport
-    admission refusal, but stays distinguishable: the operator must be able
-    to tell "codex is not logged in" from "the adaptive route was refused"
-    in kew status, the epic hold, and the audit event.
-    """
+    """The final route's runner cannot launch on this host."""
 
 
 def _require_final_runner_preflight(
@@ -9217,9 +8265,7 @@ def _require_final_runner_preflight(
 ) -> None:
     """Refuse when the final route cannot launch its selected runner.
 
-    Host launches only. A contained launch runs the CLI inside the image, so
-    the host binary is irrelevant there; the sandbox launcher checks the
-    image, its identity and the credentials itself.
+    Host launches only.
     """
     from kew.runner_preflight import runner_preflight_failure
 
@@ -9342,15 +8388,7 @@ def _setup_host_worktree(
 def _record_dispatch_plan(ctx: _DispatchContext) -> None:
     """Record the acceptance criteria this dispatch launches against.
 
-    Called once the run id exists and before the prompt is built, which is what
-    makes both halves of the record true: the ``item_plans`` row and its chain
-    events name the run that read the body (the classic GitHub path mints its
-    run id here, not at admission), and the prompt below can name the plan sha
-    the ledger actually holds instead of asserting a write it never saw.
-
-    Extract-only, so it costs no model call and no network read beyond the
-    issue read that already happened; the same body on a later run records
-    nothing new. A failure leaves ``recorded_plan_sha`` unset and a warning —
+    A failure leaves ``recorded_plan_sha`` unset and a warning —
     it never refuses the dispatch.
     """
     write = record_extracted_plan(
@@ -9384,11 +8422,7 @@ def _launch_acceptance_author(
 ) -> str:
     """Run the author as its own fresh ``acceptance_author`` run.
 
-    A new run id and a new session: nothing of the implementer's context
-    reaches it but the checkout at the base. It is a paid run like the
-    implementer's, so it passes the same admission (budget pools, fleet worker
-    cap), mid-run budget watchdog, posture record and checkout-identity check
-    before launch. A run that did not exit cleanly refuses the contract.
+    A run that did not exit cleanly refuses the contract.
     """
     route = resolve_runner(
         ctx.config.model_copy(
@@ -9446,13 +8480,7 @@ def _launch_acceptance_author(
 
 
 def _dispatch_addendum(ctx: _DispatchContext) -> ProfileAddendum | None:
-    """The approved addendum this dispatch renders and records, read once.
-
-    The first call reads :func:`launch_addendum` (the digest and block-opener
-    checks) and keeps the result on *ctx*; every later call returns that same
-    snapshot, so a profile change between the acceptance author and the
-    implementer cannot split what one dispatch renders and records.
-    """
+    """The approved addendum this dispatch renders and records, read once."""
     snapshot = getattr(ctx, "profile_snapshot", None)
     if not isinstance(snapshot, _ProfileSnapshot):
         snapshot = _ProfileSnapshot(launch_addendum(ctx.store))
@@ -9461,12 +8489,7 @@ def _dispatch_addendum(ctx: _DispatchContext) -> ProfileAddendum | None:
 
 
 def _refuse_unrenderable_profile(ctx: _DispatchContext) -> None:
-    """Run the prompt-profile refusals before any paid launch.
-
-    The implementer's render runs them too, but only after the acceptance
-    author has been paid for and its contract committed. Raising here, a
-    :class:`PromptConfigurationError`, refuses the dispatch before either.
-    """
+    """Run the prompt-profile refusals before any paid launch."""
     refuse_custom_template_with_addendum(ctx.config, _dispatch_addendum(ctx))
 
 
@@ -9484,19 +8507,10 @@ def _author_acceptance_contract(
 ) -> None:
     """Put the node's acceptance contract on its branch before the implementer.
 
-    Only a driver dispatch of a node whose recorded plan has a ``kind = "test"``
-    criterion; everything else launches as before. A contract already in the
-    ledger is restored onto this checkout (a redispatch can start fresh at the
-    base); the author runs when there is none, or its commit is gone.
-
     A *contained* dispatch refuses instead of authoring: the author run and its
     red-at-base pytest both execute agent-written code, and the only launch for
     them is the host's, so running them would breach the containment the
     implementer gets — and skipping them would ship the node with no contract.
-
-    A continuation passes its *continuation_base*: its recorded contract is
-    restored, and a missing one is authored only if the implementer has not
-    committed yet; otherwise the continuation is refused.
     """
     if ctx.store is None or ctx.epic_ref is None or ctx.run_kind != "dispatch":
         return
@@ -9541,10 +8555,6 @@ def _launch_continuation(
     inference_transport: ResolvedInferenceTransport | None,
 ) -> DispatchResult:
     """Launch the implementer on a claimed continuation's preserved checkout."""
-    # A continuation is an operator-approved existing checkout. One run
-    # owns it from here, and it publishes against the base it was cut
-    # from; containment resolves before the host
-    # launch can touch it.
     claim_checkout(worktree_dir)
     generation = _checkout_generation(worktree_dir)
     ctx.publication_base_sha = _continuation_base(ctx)
@@ -9616,16 +8626,7 @@ def _launch_at_contract(
     launch_author: Callable[..., str] = _launch_acceptance_author,
     run_test: BaseTestRunner | None = None,
 ) -> DispatchResult:
-    """Prepare the node's acceptance contract, then start the implementer on it.
-
-    The one ordering point for both workspaces: the author's launch,
-    its red-at-base check and the contract commit all finish before
-    ``launch_implementer`` runs, so the implementer starts at the contract
-    commit, and a refused contract raises before it launches. The author launch
-    and the base test are parameters so a test stands in for those processes
-    instead of patching this module. The prompt-profile refusals run first, so
-    a dispatch whose implementer render would be refused pays for no author.
-    """
+    """Prepare the node's acceptance contract, then start the implementer on it."""
     _refuse_unrenderable_profile(ctx)
     _author_acceptance_contract(
         ctx,
@@ -9674,13 +8675,7 @@ def _launch_workspace(
         inference_transport=inference_transport,
     )
     if sandbox_decision.sandboxed:
-        # No host runner preflight here, on purpose: the CLI runs inside the
-        # image, so `shutil.which` on the host says nothing about it, and a
-        # host without the `claude` binary is a valid contained launch. The
-        # sandbox launcher checks image, identity and credentials. The route's
-        # runner and model are still recorded.
         early.runner = str(getattr(resolved.runner, "name", ""))
-        # The container runs the operator-named model when there is one.
         early.model = ctx.model_override or resolved.model or ""
         setup.run_sandboxed = True
         ctx.publication_base_sha = _trusted_dispatch_base(config)
@@ -9732,17 +8727,12 @@ def _launch_workspace(
         )
 
     ctx.publication_base_sha = _trusted_dispatch_base(config)
-    # The checkout starts at the exact trusted base and the base is recorded
-    # only once the claimed checkout exists at it.
     setup.worktree_dir = _setup_host_worktree(
         ctx,
         config,
         early.runner,
         sandbox_decision,
     )
-    # The realized profile records the resolved posture — native and
-    # dangerously-uncontained launches are distinct facts from plain host
-    # execution.
     return _launch_at_contract(
         ctx,
         setup.worktree_dir,
@@ -9770,9 +8760,6 @@ def _launch_runner(
     """Set up the workspace (sandboxed checkout or worktree), build the prompt,
     and run the agent.
 
-    Resolves the runner and effective sandbox posture, then either launches a
-    sandboxed container against a standalone checkout (``_launch_sandboxed``) or
-    a host worktree run (``_launch_host``, after the cache-economics governor).
     Returns a ``_LaunchResult``: on a live run its ``result`` / ``worktree_dir``
     / ``run_sandboxed`` are set; a lost admit race (BudgetExceeded /
     WorkerCapReached) or a mid-dispatch exception yields a short-circuit
@@ -9780,9 +8767,6 @@ def _launch_runner(
     """
     config = ctx.config
 
-    # Captured as soon as the runner resolves, so the early-exit dispatch log
-    # entry can name it. Bound before the dispatch try so the admit-race
-    # handlers can tear down whatever was set up, whichever path raised.
     early = _EarlyRunInfo()
     setup = _LaunchSetup()
 
@@ -9880,14 +8864,7 @@ def _launch_refused_prompt_config(
     exc: PromptConfigurationError,
     early: _EarlyRunInfo,
 ) -> _LaunchResult:
-    """Refuse a ``[prompt]`` configuration conflict without failing the item.
-
-    The render is refused before any runner starts and only the operator's
-    configuration can fix it, so nothing is marked failed: in a drain one such
-    conflict would otherwise fail every ready issue. The claim goes back — the
-    classic queue's issue to ``ready``, an epic node's reservation to its
-    refusal row — and the message names the remedy.
-    """
+    """Refuse a ``[prompt]`` configuration conflict without failing the item."""
     reason = redact_credentials(exception_text(exc))
     _finish_refusal(ctx, reason)
     _record_prelaunch_refusal(ctx, PROMPT_CONFIGURATION_REFUSAL, exit_code=2)
@@ -9937,22 +8914,7 @@ def _launch_refused_prompt_config(
 
 
 def _record_checkout_refusal(ctx: _DispatchContext, category: str) -> None:
-    """Finish the admitted row, or record a pre-admission refusal row.
-
-    A refusal after admission must not replace the pending row: that row names
-    the run's log file and start time, and it is not a pre-admission refusal.
-    It is finished in place by one write conditional on ``pending``,
-    so a terminal outcome another writer recorded first is kept, and a row
-    an operator asked to stop stays ``pending``/killed for the stop
-    reconciler to finish.
-
-    Without an admitted row the refusal row is one conditional write too: it
-    is inserted, or replaces only the driver's ``dispatch_child_died`` verdict
-    (a GitHub epic child's run id is the reservation's, and a child alive to
-    refuse proves that verdict wrong). Any other existing row is kept: the
-    sandbox finalizes its admitted row before it raises, and a GitHub dispatch
-    has no ``admitted_run_id``.
-    """
+    """Finish the admitted row, or record a pre-admission refusal row."""
     from kew.dispatch_preflight import refusal_record
 
     if ctx.store is None:
@@ -9984,14 +8946,7 @@ def _launch_refused_checkout(
     run_sandboxed_path: bool,
     exc: worktree.CheckoutAdmissionRefusal,
 ) -> _LaunchResult:
-    """Record a prerequisite refusal and release only this dispatch's reservation.
-
-    A checkout-identity refusal can arrive after the replacement checkout was
-    bound (its continuation expiry names this run). Like the other pre-spawn
-    refusal handlers it withdraws that checkout with verified cleanup, so the
-    consumed abandonment does not strand the node behind a replacement that
-    nothing ever ran in.
-    """
+    """Record a prerequisite refusal and release only this dispatch's reservation."""
     outcome = DispatchOutcome(
         launched=False,
         exit_code=2,
@@ -10008,13 +8963,10 @@ def _launch_refused_checkout(
     )
     _error(outcome.reason)
     try:
-        # Finish claim retention before the terminal row or reservation release.
         _finish_refusal(ctx, outcome.reason)
         _record_checkout_refusal(ctx, exc.category)
         _emit_admission_refusal(ctx, outcome)
     finally:
-        # Generation-conditional on the identity this caller acquired: the
-        # driver's pin when it was given one, else this run's own id.
         if ctx.store is not None and ctx.run_id is not None:
             ctx.store.release_epic_node_item(
                 ctx.item_id, run_id=ctx.expected_reservation_run_id or ctx.run_id
@@ -10061,11 +9013,8 @@ def _collect_quota_exhausted(
 ) -> DispatchOutcome:
     """Terminal state: the provider refused the runner for quota.
 
-    Not the work's failure. Like an operator kill, the labels go back to ready,
-    the worktree is preserved and no failure comment is posted; the row is
-    ``refused``. The rejection holds the runner's lane in the store, so the
-    epic tick dispatches nothing more to it until the reset passes — instead
-    of failing every node it touches in two seconds each.
+    Like an operator kill, the labels go back to ready, the worktree is
+    preserved and no failure comment is posted; the row is ``refused``.
     """
     rejection = result.quota_rejection or QuotaRejection()
     _error(f"Run for #{ctx.issue_num} refused: {rejection.describe()}")
@@ -10079,7 +9028,6 @@ def _collect_quota_exhausted(
         )
         if hold is not None:
             _warn(hold.reason())
-    # The hold stands whether or not the claim goes back.
     run_id = result.run_id or ctx.run_id or None
     stranded = _hand_claim_back(
         ctx.issue_num,
@@ -10106,13 +9054,7 @@ def _collect_quota_exhausted(
 def _collect_placed_containment_refusal(
     ctx: _DispatchContext, result: DispatchResult, worktree_dir: Path
 ) -> DispatchOutcome:
-    """Terminal state: a placed run refused for containment after admission.
-
-    Not the work's failure, so the row is ``refused``. The rest follows the
-    refusal before admission (``_refuse_containment``): an epic node is held
-    under the cause token and its claim goes back; a queue item is failed,
-    because back at ``ready`` a drain would place and refuse it again.
-    """
+    """Terminal state: a placed run refused for containment after admission."""
     reason = result.stop_reason or "containment refused"
     _error(f"Run for #{ctx.issue_num} refused: {reason}")
     run_id = result.run_id or ctx.run_id or None
@@ -10160,8 +9102,6 @@ def _hold_placed_refusal(
         _warn(f"Held {item_ref(display_id)}: {hold_reason}")
 
 
-#: Terminal categories that are not the work's failure, each with its own
-#: claim handling.
 _NOT_FAILED_COLLECTORS: dict[
     str, Callable[[_DispatchContext, DispatchResult, Path], DispatchOutcome]
 ] = {
@@ -10175,7 +9115,7 @@ def _budget_stop_wip(ctx: _DispatchContext, worktree_dir: Path) -> tuple[bool, b
     """(committed, uncommitted_work) for a budget stop.
 
     Canonical mode never commits in the checkout: the walker says whether work
-    is there and the caller says where it is. Checkout mode commits as before.
+    is there and the caller says where it is.
     """
     config = ctx.config
     try:
@@ -10222,12 +9162,7 @@ def _collect_budget_stop(
     """Terminal state: graceful budget stop. The live watchdog gave the
     run a wrap-up grace before SIGKILL; commit whatever WIP the agent left so it
     lands on the branch (non-destructive), then mark the issue budget-stopped
-    and non-retriable. Distinct from ``budget_stopped`` (the post-hoc cost-aware
-    retry guard), which cannot wrap up because the run already exited.
-
-    On OpenShell the agent's work is in the realized checkout the cost stop
-    downloaded, not the uploaded launch snapshot, so that tree is the
-    one checked, committed and named.
+    and non-retriable.
     """
     config = ctx.config
     issue_num = ctx.issue_num
@@ -10419,23 +9354,14 @@ def _effective_publication_style(
 
 
 def _sandboxed_publication_style(config: DispatchConfig) -> PublicationStyle:
-    """The publication style a container-sandboxed dispatch prompt is built from.
-
-    Canonical publication is host publication for every runner, so an appended
-    push instruction is refused here too. Otherwise the agent commits
-    in the container and the host brokers the branch and PR.
-    """
+    """The publication style a container-sandboxed dispatch prompt is built from."""
     return "host" if config.publication.publish == "canonical" else "agent"
 
 
 def dispatch_publication_style(
     config: DispatchConfig, runner: AgentRunner, *, sandboxed: bool
 ) -> PublicationStyle:
-    """The publication style *runner*'s dispatch prompt is built from.
-
-    The sandboxed and host launch sites each ask their own half; the prompt
-    catalog's preview asks here, so it shows what a launch would build.
-    """
+    """The publication style *runner*'s dispatch prompt is built from."""
     if sandboxed:
         return _sandboxed_publication_style(config)
     return _effective_publication_style(config, runner)
@@ -10572,14 +9498,7 @@ def _mark_success_pr(
 
 
 def _host_posts_agent_report(ctx: _DispatchContext, result: DispatchResult) -> bool:
-    """Does kew post the agent's report, or did the agent post it itself?
-
-    The host publishes under canonical publication and for a host-style runner
-    (``host_publishes_for``), and for a contained run whose PR the sandbox
-    opened (``published_pr_url``): those agents end with the report as their
-    final message. Any other agent runs ``gh pr comment`` itself, so posting
-    its final message again would put a second copy on the PR.
-    """
+    """Does kew post the agent's report, or did the agent post it itself?"""
     return (
         ctx.config.publication.publish == "canonical"
         or ctx.publication_style == "host"
@@ -10596,9 +9515,6 @@ def _post_success_report(
         str(pr_num), result.log_file, config, result=result
     ):
         return
-    # Truncation guard: a headless run can finalize success while
-    # the agent's own Dispatch Report comment silently never posted.
-    # Fill the gap fail-soft.
     selected_model: str | None = None
     try:
         record = ctx.store.get(result.run_id) if ctx.store is not None else None
@@ -10661,9 +9577,7 @@ def _mint_publication_continuation(
     worktree_dir: Path,
 ) -> None:
     """Mint one resume handle for *run_id*'s preserved checkout: the base
-    binding first, then the idempotent continuation insert. Shared by the
-    host deferral and the contained handler, so a run parked inside the
-    sandbox already carries its handle when the host reaches it.
+    binding first, then the idempotent continuation insert.
     """
     if store is None or epic_ref is None or not run_id:
         return
@@ -10674,8 +9588,6 @@ def _mint_publication_continuation(
     if already_owned:
         return
     generation = _checkout_generation(worktree_dir)
-    # The base this checkout was cut from is bound to the owning run before
-    # the resume handle exists; without it nothing is minted.
     _bind_publication_base(
         store,
         publish=publish,
@@ -10734,14 +9646,7 @@ def _preserve_publication_work(
 
 
 def _normalized_publication_job(store: RunStore | None, run_id: str | None) -> Any:
-    """The live normalized job this run attempt opened, or None.
-
-    Its existence is what decides which writer owns a deferral. Old rows have
-    none and keep the legacy ``awaiting_publication`` encoding they were
-    written under; a run whose publication the normalized lifecycle owns must
-    not *also* overload the run status, because two writers for one fact is
-    exactly how a restarted host ends up unable to say whether the push landed.
-    """
+    """The live normalized job this run attempt opened, or None."""
     reader = getattr(store, "publication_job_for_attempt", None)
     if reader is None or store is None or not run_id:
         return None
@@ -10769,14 +9674,7 @@ def _defer_onto_job(
     step: str,
     detail: str,
 ) -> None:
-    """Record the deferral on the normalized job, leaving the run status alone.
-
-    The attempt is written the way every other publication step is — before
-    what it describes — and the job moves to ``ambiguous``, which remembers the
-    state it interrupted. That is strictly more than ``awaiting_publication``
-    ever said: it distinguishes "the push may have landed" from "nothing left
-    the host", which is the question recovery actually has.
-    """
+    """Record the deferral on the normalized job, leaving the run status alone."""
     store: Any = ctx.store
     now = datetime.now(UTC)
     store.record_publication_attempt(job_id=job.job_id, step=step, now=now)
@@ -10895,15 +9793,7 @@ def _ordinary_publication_deferral(
     """Persist a completed run as awaiting host publication and preserve work.
 
     The implementation run is already terminal and must never be charged or
-    launched again merely because GitHub publication failed. The run row is
-    the durable redispatch guard consumed by the epic overlay; the audit event
-    records the state transition without copying provider output (which may
-    contain sensitive request details).
-
-    When the normalized publication lifecycle owns this attempt, the deferral
-    is written there and the run status is left exactly as the implementation
-    left it. No run opens a job while ``publication_jobs_active()`` is False,
-    so today every run takes the overloaded status.
+    launched again merely because GitHub publication failed.
     """
     category = _publication_error_category(exc)
     step, detail = publication_failure(exc)
@@ -10980,12 +9870,7 @@ def _record_no_change(
     worktree_dir: Path,
     canonical_no_change: CanonicalNoChange | None = None,
 ) -> None:
-    """Bind this attempt's zero-diff exit to one durable no-change candidate.
-
-    The single seam every zero-change path goes through — host broker and
-    contained run alike — so the run identity, provider and base the judgment
-    is bound to cannot drift between them.
-    """
+    """Bind this attempt's zero-diff exit to one durable no-change candidate."""
     _complete_no_changes(
         ctx.config,
         item_id=ctx.item_id,
@@ -11001,18 +9886,7 @@ def _record_no_change(
 
 
 def _release_no_change_claim(ctx: _DispatchContext) -> None:
-    """Hand the item back once the zero-diff outcome is durable.
-
-    The candidate settles the *outcome*; this settles the *claim*. Nothing is
-    closed and nothing is commented — the label only says the run is over, so
-    ``kew dispatch`` stops reading a finished item as in-flight and ``kew
-    cleanup`` stops reading it as an orphan, while the confirm/reject decision
-    stays with a person.
-
-    Best-effort, and loud when it fails: the judgment is already recorded, so a
-    tracker that will not take the relabel must not turn a correct exit-0 run
-    into a failure — but it must never pass for a released claim either.
-    """
+    """Hand the item back once the zero-diff outcome is durable."""
     try:
         mark_no_change_candidate(ctx.issue_num, ctx.config)
     except Exception as exc:  # noqa: BLE001 — a label never sinks an exit-0 run
@@ -11043,9 +9917,6 @@ def _broker_or_complete(
     store = ctx.store
     no_changes: list[CanonicalNoChange] = []
     if not run_sandboxed_path:
-        # The agent finished but may have left work uncommitted / unpushed
-        # (common with weaker local runners). kew brokers the git ceremony.
-        # The sandboxed path already brokers push+PR, so it is excluded here.
         try:
             brokered = _broker_agent_work(
                 worktree_dir,
@@ -11060,9 +9931,6 @@ def _broker_or_complete(
                 no_change=no_changes,
             )
         except Exception as exc:
-            # Implementation completed. Publication is a distinct host-owned
-            # phase: preserve both the commit/worktree and a durable
-            # non-dispatchable state instead of relaunching the agent.
             _error(
                 redact_credentials(
                     f"Failed to broker PR for #{issue_num}: {exception_text(exc)}"
@@ -11128,11 +9996,8 @@ def _record_sandboxed_exit(
 ) -> None:
     """A sandboxed exit-0 with no PR found by lookup.
 
-    The sandbox path published before this point. A PR the run record already
-    holds is authoritative: an empty lookup right after creation is a lookup
-    problem, not a no-change. Under canonical mode a no-change is recorded
-    only with the walker's evidence; nothing here reads the checkout with
-    git.
+    Under canonical mode a no-change is recorded only with the walker's
+    evidence; nothing here reads the checkout with git.
     """
     persisted = getattr(result, "published_pr_url", "") or _persisted_pr_url(
         ctx.store, result.run_id or ctx.run_id
@@ -11206,9 +10071,7 @@ def _publish_existing_pr_continuation(
 ) -> DispatchOutcome | None:
     """Publish host dispatch work before completing an existing PR.
 
-    Canonical runs use their recorded base and publication ownership checks.
     An existing PR alone proves nothing about the current checkout's edits.
-    Checkout mode retains the legacy continuation update.
     """
     if run_sandboxed_path:
         return None
@@ -11340,19 +10203,7 @@ def _notify_dispatch_failure(
 
 
 def _published_checkout(result: DispatchResult, worktree_dir: Path) -> Path:
-    """The tree whose diff describes what this dispatch actually published.
-
-    The dispatch's own checkout on every runtime but OpenShell, where the agent
-    edited an UPLOADED copy and its work came back into a realized sibling
-    (:mod:`kew.openshell_checkout`). Publication already swapped to that tree
-    (``dispatch_sandbox._publication_checkout``), so the outcome has to follow
-    it: read off ``worktree_dir`` there, a successful OpenShell dispatch would
-    report an EMPTY changed-file set — the launch snapshot holds none of the
-    agent's edits — to the overlap coordinator that consumes it.
-
-    A realization that refused leaves the path unset and never reaches here:
-    the publication gate finalizes that run as a failure.
-    """
+    """The tree whose diff describes what this dispatch actually published."""
     realized = result.realized_checkout
     return worktree_dir if realized is None else realized
 
@@ -11395,13 +10246,6 @@ def _collect_hard_fail_or_rescue(
     (stop_reason="aborted") with coherent work is rescued into a flagged DRAFT
     PR instead of discarded; otherwise it hard-fails (worktree preserved, issue
     marked failed).
-
-    Fails safe: any error in rescue qualification OR brokering falls through to
-    the hard-fail. This also covers sandboxed max-steps failures: there
-    ``worktree_dir == checkout_dir`` (a real host-side git clone), so the host
-    brokers the push exactly as designed — the sandboxed agent never opened its
-    own PR on failure. Once a rescue is confirmed, the run is never downgraded
-    to a hard-fail by later bookkeeping.
     """
     config = ctx.config
     issue_num = ctx.issue_num
@@ -11534,10 +10378,7 @@ def _publish_terminal_failure(
 def _published_pr_for_dispatch(ctx: _DispatchContext) -> int | None:
     """The PR number this dispatch already published, or ``None``.
 
-    Deliberately fail-closed: an unreadable remote answers ``None``. Only
-    positive evidence that an artifact reached the remote may soften an
-    integrity incident — reading a GitHub outage as "published" would disarm
-    the check exactly when it matters.
+    Deliberately fail-closed: an unreadable remote answers ``None``.
     """
     try:
         return check_pr_exists(ctx.branch, ctx.config)
@@ -11556,14 +10397,7 @@ def _published_pr_for_dispatch(ctx: _DispatchContext) -> int | None:
 def _comment_integrity_incident(
     ctx: _DispatchContext, reason: str, pr_num: int
 ) -> None:
-    """Report an integrity incident on a published item, changing no labels.
-
-    A plain issue comment — never ``mark_failed`` — because the run's labels
-    describe an artifact that exists. Fail-soft and loud: the audit event is
-    the durable record, so a tracker that will not take the comment must not
-    sink a run whose work is already on the remote. Non-GitHub items have no
-    issue to comment on and keep only the audit event.
-    """
+    """Report an integrity incident on a published item, changing no labels."""
     repo = (ctx.config.project.repo or "").strip()
     if not repo or not GITHUB_ID_RE.fullmatch(ctx.item_id):
         _warn(
@@ -11625,15 +10459,6 @@ def _collect_integrity_violation(
 ) -> DispatchOutcome | None:
     """Decide what an operator-checkout integrity incident does to this run.
 
-    The incident is always audited by ``_root_checkout_integrity_check``; the
-    only question here is whether it may also rewrite the run's outcome. It may
-    not once a PR exists. The violation happened in the *operator's* checkout,
-    while the PR is reviewable work that reached the remote regardless —
-    relabelling it ``agent-failed`` would hide a finished node from ``kew epic
-    status`` and ask a human to redo work already waiting for review.
-    On that branch the incident becomes an audit event plus an issue
-    comment, and ``None`` lets the normal terminal ladder settle the run.
-
     A run that published nothing keeps the original fail-closed terminal
     failure with its worktree preserved for incident review, and so does one
     whose PR lookup could not be answered.
@@ -11657,13 +10482,7 @@ def _collect_integrity_violation(
 
 
 def _record_quota_warning(ctx: _DispatchContext, result: DispatchResult) -> None:
-    """Record the provider's usage warning against the run's token.
-
-    Whatever the run's outcome: a warning is about the token's window, not the
-    work. A contained run's fold records its own (``sandbox_log_fold``).
-    Advisory, and read off a stream the agent can write: whatever goes wrong
-    recording it is logged, and the run goes on to its own outcome.
-    """
+    """Record the provider's usage warning against the run's token."""
     try:
         warning = result.quota_warning
         if warning is None or ctx.store is None:
@@ -11691,15 +10510,6 @@ def _collect_result(
     """Translate the launched agent's ``DispatchResult`` into the final
     ``DispatchOutcome``: label transitions, worktree lifecycle, PR brokering,
     rescue, and notification.
-
-    A terminal-state ladder: dispatches on ``result.error_category`` (killed /
-    budget_stop / budget_stopped / budget_exceeded) before the success (exit 0)
-    and hard-fail paths, each handled by a named phase helper. Behavior is
-    identical to the inline tail these were extracted from — order preserved.
-
-    An operator-checkout integrity incident is evaluated first but may only
-    *short-circuit* the ladder for a run that published nothing: see
-    :func:`_collect_integrity_violation`.
     """
     _record_quota_warning(ctx, result)
     if ctx.checkout_generation:
@@ -11785,10 +10595,6 @@ def _collect_special_category(
     if deferred is not None:
         return deferred
     if category == _SANDBOX_NO_CHANGE_CATEGORY and result.exit_code == 0:
-        # A no-change classification is only a success outcome on a clean exit.
-        # The category is emitted only with exit 0 on the sandbox path today, so
-        # this guard is defensive: a future non-zero emitter must fall through to
-        # the hard-fail ladder rather than persist a candidate for a failed run.
         return _collect_no_change(ctx, result, worktree_dir, run_sandboxed_path)
     return None
 
@@ -11799,18 +10605,7 @@ def _collect_no_change(
     worktree_dir: Path,
     run_sandboxed_path: bool,
 ) -> DispatchOutcome:
-    """Terminal state: the agent exited 0 having changed nothing.
-
-    The contained runner settles this host-side — ``_checkout_has_no_changes``
-    reads the real checkout — and hands the classification back on an exit-0
-    result, so there is nothing left to publish and nothing the remote could
-    say that would change the answer. It lands here rather than in
-    ``_collect_success`` for that reason, and it has to be caught before the
-    error-category ladder at all: a named classification is not a failure, and
-    reading it as one would keep the contained path from the no-change seam,
-    record no candidate, label the item failed, and send a correct run back
-    for retry.
-    """
+    """Terminal state: the agent exited 0 having changed nothing."""
     _record_no_change(
         ctx,
         result,
@@ -11832,11 +10627,8 @@ def _collect_acceptance_dispute(
 ) -> DispatchOutcome | None:
     """Hold a node whose implementer disputes its acceptance contract.
 
-    The implementer never edits the contract; its stop reason carries the
-    dispute instead. The node goes to Needs-you as ``acceptance-disputed``.
-    That is not the work's failure, so nothing is published as failed, and the
-    node never reached review, so no review round is spent. None when the
-    reason carries no dispute or the node has no contract to dispute.
+    None when the reason carries no dispute or the node has no contract to
+    dispute.
     """
     dispute = hold_disputed_node(
         ctx.store,
@@ -11941,9 +10733,7 @@ def _prepare_dispatch_context(
 ) -> _DispatchContext | DispatchOutcome:
     """Validate the issue payload and build the per-dispatch ``_DispatchContext``.
 
-    Returns a ``DispatchOutcome`` (exit 1) for malformed issue data.
     Invalid item identities invoke the refusal callback before raising.
-    The callback records retained claims and preserves the original error.
     """
     raw_num = issue.get("number")
     raw_title = issue.get("title")
@@ -11963,13 +10753,6 @@ def _prepare_dispatch_context(
     issue_labels = issue.get("labels", [])
     complexity = get_complexity(issue_labels)
 
-    # The durable item id threads through worktree, prompt, tracking and PR: a
-    # Linear item carries "SFD-133" while ``issue_num`` stays the NOT NULL ``0``
-    # sentinel. Validated once at this boundary: reject, never coerce.
-    #
-    # ``check_budget`` keys per-item caps on ``item_id`` (``list_by_item``), so
-    # Linear items never share the ``0`` sentinel's bucket; daily/weekly caps
-    # stay issue-wide.
     refuse_rollback = RefusalDelivery(on_refuse)
 
     try:
@@ -11980,8 +10763,6 @@ def _prepare_dispatch_context(
         refuse_rollback("invalid item id")
         raise
 
-    # Branch name — slugged from the item id so Linear ids stay path-safe;
-    # GitHub numbers slug to themselves, keeping the branch byte-identical.
     branch = branch_override or (
         f"{config.branches.prefix}{branch_slug(validated_item_id)}"
     )
@@ -12057,26 +10838,13 @@ def execute_dispatch(
 
     exit_code: 0=success, 1=failure, 2=reservation replaced, 3=API unreachable.
 
-    Handles: worktree setup, prompt building, budget pre-check,
-    retry loop with resume escalation, cost accumulation across
-    retries, run-store recording, label transitions, notification,
-    and worktree cleanup.
-
     ``on_admitted`` claims the tracker item after the pending row and reservation
     binding commit. ``on_refuse(reason)`` finishes before terminal refusal evidence.
-    The finalizer handles unlaunched claims even when reservation ownership changes.
     The caller records retained claims and ignores unattempted claims.
     Once the paid child spawns, the run retains the claim.
 
     ``fleet_worker`` transfers cap warnings to the scheduler parent. Workers
     still restore over-cap claims before returning their outcome.
-
-    The body is a straight-line pipeline of extracted phases: admission gates
-    (``_run_admission_gates``) → approval gate (``_run_approval_gate``) →
-    connectivity gate (``_check_connectivity_gate``) → runner launch
-    (``_launch_runner``) → result collection (``_collect_result``). Any gate may
-    short-circuit with a ``DispatchOutcome``; otherwise the launched result is
-    collected into the final outcome.
     """
     prepared = _prepare_dispatch_context(
         issue=issue,
@@ -12106,8 +10874,6 @@ def execute_dispatch(
     ctx.on_admitted = on_admitted
     ctx.expected_reservation_run_id = expected_reservation_run_id
     ctx.expected_reservation_generation = expected_reservation_generation
-    # The checkout lease ends with the run on every exit, preserved checkout
-    # or not; the bytes stay, the next run claims afresh.
     try:
         try:
             _check_dispatch_reservation(ctx)
@@ -12115,7 +10881,6 @@ def execute_dispatch(
         except DispatchReservationReplaced:
             return _refuse_replaced_reservation(ctx)
         finally:
-            # An unrecovered claim keeps the checkout lease with its pending row.
             _rollback_admitted_claim(ctx)
             finish_command_cleanup(release_checkout_claims, command="dispatch")
     except Exception as exc:
@@ -12163,8 +10928,6 @@ def _run_dispatch_pipeline(ctx: _DispatchContext) -> DispatchOutcome:
             )
         return launch.early
 
-    # Non-None on the launch success path (``early is None``): the runner ran,
-    # so ``result`` is set and ``worktree_dir`` was materialized to a real Path.
     return _collect_result(
         ctx,
         result=cast("DispatchResult", launch.result),

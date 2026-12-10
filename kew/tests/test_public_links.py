@@ -1,8 +1,8 @@
 """Guard: runtime messages send users to PyPI and kew.dev, never to this repo.
 
-The public launch ships from a new repository (#1994), so an install hint
+The public launch ships from a new repository, so an install hint
 naming a git install of the development repository, or a docs link on the
-old thossullivan.github.io site, is broken for every public user (#2004).
+old thossullivan.github.io site, is broken for every public user.
 """
 
 import re

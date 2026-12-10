@@ -1,4 +1,4 @@
-"""`kew report provenance`: each console feature's build history (#3143)."""
+"""`kew report provenance`: each console feature's build history."""
 
 from __future__ import annotations
 

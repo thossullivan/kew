@@ -1,25 +1,14 @@
-"""What every red merge verify was, layer by layer (#3215).
+"""What every red merge verify was, layer by layer.
 
-Read off audit events, with no table of its own:
-
-* each job prints one ``kew-phase: <name> start|end <unix-seconds>`` line per
-  phase (:func:`phase_line`), and ``verify_completed`` records what they add
-  up to — ``phases {name: {seconds, outcome}}``, the failing phase and the
-  failing ids of that phase (:func:`ledger_payload`);
-* once the same PR's next verify is recorded, a red one gets its resolution
-  class (:func:`classify`), written as a ``verify_red_resolved`` event
-  (:func:`resolve_after`);
-* a test that failed, then passed on the same head and base within
-  :data:`FLAKE_WINDOW`, both times under the full suite, gets one ``flaky``
-  issue, deduplicated by test id — only for a verify bound to a PR (the
-  drive's merge pass, ``kew verify --pr``), never a bare hand-run one, and
-  never more than :data:`MAX_FLAKY_ISSUES` for one red. Filing is a side
-  effect on a public repository, so it is bounded (:data:`GH_TIMEOUT`) and
-  can never fail a verify: a failure is logged and recorded
-  (:data:`LEDGER_FAILED_EVENT`). kew never takes the test off the gate and
-  never retries: that stays the operator's call;
-* ``kew verify report`` prints reds by phase × class, and the wall seconds of
-  each phase on passing verifies (:func:`report`).
+Read off audit events, with no table of its own. A test that failed, then
+passed on the same head and base within :data:`FLAKE_WINDOW`, both times under
+the full suite, gets one ``flaky`` issue, deduplicated by test id — only for a
+verify bound to a PR (the drive's merge pass, ``kew verify --pr``), never a bare
+hand-run one, and never more than :data:`MAX_FLAKY_ISSUES` for one red. Filing
+is a side effect on a public repository, so it is bounded (:data:`GH_TIMEOUT`)
+and can never fail a verify: a failure is logged and recorded
+(:data:`LEDGER_FAILED_EVENT`). kew never takes the test off the gate and never
+retries: that stays the operator's call.
 """
 
 from __future__ import annotations
@@ -49,8 +38,7 @@ logger = logging.getLogger(__name__)
 PHASE_MARK = "kew-phase:"
 
 #: The phase a job is in outside every named one: its sync, its probes, the
-#: host's own overhead. Every job opens it first, so the phases of one
-#: verification add up to its wall time.
+#: host's own overhead. Every job opens it first.
 SETUP = "setup"
 
 #: The phases, in the order a verification runs them; a report lists them so.
@@ -71,8 +59,7 @@ PHASES = (
     "ui_check",
 )
 
-#: What a phase reads, by repository path prefix: a PR whose diff touches one
-#: changed that phase's inputs. ``image_scan`` reads
+#: What a phase reads, by repository path prefix. ``image_scan`` reads
 #: :attr:`VerifyCandidate.image_inputs_changed` instead.
 PHASE_INPUTS: Mapping[str, tuple[str, ...]] = {
     "static": ("kew/",),
@@ -103,8 +90,7 @@ LEDGER_FAILED_EVENT = "verify_ledger_failed"
 FLAKY_LABEL = "flaky"
 
 #: The most failing ids a red may have and still read as a flake, and so the
-#: most ``flaky`` issues one red files. A red with more failed for one cause
-#: — a full disk, a broken environment — and is classed :data:`INFRA`.
+#: most ``flaky`` issues one red files.
 MAX_FLAKY_ISSUES = 5
 
 #: Seconds each ``gh`` call of a filing may take.
@@ -167,9 +153,7 @@ _RUN_START = re.compile(r"^(?:=+ test session starts =+|--- .+ on .+ ---)$")
 #: A verbose session's own header, which pytest prints before any test runs.
 _SESSION_START = re.compile(r"^=+ test session starts =+$")
 
-#: A test id kew may name in a public issue: a test file path, ``::`` names,
-#: and an optional parametrization, each from a charset that renders as
-#: nothing but text — no mention, no link, no markup.
+#: A test id kew may name in a public issue.
 FILEABLE_ID = re.compile(
     r"(?P<path>[A-Za-z0-9_./-]+\.py)(?:::[A-Za-z0-9_]+)+(?:\[[A-Za-z0-9_.,:=/+-]*\])?"
 )
@@ -190,12 +174,7 @@ def phase_line(name: str, edge: str) -> str:
 
 
 def _spent(log: str) -> tuple[dict[str, float], set[str], str | None]:
-    """Seconds per phase, the phases that ended, and the phase open at the end.
-
-    The clock runs for the phase last started; an ``end`` hands it back to
-    :data:`SETUP`. A ``setup start`` opens a new job, whose clock starts there:
-    the gap from the previous job's last line is not any phase's.
-    """
+    """Seconds per phase, the phases that ended, and the phase open at the end."""
     spent: dict[str, float] = {}
     ended: set[str] = set()
     current: str | None = None
@@ -218,15 +197,8 @@ def _spent(log: str) -> tuple[dict[str, float], set[str], str | None]:
 def read_phases(log: str, *, seconds: float, outcome: str) -> dict[str, dict[str, Any]]:
     """Each phase *log* marked, with its seconds and outcome.
 
-    What the markers do not cover — each job's tail after its last line — is
-    the open phase's: the one the job stopped in, or :data:`SETUP`. So the
-    phases add up to *seconds*, the verification's wall time. A phase that
+    The phases add up to *seconds*, the verification's wall time. A phase that
     ended passed; the one still open takes the verification's *outcome*.
-
-    A marker's stamp is whole seconds (``date +%s`` is the portable clock), so
-    each job's marked span can run up to a second past what it took. When the
-    marked phases outlast *seconds*, each is scaled down by the same factor:
-    the excess is the stamps' rounding, not time any phase spent.
     """
     spent, ended, current = _spent(log)
     if not spent:
@@ -301,14 +273,7 @@ def _merged(
 
 
 def _sharded_phases(result: VerifyResult) -> dict[str, dict[str, Any]]:
-    """The phases of a sharded verification, read job by job.
-
-    Its jobs ran at once on several hosts, so their logs, joined one after the
-    other, are not one timeline: summed, the phases would outlast the wall
-    clock, and a red job followed by a green one would read as the green one's
-    open phase. The gate job, when one ran first, is the log before the first
-    job's header; it passed, or the pool would not have run.
-    """
+    """The phases of a sharded verification, read job by job."""
     first = result.shards[0]
     gate_log = result.log.partition(f"--- {first.job} on {first.instance} ---\n")[0]
     gate = read_phases(gate_log, seconds=0.0, outcome="passed")
@@ -338,18 +303,7 @@ def _verdict_phases(result: VerifyResult) -> dict[str, dict[str, Any]]:
 
 def summary_text(log: str) -> str:
     """The lines of each pytest run's own short test summary in *log*, or
-    nothing when the log's shape is ambiguous.
-
-    A log holds one run per session header and one per sharded job
-    (:data:`_RUN_START`). A run's summary is its one ``=== short test summary
-    info ===`` block, before its one counts line, and runs to the next ``=``
-    rule. A test controls every line it prints, so it can print a summary
-    block, a counts line or a run start, inside the run's report or after the
-    run ends. Wherever the reader could take such a line for pytest's own
-    (:func:`_ambiguous`), the log names no id at all: a forged block can then
-    neither add an id nor hide the real ones. A log that holds two ``-q`` runs
-    with no run start between them is ambiguous in that way too.
-    """
+    nothing when the log's shape is ambiguous."""
     segments: list[list[str]] = [[]]
     for line in log.splitlines():
         text = line.rstrip()
@@ -378,7 +332,7 @@ def _misshapen(segment: list[str]) -> bool:
     """True when *segment* is not one run's shape: more than one summary
     header or counts line, a summary header with no counts line after it, or,
     in a verbose session, a summary before the run's report opens
-    (``FAILURES`` or ``ERRORS``), which is where a test's own output lands."""
+    (``FAILURES`` or ``ERRORS``)."""
     headers = [i for i, text in enumerate(segment) if _SUMMARY_HEADER.match(text)]
     counts = [i for i, text in enumerate(segment) if _COUNTS_LINE.match(text)]
     if len(headers) > 1 or len(counts) > 1:
@@ -413,8 +367,7 @@ def _summary_block(segment: list[str]) -> list[str]:
 
 def _failing_ids(result: VerifyResult, failing: str | None) -> Sequence[str]:
     """The ids the failing phase failed: held-out's undeclared, or the ones
-    pytest's short test summaries name (:func:`summary_text`, which
-    :func:`~kew.main_health.failing_tests` reads)."""
+    pytest's short test summaries name (:func:`summary_text`)."""
     from kew.main_health import failing_tests
 
     if failing == "held_out" and result.held_out is not None:
@@ -444,8 +397,7 @@ def ledger_payload(
 def write_log(store: RunStore | None, ref_sha: str, log: str) -> str | None:
     """Keep the verification's log beside the ledger, and return its path.
 
-    Logs older than :data:`LOG_RETENTION` are pruned first, so the folder
-    holds a month of verifies, not every one ever run.
+    Logs older than :data:`LOG_RETENTION` are pruned first.
     """
     db = getattr(store, "_db_path", None)
     if not isinstance(db, str) or not db or db == ":memory:":
@@ -474,8 +426,7 @@ def _prune_logs(folder: Path) -> None:
 
 
 def shown_log(path: object) -> str:
-    """A kept log as an issue names it: relative to the ledger's directory,
-    so no home path or user name leaves the machine."""
+    """A kept log as an issue names it: relative to the ledger's directory."""
     if not isinstance(path, str) or not path:
         return "not kept"
     return f"{LOG_DIR}/{Path(path).name}"
@@ -518,11 +469,7 @@ def _ran_full(payload: Mapping[str, Any]) -> bool:
 
 
 def _green_skipped(red: Mapping[str, Any], green: Mapping[str, Any]) -> bool:
-    """Whether *green* may not have run a test *red* failed.
-
-    A selected verify ran only its selection's files (and every ``policy``
-    test); a red's failing id outside them says nothing about the test.
-    """
+    """Whether *green* may not have run a test *red* failed."""
     if _ran_full(green) or red.get("failing_phase") in _SUITE_FREE:
         return False
     selection = green.get("suite_selection")
@@ -550,8 +497,7 @@ def classify(
     """What the red verify *red* was, read against the PR's next verify *green*.
 
     A red with more than :data:`MAX_FLAKY_ISSUES` failing ids is
-    :data:`INFRA`: that many tests fail together for one cause, not one each.
-    A green that may not have run a test the red one failed (a selection
+    :data:`INFRA`. A green that may not have run a test the red one failed (a selection
     without it) cannot resolve it: :data:`UNKNOWN`.
     """
     if _infra(red) or len(red.get("failing_ids") or ()) > MAX_FLAKY_ISSUES:
@@ -575,12 +521,7 @@ def _body_changed(red: Mapping[str, Any], green: Mapping[str, Any]) -> bool:
 
 
 def _same_head(red: Mapping[str, Any], green: Mapping[str, Any]) -> str:
-    """:func:`classify` for a green of the head the red one tested.
-
-    ``declared`` is read first: the same head, a changed body, and held-out
-    passed, whether or not main moved meanwhile. A ``flake`` needs both
-    verifies to have run the full suite.
-    """
+    """:func:`classify` for a green of the head the red one tested."""
     body_changed = _body_changed(red, green)
     if body_changed and _held_out_passed(green):
         return DECLARED
@@ -761,8 +702,6 @@ def _resolve(
         },
         dedup_key=f"{RESOLVED_EVENT}:{prior.id}",
     )
-    # Only a verify bound to a PR files: a bare hand-run `kew verify <ref>`
-    # never touches GitHub.
     bound = isinstance(green.get("pr"), int)
     recent = _stamp(this) - _stamp(prior) <= FLAKE_WINDOW
     if found == FLAKE and recent and repo and bound:
@@ -781,11 +720,7 @@ def _filed(store: RunStore) -> set[str]:
 
 
 def _unfileable(test: str, head: str, present: Present) -> str | None:
-    """Why *test* may not be named in a public issue, or ``None`` when it may.
-
-    Its id must be :data:`FILEABLE_ID` throughout, with no ``..`` in its
-    path, and its test file must exist at the head the red verify tested.
-    """
+    """Why *test* may not be named in a public issue, or ``None`` when it may."""
     match = FILEABLE_ID.fullmatch(test)
     if match is None or ".." in match.group("path").split("/"):
         return "the id is not a plain test id"
@@ -884,8 +819,7 @@ def file_flakes(
 ) -> list[int]:
     """File one ``flaky`` issue per failing test of *red* not filed before.
 
-    Only an id :func:`_unfileable` clears: a plain test id whose file exists
-    at the head, rendered as inline code. At most :data:`MAX_FLAKY_ISSUES`,
+    Only an id :func:`_unfileable` clears. At most :data:`MAX_FLAKY_ISSUES`,
     each ``gh`` call bounded by :data:`GH_TIMEOUT`; a call that fails is
     logged and recorded, and the rest go on.
     """
@@ -1034,11 +968,7 @@ def _left_out_line(count: int) -> str:
 
 
 def _window(store: RunStore, cutoff: datetime) -> tuple[list[AuditEvent], int]:
-    """The PR verifies since *cutoff*, oldest first, and how many were left out.
-
-    A verify recorded before the ledger kept phases carries none, and no
-    head: it would read as a red no later verify can ever resolve.
-    """
+    """The PR verifies since *cutoff*, oldest first, and how many were left out."""
     from kew.merge_verify import VERIFY_EVENT
 
     window = [

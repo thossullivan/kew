@@ -19,11 +19,9 @@ from kew.run_store import (
     RunStore,
 )
 
-# assign-to-kew delegation (D1/#920) shares the epic dispatch run_kind buckets.
 # A delegation run tags its spend with this so per-(model, complexity, run_kind)
 # breaker baselines — and the report run-kind breakdown — never mix it with
-# cheap first-dispatch medians (I1/#445). Registered in report_export's
-# ``_RUN_KIND_ORDER`` alongside dispatch/review/loop/planning.
+# cheap first-dispatch medians.
 DELEGATION_RUN_KIND = "delegation"
 
 
@@ -65,10 +63,10 @@ class BudgetExceeded(Exception):
         self.spent_usd = spent_usd
         self.status = status
         # The window's settled spend alone, where ``spent_usd`` also values
-        # in-flight runs at their reservation (#3205). None when not recorded.
+        # in-flight runs at their reservation. None when not recorded.
         self.recorded_usd = recorded_usd
         # What the OTHER in-flight runs hold on top of their recorded spend,
-        # never the refused launch's own ceiling (#3205).
+        # never the refused launch's own ceiling.
         self.reserved_usd = reserved_usd
         super().__init__(
             f"Budget exceeded: {which_limit} limit ${limit_usd:.2f}, "
@@ -78,15 +76,10 @@ class BudgetExceeded(Exception):
 
 @dataclass(frozen=True)
 class BudgetView:
-    """Effective, human-facing budget picture for the pre-dispatch banner (CS-7).
-
-    Combines the two overlapping knobs the banner used to hide: the runtime
-    kill cap (``agent.max_budget_usd``, passed to the runner) and the preflight
-    per-issue / daily gate (``budget.*``, checked against historical spend).
+    """Effective, human-facing budget picture for the pre-dispatch banner.
 
     ``issue_spent_usd`` / ``daily_spent_usd`` are ``None`` when spend is
-    unknowable (no store, or no issue selected yet) so the renderer can show a
-    dash instead of a misleading ``$0.00``.
+    unknowable (no store, or no issue selected yet).
     """
 
     runtime_cap_usd: float
@@ -96,7 +89,7 @@ class BudgetView:
     daily_cap_usd: float
     daily_spent_usd: float | None
     issue_num: int | None = None
-    # Durable work-item id (A3/L3). For a GitHub item this is the stringified
+    # Durable work-item id. For a GitHub item this is the stringified
     # ``issue_num``; for a non-numeric tracker (Linear) it carries the real key
     # (``SFD-12``) so per-item spend never collapses onto the ``0`` sentinel.
     item_id: str | None = None
@@ -117,13 +110,7 @@ class BudgetView:
 
     @property
     def runtime_cap_exceeds_issue_headroom(self) -> bool:
-        """True when a single run's kill cap can overshoot per-issue headroom.
-
-        This is the CS-7 trap: a $25 kill cap under a $0.40 per-issue budget
-        lets one run blow past the per-issue budget before the preflight gate
-        (which only sees *historical* spend) ever fires. When spend is unknown
-        we compare against the full per-issue cap (the first-run case).
-        """
+        """True when a single run's kill cap can overshoot per-issue headroom."""
         remaining = self.per_issue_remaining_usd
         if remaining is None:
             remaining = self.per_issue_cap_usd
@@ -131,12 +118,7 @@ class BudgetView:
 
 
 def _runtime_cap_source(config: DispatchConfig, store: RunStore | None) -> str:
-    """Provenance of the runtime kill cap: default / kew.toml / override.
-
-    "override" means an env var or a DB ``config_overrides`` row set it (both
-    outrank kew.toml in :func:`kew.config.load_config`). Otherwise a value
-    present in the parsed config is "kew.toml"; an untouched field is "default".
-    """
+    """Provenance of the runtime kill cap: default / kew.toml / override."""
     if os.environ.get("KEW_MAX_BUDGET"):
         return "override"
     if store is not None and store.get_config_override("agent.max_budget_usd"):
@@ -156,14 +138,8 @@ def effective_budget_view(
 ) -> BudgetView:
     """Build the effective budget picture rendered in the dispatch banner.
 
-    Pure over ``config`` + the store's recorded spend so the math is unit
-    testable. Per-item spend needs both a store and an item; daily spend
-    needs a store. Anything unavailable is reported as ``None``.
-
-    ``item_id`` is the durable per-item key (A3): when given, per-item spend is
-    read via ``list_by_item`` so a non-numeric tracker (Linear, ``issue_num=0``)
-    never shares the ``0`` sentinel bucket. Left ``None`` (the classic GitHub
-    banner call) it falls back to ``list_by_issue`` keyed on ``issue``.
+    Per-item spend needs both a store and an item; daily spend needs a store.
+    Anything unavailable is reported as ``None``.
     """
     if now is None:
         now = datetime.now(UTC)
@@ -283,15 +259,7 @@ def _spend_windows(
 
 
 def _over_budget(recorded: float, worst_case: float, pending: int, cap: float) -> bool:
-    """Whether a budget dimension is over *cap*.
-
-    Recorded overspend always trips. A worst-case *reservation* overshoot trips
-    only under genuine concurrency (>= 2 in-flight runs): a lone in-flight run
-    is allowed to overshoot its cap — the runtime kill cap bounds a single run,
-    and that single-run overshoot is the warned-but-allowed CS-7 posture, not a
-    parallelism bug. Blocking it here would refuse every dispatch whenever the
-    kill cap exceeds a cap's headroom (the default $25 cap vs $15 per-issue).
-    """
+    """Whether a budget dimension is over *cap*."""
     return recorded > cap or (pending >= 2 and worst_case > cap)
 
 
@@ -306,24 +274,14 @@ def check_budget(
 ) -> BudgetStatus:
     """Check per-issue, daily, and weekly spend against budget limits.
 
-    A ``pending`` run carries a $0 estimate until its real cost lands, so N
-    parallel in-flight workers reading only committed spend could each pass and
-    jointly overshoot a nearly-exhausted cap (H2). Passing
-    *pending_reservation_usd* (the runtime kill cap) values every pending row at
-    its worst case. Called inside ``try_admit_run``'s ``BEGIN IMMEDIATE``
-    transaction — after the admitting run's own pending row is inserted — this
-    makes the spend check atomic with the slot claim: contending admits
-    serialize, each sees the others' reservations, and once two are in flight
-    the one that would breach the cap is refused (see :func:`_over_budget` for
-    why a *single* in-flight overshoot is still allowed).
+    Passing *pending_reservation_usd* (the runtime kill cap) values every
+    pending row at its worst case.
 
     Left at the ``0.0`` default (the cheap preflight) pending rows keep their
-    stored $0 estimate, preserving the historical read-only snapshot behavior.
+    stored $0 estimate.
 
-    ``item_id`` keys the *per-issue* dimension on the durable work-item id (A3):
-    a non-GitHub item rides ``issue_num=0`` but keeps its own per-item cap
-    instead of the shared ``0`` sentinel bucket (#809). Daily/weekly stay
-    issue-wide. Left ``None`` the per-issue dimension falls back to issue keying.
+    ``item_id`` keys the *per-issue* dimension on the durable work-item id.
+    Daily/weekly stay issue-wide.
 
     Returns BudgetStatus when within budget.
     Raises BudgetExceeded when any limit is exceeded.
@@ -333,16 +291,8 @@ def check_budget(
 
     reservation = max(0.0, pending_reservation_usd)
 
-    # Daily and weekly spend: query only the relevant window (last 7 days)
     daily_records, recent_records = _spend_windows(store, now)
 
-    # Per-item dimension keys on the durable ``item_id`` (A3): a Linear item
-    # rides ``issue_num=0`` but carries its real id, so ``list_by_item`` keeps
-    # each non-GitHub item on its own cap instead of the ``0`` sentinel's shared
-    # bucket. ``list_by_item`` returns the same full rows as ``list_by_issue``
-    # (pending rows included), so worst-case pending valuation is preserved. For
-    # GitHub ``item_id == str(issue_num)`` — byte-identical to the old scan.
-    # Left ``None`` (unit tests / legacy callers) it falls back to issue keying.
     raw_per_item = (
         store.list_by_item(item_id)
         if item_id is not None
@@ -365,7 +315,6 @@ def check_budget(
         weekly_limit_usd=budget.weekly_usd,
     )
 
-    # Check limits in priority order
     if _over_budget(issue_rec, issue_worst, issue_pending, budget.per_issue_usd):
         raise BudgetExceeded("per_issue", budget.per_issue_usd, issue_worst, status)
     if _over_budget(daily_rec, daily_worst, daily_pending, budget.daily_usd):
@@ -385,18 +334,18 @@ def check_window_budget(
     count_admitting_run: bool = False,
     admitting_run_id: str | None = None,
 ) -> BudgetStatus:
-    """The daily and weekly cap check every agent launch passes (#3205).
+    """The daily and weekly cap check every agent launch passes.
 
     Sums each window's recorded spend and values every in-flight ``pending``
-    row at *reservation_usd*, the launch's own per-run ceiling, as the dispatch
-    gate does. Run inside the transaction that admits the row, the admitting
-    run's own pending row is already in both windows; *admitting_run_id* names
+    row at *reservation_usd*, the launch's own per-run ceiling. Run inside the
+    transaction that admits the row, the admitting run's own pending row is
+    already in both windows; *admitting_run_id* names
     that row, so a refusal's ``reserved_usd`` leaves its ceiling out.
     *count_admitting_run* adds that one row at the reservation for a caller
-    that asks before the row exists, so its answer matches the admit gate's.
+    that asks before the row exists.
 
-    A lone in-flight run may still overshoot a cap by its ceiling: see
-    :func:`_over_budget`. Raises ``BudgetExceeded("daily" | "weekly", ...)``.
+    A lone in-flight run may still overshoot a cap by its ceiling.
+    Raises ``BudgetExceeded("daily" | "weekly", ...)``.
     """
     if now is None:
         now = datetime.now(UTC)
@@ -460,8 +409,7 @@ def _reserved_by_others(
     records: list[RunRecord], reservation: float, admitting_run_id: str | None
 ) -> float:
     """What in-flight runs other than *admitting_run_id* hold past their
-    recorded spend, each valued at *reservation* as :func:`_dimension_spend`
-    values it."""
+    recorded spend, each valued at *reservation*."""
     return sum(
         max(r.estimated_cost_usd, reservation) - r.estimated_cost_usd
         for r in records
@@ -479,11 +427,8 @@ def check_pr_subject_budget(
 ) -> BudgetStatus:
     """Budget gate for a ci-fix: PR-subject work with no pool of its own.
 
-    It binds the global daily and weekly caps (:func:`check_window_budget`);
-    the runtime kill cap bounds the run itself. It never binds the per-issue
-    implementation cap. PR-subject spend stays out of that pool (#1932), so an
-    issue's implementation spend, settled or in flight, never refuses the fix
-    of its PR. ci-fix is not a review kind, so no review pool applies either.
+    It binds the global daily and weekly caps (:func:`check_window_budget`).
+    It never binds the per-issue implementation cap.
     """
     return check_window_budget(
         store,
@@ -495,12 +440,7 @@ def check_pr_subject_budget(
 
 
 def run_ceiling_usd(config: DispatchConfig, run_kind: str) -> float:
-    """The most one run of *run_kind* may cost: its window reservation.
-
-    A reviewer's is ``[review].max_review_usd``, a remediation's
-    ``[review].max_remediation_usd``, and every other run's the runtime kill cap
-    ``agent.max_budget_usd`` (#3205).
-    """
+    """The most one run of *run_kind* may cost: its window reservation."""
     if run_kind == ADVERSARIAL_REVIEW_RUN_KIND:
         return config.review.max_review_usd
     if run_kind == REVIEW_REMEDIATION_RUN_KIND:
@@ -527,7 +467,7 @@ def window_admission_gate(
 
 
 #: The review-outcome classification of a governed remediation a daily or
-#: weekly cap refused before launch (#3205). Its detail is the hold reason.
+#: weekly cap refused before launch. Its detail is the hold reason.
 WINDOW_BUDGET_REFUSAL = "budget_window"
 
 #: The ``BudgetExceeded.which_limit`` values :func:`check_window_budget` raises.
@@ -537,8 +477,8 @@ WINDOW_LIMITS = frozenset({"daily", "weekly"})
 def window_budget_hold_reason(exc: BudgetExceeded) -> str:
     """``budget: <daily|weekly> cap $<cap> reached ($<spend> spent)``.
 
-    The spend named is the window's recorded spend, the figure the Budget page
-    shows. When other in-flight runs hold reservations on top of it, the reason
+    The spend named is the window's recorded spend. When other in-flight runs
+    hold reservations on top of it, the reason
     names them apart: ``($5.00 spent, $10.00 reserved by running or starting
     runs)``. The refused launch's own ceiling is in neither number.
     """
@@ -577,18 +517,11 @@ def check_review_budget(
     pending_reservation_usd: float = 0.0,
 ) -> BudgetStatus:
     """Review-pool preflight — a SEPARATE attested pool from the implementation
-    cap (F5). Sums only review-kind spend (``adversarial_review`` /
-    ``review_remediation``) for *item_id*, so review runs never draw down the
-    per-issue implementation budget and a near-cap implementation never makes
-    its own reviewer refuse (bidirectional-starvation fix).
+    cap. Sums only review-kind spend (``adversarial_review`` /
+    ``review_remediation``) for *item_id*.
 
-    *since* would scope the sum to the node's current review cycle (F15), but no
-    dispatch path passes one: both review gates leave it ``None`` and so sum the
-    item's whole review history — a retry resets the round counter, not the pool.
     Raises ``BudgetExceeded("review", ...)`` when the next
-    reservation would breach *max_review_usd*, mirroring :func:`check_budget`'s
-    worst-case pending valuation so a live reviewer's $0 pending row is counted
-    at *pending_reservation_usd*.
+    reservation would breach *max_review_usd*.
     """
     if now is None:
         now = datetime.now(UTC)
@@ -612,16 +545,11 @@ def check_review_budget(
     return status
 
 
-# Epic-hold reason prefix a review-pool refusal writes (N3/#977). The overlay
-# routes it to HELD; the driver's reconcile pass clears it as soon as the named
-# cap admits the node again, so raising that cap is the whole fix.
+# Epic-hold reason prefix a review-pool refusal writes.
 REVIEW_BUDGET_HOLD_PREFIX = "review_budget"
 
 # The two ``[review]`` caps that can write a ``review_budget`` hold: the
-# adversarial-reviewer pool and the remediation pool (#993). The key rides IN the
-# hold reason because the pools sum identical rows and differ only in their
-# limit — re-checking a reviewer hold against the (usually larger) remediation
-# cap would resume a node the reviewer pool still refuses.
+# adversarial-reviewer pool and the remediation pool.
 REVIEW_POOL_KEY = "max_review_usd"
 REMEDIATION_POOL_KEY = "max_remediation_usd"
 
@@ -631,12 +559,10 @@ _REVIEW_POOL_LABELS = {REVIEW_POOL_KEY: "review", REMEDIATION_POOL_KEY: "remedia
 def review_budget_hold_reason(
     *, limit_usd: float, spent_usd: float, config_key: str
 ) -> str:
-    """The durable hold reason a review-pool refusal writes (#2153).
+    """The durable hold reason a review-pool refusal writes.
 
-    Names both numbers an operator needs — what the pool allows and what the
-    node already spent — and the exact key to raise. ``config_key`` is also the
-    machine-readable half: :func:`review_budget_hold_cap` reads it back so the
-    reconciler re-checks the hold against the pool that wrote it.
+    ``config_key`` is also the machine-readable half:
+    :func:`review_budget_hold_cap` reads it back.
     """
     return (
         f"{REVIEW_BUDGET_HOLD_PREFIX}: {_REVIEW_POOL_LABELS[config_key]} pool "
@@ -666,20 +592,7 @@ def delegation_budget_preflight(
     now: datetime | None = None,
     pending_reservation_usd: float = 0.0,
 ) -> BudgetStatus:
-    """Budget preflight for an assign-to-kew delegation dispatch (D1/#920).
-
-    The parity seam every other delegation node builds on: it resolves the
-    *effective* config through the one shared resolver — ``load_config(store=
-    store)`` (precedence env > DB override > kew.toml > default) — so a DB
-    weekly override governs a delegation run exactly as it governs an epic node
-    or the detached ``_dispatch-node`` child (O1/#892). Reading config file-only
-    here would silently drop every override, which is the live incident this
-    seam exists to prevent.
-
-    Delegation spend buckets under :data:`DELEGATION_RUN_KIND` at dispatch, so
-    the shared budget guard is applied to the same effective caps as any other
-    dispatch kind.
-    """
+    """Budget preflight for an assign-to-kew delegation dispatch."""
     config = load_config(config_path=config_path, store=store)
     return check_budget(
         store,

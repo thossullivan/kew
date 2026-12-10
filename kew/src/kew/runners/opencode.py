@@ -114,7 +114,7 @@ class OpenCodeRunner:
 
     @property
     def required_credentials(self) -> tuple[str, ...]:
-        """OpenRouter only — the namespace kew routes to opencode (#1146).
+        """OpenRouter only — the namespace kew routes to opencode.
 
         Deliberately NARROW. OpenCode itself speaks to 70+ providers, but on the
         host it authenticates through its own ``opencode auth login`` credential
@@ -249,7 +249,7 @@ class OpenCodeRunner:
 
         Returns ``None`` (not ``0.0``) when the runner reports no ``cost`` so
         the orchestrator can tell "no native figure" from "genuinely free" —
-        summing these per-step figures is the provider-billed truth (#1082),
+        summing these per-step figures is the provider-billed truth,
         vs. the paired ``usage`` event's token-bound estimate.
         """
         cost = part.get("cost")
@@ -265,7 +265,7 @@ class OpenCodeRunner:
         separately under ``tokens.cache`` — ``tokens.total`` is the sum of
         input, output, reasoning, and both cache legs. Keep the legs apart
         rather than folding them into ``input_tokens``: summing them reports
-        every opencode run as 0% cached, which is what #1564 was. The codex
+        every opencode run as 0% cached. The codex
         runner splits the same way.
         """
         tokens = cls._dict_field(part, "tokens")
@@ -322,7 +322,7 @@ class OpenCodeRunner:
         ]
         # Paired step per usage-bearing turn → step_count/spent_usd (parity with
         # claude-code). cost_usd carries opencode's native per-step figure when
-        # present (#1082); the orchestrator sums these into the run's spend and
+        # present; the orchestrator sums these into the run's spend and
         # falls back to a token estimate only when it is None.
         if counts.any_tokens:
             events.append(

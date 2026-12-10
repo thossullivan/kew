@@ -1,10 +1,8 @@
-"""W1.1 node 4: what may reach a host-owned clone (D4 filter).
+"""What may reach a host-owned clone.
 
 Each test attempts the thing rather than describing it. A filter suite that
 only asserts "a symlink is rejected" tells you the symlink branch is reachable;
 it does not tell you the ``.git`` check survives a fullwidth character.
-
-No callers yet, by construction — node 5 shadow-compares before anything flips.
 """
 
 from __future__ import annotations
@@ -165,7 +163,7 @@ class TestGeneratedCacheScope:
 
 
 class TestDependencyInstallScope:
-    """#2099: untracked node_modules/.venv content is not work."""
+    """Untracked node_modules/.venv content is not work."""
 
     @pytest.mark.parametrize(
         "path",
@@ -213,7 +211,7 @@ class TestDependencyInstallScope:
             verdict.approved()
 
     def test_an_installs_own_package_json_does_not_hold_the_publication(self):
-        """#2105: every npm package carries one, and none of them is published."""
+        """Every npm package carries one, and none of them is published."""
         work = _entry("src/main.py")
         verdict = _filter([work, _entry("frontend/node_modules/acorn/package.json")])
 
@@ -370,8 +368,6 @@ class TestUntrackedWorktreeState:
 
 
 class TestDotGitIsUnreachable:
-    """The reach that doors 1-4 were all about, now at the artifact layer."""
-
     @pytest.mark.parametrize(
         "path",
         [
@@ -502,8 +498,7 @@ class TestPathShape:
             ("./a", "traversal"),
             ("/etc/passwd", "absolute_path"),
             ("a\\b", "backslash"),
-            # A drive-absolute path: the colon rule now covers what a
-            # drive-letter pattern used to, so there is one rule, not two.
+            # A drive-absolute path.
             ("C:/Windows/x", "colon"),
             # `C:file` is DRIVE-RELATIVE on Windows — no separator, so a
             # `^[A-Za-z]:[\\/]` absolute-path pattern misses it entirely.
@@ -557,16 +552,14 @@ class TestNameCollisions:
         Deleting U+200C leaves ``a`` adjacent to a combining acute it was not
         next to before, giving the DECOMPOSED form \u2014 a different string from
         precomposed ``\u00e1``, while HFS (which ignores U+200C and decomposes
-        canonically) treats both as one file. Found by adversarial review.
+        canonically) treats both as one file.
         """
         verdict = _filter([_entry("a\u200c\u0301.txt"), _entry("\u00e1.txt")])
 
         assert _rules(verdict) == {"name_collision"}
 
     def test_the_same_path_twice_is_rejected(self):
-        """Found by enumerating the SET dimension, not by imagining an attack.
-
-        The exact-duplicate case is not the harmless one. Two entries naming
+        """The exact-duplicate case is not the harmless one. Two entries naming
         one path carry different content, so the apply step writes both and the
         winner depends on iteration order rather than on anything the manifest
         states.
@@ -595,9 +588,7 @@ class TestNameCollisions:
 
 
 class TestAnAncestorThatIsAlreadyAFile:
-    """Adversarial review, round 2 — the High finding.
-
-    The path rules cannot see this one, because the danger is in the
+    """The path rules cannot see this one, because the danger is in the
     DESTINATION rather than in the name.
     """
 
@@ -646,8 +637,7 @@ class TestGitattributesDrivers:
         assert _rules(verdict) == {"gitattributes_driver"}
 
     def test_a_merge_driver_is_rejected(self):
-        """The third driver attribute. Two of three being caught is what made
-        this one look safe — it runs on merge, revert and cherry-pick."""
+        """The third driver attribute. It runs on merge, revert and cherry-pick."""
         verdict = _filter(
             [_entry(".gitattributes")],
             read_text=lambda _p: "*.py merge=evil\n",
@@ -911,13 +901,7 @@ class TestPathsThatStopForAHuman:
         assert "opened in an editor" not in (protected_path_reason("Makefile") or "")
 
     def test_a_flag_blocks_the_convenient_accessor(self):
-        """The hold is enforced by the API, not left to the caller.
-
-        This test used to assert the opposite — that flags were advisory and
-        `approved()` handed the entries back regardless. That made the hold a
-        comment: a caller reaching for the obvious accessor got
-        `.github/workflows/pwn.yml` with no human involved.
-        """
+        """The hold is enforced by the API, not left to the caller."""
         verdict = _filter([_entry("Makefile")])
 
         with pytest.raises(ReviewRequired, match="Makefile"):
@@ -955,9 +939,7 @@ class TestPathsThatStopForAHuman:
 
 
 class TestVerificationHostProvisioning:
-    """#2462: the scanner pin moved out of CI, where a person had to read it.
-
-    `.github/workflows/ci.yml` stops for a human because an agent editing it
+    """`.github/workflows/ci.yml` stops for a human because an agent editing it
     changes what runs with the repository's credentials. The trivy pin the
     workflow now reads is the same decision in a file no flag covered, so a
     publication could have rewritten the scanner version and its archive
@@ -1007,7 +989,7 @@ class TestVerificationHostProvisioning:
 
 
 class TestWhatTheHumanReviewPolicyReads:
-    """I13: `review_required` is what a person can clear — a refusal is not."""
+    """`review_required` is what a person can clear — a refusal is not."""
 
     def test_a_flag_makes_the_verdict_review_required(self):
         verdict = _filter([_entry("Makefile")])
@@ -1027,9 +1009,6 @@ class TestWhatTheHumanReviewPolicyReads:
         """No approver, allowlist entry or threshold clears a rejection.
 
         `needs_human` still reports the flag, because it describes the entries.
-        `review_required` is the policy's question — *is there a decision a
-        person is allowed to make here?* — and for a refused artifact there is
-        not, so offering one would be offering a decision nobody may take.
         """
         verdict = _filter([_entry("Makefile"), _entry(".git/config")])
 
@@ -1075,12 +1054,7 @@ class TestTheWholeSet:
 
 
 class TestDeletions:
-    """A removed path is as attacker-controlled as a written one.
-
-    The format gained deletions because a manifest that cannot express them
-    silently leaves every file the agent removed in place — a publication that
-    quietly differs from the work it claims to carry.
-    """
+    """A removed path is as attacker-controlled as a written one."""
 
     def test_an_ordinary_deletion_is_approved(self):
         verdict = _filter([_entry("src/new.py")], deletions=["src/old.py"])
@@ -1125,12 +1099,8 @@ class TestDeletions:
 
 
 class TestWritesAndDeletionsShareTheSetLevelRules:
-    """The asymmetry that let a rule reach one operation and not the other.
-
-    The ancestor-symlink defence was added for writes and silently did not
-    cover removals — so `rm` followed a tracked `admin -> .git` symlink into
-    the operator's own hooks directory. These pin BOTH operations against the
-    same rules, so a future rule cannot be added to one column alone.
+    """These pin BOTH operations against the same rules, so a future rule
+    cannot be added to one column alone.
     """
 
     @pytest.mark.parametrize("writes", [True, False])
@@ -1279,17 +1249,7 @@ class TestTheBrokerWillNotInstallAGitHook:
     install one, and no human review may release that refusal.
 
     Git runs hooks only from its own hooks directory, so landing anything there
-    is refused as a ``.git`` path regardless of mode; the other ways in are
-    refused by their own rules and are checked elsewhere: a tracked symlink into
-    the hooks dir (``test_writing_through_a_tracked_symlink_is_refused``),
-    redirecting ``core.hooksPath`` (a ``.git/config`` write, refused as
-    ``dot_git``), a ``.gitattributes`` filter/diff driver
-    (``test_a_filter_driver_is_rejected``), and making a tracked script
-    executable (``test_making_a_tracked_file_executable_is_rejected``). A brand
-    new executable file at a non-hook path is deliberately allowed: git will not
-    run it, so it is not a hook. This states the guarantee once, by name, and
-    proves the one property the piecewise tests do not: the hook refusal is not
-    releasable by a reviewer.
+    is refused as a ``.git`` path regardless of mode.
     """
 
     HOOK_NAMES = ("pre-commit", "post-checkout", "pre-push", "post-merge")

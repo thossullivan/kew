@@ -143,8 +143,6 @@ def _write_stub(bin_dir: Path, tool: str, body: str) -> None:
 #: always the instance's.
 _SYSTEM_PATH = "/usr/bin:/bin"
 #: How long a test waits for a job it started to reach a step that must come.
-#: A late step still passes and a missing one still fails; only how long a
-#: missing one takes to fail depends on it.
 _STARTED_SECONDS = 60
 
 
@@ -163,14 +161,7 @@ def _date_reads_iso_8601() -> bool:
 
 def _instance_tools_where_missing(bin_dir: Path) -> None:
     """Stand-ins in *bin_dir* for the instance's util-linux ``setsid`` and its
-    GNU ``date -d``, where this machine has neither (macOS).
-
-    The ``setsid`` does what util-linux's does: a process-group leader forks
-    first, so the child can lead a new session; the command runs in it,
-    holding every descriptor it was handed. The ``date`` reads ``-d STAMP
-    +%s``, the one form the lease commands use it in, as GNU's does for
-    docker's timestamps; anything else goes to this machine's ``date``.
-    """
+    GNU ``date -d``, where this machine has neither (macOS)."""
     if shutil.which("setsid", path=_SYSTEM_PATH) is None:
         _write_stub(
             bin_dir,
@@ -281,7 +272,7 @@ def _jobs_reaped(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     A local job is ``sh -c <command>``, and dash does not exec the last command
     of a ``-c`` string: a ceiling kills the ``sh`` and orphans the ``sleep``
     under it, in the worker's own process group — where every later admission
-    on that worker refused it as a foreign peer (#2563). A gcp job's session
+    on that worker refused it as a foreign peer. A gcp job's session
     already starts a session of its own; a local one is given one here. Each
     such group is then killed and waited out once the test is done, whatever
     the test did or did not wait for.
@@ -317,7 +308,7 @@ def _tools_registered() -> None:
 
 
 class TestJobResultShape:
-    """AC1 — both providers answer with the same JobResult."""
+    """Both providers answer with the same JobResult."""
 
     def test_local_and_gcp_return_the_same_result_shape(
         self, tmp_path: Path, fake_gcloud: Path
@@ -376,7 +367,7 @@ class TestJobResultShape:
 
 
 class TestGcpLifecycle:
-    """AC2 — stopped is started, mid-stop is waited out, a copy retries once."""
+    """Stopped is started, mid-stop is waited out, a copy retries once."""
 
     def test_a_stopped_instance_is_started_and_waited_to_running(
         self, tmp_path: Path, fake_gcloud: Path
@@ -433,14 +424,7 @@ class TestGcpLifecycle:
     def test_a_pending_shutdown_that_closes_logins_is_waited_out(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2411 — the nologin window is restarted through, not refused.
-
-        A pending `shutdown -h` closes every unprivileged login five minutes
-        before it fires, so the ssh that would cancel it is refused by pam.
-        No retry gets in: the window ends when the stop does. kew waits the
-        stop out, starts the instance again, and the job runs — which is what
-        the operator's own scripts did by hand.
-        """
+        """The nologin window is restarted through, not refused."""
         _write_state(
             fake_gcloud,
             statuses=["RUNNING", "STOPPING", "TERMINATED"],
@@ -458,12 +442,7 @@ class TestGcpLifecycle:
     def test_a_host_still_going_down_after_a_restart_is_named_for_that(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """Someone else is stopping it; that is not an unreachable host.
-
-        kew waited the stop out and started the instance, and pam is still
-        refusing the login — three refusals, three different things for the
-        operator to do, so this one is not folded into "cannot be reached".
-        """
+        """Someone else is stopping it; that is not an unreachable host."""
         _write_state(
             fake_gcloud,
             statuses=["RUNNING", "STOPPING", "TERMINATED"],
@@ -478,13 +457,7 @@ class TestGcpLifecycle:
     def test_the_nologin_refusal_is_handed_back_instead_of_retried(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2411 — pam's refusal is not a cold start's, so it is not retried.
-
-        A connection refused by sshd lifts on the next attempt; a login
-        refused by pam lifts only when the stop fires. Retrying the second
-        one spends a dozen ssh round-trips learning what the first refusal
-        already said, and delays the restart that is the only way through.
-        """
+        """pam's refusal is not a cold start's, so it is not retried."""
         _write_state(
             fake_gcloud,
             statuses=["RUNNING", "STOPPING", "TERMINATED"],
@@ -499,13 +472,10 @@ class TestGcpLifecycle:
     def test_the_wait_for_a_stop_outlasts_the_nologin_window(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2411 — the window is five minutes wide; the wait must beat it.
+        """The window is five minutes wide; the wait must beat it.
 
-        `shutdown` writes /run/nologin five minutes before the stop fires, so
-        an instance refusing kew's login reads RUNNING for that whole window
-        and only then takes the STOPPING -> TERMINATED transition. A budget
-        exactly as wide as the window expires one tick before the stop even
-        begins, and the instance is never started again.
+        A budget exactly as wide as the window expires one tick before the stop
+        even begins, and the instance is never started again.
         """
         slept: list[float] = []
         _write_state(
@@ -526,11 +496,7 @@ class TestGcpLifecycle:
     def test_a_stop_that_never_finishes_names_the_stop_and_the_window(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """The operator is told what kew was waiting for, not just a status.
-
-        "still RUNNING after N polls" on its own sends them looking at an
-        instance that is, as far as they can see, perfectly healthy.
-        """
+        """The operator is told what kew was waiting for, not just a status."""
         _write_state(fake_gcloud, statuses=["RUNNING"], nologin_until_start=True)
         with pytest.raises(HostError, match="nologin window") as refused:
             _gcp(tmp_path).ensure_up()
@@ -541,12 +507,7 @@ class TestGcpLifecycle:
     def test_a_cold_start_waits_for_sshd_instead_of_refusing_the_host(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """An instance reads RUNNING before it accepts logins (#2411).
-
-        The first contacts after a start are refused by the connection, not
-        by the host; reporting that as unreachable refuses a host that is
-        merely still booting.
-        """
+        """An instance reads RUNNING before it accepts logins."""
         _write_state(fake_gcloud, statuses=["TERMINATED"], cancel_failures=2)
         _gcp(tmp_path).ensure_up()
         disarms = [
@@ -564,11 +525,9 @@ class TestGcpLifecycle:
     def test_an_unreachable_instance_is_not_reported_as_a_shutdown_pending(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """An ssh that never connected proves nothing about the sentinel (#2379).
+        """An ssh that never connected proves nothing about the sentinel.
 
-        ``test`` exits 0 or 1, so a 255 is ssh's own failure. Reading it as
-        "the sentinel is present" sent the operator looking for a pending
-        stop on an instance that had just booted and had none.
+        ``test`` exits 0 or 1, so a 255 is ssh's own failure.
 
         Waited out first, since a cold start is refused the same way, and
         then named — the readiness wait is a wait, not an endless retry.
@@ -605,13 +564,7 @@ class TestGcpLifecycle:
     def test_the_configured_idle_stop_is_armed_and_closes_no_logins(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2411 — the delay rides a systemd timer, never `shutdown -h +N`.
-
-        `shutdown` writes /run/nologin five minutes before it fires and pam
-        refuses every unprivileged login from then on, so the stop armed here
-        would lock out the very login the next job needs to cancel it. A
-        timer holds the same delay and closes nothing until it fires.
-        """
+        """The delay rides a systemd timer, never `shutdown -h +N`."""
         _gcp(tmp_path).release()
         commands = _commands(fake_gcloud)
         armed = [command for command in commands if "systemd-run" in command]
@@ -640,8 +593,8 @@ class TestGcpLifecycle:
     ) -> None:
         provider = _gcp(tmp_path)
         # Dropping the cached path is not enough: ensure_tool re-resolves from
-        # PATH, and a developer machine with the real gcloud installed found it
-        # (the operator Mac's merge verify, #2378). An empty PATH is "absent".
+        # PATH, and a developer machine with the real gcloud installed found it.
+        # An empty PATH is "absent".
         empty = tmp_path / "empty-path"
         empty.mkdir()
         monkeypatch.setenv("PATH", str(empty))
@@ -656,11 +609,6 @@ class TestGcpLifecycle:
 
 class TestTheCancelCommandProvesWhatItClaims:
     """The disarming command's answer is read as a word, not as a 0 or 1.
-
-    ``! systemctl is-active --quiet`` is true for a timer that is not armed
-    *and* for a systemctl that could not answer at all — a missing binary, an
-    unreachable bus — so the second one came back as positive proof that no
-    stop was pending, and a job was shipped onto a host about to stop.
 
     Run against the real command text under ``/bin/sh``, with a PATH of stubs
     and the sentinel redirected into ``tmp_path``: nothing on the machine
@@ -691,7 +639,7 @@ class TestTheCancelCommandProvesWhatItClaims:
     def test_a_missing_systemctl_is_not_read_as_a_disarmed_timer(
         self, stub_root: Path
     ) -> None:
-        """Exit 127 and no answer. The negated status read that as "gone"."""
+        """Exit 127 and no answer."""
         assert self._probe(stub_root, None) == 1
 
     def test_a_systemctl_that_cannot_answer_is_not_read_as_a_disarmed_timer(
@@ -707,7 +655,7 @@ class TestTheCancelCommandProvesWhatItClaims:
 
 
 class TestCredentialRefusal:
-    """AC3 — a credential-shaped variable is refused, by name."""
+    """A credential-shaped variable is refused, by name."""
 
     @pytest.mark.parametrize(
         "name",
@@ -905,7 +853,7 @@ class TestProviderPreconditions:
 
 
 class TestDoctorChecks:
-    """AC4 — an expired gcloud login is a failed check with its fix command."""
+    """An expired gcloud login is a failed check with its fix command."""
 
     def _config(self) -> DispatchConfig:
         return DispatchConfig(hosts=HostsConfig(provider="gcp", gcp=_settings()))
@@ -964,7 +912,7 @@ class TestDoctorChecks:
 
 
 class TestTheExitMarkerCannotBeForged:
-    """Review #2386: the outcome is read off stdout, where the wrapper puts it."""
+    """The outcome is read off stdout, where the wrapper puts it."""
 
     def test_a_marker_on_stderr_does_not_override_the_real_exit_code(
         self, tmp_path: Path, fake_gcloud: Path
@@ -998,7 +946,7 @@ def _run_spy(
 ) -> list[tuple[tuple[str, ...], float | None]]:
     """Record the (argv, timeout) of every gcloud call, then run it for real.
 
-    Every gcloud call is a session of its own process group since #2811, so
+    Every gcloud call is a session of its own process group, so
     :meth:`GcpProvider.interrupt` can end it; the bound is read off the
     collector every session is read through.
     """
@@ -1019,8 +967,8 @@ def _ceiling_spy(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
     """Every ceiling a job's own ssh session was opened under, in order.
 
     A job's session is opened with ``popen`` so the ceiling can kill the whole
-    process group (#2465), which is what the ceiling it was given is read off.
-    Every other gcloud call is now read the same way (#2811), so only the
+    process group, which is what the ceiling it was given is read off.
+    Every other gcloud call is now read the same way, so only the
     sessions carrying a job's exit marker are the job's.
     """
     recorded: list[float | None] = []
@@ -1038,7 +986,7 @@ def _ceiling_spy(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
 
 
 class TestTheJobOwnsItsCeiling:
-    """Review #2386: a gcp job is bounded by Job.timeout_seconds, not by 300s."""
+    """A gcp job is bounded by Job.timeout_seconds, not by 300s."""
 
     def test_a_ceiling_above_the_gcloud_timeout_is_honoured(
         self, tmp_path: Path, fake_gcloud: Path, monkeypatch: pytest.MonkeyPatch
@@ -1051,12 +999,7 @@ class TestTheJobOwnsItsCeiling:
     def test_an_unbounded_job_is_bounded_by_the_hosts_deadline_not_the_plumbing(
         self, tmp_path: Path, fake_gcloud: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A job with no ceiling is not capped at 300s — and not unbounded either.
-
-        The scar #2386 left stands: the gcloud plumbing's own 300s is not a
-        job's ceiling. What #2465 added underneath it is the host's deadline,
-        so "no ceiling" is the deadline rather than for ever.
-        """
+        """A job with no ceiling is not capped at 300s — and not unbounded either."""
         recorded = _ceiling_spy(monkeypatch)
         assert _gcp(tmp_path).run(Job(name="verify", command="true")).exit_code == 0
         assert recorded == [GcpHostConfig().job_timeout_minutes * 60.0]
@@ -1064,13 +1007,7 @@ class TestTheJobOwnsItsCeiling:
     def test_a_ceiling_longer_than_the_deadline_is_not_cut_down_to_it(
         self, tmp_path: Path, fake_gcloud: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Review of #2475: the deadline may not shorten a ceiling that was asked for.
-
-        Cutting it would end a job that was merely slow and then attest the
-        result as a lost connection — "NOT a test failure" against a gate that
-        never ran. The caller's number wins; what the host owes it is a kill
-        that really ends the session, not a smaller ceiling.
-        """
+        """The deadline may not shorten a ceiling that was asked for."""
         recorded = _ceiling_spy(monkeypatch)
         provider = GcpProvider(
             _settings(), lock_dir=tmp_path / "locks", job_deadline_seconds=0.5
@@ -1129,10 +1066,8 @@ def _await_orphan(state: Path, *, within: float = 10.0) -> int:
 def _reaped(pid: int, *, within: float = 5.0) -> bool:
     """Whether *pid* has gone, giving a ``SIGKILL`` a moment to land.
 
-    The orphan is the shim's child, not this process's, so it is reparented and
-    reaped by init: once the signal lands the pid resolves to nothing. Polled
-    rather than read once, because "killed" and "gone from the table" are not
-    the same instant.
+    Polled rather than read once, because "killed" and "gone from the table"
+    are not the same instant.
     """
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
@@ -1147,13 +1082,7 @@ def _reaped(pid: int, *, within: float = 5.0) -> bool:
 
 
 class TestDeadSessionsEnd:
-    """#2465 — a silently dead ssh session no longer hangs a verify for ever.
-
-    The scar: ``kew verify --host gcp`` held a session open on the operator Mac
-    for 66 minutes with nothing left of it on the instance — a half-open TCP
-    connection, a local ``ssh`` with no keepalive, and a job with no deadline of
-    its own, holding the host lock the whole time.
-    """
+    """A silently dead ssh session no longer hangs a verify for ever."""
 
     def test_every_job_session_carries_the_keepalive_flags(
         self, tmp_path: Path, fake_gcloud: Path
@@ -1175,11 +1104,7 @@ class TestDeadSessionsEnd:
     def test_a_copy_carries_them_in_the_spelling_scp_takes(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """``gcloud compute scp`` spells its passthrough ``--scp-flag``.
-
-        Spelling it ``--ssh-flag`` would be refused outright, so every bundle
-        ship would fail — a keepalive is worth nothing if it breaks the copy.
-        """
+        """``gcloud compute scp`` spells its passthrough ``--scp-flag``."""
         _gcp(tmp_path).ship(_bundle(tmp_path))
         copies = [
             call for call in _calls(fake_gcloud) if call[:2] == ["compute", "scp"]
@@ -1206,9 +1131,7 @@ class TestDeadSessionsEnd:
 
         ``orphan`` is the shim doing what the real ``gcloud compute ssh``
         wrapper does: a child that outlives it holding the session's stdout and,
-        on a real host, still running the job. Ending only the pid kew holds
-        leaves that child — and the remote job — alive on an instance whose idle
-        stop kew is about to arm.
+        on a real host, still running the job.
         """
         _write_state(fake_gcloud, job_responses=[{"match": "", "orphan": 120}])
         provider = GcpProvider(
@@ -1264,14 +1187,7 @@ class TestDeadSessionsEnd:
         assert provider._job_ceiling(99999.0) == 99999.0
 
     def test_the_shipped_deadline_is_above_the_shipped_verify_ceiling(self) -> None:
-        """Review of #2475: the defaults may not contradict each other.
-
-        A deadline below ``[verify] timeout_seconds`` was a shipped
-        configuration that cut every verification run on a gcp host in half and
-        then attested the result as ``host_job_deadline_exceeded`` — "the
-        connection is presumed lost", "NOT a test failure" — for a job that was
-        only slow.
-        """
+        """The defaults may not contradict each other."""
         shipped = DispatchConfig()
         assert shipped.verify.timeout_seconds == 7200
         deadline = GcpHostConfig().job_timeout_minutes * 60
@@ -1307,15 +1223,6 @@ class TestDeadSessionsEnd:
     def test_any_escape_from_the_wait_ends_the_session_too(
         self, tmp_path: Path, fake_gcloud: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Review of #2475: the ceiling was not the only way out of the wait.
-
-        A ``KeyboardInterrupt`` at the terminal — or a ``SIGTERM`` the driver
-        turned into an exception, or an error raised above the read — unwound
-        past the one guarded path and left the detached ``gcloud``/``ssh`` pair,
-        and the job on the instance, running while kew released the host lock
-        and armed the idle stop. The session is in a process group of its own,
-        so the terminal's own signal does not reach it either.
-        """
         _write_state(fake_gcloud, job_responses=[{"match": "", "orphan": 120}])
         original = subprocess.Popen.communicate
 
@@ -1343,12 +1250,6 @@ class TestDeadSessionsEnd:
     def test_a_recipe_that_outruns_its_ceiling_ends_the_whole_session(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """Review of #2475: a recipe's ceiling ended one pid, and it runs as root.
-
-        The orphaned ``ssh`` — and the recipe's apt transaction behind it —
-        outlived the ceiling on an instance kew was about to release and arm the
-        idle stop on, which is a half-provisioned host nothing is watching.
-        """
         _write_state(fake_gcloud, job_responses=[{"match": "", "orphan": 120}])
         recipe = tmp_path / "recipe.sh"
         recipe.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
@@ -1370,13 +1271,7 @@ class TestDeadSessionsEnd:
     def test_a_plumbing_calls_ceiling_ends_the_whole_session_too(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2811: every gcloud call now gets the job's group kill.
-
-        This used to pin that ``subprocess.run``'s ceiling, which ``_ssh`` was
-        bounded by, came back on time but left the wrapper's ``ssh`` child
-        alive. Every gcloud call is now a session :meth:`interrupt` can end,
-        so a plumbing call's ceiling ends the whole group as a job's does.
-        """
+        """Every gcloud call now gets the job's group kill."""
         _write_state(fake_gcloud, job_responses=[{"match": "", "orphan": 30}])
         started = time.monotonic()
         with pytest.raises(HostTimeout, match="did not finish within 0.5s"):
@@ -1392,7 +1287,7 @@ class TestDeadSessionsEnd:
 
 
 class TestSuspendedInstances:
-    """Review #2386: GCE refuses ``start`` on a suspended instance."""
+    """GCE refuses ``start`` on a suspended instance."""
 
     def test_a_suspended_instance_is_resumed_not_started(
         self, tmp_path: Path, fake_gcloud: Path
@@ -1422,7 +1317,7 @@ class TestSuspendedInstances:
 
 
 class TestVariableNamesAreRefusedNotEscaped:
-    """Review #2386: a name is interpolated into the host's command line."""
+    """A name is interpolated into the host's command line."""
 
     @pytest.mark.parametrize(
         "name",
@@ -1468,7 +1363,7 @@ class TestVariableNamesAreRefusedNotEscaped:
 
 
 class TestTheClaimKnowsWhoHoldsIt:
-    """Review #2386: one provider object shared by two threads is two jobs."""
+    """One provider object shared by two threads is two jobs."""
 
     def test_two_threads_sharing_one_provider_do_not_both_run(
         self, tmp_path: Path
@@ -1511,7 +1406,7 @@ class TestTheClaimKnowsWhoHoldsIt:
 
 
 class TestTheWholeLifecycleIsUnderTheClaim:
-    """Review #2386: ensure_up and release are writes to someone else's host."""
+    """ensure_up and release are writes to someone else's host."""
 
     def test_release_leaves_a_host_another_holder_claims_alone(
         self, tmp_path: Path, fake_gcloud: Path
@@ -1543,14 +1438,7 @@ class TestTheWholeLifecycleIsUnderTheClaim:
 
 
 class TestARemoteJobGetsAKnownPath:
-    """#2433 — a job arrives in a non-login shell, so kew hands it a PATH.
-
-    The host was up, provisioned and reachable; the job died in 1.6 seconds
-    with ``sh: 6: uv: not found``, exit 127. ``gcloud compute ssh --command``
-    is a non-interactive, non-login shell — no profile runs, so nothing puts
-    ``~/.local/bin`` on PATH — and kew deliberately forwards no ambient PATH
-    to a host whose directories are not this machine's. The job therefore ran
-    with whatever PATH sshd happened to hand it, and found nothing.
+    """A job arrives in a non-login shell, so kew hands it a PATH.
 
     These tests make the fake ``gcloud`` *run* what the provider built, in a
     ``/bin/sh`` with a HOME and no PATH, because the whole question is whether
@@ -1565,7 +1453,7 @@ class TestARemoteJobGetsAKnownPath:
         (home / "kew-host" / "checkout").mkdir(parents=True)
         run = install_fake_systemd(home / ".local" / "bin")
         # The lease this process holds, which a job checks under the lease
-        # lock before it starts (#2980).
+        # lock before it starts.
         lease = run / LEASE_FILE.removeprefix("/run/")
         lease.write_text(f"{lease_token()} {int(time.time()) + 600}\n")
         _write_state(fake_gcloud, execute_in=str(home))
@@ -1586,7 +1474,7 @@ class TestARemoteJobGetsAKnownPath:
     def test_a_job_whose_session_cannot_be_recorded_is_refused_unstarted(
         self, tmp_path: Path, fake_gcloud: Path, host_home: Path
     ) -> None:
-        """#2811 — a job a takeover could never stop does not run at all."""
+        """A job a takeover could never stop does not run at all."""
         self._scope_record(host_home).mkdir(parents=True)
         with pytest.raises(HostError, match="was not started") as raised:
             _gcp(tmp_path).run(Job(name="verify", command="touch started"))
@@ -1596,7 +1484,7 @@ class TestARemoteJobGetsAKnownPath:
     def test_a_job_records_the_scope_it_runs_in_before_it_runs(
         self, tmp_path: Path, fake_gcloud: Path, host_home: Path
     ) -> None:
-        """#2876 — the job runs inside the scope its record names, which also
+        """The job runs inside the scope its record names, which also
         says when it started."""
         before = int(time.time())
         result = _gcp(tmp_path).run(Job(name="verify", command='echo "$PPID"'))
@@ -1611,17 +1499,12 @@ class TestARemoteJobGetsAKnownPath:
     ) -> None:
         """The PATH the job sees leads with kew's list, expanded and clean.
 
-        An empty entry is the *current* directory, which for a job is the
-        shipped checkout — so an entry kew leaves empty would put the code kew
-        just shipped on the search path. Asserted over the entries *kew*
+        Asserted over the entries *kew*
         contributed, not over the whole reported value: a shell handed no PATH
         at all substitutes a default of its own before the prefix ever runs,
         and that default is the shell's to choose — the ``/bin/sh`` on Linux
         answers with the standard utility directories, the one on macOS with a
-        different list, and neither is kew's to vet (#2456). Whether kew's own
-        join can leave an empty entry is the one case no shell default
-        reaches, so it is asserted directly in
-        :meth:`test_a_host_whose_path_is_set_but_empty_gets_no_trailing_gap`.
+        different list, and neither is kew's to vet.
         """
         result = _gcp(tmp_path).run(Job(name="verify", command='printf %s "$PATH"'))
         reported = result.log.split("\n", 1)[0]
@@ -1647,9 +1530,7 @@ class TestARemoteJobGetsAKnownPath:
     def test_a_host_whose_path_is_set_but_empty_gets_no_trailing_gap(self) -> None:
         """What ``${PATH:+:$PATH}`` is for, asserted where it is reachable.
 
-        A shell asked for ``$PATH`` while the variable is *unset* answers with
-        a default of its own, so the job-level test above can never reach this
-        case. Set-but-empty is the one environment in which a bare ``:$PATH``
+        Set-but-empty is the one environment in which a bare ``:$PATH``
         would append the current directory, and here it is exported.
         """
         prefix = remote_path_prefix()
@@ -1673,7 +1554,7 @@ class TestARemoteJobGetsAKnownPath:
 
 
 class TestDoctorFixesAreRunnableCommands:
-    """#2499 review: a `fix` is one runnable command or nothing; prose is a hint."""
+    """A `fix` is one runnable command or nothing; prose is a hint."""
 
     def test_a_missing_gcloud_puts_the_install_link_in_the_hint(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1724,7 +1605,7 @@ class TestDoctorFixesAreRunnableCommands:
 
 
 class TestNoSessionCarriesOperatorCredentials:
-    """#2550 finding 1: no ssh session lends the VM the operator's agent or tokens."""
+    """No ssh session lends the VM the operator's agent or tokens."""
 
     def test_every_job_session_turns_forwarding_off(
         self, tmp_path: Path, fake_gcloud: Path
@@ -1764,7 +1645,7 @@ class TestNoSessionCarriesOperatorCredentials:
         )
 
     def test_no_config_file_is_read(self) -> None:
-        # #2569 defect 1: ``-oSendEnv=-*`` clears only what precedes it, and a
+        # ``-oSendEnv=-*`` clears only what precedes it, and a
         # config file's ``SendEnv``/``SetEnv`` come after the command line.
         assert "--ssh-flag=-F/dev/null" in SSH_BOUNDARY_FLAGS
         assert "--scp-flag=-F/dev/null" in SCP_BOUNDARY_FLAGS
@@ -1799,7 +1680,7 @@ class TestNoSessionCarriesOperatorCredentials:
                 "CLAUDE_CODE_OAUTH_TOKEN": "x",
                 "GOOGLE_APPLICATION_CREDENTIALS": "/k.json",
                 "CLOUDSDK_CONFIG": "/gcloud",
-                # #2569: what the namespace rule alone let through — a name a
+                # What the namespace rule alone let through — a name a
                 # stock ``SendEnv LC_*`` forwards.
                 "LC_AUTH": "x",
                 "LC_SESSION_SECRET": "x",
@@ -1816,11 +1697,7 @@ class TestNoSessionCarriesOperatorCredentials:
         }
 
     def test_gcloud_keeps_its_own_auth_configuration(self) -> None:
-        """#2573: gcloud's auth is configuration it reads, never forwarded.
-
-        Dropping it would fail every API call or quietly run gcloud as a
-        different principal; no session can send it (``-F`` + ``SendEnv=-*``).
-        """
+        """gcloud's auth is configuration it reads, never forwarded."""
         gcloud_auth = {
             "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE": "/home/runner/creds.json",
             "CLOUDSDK_AUTH_ACCESS_TOKEN": "x",
@@ -1844,7 +1721,7 @@ class TestNoSessionCarriesOperatorCredentials:
             handed.append(kwargs["env"])
             raise OSError("no session in this test")
 
-        # Every gcloud call is a popen'd session since #2811, the plumbing's
+        # Every gcloud call is a popen'd session, the plumbing's
         # as well as the job's, so both are refused at the same launch.
         monkeypatch.setattr(gcp_module.subprocess_utils, "popen", popen)
         provider = _gcp(tmp_path)
@@ -1860,13 +1737,7 @@ class TestNoSessionCarriesOperatorCredentials:
 
 
 class TestTheInstanceHoldsItsOwnLease:
-    """#2627 — the exclusion outlives the operator process that took it.
-
-    The operator-side flock dies with a SIGKILLed operator while the job it
-    shipped runs on to its deadline. The lease on the instance is what the next
-    process reads before it ships over that job's checkout, and the backstop
-    behind it is what powers the instance off when no release ever comes.
-    """
+    """The exclusion outlives the operator process that took it."""
 
     def test_ensure_up_takes_the_lease_and_arms_the_backstop_after_the_disarm(
         self, tmp_path: Path, fake_gcloud: Path
@@ -1924,7 +1795,7 @@ class TestTheInstanceHoldsItsOwnLease:
     def test_a_release_after_a_job_demands_that_jobs_session_record(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2811: a job the release cannot find keeps the lease it ran under."""
+        """A job the release cannot find keeps the lease it ran under."""
         provider = _gcp(tmp_path)
         provider.run(Job(name="verify", command="true", timeout_seconds=60))
         provider.release()
@@ -1942,10 +1813,7 @@ class TestTheInstanceHoldsItsOwnLease:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2811: the backstop, not this release, ends a job that will not die.
-
-        Raised, so a verify that passed still says its host stayed leased.
-        """
+        """The backstop, not this release, ends a job that will not die."""
         _write_state(fake_gcloud, release_exit=JOB_SURVIVES_EXIT)
         with pytest.raises(HostError, match="not proved stopped") as raised:
             _gcp(tmp_path).release()
@@ -1973,7 +1841,7 @@ class TestTheLeaseCommandsDoWhatTheySay:
     @staticmethod
     def _moved(root: Path, command: str) -> str:
         """*command* with the lease under *root*. The lease lock beside it
-        stays on /run, where a job's scope start takes it too (#2980)."""
+        stays on /run, where a job's scope start takes it too."""
         return re.sub(
             re.escape(LEASE_FILE) + r"(?!\.lock)", str(root / "lease"), command
         )
@@ -2040,7 +1908,7 @@ class TestTheLeaseCommandsDoWhatTheySay:
     def test_an_expired_lease_no_scope_record_names_is_kept_and_names_the_hand_drop(
         self, stub_root: Path
     ) -> None:
-        """#2876: with no record there is no job start to stop containers
+        """With no record there is no job start to stop containers
         from, so nothing proves the expired holder's job gone; the operator
         frees the instance with a forced hand drop."""
         self._lease(stub_root, "other-2-b", -5)
@@ -2115,13 +1983,7 @@ def _dead_pid() -> int:
 
 
 class TestALeaseFromADeadOperatorLapses:
-    """#2811 — a holder on this machine that is provably gone does not hold.
-
-    The lease names the operator's machine, pid and boot id. A holder from an
-    earlier boot of this machine, or whose pid is not running, is lapsed: its
-    orphaned job is stopped and its lease taken in one locked command, before
-    anything ships. Any holder kew cannot prove gone still refuses.
-    """
+    """A holder on this machine that is provably gone does not hold."""
 
     def test_a_holder_from_an_earlier_boot_is_stopped_before_the_ship(
         self, tmp_path: Path, fake_gcloud: Path
@@ -2184,7 +2046,7 @@ class TestALeaseFromADeadOperatorLapses:
     def test_a_lease_that_changed_before_the_takeover_is_read_again_not_taken(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2874: the dead holder's lease expired between the hold and the takeover.
+        """The dead holder's lease expired between the hold and the takeover.
 
         The takeover is settled as refused because the lease changed, never as
         taken, no marker is written, and the next hold takes the free lease.
@@ -2210,7 +2072,7 @@ class TestALeaseFromADeadOperatorLapses:
     def test_a_takeover_that_fails_after_its_marker_is_settled_as_taken(
         self, tmp_path: Path, fake_gcloud: Path, code: int
     ) -> None:
-        """#2874: the lease and marker were written, then the hold failed.
+        """The lease and marker were written, then the hold failed.
 
         The instance's marker names the takeover, so it goes on record as
         taken before the hold's error is raised — never left pending.
@@ -2235,7 +2097,7 @@ class TestALeaseFromADeadOperatorLapses:
         fake_gcloud: Path,
         code: int,
     ) -> None:
-        """#2874: a marker read, and fenced, that does not name it is unconfirmed."""
+        """A marker read, and fenced, that does not name it is unconfirmed."""
         holder = _holder(pid=_dead_pid())
         _write_state(
             fake_gcloud,
@@ -2256,7 +2118,7 @@ class TestALeaseFromADeadOperatorLapses:
     def test_a_failed_takeover_whose_fence_failed_stays_pending(
         self, tmp_path: Path, fake_gcloud: Path, code: int
     ) -> None:
-        """#2978: no fence written, so nothing is settled on no evidence.
+        """No fence written, so nothing is settled on no evidence.
 
         The marker-and-fence read fails like ssh does; the takeover stays
         pending, and the next hold, which fences it, settles it unconfirmed.
@@ -2288,12 +2150,11 @@ class TestALeaseFromADeadOperatorLapses:
     def test_a_late_takeover_after_a_failed_fence_is_settled_as_taken(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2978: the takeover's ssh timed out; its session lands later.
+        """The takeover's ssh timed out; its session lands later.
 
-        The read that would fence it fails, so the takeover is left pending
-        rather than settled unconfirmed. The delayed session then takes the
-        lease and writes the marker, and the next hold — fencing it first —
-        settles it as taken: the record never says a lease taken was not.
+        The delayed session then takes the lease and writes the marker, and the
+        next hold — fencing it first — settles it as taken: the record never
+        says a lease taken was not.
         """
         holder = _holder(pid=_dead_pid())
         _write_state(
@@ -2336,12 +2197,7 @@ class TestALeaseFromADeadOperatorLapses:
     def test_a_fenced_takeover_refuses_in_a_real_shell_and_another_does_not(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """#2978: the fence a hold writes is the one a late takeover reads.
-
-        The two fragments run in ``/bin/sh`` against a fence file of the
-        test's own: the fenced id exits 7 before anything after it runs, an
-        id nobody fenced falls through, and so does every id with no file.
-        """
+        """The fence a hold writes is the one a late takeover reads."""
         fence = tmp_path / "fenced"
         monkeypatch.setattr(gcp_module, "TAKEOVER_FENCE_FILE", str(fence))
         fenced, other = "a" * 32, "b" * 32
@@ -2368,7 +2224,7 @@ class TestALeaseFromADeadOperatorLapses:
     def test_a_takeover_with_no_ledger_is_refused_before_the_instance_is_asked(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2874: a takeover nobody can read about is not taken, nor shipped over."""
+        """A takeover nobody can read about is not taken, nor shipped over."""
         holder = _holder(pid=_dead_pid())
         _write_state(fake_gcloud, lease_held=True, lease_holder=holder)
         provider = _gcp(tmp_path)
@@ -2419,7 +2275,7 @@ class TestALeaseFromADeadOperatorLapses:
     def test_concurrent_first_calls_mint_one_token(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Review of #2811: shards lease from several threads at once.
+        """Shards lease from several threads at once.
 
         The boot id is read through a FIFO, so every first call blocks in that
         read until the test writes it once: without one minting at a time,
@@ -2539,7 +2395,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_takeover_is_marked_on_the_instance_and_read_back_by_the_next_hold(
         self, stub_root: Path
     ) -> None:
-        """#2874: the next operator learns which pending takeover went through."""
+        """The next operator learns which pending takeover went through."""
         holder = "me-9-" + "a" * 32 + "-" + "b" * 12
         self._lease(stub_root, holder, 600)
         job = self._orphan(stub_root, holder)
@@ -2583,7 +2439,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_lease_that_changed_since_it_was_read_is_not_taken_over(
         self, stub_root: Path, seconds_left: int | None
     ) -> None:
-        """#2874: the holder seen lapsed no longer holds the lease under the lock.
+        """The holder seen lapsed no longer holds the lease under the lock.
 
         Its job is not stopped, no lease is written and no takeover is marked:
         the answer is "read the lease again", never a takeover.
@@ -2643,7 +2499,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_takeover_refuses_when_session_record_is_missing(
         self, stub_root: Path
     ) -> None:
-        """A job the takeover cannot find is a job it cannot stop (#2811)."""
+        """A job the takeover cannot find is a job it cannot stop."""
         holder = "me-9-" + "a" * 32 + "-" + "b" * 12
         self._lease(stub_root, holder, 600)
         code, armed = self._run(
@@ -2656,7 +2512,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_takeover_refuses_when_the_kill_is_unconfirmed(
         self, stub_root: Path
     ) -> None:
-        """A scope still running after the kill keeps its lease (#2811).
+        """A scope still running after the kill keeps its lease.
 
         ``systemctl kill`` is a no-op here, so the job survives it the way one
         stuck in an uninterruptible wait would: shipping now would delete its
@@ -2695,7 +2551,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_job_whose_session_cannot_be_recorded_never_starts(
         self, stub_root: Path
     ) -> None:
-        """No record, no job: a takeover could never stop it (#2811)."""
+        """No record, no job: a takeover could never stop it."""
         self._lease(stub_root, "me-1-a", 600)
         bin_dir = stub_root / "leasebin"
         bin_dir.mkdir(parents=True, exist_ok=True)
@@ -2724,12 +2580,10 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_release_kills_its_own_job_that_outlived_the_ssh_session(
         self, stub_root: Path
     ) -> None:
-        """#2811: a SIGTERM ends only the operator's side of the session.
+        """A SIGTERM ends only the operator's side of the session.
 
         The job here is the VM-side process left behind: in a session of its
-        own, still running after the ssh session that started it has gone. It
-        must be dead before the lease that keeps the next ship off its
-        checkout is removed.
+        own, still running after the ssh session that started it has gone.
         """
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a")
@@ -2746,7 +2600,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_release_whose_job_survives_the_kill_keeps_its_lease(
         self, stub_root: Path
     ) -> None:
-        """``systemctl kill`` is a no-op here, so the job outlives it (#2811)."""
+        """``systemctl kill`` is a no-op here, so the job outlives it."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a")
         (stub_root / "systemd" / KILL_IGNORED).touch()
@@ -2764,7 +2618,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_job_that_escapes_with_setsid_and_exits_0_is_still_stopped(
         self, stub_root: Path
     ) -> None:
-        """#2876: the escapee left the job's session, not the job's scope.
+        """The escapee left the job's session, not the job's scope.
 
         It must be dead before the lease that keeps the next ship off its
         checkout is removed.
@@ -2786,7 +2640,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_an_escapee_that_survives_the_kill_blocks_the_release(
         self, stub_root: Path
     ) -> None:
-        """#2876: the job exited 0, but its scope is not empty, so the lease
+        """The job exited 0, but its scope is not empty, so the lease
         stays."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a", then=self._ESCAPE)
@@ -2806,7 +2660,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_job_that_rewrites_the_old_session_record_cannot_redirect_the_stop(
         self, stub_root: Path
     ) -> None:
-        """#2876: the job can write its own workspace, so the stop reads
+        """The job can write its own workspace, so the stop reads
         nothing there; a decoy named by that record is left alone."""
         decoy = subprocess.Popen(
             ["/bin/sh", "-c", "exec sleep 60"], start_new_session=True
@@ -2831,11 +2685,11 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_job_that_rewrites_the_scope_record_through_sudo_is_still_stopped(
         self, stub_root: Path
     ) -> None:
-        """#2876: the login has passwordless ``sudo``, so the job can rewrite
+        """The login has passwordless ``sudo``, so the job can rewrite
         root's record to name another scope; the stop kills every job scope,
         so the lease is dropped only once the job itself is dead. The rewrite
         keeps a start time: one with none leaves no start to stop containers
-        from, and keeps the lease (the no-record tests below)."""
+        from, and keeps the lease."""
         self._lease(stub_root, "me-1-a", 600)
         rewrite = (
             "sudo -n sh -c "
@@ -2864,7 +2718,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_the_scope_record_is_written_only_through_sudo(
         self, stub_root: Path
     ) -> None:
-        """#2876: a login whose ``sudo`` refuses gets no record and no job."""
+        """A login whose ``sudo`` refuses gets no record and no job."""
         self._lease(stub_root, "me-1-a", 600)
         bin_dir = stub_root / "leasebin"
         bin_dir.mkdir(parents=True, exist_ok=True)
@@ -2902,7 +2756,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_an_expired_foreign_lease_with_a_live_scope_is_stopped_first(
         self, stub_root: Path
     ) -> None:
-        """#2876: a lease past its deadline is not proof its job ended; the
+        """A lease past its deadline is not proof its job ended; the
         job is killed before the lease that kept a ship off its checkout is
         overwritten."""
         self._lease(stub_root, "other-2-b", 600)
@@ -2936,7 +2790,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_an_expired_lease_whose_scope_survives_the_kill_is_kept(
         self, stub_root: Path
     ) -> None:
-        """#2876: the expired holder's job outlives ``systemctl kill``, so its
+        """The expired holder's job outlives ``systemctl kill``, so its
         lease is not overwritten and nothing is shipped over it."""
         self._lease(stub_root, "other-2-b", 600)
         job = self._orphan(stub_root, "other-2-b")
@@ -2963,7 +2817,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_renewing_its_own_expired_lease_leaves_its_job_running(
         self, stub_root: Path
     ) -> None:
-        """#2876: the expired-lease stop is for another holder's job only."""
+        """The expired-lease stop is for another holder's job only."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a")
         self._lease(stub_root, "me-1-a", -5)
@@ -2980,7 +2834,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_detached_container_blocks_the_release_until_it_is_stopped(
         self, stub_root: Path
     ) -> None:
-        """#2876: a ``docker run -d`` container is the daemon's child, not in
+        """A ``docker run -d`` container is the daemon's child, not in
         the job's scope; the lease is dropped only once it is dead."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a", then=self._DETACH)
@@ -3009,7 +2863,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_an_expired_holders_container_is_stopped_before_its_lease_is_taken(
         self, stub_root: Path
     ) -> None:
-        """#2876: the containers count for an expired lease as for a live one."""
+        """The containers count for an expired lease as for a live one."""
         self._lease(stub_root, "other-2-b", 600)
         job = self._orphan(stub_root, "other-2-b", then=self._DETACH)
         assert job.wait(timeout=5) == 0
@@ -3035,7 +2889,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_container_running_before_the_job_started_is_left_alone(
         self, stub_root: Path
     ) -> None:
-        """#2876: only containers started since the job's recorded start are
+        """Only containers started since the job's recorded start are
         the job's to stop."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a", then="exit 0")
@@ -3056,7 +2910,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_the_job_cannot_write_the_scope_record_without_sudo(
         self, stub_root: Path
     ) -> None:
-        """#2876: the record is root's; the login writes it only through
+        """The record is root's; the login writes it only through
         ``sudo``, and a stop still finds the job after the direct write fails."""
         record = self._record(stub_root)
         self._lease(stub_root, "me-1-a", 600)
@@ -3087,7 +2941,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_collected_scope_is_confirmed_gone_and_releases_the_lease(
         self, stub_root: Path
     ) -> None:
-        """#2876: systemd unloads a finished transient scope, so a stop that
+        """systemd unloads a finished transient scope, so a stop that
         asks after it is told the unit is not found: that is a scope gone."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a", then="exit 0")
@@ -3105,7 +2959,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_scope_whose_state_cannot_be_read_keeps_the_lease(
         self, stub_root: Path
     ) -> None:
-        """#2876: a ``systemctl show`` that fails for any reason but a unit
+        """A ``systemctl show`` that fails for any reason but a unit
         not found proves nothing, so the release keeps the lease."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a", then="exit 0")
@@ -3122,7 +2976,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_running_container_that_cannot_be_inspected_keeps_the_lease(
         self, stub_root: Path
     ) -> None:
-        """#2876: a listed container whose start is unknown may be the job's,
+        """A listed container whose start is unknown may be the job's,
         so cleanup is unconfirmed and the lease stays."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a", then=self._DETACH)
@@ -3209,7 +3063,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_drop_keeps_its_lease_while_its_job_survives_the_kill(
         self, stub_root: Path
     ) -> None:
-        """#2876: ``drop_hold`` removes a lease like any release, so the work
+        """``drop_hold`` removes a lease like any release, so the work
         under it is proved stopped first, and one that survives keeps it."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a")
@@ -3226,7 +3080,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_drop_stops_a_container_started_under_its_lease_first(
         self, stub_root: Path
     ) -> None:
-        """#2876: a placed run's container is started under the lease, not in
+        """A placed run's container is started under the lease, not in
         a job scope; the lease's recorded start finds it, and the lease goes
         only once it is stopped."""
         code, _ = self._run(
@@ -3257,8 +3111,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_drop_leaves_an_expired_lease_of_another_holder_and_its_job(
         self, stub_root: Path
     ) -> None:
-        """#2876: only a takeover stops another holder's job; a drop that
-        found an expired foreign lease used to remove it, job still running."""
+        """Only a takeover stops another holder's job."""
         self._lease(stub_root, "other-2-b", 600)
         job = self._orphan(stub_root, "other-2-b")
         self._lease(stub_root, "other-2-b", -5)
@@ -3278,7 +3131,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_hand_drop_stops_an_expired_holders_job_before_its_lease(
         self, stub_root: Path
     ) -> None:
-        """#2876: past its deadline is not proof the job ended; a hand drop
+        """Past its deadline is not proof the job ended; a hand drop
         without ``--force`` stops it whether or not the lease is live."""
         holder = "me-9-" + "a" * 32 + "-" + "b" * 12
         self._lease(stub_root, holder, 600)
@@ -3298,7 +3151,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_hand_drop_leaves_an_expired_lease_of_another_holder(
         self, stub_root: Path
     ) -> None:
-        """#2876: the holder must match exactly, live lease or expired."""
+        """The holder must match exactly, live lease or expired."""
         self._lease(stub_root, "other-2-b", 600)
         job = self._orphan(stub_root, "other-2-b")
         self._lease(stub_root, "other-2-b", -5)
@@ -3317,7 +3170,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_container_still_created_at_the_first_listing_keeps_the_lease(
         self, stub_root: Path
     ) -> None:
-        """#2876: a ``docker run`` not yet through has a container that is
+        """A ``docker run`` not yet through has a container that is
         created, not running; it counts as the job's until it is removed."""
         self._lease(stub_root, "me-1-a", 600)
         job = self._orphan(stub_root, "me-1-a", then="exit 0")
@@ -3344,7 +3197,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_release_during_a_blocked_scope_start_keeps_the_lease(
         self, stub_root: Path
     ) -> None:
-        """#2980: a scope recorded but not yet started is not a scope gone.
+        """A scope recorded but not yet started is not a scope gone.
         The release waits for the start under the lease lock, then finds the
         job running in it."""
         self._lease(stub_root, "me-1-a", 600)
@@ -3414,9 +3267,8 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_lease_that_ran_no_job_is_released_with_no_docker_client(
         self, stub_root: Path
     ) -> None:
-        """#2980: a hold records only the lease's start, not a job. On an
-        instance with no ``docker`` yet — a first provisioning that failed
-        before installing it — a release of a lease that started nothing
+        """On an instance with no ``docker`` yet — a first provisioning that
+        failed before installing it — a release of a lease that started nothing
         still frees it: no job of the holder could have left a container."""
         system = self._system_without_docker(stub_root)
         held = TestTheLeaseCommandsDoWhatTheySay._shell(
@@ -3438,7 +3290,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_missing_docker_client_keeps_the_lease_with_no_daemon_in_sight(
         self, stub_root: Path
     ) -> None:
-        """#2980: with no ``docker`` to list them, a daemon's containers may
+        """With no ``docker`` to list them, a daemon's containers may
         be the job's. No socket at a standard path and no ``dockerd`` on
         ``PATH`` rule nothing out — a rootless daemon listens elsewhere — so
         the stop is unconfirmed and the lease stays."""
@@ -3465,7 +3317,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_job_whose_lease_a_release_removed_first_never_starts(
         self, stub_root: Path
     ) -> None:
-        """#2980: a release that takes the lease lock before the job's scope
+        """A release that takes the lease lock before the job's scope
         start removes the lease; the job, once it has the lock, finds the
         lease gone and records and starts nothing, so nothing runs unleased.
 
@@ -3522,7 +3374,7 @@ class TestTheTakeoverCommandStopsTheOrphanedJob:
     def test_a_container_listed_only_after_the_first_listing_blocks_release(
         self, stub_root: Path
     ) -> None:
-        """#2980: one empty listing can miss a container a ``docker run`` in
+        """One empty listing can miss a container a ``docker run`` in
         flight is creating; it is caught by the second, a settle later.
 
         The container is listed only a quarter second after the first
@@ -3654,7 +3506,7 @@ class TestHostsReleaseCommand:
         fake_gcloud: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Review of #2811: an unreadable boot proves nothing, so no drop."""
+        """An unreadable boot proves nothing, so no drop."""
         self._configure(tmp_path, monkeypatch)
         holder = _holder(pid=os.getppid())
         monkeypatch.setattr(gcp_module, "_LINUX_BOOT_ID", tmp_path / "no-boot-id")
@@ -3676,7 +3528,7 @@ class TestHostsReleaseCommand:
     def test_a_live_pid_in_a_token_with_no_boot_is_refused(
         self, tmp_path: Path, fake_gcloud: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """#2811: a pre-upgrade token has no session record, so its job would
+        """A pre-upgrade token has no session record, so its job would
         survive the drop; its live pid is taken at its word."""
         self._configure(tmp_path, monkeypatch)
         me = parse_lease_token(lease_token())
@@ -3719,7 +3571,7 @@ class TestHostsReleaseCommand:
     def test_a_holder_whose_job_cannot_be_proved_stopped_is_refused(
         self, tmp_path: Path, fake_gcloud: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Review of #2811: no record, or a job that survives, keeps the lease."""
+        """No record, or a job that survives, keeps the lease."""
         self._configure(tmp_path, monkeypatch)
         _write_state(fake_gcloud, release_exit=JOB_SURVIVES_EXIT)
         holder = _holder(machine="another-mac", pid=1)
@@ -3765,7 +3617,7 @@ class TestHostsReleaseCommand:
         monkeypatch: pytest.MonkeyPatch,
         status: str,
     ) -> None:
-        """#2874: a suspend keeps the instance's memory, and its lease with it."""
+        """A suspend keeps the instance's memory, and its lease with it."""
         self._configure(tmp_path, monkeypatch)
         _write_state(fake_gcloud, statuses=[status])
         holder = _holder(machine="another-mac", pid=1)
@@ -3795,7 +3647,7 @@ class TestHostsReleaseCommand:
 
 
 class TestTheLockIsKeyedByTheHost:
-    """#2627 — two projects addressing one instance flock one inode."""
+    """Two projects addressing one instance flock one inode."""
 
     def test_two_logging_dirs_lock_the_same_file_for_one_instance(
         self, tmp_path: Path

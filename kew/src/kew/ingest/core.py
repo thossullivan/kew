@@ -1,4 +1,4 @@
-"""Substrate-agnostic ingest core (#256): document -> store, shared by the
+"""Substrate-agnostic ingest core: document -> store, shared by the
 file command and the receiver."""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def ingest_document(
     return IngestSummary(ingested=ingested, deduped=deduped, skipped=result.skipped)
 
 
-# Linear webhook entity types this receiver normalizes (W1/#893). Other event
+# Linear webhook entity types this receiver normalizes. Other event
 # types are acknowledged and ignored so Linear does not retry / disable them.
 SUPPORTED_TRACKER_EVENTS = frozenset({"Issue", "Comment", "Project"})
 
@@ -48,7 +48,7 @@ class TrackerIngestResult:
 def ingest_tracker_event(
     doc: object, *, delivery_id: str, source: str, store: RunStore
 ) -> TrackerIngestResult:
-    """Normalize one tracker webhook payload into tracker_events (W1/#893).
+    """Normalize one tracker webhook payload into tracker_events.
 
     Raises ValueError on a structurally malformed body (not a JSON object, or
     missing a string ``type``); the caller maps that to 400. A well-formed but

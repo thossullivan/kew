@@ -70,7 +70,7 @@ lifts, and a cold start's connection refusal, which the next attempt does.
 built, in a non-interactive, non-login ``/bin/sh`` whose environment is a HOME
 and nothing else — no PATH — which is what ``gcloud compute ssh --command``
 hands a real host. That is the only way to prove a job can find a tool it was
-not given a PATH for (#2433); the marker on the output is then the job's own,
+not given a PATH for; the marker on the output is then the job's own,
 not the shim's.
 
 The shim has to be launched, so it needs an executable bit that works. Some

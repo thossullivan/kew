@@ -1,4 +1,4 @@
-"""The triage station: signals, a classifier, a policy, a ledger row (#2293).
+"""The triage station: signals, a classifier, a policy, a ledger row.
 
 This is the seam that joins the four halves of the station, and the ONLY place
 a triage decision is written. In shadow mode it writes to the ledger and the

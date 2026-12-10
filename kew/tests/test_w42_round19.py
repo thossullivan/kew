@@ -187,8 +187,8 @@ def test_round19_tracked_prelaunch_interruption(tmp_path, monkeypatch, step):
         assert caught.value is original
         launch.assert_not_called()
         if step == "_attest_tracked_posture":
-            # The initial attestation precedes the key mint and the admission
-            # (#1957): an interrupt there admits nothing, so no row or slot
+            # The initial attestation precedes the key mint and the admission:
+            # an interrupt there admits nothing, so no row or slot
             # exists and the reservation stays with the caller that took it.
             assert store.get("interrupted") is None
             assert not store.list_pending()

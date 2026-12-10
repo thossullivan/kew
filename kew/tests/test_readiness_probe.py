@@ -461,7 +461,7 @@ def test_a_refusal_inside_the_advertised_range_is_not_retried(
 def test_a_refusal_whose_name_is_held_by_another_container_fails_closed(
     tmp_path: Path,
 ) -> None:
-    """#1946: the launch recorded no container id, so the CPU-cap retry is
+    """The launch recorded no container id, so the CPU-cap retry is
     permitted, but the name is held by another container and the daemon refuses
     the retry with its conflict message; that is a static failure, never a
     further retry and never a removal of the other container."""
@@ -1570,7 +1570,7 @@ def test_no_read_only_surface_can_reach_the_spending_module() -> None:
     """Web, TUI and the service layer must not be able to trigger a charge.
 
     The resolution half — "which leg would a launch cross?" — spends nothing and
-    IS reachable, from ``kew.probe_route`` (#2302). That is the point of the
+    IS reachable, from ``kew.probe_route``. That is the point of the
     split: the dispatch launchpad resolves a route on every read, and this
     module, which can take a lease and make a call, stays behind one door.
     """
@@ -1702,7 +1702,7 @@ def test_the_probe_refuses_a_gateway_runtime_rather_than_argv_ifying_it() -> Non
     `openshell run --rm --init --pull=never ...` at a CLI with no `run`
     subcommand. The probe resolves its boundary with `gateway_launch=False` so
     the refusal arrives from the same call that already reports an unresolvable
-    boundary (PR #2401 review).
+    boundary.
     """
     from kew.sandbox import REFUSAL_OPENSHELL_UNAVAILABLE, SandboxRuntimeUnavailable
 
@@ -1720,7 +1720,7 @@ def test_the_probe_refuses_a_gateway_runtime_rather_than_argv_ifying_it() -> Non
     with (
         patch.dict(os.environ, {"ANTHROPIC_API_KEY": "host-secret"}, clear=True),
         patch("kew.sandbox.detect_runtime_cached", return_value="openshell"),
-        # The egress-certification gate (#2319) runs in front of the launch
+        # The egress-certification gate runs in front of the launch
         # gate under test; opened so this asserts the launch shape.
         patch(
             "kew.sandbox.require_certified_boundary",
@@ -1739,7 +1739,7 @@ def test_the_cap_stops_a_contained_probe_only_by_its_recorded_id(
 ) -> None:
     """A contained probe past its cap is killed by the id its launch recorded:
     the cidfile ``docker run`` wrote, or the prepared worker's id. With none
-    recorded the container was never started, and nothing is sent (#1963)."""
+    recorded the container was never started, and nothing is sent."""
     from support.fake_docker import LaunchDocker
 
     from kew.runners.claude_code import ClaudeCodeRunner

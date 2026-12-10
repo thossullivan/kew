@@ -1,4 +1,4 @@
-"""Tests that config overrides are enforced on the dispatch/budget path (#404).
+"""Tests that config overrides are enforced on the dispatch/budget path.
 
 The mechanism (load_config(store=…) merges DB→toml→env) was already tested in
 test_config.py. This file verifies the *wiring*: that the enforcement callers

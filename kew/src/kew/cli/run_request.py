@@ -1,4 +1,4 @@
-"""`kew run-request`: queue a kew command for the running drive (#2537).
+"""`kew run-request`: queue a kew command for the running drive.
 
 The terminal half of the console's Run button: ``queue`` writes exactly the
 request the console writes — same row, same ``run_request_queued`` audit fact,

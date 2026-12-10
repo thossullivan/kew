@@ -1,6 +1,6 @@
 """No long-lived kew tree sits under the OS temp directory.
 
-macOS cleans its temp directory daily, under a running suite (#3171). Two
+macOS cleans its temp directory daily, under a running suite. Two
 policy checks keep kew's trees under :func:`kew.work_dirs.work_root`:
 
 * a run with ``TMPDIR`` pointed at a sentinel drives ``kew verify --host

@@ -1,7 +1,7 @@
 """Fix-up roles run the base prompt plus their active addendum, and record it.
 
 Review remediation, resolve and CI fix each build their prompt in their own
-module (#3023). A profile is approved through
+module. A profile is approved through
 :mod:`kew.service.prompt_profiles` into the host store; these tests read the
 outcome off the rendered prompt, what each flow hands the run writer, and the
 ``runs`` row itself.

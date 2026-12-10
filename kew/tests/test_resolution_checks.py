@@ -1,4 +1,4 @@
-"""A resolution kew pushes passes the node's checks first (#3200).
+"""A resolution kew pushes passes the node's checks first.
 
 On 2026-10-25 a merge-main resolution on agent/issue-3148 reintroduced
 ``atRoute`` in ``controller.ts``, a symbol an operator fix had removed, and the
@@ -587,7 +587,7 @@ def test_a_resolution_with_no_check_configured_warns_with_the_key_to_set(
     assert "set [resolve] python_checks" in warning.getMessage()
 
 
-#: ``npm run check`` as it failed on 2026-11-06 (#3495): one ``Error:`` block
+#: ``npm run check`` as it failed on 2026-11-06: one ``Error:`` block
 #: between screens of ``state_referenced_locally`` warnings, then the summary.
 #: The error line carries a credential, which the hold must not.
 _NOISY_CHECK = """\

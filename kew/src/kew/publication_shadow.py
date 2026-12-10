@@ -1,4 +1,4 @@
-"""W1.1 node 5c: build what the broker WOULD publish, and compare it.
+"""Build what the broker WOULD publish, and compare it.
 
 Shadow mode is the only honest proof that the broker drops nothing. It runs the
 whole chain — extract, read, filter, apply — beside a real dispatch, and
@@ -101,12 +101,6 @@ def provision_canonical(dest: Path, *, remote: str, base_sha: str) -> None:
     ``--depth 1`` on the commit itself — verified against GitHub, which serves a
     fetch of a bare full-length oid. Roughly 7MB for a repo the size of kew's,
     against a full clone, and the shadow needs exactly one commit.
-
-    I09A moved the body of this into :func:`kew.publication_repository.provision`
-    and left the name. The shadow had its own copy of "fetch the base somewhere
-    the host owns", and it was the copy WITHOUT the host-ownership check on a
-    local source — two implementations of one rule, one of which had already
-    drifted. There is now one, and a guard added there covers both callers.
     """
     provision(dest, source=remote, base_sha=base_sha)
 

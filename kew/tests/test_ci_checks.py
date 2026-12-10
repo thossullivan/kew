@@ -1,4 +1,4 @@
-"""One check-run decision for the loop gate and the epic driver (#2033)."""
+"""One check-run decision for the loop gate and the epic driver."""
 
 from __future__ import annotations
 

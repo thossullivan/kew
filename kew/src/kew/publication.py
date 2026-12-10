@@ -21,9 +21,6 @@ PublicationStep = Literal["commit", "push", "pr_create", "unknown"]
 PublicationMode = Literal["canonical", "checkout"]
 PUBLICATION_CONFIGURATION_REFUSAL = "publication_configuration_refused"
 
-# The driver resolves stored ``gh`` auth while it still has its foreground
-# credential surface.  The detached child carries that capability under a
-# kew-owned name so the agent environment can exclude it.
 DETACHED_PUBLICATION_TOKEN_ENV = "KEW_DETACHED_PUBLICATION_TOKEN"  # nosec B105
 
 _DETAIL_LIMIT = 500
@@ -39,35 +36,21 @@ _SECRET_ASSIGNMENT_RE = re.compile(
 _URL_RE = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 # A file URI is an absolute path wearing a scheme — with or without an
-# authority, one slash or three. Unwrapping it lets the one path rule judge it
-# instead of teaching a second rule about URIs.
+# authority, one slash or three.
 _FILE_URI_RE = re.compile(r"(?i)\bfile:(?://[^/\s]*)?(?=/)")
-# An encoded separator is still a separator; decoding it lets every later
-# rule see the text it was written to judge.
 _ENCODED_SLASH_RE = re.compile(r"(?i)%2F")
 _ENCODED_PERCENT_RE = re.compile(r"(?i)%25")
-# A slash run is one separator. The colon guard keeps scheme remnants such as
-# ``https://host`` intact — their double slash follows a colon.
+# A slash run is one separator.
 _SLASH_RUN_RE = re.compile(r"(?<!:)/{2,}")
 # Git quotes the paths it reports, and a quoted path may hold spaces the token
-# rule below cannot claim — so a quoted span is judged whole, first. One
-# branch per quote character, so the OTHER quote may appear inside the path
-# (``"/Users/x/it's odd/f.txt"``).
+# rule below cannot claim — so a quoted span is judged whole, first.
 _QUOTED_PATH_RE = re.compile(
     r"'((?:/|~(?:[A-Za-z_][\w.-]*)?/)[^']*)'"
     + r'|"((?:/|~(?:[A-Za-z_][\w.-]*)?/)[^"]*)"'
 )
-# The token boundary keeps sanitized URL segments intact: in
-# ``https://host/path`` every slash follows a colon, a slash, or a word
-# character, so none can start a match. What the boundary admits is the
-# ``word:/abs/path`` shape (fatal:, sqlite:, host:, C:). Home prefixes are
-# ancestry whether spelled ``~/``, ``~name/``, ``$HOME/`` or ``${HOME}/``.
 # Lone POSIX names such as ``/etc`` are ambiguous prose and stay; an unquoted
 # path with spaces keeps its post-space suffix — the leading ancestry, where
 # usernames live, is still always redacted.
-# ``~`` names a home only when followed by ``/`` or a POSIX-style username
-# (letter or underscore first) — ``~5/10`` and ``~=3/4`` are prose fractions,
-# not ancestry.
 _ABS_PATH_RE = re.compile(
     r"(?<![\w@./])"
     r"(?:/(?:[^\s/]+/)+|(?:~(?:[A-Za-z_][\w.-]*)?|\$\{?HOME\}?)/(?:[^\s/]+/)*)"
@@ -101,11 +84,6 @@ class PublicationError(RuntimeError):
 
 
 # A rejection the remote decided from THIS publication's content or lineage.
-# Retrying one re-sends the same immutable commit against the same decision, so
-# the answer cannot change: a protected ref, a lost force-with-lease race, a
-# non-fast-forward, a push rule or a secret-scanning refusal. Checked before the
-# transient markers below, because a settled rejection also carries the generic
-# "remote rejected" line (#2455).
 _SETTLED_PUSH_REJECTIONS = (
     "non-fast-forward",
     "fetch first",
@@ -123,12 +101,6 @@ _SETTLED_PUSH_REJECTIONS = (
     "deny updating a hidden ref",
 )
 
-# A rejection the remote failed on its OWN side: the push said nothing wrong,
-# the server did not answer it. #2455 is the incident -- GitHub answered a
-# review-remediation push with "remote: Internal Server Error", the run was
-# failed, and the epic loop redid a 97-step fix from scratch instead of pushing
-# the work it already had. Resending the same commit is the right move.
-#
 # "returned error: 5" is git's HTTP transport reporting a 5xx status; a bare
 # three-digit number is never matched on its own, because such a run is also a
 # commit-sha substring.
@@ -156,9 +128,7 @@ _TRANSIENT_PUSH_REJECTIONS = (
 def transient_push_rejection(detail: object) -> bool:
     """Whether a push failure is the remote's own, so resending it may work.
 
-    Unknown text is NOT transient. A retry of an unrecognized rejection buys a
-    wait and the same answer, while the work is preserved either way -- so the
-    default errs toward reporting the failure instead of sitting on it.
+    Unknown text is NOT transient.
     """
     text = str(detail).lower()
     if any(marker in text for marker in _SETTLED_PUSH_REJECTIONS):
@@ -167,12 +137,9 @@ def transient_push_rejection(detail: object) -> bool:
 
 
 class TransientPushFailure(PublicationError):
-    """A server-side push failure that survived every retry (#2455).
+    """A server-side push failure that survived every retry.
 
-    Carried as its own type so the review publication path can tell it from a
-    broken push: the commit is built, the checkout is preserved and nothing
-    about the work needs redoing -- only the push has to happen again. Read
-    through the cause chain, because the canonical path re-raises a push
+    Read through the cause chain, because the canonical path re-raises a push
     failure wrapped for its callers.
     """
 
@@ -230,8 +197,6 @@ def select_publication_mode(
 def capture_detached_publication_token() -> str | None:
     """Resolve GitHub auth before ``setsid`` removes the controlling terminal.
 
-    Explicit token auth wins. Otherwise ask the already-preflighted ``gh`` CLI
-    to read its credential store while the epic driver is still foreground.
     Failure is fail-soft: the detached child retains the legacy environment and
     will produce durable publication diagnostics if authentication later fails.
     """
@@ -307,8 +272,6 @@ def publication_failure(exc: Exception) -> tuple[PublicationStep, str]:
         return exc.step, exc.detail
     detail = sanitize_publication_error(exc)
     lowered = detail.lower()
-    # Most specific marker first: a failed push commonly quotes commit text in
-    # its hint output, so a generic "commit" match would mislabel the step.
     if "pr create" in lowered or "pull request" in lowered:
         step: PublicationStep = "pr_create"
     elif "push" in lowered:
@@ -330,8 +293,7 @@ def sanitize_publication_error(
     outlives the host uses :func:`sanitize_publication_evidence` instead.
 
     ``host_paths`` are kew-owned paths the message names. The filesystem
-    bounds them, so they do not spend the provider-output budget: a long
-    state directory must not cut off the action written after the path.
+    bounds them, so they do not spend the provider-output budget.
     """
     limit = _DETAIL_LIMIT + sum(len(str(path)) for path in host_paths)
     text = _publication_text(value)
@@ -354,18 +316,7 @@ def _publication_text(value: object) -> str:
 def sanitize_publication_evidence(
     value: object, *, limit: int | None = _DETAIL_LIMIT
 ) -> str:
-    """Sanitize for the audit ledger: the error rules plus path ancestry.
-
-    The basename is the useful bounded evidence — which file was involved;
-    the ancestry, where usernames and host layout live, is the leak. Applied
-    only at the audit-evidence boundary, never to operator-facing errors,
-    which must keep naming the preserved checkout.
-
-    Encoded separators are decoded before ANY judging rule runs: a rule can
-    only refuse what it can see, and a %2F splice would otherwise hide a
-    secret assignment from the very rule written to catch it. The loop is
-    bounded and handles nested encodings (%252F).
-    """
+    """Sanitize for the audit ledger: the error rules plus path ancestry."""
     text = _publication_text(value)
     for _ in range(3):
         decoded = redact_credential_values(_ENCODED_PERCENT_RE.sub("%", text))

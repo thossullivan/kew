@@ -19,7 +19,7 @@ import pytest
 PACKAGE_DIR = Path(__file__).resolve().parents[1]  # the kew/ subdirectory
 
 RUNTIME_FILES = {
-    # IBM Plex, inlined into every evidence pack as base64 (#1126). Latin
+    # IBM Plex, inlined into every evidence pack as base64. Latin
     # subsets from @fontsource; LICENSE.txt is the SIL OFL 1.1 they ship under.
     "kew/assets/fonts/LICENSE.txt",
     "kew/assets/fonts/ibm-plex-mono-latin-400-normal.woff2",
@@ -58,15 +58,15 @@ RUNTIME_FILES = {
     "kew/_docker/docker/openshell/policy-review-provision-claude-code.yaml",
     "kew/_docker/docker/switchyard.Dockerfile",
     "kew/_docker/docker/verify-npm-overlay.js",
-    # The model catalog (#2708): the console and /api/models read it from the
+    # The model catalog: the console and /api/models read it from the
     # installed package, and its lifecycle rows are the runtime lifecycle
-    # default (#2709), so the wheel must carry it.
+    # default, so the wheel must carry it.
     "kew/models.json",
-    # The provisioning recipe `kew hosts provision` runs (#2381). recipe_path()
+    # The provisioning recipe `kew hosts provision` runs. recipe_path()
     # resolves it inside the package, so an installed kew that lacks it cannot
     # build a host at all.
     "kew/hosts/provision/ubuntu-24.04.sh",
-    # The scanner pin that recipe reads instead of carrying a literal (#2462).
+    # The scanner pin that recipe reads instead of carrying a literal.
     # `kew hosts provision` copies it to the host beside the recipe, and a
     # recipe that cannot read it refuses to install an unpinned scanner — so an
     # installed kew without this file cannot build a host either.
@@ -101,7 +101,7 @@ def test_wheel_contains_all_runtime_files(wheel_path: Path) -> None:
 
 
 def test_wheel_ships_no_internal_playbook(wheel_path: Path) -> None:
-    """kew's own concurrent-state-change playbook stays in this repository (#2016)."""
+    """kew's own concurrent-state-change playbook stays in this repository."""
     with zipfile.ZipFile(wheel_path) as whl:
         names = whl.namelist()
         manifest = json.loads(whl.read("kew/_skills/manifest.json"))
@@ -112,7 +112,7 @@ def test_wheel_ships_no_internal_playbook(wheel_path: Path) -> None:
 
 
 def test_wheel_metadata_refuses_python_3_14(wheel_path: Path) -> None:
-    """The wheel installs on Python 3.13 and refuses 3.14 (#2019)."""
+    """The wheel installs on Python 3.13 and refuses 3.14."""
     from packaging.specifiers import SpecifierSet
 
     with zipfile.ZipFile(wheel_path) as whl:
@@ -155,13 +155,13 @@ def test_wheel_carries_license_and_notice(wheel_path: Path) -> None:
 
 
 def test_wheel_contains_the_python_dash_m_entry_point(wheel_path: Path) -> None:
-    """#2003: ``python -m kew`` needs kew/__main__.py in the installed wheel."""
+    """``python -m kew`` needs kew/__main__.py in the installed wheel."""
     with zipfile.ZipFile(wheel_path) as wheel:
         assert "kew/__main__.py" in wheel.namelist()
 
 
 def test_wheel_contains_the_default_provisioning_recipe(wheel_path: Path) -> None:
-    """#2381: ``kew hosts provision`` reads the recipe out of the package.
+    """``kew hosts provision`` reads the recipe out of the package.
 
     Asserted against ``RECIPE_DIR``/``DEFAULT_RECIPE`` rather than a literal:
     the thing that must ship is whatever path :func:`recipe_path` resolves, so
@@ -177,7 +177,7 @@ def test_wheel_contains_the_default_provisioning_recipe(wheel_path: Path) -> Non
 
 
 def test_wheel_contains_the_scanner_pin_the_recipe_reads(wheel_path: Path) -> None:
-    """#2462: the recipe reads its trivy version out of the package, not itself.
+    """The recipe reads its trivy version out of the package, not itself.
 
     Asserted against ``pin_path()`` rather than a literal, like the recipe
     above: whatever file kew resolves is the file that must ship, because a host
@@ -312,7 +312,7 @@ def test_installed_wheel_cli_runs_the_packaged_builder(
     context = Path(build[-1])
     assert dockerfile == context / "docker" / "agent.Dockerfile"
     assert context.is_relative_to(venv)
-    # The image carries the full digest of the inputs it was built from (#3160).
+    # The image carries the full digest of the inputs it was built from.
     assert build[3:] == [
         "-t",
         expected_tag,

@@ -202,7 +202,7 @@ def _must_run(argv: list[str], *, purpose: str) -> subprocess.CompletedProcess[s
 
 
 def _require_worker_not_running(worker_id: str) -> None:
-    """A filter readback failure terminates the worker (round 28 of #1951);
+    """A filter readback failure terminates the worker;
     the agent marker probe cannot run inside a stopped container, so prove
     the stop: the worker is gone or its state is not running."""
     result = _run(

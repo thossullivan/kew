@@ -344,7 +344,7 @@ _CLASSIFIED = [
 def test_every_linear_failure_is_a_classified_exit_2(
     tmp_path: Path, command: str, fail: Any, label: str, retried: bool
 ) -> None:
-    """#2020/#1117: no Linear failure reaches the operator as a traceback.
+    """No Linear failure reaches the operator as a traceback.
     Outages are retried then `linear-unavailable`; TLS, auth and other hard API
     errors fail fast with a one-line `linear-auth` / `linear-error`."""
     invoked, sock, sleeps = _invoke(tmp_path, fail, [command, EPIC])

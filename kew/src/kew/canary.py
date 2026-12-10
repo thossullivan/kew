@@ -1,4 +1,4 @@
-"""kew canary — attest kew still reads fresh vendor CLI output correctly (#265).
+"""kew canary — attest kew still reads fresh vendor CLI output correctly.
 
 Pure core: reduce a run's StreamEvents + ResultClassification to GovernanceFields,
 then check them. Reused by the golden-replay tests and the live `kew canary` CLI.

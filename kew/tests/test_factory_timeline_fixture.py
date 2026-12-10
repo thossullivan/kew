@@ -1,4 +1,4 @@
-"""The epic-timeline fixture is the DTO, not an approximation of it (#2270).
+"""The epic-timeline fixture is the DTO, not an approximation of it.
 
 ``frontend/fixtures/factory/epics-launch-fixes-timeline.json`` is what the
 epic page's run Gantt draws in fixture mode (``npm run dev:fixtures``), and
@@ -135,7 +135,7 @@ def test_the_timeline_fixture_draws_what_the_gantt_has_to_render(
 ) -> None:
     """A fixture with only happy nodes proves nothing about the chart: the
     held band, the failed run, the merge marker and the stop rule's
-    ``READY_WITH_RESIDUALS`` acceptance (#2151) are the marks the artboard is
+    ``READY_WITH_RESIDUALS`` acceptance are the marks the artboard is
     checked on, and a node with no activity is the empty lane.
 
     Asked of every committed fixture: a second epic drawn in fixture mode is
@@ -145,8 +145,8 @@ def test_the_timeline_fixture_draws_what_the_gantt_has_to_render(
     A run's status is :data:`~kew.run_store.RunStatus`, which has no ``failed``
     and no ``running`` — those are the epic node's vocabulary and the console's
     display-only refinement of ``pending``. This test asked for ``failed``, so
-    the fixtures were written to it and drew runs the backend cannot emit
-    (#2377); it now asks for the failure status the ledger really stores, and
+    the fixtures were written to it and drew runs the backend cannot emit;
+    it now asks for the failure status the ledger really stores, and
     holds every run status in the fixture to the enum."""
     dto = EpicTimelineDTO.model_validate(payload)
     statuses = {band.status for node in dto.nodes for band in node.bands}

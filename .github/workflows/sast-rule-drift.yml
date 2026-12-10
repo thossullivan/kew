@@ -44,6 +44,7 @@ jobs:
 
   rule-drift:
     needs: visibility
+    if: github.event_name != 'schedule' || needs.visibility.outputs.visibility == 'private'
     runs-on: ubuntu-latest
     permissions:
       contents: read

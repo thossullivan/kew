@@ -1,13 +1,12 @@
-"""Tests for the serial merge queue that verifies main + head (#2148).
+"""Tests for the serial merge queue that verifies main + head.
 
 The proof the issue asks for is `test_two_ready_siblings_...`: two READY siblings
-whose combined tree fails. One merges; the other is sent back with the failing
-gate named. It runs against REAL git repositories (a bare origin, a working
-clone, two pushed branches) and a REAL run store, because the failure being
-closed is precisely that each head is green alone — only a real merge of a real
-base into a real head can show it. Only GitHub (`gh`) is faked, and the fake
-`gh pr merge` performs the squash merge for real, so the second sibling is
-verified against a base that actually contains the first.
+whose combined tree fails. It runs against REAL git repositories (a bare origin, a
+working clone, two pushed branches) and a REAL run store, because the failure being
+closed is precisely that each head is green alone — only a real merge of a real base
+into a real head can show it. Only GitHub (`gh`) is faked, and the fake `gh pr merge`
+performs the squash merge for real, so the second sibling is verified against a base
+that actually contains the first.
 """
 
 from __future__ import annotations
@@ -164,14 +163,12 @@ def _config(tmp_path: Path, *, verify: str = "sh gate.sh") -> DispatchConfig:
     config = DispatchConfig()
     config.branches.worktree_base = str(tmp_path / "wt")
     config.logging.dir = str(tmp_path / "logs")
-    # The queue requires an EXPLICIT verify command (#2184): it no longer
-    # falls back to `commands.ci`, which is usually a narrower gate.
+    # The queue requires an EXPLICIT verify command.
     config.commands.verify_loop = verify
     config.epic.merge_queue = True
-    # Both prerequisites the config validator enforces for the opt-in: the
-    # review stage that remediates a red tree, and (with no container runtime
-    # on this machine) the operator flag that produces the host fallback
-    # posture `resolve_command_verification_admission` hands back (#2184).
+    # Both prerequisites the config validator enforces for the opt-in: the review stage
+    # that remediates a red tree, and the operator flag that produces the host fallback
+    # posture.
     config.review.adversarial = True
     config.sandbox.dangerously_skip_containment = True
     return config
@@ -364,11 +361,8 @@ def test_two_ready_siblings_merge_one_and_send_the_other_back_with_the_gate(
         ("102", "skip"),
     ]
     assert verdicts[1].reason.startswith(MERGE_VERIFY_FAILED)
-    # Only the verified sibling reached `gh pr merge`.
     assert [c[3] for c in calls if c[:3] == ["gh", "pr", "merge"]] == ["501"]
 
-    # The refusal is a verdict the driver can remediate, against the head that
-    # was verified, with the failing gate named in its evidenced finding.
     latest = store.latest_review_round("102")
     assert (latest.verdict, latest.head_sha) == (
         "NEEDS_CHANGES",
@@ -381,7 +375,6 @@ def test_two_ready_siblings_merge_one_and_send_the_other_back_with_the_gate(
         parsed.findings[0].summary
     )
     assert parsed.findings[0].evidence_command == "sh gate.sh"
-    # Both decisions are attested, with the facts in the payload.
     attested = {
         event.item_id: (event.payload or {})
         for event in store.list_audit_events(event="merge_verify")
@@ -422,7 +415,6 @@ def test_the_verify_commands_evidence_cannot_retain_a_proxy_path_secret(
     sidecar = Path(latest.sidecar_path).read_bytes()
     assert secret.encode() not in sidecar
     assert b"<https_proxy redacted>" in sidecar
-    # And the same text reaches the remediation agent through the parsed finding.
     finding = parse_verdict_sidecar(sidecar).findings[0]
     assert secret not in finding.summary
     assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
@@ -495,10 +487,9 @@ def test_a_busy_queue_holds_the_candidate_instead_of_merging_it(
 def test_a_queue_lock_the_filesystem_refuses_is_not_reported_as_busy(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A denied `flock` is normally contention, which the tick treats as another
-    driver working and retries forever. An errno that is NOT contention — a
-    filesystem without locking, a permission error — is a lock no tick can ever
-    take, so it must carry its own reason and reach the operator as a stall."""
+    """An errno that is NOT contention — a filesystem without locking, a permission
+    error — is a lock no tick can ever take, so it must carry its own reason and reach
+    the operator as a stall."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     real_flock = fcntl.flock
 
@@ -556,11 +547,7 @@ def _queue_is_free(lock_path: Path) -> bool:
 def test_the_queue_lock_is_still_held_while_the_verified_merge_runs(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Released at the verdict, the lock left the merge itself unserialized: a
-    second epic driver ticking in that window verified a combined tree built on
-    a base that does not yet contain the merge about to land — exactly the
-    cross-epic invalidation the repo-wide lock exists to prevent. The lease must
-    span the merge, and end with it."""
+    """The lease must span the merge, and end with it."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     lock_path = merge_queue_lock_path(config)
     free_during_merge: list[bool] = []
@@ -581,7 +568,6 @@ def test_the_queue_lock_is_still_held_while_the_verified_merge_runs(
 
     assert verdicts[0].action == "merged"
     assert free_during_merge == [False], "the queue was open during the merge"
-    # And the lease ends with the merge — it is a queue, not a permanent hold.
     assert _queue_is_free(lock_path) is True
 
 
@@ -600,7 +586,7 @@ def test_a_title_corrected_during_the_verification_is_the_squash_subject(
     subject: str,
 ) -> None:
     """A verification runs for minutes: the title the head re-read after it
-    returns is the one that lands on main, not the classification's (#3187)."""
+    returns is the one that lands on main, not the classification's."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     facts = reader.pr_facts
     reader.pr_facts = lambda n: {**facts(n), "title": "The title kew classified"}  # type: ignore[method-assign]
@@ -752,9 +738,8 @@ def test_a_gate_that_could_not_run_holds_and_reports_no_pr_defect(
 def test_a_sent_back_candidate_is_awaiting_re_review_not_a_stall(
     action: str, reason: str, awaiting: bool
 ) -> None:
-    """A recorded round is remediation waiting to happen, so it must not misfire
-    the blast-radius alarm — while a queue an operator has to fix still does.
-    (Contention is neither: it goes through the *held* reading below.)"""
+    """A recorded round is remediation waiting to happen, so it must not misfire the
+    blast-radius alarm — while a queue an operator has to fix still does."""
     assert _is_awaiting_merge(MergeVerdict("101", action, reason)) is awaiting
 
 
@@ -849,16 +834,13 @@ def _queue_signal(verdict: MergeVerdict) -> TerminalSignal:
 def test_a_by_design_queue_wait_never_ends_the_run_with_a_repair_code(
     action: str, reason: str, signal: TerminalSignal
 ) -> None:
-    """Every queue refusal used to compose to STALLED, and `kew epic run` exits 1
-    on STALLED — so a busy repo-wide lock (the whole point of the queue) and a
-    scratch tree a live reviewer holds killed the run an operator left driving.
-    Contention is progress in another process; only a pipeline an operator must
+    """Contention is progress in another process; only a pipeline an operator must
     repair may reach STALLED."""
     assert _queue_signal(MergeVerdict("101", action, reason)) is signal
 
 
 def test_a_verify_lease_another_verify_holds_reads_as_progress_not_a_stall() -> None:
-    """#3190: the local verify lease is machine-wide contention, like the queue
+    """The local verify lease is machine-wide contention, like the queue
     lock — a held verdict on it keeps the tick PROGRESSING with no hold row,
     while a verify that could not run at all still reads STALLED."""
     busy = (
@@ -919,7 +901,7 @@ def test_a_standing_failure_is_repeated_without_re_verifying_the_same_head(
 def test_the_verify_command_never_runs_on_the_host_without_the_containment_opt_in(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#1444: the scratch clone holds agent-authored code and the verify command
+    """The scratch clone holds agent-authored code and the verify command
     executes over it ON THE HOST — exactly what ``CommandCondition.check()``
     refuses for an agent-written checkout without
     ``[sandbox] dangerously_skip_containment``. ``check_directory`` is the
@@ -944,7 +926,6 @@ def test_the_verify_command_never_runs_on_the_host_without_the_containment_opt_i
     assert verdicts[0].action == "held"
     assert verdicts[0].reason.startswith(MERGE_VERIFY_UNCONTAINED)
     assert "#1444" in verdicts[0].reason
-    # Nothing executed, nothing was cloned, and no PR defect was invented.
     assert ran == []
     assert not list((Path(config.branches.worktree_base) / "review").glob("pr-*"))
     assert store.latest_review_round("101").verdict == "READY"
@@ -968,10 +949,7 @@ def test_the_containment_opt_in_lets_the_same_candidate_through(
 def test_the_post_verification_head_check_never_reads_the_per_tick_cache(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``pr_facts`` is served from this tick's ``prepare`` batch, so re-reading the
-    head through it handed back the very head the classification used — the
-    head-moved refusal could never fire in production. The check must take a
-    deliberately uncached read (``fresh_pr_facts``)."""
+    """The check must take a deliberately uncached read (``fresh_pr_facts``)."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     batched = reader.pr_facts
     # The batch is frozen at tick start; only the fresh read sees the push.
@@ -1032,11 +1010,7 @@ def test_a_long_verification_keeps_this_drivers_lock_heartbeat_fresh(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The verification blocks inside the tick for up to
-    ``MERGE_VERIFY_TIMEOUT_SECONDS`` (1800s) while the epic driver lock's
-    heartbeat was only refreshed when the whole tick returned. Six times over
-    ``HEARTBEAT_STALE_SECONDS`` of silence marks a perfectly healthy driver stale,
-    and a stale heartbeat is stolen automatically (#970) — putting a second driver
-    of the same epic on the same base, the very race the queue lock refuses."""
+    ``MERGE_VERIFY_TIMEOUT_SECONDS`` (1800s)."""
     assert MERGE_VERIFY_TIMEOUT_SECONDS > HEARTBEAT_STALE_SECONDS
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     monkeypatch.setattr(_mq, "MERGE_VERIFY_HEARTBEAT_SECONDS", 0.05)
@@ -1071,7 +1045,6 @@ def test_a_long_verification_keeps_this_drivers_lock_heartbeat_fresh(
         beaten = lock_holder(driver_lock)
 
     assert beaten is not None and beaten.heartbeat is not None
-    # Refreshed DURING the verification, before the tick that owns it ended.
     assert beaten.heartbeat > acquired.heartbeat
     assert beaten.pid == acquired.pid
 
@@ -1102,9 +1075,7 @@ def test_no_keepalive_is_a_plain_passthrough() -> None:
 def test_advance_hands_the_merge_queue_its_own_lock_heartbeat(
     driver_env: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The wiring for the beat above, end to end. Without it the fix is inert:
-    the queue would beat nothing and a long verification would still let the
-    driver's own lock go stale under it."""
+    """The wiring for the beat above, end to end."""
     captured: list[Any] = []
     real_run_tick = _tick._run_tick
 
@@ -1117,7 +1088,6 @@ def test_advance_hands_the_merge_queue_its_own_lock_heartbeat(
 
     (beat,) = captured
     assert callable(beat)
-    # The beat is bound to the lock `advance` held, and refreshes it in place.
     before = json.loads(driver_env.lock_path.read_text())
     beat()
     after = json.loads(driver_env.lock_path.read_text())
@@ -1148,7 +1118,6 @@ def test_the_queue_verifier_carries_the_ticks_keepalive(
 
     assert wired is not None
     assert captured["keepalive"] is beat
-    # And the opt-in still gates the whole thing.
     config.epic.merge_queue = False
     assert (
         _tick._merge_verifier(
@@ -1200,15 +1169,12 @@ def _linear_gate(reader: LinearFactsReader, head_oid: str) -> Any:
 
 
 def test_a_linear_epic_can_re_read_its_head_after_verification() -> None:
-    """LinearFactsReader is a duck-typed stand-in for GitHubFactsReader, NOT a
-    subclass: a driver-consumed read that lands on one and not the other is an
-    uncaught AttributeError that aborts the tick right after every green
-    verification. The post-verification head re-read (#2148) must resolve on a
-    Linear epic too, and it must reach `gh pr view`, not this tick's batch."""
+    """The post-verification head re-read must resolve on a Linear epic too, and it must
+    reach `gh pr view`, not this tick's batch."""
     verified_head = "a" * 40
     reader, calls = _linear_reader(verified_head)
 
-    assert _linear_gate(reader, verified_head) is _MERGED  # merge allowed
+    assert _linear_gate(reader, verified_head) is _MERGED
     assert [cmd[:4] for cmd in calls] == [["gh", "pr", "view", "42"]]
 
 
@@ -1223,9 +1189,7 @@ def test_a_linear_epic_refuses_a_head_that_moved_during_verification() -> None:
     assert [cmd[:4] for cmd in calls] == [["gh", "pr", "view", "42"]]
 
 
-# ---------------------------------------------------------------------------
-# #2184: contained combined-tree verify, gate-definition check, base binding.
-# ---------------------------------------------------------------------------
+# Contained combined-tree verify, gate-definition check, base binding.
 
 
 def _gate_editing_repo(tmp_path: Path) -> tuple[Path, str]:
@@ -1256,13 +1220,7 @@ def _gate_editing_repo(tmp_path: Path) -> tuple[Path, str]:
 
 
 def _scanner_config_editing_repo(tmp_path: Path) -> tuple[Path, str]:
-    """A bare origin whose one branch edits only the SCANNERS' own config.
-
-    No gate script, no build backend — just the secrets gate's allowlist and
-    the docs gate's exclude list, alongside a credential-shaped file the
-    widened allowlist now covers. This is the omitted-tool-config class (#2192):
-    the PR rewrites the rules it is about to be scanned by.
-    """
+    """A bare origin whose one branch edits only the SCANNERS' own config."""
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
     work = tmp_path / "work"
@@ -1292,10 +1250,8 @@ def _scanner_config_editing_repo(tmp_path: Path) -> tuple[Path, str]:
     return work, head
 
 
-#: A lint gate whose rule set comes from whichever config file the tool finds
-#: FIRST — the shape of every Python linter's discovery order. A `.ruff.toml`
-#: sitting in the tree outranks the `pyproject.toml` beside it, so the branch
-#: that ADDS one is the branch that chooses the rules it is checked by.
+#: A lint gate whose rule set comes from whichever config file the tool finds FIRST —
+#: the shape of every Python linter's discovery order.
 DISCOVERED_CONFIG_GATE = """#!/bin/sh
 if [ -f .ruff.toml ]; then conf=.ruff.toml; else conf=pyproject.toml; fi
 if grep -q 'select = \\[\\]' "$conf"; then exit 0; fi
@@ -1309,12 +1265,7 @@ exit 0
 
 def _added_tool_config_repo(tmp_path: Path, *, with_config: bool) -> tuple[Path, str]:
     """A bare origin whose branch adds a lint violation, optionally with the
-    conventional tool config that turns the lint gate off (#2192).
-
-    Nothing tracked is EDITED: the config the gate obeys does not exist on the
-    base at all, which is the whole point — a scan of the tree says nothing
-    about a file a PR is free to introduce.
-    """
+    conventional tool config that turns the lint gate off."""
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
     work = tmp_path / "work"
@@ -1338,12 +1289,8 @@ def _added_tool_config_repo(tmp_path: Path, *, with_config: bool) -> tuple[Path,
     return work, head
 
 
-#: A SAST gate whose RULES are pinned by the runner and whose TARGETS are not
-#: — the shape of `uvx semgrep scan --config .semgrep/pinned.yml src/`. The
-#: ruleset cannot be rewritten by the branch, which is exactly why the hole
-#: went unnoticed: the pattern list covered `.semgrep/` and read as if the gate
-#: were handled, while `.semgrepignore` is obeyed whatever `--config` said and
-#: decides what the scanner is allowed to look at at all (#2192).
+#: A SAST gate whose RULES are pinned by the runner and whose TARGETS are not — the
+#: shape of `uvx semgrep scan --config .semgrep/pinned.yml src/`.
 SCANNER_IGNORE_GATE = """#!/bin/sh
 status=0
 for f in ./*.py; do
@@ -1360,14 +1307,8 @@ exit "$status"
 
 
 def _added_ignore_file_repo(tmp_path: Path, *, with_ignore: bool) -> tuple[Path, str]:
-    """A bare origin whose branch adds a finding, optionally with the scanner
-    ignore file that hides it from the scan (#2192).
-
-    Same shape as ``_added_tool_config_repo`` and a different mechanism: the
-    ruleset stays exactly as the base pinned it, and the branch still chooses
-    what is scanned by it. Nothing tracked is edited, so every tree-reading
-    oracle is silent — only the pattern list can hold this.
-    """
+    """A bare origin whose branch adds a finding, optionally with the scanner ignore
+    file that hides it from the scan."""
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
     work = tmp_path / "work"
@@ -1413,11 +1354,9 @@ def _one_node(
 def test_a_pr_that_edits_the_gate_definition_is_held_before_any_command_runs(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2184 proof (a). The verify command is operator-owned, but what it
-    EXECUTES is not: `scripts/verify.sh` lives in the tree under test, so a PR
-    that rewrites it decides what proves it. The queue intersects the PR's own
-    diff with `[epic] merge_gate_paths` BEFORE running anything, HOLDs the node
-    naming the paths, and leaves the release to a human."""
+    """The queue intersects the PR's own diff with `[epic] merge_gate_paths` BEFORE
+    running anything, HOLDs the node naming the paths, and leaves the release to a
+    human."""
     work, head = _gate_editing_repo(tmp_path)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1437,12 +1376,9 @@ def test_a_pr_that_edits_the_gate_definition_is_held_before_any_command_runs(
     # The head rides in the reason: it is what the human's release is scoped to.
     assert verdicts[0].reason == merge_gate_hold_reason(head, "scripts/verify.sh")
     assert merge_gate_reviewed_head(verdicts[0].reason) == head
-    # Nothing ran, nothing merged, and no PR defect was invented.
     assert ran == []
     assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
     assert store.latest_review_round("101").verdict == "READY"
-    # The hold is persisted and takes the node out of the frontier until a
-    # human runs `kew epic unhold` — no later pass can clear it.
     held = [h for h in store.list_epic_holds(EPIC_REF) if h.item_id == "101"]
     assert [h.reason for h in held] == [verdicts[0].reason]
     assert holds_node_out_of_frontier(held[0].reason)
@@ -1500,11 +1436,9 @@ def test_a_pr_that_moves_a_gate_path_submodule_its_gitmodules_ignores_is_held(
 def test_a_pr_that_edits_only_the_scanners_own_config_is_held(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2192. A gate definition is not only a gate SCRIPT: the secrets gate is
-    its `.gitleaks.toml` / `.gitleaksignore` and the docs gate is `mkdocs.yml`'s
-    `exclude_docs`. A PR that allowlists away its own credential and then passes
-    the scan it rewrote is the same class as a PR that always-greens
-    `verify.sh`, so the queue must hold it before running anything."""
+    """A gate definition is not only a gate SCRIPT: the secrets gate is its
+    `.gitleaks.toml` / `.gitleaksignore` and the docs gate is `mkdocs.yml`'s
+    `exclude_docs`."""
     work, head = _scanner_config_editing_repo(tmp_path)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1531,11 +1465,9 @@ def test_a_pr_that_edits_only_the_scanners_own_config_is_held(
 def test_a_pr_that_adds_the_config_its_gate_discovers_is_held(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2192, the widest form. A gate definition does not have to EXIST on the
-    base: `ruff` reads a `.ruff.toml` in preference to `pyproject.toml`, so a
-    branch that ADDS one carrying `select = []` writes the rules it is then
-    checked by. Nothing tracked is edited, so every oracle that scans the tree
-    is silent — only the pattern list can hold this, and it must."""
+    """A gate definition does not have to EXIST on the base: `ruff` reads a `.ruff.toml`
+    in preference to `pyproject.toml`, so a branch that ADDS one carrying `select = []`
+    writes the rules it is then checked by."""
     work, head = _added_tool_config_repo(tmp_path, with_config=True)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1560,10 +1492,9 @@ def test_a_pr_that_adds_the_config_its_gate_discovers_is_held(
 def test_the_same_pr_without_the_added_config_is_caught_red_by_the_gate(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The control that makes the test above a proof and not a coincidence
-    (#2192): the identical violation, with the `.ruff.toml` left out, IS caught
-    — so the added config is exactly what flipped the gate, and before the
-    patterns covered it the queue attested `result: pass` on this branch."""
+    """The control that makes the test above a proof and not a coincidence: the
+    identical violation, with the `.ruff.toml` left out, IS caught — so the added config
+    is exactly what flipped the gate."""
     work, head = _added_tool_config_repo(tmp_path, with_config=False)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1582,12 +1513,9 @@ def test_the_same_pr_without_the_added_config_is_caught_red_by_the_gate(
 def test_a_pr_that_adds_the_ignore_file_its_scanner_obeys_is_held(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2192, the form that survived pinning the ruleset. A scanner reads two
-    conventional files, and covering only the rules covers half the gate:
-    `.semgrepignore` is obeyed whatever `--config` pinned, so a branch that
-    adds one line to it is scanned by the base's own rules and inspected for
-    nothing. `**/.semgrep/` matched the pin and made the SAST gate look
-    handled while this went through unheld and attested `result: pass`."""
+    """A scanner reads two conventional files, and covering only the rules covers half
+    the gate: `.semgrepignore` is obeyed whatever `--config` pinned, so a branch that
+    adds one line to it is scanned by the base's own rules and inspected for nothing."""
     work, head = _added_ignore_file_repo(tmp_path, with_ignore=True)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1612,11 +1540,9 @@ def test_a_pr_that_adds_the_ignore_file_its_scanner_obeys_is_held(
 def test_the_same_pr_without_the_added_ignore_file_is_caught_red(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The control that makes the test above a proof and not a coincidence
-    (#2192): the identical finding, with `.semgrepignore` left out, IS caught
-    by the same unmodified ruleset — so the added ignore file is exactly what
-    silenced the scan, and before the patterns covered it the queue attested
-    `result: pass` on this branch."""
+    """The control that makes the test above a proof and not a coincidence: the
+    identical finding, with `.semgrepignore` left out, IS caught by the same unmodified
+    ruleset — so the added ignore file is exactly what silenced the scan."""
     work, head = _added_ignore_file_repo(tmp_path, with_ignore=False)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1645,13 +1571,7 @@ def _unhold(store: Any, item_id: str) -> Any:
 def test_the_gate_hold_is_released_by_kew_epic_unhold_and_the_node_then_merges(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The documented recovery path has to actually recover the node (#2192).
-
-    The hold is DERIVED from the PR's diff, so deleting the `epic_holds` row
-    releases nothing on its own: the next merge pass intersects the same
-    unchanged diff with the same patterns and re-derives the identical hold,
-    and `kew epic unhold` is a loop the node never merges out of. The release
-    records the head the human read, and this pass honors it."""
+    """The documented recovery path has to actually recover the node."""
     work, head = _gate_editing_repo(tmp_path)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1681,9 +1601,9 @@ def test_a_push_after_the_release_is_held_again_for_a_fresh_read(
 ) -> None:
     """The receipt says "a human read THIS diff", never "this node is exempt".
 
-    A commit pushed after the release is a gate edit nobody has read, so the
-    node is held again — under the new head, which is the one the next release
-    would cover."""
+    A commit pushed after the release is a gate edit nobody has read, so the node is
+    held again — under the new head, which is the one the next release would cover.
+    """
     work, head = _gate_editing_repo(tmp_path)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -1696,7 +1616,6 @@ def test_a_push_after_the_release_is_held_again_for_a_fresh_read(
     )
     assert _unhold(store, "101") is not None
 
-    # The agent pushes one more commit to the same gate script.
     _git("checkout", "-q", "agent/issue-101", cwd=work)
     (work / "scripts" / "verify.sh").write_text("#!/bin/sh\nexit 0  # again\n")
     pushed = _commit(work, "re-edit the gate")
@@ -1780,31 +1699,23 @@ def test_an_empty_gate_path_list_is_the_operators_way_to_turn_the_check_off(
         ("pyproject.toml", True),
         ("kew/pyproject.toml", True),
         ("kew/tests/conftest.py", True),
-        # The real locations in this repo, every one of which a root-anchored
-        # spelling missed (#2192): a PR rewriting the pinned semgrep rules, or
-        # adding itself to the xenon exclude list, or unpinning the gate tools
-        # in a lockfile, was verified by a gate it authored.
+        # The real locations in this repo.
         ("kew/.semgrep/pinned.yml", True),
         (".semgrep/pinned.yml", True),
         ("kew/.xenon-excludes", True),
         (".xenon-excludes", True),
         ("uv.lock", True),
         ("kew/uv.lock", True),
-        # Every gate's OWN configuration, not just the ones a Python project
-        # notices first (#2192): a PR that allowlists away its own leaked
-        # credential, or that lets a page reach the published site, was
-        # otherwise verified by the secrets/docs gate it had just rewritten.
+        # Every gate's OWN configuration, not just the ones a Python project notices
+        # first.
         (".gitleaks.toml", True),
         (".gitleaksignore", True),
         ("mkdocs.yml", True),
         ("frontend/tsconfig.json", True),
         ("www/vite.config.ts", True),
         ("frontend/vitest.config.ts", True),
-        # A config the tool finds BY CONVENTION, which is the class that has to
-        # be covered before the file exists (#2192): each of these outranks the
-        # `pyproject.toml` the same tool would otherwise read, so a PR that ADDS
-        # one — `.ruff.toml` with `select = []` — turns the gate off and is then
-        # verified green by the gate it wrote.
+        # A config the tool finds BY CONVENTION, which is the class that has to be
+        # covered before the file exists.
         (".ruff.toml", True),
         ("ruff.toml", True),
         ("kew/.ruff.toml", True),
@@ -1821,10 +1732,8 @@ def test_an_empty_gate_path_list_is_the_operators_way_to_turn_the_check_off(
         ("frontend/.npmrc", True),
         ("frontend/.nvmrc", True),
         (".dockerignore", True),
-        # A scanner's ignore list is the other half of its gate definition
-        # (#2192): the runner pins the RULES with `--config`, and these pick
-        # the TARGETS, so a branch that adds one is scanned for nothing while
-        # `**/.semgrep/` makes the SAST gate look covered.
+        # A scanner's ignore list is the other half of its gate definition: the runner
+        # pins the RULES with `--config`, and these pick the TARGETS.
         (".semgrepignore", True),
         ("kew/.semgrepignore", True),
         (".trivyignore", True),
@@ -1837,7 +1746,7 @@ def test_an_empty_gate_path_list_is_the_operators_way_to_turn_the_check_off(
         (".github/workflows/ci.yml", True),
         ("kew.toml", True),
         # The demo world is where the demo browser checks read their expected
-        # figures (#3141), and the leak scan's allowlist clears its findings:
+        # figures, and the leak scan's allowlist clears its findings:
         # a PR that rewrote either would be checked against what it wrote.
         ("frontend/demo/world/manifest.json", True),
         ("frontend/demo/world/generate.mjs", True),
@@ -1846,7 +1755,7 @@ def test_an_empty_gate_path_list_is_the_operators_way_to_turn_the_check_off(
         ("frontend/demo/leak-scan.mjs", True),
         ("frontend/demo/leak-scan.deny.json", True),
         # The demo checks tell the real build history from the samples by
-        # this file's repository (#3207): a PR that renamed it would choose
+        # this file's repository: a PR that renamed it would choose
         # which assertions its own build is checked by.
         ("frontend/demo/public-repo.json", True),
         ("frontend/demo/fixture-bundle.ts", False),
@@ -1870,10 +1779,10 @@ def test_the_shipped_gate_path_defaults_name_what_defines_a_gate(
 def test_the_verify_child_runs_contained_and_sees_no_host_environment(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2184 proof (b). The command executes the PR's own files, so it runs in
-    the approved image over a mounted checkout — never as a host child of the
-    driver that holds the merge credentials. The launch carries no network and
-    none of the host's environment: no HOME, no token."""
+    """The command executes the PR's own files, so it runs in the approved image over a
+    mounted checkout — never as a host child of the driver that holds the merge
+    credentials. The launch carries no network and none of the host's environment: no
+    HOME, no token."""
     from kew import sandbox
     from kew.loops import verification
 
@@ -1900,19 +1809,17 @@ def test_the_verify_child_runs_contained_and_sees_no_host_environment(
         ["101"], config=config, store=store, reader=reader, run=run, work=work
     )
 
-    assert verdicts[0].action == "merged"  # a contained green still merges
+    assert verdicts[0].action == "merged"
     assert len(launched) == 1
     argv = launched[0]
     assert argv[:2] == ["docker", "run"]
     assert "sha256:" + "d" * 64 in argv
-    # `--entrypoint /bin/sh`, then the image, then the command as its args.
     assert argv[argv.index("--entrypoint") + 1] == "/bin/sh"
     assert argv[-2:] == ["-c", "sh gate.sh"]
     assert argv[argv.index("--network") + 1] == "none"
-    # Every environment assignment the child gets, and nothing from the host.
     passed = [argv[i + 1] for i, flag in enumerate(argv) if flag == "-e"]
     # HOME is reassigned to the in-container tmpfs and TMPDIR names the exec
-    # tmpfs (#3595); every other assignment the launch carries is an explicit
+    # tmpfs; every other assignment the launch carries is an explicit
     # blanking (the proxy names).
     assert "HOME=/tmp" in passed  # noqa: S108 — in-container tmpfs, not a host path
     assert "TMPDIR=/var/tmp" in passed
@@ -1990,16 +1897,13 @@ def test_gates_that_cannot_run_contained_are_named_to_the_child_and_recorded(
     ]
     assert attested[-1]["skipped_gates"] == ["docker build", "npm ci"]
     assert attested[-1]["skipped_reason"] == _mq.UNCONTAINED_GATES_REASON
-    # The command that is REPORTED stays the operator's own.
     assert attested[-1]["command"] == "sh gate.sh"
 
 
 def test_a_base_that_moves_during_the_verification_refuses_the_merge(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2184 proof (c). The queue lock serializes kew's merges, but nothing
-    stops a human (or another bot) merging into main while the gates run. The
-    tree was built on the OID recorded before the command; re-read after it, a
+    """The tree was built on the OID recorded before the command; re-read after it, a
     base that moved means the green describes a tree that will never exist."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     mover = tmp_path / "move-the-base.sh"
@@ -2033,13 +1937,7 @@ def test_a_base_that_moves_during_the_verification_refuses_the_merge(
 def test_a_red_tree_whose_base_moved_is_not_blamed_on_the_pr(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2192. The base binding is checked before the red is attributed, not
-    after. A NEEDS_CHANGES round is not a withheld merge the next tick retries:
-    it stands against the head until a remediation and a re-review clear it. So
-    recording one for a tree that went red against a base something outside kew
-    has since moved costs a whole review cycle — and blocks the queue from
-    re-verifying the NEW combined tree, which is the only thing that could say
-    whether the PR is red at all."""
+    """The base binding is checked before the red is attributed, not after."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     mover = tmp_path / "move-the-base-then-fail.sh"
     mover.write_text(
@@ -2067,9 +1965,6 @@ def test_a_red_tree_whose_base_moved_is_not_blamed_on_the_pr(
     )
     assert _is_awaiting_merge(verdicts[0]) is True  # re-verify next tick
     assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
-    # The standing round is what would have cost the cycle: the head is still
-    # READY, so the next tick verifies the new combined tree instead of waiting
-    # on a remediation for a defect nothing has shown the PR to have.
     assert store.latest_review_round("101").verdict == "READY"
     assert [
         event.payload or {} for event in store.list_audit_events(event="merge_verify")
@@ -2079,12 +1974,7 @@ def test_a_red_tree_whose_base_moved_is_not_blamed_on_the_pr(
 def test_a_red_attestation_carries_the_same_facts_as_a_green_one(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2192. A red is a decision about one specific combined tree. Without the
-    base OID nothing can say afterwards WHICH main this head was red against,
-    without the posture nothing can say what it ran under, and the gates the
-    containment could not run are exactly as unproven here as on a pass — which
-    is what `[epic] merge_queue_uncontained_gates` and the docs promise for
-    EVERY merge-verify attestation, not only the green ones."""
+    """A red is a decision about one specific combined tree."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     config.epic.merge_queue_uncontained_gates = ["docker build"]
     base_sha = _git("rev-parse", f"origin/{BASE}", cwd=work)
@@ -2129,9 +2019,7 @@ def test_the_verified_base_oid_is_recorded_with_the_green(
 def test_the_queue_refuses_to_infer_its_command_from_commands_ci(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2184: `commands.ci` is usually a narrower gate (on kew itself, pytest
-    alone). Falling back to it merged combined trees nothing had linted while
-    the node's evidence said the queue had verified them."""
+    """`commands.ci` is usually a narrower gate (on kew itself, pytest alone)."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     config.commands.verify_loop = ""
     config.commands.ci = "sh gate.sh"
@@ -2147,7 +2035,7 @@ def test_the_queue_refuses_to_infer_its_command_from_commands_ci(
 
 
 def _assert_removing_repo(tmp_path: Path) -> tuple[Path, str]:
-    """A bare origin whose one branch deletes an assert from a test (#2486)."""
+    """A bare origin whose one branch deletes an assert from a test."""
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
     work = tmp_path / "work"
@@ -2192,7 +2080,7 @@ def _ready_with_sidecar(
 def test_a_ready_verdict_that_leaves_a_test_flag_unanswered_is_held(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2486: a PR whose diff removes an assert, reviewed READY with no **Test
+    """A PR whose diff removes an assert, reviewed READY with no **Test
     changes** section, is held like a gate-file edit — and released the same
     way, by `kew epic unhold` on that head."""
     work, head = _assert_removing_repo(tmp_path)
@@ -2295,7 +2183,7 @@ def _unchecked_node(
     accepted: bool = False,
 ) -> tuple[DispatchConfig, _FakeReader, Any, list[list[str]], Path, str]:
     """One node from *repo*, reviewed READY — or an accepted NEEDS_CHANGES —
-    with *kinds* in ``not_checked`` (#3421)."""
+    with *kinds* in ``not_checked``."""
     work, head = repo(tmp_path)
     config, reader, run, calls = _one_node(
         tmp_path, store, monkeypatch, work=work, head=head
@@ -2317,7 +2205,7 @@ def test_a_ready_naming_only_the_full_suite_merges_through_the_queue(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The queue's gate is the verify command over main + head: it runs the
-    full suite the review sandbox could not, so no hold is added (#3421)."""
+    full suite the review sandbox could not, so no hold is added."""
     config, reader, run, calls, work, _head = _unchecked_node(
         tmp_path, store, monkeypatch, ["full_suite"]
     )
@@ -2466,7 +2354,7 @@ def test_one_hold_names_the_gate_edit_and_the_unrun_check_and_one_unhold_release
 def test_an_accepted_needs_changes_naming_docker_is_held_until_unhold(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The stop rule's accepted residuals (#2112) merge like a READY, so what
+    """The stop rule's accepted residuals merge like a READY, so what
     that round's reviewer could not run is held the same."""
     config, reader, run, calls, work, head = _unchecked_node(
         tmp_path, store, monkeypatch, ["docker"], accepted=True

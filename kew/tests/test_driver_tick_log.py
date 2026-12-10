@@ -1,4 +1,4 @@
-"""`epic_tick_log` — one row per tick ATTEMPT, not per journaled change (#2304).
+"""`epic_tick_log` — one row per tick ATTEMPT, not per journaled change.
 
 `epic_ticks` is a change journal: it dedups on the snapshot hash, so about nine
 ticks in ten leave no row (the merge-path epic ran 476 ticks and journaled 18),
@@ -101,7 +101,7 @@ def test_an_empty_graph_is_its_own_outcome(driver_env: Any) -> None:
     row = _only_row(driver_env.store)
     assert row.outcome == EPIC_TICK_OUTCOME_EMPTY_GRAPH
     assert row.error_class == "EmptyEpicGraphError"
-    # Reviewer finding (PR #2438): the row is a diagnostic, NOT a membership
+    # Reviewer finding: the row is a diagnostic, NOT a membership
     # claim. An empty graph is raised for a typo'd epic name or a wrong-tracker
     # cwd, so a ref known only by rows like this must stay off the roster
     # `kew epic run --all` drives — otherwise one mistyped advance STALLS every
@@ -160,7 +160,7 @@ def test_a_dispatching_tick_records_its_counts_and_the_quiet_tick_after_it(
 def test_a_driven_change_is_drawn_as_the_attempt_that_journaled_it(
     driver_env: Any,
 ) -> None:
-    """#2949: the driver closes each attempt saying whether it inserted its
+    """The driver closes each attempt saying whether it inserted its
     journal row, so the change strip draws the tick that made each change and
     never a quiet tick that only matched it."""
     for _ in range(4):
@@ -254,7 +254,7 @@ def test_an_attempt_reads_as_reached_once_its_tick_began(
 def test_a_row_a_dead_driver_left_open_is_closed_by_the_next_tick(
     driver_env: Any,
 ) -> None:
-    """Reviewer finding (PR #2438). A driver killed mid-tick — TaskStop, OOM, a
+    """Reviewer finding. A driver killed mid-tick — TaskStop, OOM, a
     host reboot — closes nothing, and no reaper can see its row from outside,
     so every strip painted that attempt as a tick still running, permanently.
 
@@ -301,7 +301,7 @@ def test_a_locked_out_driver_abandons_nothing(driver_env: Any) -> None:
 def test_a_locked_out_tick_moves_the_strip_stamp_the_heartbeat_cannot(
     driver_env: Any,
 ) -> None:
-    """Reviewer finding (PR #2438, round 3). The strip readers re-read on a
+    """Reviewer finding. The strip readers re-read on a
     stamp, and every stamp on offer was written by ``begin_epic_tick`` — which
     this path never reaches. End to end through ``advance``: the lock-out moves
     ``epic_tick_log_stamp`` and leaves every heartbeat column exactly where it
@@ -377,7 +377,7 @@ def test_cap_constant_is_a_bound_not_a_suggestion() -> None:
 
 
 def test_two_ticks_over_an_unchanged_graph_journal_one_row(driver_env: Any) -> None:
-    """#2879: the CHANGE column counts journal rows, so a tick that changed
+    """The CHANGE column counts journal rows, so a tick that changed
     nothing must match the latest row rather than append one.
 
     The node carries a PR whose merge state GitHub answers every tick: the

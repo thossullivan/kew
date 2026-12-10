@@ -1,4 +1,4 @@
-"""`kew triage` command group: a classifier proposes, a person decides (#2293).
+"""`kew triage` command group: a classifier proposes, a person decides.
 
 Three commands, and only one of them acts:
 

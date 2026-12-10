@@ -1,4 +1,4 @@
-"""`kew plan` command group: read the recorded plan for a work item (#2290).
+"""`kew plan` command group: read the recorded plan for a work item.
 
 Read-only. The plan is a ledger row the host wrote when the dispatch launched,
 so this command opens the store read-only and prints what is there — it never

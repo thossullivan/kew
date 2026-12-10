@@ -1,17 +1,6 @@
-"""Placement wired into the contained dispatch launch (#2526).
+"""Placement wired into the contained dispatch launch.
 
-Epic #2338 node 8. Nodes 5 and 6 shipped remote dispatch and placement with no
-caller between them, so every agent ran on the operator machine whatever
-``[sandbox] placement`` said. These tests drive the launch site itself:
-``placement = local`` must construct no host provider at all, and
-``placement = gcp`` must send the dispatch through
-``place_dispatch_on_host`` — with the runner's declared credential NAME and
-nothing else — record the host and instance on the run row before anything is
-launched, and bring the work back onto this machine so the existing
-publication path has a tree to publish.
-
-Driven entirely through the fake ``gcloud`` on PATH; no test here touches a
-real cloud.
+Driven entirely through the fake ``gcloud`` on PATH; no test here touches a real cloud.
 """
 
 from __future__ import annotations
@@ -81,13 +70,11 @@ from kew.sandbox import (
 )
 from kew.tracking import DispatchResult
 
-#: The tag kew's packaged inputs pin: a host runs no other image (#2569).
+#: The tag kew's packaged inputs pin: a host runs no other image.
 IMAGE = _expected_packaged_image_pin(packaged_agent_image_context(), "claude-code")
 SLUG = "issue-2526"
-#: The immutable ID the INSTANCE resolves :data:`IMAGE` to. Deliberately not
-#: this machine's ID for the same tag: a placed container is launched from the
-#: tag against the instance's own image store, so an attestation that named
-#: the operator's ID would be describing different bytes (#2526 review).
+#: The immutable ID the INSTANCE resolves :data:`IMAGE` to. Deliberately not this
+#: machine's ID for the same tag.
 INSTANCE_IMAGE_ID = "sha256:" + "b" * 64
 RUNNER = "claude-code"
 CREDENTIAL = "CLAUDE_CODE_OAUTH_TOKEN"
@@ -363,20 +350,12 @@ class TestTheDecision:
             )
 
         assert "max_runs" in str(refusal.value)
-        # Nothing was admitted for it: the refusal costs a queue wait.
         assert [run.run_id for run in store.list_pending()] == ["r-0"]
 
     def test_a_gcp_pin_sweeps_a_dead_row_before_refusing(
         self, tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """#2627 — one crashed placed run must not wedge strict placement.
-
-        Dead rows are otherwise swept only at admission, which a strict
-        refusal never reaches. The death proof is stood in for at its own
-        seam; what is asserted is that placement asks it, and that the row it
-        proves dead is finalized and no longer fills the instance. The row
-        the proof cannot settle keeps refusing, above.
-        """
+        """One crashed placed run must not wedge strict placement."""
         import kew.run_store_liveness as liveness
 
         monkeypatch.setenv(CREDENTIAL, TOKEN)
@@ -415,14 +394,7 @@ class TestTheDecision:
         assert "model credential" in str(refusal.value)
 
     def test_an_unobservable_base_refuses_the_placement(self, tmp_path: Path) -> None:
-        """An instance extracts against a commit, so an unknown one is refused.
-
-        The marker ``_trusted_base_observation`` returns for a checkout it
-        cannot read is not a sha. Carried to an instance it would produce an
-        artifact nothing could bind to a commit, and the refusal would arrive
-        after the agent had run and been paid for — so it is taken here, where
-        no row exists yet.
-        """
+        """An instance extracts against a commit, so an unknown one is refused."""
         from kew.dispatch_sandbox import _placed_base_observation
 
         not_a_repo = tmp_path / "not-a-repo"
@@ -531,7 +503,6 @@ class TestALocalPlacementIsTodaysPath:
         )
 
         assert (exit_code, launched) == (0, ["here"])
-        # Nothing was written for a host that was never asked for.
         assert not (tmp_path / "unused-scratch").exists()
 
 
@@ -602,11 +573,7 @@ def _label_edits(fake: Any) -> list[list[str]]:
 def test_a_placed_egress_refusal_holds_the_epic_node_on_its_cause(
     tmp_path: Path, store: Any, forge: Any
 ) -> None:
-    """The hold names the token, so its hint is the egress fix.
-
-    The epic driver's reservation owns the claim, so collect makes no label
-    write; the hold is what keeps the node out of the frontier until unheld.
-    """
+    """The hold names the token, so its hint is the egress fix."""
     from kew.waits import cause_hint
 
     outcome = _collect_placed_refusal(tmp_path, store, epic_ref="epic:egress")
@@ -702,7 +669,6 @@ class TestARemotePlacementRunsOnItsInstance:
         exit_code = self._place(config, store, checkout, tmp_path, result)
 
         assert exit_code == 0
-        # The agent container launched on the instance, over ssh.
         commands = [
             call[call.index("--command") + 1]
             for call in _calls(fake_gcloud)
@@ -715,12 +681,8 @@ class TestARemotePlacementRunsOnItsInstance:
         assert f"-e {CREDENTIAL}" not in agent[0]
         assert f"export {CREDENTIAL}" in agent[0]
         assert not [call for call in _calls(fake_gcloud) if TOKEN in " ".join(call)]
-        # And ONLY that name: the operator's GitHub token is in this process's
-        # environment too, and no VM may ever be offered one.
         assert "GITHUB_TOKEN" not in agent[0]
         assert "GH_TOKEN" not in agent[0]
-        # And the work is now on THIS machine, in the run's own checkout —
-        # which is what leaves publication exactly where it already was.
         assert (checkout / "notes.md").read_bytes() == REMOTE_WORK
 
     def test_an_open_instance_network_is_a_containment_refusal_not_a_host_failure(
@@ -819,7 +781,7 @@ class TestARemotePlacementRunsOnItsInstance:
         checkout: Path,
         fake_gcloud: Path,
     ) -> None:
-        """One stream fold, so one set of evidence rules (#2526).
+        """One stream fold, so one set of evidence rules.
 
         Asserted as EFFECTS the fold alone produces — the sanitized log and the
         derived-evidence sidecar — not as a captured stream: the relay writes
@@ -851,7 +813,7 @@ class TestARemotePlacementRunsOnItsInstance:
         checkout: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2627 — the verdict stands, and the VM that may still be billing is
+        """The verdict stands, and the VM that may still be billing is
         written where the operator reads this run, not only to a logger."""
         config = _config(tmp_path, placement="gcp")
         _write_state(
@@ -889,7 +851,6 @@ class TestARemotePlacementRunsOnItsInstance:
         assert exit_code == 1
         assert result.error_category == "remote_host_interrupted"
         assert "gcp/agent-1" in result.stop_reason
-        # Nothing was written into the checkout from a run with no verdict.
         assert not (checkout / "notes.md").exists()
 
     def test_work_carrying_a_held_credential_is_refused_before_the_checkout(
@@ -899,12 +860,7 @@ class TestARemotePlacementRunsOnItsInstance:
         checkout: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2569 item C: the placed artifact meets the publication scan first.
-
-        The agent echoed the model credential it was handed into a file. The
-        artifact is well-formed and names the right base, so only the scan
-        stands between it and the operator's working tree.
-        """
+        """The placed artifact meets the publication scan first."""
         config = _config(tmp_path, placement="gcp")
         leaked = _artifact_payload(_head(checkout), f"key = {TOKEN}\n".encode())
         answers = _responses(_head(checkout))
@@ -924,13 +880,7 @@ class TestARemotePlacementRunsOnItsInstance:
     def test_placed_work_naming_an_lfs_filter_is_refused_with_no_fetch(
         self, tmp_path: Path, checkout: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """#2636: placed work meets the publication filter before the checkout.
-
-        The artifact names ``filter=lfs`` for its file; the operator's global
-        git config has an LFS smudge driver, which is what would fetch bytes
-        no scan read. A ``.gitattributes`` that introduces a driver is a
-        refusal, so nothing is written and the driver never runs.
-        """
+        """Placed work meets the publication filter before the checkout."""
         from kew.dispatch_placement import _materialize_remote_work
 
         fetched = tmp_path / "smudge-ran"
@@ -968,7 +918,7 @@ class TestARemotePlacementRunsOnItsInstance:
     def test_the_checkouts_own_filter_never_runs_on_placed_work(
         self, tmp_path: Path, checkout: Path
     ) -> None:
-        """#2636: a filter the checkout's ``.git/config`` defines, selected by
+        """A filter the checkout's ``.git/config`` defines, selected by
         the artifact's ``.gitattributes`` and marked required, is refused
         before anything is written — so it has nothing to run on."""
         from kew.dispatch_placement import _materialize_remote_work
@@ -1002,14 +952,10 @@ class TestARemotePlacementRunsOnItsInstance:
     def test_the_checkouts_own_fsmonitor_runs_nothing_while_writing_the_work(
         self, tmp_path: Path, checkout: Path
     ) -> None:
-        """#2569 review round 2: repository-local config is code too.
+        """Repository-local config is code too.
 
-        Global and system config were already off; the operator checkout's
-        own ``.git/config`` was not, so an fsmonitor defined there ran after
-        the scan. It may not execute, and the file on disk is the blob the
-        scan read. It runs through the shell, so an inline command (never a
-        script file in a possibly noexec temp directory) proves whether git
-        ran it.
+        It runs through the shell, so an inline command (never a script file in
+        a possibly noexec temp directory) proves whether git ran it.
         """
         from kew.dispatch_placement import _materialize_remote_work
 
@@ -1032,7 +978,6 @@ class TestARemotePlacementRunsOnItsInstance:
 
         assert not ran.exists()
         assert (checkout / "data.bin").read_bytes() == b"scanned\n"
-        # The publication's view of the checkout carries the written work.
         assert "data.bin" in _changed_paths(checkout)
 
     def test_work_against_another_base_is_refused_rather_than_applied(
@@ -1042,11 +987,7 @@ class TestARemotePlacementRunsOnItsInstance:
         checkout: Path,
         fake_gcloud: Path,
     ) -> None:
-        """An artifact naming a base this run was not cut from is not a tree.
-
-        Applying it would layer the agent's changes onto a tree they were never
-        diffed against, publishing whatever moved in between as the agent's.
-        """
+        """An artifact naming a base this run was not cut from is not a tree."""
         config = _config(tmp_path, placement="gcp")
         _write_state(fake_gcloud, job_responses=_responses("b" * 40))
         store.save(_pending("r-1", 2526))
@@ -1062,13 +1003,7 @@ class TestARemotePlacementRunsOnItsInstance:
 def test_placed_work_the_filter_refuses_is_never_written(
     tmp_path: Path, checkout: Path
 ) -> None:
-    """#2636: the publication filter runs on placed work before the checkout.
-
-    A ``.gitattributes`` that introduces a driver is refused for a local run's
-    publication; work an instance returns meets the same refusal before a byte
-    of it reaches the operator's working tree, and the configured filter has
-    nothing to run on.
-    """
+    """The publication filter runs on placed work before the checkout."""
     from kew.dispatch_placement import _materialize_remote_work
 
     ran = tmp_path / "filter-ran"
@@ -1133,14 +1068,7 @@ def test_placed_work_a_person_must_review_is_written_for_the_publication_hold(
 def test_placed_work_the_filter_drops_is_never_written(
     tmp_path: Path, checkout: Path, dropped: str
 ) -> None:
-    """What reaches the disk is the filter's verdict, not the artifact.
-
-    A file beneath an untracked dependency install or generated cache leaves
-    the publication's scope, so writing it anyway would put bytes on the
-    operator's machine that no publication carries and no person reviews —
-    a ``.pth`` there runs on the next interpreter start. The flagged and
-    ordinary files beside it are still written, as before.
-    """
+    """What reaches the disk is the filter's verdict, not the artifact."""
     from kew.dispatch_placement import _materialize_remote_work
 
     artifact = _artifact_dir(
@@ -1236,11 +1164,7 @@ def exec_dir(tmp_path: Path) -> Iterator[Path]:
 
 
 class TestPlacedWorkIsWrittenAsScanned:
-    """#2569 review round 3: the bytes on disk are the blob bytes the scan read.
-
-    Git's checkout machinery applies the artifact's own ``.gitattributes`` and
-    fires index hooks, so materialization does not use it at all.
-    """
+    """The bytes on disk are the blob bytes the scan read."""
 
     @pytest.mark.parametrize(
         ("attributes", "files"),
@@ -1274,7 +1198,6 @@ class TestPlacedWorkIsWrittenAsScanned:
 
         for path, body in files.items():
             assert (checkout / path).read_bytes() == body
-        # Every file the scanned tree records is on disk as exactly its blob.
         recorded = _tree_files(checkout, tree)
         assert {path: _written_oid(checkout, path) for path in recorded} == recorded
 
@@ -1372,7 +1295,7 @@ class TestPlacedWorkIsWrittenAsScanned:
     def test_a_name_a_folding_filesystem_merges_is_refused_before_any_write(
         self, tmp_path: Path, checkout: Path
     ) -> None:
-        """#2591: ``readme.md`` beside the base's ``README.md`` is one file on APFS."""
+        """``readme.md`` beside the base's ``README.md`` is one file on APFS."""
         from kew.publication_materialize import MaterializeRefused, write_tree_bytes
 
         base = _head(checkout)
@@ -1393,11 +1316,7 @@ class TestPlacedWorkIsWrittenAsScanned:
     def test_an_unchanged_path_the_base_attributes_converted_is_its_blob(
         self, tmp_path: Path, checkout: Path
     ) -> None:
-        """#2591: base ``*.txt eol=crlf`` leaves CRLF on disk for an untouched path.
-
-        The publication reads the working tree raw, so those bytes would ship
-        as a change the scan never saw.
-        """
+        """Base ``*.txt eol=crlf`` leaves CRLF on disk for an untouched path."""
         from kew.dispatch_placement import _materialize_remote_work
 
         (checkout / ".gitattributes").write_bytes(b"*.txt eol=crlf\n")
@@ -1430,7 +1349,7 @@ class TestPlacedWorkIsWrittenAsScanned:
     def test_memory_holds_less_than_one_blob(
         self, tmp_path: Path, checkout: Path
     ) -> None:
-        """#2591: blobs stream to disk rather than buffering the whole batch."""
+        """Blobs stream to disk rather than buffering the whole batch."""
         import tracemalloc
 
         from kew.publication_materialize import write_tree_bytes
@@ -1493,16 +1412,7 @@ class TestWhatAVmMayNeverRun:
         monkeypatch: pytest.MonkeyPatch,
         fake_gcloud: Path,
     ) -> None:
-        """A gateway sandbox has no container argv to place (#2526 review).
-
-        ``build_run_argv`` — THE argv-build site — refuses the OpenShell
-        runtime outright, and that refusal used to be reached on the far side
-        of the wire: the instance was started and the checkout shipped, and
-        then a ``SandboxRuntimeUnavailable`` escaped ``run_placed_dispatch``
-        un-named, because it is not a ``HostError`` the placement can report.
-        Asserted as both halves of that: the pin refuses here, and the cloud
-        was never spoken to.
-        """
+        """A gateway sandbox has no container argv to place."""
         monkeypatch.setenv(CREDENTIAL, TOKEN)
         config = _config(tmp_path, placement="gcp")
         openshell = config.model_copy(
@@ -1518,7 +1428,6 @@ class TestWhatAVmMayNeverRun:
 
         assert "openshell" in str(refusal.value)
         assert refusal.value.reason == REFUSAL_PLACEMENT_UNAVAILABLE
-        # No row, no reservation, and not one word to the cloud.
         assert _calls(fake_gcloud) == []
         assert store.list_pending() == []
 
@@ -1542,9 +1451,8 @@ class TestWhatAVmMayNeverRun:
         assert "openshell" in placement.reason
 
 
-#: The operator's own long-lived inference key, sitting in this process's
-#: environment exactly as it sits in a real operator's. Nothing may carry it
-#: to an instance: a contained launch on this machine does not pass it either.
+#: The operator's own long-lived inference key, sitting in this process's environment
+#: exactly as it sits in a real operator's.
 AMBIENT_INFERENCE_KEY = "kew-fixture-operator-ambient-inference-key"
 
 #: This run's bounded, per-run, spend-capped key — what a contained launch
@@ -1570,16 +1478,7 @@ def _bounded_key() -> Any:
 
 
 class TestTheCredentialAnInstanceReceives:
-    """Exactly the values a contained launch HERE would pass, and no others.
-
-    The local contained launch strips the operator's ambient
-    ``OPENROUTER_API_KEY`` and substitutes this run's bounded key
-    (``run_credentials.launch_environment`` with ``contained=True``). Reading
-    ``os.environ`` instead handed the instance the ambient key — widening
-    inference exposure, escaping the bounded key's spend cap, and doing it
-    while the run row attested the issued key as what authenticated the
-    attempt (#2526 review).
-    """
+    """Exactly the values a contained launch HERE would pass, and no others."""
 
     @pytest.fixture(autouse=True)
     def _ambient(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1596,12 +1495,7 @@ class TestTheCredentialAnInstanceReceives:
     def test_the_arguments_the_placement_is_made_with_carry_only_that_key(
         self, tmp_path: Path, store: Any, checkout: Path
     ) -> None:
-        """Asserted on the wire, not only on the helper.
-
-        ``_remote_arguments`` is the single place the mapping handed to
-        ``place_dispatch_on_host`` is built, so this is the whole of what a VM
-        is ever offered.
-        """
+        """Asserted on the wire, not only on the helper."""
         from kew.dispatch_placement import _remote_arguments
 
         config = _config(tmp_path, placement="gcp")
@@ -1633,13 +1527,7 @@ class TestTheCredentialAnInstanceReceives:
     def test_a_per_run_key_route_is_still_placeable_without_an_ambient_one(
         self, tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The fence narrowed what travels, not which runs may be placed.
-
-        A run whose inference credential is minted per attempt has nothing in
-        the environment to hand over and still has a credential: refusing it
-        for want of an ambient key would have made placement unreachable for
-        every OpenRouter-backed runner.
-        """
+        """The fence narrowed what travels, not which runs may be placed."""
         monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
         placement = place_contained_dispatch(
@@ -1685,14 +1573,7 @@ class TestWhenAPlacementAttestsItsLaunch:
         checkout: Path,
         fake_gcloud: Path,
     ) -> None:
-        """The marker is the claim's, so it may not fire ahead of the agent.
-
-        ``on_launch`` transfers the admitted tracker claim to the runner and
-        stops a refusal from rolling it back, and the local path delivers it
-        only once a container handle exists. Fired before the instance was
-        contacted, a placement that reached no agent at all — an unreachable
-        instance here — was attested as launched (#2526 review).
-        """
+        """The marker is the claim's, so it may not fire ahead of the agent."""
         _write_state(
             fake_gcloud,
             job_responses=_responses(_head(checkout)),
@@ -1747,13 +1628,7 @@ class TestWhenAPlacementAttestsItsLaunch:
         checkout: Path,
         fake_gcloud: Path,
     ) -> None:
-        """Silence is not "it never started": the daemon accepted this one.
-
-        ``place_dispatch_on_host`` returns an outcome only for a session that
-        reached its exit marker and was not refused by the daemon, so a
-        container that wrote no event line still ran — and the claim marker is
-        owed to it exactly as it is owed to a silent local container.
-        """
+        """Silence is not "it never started": the daemon accepted this one."""
         _write_state(
             fake_gcloud,
             job_responses=_responses(
@@ -1773,7 +1648,6 @@ class TestWhenAPlacementAttestsItsLaunch:
         )
 
         assert (exit_code, markers) == (0, ["launched"])
-        # And still UNKNOWN rather than True: no line proves the agent spoke.
         assert result.launched is None
 
     def test_the_boundary_attested_is_the_instances_own_image_id(
@@ -1783,15 +1657,8 @@ class TestWhenAPlacementAttestsItsLaunch:
         checkout: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#1550 F1 on the far side of the wire (#2526 review).
-
-        The containment profile has to name the bytes the agent runs. A placed
-        container is launched from the mutable TAG against the instance's own
-        image store, so this machine's immutable ID — resolved before the
-        placement was even decided — describes a different image. What the
-        placement hands its caller is the ID that instance resolved, read
-        before its container starts and never the tag.
-        """
+        """What the placement hands its caller is the ID that instance resolved, read
+        before its container starts and never the tag."""
         _write_state(fake_gcloud, job_responses=_responses(_head(checkout)))
         store.save(_pending("r-1", 2526))
         attested: list[str] = []
@@ -1815,10 +1682,7 @@ class TestWhenAPlacementAttestsItsLaunch:
 
         assert exit_code == 0
         assert attested == [INSTANCE_IMAGE_ID]
-        # Not the tag, and not something this machine resolved for itself.
         assert IMAGE not in attested
-        # Before the paid child, which is what "the boundary resolved
-        # immediately before one launch" means.
         assert launched_when_attested == [0]
 
     def test_a_refused_attestation_stops_the_agent_from_running_at_all(
@@ -1844,12 +1708,7 @@ class TestWhenAPlacementAttestsItsLaunch:
 
 
 class TestTheLaunchIsOnTheAuditChain:
-    """A placed run's credential crossing is attested, by name (#2526 review).
-
-    ``record_remote_launch`` existed with no production caller, so a model
-    credential reached a VM and no ``dispatch_remote_launch`` event said so —
-    while the docs promised one, image ID included.
-    """
+    """A placed run's credential crossing is attested, by name."""
 
     @pytest.fixture(autouse=True)
     def _credential(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1906,7 +1765,6 @@ class TestTheLaunchIsOnTheAuditChain:
         assert event.payload["credentials"] == [CREDENTIAL]
         assert event.payload["image"] == IMAGE
         assert event.payload["image_id"] == INSTANCE_IMAGE_ID
-        # By name only: the value is never on the chain.
         assert TOKEN not in json.dumps(event.payload)
         assert launched_when_recorded == [0]
 
@@ -1956,10 +1814,7 @@ class TestTheLaunchIsOnTheAuditChain:
 class TestAnInstanceAnotherJobHolds:
     """A host lock with no ledger row behind it still makes an instance busy.
 
-    A sharded verify shard or a remediation holds an instance's lock and
-    writes no dispatch row, so the ledger read it as free; the placement chose
-    it and ``HostBusy`` landed after admission, in the failure arm (#2526
-    review). It must be skipped before admission, as a full instance is.
+    It must be skipped before admission, as a full instance is.
     """
 
     @pytest.fixture(autouse=True)
@@ -2099,14 +1954,8 @@ def _pool(config: DispatchConfig, *instances: str) -> DispatchConfig:
 class TestTwoDispatchesDecidingAtOnce:
     """A placement CLAIMS its instance before admission, not just picks it.
 
-    The decision was a read — ledger rows and a lock probe — and the instance
-    was only recorded and locked inside the remote launch, after admission.
-    Two dispatch processes deciding together (the epic driver starts one per
-    node) both picked the same free instance, and the loser met the host lock
-    in the failure arm as ``remote_host_interrupted``: an attempt spent where
-    ``prefer-gcp`` should have run it here and a pin should have waited
-    (#2526 review). Each test holds the first dispatch's placement open while
-    the second decides, which is exactly the window the race lived in.
+    Each test holds the first dispatch's placement open while the second decides, which
+    is exactly the window the race lived in.
     """
 
     @pytest.fixture(autouse=True)
@@ -2203,11 +2052,7 @@ class TestTwoDispatchesDecidingAtOnce:
     def test_the_launch_runs_inside_its_own_claim(
         self, tmp_path: Path, store: Any, checkout: Path, fake_gcloud: Path
     ) -> None:
-        """The held instance is launched on through the claim that holds it.
-
-        A second provider for the same instance would contend with this run's
-        own hold and fail the placement it had just won.
-        """
+        """The held instance is launched on through the claim that holds it."""
         config = _config(tmp_path, placement="gcp")
         _write_state(fake_gcloud, job_responses=_responses(_head(checkout)))
         store.save(_pending("r-1", 2526))
@@ -2233,14 +2078,9 @@ NON_DISPATCH_KINDS = (REVIEW_REMEDIATION_RUN_KIND, RESOLVE_RUN_KIND, CI_FIX_RUN_
 
 
 class TestOnlyADispatchIsEverPlaced:
-    """The run-kind fence, held where the kind is decided (#2526 review).
+    """The run-kind fence, held where the kind is decided.
 
-    Only a ``dispatch`` run may carry a model credential to an instance. A
-    remediation, a resolve and a CI fix launch through ``run_tracked_agent``,
-    whose container is built on this machine: a ``gcp`` pin governing them
-    must refuse before anything is admitted, ``prefer-gcp`` must run them
-    here, and a placement whose admitted row is not a dispatch must never
-    reach the credential sink.
+    Only a ``dispatch`` run may carry a model credential to an instance.
     """
 
     @pytest.fixture(autouse=True)
@@ -2296,7 +2136,6 @@ class TestOnlyADispatchIsEverPlaced:
 
         assert run_kind in str(refusal.value)
         assert refusal.value.reason == REFUSAL_PLACEMENT_UNAVAILABLE
-        # Before admission: no row, so nothing to release or finalize.
         assert store.get("r-pinned") is None
         assert store.list_pending() == []
 

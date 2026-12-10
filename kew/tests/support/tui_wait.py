@@ -1,10 +1,10 @@
-"""Bounded, deterministic waits for a Textual app driven by its pilot (#2342).
+"""Bounded, deterministic waits for a Textual app driven by its pilot.
 
 The pilot's idle wait returns when the message pump happens to be empty. It
 does not advance a clock and it does not know what the assertion is about, so
 a test that pumps a fixed number of times really asserts "the app got there
 within N idle points" — which stops being true under load. Two flakes came
-from exactly that (#1772, #2178):
+from exactly that:
 
 * the state the assertion is about had not landed yet, and
 * a debounced ``set_timer(0.15, ...)`` refresh was still armed at teardown,

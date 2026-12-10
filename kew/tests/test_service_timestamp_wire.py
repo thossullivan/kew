@@ -1,4 +1,4 @@
-"""#2205 — one wire format for the timestamps the console renders as clocks.
+"""One wire format for the timestamps the console renders as clocks.
 
 The console turns a timestamp into a clock reading in the viewer's own zone,
 which it can only do from an instant. JavaScript reads an offset-less ISO

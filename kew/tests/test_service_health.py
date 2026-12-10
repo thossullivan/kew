@@ -1,4 +1,4 @@
-"""The health assembly's own rules (#2298), below the HTTP edge.
+"""The health assembly's own rules, below the HTTP edge.
 
 Three things are pinned here that a route test cannot reach: the mirrored review
 runner (the service layer may not import ``kew.graph``, so the mirror is held to

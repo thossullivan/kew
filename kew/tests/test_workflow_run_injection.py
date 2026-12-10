@@ -2,7 +2,7 @@
 
 `${{ ... }}` is substituted into a `run:` script before the shell parses it,
 so a branch name, PR title, comment body, dispatch input, or step output
-becomes shell code (#2022). Values must reach the shell through `env:` as a
+becomes shell code. Values must reach the shell through `env:` as a
 quoted variable, the pattern GitHub recommends. The guard rejects every
 expression in a `run:` body, not only event fields, so reverting any env:
 indirection turns it red. Concurrency groups, `if:` and `env:` are not shell

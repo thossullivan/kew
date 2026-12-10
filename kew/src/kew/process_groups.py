@@ -378,13 +378,9 @@ def _this_machine() -> str | None:
 
 
 def machine_boot() -> str | None:
-    """This machine and its current boot, as ``<machine id>/<boot id>`` (#2812).
+    """This machine and its current boot, as ``<machine id>/<boot id>``.
 
-    A pid names a process only within one boot, so a run's owner identity
-    records the boot too: a run recorded under an earlier boot of this machine
-    had an owner that died with that boot. The machine comes first because a
-    boot id alone cannot tell an earlier boot of this machine from a second
-    machine writing the same store. ``None`` when the boot id is unreadable.
+    ``None`` when the boot id is unreadable.
     """
     machine = _this_machine()
     boot = _this_boot()
@@ -420,7 +416,7 @@ def from_another_machine(recorded: str | None) -> bool:
 
     Only a well-formed ``machine-id:`` record proves another machine; a run
     with no recorded boot, a legacy record, or a machine that cannot read its
-    own identity proves nothing, and is probed as before."""
+    own identity proves nothing."""
     current = machine_boot()
     if not recorded or current is None:
         return False
@@ -510,12 +506,7 @@ def exclusive_owner_pid() -> int:
 
 
 def _exclusive_group_refusal(pid: int) -> str:
-    """Allow descendants; retry unavailable snapshots at one-second intervals.
-
-    The per-attempt budget is generous on purpose: ``ps -axo`` walks the whole
-    process table and takes seconds on a loaded host, and a refused admission
-    under load would block every dispatch (observed at 0.5 s in the gates).
-    """
+    """Allow descendants; retry unavailable snapshots at one-second intervals."""
     for attempt in range(3):
         started = time.monotonic()
         table = _membership_snapshot(timeout=5.0)
@@ -595,7 +586,7 @@ def owner_alive(
     """Probe only a recorded exclusive owner; missing identity stays unknown.
 
     An owner recorded under an earlier boot of this machine is dead whatever
-    its pid names now (#2812). One recorded on another machine is unknown:
+    its pid names now. One recorded on another machine is unknown:
     this machine's process table says nothing about that machine's pids.
     """
     if not valid_pid(pgid) or owner_pid != pgid:
@@ -780,10 +771,6 @@ class ProcessIdentityFields(OwnerIdentityFields, total=False):
 def identity_of_process(pid: int) -> ProcessIdentityFields:
     """The identity of process *pid* itself, whether or not it leads its group.
 
-    Its kernel birth token, read without ``ps`` (:func:`process_start_token`),
-    is what :func:`process_alive` later tells this process from a reused pid
-    by. A ``ps`` snapshot adds the start time, parent and command when it
-    answers; when it does not, the token alone still identifies the process.
     The group id is added only when *pid* leads its group, as the one target a
     group signal could name; it never decides liveness.
     """
@@ -832,8 +819,7 @@ def pid_exists(pid: int) -> bool:
     """Whether *pid* names a process now, by signal 0; nothing is delivered.
 
     A process another user owns exists too (``PermissionError``). Only a pid
-    no process holds reads ``False``; that, not any later reading of it, is
-    proof the recorded process is gone.
+    no process holds reads ``False``.
     """
     if not valid_pid(pid):
         return False
@@ -1017,11 +1003,7 @@ def authenticated_group_members(
 
 
 def _identity_agrees(entry: ProcessIdentity, snapshot: ProcessIdentity) -> bool:
-    """Match a live token-backed probe to its snapshot, ignoring run state.
-
-    Scheduler state (R/S and its flags) moves between two ps reads of a live
-    process; ancestry, group, birth, and command must still agree.
-    """
+    """Match a live token-backed probe to its snapshot, ignoring run state."""
     if entry.start_token is None or entry.state.startswith("Z"):
         return False
     return replace(entry, start_token=None, state=snapshot.state) == snapshot
@@ -1049,14 +1031,7 @@ def group_alive(pgid: int) -> bool | None:
     A refused zero signal is not an answer, only a missing one: macOS answers
     EPERM for a group whose members have all exited and not yet been reaped,
     because a zombie keeps no credentials to check the signal against, where
-    Linux answers ESRCH (#2436). Reading that refusal as "unknown" left every
-    caller on macOS unable to prove the death of a group it had just stopped —
-    the stop burned its whole grace window probing a group that was already
-    gone, then refused to fall back to the owner, and the row stayed pending as
-    unverifiable. So resolve the refusal through the member scan below, which
-    already excludes zombies: an empty group is the same death either errno
-    means, and a refusal from a group another user now owns still reads alive
-    off its surviving members.
+    Linux answers ESRCH.
     """
     if not valid_pid(pgid):
         return None

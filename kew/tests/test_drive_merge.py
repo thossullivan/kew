@@ -1,4 +1,4 @@
-"""`kew drive`'s standing merge rule and merge executor (#2618).
+"""`kew drive`'s standing merge rule and merge executor.
 
 The acceptance, one test each: a READY non-gate PR merges after a passing
 verify; a gate-path PR and a UI PR without a browser check are declined (left
@@ -394,7 +394,7 @@ def test_the_drive_names_its_pr_to_the_verify_it_holds_no_claim_for(
 ) -> None:
     """The drive's verify holds no merge claim, so it is handed the PR as
     data: the verify ledger pairs a drive red with the same PR's next verify
-    by it, across heads (#3215)."""
+    by it, across heads."""
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
     _journal(store, forge.head)
     run, verify = _Run(), _Verify()
@@ -735,7 +735,7 @@ def test_a_main_move_mid_verify_refuses_then_retries(
 def test_a_verify_another_local_verify_holds_off_waits_without_a_hold_or_failure(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3190: the lease is machine-wide, so a hand ``kew verify``, a nightly or
+    """The lease is machine-wide, so a hand ``kew verify``, a nightly or
     another project's drive can hold it. The real ``kew verify`` refuses before
     any job; the pass reads that as contention — no hold row, nothing
     remembered as failed — and the same head merges on the round after the
@@ -788,7 +788,7 @@ def test_the_rule_needs_a_signer_to_be_enabled() -> None:
         DriveMergeConfig(enabled=True)
 
 
-# ── a verify host that cannot be reached (#2619) ───────────────────────────
+# ── a verify host that cannot be reached ───────────────────────────
 
 FIX = "for gcloud: run `gcloud auth login`"
 
@@ -1004,7 +1004,7 @@ class _CountingReader(_Reader):
 def test_a_done_node_with_a_ready_round_is_never_read_again(
     store: Any, tmp_path: Path, excluded: bool
 ) -> None:
-    """#2742: a merged node keeps its last READY round; the merge pass must
+    """A merged node keeps its last READY round; the merge pass must
     not read its PR, verify it or decline it, round after round."""
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
     # The tick that saw it done ran after its last (READY) review round.
@@ -1192,7 +1192,7 @@ def test_gate_verify_pins_held_out_base_when_origin_main_is_stale(
 def test_the_drives_verify_event_names_the_pr_head_as_first_parent(
     store: Any, tmp_path: Path
 ) -> None:
-    """#3140 — the drive verifies main merged ON the PR head, so the event's
+    """The drive verifies main merged ON the PR head, so the event's
     ``ref_sha`` is no head of the PR; its first recorded parent is."""
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
     _journal(store, forge.head)
@@ -1323,7 +1323,7 @@ def test_the_local_host_is_always_reachable(tmp_path: Path) -> None:
     assert probe_verify_host(_config(tmp_path)) is None
 
 
-# ── the post-merge mutation report (#2817) ──────────────────────────────────
+# ── the post-merge mutation report ──────────────────────────────────
 
 
 def test_a_merge_queues_its_mutation_report_and_posts_the_survivors(
@@ -1498,7 +1498,7 @@ def _hold_reasons(store: Any) -> list[str]:
 def test_an_excluded_epics_conflicting_pr_is_held_conflicting_and_resolved_never_merged(
     store: Any, tmp_path: Path
 ) -> None:
-    """#2862: the merge pass never reaches an excluded epic, so its READY PR
+    """The merge pass never reaches an excluded epic, so its READY PR
     kept reading merge-ready after main moved under it. The drive now reads
     the PR's mergeability, holds the node conflicting, and the epic's review
     stage runs the resolve on it — and nothing merges it."""
@@ -1657,7 +1657,7 @@ class _RacingConflictRun(_ConflictRun):
 def test_a_resolver_hold_written_while_the_conflict_is_held_survives(
     store: Any, tmp_path: Path, resolver_hold: str
 ) -> None:
-    """#2869: the hold transition never replaces the resolver's hold, even
+    """The hold transition never replaces the resolver's hold, even
     when the resolver writes it between the drive's read and its write."""
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
     _journal(store, forge.head)
@@ -1679,7 +1679,7 @@ def test_a_resolver_hold_written_while_the_conflict_is_held_survives(
 def test_a_resolver_hold_written_while_the_conflict_is_released_survives(
     store: Any, tmp_path: Path, resolver_hold: str
 ) -> None:
-    """#2869: the release removes only the conflict hold, so a resolver hold
+    """The release removes only the conflict hold, so a resolver hold
     written between the drive's read and its delete is never erased."""
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
     _journal(store, forge.head)

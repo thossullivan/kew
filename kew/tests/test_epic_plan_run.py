@@ -34,7 +34,7 @@ def _write_manifest(tmp_path: Path, issues: list[dict[str, Any]]) -> Path:
 
 
 def _criteria(lid: str) -> str:
-    """Two item-specific criteria — the planning contract's minimum (#2292)."""
+    """Two item-specific criteria — the planning contract's minimum."""
     return (
         "\n\n## Acceptance Criteria\n\n"
         f"- [ ] `step_{lid}()` returns the parsed row "
@@ -645,7 +645,7 @@ class TestRunEpicPlan:
     ) -> None:
         # Planning an epic must seed a driver-state row so `epic run --all`
         # (which enumerates store.list_epic_refs()) sees it before its first
-        # tick (#740).
+        # tick.
         from kew.run_store import SqliteRunStore
 
         _patch_source(monkeypatch, _EmptySource())
@@ -724,7 +724,7 @@ class TestRunEpicPlan:
     ) -> None:
         # The dry run is the only look a human gets at the draft before the
         # issues exist, so it shows what the work will be judged against
-        # (#2292) — not just the titles and the wave order.
+        # — not just the titles and the wave order.
         _patch_source(monkeypatch, _EmptySource())
         manifest = _write_manifest(tmp_path, [_issue("a"), _issue("b", ["a"])])
         rc = run_epic_plan(
@@ -1198,7 +1198,7 @@ class TestEpicPlanCli:
 
 
 class TestPlanBudgetBucket:
-    """#1038: each `epic plan` invocation gets a distinct per-run budget bucket
+    """Each `epic plan` invocation gets a distinct per-run budget bucket
     (durable ``item_id``) so planning spend is governed by the per-issue cap for
     one run, instead of accumulating without bound onto the shared ``#0``
     sentinel and eventually blocking every future planning dispatch."""
@@ -1320,7 +1320,7 @@ class TestPlanBudgetBucket:
 
 
 class TestReadBackFailureModes:
-    """The read-back gate must name the case it actually hit (#1782 round 3)."""
+    """The read-back gate must name the case it actually hit."""
 
     def _run(self, config: DispatchConfig, tmp_path: Path) -> int:
         manifest = _write_manifest(tmp_path, [_issue("a")])
@@ -1388,7 +1388,7 @@ class TestReadBackFailureModes:
 
 
 class TestExactGateMembership:
-    """The gate counts members, never external boundary nodes (#1782 round 4)."""
+    """The gate counts members, never external boundary nodes."""
 
     def test_an_external_boundary_node_does_not_satisfy_the_gate(
         self,
@@ -1501,7 +1501,7 @@ class TestOpenShellHasNoPlanningLaunchPath:
     `gateway_launch=True` default, so this flow attested `posture=sandboxed`
     on the audit chain for `runtime = "openshell"` and was refused only
     afterwards, where `sandbox.build_run_argv` declines to spell a docker
-    command line at a CLI with no `run` subcommand (PR #2401 review).
+    command line at a CLI with no `run` subcommand.
     """
 
     def test_planning_refuses_before_attesting_a_posture(
@@ -1539,7 +1539,7 @@ class TestOpenShellHasNoPlanningLaunchPath:
             "kew.openshell_broker.brokered_admission",
             lambda *a, **k: ProviderAdmission("kew-claude-code", True, "present"),
         )
-        # The egress-certification gate (#2319) runs in front of the gate
+        # The egress-certification gate runs in front of the gate
         # under test; opened so this asserts the launch path, not the proof.
         monkeypatch.setattr(
             "kew.sandbox.require_certified_boundary",

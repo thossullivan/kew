@@ -265,7 +265,7 @@ def test_the_tarballs_license_files_are_the_repositorys(name: str) -> None:
 
 
 def test_onboarding_docs_offer_the_launcher_as_a_way_into_kew_init() -> None:
-    # #2508: the one onboarding path is `kew init`. create-kew is published
+    # The one onboarding path is `kew init`. create-kew is published
     # beside kew-cli, so both pages offer `npx create-kew` once, as the second
     # way, and say that it runs `kew init`.
     for path in (REPO_ROOT / "README.md", REPO_ROOT / "docs/getting-started.md"):

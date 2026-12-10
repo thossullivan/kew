@@ -1,17 +1,9 @@
-"""`/api/epics` and `kew epic status` tell one story about a finished epic (#2392).
+"""`/api/epics` and `kew epic status` tell one story about a finished epic.
 
-Found 2026-10-06 on go-live-fixes — six issues, all closed in September:
+Two readings of one fact: the CLI derives a node's state live from the tracker,
+the console reads it off the newest journaled snapshot.
 
-    kew epic status go-live-fixes  ->  done=6 remaining=0, signal complete
-    GET /api/epics                 ->  done=2 held=2 remediating=2, progressing
-
-So the Epics list, and anything else reading that route, showed a finished epic
-as active with two held nodes. Two readings of one fact: the CLI derives a
-node's state live from the tracker, the console reads it off the newest
-journaled snapshot — and that journal stopped before the merges landed, with
-per-node ``held``/``remediating`` rows nothing ever cleared.
-
-:mod:`kew.epic_node_states` now owns the one sentence both surfaces read — a
+:mod:`kew.epic_node_states` owns the one sentence both surfaces read — a
 node whose tracker item is CLOSED behind a MERGED pull request is ``done`` — so
 this module seeds exactly that ledger and asserts the two agree, counts and
 signal, number for number. Nothing here asserts WHICH words they use; it
@@ -65,13 +57,12 @@ _STALE_STATUSES = {
 #: Which items the ledger proves landed. ``epic_merge`` is kew's own merge
 #: attestation, and the ONLY evidence serve lands a node on: the merge pass
 #: writes it after the pull request merged AND it read the tracker item CLOSED,
-#: so it carries both halves of the rule (#2392 review).
+#: so it carries both halves of the rule.
 _ATTESTED = ("103", "104", "105", "106")
 
-#: The merged run rows the same merges leave in the run ledger. Seeded on two
-#: of the four so the fixture carries both shapes the ledger really holds —
-#: they prove the PR half and nothing about the tracker, so they land nothing
-#: on their own (``test_a_merged_run_row_alone_never_lands_a_node``).
+#: The merged run rows the same merges leave in the run ledger. Seeded on two of the
+#: four so the fixture carries both shapes the ledger really holds — they prove the PR
+#: half and nothing about the tracker, so they land nothing on their own.
 _MERGED_ROWS = ("105", "106")
 
 _TICK_TS = "2026-09-30T00:00:00+00:00"
@@ -89,8 +80,7 @@ def _pr_number(item: str) -> int:
 
     Deliberately NOT the item number: every evidence arm matches a merge
     against the pull request the journal is pointing at, and a fixture where
-    the two numbers coincide cannot tell a matched PR from an unmatched one
-    (#2392 review).
+    the two numbers coincide cannot tell a matched PR from an unmatched one.
     """
     return 900 + int(item)
 
@@ -316,7 +306,7 @@ def test_the_list_reads_the_same_counts_from_the_ledger(finished_epic: Any) -> N
 def test_the_list_and_the_cli_report_the_same_counts_and_signal(
     finished_epic: Any,
 ) -> None:
-    """The whole claim of #2392, as one assertion: one epic, one answer."""
+    """The whole claim, as one assertion: one epic, one answer."""
     summary = _cli_summary(finished_epic)
     row = next(r for r in list_epics(finished_epic) if r.epic_ref == EPIC)
 
@@ -362,20 +352,10 @@ def test_a_journal_with_nothing_landed_is_served_verbatim(store: Any) -> None:
 def test_a_merged_run_row_alone_never_lands_a_node(
     store: Any, pr_urls: bool, merged_pr: str
 ) -> None:
-    """A merged pull request is not a closed tracker item (#2392 review).
+    """A merged pull request is not a closed tracker item.
 
     Serve holds no tracker read. A run row's ``pr_state`` MERGED proves the PR
-    half of the rule and says nothing at all about the item, and kew's own merge
-    pass is the proof the second does not follow from the first: it closes the
-    item itself and re-reads the tracker (``merge._verify_closed``) precisely
-    because a merge does not reliably close one — a missing closing keyword on
-    GitHub, and on Linear no keyword closes anything.
-
-    Promoted on that row alone, node 105's live remediation was served ``done``
-    with its reason dropped, the epic went to ``complete``, and the retirement
-    gate emptied its whole attention join — while the needs-you set, which reads
-    the item's own work facts rather than this journal, went on filing the merge
-    decision the promotion had just called finished. One payload, two answers.
+    half of the rule and says nothing at all about the item.
 
     Run for all three shapes a journal can carry here, because matching the row
     against the journal's pull request is no defence: the row may name the very
@@ -403,7 +383,7 @@ def test_the_needs_you_set_keeps_a_node_no_merged_row_has_settled(
     The epic page's diamonds are the node join and its legend is this set, so a
     promotion serve cannot prove does not merely mis-colour one node: it empties
     the join behind the retirement gate while every row the set files from the
-    ITEM's facts stays, and the two surfaces of one payload disagree (#2207).
+    ITEM's facts stays, and the two surfaces of one payload disagree.
     """
     _journal_stale_tick(store)
     for item in ("103", "104"):
@@ -425,15 +405,10 @@ def test_the_needs_you_set_keeps_a_node_no_merged_row_has_settled(
 def test_a_superseded_attestation_does_not_retire_a_node_on_a_new_pr(
     store: Any,
 ) -> None:
-    """The same rule on the OTHER evidence arm (#2392 review).
+    """The same rule on the OTHER evidence arm.
 
     ``epic_merge`` is the stronger evidence — kew merged that pull request and
-    saw the item close — but it is evidence about THAT pull request. The arm
-    applied no PR check at all and short-circuited ahead of the arm that does,
-    so a node reopened onto a new, still-open PR after an earlier attested
-    merge was promoted to ``done`` and its epic to ``complete``, contradicting
-    ``kew epic status`` and dropping the live merge decision out of the
-    needs-you set.
+    saw the item close — but it is evidence about THAT pull request.
     """
     _journal_stale_tick(store)
     store.append_audit_event(
@@ -469,7 +444,7 @@ def test_a_superseded_attestation_leaves_the_node_to_the_tracker(
 
     The node's new pull request may itself have merged behind a human pressing
     the button — and serve still cannot tell whether that closed the item, so
-    the merged row it can see lands nothing (#2392 review). The journal's own
+    the merged row it can see lands nothing. The journal's own
     reading stands, which is the reading serve already served; ``kew epic
     status``, which reads the tracker live, is the surface that can call this
     node done.
@@ -527,17 +502,14 @@ def test_an_attestation_with_no_recorded_pr_still_lands_the_node(
 def test_a_node_reopened_after_an_attested_merge_is_not_retired(
     store: Any, pr_url: str | None
 ) -> None:
-    """An attestation is evidence about a merge at one TIME (#2392 review).
+    """An attestation is evidence about a merge at one TIME.
 
     Node 105's pull request merged in September and kew attested it. The item was
     then reopened for more work, and the journal's newest tick records it ``todo``
     since October. Matching the attestation's pull request cannot answer that on
     its own: the reopened node may still be pointing at the very PR that merged,
     and before its next one is opened it points at none — the "names no second
-    pull request" reading that lands every closed Linear issue. With no recency
-    test the node was served ``done`` and its epic ``complete``, dropped from the
-    frontier and from the needs-you set, while ``kew epic status`` read it live as
-    ``todo``.
+    pull request" reading that lands every closed Linear issue.
     """
     _journal_stale_tick(store)
     _seed_ledger(store)
@@ -555,7 +527,7 @@ def test_a_node_reopened_after_an_attested_merge_is_not_retired(
 def test_the_cli_and_the_list_agree_on_the_reopened_node(store: Any) -> None:
     """The parity claim on the reopened shape: the tracker has node 105 open with
     no pull request, and the console — reading a journal whose newest tick
-    stamped that same reopen — must not count it done (#2392 review)."""
+    stamped that same reopen — must not count it done."""
     _journal_stale_tick(store)
     _seed_ledger(store)
     _journal_reopened_tick(store, "105", pr_url=None)
@@ -570,7 +542,7 @@ def test_the_cli_and_the_list_agree_on_the_reopened_node(store: Any) -> None:
 def test_the_reopened_node_still_reaches_the_needs_you_set(store: Any) -> None:
     """A wrong retirement does not merely mis-colour one node: it empties the
     epic's attention join behind the gate while the set goes on filing the item's
-    own work facts, so the legend and the diamonds disagree (#2207)."""
+    own work facts, so the legend and the diamonds disagree."""
     _journal_stale_tick(store)
     _seed_ledger(store)
     _journal_reopened_tick(store, "105", pr_url=None)
@@ -613,9 +585,7 @@ def test_an_attestation_written_after_the_reopen_lands_the_node(store: Any) -> N
     assert row.signal == TerminalSignal.COMPLETE.value
 
 
-# --------------------------------------------------------------------------- #
 # A settled node leaves every derived reading, the ready frontier included
-# --------------------------------------------------------------------------- #
 
 #: The journal shape this section needs: one node the driver left on its ready
 #: frontier, and one still mid-flight so the epic is NOT retired — nothing
@@ -659,13 +629,10 @@ def _journal_with_a_frontier(store: Any) -> None:
 
 def test_a_settled_node_leaves_the_ready_frontier(store: Any) -> None:
     """Every reading derived from the node states is re-derived, or the repair
-    serves a node two ways at once (#2392 review).
+    serves a node two ways at once.
 
     ``frontier`` is "what the driver could dispatch NOW": the epic page rings
-    each of its nodes and counts them under *next up*. Counts and signal were
-    re-derived from the settled states and this list was passed through
-    untouched, so one payload served node 110 ``status=done`` and ringed it as
-    ready work in the same snapshot.
+    each of its nodes and counts them under *next up*.
     """
     _journal_with_a_frontier(store)
     store.append_audit_event(
@@ -711,7 +678,7 @@ _MERGED_UNCLOSED_STUCK = (
 #: The merge pass's own reason for that same state: it merged the PR, then
 #: could not verify the item closed (``merge._handle_merged``, ``merge._do_merge``).
 #: The one that persists, because a failed close stays failed while the tick's
-#: wait is recomputed from facts every tick (#2392 review).
+#: wait is recomputed from facts every tick.
 _MERGE_PASS_STUCK = MERGED_NOT_CLOSED_REASON
 
 #: Both spellings run every assertion below: one state, one answer, whichever
@@ -825,8 +792,7 @@ def test_the_list_holds_it_too_rather_than_reading_the_merge_as_landed(
     """The ledger's merge rows prove the PR half and nothing else, and the
     journal carries the other half NEGATED — the driver read the tracker, found
     the item open behind that very merge, and held. Serve must not promote it:
-    a `done`/`complete` here is the CLI and the overlay contradicted (#2392
-    review)."""
+    a `done`/`complete` here is the CLI and the overlay contradicted."""
     row = next(r for r in list_epics(merged_unclosed_epic) if r.epic_ref == EPIC)
 
     assert row.counts == {"held": 1}
@@ -882,15 +848,7 @@ def test_the_needs_you_walk_reads_the_held_node_the_routes_do(
 def test_the_needs_you_set_reads_the_same_repaired_journal(
     finished_epic: Any,
 ) -> None:
-    """The judgment queue is composed from the SAME journal this route repairs.
-
-    It read the raw journaled signal and the raw per-node rows while the Epics
-    list and every epic page read them reconciled, so one payload reported the
-    epic `done=6`/`complete` with no node attention while the queue beside it
-    listed its nodes as waiting on a person. That is #2207's
-    one-page-two-answers failure, and a fix to the epic routes alone
-    reintroduces it (#2392 review).
-    """
+    """The judgment queue is composed from the SAME journal this route repairs."""
     row = next(r for r in list_epics(finished_epic) if r.epic_ref == EPIC)
     assert row.signal == TerminalSignal.COMPLETE.value
 
@@ -946,10 +904,8 @@ def test_a_landed_node_s_uncleared_hold_leaves_the_needs_you_set(
     """A hold nobody cleared is not a decision once its node has finished.
 
     Nothing clears a hold after the node it stands on stops being dispatched,
-    and the epic-wide exclusions miss this one: the epic is still live, so one
-    payload served node 103 as `status=done, stuck=None` while counting it as
-    waiting on a person — and `kew epic status` reported no hold for it at all
-    (#2392 review). The hold on 104, whose work has NOT landed, stays.
+    and the epic-wide exclusions miss this one: the epic is still live.
+    The hold on 104, whose work has NOT landed, stays.
     """
     row = next(r for r in list_epics(partly_landed_epic) if r.epic_ref == EPIC)
     assert row.counts == {"done": 3, "held": 1, "remediating": 2}
@@ -965,8 +921,7 @@ def test_the_landed_node_s_legend_count_matches_its_own_diamonds(
     partly_landed_epic: Any,
 ) -> None:
     """The legend is the needs-you count and the diamonds are the node join, so
-    both have to drop the same entry — a landed node lit `held` under a legend
-    that no longer counted it is #2207's one-page-two-answers failure."""
+    both have to drop the same entry."""
     detail = get_epic_detail(partly_landed_epic, EPIC, config=_config())
     answer = needs_you_set(partly_landed_epic, _config())
 

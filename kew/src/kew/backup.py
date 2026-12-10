@@ -1,4 +1,4 @@
-"""Backup of the kew durable record — the one-file dispatch.db + config (#267).
+"""Backup of the kew durable record — the one-file dispatch.db + config.
 
 The snapshot is taken with SQLite's online-backup API over a bare, NON-migrating
 connection, so backing up never forward-migrates or write-locks the live DB.
@@ -190,16 +190,16 @@ def _snapshot_db(src_path: Path, dest_path: Path) -> None:
         src.close()
 
 
-#: What ``--include-logs`` stages: the SANCTIONED evidence set only (I06T).
+#: What ``--include-logs`` stages: the SANCTIONED evidence set only.
 #:
 #: Raw dispatch transcripts (``dispatch-*.log``, ``sandbox-*.log``) and typed
 #: event files (``*.events.jsonl``) are deliberately absent. A backup is a copy
 #: that outlives the machine it was taken on — it gets mailed to support,
 #: dropped in object storage, restored onto a laptop — so anything a provider
-#: echoed into a transcript would outlive the run by exactly as long. Post-I06T
-#: those transcripts hold nothing a restore needs: every fact a receipt is
+#: echoed into a transcript would outlive the run by exactly as long.
+#: Those transcripts hold nothing a restore needs: every fact a receipt is
 #: assembled from lives in ``dispatch.db`` and in the derived-evidence sidecars
-#: staged here. Pre-I06T logs are history, and history is not restored.
+#: staged here.
 #:
 #: The protected prompt bytes under ``.kew/private/prompts`` are excluded by
 #: construction — they DO live under the log directory, but the staged

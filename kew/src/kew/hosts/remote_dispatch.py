@@ -1,58 +1,9 @@
 """Place one agent run on a host: the container runs there, the work comes back.
 
-Epic #2338 node 5. Every dispatch, review and remediation container used to run
-on the operator machine, and three concurrent agents plus a host-side test run
-drove it to load 19 on 12 cores. Merge verifies already run on a Compute Engine
-instance (:mod:`kew.merge_verify`); this is the same transport carrying an
-*agent* instead of a pytest invocation.
-
-The shape, and every part of it is deliberate:
-
-* **Code goes up as a git bundle**, written from the run's own checkout and
-  shipped by :meth:`~kew.hosts.provider.HostProvider.ship` — the identical
-  transport ``kew verify`` uses, so there is one way code reaches a host.
-  The ONE thing a bundle cannot carry rides beside it: the prompt handoff is
-  deliberately untracked, so it travels on the session's stdin
-  (:func:`prompt_prelude`) and is written into the instance's clone.
-* **The container argv is kew's own.** :func:`build_agent_container_argv` is
-  THE argv-build site; remote dispatch calls it with the *remote* checkout
-  path and changes nothing else, so the caps, the egress allowlist, the
-  read-only mounts and the credential-by-name forwarding are the local ones.
-  A second argv builder here would be a second containment posture.
-* **The event stream is relayed, not summarised.** The container's JSON stdout
-  comes back line by line over the ssh channel, so the host's existing event
-  parsing and startup acknowledgement see exactly what a local container's
-  pipe gives them. The exit code rides the same explicit marker the host
-  contract already uses: ``gcloud``'s own status cannot tell a failed job from
-  a failed connection.
-* **The work comes back as data.** The finished checkout is extracted ON the
-  instance by the image's own ``kew-extract-artifact``, and the resulting
-  artifact directory is returned to the operator machine, where
-  :func:`kew.publication_artifact.read_artifact` consumes it exactly as it
-  consumes a local container's. Nothing on an instance can push or merge.
-
 The credential exception, which is the whole security surface of this module:
 an instance holds no GitHub, Linear, Google or cloud credential, and
 :mod:`kew.hosts.environment` refuses every credential-shaped *job* variable by
-name. The ONE exception is the runner's own declared model credential, and it
-is fenced four ways — only for a **dispatch** run kind, only names the runner
-itself declares, never written to the instance's disk and never on a command
-line (it travels on the ssh session's stdin, and on to the container's own
-stdin — never ``docker run --env``, whose value the daemon stores in the
-container's config on the instance's disk), and recorded in the launch audit
-event **by name**.
-
-Failure is explicit. An unreachable instance, a lost ssh session and a spot
-pre-emption mid-run all end the run as :class:`RemoteRunInterrupted`, with its
-own error category, never as a silent success — and the operator machine's
-checkout is only ever read.
-
-A launch the instance's own daemon refuses is explicit as well. Both of the
-prerequisites that launch needs are probed ON the instance before the agent is
-launched — the pinned image (:func:`ensure_agent_image`) and the egress network
-the argv names (:func:`ensure_agent_network`) — and a refusal that happens
-anyway ends the placement naming the daemon's own reason, read off the
-session's stderr, rather than as a bare exit 125 with an empty event stream.
+name. The ONE exception is the runner's own declared model credential.
 """
 
 from __future__ import annotations
@@ -102,7 +53,7 @@ from kew.image_inputs import AGENT_IMAGE_INPUTS_LABEL
 logger = logging.getLogger(__name__)
 
 #: The transient ``systemd`` unit that removes a placed container at its
-#: deadline is this prefix and the container's name (#2550).
+#: deadline is this prefix and the container's name.
 REAPER_UNIT_PREFIX = "kew-reap-"
 
 #: How far past its operator-side ceiling a placed container may run before the
@@ -116,9 +67,7 @@ REMOTE_DEADLINE_SECONDS = 4 * 3600.0
 #: A full commit id, SHA-1 or SHA-256: the only base a shallow ship can cut at.
 _GIT_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
-#: The ONE run kind a model credential may reach. Review and remediation runs
-#: are dispatches of a sort, but the owner decision names dispatch, and a rule
-#: that admits "dispatch-like" admits whatever the next caller calls itself.
+#: The ONE run kind a model credential may reach.
 DISPATCH_RUN_KIND = "dispatch"
 
 #: The audit event one remote launch writes. Its payload names the host, the
@@ -137,15 +86,10 @@ EXTRACT_TIMEOUT = 900.0
 FETCH_TIMEOUT = 900.0
 CONTAINER_STOP_TIMEOUT = 120.0
 
-#: How many of the session's last stderr lines are kept as a diagnostic. ssh
-#: writes its own failures there and so does the remote shell, and that text is
-#: usually the only explanation an interruption has — but a step that floods
-#: the pipe must not grow this process's memory, so only the tail is kept.
+#: How many of the session's last stderr lines are kept as a diagnostic.
 STDERR_TAIL_LINES = 40
 
-#: How much of that tail is retained in a message that reports it. The tail is
-#: text from another machine, and a message carrying all of it is a message
-#: nothing reads; the same bound :mod:`kew.sandbox` keeps a build tail to.
+#: How much of that tail is retained in a message that reports it.
 STDERR_TAIL_CHARS = 2000
 
 #: Networks every container runtime already has, so a probe for one would ask
@@ -159,12 +103,7 @@ BUILT_IN_NETWORKS = frozenset({"none", "host", "bridge", "default"})
 STDERR_SETTLE_SECONDS = 5.0
 
 #: What the remote prelude prints on **stdout** when the session's stdin ended
-#: before it had read every handoff line it was told to expect. A LINE and not
-#: an exit status, because no status can carry this: ``agent-entrypoint.sh``
-#: exits 78 itself when the agent executable is missing, and a container
-#: failure read as a failed handoff is retried as an interruption instead of
-#: failed. Only kew's own prelude prints this, and it prints BEFORE any
-#: container is launched, so nothing the agent writes later is read as it.
+#: before it had read every handoff line it was told to expect.
 HANDOFF_FAILURE_MARKER = "KEW_HOST_HANDOFF_FAILED"
 
 #: The status the prelude exits with after printing that marker. It makes the
@@ -181,9 +120,7 @@ _HANDOFF_FAILED = (
     f"{{ printf '%s\\n' {HANDOFF_FAILURE_MARKER}; exit {HANDOFF_FAILURE_EXIT}; }}"
 )
 
-#: The read that takes exactly ONE base64 line off the session's stdin. Shared
-#: by every handoff step, so the prompt and the credential fail the same
-#: recognisable way rather than two ways a reader has to learn separately.
+#: The read that takes exactly ONE base64 line off the session's stdin.
 _HANDOFF_READ = f"IFS= read -r {_HANDOFF_VARIABLE} || {_HANDOFF_FAILED}; "
 
 #: Dropped once the handoff has been consumed, by every prelude that reads one.
@@ -197,19 +134,11 @@ _MARKER_LINE = re.compile(rf"\A{EXIT_MARKER}=(-?\d+)\Z")
 #: Errors that closing a pipe onto a child that has already gone raises.
 _DEAD_PIPE = (BrokenPipeError, OSError, ValueError)
 
-#: A full content-addressed image ID as a runtime prints it. The same shape
-#: :func:`kew.sandbox._read_inspected_id` accepts for a local inspect, because
-#: the attestation it feeds cannot tell the two machines apart: a prefix, a
-#: tag or a partial digest is not an immutable boundary on either of them.
+#: A full content-addressed image ID as a runtime prints it.
 _REMOTE_IMAGE_ID = re.compile(r"\bsha256:([0-9a-f]{64})\b")
 
 #: What the instance's image probe prints: the ID, then the image's inputs
 #: label behind a marker, so the label is read off the same answer as the ID.
-#: Each lookup is guarded by ``with``: Docker 29 fails a bare
-#: ``index .Config.Labels`` on an image with no ``Labels`` key at all (exit 1,
-#: which would read as an absent image), and prints ``<no value>`` for a key
-#: missing from labels the image does have. Guarded, an image without the
-#: label prints nothing after ``inputs=``.
 _REMOTE_IMAGE_PROBE_FORMAT = (
     '{{.Id}} inputs={{with index .Config "Labels"}}'
     f'{{{{with index . "{AGENT_IMAGE_INPUTS_LABEL}"}}}}{{{{.}}}}{{{{end}}}}'
@@ -248,15 +177,7 @@ class InstanceEgressRefused(RemoteDispatchError):
 
 
 class RemoteRunInterrupted(RemoteDispatchError):
-    """The run ended without an outcome: the host or its session went away.
-
-    Its own category on purpose. An unreachable instance, a dropped ssh
-    session and a spot pre-emption are the three ways a remote agent stops
-    without saying anything, and all three are *interruptions* — the run did
-    not fail its task, it never finished one. Recording them as a failure
-    would spend a retry budget on a verdict no agent reached, and recording
-    them as a success would publish nothing while claiming work was done.
-    """
+    """The run ended without an outcome: the host or its session went away."""
 
     #: Recorded on the run row, so a remote interruption is distinguishable
     #: from a local container that exited non-zero.
@@ -264,8 +185,7 @@ class RemoteRunInterrupted(RemoteDispatchError):
 
     def __init__(self, message: str, *, relayed: Sequence[str] = ()) -> None:
         super().__init__(message)
-        #: The event lines that DID arrive before the session went away. Kept
-        #: because they are the only record of how far the agent got.
+        #: The event lines that DID arrive before the session went away.
         self.relayed: tuple[str, ...] = tuple(relayed)
 
 
@@ -281,19 +201,13 @@ class ModelCredential:
     value: str = field(repr=False, compare=False)
 
     def __str__(self) -> str:
-        """The NAME. A credential that prints itself is a credential leaked."""
+        """The NAME."""
         return self.name
 
 
 @dataclass(frozen=True)
 class RemoteSite:
-    """What the shipped instance says about itself, read once per placement.
-
-    The container's mounts and ``--user`` are absolute paths and real ids ON
-    THE INSTANCE, and this machine knows neither: the ssh login's home differs
-    from the operator's, and ``Path.absolute()`` here would resolve a relative
-    remote path against the wrong machine's working directory.
-    """
+    """What the shipped instance says about itself, read once per placement."""
 
     #: The shipped checkout, as an absolute path on the instance.
     checkout: str
@@ -305,12 +219,7 @@ class RemoteSite:
 
     @property
     def artifact(self) -> str:
-        """Where extraction writes on the instance: beside the checkout.
-
-        A plain absolute path, normalised here rather than left for the remote
-        shell: it becomes a bind-mount source, and a runtime takes a relative
-        or ``..``-bearing mount source for a named volume.
-        """
+        """Where extraction writes on the instance: beside the checkout."""
         return str(PurePosixPath(self.checkout).parent / REMOTE_ARTIFACT_DIR)
 
 
@@ -318,12 +227,7 @@ class RemoteSite:
 class RemoteImage:
     """The bytes the instance will launch, and whether it had to build them.
 
-    ``image_id`` is read off the INSTANCE's own image store, which is the only
-    machine whose answer describes what runs: the operator's immutable ID names
-    bytes in a different store, and the tag they share names inputs rather than
-    content. A placement attests this ID, so a probe that cannot produce one
-    refuses the placement rather than letting the attestation fall back to the
-    tag (:func:`ensure_agent_image`).
+    ``image_id`` is read off the INSTANCE's own image store.
     """
 
     image_id: str
@@ -351,12 +255,9 @@ class RemoteLaunch:
             "instance": self.instance,
             "image": self.image,
             "runner": self.runner,
-            # By NAME. The acceptance asks for the credential the container
-            # received, and the name is the whole of what may be recorded.
+            # By NAME.
             "credentials": list(self.credential_names),
             "image_built": self.image_built,
-            # The instance's own resolution of the tag, so the event names the
-            # bytes that ran and not the bytes this machine happens to hold.
             "image_id": self.image_id,
         }
 
@@ -370,15 +271,12 @@ class RemoteDispatchResult:
     relayed: tuple[str, ...]
     artifact_dir: Path
 
-    #: The tail of what the session wrote to stderr, redacted and bounded. A
-    #: container that exits non-zero without relaying one event line put its
-    #: whole explanation there, and an exit code alone cannot carry it.
+    #: The tail of what the session wrote to stderr, redacted and bounded.
     stderr: str = ""
 
     #: Why the instance's idle stop could not be armed when the placement let
     #: the host go, or empty when it was armed or rightly left to another run.
-    #: The run's verdict stands either way; this is the VM that may still be
-    #: billing, carried to the caller rather than left in a log line (#2627).
+    #: The run's verdict stands either way.
     release_error: str = ""
 
     @property
@@ -392,20 +290,8 @@ def permit_model_credentials(
 ) -> tuple[ModelCredential, ...]:
     """The credentials that may reach *runner*'s container on a remote host.
 
-    Four fences, and a refusal names which one it hit:
-
-    * Nothing at all outside a **dispatch** run kind. A review or remediation
-      job on a VM gets no credential, so the exception cannot widen by a
-      caller renaming what it is doing.
-    * Only names the runner itself **declares** (``runner_credential_env_vars``
-      — the single runner→credential table). A GitHub-shaped name is refused
-      for the same job that a model credential passes, because it is not in
-      the declaration, and so is another runner's model credential.
-    * Every name is checked as a *name* first: it is interpolated into the
-      remote shell's prelude, where — unlike a value — it cannot be quoted.
-    * An empty value is refused rather than exported blank: a container that
-      receives the variable set to nothing fails authentication deep inside
-      the agent instead of here, where the operator can see why.
+    Every name is checked as a *name* first: it is interpolated into the
+    remote shell's prelude, where — unlike a value — it cannot be quoted.
     """
     if not requested:
         return ()
@@ -445,29 +331,8 @@ def _not_declared(name: str, runner: str, declared: frozenset[str]) -> str:
 def bundle_checkout(checkout_dir: Path, workspace: Path, *, base_sha: str) -> Path:
     """Bundle the run's checkout into *workspace*: *base_sha* up to ``HEAD`` only.
 
-    The operator's checkout is only ever READ. What ships is the commits the
-    secret scan read and the base the instance extracts against, with their
-    trees (#2550, #2569), and nothing else. A depth-limited fetch could not
-    promise that — a merge whose other parent forked behind the base reaches
-    commits older than the base within any depth that reaches the base
-    itself — so the pack is cut from that object list
-    (:func:`_shipped_objects`) into a throwaway repository, and the commits
-    whose parents were left out travel as refs under
-    :data:`~kew.hosts.gcp.SHALLOW_REF_PREFIX` so the clone on the instance
-    can mark itself shallow (:func:`~kew.hosts.gcp.clone_command`).
-
-    ``HEAD`` is resolved ONCE, and the scan, the object list and the bundle
-    all name that commit (#2569): a checkout whose ``HEAD`` moved between the
-    scan and the pack would otherwise ship a commit nothing scanned.
-
-    ``HEAD`` is named explicitly in the bundle because ``git bundle create``
-    writes a ``HEAD`` entry only for a ref it is handed by name, and a bundle
-    without one clones into an empty working tree — the same scar
-    :func:`kew.merge_verify.write_bundle` carries.
-
-    A bundle an earlier ship left in *workspace* — a ship killed before its
-    caller removed the workspace — is deleted before anything else, so a
-    refused ship can never leave the previous run's bundle looking like its own.
+    The operator's checkout is only ever READ. A bundle an earlier ship left in
+    *workspace* is deleted before anything else.
     """
     source = Path(checkout_dir)
     workspace.mkdir(parents=True, exist_ok=True)
@@ -547,17 +412,7 @@ def _object_ids(listing: str) -> list[str]:
 def _shipped_objects(source: Path, base_sha: str, head: str) -> list[str]:
     """Every object the bundle may hold: the whole tree of every shipped commit.
 
-    The shipped commits are ``base..head``'s and the base itself. Their trees
-    are listed whole, not as ``rev-list --objects base..head`` lists them: that
-    leaves out every object the base's history also reaches, and a side branch
-    that forked behind the base and was merged in can still name a blob the
-    base replaced — reachable only from behind the base, yet needed by a
-    commit that travels, so ``git bundle create`` could not read it (#2569).
-
-    What this adds to the scanned range is only what a shipped tree names and
-    the base's history reaches — published already, as the scan assumes of
-    the base. Commits behind the base, and objects no shipped tree names,
-    never travel.
+    The shipped commits are ``base..head``'s and the base itself.
     """
     commits = _git(source, "rev-list", f"{base_sha}..{head}", what=source).split()
     return _commit_objects(source, [*commits, base_sha])
@@ -579,12 +434,7 @@ def _commit_objects(source: Path, commits: Sequence[str]) -> list[str]:
 
 
 def _pack_into(source: Path, shallow: Path, objects: Sequence[str]) -> None:
-    """Pack exactly *objects* out of *source* into *shallow*'s object store.
-
-    Written straight into the throwaway repository's pack directory: the
-    operator's checkout is only read, and no object outside the list exists
-    in the repository the bundle is cut from, so none can reach the bundle.
-    """
+    """Pack exactly *objects* out of *source* into *shallow*'s object store."""
     pack_base = shallow / ".git" / "objects" / "pack" / "pack"
     result = subprocess_utils.run_bytes(
         ["git", "pack-objects", "--quiet", str(pack_base)],
@@ -603,8 +453,7 @@ def _shipped_boundaries(source: Path, base_sha: str, head: str) -> list[str]:
 
     The base always, and any commit above it with a parent outside
     ``base..head`` — the first commit of a branch that forked behind the base
-    and was merged in. Marking those shallow is what lets the instance's clone
-    walk the history it was sent without asking for a parent it was not.
+    and was merged in.
     """
     listing = _git(
         source, "rev-list", "--parents", f"{base_sha}..{head}", what=source
@@ -625,10 +474,7 @@ def _scan_shipped(
 
     The publication scan (:func:`kew.publication_scan.scan_output`), over
     EXACTLY the *objects* the bundle packs, less the base commit and its own
-    tree — the published state a push's scan trusts too (#2569 review). Not
-    the range a push of *head* would transfer: that leaves out everything
-    the base's history reaches, and a side commit merged in from behind the
-    base can name a blob the base removed, which the bundle packs.
+    tree — the published state a push's scan trusts too.
     """
     from kew.publication_scan import (
         OutputScanError,
@@ -660,12 +506,7 @@ def _scan_shipped(
 def read_prompt_handoff(checkout_dir: Path) -> str:
     """The prompt the local path wrote into *checkout_dir*, read to carry it up.
 
-    ``git bundle create HEAD`` carries COMMITTED objects, and the prompt
-    handoff is deliberately untracked — ``.git/info/exclude``, so no agent
-    commits it into its own PR branch (#725) — so the one file the container's
-    entrypoint must read is exactly the one the bundle cannot carry. Without
-    it the entrypoint exits 64 on an instance kew has already paid to start
-    and claimed, so a missing prompt refuses the placement HERE instead.
+    A missing prompt refuses the placement HERE.
     """
     from kew.sandbox import PROMPT_FILENAME
 
@@ -691,28 +532,8 @@ def read_prompt_handoff(checkout_dir: Path) -> str:
 def prompt_prelude(site: RemoteSite) -> str:
     """The remote shell that takes the prompt off stdin into the clone.
 
-    It arrives the way the credential does — one base64 line on the session's
-    stdin, never on a command line — because a dispatch prompt is longer than
-    an argv is guaranteed to hold, and a review prompt embeds comment bodies
-    anyone with access to the pull request can author.
-
-    And the instance's clone gets the SAME worktree-local exclude the local
-    path writes. ``git clone`` carries no ``.git/info/exclude``, and the
-    artifact producer enumerates untracked work with ``--exclude-standard``,
-    so without this the prompt kew just wrote would come back as the agent's
-    work and be published into the branch — #725, on a different machine.
-
-    The write is :func:`kew.sandbox.write_prompt_handoff`'s rule in shell,
-    because it writes into a directory an agent can modify and a plain ``>``
-    FOLLOWS a symlink: ``rm -f`` first (that removes a link, never its
-    target), then ``set -C``, whose ``O_EXCL`` refuses a link planted in the
-    gap rather than writing through it. The instance's clone is fresh from
-    each ``ship()``, so this is depth and not the only barrier — but the
-    barrier a reader can check is the one on the write itself.
-
-    A step of this that fails is a failed handoff and says so: the container
-    has not started, and a run that never started is an interruption rather
-    than a verdict.
+    The instance's clone gets the SAME worktree-local exclude the local
+    path writes.
     """
     from kew.sandbox import PROMPT_FILENAME
 
@@ -738,12 +559,7 @@ def prompt_handoff(prompt: str) -> str:
 
 
 def read_remote_site(provider: HostProvider) -> RemoteSite:
-    """Ask the shipped instance for the absolute checkout path and login ids.
-
-    One round trip through the host contract's own ``run()`` verb rather than
-    a hand-built ssh call, so it is bounded, locked and marker-checked like
-    every other remote step.
-    """
+    """Ask the shipped instance for the absolute checkout path and login ids."""
     result = provider.run(
         Job(
             name="remote-site",
@@ -783,20 +599,8 @@ def _inspect_remote_image(
     """The immutable ID the instance resolves *image* to, and the inputs label
     that image carries, or None when absent.
 
-    ``--format`` rather than the full inspect payload: the job's log is
-    combined stdout and stderr, so a JSON document would have to be separated
-    from whatever ssh wrote beside it, while an ID has a shape
-    (:data:`_REMOTE_IMAGE_ID`) that can simply be recognised. Exactly one
-    distinct ID is required — two would mean the log held an answer about some
-    other image, and a boundary attested from an ambiguous probe attests
-    nothing. The label is read off the same answer
-    (:data:`_REMOTE_IMAGE_PROBE_FORMAT`); an answer without one is an image
-    that carries none.
-
-    ``None`` means the image is ABSENT, which is the one answer a build can
-    fix. A probe that succeeded and still produced no single ID is a daemon
-    saying something kew cannot attest, so it refuses here rather than paying
-    for an hour-long rebuild that would be probed exactly the same way.
+    A probe that succeeded and still produced no single ID is a daemon
+    saying something kew cannot attest, so it refuses here.
     """
     probe = provider.run(
         Job(
@@ -829,12 +633,7 @@ def _inspect_remote_image(
 
 
 def _stale_pin(image: str, found: _InstanceImage) -> str | None:
-    """Why the instance's *image* is not the build its pin tag names, or None.
-
-    The rule is :func:`kew.sandbox.pinned_inputs_label_problem`, the one a
-    local launch applies, so a placed launch and a local one agree on which
-    image a pin tag may name.
-    """
+    """Why the instance's *image* is not the build its pin tag names, or None."""
     from kew.sandbox import pinned_inputs_label_problem
 
     return pinned_inputs_label_problem(image, found.inputs_digest)
@@ -845,35 +644,11 @@ def ensure_agent_image(
 ) -> RemoteImage:
     """Make the pinned agent image exist on the instance, and name its bytes.
 
-    Probed by the digest-pinned tag the launch will name, because that is the
-    only question that matters: nothing publishes a kew agent image, so a
-    missing pin cannot be pulled and the instance builds it. What it builds
-    from is THIS machine's packaged image inputs — the ``docker/`` context
-    installed with kew, validated against its manifest and its input digest
-    pin, and streamed to the instance's ``docker build -`` on the session's
-    stdin (:func:`packaged_build_context`). Nothing in the shipped checkout is
-    executed on the instance's host (#2569): a ``uv run kew sandbox build``
-    there ran whatever the branch under review had made of kew, as the ssh
-    login, beside the daemon. A build that fails refuses the placement here
-    rather than letting ``docker run --pull=never`` fail later as a registry
-    error.
-
-    What comes back is the INSTANCE's immutable ID for that tag, not a bare
-    "it is there" (#2526 review). The containment profile this placement
-    attests has to name the bytes the agent runs, and the tag resolves against
-    the instance's own image store: the operator machine's ID for the same tag
-    names bytes in a store the container never reads, and a tag is not an
-    immutable boundary on either machine. A probe that answers ``ok`` without
-    producing one ID refuses the placement here, before the agent runs, rather
-    than leaving the attestation to describe a different image.
-
-    The pin tag only names inputs, so the image it names on the instance must
-    also carry the inputs label those inputs give
-    (:func:`kew.sandbox.pinned_inputs_label_problem`). One that does not — an
-    image built before the label existed, or a retag — is stale: kew built
-    the pin there and builds it again from its packaged inputs, the same as an
-    absent one. A rebuild whose image still does not carry the label refuses
-    the placement.
+    What it builds from is THIS machine's packaged image inputs. A build that
+    fails refuses the placement here. What comes back is the INSTANCE's
+    immutable ID for that tag. A probe that answers ``ok`` without producing one
+    ID refuses the placement here, before the agent runs. A rebuild whose image
+    still does not carry the inputs label refuses the placement.
     """
     found = _inspect_remote_image(provider, image=image, runtime=runtime)
     if found is not None and _stale_pin(image, found) is None:
@@ -912,14 +687,8 @@ def packaged_build_context(runner: str, image: str) -> tuple[str, str, str]:
     """*runner*'s packaged image context as a base64 tar, its Dockerfile, and
     the inputs label an image built from it carries.
 
-    The context is the one :func:`kew.sandbox.build_agent_image` builds from
-    on this machine, through the same validation — the packaged manifest and
-    the input digest — and *image* must be the tag those inputs pin: building
-    them under any other tag would attest the pin's bytes under a name that
-    does not describe them. Only ``docker/`` is packed, which is everything
-    the packaged Dockerfiles copy. Base64 so the handoff is text lines. The
-    label is read from the same validated context, inside the same refusal, so
-    an unreadable context is a placement refused, never a stray exception.
+    *image* must be the tag those inputs pin. An unreadable context is a
+    placement refused, never a stray exception.
     """
     from kew.image_inputs import inputs_label
     from kew.sandbox import (
@@ -957,11 +726,8 @@ def image_build_command(
 ) -> str:
     """The remote build: the context off stdin, into the runtime's ``build -``.
 
-    A PIPELINE under ``bash -c`` with ``pipefail``, for the reason
-    :func:`_artifact_fetch_command` gives: a decode that failed must not be
-    reported as the build's own status. The context never touches the
-    instance's disk outside the daemon's own build cache. *label* is the
-    image's inputs label, the one a launch of the pin tag reads back.
+    *label* is the image's inputs label, the one a launch of the pin tag reads
+    back.
     """
     build = (
         f"{shlex.quote(runtime)} build -f {shlex.quote(dockerfile)} "
@@ -973,12 +739,8 @@ def image_build_command(
 def container_network(argv: Sequence[str]) -> str | None:
     """The network *argv* attaches its container to, when kew has to ask for it.
 
-    Read off the argv rather than re-derived from ``[sandbox] network``, so the
-    network probed is the one the launch will name — the single-derivation rule
-    :func:`launched_container` follows for the container's name — and the argv
-    builder emits the flag and its value as two words, which is the one form
-    read here. ``None`` when there is nothing to probe: ``network = "open"``
-    omits the flag altogether, and a built-in network cannot be absent.
+    ``None`` when there is nothing to probe: ``network = "open"`` omits the flag
+    altogether, and a built-in network cannot be absent.
     """
     words = list(argv)
     if "--network" not in words[:-1]:
@@ -988,14 +750,7 @@ def container_network(argv: Sequence[str]) -> str | None:
 
 
 #: The metadata server's entry for the instance's DEFAULT service account.
-#: Not the listing one level up: with no account attached, the listing
-#: answers 200 with an empty body, while ``default/`` answers 404 with
-#: ``Metadata-Flavor: Google`` (observed on kew-verify, 2026-10-09, an
-#: instance with ``serviceAccounts: null``, which the listing probe refused).
-#: Link-local and answered only on the instance itself. Addressed
-#: by its fixed IP, never ``metadata.google.internal`` (#2569 review): a name
-#: is whatever the instance's resolver says it is, and a resolver that points
-#: it elsewhere could answer the probe with a forged "no account" 404.
+#: Link-local and answered only on the instance itself.
 _SERVICE_ACCOUNTS_URL = (
     "http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/"
 )
@@ -1017,21 +772,10 @@ _IDENTITY_STATUS = "KEW_METADATA_STATUS="
 def _identity_probe() -> str:
     """The remote check that the instance has no cloud identity to lend.
 
-    Exactly one answer is clean (#2569): a ``404`` that carries the metadata
+    Exactly one answer is clean: a ``404`` that carries the metadata
     server's own ``Metadata-Flavor: Google`` response header — the server
     saying the instance has no default service account. Every other answer
-    is not:
-
-    * a ``200`` is the account's own entry, so an account is attached — an
-      EMPTY ``200`` too, because only the server's refusal says "none";
-    * any other status, or a ``404`` without that header, is something that is
-      not the metadata server answering — a proxy's ``403``, a captive page —
-      and kew cannot vouch for an instance it did not hear from;
-    * no curl, no answer, a timeout: unknown, never clean.
-
-    ``-q`` first, so no ``.curlrc`` on the instance can add an option;
-    ``--noproxy '*'`` so no proxy variable routes the request anywhere but
-    the link-local server. No ``-L``: a redirect is not the server's answer.
+    is not. No ``-L``: a redirect is not the server's answer.
     """
     request = (
         "curl -q --noproxy '*' -s -m 5 -H 'Metadata-Flavor: Google' "
@@ -1052,15 +796,9 @@ def _identity_probe() -> str:
 def refuse_instance_identity(provider: HostProvider) -> None:
     """Refuse to start a run on an instance that could hand out a cloud token.
 
-    The boundary is that no cloud credential is on a VM (#2550). An instance
-    with a service account attached serves a token to anything that asks its
-    metadata server — including a container on its network — so the run is
-    refused before any credential is handed over.
-
-    Asked over a session of its own, NOT as a :meth:`HostProvider.run` job
-    (#2569): a job runs inside the shipped checkout, and this question is
-    asked before anything is shipped, so on a fresh instance the job's
-    ``cd`` failed and every placement there was refused as unprovable.
+    An instance with a service account attached serves a token to anything
+    that asks its metadata server — including a container on its network — so
+    the run is refused before any credential is handed over.
     """
     outcome = relay_remote_session(
         provider,
@@ -1150,25 +888,7 @@ def _probe_instance_network(
 def ensure_agent_network(
     provider: HostProvider, *, argv: Sequence[str], runtime: str
 ) -> tuple[str, JobResult] | None:
-    """Refuse the placement when the launch's network is absent on the instance.
-
-    The second instance prerequisite beside the image, and one a placement
-    never supplies for itself: the default ``[sandbox] network = "allowlist"``
-    attaches ``kew-allowlist``, which the provisioning recipe creates as a
-    plain bridge whose egress the operator manages (#2607) — but an instance
-    provisioned before that, or by hand, may still lack it, and a custom name
-    is never created. A daemon without it refuses ``docker run`` with exit 125
-    before the agent writes a line.
-
-    On the operator's own machine that refusal lands on their own terminal.
-    Placed on an instance it arrived as an empty event stream, so the question
-    is asked ahead of the launch — and ahead of an image build that may take an
-    hour — and a missing network refuses the placement naming the command that
-    creates one, which is the fix ``kew doctor`` prints locally (docs/hosts.md).
-
-    A probe that did not answer "present" is not read as "absent" on its exit
-    status alone: :func:`_network_refusal` asks what actually happened first.
-    """
+    """Refuse the placement when the launch's network is absent on the instance."""
     name = container_network(argv)
     if name is None:
         return None
@@ -1183,22 +903,7 @@ def ensure_agent_network(
 def _network_refusal(
     provider: HostProvider, *, name: str, runtime: str, probe: JobResult
 ) -> str:
-    """Why the placement is refused, after asking why the probe did not answer.
-
-    A non-zero ``network inspect`` is not proof the network is absent. An
-    instance that cold-started answers the same way while its dockerd is still
-    coming up, and so does a login that is not in the ``docker`` group — and
-    since the network is now the FIRST runtime command of a placement, there is
-    no later image probe or build whose log would have carried the daemon's own
-    sentence. Reading every such failure as "create the network" sends an
-    operator to provision something that already exists, or cannot be reached
-    to be provisioned, and throws away the one line that says so.
-
-    So the daemon is asked whether it is answering at all before it is blamed
-    for a gap, and only an instance whose daemon answers is told to create a
-    network. The probe's own output travels with the refusal either way,
-    because on this path it is the whole of the diagnosis.
-    """
+    """Why the placement is refused, after asking why the probe did not answer."""
     reached = provider.run(
         Job(
             name="daemon-probe",
@@ -1243,12 +948,7 @@ def credential_prelude(credentials: Sequence[ModelCredential]) -> str:
     only in the login shell's memory, still base64-encoded, in a variable
     that is never exported: it is never written to the instance's disk, never
     appears on a command line, and is never in the environment the container
-    runtime's client reads. :func:`credential_launch` then pipes it to the
-    container's own stdin.
-
-    Base64 on the wire so the handoff is byte-exact for any value a provider
-    might mint: ``read`` is line-oriented, and a credential is not required to
-    be one line of printable text.
+    runtime's client reads.
     """
     if not credentials:
         return ""
@@ -1263,8 +963,7 @@ def credential_prelude(credentials: Sequence[ModelCredential]) -> str:
 def credential_handoff(credentials: Sequence[ModelCredential]) -> str:
     """What is written to the ssh session's stdin: one base64 line per name.
 
-    In the same order :func:`credential_prelude` reads them, because the
-    prelude reads positionally — it never names a value.
+    In the same order :func:`credential_prelude` reads them.
     """
     return "".join(
         base64.b64encode(credential.value.encode("utf-8")).decode("ascii") + "\n"
@@ -1273,15 +972,7 @@ def credential_handoff(credentials: Sequence[ModelCredential]) -> str:
 
 
 def credential_launch(credentials: Sequence[ModelCredential]) -> str:
-    """The pipe that hands the held credentials to the container's stdin.
-
-    ``printf`` is a shell builtin, so the values are on no command line; the
-    pipe is memory, so they are on no disk; and the daemon never sees them at
-    all — ``docker run --env NAME`` made the daemon store ``NAME=value`` in
-    the container's config on the instance's disk, where ``docker inspect``
-    printed it back (#2569). The container's own handoff shell
-    (:func:`container_handoff_script`) reads them in this order.
-    """
+    """The pipe that hands the held credentials to the container's stdin."""
     if not credentials:
         return ""
     held = " ".join(
@@ -1292,19 +983,7 @@ def credential_launch(credentials: Sequence[ModelCredential]) -> str:
 
 
 def container_handoff_script(names: Sequence[str]) -> str:
-    """The shell the container runs first: credentials off stdin, then the agent.
-
-    Each line is decoded and exported into THIS process's environment, which
-    the image's own entrypoint is then exec'd into — so the agent sees
-    exactly the variables a local ``--env`` would have given it, and the
-    container's config holds the names of nothing. Stdin is closed onto
-    ``/dev/null`` for the entrypoint, which is what it had before: nothing but
-    this handoff ever read it.
-
-    A line that is missing prints the same handoff-failure marker the remote
-    prelude prints and the agent never starts, so a cut session reads as an
-    interruption rather than an agent that failed authentication.
-    """
+    """The shell the container runs first: credentials off stdin, then the agent."""
     steps = []
     for name in names:
         refuse_unusable_name(name)
@@ -1325,19 +1004,6 @@ def credential_stdin_argv(
     entrypoint: Sequence[str],
 ) -> list[str]:
     """*argv* taking its handed-over credentials on stdin, not from ``--env``.
-
-    The handed-over names' ``-e NAME`` words are removed — that is the form
-    the daemon resolves and STORES in the container's config. In their place
-    the container is started interactive (``-i``, so the pipe from
-    :func:`credential_launch` reaches it) with the handoff shell as its
-    entrypoint, and the image's own *entrypoint* and the original command as
-    that shell's arguments. Every other word — caps, mounts, network, the
-    image itself — crosses unchanged.
-
-    The image is found by POSITION — the word before the container *command*
-    the argv builder appended — never by searching for its value (#2569
-    review): a model name or flag equal to the image string would otherwise
-    split the argv in the wrong place.
 
     An argv with nothing to hand over is returned as it is.
     """
@@ -1397,15 +1063,7 @@ def _split_at_image(
 
 
 def withheld_prelude(names: Sequence[str]) -> str:
-    """The remote shell that drops every name this launch did NOT hand over.
-
-    A bare ``--env NAME`` makes the daemon read NAME from the shell that runs
-    it, and on an instance that is the VM's login environment, not this
-    machine's. :func:`placed_environment_argv` already keeps such a name off
-    the argv; this is the other half, so a value the instance's own profile
-    exports is gone from the shell before ``docker run`` could read it either
-    way (#2526 review).
-    """
+    """The remote shell that drops every name this launch did NOT hand over."""
     for name in names:
         refuse_unusable_name(name)
     return f"unset {' '.join(names)}; " if names else ""
@@ -1414,25 +1072,7 @@ def withheld_prelude(names: Sequence[str]) -> str:
 def placed_environment_argv(
     argv: Sequence[str], *, handed_over: Sequence[str]
 ) -> list[str]:
-    """*argv* importing from the remote shell ONLY the names handed over.
-
-    The local builder forwards every name the runner declares, and every
-    proxy name the ``inherit`` policy found, as a bare ``-e NAME``: on this
-    machine the daemon reads each from the environment kew built for it. On an
-    instance it reads them from the VM's login shell instead, so a declared
-    name the operator had no value for — and an inherited proxy the operator's
-    value of never crossed — would be filled in with whatever the instance
-    holds, while the ``dispatch_remote_launch`` audit names only the handed-over
-    credential (#2526 review). Here the argv and the audit agree:
-
-    * a bare name that was handed over is kept;
-    * a bare proxy name that was not is pinned blank (``-e NAME=``), exactly as
-      the non-inherit policy pins it, so the instance's daemon or client config
-      cannot inject one either;
-    * any other bare name that was not is dropped.
-
-    Assignments (``-e NAME=value``) are kew's own and cross unchanged.
-    """
+    """*argv* importing from the remote shell ONLY the names handed over."""
     from kew.sandbox import CONTROLLED_PROXY_NAMES
 
     kept = frozenset(handed_over)
@@ -1462,13 +1102,8 @@ def withheld_names(runner: str, handed_over: Sequence[str]) -> list[str]:
 def host_side_paths_relocated(argv: Sequence[str], *, site: RemoteSite) -> list[str]:
     """*argv* with its HOST-side scratch paths pointed at the running host.
 
-    Exactly one word needs this, and it is not a containment flag: the
-    ``--cidfile`` the runtime writes the container id into is a path on
-    whichever machine runs the container. The local builder roots it in this
-    machine's temporary directory — on a Mac, a ``/var/folders/...`` path that
-    does not exist on a Linux instance — so the file is re-rooted in the
-    shipped workspace, keeping the name the local argv chose. Every other
-    word, including every mount, cap and environment name, crosses unchanged.
+    Every other word, including every mount, cap and environment name, crosses
+    unchanged.
     """
     relocated = list(argv)
     workspace = PurePosixPath(site.checkout).parent
@@ -1483,22 +1118,6 @@ def reaper_prelude(
     container: RemoteContainer | None, *, deadline_seconds: float
 ) -> str:
     """Arm the instance's own removal of *container* once its budget is spent.
-
-    The operator side's ceiling and its cleanup both live in this process and
-    on this ssh channel: an operator process that dies, or a session and a
-    cleanup call that both fail, would leave a credential-bearing container
-    running with nothing left to end it (#2550). The deadline therefore lives
-    ON the instance, as a transient ``systemd`` timer named for the container
-    (the run's lease on that name), armed before the container starts. It is
-    one ``&&`` chain on its own; :func:`remote_agent_script` chains what
-    follows it with ``&&`` too, so a deadline that could not be armed starts
-    nothing.
-    Any earlier timer under the same name is stopped and its failed state
-    cleared first (``--collect`` unloads the removal even when it found nothing
-    to remove), so a stale one left by a previous run of the same slug can
-    neither remove this run's container early nor make the unit name refuse
-    the new timer. The idle stop powers the instance off, which ends the container
-    too, so neither stop can leave it running past its budget.
 
     A launch whose argv names no container cannot be reaped by name, so it is
     refused rather than started without a deadline.
@@ -1529,11 +1148,7 @@ def _container_removal(container: RemoteContainer) -> str:
 
 
 def _disarm_reaper(unit: str) -> str:
-    """Stop the reaper *unit* and clear its failed state; never fails itself.
-
-    One group, so arming a new deadline and clearing a finished run's both
-    spell the stop the same way.
-    """
+    """Stop the reaper *unit* and clear its failed state; never fails itself."""
     return (
         f"{{ sudo systemctl stop {unit}.timer {unit}.service >/dev/null 2>&1; "
         f"sudo systemctl reset-failed {unit}.timer {unit}.service "
@@ -1544,10 +1159,7 @@ def _disarm_reaper(unit: str) -> str:
 def remote_deadline(timeout_seconds: float | None) -> float:
     """How long the instance lets a placed container live: its budget plus grace.
 
-    The operator ceiling plus :data:`REAPER_GRACE_SECONDS`, so the operator's
-    own stop — which keeps the verdict — always gets the first try. A run with
-    no ceiling still gets :data:`REMOTE_DEADLINE_SECONDS`: no credential-bearing
-    container is ever started without one.
+    A run with no ceiling still gets :data:`REMOTE_DEADLINE_SECONDS`.
     """
     budget = REMOTE_DEADLINE_SECONDS if timeout_seconds is None else timeout_seconds
     return budget + REAPER_GRACE_SECONDS
@@ -1561,16 +1173,7 @@ def remote_agent_command(
     deadline_seconds: float,
     withheld: Sequence[str] = (),
 ) -> str:
-    """The remote line that runs kew's own container argv on the instance.
-
-    :func:`remote_agent_script` under its own ``sh -c`` (#2569 review): the
-    login shell ssh starts may be an interactive-configured bash that read a
-    ``.bashrc``, and an ``xtrace`` that file turned on (with ``BASH_XTRACEFD``
-    pointing at a file) would write every expanded word of the handoff —
-    the encoded credential included — to that file. A non-interactive ``sh``
-    reads no rc file, and the script turns ``xtrace`` off before anything
-    else in case the login shell exported it.
-    """
+    """The remote line that runs kew's own container argv on the instance."""
     script = remote_agent_script(
         argv,
         site=site,
@@ -1591,18 +1194,7 @@ def remote_agent_script(
 ) -> str:
     """The shell script that runs kew's own container argv on the instance.
 
-    Quoted word for word: the argv is the one
-    :func:`kew.dispatch_sandbox.build_agent_container_argv` built, and it
-    crosses an ssh channel as text, so every word is handed to the remote
-    shell as a literal rather than re-parsed by it.
-
-    ONE ``&&`` chain from the ``cd`` to the launch (#2569 review): the
-    prelude's own steps are ``;``-separated, so it is grouped, and a reaper
-    that could not arm its deadline — or a ``cd`` that failed — leaves the
-    container unstarted rather than falling through to ``docker run``.
-
-    *withheld* names are unset before anything is exported
-    (:func:`withheld_prelude`).
+    *withheld* names are unset before anything is exported.
     """
     if not argv:
         raise RemoteDispatchError("a remote launch needs a container argv")
@@ -1627,12 +1219,7 @@ def remote_agent_script(
 
 
 def remote_agent_handoff(prompt: str, credentials: Sequence[ModelCredential]) -> str:
-    """Every base64 line one launch's prelude reads, in the order it reads them.
-
-    One function, because the prelude and the payload are two halves of the
-    same positional contract: a line added to one and not the other leaves the
-    credential decoding the prompt.
-    """
+    """Every base64 line one launch's prelude reads, in the order it reads them."""
     return prompt_handoff(prompt) + credential_handoff(credentials)
 
 
@@ -1650,11 +1237,7 @@ def launched_container(
 ) -> RemoteContainer | None:
     """The runtime, name and id file of the container *argv* launches there.
 
-    Read off the RELOCATED argv rather than rebuilt from the slug, so what a
-    lost session's cleanup stops is what was launched — the same rule the
-    local watchdog's single derivation site carries. ``None`` when the argv
-    names no container to stop, because a cleanup that cannot name its target
-    must not replace the placement's own verdict with a KeyError.
+    ``None`` when the argv names no container to stop.
     """
     from kew.sandbox import _argv_runtime_and_name
 
@@ -1676,13 +1259,7 @@ def launched_container(
 def _remove_on_instance(
     provider: HostProvider, *, command: str, name: str, job: str
 ) -> JobResult | None:
-    """Run one removal on the instance; ``None`` when it could not be asked.
-
-    Shared by the pre-launch sweep and the post-interruption stop because both
-    ask the instance the same question — forget this container name — and a
-    second spelling of it is a second thing to keep right. Neither caller may
-    raise: one has a placement to start, the other has a verdict to keep.
-    """
+    """Run one removal on the instance; ``None`` when it could not be asked."""
     try:
         return provider.run(
             Job(name=job, command=command, timeout_seconds=CONTAINER_STOP_TIMEOUT)
@@ -1703,19 +1280,7 @@ def sweep_remote_container(
 ) -> None:
     """Free the per-item container name on the instance BEFORE the launch.
 
-    The local launcher's own pre-launch sweep
-    (:func:`kew.orchestrator._sweep_stale_container`), for the same reason and
-    one more that only a remote placement has: :func:`stop_remote_container`
-    runs in the operator process, so an operator that was killed — or a
-    machine that slept until its ssh session was gone — leaves ``kew-<slug>``
-    on the instance with nothing left to remove it. The daemon then refuses
-    every later placement for that item with exit 125 before the agent writes
-    a line, which reads as an interruption with an empty event stream rather
-    than as the name collision it is.
-
-    Only the NAME is removed, not the id file: this launch's ``--cidfile`` is
-    unique per launch and does not exist yet, and a previous launch's is not a
-    path this argv can name.
+    Only the NAME is removed, not the id file.
     """
     if container is None:
         return
@@ -1743,20 +1308,7 @@ def stop_remote_container(
 ) -> None:
     """Stop and remove the container a session that did not survive left running.
 
-    The ceiling, and a dropped session, end the LOCAL ssh process group — and
-    that is all they end. The container was started by a ``docker run`` on the
-    instance, which the instance's daemon owns, so it keeps running: it holds
-    the CPU the next placement came for, and it holds the ``--name kew-<slug>``
-    the next attempt asks for, which the runtime then refuses outright. The id
-    file the local argv asked for was re-rooted onto the instance
-    (:func:`host_side_paths_relocated`) and is removed here rather than left to
-    accumulate in the shipped workspace; the NAME is the handle, because a file
-    read back off the instance would be a second answer to a question the argv
-    already answered.
-
-    Best effort, and loud only in the log. The placement already has its
-    verdict — a timeout, an interruption — and a cleanup that fails (a
-    pre-empted instance has no daemon left to ask) must not replace it.
+    Best effort, and loud only in the log.
     """
     if container is None:
         return
@@ -1771,8 +1323,7 @@ def stop_remote_container(
     if not result.ok:
         # Ordinary, and not a problem: a container that had already exited was
         # removed by its own ``--rm``, and a removal of a name the daemon no
-        # longer knows exits non-zero. An instance that could not answer at
-        # all is the case worth a warning, and the removal logged it.
+        # longer knows exits non-zero.
         logger.debug(
             "nothing to stop for container %s on %s: %s",
             container.name,
@@ -1784,20 +1335,10 @@ def stop_remote_container(
 def clear_finished_run(
     provider: HostProvider, container: RemoteContainer | None, *, site: RemoteSite
 ) -> None:
-    """Leave nothing of a finished placed run on the instance (#2609).
+    """Leave nothing of a finished placed run on the instance.
 
     The last step of a placement whose artifact is already on this machine.
-    The container ended itself, but the reaper timer armed for it would still
-    fire hours later, and the shipped checkout, the extracted artifact and the
-    container id file would stay on the instance's disk until the next ship.
-
-    The container name is removed BEFORE its timer is disarmed, so a container
-    that somehow outlived its session is never left running without a
-    deadline. Runs under the placement's claim, so no other run on this
-    instance has shipped into the same checkout yet.
-
-    Best effort, and loud only in the log: the run already has its verdict,
-    and the next ship's sweep is the backstop for anything left here.
+    Runs under the placement's claim. Best effort, and loud only in the log.
     """
     paths = [site.checkout, site.artifact]
     steps = []
@@ -1842,16 +1383,7 @@ def clear_finished_run(
 class _SessionStderr:
     """The session's stderr, drained on a thread and kept as a bounded tail.
 
-    The pipe must be READ. ssh's own diagnostics and anything the remote step
-    writes to stderr land in it, and an unread pipe blocks the remote step dead
-    as soon as the kernel buffer fills — under the default unbounded ceiling
-    for as long as the host's claim and the disarmed idle stop last, which is
-    to say for ever.
-
-    Merging it into stdout is not the alternative: stdout is the stream the
-    host parses as the agent's own events, and one stray line in it fails a
-    governed round (#2053). So it keeps its own pipe, that pipe is drained, and
-    the tail is kept — an interruption's only explanation is usually there.
+    The pipe must be READ.
     """
 
     def __init__(self) -> None:
@@ -1891,15 +1423,8 @@ class _SessionStderr:
 def _tail(stderr: _SessionStderr) -> str:
     """The session's stderr tail, as anything that reports it may hold it.
 
-    Redacted first, like every other container stream kew retains. The tail is
-    whatever the remote step wrote, and the agent container's own stderr is
-    part of that — so a credential the container prints there would otherwise
-    be recorded in full in the retained interruption message. Redaction runs
-    BEFORE the truncation, because a tail cut mid-secret is still a secret.
-
-    Taken ONCE per session and passed on as data, because every explanation of
-    an outcome — an exception's message and a refused launch's alike — must be
-    the same text, redacted and bounded the same way.
+    Redaction runs BEFORE the truncation, because a tail cut mid-secret is
+    still a secret.
     """
     return redact_credentials(stderr.tail)[-STDERR_TAIL_CHARS:]
 
@@ -1910,13 +1435,7 @@ def _because(tail: str) -> str:
 
 
 def _ssh_session(provider: HostProvider, command: str) -> subprocess.Popen[str]:
-    """One ssh session to the instance whose stdout this process reads live.
-
-    The provider owns the argv (:meth:`GcpProvider.ssh_argv`), so the session
-    is the same one every other remote step opens. Only a provider that can
-    address a remote machine has one: ``local`` runs its container through the
-    ordinary dispatch path and never reaches here.
-    """
+    """One ssh session to the instance whose stdout this process reads live."""
     if not isinstance(provider, GcpProvider):
         raise RemoteDispatchError(
             f"host {provider.name!r} cannot stream a remote container: remote "
@@ -1935,13 +1454,8 @@ def _ssh_session(provider: HostProvider, command: str) -> subprocess.Popen[str]:
 def _write_handoff(session: subprocess.Popen[str], handoff: str) -> None:
     """Write the handoff lines to the session's stdin, then close it.
 
-    Closed either way, including when there is nothing to hand off: a remote
-    step left holding a live stdin it will never read is a step that can block
-    on it.
-
-    A broken pipe is swallowed on purpose: it means the session had already
-    gone away, and the placement's verdict belongs to the missing exit marker
-    (an interruption) rather than to the write that noticed it first.
+    Closed either way, including when there is nothing to hand off. A broken
+    pipe is swallowed on purpose: it means the session had already gone away.
     """
     stdin = session.stdin
     if stdin is None:
@@ -1963,13 +1477,8 @@ def _ceiling(
 ) -> Iterator[Callable[[], bool]]:
     """End *session* if it outlives *timeout*; yield whether that happened.
 
-    A timer rather than ``wait(timeout=...)`` because the relay is blocked on
-    the child's stdout, not on its exit: ending the session is what unblocks
-    the read. ``None`` leaves the session unbounded, exactly as an unbounded
-    job is unbounded on the local host.
-
-    What it ends is the session's whole process GROUP
-    (:func:`_end_session_group`) — the pid alone is not the session.
+    ``None`` leaves the session unbounded. What it ends is the session's whole
+    process GROUP — the pid alone is not the session.
     """
     if timeout is None:
         yield lambda: False
@@ -2007,13 +1516,7 @@ class _RelayedSession:
 def _read_relayed(
     session: subprocess.Popen[str], on_line: Callable[[str], None] | None
 ) -> _RelayedSession:
-    """Read the session's stdout, relaying every line that is not the marker.
-
-    The marker is kept OFF the relayed stream: the host's event parsing sees
-    exactly the bytes a local container's pipe would give it, and the outcome
-    is read from the marker rather than from ``gcloud``'s status, which cannot
-    tell a failed job from a failed connection.
-    """
+    """Read the session's stdout, relaying every line that is not the marker."""
     relayed = _RelayedSession()
     if session.stdout is None:
         return relayed
@@ -2023,17 +1526,12 @@ def _read_relayed(
             relayed.exit_code = code
             continue
         if line.strip() == HANDOFF_FAILURE_MARKER and not relayed.lines:
-            # kew's own prelude, before any container was launched. Guarded on
-            # "nothing has arrived yet" rather than on the line alone, so an
-            # agent that printed these exact bytes mid-run is relayed as the
-            # event line it is.
+            # kew's own prelude, before any container was launched.
             relayed.handoff_failed = True
             continue
         if not line.strip():
             # The host contract's wrapper prints a newline ahead of the
             # marker, and a JSON event stream has no meaningful empty line.
-            # Relaying the wrapper's own blank would put a byte in the
-            # stream that no local container ever produced.
             continue
         relayed.lines.append(line)
         if on_line is not None:
@@ -2045,12 +1543,8 @@ def _read_relayed(
 class RelayedOutcome:
     """What one relayed session produced: its outcome and its explanation.
 
-    The stderr tail travels WITH the exit code because the two are read
-    together. A remote step that fails before it writes a single stdout line —
-    a daemon refusing the launch, an entrypoint finding no agent — puts its
-    whole explanation on stderr, and an outcome carrying only "exit 125" and an
-    empty stream threw that explanation away (#2437 review). Already redacted
-    and bounded (:func:`_tail`), so a caller may put it straight in a message.
+    The stderr tail: already redacted and bounded, so a caller may put it
+    straight in a message.
     """
 
     #: What the exit marker carried: the remote step's own status.
@@ -2080,40 +1574,7 @@ def relay_remote_session(
 
     Returns the session's :class:`RelayedOutcome` — its exit code, every
     relayed line, and the tail of what it wrote to stderr. A session that ends
-    without the marker is an :class:`RemoteRunInterrupted` — a lost ssh
-    session and a pre-empted spot instance both look exactly like this, and
-    neither is a clean zero.
-
-    The stderr tail comes back with a NORMAL outcome too, not only with the
-    exceptions: a step whose exit code is the whole of what arrived is exactly
-    the step whose explanation is on the other pipe.
-
-    The ceiling is armed around the whole session rather than passed to
-    ``wait()``: the relay blocks on the child's stdout, so a container that
-    hangs *silently* never reaches a wait to time out and would hold the
-    host's lock forever. The ceiling ends the session's whole process group,
-    and the last holder of the pipe's write end going is what the read loop is
-    waiting for — ending only the ``gcloud`` wrapper leaves its ``ssh`` child
-    holding that pipe and the read waiting on it (:func:`_end_session_group`).
-
-    The session's stderr is drained the whole time (:class:`_SessionStderr`):
-    it is its own pipe so nothing it carries is read as an agent event, and an
-    undrained pipe blocks the remote step as soon as the kernel buffer fills.
-
-    The cleanup guard opens on the line after the session does, so the handoff
-    is inside it: a handoff past the pipe buffer BLOCKS until the remote step
-    reads it, and an escape in that window — a ``KeyboardInterrupt`` at the
-    terminal, which no longer reaches a session of its own group — has to
-    reach :func:`_close_session` as well, or it leaves a detached ssh session
-    and the container behind it running on the instance.
-
-    The ceiling is armed BEFORE the handoff for the same reason: a handoff
-    past the pipe buffer blocks until the remote step reads it, so a remote
-    side that never reads stdin would hold the claimed host — with its idle
-    stop disarmed — for as long as it declines to, and the caller would get a
-    clean exit code rather than the :class:`HostTimeout` its ceiling asked
-    for. Inside the ceiling the kill breaks the pipe, the blocked write ends
-    as a dead pipe (:func:`_write_handoff`) and the verdict is the timeout.
+    without the marker is an :class:`RemoteRunInterrupted`.
     """
     session = _ssh_session(provider, command)
     stderr = _SessionStderr()
@@ -2154,20 +1615,7 @@ def relay_remote_session(
 def _end_session_group(session: subprocess.Popen[str]) -> None:
     """Kill the session's whole process group, not just the pid kew holds.
 
-    ``gcloud compute ssh`` is a WRAPPER: the process kew holds is the wrapper,
-    and the ``ssh`` it spawns is the one actually holding the write end of the
-    session's stdout. Killing the wrapper's pid alone leaves that child alive
-    with the pipe open, so the relay's read never reaches EOF, the ceiling it
-    was serving never produces a verdict and the orphan cleanup never runs —
-    the host's claim stays held with its idle stop disarmed, which is for ever
-    and is the exact hang the ceiling exists to prevent.
-
-    The group is safe to signal because :func:`_ssh_session` starts the session
-    in a new one (``start_new_session=True``), so the group is the session's
-    own and nothing of kew's is in it. Best effort, and ``OSError`` is the whole
-    of it: a group that has already gone (``ProcessLookupError``) is the
-    outcome asked for, and a group this process may not signal is not a reason
-    to lose the verdict the caller is on its way to raising.
+    Best effort.
     """
     with contextlib.suppress(OSError):
         os.killpg(os.getpgid(session.pid), signal.SIGKILL)
@@ -2176,14 +1624,7 @@ def _end_session_group(session: subprocess.Popen[str]) -> None:
 
 
 def _close_session(session: subprocess.Popen[str]) -> None:
-    """End a session still running, then close its pipes.
-
-    The relay leaves no live session behind, however it leaves: the ceiling
-    kills the group itself, but an interruption, a ``KeyboardInterrupt`` or any
-    other escape arrives here instead — and a new session of its own
-    (:func:`_ssh_session`) is no longer ended by the terminal's own signal.
-    A dead child's pipes raise on close, so each close is suppressed.
-    """
+    """End a session still running, then close its pipes."""
     if session.poll() is None:
         _end_session_group(session)
     for stream in (session.stdout, session.stderr, session.stdin):
@@ -2201,29 +1642,7 @@ def extract_artifact_on_host(
     slug: str,
     base_sha: str,
 ) -> None:
-    """Extract the finished checkout ON the instance, with the image's producer.
-
-    The same second container the operator machine runs — ``--network none``,
-    the checkout read-only, no runner credential — built by kew's own
-    :func:`kew.sandbox.build_extract_argv` with the instance's paths and the
-    ssh login's ids, so the artifact is written for the login that has to read
-    it back rather than for root.
-
-    Two things make that argv runnable on the other machine, and both are the
-    same facts the agent launch already carries:
-
-    * The argv is put through :func:`host_side_paths_relocated`. Extraction is
-      a ``docker run`` like any other, so its ``--cidfile`` is this machine's
-      scratch path — on a Mac a ``/var/folders/...`` one no Linux instance has
-      — and the runtime refuses to start a container whose id file it cannot
-      create.
-    * The artifact directory is **created by this login**, mode 0700, not left
-      for the daemon to create as the bind mount's source. A mount source the
-      daemon creates is owned by root, and the producer runs as
-      ``--user <login uid>``: it would have nowhere to write the work back to.
-      The ``rm -rf`` stays, because the producer refuses a directory that
-      already has content — a retry would otherwise mix two artifacts.
-    """
+    """Extract the finished checkout ON the instance, with the image's producer."""
     from kew.sandbox import build_extract_argv
 
     argv = host_side_paths_relocated(
@@ -2256,18 +1675,7 @@ def extract_artifact_on_host(
 
 
 def _artifact_fetch_command(site: RemoteSite) -> str:
-    """The remote command that writes the artifact directory as base64 bytes.
-
-    A PIPELINE, so it runs under an explicit ``bash -c`` with ``pipefail``:
-    the host contract's exit marker carries ``$?``, and for a pipeline that is
-    the LAST stage's status. Without ``pipefail`` a ``tar`` that could not read
-    the instance's artifact directory came back as a clean zero — base64
-    succeeding at encoding nothing — and tar's own explanation, on stderr, was
-    then discarded by the decode path that failed on the empty payload instead
-    (#2437 review). ``bash`` rather than the login shell because ``pipefail``
-    is not POSIX: a shell that silently ignored the option would restore the
-    exact bug the option is here to close.
-    """
+    """The remote command that writes the artifact directory as base64 bytes."""
     pipeline = f"set -o pipefail; tar -C {shlex.quote(site.artifact)} -cf - . | base64"
     return f"bash -c {shlex.quote(pipeline)}"
 
@@ -2277,10 +1685,8 @@ def fetch_artifact(
 ) -> Path:
     """Bring the instance's artifact directory back as data, and unpack it.
 
-    Returned over the ssh channel rather than as a second transport: the
-    artifact is a few files and a manifest, and one channel is one thing to
-    reason about. Unpacked with tar's ``data`` filter, so a member naming an
-    absolute path, a link out of the directory or a device is refused before
+    Unpacked with tar's ``data`` filter, so a member naming an absolute path, a
+    link out of the directory or a device is refused before
     :func:`kew.publication_artifact.read_artifact` ever reads it — the
     artifact is data from another machine, and this is the boundary.
     """
@@ -2340,9 +1746,7 @@ def record_remote_launch(
     """Append the launch audit event for a run placed on a remote host.
 
     A new attested fact rides in the ``payload`` dict, never as a column or a
-    hash preimage slot. The payload names the host, the instance and the
-    credential NAMES: that is what the acceptance asks for, and the name is
-    the whole of what may ever be recorded about a credential.
+    hash preimage slot.
     """
     moment = now or datetime.now(UTC)
     return store.append_audit_event(
@@ -2367,31 +1771,11 @@ def _release(
 ) -> str:
     """Release the host, returning a failure rather than raising over the run.
 
-    A release that fails costs money; raising here would cost the run's own
-    verdict, which is the thing the operator came for. So the failure is
-    RETURNED — empty when the stop was armed or rightly skipped — and the
-    placement hands it back on its result, where the caller surfaces it; a
-    warning in a log nobody reads let a dispatch report success over a VM left
-    running (#2627).
-
+    The failure is RETURNED — empty when the stop was armed or rightly skipped.
     A release ARMS the instance's idle stop, so it is skipped entirely while the
-    ledger still shows another run on that instance (#2398). The LEDGER, not the
-    lock this run is holding: a placement is recorded before its claim is taken,
-    so another process can already have this instance on a row of its own, and a
-    run queued for the instance holds it with no container to see. Arming the
-    stop against either takes the machine down under work attached to it, while
-    skipping one costs idle minutes. The still-``pending`` row of the run doing
-    the releasing is excluded, so a lone run still arms its own stop and no VM is
-    left billing. What makes those rows carry an instance at all is
-    :func:`kew.fleet_placement.record_placement`, which every placement through
-    :func:`place_dispatch_on_host` performs on the way in.
-
-    Without a *store* the question cannot be asked and the stop is armed as
-    before: this is the single-run path N5 shipped, and leaving a VM up is the
-    failure an idle stop exists to prevent. With a *config* the question is also
-    age-bounded, so a run killed on the instance cannot pin it up for good —
-    nothing on this machine can prove a remote container dead, so without the
-    bound no later release would ever arm a stop.
+    ledger still shows another run on that instance. Without a *store* the
+    question cannot be asked and the stop is armed. With a *config* the question
+    is also age-bounded, so a run killed on the instance cannot pin it up for good.
     """
     if store is not None and instance_is_occupied(
         store,
@@ -2406,7 +1790,7 @@ def _release(
             provider.address,
         )
         # The stop is that run's to arm, but this run's lease on the instance
-        # would refuse it the host until this run's deadline (#2627).
+        # would refuse it the host until this run's deadline.
         try:
             provider.drop_hold()
         except HostError as exc:
@@ -2427,15 +1811,8 @@ def _release(
 def _refused_launch(outcome: RelayedOutcome) -> str | None:
     """What the runtime's exit says, when it says no container ever ran.
 
-    The LOCAL rule, asked rather than restated: a host-side launch's exit is
-    read with :func:`kew.sandbox.container_client_failure`, and 125 is the
-    status Docker and Podman reserve for "the daemon refused this" — a missing
-    egress network, a name the last placement left taken, a cap the daemon will
-    not grant — rather than for anything an agent decided.
-
     Narrowed to a session that relayed NOTHING, which a refused launch always
-    is: an agent that streamed its events and then exited 125 itself reached a
-    verdict, and a verdict is the caller's to read.
+    is.
     """
     from kew.sandbox import container_client_failure
 
@@ -2457,23 +1834,11 @@ def _relay_placed_agent(
     on_line: Callable[[str], None] | None,
     withheld: Sequence[str] = (),
 ) -> RelayedOutcome:
-    """Relay the agent container's stream, and stop it if the session does not.
-
-    Every way this ends without an exit code — the ceiling, a dropped session,
-    a pre-emption — leaves a container the instance's daemon is still running,
-    so the cleanup is attached HERE, to the one call that launches it, rather
-    than left to whichever caller notices the exception. The sweep is attached
-    to the same call for the mirror-image reason: a cleanup that never ran,
-    because the operator process it lives in died, is a name this launch has to
-    free for itself before the daemon refuses it.
-    """
+    """Relay the agent container's stream, and stop it if the session does not."""
     container = launched_container(argv, site=site)
     sweep_remote_container(provider, container)
-    # The instance holds itself for as long as the container may live, so a
-    # placement whose operator is killed mid-run still keeps the next one off
-    # this checkout and still powers the instance off afterwards (#2627).
     # After the sweep, never before it: the sweep is a job, and a job re-takes
-    # the lease for its own short ceiling (#2687 review).
+    # the lease for its own short ceiling.
     provider.hold(remote_deadline(timeout_seconds))
     try:
         outcome = relay_remote_session(
@@ -2490,18 +1855,13 @@ def _relay_placed_agent(
             on_line=on_line,
         )
     except BaseException:
-        # Every escape, not only the ceiling and the interruption: ``on_line``
-        # is the caller's own consumer and the claim-launch marker fires from
-        # it (:class:`kew.dispatch_placement._Relayed`), so an exception
-        # raised while the container is still running has to end it here too
-        # — exactly as the local launcher stops its container when the marker
-        # it just delivered raises (#2526 review).
+        # Every escape, not only the ceiling and the interruption: an exception
+        # raised while the container is still running has to end it here too.
         stop_remote_container(provider, container)
         raise
     refused = _refused_launch(outcome)
     if refused is not None:
-        # No container to stop: the daemon never made one. What it DID say is
-        # on the session's stderr, and it is the whole of the diagnosis.
+        # No container to stop: the daemon never made one.
         raise RemoteDispatchError(
             f"the daemon on instance {provider.address} refused the agent "
             f"container ({refused}), so no agent ran and the placement reached "
@@ -2511,15 +1871,7 @@ def _relay_placed_agent(
 
 
 def refuse_unpackaged_image(runner: str, image: str) -> None:
-    """Refuse a placement whose image is not the tag kew's packaged inputs pin.
-
-    The credential handoff starts the image's entrypoint itself, and the one
-    it starts is read off kew's packaged Dockerfile
-    (:func:`_image_entrypoint`): a custom image would have ITS entrypoint
-    silently replaced by the stock one (#2569 review). Until the entrypoint is
-    read from the image itself, only the packaged image is placed — refused
-    before anything is shipped or an instance is claimed for it.
-    """
+    """Refuse a placement whose image is not the tag kew's packaged inputs pin."""
     from kew.sandbox import _expected_packaged_image_pin, packaged_agent_image_context
 
     try:
@@ -2587,7 +1939,7 @@ def _run_placed_agent(
     handed_over = [credential.name for credential in credentials]
     # The container imports exactly the names this launch handed over, which
     # are exactly the names the launch audit records — never one the VM's own
-    # login environment would have supplied (#2526 review).
+    # login environment would have supplied.
     argv = placed_environment_argv(
         build_agent_container_argv(
             config,
@@ -2602,7 +1954,7 @@ def _run_placed_agent(
     )
     # The credential goes to the container's stdin, never ``--env``: the
     # daemon writes an ``--env`` value into the container's config on the
-    # instance's disk (#2569).
+    # instance's disk.
     argv = credential_stdin_argv(
         argv,
         image=image,
@@ -2635,9 +1987,7 @@ def _run_placed_agent(
     )
     # Here and nowhere else: every fact about where this agent runs — the
     # instance, the credential names and the immutable bytes of its image — is
-    # resolved, and nothing has been launched yet. A caller that attests a
-    # containment boundary attests it from this, because the operator
-    # machine's own image ID describes a different store (#2526 review).
+    # resolved, and nothing has been launched yet.
     _attest_launch(attest_launch, launch)
     outcome = _relay_placed_agent(
         provider,
@@ -2685,45 +2035,26 @@ def place_dispatch_on_host(
 ) -> RemoteDispatchResult:
     """Run one agent container on *provider* and bring its work back as data.
 
-    *checkout_dir* is only ever READ — it is bundled, and the container runs
-    over the instance's clone of that bundle. Whatever ends the placement, the
-    operator machine's checkout is exactly as it was.
-
-    *run_kind* is required and has no default. It is what the module's first
-    credential fence reads — nothing but a ``dispatch`` run may carry the
-    runner's model credential to a host — and a default would have made that
-    fence opt-in: a review or remediation caller that simply omitted the
-    argument would have been handed the dispatch exception it is excluded from
-    (#2437 review). The caller always knows what it is placing.
+    *checkout_dir* is only ever READ. *run_kind* is required and has no
+    default: nothing but a ``dispatch`` run may carry the runner's model
+    credential to a host.
 
     Credentials are permitted and the prompt handoff is read BEFORE the
-    instance is touched, so a refused credential and a missing prompt never
-    start a VM, and a :class:`CredentialVariableRefused` reaches the caller as
-    itself rather than as an interruption.
+    instance is touched, so a :class:`CredentialVariableRefused` reaches the
+    caller as itself rather than as an interruption.
 
     *store* and *run_id* are the fleet ledger and this run's id. Given both,
-    this placement RECORDS itself on the ledger — the host and the instance the
-    run is going to — and that record is what lets the release at the end of
-    every placement on this instance see the OTHER runs on it, so a finished run
-    never arms the idle stop that would take the machine down under one still
-    working (#2398). The write and the read are deliberately the same path: the
-    ledger's ``run_host`` defaults to ``local``, so a guard reading a column
-    nobody wrote would find every instance free. Omitted, nothing is recorded
-    and the release behaves as it did when an instance could only ever hold one
-    run. Given both but with no row to write — a *run_id* never admitted, or
-    whose row is already gone — the placement raises
-    :class:`~kew.fleet_placement.PlacementNotRecorded` instead of starting an
-    agent on a machine the guard would read as free; it is raised before the
-    instance is touched, so nothing has been spent on it. Given a *store*, a
-    takeover of a dead holder's lease on the instance goes on its audit trail
-    before anything ships; without one, a provider that can take a lease
-    over is refused before the instance is touched (#2874).
+    this placement RECORDS itself on the ledger. Omitted, nothing is recorded.
+    Given both but with no row to write, the placement raises
+    :class:`~kew.fleet_placement.PlacementNotRecorded` before the instance is
+    touched. Given a *store*, a takeover of a dead holder's lease on the
+    instance goes on its audit trail before anything ships; without one, a
+    provider that can take a lease over is refused before the instance is
+    touched.
 
     *attest_launch* is called with the resolved :class:`RemoteLaunch` once the
-    instance holds the image and before any container is launched, so a caller
-    that records a containment boundary records the INSTANCE's immutable image
-    ID — the bytes the agent runs — rather than the operator machine's ID for
-    the same tag. Raising from it refuses the placement before the agent runs.
+    instance holds the image and before any container is launched. Raising from
+    it refuses the placement before the agent runs.
     """
     refuse_unpackaged_image(runner, image)
     permitted = permit_model_credentials(
@@ -2734,16 +2065,12 @@ def place_dispatch_on_host(
     if store is not None and run_id:
         # Before the claim, not after it: a run queued behind another holder is
         # already attached to this instance, and the holder's release must see
-        # it. Over-reporting an instance as busy costs idle minutes; the other
-        # way costs the run on it.
+        # it.
         record_placement(
             store, run_id=run_id, host=provider.name, instance=provider.address
         )
     # A dead holder's lease is taken over only with the takeover on the
-    # dispatch ledger's audit trail before anything ships (#2874), and that
-    # ledger is proved present and writable before the host is touched: with
-    # no store, a provider that can take over is refused here, before
-    # ``ensure_up`` could resume an instance or cancel its idle stop.
+    # dispatch ledger's audit trail before anything ships.
     from kew.host_takeovers import record_lapsed_leases
 
     record_lapsed_leases(store, [provider], config=config)
@@ -2774,10 +2101,8 @@ def place_dispatch_on_host(
                 )
             return replace(placed, release_error=release_error)
     except (RemoteDispatchError, HostTimeout, CredentialVariableRefused):
-        # A refusal this module made is already named for what it is — a
-        # missing image, an undecodable artifact, an interruption. Only the
-        # provider's own failures (an instance kew could not bring up, reach
-        # or ship to) become interruptions here.
+        # Only the provider's own failures (an instance kew could not bring up,
+        # reach or ship to) become interruptions here.
         raise
     except HostError as exc:
         raise RemoteRunInterrupted(

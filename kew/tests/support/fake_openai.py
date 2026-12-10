@@ -1,4 +1,4 @@
-"""A scripted, loopback OpenAI-compatible ``/chat/completions`` server (#2293).
+"""A scripted, loopback OpenAI-compatible ``/chat/completions`` server.
 
 Shared by the structured-completion tests and the triage station's tests, so
 "what the model said" is a fixture rather than a mock of kew's own transport:

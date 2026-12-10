@@ -1,4 +1,4 @@
-"""Recorded triage decisions: the ledger's copy of what triage proposed (#2293).
+"""Recorded triage decisions: the ledger's copy of what triage proposed.
 
 One ``triage_decisions`` row per (item, body digest): the classifier's identity
 (backend, model, prompt sha), its decision, the outcome the policy derived from

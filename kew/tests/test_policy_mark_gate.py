@@ -1,7 +1,7 @@
 """#2174 gate — every repo-wide scan test carries the ``policy`` mark.
 
-A governed remediation round runs only the tests covering the files it changed
-(#2115). A gate that *scans* the repository — the silence gate, the id sweep,
+A governed remediation round runs only the tests covering the files it changed.
+A gate that *scans* the repository — the silence gate, the id sweep,
 the docs truthfulness checks — is covered by no changed file, so targeted
 selection never picks it. #2140 patched that with a hand list of paths in
 ``[commands] test_policy_paths``; the list named the silence gate and nothing
@@ -184,7 +184,7 @@ def _facts(node: ast.AST) -> _Facts:
 
     Each of them used to walk the node separately, and every function in a
     module was asked all three while the module itself was asked them again:
-    three walks per function became one, memoised (#2340).
+    three walks per function became one, memoised.
     """
     known = _FACTS.get(node)
     if known is None:
@@ -253,7 +253,7 @@ def _is_iteration_call(node: ast.AST) -> bool:
     # The cheap half of the question first: a call can only be one of the
     # shapes above if the last name in its callee is one of ``_ITER_NAMES``,
     # and almost no call in a test module is. Unparsing the callee of every
-    # call in the suite was a third of this gate's cost (#2340).
+    # call in the suite was a third of this gate's cost.
     last = node.func.attr if isinstance(node.func, ast.Attribute) else None
     if last is None and isinstance(node.func, ast.Name):
         last = node.func.id
@@ -277,7 +277,7 @@ def _iteration_targets(call: ast.Call) -> list[ast.expr]:
 
     The receiver carries it for ``ROOT.rglob(...)``; an argument carries it for
     ``os.walk(ROOT)`` and ``glob.glob(str(ROOT / "**"))``. Reading only the
-    receiver missed both module-level forms this gate advertises (#2174).
+    receiver missed both module-level forms this gate advertises.
     """
     targets: list[ast.expr] = list(call.args)
     targets.extend(keyword.value for keyword in call.keywords)
@@ -295,7 +295,7 @@ def _walks_the_checkout(
         # Nothing here iterates anything, so no name this function binds can
         # make it a checkout walk: don't follow its assignment chain at all.
         # Most functions in the suite are this one, and following the chain
-        # for each of them was the bulk of this gate's remaining cost (#2340).
+        # for each of them was the bulk of this gate's remaining cost.
         return False
     names = _rooted_names(function, rooted)
     return any(
@@ -347,7 +347,7 @@ def could_iterate_a_directory(source: str) -> bool:
     one of ``_ITER_NAMES``, and that name is spelled in the source the call was
     parsed from — so a module naming none of them holds no scan test whatever
     its shape. Two thirds of this suite's test modules are in that class, and
-    parsing them was most of what this gate spent (#2340). A callee assembled
+    parsing them was most of what this gate spent. A callee assembled
     at runtime escapes the detector itself, with or without this filter;
     ``test_the_source_filter_cannot_hide_a_shape_the_detector_reads`` pins the
     two to each other.
@@ -592,7 +592,7 @@ def test_the_gate_detects_a_pathlib_path_walk(tmp_path: Path) -> None:
 def test_the_source_filter_cannot_hide_a_shape_the_detector_reads(
     tmp_path: Path,
 ) -> None:
-    """Every shape the detector reads keeps its module worth reading (#2340).
+    """Every shape the detector reads keeps its module worth reading.
 
     Two thirds of the suite's modules are never parsed, because a call the
     shapes above match spells one of their names in the source. That is only

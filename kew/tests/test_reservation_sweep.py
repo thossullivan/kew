@@ -1,4 +1,4 @@
-"""The drive sweeps the reservations of every epic, ticked or not (#3192).
+"""The drive sweeps the reservations of every epic, ticked or not.
 
 A reservation with no run row counts as a live fleet slot. Only its own
 epic's tick ever reconciled it, so one under an epic nobody ticks held its

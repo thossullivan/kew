@@ -133,7 +133,7 @@ def host_lock_dir() -> Path:
     the instance, and two kew processes addressing that instance must flock the
     same inode. Under ``logging.dir`` two projects — or one project with two
     configs — locked two different files for one instance, so one's idle stop
-    could stop the other's run (#2627).
+    could stop the other's run.
     """
     override = os.environ.get(HOST_LOCK_DIR_ENV, "").strip()
     if override:
@@ -190,7 +190,7 @@ def require_gcp_instance(config: DispatchConfig) -> None:
 def provider_on_instance(
     config: DispatchConfig, *, provider: str, instance: str
 ) -> HostProvider:
-    """The provider for ONE named instance of *provider*'s pool (#2526).
+    """The provider for ONE named instance of *provider*'s pool.
 
     What a placement needs and neither :func:`provider_named` nor
     :func:`provider_pool` gives it: a placement names one instance out of

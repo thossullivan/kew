@@ -1,4 +1,4 @@
-"""#2200: the governed brief names the test module of each changed module.
+"""The governed brief names the test module of each changed module.
 
 A remediation brief tells the agent to run "the tests covering your changes",
 and an agent reading only the finding decides for itself what that means.
@@ -201,7 +201,7 @@ class TestHostComputesTheSetFromTheDiff:
         ]
 
     def test_a_packaged_repo_names_package_relative_paths(self, tmp_path: Path) -> None:
-        """The diff is repo-rooted; the named path must not be (#2212)."""
+        """The diff is repo-rooted; the named path must not be."""
         root = self._repo(tmp_path, pkg="kew")
         edited = root / "kew" / "src" / "kew" / "sandbox.py"
         edited.write_text("x = 2\n", encoding="utf-8")
@@ -276,7 +276,7 @@ class TestTheBriefNamesThem:
         """The brief must never hand a repo-rooted path to the test command.
 
         `uv run pytest kew/tests/test_sandbox.py` from `kew/` exits 4 on
-        collection — the path does not exist there (#2212).
+        collection — the path does not exist there.
         """
         prompt = self._prompt(
             governed=True,

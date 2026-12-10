@@ -1,69 +1,14 @@
 """Gitignore matching for host extraction, from the BASE commit's rules only.
 
-:func:`kew.publication_extract.extract_on_host` walks an agent checkout without
-asking git anything. It still has to leave out what git would leave out:
-``npm run check`` writes ``.svelte-kit/``, ``mkdocs build`` writes ``site/``,
-and neither is work (#2108). This module answers "would git ignore this
-untracked path?" for that walker.
-
-**Where the rules come from.** Only the ``.gitignore`` blobs of the base
-commit, read by the host from the canonical repository: the root file and every
-nested one the base tree holds as a regular file. Nothing in the agent's
-checkout is consulted, so a ``.gitignore`` the agent writes or edits cannot hide
-its own work or re-include something; it publishes as an ordinary change.
-``.git/info/exclude`` and ``core.excludesFile`` are not read either: both are
-per-machine configuration, not content of the base commit.
-
 **Semantics** follow gitignore(5) and git's ``wildmatch`` with
-``WM_PATHNAME``:
-
-* one pattern per line; a trailing CR is dropped, blank lines and lines
-  starting with ``#`` are skipped; trailing spaces are dropped unless escaped;
-* ``!`` negates; ``\\!`` and ``\\#`` are literal;
-* a trailing ``/`` matches directories only;
-* a pattern with a ``/`` at the start or in the middle is anchored to the
-  directory holding its ``.gitignore``; otherwise it matches a name at any
-  depth beneath that directory;
-* ``*`` and ``?`` do not cross ``/``; ``[...]`` is a bracket expression
-  (``!``/``^`` negation, ranges, ``[:class:]``) that never matches ``/``;
-* ``**/`` leading, ``/**`` trailing and ``/**/`` in the middle cross
-  directories; any other run of stars is a single ``*``;
-* deeper ``.gitignore`` files take precedence, and within a file the last
-  matching pattern wins;
-* a path beneath an ignored directory is ignored, whatever a later negation
-  says: git never looks inside an excluded directory.
-
-Git compares an anchored pattern's literal prefix (everything before the first
-``*``, ``?``, ``[`` or ``\\``) as a plain string, then hands the rest to
-``wildmatch`` together with the prefix's last character, so wildmatch still
-sees what precedes a run of stars: in ``foo**/bar`` the ``**`` follows ``o``,
-not ``/``, so it is one ``*`` and matches ``fooX/bar`` but not ``fooX/Y/bar``.
-This module splits the prefix the same way. Git before late 2025 handed
-wildmatch none of the prefix, so there that ``**`` crossed directories; that
-was a bug, fixed in ``match_pathname`` ("give fnmatch one char of prefix
-context"), and this module follows current, fixed git. An older git (Ubuntu
-24.04's, or Debian trixie's in ``docker/agent.Dockerfile``) still crosses
-directories for this rare pattern class, so the container's
-``--exclude-standard`` producer can keep back a path that host extraction
-publishes; that gap closes as those gits update.
+``WM_PATHNAME``.
 
 **No backtracking.** Patterns come from the trusted base, but the names they
-are matched against are chosen by the agent. Matching never builds a regex:
-each pattern compiles to tokens, and a match runs them over the SET of
-reachable offsets in the name, kept as one integer bitmask (a position-set NFA
-simulation). Every token is a constant number of big-integer operations, a
-``*`` is ``log2(len(name))`` of them, and nothing recurses, so the cost is
-polynomial in the pattern and name lengths whatever the name is.
+are matched against are chosen by the agent. Matching never builds a regex.
 
-**Bytes, not characters.** wildmatch works on bytes, so ``?`` is one byte and
-``a?`` does not match ``aé`` (``é`` is two bytes in UTF-8). Both the patterns
-and the names are handled in byte form (Latin-1 text, one character per byte),
-so a non-ASCII bracket member is its bytes too, exactly as in git.
-
-Matching is case-sensitive, as git's is with ``core.ignoreCase`` false (the
-default on Linux, where the contained producer runs). A pattern git would treat
-as invalid (an unterminated bracket, an unknown class, a trailing lone
-backslash) matches nothing.
+Matching is case-sensitive, as git's is with ``core.ignoreCase`` false. A
+pattern git would treat as invalid (an unterminated bracket, an unknown class,
+a trailing lone backslash) matches nothing.
 """
 
 from __future__ import annotations
@@ -84,12 +29,7 @@ _UTF8_BOM = "\xef\xbb\xbf"
 
 
 def _as_bytes(text: str) -> str:
-    """*text*'s UTF-8 bytes, one character per byte (Latin-1).
-
-    Git matches bytes: ``a?`` does not match ``aé``, whose ``é`` is two bytes.
-    A filesystem-decoded name's undecodable bytes (``surrogateescape``) come
-    back as the bytes they were.
-    """
+    """*text*'s UTF-8 bytes, one character per byte (Latin-1)."""
     return text.encode("utf-8", "surrogateescape").decode("latin-1")
 
 
@@ -187,11 +127,7 @@ class _Subject:
         return cached
 
     def star(self, reach: int) -> int:
-        """Extend every position across any run without ``/``.
-
-        Doubling steps: after step ``k`` every distance below ``2k`` whose
-        span is slash-free has been added, so ``log2(len)`` steps cover all.
-        """
+        """Extend every position across any run without ``/``."""
         for step, runs in self._ladder:
             reach |= (reach & runs) << step
         return reach
@@ -253,7 +189,7 @@ class IgnorePattern:
         """Does this pattern match *relative*, given in byte form?
 
         *relative* must already be :func:`_as_bytes` output (one character per
-        UTF-8 byte), as :class:`IgnoreRules` passes it; ASCII is unchanged.
+        UTF-8 byte); ASCII is unchanged.
         """
         if self.tokens is None or (self.directory_only and not is_dir):
             return False
@@ -347,12 +283,7 @@ def _compile_bracket(pattern: str, index: int) -> tuple[_Token, int]:
 
 
 def _compile_stars(pattern: str, index: int, tokens: list[_Token]) -> int:
-    """Compile the run of ``*`` at *index*; returns the next index.
-
-    A run of two or more is ``**`` only when it is a whole segment of the
-    pattern wildmatch sees: preceded by its start or ``/``, and followed by
-    its end, ``/`` or ``\\/``. Any other run is one ``*``.
-    """
+    """Compile the run of ``*`` at *index*; returns the next index."""
     end = index
     while end < len(pattern) and pattern[end] == "*":
         end += 1
@@ -364,13 +295,6 @@ def _compile_stars(pattern: str, index: int, tokens: list[_Token]) -> int:
 def _star_kind(pattern: str, start: int, end: int) -> tuple[str, int]:
     """The token for ``pattern[start:end]`` (all ``*``), and the separator
     characters after it that the token also consumes.
-
-    Mirrors wildmatch.c: a run of two or more after the pattern start or a
-    ``/``, and before the end, a ``/`` or an escaped ``\\/``, crosses
-    directories. Only an UNESCAPED ``/`` also takes git's zero-directory
-    shortcut (``p[0] == '/'``), so ``**/b`` matches ``b`` but ``**\\/b``
-    does not: there the ``**`` matches any text and the escaped slash is an
-    ordinary literal after it.
     """
     if end - start < 2 or (start > 0 and pattern[start - 1] != "/"):
         return _STAR, 0
@@ -430,10 +354,9 @@ def _parse_line(line: str) -> IgnorePattern | None:
     basename_only = "/" not in line
     if line.startswith("/"):
         line = line[1:]
-    # Only an anchored pattern has its literal prefix split off, as in git's
-    # match_pathname; a basename pattern is matched whole. Its last character
-    # stays with the tokens (git's ``prefix--``), so a run of stars right
-    # after the prefix still sees what precedes it: ``foo**`` is one ``*``.
+    # Only an anchored pattern has its literal prefix split off. Its last
+    # character stays with the tokens (git's ``prefix--``), so a run of stars
+    # right after the prefix still sees what precedes it: ``foo**`` is one ``*``.
     prefix = "" if basename_only else _literal_prefix(line)[:-1]
     tokens: tuple[_Token, ...] | None
     try:
@@ -457,11 +380,7 @@ def _parse_line(line: str) -> IgnorePattern | None:
 
 
 def parse_gitignore(content: bytes) -> tuple[IgnorePattern, ...]:
-    """Parse one ``.gitignore`` file's bytes, in file order.
-
-    Decoded as Latin-1, so each character IS one byte: wildmatch's ``?``,
-    ``*`` and bracket members work on bytes, and so does this module.
-    """
+    """Parse one ``.gitignore`` file's bytes, in file order."""
     text = content.decode("latin-1").removeprefix(_UTF8_BOM)
     patterns: list[IgnorePattern] = []
     for raw in text.split("\n"):
@@ -491,11 +410,7 @@ class IgnoreRules:
 
     @staticmethod
     def gitignore_paths(base_state: Mapping[str, str]) -> Iterable[str]:
-        """Base paths that are ``.gitignore`` regular files, in path order.
-
-        A symlinked ``.gitignore`` supplies nothing: git refuses to follow one
-        inside the tree.
-        """
+        """Base paths that are ``.gitignore`` regular files, in path order."""
         return sorted(
             path
             for path, mode in base_state.items()
@@ -503,11 +418,7 @@ class IgnoreRules:
         )
 
     def _decide(self, path: str, *, is_dir: bool) -> bool:
-        """The last matching pattern's verdict, deepest ``.gitignore`` first.
-
-        Walks the rule directories, not the path's ancestors, so the cost does
-        not grow with how deep an agent nests a directory.
-        """
+        """The last matching pattern's verdict, deepest ``.gitignore`` first."""
         for directory in self._deepest_first:
             if not directory:
                 relative = path
@@ -521,11 +432,7 @@ class IgnoreRules:
         return False
 
     def _directory_excluded(self, directory: str) -> bool:
-        """Is *directory*, or any directory above it, excluded? Memoised.
-
-        Climbs only to the nearest ancestor already decided; the walker meets
-        parents before children, so that is usually the direct parent.
-        """
+        """Is *directory*, or any directory above it, excluded? Memoised."""
         pending: list[str] = []
         current = directory
         excluded = False

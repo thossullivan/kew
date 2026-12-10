@@ -1,47 +1,4 @@
-"""Durable retention of the realized route profile of every paid attempt.
-
-``run_admission_identity`` (I01) answers *what work* a run was admitted for.
-This module answers the other half of admission: *what was actually about to
-run* — which runner executable (by version and digest) or which immutable
-container image ID, which requested model, endpoint and tier, which source
-tracker versus which inference provider, which auth path, which containment,
-and the material fingerprint of the whole boundary.
-
-Design rules this module enforces:
-
-* **Every paid attempt owns its own profile.** The primary key is
-  ``(run_id, attempt_number)``. Attempt 2 cannot borrow attempt 1's evidence:
-  :meth:`RouteProfileStoreMixin.require_route_profile` looks up the exact
-  attempt, so a retry that never captured a boundary fails closed instead of
-  inheriting a stale one.
-* **Capture happens inside admission.** :meth:`route_profile_enricher` returns
-  the bounded ``AdmissionEnricher`` ``admit_run_with_identity`` runs inside the
-  open transaction, so the run row, its identity, and its profile commit
-  together or not at all.
-* **Recorded facts are immutable.** Re-recording a byte-identical profile is an
-  idempotent no-op; recording a *different* one for the same attempt raises
-  :class:`RouteProfileConflictError`.
-* **Later observations append.** What a run *reported* (its reported model, a
-  runtime version read after launch) lands in ``run_route_observation``, an
-  append-only log beside the profile. It can never rewrite a declared or
-  enforced fact — naming an immutable field there is refused outright.
-* **Legacy rows stay unknown.** There is no backfill: a run admitted before
-  this table simply has no profile row at all, and
-  ``RealizedRouteProfile.restore`` turns that absence into an explicitly
-  all-unavailable profile rather than a reconstruction from columns that never
-  meant this.
-
-Second slice (I05A): readiness *probes* — the durable lifecycle, single-spend
-lease, execution handles and cleanup acknowledgement of an actual bounded
-provider call, plus the one identity-less ``runs`` row that call pays on.
-
-Layering note: this module deliberately knows nothing about
-:mod:`kew.readiness`. ``kew.run_store`` is the bottom layer of the dispatch
-stack and may not reach up into ``kew.runners`` (which the composition module
-imports), so a profile arrives here as a structural
-:class:`RecordableRouteProfile` and leaves as a :class:`StoredRouteProfile`
-row carrying the canonical JSON this module stores but never interprets.
-"""
+"""Durable retention of the realized route profile of every paid attempt."""
 
 from __future__ import annotations
 
@@ -115,12 +72,7 @@ class RouteProfileMissingError(RuntimeError):
 
 @runtime_checkable
 class RecordableRouteProfile(Protocol):
-    """What this module needs of a composed profile to persist it.
-
-    Structural on purpose: ``kew.readiness.RealizedRouteProfile`` satisfies it
-    without this module importing it, which is what keeps the store off the
-    ``kew.runners`` layer it sits below.
-    """
+    """What this module needs of a composed profile to persist it."""
 
     @property
     def run_id(self) -> str: ...
@@ -140,9 +92,7 @@ class RecordableRouteProfile(Protocol):
 class StoredRouteProfile:
     """One attempt's retained profile, exactly as it was recorded.
 
-    The denormalized columns exist so the profile is queryable (every attempt
-    that ran a given image ID, every attempt on a given auth path) without
-    parsing JSON. ``profile_json`` remains the canonical record: it carries the
+    ``profile_json`` remains the canonical record: it carries the
     provenance of every fact, and it — not the columns — is what
     ``fingerprint`` covers.
     """
@@ -228,15 +178,9 @@ def _row_to_observation(row: sqlite3.Row) -> RouteObservation:
 
 
 class RouteProfileStoreMixin:
-    """The *readiness* slice of ``SqliteRunStore``: realized route profiles.
-
-    Mixed into ``SqliteRunStore``; relies on the composition root for the
-    connection, the execute wrapper, and the shared transaction lock.
-    """
+    """The *readiness* slice of ``SqliteRunStore``: realized route profiles."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore — declared here so the mixin
-        # body type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 
@@ -268,8 +212,7 @@ class RouteProfileStoreMixin:
         Immutability is the same as at admission — an identical re-write is a
         no-op, a different one raises. Retries do NOT use this: a retry's
         profile and its attempt admission identity land together through
-        :meth:`record_attempt_admission`, so a crash mid-retry can never leave
-        a profiled attempt with no identity (#1550 review F4).
+        :meth:`record_attempt_admission`.
         """
         with self._txn_lock:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -285,10 +228,8 @@ class RouteProfileStoreMixin:
     ) -> None:
         """Attempt N's admission identity and realized profile, one transaction.
 
-        The retry-path twin of the admission enricher: attempt 1 binds run row,
-        identity, and profile in ``admit_run_with_identity``; every later paid
-        attempt binds its identity and profile HERE, before the provider call,
-        so the two can never disagree across a crash window.
+        Every later paid attempt binds its identity and profile HERE, before
+        the provider call.
         """
         from kew.run_store_work import normalize_admission_identity
 
@@ -308,9 +249,7 @@ class RouteProfileStoreMixin:
     ) -> None:
         """Insert *profile*, tolerating an identical re-write only.
 
-        Must run inside the caller's open transaction: a conflicting row is
-        detected by reading back within it, so the raise unwinds whatever else
-        that transaction wrote beside it.
+        Must run inside the caller's open transaction.
         """
         row = _profile_row(profile)
         existing = cursor.execute(
@@ -343,11 +282,8 @@ class RouteProfileStoreMixin:
     ) -> None:
         """Append one post-launch observation beside an attempt's profile.
 
-        Append-only by construction: observations accumulate in their own table
-        and never touch the profile row. Naming an immutable profile field is
-        refused — a reported model is evidence about the requested one, not a
-        correction to it. An attempt with no profile of its own has nothing to
-        observe against, so it raises rather than creating a floating fact.
+        Naming an immutable profile field is refused. An attempt with no
+        profile of its own has nothing to observe against, so it raises.
         """
         if not source.strip():
             raise RouteProfileError("an observation requires a source")
@@ -392,24 +328,14 @@ class RouteProfileStoreMixin:
         return None if row is None else _row_to_profile(row)
 
     def route_profile_json(self, run_id: str, attempt_number: int = 1) -> str | None:
-        """The canonical retained profile payload, or ``None`` for a legacy run.
-
-        ``None`` is the honest answer for an attempt admitted before profiles
-        existed; ``RealizedRouteProfile.restore`` turns it into explicit
-        unknowns rather than a reconstruction.
-        """
+        """The canonical retained profile payload, or ``None`` for a legacy run."""
         found = self.get_route_profile(run_id, attempt_number)
         return None if found is None else found.profile_json
 
     def require_route_profile(
         self, run_id: str, attempt_number: int
     ) -> StoredRouteProfile:
-        """The attempt's own profile, or raise — the pre-launch fail-closed gate.
-
-        Called immediately before a paid child starts: a launch with no
-        immutable profile for *this* attempt is refused rather than silently
-        attributed to the boundary some earlier attempt resolved.
-        """
+        """The attempt's own profile, or raise — the pre-launch fail-closed gate."""
         found = self.get_route_profile(run_id, attempt_number)
         if found is None:
             raise RouteProfileMissingError(
@@ -443,9 +369,7 @@ class RouteProfileStoreMixin:
         return [_row_to_observation(row) for row in rows]
 
 
-# ---------------------------------------------------------------------------
-# Readiness probes (I05A): lifecycle, lease, evidence, and the one spend row.
-# ---------------------------------------------------------------------------
+# Readiness probes: lifecycle, lease, evidence, and the one spend row.
 
 PROBE_LEASE_TTL = timedelta(minutes=15)
 """How long a leased probe may stay in flight before it is reconcilable."""
@@ -458,10 +382,9 @@ class ProbeState(StrEnum):
     """Lifecycle of one readiness probe.
 
     ``LEASED`` is the only state that holds the per-fingerprint single-spend
-    lease. ``SUCCEEDED`` and ``FAILED`` are both *evidence* — a probe that
-    proved the boundary is broken answers the next lookup exactly as usefully
-    as one that proved it works. ``ABANDONED`` is the crash truth: the lease
-    outlived its holder and nobody ever reported what the attempt cost.
+    lease. ``SUCCEEDED`` and ``FAILED`` are both *evidence*. ``ABANDONED`` is
+    the crash truth: the lease outlived its holder and nobody ever reported
+    what the attempt cost.
     """
 
     LEASED = "leased"
@@ -492,13 +415,7 @@ class ProbeStateError(RuntimeError):
 
 @runtime_checkable
 class RecordableProbeCost(Protocol):
-    """What this module needs of a probe cost to persist it.
-
-    Structural for the same reason as :class:`RecordableRouteProfile`:
-    ``kew.readiness.ProbeCost`` satisfies it without the store importing
-    ``kew.readiness`` — and through it ``kew.runners``, which sits above the
-    store in the layered dispatch stack.
-    """
+    """What this module needs of a probe cost to persist it."""
 
     @property
     def amount_usd(self) -> float: ...
@@ -543,9 +460,7 @@ class StoredReadinessProbe:
 
     ``run_id`` names the single operational ``runs`` row this probe pays on —
     the sole actual-spend truth. The cost columns record what was written
-    THERE and with what certainty; they are not a second wallet, which is why
-    they are kept flat and uninterpreted here. ``kew.readiness.ProbeCost``
-    rules on them (``ProbeCost.restore``); this module only stores them.
+    THERE and with what certainty; they are not a second wallet.
     """
 
     probe_id: str
@@ -576,9 +491,7 @@ class ProbeLookupResult:
     probe: StoredReadinessProbe | None
 
 
-# The certainty column is stored flat and uninterpreted (see _cost_columns);
-# this mirrors readiness.Provenance.UNAVAILABLE without importing it, keeping
-# the store free of the domain enum.
+# This mirrors readiness.Provenance.UNAVAILABLE without importing it.
 _UNAVAILABLE_CERTAINTY = "unavailable"
 
 
@@ -617,12 +530,7 @@ def _row_to_probe(row: sqlite3.Row) -> StoredReadinessProbe:
 
 
 def _probe_verdict(probe: StoredReadinessProbe, now: datetime) -> ProbeVerdict:
-    """Classify one probe row against the 24-hour evidence window.
-
-    A leased probe is in flight, not evidence; an abandoned one never reported
-    anything. Both read as a MISS so the caller probes again rather than
-    inheriting a claim nobody ever made.
-    """
+    """Classify one probe row against the 24-hour evidence window."""
     if probe.state in (ProbeState.LEASED, ProbeState.ABANDONED):
         return ProbeVerdict.MISS
     if probe.settled_at is None:
@@ -637,15 +545,7 @@ def _probe_verdict(probe: StoredReadinessProbe, now: datetime) -> ProbeVerdict:
 def _probe_run_record(
     probe_id: str, *, model: str, runner: str, started_at: datetime, planned: float
 ) -> kew.run_store.RunRecord:
-    """The one operational ``runs`` row a probe's actual spend lands on.
-
-    Deliberately identity-less: ``issue_num`` is the ``0`` sentinel and
-    ``item_id`` is left ``None`` so the store backfills it from the unique
-    ``run_id`` — a probe gets its own fleet key and can never be mistaken for,
-    or aggregated into, a tracker work item. ``complexity`` stays empty for the
-    same reason: it is what buckets the cost-anomaly baseline, and a $0.02
-    capability check is not a sample of what dispatched work costs.
-    """
+    """The one operational ``runs`` row a probe's actual spend lands on."""
     return kew.run_store.RunRecord(
         run_id=probe_id,
         issue_num=0,
@@ -663,23 +563,9 @@ def _probe_run_record(
 
 
 class ReadinessProbeStoreMixin:
-    """The probe slice of ``SqliteRunStore``: lifecycle, lease, and evidence.
-
-    Two rows, one truth. The ``readiness_probe`` row owns the probe's *intent
-    and evidence* — which exact boundary, which lease, which execution handles,
-    whether cleanup was acknowledged, how well its cost is known. The ``runs``
-    row it names owns the *money*, under ``run_kind='readiness_probe'`` and
-    with no work-item identity at all. Spend is written once, there; the probe
-    row's cost columns record what was written and with what certainty rather
-    than keeping a second copy that could drift.
-
-    Mixed into ``SqliteRunStore``; relies on the composition root for the
-    connection, the busy-retry wrapper, and the shared transaction lock.
-    """
+    """The probe slice of ``SqliteRunStore``: lifecycle, lease, and evidence."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore — declared here so the mixin
-        # body type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
         _read_only: bool
@@ -700,10 +586,8 @@ class ReadinessProbeStoreMixin:
     def readiness_proxy_key(self, *, create: bool = True) -> str | None:
         """Load the operator HMAC key; ledger identities and salts are public data.
 
-        Creation is chosen by the OPERATION, not by how the store was opened:
-        ``kew serve`` holds a writable store, yet its GET routes are passive
-        reads and must not write a secret to disk (#2564). A passive caller
-        passes ``create=False``; a read-only store never creates either way.
+        A passive caller passes ``create=False``; a read-only store never
+        creates either way.
         ``None`` means there is no key yet.
         """
         from kew.readiness_key import existing_readiness_hmac_key, readiness_hmac_key
@@ -729,16 +613,7 @@ class ReadinessProbeStoreMixin:
 
         One transaction does all of it: reconcile any lease that outlived its
         holder, refuse if a live one remains, then write BOTH the probe row and
-        its operational ``runs`` row. Writing the spend row here — before the
-        provider call, not after it — is what makes a crash mid-probe still
-        cost what it cost: the row already exists, and reconciliation
-        terminalizes it at the declared ceiling instead of losing it.
-
-        ``BEGIN IMMEDIATE`` takes the write lock up front, so the "is a lease
-        live?" check and the claim are one critical section across processes,
-        not a read-then-write race. The partial unique index on
-        ``readiness_probe(fingerprint) WHERE state='leased'`` is the schema-level
-        backstop behind that.
+        its operational ``runs`` row.
         """
         moment = now or datetime.now(UTC)
         if not probe_id or not fingerprint:
@@ -833,7 +708,7 @@ class ReadinessProbeStoreMixin:
             )
         except sqlite3.IntegrityError as exc:
             # The partial unique index fired: another writer took the lease
-            # between our read and our insert. Same refusal, same meaning.
+            # between our read and our insert.
             raise ProbeLeaseHeldError(
                 "another readiness probe took the lease for this exact boundary"
             ) from exc
@@ -850,9 +725,8 @@ class ReadinessProbeStoreMixin:
     ) -> None:
         """Record the handles a probe's execution can later be cleaned up by.
 
-        Mirrored onto the operational run row so the ordinary orphan-reaping
-        machinery can see a probe's container and process group exactly as it
-        sees a dispatch's. Only a leased probe has an execution to describe.
+        Mirrored onto the operational run row. Only a leased probe has an
+        execution to describe.
         """
 
         def _attach() -> None:
@@ -890,10 +764,7 @@ class ReadinessProbeStoreMixin:
     def acknowledge_probe_cleanup(self, probe_id: str) -> None:
         """Record that this probe's execution resources were released.
 
-        Idempotent and allowed in any state: cleanup happens after a probe
-        settles AND after one is abandoned, and the abandoned case is exactly
-        the one worth keeping visible (see
-        :meth:`list_probes_awaiting_cleanup`).
+        Idempotent and allowed in any state.
         """
 
         def _ack() -> None:
@@ -922,9 +793,7 @@ class ReadinessProbeStoreMixin:
     ) -> StoredReadinessProbe:
         """Close out a leased probe and write its actual spend, once.
 
-        A probe whose lease already expired may still settle: it really did
-        run and it really did cost something, and the honest record of that
-        beats the reconciler's declared-ceiling stand-in.
+        A probe whose lease already expired may still settle.
         """
         moment = now or datetime.now(UTC)
         amount, source, certainty = _cost_columns(recorded_cost)
@@ -955,12 +824,8 @@ class ReadinessProbeStoreMixin:
                         status="success" if succeeded else "failure",
                         error_category="" if succeeded else _PROBE_FAILED_CATEGORY,
                         # The money row must never read an unknowable cost as
-                        # $0 (that is the vanishing this node exists to prevent):
-                        # when the recorded cost is unavailable, the declared
-                        # planned ceiling stands in — exactly as the reconciler
-                        # does for a crashed lease. The probe row keeps its
-                        # honest certainty=unavailable above; only the summed
-                        # spend falls back.
+                        # $0: when the recorded cost is unavailable, the
+                        # declared planned ceiling stands in.
                         amount=(
                             probe.planned_cost_usd
                             if certainty == _UNAVAILABLE_CERTAINTY
@@ -984,10 +849,7 @@ class ReadinessProbeStoreMixin:
         """Abandon every lease that outlived its holder; return what changed.
 
         The declared planned ceiling becomes the recorded cost, carrying its
-        ``DECLARED`` certainty with it: a crashed probe's real spend is
-        unknowable, and the conservative bound that says so is the only honest
-        number. Cleanup stays unacknowledged, so the resources the crash may
-        have stranded remain visible rather than being written off here.
+        ``DECLARED`` certainty with it. Cleanup stays unacknowledged.
         """
         moment = now or datetime.now(UTC)
 
@@ -1044,11 +906,7 @@ class ReadinessProbeStoreMixin:
         amount: float,
         finished_at: datetime,
     ) -> None:
-        """Write the probe's final money onto its one operational run row.
-
-        Scoped to ``run_kind = 'readiness_probe'`` so this can never reach a
-        dispatch row even if a probe id ever collided with one.
-        """
+        """Write the probe's final money onto its one operational run row."""
         duration = 0.0
         if probe.leased_at is not None:
             duration = max(0.0, (finished_at - probe.leased_at).total_seconds())
@@ -1089,12 +947,7 @@ class ReadinessProbeStoreMixin:
     def lookup_readiness_probe(
         self, fingerprint: str, *, now: datetime | None = None
     ) -> ProbeLookupResult:
-        """Fresh evidence for this EXACT boundary, or why there is none.
-
-        Exact-match only, by design: the fingerprint covers the whole realized
-        boundary, so one character of drift is a different question and must
-        not reuse an answer about something else.
-        """
+        """Fresh evidence for this EXACT boundary, or why there is none."""
         moment = now or datetime.now(UTC)
         row = self._conn.execute(
             f"{_PROBE_SELECT} WHERE fingerprint = ? AND settled_at IS NOT NULL"
@@ -1132,12 +985,7 @@ class ReadinessProbeStoreMixin:
         return [_row_to_probe(row) for row in rows]
 
     def list_probes_awaiting_cleanup(self) -> list[StoredReadinessProbe]:
-        """Settled or abandoned probes whose cleanup nobody acknowledged.
-
-        The crash-truth surface: an abandoned probe with an unacknowledged
-        container is a stranded resource, and it stays listed until someone
-        says otherwise.
-        """
+        """Settled or abandoned probes whose cleanup nobody acknowledged."""
         rows = self._conn.execute(
             f"{_PROBE_SELECT} WHERE cleanup_acknowledged = 0 AND state != ?"
             " ORDER BY leased_at, probe_id",

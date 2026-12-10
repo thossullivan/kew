@@ -1,4 +1,4 @@
-"""A contained run honours its per-run cost cap (#1462).
+"""A contained run honours its per-run cost cap.
 
 Two halves. The claude container argv carries ``--max-budget-usd`` exactly as
 the host argv does, with a runtime override winning over the config default.
@@ -54,7 +54,7 @@ _TURNS = 4
 @pytest.fixture(autouse=True)
 def _launch_image_resolves(monkeypatch):
     """No runtime resolves the tag in a test; the runtime's image inspection
-    gives the fail-closed image gate (#1550 F1) a stable immutable ID."""
+    gives the fail-closed image gate a stable immutable ID."""
     monkeypatch.setattr(
         "kew.dispatch_sandbox.detect_runtime_cached", lambda _cfg: "/usr/bin/docker"
     )
@@ -451,7 +451,7 @@ def test_contained_run_past_its_cap_is_stopped_and_recorded(
     # Stopped at the second turn: init + two turns were read, no more.
     assert container.lines_read == 3
     assert result.budget_exceeded is True
-    # The host's graceful budget stop (#859): the checkout is kept, the item
+    # The host's graceful budget stop: the checkout is kept, the item
     # fails, and the row says so, as ``_classify_attempt`` records a host stop.
     assert result.error_category == "budget_stop"
     assert result.estimated_cost_usd == pytest.approx(_turn_cost() * 2)
@@ -498,7 +498,7 @@ def test_contained_run_past_the_breaker_threshold_is_stopped_as_cost_anomaly(
 def test_a_compacting_run_gets_the_breaker_compaction_allowance(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Each autocompaction discounts half a median run (#859), as on the host.
+    """Each autocompaction discounts half a median run, as on the host.
 
     Threshold 2.7 turns, allowance 0.45 turns per compaction: three compactions
     discount 1.35 turns, so four turns (2.65 adjusted) run to completion where
@@ -1368,7 +1368,7 @@ def test_a_contained_cost_stop_keeps_committed_work_and_fails_the_item(
     and deleted the only clone holding the commits."""
     config = DispatchConfig()
     config.publication.publish = "checkout"
-    # Checkout publication is admitted only with this posture (#1218).
+    # Checkout publication is admitted only with this posture.
     config.sandbox.dangerously_skip_containment = True
     config.agent.max_budget_usd = _turn_cost() * 1.5
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:

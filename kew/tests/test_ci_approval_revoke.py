@@ -1,4 +1,4 @@
-"""The host clears human CI approval before it pushes new agent code (#2033).
+"""The host clears human CI approval before it pushes new agent code.
 
 Private-repository CI runs an agent PR on the self-hosted runner only while
 the ``labels.ci_approved`` label is present (tests/test_workflow_agent_pr_gate.py).
@@ -132,7 +132,7 @@ class _Publisher:
 
     With a new head it runs the hook, then pushes. With no change it returns
     no-change evidence and never runs the hook: that is the contract of
-    ``publish_checkout`` and the checkout escape hatch (#2033).
+    ``publish_checkout`` and the checkout escape hatch.
     """
 
     def __init__(self, github: _GitHub, *, changed: bool, result: Any = None) -> None:
@@ -319,13 +319,13 @@ def _review_flow(tmp_path: Path, mode: str) -> Any:
     flow.branch_name = "agent/issue-5"
     # ``integrated_base_sha`` is the base commit kew's own checkout integration
     # merged, which canonical publication reads to tell that merge's content
-    # from a copy of a base head it never merged (#2457).
+    # from a copy of a base head it never merged.
     flow.checkout = SimpleNamespace(head_sha=SHA, integrated_base_sha="e" * 40)
     flow.pr_number = 12
     flow.host_publishes = True
     flow.item_id = None
     # The PR's base, which canonical publication reads for the protected-path
-    # review flags (#2362).
+    # review flags.
     flow.base_branch = "main"
     return flow
 

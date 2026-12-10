@@ -441,7 +441,7 @@ def test_pr_facts_returns_empty_dict_on_failure() -> None:
 
 
 def test_fresh_pr_facts_bypasses_this_ticks_prepared_batch() -> None:
-    """#2148: the merge queue's post-verification head check must see a push that
+    """The merge queue's post-verification head check must see a push that
     landed mid-tick. Through ``pr_facts`` it re-read the batch's own head and so
     could never disagree with the classification it exists to re-check."""
     batched = {
@@ -523,7 +523,7 @@ def test_repository_permission_fails_closed_for_bad_evidence() -> None:
 
 
 def test_head_checks_reads_every_run_and_holds_skipped_tests() -> None:
-    """#2033: the driver decides a head's checks the way the ci_green gate does."""
+    """The driver decides a head's checks the way the ci_green gate does."""
     seen: list[list[str]] = []
     runs = (
         '{"id": 1, "name": "lint", "status": "completed", "conclusion": "success"}\n'
@@ -565,7 +565,7 @@ def _statuses_only_reader(state: str, total: int) -> GitHubFactsReader:
 @pytest.mark.parametrize(
     ("state", "total", "expected"),
     [
-        # A commit status never makes a head green on its own (#2033).
+        # A commit status never makes a head green on its own.
         ("success", 2, "no_evidence"),
         ("pending", 1, "pending"),
         ("failure", 1, "failure"),
@@ -1388,7 +1388,7 @@ def test_a_live_no_change_judgment_supersedes_a_settled_earlier_generation(
     assert fact.live
 
 
-# --- Node -> PR linkage order (W2.6/#1741) --------------------------------
+# --- Node -> PR linkage order --------------------------------
 #
 # The PR body keyword is a convenience, never the key: a rewritten body drops
 # `closedByPullRequestsReferences` and used to make a published node read TODO
@@ -1474,7 +1474,7 @@ def test_small_successful_batch_never_falls_back_across_three_ticks() -> None:
 
 
 def test_a_busy_repository_does_not_make_the_batch_fall_back() -> None:
-    """#2582: the old batch listed the repository's newest 100 PRs, so in any
+    """The old batch listed the repository's newest 100 PRs, so in any
     repository with more it read as truncated and every node paid its own
     ``--head`` read. The batch now asks by branch, so a full repository is
     irrelevant: an empty answer for a branch is an answer."""
@@ -1799,7 +1799,7 @@ def _closed_snapshot(refs: list[dict]) -> dict:
 
 
 def test_a_done_node_reads_its_merged_pr_from_the_snapshot_alone(tmp_path) -> None:
-    """#2582: a closed issue whose snapshot states its PR is done — its PR is
+    """A closed issue whose snapshot states its PR is done — its PR is
     read off the snapshot, so a hold on it still sees the landed merge."""
     calls: list = []
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:

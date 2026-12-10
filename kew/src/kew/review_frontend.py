@@ -1,7 +1,7 @@
-"""Frontend dependencies for the governed reviewer, without network (#2559).
+"""Frontend dependencies for the governed reviewer, without network.
 
 The review checkout carries no ``frontend/node_modules`` and the reviewer has
-no network, so every UI review used to be read-only. This module gives it the
+no network. This module gives it the
 same dependencies the implementer installs, under three rules:
 
 * What is installed is chosen by the BASE commit's ``frontend/package-lock.json``

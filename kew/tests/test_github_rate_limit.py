@@ -1,4 +1,4 @@
-"""The free GitHub rate-limit reading (#2297).
+"""The free GitHub rate-limit reading.
 
 ``gh api -i rate_limit`` is the one GitHub endpoint that spends no quota, so the
 serve sweep calls it once per cycle and keeps the answer: the three buckets a

@@ -1,4 +1,4 @@
-"""An operator's merge verify holds the PR head it tests (#3198).
+"""An operator's merge verify holds the PR head it tests.
 
 The drive pushes nothing onto a head a live merge claim holds — no
 remediation, merge-main step or ci-fix, and a run already going waits to

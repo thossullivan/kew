@@ -1,4 +1,4 @@
-"""`kew triage`: the three commands, and which one acts (#2293).
+"""`kew triage`: the three commands, and which one acts.
 
 The surface an operator touches. What is held here:
 

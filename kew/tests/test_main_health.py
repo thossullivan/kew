@@ -1,4 +1,4 @@
-"""Main's health: the nightly full verify, the red-main gate, the bisect (#3195).
+"""Main's health: the nightly full verify, the red-main gate, the bisect.
 
 A fixture repository with an ``origin`` stands in for the project. The verify
 host is the local one with its job execution faked at the process boundary
@@ -445,7 +445,7 @@ class TestTheNightly:
     ) -> None:
         _red_main(main, config, store, FakeGh())
 
-        # The gate job, the suite job behind a clean one (#3212), the bisect
+        # The gate job, the suite job behind a clean one, the bisect
         # and the image scan.
         assert {job["name"] for job in host.jobs} == {
             JOB_NAME,
@@ -1017,7 +1017,7 @@ class TestTheNightlyJob:
     ) -> None:
         run_nightly(config, store=store, repo_root=main.root, gh=FakeGh())
 
-        # In the suite job, which runs once the gate job is clean (#3212).
+        # In the suite job, which runs once the gate job is clean.
         (suite,) = host.named(SUITE_JOB_NAME)
         assert UI_CHECK_COMMAND in suite["command"]
         newest = _payload(store.list_audit_events(1, event=VERIFY_EVENT)[0])
@@ -1173,7 +1173,7 @@ _CLASSES = (
 
 class TestWhatALandingMustShowToClearARed:
     """A landed PR clears a reproduced red only when its own verify ran each
-    failing node id, exactly, and saw it pass (#3195)."""
+    failing node id, exactly, and saw it pass."""
 
     @pytest.mark.parametrize(
         ("base", "failing", "fixed", "outcome"),
@@ -1260,7 +1260,7 @@ class TestWhatALandingMustShowToClearARed:
 
 
 class TestTheCommandsRunInAFreshProcess:
-    """No preflight before them: the allowlist starts empty (#3195)."""
+    """No preflight before them: the allowlist starts empty."""
 
     def test_main_health_reads_a_red_main_with_nothing_registered(
         self, main: Main, config: DispatchConfig, host: FakeHost, store: Any
@@ -1322,7 +1322,7 @@ _GATE_LOGS = {
 
 
 class TestAGateFailureWithNoFailingTest:
-    """Any failure of a job that ran its gates is red, test ids or not (#3195)."""
+    """Any failure of a job that ran its gates is red, test ids or not."""
 
     @pytest.mark.parametrize("gate", sorted(_GATE_LOGS))
     def test_it_reads_red_and_files_the_gate_and_its_log_tail(

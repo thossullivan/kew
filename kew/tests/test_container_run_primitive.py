@@ -1,4 +1,4 @@
-"""Guard test for the shared container-run primitive (#1023, Wave 1).
+"""Guard test for the shared container-run primitive (Wave 1).
 
 ``run_container_and_stream`` (``dispatch_sandbox.py``) is the ONE place the
 sandbox argv is built. Both the implementation-dispatch caller
@@ -39,7 +39,7 @@ from kew.sandbox import DEFAULT_IMAGE_RUNNER
 # routed model appended. This is the characterization baseline: #1145 derives it
 # from ClaudeCodeRunner instead of inlining it, and must not move a byte.
 _CLAUDE_ARGS_TODAY = ["--verbose", "--output-format", "stream-json"]
-# The run cap, in the host argv's position (#1462), per caller: dispatch carries
+# The run cap, in the host argv's position, per caller: dispatch carries
 # the default ``agent.max_budget_usd`` and the reviewer the default
 # ``review.max_review_usd``, which every caller here leaves unset.
 _CLAUDE_RUN_CAPS = (["--max-budget-usd", "25.0"], ["--max-budget-usd", "10.0"])
@@ -47,7 +47,7 @@ _CLAUDE_RUN_CAPS = (["--max-budget-usd", "25.0"], ["--max-budget-usd", "10.0"])
 
 @pytest.fixture(autouse=True)
 def _launch_image_resolves(monkeypatch):
-    """The fail-closed image gate (#1550 F1) refuses when no runtime resolves
+    """The fail-closed image gate refuses when no runtime resolves
     the tag; these tests run with detect_runtime_cached forced to None, so
     resolve to a stable fake ID by default."""
     monkeypatch.setattr(
@@ -109,7 +109,7 @@ def _capture_argvs(
     store = store or SqliteRunStore(":memory:", project_root=tmp_path)
     launch = capture or ContainerLaunchCapture(handle=_FakeHandle())
 
-    # Production reality (#1017): the runtime probe returns the resolved path.
+    # Production reality: the runtime probe returns the resolved path.
     resolved_path = "/usr/local/bin/docker"
     monkeypatch.setattr(dc, "_detect_sandbox_runtime", lambda _cfg: resolved_path)
     monkeypatch.setattr(
@@ -142,7 +142,7 @@ def _capture_argvs(
 
         # Caller 2 — the read-only reviewer. These configs leave
         # ``review.runner`` unset, so it takes the claude route; a pinned
-        # non-claude reviewer is covered in the wiring tests (#1163).
+        # non-claude reviewer is covered in the wiring tests.
         if reviewer:
             sandbox_reviewer_launcher(config, store)(_reviewer_ctx(tmp_path))
 
@@ -161,7 +161,7 @@ def _capture_argvs(
 def test_only_the_reviewer_launch_separates_the_containers_stderr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2053: the same launch site, two pipe layouts, decided by the run kind.
+    """The same launch site, two pipe layouts, decided by the run kind.
 
     A governed review reads its verdict from the stream it folds, so its client
     must hand over the container's stdout alone; implementation dispatch keeps
@@ -203,7 +203,7 @@ def test_shared_primitive_argv0_is_bare_runtime_for_both_callers(
             f"argv[0] must be the bare runtime name, got {argv[0]!r}"
         )
         # Both callers take the image from the runner-derived resolution, so
-        # the reviewer can never run in a different image than dispatch (#1144).
+        # the reviewer can never run in a different image than dispatch.
         # The launch binds to the RESOLVED immutable ID, never the mutable tag
         # (#1550 review F1; the autouse fixture resolves to the fake sha).
         assert "sha256:" + "f" * 64 in argv, (
@@ -219,7 +219,7 @@ def test_shared_primitive_argv0_is_bare_runtime_for_both_callers(
 def test_claude_container_command_is_unchanged_for_both_callers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skip_permissions: bool
 ) -> None:
-    """Characterization (#1145): deriving the container args from the runner
+    """Characterization: deriving the container args from the runner
     reproduces the claude flag block byte-for-byte, on BOTH callers.
 
     This is the refactor's safety net — the claude route is the only route the
@@ -241,7 +241,7 @@ def test_claude_container_command_is_unchanged_for_both_callers(
             *_CLAUDE_ARGS_TODAY,
             *run_cap,
             # The ROUTED effective model must reach the container, not just the
-            # run row (#761) — for dispatch it is the caller's effective model,
+            # run row — for dispatch it is the caller's effective model,
             # for the reviewer `review.model or agent.model`.
             "--model",
             "claude-opus-5",
@@ -273,7 +273,7 @@ def test_claude_container_command_omits_model_when_none_is_routed(
 def test_the_reviewer_container_carries_the_review_cap_not_the_agent_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A reviewer's run ceiling is ``review.max_review_usd`` (#1462): one set
+    """A reviewer's run ceiling is ``review.max_review_usd``: one set
     above ``agent.max_budget_usd`` must not self-terminate the reviewer at the
     implementation cap and end it without a verdict."""
     config = DispatchConfig(sandbox=SandboxConfig(enabled=True))
@@ -295,7 +295,7 @@ def test_the_reviewer_container_carries_the_review_cap_not_the_agent_cap(
 def test_prompt_never_reaches_the_container_argv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The prompt travels by mounted file only (#695) — never as an argument,
+    """The prompt travels by mounted file only — never as an argument,
     where a host `ps` would leak it. The runner-derived args must not smuggle
     it back in via `build_command`'s prompt handoff."""
     config = DispatchConfig(sandbox=SandboxConfig(enabled=True))

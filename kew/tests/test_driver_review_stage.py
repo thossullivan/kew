@@ -1,16 +1,4 @@
-"""#991 — the governed-review drive pass wired end-to-end.
-
-The guard the epic was missing: a real (fake-tracker) PR-opened node drives the
-FULL loop — reviewer dispatched (real materialization + head-ref masking) →
-sidecar produced → verdict parsed → round recorded → verdict attested on the
-chain → node transitions — with the audit chain verify green. This is the test
-whose absence let five correct-in-isolation components look like a finished
-stage while nothing fed the merge gate.
-
-Plus the transition drivers #988 defined (READY → in_review, NEEDS_CHANGES →
-remediating → round cap → HELD) and the mandatory `concurrent-state-change`
-false-positive: a live reviewer mid-startup survives the reconcile sweep.
-"""
+"""The governed-review drive pass wired end-to-end."""
 
 from __future__ import annotations
 
@@ -200,14 +188,12 @@ def _mixed_branch_run(
 def test_drive_remediates_a_merge_main_head_on_a_branch_with_mixed_items(
     review_retry_scene, tmp_path
 ):
-    """#3067 end to end: the drive's own remediation launches on that head.
+    """The drive's own remediation launches on that head.
 
     The branch's runs name the tracker item, the PR number (a hand-started
     ``kew review 7``) and ``''`` (the merge-main resolve run that pushed the
     head and claimed it), all contained, and the newest row is the merge-main
-    marker with no route profile. Every launch on the node used to be refused
-    before it started as missing ancestor evidence; the claim now binds the
-    head to the resolve run and the remediation publishes from it.
+    marker with no route profile.
     """
     from kew.audit import Actor, emit
     from kew.publication_credentials import publication_producer_for_head
@@ -448,7 +434,7 @@ def _evidence() -> dict[str, str]:
 def _ready_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
     """A fake reviewer: ends with an evidenced READY verdict block in its final
     result event, exactly as a real container reviewer would, and the host
-    collects it from the stream (#2021) — the real parse/digest path runs."""
+    collects it from the stream — the real parse/digest path runs."""
     sidecar = {"verdict": "READY", "findings": [], "acceptance_evidence": [_evidence()]}
     return stream_verdict(ctx, sidecar)
 
@@ -690,7 +676,7 @@ def test_publication_configuration_refusal_holds_remediation_until_unheld(
 def test_an_unrecorded_deferred_checkout_move_holds_remediation(
     tmp_path: Path,
 ) -> None:
-    """#3186: ``kew review`` refused to move a checkout holding deferred work
+    """``kew review`` refused to move a checkout holding deferred work
     whose move it could not record. Every tick would refuse the same way, so
     the node holds with the reason, instead of re-dispatching each tick."""
     repo, head = _make_repo(tmp_path)
@@ -966,7 +952,7 @@ def test_containment_refusal_holds_production_remediation_across_ticks(
 def test_refused_remediation_profile_holds_production_remediation_across_ticks(
     tmp_path: Path,
 ) -> None:
-    """An active remediation profile the launch refuses (#3023) holds the node
+    """An active remediation profile the launch refuses holds the node
     on that category with the launch's reason, and the next tick starts no
     second remediation."""
     from support.prompt_profiles import activate_unchecked
@@ -1143,7 +1129,7 @@ def test_other_remediation_failures_remain_retryable(tmp_path: Path) -> None:
 def test_needs_changes_records_sidecar_path_and_feeds_it_to_remediator(
     tmp_path: Path,
 ):
-    """#1030: the round records WHERE its sidecar is stored, and the remediation
+    """The round records WHERE its sidecar is stored, and the remediation
     leg receives that path so it can feed the host-stored findings (not PR
     comments) as input. The sidecar file really holds the evidenced finding."""
     repo, head = _make_repo(tmp_path)
@@ -1195,9 +1181,8 @@ def test_needs_changes_records_sidecar_path_and_feeds_it_to_remediator(
 
 
 def test_remediation_push_re_reviews_at_round_two_on_new_head(tmp_path: Path):
-    """#1030 Done-When #2: once remediation lands a new commit, the driver detects
-    the moved head and re-enters adversarial_review at round N+1, recording the
-    new head — the leg the manual bridge had to perform by hand."""
+    """Once remediation lands a new commit, the driver detects the moved head
+    and re-enters adversarial_review at round N+1, recording the new head."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True, max_rounds=3)
 
@@ -1250,14 +1235,10 @@ def test_remediation_push_re_reviews_at_round_two_on_new_head(tmp_path: Path):
 
 
 def test_a_merge_queue_round_does_not_spend_the_remediation_budget(tmp_path: Path):
-    """#2148: the merge queue records its red-combined-tree refusal as a round.
+    """The merge queue records its red-combined-tree refusal as a round.
 
-    With the default ``max_rounds = 2`` the reviewer's READY round plus that
-    refusal exhausted the budget, so the node converged to
-    ``review_rounds_exhausted`` instead of ever remediating the failure the queue
-    recorded the round to trigger. ``max_rounds`` caps remediation cycles, and a
-    merge-queue round is not one: no reviewer ran, and the round IS the finding
-    remediation must answer.
+    ``max_rounds`` caps remediation cycles, and a merge-queue round is not one:
+    no reviewer ran, and the round IS the finding remediation must answer.
     """
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True, max_rounds=2)
@@ -1360,14 +1341,7 @@ def test_round_cap_holds_needs_human_in_blocking(tmp_path: Path):
 
 
 def test_round_cap_release_gets_a_fresh_reviewer_not_the_same_hold(tmp_path: Path):
-    """#2154: `kew epic unhold` is the whole recovery from a round-cap hold.
-
-    Retry refuses a held node, so the marker that restarts round numbering can
-    only be written by the release. Without that, this second pass finds the
-    same standing NEEDS_CHANGES verdict against the same head with the count
-    still at the cap and re-HOLDs — the node's only way out would be landing a
-    retry inside the window between the unhold and this pass.
-    """
+    """`kew epic unhold` is the whole recovery from a round-cap hold."""
     from kew.epic_holds import REVIEW_CYCLE_RESET_HOLD_REASONS
 
     repo, head = _make_repo(tmp_path)
@@ -1482,7 +1456,7 @@ def test_unparseable_blocking_holds_never_ready(tmp_path: Path):
 
 
 def _refused_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
-    """The sandbox refused the reviewer BEFORE launch (#2147): the pinned image
+    """The sandbox refused the reviewer BEFORE launch: the pinned image
     was momentarily absent from the local container runtime, so no container
     ever ran and no review happened."""
     from kew.review_contract import infrastructure_failure_sidecar
@@ -1493,7 +1467,7 @@ def _refused_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
         failure_layer="image",
         error_category="sandbox_refused",
         reason=(
-            "image kew-agent:docker-236e8d2ed49d is not present in the local "
+            "image kew-agent:docker-23cc27b2277e is not present in the local "
             "container runtime"
         ),
     )
@@ -1517,12 +1491,10 @@ def _drive_refused(statuses, store, config, repo, head):
 def test_pre_launch_sandbox_refusal_leaves_the_node_ready_for_re_review(
     tmp_path: Path,
 ) -> None:
-    """#2147: a review the sandbox refused before launch is a transient infra
-    failure, not a verdict. It must NOT hold the node as review_unparseable —
-    the incident held #2085 over an image that was present again a minute later
-    and stalled four downstream nodes until an operator ran `kew epic retry`."""
+    """A review the sandbox refused before launch is a transient infra
+    failure, not a verdict. It must NOT hold the node as review_unparseable."""
     repo, head = _make_repo(tmp_path)
-    config = _config(tmp_path, blocking=True)  # blocking → the incident's mode
+    config = _config(tmp_path, blocking=True)
     statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -1535,7 +1507,7 @@ def test_pre_launch_sandbox_refusal_leaves_the_node_ready_for_re_review(
         assert statuses[ITEM] == DriverStatus.ADVERSARIAL_REVIEW
         # Its own waiting reason names the refusal — never "unparseable".
         assert ITEM in out.refused
-        # A wait that names the refusal and no person (#3186): the retry is
+        # A wait that names the refusal and no person: the retry is
         # kew's own, so it raises no attention until its bound is spent.
         assert out.refused[ITEM].startswith("review_retrying — review_sandbox_refused")
         assert classify_wait(out.refused[ITEM], held=False) is None
@@ -1565,13 +1537,12 @@ def _drive(statuses, store, config, repo, head, launcher, *, now=NOW):
 
 
 def test_a_rate_limited_reviewer_retries_instead_of_holding(tmp_path: Path) -> None:
-    """#2219: a provider usage limit ended the reviewer 49 s in — three
+    """A provider usage limit ended the reviewer 49 s in — three
     ``rate_limit_event`` notices, then an error result with no verdict block.
-    Recorded as UNPARSEABLE it held the incident's node needs-human for 30 h over
-    a limit that reset by itself. It is infrastructure: no hold, no round, and
-    the round runs again once the limit has had time to reset."""
+    It is infrastructure: no hold, no round, and the round runs again once the
+    limit has had time to reset."""
     repo, head = _make_repo(tmp_path)
-    config = _config(tmp_path, blocking=True)  # blocking → the incident's mode
+    config = _config(tmp_path, blocking=True)
     statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
     launched: list[str] = []
     # The wait times from the run row's own ``finished_at``, which the store
@@ -1644,8 +1615,8 @@ def test_a_rate_limited_reviewer_retries_instead_of_holding(tmp_path: Path) -> N
 def test_a_clean_reviewer_finish_after_a_rate_limit_notice_still_holds(
     tmp_path: Path,
 ) -> None:
-    """#2219 boundary: the retry needs BOTH halves — a limit notice AND an error
-    result. A reviewer that survived a limit warning and then finished cleanly
+    """The retry needs BOTH halves — a limit notice AND an error result.
+    A reviewer that survived a limit warning and then finished cleanly
     without a verdict block wrote a bad verdict, which is a human's to read."""
     from support.review_stream import capture_of, rate_limited_stream, result_line
 
@@ -1671,7 +1642,7 @@ def test_a_clean_reviewer_finish_after_a_rate_limit_notice_still_holds(
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
         (hold,) = store.list_epic_holds(EPIC)
-        # The hold names what was wrong with the verdict (#3186).
+        # The hold names what was wrong with the verdict.
         assert hold.reason == (
             "review_unparseable: the reviewer's final result carries no verdict block"
         )
@@ -1682,13 +1653,9 @@ def test_a_clean_reviewer_finish_after_a_rate_limit_notice_still_holds(
 def test_a_round_that_only_saw_a_benign_limit_notice_still_holds(
     tmp_path: Path,
 ) -> None:
-    """#2219 boundary: the runner emits ``rate_limit_event`` whenever its
-    rate-limit info CHANGES, so ``allowed``/``allowed_warning`` notices are
-    routine traffic of a run nowhere near a limit. Counting those turned every
-    reviewer round that failed for its own reasons into a provider usage limit:
-    the ``review_unparseable`` hold a human reads became 6 h of silent
-    15-minute relaunches ending in ``review_rate_limit_exhausted``, which tells
-    the operator to raise a limit that was never exceeded."""
+    """The runner emits ``rate_limit_event`` whenever its rate-limit info
+    CHANGES, so ``allowed``/``allowed_warning`` notices are routine traffic of a
+    run nowhere near a limit."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
     statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
@@ -1704,7 +1671,7 @@ def test_a_round_that_only_saw_a_benign_limit_notice_still_holds(
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
         (hold,) = store.list_epic_holds(EPIC)
-        # A failed run holds under its own name, with its exit (#3174).
+        # A failed run holds under its own name, with its exit.
         assert hold.reason.startswith("review_failed_no_verdict: reviewer exited")
         assert out.refused == {}
         assert [
@@ -1716,10 +1683,9 @@ def test_a_round_that_only_saw_a_benign_limit_notice_still_holds(
 def test_a_rate_limit_that_killed_the_run_mid_stream_retries_too(
     tmp_path: Path,
 ) -> None:
-    """#2219: the limit does not always get to write a result event. A reviewer
+    """The limit does not always get to write a result event. A reviewer
     the limit killed mid-stream leaves limit notices and NOTHING else, so the
-    capture never recorded ``is_error``; read as a clean finish, that absence
-    landed on the ``review_unparseable`` needs-human hold this path removes."""
+    capture never recorded ``is_error``."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
     statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
@@ -1743,13 +1709,7 @@ def test_a_rate_limit_that_killed_the_run_mid_stream_retries_too(
 def test_the_rate_limit_wait_reason_never_changes_during_one_wait(
     tmp_path: Path,
 ) -> None:
-    """#2219: the waiting reason is CONSTANT for the life of one wait.
-
-    The reason is part of what makes an operator-attention event a distinct
-    state (``AttentionEvent.state_key``), so a reason that counted the minutes
-    down made every poll a new state: ``kew epic watch --follow`` emitted one
-    held event per minute of a single benign 15-minute wait.
-    """
+    """The waiting reason is CONSTANT for the life of one wait."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
     start = datetime.now(UTC)
@@ -1803,11 +1763,9 @@ def _seed_rate_limited_retries(
 ) -> None:
     """Fill ``since``..``until`` with limited rounds, one ``every`` interval apart.
 
-    The bound is a wall-clock span over the node's limited rows, and a limit that
-    really is not resetting leaves ~24 of them one retry wait apart. Two rows
-    seven hours apart are a DIFFERENT fact — a driver that was not running in
-    between — so a test that only aged one row could not tell the bound from the
-    gap ``_RATE_LIMIT_STREAK_GAP`` splits an incident on.
+    Two rows seven hours apart are a DIFFERENT fact — a driver that was not
+    running in between — so a test that only aged one row could not tell the
+    bound from the gap ``_RATE_LIMIT_STREAK_GAP`` splits an incident on.
     """
     step = every or review_stage._RATE_LIMIT_RETRY_WAIT
     at = since
@@ -1834,17 +1792,11 @@ def _seed_rate_limited_retries(
 def test_a_usage_limit_that_never_resets_is_held_for_a_person(
     tmp_path: Path,
 ) -> None:
-    """#2219: the retry has to be BOUNDED, and this is the only thing that
+    """The retry has to be BOUNDED, and this is the only thing that
     bounds it.
 
-    A node waiting in ADVERSARIAL_REVIEW carries no hold row, and every stall
-    clock runs off a hold row (``tick._held_signal``) or an open IN_REVIEW PR
-    (``tick._stale_review_stuck``) — so nothing could ever reach an unbounded
-    wait: a persistent or planted usage limit relaunched a reviewer container
-    every 15 minutes forever while the epic read PROGRESSING off the node's own
-    review status and ``kew epic run`` never exited. Past
-    ``_MAX_RATE_LIMIT_WAIT`` the node is HELD under its own reason, which is a
-    hold row with a stall clock and an operator action on it.
+    Past ``_MAX_RATE_LIMIT_WAIT`` the node is HELD under its own reason, which
+    is a hold row with a stall clock and an operator action on it.
     """
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
@@ -1896,11 +1848,9 @@ def test_a_usage_limit_that_never_resets_is_held_for_a_person(
 
 
 def test_a_review_that_ran_resets_the_rate_limit_bound(tmp_path: Path) -> None:
-    """#2219: the bound spends per limit incident, not once per node lifetime —
+    """The bound spends per limit incident, not once per node lifetime —
     a round that got past the provider ends the streak, so a later unrelated
-    limit is waited out again instead of holding immediately. Without this the
-    bound would eventually reach the incident the issue is about: a limit that
-    DOES reset, just not before some ancient limited row aged out."""
+    limit is waited out again instead of holding immediately."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
     start = datetime.now(UTC)
@@ -1944,14 +1894,9 @@ def test_a_review_that_ran_resets_the_rate_limit_bound(tmp_path: Path) -> None:
 def test_driver_downtime_between_two_limits_does_not_hold_the_second(
     tmp_path: Path,
 ) -> None:
-    """#2219 regression: the six-hour bound is a span over the node's limited
-    rows, and nothing writes a row while the driver is not running — so an
-    operator who stopped the host after one limited round and started it again
-    the next morning had the FIRST round of a fresh transient limit read as a
-    seven-hour incident. The node was HELD needs-human under
-    ``review_rate_limit_exhausted``, whose remedy is to raise a provider limit
-    that had never once been waited out. A gap no retry cadence could leave ends
-    the incident, exactly as a round that reached the provider does.
+    """The six-hour bound is a span over the node's limited rows, and nothing
+    writes a row while the driver is not running. A gap no retry cadence could
+    leave ends the incident, exactly as a round that reached the provider does.
     """
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
@@ -1992,8 +1937,8 @@ def test_driver_downtime_between_two_limits_does_not_hold_the_second(
 def test_the_rate_limit_bound_survives_a_late_tick_within_one_incident(
     tmp_path: Path,
 ) -> None:
-    """#2219 boundary on the gap above: the gap must forgive a driver that was
-    NOT running, never a slow one. Rounds spaced by the retry wait plus a late
+    """The gap must forgive a driver that was NOT running, never a slow one.
+    Rounds spaced by the retry wait plus a late
     tick are one incident, so a limit rejecting rounds on that cadence for six
     hours still reaches the hold that makes the wait visible to a stall clock.
     """
@@ -2025,11 +1970,8 @@ def test_the_rate_limit_bound_survives_a_late_tick_within_one_incident(
 def _seed_slow_cadence_limits(store, *, rounds: int, now: datetime) -> None:
     """Seed *rounds* limited rounds at a cadence WIDER than one streak gap.
 
-    The spacing is what `kew epic advance` from cron (or `kew epic run
-    --interval 7200`) leaves behind: every pair of rounds is further apart than
-    any live retry cadence could be, so each one reads as its own incident. The
-    newest round is older than the retry wait, so the next tick reviews rather
-    than defers.
+    The newest round is older than the retry wait, so the next tick reviews
+    rather than defers.
     """
     _seed_rate_limited_retries(
         store,
@@ -2042,16 +1984,9 @@ def _seed_slow_cadence_limits(store, *, rounds: int, now: datetime) -> None:
 def test_a_slow_driver_cadence_still_reaches_the_rate_limit_bound(
     tmp_path: Path,
 ) -> None:
-    """#2231 review: the bound must be reachable at ANY supported cadence.
+    """The bound must be reachable at ANY supported cadence.
 
-    ``_RATE_LIMIT_STREAK_GAP`` is a fixed hour, derived from the default 60s
-    poll. A host driven from cron, or with ``kew epic run --interval`` above it,
-    spaces every pair of limited rounds wider than that gap — so the wall-clock
-    span read off the streak is a permanent zero and
-    ``_MAX_RATE_LIMIT_WAIT``, the ONLY bound that ever reaches a person for a
-    node waiting in ADVERSARIAL_REVIEW, could never be spent: the unbounded
-    relaunch loop #2219 exists to stop, with no hold at the end of it. The round
-    COUNT is spent instead, and no cadence can dilute a count.
+    The round COUNT is spent, and no cadence can dilute a count.
     """
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
@@ -2068,8 +2003,7 @@ def test_a_slow_driver_cadence_still_reaches_the_rate_limit_bound(
         out = _drive(statuses, store, config, repo, head, _limited, now=start)
 
         # The round just run spends the count — while the span bound still sees
-        # only this round and the one before it, which is the whole point of
-        # this regression: 25 rejections, and never six hours of them to read.
+        # only this round and the one before it.
         streak = review_stage._rate_limited_streak(store, ITEM)
         assert len(streak) <= 2, "a cadence this slow splits every pair of rounds"
         assert (
@@ -2091,7 +2025,7 @@ def test_a_slow_driver_cadence_still_reaches_the_rate_limit_bound(
 def test_a_slow_cadence_under_the_round_bound_is_still_only_a_wait(
     tmp_path: Path,
 ) -> None:
-    """#2231 review, other side: the count must not become a second way to hold
+    """The count must not become a second way to hold
     a limit that was never waited out. One round short of the bound the node is
     waiting, exactly as it is on a fast host — the count only ever fires on
     rounds kew itself relaunched and the provider itself rejected.
@@ -2125,7 +2059,7 @@ def test_a_slow_cadence_under_the_round_bound_is_still_only_a_wait(
 def test_repeated_pre_launch_refusals_hold_under_their_own_reason(
     tmp_path: Path,
 ) -> None:
-    """#2147 bound: the retry is not unlimited. A refusal that keeps repeating
+    """The retry is not unlimited. A refusal that keeps repeating
     is no longer transient, so the node is held — under its own reason, never
     as an unparseable verdict."""
     repo, head = _make_repo(tmp_path)
@@ -2157,7 +2091,7 @@ def test_repeated_pre_launch_refusals_hold_under_their_own_reason(
 def test_a_review_that_ran_resets_the_pre_launch_refusal_budget(
     tmp_path: Path,
 ) -> None:
-    """#2147: the bound spends per incident, not once per node lifetime — a
+    """The bound spends per incident, not once per node lifetime — a
     review that got past the sandbox ends the refusal streak, so a later
     unrelated refusal is retried again instead of holding immediately."""
     repo, head = _make_repo(tmp_path)
@@ -2193,7 +2127,7 @@ def test_a_review_that_ran_resets_the_pre_launch_refusal_budget(
 
 
 def _never_launched_launcher(*, error_category: str, failure_layer: str, reason: str):
-    """A reviewer lane that failed BEFORE any container ran (#2043): admission
+    """A reviewer lane that failed BEFORE any container ran: admission
     or launch refused, so there is no reviewer and no verdict to parse."""
 
     def _launch(ctx: ReviewerLaunchContext) -> CollectedSidecar:
@@ -2221,10 +2155,8 @@ def _never_launched_launcher(*, error_category: str, failure_layer: str, reason:
 def test_a_reviewer_that_never_started_is_not_held_as_unparseable(
     tmp_path: Path, error_category: str, failure_layer: str, names: str
 ) -> None:
-    """#2043: an admission or launch failure before the reviewer starts is held
-    under its OWN reason. Held as ``review_unparseable`` it sent the incident's
-    operator looking for a reviewer verdict — and a verdict channel to fix —
-    that never existed, while the real fault was one layer below."""
+    """An admission or launch failure before the reviewer starts is held
+    under its OWN reason."""
     from kew.epic_holds import (
         HOLD_REASON_MAX_CHARS,
         holds_node_out_of_frontier,
@@ -2275,7 +2207,7 @@ def test_a_reviewer_that_never_started_is_not_held_as_unparseable(
 def test_a_reviewer_that_died_after_starting_is_held_as_unparseable(
     tmp_path: Path,
 ) -> None:
-    """#2043 re-review: the "never started" hold belongs ONLY to a lane that
+    """The "never started" hold belongs ONLY to a lane that
     failed before the container ran. A reviewer whose container started and then
     died mid-stream reports the stream layer, and takes the
     ``review_unparseable`` hold — the accurate reason for a reviewer that ran
@@ -2304,7 +2236,7 @@ def test_a_reviewer_that_died_after_starting_is_held_as_unparseable(
 
         assert out.held == [ITEM]
         (hold,) = store.list_epic_holds(EPIC)
-        # Unparseable, naming what the stream lacked (#3186).
+        # Unparseable, naming what the stream lacked.
         assert hold.reason == (
             "review_unparseable: the reviewer stream died after the container started"
         )
@@ -2314,7 +2246,7 @@ def test_a_reviewer_that_died_after_starting_is_held_as_unparseable(
 
 
 def test_the_pre_launch_refusal_hold_names_the_build_command(tmp_path: Path) -> None:
-    """#2043: the incident's cause was an absent agent image, whose fix is
+    """The incident's cause was an absent agent image, whose fix is
     `kew sandbox build --runner claude-code`. The hold an operator reads has to
     name it — the sandbox layer's own refusal line scrolls past with the tick."""
     from kew.epic_holds import HOLD_REASON_MAX_CHARS, safe_hold_reason
@@ -2323,7 +2255,7 @@ def test_the_pre_launch_refusal_hold_names_the_build_command(tmp_path: Path) -> 
     config = _config(tmp_path, blocking=True)
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        for _ in range(3):  # the bounded retry (#2147) is spent, then it holds
+        for _ in range(3):  # the bounded retry is spent, then it holds
             out = _drive_refused(
                 {ITEM: DriverStatus.ADVERSARIAL_REVIEW}, store, config, repo, head
             )
@@ -2379,7 +2311,7 @@ def test_an_open_egress_hold_names_the_fix_that_keeps_the_reviewer_working(
 
 
 def test_a_deferred_refusal_keeps_the_node_due_for_re_review(tmp_path: Path) -> None:
-    """#2147: the deferral is only safe if the node stays in the lifecycle. An
+    """The deferral is only safe if the node stays in the lifecycle. An
     approval landing between the refusal and the retry must not grandfather the
     node to IN_REVIEW — the merge gate refuses to merge it unreviewed, so a
     grandfathered status would drop it out of `_due_nodes` and wedge it."""
@@ -2417,12 +2349,8 @@ def test_a_deferred_refusal_keeps_the_node_due_for_re_review(tmp_path: Path) -> 
 
 
 def test_a_deferred_refusal_still_blocks_the_merge_gate(tmp_path: Path) -> None:
-    """#2147 regression: deferring a ROUND-1 refusal writes neither a round nor
-    a ``review_*`` hold, which is exactly the shape the merge pass grandfathers
-    as PRE_POLICY. Without the review-run disqualifier a human approval + green
-    CI landing before the refusal bound HELDs the node auto-merges and closes a
-    blocking-review node with ZERO review verdicts — the invariant the review
-    stage runs before the merge pass to protect."""
+    """Deferring a ROUND-1 refusal writes neither a round nor a ``review_*``
+    hold, which is exactly the shape the merge pass grandfathers as PRE_POLICY."""
     from kew.graph.driver.merge import REVIEW_SKIP_NOT_READY, ApprovalDecision
     from kew.graph.driver.merge import _review_gate as review_gate
 
@@ -2533,7 +2461,7 @@ def test_no_launcher_wired_is_loud_noop_never_silent_accept(tmp_path: Path):
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
 
 
-# --- concurrent-state-change: reconcile false-positive (F-4) ---
+# --- concurrent-state-change: reconcile false-positive ---
 
 
 def _seed_live_reviewer(store: SqliteRunStore, *, with_run_row: bool) -> str:
@@ -2562,7 +2490,7 @@ def _seed_live_reviewer(store: SqliteRunStore, *, with_run_row: bool) -> str:
 def test_live_reviewer_survives_reconcile_sweep(tmp_path: Path, with_run_row: bool):
     """The mandatory false-positive guard: a live reviewer — mid-startup (no run
     row yet, reserved within the grace) OR with a pending run row — must survive
-    every reconcile pass. Reclaiming it would strand a live reviewer (#975 class)."""
+    every reconcile pass. Reclaiming it would strand a live reviewer."""
     config = _config(tmp_path, blocking=True)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _seed_live_reviewer(store, with_run_row=with_run_row)
@@ -2606,7 +2534,7 @@ def test_terminated_ci_fix_cannot_release_live_review_reservation(tmp_path: Path
         ]
 
 
-# --- #2153: an exhausted remediation pool HOLDs the node, never drops it ------
+# --- an exhausted remediation pool HOLDs the node, never drops it ------
 
 
 def _spend_the_remediation_pool(store, cost: float) -> None:
@@ -2633,8 +2561,8 @@ def _spend_the_remediation_pool(store, cost: float) -> None:
 def test_exhausted_remediation_pool_holds_the_node_with_spend_and_key(
     review_retry_scene, tmp_path
 ):
-    """#2153: the refusal HOLDs under `review_budget` instead of leaving the node
-    `remediating` — which read as progressing while every tick re-refused it."""
+    """The refusal HOLDs under `review_budget` instead of leaving the node
+    `remediating`."""
     scene = review_retry_scene
     _retry_findings(scene, tmp_path)
     scene.config.review.max_remediation_usd = 40.0
@@ -2655,8 +2583,7 @@ def test_exhausted_remediation_pool_holds_the_node_with_spend_and_key(
 
 
 def test_exhausted_pool_hold_routes_the_node_to_held(review_retry_scene, tmp_path):
-    """The detailed reason must route through the overlay: matched bare-only it
-    routed nowhere and the node kept reading REMEDIATING (#2153)."""
+    """The detailed reason must route through the overlay."""
     scene = review_retry_scene
     _retry_findings(scene, tmp_path)
     scene.config.review.max_remediation_usd = 1.0
@@ -2680,7 +2607,7 @@ def test_raising_the_remediation_cap_resumes_the_held_node(
     review_retry_scene, tmp_path
 ):
     """Proof of the operator's one-knob fix: the driver's own reconcile pass
-    clears the hold, and the next drive remediates (#2153)."""
+    clears the hold, and the next drive remediates."""
     from kew.graph.driver.tick import _reconcile_review_budget_holds
 
     scene = review_retry_scene
@@ -2710,7 +2637,7 @@ def test_a_reviewer_pool_hold_is_never_cleared_by_the_remediation_cap(
     review_retry_scene,
 ):
     """Both pools sum the same rows, so the reconciler must re-check the hold
-    against the cap its OWN reason names (#2153)."""
+    against the cap its OWN reason names."""
     from kew.budget import REVIEW_POOL_KEY, review_budget_hold_reason
     from kew.graph.driver.tick import _reconcile_review_budget_holds
 
@@ -2734,7 +2661,7 @@ def test_a_reviewer_pool_hold_is_never_cleared_by_the_remediation_cap(
     assert scene.store.list_epic_holds(EPIC) == []
 
 
-# --- #2291: the round records the plan it was judged against ---
+# --- the round records the plan it was judged against ---
 
 
 def _criteria_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
@@ -2776,7 +2703,7 @@ def _record_two_criteria(store, *, body: str = "body") -> str:
 def test_the_round_row_records_the_plan_sha_and_criteria_it_was_judged_against(
     tmp_path: Path,
 ) -> None:
-    """#2291: ``plan_sha`` + ``criteria_json`` land on the ``review_rounds`` row.
+    """``plan_sha`` + ``criteria_json`` land on the ``review_rounds`` row.
 
     Stored beside each other rather than resolved through the plan sha: a later
     body edit supersedes the ``item_plans`` row, and what THIS round received
@@ -2845,7 +2772,7 @@ def test_a_reviewer_silent_about_a_recorded_criterion_fails_the_round(
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
         (hold,) = store.list_epic_holds(EPIC)
-        # The hold names the criteria the verdict left unjudged (#3186).
+        # The hold names the criteria the verdict left unjudged.
         assert hold.reason.startswith("review_unparseable: ")
         assert "AC1, AC2" in hold.reason
         assert store.latest_review_round(ITEM) is None
@@ -2856,8 +2783,7 @@ def test_repeated_credential_refusal_holds_remediation_with_attention(
 ) -> None:
     """The same pre-launch credential refusal, tick after tick, holds the node.
 
-    A refused producer lookup does not clear by itself: the drive retried one
-    for five hours and posted 253 error comments (#3067). The first refusals
+    The first refusals
     still retry, since unreadable evidence can be transient; a run of identical
     ones holds the node under ``admission_refused``, which asks for a person.
     """
@@ -2951,7 +2877,7 @@ def test_repeated_credential_refusal_holds_remediation_with_attention(
     assert [o.remediating for o in outcomes[:2]] == [[ITEM], [ITEM]]
     assert outcomes[2].held == [ITEM]
     assert len(attempts) == 3
-    # The hold names the refused head, so a moved head releases it (#3193).
+    # The hold names the refused head, so a moved head releases it.
     assert hold.reason.startswith(
         f"admission_refused@{head[:12]}: credential_publication_refused"
     )
@@ -2966,7 +2892,7 @@ def test_repeated_credential_refusal_holds_remediation_with_attention(
     )
 
 
-# --- #3186: holds say whether the reviewer ran, and what its stream lacked ---
+# --- holds say whether the reviewer ran, and what its stream lacked ---
 
 
 def _answered_twice(
@@ -3009,7 +2935,7 @@ def _verdict_payloads(store: SqliteRunStore) -> list[dict[str, Any]]:
 def test_a_reviewer_that_answered_twice_is_retried_once_then_held(
     tmp_path: Path,
 ) -> None:
-    """#3174: Claude Code started a second turn after its first ``result``. The
+    """Claude Code started a second turn after its first ``result``. The
     first such round is re-reviewed instead of held; the second holds, and the
     hold and the verdict audit both say "2 result events"."""
     repo, head = _make_repo(tmp_path)
@@ -3025,7 +2951,7 @@ def test_a_reviewer_that_answered_twice_is_retried_once_then_held(
         assert first.held == []
         assert store.list_epic_holds(EPIC) == []
         assert "2 result events" in first.refused[ITEM]
-        # The retry is a wait that names no person (#3186), not a hold.
+        # The retry is a wait that names no person, not a hold.
         assert first.refused[ITEM].startswith("review_retrying — ")
         assert classify_wait(first.refused[ITEM], held=False) is None
         assert store.latest_review_round(ITEM) is None
@@ -3053,7 +2979,7 @@ def test_a_reviewer_that_answered_twice_is_retried_once_then_held(
 def test_a_reviewer_whose_results_disagree_is_held_without_a_retry(
     tmp_path: Path,
 ) -> None:
-    """Two DIFFERENT verdict blocks are refused as they always were: one may be
+    """Two DIFFERENT verdict blocks are refused: one may be
     forged into the agent's stdout, so the stream buys no retry."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
@@ -3073,7 +2999,7 @@ def test_a_reviewer_whose_results_disagree_is_held_without_a_retry(
         assert out.refused == {}
         assert out.held == [ITEM]
         (hold,) = store.list_epic_holds(EPIC)
-        # The hold itself names the refusal, not only the audit (#3186).
+        # The hold itself names the refusal, not only the audit.
         assert hold.reason.startswith("review_unparseable: ")
         assert "2 result events" in hold.reason
         assert holds_node_out_of_frontier(hold.reason)
@@ -3094,7 +3020,7 @@ class _RetryAppendFails(SqliteRunStore):
 def test_a_retry_that_cannot_be_recorded_holds_instead_of_retrying(
     tmp_path: Path,
 ) -> None:
-    """#3186: the retry bound is read back from the retry rows, so a retry
+    """The retry bound is read back from the retry rows, so a retry
     whose row did not land would leave the count at zero and launch another
     paid run every tick. It holds at once instead."""
     repo, head = _make_repo(tmp_path)
@@ -3118,7 +3044,7 @@ def test_a_retry_that_cannot_be_recorded_holds_instead_of_retrying(
 def test_a_review_that_raised_after_its_run_was_recorded_names_the_raise(
     tmp_path: Path,
 ) -> None:
-    """#3186: a reviewer that ran, and whose dispatch then raised, holds as
+    """A reviewer that ran, and whose dispatch then raised, holds as
     unparseable — and the hold says what raised, not a bare reason."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
@@ -3164,7 +3090,7 @@ def test_a_review_that_raised_after_its_run_was_recorded_names_the_raise(
 def test_a_failed_review_run_holds_under_its_own_name_and_is_not_retried(
     tmp_path: Path,
 ) -> None:
-    """#3174: a review run that failed left an empty sidecar. It holds under its
+    """A review run that failed left an empty sidecar. It holds under its
     own classification, naming the exit and what the stream lacked — never a
     bare unparseable hold — and no retry is scheduled."""
     repo, head = _make_repo(tmp_path)
@@ -3200,7 +3126,7 @@ def test_a_failed_review_run_holds_under_its_own_name_and_is_not_retried(
 def test_a_raised_review_whose_row_says_runtime_timeout_never_started(
     tmp_path: Path,
 ) -> None:
-    """#3186: a raise that escaped the dispatch after the run row recorded
+    """A raise that escaped the dispatch after the run row recorded
     ``runtime_timeout`` is a reviewer that never started — the create was never
     answered — so it holds as a launch failure naming the timeout, never as
     ``review_unparseable``."""
@@ -3243,7 +3169,7 @@ def test_a_raised_review_whose_row_says_runtime_timeout_never_started(
         assert store.latest_review_round(ITEM) is None
 
 
-# --- #3205: the daily and weekly caps stop reviews and remediations too ------
+# --- the daily and weekly caps stop reviews and remediations too ------
 
 
 class _BudgetClock(datetime):
@@ -3620,7 +3546,7 @@ def test_kew_review_force_budget_still_launches_past_the_cap(
         assert code != 0
 
 
-# --- #3330: the reviewer's usage-limit wait and hold name the agent token -----
+# --- the reviewer's usage-limit wait and hold name the agent token -----
 
 #: Stand-in reviewer credential values. Not real; only fingerprints may surface.
 _REVIEW_TOKEN_A = "fixture-review-credential-a-0123"
@@ -3859,7 +3785,7 @@ def test_the_echo_cap_never_cuts_the_token_out_of_a_reviewer_usage_limit(
     assert not any(value in capped for value in _EVERY_CREDENTIAL.values())
 
 
-# --- #3246: a Docker call that times out at review launch is retried ---------
+# --- a Docker call that times out at review launch is retried ---------
 
 
 def _provisioning_rm_timed_out(
@@ -3902,9 +3828,8 @@ def test_a_timed_out_docker_call_at_review_launch_waits_and_retries_before_holdi
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A loaded host's daemon did not answer the provisioning container's
-    ``rm -f``: no reviewer ran. Held ``review_launch_failed`` on the first
-    one, the node needed a person for a host that was only slow. It waits
-    instead, backs off, and a later tick launches the review."""
+    ``rm -f``: no reviewer ran. It waits instead, backs off, and a later tick
+    launches the review."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
     launched: list[str] = []
@@ -4013,7 +3938,7 @@ def test_the_launch_hold_comes_only_after_the_retry_bound(tmp_path: Path) -> Non
 
 def _silent_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
     """The reviewer wrote its identity event and then nothing until the
-    no-output watchdog stopped its container (#2240): no verdict exists."""
+    no-output watchdog stopped its container: no verdict exists."""
     from kew.review_contract import infrastructure_failure_sidecar
     from kew.tracking import STREAM_SILENT_CATEGORY
 
@@ -4027,7 +3952,7 @@ def _silent_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
 
 
 def test_a_silent_reviewer_round_is_retried_and_not_counted(tmp_path: Path) -> None:
-    """#2240: a reviewer stopped for a silent stream is a stalled provider, not
+    """A reviewer stopped for a silent stream is a stalled provider, not
     a verdict — no hold, no round spent, and the next tick re-runs it."""
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=True)
@@ -4088,7 +4013,7 @@ def test_a_reviewer_silent_past_the_bound_is_held_naming_the_silence(
         assert store.latest_review_round(ITEM) is None
 
 
-# --- a READY on a merge-gate-path head needs a second full READY (#3422) ---
+# --- a READY on a merge-gate-path head needs a second full READY ---
 
 _GATE_REASON = (
     "this PR changes merge gate paths, so kew runs an independent full review"
@@ -4222,12 +4147,7 @@ def test_a_confirming_round_with_only_low_findings_stands_as_residuals(
         assert len(gh.creates()) == 1
 
 
-# --- the stop rule on a merge-gate-path head (#3422) ---
-#
-# Rounds 1-2 reviewed an older head A; round 3 is on the head B under review
-# now. A round 4 of lows past ``stop_rule_after_rounds = 3`` is residual-shaped,
-# but on a gate-path head the stop rule may accept it only when it is the full
-# round that confirms an earlier full READY on B.
+# --- the stop rule on a merge-gate-path head ---
 
 _OLD_HEAD = "a" * 40
 
@@ -4451,7 +4371,7 @@ def test_a_standing_round_whose_gate_paths_cannot_be_read_waits_a_tick(
         assert out.held == [] and store.list_epic_holds(EPIC) == []
 
 
-# --- kew's own [review] settings on a gate-path head (#3422) ---
+# --- kew's own [review] settings on a gate-path head ---
 
 
 def _kew_toml_review(tmp_path: Path) -> DispatchConfig:
@@ -4502,9 +4422,7 @@ def test_residuals_after_a_remediation_on_a_gate_path_head_are_confirmed_not_hel
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, confirming, expected: str
 ):
     """R1 finds a medium and remediation pushes H2; R2, full on H2, finds only
-    lows. Under kew.toml's values R1 + R2 are both rounds of the cap, so
-    remediating R2 held every such PR ``review_rounds_exhausted``. R2 is
-    recorded like a first READY instead, and R3 confirms it."""
+    lows. R2 is recorded like a first READY instead, and R3 confirms it."""
     from kew.review_delta import remediation_rounds_spent
 
     gh = _gh_boundary(monkeypatch)

@@ -1,8 +1,8 @@
-"""#2525: a remediation must publish kew's own base integration as a parent.
+"""A remediation must publish kew's own base integration as a parent.
 
-The root cause behind every "copy-sync" of this drive (#2304, #2302, #2463,
+The root cause behind every "copy-sync" of this drive (#2463,
 #2469, #2324; #2457 fixed the symptom). kew materializes a remediation checkout
-by merging ``origin/<base>`` into the PR branch (#2362), the agent edits on top,
+by merging ``origin/<base>`` into the PR branch, the agent edits on top,
 and publication then committed the whole tree with ONE parent. The integration
 merge was flattened, so the commit carried the base's newer files as if the
 agent had authored them: PR #2461's commit 16a8fe13 was 62 files / 5303
@@ -16,7 +16,7 @@ again, and a later base move merges cleanly. The second parent is the host's own
 which the checkout may still VETO, because a record of a merge is not a promise
 the agent kept it — in git state (the ``abandoned`` tests) or in the published
 tree, which is a separate hole because a revert of the merge leaves the history
-saying yes while the content is gone (#2525 review).
+saying yes while the content is gone.
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ def scene(tmp_path: Path) -> dict[str, Any]:
     checkout.parent.mkdir()
     _git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(checkout))
     _identify(checkout)
-    # kew's own base integration (#2362), as a real merge commit.
+    # kew's own base integration, as a real merge commit.
     assert _merge(checkout, "origin/main").returncode == 0
     worktree.write_checkout_generation(checkout)
     return {
@@ -197,7 +197,7 @@ def test_a_later_base_move_merges_without_conflict(
 
 
 # ---------------------------------------------------------------------------
-# The copy-sync hold (#2457) still judges what the integration cannot excuse
+# The copy-sync hold still judges what the integration cannot excuse
 # ---------------------------------------------------------------------------
 
 
@@ -281,7 +281,7 @@ def _without_copy_sync(monkeypatch: pytest.MonkeyPatch) -> None:
     """Leave the copy-sync rule unarmed, so only the parent choice is judged.
 
     An integration commit nobody can read is also no evidence for that rule,
-    and it HOLDS on it (#2633, ``test_publication_copy_sync``). These tests are
+    and it HOLDS on it (``test_publication_copy_sync``). These tests are
     about what such a commit does to the parents, so they publish unarmed.
     """
     monkeypatch.setattr(worktree, "_merged_base_head", lambda *_a, **_k: None)
@@ -617,7 +617,7 @@ def test_a_change_the_branch_already_carried_still_records_the_parent(
     base there, yet the clean merge left the head's bytes in place because the
     head already held the base's change. Reading that as "put back to its
     pre-integration content" dropped the parent of an untouched kew merge and
-    flattened it again (#2525)."""
+    flattened it again."""
     carried = _both_sides_edit(tmp_path, head_carries=True)
     (Path(carried["checkout"]) / OWNED).write_text("owned = 3\n")
 

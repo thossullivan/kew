@@ -1,8 +1,8 @@
-"""`kew delegate` command group: the foreground assign-to-kew watch loop (D5).
+"""`kew delegate` command group: the foreground assign-to-kew watch loop.
 
-``kew delegate watch`` assembles the D3 watcher → D2 recognition → D4 claim/
+``kew delegate watch`` assembles the watcher → recognition → claim/
 dispatch seam into one foreground loop (like ``kew ingest serve`` — no daemon,
-no autostart, respects #322/#323). Delegated work shares the ``epic run --all``
+no autostart). Delegated work shares the ``epic run --all``
 fleet-cap ceiling (``[parallel] max_workers``), so delegated and epic
 reservations can never exceed one combined worker count. ``--dry-run`` logs the
 intent without reserving or spending; Ctrl-C shuts down cleanly.
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from kew.run_store import RunStore
 
 # The live-state re-verify query for the delegation tracker: exactly the three
-# fields recognition (D2) and the claim re-verify (D4) read — the current
+# fields recognition and the claim re-verify read — the current
 # assignee id, workflow-state name, project membership, and label names.
 _LIVE_FETCH_QUERY = """
 query DelegationLive($id: String!) {
@@ -62,7 +62,7 @@ query DelegationLive($id: String!) {
 class _LinearDelegationTracker:
     """Concrete :class:`DelegationTracker` over the live Linear API.
 
-    ``fetch_live`` runs a tight three-field query so recognition and the D4
+    ``fetch_live`` runs a tight three-field query so recognition and the
     claim re-verify read the issue's LIVE assignee/state/labels (never a
     snapshot). ``transition_in_progress`` and ``comment`` reuse the existing
     :class:`~kew.linear.tracker.LinearTracker` write vertical rather than
@@ -75,9 +75,9 @@ class _LinearDelegationTracker:
 
     def _fetch_issue(self, item_id: str) -> Any:
         """Run the live query, mapping the Linear taxonomy onto the delegate-level
-        classes the watch loop handles (N3): a not-found item is permanently gone;
+        classes the watch loop handles: a not-found item is permanently gone;
         a gateway blip or an exhausted rate-limit is transient. An auth failure is
-        FATAL (Task 3, #971) — an expired/revoked key is never fixed by retrying,
+        FATAL — an expired/revoked key is never fixed by retrying,
         so it must terminate the loop, not be deferred forever. Any other hard API
         error stays transient so the loop backs off rather than crash-looping."""
         from kew.delegate.errors import (
@@ -140,7 +140,7 @@ class _FatalMappingPoll:
 
     The watcher isolates a transient poll failure (down tunnel / rate limit) by
     swallowing it, but an expired/revoked key must NOT be swallowed and retried
-    forever (Task 3, #971): this maps a ``LinearAuthError`` from the poll leg onto
+    forever: this maps a ``LinearAuthError`` from the poll leg onto
     the delegate-level ``FatalTrackerError`` the loop treats as terminal. Every
     other error passes through unchanged for the watcher to isolate as before.
     """
@@ -195,7 +195,7 @@ def _build_watch_context(config: Any, store: RunStore) -> _WatchContext:
     source = LinearSource(client, in_review_state=config.tracker.linear.in_review_state)
     member_id = MemberIdResolver(source, config.delegation.assignee).resolve()
     # Resolve the trigger label's UUID once at startup so the fast local read can
-    # decide human-assignee churn on a labeled issue locally (N4). None (missing
+    # decide human-assignee churn on a labeled issue locally. None (missing
     # or ambiguous name) keeps the conservative assignee-only local filter.
     label_id = source.resolve_label_id(config.delegation.label)
     tracker = _LinearDelegationTracker(client, LinearTracker(config, client))
@@ -205,7 +205,7 @@ def _build_watch_context(config: Any, store: RunStore) -> _WatchContext:
     watcher = DelegationWatcher(
         events=store,
         # Map a fatal auth error from the poll leg onto FatalTrackerError so the
-        # watch loop terminates instead of swallowing it forever (Task 3, #971).
+        # watch loop terminates instead of swallowing it forever.
         poll=_FatalMappingPoll(source),
         cursor_store=MetaCursorStore(store),
         assignee_id=member_id,
@@ -236,7 +236,7 @@ def _reconcile_watch(
     reconcile_driver_keys(store, now=datetime.now(UTC), seen=revoked_hashes)
     reconcile_delegation_reservations(store, config, now=datetime.now(UTC))
     # Repair items stranded In Progress by a failed refusal rollback so a
-    # rate-limited reset_to_ready leaves a retry surface (Task 2, #971).
+    # rate-limited reset_to_ready leaves a retry surface.
     reconcile_stranded_rollbacks(store, context.tracker)
 
 
@@ -272,7 +272,7 @@ def watch(
         driver_key_cleanup(store) as revoked_hashes,
     ):
         # Re-resolve with the store so DB overrides govern the budget preflight
-        # AND the shared fleet cap (R1, #902) — the file-only config above would
+        # AND the shared fleet cap — the file-only config above would
         # refuse or admit on a stale value.
         config = _c.load_config(store=store)
         context = _build_watch_context(config, store)
@@ -288,7 +288,7 @@ def watch(
 
         config_path = resolved_config_path()
 
-        # Bounded backoff on a transient tracker error (N3): a rate-limit / blip
+        # Bounded backoff on a transient tracker error: a rate-limit / blip
         # sleeps one fast interval (capped) so the loop doesn't hammer a
         # recovering tracker, without stalling the foreground watch for long.
         backoff_s = min(config.delegation.fast_interval_seconds, 5.0)

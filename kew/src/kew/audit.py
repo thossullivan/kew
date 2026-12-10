@@ -1,15 +1,12 @@
-"""Audit envelope: the single chokepoint for governance event writes (#246).
+"""Audit envelope: the single chokepoint for governance event writes.
 
 Every audit event carries the envelope — who (actor), which repo, which
-configured endpoint — with policy_hash (#250) and prev_hash (#249) slots
+configured endpoint — with policy_hash and prev_hash slots
 reserved. Storage is the audit_events table in dispatch.db; this module
 talks only through the store's API (no SQLite-specific SQL lives here).
 
-Writes are best-effort by default (the completeness caveat in #249 applies).
+Writes are best-effort by default.
 Required facts can request strict writes, which raise when persistence fails.
-
-This module also hosts the ``kew audit`` read CLI (``tail`` and ``export``
-sub-commands) for inspecting the stored audit trail.
 """
 
 from __future__ import annotations
@@ -74,10 +71,6 @@ from kew.switchyard import sanitize_endpoint
 DEFAULT_ANCHORS_PATH = "audit-anchors.jsonl"
 SIDECAR_EVIDENCE_EVENT = "sidecar_isolation_evidence"
 SIDECAR_PACKET_CERTIFICATION_EVENT = "sidecar_packet_certification"
-#: SC-0's successor for the runtime-neutral boundary proof (``openshell`` and
-#: any later runtime). Its own event name, not SC-0's: the payload binds a
-#: different tuple, and a reader that matched both would compare fields one of
-#: them does not carry.
 RUNTIME_EGRESS_CERTIFICATION_EVENT = "runtime_egress_certification"
 
 if TYPE_CHECKING:
@@ -118,8 +111,7 @@ def egress_certification_actor(runtime: str) -> Actor:
 
     Matching requires this exact actor, so an event appended by anything else —
     a test fixture, an operator's hand-written row, another gate — cannot
-    authorize a dispatch. The identity is derived from the runtime rather than
-    enumerated, so a fourth boundary cannot accidentally reuse a third's.
+    authorize a dispatch.
     """
     if not runtime or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", runtime):
         raise ValueError(f"invalid runtime for an egress certification: {runtime!r}")
@@ -183,7 +175,7 @@ def append_sidecar_packet_certification(
     actor: Actor,
     repo: str | None = None,
 ) -> int:
-    """Strictly append one operator-observed SC-0 packet certification."""
+    """Strictly append one operator-observed packet certification."""
     if not isinstance(certification, SidecarPacketCertification):
         raise ValueError("sidecar packet certification must be validated")
     if certification.packet.verdict != "passed":
@@ -226,10 +218,7 @@ def append_runtime_egress_certification(
 ) -> int:
     """Strictly append one passing runtime egress certification.
 
-    Refuses anything that is not a passing proof. A failed or unavailable
-    matrix is still worth an operator's attention, but it is not evidence and
-    must never sit on the chain where a matcher could read it as a pass — the
-    prober reports the failure to the operator instead.
+    Refuses anything that is not a passing proof.
     """
     if not isinstance(certification, RuntimeEgressCertification):
         raise ValueError("runtime egress certification must be validated")
@@ -266,19 +255,10 @@ def append_runtime_egress_certification(
     return event_id
 
 
-#: How many evidence events one lookup reads per page. The evidence window is
-#: read in PAGES rather than truncated at the first one: ``kew sandbox certify``
-#: is a shipped command, so valid proofs accumulate from ordinary use, and a
-#: truncating lookup refused every OpenShell dispatch once this many landed
-#: inside the same 24-hour window — with "run certify again" as the printed
-#: remedy, which appended one more (#2389 review).
+#: How many evidence events one lookup reads per page.
 _EVIDENCE_PAGE = 65
 
-#: Hard ceiling on one lookup's total read. Still fail-closed, but out of reach
-#: of certifying: a host that re-certifies before every dispatch does not write
-#: this many proofs in one evidence window, so hitting it means something other
-#: than the certify command is filling the ledger, and admission refuses rather
-#: than reading on.
+#: Hard ceiling on one lookup's total read.
 _EVIDENCE_SCAN_CAP = 10_000
 
 
@@ -287,9 +267,7 @@ def _evidence_window_events(
 ) -> tuple[list[AuditEvent], bool]:
     """Every event of one kind in the window, newest first, read in pages.
 
-    Returns the events and whether the scan cap stopped it short. Overflow is
-    reported rather than raised because each caller refuses in its OWN currency
-    and the cause has to survive into the operator's message.
+    Returns the events and whether the scan cap stopped it short.
     """
     events: list[AuditEvent] = []
     after_id: int | None = None
@@ -308,16 +286,9 @@ def _evidence_window_events(
 def runtime_egress_certification_mark(store: RunStore) -> int:
     """The newest runtime egress certification's event id, or ``0`` for none.
 
-    The cheap half of :func:`matching_runtime_egress_certification`: one
-    indexed row, no image inspection and no gateway call. It answers only
-    "has anything been certified since I last looked?", which is the whole
-    question a caller holding an UNCERTIFIED refusal has — a refusal can be
-    overturned only by a new certification, and ``kew sandbox certify`` is the
-    one thing that appends one.
-
     Nothing may admit on this: a mark says a proof was written, never that it
     matches this boundary or passed. A caller that sees it move must re-derive
-    through the full lookup (``kew.service.dispatch_plan.RouteResolver``).
+    through the full lookup.
     Raises whatever the ledger raises — an unreadable ledger is not "unchanged".
     """
     events = store.list_audit_events(limit=1, event=RUNTIME_EGRESS_CERTIFICATION_EVENT)
@@ -342,12 +313,6 @@ def matching_runtime_egress_certification(
     that filled up, a timestamp that will not parse and two certifications that
     disagree are all unavailable evidence, and admission treats unavailable
     evidence exactly like absent evidence.
-
-    The window is read in pages (:func:`_evidence_window_events`), so the
-    conflict check still sees every proof in it however many the operator has
-    appended — truncating the read would have hidden an older FAILING proof for
-    the same boundary behind the newest passing ones, which is the one
-    direction this lookup must not fail in.
     """
     from kew.run_store_readiness import PROBE_EVIDENCE_TTL
 
@@ -752,8 +717,7 @@ def emit_continuation_evidence(
 ) -> None:
     """Emit one idempotent recovery-lineage event.
 
-    Driver polling can observe the same durable state repeatedly.  A prior
-    matching event suppresses a duplicate, while a failed append is retried on
+    A prior matching event suppresses a duplicate, while a failed append is retried on
     the next observation because the best-effort audit contract is preserved.
     """
     evidence = continuation_evidence(
@@ -795,8 +759,6 @@ def emit_continuation_evidence(
 def resolve_actor() -> Actor:
     """The acting human: KEW_ACTOR env override, else the OS user.
 
-    Policy/agent actors are constructed explicitly by callers
-    (e.g. ``Actor("policy", "budget-breach")`` from the future breaker).
     An empty/whitespace KEW_ACTOR is treated as unset.
     """
     override = os.environ.get("KEW_ACTOR", "").strip()
@@ -817,8 +779,8 @@ def set_audit_context(
 ) -> None:
     """Record this process's default repo + policy binding for emit().
 
-    Unconditionally overwrites all three globals, so a repo-only call (the
-    autouse test reset, pure-read commands) clears any prior policy binding.
+    Unconditionally overwrites all three globals, so a repo-only call clears
+    any prior policy binding.
     """
     global _audit_repo, _audit_policy_hash, _audit_policy_snapshot
     _audit_repo = repo or None
@@ -840,8 +802,7 @@ def bind_policy_context(config: DispatchConfig) -> None:
     """Compute the policy binding from *config* and bind it for this process.
 
     Best-effort: any compute failure logs and binds the repo only
-    (policy_hash=None) — a dispatch or governance command never fails because
-    the policy hash could not be computed.
+    (policy_hash=None).
     """
     repo = config.project.repo or None
     try:
@@ -863,7 +824,7 @@ def record_current_policy(store: RunStore | None) -> None:
         return
     record = getattr(store, "record_policy_snapshot", None)
     if record is None:
-        return  # fake/legacy store without the policy API — no-op
+        return
     try:
         record(
             _audit_policy_hash,
@@ -879,8 +840,6 @@ def record_current_policy(store: RunStore | None) -> None:
 def _sanitize_endpoint_url(value: str) -> str:
     """Strip credentials from URL-shaped endpoint values before persisting.
 
-    Userinfo (``user:pass@``), query strings, and fragments may carry
-    secrets; the audit trail only needs scheme, host, and path.
     Non-URL values pass through unchanged.
     """
     if "://" not in value:
@@ -893,15 +852,7 @@ def _sanitize_endpoint_url(value: str) -> str:
 def configured_endpoint(runner_name: str, model: str) -> str:
     """The *configured* endpoint for a dispatch — honest, not attested.
 
-    Recorded at the pending-save from the process environment (pure
-    stdlib); #251's enrichment will attest the endpoint actually used.
     URL values are sanitized (no userinfo/query/fragment) before return.
-
-    - claude-code: ANTHROPIC_BASE_URL when set, else "anthropic:default".
-    - opencode: "<provider>:via-opencode" from the model's provider prefix.
-    - pi: "<provider>:via-pi" from the model's provider prefix.
-    - hermes: "<provider>:via-hermes" from the model's provider prefix.
-    - anything else: "" (callers store ``endpoint or None``).
     """
     if runner_name == "claude-code":
         base_url = _sanitize_endpoint_url(
@@ -969,7 +920,7 @@ def event_fields(
     payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One audit row's fields besides its event, as :func:`emit` would append
-    them, for a store that chains the row inside its own transaction (#2975)."""
+    them, for a store that chains the row inside its own transaction."""
     return {
         "timestamp": datetime.now(UTC).isoformat(),
         "item_id": item_id,
@@ -1020,10 +971,9 @@ def emit(
 
     Strict writes raise when persistence fails.
 
-    *repo* defaults from set_audit_context(); callers with config in hand
-    pass it explicitly. *item_id* is the durable work-item key (``SFD-12``);
-    callers pass it where they have it (dispatch/driver/merge). It is the
-    UNCHAINED additive column — issue_num alone enters the entry_hash preimage.
+    *repo* defaults from set_audit_context(). *item_id* is the durable
+    work-item key (``SFD-12``). It is the UNCHAINED additive column — issue_num
+    alone enters the entry_hash preimage.
     Default writes log failures and never raise. Legacy fakes no-op silently.
     Strict writes require storage support and a confirmed row identifier.
     """
@@ -1034,7 +984,7 @@ def emit(
             return None
         append = getattr(store, "append_audit_event", None)
         if append is None:
-            return None  # fake store predating the audit API — no-op
+            return None
         event_payload = dict(payload) if payload is not None else None
         recovery_payload = _continuation_payload_for_event(
             store, event, run_id, item_id, payload
@@ -1095,15 +1045,12 @@ def audit_fields(
     )
 
 
-# ---------------------------------------------------------------------------
 # CLI sub-app: kew audit tail
-# ---------------------------------------------------------------------------
 
 audit_app = typer.Typer(help="Inspect the audit trail (audit_events in dispatch.db)")
 
 _FOLLOW_POLL_SECONDS = 1.0
-# poll window for client-side id filtering; a burst larger than the
-# window triggers an uncapped refetch in _drain_new, so nothing is lost
+# poll window for client-side id filtering
 _FOLLOW_WINDOW = 200
 
 
@@ -1132,9 +1079,6 @@ def _open_audit_store(db_path: Path, *, read_only: bool = False) -> SqliteRunSto
 def _format_event_line(ev: AuditEvent) -> str:
     """One human-readable line per event."""
     actor = f"{ev.actor_type}:{ev.actor_id}" if ev.actor_type else "-"
-    # ids.item_ref semantics: bare (SFD-12) for non-GitHub trackers, #N for
-    # GitHub numbers. item_id is null on the classic GitHub path, so those rows
-    # fall back to issue_num — keeping byte-identical #N output.
     if ev.item_id:
         addr = item_ref(ev.item_id)
     elif ev.issue_num is not None:
@@ -1284,12 +1228,9 @@ def _is_int(value: Any) -> bool:
 
 
 def default_anchors_path() -> Path:
-    """``audit-anchors.jsonl`` at the project root, not at the cwd (#1156/#1120).
+    """``audit-anchors.jsonl`` at the project root, not at the cwd.
 
-    The anchors file is a repo-root artifact, so the default has to resolve
-    against the same root as the DB. Resolving it against the cwd wrote a stray
-    copy from every subdirectory and verified against the wrong one. An
-    *explicit* ``--anchors`` path is left alone: a relative path the operator
+    An *explicit* ``--anchors`` path is left alone: a relative path the operator
     typed is relative to where they typed it.
     """
     from kew.config import project_root
@@ -1328,13 +1269,7 @@ def _load_anchors(anchors: Path | None) -> list[Any] | None:
 
 @dataclass(frozen=True)
 class AnchorAge:
-    """How long ago the newest anchor was taken — the *witness's* own freshness.
-
-    ``staleness_window`` measures the live chain against the anchors that
-    exist; this measures whether anchors are still being taken at all. A dead
-    anchor workflow leaves a chain that verifies perfectly and is witnessed by
-    nobody (#1408), so the age is reported rather than inferred from silence.
-    """
+    """How long ago the newest anchor was taken — the *witness's* own freshness."""
 
     newest: datetime
     days: float
@@ -1342,15 +1277,13 @@ class AnchorAge:
 
 def _parse_anchor_timestamp(value: Any) -> datetime | None:
     """Anchor stamps are ISO-8601 UTC. Anything else reads as unknown, never
-    as fresh: a stamp we cannot parse is not evidence of a recent anchor."""
+    as fresh."""
     if not isinstance(value, str):
         return None
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
-    # Historical anchors could be written without an offset; UTC is what the
-    # anchor CLI has always recorded, so assume it rather than local time.
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
@@ -1359,9 +1292,7 @@ def newest_anchor_age(
 ) -> AnchorAge | None:
     """Age of the newest anchor that carries a readable timestamp.
 
-    ``None`` when no anchor does — the honest answer is "unknown", and an
-    unreadable stamp must never mask a readable one, so the newest *timestamp*
-    wins rather than the last line in the file.
+    ``None`` when no anchor does.
     """
     stamps = [
         stamp
@@ -1498,8 +1429,7 @@ def _emit_verify_human(
 
 def _emit_anchor_age(age: AnchorAge | None) -> None:
     """How old the newest anchor is, so an intact chain cannot pass for a
-    *witnessed* one (#1408). The alarm lives in ``kew doctor``; this only
-    reports, and never changes the exit code."""
+    *witnessed* one. This only reports, and never changes the exit code."""
     if age is None:
         typer.echo("Newest anchor: unknown (no readable anchor timestamp).")
         return
@@ -1513,12 +1443,7 @@ def _emit_anchor_age(age: AnchorAge | None) -> None:
 
 
 def _emit_anchor_chain_human(anchor_chain: AnchorChainResult) -> None:
-    """Anchor-chain continuity verdict, plus the link count it rests on.
-
-    "intact (0 link(s) verified)" over several anchors means the re-chain
-    defence never actually ran (an all-legacy file) — warn rather than let it
-    read like a clean bill of health (#1122).
-    """
+    """Anchor-chain continuity verdict, plus the link count it rests on."""
     if not anchor_chain.ok:
         typer.echo(
             "Anchor chain: RE-CHAINED — continuity breaks at anchor index "
@@ -1563,9 +1488,7 @@ def _verified_anchor_head(rows: list[ChainRow]) -> tuple[ChainResult, str]:
 def _project_db_path(root: Path) -> Path:
     """The database the *explicitly selected project* configures.
 
-    ``load_config`` already anchors a relative ``logging.dir`` from kew.toml (or
-    the built-in default) to the project root; an env-supplied relative override
-    is anchored here too. Anchoring must never resolve a cwd-relative ledger:
+    Anchoring must never resolve a cwd-relative ledger:
     that is how a scheduled run in an ephemeral checkout mints a second chain.
     """
     log_dir = Path(load_config().logging.dir).expanduser()
@@ -1588,7 +1511,7 @@ def _open_registered_readonly(
 def _read_registered_chain(db_path: Path) -> tuple[list[ChainRow], str | None]:
     """Read the chain head from the project's *registered* ledger, read-only.
 
-    Anchoring is a read. Opening read-only through the managed boundary means an
+    Opening read-only through the managed boundary means an
     anchor run can neither migrate the schema nor create/register a ledger, so
     an unregistered or mismatched database is a cannot-run condition (exit 2)
     rather than an invitation to mint a fresh chain and anchor that instead.

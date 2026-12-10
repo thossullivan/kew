@@ -1,10 +1,10 @@
-"""Startup staleness nudge (#394).
+"""Startup staleness nudge.
 
 Non-blocking, cached, opt-out-able check that warns when the running kew
 build is behind the latest ``kew-cli`` release on PyPI or is an editable install whose
 source checkout is behind its local ``origin/main`` ref.
 
-Also: preflight nudge (#433) when the running kew is behind the target repo's
+Also: preflight nudge when the running kew is behind the target repo's
 pyproject.toml version or the dispatch.db schema version.
 """
 
@@ -36,10 +36,6 @@ CACHE_TTL_SECONDS = 86_400  # 24 hours
 _PYPI_LATEST_URL = "https://pypi.org/pypi/kew-cli/json"
 _OPT_OUT_ENV = "KEW_NO_UPDATE_CHECK"
 
-# A PEP 440 public release, pre-release, post or dev version: digits and dots
-# with an optional a/b/rc, .post and .dev suffix. The version string comes off
-# the network and is printed to the operator's terminal, so anything else
-# (escape sequences, newlines, shell text) is refused, not shown.
 _PUBLIC_VERSION_RE = re.compile(
     r"\d+(?:\.\d+)*(?:(?:a|b|rc)\d+)?(?:\.post\d+)?(?:\.dev\d+)?", re.ASCII
 )
@@ -62,9 +58,7 @@ def _resolve_current_version() -> str:
         return __version__
 
 
-# ---------------------------------------------------------------------------
 # Cache
-# ---------------------------------------------------------------------------
 
 
 def _install_fingerprint(version: str, direct_url: dict[str, Any] | None) -> str:
@@ -91,16 +85,12 @@ def _read_cache(path: Path) -> dict[str, Any] | None:
     if time.time() - ts > CACHE_TTL_SECONDS:
         return None
     if "latest" not in data or "editable" not in data:
-        return None  # an older cache format held rendered warnings; refetch
+        return None
     return data
 
 
 def _write_cache(path: Path, *, latest: str | None, editable: str | None) -> None:
-    """Cache the inputs of the warnings, never the rendered text.
-
-    A replay re-validates ``latest`` and rebuilds the warning, so a cache file
-    cannot print a version the fetch would refuse.
-    """
+    """Cache the inputs of the warnings, never the rendered text."""
     import contextlib
 
     payload = {"ts": time.time(), "latest": latest, "editable": editable}
@@ -109,9 +99,7 @@ def _write_cache(path: Path, *, latest: str | None, editable: str | None) -> Non
         path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-# ---------------------------------------------------------------------------
 # Version check (PyPI JSON API)
-# ---------------------------------------------------------------------------
 
 
 def _fetch_latest_version() -> str | None:
@@ -141,9 +129,7 @@ def _version_lt(a: str, b: str) -> bool:
     return ta + (0,) * (max_len - len(ta)) < tb + (0,) * (max_len - len(tb))
 
 
-# ---------------------------------------------------------------------------
 # Editable-branch detection
-# ---------------------------------------------------------------------------
 
 
 def _get_direct_url() -> dict[str, Any] | None:
@@ -240,9 +226,7 @@ def check_editable_staleness() -> str | None:
     return _check_editable_branch()
 
 
-# ---------------------------------------------------------------------------
-# Repo-version skew (#433)
-# ---------------------------------------------------------------------------
+# Repo-version skew
 
 
 def _read_repo_kew_version() -> str | None:
@@ -303,16 +287,9 @@ def check_orchestrator_skew(*, db_path: Path | None = None) -> list[str]:
     return warnings
 
 
-# ---------------------------------------------------------------------------
-# Governance config drift (#638)
-# ---------------------------------------------------------------------------
+# Governance config drift
 
-# Governance sections whose local and committed copies can differ. ``budget``
-# and ``breaker`` are read by the supervising process from the locally loaded
-# config (uncommitted edits included), so the local value already governs this
-# machine's dispatches; another machine or CI reads the committed file.
-# ``security`` reaches the agent through its clone, which carries the
-# committed file, so a local edit does not apply until it is committed.
+# Governance sections whose local and committed copies can differ.
 _GOVERNANCE_SECTIONS = ("budget", "breaker", "security")
 
 # Sections the supervising process enforces from the local config.
@@ -322,8 +299,8 @@ _LOCALLY_GOVERNED_SECTIONS = frozenset({"budget", "breaker"})
 def _read_committed_config_text(config_path: Path) -> str | None:
     """Return the committed kew.toml text from origin/HEAD, or None if unavailable.
 
-    Uses git show origin/HEAD:<path-relative-to-git-root>.  Falls back to
-    origin/main and origin/master if origin/HEAD is not resolvable.  Never raises.
+    Falls back to origin/main and origin/master if origin/HEAD is not resolvable.
+    Never raises.
     """
     try:
         git_root_result = run(
@@ -360,8 +337,8 @@ def _read_committed_config_text(config_path: Path) -> str | None:
 def _extract_governance_fields(toml_text: str) -> dict[str, object]:
     """Parse toml_text and return a flat dict of governance field values.
 
-    Only includes fields present in ``_GOVERNANCE_SECTIONS``.  Values absent
-    from the TOML are not included — the caller compares only present keys.
+    Values absent from the TOML are not included — the caller compares only
+    present keys.
     """
     try:
         data = tomllib.loads(toml_text)
@@ -380,9 +357,6 @@ def _extract_governance_fields(toml_text: str) -> dict[str, object]:
 def _active_override_fields(store: RunStore | None) -> set[str]:
     """Return the set of dotted field paths with an active config_overrides row.
 
-    The runtime resolution order is env > DB > toml, so any field carrying an
-    active DB override ignores *both* the local and committed toml value.  This
-    is consulted the same way ``config._apply_db_overrides`` reads the layer.
     Never raises — a broken/absent store yields an empty set.
     """
     if store is None:
@@ -418,18 +392,10 @@ def check_governance_config_drift(
     """Warn when local kew.toml governance fields differ from the committed file.
 
     Compares local vs committed and warns on any mismatch in the budget,
-    breaker, and security sections. The supervising process enforces
-    ``budget`` and ``breaker`` from the local file, so a drift there already
-    governs this machine's dispatches and the warning says that other machines
-    and CI use the committed value. ``security`` reaches dispatch agents
-    through their worktree, checked out from origin, so a local edit there does
-    not apply until it is committed.
+    breaker, and security sections.
 
-    Fields carrying an active ``config_overrides`` DB row are silently skipped:
-    the DB layer wins over toml (env > DB > toml), so the effective value is
-    identical for both the local and committed toml — no actionable drift.
-    Pass *store* to consult that layer; without it the toml-only behaviour is
-    unchanged.
+    Fields carrying an active ``config_overrides`` DB row are silently skipped.
+    Pass *store* to consult that layer.
 
     Never raises — all errors are swallowed.  Returns [] when there is nothing
     to warn about (no config file, no remote, no diff).
@@ -454,16 +420,14 @@ def check_governance_config_drift(
             if local_val == committed_val:
                 continue
             if key in overridden:
-                continue  # DB value wins over both TOML files; no actionable drift
+                continue
             warnings.append(_drift_warning(key, local_val, committed_val))
         return warnings
     except Exception:  # noqa: BLE001 — must never break startup
         return []
 
 
-# ---------------------------------------------------------------------------
 # Public API
-# ---------------------------------------------------------------------------
 
 
 def _staleness_warnings(current: str, latest: object, editable: object) -> list[str]:

@@ -172,7 +172,7 @@ def test_codex_intervention_collision_blocks_success(monkeypatch, tmp_path, surf
                 patch("kew.dispatch_core._collect_needs_human") as human,
                 patch("kew.dispatch_core._collect_success") as publish,
             ):
-                # Main's checkout generation binding (#1952) reads this field;
+                # Main's checkout generation binding reads this field;
                 # an unbound checkout skips it, as a fresh MagicMock cannot.
                 ctx = MagicMock()
                 ctx.checkout_generation = ""

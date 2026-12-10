@@ -139,10 +139,9 @@ Dispatch is contained by default: `[sandbox] enabled = "auto"` runs the agent in
 2. **The agent image.** kew launches the digest-pinned image named in your `kew.toml`. kew never pulls it. `kew sandbox build` builds it from the inputs shipped with the package.
 3. **The allowlist network.** `kew sandbox network` creates `kew-allowlist` as a plain bridge on your runtime.
    kew installs no firewall rules on it: a plain bridge has **unrestricted egress** while the container holds your provider key.
+   `kew doctor` fails `allowlist-network` and every credentialed container launch (dispatch, adversarial review, review remediation, `kew resolve`, `kew ci-fix`, and epic planning) refuses on a plain bridge unless you route inference through the Switchyard sidecar, use an internal network (where direct inference is not needed), or set `[sandbox] acknowledge_open_egress = true` in `kew.toml`.
+   Every acknowledged launch warns about open egress.
    See [Security](https://kew.dev/docs/security/#sandboxed-dispatch-credential-posture) for details.
-   Set `network = "open"` only for explicit unrestricted egress.
-   Ordinary contained dispatches warn about open egress.
-   Review, resolve, ci-fix, and epic plan do not warn.
 
 On a terminal, `kew init` offers to run both commands for you.
 

@@ -2,7 +2,7 @@
 
 A provider that can take a dead holder's lease over (:attr:`~kew.hosts.provider.
 HostProvider.takes_over_holds`) refuses to unless a :class:`~kew.hosts.provider.
-TakeoverLedger` is installed (#2874). This is the one that writes to the run
+TakeoverLedger` is installed. This is the one that writes to the run
 store: ``kew verify``, the mutation report, remote dispatch and ``kew hosts
 provision`` all install it before they touch the host.
 
@@ -30,11 +30,11 @@ if TYPE_CHECKING:
     from kew.config import DispatchConfig
     from kew.run_store import RunStore
 
-#: A dead holder's host lease was taken over (#2811), as the host itself said.
+#: A dead holder's host lease was taken over, as the host itself said.
 #: The payload names the dead holder and the process that took over.
 LEASE_LAPSED_EVENT = "host_lease_lapsed"
 
-#: A takeover about to be asked of the host, written before it is (#2874).
+#: A takeover about to be asked of the host, written before it is.
 LEASE_TAKEOVER_PENDING_EVENT = "host_lease_takeover_pending"
 
 #: The host refused a pending takeover: the holder keeps its lease, or —
@@ -64,7 +64,7 @@ def record_lapsed_leases(
     """Put every takeover of a dead holder's host lease on the audit trail.
 
     Each one is pending before the host is asked for it and settled the moment
-    it answers, before anything ships (#2874): an event left for the job's end
+    it answers, before anything ships: an event left for the job's end
     was never written when a reboot or ``SIGKILL`` ended it, and one written
     after the host answered was lost to a kill in between. A write that fails
     fails the step that took over, so no job runs under a takeover that is not
@@ -88,7 +88,7 @@ def record_lapsed_leases(
 def _prove_writable(store: RunStore | None, provider: HostProvider) -> None:
     """Refuse a *store* that cannot write a takeover's audit row right now.
 
-    A rolled-back audit insert, before any host is touched (#2874): a full or
+    A rolled-back audit insert, before any host is touched: a full or
     read-only ledger found only at the takeover would fail the step after
     the host had already been brought up and its lease changed.
     """
@@ -112,7 +112,7 @@ def _prove_writable(store: RunStore | None, provider: HostProvider) -> None:
 
 
 class AuditTakeoverLedger:
-    """One host's lease takeovers, as strict audit events (#2874)."""
+    """One host's lease takeovers, as strict audit events."""
 
     def __init__(
         self,

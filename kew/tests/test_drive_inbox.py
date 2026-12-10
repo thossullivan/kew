@@ -1,4 +1,4 @@
-"""The drive's attention inbox (#2620).
+"""The drive's attention inbox.
 
 The acceptance: each attention event notifies exactly once across drive
 restarts (a cursor in the ledger); routine events never notify; a repeated

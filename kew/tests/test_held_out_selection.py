@@ -1,4 +1,4 @@
-"""Which base test files the held-out phase runs, read off a diff (#2816)."""
+"""Which base test files the held-out phase runs, read off a diff."""
 
 from __future__ import annotations
 

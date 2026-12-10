@@ -1,4 +1,4 @@
-"""Move a project's stored rows from an old repository slug to a new one (#3527).
+"""Move a project's stored rows from an old repository slug to a new one.
 
 ``kew rename-repo`` runs :meth:`RepoRenameStoreMixin.rename_repo` once, after
 GitHub renamed the repository and ``project.repo`` names the new slug. One

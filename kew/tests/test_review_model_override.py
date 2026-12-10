@@ -1,4 +1,4 @@
-"""The reviewer's model as a console override (#2741).
+"""The reviewer's model as a console override.
 
 ``review.model`` decides which model judges agent PRs, so the
 ``/api/config/review.model`` write is held to the catalog: a routable,

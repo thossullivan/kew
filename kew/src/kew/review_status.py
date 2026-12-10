@@ -1,16 +1,15 @@
-"""Publish the adversarial-review verdict as a GitHub commit status (#1056).
+"""Publish the adversarial-review verdict as a GitHub commit status.
 
-kew's blocking merge-pass invariant (#988) gates kew's OWN merge; it cannot
+kew's blocking merge-pass invariant gates kew's OWN merge; it cannot
 reach the GitHub *merge button*. A human — or an autonomous flow — can click
 "Merge" on GitHub before the reviewer finishes, and the verdict then lands on an
-already-merged PR (live incident #1013 / PR #1049: merged 4 minutes before the
-reviewer returned NEEDS_CHANGES). This module mirrors the SAME verdict onto the
+already-merged PR. This module mirrors the SAME verdict onto the
 PR head SHA as a ``kew-review`` commit status that a branch-protection rule on
 ``main`` can REQUIRE — the GitHub-native gate that actually blocks the button,
 which code-side ``blocking`` cannot.
 
 The status is keyed to the exact head SHA the verdict attests, so a stale review
-of an old head can never satisfy it (mirrors the merge-pass F1 head-sha binding).
+of an old head can never satisfy it (mirrors the merge-pass head-sha binding).
 A post-verdict force-push moves the head, and the next reviewer round re-posts
 ``pending`` on the new SHA — the protection follows the code, not a frozen review.
 
@@ -151,7 +150,7 @@ def publish_advisory_degraded(repo: str, sha: str) -> None:
 def publish_residuals_accepted(repo: str, sha: str, issue: int) -> None:
     """The stop rule accepted a late low/medium round on ``sha`` → success.
 
-    The acceptance is on record with its filed residual issue (#2112), so the
+    The acceptance is on record with its filed residual issue, so the
     merge gate reads the round as READY; the description names the issue so
     the green check never reads as a clean review.
     """

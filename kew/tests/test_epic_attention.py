@@ -1,4 +1,4 @@
-"""The epic driver's one operator-attention event stream (#2150).
+"""The epic driver's one operator-attention event stream.
 
 Five stalls used to surface in five different places — a READY verdict in the
 ledger, an ``awaiting merge:`` tick line, a ``Review skipped`` line, a
@@ -81,7 +81,7 @@ def test_a_pr_awaiting_a_human_merge_is_one_merge_ready_event() -> None:
 def test_a_head_check_gate_on_an_in_review_node_is_still_one_merge_ready_event() -> (
     None
 ):
-    """The merge pass rewrites `awaiting merge` to name the gate (#2033); the
+    """The merge pass rewrites `awaiting merge` to name the gate; the
     node is still one PR waiting on the same person."""
     summary = _summary(
         waiting=(
@@ -133,7 +133,7 @@ def test_a_budget_preflight_hold_is_one_budget_exhausted_event() -> None:
         "sandbox_containment: runner 'claude' has no container image mapped — "
         "un-hold with `kew epic unhold 42`",
         "review_sandbox_refused",
-        # With the refusal's own fix in the reason (#2043) it is still ONE
+        # With the refusal's own fix in the reason it is still ONE
         # sandbox_refused event — the bucket matches the prefix.
         "review_sandbox_refused: the reviewer never started — run kew sandbox "
         "build --runner claude-code, or map [sandbox] images.claude-code",
@@ -148,7 +148,7 @@ def test_a_refused_sandbox_is_one_sandbox_refused_event(reason: str) -> None:
 
 
 def test_a_reviewer_that_never_started_asks_for_its_own_fix() -> None:
-    """#2043: the hold is bucketed as its own state, so the operator's action is
+    """The hold is bucketed as its own state, so the operator's action is
     the launch fix its reason names — not "check the reviewer"."""
     reason = (
         "review_launch_failed: the reviewer never started — start the "
@@ -263,7 +263,7 @@ def test_a_reviewer_usage_limit_wait_names_no_person() -> None:
 
 
 def test_a_following_watch_stays_silent_for_the_whole_limit_wait() -> None:
-    """#2219: ONE benign wait is at most one state for a watcher.
+    """ONE benign wait is at most one state for a watcher.
 
     The reason is part of what makes an event distinct (`state_key`), so a
     reason that counted the minutes down defeated the de-dup memory outright:
@@ -454,13 +454,13 @@ def test_a_waiting_row_wins_over_the_same_item_in_stuck() -> None:
 
 
 # ---------------------------------------------------------------------------
-# #2183 — an event carries the identity of the state it is about
+# An event carries the identity of the state it is about
 # ---------------------------------------------------------------------------
 
 
 def test_an_event_carries_its_node_s_state_identity() -> None:
     """The head and round the summary observed ride on the event, so a watcher
-    can tell one state from the next (#2183)."""
+    can tell one state from the next."""
     summary = _summary(
         waiting=(StuckNode("42", "in_review — awaiting merge (PR #7)", ()),),
         identity={"42": "head:c0404f4d round:1"},

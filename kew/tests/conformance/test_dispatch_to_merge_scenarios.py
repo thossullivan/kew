@@ -1,4 +1,4 @@
-"""Dispatch-to-merge scenarios that combine features (#2487).
+"""Dispatch-to-merge scenarios that combine features.
 
 The rest of this pack holds contract tables: one feature, many shapes. A suite
 built only from those saturates — each feature passes alone while the seams
@@ -383,7 +383,7 @@ def _merge_blocks(store: SqliteRunStore) -> list[str]:
 
 
 class TestTheMergeVerdictRuleInTheDrive:
-    """The epic tick's merge pass applies the one merge verdict rule (#3196) on
+    """The epic tick's merge pass applies the one merge verdict rule on
     top of whatever its review mode asks: a NEEDS_CHANGES attested as the head's
     newest verdict stops the merge through the fake forge."""
 
@@ -581,7 +581,7 @@ class TestABudgetStopMidRun:
     )
 )
 def test_a_fix_round_that_edits_only_tests_flags_the_reviewer_context() -> None:
-    """Scenario 3 (#2487): a review fix round whose diff touches only tests.
+    """Scenario 3: a review fix round whose diff touches only tests.
 
     Once B4 lands: dispatch a node, record a NOT_READY round, let the fake
     runner's fix commit edit only files under ``tests/``, and assert the next

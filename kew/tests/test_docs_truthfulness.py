@@ -22,8 +22,8 @@ from support import source_ast
 from support.tool_pins import tool_pins
 
 REPO_ROOT = Path(__file__).parent.parent.parent
-# The owner-approved public design pages (2026-09-22). scripts/check-docs.sh
-# holds the same allowlist; a new public design page needs both edits.
+# The owner-approved public design pages. scripts/check-docs.sh holds the same
+# allowlist; a new public design page needs both edits.
 PUBLIC_DESIGN_PAGES = (
     "2026-06-25-audit-chain-design.md",
     "2026-06-28-cache-aware-routing-design.md",
@@ -225,11 +225,7 @@ def _proxy_names():
 
 
 def _assert_round14_extraction_environment(argv, env, actual, policy):
-    """Extraction carries --network none, so every proxy name is blanked.
-
-    `policy` is the operator's configured posture for the agent container; it
-    does not reach this launch (governed review round 4, 2026-09-21).
-    """
+    """Extraction carries --network none, so every proxy name is blanked."""
     assert policy in ("none", "inherit")
     assert actual == _proxy_names()
     for name in _proxy_names():
@@ -249,7 +245,7 @@ def _assert_checkout_proxy_security_documentation(env, policy):
     assert "Both blank all ten under either policy: they carry `--network none`" in text
     assert "`allProxy`" in text
     # `policy` is the operator's configured posture; these launches blank every
-    # name whatever it says (governed review round 4, 2026-09-21).
+    # name whatever it says.
     assert policy in ("none", "inherit")
     for name in _proxy_names():
         assert f"{name}=" in env
@@ -304,11 +300,9 @@ def test_round15_documented_packaged_pins_match_packaged_inputs():
 
 @pytest.mark.policy
 def test_documented_routing_models_have_catalog_rows() -> None:
-    """Every documented ``[routing]`` lane model has a catalog row (#2709).
+    """Every documented ``[routing]`` lane model has a catalog row.
 
-    ``load_config`` refuses a routed model with no lifecycle row, so a docs
-    example routing an id the catalog does not name is a config that fails to
-    load. Free local models (``ollama/*``) are exempt, as at load time.
+    Free local models (``ollama/*``) are exempt, as at load time.
     """
     from kew.model_catalog import load_catalog
     from kew.pricing import is_free_model
@@ -331,8 +325,7 @@ def _replay_checkout_changes(repo: Path) -> None:
 
     The docs gate must be tested against the candidate tree, not only HEAD:
     a change that deletes pages and edits the gate in one pass would
-    otherwise run the new gate over the old tree. On a clean checkout (CI)
-    the diff is empty and the clone is HEAD exactly.
+    otherwise run the new gate over the old tree.
     """
     diff = subprocess.run(
         ["git", "diff", "--binary", "HEAD"],
@@ -416,11 +409,8 @@ def test_security_docs_state_credential_and_egress_residuals() -> None:
 def test_policy_less_runners_are_documented_under_their_own_refusal() -> None:
     """The three pages agree on who has an OpenShell policy, and on the token.
 
-    `pi` and `hermes` have no packaged policy, so `kew sandbox certify` cannot
-    prove a boundary for them and the docs must not point at it: they are
-    refused as `openshell-policy-unpackaged`. The runner list is read off the
-    code rather than retyped, so packaging a fourth policy fails here instead
-    of leaving three pages naming three (#2435).
+    The runner list is read off the code rather than retyped, so packaging a
+    fourth policy fails here instead of leaving three pages naming three.
     """
     from kew.openshell_egress import packaged_openshell_policy_runners
     from kew.sandbox import REFUSAL_OPENSHELL_POLICY_UNPACKAGED
@@ -448,13 +438,7 @@ def test_policy_less_runners_are_documented_under_their_own_refusal() -> None:
 def test_security_page_still_states_the_missing_openshell_backend() -> None:
     """The backend claim is only removable when the backend exists.
 
-    `docs/security.md` once said a certified OpenShell boundary refuses with
-    `openshell-runtime-unavailable` because this build has no backend, and that
-    sentence is true exactly while `require_launchable_runtime` rejects the
-    runtime. Bound rather than left to a reader: #2435 proposed deleting it
-    against a launch lifecycle that was not yet in the build, which would have
-    made the security page claim containment kew could not provide. The
-    witness is the LAUNCH gate, not `require_backed_runtime`: since #2320 kew
+    The witness is the LAUNCH gate, not `require_backed_runtime`: kew
     launches into an OpenShell sandbox while still being unable to inspect one
     from a run row, and the sentence is about launching.
     """
@@ -501,13 +485,6 @@ def test_posture_record_and_surfaces_are_documented() -> None:
 
 
 def test_remote_placement_attestation_is_a_section_of_its_own() -> None:
-    """It was inserted mid-paragraph, under the heading above its own.
-
-    Six closing lines of the `sandbox_resolved` paragraph — and the two dated
-    entries after it — ended up beneath the remote-placement heading, where they
-    restated that section's own last sentence and attributed the `run_id` and
-    surface claims to `dispatch_remote_launch` (#2437 review).
-    """
 
     def section(heading: str) -> str:
         audit = _read("docs/audit.md")
@@ -526,7 +503,6 @@ def test_remote_placement_attestation_is_a_section_of_its_own() -> None:
     ):
         assert line in posture, line
         assert line not in remote, line
-    # One closing claim, stated once: the restatement was the duplicate.
     assert remote.count("bind through the hashed `payload`") == 1
     assert "existing hashed payload" not in remote
 
@@ -586,9 +562,7 @@ def _scratch_repo(tmp_path: Path) -> Path:
     Depth 1 over ``file://``, never ``--shared``: a ``--shared`` clone borrows
     every reachable object through alternates, and a self-hosted runner's
     persistent checkout can be a partial (promisor) clone whose history is
-    not all local — ``upload-pack`` then aborts (main red on cb72f3fd, one
-    runner only). HEAD's tree is always present, and no gate test needs more
-    than the tip plus the commits it makes itself.
+    not all local — ``upload-pack`` then aborts.
     """
     scratch = tmp_path / "repo"
     subprocess.run(
@@ -610,12 +584,9 @@ def _scratch_repo(tmp_path: Path) -> Path:
 
 
 def _run_docs_gate(repo: Path, **env: str) -> subprocess.CompletedProcess[str]:
-    # Hermetic: the gate reads GITHUB_EVENT_NAME to pick its diff base, and on a
-    # push to main it chooses HEAD^ — which a depth-1 CI checkout (and therefore
-    # its --shared scratch clone) does not have, so the gate failed loud before
-    # the stage under test (main red on 54d14cd4). The scratch repo is not the
-    # CI event; drop the Actions env and pin the base to HEAD (no deletions →
-    # the basename stage is a no-op) unless the test pins its own.
+    # Hermetic: the gate reads GITHUB_EVENT_NAME to pick its diff base. The
+    # scratch repo is not the CI event; drop the Actions env and pin the base to
+    # HEAD unless the test pins its own.
     command_env = {
         key: value
         for key, value in os.environ.items()
@@ -638,11 +609,10 @@ def _run_docs_gate(repo: Path, **env: str) -> subprocess.CompletedProcess[str]:
 
 def _shallow_main_clone(tmp_path: Path) -> Path:
     """The CI `test` job's checkout shape: one commit, `.git/shallow`, and an
-    `origin/main` equal to HEAD — the shape that made the gate pick `HEAD^`.
+    `origin/main` equal to HEAD.
 
-    Clones the checkout's HEAD (whatever branch, or detached, it is on) and
-    then names it `origin/main`, so the test runs on PR CI too — a PR checkout
-    is a detached merge ref with no local `main` to clone by name.
+    Clones the checkout's HEAD and then names it `origin/main`, so the test
+    runs on PR CI too.
     """
     scratch = tmp_path / "shallow"
     subprocess.run(
@@ -722,10 +692,8 @@ def _is_off_origin(url: str) -> bool:
 
 
 def test_docs_site_loads_no_third_party_resource(tmp_path: Path) -> None:
-    # #1168: Material's `theme.font` was a Google Fonts request and
-    # `repo_url` a GitHub API source widget, both blocked by the site CSP
-    # (`default-src 'self'`). The real docs, built through the gate, must
-    # fetch nothing off origin and render in IBM Plex served from the site.
+    # The real docs, built through the gate, must fetch nothing off origin and
+    # render in IBM Plex served from the site.
     repo = _scratch_repo(tmp_path)
 
     result = _run_docs_gate(repo)
@@ -781,9 +749,9 @@ def test_docs_site_loads_no_third_party_resource(tmp_path: Path) -> None:
 def test_plain_mkdocs_build_leaves_an_audit_pack_out_of_the_site(
     tmp_path: Path,
 ) -> None:
-    # #1993 (3): the documented deploy runs a plain `mkdocs build`, never the
-    # gate, so `exclude_docs` alone must keep an operator's untracked audit
-    # pack out of the published site.
+    # The documented deploy runs a plain `mkdocs build`, never the gate, so
+    # `exclude_docs` alone must keep an operator's untracked audit pack out of
+    # the published site.
     repo = _scratch_repo(tmp_path)
     pack = repo / "docs" / _AUDIT / "2026-01-01-scratch-held-pack.md"
     pack.parent.mkdir(parents=True)
@@ -822,10 +790,8 @@ class TestDocsGateDefeatingInputs:
     def test_gate_helper_ignores_the_ci_event_env_in_a_shallow_clone(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Main went red on 54d14cd4: the helper inherited GITHUB_EVENT_NAME=push
-        # from CI's depth-1 checkout, the gate chose HEAD^, and failed loud on
-        # the base before the stage under test. The helper must run the gate
-        # against the fixture, whatever the process env says about the event.
+        # The helper must run the gate against the fixture, whatever the process
+        # env says about the event.
         if not (REPO_ROOT / ".git").exists():
             pytest.skip("not a git checkout")
         repo = _shallow_main_clone(tmp_path)
@@ -847,9 +813,7 @@ class TestDocsGateDefeatingInputs:
     def test_the_first_push_of_a_one_commit_repository_passes(
         self, tmp_path: Path
     ) -> None:
-        # The public repository starts as one `git archive` commit. On its
-        # first push the gate picked HEAD^, which a root commit lacks, and
-        # failed on the base before any stage ran.
+        # The public repository starts as one `git archive` commit.
         repo = _one_commit_clone(tmp_path)
 
         result = _run_docs_gate(repo, GITHUB_EVENT_NAME="push", CHECK_DOCS_DIFF_BASE="")
@@ -999,11 +963,11 @@ class TestDocsGateDefeatingInputs:
     def test_reference_into_archived_material_fails(
         self, tmp_path: Path, path: str, href: str, form: str
     ) -> None:
-        # The launch cut archived these at 1702613a. A reference to one — a code
-        # span in a docs page, or a raw href that mkdocs publishes verbatim into
-        # the built page — must fail the gate after the cut lands on main, when
-        # the deletion-diff basename stage no longer sees it. The ten kept
-        # design pages are published, so a reference written on one fails too.
+        # The launch cut archived these. A reference to one — a code span in a
+        # docs page, or a raw href that mkdocs publishes verbatim into the built
+        # page — must fail the gate after the cut lands on main, when the
+        # deletion-diff basename stage no longer sees it. The ten kept design
+        # pages are published, so a reference written on one fails too.
         repo = _scratch_repo(tmp_path)
         page_path = "docs/index.md"
         reference = f"\nSee `{path}`.\n"
@@ -1207,7 +1171,7 @@ class TestDocsGateDefeatingInputs:
     def test_built_page_loading_an_off_origin_resource_fails(
         self, tmp_path: Path, tag: str
     ) -> None:
-        # #1168: raw HTML reaches the built page verbatim, and the site CSP
+        # Raw HTML reaches the built page verbatim, and the site CSP
         # blocks it in the browser; the gate has to refuse it first.
         repo = _scratch_repo(tmp_path)
         with (repo / "docs/index.md").open("a") as page:
@@ -1471,8 +1435,6 @@ class TestDocsGateDefeatingInputs:
     def test_archived_audit_pack_cited_by_site_path_or_basename_fails(
         self, tmp_path: Path, citation: str
     ) -> None:
-        # #1993 (1): DELETED_TREES matches only the full `docs/audit/<pack>`
-        # path, so the site-relative path and the bare basename slipped past.
         repo = _scratch_repo(tmp_path)
         with (repo / "docs/index.md").open("a") as page:
             page.write(f"\nSee `{citation}`.\n")
@@ -1487,8 +1449,8 @@ class TestDocsGateDefeatingInputs:
         assert "✓ no deleted internal tree returned" not in output, output
 
     def test_committed_epic_plan_manifest_passes_the_gate(self, tmp_path: Path) -> None:
-        # #1993 (2): the manifest `kew epic plan --from-manifest` reads was
-        # never archived; committing it must not read as a returned plan.
+        # The manifest `kew epic plan --from-manifest` reads was never archived;
+        # committing it must not read as a returned plan.
         repo = _scratch_repo(tmp_path)
         relative = ".kew/" + "epic-plan-manifest.json"
         manifest = repo / relative
@@ -1503,9 +1465,7 @@ class TestDocsGateDefeatingInputs:
         assert "epic-plan-manifest.json is internal" not in output, output
 
 
-# ---------------------------------------------------------------------------
-# Node S8: Sandbox model documentation
-# ---------------------------------------------------------------------------
+# Sandbox model documentation
 
 
 class TestDocumentSandbox:
@@ -1522,7 +1482,6 @@ class TestDocumentSandbox:
 
     def test_security_md_states_guard_is_layer_2(self):
         text = _read("SECURITY.md")
-        # Guard must be described honestly as best-effort / layer 2
         assert "layer 2" in text or "best-effort" in text, (
             "SECURITY.md must describe in-process guard as best-effort / layer 2"
         )
@@ -1535,22 +1494,16 @@ class TestDocumentSandbox:
 
     def test_security_md_references_known_bypass(self):
         text = _read("SECURITY.md")
-        # Must be honest that the guard is known-bypassable
         assert "#502" in text or "bypassable" in text or "known bypass" in text, (
             "SECURITY.md must acknowledge the known in-process guard bypass (#502)"
         )
 
     def test_security_md_documents_credential_posture(self):
         text = _read("docs/security.md")
-        # GitHub token must be host-only
         assert "host-only" in text or "host only" in text, (
             "docs/security.md must document GitHub token as host-only"
         )
-        # The credential posture as the code ACTUALLY implements it (#1146).
-        # This replaced a "short-TTL key" claim that no code ever backed: kew
-        # mints nothing, it forwards a host env var BY NAME and inherits
-        # whatever lifetime that key already has. A truthfulness test pinning
-        # an aspiration is worse than no test — it certifies the wrong posture.
+        # The credential posture as the code ACTUALLY implements it.
         assert "by name only" in text.lower(), (
             "docs/security.md must document that credentials travel by name only"
         )
@@ -1573,9 +1526,7 @@ class TestDocumentSandbox:
         )
 
 
-# ---------------------------------------------------------------------------
 # Epic driver-tick polish: empty-graph error, post-action summary, id render
-# ---------------------------------------------------------------------------
 
 
 class TestDocumentEpicDriverPolish:
@@ -1608,7 +1559,7 @@ class TestDocumentEpicDriverPolish:
         )
 
     def test_epic_md_documents_every_operator_attention_event_kind(self):
-        """#2150: the page promises one event per state that needs a person.
+        """The page promises one event per state that needs a person.
 
         Both halves are pinned — the kinds the page names, and the vocabulary
         the driver actually emits — so a kind added or renamed in one place
@@ -1630,11 +1581,8 @@ class TestDocumentEpicDriverPolish:
         )
 
     def test_epic_md_status_section_names_every_terminal_signal(self):
-        """#2183: `kew epic status` can now report `awaiting_merges`, so the
+        """`kew epic status` can report `awaiting_merges`, so the
         section that enumerates its signal cannot keep calling it a tri-state.
-
-        Pinned against the enum so a fifth signal cannot be added while the
-        command's own section still promises the old list.
         """
         from kew.graph.driver.result import TerminalSignal
 
@@ -1661,9 +1609,7 @@ class TestDocumentEpicDriverPolish:
         ), "docs/cli/epic.md must document the empty-graph exit-2 diagnostic"
 
     def test_epic_md_documents_retry_refusing_a_held_node(self, tmp_path):
-        """#2154: retry reported success on a review-held node, then left it held.
-
-        The page now promises a refusal that records nothing, so both halves are
+        """The page promises a refusal that records nothing, so both halves are
         pinned: the sentence, and the verb actually raising before any effector.
         """
         from kew.config import DispatchConfig
@@ -1697,12 +1643,7 @@ class TestDocumentEpicDriverPolish:
             )
 
     def test_epic_md_scopes_the_refusal_to_holds_the_driver_honors(self, tmp_path):
-        """The page must not promise a refusal wider than the driver's reading.
-
-        ``tick._hold_refused_frontier_node`` writes hold rows the overlay does
-        not route to HELD; those nodes read FAILED and stay dispatchable, so
-        retry is still the documented recovery path for them.
-        """
+        """The page must not promise a refusal wider than the driver's reading."""
         from unittest.mock import MagicMock, patch
 
         from kew.config import DispatchConfig
@@ -1747,9 +1688,7 @@ class TestDocumentEpicDriverPolish:
         assert not extra, f"docs/cli/epic.md lists prefixes kew does not hold: {extra}"
 
 
-# ---------------------------------------------------------------------------
 # No ghost runners: every runner name in docs must exist in runners/registry.py
-# ---------------------------------------------------------------------------
 
 
 def _valid_runner_names() -> set[str]:
@@ -1793,9 +1732,7 @@ class TestNoGhostRunners:
 
 
 # Claim shapes that tell an operator a Codex dispatch runs on the host, or that
-# kew holds no container boundary for it. Every one of them reads as
-# runtime-independent, and every one of them WAS, until the gateway lane started
-# containing Codex itself (PR #2461). Matched within one sentence — `[^.|]*`
+# kew holds no container boundary for it. Matched within one sentence — `[^.|]*`
 # stops at a sentence end and at a table-cell wall — so a neighbouring sentence
 # can neither trip a pattern nor satisfy it.
 _CODEX_HOST_CLAIMS = (
@@ -1815,15 +1752,12 @@ _CODEX_HOST_CLAIMS = (
 )
 
 # What makes such a claim honest: naming `openshell`, the one runtime that
-# answers differently, or saying the claim holds on every runtime — which is
-# true of the lanes where kew offers no boundary anywhere (a first-class loop,
-# a preserved continuation).
+# answers differently, or saying the claim holds on every runtime.
 _CODEX_CLAIM_SCOPES = ("openshell", "every runtime", "any runtime", "each runtime")
 
 # Or limiting the claim, in the same sentence, to the runtimes where it is
-# true: "on `docker` and `podman`", "on `runtime = "docker"`", "on `[sandbox]
-# runtime = "docker"`". A bare mention of docker elsewhere in the sentence is
-# not a scope; the preposition that restricts the claim is.
+# true. A bare mention of docker elsewhere in the sentence is not a scope; the
+# preposition that restricts the claim is.
 _CODEX_RUNTIME_SCOPE = re.compile(
     r"\bon (?:the )?`?(?:\[sandbox\] )?(?:runtime = )?\"?(?:docker|podman)\b"
 )
@@ -1857,10 +1791,6 @@ def _claim_blocks(text: str) -> Iterator[str]:
 
     A row is its own block on purpose: a reader scans the row for `codex` and
     reads that cell, so a cell cannot lean on a sibling row's qualification.
-    Inside a row `|` becomes a separator the patterns cross freely; between
-    rows they never meet. A sentence, and so a list item, is its own block for
-    the same reason (#2527): a flat sentence cannot borrow the scope a sibling
-    sentence or a sibling item names.
     """
     for para in text.split("\n\n"):
         rows = [line for line in para.splitlines() if line.lstrip().startswith("|")]
@@ -1955,21 +1885,7 @@ class TestCodexRunnerReference:
         assert "mount personal `.codex`" not in text
 
     def test_codex_adversarial_refusal_names_the_guard_that_fires(self) -> None:
-        """The reviewer's Codex refusal is a credential guard, not a gateway one.
-
-        This page briefly blamed the gateway — "on `openshell` a command-line
-        launch has no gateway path" (PR #2461 review). That refusal
-        (``kew.openshell_launch.ARGV_LAUNCH_REFUSAL``) belongs to the flows that
-        swap ONE execution step for a container argv — ``kew review``, ``kew
-        resolve``, ``kew ci-fix``, an epic's plan run, the callers that pass
-        ``gateway_launch=False``. The production adversarial reviewer hands its
-        WHOLE launch to ``run_container_and_stream``, which is the one dispatch
-        shape the gateway does serve, so it never passes that flag. What
-        refuses Codex there is the launcher's own
-        ``runner_required_credentials`` guard, ahead of runtime detection and
-        the same on every runtime (``test_review_stage_production_wiring.py::
-        test_mapped_codex_reviewer_refuses_before_sidecar_or_container``).
-        """
+        """The reviewer's Codex refusal is a credential guard, not a gateway one."""
         from kew.graph.driver import review_launcher
 
         launcher = source_ast.module_tree(review_launcher)
@@ -2002,24 +1918,10 @@ class TestCodexRunnerReference:
 
     @pytest.mark.policy
     def test_no_page_claims_codex_stays_on_the_host_unconditionally(self) -> None:
-        """The `native` claim is per runtime now, so NO block may state it flat.
+        """The `native` claim is per runtime, so NO block may state it flat.
 
-        `docs/runners/index.md` said Codex "stays on the host ... mapping an
-        image is neither required nor used", full stop — false on
-        `runtime = "openshell"`, where an unmapped Codex dispatch is refused
-        `image_unmapped` (PR #2461 review round 3). The first version of this
-        guard read three pages and accepted a page where ANY paragraph named
-        the runtime, so the flat sentence survived in the page's other
-        paragraphs and on every page the list left out — `configuration.md`
-        ("It does not need a container runtime or image"), `how-it-works.md`
-        ("kew records external container posture as disabled"), and
-        `sandbox-entrypoint-contract.md`, whose "mapping an image cannot bypass
-        its empty credential declaration" was the inverse of what this PR
-        shipped (PR #2461 review round 4).
-
-        So: every block under `docs/` that makes the claim, on any page, has to
-        carry its own qualification. The posture itself is read back out of the
-        runner rather than trusted to either text.
+        The posture itself is read back out of the runner rather than trusted to
+        either text.
         """
         from kew.runners.registry import runner_containment_posture
 
@@ -2058,15 +1960,7 @@ class TestCodexRunnerReference:
     def test_codex_posture_claims_name_their_scope_in_the_same_claim(
         self,
     ) -> None:
-        """A flat host claim cannot borrow its scope from a neighbour (#2527).
-
-        Table rows were already checked one at a time, but a paragraph or a
-        list was one block, so a sentence saying Codex runs on the host passed
-        whenever ANOTHER sentence in the same paragraph, or another item in
-        the same list, named `openshell`. A reader who stops at the flat
-        sentence reads it as true on every runtime. Each sentence and each list
-        item is its own claim now, and every shipped page still passes.
-        """
+        """A flat host claim cannot borrow its scope from a neighbour."""
         leaning_sentence = (
             "Codex runs on the host. On `openshell` kew holds the boundary instead.\n"
         )
@@ -2100,15 +1994,7 @@ class TestCodexRunnerReference:
     def test_the_codex_posture_table_names_every_host_case_on_the_gateway(
         self,
     ) -> None:
-        """One `sandboxed` row; a row for each way the boundary is not on offer.
-
-        The table is the only place an operator can read which runs on the
-        gateway runtime stay on the host, and two of them arrived after review
-        round 3: a host with no gateway CLI installed (only under
-        `dangerously_skip_containment` since #2623), and a preserved
-        continuation. Each is an arm of `kew.sandbox._offered_runtime`, and a
-        missing row is a silent posture surprise.
-        """
+        """One `sandboxed` row; a row for each way the boundary is not on offer."""
         table = _read(self.PAGE).split("### Posture per runtime", 1)[1]
         rows = [
             row
@@ -2129,15 +2015,13 @@ class TestCodexRunnerReference:
     def test_entrypoint_contract_states_the_codex_lane_it_once_called_impossible(
         self,
     ) -> None:
-        """The container contract page denied the lane this PR shipped.
+        """The container contract page denied the lane.
 
         It told image authors that for Codex "mapping an image cannot bypass
         its empty credential declaration" — a security claim, read by whoever
         builds an image — while `_require_containable_runner` admits exactly
-        that mapping on the gateway runtime (PR #2461 review round 4). Anchored
-        on the admission, not on the sentence: the page is where the meaning of
-        an empty declaration is documented, so the two cannot be allowed to
-        drift apart again.
+        that mapping on the gateway runtime. Anchored on the admission, not on
+        the sentence.
         """
         from kew.config import SandboxConfig
         from kew.runners.registry import runner_required_credentials
@@ -2214,9 +2098,8 @@ class TestPublicRunnerCatalog:
         assert ids == runners
 
     def test_lemonade_is_flagged_experimental_and_the_flag_renders(self) -> None:
-        # Ruling 3 (2026-08-24): Lemonade is experimental everywhere the public
-        # sees it. The data flag alone is inert (found on #1720 round 1); the
-        # component must read it.
+        # Lemonade is experimental everywhere the public sees it. The data flag
+        # alone is inert; the component must read it.
         source = _read("www/src/lib/data/runners.ts")
         block = source.split("export const RUNNERS", 1)[1]
         lemonade = block.split("id: 'lemonade'", 1)[1].split("\n  },", 1)[0]
@@ -2380,13 +2263,7 @@ class TestTrustPageRuntimeTruth:
             assert phrase in text
 
     def test_tuning_documents_one_review_pool_under_two_caps(self) -> None:
-        """Both review caps read one accumulator (#2153 review).
-
-        `check_review_budget` sums `adversarial_review` *and*
-        `review_remediation` rows whichever cap it is handed, so a page that
-        sells the two caps as two pools mis-sizes `max_review_usd` — the very
-        key a reviewer-pool `review_budget` hold tells the operator to raise.
-        """
+        """Both review caps read one accumulator."""
         from datetime import UTC, datetime
 
         from kew.budget import BudgetExceeded, check_review_budget
@@ -2438,14 +2315,7 @@ class TestTrustPageRuntimeTruth:
 
     @pytest.mark.policy
     def test_tuning_does_not_claim_a_retry_refills_the_review_pool(self) -> None:
-        """Neither review gate is cycle-scoped (#2169 review).
-
-        ``check_review_budget`` accepts a ``since`` cycle bound, but
-        ``dispatch_reviewer``'s ``cycle_start`` is never passed by any caller —
-        so both caps sum the node's whole review history and `kew epic retry`
-        buys no fresh allowance. A page that promises one sends the operator to
-        `kew epic retry` instead of to the cap the hold names.
-        """
+        """Neither review gate is cycle-scoped."""
         from datetime import UTC, datetime
 
         from kew.budget import BudgetExceeded, check_review_budget
@@ -2471,7 +2341,7 @@ class TestTrustPageRuntimeTruth:
 
         # The claim's code half: no call site anywhere in src/ hands a cycle
         # bound to the reviewer gate, so the parameter stays dead and every gate
-        # sums the whole history. Flip that and this test fails with the page.
+        # sums the whole history.
         passers = sorted(
             path.relative_to(REPO_ROOT / "kew/src").as_posix()
             for path in (REPO_ROOT / "kew/src").rglob("*.py")
@@ -2528,13 +2398,7 @@ class TestTrustPageRuntimeTruth:
             assert phrase in text
 
 
-# ---------------------------------------------------------------------------
-# Node N1 (#1143): the container entrypoint contract page
-#
-# The page is a *versioned interface*, so it must not be able to drift from the
-# code it specifies: every constant it quotes is asserted against the real
-# symbol, and the page itself must stay reachable (nav + inbound links).
-# ---------------------------------------------------------------------------
+# The container entrypoint contract page
 
 _CONTRACT_DOC = "docs/sandbox-entrypoint-contract.md"
 
@@ -2543,8 +2407,7 @@ def _launcher_section() -> str:
     """The contract page's `kew-openshell-launch` section, as raw text.
 
     Sliced so the launcher assertions cannot be satisfied by a mention
-    elsewhere on the page: the whole point of the section is that it is the one
-    account of what the launcher does per runner.
+    elsewhere on the page.
     """
     text = _read(_CONTRACT_DOC)
     start = text.index("### When the runtime replaces the entrypoint")
@@ -2560,11 +2423,7 @@ def _launcher_case_branches() -> list[str]:
 
 
 def _dockerfiles_installing_the_launcher() -> dict[str, bool]:
-    """Agent Dockerfile name → whether it also installs an agent entrypoint.
-
-    An image that installs the launcher and no entrypoint has the launcher as
-    its ONLY launch path, which is the distinction the page has to carry.
-    """
+    """Agent Dockerfile name → whether it also installs an agent entrypoint."""
     installers = {}
     for path in sorted((REPO_ROOT / "docker").glob("*.Dockerfile")):
         text = path.read_text()
@@ -2578,7 +2437,7 @@ def _mkdocs_nav_block() -> str:
     """The `nav:` block of mkdocs.yml, as raw text.
 
     Sliced textually rather than parsed: mkdocs.yml carries MkDocs-specific YAML
-    tags, and this file's convention is string-level assertions.
+    tags.
     """
     text = _read("mkdocs.yml")
     start = text.index("\nnav:\n") + 1
@@ -2620,13 +2479,7 @@ class TestSandboxEntrypointContractDoc:
             )
 
     def test_every_docker_path_it_names_exists(self) -> None:
-        """A deleted build input must not survive as a doc claim.
-
-        The page kept asserting that "the Codex reference entrypoint defines
-        prompt handoff and acknowledgement behavior" after
-        docker/agent-codex-entrypoint.sh was deleted with the arrival of the
-        OpenShell-only codex image (#2317 review).
-        """
+        """A deleted build input must not survive as a doc claim."""
         text = _read(_CONTRACT_DOC)
         # Placeholders (`policy-<runner>.yaml`) name a shape, not a file.
         referenced = {
@@ -2642,7 +2495,7 @@ class TestSandboxEntrypointContractDoc:
 
     def test_the_codex_claim_matches_the_absent_codex_entrypoint(self) -> None:
         """The codex image's pre-dispatch work is the launcher's, not an
-        entrypoint's — so the page must point at the launcher (#2317 review)."""
+        entrypoint's — so the page must point at the launcher."""
         text = _read(_CONTRACT_DOC)
 
         assert not (REPO_ROOT / "docker/agent-codex-entrypoint.sh").exists()
@@ -2653,11 +2506,6 @@ class TestSandboxEntrypointContractDoc:
     def test_documents_every_per_runner_launcher_branch(self) -> None:
         """The launcher's branch set is a code fact, so the page's enumeration
         of it is derived from the script rather than kept in step by hand.
-
-        The section listed only `claude` and `opencode` after the codex branch
-        landed — the one branch with no entrypoint to mirror, so the page was
-        the only place its placeholder auth.json could have been described, and
-        it did not mention the file at all (#2317 review).
         """
         branches = _launcher_case_branches()
         assert sorted(branches) == ["claude", "codex", "opencode"], branches
@@ -2678,9 +2526,7 @@ class TestSandboxEntrypointContractDoc:
         self,
     ) -> None:
         """For an image that installs the launcher and no entrypoint, the
-        launcher is not an *additional* path. The section said "Both agent
-        images therefore also install" it while a third, entrypoint-less image
-        was installing it as its only launch path (#2317 review)."""
+        launcher is not an *additional* path."""
         installers = _dockerfiles_installing_the_launcher()
         assert installers, "no agent Dockerfile installs the OpenShell launcher"
 
@@ -2711,9 +2557,7 @@ class TestSandboxEntrypointContractDoc:
         self,
     ) -> None:
         """The contract says the image MUST install the producer at a path, and
-        the host launches exactly that path. A Dockerfile that skips the COPY
-        fails only at publication time, in a container, on whichever runner was
-        picked — so it is asserted here instead."""
+        the host launches exactly that path."""
         from kew.sandbox import EXTRACT_ENTRYPOINT
 
         for dockerfile in (
@@ -2731,7 +2575,7 @@ class TestSandboxEntrypointContractDoc:
 
     def test_quotes_the_real_verdict_channel(self) -> None:
         """The reviewer half of the contract names the delimiters the host
-        parses and the runners that have a typed result record (#2021)."""
+        parses and the runners that have a typed result record."""
         from kew.review_stream import (
             STREAM_VERDICT_RUNNERS,
             VERDICT_BEGIN,
@@ -2753,12 +2597,7 @@ class TestSandboxEntrypointContractDoc:
         )
 
     def test_quotes_the_real_credential_env_allowlist(self) -> None:
-        """Every runner's declared credentials appear in the contract (#1146).
-
-        The allowlist is per-runner now, so the doc must name each runner's set
-        — an image author reading only claude's names would build against
-        credentials their container never receives.
-        """
+        """Every runner's declared credentials appear in the contract."""
         from kew.runners.registry import KNOWN_RUNNER_NAMES
         from kew.sandbox import runner_credential_env_vars
 
@@ -2799,15 +2638,7 @@ class TestSandboxEntrypointContractDoc:
 class TestSandboxContractPinsCurrentLimitations:
     """The claude-only caveats stay on the page while they are still true.
 
-    The contract itself is runner-agnostic; the host code driving it is not yet
-    (containment-epic nodes N2-N4). Without these gates the "What is built
-    today" section could be deleted and every other assertion in this file would
-    still pass, restoring the misleading read that any contract-compliant image
-    is routable today.
-
-    Each gate is *keyed off the live code*, so it retires by itself: the PR that
-    lands N2/N3/N4 makes the guard vacuous rather than red, and the doc row is
-    then deleted without a stale test firing on the very change that fixes it.
+    Each gate is *keyed off the live code*, so it retires by itself.
     """
 
     def test_single_image_limitation_is_documented(self) -> None:
@@ -2815,7 +2646,7 @@ class TestSandboxContractPinsCurrentLimitations:
 
         fields = SandboxConfig.model_fields
         if fields["image"].annotation is not str or "images" in fields:
-            return  # N2 landed: per-runner image selection exists.
+            return  # Per-runner image selection exists.
 
         for rel in (_CONTRACT_DOC, "docs/runners/index.md"):
             text = _read(rel)
@@ -2830,7 +2661,7 @@ class TestSandboxContractPinsCurrentLimitations:
 
         literals = source_ast.texts(source_ast.module_tree(kew.dispatch_sandbox))
         if not any("--dangerously-skip-permissions" in text for text in literals):
-            return  # N3 landed: extra args are no longer a hardcoded claude block.
+            return  # Extra args are no longer a hardcoded claude block.
 
         for rel in (_CONTRACT_DOC, "docs/runners/index.md"):
             text = _read(rel)
@@ -2844,7 +2675,7 @@ class TestSandboxContractPinsCurrentLimitations:
 
         tree = source_ast.module_tree(kew.dispatch_sandbox)
         if "parse_line" in source_ast.identifiers(tree):
-            return  # N4 landed: the sandbox stream goes through the runner parser.
+            return  # The sandbox stream goes through the runner parser.
 
         for rel in (_CONTRACT_DOC, "docs/runners/index.md"):
             text = _read(rel)
@@ -2857,7 +2688,7 @@ class TestSandboxContractPinsCurrentLimitations:
         from kew.config import SandboxConfig
 
         if SandboxConfig.model_fields["image"].annotation is not str:
-            return  # N2 landed: the prohibition no longer applies.
+            return  # The prohibition no longer applies.
 
         for rel in (_CONTRACT_DOC, "docs/runners/index.md"):
             lowered = _read(rel).lower()
@@ -2898,15 +2729,7 @@ class TestSandboxContractIsSingleSourced:
         )
 
     def test_no_intra_module_pointers_to_a_sibling_docstring(self) -> None:
-        """Cross-references name the page, never another docstring in the file.
-
-        A "see this module's <topic> docstring" pointer goes stale the moment
-        that section is renamed, and nothing catches it — which is exactly what
-        happened twice: dispatch_sandbox.py, then sandbox.py's build_run_argv
-        still pointing at a "prompt-handoff" section this page had absorbed.
-        Pointing at the canonical page instead cannot rot silently, because the
-        tests above assert the page exists and is reachable.
-        """
+        """Cross-references name the page, never another docstring in the file."""
         import kew.dispatch_sandbox
         import kew.sandbox
 
@@ -2921,18 +2744,11 @@ class TestSandboxContractIsSingleSourced:
                 )
 
 
-# ---------------------------------------------------------------------------
-# Node D6: `kew delegate` usage page
-# ---------------------------------------------------------------------------
+# `kew delegate` usage page
 
 
 class TestDocumentDelegate:
-    """`docs/cli/delegate.md` must not drift from the shipped D1/D5 surface.
-
-    The page is the only place a human learns what assigning an issue to the
-    kew seat actually costs them, so a stale flag or a config key that no longer
-    exists is a safety problem, not a typo.
-    """
+    """`docs/cli/delegate.md` must not drift from the shipped surface."""
 
     PAGE = "docs/cli/delegate.md"
 
@@ -2959,8 +2775,7 @@ class TestDocumentDelegate:
         """Every field's default, checked in ITS OWN table cell.
 
         A page-wide `str(value) in text` search passes on a coincidence — `2`,
-        `20` and `300` all appear elsewhere on this page — so a field whose
-        documented default had drifted would still look documented.
+        `20` and `300` all appear elsewhere on this page.
         """
         from kew.config import DelegationConfig
 
@@ -2977,9 +2792,6 @@ class TestDocumentDelegate:
     def test_documents_only_the_flags_the_command_ships(self) -> None:
         """The documented flag set must EQUAL the shipped one, both directions.
 
-        A one-way check (documented ⊆ shipped) passes silently when a newly
-        shipped flag never reaches the page — the drift that matters most on a
-        surface where a flag is the difference between a preview and a spend.
         Documented flags are scoped to lines naming the command, so a passing
         reference to another command's flag (e.g. `kew epic run --all`) is not
         miscounted.
@@ -3035,12 +2847,7 @@ class TestDocumentDelegate:
         )
 
     def test_page_is_registered_in_the_mkdocs_nav(self) -> None:
-        """Scoped to the `nav:` block, and to an exact `Title: path` entry.
-
-        A whole-file substring match passes on a comment, a `not_in_nav` glob,
-        or any unrelated value — so the page could fall out of the nav while
-        this test stayed green.
-        """
+        """Scoped to the `nav:` block, and to an exact `Title: path` entry."""
         entry = re.compile(r"^\s+-\s+[^:\n]+:\s*cli/delegate\.md\s*$", re.MULTILINE)
         assert entry.search(_mkdocs_nav_block()) is not None, (
             "docs/cli/delegate.md must be registered in the mkdocs.yml nav"
@@ -3973,7 +3780,7 @@ class TestMigrationDocumentationDrift:
             "sandbox.images.opencode",
         ]
     )
-    # Every [routing] snippet carries its required `default` (F17).
+    # Every [routing] snippet carries its required `default`.
     TOML_PATHS_THRICE = frozenset({"routing.default"})
     INTENTIONAL_TOML_VALUES = {
         ("project.name", 0): "my-project",
@@ -4012,11 +3819,11 @@ class TestMigrationDocumentationDrift:
         ("routing.simple.model", 0): "gpt-5.6-sol",
         ("agent.codex.reasoning_effort", 1): "high",
         ("agent.codex.service_tier", 0): "fast",
-        ("sandbox.images.opencode", 0): "kew-agent-opencode:docker-236e8d2ed49d",
-        ("sandbox.images.codex", 0): "kew-agent-codex:docker-236e8d2ed49d",
-        ("sandbox.images.claude-code", 0): "kew-agent:docker-236e8d2ed49d",
-        ("sandbox.images.opencode", 1): "kew-agent-opencode:docker-236e8d2ed49d",
-        ("sandbox.images.codex", 1): "kew-agent-codex:docker-236e8d2ed49d",
+        ("sandbox.images.opencode", 0): "kew-agent-opencode:docker-23cc27b2277e",
+        ("sandbox.images.codex", 0): "kew-agent-codex:docker-23cc27b2277e",
+        ("sandbox.images.claude-code", 0): "kew-agent:docker-23cc27b2277e",
+        ("sandbox.images.opencode", 1): "kew-agent-opencode:docker-23cc27b2277e",
+        ("sandbox.images.codex", 1): "kew-agent-codex:docker-23cc27b2277e",
         ("sandbox.openshell.providers.claude-code", 0): "kew-claude-code",
     }
     CONDITIONAL_TOML_VALUES = {
@@ -5283,17 +5090,17 @@ class TestMigrationDocumentationDrift:
         ("declaration", "replacement", "path"),
         (
             (
-                '    claude-code = "kew-agent:docker-236e8d2ed49d"',
+                '    claude-code = "kew-agent:docker-23cc27b2277e"',
                 '    claude-code = "kew-agent:changed"',
                 "sandbox.images.claude-code",
             ),
             (
-                '    opencode = "kew-agent-opencode:docker-236e8d2ed49d"',
+                '    opencode = "kew-agent-opencode:docker-23cc27b2277e"',
                 '    opencode = "kew-agent-opencode:changed"',
                 "sandbox.images.opencode",
             ),
             (
-                '    codex = "kew-agent-codex:docker-236e8d2ed49d"',
+                '    codex = "kew-agent-codex:docker-23cc27b2277e"',
                 '    codex = "kew-agent-codex:changed"',
                 "sandbox.images.codex",
             ),
@@ -5440,8 +5247,6 @@ class TestFrontDoorTruthfulness:
         command_source = _read("www/src/lib/data/install.js")
         # The install section prints INSTALL, the PyPI command with the
         # `serve` extra, and CREATE_KEW as the second way; Copy copies each.
-        # The hero prints no copy of either: its primary action links to that
-        # section (#3354, W4).
         install_import = (
             "import { CREATE_KEW, INSTALL, REPO_URL } from './data/install';"
         )
@@ -5483,8 +5288,8 @@ class TestFrontDoorTruthfulness:
 
 
 class TestExperimentalMarkers:
-    """Rulings 2, 3 and 6 (2026-08-24/26): Switchyard, Lemonade and Linear are
-    labelled experimental everywhere the public sees them."""
+    """Switchyard, Lemonade and Linear are labelled experimental everywhere the
+    public sees them."""
 
     def test_experimental_banners_on_the_feature_pages(self) -> None:
         for page in ("docs/cli/switchyard.md", "docs/runners/lemonade.md"):
@@ -5555,14 +5360,8 @@ class TestLoopVerificationDocs:
             assert "dedicated unprivileged account" in text, page
 
 
-# ---------------------------------------------------------------------------
-# docs/cli/model-eol.md "Current coverage" states a rule by hand (#2709) and
-# carries a generated list (#2710). The page once listed the packaged registry's
-# ids by hand under a count word, and the count went stale whenever a row landed
-# (#1842 review). Now the list and its count are rendered from the model catalog
-# between marker comments (tests/test_model_catalog_docs.py holds them to the
-# generator); the hand-written text around them names no id and pins no count.
-# ---------------------------------------------------------------------------
+# docs/cli/model-eol.md "Current coverage" states a rule by hand and
+# carries a generated list.
 
 _COVERAGE_HEADING = "## Current coverage"
 
@@ -6687,7 +6486,7 @@ def test_round20_docs_bind_exact_retained_claim_recovery(page):
     assert "An abandon verb is being added separately." not in text
     assert "No kew command releases a retained claim" in text
     if page == "docs/security.md":
-        # #2005: the security page names where the re-claim comes from rather
+        # The security page names where the re-claim comes from rather
         # than a verb "being added".
         assert "abandon verb is being added" not in text
         assert (
@@ -6700,9 +6499,6 @@ def test_round20_docs_bind_exact_retained_claim_recovery(page):
         assert "`kew dispatch <item>`" not in text
     assert "`kew epic status` shows a `retained claim` line" in text
     assert "latest recorded reason and the current recovery instructions" in text
-    # PR #1952 documents `kew epic abandon` for preserved continuations on
-    # docs/cli/epic.md, so the page-wide check is scoped there to the
-    # retained-claim recovery passage, which still must not name the verb.
     start = text.index(LINEAR_CLAIM_RECOVERY)
     end = text.find("Historical events use current", start)
     passage = text[start : end if end >= 0 else len(text)]
@@ -6752,7 +6548,7 @@ def test_credential_cleanup_uses_owner_and_container_recovery():
 
 
 def test_loop_agent_containment_is_stated_where_operators_read():
-    """#1977: loops are not contained; docs and help say so and name the flag."""
+    """Loops are not contained; docs and help say so and name the flag."""
     from typer.testing import CliRunner
 
     from kew.cli import app
@@ -6774,9 +6570,6 @@ def test_loop_agent_containment_is_stated_where_operators_read():
     help_text = " ".join(result.output.split())
     assert "The loop agent runs on the host" in help_text
     assert "dangerously_skip_containment" in help_text
-
-
-# --- 2026-09-22 re-audit docs truth (#1983) ---------------------------------
 
 
 def _exit_family_cells(family):
@@ -6959,10 +6752,9 @@ def test_f18_cleanup_dry_run_doc_matches_output(
     from kew import cli
     from kew.run_store import RunRecord, SqliteRunStore
 
-    # The preview reuses the sweep's own staleness rule, not a copy of it: on
-    # the same ledger it names exactly the rows the real sweep then takes, and
-    # changes none of them. The stale row's owner is a pid and group no kernel
-    # hands out, so its host death is proven against the real process table.
+    # The preview reuses the sweep's own staleness rule, not a copy of it. The
+    # stale row's owner is a pid and group no kernel hands out, so its host death
+    # is proven against the real process table.
     db = tmp_path / "dispatch.db"
     now = datetime.now(UTC)
     with SqliteRunStore(str(db)) as store:
@@ -6992,7 +6784,7 @@ def test_f18_cleanup_dry_run_doc_matches_output(
         swept = store.get("run-stale")
         assert swept is not None and swept.status == "failure"
     page = " ".join(_read("docs/cli/cleanup.md").split())
-    # The dry run still opens the store (#1991): claim only what it leaves alone.
+    # The dry run still opens the store: claim only what it leaves alone.
     assert "`--dry-run` changes no run records and no labels." in page
     assert "`--dry-run` changes nothing" not in page
     assert "It still opens the run store" in page
@@ -7247,13 +7039,7 @@ def test_codex_loop_docs_match_admission():
 
 @pytest.mark.policy
 def test_loop_refusals_name_the_real_loop_command():
-    """#1985: a fresh loop starts with ``kew dispatch <issue> --loop``.
-
-    ``kew loop`` has no ``run`` subcommand, so a refusal that names one sends
-    the operator to a command that fails. The docs half is bound by
-    ``test_f16_loop_docs_name_only_real_commands``; this binds the messages in
-    ``src/`` and the option they name.
-    """
+    """A fresh loop starts with ``kew dispatch <issue> --loop``."""
     import click
     import typer
 
@@ -7278,7 +7064,7 @@ def test_loop_refusals_name_the_real_loop_command():
 
 def test_archived_trees_stay_guarded_outside_check_docs() -> None:
     """The deploy's plain mkdocs build and the docs workflow trigger both guard
-    the launch cut without relying on scripts/check-docs.sh (#1988 round 4).
+    the launch cut without relying on scripts/check-docs.sh.
     """
     mkdocs = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     exclude = mkdocs.split("exclude_docs: |", 1)[1].split("\n\n", 1)[0]
@@ -7291,7 +7077,7 @@ def test_archived_trees_stay_guarded_outside_check_docs() -> None:
 
 
 def test_docs_build_renders_explicit_ids_and_fails_on_a_broken_anchor() -> None:
-    """#1909: `{#id}` headings rendered as text without attr_list (ids like
+    """`{#id}` headings rendered as text without attr_list (ids like
     `delegation-delegation`), and a link to a missing anchor built clean
     because mkdocs 1.6 reports it at INFO. attr_list renders the ids, and
     `validation.anchors: warn` makes scripts/check-docs.sh's `mkdocs build
@@ -7318,7 +7104,6 @@ def test_docs_build_renders_explicit_ids_and_fails_on_a_broken_anchor() -> None:
 
 @pytest.mark.policy
 def test_public_docs_do_not_name_the_removed_exposure_refusal() -> None:
-    """#1969 replaced the refusal with the pre-push scan; no page may claim it."""
     # The refusal's name and its prose form ("refuses ... `env:` credential
     # exposure") both claim the behaviour the scan replaced.
     removed = (
@@ -7336,16 +7121,13 @@ def test_public_docs_do_not_name_the_removed_exposure_refusal() -> None:
     assert offenders == []
 
 
-# --- #2030: six-month audit docs-truth bindings -----------------------------
-
-
 def _flat(rel: str) -> str:
     return " ".join(_read(rel).split())
 
 
 def test_2030_threat_model_names_the_unhashed_audit_columns() -> None:
     """Non-goal 3 says which rows the entry hash covers item_id and dedup_key
-    on, and that rows from before the format step still leave them out (#2029)."""
+    on, and that rows from before the format step still leave them out."""
     import dataclasses
 
     from kew.audit_chain import ChainRow
@@ -7375,10 +7157,10 @@ _PROMPT_VARIABLES: dict[str, dict[str, str]] = {
     "dispatch.md.j2": {
         "issue_body_fenced": _FENCED,
         # The body's own acceptance bullets, restated verbatim under the same
-        # per-render sentinel (#2290).
+        # per-render sentinel.
         "acceptance_criteria_fenced": _FENCED,
         "plan_sha": _TRUSTED,  # host-computed digest of the recorded plan
-        # Every other attacker-reachable slot, fenced as data too (#3348).
+        # Every other attacker-reachable slot, fenced as data too.
         "issue_title_fenced": _FENCED,
         "repo_map_fenced": _FENCED,
         "recently_merged_context_fenced": _FENCED,
@@ -7400,22 +7182,19 @@ _PROMPT_VARIABLES: dict[str, dict[str, str]] = {
         "commands.commit_prefix": _TRUSTED,
         "labels.agent_pr": _TRUSTED,
         "prompt_append": _TRUSTED,
-        # An approved prompt profile (#3022): the body is proposed and
-        # activated only by an ``[approval].approvers`` actor, read from the
-        # host store (never a checkout), with an audit event per decision. It
-        # renders unfenced as operator instructions, below which the safety
-        # rules state their precedence.
+        # An approved prompt profile: the body is proposed and activated only by
+        # an ``[approval].approvers`` actor, read from the host store, with an
+        # audit event per decision.
         "profile_addendum.role": _TRUSTED,
         "profile_addendum.version": _TRUSTED,
         "profile_addendum.body": _TRUSTED,
-        # The pre-publish self-check (#2454): host-authored prose, the recorded
-        # plan's host-authored criterion IDS (never their statements, which stay
-        # in the fenced block above), and the sha-pinned reviewer rubric quoted
-        # as instructions — the same artifact, loaded the same base-ref-wins
-        # way, that the review stage already trusts unfenced.
+        # The pre-publish self-check: host-authored prose, the recorded plan's
+        # host-authored criterion IDS (never their statements, which stay in the
+        # fenced block above), and the sha-pinned reviewer rubric quoted as
+        # instructions.
         "self_check_section": _TRUSTED,
     },
-    # Included by ci-fix, resolve and review (#3023); the same addendum, so
+    # Included by ci-fix, resolve and review; the same addendum, so
     # classified as dispatch's is above.
     "_operator_addendum.md.j2": {
         "profile_addendum.role": _TRUSTED,
@@ -7448,7 +7227,7 @@ _PROMPT_VARIABLES: dict[str, dict[str, str]] = {
         "c.author": _FENCED,
         "path": _FENCED,
         "sentinel": _TRUSTED,
-        # #2200: test paths kew derived from the branch diff, and the package
+        # Test paths kew derived from the branch diff, and the package
         # directory each set is relative to. Both come from the checkout's own
         # file names, never from a comment body.
         "test_path": _TRUSTED,
@@ -7456,8 +7235,7 @@ _PROMPT_VARIABLES: dict[str, dict[str, str]] = {
         "untrusted_preamble": _TRUSTED,
         "branch_name": _UNFENCED,
         "base_branch": _UNFENCED,
-        # The merge-conflict section's branch names; its paths are ``path``
-        # (#2470, #3348).
+        # The merge-conflict section's branch names; its paths are ``path``.
         "conflict.branch": _FENCED,
         "conflict.base": _FENCED,
         "c.line": _TRUSTED,
@@ -7471,28 +7249,25 @@ _PROMPT_VARIABLES: dict[str, dict[str, str]] = {
         "commands_test_policy_command": _TRUSTED,
         "commands_static": _TRUSTED,
         "memory_cap": _TRUSTED,
-        # #2291: the recorded criterion ids the round judged failed. kew's own
-        # ``AC1``..``ACn`` labels, generated by extraction and kept on the
-        # ledger row; the parser drops any ``criterion`` a finding names that
-        # the recorded plan does not state, so no reviewer-authored string
-        # reaches this variable.
+        # The recorded criterion ids the round judged failed. The parser drops
+        # any ``criterion`` a finding names that the recorded plan does not
+        # state, so no reviewer-authored string reaches this variable.
         "failing_criteria": _TRUSTED,
-        # #2872: the node ids a declaration-only round asks for are read off
+        # The node ids a declaration-only round asks for are read off
         # the host-recorded integrity report and refused unless they are
         # plain node-id characters; the reviewer's reasons are fenced.
         "declaration_ids": _TRUSTED,
         "node_id": _TRUSTED,
         "reason": _FENCED,
-        # #3212: the base tests the pre-review held-out check found failing
+        # The base tests the pre-review held-out check found failing
         # undeclared, read off kew's own report plugin's verdict and refused
         # unless they are plain node-id characters; the PR body's Behavior
         # changes lines are fenced.
         "held_out_ids": _TRUSTED,
         "line": _FENCED,
-        # #3493: the node ids a proposal-only round asks lines for are the
+        # The node ids a proposal-only round asks lines for are the
         # reviewer's declaration findings' ids, refused unless every one is
-        # plain node-id characters (no space, no markdown link); the
-        # reviewer's reasons are fenced as ``reason``.
+        # plain node-id characters; the reviewer's reasons are fenced as ``reason``.
         "proposal_ids": _TRUSTED,
     },
     "epic-plan.md.j2": {
@@ -7503,12 +7278,9 @@ _PROMPT_VARIABLES: dict[str, dict[str, str]] = {
         "criteria_min": _TRUSTED,
         "criteria_max": _TRUSTED,
     },
-    # The triage station (#2293). Every attacker-reachable string in it is
-    # fenced — the item's title and body, and the candidate titles the host's
-    # duplicate search returned. The rest is host-computed: the body features
-    # are regex measurements of the body, never its text, and ``labels`` /
-    # ``unavailable`` are names (a label an operator applied, a reader that
-    # could not run), not item prose.
+    # The triage station. Every attacker-reachable string in it is fenced. The
+    # rest is host-computed: the body features are regex measurements of the
+    # body, never its text, and ``labels`` / ``unavailable`` are names.
     "triage.md.j2": {
         "title_block": _FENCED,
         "body_block": _FENCED,
@@ -7546,7 +7318,6 @@ def test_2030_security_page_lists_unfenced_prompt_fields() -> None:
     unfenced = security.split("interpolated **unfenced**", 1)[1].split(
         "An approved prompt profile", 1
     )[0]
-    # Fenced as data since #3348, so no longer on the unfenced list.
     for field in ("issue title", "repo map", "recently merged", "diff_summary"):
         assert field not in unfenced, field
 
@@ -7634,9 +7405,7 @@ def test_2030_flight_recorder_status_matches_frontend() -> None:
 def test_2030_web_nav_destinations_match_the_header() -> None:
     """The docs' two nav tables are the header's two lists, in order.
 
-    FUI-26 retired the eight-destination left rail: every page moved under the
-    56px header, whose three tabs and "More" menu are the whole navigation. The
-    docs describe both, so both are read back from nav.ts rather than trusted.
+    The docs describe both, so both are read back from nav.ts rather than trusted.
     """
     nav = _read("frontend/src/lib/shell/nav.ts")
     web = _read("docs/web/index.md")
@@ -7655,7 +7424,7 @@ def test_2030_web_nav_destinations_match_the_header() -> None:
     assert tabs == ["Work", "Monitor", "Epics"]
     assert documented("The three tabs are the factory:") == tabs
 
-    # The More menu draws its destinations in labelled groups (D40, #3470), and
+    # The More menu draws its destinations in labelled groups, and
     # MORE_DESTINATIONS is those groups flattened, so the groups are the source.
     assert "MORE_DESTINATIONS: Destination[] = MORE_GROUPS.flatMap" in nav
     groups_src = nav.split("export const MORE_GROUPS: DestinationGroup[] = [", 1)[1]
@@ -7668,10 +7437,8 @@ def test_2030_web_nav_destinations_match_the_header() -> None:
     ]
     assert [label for label, _ in groups] == ["Factory", "History", "Settings"]
     more = [item for _, items in groups for item in items]
-    # Eight since #2298 added Health; nine since #3019 added Prompts; eight
-    # again since #3454 removed the legacy Console. The count is asserted as
-    # well as the list so a destination that is added to BOTH sides without
-    # being thought about still trips a deliberate line.
+    # The count is asserted as well as the list so a destination that is added
+    # to BOTH sides without being thought about still trips a deliberate line.
     assert len(more) == 8
     assert documented("keep their own older layout:") == more
     # Each row names the group the menu draws it under.
@@ -7750,9 +7517,8 @@ def _proof_export_strings(proof: str, name: str, seen: set[str]) -> list[str]:
 
 def test_2030_www_hero_never_claims_a_merge() -> None:
     # The hero's words are its drawn markup and every string it imports from
-    # proof.js (the rule, the rows, the folded row's summary, the doc links).
-    # None of them may say anything about merging; the only "merg" words
-    # allowed are the names in _HERO_MERGE_NAMES.
+    # proof.js. None of them may say anything about merging; the only "merg"
+    # words allowed are the names in _HERO_MERGE_NAMES.
     hero = _read("www/src/lib/Hero.svelte")
     script, rest = hero.split("</script>", 1)
     markup = re.sub(r"<!--.*?-->", " ", rest.split("<style>", 1)[0], flags=re.S)
@@ -7895,10 +7661,10 @@ OPERATOR_MERGE_REPROOF_GATES = frozenset(
 
 @pytest.mark.policy
 def test_2203_the_in_lease_re_proof_set_is_documented_everywhere() -> None:
-    """#2203: three places describe what `kew epic merge` re-proves inside the
+    """Three places describe what `kew epic merge` re-proves inside the
     queue lease — the module docstring, the CLI help and docs/cli/epic.md. A
     fact added to `_reprove_gates` and to only one of them is a guarantee the
-    operator cannot read (the stale-docs finding on PR #2218 round 4)."""
+    operator cannot read."""
     from kew.cli.epic import epic_merge
     from kew.graph.driver import operator_merge
 
@@ -7932,7 +7698,7 @@ def _prose(text: str) -> str:
 
 
 def test_security_page_says_the_reviewer_is_not_safe_on_untrusted_fork_prs() -> None:
-    """The reviewer's boundary is the agent's own uid (#2422), so the pages an
+    """The reviewer's boundary is the agent's own uid, so the pages an
     operator reads before turning on `[review] adversarial` say plainly that
     it is not yet safe on pull requests from untrusted forks: the security
     page's residual boundary, and the key's own line in the configuration
@@ -7952,8 +7718,8 @@ def test_security_page_says_the_reviewer_is_not_safe_on_untrusted_fork_prs() -> 
 
 
 class TestWhatWorksWithLinear:
-    """#1117 launch rulings (2026-09-23): the public docs state what the Linear
-    rail supports and which surfaces stay GitHub-only, and the code agrees."""
+    """The public docs state what the Linear rail supports and which surfaces
+    stay GitHub-only, and the code agrees."""
 
     SECTION = "### What works with Linear"
 
@@ -7978,9 +7744,8 @@ class TestWhatWorksWithLinear:
         assert "have not been exercised against a live workspace" in webhooks
 
     def test_failure_classification_matches_the_client(self) -> None:
-        """#2020: the bullet lists what is retried and what fails fast; the
-        client's status classifier must agree (tick-level proof lives in
-        tests/test_linear_outage_tick.py)."""
+        """The bullet lists what is retried and what fails fast; the
+        client's status classifier must agree."""
         from kew.linear.client import (
             _AUTH_HTTP_STATUS,
             LinearClient,
@@ -8167,9 +7932,7 @@ class TestHostsDoc:
             assert pin in page, f"docs/hosts.md must quote the {claim} pin {pin}"
 
     def test_the_scanner_pin_it_quotes_is_the_one_shipped_pin(self) -> None:
-        """#2462 — the recipe installed no trivy and the gate pinned one.
-
-        The page quotes a version, so a stale quote here is an operator
+        """The page quotes a version, so a stale quote here is an operator
         installing the wrong scanner by hand. The value is read from the shipped
         pin file, which is the only place the recipe and the gate read it from.
         """
@@ -8194,14 +7957,7 @@ class TestHostsDoc:
 
 
 class TestPlacementRunbook:
-    """docs/hosts.md's placement runbook: every key, name and category is real.
-
-    Node 7 of #2338 made this page the operator's instructions for putting an
-    agent run on a VM — the one path that sends a credential to another
-    machine. A policy value the config loader would refuse, a credential name
-    the runner does not declare, or an error category nothing raises costs a
-    day of placed runs rather than one wrong sentence.
-    """
+    """docs/hosts.md's placement runbook: every key, name and category is real."""
 
     PAGE = "docs/hosts.md"
 
@@ -8317,7 +8073,7 @@ class TestPlacementRunbook:
         launch = RemoteLaunch(
             host="gcp",
             instance="agent-1",
-            image="kew-agent:docker-236e8d2ed49d",
+            image="kew-agent:docker-23cc27b2277e",
             runner="claude-code",
             credential_names=("CLAUDE_CODE_OAUTH_TOKEN",),
         )
@@ -8465,12 +8221,7 @@ class TestPlacementRunbook:
 
 
 class TestOpenShellRunbook:
-    """docs/openshell.md: reachable, and every command and key it names is real.
-
-    The runbook is the one page an operator follows without reading the design,
-    so a command it names that does not exist — or a config key the loader would
-    refuse — costs a setup attempt rather than a wrong sentence (#2321).
-    """
+    """docs/openshell.md: reachable, and every command and key it names is real."""
 
     PAGE = "docs/openshell.md"
 
@@ -8621,11 +8372,8 @@ class TestOpenShellRunbook:
             )
 
     def test_the_tls_requirement_it_states_is_a_shipped_check(self) -> None:
-        """#2321 review: the page required TLS while no check covered it.
-
-        The page writes `tls.enabled` into the gateway config as a requirement,
-        so a shipped check has to own it — otherwise the runbook asks for a
-        setting `kew doctor` would call this host ready without.
+        """The page writes `tls.enabled` into the gateway config as a requirement,
+        so a shipped check has to own it.
         """
         from kew.openshell import GatewayReport
         from kew.openshell_doctor import CHECK_TLS, TLS_SCHEME, check_tls
@@ -8641,12 +8389,7 @@ class TestOpenShellRunbook:
         )
 
     def test_it_does_not_promise_a_gateway_held_policy_comparison(self) -> None:
-        """#2321 review: no runner-keyed policy is ever registered on a gateway.
-
-        kew hands each sandbox its policy file at create time, so a tabulated
-        check that diffed packaged digests against a gateway policy map could
-        not pass on a host set up exactly as this page prescribes.
-        """
+        """No runner-keyed policy is ever registered on a gateway."""
         for page in (self.PAGE, "docs/cli/doctor.md"):
             flat = " ".join(_read(page).split())
             assert "re-register" not in flat, (
@@ -8673,7 +8416,7 @@ class TestOpenShellRunbook:
 
 
 class TestSupervisedDriveDocs:
-    """#2621: `kew drive`'s page, its how-it-works section and the charter line
+    """`kew drive`'s page, its how-it-works section and the charter line
     say what the shipped drive does."""
 
     PAGE = "docs/cli/drive.md"

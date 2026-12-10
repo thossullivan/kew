@@ -1,4 +1,4 @@
-"""`kew models` commands: refresh the model catalog from its sources (#2711).
+"""`kew models` commands: refresh the model catalog from its sources.
 
 Thin Typer layer over ``kew.model_refresh``. ``refresh`` fetches OpenRouter
 prices and model-eol lifecycle, prints the Markdown report, and writes the

@@ -288,8 +288,7 @@ class CodexRunner:
     ) -> ContainmentPosture | None:
         """Codex's own seatbelt — except where kew has a stronger boundary.
 
-        Two answers, because there are two different questions (epic
-        ``openshell-runtime``, node N10):
+        Two answers, because there are two different questions:
 
         ``"native"`` with no runtime, and on ``docker``/``podman``. Codex's own
         ``workspace-write`` sandbox is the only boundary available on those
@@ -331,7 +330,7 @@ class CodexRunner:
         self._stop_reason = ""
 
     def _own_temp_dir(self, env: dict[str, str]) -> tuple[str, ...]:
-        """Give a host run a private ``TMPDIR`` instead of the shared ones (#2023).
+        """Give a host run a private ``TMPDIR`` instead of the shared ones.
 
         Codex's workspace-write sandbox otherwise adds ``$TMPDIR`` and ``/tmp``
         to its writable roots, which every other native run on the host shares.

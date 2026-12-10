@@ -67,7 +67,7 @@ def test_neutral_beside_a_success_is_green():
 
 
 # ---------------------------------------------------------------------------
-# #2033: a skipped check is never green. Private-repository CI skips the
+# A skipped check is never green. Private-repository CI skips the
 # self-hosted `test` job for an agent PR until a human adds `ci-approved`, so
 # a head whose tests never ran must wait, not pass (and not fail).
 # ---------------------------------------------------------------------------
@@ -363,7 +363,7 @@ def test_gh_run_jobs_error_raises(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# #2033: a CI that posts only legacy commit statuses decides like the driver.
+# A CI that posts only legacy commit statuses decides like the driver.
 # ---------------------------------------------------------------------------
 
 
@@ -386,7 +386,7 @@ def _statuses_run(state: str, total: int, **kwargs) -> CiResult:
 
 
 def test_statuses_only_success_is_not_green_after_grace():
-    # A commit status never makes a head green on its own (#2033).
+    # A commit status never makes a head green on its own.
     res = _statuses_run("success", 2, grace_secs=0)
     assert res.conclusion == "no_checks"
     assert res.evidence == "commit statuses green but no check runs: merge by hand"

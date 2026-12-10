@@ -1,9 +1,7 @@
-"""Shared per-epic poller + SSE fan-out (#454 Decision 1 — also the
-transport #453's live tiles will reuse).
+"""Shared per-epic poller + SSE fan-out.
 
 Pattern is deliberately NEW, not `api_runs.py`'s request-scoped
-store-per-request: no serve code reads the DB inside a stream generator
-before this module existed. Instead, one poller task runs per epic
+store-per-request. Instead, one poller task runs per epic
 (shared across every subscriber, so tab count doesn't multiply DB
 pressure) and each poll runs entirely inside ONE worker thread via
 `anyio.to_thread.run_sync` — the injected fetcher opens a fresh store,

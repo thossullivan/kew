@@ -802,7 +802,7 @@ def test_all_retained_identifier_fields_redact_passwords(monkeypatch, source):
 
 
 def test_needs_human_stop_round_trips_through_the_sidecar(tmp_path: Path) -> None:
-    """#2601: the contained path reads the agent's stop from the sidecar, so
+    """The contained path reads the agent's stop from the sidecar, so
     the reason must survive the write and come back sanitized and bounded."""
     derivation = StreamDerivation()
     derivation.record_message("tool_use", "")

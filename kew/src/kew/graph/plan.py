@@ -9,9 +9,7 @@ markers are written by kew, not the agent.
 
 Creation also writes GitHub's own keys for the same two facts — the nodes
 become sub-issues of an epic container issue and each `depends_on` becomes a
-`blocked_by` relation (see `link_native_relations`). The label and the marker
-stay for one release so a repository without the relations reads the same
-epic.
+`blocked_by` relation.
 """
 
 from __future__ import annotations
@@ -51,7 +49,7 @@ if TYPE_CHECKING:
 MANIFEST_RELPATH = ".kew/epic-plan-manifest.json"
 
 # Dispatchability Gate: a plan node over this many target files must be
-# re-split into multiple issues before creation (see plan-to-issues SKILL.md).
+# re-split into multiple issues before creation.
 TARGET_FILES_LIMIT = 10
 
 Priority = Literal["p0-critical", "p1-high", "p2-medium", "p3-low"]
@@ -140,11 +138,6 @@ def _issue_problems(
             f"({manifest.plan_path})"
         )
     if len(issue.target_files) > TARGET_FILES_LIMIT:
-        # Dispatchability Gate: a plan node over the limit must be re-split into
-        # multiple issues before creation, never carried through as one
-        # oversized node (see plan-to-issues SKILL.md). The governed run
-        # (plan_run.py) feeds a re-split instruction back to the agent for one
-        # retry before this backstop hard-fails.
         problems.append(
             f"{issue.local_id!r}: {len(issue.target_files)} target_files "
             f"exceeds limit {TARGET_FILES_LIMIT} -- re-split into "
@@ -161,7 +154,7 @@ def _marker_problems(issue: DraftIssue) -> list[str]:
     if "kew:depends" in issue.body:
         # parse_depends_ids unions every marker in the body, so an
         # agent-written marker would add edges beside the one kew appends and
-        # silently corrupt the DAG. Markers are kew's to write.
+        # silently corrupt the DAG.
         problems.append(
             f"{issue.local_id!r}: body contains a kew:depends marker — "
             "declare dependencies in depends_on; kew writes the markers"
@@ -206,21 +199,12 @@ def validate_manifest(
 
 
 def oversized_issues(manifest: EpicPlanManifest) -> list[DraftIssue]:
-    """Draft issues that exceed the target-file limit (the re-split trigger).
-
-    The governed run reacts to these specially — one agent retry with a
-    re-split instruction — before the ``validate_manifest`` backstop rejects
-    them outright; every other draft problem hard-fails straight away.
-    """
+    """Draft issues that exceed the target-file limit (the re-split trigger)."""
     return [i for i in manifest.issues if len(i.target_files) > TARGET_FILES_LIMIT]
 
 
 def build_resplit_instruction(oversized: list[DraftIssue]) -> str:
-    """Instruction fed back to the planning agent to re-split oversized nodes.
-
-    Names each offending node and its file count so the retry re-splits the
-    exact nodes the gate rejected, then re-emits the full manifest.
-    """
+    """Instruction fed back to the planning agent to re-split oversized nodes."""
     listing = "\n".join(
         f"- {i.local_id!r}: {len(i.target_files)} target_files" for i in oversized
     )
@@ -242,7 +226,6 @@ class CreatedIssue:
     title: str
     url: str
     # The real issue numbers this node depends on, resolved at creation time.
-    # Carried so the native-relation writer does not re-resolve local ids.
     depends_on: tuple[int, ...] = ()
     # An earlier run of the same manifest already made this issue: it was
     # found by its plan-node marker, not created again.
@@ -261,8 +244,7 @@ class PartialCreationError(Exception):
         super().__init__(f"issue creation failed at {failed_local_id!r}: {cause}")
 
 
-# Priority/complexity colors match labels.setup_labels; type colors are new
-# (kew setup does not create the type taxonomy, so epic plan must).
+# Priority/complexity colors match labels.setup_labels.
 _LABEL_DEFS: dict[str, tuple[str, str]] = {
     "p0-critical": ("D93F0B", "Priority level 0"),
     "p1-high": ("E99695", "Priority level 1"),
@@ -316,11 +298,7 @@ def ensure_labels(manifest: EpicPlanManifest, *, epic_name: str, repo: str) -> N
 
 
 def _dep_number(dep: str, numbers: dict[str, int]) -> int:
-    """Resolve one depends_on entry to a real issue number.
-
-    Intra-manifest deps are minted during this run (found in ``numbers``);
-    cross-existing-node deps (amend path) are already the live issue number.
-    """
+    """Resolve one depends_on entry to a real issue number."""
     if dep in numbers:
         return numbers[dep]
     return int(dep)
@@ -334,11 +312,7 @@ def _body_with_depends(body: str, dep_numbers: list[int]) -> str:
 
 
 def draft_digest(issue: DraftIssue) -> str:
-    """Fingerprint the draft's title and author-written body (before kew's markers).
-
-    Written into the plan-node marker, so a later manifest that picks the same
-    local id for different work is told apart from a re-run of the same one.
-    """
+    """Fingerprint the draft's title and author-written body (before kew's markers)."""
     payload = json.dumps([issue.title, issue.body]).encode()
     return hashlib.sha256(payload).hexdigest()[:16]
 
@@ -529,11 +503,8 @@ def _plan_node_issue(
 def plan_node_issues(epic_name: str, *, repo: str) -> PlanNodes:
     """Map each local id to the issues an earlier plan run made for it.
 
-    Read from the plan-node marker kew writes into every work issue, across
-    every ``epic:<name>`` issue, open or closed. The label is read rather than
-    the epic's members because a run that failed part-way never wrote the
-    native membership. Only issues written by the login ``gh`` creates with
-    are kew's own: anyone who can label an issue could copy a marker. Raises
+    Only issues written by the login ``gh`` creates with are kew's own: anyone
+    who can label an issue could copy a marker. Raises
     RuntimeError when the issues or the login cannot be read: reusing nothing
     would create every node a second time.
     """
@@ -583,13 +554,7 @@ def _dead_oldest_problem(
 def _reuse_choice(
     issue: DraftIssue, claims: list[PlanNodeIssue], epic_name: str
 ) -> PlanNodeIssue | str:
-    """The issue kew made that stands in for *issue*, or why none can.
-
-    Only the oldest claim can stand in: dependents an earlier run made name
-    the first issue it made for the node. A later copy closed for any reason
-    other than completed is dead and ignored, so closing a duplicate as not
-    planned clears it; a later copy still live must be closed first.
-    """
+    """The issue kew made that stands in for *issue*, or why none can."""
     lid = issue.local_id
     oldest = claims[0]
     live = [c for c in claims if c.reusable]
@@ -613,8 +578,7 @@ def _reuse_choice(
 def _foreign_copy_warnings(issue: DraftIssue, nodes: PlanNodes) -> list[str]:
     """Name issues another login wrote from this very draft: a re-auth, or a copy.
 
-    They are never reused (a marker can be copied), but a gh login that
-    changed since the earlier run would otherwise re-create the node silently.
+    They are never reused (a marker can be copied).
     """
     digest = draft_digest(issue)
     return [
@@ -669,7 +633,7 @@ def create_issues(
     ``reuse`` maps a local id to the issue an earlier run of this manifest
     already made for it (read from its plan-node marker). That node is not
     created again: it is returned with ``reused=True`` and its number serves
-    its dependents, so re-running after a partial failure converges.
+    its dependents.
     """
     existing = existing_ids or set()
     if validate_manifest(manifest, existing):
@@ -731,10 +695,6 @@ def build_epic_plan_prompt(
 
 
 # --- GitHub-native linkage ---------------------------------------------------
-#
-# The label and the `<!-- kew:depends -->` marker above are kept for one
-# release; these writes add GitHub's own keys for the same two facts, so an
-# epic kew planned reads either way.
 
 # GitHub's sub-issue and issue-dependency REST endpoints, both GA under this
 # API version. Pinned so a default-version bump cannot silently change shape.
@@ -759,11 +719,7 @@ def _api(
 
 
 def _issue_number_from(stdout: str) -> int | None:
-    """The issue number in the URL `gh issue create` prints, or None.
-
-    Every caller of a None turns it into its own message naming the raw
-    output — there is no path where an unparsed URL reads as a success.
-    """
+    """The issue number in the URL `gh issue create` prints, or None."""
     lines = (stdout or "").strip().splitlines()
     if not lines:
         return None
@@ -814,12 +770,8 @@ def _safe_provider_error(stderr: str, *, returncode: int) -> str:
 def _create_epic_parent(*, epic_name: str, repo: str, plan_path: str) -> int | None:
     """Create the epic's container issue; typed `Epic` where the org defines it.
 
-    The typed create is attempted first and retried untyped, because issue
-    types are an org-level feature a repository may not have.
-
     The durable body marker identifies the container even if a human adds the
-    `epic:<name>` label. The convention adapter always excludes marked
-    containers. The label remains absent by default.
+    `epic:<name>` label.
     """
     body = (
         f"Epic container for `{epic_name}`.\n\n"
@@ -937,14 +889,10 @@ def link_native_relations(
 
     Membership becomes sub-issues of the epic's container issue (created on
     the first plan, reused by `--amend`); each `depends_on` becomes a
-    `blocked_by` relation. `create_issues` still writes the `epic:<name>`
-    label and the `<!-- kew:depends -->` marker for one release, so an API
-    without the relations keeps working on the old keys.
+    `blocked_by` relation.
 
     ``existing_ids`` names the epic's nodes that predate this run (the amend
-    path). They matter only when this run has to create the container: an epic
-    that lived on the label alone must bring *every* node across, or the
-    native read would see an epic containing just the amendment.
+    path). They matter only when this run has to create the container.
 
     Returns warning lines and never raises because the issues already exist.
     The caller's mandatory read-back gate rejects any missing expected node.

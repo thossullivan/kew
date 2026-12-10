@@ -1,4 +1,4 @@
-"""The reviewer container's stderr rides its own pipe (#2053, residual of #2047).
+"""The reviewer container's stderr rides its own pipe (residual of #2047).
 
 The runtime client merges the container's stderr into the pipe that carries its
 stdout, so a stray non-event line — a Python runtime warning from the reviewed

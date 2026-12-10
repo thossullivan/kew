@@ -2,7 +2,7 @@
 
 A test that matched a function's source text broke on a reindent, a wrapped
 call, or a renamed local, and passed on a rule broken in a shape its substring
-did not cover (#2491, #2492). These helpers answer the questions those tests
+did not cover. These helpers answer the questions those tests
 asked — which definition is this, what does it call, which keyword does it
 pass, which identifiers and string values does it hold, on which line does a
 call statement start — from the parsed tree, so the answer depends on what the

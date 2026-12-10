@@ -1,4 +1,4 @@
-"""Each agent role's base-prompt builder, bound over the sample item (#3018).
+"""Each agent role's base-prompt builder, bound over the sample item.
 
 The prompt catalog (:mod:`kew.service.prompts`) owns the role list and the
 sample item, but it may not import the builders: they reach ``kew.graph``
@@ -191,7 +191,7 @@ def _adversarial_review(inputs: PreviewInputs) -> RenderedPrompt:
     text = assemble_reviewer_prompt(
         build, mode_section="", frontend_section="", integrity=SAMPLE_INTEGRITY
     )
-    # An addendum renders before the artifact (#3088), so the verbatim head
+    # An addendum renders before the artifact, so the verbatim head
     # runs through the artifact's end: addendum, precedence sentence, rubric.
     artifact_at = text.find(loaded.text)
     verbatim = text[: artifact_at + len(loaded.text)] if artifact_at >= 0 else ""

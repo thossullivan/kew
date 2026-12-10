@@ -1,4 +1,4 @@
-"""Holds & Queue screen — epic holds, ready-queue issues, and orphan PRs (#685).
+"""Holds & Queue screen — epic holds, ready-queue issues, and orphan PRs.
 
 A minimal, keyboard-selectable pane listing the three operator-actionable
 collections from Group 1's store queries. Verbs (retry-node, queue-issue,
@@ -144,7 +144,7 @@ def holds_queue_revision_line(state: TuiState | None) -> str:
 
 
 def build_holds_queue_items(state: TuiState | None) -> list[ListItem]:
-    """Build the flat ListView contents: labelled sections (#685).
+    """Build the flat ListView contents: labelled sections.
 
     Header rows are non-selectable; each data row is a typed ListItem carrying
     the canonical identity its verb needs. Empty sections still render their

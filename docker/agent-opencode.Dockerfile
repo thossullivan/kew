@@ -119,7 +119,7 @@ COPY --chmod=0755 docker/verify-npm-overlay.js /usr/local/bin/kew-verify-npm-ove
 # this step turns into a no-op that still passes. Re-check when bumping npm.
 RUN npm install -g npm@12.0.2 && \
     npm install --prefix /tmp/npmfix --no-save --no-audit --no-fund --silent \
-        brace-expansion@5.0.11 ip-address@10.3.1 tar@7.5.21 undici@6.29.1 && \
+        brace-expansion@5.0.11 ip-address@10.3.1 tar@7.5.24 undici@6.29.1 && \
     for pkg in brace-expansion ip-address tar undici; do \
         rm -rf "/usr/lib/node_modules/npm/node_modules/$pkg" && \
         cp -R "/tmp/npmfix/node_modules/$pkg" "/usr/lib/node_modules/npm/node_modules/$pkg"; \

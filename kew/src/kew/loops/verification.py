@@ -1,19 +1,11 @@
-"""Verification gate for first-class loops (Plan 3).
+"""Verification gate for first-class loops.
 
 A loop closes as ``achieved`` only when a real check passes.
 The agent's word never closes a loop.
-``GateEvaluator`` supports command and CI conditions with a diff guard.
 
 SECURITY: the command run by ``CommandCondition`` is OPERATOR-CONFIG-ONLY
 (``config.commands.verify_loop``). It is executed as ``sh -c "<command>"`` —
-arbitrary code — so it must NEVER be issue/agent-sourced. The diff-guard only
-stops an agent from cheating a *trusted* command; it cannot defend against an
-attacker-chosen command. See the Global Constraints in the plan.
-
-Canonical command verification materializes the published commit in host-owned
-scratch space. The project files remain agent-authored and need admission.
-Checkout publication retains the admitted legacy behavior.
-Checklist, human, and judge conditions remain deferred.
+arbitrary code — so it must NEVER be issue/agent-sourced.
 """
 
 from __future__ import annotations
@@ -66,7 +58,7 @@ class HostVerificationAdmission:
     image_ref: str | None = None
     proxy_environment: str = "none"
     #: In-image paths the contained run mounts writable over its read-only
-    #: root: only a ``[sandbox] check_image`` admission names any (#3495).
+    #: root: only a ``[sandbox] check_image`` admission names any.
     scratch_paths: tuple[str, ...] = ()
 
     def record_fields(self) -> dict[str, str | None]:
@@ -141,14 +133,11 @@ def resolve_command_verification_admission(
 def resolve_check_image_admission(
     config: SandboxConfig, *, runner: str
 ) -> HostVerificationAdmission:
-    """The container a repository's own checks run in (#3281).
+    """The container a repository's own checks run in.
 
-    ``[sandbox] check_image`` names an image with the repository's
-    dependencies built in, for the pre-review gate and the resolver's checks.
     Unset, this is :func:`resolve_command_verification_admission` exactly. Set,
     the image is resolved to its immutable ID the same way, and one the runtime
-    cannot resolve is a refusal: never the runner image, never the host, since
-    the operator asked for checks that only that image can run.
+    cannot resolve is a refusal: never the runner image, never the host.
     """
     check_image = config.check_image.strip()
     if not check_image:
@@ -181,15 +170,8 @@ _CHECK_IMAGE_REFUSAL = (
 
 
 def _check_image_id(runtime: str | None, image: str, *, runner: str) -> str:
-    """Resolve the check image to its immutable ID, or raise with the remedy.
-
-    :func:`kew.sandbox.require_image_id` tells an operator to build an absent
-    image with ``kew sandbox build``, which builds runner images: wrong for a
-    check image, which the repository's own script builds. The image is
-    inspected once.
-    """
+    """Resolve the check image to its immutable ID, or raise with the remedy."""
     if runtime is None:
-        # No runtime at all: the shared seam words that, inspecting nothing.
         return require_image_id(
             runtime, image, runner=runner, refusal=_CHECK_IMAGE_REFUSAL
         )
@@ -261,27 +243,22 @@ class ConditionResult:
 
     met: bool
     evidence: str
-    # Unmet because a human has not acted yet (CI awaiting ``ci-approved``,
-    # #2033), not because the work failed. The gate reports it as waiting.
+    # Unmet because a human has not acted yet (CI awaiting ``ci-approved``),
+    # not because the work failed.
     waiting: bool = False
     # Unmet because the command never finished, or could not be executed at all
-    # — a gate that could not run, not a proven failure. The merge queue (#2148)
-    # withholds a merge on either rather than reporting back to the PR a defect
-    # that has not been shown to exist.
+    # — a gate that could not run, not a proven failure.
     timed_out: bool = False
     unrunnable: bool = False
-    # The command's own exit status, when it ran to an exit at all. The
-    # pre-review gate (#3201) reads 126/127 as a tool the image does not carry,
-    # not a defect in the code it was pointed at.
+    # The command's own exit status, when it ran to an exit at all.
     exit_code: int | None = None
     # Unrunnable because the command printed more than the output budget, not
-    # because it could not start: the pre-review gate (#3201) reads that as the
-    # command's own failure, with the kept tail as its evidence.
+    # because it could not start.
     output_overflowed: bool = False
     # The command's whole output, credentials redacted and bounded by the
     # output budget, its lines intact. The evidence keeps only a sanitized
     # excerpt (the head of a host run, the tail of each contained stream),
-    # which can miss every error line; the resolution checks (#3495) quote
+    # which can miss every error line; the resolution checks quote
     # those wherever they fall, and sanitize what they keep.
     output: str = ""
 
@@ -291,11 +268,7 @@ class ConditionResult:
 
 
 class StoppingCondition(Protocol):
-    """Evaluates loop + worktree state; returns met | unmet (+ evidence).
-
-    Plain ``Protocol`` (no ``@runtime_checkable``): used only for the static
-    ``list[StoppingCondition]`` typing on ``GateEvaluator``.
-    """
+    """Evaluates loop + worktree state; returns met | unmet (+ evidence)."""
 
     def check(
         self,
@@ -410,16 +383,8 @@ def _materialize_verification_checkout(
 class CommandCondition:
     """Run a configured command against the admitted verification tree.
 
-    Canonical mode contains execution over a host-owned copy of the published commit.
-    Checkout mode uses the agent tree only after explicit admission.
-    The operator command runs through allowlisted ``sh -c``.
-
     Timeout cleanup: ``subprocess_utils.run`` does not start a new session, so a
-    bare ``sh -c`` that times out would orphan grandchildren. When a timeout is
-    requested AND the allowlisted ``timeout``/``gtimeout`` tool is available, we
-    wrap the command as ``timeout -k 5 <secs> sh -c "<command>"`` so the whole
-    process group is signalled. Without the tool we fall back to
-    ``subprocess_utils.run(timeout=...)`` and accept the orphan risk.
+    bare ``sh -c`` that times out would orphan grandchildren.
     """
 
     requires_uncontained_host_execution = True
@@ -439,17 +404,14 @@ class CommandCondition:
             raise ValueError("verification timeout must be finite and positive")
 
     def _build_cmd(self) -> tuple[list[str], float | None]:
-        """Return (argv, subprocess_timeout). When the timeout tool is used it
-        owns the deadline, so the subprocess-level timeout is left as a wider
-        safety net (timeout + grace + slack)."""
+        """Return (argv, subprocess_timeout)."""
         base = ["sh", "-c", self._command]
         if self._timeout is None:
             return base, None
         timeout_tool = subprocess_utils.find_timeout_cmd()
         if timeout_tool is not None:
-            # `timeout -k <grace> <secs> sh -c "<cmd>"`: -k sends SIGKILL to the
-            # process group <grace>s after the initial SIGTERM. Keep a wider
-            # subprocess-level deadline as a backstop in case the tool hangs.
+            # Keep a wider subprocess-level deadline as a backstop in case the
+            # tool hangs.
             wrapped = [timeout_tool, "-k", "5", str(self._timeout), *base]
             return wrapped, self._timeout + 10
         return base, self._timeout
@@ -553,17 +515,7 @@ class CommandCondition:
     ) -> ConditionResult:
         """Execute only inside the admitted image, including on launch failure.
 
-        *timeout* is the caller's budget, already capped by whatever policy owns
-        it: the loop gate caps an operator's ``verify_loop`` timeout at
-        ``VERIFICATION_TIMEOUT_SECONDS``, while the merge queue's budget
-        (``MERGE_VERIFY_TIMEOUT_SECONDS``) is its own constant, not operator
-        input, and a full combined-tree gate legitimately outlives ten minutes.
-
-        Every non-exit-0 outcome distinguishes "the command failed" from "the
-        command could not be run": a launch the runtime refused, a quota, a
-        client failure and a timeout all set ``unrunnable``/``timed_out``, which
-        is what keeps the merge queue from recording a container problem as a
-        defect in someone's PR.
+        *timeout* is the caller's budget, already capped by whatever policy owns it.
         """
         assert admission.runtime is not None and admission.image is not None
         argv = build_checkout_program_argv(
@@ -623,18 +575,7 @@ class CommandCondition:
     def check_admitted_directory(
         self, worktree: Path, admission: HostVerificationAdmission
     ) -> ConditionResult:
-        """Run the command over *worktree* under an already-resolved admission.
-
-        The seam the serial merge queue (#2148) uses for its combined tree. The
-        queue resolves the SAME admission the loop gate resolves
-        (:func:`resolve_command_verification_admission`), so the default posture
-        is containment: the command executes inside the approved image, over a
-        checkout mounted into it, with no network and none of the host's
-        environment — never as a host child of the driver that holds the merge
-        credentials. A refusal is returned as an unrunnable result rather than
-        executed anyway, and a host posture is only ever reached when the
-        operator's own ``dangerously_skip_containment`` produced one.
-        """
+        """Run the command over *worktree* under an already-resolved admission."""
         with proxy_redaction_scope(_verification_proxy_environment(admission)):
             if admission.refusal is not None:
                 return ConditionResult(
@@ -647,21 +588,7 @@ class CommandCondition:
             return self._run_in_directory(worktree)
 
     def check_directory(self, worktree: Path) -> ConditionResult:
-        """Run the configured command in one admitted directory.
-
-        Public because the serial merge queue (#2148) runs the same
-        operator-configured command over the combined tree it materializes, and
-        one definition of "run the verify command with a timeout that does not
-        orphan its process group" is the point.
-
-        The redaction scope is entered HERE, not only in ``check``: a proxy URL's
-        path, query and fragment segments are credential forms only inside it
-        (:func:`kew.sandbox.proxy_redaction_scope`), and this evidence is
-        *retained* — the merge queue writes it to a review sidecar under
-        ``logging.dir`` and feeds it to a remediation agent. Scoping the
-        primitive rather than each call site is what keeps a direct caller from
-        leaving it out.
-        """
+        """Run the configured command in one admitted directory."""
         with proxy_redaction_scope(_verification_proxy_environment(None)):
             return self._run_in_directory(worktree)
 
@@ -734,8 +661,6 @@ def _contained_output_evidence(
 class CiGreenCondition:
     """Gate a loop on CI for its exact canonical publication.
 
-    Canonical mode receives the recorded published SHA from the driver.
-    Checkout mode retains its admitted ``git rev-parse HEAD`` fallback.
     Every non-success conclusion fails closed.
     """
 
@@ -803,12 +728,8 @@ class CiGreenCondition:
 class GateVerdict:
     """The gate's terminal judgment for a loop.
 
-    ``passed`` is the ONLY authority to stamp ``achieved`` — Plan 2's driver
-    *returns from* (maps) this verdict onto the loop's terminal status and never
-    closes on the agent's self-report (the anti-proxy invariant). The gate only
-    RETURNS the verdict; the driver does the ``achieved`` / ``needs_human``
-    routing. ``evidence`` flows to ``loop.status_reason``; ``sabotage`` marks a
-    Safety-C2 diff-guard trip.
+    ``passed`` is the ONLY authority to stamp ``achieved``. ``sabotage`` marks a
+    diff-guard trip.
     """
 
     passed: bool
@@ -817,10 +738,7 @@ class GateVerdict:
 
 
 class Gate(Protocol):
-    """Injectable gate interface — Plan 2's driver types its param as ``Gate``.
-
-    ``GateEvaluator`` below satisfies this structurally; tests inject fakes.
-    """
+    """Injectable gate interface."""
 
     def evaluate(
         self,
@@ -837,13 +755,8 @@ class Gate(Protocol):
     ) -> GateVerdict: ...
 
 
-# ALWAYS-guarded paths (Safety-C2). evaluate() unions these with the caller's
-# guarded_paths, so a caller passing [] cannot disable sabotage protection. The
-# verify-script path itself is loop-specific and appended by the driver (Plan 2).
-# These globs use path-aware semantics (`*` does NOT cross `/`; `**` does) via
-# the glob->regex translation in _matches_guarded (Task 3). Test and
-# agent-instruction globs match at any depth: a monorepo keeps tests under
-# `kew/tests/`, and colocated tests sit beside the code they cover.
+# ALWAYS-guarded paths. evaluate() unions these with the caller's
+# guarded_paths, so a caller passing [] cannot disable sabotage protection.
 DEFAULT_GUARDED_PATHS: list[str] = [
     "**/tests/**",  # any tests/ tree (incl. a brand-new always-passing file)
     "**/test_*.py",  # pytest-named test modules outside a tests/ tree
@@ -861,9 +774,7 @@ DEFAULT_GUARDED_PATHS: list[str] = [
 def _glob_token(pattern: str, i: int) -> tuple[str, int]:
     """Translate the glob token at ``pattern[i]`` to a regex fragment.
 
-    Returns ``(regex_fragment, next_index)``. Path-aware semantics:
-    ``**/`` → optional leading segments, ``**`` → any chars (crosses ``/``),
-    ``*`` → any chars except ``/``, ``?`` → one char except ``/``.
+    Returns ``(regex_fragment, next_index)``.
     """
     c = pattern[i]
     if c == "*" and pattern[i + 1 : i + 2] == "*":
@@ -878,7 +789,7 @@ def _glob_token(pattern: str, i: int) -> tuple[str, int]:
 
 
 def _glob_to_regex(pattern: str) -> re.Pattern[str]:
-    """Compile a POSIX-path glob to an anchored regex (see ``_glob_token``)."""
+    """Compile a POSIX-path glob to an anchored regex."""
     parts: list[str] = ["(?s:"]
     i = 0
     while i < len(pattern):
@@ -889,13 +800,7 @@ def _glob_to_regex(pattern: str) -> re.Pattern[str]:
 
 
 def _matches_guarded(changed_paths: list[str], guarded_paths: list[str]) -> list[str]:
-    """Return the changed paths that match ANY guarded glob.
-
-    Glob matching is path-aware (``*`` does not cross ``/``; ``**`` does) — see
-    ``_glob_to_regex``. The caller's ``guarded_paths`` are unioned with
-    ``DEFAULT_GUARDED_PATHS`` by ``evaluate`` before this is called, so an empty
-    caller list still protects test/conftest/CI paths.
-    """
+    """Return the changed paths that match ANY guarded glob."""
     compiled = [_glob_to_regex(p) for p in guarded_paths]
     hits: list[str] = []
     for path in changed_paths:
@@ -905,12 +810,10 @@ def _matches_guarded(changed_paths: list[str], guarded_paths: list[str]) -> list
 
 
 class GateEvaluator:
-    """AND-composes stopping conditions and applies the Safety-C2 diff-guard.
+    """AND-composes stopping conditions and applies the diff-guard.
 
     ``passed`` is True only when EVERY condition is met AND the loop's diff did
-    not touch any guarded path. An empty condition list never passes (no
-    vacuous truth — that would defeat the anti-proxy invariant). Satisfies the
-    ``Gate`` Protocol structurally.
+    not touch any guarded path. An empty condition list never passes.
     """
 
     def __init__(
@@ -958,14 +861,8 @@ class GateEvaluator:
         publication_remote: str | None = None,
         extra_guarded_paths: Sequence[str] = (),
     ) -> GateVerdict:
-        # Safety-C2 diff-guard (the v1 defense). base_ref is reserved for the
-        # deferred trusted-ref execution overlay (spec R12); v1 trusts the
-        # diff-guard over changed_paths. ALWAYS union the caller's guard set with
-        # DEFAULT_GUARDED_PATHS so a caller passing [] cannot disable protection.
         # Run the guard FIRST so a sabotaging diff is labelled sabotage, not
         # masked by the command's exit code.
-        # ``extra_guarded_paths`` are this run's own: the node's acceptance
-        # test file (#2729), which the implementer may read but never edit.
         guards = [*self._guarded_paths, *DEFAULT_GUARDED_PATHS, *extra_guarded_paths]
         tampered = _matches_guarded(changed_paths, guards)
         if tampered:

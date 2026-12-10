@@ -3,7 +3,7 @@
 The ledger registry lives in the git common directory, so the main checkout
 and every linked worktree share it. A relative ``logging.dir`` resolved against
 the worktree registered a database inside that worktree, and removing the
-worktree then locked the main checkout out with WRONG-LEDGER (#3576).
+worktree then locked the main checkout out with WRONG-LEDGER.
 """
 
 from __future__ import annotations

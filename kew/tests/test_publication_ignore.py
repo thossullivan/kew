@@ -1,4 +1,4 @@
-"""Gitignore matching for host extraction (#2108).
+"""Gitignore matching for host extraction.
 
 Each rule of gitignore(5) the matcher implements has a unit test here, and a
 differential test runs the same rules through real git in a throwaway
@@ -75,7 +75,7 @@ class TestLineSyntax:
 
 
 class TestBytesNotCharacters:
-    """wildmatch matches bytes; ``é`` is two of them in UTF-8 (#2117 round 2)."""
+    """wildmatch matches bytes; ``é`` is two of them in UTF-8."""
 
     def test_question_mark_is_one_byte(self) -> None:
         rules = _rules(root="b?\nc??\n")
@@ -413,7 +413,7 @@ def _never_seen() -> str:
 
 
 class TestNoBacktracking:
-    """Names are agent-chosen; matching must stay polynomial (#2117 review)."""
+    """Names are agent-chosen; matching must stay polynomial."""
 
     # The run of 200 stars compiles to one star, which leaves nothing to
     # backtrack over: that case would pass with a backtracking matcher.
@@ -613,8 +613,7 @@ _PATHS = [
     "gen/out.bin",
     "gen/sub/readme.md",
     "plain.py",
-    # `**` right after a literal prefix, one `*` since git's late-2025 fix
-    # (#2117 review round 1).
+    # `**` right after a literal prefix, one `*` since git's late-2025 fix.
     "q/fooX/Y/bar",
     "q/foo/Z/bar",
     "q/fooX/bar",
@@ -629,7 +628,7 @@ _PATHS = [
     "v/genA/out.txt",
     "w/z",
     "w/a/b/z",
-    # Bytes, not characters, and reversed ranges (#2117 review round 2).
+    # Bytes, not characters, and reversed ranges.
     "bé",
     "cé",
     "éx",
@@ -644,7 +643,7 @@ _PATHS = [
     "日本/日本",
     "日本/ab",
     # Escaped specials are literals; only an unescaped `/` after `**` takes
-    # the zero-directory shortcut (#2117 review round 3).
+    # the zero-directory shortcut.
     "e/b",
     "e/x/b",
     "e/x/y/b",

@@ -1,4 +1,4 @@
-"""Unit tests for the artifact-freshness composition (#2303, design-c3).
+"""Unit tests for the artifact-freshness composition (design-c3).
 
 AC1 of the node: one test per ``review_state`` and one per ``base.state``. The
 composition is read-only and makes no GitHub call, so everything here runs off a
@@ -297,7 +297,7 @@ def test_a_short_page_carries_no_cursor() -> None:
 
 
 def test_the_epic_filter_reaches_the_store_query() -> None:
-    """One epic's page, bounded on its own (#2303).
+    """One epic's page, bounded on its own.
 
     A global page can fill before reaching the epic a surface is drawing, and
     the resulting silence is indistinguishable from "nothing here is stale" —
@@ -535,7 +535,7 @@ def test_a_refused_merge_state_read_is_logged_not_read_as_clean(
 
 
 def test_the_merge_state_read_follows_the_cursor_past_the_first_page() -> None:
-    """The reviewer finding (#2303): ``latest_node_pr_facts`` is a bounded,
+    """The reviewer finding: ``latest_node_pr_facts`` is a bounded,
     cursored read, so a single call left every artifact past the page with no
     tree state — and on the path that raises the BLOCKING ``merge_conflict``
     that reads exactly like "nothing conflicts"."""
@@ -576,7 +576,7 @@ def test_a_walk_that_hits_the_page_cap_says_so() -> None:
 
 
 def test_a_scoped_walk_stops_once_every_item_it_asked_about_answered() -> None:
-    """The node join reads a handful of items on a 1s poll (#2096): once all of
+    """The node join reads a handful of items on a 1s poll: once all of
     them have a state, another page cannot change one."""
     store = _FakeStore(
         [

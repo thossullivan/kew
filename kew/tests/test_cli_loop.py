@@ -17,7 +17,7 @@ runner = CliRunner()
 
 @pytest.fixture(autouse=True)
 def _placeholder_forge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does (#3069)."""
+    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does."""
     install_placeholder_forge(monkeypatch)
 
 
@@ -292,7 +292,7 @@ def test_loop_resume_canonical_host_publication_reaches_login_remedy(
 
 
 # ---------------------------------------------------------------------------
-# kew loop pause (#303 Task 5)
+# kew loop pause
 # ---------------------------------------------------------------------------
 
 
@@ -372,7 +372,7 @@ def test_loop_pause_unknown_loop(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# kew loop resume --runner/--model (#304 Task 2)
+# kew loop resume --runner/--model
 # ---------------------------------------------------------------------------
 
 
