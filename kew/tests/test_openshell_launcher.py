@@ -1,27 +1,4 @@
-"""The OpenShell in-sandbox launcher, run for real against a stub runner.
-
-Under ``[sandbox] runtime = "openshell"`` the image ENTRYPOINT never runs:
-``openshell sandbox exec`` replaces it and the host invokes
-``docker/kew-openshell-launch`` instead. The launcher therefore owns everything
-docker/agent-entrypoint.sh does before the runner starts, and the failures that
-matter are invisible to a shape test:
-
-* no ``KEW_AGENT_START <nonce>`` line and every attempt looks like a launch
-  failure to :func:`kew.sandbox.is_startup_ack`;
-* OpenShell points HOME at the image workdir, so a launcher that leaves it
-  alone writes ~/.gitconfig and every runner config directory INTO the checkout
-  kew publishes;
-* each entrypoint does pre-dispatch work for the ONE runner it serves — claude's
-  ``--print``, OpenCode's catalog probe. One launcher serves every image, so a
-  dropped branch removes that guarantee on the OpenShell path and nowhere else.
-  Codex has no entrypoint at all — its image is OpenShell-only — so the
-  placeholder ``$HOME/.codex/auth.json`` exists only if this script writes it.
-
-So these tests execute the script. They execute it with the HOST's bash and
-coreutils, which is not the image's: see the launch-host probe below for the
-two things the launcher needs from a userland, and what a host missing
-either of them — macOS — does to a run.
-"""
+"""The OpenShell in-sandbox launcher, run for real against a stub runner."""
 
 from __future__ import annotations
 
@@ -57,19 +34,9 @@ _MODEL_ABSENT = "openrouter/vendor/model-not-in-catalog"
 
 # The launcher is written for the IMAGE's userland — bash 5, GNU coreutils —
 # but these tests execute it with the HOST's, and two of the things it leans on
-# are absent on macOS (#2370). Both are fatal rather than cosmetic:
-#
-#   * `realpath -m`, which BSD realpath rejects outright ("illegal option -- m")
-#     — so every launch exits 78 at the HOME normalization and nothing below is
-#     ever reached;
-#   * expanding an empty array under `set -u`, which bash 3.2 (still /bin/bash
-#     on a Mac) calls an unbound variable — and the launcher's closing `exec`
-#     ends on exactly that expansion of `AGENT_FLAGS`.
-#
-# Neither is a launcher bug to fix: `realpath -m` is what folds a `..` spelling
-# away BEFORE the HOME-in-checkout refusal, and it is correct for the image. So
-# the tests look for a userland that has both — Homebrew installs one alongside
-# the BSD tools — and skip, naming that install, when no host one does.
+# are absent on macOS. Neither is a launcher bug to fix: `realpath -m` is what
+# folds a `..` spelling away BEFORE the HOME-in-checkout refusal, and it is
+# correct for the image.
 _LAUNCH_PATH = "/usr/bin:/bin"
 
 #: Homebrew's `coreutils` keeps the GNU tools under their unprefixed names here,
@@ -91,7 +58,7 @@ _NO_LAUNCH_HOST = (
 
 
 def _runs(argv: Sequence[str]) -> bool:
-    """Does this command exist here and exit 0? The probe behind both checks."""
+    """Does this command exist here and exit 0?"""
     try:
         reply = subprocess.run(list(argv), capture_output=True, check=False)
     except OSError:
@@ -223,12 +190,9 @@ class _Sandbox:
 def _named_program(directory: Path, name: str, interpreter: str) -> Path:
     """A program the launcher resolves under ``name``, with no exec bit of its own.
 
-    The launcher's per-runner pre-dispatch work is keyed on the program name
-    (``claude``, ``codex``, ``opencode``), so exercising those branches needs a program
-    actually CALLED that. It cannot be a script of its own: pytest's tmp root is
+    It cannot be a script of its own: pytest's tmp root is
     ``noexec`` on some hosts, and a skipped launcher test is a launcher nobody
-    checked. So it is a symlink to an already-executable interpreter, and the
-    behaviour comes from the interpreter plus the files it is pointed at.
+    checked.
     """
     program = directory / name
     program.symlink_to(interpreter)
@@ -242,12 +206,10 @@ _ARGV_ECHO = '#!/bin/sh\nprintf "%s\\n" "$*"\n'
 def _echo_program(directory: Path, name: str) -> Path:
     """A program called ``name`` whose stdout is the argv it was exec'd with.
 
-    A script where ``directory`` lets one run. A multi-call coreutils (uutils,
+    A multi-call coreutils (uutils,
     the default on newer Ubuntu images) refuses ``/bin/echo`` under a name it
     does not know, so the symlink :func:`_named_program` makes cannot stand in
-    there. Where the tmp root is ``noexec`` the script cannot run, and it falls
-    back to that symlink, which a single-binary ``echo`` (GNU, BSD) runs under
-    any name.
+    there.
     """
     program = directory / name
     program.write_text(_ARGV_ECHO, encoding="utf-8")
@@ -275,8 +237,7 @@ cat
 def _opencode_cli(tmp_path: Path, *, catalog: tuple[str, ...] | None) -> Path:
     """A fake ``opencode`` whose catalog probe and run are two readable scripts.
 
-    ``bash <file>`` needs read permission only, so these work on a ``noexec``
-    tmp root. The launcher probes ``"$AGENT_PROGRAM" models openrouter --pure``
+    The launcher probes ``"$AGENT_PROGRAM" models openrouter --pure``
     and then execs ``"$AGENT_PROGRAM" run ...``; with ``opencode`` pointed at
     bash those become ``bash models ...`` and ``bash run ...`` — hence the file
     names, and hence this directory being the launch's working directory.
@@ -322,7 +283,6 @@ def test_launcher_acknowledges_then_pipes_the_prompt_to_the_runner(
     # The ack is FIRST: the host consumes it before parsing agent events.
     assert lines[0] == f"KEW_AGENT_START {_NONCE}"
     assert lines[1] == _RUNNER_MARKER
-    # Runner flags ride in argv; the prompt rides on stdin and nowhere else.
     assert "args=--print --model sonnet" in lines
     assert "traffic=1" in lines
     assert lines[-1] == "workload-prompt"
@@ -331,12 +291,7 @@ def test_launcher_acknowledges_then_pipes_the_prompt_to_the_runner(
 def test_launcher_marks_the_exec_with_the_agents_own_pid_and_start_time(
     script: Path, tmp_path: Path
 ) -> None:
-    """The marker names the process the agent becomes, not the launcher's.
-
-    ``exec`` keeps the pid, so the runner reporting its own ``$$`` is the
-    proof; the second field is that process's ``/proc`` start time, which is
-    what lets the host's probe tell a reused pid from the agent (#2625).
-    """
+    """The marker names the process the agent becomes, not the launcher's."""
     if not is_linux():
         pytest.skip("no /proc on this host")
     sandbox = _Sandbox(tmp_path)
@@ -369,7 +324,6 @@ def test_launcher_puts_home_and_config_outside_the_published_checkout(
             f"{name} lands inside the checkout kew publishes: {resolved}"
         )
     assert Path(values["xdg"]).is_dir()
-    # The git bootstrap followed HOME instead of seeding the checkout.
     gitconfig = sandbox.home / ".gitconfig"
     written = gitconfig.read_text()
     assert "directory = /work" in written
@@ -465,13 +419,7 @@ def test_launcher_refuses_a_missing_prompt_and_a_missing_runner(
 def test_launcher_never_resolves_the_runner_through_path(
     script: Path, tmp_path: Path
 ) -> None:
-    """A shadowing `claude` first on PATH is never what runs (#2637).
-
-    The checkout's own `bin/claude` is put FIRST on PATH, as a host PATH naming
-    the checkout used to put it. A bare name must be refused outright — before
-    the acknowledgement and before the shadow can run — and the shadow's
-    side effect, a file it would write, must not exist.
-    """
+    """A shadowing `claude` first on PATH is never what runs."""
     sandbox = _Sandbox(tmp_path)
     shadow_dir = sandbox.checkout / "bin"
     shadow_dir.mkdir()
@@ -543,16 +491,7 @@ def test_launcher_seeds_the_opencode_catalog_into_the_moved_config_home(
 def test_launcher_injects_the_image_owned_print_flag_for_claude(
     script: Path, tmp_path: Path
 ) -> None:
-    """``claude`` must start HEADLESS, and ``--print`` is what makes it so.
-
-    ``ClaudeCodeRunner.container_args()`` deliberately omits ``--print``: the
-    flag belongs to the prompt handoff, which the IMAGE owns (contract element
-    2), and ``docker/agent-entrypoint.sh`` execs ``claude --print "$@"``. Handed
-    the host's own container args by a launcher that does not inject it,
-    ``claude`` starts an INTERACTIVE session, reads nothing from the piped
-    prompt file and emits no ``stream-json`` at all — so the host parses an
-    empty event stream and reads every attempt as a launch failure.
-    """
+    """``claude`` must start HEADLESS, and ``--print`` is what makes it so."""
     from kew.config import DispatchConfig
     from kew.runners.registry import get_runner
 
@@ -575,7 +514,6 @@ def test_launcher_injects_the_image_owned_print_flag_for_claude(
     assert reply.returncode == 0, reply.stderr
     lines = reply.stdout.splitlines()
     assert lines[0] == f"KEW_AGENT_START {_NONCE}"
-    # --print FIRST, then the host's args untouched: the entrypoint's argv.
     assert lines[1].split() == ["--print", *host_args]
 
 
@@ -631,13 +569,7 @@ def test_launcher_probes_the_opencode_catalog_then_hands_over_the_prompt(
 def test_launcher_refuses_a_model_absent_from_the_opencode_catalog(
     script: Path, tmp_path: Path, argv: tuple[str, ...]
 ) -> None:
-    """``docker/agent-opencode-entrypoint.sh``'s guarantee, kept on this path.
-
-    OpenCode answers a model missing from its local catalog with a generic
-    server error, so the entrypoint refuses closed (78) BEFORE any model call.
-    A launcher without the check turns that into an exit-0 dispatch that bills a
-    model call and reports a runner-shaped failure instead.
-    """
+    """``docker/agent-opencode-entrypoint.sh``'s guarantee, kept on this path."""
     sandbox = _Sandbox(tmp_path)
     cli = _opencode_cli(tmp_path, catalog=("openrouter/vendor/other",))
 
@@ -671,9 +603,7 @@ def test_launcher_probes_no_catalog_for_a_non_openrouter_opencode_model(
 ) -> None:
     """The entrypoint gates the probe on an ``openrouter/`` model; so does this.
 
-    The probe reads OpenCode's OpenRouter catalog, so it says nothing about any
-    other provider — and a probe that cannot answer must not be the thing that
-    refuses the dispatch. The fake CLI's probe fails here, and the launch still
+    The fake CLI's probe fails here, and the launch still
     goes through.
     """
     sandbox = _Sandbox(tmp_path)
@@ -691,14 +621,7 @@ def test_launcher_probes_no_catalog_for_a_non_openrouter_opencode_model(
 def test_launcher_refuses_a_home_that_traverses_back_into_the_checkout(
     script: Path, tmp_path: Path
 ) -> None:
-    """A ``..`` spelling is inside the checkout, whatever a prefix test says.
-
-    ``KEW_AGENT_HOME`` is compared against the checkout as a textual prefix, so
-    a traversal spelling passes that comparison while naming a directory inside
-    the tree kew publishes — and the ``mkdir -p`` would then already have
-    CREATED it there, which is the leak being refused. The launcher normalizes
-    the path before the first check, so nothing is written either way.
-    """
+    """A ``..`` spelling is inside the checkout, whatever a prefix test says."""
     sandbox = _Sandbox(tmp_path)
     traversal = tmp_path / "not-the-checkout" / ".." / "work" / "home"
     assert not str(traversal).startswith(str(sandbox.checkout))
@@ -722,9 +645,7 @@ _CODEX_ACCOUNT = f"{_CODEX_PLACEHOLDER}-account"
 _CODEX_ACCESS = f"{_CODEX_PLACEHOLDER}-access-token"
 
 #: Shapes real credentials take. None of them may appear in the file the
-#: launcher writes, and the launcher refuses a forwarded value matching one —
-#: the pilot's posture is no token inside the sandbox, and a provider variable
-#: is exactly how a real one would arrive by accident.
+#: launcher writes, and the launcher refuses a forwarded value matching one.
 _REAL_CREDENTIAL_PATTERNS = (
     r"sk-[A-Za-z0-9_-]{8,}",  # OpenAI and Anthropic API keys
     r"sk_(live|test)_[A-Za-z0-9]{8,}",
@@ -737,10 +658,7 @@ _REAL_CREDENTIAL_PATTERNS = (
 
 #: One forwardable value per shape above, plus the JWT shape the sweep cannot
 #: express (a signed JWT's own segments are base64url, so no literal prefix
-#: distinguishes it from the unsigned placeholder id_token). The launcher must
-#: refuse every one: a shape this module calls a real credential but the
-#: launcher's own guard does not recognize is a token written verbatim into
-#: $HOME/.codex/auth.json, which is the posture inverted (#2317 review).
+#: distinguishes it from the unsigned placeholder id_token).
 _FORWARDED_CREDENTIAL_SAMPLES = {
     "openai-api-key": "sk-abcdefghijklmnopqrstuvwxyz",
     "stripe-secret-key": "sk_live_abcdefghijklmnopqr",
@@ -754,21 +672,14 @@ _FORWARDED_CREDENTIAL_SAMPLES = {
 
 #: Shapes the launcher's guard carries and this module's sweep does not. The
 #: guard may be WIDER than the sweep — refusing a value that is not a credential
-#: costs a diagnostic — but never narrower. The JWT shape is here because the
-#: sweep cannot express it (a signed JWT's segments are base64url, so no literal
-#: prefix distinguishes it from the placeholder id_token the launcher writes on
-#: purpose); the bare `sk_` prefix is here because the glob the guard replaced
-#: refused all of it, not only Stripe's live/test spellings.
+#: costs a diagnostic — but never narrower.
 _LAUNCHER_ONLY_SHAPES = (
     r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",
     r"sk_[A-Za-z0-9_]{8,}",
 )
 
 #: A real credential forwarded by accident does not arrive alone — it arrives
-#: inside whatever string carried it. The launcher's guard was once written with
-#: prefix-anchored `case` globs while this module swept the written file with
-#: re.search, so every spelling here passed IN and was only ever caught on the
-#: way OUT, where nothing was looking (#2317 review).
+#: inside whatever string carried it.
 _CREDENTIAL_AFFIXES = {
     "bearer-prefixed": "Bearer {value}",
     "assigned": "token={value}",
@@ -778,7 +689,7 @@ _CREDENTIAL_AFFIXES = {
 }
 
 
-#: The two variables openshell-runtime N5 forwards. Both reach the same guard
+#: Both reach the same guard
 #: and both land in auth.json, so a refusal proven on one proves nothing about
 #: the other.
 _CODEX_PLACEHOLDER_VARIABLES = ("KEW_CODEX_ACCOUNT_ID", "KEW_CODEX_ACCESS_TOKEN")
@@ -789,9 +700,7 @@ _CODEX_PLACEHOLDER_VARIABLES = ("KEW_CODEX_ACCOUNT_ID", "KEW_CODEX_ACCESS_TOKEN"
 _STRUCTURAL_PLACEHOLDERS = {"quote": '"', "backslash": "\\"}
 
 #: Control characters, which JSON forbids unescaped inside a string. Every one
-#: is a member of `[[:cntrl:]]`; the guard once listed the newline ALONE, so a
-#: forwarded placeholder carrying any of the rest wrote an auth.json nothing
-#: can parse (#2317 review).
+#: is a member of `[[:cntrl:]]`.
 _CONTROL_PLACEHOLDERS = {
     "newline": "\n",
     "tab": "\t",
@@ -826,11 +735,7 @@ def _jwt_segment(value: str) -> str:
 def _codex_launch(
     sandbox: _Sandbox, script: Path, tmp_path: Path, **environment: str
 ) -> subprocess.CompletedProcess[str]:
-    """Launch with a program actually NAMED codex — the branch keys on the name.
-
-    ``echo`` under that name, so the exec'd argv is the runner's own stdout
-    and the host's container args can be read back verbatim.
-    """
+    """Launch with a program actually NAMED codex — the branch keys on the name."""
     sandbox.env.update(environment)
     codex = _echo_program(tmp_path, "codex")
     return sandbox.run(script, str(codex), "exec", "--json")
@@ -840,11 +745,6 @@ def test_launcher_writes_the_chatgpt_mode_credential_codex_reads(
     script: Path, tmp_path: Path
 ) -> None:
     """Codex's own pre-dispatch work, and the only place it happens.
-
-    Codex takes no credential from the environment: it reads
-    ``$HOME/.codex/auth.json`` and exits before any model call when that file is
-    absent or misshapen. The Codex image is OpenShell-only and ships no
-    entrypoint, so this launcher is the one thing that can write it.
 
     The shape is not a guess — it is what ``codex login status`` accepts on the
     pinned CLI. ``auth_mode: apikey`` refuses outright ("API key auth is missing
@@ -889,11 +789,7 @@ def test_the_codex_credential_contains_no_value_shaped_like_a_real_token(
     """The pilot's posture, asserted against the bytes on disk.
 
     Every string the file carries is either empty, a declared placeholder, or a
-    segment of an unsigned JWT whose own payload carries only placeholders. The
-    id_token is unavoidably JWT-SHAPED — Codex parses it — so the check that
-    matters for that field is that it decodes to nothing secret, which the test
-    above makes assertion by assertion. Here the whole file is swept for the
-    shapes a real credential takes.
+    segment of an unsigned JWT whose own payload carries only placeholders.
     """
     sandbox = _Sandbox(tmp_path)
 
@@ -913,19 +809,13 @@ def test_the_codex_credential_contains_no_value_shaped_like_a_real_token(
         if field == "id_token":
             continue
         assert value in allowed, f"unexpected value in {field}"
-    # Decoded, the JWT says only what the placeholders say.
     decoded = "".join(_jwt_segment(part) for part in str(tokens["id_token"]).split("."))
     for pattern in _REAL_CREDENTIAL_PATTERNS:
         assert re.search(pattern, decoded) is None, pattern
 
 
 def test_every_swept_credential_shape_has_a_forwardable_sample() -> None:
-    """Keeps the refusal test below as wide as the sweep above.
-
-    Adding a shape to _REAL_CREDENTIAL_PATTERNS without a sample would leave
-    the launcher's guard unexercised for it — which is how `xox[abprs]-` came
-    to be swept out of the written file but accepted on the way in.
-    """
+    """Keeps the refusal test below as wide as the sweep above."""
     for pattern in _REAL_CREDENTIAL_PATTERNS + _LAUNCHER_ONLY_SHAPES:
         assert any(
             re.search(pattern, sample)
@@ -941,11 +831,7 @@ def test_every_swept_credential_shape_has_a_forwardable_sample() -> None:
 def test_launcher_refuses_a_forwarded_codex_value_shaped_like_a_credential(
     script: Path, tmp_path: Path, value: str
 ) -> None:
-    """A provider variable is how a real token would arrive by accident.
-
-    The placeholder values are the host provider's to name (openshell-runtime
-    N5), so "no token inside the sandbox" has to be a property of this script
-    rather than of its defaults. The refusal is BEFORE the acknowledgement and
+    """The refusal is BEFORE the acknowledgement and
     before the file is written: a launch that failed closed must leave no
     credential behind for a later attempt to pick up.
     """
@@ -972,14 +858,7 @@ def test_launcher_refuses_a_forwarded_codex_value_shaped_like_a_credential(
 def test_launcher_refuses_a_credential_carried_inside_a_larger_value(
     script: Path, tmp_path: Path, value: str, affix: str
 ) -> None:
-    """The guard searches the value; it does not merely look at its start.
-
-    A forwarded credential arrives inside the string that carried it, and a
-    guard anchored at position 0 reads ``Bearer ghp_...`` as an ordinary
-    placeholder and writes it into $HOME/.codex/auth.json verbatim — the file
-    sweep above never sees it, because that sweep runs against the DEFAULT
-    placeholders (#2317 review).
-    """
+    """The guard searches the value; it does not merely look at its start."""
     sandbox = _Sandbox(tmp_path)
     forwarded = affix.format(value=value)
 
@@ -997,13 +876,7 @@ def test_the_launcher_guard_carries_every_swept_credential_shape(
 ) -> None:
     """Parity between the two lists, compared literally rather than described.
 
-    The sweep and the guard are two spellings of one claim — "these shapes are
-    real credentials" — and they are enforced at opposite ends: the sweep over
-    the file the launcher wrote, the guard over the value it was handed. Drift
-    between them is not a style difference. A shape the sweep knows and the
-    guard does not is a token accepted on the way in, which is the posture
-    inverted (#2317 review); the same regexes on both sides, matched the same
-    unanchored way, is what keeps that from recurring. The guard may carry MORE
+    The guard may carry MORE
     (_LAUNCHER_ONLY_SHAPES) — only the missing direction is a leak.
     """
     text = script.read_text(encoding="utf-8")
@@ -1017,11 +890,6 @@ def test_the_launcher_guard_carries_every_swept_credential_shape(
 def test_launcher_writes_the_placeholder_values_the_host_forwards(
     script: Path, tmp_path: Path
 ) -> None:
-    """The seam openshell-runtime N5 fills, exercised as a seam.
-
-    A default nobody can replace would mean N5 reopening this script; a value
-    read but never written would mean N5 thinking it had.
-    """
     sandbox = _Sandbox(tmp_path)
 
     reply = _codex_launch(
@@ -1046,8 +914,7 @@ def test_launcher_writes_the_placeholder_values_the_host_forwards(
 
 #: Opaque values no credential shape recognizes. Each could be a real token —
 #: a vendor prefix the list never learned, a bare hex or base64 secret, a
-#: session cookie — and each was written into auth.json verbatim while the
-#: access token was guarded by a denylist alone (#2638).
+#: session cookie.
 _OPAQUE_ACCESS_TOKENS = {
     "arbitrary-word": "provider-named-placeholder",
     # Computed, not literal: a committed literal of this shape trips the
@@ -1119,10 +986,7 @@ def test_launcher_refuses_a_codex_placeholder_it_cannot_write_as_json(
 ) -> None:
     """A quote would produce a file Codex reports as a corrupt credential.
 
-    So would any of the other characters here, which is the point: the guard
-    once named the newline on its own, and a forwarded placeholder carrying a
-    tab, a carriage return or an escape wrote an auth.json
-    :func:`json.loads` — and Codex — refuses (#2317 review). The whole
+    The whole
     ``[[:cntrl:]]`` class is what JSON forbids unescaped, so the whole class
     is what is pinned, on both variables the provider fills.
     """
@@ -1139,15 +1003,7 @@ def test_launcher_refuses_a_codex_placeholder_it_cannot_write_as_json(
 def test_a_refused_placeholder_character_is_one_json_cannot_carry(
     script: Path, tmp_path: Path
 ) -> None:
-    """The guard's premise, proven rather than asserted.
-
-    Each value is refused because writing it verbatim breaks the file. This
-    builds the document the launcher WOULD have produced and shows what
-    :mod:`json` then does with it, so the refusal list cannot quietly grow
-    into rejecting values that were fine all along: a control character makes
-    the document unparseable, and a structural one either ends the string
-    early or silently decodes to a value nobody forwarded.
-    """
+    """The guard's premise, proven rather than asserted."""
     for value in _CONTROL_PLACEHOLDERS.values():
         with pytest.raises(json.JSONDecodeError):
             json.loads(f'{{"account_id": "a{value}b"}}')
@@ -1160,7 +1016,6 @@ def test_a_refused_placeholder_character_is_one_json_cannot_carry(
             continue
         assert written != handed, value
 
-    # And the converse: an ordinary placeholder still launches.
     sandbox = _Sandbox(tmp_path)
     reply = _codex_launch(
         sandbox, script, tmp_path, KEW_CODEX_ACCOUNT_ID="provider-named-account"
@@ -1185,12 +1040,7 @@ def test_launcher_writes_no_codex_credential_for_another_runner(
 def test_the_suite_launches_on_an_image_grade_userland(
     script: Path, tmp_path: Path
 ) -> None:
-    """#2370: every launch above needs `realpath -m`, so this pins the choice.
-
-    The launcher normalizes KEW_AGENT_HOME with `realpath -m` before the
-    HOME-in-checkout refusals, and ends on an empty-array expansion under
-    `set -u`. A host without either — a Mac, with BSD realpath and bash 3.2 —
-    failed all 30 launches at exit 78 with nothing about the launcher proven.
+    """Every launch above needs `realpath -m`, so this pins the choice.
 
     A `realpath` that merely EXISTS is not evidence: BSD ships one. What is
     probed is the option, which is why the stub below is a working realpath

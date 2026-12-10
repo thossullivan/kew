@@ -1,4 +1,4 @@
-"""Recorded acceptance-criteria plans in the ledger (#2290).
+"""Recorded acceptance-criteria plans in the ledger.
 
 The plan is a ledger row bound to the digest of the body it was read from, and
 the host writes it. An unchanged body records nothing new; a changed body

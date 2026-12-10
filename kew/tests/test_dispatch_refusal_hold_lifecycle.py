@@ -1,4 +1,4 @@
-"""#2217 — a dispatch-refusal hold must not outlive the dispatch that succeeds.
+"""A dispatch-refusal hold must not outlive the dispatch that succeeds.
 
 Incident (merge-path drive #2204, 2026-09-29): #2201 and #2202 were each
 refused on their first dispatch attempt and held under
@@ -617,7 +617,7 @@ def test_a_hold_wedged_remediation_never_reads_progressing(store: Any) -> None:
     inside its clock (`TerminalSignal`). Nothing is waiting on anything here:
     the row is the driver's own superseded bookkeeping and no pass will clear
     it. STALLED from the first tick, which is also what makes `kew epic run`
-    exit non-zero on it (#2107).
+    exit non-zero on it.
     """
     summary = _wedged_summary(store, reason=REFUSAL_REASON)
 

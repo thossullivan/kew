@@ -424,20 +424,20 @@ def test_round21_v55_shape_and_unique_slot(tmp_path, from_v49):
             )
         ]
         assert indexed_columns == ["repo", "pr_number", "ordinal"]
-        # 66: the continuation_expiries step (v57, PR #1952), the review_mode
-        # column (v58, #2111), the accepted_verdict column (v59, #2151), the
-        # item_plans table (v60, #2290), the triage_decisions table (v61,
+        # 66: the continuation_expiries step (v57), the review_mode
+        # column (v58), the accepted_verdict column (v59), the
+        # item_plans table (v60), the triage_decisions table (v61,
         # #2293), the driver's expected cadence (v62), its lock snapshot
-        # (v63, both #2297), the epic_tick_log tick-attempt table (v64, #2304)
-        # and the prompt's self-check section (v65, #2454) and a run's fleet
-        # placement (v66, #2398) and the acceptance_contracts table (v67,
-        # #2726), its plan binding (v68, #2774), the owner boot (v69, #2812),
-        # epic merge-state reads (v70, #2879), and the merge queue (v71, #2814)
+        # (v63, both #2297), the epic_tick_log tick-attempt table (v64)
+        # and the prompt's self-check section (v65) and a run's fleet
+        # placement (v66) and the acceptance_contracts table (v67,
+        # #2726), its plan binding (v68), the owner boot (v69),
+        # epic merge-state reads (v70), and the merge queue (v71)
         # landed after this receipt migration. v72 binds host-restart retries
-        # to superseded runs (#2969).
-        # v73 adds the queue stop's kind and failure (#2883).
-        # v74 adds prompt profiles (#3020).
-        # v75 marks the journaled tick attempt (#2949); v76 adds merge claims (#3198).
+        # to superseded runs.
+        # v73 adds the queue stop's kind and failure.
+        # v74 adds prompt profiles.
+        # v75 marks the journaled tick attempt; v76 adds merge claims.
         assert CURRENT_SCHEMA_VERSION == 77
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]

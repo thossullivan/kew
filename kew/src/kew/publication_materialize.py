@@ -1,37 +1,6 @@
 """Write a scanned git tree into a working tree as the exact blob bytes.
 
-Work a remote instance returns is scanned as a git tree
-(:func:`kew.dispatch_placement._scan_remote_work`), and the operator's
-checkout must then hold exactly the bytes that scan read. Git's own checkout
-machinery cannot promise that: ``read-tree -u`` and ``checkout-index`` apply
-whatever the tree's ``.gitattributes`` select — a smudge filter, ``eol=crlf``,
-``ident``, ``working-tree-encoding`` — and writing an index fires a
-repository's ``post-index-change`` hook. Each of those is a program or a
-conversion that runs AFTER the scan, so the bytes on disk would be ones the
-scan never saw (#2569 review).
-
-So nothing here checks anything out. The blobs that differ from the base are
-read raw with one ``git cat-file --batch`` (no ``--filters``, so no attribute
-applies) and streamed to disk with plain file calls, one bounded chunk at a
-time, so memory never holds more than a chunk of any blob: the executable bit
-and symlinks are kept as the tree records them, and nothing else about a path
-is interpreted. The operator checkout's index is never written; the
-publication that follows reads the working tree raw, exactly as it does after
-a local agent.
-
-The invariant is the WHOLE tree, not only the changed paths: every file the
-scanned tree records is on disk as exactly its blob. A path the artifact left
-alone still holds whatever the base checkout wrote, and a base ``*.txt
-eol=crlf`` made those bytes something other than the blob — which the raw
-publication read would then publish as a change nobody scanned. So every
-unchanged path is hashed as it lies on disk, and one that differs is rewritten
-from its blob like a change (#2591).
-
-Names are checked as a SET before anything is written: ``README.md`` in the
-base and ``readme.md`` from the artifact are two git paths but one file on a
-case-insensitive, normalising volume, and writing both would leave one entry
-silently missing. The publication filter's collision rule runs over the base's
-paths and the whole difference, and any collision refuses (#2591).
+The operator checkout's index is never written.
 
 Every path is re-checked here rather than trusted from upstream: it must pass
 the publication filter's shape rules (no traversal, no ``.git`` component),
@@ -94,10 +63,8 @@ class _Change:
 def write_tree_bytes(checkout_dir: Path, *, base_sha: str, tree: str) -> None:
     """Make every file *tree* records in *checkout_dir* exactly its blob.
 
-    Removals go first, so a path the tree turns from a directory into a file
-    (or back) has its old shape gone before the new one is written; a write
-    replaces the file or symlink already at its path. Untracked files the tree
-    does not name are left alone.
+    A write replaces the file or symlink already at its path. Untracked files
+    the tree does not name are left alone.
     """
     changes = _changes(checkout_dir, base_sha=base_sha, tree=tree)
     for change in changes:
@@ -209,12 +176,7 @@ def _tree_entries(checkout_dir: Path, tree: str) -> Iterator[_Change]:
 def _drifted(
     checkout_dir: Path, root: int, *, tree: str, changes: list[_Change]
 ) -> list[_Change]:
-    """The unchanged paths whose bytes or shape on disk are not their blob's.
-
-    The base checkout wrote these through the base's attributes, so an
-    ``eol=crlf`` or ``ident`` path holds converted bytes; each is rewritten from
-    its blob so the whole tree, not only the difference, is what was scanned.
-    """
+    """The unchanged paths whose bytes or shape on disk are not their blob's."""
     algorithm = _git(checkout_dir, "rev-parse", "--show-object-format").decode().strip()
     changed = {change.path for change in changes}
     drifted: list[_Change] = []
@@ -272,8 +234,7 @@ def _write_blobs(checkout_dir: Path, root: int, writes: list[_Change]) -> None:
     """Stream each write's raw blob from one ``cat-file --batch`` to its path.
 
     The requests come from a file and errors go to one, so neither pipe can
-    fill while this reads the other; the only pipe is the blob stream, read a
-    bounded chunk at a time straight into the destination file.
+    fill while this reads the other.
     """
     if not writes:
         return
@@ -342,7 +303,7 @@ def _parents(root: int, path: str, *, create: bool) -> Iterator[int]:
     """Open each directory above *path* without following a symlink.
 
     Yields the innermost one's descriptor, or nothing when a directory is
-    missing and *create* is false (so there is nothing to remove).
+    missing and *create* is false.
     """
     components = path.split("/")[:-1]
     with ExitStack() as stack:

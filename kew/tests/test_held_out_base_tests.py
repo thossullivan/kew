@@ -1,4 +1,4 @@
-"""The held-out phase: the base branch's tests, run against the head's src (#2485).
+"""The held-out phase: the base branch's tests, run against the head's src.
 
 Every other gate runs the head's own tests, which the implementer can edit. The
 base branch's tests were written before the implementer started, so a merge
@@ -236,7 +236,7 @@ class TestTheHeldOutPhase:
     ) -> None:
         """A captured ERROR record prints as ``ERROR    name:file:line``, or as
         ``ERROR message`` under a one-space ``log_format``, even one naming a
-        path under ``tests/``; only result lines name a failing test (#2997)."""
+        path under ``tests/``; only result lines name a failing test."""
         logging_test = (
             "import logging\n\nfrom calc import add\n\n\ndef test_add():\n"
             f"    logging.getLogger('calc').error({message!r})\n"
@@ -326,8 +326,8 @@ class TestTheHeldOutPhase:
 
 
 class TestTheSelection:
-    """Only the base versions of the test files the head changed are run
-    (#2816); the whole base tree when it changed something they share."""
+    """Only the base versions of the test files the head changed are run;
+    the whole base tree when it changed something they share."""
 
     def _ran_where(self, tmp_path: Path) -> bool:
         return (tmp_path / "home" / "held-out-at").exists()
@@ -528,7 +528,7 @@ def _failing(*nodes: str) -> str:
 
 
 class TestADeclaredFunctionCoversItsParametrizations:
-    """A test id with no ``[...]`` declares every parametrization of it (#2795)."""
+    """A test id with no ``[...]`` declares every parametrization of it."""
 
     def test_a_bare_function_covers_an_id_with_spaces_and_quotes(self) -> None:
         node = 'tests/x.py::T::test_a[a b "c"]'

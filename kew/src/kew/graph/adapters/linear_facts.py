@@ -1,27 +1,19 @@
-"""Linear facts reader: driver ``NodeFacts`` for Linear-tracked nodes (L2).
+"""Linear facts reader: driver ``NodeFacts`` for Linear-tracked nodes.
 
-The Phase 2 driver needs richer per-node facts than the coarse ``NodeStatus``
-the ``LinearSource`` dependency adapter yields — issue state + reason, labels,
-and the linked PR's review/merge state — to compute its status overlay and
-merge gate. This is the Linear counterpart to :class:`GitHubFactsReader`, with
+This is the Linear counterpart to :class:`GitHubFactsReader`, with
 exactly two provider swaps; everything PR-side is unchanged because PRs still
-live on GitHub — only the tracker moved.
+live on GitHub.
 
 * **Issue state + labels** come from Linear's workflow-state ``type`` and the
-  issue's Linear labels (not ``gh issue view``). A ``completed`` state reads as
+  issue's Linear labels. A ``completed`` state reads as
   ``CLOSED``/``COMPLETED`` (overlay DONE); ``canceled`` as ``CLOSED`` with a
   non-``COMPLETED`` reason (overlay CANCELLED, failing closed); everything else
   as ``OPEN``.
 * **The linked PR** comes from the newest run for the item on its dispatch
-  branch that has a PR URL — for Linear there is no ``Closes #N`` marker
-  GitHub can resolve, so the dispatch branch (``branches.prefix`` + the id's
-  :func:`branch_slug`) is the join key back to the run that opened the PR.
-  Later PR-subject runs on the same branch must not mask that association. The
-  PR facts for every active branch are fetched in one ``gh pr list`` batch per
-  driver tick and reused by the merge pass. A bounded branch fallback runs only
-  after that batch fails or reaches its 100-row limit.
-  ``pr_facts`` / ``fresh_pr_facts`` /
-  ``required_checks_green`` delegate to :class:`GitHubFactsReader` unchanged.
+  branch that has a PR URL. Later PR-subject runs on the same branch must
+  not mask that association. The PR facts for every active branch are fetched
+  in one ``gh pr list`` batch per driver tick. A bounded branch fallback runs
+  only after that batch fails or reaches its 100-row limit.
 """
 
 from __future__ import annotations
@@ -51,7 +43,7 @@ if TYPE_CHECKING:
     from kew.run_store import RunStore
 
 # Issue state + labels for one Linear issue, keyed by its human identifier
-# (``issue(id:)`` accepts the ``SFD-12`` shorthand, same as LinearSource).
+# (``issue(id:)`` accepts the ``SFD-12`` shorthand).
 _ISSUE_FACTS_QUERY = """
 query IssueFacts($id: String!) {
   issue(id: $id) {
@@ -81,8 +73,6 @@ class LinearFactsReader:
         self.repo = repo
         self._branch_prefix = branch_prefix
         self.run = run
-        # PRs are GitHub-native: reuse the GitHub reader verbatim for the
-        # by-number PR fetch and the mergeStateStatus gate the driver consumes.
         self._gh = GitHubFactsReader(repo, run=run, host=host)
         self._prepared = False
         self._batch_succeeded: bool | None = None
@@ -124,7 +114,7 @@ class LinearFactsReader:
                 "all",
                 "--limit",
                 # One GitHub GraphQL page: ``gh`` must not quietly paginate
-                # this batch back into the per-node quota pattern we removed.
+                # this batch.
                 "100",
                 "--json",
                 _LINK_PR_FIELDS,
@@ -182,7 +172,7 @@ class LinearFactsReader:
         """Return ``NodeFacts`` for one Linear item, enriched from its PR.
 
         ``issue_num`` is the ``0`` non-numeric sentinel (Linear ids are not
-        integers; A3 convention) — the item id lives in the branch/run join,
+        integers) — the item id lives in the branch/run join,
         not this field.
         """
         issue = self._prepared_issues.pop(item_id, None)
@@ -307,8 +297,7 @@ class LinearFactsReader:
             return
         normalized = str(state or "OPEN").upper()
         # A closed-unmerged PR is not published work: finalizing here would
-        # terminal the continuation and strand the preserved branch. Same gate
-        # as `GitHubFactsReader._reconcile_issue_publication`.
+        # terminal the continuation and strand the preserved branch.
         if normalized not in {"OPEN", "MERGED"}:
             return
         reconcile_awaiting_publication(
@@ -331,11 +320,10 @@ class LinearFactsReader:
     def fresh_pr_facts(self, pr_number: int) -> dict[str, Any]:
         """Read one PR from GitHub NOW, never from this tick's batch.
 
-        The serial merge queue's post-verification head check (#2148) needs a
+        The serial merge queue's post-verification head check needs a
         head that may have moved *during* the verification, so this must not be
         answered from ``self._pr_by_number`` — that is the very batch row the
-        classification already used. PRs are GitHub-native, so the uncached
-        read delegates verbatim.
+        classification already used.
         """
         return self._gh.fresh_pr_facts(pr_number)
 
@@ -405,8 +393,8 @@ class LinearFactsReader:
     def _fetch_issue(self, item_id: str) -> dict[str, Any]:
         """Fetch one issue's state + labels; ``{}`` if it does not resolve.
 
-        A not-found id reads as "no facts" (``{}``), mirroring
-        ``LinearSource.status_of`` — but auth/network failures propagate rather
+        A not-found id reads as "no facts" (``{}``) — but auth/network failures
+        propagate rather
         than masquerading as an empty (dangling-looking) node.
         """
         try:
@@ -428,18 +416,14 @@ class LinearFactsReader:
 
     @staticmethod
     def _issue_state(state: dict[str, Any]) -> tuple[str, str | None]:
-        """Map a Linear workflow-state to (issue-state, state-reason).
-
-        Aligns with the overlay's CLOSED handling: ``completed`` -> DONE,
-        ``canceled`` -> CANCELLED (any non-``COMPLETED`` reason), else OPEN.
-        """
+        """Map a Linear workflow-state to (issue-state, state-reason)."""
         stype = str(state.get("type", ""))
         if stype == "completed":
             return "CLOSED", "COMPLETED"
         if stype == "canceled":
             return "CLOSED", "CANCELLED"
         # No resolvable state (an unknown id -> empty payload) reads as ""
-        # rather than OPEN, mirroring GitHubFactsReader's empty-issue handling.
+        # rather than OPEN.
         if not stype:
             return "", None
         return "OPEN", None

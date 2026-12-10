@@ -1,4 +1,4 @@
-"""The weekly model-catalog refresh PR (#2718): its workflow job and body builder.
+"""The weekly model-catalog refresh PR: its workflow job and body builder.
 
 The workflow half parses ``.github/workflows/pricing-freshness.yml`` and pins
 what the job may do: never pass ``--accept-large-change``, hold exactly the

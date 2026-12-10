@@ -1,4 +1,4 @@
-"""`kew drive`: one supervised process ticks every active epic (#2615).
+"""`kew drive`: one supervised process ticks every active epic.
 
 The acceptance: two epics advance in one drive; pausing one leaves the other
 ticking; a second drive refuses; stop exits after the current tick; and a crash
@@ -392,7 +392,7 @@ def test_a_heartbeat_that_raises_unexpectedly_stops_the_drive(
         drive_cli.run_drive(cfg, tick, interval=1)
 
     assert exc.value.exit_code == 2
-    # The drive writes its first heartbeat before any tick (#2617), so a
+    # The drive writes its first heartbeat before any tick, so a
     # refresh that raises stops it before epic:a ever ticks.
     assert ticks == []
     [message] = errors
@@ -442,7 +442,7 @@ def test_the_rotation_excludes_archived_epics(cfg: Any, ledger: Any) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Admission (#2616)
+# Admission
 # --------------------------------------------------------------------------- #
 
 
@@ -659,7 +659,7 @@ def test_a_drive_process_that_dies_holding_the_lock_does_not_block_the_next(
 
 
 # --------------------------------------------------------------------------- #
-# A drive that takes over from one that did not stop (#2810)
+# A drive that takes over from one that did not stop
 # --------------------------------------------------------------------------- #
 
 
@@ -767,7 +767,7 @@ def test_cli_detach_starts_the_drive_on_the_pinned_kew_with_its_log(
 def test_each_round_runs_the_merge_pass_over_the_due_epics(
     cfg: Any, ledger: Any
 ) -> None:
-    """The standing merge rule (#2618) runs after a round's ticks, over the
+    """The standing merge rule runs after a round's ticks, over the
     epics that round ticked — a paused epic's READY nodes are not merged."""
     pause(ledger, "epic:b")
     ticks, tick = _ticker(_stop_after(2, ledger))

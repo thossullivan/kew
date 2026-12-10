@@ -1307,7 +1307,7 @@ def test_requeued_continuation_keeps_every_generation_in_ancestry(
         )
 
     assert raised.value.reason == "credential_scan_missing"
-    # Launch admission precedes any output; the push-time scan decides (#1969).
+    # Launch admission precedes any output; the push-time scan decides.
     require_publication_launch_credentials(
         store,
         run_id="native-continuation",
@@ -2117,7 +2117,7 @@ def test_unparseable_review_exemption_preserves_protection(mismatch, monkeypatch
     ],
 )
 def test_unparseable_review_exemption_ignores_rounds_at_its_head(field, value):
-    """The driver records no round for UNPARSEABLE (#1937 review round 1).
+    """The driver records no round for UNPARSEABLE.
 
     A row at the crashed review's head and round number belongs to a later
     review that reused the number; it neither grants nor revokes the
@@ -2593,8 +2593,7 @@ class _GovernedReviewEvidenceStore(_LegacyReviewEvidenceStore):
 
     This is the shape every driver-reviewed branch has after round one: the
     reviewer ran in a container, recorded no route profile, and the driver
-    attested a real verdict. Selecting that reviewer as the legacy producer
-    refused every remediation with publication_ancestor_evidence_missing.
+    attested a real verdict.
     """
 
     def __init__(self) -> None:
@@ -2645,12 +2644,12 @@ def test_completed_governed_review_selects_actual_native_producer() -> None:
         # The reviewer names no issued key before the exemption applies.
         {"limit": 257, "event": "sandbox_resolved", "run_id": "reviewer"},
         {"limit": 33, "event": "adversarial_review_verdict", "run_id": "reviewer"},
-        # Re-audit F8: issuance evidence gates every run, contained or not.
+        # Issuance evidence gates every run, contained or not.
         {"limit": 257, "event": "sandbox_resolved", "run_id": "producer"},
     ]
 
 
-# NEEDS_FULL (#2111) is as real as the other two — a delta READY recorded as
+# NEEDS_FULL is as real as the other two — a delta READY recorded as
 # still owing a full round. Dropping it from the exempt set makes a successful
 # NEEDS_FULL reviewer the selected legacy branch producer, which refuses
 # credentials for every later remediation on the branch.
@@ -3055,7 +3054,7 @@ def _ready_review_after_crash_on_real_store(store: SqliteRunStore) -> None:
 def test_real_store_ready_round_reusing_number_keeps_unparseable_exempt(
     store: SqliteRunStore,
 ) -> None:
-    """#1937 review round 1: a later READY round on the same head reuses the
+    """A later READY round on the same head reuses the
     crashed review's round number and must not revoke its exemption."""
     _run(store, "producer", status="success")
     _profile(
@@ -3430,7 +3429,7 @@ def test_intent_bound_contained_producer_binds_its_published_head(
     _intent_on_real_store(store, "producer", head_sha="f" * 40)
 
     # The head is already public; binding it needs no scan. The remediation's
-    # own push is scanned and gated on its new head (#1969).
+    # own push is scanned and gated on its new head.
     assert (
         publication_producer_for_head(store, branch="agent/issue-7", head_sha="f" * 40)
         == "producer"
@@ -3589,12 +3588,10 @@ def _reviewer_with_item(
 def test_a_standalone_review_row_abstains_from_its_branchs_ownership(
     store: SqliteRunStore,
 ) -> None:
-    """A ``review`` row's item is a fleet key, so it names no owner (#2446).
+    """A ``review`` row's item is a fleet key, so it names no owner.
 
     Such a row must not read as a run asserting its branch names no tracker
-    work: that turned an owned branch into an ambiguously owned one, and the
-    head a hand-started review pushed could then never be bound to it. It
-    abstains instead — the branch's tracker-work runs answer for it.
+    work. It abstains instead — the branch's tracker-work runs answer for it.
     """
     from kew import publication_credentials as credentials
 
@@ -3617,7 +3614,7 @@ def test_a_standalone_review_row_abstains_from_its_branchs_ownership(
     assert credentials.abstains_from_branch_ownership(store.get("review-run"))
     # Nothing but abstaining rows: the branch names no tracker work (branch scope).
     assert credentials._single_branch_item(store, branch=branch) == ""
-    # A branch with no retained run at all stays ambiguous, as it always was.
+    # A branch with no retained run at all stays ambiguous.
     assert credentials._single_branch_item(store, branch="agent/issue-9") is None
     # The branch's implementation run answers for it, abstention notwithstanding.
     _run(store, "producer", status="success", branch=branch)
@@ -3660,16 +3657,14 @@ def test_a_contained_review_on_its_branch_protects_an_unrecognised_head(
     """A hand-started review's row makes the branch's protected output visible.
 
     A standalone ``kew review`` row names the branch it reviews so its own push
-    records a bindable intent (#2446). Its contained output is then visible on
+    records a bindable intent. Its contained output is then visible on
     the branch, so an unrecognised head there — one no claim and no operator
     attestation names — stops being bound by the newest-run heuristic.
 
     That is this rule working, not a regression of it. The rule is branch
     level, not head level: ``_require_head_binding_for_protected`` is not even
     passed a head, because an unrecognised head may carry the contained run's
-    output in its ancestry. Before the row named the branch the same output was
-    published anyway and the heuristic bound such a head to the implementation
-    run, silently — the row only stops the rule being bypassed.
+    output in its ancestry.
 
     A hand-started review gets no exemption because, unlike a governed
     reviewer, it publishes: ``_attested_governed_adversarial_review`` is
@@ -3695,9 +3690,7 @@ def test_a_contained_review_on_its_branch_protects_an_unrecognised_head(
 def test_a_contained_reviews_own_head_needs_no_attestation(
     store: SqliteRunStore,
 ) -> None:
-    """The refusal #2446 removes is the one on the head the review pushed.
-
-    Its row names the branch, so the push records a claim and the next round
+    """Its row names the branch, so the push records a claim and the next round
     binds that head to the run that produced it. Only a head nobody recorded
     still needs ``kew publication attest``, which is where that verb belongs.
     """
@@ -3720,12 +3713,7 @@ def test_a_contained_reviews_own_head_needs_no_attestation(
 def test_branch_without_one_item_is_still_bound_by_its_exact_head_intent(
     store: SqliteRunStore, other_item: str
 ) -> None:
-    """A later run naming another item no longer hides the head's own claim.
-
-    This branch used to skip the claim and name the newest run, a reviewer
-    with no route profile, which refused the head as missing ancestor
-    evidence for good (#3067).
-    """
+    """A later run naming another item no longer hides the head's own claim."""
     _run(store, "producer", status="success")
     _profile(
         store, "producer", 1, containment=Containment.NATIVE, auth_path="cli-login"
@@ -4476,7 +4464,7 @@ def test_round17_marked_refusal_with_launch_evidence_counts(
 
 @pytest.mark.parametrize("launch", ["host", "native", "uncontained", "row_missing"])
 def test_issued_key_holds_publication_regardless_of_containment(store, launch):
-    """Re-audit F8: a host run whose key revocation failed must not publish."""
+    """A host run whose key revocation failed must not publish."""
     from kew.publication_credentials import IssuedKeyPublicationHeld
 
     if launch != "row_missing":
@@ -4508,7 +4496,7 @@ def test_issued_key_holds_publication_regardless_of_containment(store, launch):
 def test_driver_dispatched_child_publishes_under_its_live_driver_key(
     tmp_path, monkeypatch, launch
 ):
-    """PR #1984 review round 1: the driver revokes its child's key only after
+    """The driver revokes its child's key only after
     the child exits, so the child's own publication keeps the treatment it had
     before the issuance gate. The same key named by a later producer is gated.
     """
@@ -4547,7 +4535,7 @@ def test_driver_dispatched_child_publishes_under_its_live_driver_key(
 def test_driver_key_without_a_live_owner_holds_the_child(
     tmp_path, monkeypatch, outcome
 ):
-    """PR #1984 review round 2: the driver-key exemption ends at the first
+    """The driver-key exemption ends at the first
     revocation record for the key, or at its expiry, never lasting forever.
     """
     from kew import credential_issuer, publication_credentials, run_credentials
@@ -4724,8 +4712,7 @@ def test_merge_main_marker_never_stands_in_for_the_head_producer(
     by its PR number, and a resolve run that names no item at all, all native,
     and no claim names the head, so the newest-run fallback decides. The
     driver's merge-main marker is newer than the resolve run, but it is
-    bookkeeping with no route profile: naming it refused every later launch as
-    missing ancestor evidence, forever.
+    bookkeeping with no route profile.
     """
     _run(store, "dispatch", status="success")
     _branch_run_profile(store, "dispatch", contained=False)
@@ -4743,9 +4730,7 @@ def test_merge_main_marker_never_stands_in_for_the_head_producer(
 
 
 def _contained_mixed_branch(store: SqliteRunStore) -> None:
-    """``agent/issue-7`` as the drive left #3040's branch (#3067), unclaimed.
-
-    Runs name three items: the tracker item ``7`` (the drive's dispatch), the
+    """Runs name three items: the tracker item ``7`` (the drive's dispatch), the
     PR number ``40`` (a hand-started ``kew review``), and ``''`` (the drive's
     merge-main resolve run, which pushed the head). Every agent run is
     contained, so the newest-run fallback refuses the branch outright, and the
@@ -4763,11 +4748,10 @@ def test_a_claim_binds_its_head_on_a_branch_whose_runs_name_mixed_items(
 ) -> None:
     """The host's claim on the exact head names its producer, whatever else ran.
 
-    The acceptance case of #3067: the resolve run's branch-scope
+    The resolve run's branch-scope
     ``publication_intent`` names the head, so the lookup returns that run, and
     the remediation admission (the bound producer's credential check) admits
-    the launch. Before, the mixed items skipped the claim and the fallback
-    refused the head forever.
+    the launch.
     """
     _contained_mixed_branch(store)
     _head_claim(store, "resolve")

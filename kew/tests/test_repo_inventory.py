@@ -1,8 +1,8 @@
 """#2340 gate — the shared inventory says what a real collection says.
 
 The repo-wide gates stopped driving a nested whole-tree ``pytest
---collect-only`` per probe and read ``support.repo_inventory`` instead
-(#2340). That only holds their assertions if the inventory is the same answer:
+--collect-only`` per probe and read ``support.repo_inventory`` instead.
+That only holds their assertions if the inventory is the same answer:
 the same node ids, the same markers, from either of the two ways it can be
 produced — this session's own collection, or one child collection when this
 session collected a subset.

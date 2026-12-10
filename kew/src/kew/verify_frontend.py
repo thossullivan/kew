@@ -1,59 +1,8 @@
-"""Which frontend checks a PR's merge verify runs: all, or what it owns (#3213).
+"""Which frontend checks a PR's merge verify runs: all, or what it owns.
 
-With ``[verify] frontend = "scoped"`` a PR verify that changes ``frontend/``
-runs, of vitest and ``ui-check``, only what the change owns:
-
-* **vitest:** ``vitest related <changed files> --run``, vitest's own
-  module-graph selection of the test files that import a changed file, and
-  every test file that reads files rather than importing them (``fs``,
-  ``import.meta.glob``, ``?raw``, ``new URL(..., import.meta.url)``): the
-  graph never reaches those, so they always run, as the tiered suite always
-  runs ``-m policy``;
-* **ui-check:** the modules whose ``ui-check-owns:`` lines
-  (:mod:`kew.ui_check_modules`) own a changed file or a file that imports
-  one, the modules that import a changed file themselves (a helper, another
-  module), the modules that read files at the base, as the vitest files above
-  do, and the modules the change itself adds or edits. A module reads files
-  through the shared ui-check library only when it imports one of the
-  library's reading exports (:data:`SHARED_LIB_READING_EXPORTS`) or imports
-  the library other than by a named list. Ownership is read off
-  the BASE commit's modules: a candidate's own ``ui-check-owns:`` lines never
-  decide what counts as covered, nor do imports it adds to existing files.
-
-What reads files is a list of known APIs (:data:`_READS_FILES`): a test or
-module that reads files some other way is covered only by the nightly.
-
-``svelte-check``, the frontend build, the demo build and the www gates run
-whole either way, and the nightly always runs the full vitest and ui-check.
-The default, ``"full"``, changes nothing.
-
-The selection is computed by the operator's kew from git objects, as the
-tiered suite's is (:mod:`kew.verify_suite`): the candidate's code is read as
-text and never run to decide what runs. Whatever puts it in doubt runs the
-full vitest and ui-check instead, and says why:
-
-* anything that keeps the tiered suite whole (:func:`verify_suite.selection_doubt`):
-  the nightly, ``--full``, a sharded verify, a red or unreadable main, a
-  missing or stale nightly;
-* a change to the app shell, ``lib/ui``, the design tokens, the fixtures
-  loader, ``package.json`` or a lockfile, a dotfile at ``frontend/``'s root
-  (``.npmrc``), the build config or the ui-check runner (:data:`WHOLE_RULES`);
-* the ownership map cannot be read;
-* any deletion under ``frontend/``, whose importers and readers the graph can
-  no longer find;
-* a changed file outside ``frontend/`` that frontend code imports
-  (``kew/src/kew/models.json``): ``vitest related`` is handed only the
-  frontend paths;
-* a changed surface file that no module with ``ui-check-owns:`` lines owns or
-  imports through an owned file that is no unit test, even while a module with
-  none is left (#3409): a scoped run checks nothing known about it. A static
-  asset or a fixture or demo data file is covered only by a module that names
-  it, never by an import, even when its name reads as a unit test;
-* a module with no ``ui-check-owns:`` line has an unknown surface, so every
-  frontend change selects it;
-* a selection of :data:`WHOLE_SHARE` of the modules or more, as a change to a
-  file nearly every page imports (``lib/api.ts``, ``lib/factory/names.ts``)
-  makes: the modules that own those pages all run.
+The selection is computed by the operator's kew from git objects: the
+candidate's code is read as text and never run to decide what runs. Whatever
+puts it in doubt runs the full vitest and ui-check instead, and says why.
 """
 
 from __future__ import annotations
@@ -82,8 +31,7 @@ if TYPE_CHECKING:
 FRONTEND_FULL = "full"
 FRONTEND_SCOPED = "scoped"
 
-#: What a verify ran of vitest and ui-check. Main's health reads only a
-#: ``full`` one (:mod:`kew.main_health`).
+#: What a verify ran of vitest and ui-check.
 MODE_FULL = main_health.FRONTEND_FULL
 MODE_SCOPED = main_health.FRONTEND_SCOPED
 
@@ -152,8 +100,7 @@ WHOLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 
-#: What some surface renders or serves: a change here no module covers is a
-#: change a scoped ui-check would not look at.
+#: What some surface renders or serves.
 _SURFACE_ROOTS = (
     "frontend/src/",
     "frontend/fixtures/",
@@ -184,13 +131,9 @@ _SPECIFIER = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]""")
 _URL_SPECIFIER = re.compile(
     r"""\bnew\s+URL\s*\(\s*['"]([^'"\n]+)['"]\s*,\s*import\.meta\.url"""
 )
-#: A source that reads files rather than importing them: ``fs`` (or a child
-#: process), ``import.meta.glob``, a ``?raw``/``?url``/``?inline`` import, or a
-#: path resolved against ``import.meta.url``. ``vitest related`` follows
-#: imports only, so a test that reads its subject never relates to it.
-#: Over-reading a comment only runs more.
-#: It is a list of known APIs, quoted any of the three ways: a source that
-#: reads files some other way is covered only by the nightly.
+#: A source that reads files rather than importing them. It is a list of known
+#: APIs, quoted any of the three ways: a source that reads files some other way
+#: is covered only by the nightly.
 _READS_FILES = re.compile(
     r"""['"`](?:(?:node:)?(?:fs|fs/promises|child_process)"""
     r"""|fs-extra|graceful-fs|glob|fast-glob|tinyglobby|globby)['"`]"""
@@ -198,12 +141,11 @@ _READS_FILES = re.compile(
     r"""|\?(?:raw|url|inline)\b"""
 )
 _LIB_ALIAS = "$lib"
-#: The ui-check library nearly every module imports for its constants. It
-#: reads files, but a change to it runs everything (:data:`WHOLE_RULES`).
+#: The ui-check library nearly every module imports for its constants.
 _SHARED_LIB = "frontend/scripts/ui-check-lib.mjs"
 #: The library's exports that read files or name a path to one: a source that
 #: imports one, or imports the library any way but a named list, reads files
-#: through it. A ``-m policy`` test reads the library and holds this complete.
+#: through it.
 SHARED_LIB_READING_EXPORTS = frozenset(
     {
         "FRONTEND",
@@ -263,8 +205,7 @@ class FrontendTree:
 
     @cached_property
     def specifiers(self) -> Mapping[str, tuple[str, ...]]:
-        """Each source, with what it imports as written (:data:`_SPECIFIER`):
-        read once, though a selection walks the graph several times."""
+        """Each source, with what it imports as written (:data:`_SPECIFIER`)."""
         return {
             path: tuple(_SPECIFIER.findall(text)) for path, text in self.sources.items()
         }
@@ -289,7 +230,7 @@ class FrontendSelection:
     related: tuple[str, ...] = ()
     #: The vitest files, relative to ``frontend/``, that read files rather than
     #: import them (:data:`_READS_FILES`), at the base commit: they run in
-    #: every scoped verify, handed to ``vitest related`` beside :attr:`related`.
+    #: every scoped verify.
     always: tuple[str, ...] = ()
     digest: str | None = None
     #: Whether ``[verify] frontend`` asked for a scoped run at all.
@@ -501,8 +442,7 @@ def _importers(start: Iterable[str], graph: Mapping[str, set[str]]) -> set[str]:
 def _reading(tree: FrontendTree, *, lib_exemption: bool = False) -> set[str]:
     """The files of *tree* that read files rather than import them
     (:data:`_READS_FILES`), and every file that imports one, however
-    indirectly: the import graph never relates them to what they read.
-    With *lib_exemption*, a file that imports from the shared library
+    indirectly. With *lib_exemption*, a file that imports from the shared library
     (:data:`_SHARED_LIB`) only what reads nothing is no reader for it."""
     graph = dependents(tree)
     if lib_exemption and _SHARED_LIB in graph:
@@ -534,8 +474,7 @@ def _reads_through_lib(importer: str, tree: FrontendTree) -> bool:
 
 
 def file_reading_tests(tree: FrontendTree) -> list[str]:
-    """The vitest files of *tree* that read files (:func:`_reading`):
-    ``vitest related`` never relates them to what they read."""
+    """The vitest files of *tree* that read files (:func:`_reading`)."""
     return sorted(path for path in _reading(tree) if _VITEST_FILE.search(path))
 
 
@@ -546,8 +485,7 @@ def _module_path(name: str) -> str:
 
 def file_reading_modules(tree: FrontendTree) -> list[str]:
     """The ui-check modules of *tree* that read files themselves or through a
-    helper they import (:func:`_reading`), by name: no ownership line or
-    import says which changed file they check. Importing from the shared
+    helper they import (:func:`_reading`), by name. Importing from the shared
     library (:data:`_SHARED_LIB`) only names that read nothing does not make
     a reader (:func:`_reads_through_lib`)."""
     reading = _reading(tree, lib_exemption=True)
@@ -557,10 +495,6 @@ def file_reading_modules(tree: FrontendTree) -> list[str]:
 def _outside_targets(tree: FrontendTree) -> set[str]:
     """The repo-rooted paths outside ``frontend/`` a frontend source imports,
     or names against ``import.meta.url``, as written: no extension resolved.
-
-    A vitest file that names one against ``import.meta.url`` reads it, so it
-    runs in every scoped verify (:func:`file_reading_tests`) and needs no
-    fallback; what it imports still counts.
     """
     targets: set[str] = set()
     for importer, text in tree.sources.items():
@@ -648,11 +582,8 @@ def select(
 ) -> FrontendSelection:
     """What a change from *base* to *head* runs of vitest and ui-check.
 
-    What decides coverage is read off *base*, never the candidate: the
-    ownership map, the file-reading tests and the files outside ``frontend/``
-    that frontend code imports. *modules* replaces the base's map only when
-    the sizing report replays an old change against today's
-    (:func:`sizing_report`). The import graph holds both commits' edges.
+    *modules* replaces the base's map only when the sizing report replays an
+    old change against today's (:func:`sizing_report`).
     """
     inputs = _inputs(changes, head, base, base.modules if modules is None else modules)
     tests = sorted(path for path in head.files if _VITEST_FILE.search(path))
@@ -700,7 +631,7 @@ def _inputs(
 
 def _always(inputs: _Inputs) -> tuple[str, ...]:
     """The base's file-reading tests the head still has, relative to
-    ``frontend/``: a scoped verify runs them whatever changed."""
+    ``frontend/``."""
     return tuple(
         path.removeprefix(_FRONTEND)
         for path in file_reading_tests(inputs.base)
@@ -809,8 +740,7 @@ def _renders(path: str) -> bool:
 
 
 def _a_test(path: str) -> bool:
-    """Whether *path* is a unit test: it renders nothing, so importing a file
-    covers nothing (:func:`_uncovered`)."""
+    """Whether *path* is a unit test."""
     return bool(_TEST.search(path) or _VITEST_FILE.search(path))
 
 
@@ -831,28 +761,13 @@ def _owned_files(
 
 
 def _unmapped(inputs: _Inputs) -> list[str]:
-    """The map's modules that carry no ``ui-check-owns:`` line: their surface
-    is unknown, so any frontend change may be one they check, and they run."""
+    """The map's modules that carry no ``ui-check-owns:`` line."""
     return [name for name, source in inputs.modules.items() if not owned_globs(source)]
 
 
 def _uncovered(inputs: _Inputs) -> str | None:
     """Why the first uncovered changed surface file runs everything: no module
-    of the map owns it or a file that imports it and is no unit test. A test
-    that imports a fixture renders nothing, while the modules that render the
-    fixture load a page and get it over HTTP, never by import.
-
-    Only the modules with ownership lines count, whether or not the map still
-    has a module with none (#3409): an unmapped module runs for every change,
-    yet its surface is unknown, so it is no proof that the change is checked.
-    A static asset or a fixture or demo data file is covered only by a module
-    that names it (:func:`_named_only`), whatever its name: the pages that
-    serve it fetch it over HTTP, so no import reaches it. A module the change
-    adds covers nothing here: its ownership lines are the candidate's own. Nor
-    does an import the change adds to a file the base has: coverage is read
-    off the base's graph, plus the imports of the files the change adds
-    (:func:`_coverage_graph`).
-    """
+    of the map owns it or a file that imports it and is no unit test."""
     graph = _coverage_graph(inputs)
     named = frozenset().union(*inputs.owned.values())
     every_owned = frozenset(path for path in named if not _a_test(path))

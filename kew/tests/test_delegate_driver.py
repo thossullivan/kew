@@ -1,4 +1,4 @@
-"""Plan 2 Task 3: DelegateDriver — one supervised session, steps -> iterations."""
+"""DelegateDriver — one supervised session, steps -> iterations."""
 
 import json
 from datetime import UTC, datetime
@@ -143,7 +143,6 @@ def _patch_run(
     eff_exit = exit_code if exit_code is not None else (0 if not error_category else 1)
 
     def _fake_run_tracked_agent(**kwargs):
-        # Driver must pass loop_id + budget_override_usd + a wall-clock override.
         assert kwargs["loop_id"] == "L1"
         assert kwargs["budget_override_usd"] == 5.0
         assert kwargs["timeout_override_minutes"] == 10  # ceil(600/60)
@@ -446,7 +445,6 @@ def test_driver_refuses_unpriced_model(monkeypatch, tmp_path):
     result = DelegateDriver(store, gate=gate, config=DispatchConfig()).run(loop)
     assert result.status == "needs_human"
     assert "pricing table" in result.status_reason
-    # It must NOT have launched the agent or recorded iterations.
     assert store.list_iterations("L1") == []
 
 
@@ -487,7 +485,6 @@ def test_driver_unmapped_error_category_fails_closed(monkeypatch, tmp_path):
             f" got {result.status!r}"
         )
         assert category in result.status_reason
-        # The gate must not have been called — crashed run, no diff to evaluate.
         assert gate.calls == [], (
             f"gate was called for a crashed run (error_category={category!r})"
         )
@@ -525,7 +522,7 @@ def test_driver_nonzero_exit_empty_category_fails_closed(monkeypatch, tmp_path):
     gate = _FakeGate(GateVerdict(passed=True, evidence="ok", sabotage=False))
     result = DelegateDriver(store, gate=gate, config=DispatchConfig()).run(loop)
     assert result.status == "needs_human"
-    assert gate.calls == []  # a failed run never reaches the gate
+    assert gate.calls == []
 
 
 def test_driver_zero_steps_fails_closed_to_needs_human(monkeypatch, tmp_path):
@@ -546,7 +543,7 @@ def test_driver_zero_steps_fails_closed_to_needs_human(monkeypatch, tmp_path):
 
     assert result.status == "needs_human"
     assert "no steps" in result.status_reason
-    assert gate.calls == []  # the gate must never be consulted for a 0-step run
+    assert gate.calls == []
 
 
 def test_driver_publication_error_fails_closed(monkeypatch, tmp_path):
@@ -633,14 +630,12 @@ def test_driver_budget_watchdog_passes_check_and_audits(monkeypatch, tmp_path):
     ]
     assert len(budget_events) == 1
     payload = budget_events[0].payload
-    # The budget audit must carry the at-trip figures (regression-pin).
+    # The budget audit must carry the at-trip figures.
     assert payload["budget_usd"] == 5.0
     assert isinstance(payload["spent_usd"], (int, float))
 
 
-# ---------------------------------------------------------------------------
-# _build_default_gate unit tests (Task 4 — ci_green wiring)
-# ---------------------------------------------------------------------------
+# _build_default_gate unit tests
 
 from kew.loops.delegate import _build_default_gate, _no_gate_reason  # noqa: E402
 from kew.loops.verification import (  # noqa: E402
@@ -699,8 +694,7 @@ def test_run_accounting_from_zero(monkeypatch, tmp_path):
 
     from kew.config import DispatchConfig
 
-    # Use the same real SqliteRunStore(":memory:") + _patch_run + _FakeGate(passed=True)
-    # harness as the existing achieved-path tests.  Two step events cost 0.01 each.
+    # Two step events cost 0.01 each.
     event_file = tmp_path / "run.events.jsonl"
     lines = [
         {
@@ -764,15 +758,13 @@ def test_run_accounting_from_zero(monkeypatch, tmp_path):
     assert [it.idx for it in its] == [0, 1]
 
 
-# ---------------------------------------------------------------------------
-# Task 3: DelegateDriver.resume tests
-# ---------------------------------------------------------------------------
+# DelegateDriver.resume tests
 
 
 def _bind_prior_checkout(
     store: SqliteRunStore, loop: LoopRecord, checkout: Path
 ) -> None:
-    """Seed the fresh-run binding required by C4 before constructing a resume."""
+    """Seed the fresh-run binding required before constructing a resume."""
     config = DispatchConfig()
     claim_checkout(checkout)
     try:
@@ -875,11 +867,8 @@ def test_resume_from_needs_human_runs_and_regates(monkeypatch, tmp_path):
 
     result = driver.resume(loop, "fix the lint and retry")
 
-    # Status achieved via real gate pass.
     assert result.status == "achieved"
-    # The gate must have been called (anti-proxy).
     assert len(gate.calls) == 1
-    # loop_resumed audit emitted — look for it in the audit_events table.
     audit_events = store.list_audit_events(event="loop_resumed", limit=None)
     assert len(audit_events) == 1
     # Continuation iterations have idx >= prior count (idx_offset applied).
@@ -925,9 +914,7 @@ def test_resume_budget_limited_applies_bump(monkeypatch, tmp_path):
     _bind_prior_checkout(store, loop, tmp_path)
     result = driver.resume(loop, "continue", budget_usd=25.0)
 
-    # Budget bump applied before run.
     assert loop.budget_usd == 25.0
-    # Terminal status comes from gate (passed=True).
     assert result.status == "achieved"
 
 
@@ -957,11 +944,9 @@ def test_resume_rejects_non_resumable_state(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="resumable"):
         driver.resume(loop, "go")
 
-    # Assert loop was NOT mutated.
     persisted = store.get_loop("L1")
     assert persisted is not None
     assert persisted.status == "achieved"
-    # No loop_resumed audit emitted.
     audit_events = store.list_audit_events(event="loop_resumed", limit=None)
     assert len(audit_events) == 0
 
@@ -1013,15 +998,12 @@ def test_resume_worktree_unrestorable_leaves_loop_untouched(monkeypatch, tmp_pat
     with pytest.raises(RuntimeError, match="worktree gone"):
         driver.resume(loop, "go")
 
-    # Fail-closed: loop never flipped, no resume audit emitted.
     assert store.get_loop("L1").status == "needs_human"
     audit_events = store.list_audit_events(event="loop_resumed", limit=None)
     assert audit_events == []
 
 
-# ---------------------------------------------------------------------------
-# Task 4: pause wired into DelegateDriver
-# ---------------------------------------------------------------------------
+# Pause wired into DelegateDriver
 
 
 def _patch_run_paused(monkeypatch, tmp_path, *, extra_steps: int = 0) -> Path:
@@ -1096,15 +1078,13 @@ def test_paused_result_finalizes_paused_without_gating(monkeypatch, tmp_path):
     result = driver.run(loop)
 
     assert result.status == "paused"
-    # Gate must NOT be called — paused short-circuits before gate.
     assert gate.calls == []
-    # loop_paused audit event must be emitted.
     audit_events = store.list_audit_events(event="loop_paused", limit=None)
     assert len(audit_events) == 1
     # DB clear must survive save_loop: natural-finish-wins invariant.
     persisted = store.get_loop(loop.loop_id)
     assert persisted is not None
-    assert persisted.pause_requested is False  # DB clear must survive save_loop
+    assert persisted.pause_requested is False
 
 
 def test_resume_from_paused(monkeypatch, tmp_path):
@@ -1113,7 +1093,6 @@ def test_resume_from_paused(monkeypatch, tmp_path):
 
     gate_verdict = _patch_run_for_resume(monkeypatch, tmp_path, passed=True)
     store = SqliteRunStore(":memory:")
-    # Create a loop at 'paused' with pause_requested set.
     loop = LoopRecord(
         loop_id="L1",
         source="issue",
@@ -1138,9 +1117,7 @@ def test_resume_from_paused(monkeypatch, tmp_path):
     _bind_prior_checkout(store, loop, tmp_path)
     result = driver.resume(loop, "continue from here")
 
-    # paused is resumable -> should transition and achieve.
     assert result.status == "achieved"
-    # clear_pause was called: pause_requested must be False after resume.
     persisted = store.get_loop("L1")
     assert persisted is not None
     assert persisted.pause_requested is False
@@ -1179,10 +1156,8 @@ def test_should_pause_reads_loop_flag(monkeypatch, tmp_path):
     )
     store.save_loop(loop2)
     store.request_pause("L2")
-    # Verify _should_pause reads the flag directly from the driver.
     assert driver._should_pause("L2") is True
 
-    # When get_loop returns None (unknown loop_id), must return False, not crash.
     assert driver._should_pause("nonexistent-loop-id") is False
 
 
@@ -1201,13 +1176,10 @@ def test_paused_beats_step_cap(monkeypatch, tmp_path):
 
     result = driver.run(loop)
 
-    # paused MUST win over the step-cap (first check in _decide).
     assert result.status == "paused"
 
 
-# ---------------------------------------------------------------------------
-# Task 1 (Slice 3): runner/model override on resume (#304)
-# ---------------------------------------------------------------------------
+# runner/model override on resume
 
 
 def _patch_run_for_override(monkeypatch, tmp_path) -> dict:
@@ -1273,14 +1245,11 @@ def test_resume_runner_override_reassigns_and_audits(monkeypatch, tmp_path):
         loop, "go", runner_name="opencode", model="claude-sonnet-4-6"
     )
 
-    # Loop mutated to new runner.
     assert loop.runner_name == "opencode"
     assert result.status == "achieved"
-    # run_tracked_agent received the override runner and model.
     assert captured["runner_name"] == "opencode"
     assert captured["model"] == "claude-sonnet-4-6"
     assert preflighted == [captured["runner_name"]]
-    # loop_reassigned audit emitted.
     reassigned_events = store.list_audit_events(event="loop_reassigned", limit=None)
     assert len(reassigned_events) == 1
     payload = reassigned_events[0].payload
@@ -1349,10 +1318,8 @@ def test_resume_no_override_unchanged(monkeypatch, tmp_path):
 
     result = driver.resume(loop, "go")
 
-    # Runner unchanged.
     assert loop.runner_name == "claude-code"
     assert result.status == "achieved"
-    # No loop_reassigned audit.
     reassigned_events = store.list_audit_events(event="loop_reassigned", limit=None)
     assert len(reassigned_events) == 0
 
@@ -1372,7 +1339,6 @@ def test_resume_unknown_runner_rejected(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="unknown runner"):
         driver.resume(loop, "go", runner_name="not-a-runner")
 
-    # Loop untouched (still needs_human), no loop_reassigned audit.
     persisted = store.get_loop("L1")
     assert persisted is not None
     assert persisted.status == "needs_human"
@@ -1396,14 +1362,11 @@ def test_resume_same_runner_no_reassign_audit(monkeypatch, tmp_path):
     )
 
     assert result.status == "achieved"
-    # No loop_reassigned audit (same runner, not a change).
     reassigned_events = store.list_audit_events(event="loop_reassigned", limit=None)
     assert len(reassigned_events) == 0
 
 
-# ---------------------------------------------------------------------------
-# #1111: the loop honours the route it is handed (dispatch resolves [routing])
-# ---------------------------------------------------------------------------
+# The loop honours the route it is handed (dispatch resolves [routing])
 
 
 def test_driver_runs_the_supplied_route_instead_of_the_config_default(
@@ -1412,7 +1375,7 @@ def test_driver_runs_the_supplied_route_instead_of_the_config_default(
     """A caller-supplied route wins over ``resolve_runner(config)``.
 
     dispatch --loop resolves through [routing]; the driver must not re-resolve
-    the agent default underneath it and run a different model (#1111).
+    the agent default underneath it and run a different model.
     """
     from kew.config import DispatchConfig
     from kew.runners.registry import ResolvedRoute
@@ -1481,12 +1444,7 @@ def test_driver_fails_closed_when_the_route_runner_is_not_native(monkeypatch, tm
 
 
 def test_driver_persists_both_halves_of_the_route_on_the_loop(monkeypatch, tmp_path):
-    """The routed (runner, model) is written to the loop record, not just held.
-
-    #1111 follow-up: runner_name alone left the route unreconstructable by any
-    later actor (resume, reconcile, a second process), so the routing decision
-    survived only as an in-memory argument on one CLI call.
-    """
+    """The routed (runner, model) is written to the loop record, not just held."""
     from kew.config import DispatchConfig
     from kew.runners.registry import ResolvedRoute
 
@@ -1513,13 +1471,7 @@ def test_driver_persists_both_halves_of_the_route_on_the_loop(monkeypatch, tmp_p
 
 
 def test_resume_continues_on_the_loops_recorded_route(monkeypatch, tmp_path):
-    """A routed loop resumes on its OWN recorded route, never the config default.
-
-    #1111 regression: resume re-resolved ``resolve_runner(config)``, so from its
-    SECOND session on a complexity-routed loop silently reverted to
-    ``[routing].default``/``[agent]`` — re-introducing the escalation the first
-    session had just avoided, while still naming the original runner.
-    """
+    """A routed loop resumes on its OWN recorded route, never the config default."""
     from kew.config import DispatchConfig
 
     captured = _patch_run_for_override(monkeypatch, tmp_path)
@@ -1590,14 +1542,7 @@ def test_resume_model_override_is_persisted(monkeypatch, tmp_path):
 def test_resume_records_the_runner_it_actually_ran_not_the_stale_one(
     monkeypatch, tmp_path
 ):
-    """The config-fallback path writes BOTH halves of the route it ran.
-
-    Round-2 regression: resume persisted only ``loop.model``. A pre-v35 loop
-    naming a different runner than the config route therefore ended up as a
-    (stale runner_name, fresh model) pair no session had ever run — and the NEXT
-    resume read that fabricated pair as authoritative and executed it, silently
-    switching runners with no operator action and no audit trail.
-    """
+    """The config-fallback path writes BOTH halves of the route it ran."""
     from kew.config import DispatchConfig
 
     gate_verdict = _patch_run_for_resume(monkeypatch, tmp_path, passed=True)
@@ -1630,15 +1575,7 @@ def test_resume_records_the_runner_it_actually_ran_not_the_stale_one(
 
 
 def test_resume_runner_swap_keeps_a_model_the_new_runner_can_run(monkeypatch, tmp_path):
-    """``--runner X`` without ``--model`` inherits a model X can actually drive.
-
-    Round-2 regression: the override fell back to ``[agent].model`` instead of
-    the loop's own model, contradicting the record-is-authority contract — and
-    since resume now writes the model durably, the substituted model poisoned
-    every later session (a hard "not priced" refusal when [agent].model is unset,
-    as it is on this repo). Inheritance is the right answer *when the pair is
-    valid*; see the cross-provider test below for when it is not.
-    """
+    """``--runner X`` without ``--model`` inherits a model X can actually drive."""
     from kew.config import DispatchConfig
 
     captured = _patch_run_for_override(monkeypatch, tmp_path)
@@ -1665,13 +1602,10 @@ def test_resume_runner_swap_keeps_a_model_the_new_runner_can_run(monkeypatch, tm
 def test_resume_runner_swap_fails_closed_on_a_cross_provider_model(
     monkeypatch, tmp_path
 ):
-    """``--runner X`` may not inherit a model X cannot run (operator ruling).
+    """``--runner X`` may not inherit a model X cannot run.
 
-    Round-3 regression: inheriting the recorded model unconditionally minted a
-    cross-provider route (claude-code + openrouter/...) that passed the priced
-    check, was handed to the runner, and was written durably — so every later
-    resume repeated it. Neither substitution direction is allowed silently: the
-    operator must name both halves.
+    Neither substitution direction is allowed silently: the operator must name
+    both halves.
     """
     import pytest
 
@@ -1685,7 +1619,7 @@ def test_resume_runner_swap_fails_closed_on_a_cross_provider_model(
     store.save_loop(loop)
     gate = _FakeGate(GateVerdict(passed=True, evidence="ok", sabotage=False))
     config = DispatchConfig()
-    # Priced, so the existing R2 cost gate would wave the minted route through —
+    # Priced, so the existing cost gate would wave the minted route through —
     # this check, not that one, has to be what stops it.
     config.pricing.overrides["openrouter/deepseek/deepseek-v4-flash"] = [0.24, 0.38]
     driver = DelegateDriver(store, gate=gate, config=config)
@@ -1712,11 +1646,7 @@ def test_resume_runner_swap_fails_closed_on_a_cross_provider_model(
 
 
 def test_resume_runner_swap_with_an_explicit_model_is_allowed(monkeypatch, tmp_path):
-    """An explicit ``--model`` IS the operator naming both halves — no refusal.
-
-    The compatibility check exists to stop kew inventing a route; it must not
-    stop an operator from stating one.
-    """
+    """An explicit ``--model`` IS the operator naming both halves — no refusal."""
     from kew.config import DispatchConfig
 
     captured = _patch_run_for_override(monkeypatch, tmp_path)
@@ -1796,13 +1726,11 @@ def test_resume_unknown_runner_still_reports_the_unknown_runner(monkeypatch, tmp
         driver.resume(reloaded, "go", runner_name="opencocde")
 
 
-# ---------------------------------------------------------------------------
-# #1111 round 3: a mid-flight DB route override outranks the recorded route
-# ---------------------------------------------------------------------------
+# A mid-flight DB route override outranks the recorded route
 
 
 def _raise_route_override(store: "SqliteRunStore", field: str, value: object) -> None:
-    """Raise a ``config_overrides`` row the way the /config surface does (#659)."""
+    """Raise a ``config_overrides`` row the way the /config surface does."""
     store.set_config_override(
         field=field,
         value_json=json.dumps(value),
@@ -1838,14 +1766,7 @@ def _routed_loop(
 
 
 def test_flagless_resume_honours_a_db_route_override(monkeypatch, tmp_path):
-    """A route override raised mid-flight steers the next session (#659, O1/#892).
-
-    The loop's recorded route is the resume authority only until a SECOND actor
-    uses the runtime-override surface (the web /config page, ``kew config set``)
-    — whose entire purpose is steering the effective route without a commit. If
-    the record outranked it, an in-flight loop could not be steered at all short
-    of killing and re-dispatching it.
-    """
+    """A route override raised mid-flight steers the next session."""
     captured = _patch_run_for_override(monkeypatch, tmp_path)
     store = SqliteRunStore(":memory:")
     loop = _routed_loop(store, tmp_path)
@@ -1875,7 +1796,7 @@ def test_flagless_resume_honours_a_db_route_override(monkeypatch, tmp_path):
 def test_override_resume_re_resolves_at_the_loops_own_tier(monkeypatch, tmp_path):
     """Re-resolving an override uses the loop's recorded tier, not the default.
 
-    Resolving without the tier is the #1111 escalation by another door: a
+    Resolving without the tier is the escalation by another door: a
     simple-tier loop would land on ``[routing].default`` (here ``claude-opus-5``)
     the moment any route override existed.
     """
@@ -1922,12 +1843,7 @@ def test_flagless_resume_ignores_an_override_on_another_tier(monkeypatch, tmp_pa
 def test_flagless_resume_without_any_override_keeps_the_recorded_route(
     monkeypatch, tmp_path
 ):
-    """No override row -> a plain kew.toml edit does NOT re-route a live loop.
-
-    The route continuity #1111 bought is only yielded to the explicit override
-    surface; a committed config change mid-flight still does not escalate a
-    running loop.
-    """
+    """No override row -> a plain kew.toml edit does NOT re-route a live loop."""
     captured = _patch_run_for_override(monkeypatch, tmp_path)
     store = SqliteRunStore(":memory:")
     loop = _routed_loop(store, tmp_path)
@@ -1944,11 +1860,7 @@ def test_flagless_resume_without_any_override_keeps_the_recorded_route(
 
 
 def test_explicit_model_flag_still_beats_a_db_route_override(monkeypatch, tmp_path):
-    """``--model`` is the operator naming the route for THIS loop; it wins.
-
-    The override surface sets a fleet-level route; the flag is a per-loop
-    decision made after seeing it, so it must not be silently overruled.
-    """
+    """``--model`` is the operator naming the route for THIS loop; it wins."""
     captured = _patch_run_for_override(monkeypatch, tmp_path)
     store = SqliteRunStore(":memory:")
     loop = _routed_loop(store, tmp_path)
@@ -2076,7 +1988,7 @@ def _run_with_acceptance_edit(
 def test_editing_the_conventional_acceptance_file_is_sabotage(
     monkeypatch, tmp_path, _loops_use_canonical_publication
 ):
-    """#2729 AC1: an implementer edit to the node's acceptance file is sabotage."""
+    """An implementer edit to the node's acceptance file is sabotage."""
     path = "kew/tests/acceptance/test_issue_7.py"
 
     result, event = _run_with_acceptance_edit(
@@ -2091,7 +2003,7 @@ def test_editing_the_conventional_acceptance_file_is_sabotage(
 def test_editing_a_contract_outside_default_globs_is_sabotage(
     monkeypatch, tmp_path, _loops_use_canonical_publication
 ):
-    """#2729 AC1: the recorded contract path guards on its own, where no
+    """The recorded contract path guards on its own, where no
     default glob would reach the file."""
     path = "acceptance/issue_7_contract.py"
 
@@ -2127,7 +2039,7 @@ def test_an_acceptance_file_left_alone_does_not_trip_the_guard(monkeypatch, tmp_
     assert result.status == "achieved"
 
 
-# ------------------------------------- a prompt configuration refusal (#3022)
+# ------------------------------------- a prompt configuration refusal
 
 
 def _profile_against_custom_template(

@@ -1,4 +1,4 @@
-"""`kew schema`: print kew's command tree as JSON (#2506).
+"""`kew schema`: print kew's command tree as JSON.
 
 An agent discovers commands from this output instead of scraping Rich
 ``--help`` text. Everything is read off the live Click tree Typer builds, so the

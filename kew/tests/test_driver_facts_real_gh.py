@@ -1,4 +1,4 @@
-"""Real gh-CLI seam coverage for ``GitHubFactsReader`` (Task T3, #913).
+"""Real gh-CLI seam coverage for ``GitHubFactsReader``.
 
 Every other reader test in ``test_driver_facts.py`` injects a fake ``run``
 callable — i.e. it mocks *kew's own* subprocess layer and never exercises the

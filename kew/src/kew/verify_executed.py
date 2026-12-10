@@ -3,8 +3,8 @@
 A shard counts its selection with a ``--collect-only`` pass and then runs that
 selection in a second pytest process. The count alone proves only what was
 *collected*: a ``conftest.py`` hook that keeps a test at collect-only time and
-deselects it at run time passes the union check while the test never runs
-(#2629). So the run writes junit, and this compares the node ids the collect
+deselects it at run time passes the union check while the test never runs.
+So the run writes junit, and this compares the node ids the collect
 pass listed against the test cases the run reported, and fails on any test
 that was collected and never reported.
 

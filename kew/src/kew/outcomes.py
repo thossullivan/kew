@@ -1,15 +1,4 @@
-"""Persist per-run PR outcomes (merged/closed, reviews, diff stats) — #261.
-
-A fail-soft sync: resolves each eligible run's PR from its branch via one
-``gh pr view`` and writes the outcome columns. Query failures remain explicit.
-The serve sweep reads every branch in one batched GraphQL request instead, and
-backs off from PRs that have not changed (#2750, ``PRReadings``).
-
-I14 adds the review-obligation reconciliation at the foot of the file. It is
-the one remote read the publication-capacity transaction depends on, and it
-lives here rather than in the store because it must never happen while the
-SQLite write lock is held.
-"""
+"""Persist per-run PR outcomes (merged/closed, reviews, diff stats)."""
 
 from __future__ import annotations
 
@@ -69,7 +58,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Stable marker so the orphan comment is posted at most once per PR (#648).
+# Stable marker so the orphan comment is posted at most once per PR.
 _ORPHAN_COMMENT_MARKER = "opened by a kew run that was killed before verification"
 _ORPHAN_COMMENT_BODY = (
     "⚠️ This PR was "
@@ -105,11 +94,7 @@ class _QueryFailure:
 
 @dataclass(frozen=True)
 class SyncResult:
-    """Persisted run counts and failed queries, deduplicated by branch.
-
-    ``graphql_calls`` is what the sync spent, not what it found, so it takes no
-    part in comparing two results (#2750).
-    """
+    """Persisted run counts and failed queries, deduplicated by branch."""
 
     synced: int = 0
     no_pr: int = 0
@@ -139,8 +124,6 @@ def _fetch_pr_outcome(branch: str, repo: str) -> _PRQueryResult:
     except (OSError, ValueError, subprocess.SubprocessError):
         return _QueryFailure("query_unavailable")
     if result.returncode != 0:
-        # Match gh's exact branch-specific absence diagnostic. Authentication,
-        # rate limits, repository 404s, and other errors remain failures.
         if is_missing_branch_pr(result.returncode, result.stderr, branch):
             return _AbsentPR()
         return _QueryFailure("github_query_failed")
@@ -193,7 +176,7 @@ def _valid_pr_details(data: dict[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class OrphanPR:
-    """An open agent PR with no successful run behind it (#648)."""
+    """An open agent PR with no successful run behind it."""
 
     number: int
     url: str
@@ -248,9 +231,7 @@ def _latest_implementation_status_by_branch(store: RunStore) -> dict[str, str] |
     """The newest implementation run's status per branch, or None when unreadable.
 
     ``list_all()`` is ordered by started_at ascending, so the last write per
-    branch is that branch's latest run. Reviews and their remediations work on
-    the PR (``PR_SUBJECT_RUN_KINDS``); they do not stand behind it, so their
-    status never speaks for the branch.
+    branch is that branch's latest run.
     """
     latest_by_branch: dict[str, str] = {}
     try:
@@ -285,10 +266,9 @@ def detect_orphan_prs(
 
     An open PR whose head branch carries the configured prefix is an ORPHAN when
     the latest run for that branch is non-success, or when no run record exists
-    at all (a killed run that pushed a PR before kew tracked it). Never mutates
-    anything. A failed read returns a static failure category. ``open_prs`` is
-    a listing the serve sweep's batched request already took (#2750); without
-    it the open PRs are listed here.
+    at all. Never mutates anything. A failed read returns a static failure
+    category. ``open_prs`` is a listing the serve sweep's batched request
+    already took; without it the open PRs are listed here.
     """
     repo = config.project.repo
     if not repo:
@@ -310,7 +290,7 @@ def detect_orphan_prs(
         elif status != "success":
             reason = "failed-run"
         else:
-            continue  # a successful run stands behind this PR — not an orphan
+            continue
         raw_number = pr.get("number")
         if raw_number is None:
             continue
@@ -444,16 +424,12 @@ def reconcile_orphan_prs(
 
     Failed detection preserves persisted orphans. Failed comment operations
     remain explicit in the partial result and never count as confirmed warnings.
-    ``open_prs`` is passed through to ``detect_orphan_prs``.
     """
     repo = config.project.repo
     orphans = detect_orphan_prs(store, config, open_prs=open_prs)
     if isinstance(orphans, _QueryFailure):
         return orphans
     result = _reconcile_orphan_comments(orphans, repo)
-    # Persist the current orphan set: upsert the detected orphans and clear
-    # rows no longer orphaned (PR closed, or branch gained a successful run).
-    # Fail-soft — a store hiccup must not sink the sync.
     try:
         store.sync_orphan_prs([(o.number, o.url, o.branch, o.reason) for o in orphans])
     except Exception as exc:  # noqa: BLE001 — reconcile must never raise
@@ -465,9 +441,8 @@ def _absent_outcome(run_rec: RunRecord) -> _Outcome | None:
     """The outcome to record for a branch whose PR is not visible.
 
     ``None`` leaves the recorded outcome alone: a run's PR state only advances,
-    which ``set_outcome``'s own guard documents, so an absence now must not
-    erase the url, review cycles and diff counters an OPEN outcome already
-    carries (governed review round 6, 2026-09-22).
+    so an absence now must not erase the url, review cycles and diff counters
+    an OPEN outcome already carries.
     """
     if run_rec.pr_state not in (None, "ABSENT"):
         return None
@@ -477,11 +452,8 @@ def _absent_outcome(run_rec: RunRecord) -> _Outcome | None:
 def _recordable_outcome(
     queried: _PRQueryResult, run_rec: RunRecord
 ) -> tuple[_Outcome | None, str]:
-    """What this query means for one run: the outcome to write, and what it counts as.
-
-    A failed query changes nothing and counts as nothing. An absence counts as
-    an absence whether or not it is recorded, because the sweep did observe it.
-    """
+    """What this query means for one run: the outcome to write, and what it
+    counts as."""
     if isinstance(queried, _QueryFailure):
         return None, ""
     if isinstance(queried, _AbsentPR):
@@ -489,12 +461,7 @@ def _recordable_outcome(
     return queried, "updated"
 
 
-#: How long a confirmed absence keeps being re-checked. A PR can still appear
-#: for a recent run (host publication opens it after the run), so a fresh
-#: ABSENT is polled again; a months-old one never gets a PR. Without this cut
-#: every sweep re-asked GitHub about every ABSENT branch since March — 112 of
-#: them, once a minute per `kew serve` — and the console alone drained the
-#: account's GraphQL quota within minutes of each hourly reset (#2264).
+#: How long a confirmed absence keeps being re-checked.
 ABSENT_RECHECK_WINDOW = timedelta(days=7)
 
 
@@ -512,7 +479,7 @@ def _runs_to_sync(
     store: RunStore, run_id: str | None, now: datetime | None
 ) -> list[RunRecord]:
     """The syncable runs this call queries: the one named, or every run whose
-    absence is still worth re-checking (see ``_worth_querying``)."""
+    absence is still worth re-checking."""
     runs = store.list_syncable_runs()
     if run_id is not None:
         return [r for r in runs if r.run_id == run_id]
@@ -531,14 +498,13 @@ def sync_outcomes(
     """Backfill outcomes and report successful, absent, and failed queries.
 
     Eligible = successful runs with a non-terminal pr_state. When ``run_id`` is
-    given, only that run is synced (the post-dispatch hot path → one gh call);
-    otherwise all eligible runs are swept (``kew report sync`` / ``kew report``). gh
-    calls are deduped by branch. Query failures leave existing outcomes intact.
+    given, only that run is synced; otherwise all eligible runs are swept.
+    Query failures leave existing outcomes intact.
     Confirmed absence is persisted and checked again on later sweeps only while
     the run is younger than ``ABSENT_RECHECK_WINDOW``; an explicit ``run_id``
     is always queried.
 
-    ``readings`` is the serve sweep's memory across cycles (#2750): with it, a
+    ``readings`` is the serve sweep's memory across cycles: with it, a
     sweep reads every due branch in one batched GraphQL request and skips the
     branches ``PRReadings`` says have not changed. The ``run_id`` path ignores
     it and reads at once.
@@ -574,22 +540,10 @@ def sync_outcomes(
     return SyncResult(counts["updated"], counts["absent"], failures, calls)
 
 
-# ---------------------------------------------------------------------------
-# #2750: the serve sweep's batched, backed-off read.
-#
-# `kew serve` sweeps once a minute whether or not anyone is looking. One
-# `gh pr view` per open PR per cycle came to about 15 GraphQL calls a minute on
-# its own. The sweep now makes ONE request per cycle (per `_GRAPHQL_BATCH`
-# branches): an aliased `pullRequests(headRefName:)` read for each branch that
-# is due, plus the repository's most recently updated PRs. A branch read in the
-# last `READING_TTL` is not read again unless that list shows its PR moved —
-# and the list carries the full fields, so a merge or close still settles in
-# the cycle that first sees it.
-# ---------------------------------------------------------------------------
+# The serve sweep's batched, backed-off read.
 
 #: How long an unchanged PR's reading stands before the sweep reads it again.
 READING_TTL = timedelta(minutes=5)
-#: Branches per GraphQL request.
 _GRAPHQL_BATCH = 50
 #: How many recently updated PRs each sweep request lists to see what moved.
 _RECENT_PRS = 50
@@ -620,7 +574,7 @@ class _Reading:
 
 
 class PRReadings:
-    """The serve sweep's memory of each branch's PR, across cycles (#2750).
+    """The serve sweep's memory of each branch's PR, across cycles.
 
     One instance lives as long as the serve process. A branch is due — read
     again — when it has no reading, when its reading is ``READING_TTL`` old,
@@ -631,12 +585,12 @@ class PRReadings:
     def __init__(self) -> None:
         self._by_branch: dict[str, _Reading] = {}
         self._recent_top: str | None = None
-        #: The open PRs this cycle's request listed for the orphan pass, so
-        #: that pass makes no request of its own; None when no request ran.
+        #: The open PRs this cycle's request listed for the orphan pass;
+        #: None when no request ran.
         self.open_prs: list[dict[str, Any]] | _QueryFailure | None = None
 
     def touch(self, branch: str) -> None:
-        """Read *branch* in full on the next sweep (a dispatch or merge here)."""
+        """Read *branch* in full on the next sweep."""
         self._by_branch.pop(branch, None)
 
     def due(self, branch: str, run_ids: frozenset[str], now: datetime) -> bool:
@@ -680,8 +634,8 @@ class PRReadings:
 
     def note_recent(self, page: list[str]) -> None:
         """Advance the recently-updated watermark from *page* — the
-        ``updatedAt`` of every PR the list returned, forks included, since
-        they fill the page too; forget every reading when the list may have
+        ``updatedAt`` of every PR the list returned, forks included; forget
+        every reading when the list may have
         skipped a PR (a full page, all newer than the last)."""
         if not page:
             return
@@ -810,8 +764,7 @@ _RECENT_FIELD = (
 def _branch_field(index: int) -> str:
     # Branch names travel as GraphQL variables, never spliced into the query.
     return (
-        # 30, as `gh pr view <branch>` reads, so forks' same-named PRs that
-        # are then dropped cannot crowd this repository's own off the page.
+        # 30, as `gh pr view <branch>` reads.
         f"b{index}: pullRequests(headRefName: $b{index}, first: 30,"
         " orderBy: {field: CREATED_AT, direction: DESC})"
         f" {{ nodes {{ {_PR_SELECTION} }} }}"
@@ -860,8 +813,7 @@ def _nodes(connection: Any) -> list[Any] | None:
 
 def _same_repo_nodes(connection: Any) -> list[Any] | None:
     """The PR nodes whose head lives in this repository, as ``gh pr view
-    <branch>`` sees them: a fork's PR from a same-named branch is not the
-    run's PR, so it is dropped here rather than allowed to outrank it."""
+    <branch>`` sees them."""
     nodes = _nodes(connection)
     if nodes is None:
         return None
@@ -920,7 +872,7 @@ def _recent_answer(
     connection: Any,
 ) -> tuple[list[_SeenPR], list[str]] | _QueryFailure:
     """This repository's recently updated PRs, and the ``updatedAt`` of every
-    PR on the page — forks' too, which the overflow check must count."""
+    PR on the page — forks' too."""
     stamps = _page_stamps(connection)
     nodes = _same_repo_nodes(connection)
     if stamps is None or nodes is None:
@@ -945,11 +897,8 @@ def _open_answer(connection: Any) -> list[dict[str, Any]] | _QueryFailure:
 
 
 def _reexport_run_report(store: RunStore, config: DispatchConfig, run_id: str) -> None:
-    """Re-export the run's decision-intelligence report (#1578) now that its
-    outcome has settled — this is where ``outcome: merged`` becomes true.
-    An unchanged report is left untouched; best-effort like everything else in sync.
-    The enabled gate precedes the store read so the sweep form of
-    ``sync_outcomes`` costs the default-off majority nothing."""
+    """Re-export the run's decision-intelligence report now that its
+    outcome has settled. An unchanged report is left untouched; best-effort."""
     try:
         if not config.run_reports.enabled:
             return
@@ -962,27 +911,11 @@ def _reexport_run_report(store: RunStore, config: DispatchConfig, run_id: str) -
         _logger.debug("run-report re-export skipped (non-fatal): %s", exc)
 
 
-# ---------------------------------------------------------------------------
-# I14: reconciling the review obligations a delivery repository is carrying.
-#
-# This is the only part of the capacity transaction that talks to GitHub, and
-# it deliberately lives outside it. The SQLite write lock is held for the few
-# microseconds it takes to count and reserve; a `gh` call that hangs for thirty
-# seconds inside that lock would stall every other host on the repository.
-#
-# The fail-soft stance of the rest of this module holds here with one change of
-# sign: a `gh` failure produces an *unavailable* observation, never an empty
-# one. Everywhere else in kew a failed remote read degrades into "nothing to
-# do". Here it must degrade into "we do not know", because "no open pull
-# requests" is what frees a review slot.
-# ---------------------------------------------------------------------------
+# Reconciling the review obligations a delivery repository is carrying.
 
 _PR_FIELDS = "number,url,headRefName,body,state"
 
 #: The marker `publication_marker` writes into every pull request kew opens.
-#: A body carrying one attributes the obligation to the job that owns it; a
-#: body without one is an obligation this host did not create, which occupies a
-#: reviewer exactly as much.
 _MARKER_RE = re.compile(r"<!--\s*kew-publication-job:\s*(pj-[0-9a-f]{6,64})\s*-->")
 
 
@@ -1033,11 +966,7 @@ def _list_open_prs(repo: str) -> list[dict[str, Any]] | None:
 def observe_review_obligations(
     config: DispatchConfig, *, generation: int, now: datetime | None = None
 ) -> RemoteReviewObservation:
-    """Read the delivery repository's open pull requests as a typed observation.
-
-    Never raises and never invents an empty queue: an unreadable forge, or a
-    project that names no delivery repository, both come back ``unavailable``.
-    """
+    """Read the delivery repository's open pull requests as a typed observation."""
     observed_at = (now or datetime.now(UTC)).isoformat()
     repo = config.project.repo
     if not repo:
@@ -1075,8 +1004,7 @@ def import_review_obligations(
     """Reconcile the forge and persist the result, holding no write lock across it.
 
     Returns the persisted observation, whose ``generation`` is what the caller
-    passes to the reservation transaction — so a reservation always rides on
-    the look at the forge that this caller itself just took.
+    passes to the reservation transaction.
     """
     generation = store.next_review_observation_generation(config.project.repo)
     observation = observe_review_obligations(config, generation=generation, now=now)
@@ -1084,21 +1012,7 @@ def import_review_obligations(
     return persisted
 
 
-# ---------------------------------------------------------------------------
-# I11: synchronizing an authorized no-change outcome with the tracker.
-#
-# One reconciler, two dialects. The judgment, its generation and its durable
-# sync intent were written by I10A before anything remote was touched; this is
-# the part that touches something remote, and its whole job is to make sure it
-# does so at most once and never claims more than it saw.
-#
-# The sequence per sync job is fixed: LOOK (is the item still open, does it
-# already carry this judgment's marker?), REVALIDATE (is the base the judgment
-# was made against still the base?), WRITE ONCE, then observe and acknowledge
-# what the write produced. Anything unexpected at any step HOLDS — the job
-# stays sync-pending, the item stays open, and no dependent is unblocked. A
-# hold is recoverable; a false acknowledgement is not.
-# ---------------------------------------------------------------------------
+# Synchronizing an authorized no-change outcome with the tracker.
 
 
 class _ItemAdapter(Protocol):
@@ -1171,10 +1085,7 @@ def no_change_item_adapter(
 ) -> _ItemAdapter | None:
     """The adapter for the authority that owns this item, or None.
 
-    None is an outage, not an error: a project with no delivery repository, a
-    Linear key that is not in the environment, or a GitHub source id that is
-    not an issue number all leave the outcome sync-pending rather than half
-    synchronized somewhere else.
+    None is an outage, not an error.
     """
     if judgment.source_kind == "linear":
         return _linear_adapter(config, judgment)
@@ -1187,9 +1098,8 @@ def no_change_item_adapter(
 class ForgeIdentity:
     """Who the host is authenticated as on the forge, or why that is unknown.
 
-    ``available`` False is the outage answer, exactly as it is for a
-    permission read: a caller that cannot learn the login has learned nothing
-    it may substitute the local OS username for.
+    ``available`` False is the outage answer: a caller that cannot learn the
+    login has learned nothing it may substitute the local OS username for.
     """
 
     login: str
@@ -1200,12 +1110,7 @@ class ForgeIdentity:
 def observe_forge_identity() -> ForgeIdentity:
     """The login ``gh`` is authenticated as — the identity the forge grants on.
 
-    The OS username in the audit envelope is not a forge identity. A
-    repository's permissions are granted to a LOGIN, and the two names differ
-    on plenty of machines (they differ for this repository's own owner, #2463),
-    so asking the forge about the OS username answers ``none`` for somebody who
-    in fact holds admin. This is the read that turns "the person at this
-    terminal" into "the account the host publishes with".
+    The OS username in the audit envelope is not a forge identity.
     """
     try:
         result = run(["gh", "api", "user", "--jq", ".login"], check=False)
@@ -1226,11 +1131,7 @@ def observe_repository_authority(
 ) -> RepositoryAuthority:
     """Read *actor*'s permission on the delivery repository. Fail-soft, timed.
 
-    ``available=False`` is what an unreadable forge produces, and
-    :func:`kew.no_change.resolve_no_change_authority` refuses it exactly as it
-    refuses ``read``: an unread permission is not write access. The stamp is
-    what makes the evidence *fresh* rather than merely present — permission is
-    revocable, and a no-change closure is not.
+    ``available=False`` is what an unreadable forge produces.
     """
     observed_at = (now or datetime.now(UTC)).isoformat()
     repo = config.project.repo
@@ -1278,8 +1179,7 @@ _COMMIT_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 #: The verb that moves a stale, still-pending no-change forward.
 REJUDGE_COMMAND = "kew no-change rejudge {item}"
-#: The verb left for a stale judgment somebody already decided: rejudge admits
-#: only a pending one, and a decision cannot be re-made on a new base.
+#: The verb left for a stale judgment somebody already decided.
 REJECT_COMMAND = 'kew no-change reject {item} --reason "…"'
 #: How many paths a refusal names before it counts the rest.
 _PATHS_NAMED = 10
@@ -1354,13 +1254,7 @@ def _repository_root(start: Path) -> Path | None:
 
 
 def _git(*args: str) -> subprocess.CompletedProcess[str] | None:
-    """One read-only git call at the top level of the project's repository.
-
-    Judged paths are repository-root-relative (``git ls-files``), so a project
-    whose ``kew.toml`` sits in a subdirectory must not run ``git diff`` there:
-    from a subdirectory the pathspecs name files that do not exist, every diff
-    comes back empty, and every path would read as untouched.
-    """
+    """One read-only git call at the top level of the project's repository."""
     top = _repository_root(project_root())
     return None if top is None else _git_in(top, *args)
 
@@ -1368,12 +1262,9 @@ def _git(*args: str) -> subprocess.CompletedProcess[str] | None:
 def tracked_files(base_sha: str) -> tuple[str, ...] | None:
     """Every file tracked at commit *base_sha*, root-relative, or None.
 
-    What :func:`kew.no_change.judged_paths_from` resolves an item's names
-    against: an untracked or ignored file is never in a ``git diff``, so it
-    could only ever read as untouched, and is no scope at all. Read from the
-    project's own repository — the host-owned one the base comparison reads
-    later — never from the agent's checkout, which no host git may resolve.
-    None when *base_sha* is not a commit id or that repository lacks it.
+    Read from the project's own repository, never from the agent's checkout,
+    which no host git may resolve. None when *base_sha* is not a commit id or
+    that repository lacks it.
     """
     if not _COMMIT_OID.fullmatch(base_sha):
         return None
@@ -1415,10 +1306,9 @@ def compare_judged_base(
 ) -> BaseComparison:
     """Which of *paths* the commits from *base_sha* to *observed* touch.
 
-    No *paths* asks about every file: the scope of a judgment that records
-    none is the whole tree. Unanswered when the shas are not commit ids, the
-    checkout does not hold both, *observed* does not descend from *base_sha*
-    (a rewritten base carries no "since" to read), or git could not run.
+    No *paths* asks about every file. Unanswered when the shas are not commit
+    ids, the checkout does not hold both, *observed* does not descend from
+    *base_sha*, or git could not run.
     """
     undescended = _descent_problem(base_sha, observed)
     if undescended:
@@ -1478,16 +1368,7 @@ def _moved_base(
 def revalidate_no_change_source(
     config: DispatchConfig, *, judgment: NoChangeJudgment
 ) -> SourceRevalidation:
-    """Is the base this judgment was made against still the delivery base?
-
-    A no-change is a claim about a tree at a commit. Once the base moves, the
-    claim describes a tree nobody is asking about any more — unless the base
-    descends from the judged one and no commit since touches a path the
-    judgment is about (#2828). Anything else stops being confirmable until the
-    work is looked at again, and the refusal names the verb that does that. An
-    unreadable base is invalid for the same reason an unread permission is:
-    not knowing is not the same as knowing it is fine.
-    """
+    """Is the base this judgment was made against still the delivery base?"""
     observed, unread = read_delivery_base(config)
     if not observed:
         return SourceRevalidation(
@@ -1543,13 +1424,7 @@ def _acknowledge(
     observation: ItemObservation,
     now: datetime,
 ) -> OutcomeSyncResult:
-    """Record what was seen, then settle the job — observation first, always.
-
-    A job already ``observed`` (a host that died between the two writes) skips
-    straight to the acknowledgement rather than observing twice; the store
-    refuses a repeated observation, and re-looking is what this pass already
-    did.
-    """
+    """Record what was seen, then settle the job — observation first, always."""
     if job.state == SYNC_INTENT:
         store.observe_outcome_sync(
             sync_job_id=job.sync_job_id,
@@ -1577,12 +1452,7 @@ def _write_once(
     observation: ItemObservation,
     plan: SyncPlan,
 ) -> tuple[ItemObservation, SyncPlan] | None:
-    """Write the half of the outcome still owed. None when it went unconfirmed.
-
-    ``body=None`` is a resumed pass finishing a closure whose comment already
-    landed — the marker is what proves it did, so the note is never posted
-    twice.
-    """
+    """Write the half of the outcome still owed. None when it went unconfirmed."""
     body = (
         no_change_comment_body(judgment=judgment, marker=marker)
         if plan.needs_comment
@@ -1661,9 +1531,7 @@ def synchronize_no_change(
     """Carry one authorized no-change outcome to every authority it names.
 
     Idempotent by discovery rather than by memory: each pass looks for the
-    judgment's own generation-bound marker on the item first, so a host that
-    died after the remote write comes back, finds its own work, and
-    acknowledges it instead of writing a second comment and a second close.
+    judgment's own generation-bound marker on the item first.
     """
     judgment = store.get_no_change_judgment(judgment_id)
     if judgment is None:
@@ -1701,13 +1569,7 @@ def post_no_change_rejection(
     actor: str,
     adapter: _ItemAdapter | None = None,
 ) -> bool:
-    """Leave the disposition note a rejection owes the item. Closes NOTHING.
-
-    Best-effort by design: the rejection is already durable in the ledger, and
-    a tracker that cannot be reached must not turn a refusal into an error the
-    caller might retry into a second refusal. ``close=False`` is the whole
-    point — a rejected no-change leaves the item open and unsatisfied.
-    """
+    """Leave the disposition note a rejection owes the item. Closes NOTHING."""
     resolved = (
         adapter if adapter is not None else no_change_item_adapter(config, judgment)
     )

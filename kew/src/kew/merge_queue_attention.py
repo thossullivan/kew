@@ -1,10 +1,6 @@
-"""Why the merge queue raised its attention, as a stable reason code (#2982).
+"""Why the merge queue raised its attention, as a stable reason code.
 
-``merge_queue_attention`` used to fire with one shape for four different
-situations — a red main, a merge that landed a tree no verify read, a
-declaration edited after enqueue, a head the pre-verify gate held — and for an
-amended acceptance contract, which the queue requeues by itself. The console
-drew every one magenta with "check main". Each emit now carries one of these
+Each emit carries one of these
 codes, and the code decides the event's name: a person is the next move only
 for :data:`PERSON_NEXT`, so only those are ``merge_queue_attention``; the rest
 are ``merge_queue_notice``, history the queue handles itself.

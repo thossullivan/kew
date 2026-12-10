@@ -1,6 +1,6 @@
 """RunDTO's C3 additions: the recorded route columns and the review verdict.
 
-The run page (#2300) answers three questions the old projection could not: what
+The run page answers three questions the old projection could not: what
 kew ROUTED to versus what the runner REPORTED, what the run was planned to cost
 against what it is accounted at, and which governed-review verdict stands over
 the work. The first two are columns already on the row and never projected; the
@@ -268,7 +268,7 @@ def test_the_list_page_never_spends_a_verdict_read_per_row(store: Any) -> None:
 
 
 def test_a_review_runs_page_shows_the_round_that_run_judged(store: Any) -> None:
-    """A later attempt's verdict is not an earlier attempt's evidence (#2300).
+    """A later attempt's verdict is not an earlier attempt's evidence.
 
     ``_latest_verdict`` used to read the newest verdict for the whole work
     item, so the page of the run that judged round 1 reported round 2's

@@ -1,4 +1,4 @@
-"""The project's merge queue: one FIFO of READY heads, kept in the ledger (#2814).
+"""The project's merge queue: one FIFO of READY heads, kept in the ledger.
 
 Every operator session on the host shares the one ``dispatch.db``, so a queue
 kept here is the one queue: two sessions enqueuing alternately are served in
@@ -76,7 +76,7 @@ class MergeQueueEntry:
     merge_unknown: bool = False
 
 
-#: Why a queue is stopped (``merge_queue_suspects.kind``, v73, #2883).
+#: Why a queue is stopped (``merge_queue_suspects.kind``).
 #: Main moved without a verify reading it: a train stopped part-way, or a pass
 #: died while merging. The next pass verifies main first.
 SUSPECT_UNVERIFIED = "unverified"

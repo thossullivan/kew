@@ -1,26 +1,11 @@
 """Minimal stdlib GraphQL client for the Linear API.
 
-Deliberately dependency-free (the #256 ingestion precedent). The endpoint is
-hardcoded — never config-driven (no SSRF surface) — and TLS verification is
-HTTPSConnection's default. Linear signals throttling as a GraphQL ``RATELIMITED`` error
-at HTTP 400, NOT HTTP 429, so backoff keys on the error body. The API key must
+Deliberately dependency-free. The endpoint is hardcoded — never config-driven
+(no SSRF surface) — and TLS verification is HTTPSConnection's default. Linear
+signals throttling as a GraphQL ``RATELIMITED`` error at HTTP 400, NOT HTTP 429,
+so backoff keys on the error body. The API key must
 never appear in anything this module raises or logs: every outbound message
 passes through ``_redact``.
-
-Transient failures — a DNS or connect failure, a timeout, a reset connection,
-any HTTP 5xx (including a gateway or Cloudflare 52x page) or a 429 that is not
-Linear's JSON rate-limit error — are retried with the same bounded exponential
-backoff as RATELIMITED, then surfaced as ``LinearUnavailableError`` so a caller
-(the epic driver tick) can classify a Linear outage instead of dumping a
-traceback. A TLS failure, an auth failure (401/403), any other 4xx or a GraphQL
-error stays fail-fast: retrying a client error just wastes time.
-
-Mutations differ once bytes are sent: a 5xx or edge-429 reply to a mutation
-means the write may have committed behind the error, so it is raised at once
-as an ambiguous (unknown-outcome) ``LinearUnavailableError`` and never retried.
-Connect-phase failures, before anything is sent, stay definite and retried.
-
-Spec: docs/superpowers/specs/2026-07-01-linear-surface-design.md@4a387c0b §Phase C.
 """
 
 from __future__ import annotations
@@ -37,10 +22,7 @@ from typing import Any
 
 LINEAR_GRAPHQL_URL = "https://api.linear.app/graphql"
 
-#: Socket timeout of the default transport, in seconds. This is a background
-#: tick's budget; a caller answering a browser request passes its own (see
-#: :mod:`kew.service.description`), because a read nobody is waiting on and a
-#: read a panel is waiting on do not deserve the same patience.
+#: Socket timeout of the default transport, in seconds.
 DEFAULT_TIMEOUT_S = 30.0
 
 _REDACTED = "<redacted:LINEAR_API_KEY>"
@@ -51,8 +33,7 @@ _AUTH_HTTP_STATUS = frozenset({401, 403})
 
 def _is_transient_status(status: int) -> bool:
     """Every 5xx (including Cloudflare 52x) and a 429 that is not Linear's own
-    JSON ``RATELIMITED`` error: the server side or an edge in front of Linear
-    failed, so the request is retried and then classified as an outage."""
+    JSON ``RATELIMITED`` error."""
     return status == 429 or 500 <= status <= 599
 
 
@@ -98,9 +79,7 @@ class LinearAuthError(LinearApiError):
 class LinearUnavailableError(LinearApiError):
     """Linear could not be reached or returned a transient server-side failure
     — a DNS or connect failure, a timeout, a reset connection, any 5xx or an
-    edge 429 page — that did not clear within the retry budget.
-    Distinct from ``LinearApiError`` so the epic driver tick can classify it as
-    ``linear-unavailable`` (an infrastructure blip) rather than a hard error."""
+    edge 429 page — that did not clear within the retry budget."""
 
 
 class _RetryableReply(Exception):
@@ -207,7 +186,7 @@ class LinearClient:
         backoff; raises LinearAuthError on auth failures (401/403),
         LinearUnavailableError when a transient outage does not clear, and
         LinearApiError otherwise (key always redacted). TLS, other 4xx and
-        GraphQL errors fail fast — retrying a client error only wastes time.
+        GraphQL errors fail fast.
         A 5xx or edge-429 reply to a mutation is not retried: it raises an
         ambiguous LinearUnavailableError (the write may have committed).
         """
@@ -243,8 +222,6 @@ class LinearClient:
             try:
                 status, body = self._send(payload, headers)
             except LinearUnavailableError as exc:
-                # Transport outage: back off and retry, keeping it as the
-                # error to raise if the retry budget runs out.
                 last = exc
                 self.mutation_outcome_ambiguous |= exc.ambiguous
             else:
@@ -252,7 +229,6 @@ class LinearClient:
                     return self._reply_data(status, body, mutation=mutation)
                 except _RetryableReply as retry:
                     last = retry.error
-            # Back off only between retries — no wait after the final attempt.
             if attempt < self._max_retries - 1:
                 self._sleep(2.0**attempt)
         raise last
@@ -260,12 +236,7 @@ class LinearClient:
     def _reply_data(
         self, status: int, body: bytes, *, mutation: bool
     ) -> dict[str, Any]:
-        """Return a reply's ``data``; raise ``_RetryableReply`` to retry.
-
-        A 5xx or edge-429 reply to a query is an outage to retry. The same reply
-        to a mutation is an unknown outcome: the write may have committed behind
-        the error, so it is never retried (a retried comment would duplicate).
-        """
+        """Return a reply's ``data``; raise ``_RetryableReply`` to retry."""
         try:
             doc = self._parse_body(status, body)
             if not doc.get("errors") and "data" in doc:
@@ -294,8 +265,6 @@ class LinearClient:
                 f"Linear API returned non-JSON (HTTP {status}): "
                 f"{self._redact(body.decode('utf-8', 'replace'))[:300]}"
             )
-            # A 5xx or edge 429 page is transient (retry); an auth status or any
-            # other non-JSON body is a hard error (fail fast).
             if _is_transient_status(status):
                 raise LinearUnavailableError(detail) from None
             if status in _AUTH_HTTP_STATUS:
@@ -317,7 +286,6 @@ class LinearClient:
         if "RATELIMITED" in codes:
             return messages or "rate limited"
         if _is_transient_status(status):
-            # A JSON 5xx (Linear's INTERNAL_SERVER_ERROR) is a server outage.
             raise LinearUnavailableError(
                 f"Linear API server error (HTTP {status}): {messages or 'no detail'}"
             )

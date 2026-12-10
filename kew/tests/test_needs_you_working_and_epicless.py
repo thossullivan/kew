@@ -1,4 +1,4 @@
-"""A running item is never needs-you, and an epic-less wait has a home (#2784).
+"""A running item is never needs-you, and an epic-less wait has a home.
 
 Two readings from design review c5, each against a REAL ledger so the run rows,
 the epic journal and the orphan table are read by the store's own queries:
@@ -196,7 +196,7 @@ def test_the_dag_draws_no_diamond_on_a_running_node_the_legend_does_not_count() 
 
 
 def _run_of_kind(store: SqliteRunStore, kind: str, status: str) -> None:
-    """One run of *kind* on the held node's PR branch (#2842)."""
+    """One run of *kind* on the held node's PR branch."""
     store.save(
         RunRecord(
             run_id=f"{kind}-{ITEM}",
@@ -223,7 +223,7 @@ def _run_of_kind(store: SqliteRunStore, kind: str, status: str) -> None:
     ],
 )
 def test_a_conflict_hold_leaves_the_set_while_any_run_executes_on_it(kind: str) -> None:
-    """N5 (#2842): #2814 sat in the list as "held 9m" while a conflict-resolve
+    """N5: #2814 sat in the list as "held 9m" while a conflict-resolve
     run worked on it. A run of ANY kind executing on the item is the item's
     next move being made — and the wait comes back the moment that run ends."""
     store = _ledger(_node(ITEM, "held", "base_integration_conflict"))

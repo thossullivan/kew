@@ -1,11 +1,6 @@
 """Driver status overlay: derive a richer per-node status from facts + runs.
 
-The Phase 1 GitHub adapter (``kew.graph.adapters.github_convention``) never
-emits FAILED/IN_PROGRESS and maps any CLOSED issue to DONE — it only has a
-coarse, provider-native view. The Phase 2 driver owns a richer status by
-combining the provider facts (``NodeFacts``, Task 5) with the local run-store
-history and epic-level reservation/hold state (Task 2). This module does the
-combining; it does not fetch anything itself.
+This module does the combining; it does not fetch anything itself.
 """
 
 from __future__ import annotations
@@ -33,10 +28,7 @@ from kew.run_store import (
 )
 
 # Persisted verdict strings the overlay reasons about (kew.review_contract owns
-# the full parser). These three decide the review lifecycle state; the
-# degenerate verdicts (MERGED_UNREVIEWED / PRE_POLICY / DEGRADED, later tasks)
-# are attested facts, not live states the overlay derives. NEEDS_FULL
-# (kew.review_delta, #2111) is a delta READY still owed a full round.
+# the full parser).
 _VERDICT_READY = "READY"
 _VERDICT_NEEDS_CHANGES = "NEEDS_CHANGES"
 _VERDICT_NEEDS_FULL = "NEEDS_FULL"
@@ -51,7 +43,7 @@ def admission_refused_hold_reason(
 ) -> str:
     """Build the durable operator hold for a run-less admission refusal.
 
-    *head* scopes the hold to the PR head that was refused (#3193): the tick
+    *head* scopes the hold to the PR head that was refused: the tick
     releases it once the head moves, so its advice says that first. *action*
     replaces the default advice.
     """
@@ -88,18 +80,13 @@ class DriverStatus(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     HELD = "held"
-    # Governed adversarial-review stage (#977). Overlay-only, like HELD/CANCELLED
-    # (no NodeStatus equivalent): a policy-covered node sits in ADVERSARIAL_REVIEW
-    # while a fresh-context reviewer runs against the recorded head, and in
-    # REMEDIATING while the adapted `kew review` path acts on NEEDS_CHANGES
-    # findings. Both are non-dispatchable and never satisfy a dependent (they map
-    # to the BLOCKED frontier sentinel in `tick.py`), exactly like IN_REVIEW.
+    # Governed adversarial-review stage. Overlay-only, like HELD/CANCELLED
+    # (no NodeStatus equivalent). Both are non-dispatchable and never satisfy a
+    # dependent (they map to the BLOCKED frontier sentinel in `tick.py`).
     ADVERSARIAL_REVIEW = "adversarial_review"
     REMEDIATING = "remediating"
-    # A zero-diff exit whose judgment has not settled (I10B). Overlay-only and
-    # non-dispatchable, like AWAITING_PUBLICATION: the run is over, but what
-    # its empty diff MEANT is still open, so the node is neither done nor work
-    # to redo.
+    # A zero-diff exit whose judgment has not settled. Overlay-only and
+    # non-dispatchable, like AWAITING_PUBLICATION.
     AWAITING_NO_CHANGE = "awaiting_no_change"
 
 
@@ -130,21 +117,7 @@ def to_node_status(ds: DriverStatus) -> NodeStatus:
 
 
 def _implementation_runs(runs: list[RunRecord]) -> list[RunRecord]:
-    """Runs that derive node status: implementation kinds only (F4/#977).
-
-    Governed-review runs (``adversarial_review`` / ``review_remediation``) are
-    dropped before status derivation — a live reviewer must not read as the
-    node being IN_PROGRESS, and a killed reviewer must not derive FAILED; the
-    review crash table owns those outcomes. CI-fix runs are also dropped
-    because they operate on an existing PR and do not replace the original
-    implementation result. Reservations are already isolated via the
-    ``review`` pseudo-epic (N2), so ``reserved`` needs no filtering.
-
-    Triage runs are dropped for the same reason as a reviewer (#2293): a
-    classifier READING an item must never read as the item being worked on, and
-    a triage run that failed must not derive FAILED for a node nobody has
-    started. Triage records its own outcome in ``triage_decisions``.
-    """
+    """Runs that derive node status: implementation kinds only."""
     return [
         r
         for r in runs
@@ -163,13 +136,7 @@ def _newest_run(runs: list[RunRecord]) -> RunRecord | None:
 def current_attempt_runs(
     runs: list[RunRecord], superseded_run_ids: frozenset[str]
 ) -> list[RunRecord]:
-    """The node's implementation runs, less those a host-restart marker binds.
-
-    Those runs are superseded by identity whatever the clocks say (#2969), so
-    none stands for the node's newest outcome in any precedence check — a
-    superseded run whose clock reads ahead would otherwise hide its
-    replacement's pending, failed or preserved work.
-    """
+    """The node's implementation runs, less those a host-restart marker binds."""
     return [r for r in _implementation_runs(runs) if r.run_id not in superseded_run_ids]
 
 
@@ -180,19 +147,7 @@ def _newest_terminal_run(runs: list[RunRecord]) -> RunRecord | None:
 
 
 def starts_fresh_work(runs: list[RunRecord]) -> bool:
-    """Whether dispatching this node would START work rather than finish it.
-
-    Human-review backpressure (I15) removes *fresh independent* frontier work
-    while the delivery repository is saturated, and only that. A node this
-    host has already implemented once — a retry after a failure, a resumed
-    continuation, a node whose publication or review is already in flight — is
-    not fresh: holding it back would strand work that has already consumed (or
-    is already owed) a review slot, which is eviction wearing another name.
-
-    Governed-review and CI-fix runs are filtered out first, exactly as
-    everywhere else in this module. These runs do not establish the original
-    implementation result.
-    """
+    """Whether dispatching this node would START work rather than finish it."""
     return not _implementation_runs(runs)
 
 
@@ -260,12 +215,7 @@ def _is_failed(
 
 
 def _no_change_pending(no_change_state: str | None) -> bool:
-    """Whether a recorded zero-diff judgment is still deciding what it meant.
-
-    Every live state counts — candidate through effect_pending. Only
-    ``completed`` and ``rejected`` are settled, and a settled judgment stops
-    projecting: the item is then whatever the provider and the runs say it is.
-    """
+    """Whether a recorded zero-diff judgment is still deciding what it meant."""
     return (
         no_change_state is not None
         and no_change_state not in _NO_CHANGE_TERMINAL_STATES
@@ -281,36 +231,32 @@ def _closed_status(facts: NodeFacts) -> DriverStatus:
 @dataclass(frozen=True)
 class ReviewOverlay:
     """The governed-review facts the overlay needs to place an open-PR node in
-    the adversarial-review lifecycle (Task 10, #977).
+    the adversarial-review lifecycle.
 
-    Assembled by the driver tick from config + run store; ``None`` (or
-    ``enabled=False``) means the review stage is off and the node follows the
-    pre-existing IN_REVIEW path unchanged.
+    ``None`` (or ``enabled=False``) means the review stage is off and the node
+    follows the pre-existing IN_REVIEW path unchanged.
 
     - ``reserved_kind``: the run_kind of a LIVE review reservation on the node
       (``adversarial_review`` while the reviewer runs, ``review_remediation``
       while remediation runs), or ``None`` when no reviewer/remediator holds a
-      slot. A live reservation is the authoritative "work in flight" signal.
+      slot.
     - ``round_count`` / ``latest_verdict`` / ``latest_head_sha``: the persisted
       review state for the current cycle (``run_store.latest_review_round`` /
       ``review_round_count``). ``round_count == 0`` means no reviewer has ever
       run for this node in this cycle.
     - ``current_head_sha``: the PR's live head SHA (``NodeFacts.head_oid``); a
-      READY verdict bound to a stale head is void — the node re-enters review
-      (F1 verdict-void-on-head-move).
+      READY verdict bound to a stale head is void — the node re-enters review.
     - ``observed_status``: the provider's status before the driver overlay. An
       observed ``IN_REVIEW`` is an enrollment fact: it covers PRs that entered
       review outside the driver's implementation lifecycle and have no persisted
       reviewer round yet.
-    - ``residuals_accepted``: the review stop rule (#2112) accepted the latest
+    - ``residuals_accepted``: the review stop rule accepted the latest
       ``NEEDS_CHANGES`` round as READY-with-residuals, with its residual issue
-      filed and attested AND the acceptance marked on the round itself (#2151) —
+      filed and attested AND the acceptance marked on the round itself —
       the merge gate's own reading (``acceptance_on_record``). A half-written
       acceptance is False here on purpose: the node stays in the review
       lifecycle, where the stage retries the mark, rather than reading READY to
-      an overlay whose merge gate refuses it. It reads as READY while bound to
-      the current head, and a moved head voids it back into review just as it
-      voids a READY.
+      an overlay whose merge gate refuses it.
     """
 
     enabled: bool
@@ -322,9 +268,7 @@ class ReviewOverlay:
     observed_status: NodeStatus | None = None
     residuals_accepted: bool = False
     attempted: bool = False
-    """A governed-review run was recorded for the node (#2147). A reviewer that
-    ended without a parseable verdict writes no round, so zero rounds alone
-    would read as PRE_POLICY — this says the node enrolled and still owes one."""
+    """A governed-review run was recorded for the node."""
 
 
 def _review_status(review: ReviewOverlay, facts: NodeFacts) -> DriverStatus | None:
@@ -333,37 +277,17 @@ def _review_status(review: ReviewOverlay, facts: NodeFacts) -> DriverStatus | No
     Returns the review-lifecycle `DriverStatus`, or ``None`` to fall through to
     the pre-existing open-PR handling (IN_REVIEW) — used for the READY-and-
     current terminal state and for PRE_POLICY grandfathering.
-
-    Rounds-exhausted → HELD is NOT derived here: the driver writes the
-    ``review_rounds_exhausted`` hold (precedence 1) when it caps the cycle, and
-    a crash/unparseable/budget outcome likewise routes through a review hold —
-    this function only owns the in-flight lifecycle states.
     """
-    # A live reviewer/remediator holds a slot: the run_kind names the state
-    # directly, independent of what the last persisted verdict was.
     if review.reserved_kind == REVIEW_REMEDIATION_RUN_KIND:
         return DriverStatus.REMEDIATING
     if review.reserved_kind == ADVERSARIAL_REVIEW_RUN_KIND:
         return DriverStatus.ADVERSARIAL_REVIEW
 
-    # No live review run. Decide from the persisted verdict.
     if review.round_count == 0:
-        # Reconcile from the provider's observed state as well as the run store.
-        # An operator-created PR (or one published after a driver failure) can
-        # arrive already IN_REVIEW without ever acquiring a review reservation
-        # or recording a round. Do not mistake that missing bookkeeping for a
-        # pre-policy approval: the current head still needs a fresh reviewer.
-        # A reviewer that already ran for this node without recording a round
-        # (a pre-launch sandbox refusal deferred for a bounded retry, #2147; a
-        # crashed launch) enrolled it just as visibly: it owes a verdict, and
-        # the merge gate refuses to grandfather it, so it must stay in the
-        # lifecycle where the next tick re-reviews it.
         if review.observed_status is NodeStatus.IN_REVIEW or review.attempted:
             return DriverStatus.ADVERSARIAL_REVIEW
-        # No reviewer has ever run this cycle. Enrolment vs PRE_POLICY grandfather
-        # (F9): a node a human has already APPROVED when review first applies is
-        # grandfathered — flipping the flag never throws an approved PR back into
-        # review. An un-approved fresh PR enrols and awaits its first reviewer.
+        # Enrolment vs PRE_POLICY grandfather: a node a human has already
+        # APPROVED when review first applies is grandfathered.
         if facts.review_decision == "APPROVED":
             return None
         return DriverStatus.ADVERSARIAL_REVIEW
@@ -374,22 +298,14 @@ def _persisted_verdict_status(review: ReviewOverlay) -> DriverStatus | None:
     """The lifecycle status the latest persisted verdict calls for."""
     head_current = review.latest_head_sha == review.current_head_sha
     if review.latest_verdict == _VERDICT_READY:
-        # READY is only live while bound to the current head. A post-verdict
-        # force-push voids it → back to adversarial_review, round increment
-        # owned by the driver (F1).
+        # READY is only live while bound to the current head.
         return None if head_current else DriverStatus.ADVERSARIAL_REVIEW
 
     if review.latest_verdict == _VERDICT_NEEDS_CHANGES:
-        # The stop rule accepted this round with its residuals filed (#2112):
-        # READY for the approval surface while the head has not moved. A push
-        # voids the acceptance exactly as it voids a READY, and the driver then
-        # dispatches a fresh reviewer round on the new head — so report that,
-        # not remediating, which is not what the node is doing.
+        # The stop rule accepted this round with its residuals filed:
+        # READY for the approval surface while the head has not moved.
         if review.residuals_accepted:
             return None if head_current else DriverStatus.ADVERSARIAL_REVIEW
-        # Findings returned, remediation cap not yet reached → remediating.
-        # At/over the cap the driver holds the node (review_rounds_exhausted);
-        # until it does, surface it as still remediating rather than IN_REVIEW.
         return DriverStatus.REMEDIATING
 
     if review.latest_verdict == _VERDICT_NEEDS_FULL:
@@ -406,12 +322,7 @@ def _persisted_verdict_status(review: ReviewOverlay) -> DriverStatus | None:
 def _open_status(facts: NodeFacts, review: ReviewOverlay | None) -> DriverStatus:
     if "blocked" in facts.labels:
         return DriverStatus.BLOCKED
-    # IN_REVIEW requires a PR that is actually open for the node. The
-    # `pr-pending-review` issue label is only a hint, never the sole
-    # authority: a closed-unmerged PR drops out of GitHub's
-    # `closedByPullRequestsReferences` (so `pr_number` goes None) but leaves
-    # the label behind on the issue, and honoring the label alone wedged
-    # retried nodes as IN_REVIEW with no PR (#753).
+    # IN_REVIEW requires a PR that is actually open for the node.
     # The negative set preserves third-party fixtures that link a PR without
     # setting ``pr_state``. UNKNOWN is also linked and never dispatchable.
     pr_open = facts.pr_number is not None and facts.pr_state not in {"MERGED", "CLOSED"}
@@ -429,22 +340,12 @@ def _open_status(facts: NodeFacts, review: ReviewOverlay | None) -> DriverStatus
 
 
 def _merged_unclosed(facts: NodeFacts) -> bool:
-    """Precedence 3a: the PR merged but the item is still open (W2.6)."""
+    """Precedence 3a: the PR merged but the item is still open."""
     return facts is not None and facts.pr_state == "MERGED" and facts.state != "CLOSED"
 
 
 def _hold_stands(facts: NodeFacts, held_reason: str | None) -> bool:
-    """Does precedence 1's hold decide this node, or does the provider?
-
-    Not while the PR has merged ahead of the item's closure — precedence 3a
-    owns that tick. And not once the node has LANDED (#2392): a hold keeps
-    LIVE work out of the frontier, it is not a claim about an item the tracker
-    has closed behind a merged PR, and nothing clears a hold after the node it
-    stands on stops being dispatched. go-live-fixes journaled `held` on nodes
-    whose PRs had merged in September, and every surface reading that journal
-    called a finished epic active. The rule is shared with the console
-    (:mod:`kew.epic_node_states`) so the two say it once.
-    """
+    """Does precedence 1's hold decide this node, or does the provider?"""
     if not _is_held(held_reason) or _merged_unclosed(facts):
         return False
     return not (
@@ -460,33 +361,19 @@ def settled_status(
     """Precedences 1-3b of `overlay_status`: the provider- and hold-derived
     statuses that outrank every run-derived one. ``None`` hands over to the
     run-derived precedences 4-9, and so means "this node is still live work".
-
-    Public because one gate outside the tick needs exactly this answer: `kew
-    epic merge` (:mod:`kew.graph.driver.operator_merge`) must refuse a node the
-    driver's own merge pass would never classify as a candidate — an item the
-    provider has closed, or one whose zero-diff judgment has not settled — and
-    deriving that from here is what keeps it true as these precedences change.
     """
     if _hold_stands(facts, held_reason):
         return DriverStatus.HELD
-    # Ahead of provider closure on purpose (I10B): the zero-change path emits
+    # Ahead of provider closure on purpose: the zero-change path emits
     # zero remote writes, so a CLOSED seen next to a live judgment is not this
-    # outcome landing — and reading it as DONE would hand a dependent the one
-    # thing an unexplained empty diff must never buy it.
+    # outcome landing.
     if _no_change_pending(no_change_state):
         return DriverStatus.AWAITING_NO_CHANGE
-    # A provider-closed item is terminal ground truth. In particular, a stale
-    # host-publication overlay must not keep a manually completed item alive
-    # forever while the next reconciliation retries its CAS update.
+    # A provider-closed item is terminal ground truth.
     if facts.state == "CLOSED":
         return _closed_status(facts)
     if _merged_unclosed(facts):
         return DriverStatus.HELD
-    # A judgment only reaches `completed` after a person authorized it, every
-    # authority ACKNOWLEDGED the synchronization, and every dependent it owed
-    # an effect acknowledged one (I12). The item is terminal by then, so a
-    # provider snapshot that has not caught up must not put the node back in
-    # the frontier and re-run the work the absence already settled.
     if no_change_state == _NO_CHANGE_COMPLETED:
         return DriverStatus.DONE
     return None
@@ -510,39 +397,27 @@ def overlay_status(
     Precedence (first match wins):
       1. `held_reason == "ci_pending"`, a governed-review hold reason
          (`review_crash` / `review_budget` / `review_unparseable` /
-         `review_rounds_exhausted` / `review_pr_closed`, N3), or a
+         `review_rounds_exhausted` / `review_pr_closed`), or a
          `budget_preflight`-, `sandbox_containment`- or
-         `admission_refused`-prefixed hold -> HELD
-         (both are the non-destructive alternative to relabelling an epic node
-         a preflight refused, #661/#1144 — they keep the node out of the
-         dispatch frontier until the hold clears: automatically once the cap is
-         raised for a budget hold, on an operator `kew epic unhold` for a
-         containment one). A LANDED node — tracker item CLOSED behind a MERGED
-         PR, :func:`kew.epic_node_states.is_closed_with_merged_pr` — is the one
+         `admission_refused`-prefixed hold -> HELD. A LANDED node — tracker
+         item CLOSED behind a MERGED PR,
+         :func:`kew.epic_node_states.is_closed_with_merged_pr` — is the one
          exemption: a hold governs live work, and nothing clears one once its
-         node stops being dispatched, so precedence 3 decides it instead
-         (#2392).
-      2. a live no-change judgment (`no_change_state`, I10B) ->
+         node stops being dispatched, so precedence 3 decides it instead.
+      2. a live no-change judgment (`no_change_state`) ->
          AWAITING_NO_CHANGE. A zero-diff exit writes nothing to the provider,
          so a provider CLOSED observed alongside a live judgment was closed by
          something other than this outcome; the local judgment is the fresher
-         truth and outranks it until it settles. Non-dispatchable and never a
-         raw DONE, so nothing about the absence of work — not a PR, not a
-         merge, not a dependent's eligibility — is credited before a person
-         (I11) says what it meant.
+         truth and outranks it until it settles.
       3. `state == "CLOSED"` -> DONE (state_reason COMPLETED) or CANCELLED
          (any other/None state_reason). A provider-closed item is terminal
          ground truth, so it outranks every run-derived status below — and it
          outranks a completed no-change too, so a provider cancellation is
          never overwritten by one.
       3a. the linked PR is `MERGED` while the item is still OPEN -> HELD
-         with the facts-computed reason `merged_unclosed` (W2.6). The merge
+         with the facts-computed reason `merged_unclosed`. The merge
          pass closes the item during this tick.
-      3b. a `completed` no-change judgment (I12) -> DONE. Completion is the
-         only no-change state that means the outcome LANDED: authorized,
-         acknowledged by every authority, and acknowledged by every dependent
-         it owed an effect. Nothing weaker gets here — `authorized` and
-         `sync_pending` are still live and were caught by precedence 2.
+      3b. a `completed` no-change judgment -> DONE.
       4. the newest implementation run is `awaiting_publication` ->
          AWAITING_PUBLICATION (completed work is preserved but cannot satisfy
          dependents or re-enter the frontier)
@@ -550,42 +425,37 @@ def overlay_status(
          AWAITING_CONTINUATION, unless a successful implementation run and an
          open PR prove the publication continuation is stale
       5a. `reserved` with a `preexisting_worktree_refused`-prefixed hold ->
-         HELD. A reserved node never reaches the frontier, so that hold there
-         is the reconciler's own: kew could not prove what the dead run's
-         checkout holds and keeps the reservation over it (#2971). Read as
-         live work it would sit IN_PROGRESS forever — unless the newest
-         implementation run is pending and started after the hold was written
-         (`held_at`): that run is the dispatch which disproved the refusal,
-         and a driver killed before it cleared the hold must not read
-         executing work as a person's turn. See :func:`_reservation_refused`.
+         HELD. Read as live work it would sit IN_PROGRESS forever — unless
+         the newest implementation run is pending and started after the hold
+         was written (`held_at`): that run is the dispatch which disproved the
+         refusal, and a driver killed before it cleared the hold must not read
+         executing work as a person's turn.
       6. `reserved` or the newest *implementation-kind* run is "pending"
-         -> IN_PROGRESS (governed-review runs are filtered out first, F4)
+         -> IN_PROGRESS (governed-review runs are filtered out first)
       7. the newest *terminal* implementation run is a failure kind, or the
          "agent-failed" label is present -> FAILED (newest-run-wins: a later
          success supersedes a stale failure). A non-None `retried_at` NEWER than
          that failure run's `started_at` supersedes it too (the operator's
-         non-destructive `kew epic retry` marker, #427 Phase 2) — the node
+         non-destructive `kew epic retry` marker) — the node
          falls through to precedence 8-9 instead of reporting FAILED. A
          failure run started AFTER `retried_at` is unaffected: it is a
          fresh failure, not the superseded stale one. The runs in
          `superseded_run_ids` (a host-restart marker bound to the run it
-         reaped and to those an earlier retry superseded, #2969) are
+         reaped and to those an earlier retry superseded) are
          superseded whatever the clocks say: they are dropped before every
          precedence check, so the node's newest run, pending run and terminal
          run are all read from its other runs.
       8. "blocked" label -> BLOCKED; a PR actually open for the node
          -> IN_REVIEW (the "pr-pending-review" label is only a hint and
          never the sole authority — a stale label from a closed-unmerged
-         PR must not wedge a retried node, #753). When `review` is enabled
-         (governed adversarial-review stage, #977) the open-PR node is placed
+         PR must not wedge a retried node). When `review` is enabled
+         (governed adversarial-review stage) the open-PR node is placed
          in the review lifecycle instead — ADVERSARIAL_REVIEW / REMEDIATING —
          until an evidenced READY verdict bound to the current head flips it to
-         IN_REVIEW (see `_review_status`; PRE_POLICY-grandfathered approved PRs
-         stay IN_REVIEW).
+         IN_REVIEW (PRE_POLICY-grandfathered approved PRs stay IN_REVIEW).
       8a. a REMEDIATING node from precedence 8 carrying ANY hold, with no live
          remediation run -> HELD. The remediator refuses while a hold stands,
-         so this is `remediating` with no hold-free path — the silent stall
-         #2217 is about. See :func:`_remediation_wedged`.
+         so this is `remediating` with no hold-free path.
       9. Linear facts without both explicit admission markers -> QUEUED;
          otherwise TODO
     """
@@ -616,16 +486,7 @@ def overlay_status(
 
 
 def _reservation_refused(*, reserved: bool, held_reason: str | None) -> bool:
-    """Is this reservation held by the reconciler's checkout refusal (5a)?
-
-    The frontier writes the same reason on a node it refused to dispatch, and
-    there it is deliberately not honored: leaving the node dispatchable is the
-    recovery (:mod:`kew.epic_holds`). A RESERVED node is past the frontier, so
-    that recovery no longer exists for it — the hold was written by
-    ``tick._hold_unreconcilable_reservation`` over a dead run whose work could
-    not be accounted for, and nothing will move the node until a person does.
-    A dispatch that disproves a frontier refusal clears it in the same pass.
-    """
+    """Is this reservation held by the reconciler's checkout refusal (5a)?"""
     return (
         reserved
         and held_reason is not None
@@ -636,12 +497,7 @@ def _reservation_refused(*, reserved: bool, held_reason: str | None) -> bool:
 def _dispatched_since_hold(runs: list[RunRecord], held_at: datetime | None) -> bool:
     """Did a dispatch start after the refusal hold was written (5a)?
 
-    The reconciler writes its hold over a run that had already started, so
-    that run never outranks it. A pending run that started AFTER the hold is
-    a later dispatch: the frontier clears the refusal it disproved only once
-    the dispatch returns, and a driver killed in between leaves the stale row
-    beside a live child (#2971). A hold of unknown age proves nothing either
-    way and keeps reading HELD.
+    A hold of unknown age proves nothing either way and keeps reading HELD.
     """
     newest = _newest_run(runs)
     return (
@@ -653,28 +509,7 @@ def _dispatched_since_hold(runs: list[RunRecord], held_at: datetime | None) -> b
 
 
 def _remediation_wedged(review: ReviewOverlay | None, held_reason: str | None) -> bool:
-    """Is this REMEDIATING node's only forward action blocked by a hold (#2217)?
-
-    Precedence 8a. Remediation is the one thing that moves a REMEDIATING node,
-    and the remediator refuses to run while ANY hold stands on it
-    (:mod:`kew.graph.driver.review_launcher`). So a hold precedence 1 did not
-    match — the driver's own ``credential_issuer_refused`` /
-    ``preexisting_worktree_refused`` refusal, left behind by a dispatch that
-    later succeeded — leaves the node reading live work with nothing able to
-    advance it: #2201/#2202 sat there for over two hours while every tick
-    printed ``signal=progressing``, ``kew epic status`` said ``remediating``
-    and ``kew epic watch`` emitted nothing at all. Report the hold instead, so
-    the surfaces that can clear it say so.
-
-    A LIVE remediation run outranks the hold: ``reserved_kind`` names real work
-    in flight, and whether its successor is refused is the next tick's
-    question, not this status's.
-
-    HELD alone was not enough to end the silence: the tick's signal counted any
-    hold inside its stall clock as a live wait, so the epic went on reporting
-    ``signal: progressing`` over this status. ``tick._hold_is_a_live_wait`` is
-    the other half of the same answer.
-    """
+    """Is this REMEDIATING node's only forward action blocked by a hold?"""
     return (
         held_reason is not None
         and review is not None

@@ -1,4 +1,4 @@
-"""Fake answers for the facts reader's one-query PR batch (#2582).
+"""Fake answers for the facts reader's one-query PR batch.
 
 `GitHubFactsReader.prepare` asks GitHub, in a single ``gh api graphql`` call,
 for every live node's branch PRs (aliases ``b0``, ``b1``, …) and every PR number

@@ -1,4 +1,4 @@
-"""The two-phase candidate / approved-append boundary (P1.2, #1616).
+"""The two-phase candidate / approved-append boundary.
 
 ``scripts/certification_conformance.py`` is the only thing in the tree that
 writes to the certificate carrier from a deterministic run, so the properties

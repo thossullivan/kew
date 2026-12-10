@@ -1,4 +1,4 @@
-"""The prompt catalog: one entry per agent role, and a base-prompt preview (#3018)."""
+"""The prompt catalog: one entry per agent role, and a base-prompt preview."""
 
 from __future__ import annotations
 

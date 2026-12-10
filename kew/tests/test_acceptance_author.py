@@ -1,4 +1,4 @@
-"""The acceptance author writes red-at-base tests before the implementer (#2728)."""
+"""The acceptance author writes red-at-base tests before the implementer."""
 
 from __future__ import annotations
 
@@ -1600,7 +1600,7 @@ def test_a_continuation_still_at_its_base_authors_the_contract_first(
 def test_a_continuation_past_its_base_with_no_contract_is_refused(
     store: Any, checkout: Path
 ) -> None:
-    """#2771: a contract authored now would sit on top of the implementation."""
+    """A contract authored now would sit on top of the implementation."""
     base = _git(checkout, "rev-parse", "HEAD")
     head = _commit_implementation(checkout)
     author = FakeAuthor({CONTRACT: RED_TESTS})

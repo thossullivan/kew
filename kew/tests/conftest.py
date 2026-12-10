@@ -24,26 +24,15 @@ from support import (
 )
 
 # -- Hermetic log dir: no test may touch the repo-local dispatch.db --
-#
-# ~20 CLI/integration tests invoke the CLI with a bare ``DispatchConfig()``,
-# whose default ``logging.dir`` is the CWD-relative ``./logs/dispatch`` — i.e.
-# the *repo-local* ``logs/dispatch/dispatch.db`` when the suite runs from
-# ``kew/``. That made the suite depend on filesystem state left by *previous*
-# runs of *other* code: a newer branch's schema migration auto-upgraded the DB,
-# then every older branch died on ``SchemaTooNewError`` (SFD-134 / kew #784).
-#
 # We redirect the *default* log dir via ``config._DEFAULT_LOG_DIR_OVERRIDE`` —
 # not ``KEW_LOG_DIR``. KEW_LOG_DIR is an env *override* that load_config layers
 # on top of any kew.toml value, so setting it would clobber the tests that
-# deliberately configure their own ``logging.dir`` (health, approve). The
-# override is a pure default: it only takes effect when nothing else set the
-# dir, so those tests keep their configured dir.
+# deliberately configure their own ``logging.dir`` (health, approve).
 #
 # The session-wide baseline is set at *import time* (before test modules are
 # collected) so decorator-evaluated configs — ``@patch(..., return_value=
 # DispatchConfig())`` builds the config when the decorator runs, not when the
-# test does — are already pointed off-repo. The per-test autouse fixture then
-# narrows each test to its own ``tmp_path``.
+# test does — are already pointed off-repo.
 import kew.config as _kew_config
 import kew.repo_host as _kew_repo_host
 import kew.subprocess_utils as _kew_subprocess_utils
@@ -57,20 +46,16 @@ _kew_config._DEFAULT_LOG_DIR_OVERRIDE = _SESSION_LOG_DIR
 _kew_config._DEFAULT_WORKTREE_BASE_OVERRIDE = _SESSION_WORKTREE_DIR
 
 # Created at import, before any fixture can redirect the temp root, so it is the
-# one directory the suite must remove for itself. It never was: 1,613 of these
-# had accumulated on the CI runner, one per session since the fixture landed.
+# one directory the suite must remove for itself.
 atexit.register(shutil.rmtree, _SESSION_LOG_DIR, True)
 atexit.register(shutil.rmtree, _SESSION_WORKTREE_DIR, True)
 
 
-# -- No operator secret is readable from a test process (#2197) --
+# -- No operator secret is readable from a test process --
 #
 # A failing mock assertion prints the call the mock actually received, and the
 # container launcher passes the *process* environment straight through
-# (``launch_environment(os.environ, ...)``). So a one-line regression in
-# ``popen.assert_called_once_with(argv, env=ANY, ...)`` printed the operator's
-# live LINEAR_API_KEY, SSH_AUTH_SOCK and the rest of the host environment into
-# a full-gate pytest log on 2026-09-29.
+# (``launch_environment(os.environ, ...)``).
 #
 # Nothing in this suite needs a real credential: every test that wants one sets
 # its own with ``monkeypatch.setenv``, which layers on top of this removal. So
@@ -78,9 +63,7 @@ atexit.register(shutil.rmtree, _SESSION_WORKTREE_DIR, True)
 # print is then fixture values only.
 #
 # Removal happens at import, before collection, so even a collection-time
-# error cannot print them. The session-scoped fixture below re-applies it and
-# is where a reader looks for the rule; a test that wants a credential still
-# sets its own, because that happens later and is scoped to the test.
+# error cannot print them.
 
 _SECRET_ENV_PREFIXES = ("GH_", "GITHUB_", "LINEAR_", "ANTHROPIC_", "OPENROUTER_")
 _SECRET_ENV_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET")
@@ -97,27 +80,20 @@ def is_secret_env_name(name: str) -> bool:
 
 
 # -- ...except the one round that must sweep for the operator's own value --
-#
-# The AC7 live OpenShell round (``tests/test_openshell_review.py``) asserts that
-# no real credential reached the sandbox it created. The only real value it can
-# look for is the operator's own — and the removal above had already deleted
-# exactly the names ``runner_credential_env_vars("claude-code")`` declares by
-# the time the round ran, so its sweep iterated an empty set and could not fail
-# (PR #2520 review). The values are therefore held back as they are removed,
-# for that round to read.
-#
+# The only real value it can look for is the operator's own — and the removal
+# above had already deleted exactly the names
+# ``runner_credential_env_vars("claude-code")`` declares by the time the round
+# ran, so its sweep iterated an empty set and could not fail.
+# The values are held back as they are removed, for that round to read.
 # Gated on the same opt-in as the round itself: for every ordinary run nothing
-# is held and the #2197 guarantee above is unweakened. Even for the live run
-# the hold is as narrow as the round needs (#2638):
-#
-# - only the names the round sweeps for, not every secret-looking variable the
-#   operator's shell exports — a LINEAR_API_KEY is nothing the sweep looks for;
+# is held and the guarantee above is unweakened. Even for the live run the hold
+# is as narrow as the round needs:
+# - only the names the round sweeps for;
 # - reachable only through the ``live_round_credentials`` fixture, which takes
 #   the values OUT of this module when the round starts and clears its own copy
 #   when the round ends — there is no accessor a module can import and call;
 # - dropped at the end of collection when no collected test requests that
-#   fixture, so a live-opted run that deselects the round holds nothing at all.
-#
+#   fixture.
 # Never back in ``os.environ``, so they still cannot reach a container through
 # ``launch_environment(os.environ)`` or a printed mock call.
 _LIVE_ROUND_OPT_IN = "KEW_LIVE_OPENSHELL"
@@ -126,7 +102,7 @@ _held_for_live_round: dict[str, str] = {}
 
 
 def _live_round_swept_names() -> frozenset[str]:
-    """The variables the AC7 round sweeps its sandbox for: claude-code's own."""
+    """The variables the round sweeps its sandbox for: claude-code's own."""
     from kew.sandbox import runner_credential_env_vars
 
     return frozenset(runner_credential_env_vars("claude-code"))
@@ -159,7 +135,7 @@ def live_round_credentials() -> Generator[dict[str, str]]:
     """The operator credentials removed from a live-round run's environment.
 
     Empty unless this run opted in to the live OpenShell round, which is the
-    only requester: see the comment above. The first request takes the values;
+    only requester. The first request takes the values;
     any later one gets an empty mapping, which the round refuses rather than
     sweeping for nothing.
     """
@@ -205,7 +181,7 @@ def _worker_owns_its_group() -> None:
 
 @pytest.fixture(autouse=True)
 def _no_child_left_in_the_group(_worker_owns_its_group: None) -> Generator[None]:
-    """Fail the test that leaves a live process in this worker's group (#2563).
+    """Fail the test that leaves a live process in this worker's group.
 
     An admission refuses while any non-descendant shares the dispatch group, so
     an orphan one test leaves behind fails whichever admission tests later land
@@ -236,15 +212,7 @@ def _no_operator_secrets_in_env() -> None:
     _scrub_secret_env()
 
 
-# -- No test reaches the operator's gh (#3069) --
-#
-# ``preflight_tools()`` registers whatever ``gh`` is on PATH, so a test that
-# drives a real tick without faking the forge shells the operator's
-# authenticated ``gh``. Review-stage tests did exactly that: they posted a
-# commit status and a PR comment to GitHub for the placeholder repo ``o/r``,
-# which 404s, and the best-effort publishers swallowed the failure, so the
-# tests passed. A fixture naming a real repo would have written to it.
-#
+# -- No test reaches the operator's gh --
 # The ``gh`` on PATH when the session starts is the operator's. A test fakes
 # the forge by replacing the ``run``/``Popen`` it calls or by putting its own
 # stub ``gh`` on PATH; anything that still launches the session's ``gh`` is
@@ -356,7 +324,7 @@ def _hermetic_readiness_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 def _hermetic_host_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep per-host locks in the test's own directory, never the operator's.
 
-    The lock directory is per operator user, not per project (#2627), so two
+    The lock directory is per operator user, not per project, so two
     tests addressing the same fake instance would otherwise contend for one
     real lock file under the home directory.
     """
@@ -385,7 +353,7 @@ def _hermetic_codex_login(
 ) -> None:
     """Point the publication scan at a placeholder Codex login, never the host's.
 
-    A native run's scan needs a readable login (round 12); without this the
+    A native run's scan needs a readable login; without this the
     scan would read the operator's ``~/.codex/auth.json``. The login sits
     beside ``tmp_path``, not in it, so tests that list ``tmp_path`` see nothing.
     """
@@ -425,22 +393,10 @@ def _hermetic_worktree_base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 def _hermetic_temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Give each test its own temp root, so a bare ``mkdtemp`` cannot leak.
 
-    kew's two checkout primitives — ``materialize_reviewer_worktree`` and
-    ``dispatch_core._materialize_checkout`` — call ``tempfile.mkdtemp`` with no
-    ``dir=``, so they land in the *machine's* temp root. Production removes
-    them (``review_stage`` in a ``finally``, the dispatch path on completion);
-    tests call the primitives directly and hand the result to no one, so
-    nothing ever removed theirs. Six days of CI left 3,284 ``kew-review-*`` and
-    333 ``kew-sandbox-*`` clones on the runner, growing by ten per suite run
-    (#1480).
-
     Redirecting rather than policing is deliberate. A guard that deletes stray
     ``kew-review-*`` from the machine's temp root would, on this host, be able
     to delete a *live* reviewer checkout belonging to a concurrent real
-    dispatch — the CI runner and the dev machine are the same box. Pointing the
-    suite's temp root at ``tmp_path`` means there is nothing to police: the
-    clones land where pytest already bounds retention, and each one is
-    attributable to the test that made it.
+    dispatch — the CI runner and the dev machine are the same box.
 
     Only Python's ``tempfile.tempdir`` is moved, not ``TMPDIR`` — every creator
     in the leak goes through ``tempfile``, and rewriting the environment would
@@ -470,15 +426,7 @@ def _restore_cli_project_env() -> Generator[None]:
 
 @pytest.fixture(autouse=True)
 def _restore_cwd() -> Generator[None]:
-    """Restore the working directory after every test.
-
-    A test that changes cwd without restoring (a bare ``os.chdir`` on an error
-    path, or a helper that forgets to reset) leaks it to every later test in the
-    session, and cwd-sensitive paths then resolve the wrong repo. Snapshot and
-    restore here so no test can leak cwd regardless of its own discipline. This
-    is a backstop for that class only: the #1631 flake was a different leak,
-    the executable allowlist, handled by ``_hermetic_tool_allowlist`` below.
-    """
+    """Restore the working directory after every test."""
     cwd = os.getcwd()
     yield
     with contextlib.suppress(OSError):
@@ -487,20 +435,11 @@ def _restore_cwd() -> Generator[None]:
 
 @pytest.fixture(autouse=True)
 def _hermetic_tool_allowlist() -> Generator[None]:
-    """Snapshot and restore the subprocess allowlist around every test (#1631).
+    """Snapshot and restore the subprocess allowlist around every test.
 
     ``kew.subprocess_utils.TOOL_PATHS`` is the process-global executable
     allowlist. It starts empty; ``preflight_tools()`` fills it with the real
-    ``gh`` / ``git`` / runner binaries, and nothing ever empties it. A test that
-    reaches a real preflight (``tests/test_certification_*.py`` run
-    ``scripts/certification_conformance.py::main`` in-process) therefore leaves
-    the real ``gh`` registered for every later test in the session.
-
-    That was the #1631 flake. With ``gh`` unlisted, ``run(["gh", ...])`` raises
-    before spawning anything, so ``check_pr_exists`` raises and an exit-0 host
-    dispatch is marked complete. With the real ``gh`` leaked in, the same call
-    is a live ``gh api`` lookup against the checkout's origin; it finds no PR,
-    returns ``None``, and dispatch brokers the mocked worktree -- exit 1.
+    ``gh`` / ``git`` / runner binaries, and nothing ever empties it.
 
     Restore in place rather than rebinding: importers hold the dict itself
     (``from kew.subprocess_utils import TOOL_PATHS``).
@@ -532,12 +471,9 @@ def _hermetic_ci_approval_revoke(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Keep the pre-push CI-approval revoke (#2033) off GitHub.
+    """Keep the pre-push CI-approval revoke off GitHub.
 
-    Every host push to an agent PR branch first asks GitHub for the branch's
-    open PRs and removes the approval label. That is a live REST call, and it
-    fails closed, so a publication test that does not care about approval
-    would fail on it. Its own tests opt out with ``real_ci_approval_revoke``.
+    Its own tests opt out with ``real_ci_approval_revoke``.
     """
     if "real_ci_approval_revoke" in request.fixturenames:
         return
@@ -560,11 +496,11 @@ def _hermetic_daemon_cpu_probe(
 ) -> None:
     """Keep the container CPU-cap probe off the host daemon.
 
-    ``resource_limit_args`` asks the runtime for its CPU count once per launch
-    (#1817). A test that scripts ``subprocess_utils.run`` with an ordered
+    ``resource_limit_args`` asks the runtime for its CPU count once per launch.
+    A test that scripts ``subprocess_utils.run`` with an ordered
     sequence must not see that extra call, and no test may depend on the
-    host's daemon. Four is the ceiling, so the argv is what it was before the
-    probe existed. The clamp's own tests opt out with ``real_daemon_cpu_probe``.
+    host's daemon. Four is the ceiling. The clamp's own tests opt out with
+    ``real_daemon_cpu_probe``.
     """
     if "real_daemon_cpu_probe" in request.fixturenames:
         return
@@ -612,7 +548,6 @@ def _hermetic_runner_binaries(
             return str(fake_runner)
         found = real_which(command, mode=mode, path=path)
         # The stripped-PATH regression run hides Homebrew's gh on macOS.
-        # Preserve any test-provided gh, then fill only the absent host tool.
         if command == "gh" and found is None:
             return str(fake_runner)
         return found
@@ -622,17 +557,11 @@ def _hermetic_runner_binaries(
 
 @pytest.fixture(autouse=True)
 def _guard_repo_dispatch_db() -> Generator[None]:
-    """Fail (and self-heal) if a test opens the repo-local dispatch.db.
-
-    Regression guard for the hermetic-log-dir fix: if a new code path resolves
-    the default log dir without honoring KEW_LOG_DIR, this catches it
-    deterministically instead of silently poisoning the checkout for the next
-    cross-schema run.
-    """
+    """Fail (and self-heal) if a test opens the repo-local dispatch.db."""
     preexisting = _REPO_DISPATCH_DB.exists()
     yield
     if _REPO_DISPATCH_DB.exists() and not preexisting:
-        _REPO_DISPATCH_DB.unlink(missing_ok=True)  # remove the poison
+        _REPO_DISPATCH_DB.unlink(missing_ok=True)
         pytest.fail(
             "A test opened the repo-local logs/dispatch/dispatch.db instead of "
             "an isolated tmp dir. Point the CLI at KEW_LOG_DIR / a tmp_path log "
@@ -651,13 +580,7 @@ def _suppress_staleness_check(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_github_linkage_probe() -> Generator[None]:
-    """Never let one test's linkage probe verdict decide another test's path.
-
-    The GitHub-native capability probe is cached per process (once per driver
-    run, by design). In a test session that cache is shared state: a test that
-    primes it "available" would send an unrelated test down the native path
-    with a fake `gh` that knows nothing about it.
-    """
+    """Never let one test's linkage probe verdict decide another test's path."""
     from kew.graph.adapters.github_native import reset_linkage_probe_cache
 
     reset_linkage_probe_cache()
@@ -667,12 +590,7 @@ def _reset_github_linkage_probe() -> Generator[None]:
 
 @pytest.fixture(autouse=True)
 def _no_selector_requery_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No-op the selector's zero-result re-query sleep in tests.
-
-    ``select_next_issue`` waits ~5s before its single re-query to absorb
-    GitHub label-write lag. Tests that don't inject their own ``sleep``
-    would otherwise pay that real wall-clock cost on every empty-queue path.
-    """
+    """No-op the selector's zero-result re-query sleep in tests."""
     monkeypatch.setattr("kew.selector.time.sleep", lambda _seconds: None)
 
 
@@ -682,22 +600,18 @@ def _default_no_sandbox_runtime(
 ) -> None:
     """Default the sandbox runtime probe to 'not found' across the suite.
 
-    sandbox.enabled now defaults to "auto" (#654): a real docker/OrbStack on
+    sandbox.enabled now defaults to "auto": a real docker/OrbStack on
     the test host would otherwise flip every execute_dispatch test onto the
     sandboxed path. Force detection to None so the effective default is the
     host path. Tests that exercise the sandbox override
     kew.sandbox.detect_runtime_cached (or resolve_effective_sandbox) inside
-    their own patch context. Skipped for test_sandbox, which drives the real
-    detection helpers directly.
+    their own patch context.
 
-    The suite ALSO declares the uncontained posture explicitly, because kew no
-    longer downgrades to the host on its own (D1): a dispatch test with no
-    runtime is now refused, exactly as a user's would be. Nothing here is
+    The suite ALSO declares the uncontained posture explicitly. Nothing here is
     launching a real agent, so running "uncontained" is honest — but it has to
     be *stated*, and stating it is the point. Deliberately not done by making
     `dangerously_skip_containment` default to True in the config: that would
-    make the suite green while every real install refused, which is precisely
-    the class of divergence this project keeps getting bitten by.
+    make the suite green while every real install refused.
     """
     if request.module.__name__.endswith("test_sandbox"):
         return
@@ -720,22 +634,10 @@ def _default_no_sandbox_runtime(
         # ONLY the environment default is adjusted. A test that says
         # `enabled = False` or `enabled = True` is making a statement about
         # posture, and this fixture must not answer it for them — that would
-        # hide the very behaviour such a test exists to check. The narrow case
-        # is the implicit one: a config nobody configured, on a host the
-        # fixture has already told there is no runtime.
-        #
-        # ``store`` is forwarded verbatim: it is the ledger the OpenShell
-        # egress gate reads its certification from, and swallowing it here
-        # would turn every contained OpenShell test into a refusal for a
-        # reason the test never set up (#2319). ``direct`` is forwarded the
-        # same way: it decides whether a per-run OpenShell provider is
-        # attested (#2318).
+        # hide the very behaviour such a test exists to check.
         #
         # ``**route`` forwards the caller's own route facts (``gateway_launch``)
-        # untouched: this fixture adjusts the host default and nothing else, and
-        # dropping one of them would answer a question the caller asked — the
-        # remediation flows pass `gateway_launch=False` and must keep getting
-        # the refusal that fact earns.
+        # untouched: this fixture adjusts the host default and nothing else.
         if config.enabled != "auto" or config.dangerously_skip_containment:
             return original(config, runner=runner, store=store, direct=direct, **route)
         return original(
@@ -763,10 +665,9 @@ def _default_no_sandbox_runtime(
 
 
 def _declare_uncontained_loops(monkeypatch: pytest.MonkeyPatch) -> None:
-    """State the uncontained loop posture for configs nobody configured (#1977).
+    """State the uncontained loop posture for configs nobody configured.
 
-    A loop's agent runs on the host, so an implicit ``auto`` config is refused
-    exactly as a user's would be. The same narrow default as dispatch above:
+    The same narrow default as dispatch above:
     only the admission sees the flag, never the config the test built, so the
     loop's verification admission still answers for the test's own setting.
     """
@@ -800,13 +701,7 @@ def _declare_uncontained_loops(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_audit_context():
-    """Reset module-global audit state before and after every test.
-
-    CLI commands (approve, deny) call bind_policy_context() which sets
-    _audit_policy_hash, _audit_policy_snapshot, and _audit_repo as process-wide
-    globals.  Without this fixture, state leaks across test ordering and would
-    flip test_pending_save_carries_envelope red under -k filters or sharding.
-    """
+    """Reset module-global audit state before and after every test."""
     import kew.audit as audit
 
     audit.set_audit_context(repo=None)
@@ -877,7 +772,7 @@ def inbox_client():
     the test needs the loopback-peer free-read path.
 
     tls=True makes the client speak https.  Exposed mode sets `Secure` on the
-    session cookies (W1.6), and a cookie jar will not send a Secure cookie back
+    session cookies, and a cookie jar will not send a Secure cookie back
     over http — so a test that logs in under expose and then expects an
     authenticated read must model the browser's side of the TLS proxy, not
     kew's plaintext hop behind it.
@@ -903,7 +798,7 @@ class MockSelector:
         pass
 
     def select(self, timeout=None):
-        return [True]  # non-empty → "ready"
+        return [True]
 
     def close(self):
         pass
@@ -911,28 +806,17 @@ class MockSelector:
 
 @pytest.fixture(autouse=True)
 def _guard_mock_filesystem_paths() -> Generator[None]:
-    """Fail (and self-heal) if a mock leaked into a real filesystem path (#1464).
+    """Fail (and self-heal) if a mock leaked into a real filesystem path.
 
-    ``MagicMock`` satisfies ``os.PathLike``, and its ``__fspath__`` returns a
-    plausible RELATIVE path (``MagicMock/<mock name>/<id>``) instead of raising.
-    So handing a bare mock to path-building code does not fail — it silently
-    redirects real writes under the process CWD. Two tests were creating an
-    actual ``dispatch.db`` in whatever directory the suite ran from, including
-    the operator's checkout.
-
-    Per-test rather than per-session, matching ``_guard_repo_dispatch_db``: the
-    useful output is *which* test leaked, not that some test did.
-
-    The previous response to this was a ``MagicMock/`` line in ``.gitignore``,
-    which hid the evidence and let it keep happening — so the fix has to be
-    louder than the suppression it replaces.
+    Per-test rather than per-session: the useful output is *which* test leaked,
+    not that some test did.
     """
     leaked = Path("MagicMock")
     preexisting = leaked.exists()
     yield
     if not leaked.exists() or preexisting:
         return
-    shutil.rmtree(leaked, ignore_errors=True)  # remove the poison
+    shutil.rmtree(leaked, ignore_errors=True)
     pytest.fail(
         "A mock reached path-building code and wrote to the working tree: "
         f"{leaked.resolve()}. A MagicMock passed where a real path was expected "
@@ -943,28 +827,12 @@ def _guard_mock_filesystem_paths() -> Generator[None]:
 
 # --- The serial phase --------------------------------------------------------
 # A module that drives a Textual App through its pilot is timing sensitive by
-# default: pilot.pause() returns when the message pump is idle, and under CPU
-# contention the screen stack can still be empty when the assertion runs
-# (#1772: "No screens on stack", seen on the self-hosted runner under load).
-# xdist multiplies that contention by the worker count, so ci.yml and
-# scripts/verify.sh run the suite in two phases: everything else under
-# `-n auto -m "not serial"`, then `-m serial` in one process (the other
-# matrix leg and the other jobs still share the host).
-#
-# A pilot module escapes that default only by waiting through
-# tests/support/tui_wait.py (#2342), whose waits all carry a deadline and name
-# what they waited for: contention makes such a wait longer, never wrong. So
-# the marker is applied here from the module source, not by hand — a new pilot
-# test file that pumps the app blindly cannot land in the parallel phase by
-# omission, it has to call one of those waits to get there.
-#
-# The rule itself lives in tests/support/serial_phase.py, which reads it off
-# the syntax tree: a docstring line is not an import and an unused import is
-# not a wait, so the escape cannot be claimed in passing. Tests with a real
-# wall-clock deadline carry @pytest.mark.serial by hand.
-# tests/test_serial_phase.py pins all of that, and refuses pilot calls hidden
-# in helpers or fixtures, which the probe cannot see, and a deadline-free pump
-# left in a module that claims the helper.
+# default. A pilot module escapes that default only by waiting through
+# tests/support/tui_wait.py, whose waits all carry a deadline and name what they
+# waited for. So the marker is applied here from the module source, not by hand
+# — a new pilot test file that pumps the app blindly cannot land in the parallel
+# phase by omission, it has to call one of those waits to get there. Tests with
+# a real wall-clock deadline carry @pytest.mark.serial by hand.
 
 
 def pytest_collection_modifyitems(
@@ -973,11 +841,8 @@ def pytest_collection_modifyitems(
     for item in items:
         if serial_phase.needs_the_serial_phase(str(item.path)):
             item.add_marker(pytest.mark.serial)
-    # The whole collection, markers and all, before anything deselects from
-    # it: the repo-wide gates read their inventory off this instead of each
-    # driving a nested whole-tree collection of its own (#2340). Recorded
-    # after the marker above is applied and before the deselection below, so
-    # it is what an opted-in, unfiltered run collects.
+    # Recorded after the marker above is applied and before the deselection
+    # below, so it is what an opted-in, unfiltered run collects.
     repo_inventory.record_collection(items)
     if _skips_switchyard_image():
         needs_image = [
@@ -992,14 +857,9 @@ def pytest_collection_modifyitems(
 # --- The Switchyard image is opt-in -------------------------------------------
 # The kew-switchyard image compiles upstream's public source at the commit
 # docker/switchyard.Dockerfile pins: slow, and it fetches that source over the
-# network. So the tests marked @pytest.mark.requires_switchyard_image are
-# deselected by default — on the verify VM, a hosted runner and a
-# contributor's laptop — with SWITCHYARD_IMAGE_SKIP_REASON printed in the
-# header and the summary. KEW_SWITCHYARD_IMAGE=1 opts in and runs them;
-# ci.yml and release.yml set it exactly when the repository is private. Any
+# network. The tests marked @pytest.mark.requires_switchyard_image are
+# deselected by default. KEW_SWITCHYARD_IMAGE=1 opts in and runs them. Any
 # other value is a usage error, so a typo cannot opt in or out silently.
-# docs/operations.md ("Public repository runner rule") records the switch.
-# tests/test_switchyard_image_skip.py pins the marked set.
 SWITCHYARD_IMAGE_MARKER = "requires_switchyard_image"
 SWITCHYARD_IMAGE_ENV = "KEW_SWITCHYARD_IMAGE"
 SWITCHYARD_IMAGE_SKIP_REASON = (
@@ -1019,12 +879,11 @@ def _skips_switchyard_image() -> bool:
 
 
 # --- The shard option --------------------------------------------------------
-# `--shard=K/N` splits the phase across machines. Only its registration is here;
-# the partition, its balance and the deselection are tests/support/shard.py.
+# `--shard=K/N` splits the phase across machines.
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    """``--shard=K/N`` — run the K-th of N balanced groups (#2344).
+    """``--shard=K/N`` — run the K-th of N balanced groups.
 
     Lives here because pytest only honours ``pytest_addoption`` in the conftest
     at the tests root; the option's whole implementation is
@@ -1049,8 +908,7 @@ SHARD_PLUGIN_NAME = "kew-test-shard"
 
 # --- KEW_REQUIRE_TOOLS=1: no silent skips on a gate ---------------------------
 # CI and scripts/verify.sh set it; a skip the environment caused then fails and
-# names what was missing. The mode and its one allowlist of intended skips are
-# tests/support/required_tools.py, registered below like the shard plugin.
+# names what was missing.
 REQUIRED_TOOLS_PLUGIN_NAME = "kew-required-tools"
 
 
@@ -1073,8 +931,7 @@ def _switchyard_image_skip_stays_out_of_tests(
 ) -> None:
     """The switch steers collection and the workflow steps, never a test.
 
-    Deselection reads it in pytest_collection_modifyitems, before any fixture
-    runs. Inside a test it would change the behaviour of scan-agent-image.sh or
+    Inside a test it would change the behaviour of scan-agent-image.sh or
     a nested pytest that the test drives through a copy of os.environ, so every
     test starts without it; a test of the switch sets it explicitly.
     """

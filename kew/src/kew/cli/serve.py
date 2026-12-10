@@ -1,12 +1,4 @@
-"""`kew serve` command group: the localhost web UI + API + approval inbox.
-
-``kew serve`` binds the FastAPI app (UI + API + approval inbox) on a loopback
-host, refusing an unsafe non-loopback/wildcard bind unless ``--expose`` names a
-concrete address (the browser Host/Origin allowlist needs it), and refusing to
-expose at all until ``[flight_recorder].trusted_proxies`` declares the TLS
-terminator in front (kew itself speaks plaintext HTTP). ``kew serve url``
-prints the tokened access URL of the running instance.
-"""
+"""`kew serve` command group: the localhost web UI + API + approval inbox."""
 
 from __future__ import annotations
 
@@ -46,27 +38,10 @@ def _now_iso() -> str:
 
 
 def refresh_driver_locks(store: Any, config: DispatchConfig) -> int:
-    """Snapshot every known epic's driver-lock facts into the ledger (#2297).
+    """Snapshot every known epic's driver-lock facts into the ledger.
 
-    The lock file holds the two facts a heartbeat age cannot supply — who holds
-    the epic and whether that process is still alive — and the heartbeat that
-    keeps beating mid-tick. No serve-side reading can open it: ``kew.serve`` and
-    ``kew.service`` are both forbidden from importing ``kew.graph``, and the
-    serve process need not even run as a user who could. So the sweep, which is
-    CLI-side, looks once a cycle and records what it saw (with the instant it
-    looked, so an expired snapshot can be refused) for
-    ``kew.service.epics.driver_liveness`` to pick up. Without it the console
-    thresholded the tick stamps alone and called a driver that was provably alive
-    mid-long-tick "gone" while ``kew epic status`` called it live.
-
-    A FREE lock is recorded as the absence it is (all-None facts, dated): no
-    driver holds the epic right now, which between ticks is the normal state and
-    is evidence of nothing either way — recorded, not skipped, so a previous
-    observation cannot linger as if it were current. An epic with NO driver-state
-    row and no holder is left alone rather than seeded with an empty one: that row
-    is what the Epics list reads its last tick off, and an all-NULL one would hide
-    the journal's own stamp behind "never ticked". Returns how many epics were
-    observed; a lock that cannot be read is skipped, never guessed at.
+    Returns how many epics were observed; a lock that cannot be read is skipped,
+    never guessed at.
     """
     observed_at = _now_iso()
     driven = store.list_epic_driver_states()
@@ -103,23 +78,9 @@ def sweep_cycle(
     """One serve sweep cycle: outcome sync, orphan reconciliation, the driver-lock
     snapshot and the free GitHub rate-limit reading — then REPORT what it saw.
 
-    Fail-soft outcome sync + orphan reconciliation run on a fresh store, so
-    pr_state/orphans keep advancing even when no terminal CLI command runs. The
-    outcomes functions are themselves fail-soft; ``SweepWorker`` also guards.
-
-    What is new (#2297): the cycle returns its counts, so a sweep whose every
-    ``gh`` call failed no longer records exactly what a clean one did. It writes
-    the ``scheduler_heartbeat`` meta key ``health.check_dispatch_state``
-    thresholds (nothing wrote it before, so a dead sweep read as healthy), it
-    snapshots the epic driver locks for the serve-side liveness readings that
-    cannot open them (``refresh_driver_locks``), and it takes the free rate-limit
-    reading once per cycle — that endpoint spends no quota and doubles as the
-    auth probe — caching it in meta so no request path ever makes a GitHub call
-    for it.
-
     ``readings`` carries the outcome sync's PR readings from one cycle to the
     next, so the sync makes one batched GraphQL request a cycle and skips PRs
-    that have not moved (#2750); the cycle reports that spend.
+    that have not moved; the cycle reports that spend.
     """
     from kew.github_rate_limit import read_rate_limit
     from kew.outcomes import reconcile_orphan_prs, sync_outcomes
@@ -147,13 +108,10 @@ def sweep_cycle(
 
 
 def _warm_health_probes(health_reader: Any | None, config: DispatchConfig) -> None:
-    """Refresh the health page's host probes on the cycle's back (#2298).
+    """Refresh the health page's host probes on the cycle's back.
 
-    The slow probes — is the container runtime there, is each routed image
-    present — belong to the sweep rather than to a request: a tab open on
-    ``/health`` must not shell out to docker every few seconds. Fail-soft and
-    last, so a probe that hangs or raises cannot cost the cycle its outcome sync
-    or its heartbeat.
+    Fail-soft and last, so a probe that hangs or raises cannot cost the cycle
+    its outcome sync or its heartbeat.
     """
     if health_reader is None:
         return
@@ -170,7 +128,7 @@ def _serve_resolve_bind(
 
     Raises ``typer.Exit(2)`` for a non-loopback bind without --expose, or a
     wildcard address when exposing (the browser Host/Origin allowlist needs the
-    concrete address). Behavior is unchanged from the inline checks.
+    concrete address).
     """
     bind_host = host or config.flight_recorder.host
     bind_port = port or config.flight_recorder.port
@@ -195,7 +153,7 @@ def _serve_resolve_bind(
 
 
 def _serve_check_transport(config: DispatchConfig, expose: bool) -> None:
-    """Refuse an exposed bind whose transport nobody declared (W1.6).
+    """Refuse an exposed bind whose transport nobody declared.
 
     Imported lazily: ``kew.serve.security`` pulls in FastAPI, which the base
     install does not have — every other ``kew`` command must keep importing
@@ -239,9 +197,7 @@ def _open_serve_store(*, project_root: Path, db_path: Path) -> SqliteRunStore:
 def _pin_project_repo(config: DispatchConfig) -> None:
     """Resolve an unset ``project.repo`` the way ``kew merge queue`` does.
 
-    The queue's commands store a stop under the slug they detect, so a console
-    serving the blank config would look up no repo and hide it (#2883). A
-    failed detection leaves it unset: the merge-queue source then serves every
+    A failed detection leaves it unset: the merge-queue source then serves every
     stop in the ledger and names itself unavailable rather than empty.
     """
     with contextlib.suppress(typer.Exit):
@@ -328,9 +284,8 @@ def serve(
         log_dir / "serve_token", os.environ.get("KEW_SERVE_TOKEN"), regenerate=new_token
     )
 
-    # The reviewer copy the console previews is found from the project, as the
-    # review launch and `kew prompts` find it, never from the cwd (#3108). The
-    # ledger root is the drive's own: canonical_project_root(project_root()).
+    # The reviewer copy the console previews is found from the project, never
+    # from the cwd.
     served_project = _project_root()
     repo_dir = _policy_repo_root(served_project)
     project_root = canonical_project_root(served_project)
@@ -414,9 +369,7 @@ def _echo_startup_urls(host: str, port: int, token: str, *, env_token: bool) -> 
     """Print where kew serve listens; the tokened link only to a terminal.
 
     A service manager or CI job writes stdout to a log, and the token in that
-    log is the admin credential. Off a terminal, ``kew serve url`` prints it
-    from the token file, which kew writes only when ``KEW_SERVE_TOKEN`` is
-    unset; with it set, the pointer names the variable, never its value.
+    log is the admin credential.
     """
     typer.echo(f"kew serve → http://{host}:{port}/")
     if sys.stdout.isatty():

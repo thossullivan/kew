@@ -1,23 +1,11 @@
 """The OpenShell setup checks ``kew doctor`` reports, as pure verdicts.
 
-One module so the question "is this host set up to dispatch on
-``[sandbox] runtime = "openshell"``?" has a single answer that is not spelled
-out inside a Typer command. :mod:`kew.cli.doctor` reads the gateway once and
-prints what these functions return; nothing here prints, exits or writes.
+Nothing here prints, exits or writes.
 
 Every check is fail-closed in the same direction as admission: a fact the
 gateway did not report, a ledger that cannot be read and a setting kew cannot
 compare all come back as a failure with the command that fixes it. "kew could
-not check" is never a pass — see :func:`kew.sandbox.require_certified_boundary`,
-whose refusal this module's certification check surfaces one tick earlier.
-
-What these checks do NOT re-derive is the policy bytes a boundary enforces. kew
-hands each sandbox its policy file at ``sandbox create`` time rather than
-registering it on the gateway, so the gateway holds no runner-keyed policy for
-a packaged digest to be compared against. The certification check below is what
-covers those bytes: the certification is bound to the packaged policy's digest
-and admission re-reads that file through the validated image context (#2321
-review).
+not check" is never a pass.
 """
 
 from __future__ import annotations
@@ -32,10 +20,7 @@ if TYPE_CHECKING:  # pragma: no cover - import-time typing only
     from kew.openshell import GatewayReport, OpenShellClient
 
 #: The Landlock ABI the OpenShell supervisor needs to enforce a per-binary
-#: policy inside the container VM. ABI 1 and 2 have no network rules at all, so
-#: a supervisor on either one applies the filesystem half of a policy and
-#: silently allows every endpoint — which reads like containment and behaves
-#: like open egress. Refused rather than warned about for that reason.
+#: policy inside the container VM.
 MINIMUM_LANDLOCK_ABI: Final = 3
 
 #: The one approval mode kew admits: a person approves each change the gateway
@@ -43,10 +28,7 @@ MINIMUM_LANDLOCK_ABI: Final = 3
 #: its own boundary between a certification and the dispatch that trusts it.
 MANUAL_APPROVAL: Final = "manual"
 
-#: The one endpoint scheme that encrypts the control channel. Checked on the
-#: endpoint kew resolved and not only on the gateway's own flag: a gateway
-#: listening on TLS that kew reaches over ``http://`` puts the same traffic —
-#: sandbox names, provider names, policy paths — on the wire in the clear.
+#: The one endpoint scheme that encrypts the control channel.
 TLS_SCHEME: Final = "https://"
 
 #: ``<name>@sha256:<64 hex>`` — a reference that names exactly one set of
@@ -92,12 +74,7 @@ def mapped_runners(config: SandboxConfig) -> tuple[str, ...]:
 
 
 def check_versions(*, pinned: str, cli: str, gateway: str) -> OpenShellCheck:
-    """Both halves of the control plane are the version kew drives.
-
-    The CLI is the argv surface kew assembles and the gateway is what enforces
-    the policy, so a matching CLI against a mismatched gateway is the dangerous
-    half: the calls all succeed and the enforcement is somebody else's.
-    """
+    """Both halves of the control plane are the version kew drives."""
     wrong = [
         f"{label} is {found}"
         for label, found in (("CLI", cli), ("gateway", gateway))
@@ -115,15 +92,7 @@ def check_versions(*, pinned: str, cli: str, gateway: str) -> OpenShellCheck:
 
 
 def check_tls(report: GatewayReport) -> OpenShellCheck:
-    """The control channel is encrypted at both ends.
-
-    Two halves, because either one alone is a channel that reads closed and
-    runs open: the gateway has to be listening on TLS, and the endpoint kew
-    resolved — from ``OPENSHELL_GATEWAY`` or ``[sandbox.openshell] gateway`` —
-    has to be the ``https://`` one. An endpoint neither input supplied leaves
-    the scheme to the CLI's own default, which this host cannot read, so it is
-    reported as unproven rather than as a pass.
-    """
+    """The control channel is encrypted at both ends."""
     faults = []
     if not report.tls:
         faults.append("the gateway reports TLS off")
@@ -233,14 +202,9 @@ def check_providers(
 ) -> OpenShellCheck:
     """Every mapped credential provider exists on the gateway.
 
-    On this runtime no credential value reaches the agent's environment, so a
-    provider the gateway does not hold is not a degraded run — it is a dispatch
-    that authenticates as nobody and fails at its first model call.
-
     Only the gateway's own "not there" answer is reported as absent. Any other
     failure — a timeout, an unreachable gateway — is raised for the caller to
-    report as an unproven gateway, because a read that did not complete says
-    nothing about whether the provider exists.
+    report as an unproven gateway.
     """
     if not providers:
         return OpenShellCheck(CHECK_PROVIDERS, False, NO_RUNNER_MAPPED)

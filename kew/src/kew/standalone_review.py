@@ -1,4 +1,4 @@
-"""One governed review round on a standalone PR (#2556).
+"""One governed review round on a standalone PR.
 
 The adversarial review stage runs inside the epic driver's tick, so a PR
 dispatched on its own (``kew dispatch <n>``) had no kew path to a review
@@ -13,7 +13,7 @@ Everything the epic overlay decides before a tick reaches a node is checked
 here instead, before any reviewer runs: the PR is open, its head branch is a
 kew branch for a valid item, kew's recorded evidence says kew published that
 exact head, the item is not held, no reviewer already holds it, no running
-epic drives it (#2584; ``force`` overrides only this one), its review pool has
+epic drives it (``force`` overrides only this one), its review pool has
 headroom for a reviewer round, and no verdict already stands on the head. Each
 refusal is one sentence and exits 2.
 """
@@ -342,7 +342,7 @@ def _budget_refusal(
             f"${cap:.2f} is spent (${exc.spent_usd:.2f}); raise "
             "[review].max_review_usd to review it again."
         )
-    # The daily and weekly caps stop a reviewer too (#3205).
+    # The daily and weekly caps stop a reviewer too.
     try:
         check_window_budget(
             store, config.budget, reservation_usd=cap, count_admitting_run=True
@@ -423,7 +423,7 @@ def _no_verdict(
         reason = outcome.refused[item_id]
         if reason.startswith(REVIEW_RETRYING_WAIT_PREFIX):
             # The drive re-runs the round on its next tick; here nothing does
-            # until the operator asks again (#3186).
+            # until the operator asks again.
             reason += f"; run `kew review --governed {pr_number}` again to re-review"
     elif item_id in outcome.unwired:
         reason = (

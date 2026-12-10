@@ -1,4 +1,4 @@
-"""Whether a head's ``uv.lock`` leaves out a dependency its project declares (#3234).
+"""Whether a head's ``uv.lock`` leaves out a dependency its project declares.
 
 Never imported by kew. The held-out phase writes this file's text outside the
 candidate's checkout and runs it with the interpreter kew found

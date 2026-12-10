@@ -2,12 +2,12 @@
 
 Without ``pipefail`` a ``curl ... | bash -`` whose download fails pipes an empty
 script into bash, which exits 0. In one merge verify nodesource was unreachable,
-the step went green, and apt installed Debian's own Node 20 in place of Node 22
-(#2902). These tests pin both halves of that fix: every pipe-to-shell ``RUN``
+the step went green, and apt installed Debian's own Node 20 in place of Node 22.
+These tests pin both halves of that fix: every pipe-to-shell ``RUN``
 runs under ``pipefail``, and the nodesource step refuses whatever Node it got
 if it is not nodesource's pinned Node 22 with npm.
 
-The agent images go further and pipe no download into a shell at all (#2428):
+The agent images go further and pipe no download into a shell at all:
 the base image is pinned by manifest digest, every download lands in a file
 that is checked against a SHA-256 before the step uses it, apt installs one
 exact nodesource ``nodejs`` build, and the uv archive is the release the verify

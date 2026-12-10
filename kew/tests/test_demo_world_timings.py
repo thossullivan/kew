@@ -1,4 +1,4 @@
-"""Demo world timings: coarse aggregates of report frontmatter, nothing per run (#3141).
+"""Demo world timings: coarse aggregates of report frontmatter, nothing per run.
 
 The demo site is public, so everything this script writes is real history
 leaving the machine. The tests hold it to that: no statistic on fewer than

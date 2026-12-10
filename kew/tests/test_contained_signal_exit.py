@@ -2,10 +2,10 @@
 
 The sandboxed epic dispatch never named a signal exit: an abort (134) or an
 OOM kill (137) landed on the run row with no category and no reason, and a
-confirmed OOM was a terminal ``resource_cap`` (#2908, #2925). The container
+confirmed OOM was a terminal ``resource_cap``. The container
 client here is a real process — a fake ``docker`` that prints one runtime
 line and dies — and the run row, its failure event and its run report are
-what the tests read (#3191). Everything else is faked at a process boundary
+what the tests read. Everything else is faked at a process boundary
 (``gh``, ``docker``, ``ps``) or runs for real against a local repository.
 """
 

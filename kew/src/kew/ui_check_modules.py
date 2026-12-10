@@ -1,4 +1,4 @@
-"""Which browser-check modules a change touches (#3201).
+"""Which browser-check modules a change touches.
 
 The pre-review gate runs the ui-check modules a head touches on the merge
 candidate. Two rules pick them, the same two ``frontend/scripts/ui-check-lib.mjs``

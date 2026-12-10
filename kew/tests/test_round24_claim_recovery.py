@@ -192,7 +192,7 @@ def test_round24_connect_failure_is_definite(
         with pytest.raises(LinearApiError) as raised:
             claim.admit("ambiguous")
         assert raised.value.ambiguous is False
-        # Both are socket-level outages: classified linear-unavailable (#1117).
+        # Both are socket-level outages: classified linear-unavailable.
         assert isinstance(raised.value, LinearUnavailableError)
         claim.retain("connect failed")
         assert server.mutations == server.verifications == 0

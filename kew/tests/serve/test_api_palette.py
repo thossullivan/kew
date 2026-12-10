@@ -1,4 +1,4 @@
-"""Serve coverage for POST /api/palette/ask (#2518).
+"""Serve coverage for POST /api/palette/ask.
 
 The model is faked through ``app.state.palette_asker`` so every answer is one
 the test chose — including the hostile ones: an id the request never offered,

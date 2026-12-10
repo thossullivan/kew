@@ -1,4 +1,4 @@
-"""Test-quality ratchet (#2493) — weak-test shapes may only shrink.
+"""Test-quality ratchet — weak-test shapes may only shrink.
 
 ``scripts/test_quality_scan.py`` counts, per test file, interaction-only tests,
 patches of code the file is testing, source-text tests, skip/xfail markers and
@@ -184,7 +184,7 @@ def test_a_behaviour_name_with_digits_is_not_refused(key: str) -> None:
 
 
 def test_an_acceptance_contract_keeps_its_issue_number(counts: dict, baseline) -> None:
-    """A generated contract is named for its item (#2488, spec decision 4)."""
+    """A generated contract is named for its item (spec decision 4)."""
     key = "tests/acceptance/test_issue_4242.py"
     probed = _with(counts, key, "def test_ac1():\n    assert 1 + 1 == 2\n")
 

@@ -1,23 +1,4 @@
-"""One backend per container runtime — the seam a third runtime plugs into.
-
-``[sandbox] runtime`` names the container boundary. Two of the three names kew
-accepts, ``docker`` and ``podman``, are the same CLI contract and have always
-been called the same way; ``openshell`` is a different boundary, launched
-through :mod:`kew.openshell_launch` (epic ``openshell-runtime``, node N6) and
-answered here by :class:`OpenShellBackend` (node N8), which spells the same
-four questions as gateway calls.
-
-The membership test lives in :mod:`kew.runtime_names` so it lives in ONE place.
-Call sites used to carry their own ``{"docker", "podman"}`` literal, and each
-one's else-branch answered with a clean default — capacity pinned, or a
-container state reported as merely unknown — for a runtime nobody had taught it
-about. :func:`backend_for` raises :class:`RuntimeBackendUnavailable` instead,
-and every caller turns that into a refusal or into an unknown that says why.
-
-Launching is NOT here: ``kew.sandbox`` still builds and runs the launch argv.
-This module covers only the questions kew asks about a container that already
-exists.
-"""
+"""One backend per container runtime — the seam a third runtime plugs into."""
 
 from __future__ import annotations
 
@@ -56,8 +37,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: Bounded wait for a control call on an existing container, matching the
-#: timeout its caller already used.
+#: Bounded wait for a control call on an existing container.
 CONTROL_TIMEOUT_SECONDS = 10
 
 
@@ -90,11 +70,7 @@ class RuntimeBackend(Protocol):
 
 
 class DockerBackend:
-    """``docker`` and ``podman``: one CLI contract, the calls kew already makes.
-
-    Podman is a drop-in for every call in here, which is why one backend serves
-    both and why the runtime name is carried rather than branched on.
-    """
+    """``docker`` and ``podman``: one CLI contract, the calls kew already makes."""
 
     def __init__(self, runtime: str) -> None:
         self.runtime = runtime
@@ -125,21 +101,13 @@ class OpenShellBackend:
     """``openshell``: the same four questions, asked through the gateway.
 
     The identity this backend is given is the sandbox NAME, because that is the
-    identity a run row carries on this runtime — ``openshell_launch`` records
-    the name and leaves ``container_id`` empty, a gateway sandbox id
-    (``sbx_…``) not being the 64-hex container identity ``run_store`` validates.
-    The gateway answers to the name, so the name is what is asked, and the
-    sandbox the gateway reports back must carry it or nothing is stated.
+    identity a run row carries on this runtime.
 
     ``settings`` is ``[sandbox.openshell]`` when the caller holds the
     configuration. ``None`` means "whatever ``OPENSHELL_GATEWAY`` or the CLI's
-    own default names" — the endpoint a default configuration launched through
-    as well, and the only one a sweep holding just a run row can reach for.
+    own default names".
     """
 
-    #: Annotated ``str`` rather than left to the ``Literal`` the registry
-    #: carries, so this class satisfies the :class:`RuntimeBackend` protocol —
-    #: whose ``runtime`` is a mutable ``str`` attribute.
     runtime: str = OPENSHELL_RUNTIME
 
     def __init__(self, settings: OpenShellSettings | None = None) -> None:
@@ -155,17 +123,11 @@ class OpenShellBackend:
         """Map ``sandbox get`` onto ``running`` / ``stopped`` / ``absent``.
 
         Every failure that is not an explicit "no such sandbox" reads
-        ``unknown``: an unreachable gateway, a deadline, a missing CLI and a
-        status word this build does not know all leave the sandbox unproven,
-        and only a proven absence or termination may release a reservation.
+        ``unknown``.
 
         ``name`` is the protocol's evidence slot, and on this runtime the
-        evidence is the gateway sandbox id the run row recorded. A sandbox
-        answering to the name with any other id is not this run's — reusing
-        its state would let one run's recovery download and delete another's
-        sandbox (#2625) — so it reads ``unknown``. An empty id (a row from
-        before ids were recorded, or a create not yet read back) is not
-        compared.
+        evidence is the gateway sandbox id the run row recorded. An empty id is
+        not compared.
         """
         from kew.openshell import (
             TERMINAL_STATUSES,

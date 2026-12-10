@@ -1,35 +1,25 @@
-"""Per-epic single-driver advisory lock with holder transparency (#861/F2, #970).
+"""Per-epic single-driver advisory lock with holder transparency.
 
-The lock is keyed per epic by its *path* (see ``cli._epic_lock_path``), so two
-epics can tick concurrently. The holder metadata recorded in the lock file is
-a small JSON record — ``epic``, ``pid``, ``held_since``, and ``heartbeat`` —
-so ``kew epic status`` and tick refusals can name exactly who holds an epic's
-driver lock and since when. A holder whose ``pid`` is no longer alive, or whose
-``heartbeat`` is older than ``HEARTBEAT_STALE_SECONDS``, is *stale*.
+The lock is keyed per epic by its *path*, so two epics can tick concurrently.
+A holder whose ``pid`` is no longer alive, or whose ``heartbeat`` is older than
+``HEARTBEAT_STALE_SECONDS``, is *stale*.
 
-The record also carries ``started``, the holder process's kernel start token
-(#2227, ``kew.process_groups.process_start_token``: ``proc_pidinfo`` on Darwin,
-``/proc`` on Linux — microsecond or tick resolution, independent of locale and
-time zone, no subprocess). A holder whose pid is alive with that same token is
-the very process that took the lock, so it is never stolen however old its
-heartbeat — a hung but live driver is released by killing it, after which its
-dead pid is stolen. Such a holder whose heartbeat went stale is *stalled*
-(:func:`stalled_holder`): the tick that finds it reports the epic STALLED and
-the drive raises an attention event naming the pid to kill (#3331), so a
-stopped driver is never a silent forever-observer. Any other live holder — a
-different or unreadable token, or a record without ``started`` (an older kew)
-— keeps the heartbeat rule: a token only ever protects a holder, it never
-licenses a steal, so a live holder with a fresh heartbeat is never stolen.
+The record also carries ``started``, the holder process's kernel start token.
+A holder whose pid is alive with that same token is the very process that took
+the lock, so it is never stolen however old its heartbeat — a hung but live
+driver is released by killing it, after which its dead pid is stolen. Such a
+holder whose heartbeat went stale is *stalled* (:func:`stalled_holder`). Any
+other live holder — a different or unreadable token, or a record without
+``started`` (an older kew) — keeps the heartbeat rule: a token only ever
+protects a holder, it never licenses a steal, so a live holder with a fresh
+heartbeat is never stolen.
 
 A *stale* lock is stolen **automatically** by any acquiring driver (logging the
-steal): the #970 symptom is a TaskStop'd driver leaving its lock behind so every
-later driver silently observes a dead epic forever. Automatic steal is safe
-precisely because staleness is only ever a dead PID or an expired heartbeat — a
-live, freshly-ticking driver is never stolen from. ``--takeover`` is a narrower,
-operator-only escape hatch for *indeterminate* locks (legacy/pre-heartbeat
-records whose staleness cannot be proven, e.g. a recycled PID); it still never
-stomps a live holder with a fresh heartbeat. Entering observer mode always logs
-the current holder identity and heartbeat age (no more silent observers).
+steal). ``--takeover`` is a narrower, operator-only escape hatch for
+*indeterminate* locks (legacy/pre-heartbeat records whose staleness cannot be
+proven, e.g. a recycled PID); it still never stomps a live holder with a fresh
+heartbeat. Entering observer mode always logs the current holder identity and
+heartbeat age.
 """
 
 from __future__ import annotations
@@ -53,18 +43,13 @@ _logger = logging.getLogger(__name__)
 
 # A heartbeat older than this marks the holder stale even if its PID is alive
 # (a frozen/hung or suspended driver) — but only for a record without a start
-# time; a holder proven to be the same live process is never stolen (#2227).
-# While a driver holds the lock a background refresher beats every
-# ``HEARTBEAT_REFRESH_SECONDS`` (#2650), so a tick that legitimately
-# dispatches for 5-15 minutes stays fresh; only a holder whose process stops
-# beating (suspend/resume, SIGSTOP) goes stale. A thief's
-# steal and the victim's own ownership-checked heartbeat refresh
+# time; a holder proven to be the same live process is never stolen.
+# A thief's steal and the victim's own ownership-checked heartbeat refresh
 # (``refresh_lock_heartbeat``, which refuses to clobber a foreign record) bound
 # the damage of such a steal to a single overlapping tick rather than corrupting
 # the lock's identity or staleness clock.
 HEARTBEAT_STALE_SECONDS: int = LOCK_HEARTBEAT_STALE_S
 
-# How often a held lock's heartbeat is refreshed by its background refresher.
 # Must stay well under ``HEARTBEAT_STALE_SECONDS`` (5x margin at the defaults).
 HEARTBEAT_REFRESH_SECONDS: float = 60.0
 
@@ -76,9 +61,7 @@ _refresh_mutex = threading.Lock()
 
 @dataclass(frozen=True)
 class LockHolder:
-    """Who holds an epic's driver lock: the epic key, the holding process pid,
-    when the lock was acquired (``held_since``), and the last heartbeat
-    timestamp (``heartbeat``) refreshed each tick."""
+    """Who holds an epic's driver lock."""
 
     epic: str
     pid: int
@@ -138,7 +121,7 @@ class LockHolder:
 
     def is_stalled(self, *, now: datetime) -> bool:
         """True iff this is the live process that took the lock and its
-        heartbeat went stale (#3331): stopped (SIGSTOP, Ctrl-Z), suspended or
+        heartbeat went stale: stopped (SIGSTOP, Ctrl-Z), suspended or
         hung. It is never stolen, so only killing it releases the epic."""
         return (
             self.is_heartbeat_stale(now=now, stale_seconds=HEARTBEAT_STALE_SECONDS)
@@ -150,9 +133,8 @@ class LockHolder:
 def stalled_holder(
     lock_path: Path, *, now: datetime | None = None
 ) -> LockHolder | None:
-    """The holder of ``lock_path`` when it is stalled (see
-    :meth:`LockHolder.is_stalled`), else None — a free lock, a dead holder
-    (the next acquirer steals it) or a live, beating one."""
+    """The holder of ``lock_path`` when it is stalled, else None — a free lock,
+    a dead holder (the next acquirer steals it) or a live, beating one."""
     holder = lock_holder(lock_path)
     if holder is None or not holder.is_stalled(now=now or datetime.now(UTC)):
         return None
@@ -164,7 +146,7 @@ _own_start: dict[int, str] = {}
 
 def _own_start_token() -> str | None:
     """This process's kernel start token, read once per pid (a fork re-reads
-    it). A read that fails is not remembered: the next record tries again."""
+    it)."""
     pid = os.getpid()
     if pid not in _own_start:
         token = process_start_token(pid)
@@ -214,8 +196,7 @@ def _decode_pid(value: object) -> int:
 
 
 def _decode_holder(raw: str) -> LockHolder | None:
-    """Parse a lock file's recorded holder. Tolerates the pre-F2 bare-string
-    holder tag (the whole content was the epic name) and any malformed content
+    """Parse a lock file's recorded holder. Tolerates any malformed content
     by degrading to a pid-less holder rather than crashing a status read."""
     raw = raw.strip()
     if not raw:
@@ -260,19 +241,7 @@ def _stamp(fd: TextIO, holder: str | None) -> None:
 def _reclaim_reason(holder: LockHolder, *, now: datetime, takeover: bool) -> str | None:
     """Return why ``holder``'s lock may be reclaimed, or None to leave it held.
 
-    A *stale* holder is always reclaimable (steal is automatic — see #970):
-    its PID is dead, or its heartbeat exceeds ``HEARTBEAT_STALE_SECONDS``.
-    Under an explicit ``takeover`` an *indeterminate* holder is also reclaimable
-    — a legacy/pre-heartbeat record with no heartbeat, whose staleness cannot be
-    proven (e.g. a recycled PID reading alive). A live holder with a *fresh*
-    heartbeat is never reclaimable, takeover or not — never stomp a running
-    driver. Fails toward "held" for unknown/live state.
-
-    A live pid with the recorded start token (#2227) is never reclaimable,
-    stale heartbeat and ``takeover`` notwithstanding. A token that differs or
-    cannot be read proves nothing on its own — a recycled pid, or a misread —
-    so it falls through to the heartbeat rule, like a record without one: a
-    live holder with a fresh heartbeat is still never stolen.
+    Fails toward "held" for unknown/live state.
     """
     if not holder.is_alive():
         return "dead pid"
@@ -343,12 +312,7 @@ def _steal(lock_path: Path, *, takeover: bool) -> TextIO | None:
 
 def _acquire(lock_path: Path, *, takeover: bool) -> TextIO | None:
     """Try to flock ``lock_path`` non-blocking. Returns the open fd on success,
-    else None. When the lock is held by a *stale* holder (dead pid OR heartbeat
-    older than ``HEARTBEAT_STALE_SECONDS``) the stale lock is broken and
-    re-acquired **automatically** — no ``takeover`` required (#970). ``takeover``
-    additionally reclaims an *indeterminate* lock (a legacy record with no
-    heartbeat). A live holder with a fresh heartbeat is never taken over. Steals
-    are serialized and logged at WARNING."""
+    else None. Steals are serialized and logged at WARNING."""
     fd = _try_flock(lock_path)
     if fd is not None:
         return fd
@@ -365,7 +329,7 @@ def _acquire(lock_path: Path, *, takeover: bool) -> TextIO | None:
 
 def _log_observer(lock_path: Path) -> None:
     """Log the current holder identity and heartbeat freshness when entering
-    observer mode. Replaces the previous silent observer behaviour."""
+    observer mode."""
     holder = lock_holder(lock_path)
     if holder is None:
         _logger.warning("epic-driver.lock: yielding observer mode (holder unknown)")
@@ -395,13 +359,7 @@ def _start_heartbeat_refresher(
     lock_path: Path, holder: str | None
 ) -> tuple[threading.Thread, threading.Event]:
     """Beat ``lock_path``'s heartbeat every ``HEARTBEAT_REFRESH_SECONDS`` from a
-    daemon thread until the returned event is set (#2650).
-
-    Without it the heartbeat moved only at acquisition and tick end, so any tick
-    that dispatched for longer than ``HEARTBEAT_STALE_SECONDS`` read as stale and
-    an operator command (``retry``, ``hold``, a second ``advance``) stole the lock
-    from a live driver. The refresh is ownership-checked; once it reports the
-    lock is no longer ours the refresher stops rather than warn every interval.
+    daemon thread until the returned event is set.
     """
     stop = threading.Event()
 
@@ -424,21 +382,11 @@ def single_driver_lock(
     """Non-blocking per-epic advisory lock. Yields True if acquired, False if
     held by a live driver elsewhere.
 
-    Uses ``fcntl.flock`` with ``LOCK_EX | LOCK_NB`` so the call never blocks.
     The lock is held only for the lifetime of the ``with`` block and released
     (fd closed) on exit. When ``holder`` is given, its epic identity — plus the
     process pid and an acquire timestamp — is recorded into the lock file AFTER
-    the flock is acquired, so ``lock_holder()`` (and ``kew epic status``) can
-    name who holds the driver and since when. While held, a daemon thread
-    refreshes the heartbeat every ``HEARTBEAT_REFRESH_SECONDS`` (#2650), so a
-    long-running tick is never mistaken for a hung one.
-
-    A *stale* lock (dead pid OR heartbeat older than ``HEARTBEAT_STALE_SECONDS``)
-    is reclaimed **automatically** — the acquiring driver steals it and logs the
-    steal (#970). ``takeover=True`` additionally reclaims an *indeterminate* lock
-    (a legacy record with no heartbeat whose staleness can't be proven). A live
-    holder with a fresh heartbeat is refused regardless (never stomp a running
-    driver).
+    the flock is acquired. While held, a daemon thread refreshes the heartbeat
+    every ``HEARTBEAT_REFRESH_SECONDS``.
 
     Args:
         lock_path: Path to this epic's lock file.
@@ -476,10 +424,7 @@ def lock_holder(lock_path: Path) -> LockHolder | None:
     """Return the ``LockHolder`` currently holding ``lock_path``, or None if free.
 
     Read-only: attempts a non-blocking flock to decide whether anyone holds the
-    lock. If the flock is DENIED the lock is held elsewhere, and the file's
-    recorded holder is decoded and returned (a legacy bare tag / missing pid
-    degrades gracefully). If the flock succeeds nobody holds it, so it is
-    released immediately and None is returned. A missing lock file is also None.
+    lock. A missing lock file is also None.
     """
     if not lock_path.exists():
         return None
@@ -505,17 +450,13 @@ def refresh_lock_heartbeat(lock_path: Path, epic: str | None = None) -> bool:
 
     Call once per completed tick (inside the ``single_driver_lock`` context)
     so the lock file reflects when the driver last successfully ticked.
-    A driver acquiring the lock can then detect a stale heartbeat (past
-    ``HEARTBEAT_STALE_SECONDS``) even when the holder PID is still alive
-    (frozen / hung driver). The original ``held_since`` is preserved.
+    The original ``held_since`` is preserved.
 
     Returns True if the heartbeat was refreshed, False if the lock was **not**
-    owned by this process — the on-disk record's pid is not ours because a
-    stealer reclaimed the lock while we ran a long tick (e.g. suspend/resume).
+    owned by this process — the on-disk record's pid is not ours.
     In that case we log loudly and refuse to write: overwriting the thief's
     record would resurrect the stolen lock under our identity and reset the very
-    staleness clock the steal relied on, producing two live drivers (#970). The
-    ownership check is what makes automatic heartbeat-stale steals safe.
+    staleness clock the steal relied on, producing two live drivers.
 
     Writes in place (same inode) — the current process holds the flock on that
     inode via ``single_driver_lock``; ``os.replace`` would swap in a new inode

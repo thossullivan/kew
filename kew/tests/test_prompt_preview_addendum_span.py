@@ -1,4 +1,4 @@
-"""A preview says where its operator addendum block sits (#3025).
+"""A preview says where its operator addendum block sits.
 
 The console marks the addendum with a cyan rule. Its extent is the span the
 preview serves, taken from where the launch's own builder placed the approved

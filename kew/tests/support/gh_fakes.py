@@ -43,7 +43,7 @@ class FakeGh:
 class FakeForge:
     """A stateful GitHub stand-in for every ``gh`` argv kew sends.
 
-    The conformance scenarios (#2487) drive the real epic tick — graph read,
+    The conformance scenarios drive the real epic tick — graph read,
     facts read, merge pass, label and comment writes — and stop only here, at
     the ``gh`` argv (reached through :class:`GhProcessBoundary`). Issues and
     PRs are plain ``gh --json``-shaped dicts. ``gh pr merge`` is the one call
@@ -290,7 +290,7 @@ class PlaceholderForge:
     Every ``gh`` argv is kept in :attr:`calls` and answered as GitHub answers
     a repository that does not exist: ``HTTP 404``. The tests that install it
     already passed against a failing ``gh`` — the 404s the operator's got for
-    ``o/r`` (#3069), and the launch error of a host with none — so it keeps
+    ``o/r``, and the launch error of a host with none — so it keeps
     what they check while nothing leaves the process.
     """
 

@@ -1,5 +1,5 @@
 """The reviewer rules on proposed Behavior changes lines, and a remediation never
-repeats at a head it did not move (#3475).
+repeats at a head it did not move.
 
 On the night of 2026-11-05 five release nodes each ran 25 to 29 remediations
 at one head. Every verdict was NEEDS_CHANGES only because edited tests had no
@@ -634,9 +634,9 @@ def _no_op_remediation(
     It starts at the round's own moment unless *started* says otherwise, so
     a release a person records after it, and the re-review round that
     follows, both come later. With *completed* False it records no outcome,
-    which proves nothing changed or not (#3475). A *tree* records the one
+    which proves nothing changed or not. A *tree* records the one
     tree kew's base merge handed the agent and the agent published, so a
-    *published* head that merge alone moved is still no change (#3276)."""
+    *published* head that merge alone moved is still no change."""
     started = started or store.latest_review_round(ITEM).recorded_at
     store.save(
         RunRecord(

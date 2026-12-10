@@ -1,38 +1,16 @@
 """Pi runner implementation.
 
 Pi (https://pi.dev, npm `@earendil-works/pi-coding-agent`) is a minimal,
-self-extensible, multi-provider terminal coding agent by Mario Zechner. This
-runner shells out to::
+self-extensible, multi-provider terminal coding agent by Mario Zechner.
 
-    pi --mode json --session-id <uuid> -p <prompt>
+**Session id is on the *first* line.** kew only hands ``classify_result`` the
+*last* meaningful line, so we cannot recover the id from there. Instead the
+runner generates the id up front, passes it via ``--session-id`` (pi creates
+the session if it does not exist), and reports that same id back from
+``classify_result``. One ``PiRunner`` instance handles exactly one dispatch,
+so this per-instance id is stable for that run and feeds resume cleanly.
 
-In ``--mode json`` pi streams every session event as one JSON object per line
-(see the package's ``docs/json.md``). The first line is a ``session`` header
-carrying the session id; assistant turns arrive as ``message_end`` events whose
-``message`` is an ``AssistantMessage`` with ``usage`` (input/output/cache tokens
-and native ``cost``) and a ``stopReason``.
-
-Provider credentials are pi's own concern (``ANTHROPIC_API_KEY``/etc. in the
-environment, or ``pi /login`` OAuth) — kew does not manage them. Missing
-credentials surface as permanent failures with pi's own error message.
-
-Two pi-specific wrinkles drive the design:
-
-1. **Session id is on the *first* line.** kew only hands ``classify_result`` the
-   *last* meaningful line, so we cannot recover the id from there. Instead the
-   runner generates the id up front, passes it via ``--session-id`` (pi creates
-   the session if it does not exist), and reports that same id back from
-   ``classify_result``. One ``PiRunner`` instance handles exactly one dispatch,
-   so this per-instance id is stable for that run and feeds resume cleanly.
-
-2. **``--mode json`` exits 0 even on a model error.** pi only maps a failure to
-   a non-zero exit in *text* mode. The authoritative signal is the final
-   assistant message's ``stopReason`` (``error``/``aborted``), which this runner
-   inspects in ``classify_result``.
-
-Known v1 gaps (deferred):
-- No native ``--max-budget-usd`` flag; the outer dispatch budget gate applies
-  (same as the OpenCode runner).
+No native ``--max-budget-usd`` flag; the outer dispatch budget gate applies.
 """
 
 from __future__ import annotations
@@ -105,8 +83,6 @@ class PiRunner:
     """Runner for the pi CLI (earendil-works/pi)."""
 
     def __init__(self, session_id: str | None = None) -> None:
-        # Lazily assigned in build_command when not provided, so the registry
-        # can construct PiRunner() with no args and still get a stable id.
         self._session_id = session_id
 
     @property
@@ -137,7 +113,7 @@ class PiRunner:
 
     @property
     def required_credentials(self) -> tuple[str, ...]:
-        """OpenRouter — the only namespace the registry routes to pi (#1146).
+        """OpenRouter — the only namespace the registry routes to pi.
 
         pi's ``/login`` OAuth session lives in its host-side config and never
         reaches a container, so an env key is the only in-container auth path.
@@ -161,13 +137,7 @@ class PiRunner:
         config: DispatchConfig,
         model: str = "",
     ) -> list[str]:
-        """Sandbox ``"$@"`` args — see :meth:`AgentRunner.container_args`.
-
-        ``--session-id`` is deliberately dropped: it is a HOST-side resume
-        handle (``_ensure_session_id`` pins this instance for a later
-        ``build_resume_command``), and the contained path has no host process to
-        resume into — minting one here would only put a dead uuid in argv.
-        """
+        """Sandbox ``"$@"`` args — see :meth:`AgentRunner.container_args`."""
         args = ["--mode", "json"]
         if model:
             args.extend(["--model", model])
@@ -288,10 +258,8 @@ class PiRunner:
                 metadata={"model": model_str} if model_str else {},
             )
         )
-        # Paired step per usage-bearing turn → step_count/spent_usd (parity with
-        # claude-code). cost_usd carries pi's native per-message figure when
-        # present (#1082); the orchestrator sums these into the run's spend and
-        # falls back to a token estimate only when it is None.
+        # Paired step per usage-bearing turn → step_count/spent_usd. cost_usd
+        # carries pi's native per-message figure when present.
         if input_tokens or output_tokens:
             events.append(
                 StreamEvent(
@@ -354,12 +322,7 @@ class PiRunner:
 
     @classmethod
     def _native_step_cost(cls, message: dict[str, Any]) -> float | None:
-        """pi's native per-message cost (``usage.cost.total``), or None.
-
-        Returns ``None`` when the message reports no native cost so the
-        orchestrator distinguishes "no figure" from "free" — the summed
-        per-message figures are the provider-billed spend (#1082).
-        """
+        """pi's native per-message cost (``usage.cost.total``), or None."""
         usage = message.get("usage")
         if not isinstance(usage, dict):
             return None
@@ -423,10 +386,7 @@ class PiRunner:
 
         if exit_code == 0:
             # A real run ends with a terminal assistant turn (stop/length). A
-            # clean exit without one means pi never completed the task — most
-            # commonly a startup/credential error, which pi prints as plain text
-            # while still exiting 0. Treat that as a permanent failure rather
-            # than a successful no-op.
+            # clean exit without one means pi never completed the task.
             if stop_reason in _SUCCESS_STOP_REASONS:
                 return ""
             return "permanent"

@@ -13,7 +13,7 @@ import pytest
 # that runner does not exist (native containment, no in-container credential).
 # Its pre-dispatch work lives in docker/kew-openshell-launch and is covered by
 # tests/test_openshell_launcher.py. The reference script that used to be here
-# was deleted with the image's arrival (#2317): it ran `codex exec "$@"` while
+# was deleted with the image's arrival: it ran `codex exec "$@"` while
 # CodexRunner.container_args() already sends `exec`.
 @pytest.mark.parametrize("agent", ["claude", "opencode"])
 def test_round_ten_entrypoint_acknowledges_before_exec(tmp_path, packaged, agent):

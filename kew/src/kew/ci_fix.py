@@ -1,10 +1,4 @@
-"""CI fix prompt builder and orchestration.
-
-Renders the ci-fix.md.j2 template with CI failure context
-for autonomous fix attempts.  Provides get_pr_for_run() to
-fetch PR metadata for a GitHub Actions run and dispatch_ci_fix()
-to orchestrate the full CI failure auto-fix cycle.
-"""
+"""CI fix prompt builder and orchestration."""
 
 from __future__ import annotations
 
@@ -87,7 +81,6 @@ from kew.worktree import (
     require_pinned_pr_head,
 )
 
-# Maximum number of log lines to keep when truncating CI output.
 _MAX_LOG_LINES = 500
 _NON_SUCCESS_CATEGORIES = frozenset(
     {"budget_exceeded", "budget_stopped", "budget_stop", "timeout"}
@@ -172,7 +165,7 @@ def _emit_ci_fix_event(
     """Record ci_fix_completed in audit_events.
 
     When *store* is provided the caller's handle is reused; otherwise a
-    one-shot store is opened (legacy path — degrades to a warning on failure).
+    one-shot store is opened (degrades to a warning on failure).
     """
     bound_run_id = _recorded_run_id(store, run_id)
     try:
@@ -286,7 +279,7 @@ def build_ci_fix_prompt(
         config: Dispatch configuration (provides CI/format commands).
         diff_summary: Optional summary of recent changes.
         host_publication: Leave publication to kew instead of the agent.
-        profile_addendum: The approved ``ci_fix`` addendum (#3023), rendered
+        profile_addendum: The approved ``ci_fix`` addendum, rendered
             once under its heading before the safety and publication sections;
             None renders the base bytes.
 
@@ -311,8 +304,6 @@ def build_ci_fix_prompt(
     if not ci_log:
         raise ValueError("ci_log must be non-empty")
 
-    # Fence the attacker-reachable CI log with a per-render sentinel (H7), and
-    # the issue title and diff summary through the slot helper (#3348).
     sentinel = make_sentinel()
     ci_log_fenced = fence_untrusted(ci_log, sentinel)
 
@@ -343,13 +334,10 @@ def build_ci_fix_prompt(
     )
 
 
-# ---------------------------------------------------------------------------
 # PR metadata fetching
-# ---------------------------------------------------------------------------
 
 
-#: ``dispatch_ci_fix`` result: the PR lookup query failed (not "no PR"). The
-#: CLI boundary translates it to the public could-not-run exit (2).
+#: ``dispatch_ci_fix`` result: the PR lookup query failed (not "no PR").
 CI_FIX_QUERY_FAILED = 3
 CI_FIX_CANNOT_RUN = 4
 
@@ -362,9 +350,6 @@ def _gh_stderr(result: Any) -> str:
 def get_pr_for_run(*, run_id: str, repo: str) -> dict[str, Any] | None:
     """Fetch PR metadata for a GitHub Actions run.
 
-    1. Gets the head branch from ``gh run view --json headBranch``.
-    2. Gets PR details from ``gh pr view <branch> --json ...``.
-
     Returns:
         Parsed PR dict with keys: number, headRefName, headRefOid, baseRefName,
         body, title, labels.
@@ -376,7 +361,6 @@ def get_pr_for_run(*, run_id: str, repo: str) -> dict[str, Any] | None:
         an unreadable reply). A failed query is not an empty answer; the
         caller must not treat it as "nothing to fix".
     """
-    # Step 1: get head branch from the run
     result = run(
         ["gh", "run", "view", run_id, "--repo", repo, "--json", "headBranch"],
         check=False,
@@ -400,7 +384,6 @@ def get_pr_for_run(*, run_id: str, repo: str) -> dict[str, Any] | None:
     if not head_branch:
         return None
 
-    # Step 2: get PR details for that branch
     pr_fields = "number,headRefName,headRefOid,baseRefName,body,title,labels"
     result = run(
         [
@@ -439,16 +422,11 @@ def get_pr_for_run(*, run_id: str, repo: str) -> dict[str, Any] | None:
     return pr_data
 
 
-# ---------------------------------------------------------------------------
 # CI log extraction
-# ---------------------------------------------------------------------------
 
 
 def extract_ci_log(*, run_id: str, repo: str) -> str:
     """Extract failed CI log output for a GitHub Actions run.
-
-    Uses ``gh run view --log-failed`` to get only the failing job
-    output.  Truncates to *_MAX_LOG_LINES* to keep prompts manageable.
 
     Returns:
         The log text, or "" on failure.
@@ -544,10 +522,8 @@ def _ci_fix_referenced_producer(
 ) -> str | None:
     """Revalidate the selected parent, retaining unprofiled legacy validation.
 
-    Head lookup already requires referenced evidence for explicit intents and
-    normalized jobs. Only the legacy heuristic can select an unprofiled parent.
     Keep that parent's ID across the agent run and check its ancestry again at
-    publication. Bind it as a referenced producer only with complete profiles.
+    publication.
     """
     if store is None or not producer_run_id:
         return None
@@ -560,9 +536,7 @@ def _ci_fix_referenced_producer(
     return producer_run_id
 
 
-# ---------------------------------------------------------------------------
 # Orchestration
-# ---------------------------------------------------------------------------
 
 
 def dispatch_ci_fix(
@@ -573,10 +547,9 @@ def dispatch_ci_fix(
     store: RunStore | None = None,
 ) -> int:
     """Orchestrate a CI failure auto-fix attempt; the checkout lease ends with
-    the attempt on every exit (review round 12 of #1440).
+    the attempt on every exit.
 
-    A refused ``ci_fix`` profile reads as :data:`CI_FIX_CANNOT_RUN` here; the
-    epic driver calls :func:`attempt_ci_fix` to tell it apart.
+    A refused ``ci_fix`` profile reads as :data:`CI_FIX_CANNOT_RUN` here.
     """
     result = attempt_ci_fix(
         run_id=run_id, config=config, notifier=notifier, store=store
@@ -592,7 +565,7 @@ def attempt_ci_fix(
     store: RunStore | None = None,
 ) -> int | PromptRefusal:
     """:func:`dispatch_ci_fix`, with a refused ``ci_fix`` profile returned as
-    a :class:`~kew.prompt_refusals.PromptRefusal` (#3023)."""
+    a :class:`~kew.prompt_refusals.PromptRefusal`."""
     try:
         return _dispatch_ci_fix(
             run_id=run_id, config=config, notifier=notifier, store=store
@@ -610,29 +583,17 @@ def _dispatch_ci_fix(
 ) -> int | PromptRefusal:
     """Orchestrate a CI failure auto-fix attempt.
 
-    1. Fetch PR metadata for the failed run.
-    2. Scope guard — skip non-agent PRs.
-    3. Retry guard — label ``agent-needs-help`` if max retries exceeded.
-    4. Extract CI failure logs.
-    5. Determine the numeric shim and durable item ID.
-    6. Update attempt label.
-    7. Build prompt and dispatch fix.
-    8. Clean up worktree on success, preserve on failure.
-
     Returns:
         0 = fix dispatched successfully,
         1 = fix dispatch failed,
         2 = skipped (no PR, not an agent PR, or max retries),
-        CI_FIX_QUERY_FAILED (3) = the PR lookup query failed; GitHub gave no
-        answer, so nothing was skipped or fixed (public exit 2 at the CLI).
+        CI_FIX_QUERY_FAILED (3) = the PR lookup query failed.
         CI_FIX_CANNOT_RUN (4) = required logs or preparation were unavailable.
         A :class:`~kew.prompt_refusals.PromptRefusal` = the active ``ci_fix``
-        profile refused before any runner (#3023).
+        profile refused before any runner.
     """
     repo = config.project.repo
 
-    # 1. Fetch PR metadata. A failed query is not "no PR": it must never
-    # read as a clean skip (adversarial review of #1943, round 2).
     try:
         pr = get_pr_for_run(run_id=run_id, repo=repo)
     except (GhQueryError, OSError, subprocess.SubprocessError, ValueError) as exc:
@@ -649,12 +610,10 @@ def _dispatch_ci_fix(
     expected_head_sha: str = pr.get("headRefOid") or ""
     label_names: list[str] = extract_label_names(pr)
 
-    # 2. Scope guard — only fix agent PRs
     if config.labels.agent_pr not in label_names:
         _log(f"PR #{pr_number} missing '{config.labels.agent_pr}' label — skipping")
         return 2
 
-    # 3. Retry guard
     if store is None:
         _error("CI fix requires a run store for durable attempt accounting.")
         return CI_FIX_CANNOT_RUN
@@ -667,11 +626,9 @@ def _dispatch_ci_fix(
     next_attempt = current_attempt + 1
     max_retries = config.triggers.ci_failure_max_retries
 
-    # A refusal releases its launch slot so a transient one never spends the
-    # repair budget: at a limit of one, a refusal is still followed by a real
-    # repair (round 22). One more refusal than that budget cannot be transient,
-    # so a container that refuses every time escalates instead of repairing on
-    # every tick forever (governed review round 6, 2026-09-22).
+    # A refusal releases its launch slot so a transient one never spends the repair
+    # budget. One more refusal than that budget cannot be transient, so a container
+    # that refuses every time escalates instead of repairing on every tick forever.
     max_refusals = max_retries + 1
     if current_attempt >= max_retries or refused_attempts >= max_refusals:
 
@@ -687,7 +644,6 @@ def _dispatch_ci_fix(
                     config,
                     add=[config.labels.agent_needs_help],
                 )
-                # Post summary comment (best-effort)
                 comment_body = (
                     f"**CI fix retry limit reached** — {current_attempt}/{max_retries} "
                     f"attempts exhausted for run `{run_id}`.\n\n"
@@ -729,7 +685,6 @@ def _dispatch_ci_fix(
         return _exhausted_retries()
 
     def _fix_pr() -> int | PromptRefusal:
-        # 4. Extract CI failure logs
         try:
             ci_log = extract_ci_log(run_id=run_id, repo=repo)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -739,8 +694,6 @@ def _dispatch_ci_fix(
             _error(f"Could not extract CI log for run {run_id}")
             return CI_FIX_CANNOT_RUN
 
-        # 5. Determine work identity. The store is the canonical PR-to-item join.
-        # The registered branch convention recovers a Linear item when needed.
         try:
             issue_number, item_id = _resolve_ci_fix_work(
                 pr_body,
@@ -754,15 +707,6 @@ def _dispatch_ci_fix(
             _error(f"CI fix refused for branch {branch_name!r}: {exc}")
             return CI_FIX_CANNOT_RUN
 
-        # 5b. Budget admission (#1863). The gate binds the global daily and
-        # weekly caps, and agent.max_budget_usd kills the run itself. A cheap
-        # pre-check of committed spend runs before any checkout, label, or
-        # paid launch; the atomic admit-time gate inside try_admit_run values
-        # every pending row at the kill cap, this run's own row included, as
-        # ordinary dispatch's gate does. The per-issue implementation cap
-        # deliberately does not bind: ci_fix is PR-subject work, which never
-        # joins that pool (#1932), and ci_fix is not a review kind, so no
-        # review pool applies (check_pr_subject_budget).
         budget_store = store
 
         def _admit_budget_check() -> None:
@@ -773,7 +717,6 @@ def _dispatch_ci_fix(
             )
 
         def _refuse_ci_fix_budget(exc: BudgetExceeded) -> int:
-            # Dispatch's refusal category and public exit (2, could not run).
             _error(f"CI fix for PR #{pr_number} refused: {exc}")
             _emit_ci_fix_event(
                 config,
@@ -792,14 +735,12 @@ def _dispatch_ci_fix(
         except BudgetExceeded as exc:
             return _refuse_ci_fix_budget(exc)
 
-        # 6. Prepare attempt labels. The prompt is built after containment resolves.
         old_label = f"ci-fix-attempt-{current_attempt}" if current_attempt > 0 else None
         new_label = f"ci-fix-attempt-{next_attempt}"
 
-        # 7. Checkout worktree, then update label, then dispatch
         flow_run_id = str(uuid.uuid4())
         try:
-            # Off the host store, never the checkout being fixed (#3023), and
+            # Off the host store, never the checkout being fixed, and
             # before the checkout, so a refused profile leaves none behind.
             addendum = launch_addendum(store, "ci_fix")
         except PromptConfigurationError as exc:
@@ -849,8 +790,6 @@ def _dispatch_ci_fix(
                     flow="CI fix",
                     runner=runner.name,
                     config=config.sandbox,
-                    # This flow's agent runs as a container argv, so the
-                    # OpenShell gateway is not a boundary it can launch into.
                     gateway_launch=False,
                     run_id=flow_run_id,
                     checkout_dir=worktree_dir,
@@ -864,9 +803,6 @@ def _dispatch_ci_fix(
                     failure = runner_preflight_failure(config, runner_name=runner.name)
                     if failure is not None:
                         raise RuntimeError(failure)
-                # The publication mode is chosen BEFORE the prompt: a canonical or
-                # host-style run must be told not to push, and must be published by
-                # the host whether or not it ran in a container (review round 3).
                 publication_mode = select_publication_mode(
                     config.publication.publish,
                     dangerously_skip_containment=config.sandbox.dangerously_skip_containment,
@@ -963,8 +899,6 @@ def _dispatch_ci_fix(
 
             def _publish_fix() -> None:
                 if host_publication and succeeded:
-                    # Not onto a head a merge verify claimed meanwhile (#3198),
-                    # and no waiting for it either: this runs inside the tick.
                     defer_if_claimed(store, pr_number, expected_head_sha, flow="CI fix")
                     if (
                         store is not None
@@ -975,7 +909,6 @@ def _dispatch_ci_fix(
                     publish_existing_pr_branch(
                         worktree_dir,
                         branch_name,
-                        # A new CI-fix head needs fresh human approval (#2033).
                         before_push=partial(revoke_ci_approval, branch_name, config),
                         commit_message=f"fix: repair CI for PR #{pr_number}",
                         expected_remote_sha=expected_head_sha,
@@ -993,8 +926,6 @@ def _dispatch_ci_fix(
             _publish_fix()
 
         except PublishDeferred as exc:
-            # The fix commit stays in the preserved worktree; the drive's next
-            # tick skips the node while the claim lives, then fixes it again.
             _warn(
                 f"PR #{pr_number}: {exc}; the fix stays in {worktree_dir} and "
                 "the drive retries once the claim ends"
@@ -1015,7 +946,6 @@ def _dispatch_ci_fix(
             _warn(f"PR #{pr_number}: {exc}")
             return CI_FIX_CANNOT_RUN
         except BudgetExceeded as exc:
-            # Lost the atomic admit-time race: no run was admitted.
             return _refuse_ci_fix_budget(exc)
         except WorkerCapReached:
             _error(WORKER_CAP_REACHED_MESSAGE)
@@ -1056,7 +986,6 @@ def _dispatch_ci_fix(
             return _record_exception(exc)
 
         def _finish_fix() -> int:
-            # 9. Cleanup / preserve
             _emit_ci_fix_event(
                 config,
                 action_run_id=run_id,

@@ -1,20 +1,19 @@
-"""Run-report sink: per-run decision-intelligence exports (#1578).
+"""Run-report sink: per-run decision-intelligence exports.
 
 Every kew-orchestrated run, in every repo, can export one small markdown
 **run report** to a machine-level sink so cross-project questions ("which
 model handles docs PRs well", "what did runs shaped like this cost") have a
-corpus to retrieve from. Design: docs/design/2026-08-21-run-report-sink-design.md.
+corpus to retrieve from.
 
 The report contract:
 
 - YAML frontmatter of kew-authored structured fields ONLY — no transcript
-  text, no agent prose (the lessons D8/D9 discipline). Missing RunRecord
-  fields are omitted, never fabricated.
+  text, no agent prose. Missing RunRecord fields are omitted, never fabricated.
 - Body is a mechanical rendering of the same fields plus the run's
   chain-attested audit event ids.
 - Export is best-effort: any failure logs and never affects the run.
 - Runs that write code (dispatch, ci_fix, resolve, review_remediation) carry
-  test-integrity counts measured from the run's ``base...head`` diff (#2494):
+  test-integrity counts measured from the run's ``base...head`` diff:
   integers and kew's own flag names, never a line of the diff.
 """
 
@@ -60,8 +59,6 @@ _EXPORTED_AT_KEY = "exported_at"
 _ALLOWED_INDEXER_KEYS = ("permalink",)
 _MAX_REPORT_BYTES = 64 * 1024
 
-# Bounded fetch when collecting the run's audit events; a run emits a handful
-# of events, so a generous page filtered by run_id is enough.
 _EVIDENCE_EVENT_LIMIT = 500
 
 _SLUG_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -69,7 +66,7 @@ _FRONTMATTER_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):(?:\s|$)", re.MULTILIN
 
 
 #: Run kinds whose branch is the run's own code change, so its test diff is
-#: the run's doing. A reviewer, planner or loop run writes no branch.
+#: the run's doing.
 INTEGRITY_RUN_KINDS = frozenset(
     {"dispatch", CI_FIX_RUN_KIND, RESOLVE_RUN_KIND, REVIEW_REMEDIATION_RUN_KIND}
 )
@@ -108,11 +105,7 @@ class IntegrityDiff:
 
 
 def _slug(value: str) -> str:
-    """Filesystem-safe path component ("owner/repo" -> "owner--repo").
-
-    A component made only of dots/dashes (e.g. a repo of ``..``) maps to
-    ``unknown`` — dot-only names would otherwise resolve outside the sink.
-    """
+    """Filesystem-safe path component ("owner/repo" -> "owner--repo")."""
     cleaned = _SLUG_UNSAFE.sub("--", value.strip())
     if not cleaned or not cleaned.strip(".-"):
         return "unknown"
@@ -132,22 +125,14 @@ def _iso(value: datetime | None) -> str | None:
 
 def _rounded(value: float, digits: int) -> float | None:
     """Non-finite floats (NaN/inf) are dropped — they are corruption, not
-    measurements. A genuine ``0.0`` is kept: RunRecord's cost and duration are
-    non-optional, so zero is a recorded value (a free local run), and erasing
-    it would recreate exactly the free-vs-unpriced ambiguity of #1565."""
+    measurements. A genuine ``0.0`` is kept."""
     return round(value, digits) if math.isfinite(value) else None
 
 
 def _frontmatter_fields(record: RunRecord, repo: str | None) -> dict[str, Any]:
     """The allowlisted decision fields. Unrecorded values are dropped so a
-    sparse RunRecord (a known reality, 2026-07-01 dogfood finding) produces a
-    sparse-but-honest report rather than fabricated values. Non-optional
-    numerics (costs, token counts, attempts) are always emitted — for them
-    zero is a recorded fact, not an absence. The falsy-dropped group is the
-    string fields plus ``issue`` (``0`` is the documented non-numeric-item
-    sentinel), where empty means "not recorded" by RunRecord convention, and
-    ``self_check``, where false means "this prompt carried no self-check" —
-    true on the dispatch runs that rendered it is the whole signal (#2454)."""
+    sparse RunRecord produces a sparse-but-honest report rather than fabricated
+    values."""
     from kew.runner_fields import reported_model_identity, service_tier_token
 
     fields: dict[str, Any] = {
@@ -186,9 +171,8 @@ def _frontmatter_fields(record: RunRecord, repo: str | None) -> dict[str, Any]:
     return {k: v for k, v in fields.items() if v is not None}
 
 
-#: The keys a command's ``--json`` result summary carries (#2505): a subset of
-#: the report frontmatter under the SAME names, so an agent reads one vocabulary
-#: whether it parses a command's stdout or the exported report.
+#: The keys a command's ``--json`` result summary carries: a subset of
+#: the report frontmatter under the SAME names.
 RESULT_SUMMARY_KEYS = (
     "run_id",
     "item_id",
@@ -213,11 +197,7 @@ def result_summary_fields(record: RunRecord) -> dict[str, Any]:
 def _evidence_ids(store: RunStore | None, record: RunRecord) -> list[str]:
     """Chain-attested audit event ids for this run, ``audit:<id>:<event>``.
 
-    The fetch is scoped to the run's work item (``issue_num``, falling back to
-    ``item_id`` for the ``0``-sentinel runs) — a run with neither gets no
-    evidence rather than a misleading slice of a store-wide window. Only
-    events that carry this ``run_id`` qualify. Best-effort: an unreadable
-    store yields an empty list, never an error.
+    Best-effort: an unreadable store yields an empty list, never an error.
     """
     if store is None:
         return []
@@ -249,27 +229,13 @@ def _escape_yaml_forbidden(text: str) -> str:
 
 
 def _render_float(value: float) -> str:
-    # Decimal form always: repr's exponent shapes ("2e-05") have no dot in the
-    # mantissa and parse back as *strings* under YAML 1.1 — reachable for any
-    # sub-cent cost, i.e. exactly the cheap local runs this corpus compares.
-    # The dot is kept ("1800.0", never "1800") so a field's YAML type is
-    # invariant across values, not float-or-int depending on the number.
     text = f"{value:.6f}".rstrip("0")
     return text + "0" if text.endswith(".") else text
 
 
 def _render_yaml_value(value: Any) -> str:
-    """A YAML-safe scalar or list.
-
-    Strings and lists render via ``json.dumps(ensure_ascii=False)`` — NOT
-    ``ensure_ascii=True``, whose surrogate-pair ``\\uXXXX`` escapes for
-    non-BMP characters (emoji in issue titles) decode as two unpaired
-    surrogates under YAML, producing strings that cannot be UTF-8 encoded.
-    The few code points YAML forbids (DEL/C1/NEL, U+2028/29) are escaped
-    afterwards; the forbidden set contains no quote or backslash, so the
-    substitution is safe on already-quoted output. Numbers render decimally.
-    """
-    if isinstance(value, bool):  # ``self_check``, and defensively any later one
+    """A YAML-safe scalar or list."""
+    if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float):
         return _render_float(value)
@@ -281,8 +247,6 @@ def _render_yaml_value(value: Any) -> str:
 def integrity_fields(report: TestIntegrityReport) -> dict[str, Any]:
     """The report's test-integrity frontmatter: counts and flag names only.
 
-    Every evidence line in *report* is diff text, adversary-authored, so none
-    of it is copied — only how many there were, and kew's own flag names.
     ``test_only_fix_round`` counts the fix-round commits, not their files.
     """
     fix_rounds = {e.commit for e in report.test_only_fix_rounds}
@@ -324,14 +288,7 @@ def _carried_flags(text: str) -> list[str] | None:
 
 
 def _carried_integrity(existing: str | None) -> dict[str, Any] | None:
-    """The integrity fields an earlier export of this report recorded.
-
-    A re-export with no diff to read (``sync_outcomes`` settling the outcome
-    long after the checkout is gone) keeps what the first export measured
-    rather than erasing it. Only values this module could have written are
-    carried — whole-set or nothing — so a hand-edited report cannot smuggle
-    free text through.
-    """
+    """The integrity fields an earlier export of this report recorded."""
     raw = _integrity_values(existing) if existing is not None else {}
     if set(raw) != set(_INTEGRITY_KEYS):
         return None
@@ -392,9 +349,6 @@ def render_report(
     lines.append("")
     lines.append(f"# Run {record.run_id}")
     lines.append("")
-    # Body values go through the same escaping as the frontmatter: an issue
-    # title is externally supplied text, and rendered raw it could forge
-    # report structure (a newline plus "---" opens a second fence).
     lines += [
         f"- **{key}**: {_render_yaml_value(value)}"
         for key, value in fields.items()
@@ -421,10 +375,7 @@ def _split_frontmatter(content: str) -> tuple[str, str]:
 
 
 def _stable_body(body: str) -> str:
-    """The body minus its exported_at line and outer whitespace. Indexers that
-    parse with python-frontmatter (basic-memory) strip the body on read and
-    write it back without the trailing newline, so outer whitespace is not
-    report content."""
+    """The body minus its exported_at line and outer whitespace."""
     prefix = f"- **{_EXPORTED_AT_KEY}**: "
     return "".join(
         line for line in body.splitlines(keepends=True) if not line.startswith(prefix)
@@ -440,7 +391,6 @@ def _is_safe_report_inode(info: os.stat_result) -> bool:
 
 
 def _read_existing_report(path: Path) -> str | None:
-    # A first export has no report yet; that is the normal case, not an error.
     if not os.path.lexists(path):
         return None
     entry_info = os.lstat(path)
@@ -526,10 +476,7 @@ def export_run_report(
     integrity_diff: IntegrityDiff | None = None,
 ) -> Path | None:
     """Write the run's report into the sink. Best-effort by contract: returns
-    the written path, or ``None`` when disabled or on any failure (logged) —
-    a report that cannot be written must never fail a run that already ran.
-    The settings read sits inside the ``try`` so even a config object with no
-    ``run_reports`` attribute keeps the promise.
+    the written path, or ``None`` when disabled or on any failure (logged).
 
     *integrity_diff* names the run's ``base...head`` diff; the caller vouches
     for the checkout, since git runs in it. Without one, a code-writing run's
@@ -606,9 +553,7 @@ def export_published_integrity(
 ) -> list[Path]:
     """Re-export the report of the run that published *head_sha*, measured.
 
-    A code-writing run's own checkout is agent-writable and its work is
-    committed after it finishes, so its completion snapshot has no diff kew
-    can read. The reviewer's checkout is the first kew-materialized one that
+    The reviewer's checkout is the first kew-materialized one that
     holds the published head: *diff* names its pinned refs. Best-effort like
     :func:`export_run_report` — returns the reports written, never raises."""
     try:

@@ -34,12 +34,12 @@ _CHARS_PER_TOKEN = 4
 
 # Fallback prompt size for callers without an assembled prompt (e.g. the
 # --dry-run preview). The real dispatch path derives the estimate from the
-# rendered prompt via ``estimate_prompt_tokens`` (spec D2 / R1-8).
+# rendered prompt via ``estimate_prompt_tokens``.
 DEFAULT_EST_PROMPT_TOKENS = 50_000
 
 
 def estimate_prompt_tokens(rendered_prompt: str) -> int:
-    """Estimate prompt tokens from the *actual* rendered prompt (spec D2 / R1-8).
+    """Estimate prompt tokens from the *actual* rendered prompt.
 
     The governor's warm-vs-cold savings math scales linearly with prompt size,
     so feeding it the rendered prompt's token count — repo map, lesson corpus,
@@ -81,7 +81,7 @@ class GovernorDecision:
     # route launched instead (reason ``containment_refused``).
     containment_refusal: str | None = None
     # Set only when an operator named the model for this one dispatch
-    # (reason ``model_override``, #2741): the model, and where it was chosen.
+    # (reason ``model_override``): the model, and where it was chosen.
     override: dict[str, str] | None = None
 
     def to_audit_payload(self) -> dict[str, object]:
@@ -295,7 +295,7 @@ def cache_governor(
     ctx: PrefixKeyContext,
     warm_prefixes_by_provider: dict[str, set[str]],
     # Callers on the real dispatch path derive this from the rendered prompt via
-    # ``estimate_prompt_tokens`` (spec D2 / R1-8). The default is only a fallback
+    # ``estimate_prompt_tokens``. The default is only a fallback
     # for callers without an assembled prompt (e.g. dry-run advice).
     est_prompt_tokens: int = DEFAULT_EST_PROMPT_TOKENS,
     model_pinned: bool = False,

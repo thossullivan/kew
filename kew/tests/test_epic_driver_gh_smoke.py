@@ -105,7 +105,7 @@ class _ArgvScriptedSubprocess:
         if argv[1:3] == ["issue", "edit"]:
             return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
         if argv[1] == "api" and any("/check-runs" in part for part in argv):
-            # The merge gate reads the head's own check runs (#2033): the
+            # The merge gate reads the head's own check runs: the
             # tests really ran and passed on this head.
             runs = '{"id": 1, "name": "test", "status": "completed", '
             runs += '"conclusion": "success"}\n'

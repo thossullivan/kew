@@ -1,27 +1,4 @@
-"""The prompt catalog: which prompt each agent role runs (#3018).
-
-Eleven run kinds build their prompts in eleven places. :data:`ROLES` names one
-entry per agent role — the run kinds it covers, where its base prompt comes
-from, whether ``[prompt]`` applies to it, and whether an operator profile may
-add to it — so a read-only surface can say which prompt a role runs without
-anyone reading the builders.
-
-:func:`render_preview` renders a role's BASE prompt over the fixed sample item
-defined here, without the operator's ``[prompt]`` template and append. Neither
-it nor :func:`role_preview` reads a tracker or a checkout: a preview carries no
-real item content. :func:`role_preview` renders what the role's launch renders
-instead of the base: the served ``[prompt]`` template and append for a role
-they apply to (#3071), and the role's active approved profile, read off the
-host store, on top (#3023). A configuration the launch would refuse leaves the
-base text with the refusal beside it, and ``prompt_config_rendered`` says
-which of the two configurations the text was rendered with.
-
-The builders themselves are not imported here. Every one of them reaches
-``kew.graph`` through the dispatch stack (``kew.prompt`` imports
-``kew.worktree``), which ``kew.service`` may not import (import-linter). They
-are bound in :mod:`kew.prompt_previews` and handed in as *renderers* — by
-``kew serve`` to ``create_app``, the way ``readiness_checks`` is.
-"""
+"""The prompt catalog: which prompt each agent role runs."""
 
 from __future__ import annotations
 
@@ -54,10 +31,8 @@ if TYPE_CHECKING:
     from kew.run_store import RunStore
 
 #: ``deployed-artifact`` is the pinned artifact's role when the served project
-#: deploys its own copy, which then wins over the pin exactly as it does at
-#: review launch (``review_contract.resolve_reviewer_prompt``).
-#: ``config-template`` is the ``[prompt] template`` kew.toml configures, in
-#: effect instead of the packaged one for a role ``[prompt]`` applies to.
+#: deploys its own copy, which then wins over the pin. ``config-template`` is the
+#: ``[prompt] template`` kew.toml configures.
 SourceKind = Literal[
     "packaged-template",
     "config-template",
@@ -66,9 +41,7 @@ SourceKind = Literal[
     "code",
 ]
 
-#: Run kinds that start no agent of their own, so no prompt. ``review_stage``
-#: is the detached review child: the reviewer and remediation it starts run
-#: under their own kinds (``run_store.REVIEW_STAGE_RUN_KIND``).
+#: Run kinds that start no agent of their own, so no prompt.
 NON_AGENT_RUN_KINDS = frozenset({"review_stage"})
 
 
@@ -191,10 +164,7 @@ class UnknownPromptRole(LookupError):
 
 
 class PromptSourceUnreadable(RuntimeError):
-    """The base ref deploys a copy of *role*'s prompt that Git cannot read.
-
-    The prompt a launch would run is then unknown, so no preview stands in
-    for it — neither another copy nor the packaged default."""
+    """The base ref deploys a copy of *role*'s prompt that Git cannot read."""
 
     def __init__(self, role: str, reason: str) -> None:
         super().__init__(f"{role}: {reason}")
@@ -249,18 +219,15 @@ class PromptPreviewDTO(PromptRoleDTO):
     addendum: AddendumSpanDTO | None = None
     """The operator addendum block in *preview*; None when none is rendered."""
     profile_generation: int | None = None
-    """The role's profile generation the preview's profile was read at — the
-    one ``GET /api/prompts/{role}/versions`` serves beside its history — so a
-    reader can tell a preview and a history from two decisions apart. None for
+    """The role's profile generation the preview's profile was read at. None for
     a role no profile applies to, without a host store, or when a decision
     landed inside every read."""
     prompt_config_rendered: bool
     """True when *preview* was rendered with the served ``[prompt]``
     configuration, its template and append; False when it is the built-in
-    base without them: a role ``[prompt]`` never applies to, a refused profile
-    (its launch refuses, so the preview stays the base), or a ``refusal`` in
-    *variant*. ``prompt_config_applies`` says only that the role reads
-    ``[prompt]``; this says whether THIS text did (#3071)."""
+    base without them: a role ``[prompt]`` never applies to, a refused profile,
+    or a ``refusal`` in *variant*. ``prompt_config_applies`` says only that the
+    role reads ``[prompt]``; this says whether THIS text did."""
 
 
 # --- The fixed sample item -------------------------------------------------
@@ -275,7 +242,7 @@ SAMPLE_BODY = (
 )
 #: The per-render untrusted-fence sentinel is random; the preview pins the
 #: builder's so the same base renders the same bytes, and so the same sha256,
-#: every read. An artifact's own bytes are never rewritten (#3029).
+#: every read.
 _SENTINEL_RE = re.compile(r"<<<KEW-UNTRUSTED-[0-9a-f]+>>>")
 _SAMPLE_SENTINEL = "<<<KEW-UNTRUSTED-sample>>>"
 
@@ -286,12 +253,11 @@ class PreviewInputs:
 
     ``repo_root`` is where a launch would look for deployed copies (the
     reviewer artifact, the rubric the self-check quotes); None looks nowhere.
-    ``reviewer_prompt`` is the reviewer artifact this request resolved, so the
-    preview and its ``source`` describe one copy; None resolves it afresh.
+    ``reviewer_prompt`` is the reviewer artifact this request resolved; None
+    resolves it afresh.
     ``profile_addendum`` is the approved addendum :func:`role_preview` read off
     the host store; each profile role's renderer hands it to the builder its
-    launch calls, so the preview places it where the launch does (#3023).
-    None is the base.
+    launch calls. None is the base.
     """
 
     config: DispatchConfig
@@ -333,11 +299,7 @@ def _profile_refused(variant: Mapping[str, str | bool]) -> bool:
 def _served_config(config: DispatchConfig | None, served: bool) -> DispatchConfig:
     """The configuration a preview renders with: what its launch reads.
 
-    *served* is whether the served ``[prompt]`` applies. A role ``[prompt]``
-    applies to renders with it, so the preview carries an append its launch
-    carries and meets every refusal its composer makes (#3071). A refused
-    profile already names the launch's refusal, so that preview stays the
-    base, without ``[prompt]`` or profile, and *served* is False.
+    *served* is whether the served ``[prompt]`` applies.
     """
     if not served:
         return _base_config(config)
@@ -350,12 +312,7 @@ def _refused_render(
     inputs: PreviewInputs,
     error: Exception,
 ) -> RenderedPrompt:
-    """The base preview of a launch whose composer refuses *inputs*' config.
-
-    The launch builds no prompt, so the base stands in for it, without the
-    ``[prompt]`` overrides or the profile, and ``refusal`` says why (#3071):
-    the composer's refusal, or the custom template its launch cannot render.
-    """
+    """The base preview of a launch whose composer refuses *inputs*' config."""
     base = replace(inputs, config=_base_config(inputs.config), profile_addendum=None)
     rendered = _render(role, renderers, base)
     if isinstance(error, PromptConfigurationError):
@@ -370,14 +327,7 @@ def _refused_render(
 
 
 def _served_refusal(inputs: PreviewInputs, error: Exception) -> bool:
-    """Whether *error*, raised rendering *inputs*, is its launch's refusal.
-
-    The composer refuses with :class:`PromptConfigurationError`, Jinja with a
-    :class:`TemplateError`. A custom ``[prompt] template`` is the operator's
-    code: its expressions and the file itself can raise anything (a zero
-    division, an undecodable file), and its launch fails on each the same way,
-    so with one served, any error but an unknown or unrenderable role is its.
-    """
+    """Whether *error*, raised rendering *inputs*, is its launch's refusal."""
     if isinstance(error, (PromptConfigurationError, TemplateError)):
         return True
     if isinstance(error, (UnknownPromptRole, PreviewUnavailable)):
@@ -417,8 +367,7 @@ def render_preview(
     """*role*'s base prompt rendered over the fixed sample item.
 
     *config* supplies the project's commands and labels; its ``[prompt]``
-    section is dropped, so this is never the text a launch with a template or
-    append renders: :func:`role_preview` renders that. *repo_root* is the
+    section is dropped. *repo_root* is the
     served project's root, where a deployed copy is looked for. Raises
     :class:`UnknownPromptRole` for an unknown id and :class:`PreviewUnavailable`
     when *renderers* has none for it.
@@ -431,10 +380,8 @@ def _reviewer_prompt(
 ) -> ReviewerPromptText | None:
     """The reviewer artifact *entry* runs, resolved once; None for other roles.
 
-    Read from *config*'s ``branches.base`` (``main`` when unset), the base ref
-    the review launch reads, never from the working tree (#3087), so the
-    preview shows the bytes a review would run under. A deployed copy the ref
-    lists but Git cannot read raises :class:`PromptSourceUnreadable`."""
+    A deployed copy the ref lists but Git cannot read raises
+    :class:`PromptSourceUnreadable`."""
     if entry.source_kind != "pinned-artifact":
         return None
     base = reviewer_base_ref(config.branches.base if config is not None else None)
@@ -516,9 +463,7 @@ def _profile(
 
     *config* is the served configuration, ``[prompt]`` included: a role it
     applies to is refused here when its launch would refuse the pair, so the
-    preview never shows a runnable prompt the launch would stop. A role no
-    profile applies to reads nothing, adds no variant key and has no
-    generation.
+    preview never shows a runnable prompt the launch would stop.
     """
     if not entry.profile_applies:
         return None, {}, None
@@ -544,23 +489,13 @@ def role_preview(
     """One role with its prompt preview, its sha256 and its variant.
 
     The reviewer artifact is resolved once, here, and that one copy is both
-    the ``source`` and the text the preview starts with: resolving it twice
-    could pair one copy's sha256 with another copy's text if the deployed
-    file changed in between.
+    the ``source`` and the text the preview starts with.
 
-    *store* is the host store a launch reads its role's approved profile from
-    (#3023). An active profile the launch would render is rendered here by
+    *store* is the host store a launch reads its role's approved profile from.
+    An active profile the launch would render is rendered here by
     the launch's own builder, and the variant names its version; one the
     launch would refuse — the row itself, or the row with the served
     ``[prompt] template`` — leaves the base preview, and the variant says why.
-    A role ``[prompt]`` applies to renders with the served ``[prompt]``; a
-    configuration its composer refuses (an append or template under host
-    publication) leaves the base preview too, with ``refusal`` saying why and
-    the profile state kept beside it (#3071); ``prompt_config_rendered`` says
-    whether the text returned was rendered with the served ``[prompt]``.
-    ``addendum`` is where the rendered addendum block sits in the preview, as
-    the builder placed it (:class:`_AddendumMarks`), and
-    ``profile_generation`` is the role generation that profile was read at.
     """
     entry = get_role(role)
     loaded = _reviewer_prompt(entry, repo_root, config)
@@ -593,8 +528,7 @@ def role_preview(
     )
 
 
-#: The heading every builder renders an addendum block under: ``dispatch.md.j2``,
-#: ``_operator_addendum.md.j2`` and ``review_dispatch.operator_addendum_section``.
+#: The heading every builder renders an addendum block under.
 _ADDENDUM_HEADING = "## Operator instructions — "
 
 
@@ -602,12 +536,8 @@ _ADDENDUM_HEADING = "## Operator instructions — "
 class _AddendumMarks:
     """Two markers the preview puts around an addendum's body, then lifts out.
 
-    The launch's own builder places the body; the markers record where, so the
-    addendum's extent is never re-inferred from the rendered text. They are
-    drawn fresh for each read, so neither a body nor a base can spell them,
-    and they sit inside the body's surrounding whitespace, so a builder that
-    strips the body renders the same bytes around them. Lifting them out
-    leaves exactly the text the launch renders.
+    They are drawn fresh for each read, so neither a body nor a base can spell
+    them.
     """
 
     addendum: ProfileAddendum | None
@@ -631,9 +561,8 @@ class _AddendumMarks:
     def lift(self, text: str) -> tuple[str, AddendumSpanDTO | None]:
         """*text* without the markers, and the addendum block they bound.
 
-        The block runs from the addendum heading before the body through the
-        body's last character. A render that dropped the body, or carried it
-        twice, marks nothing rather than guess.
+        A render that dropped the body, or carried it twice, marks nothing
+        rather than guess.
         """
         if not self.start:
             return text, None

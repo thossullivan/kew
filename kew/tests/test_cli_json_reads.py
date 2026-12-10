@@ -1,4 +1,4 @@
-"""`--json` on the read commands agents poll (#2504).
+"""`--json` on the read commands agents poll.
 
 `kew epic status`, `kew setup`, `kew skills list` and `kew triage queue` each
 print ONE JSON document on stdout carrying a `schema` version, built from the
@@ -143,7 +143,7 @@ def _invoke_epic_status_with(tmp_path: Path, summary: TickSummary) -> Any:
 
 def test_epic_status_text_lists_stuck_nodes_with_their_restart(in_tmp: Path) -> None:
     """The text view names each stuck node, its reason and restart — the
-    lines the tick prints and --json carries (#2695)."""
+    lines the tick prints and --json carries."""
     closed = "closed-unmerged: PR #9 closed without merging"
     summary = dataclasses.replace(
         _epic_summary(),

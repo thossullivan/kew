@@ -13,19 +13,8 @@ from kew.motion import Vocabulary, is_alive, motion_of
 def _utc_iso(value: Any) -> Any:
     """One wire format for a timestamp: ISO-8601 UTC carrying its offset.
 
-    The console renders every timestamp in the viewer's zone, which it can
-    only do from an instant — and a naive string is not one. JavaScript reads
-    an offset-less ISO date-time as the *viewer's* wall clock, so a row
-    written before this store was timezone-aware (``_iso_to_dt`` in
-    run_store.py still carries that backward-compat path) would be shifted by
-    whatever offset the reader happens to sit at, silently and differently per
-    reader (#2205).
-
     An offset that is already there is preserved as the same instant in UTC. A
-    string this cannot parse is passed through untouched rather than dropped:
-    the field is declared ``str`` and the surfaces that render it already have
-    an answer for a timestamp they cannot read ("—"), which is a louder
-    failure than a field that went missing.
+    string this cannot parse is passed through untouched rather than dropped.
     """
     if not isinstance(value, str) or not value:
         return value
@@ -45,27 +34,12 @@ UtcIsoOrNone = Annotated[str | None, BeforeValidator(_utc_iso)]
 
 
 class MotionDTO(BaseModel):
-    """``motion`` and ``alive``, for a DTO that carries a ``status`` (#2305).
+    """``motion`` and ``alive``, for a DTO that carries a ``status``.
 
-    One motion vocabulary serves every surface that animates (``kew/motion.py``):
-    a thing is ``executing`` (kew is running code against it NOW — the only
-    motion the console animates), ``waiting_kew``, ``waiting_human`` or
-    ``settled``. ``alive`` is ``motion != "settled"``, served so a caller asking
-    "is this an open concern" need not know which of the three non-terminal
-    words applies.
-
-    Both fields DERIVE from ``status`` unless the builder passes them, so a DTO
-    can never be constructed claiming a motion its status contradicts — the
-    failure mode a plain default has, where a builder nobody updated quietly
-    reports every row as settled and the surface animates nothing. A builder
-    that holds the extra fact the status cannot carry — a pending run's owner
-    liveness, a pursuing loop's staleness — passes the refined motion instead
-    (``run_motion`` / ``loop_motion``).
-
-    ``motion_vocabulary`` is which status vocabulary this DTO's ``status`` is
-    spelled in, and it matters for exactly one word: ``queued``, which a node
-    wears while a PERSON must arm it and a run wears (display-only) while the
-    dispatcher has yet to pick it up — see ``RUN_MOTION_OF`` in kew/motion.py.
+    Both fields DERIVE from ``status`` unless the builder passes them. A builder
+    that holds the extra fact the status cannot carry passes the refined motion
+    instead (``run_motion`` / ``loop_motion``). ``motion_vocabulary`` is which
+    status vocabulary this DTO's ``status`` is spelled in.
     """
 
     #: Overridden per DTO; see the class docstring.
@@ -98,16 +72,9 @@ class SandboxPostureDTO(BaseModel):
     reason: str | None = None
 
 
-#: Whose decision a :class:`RunVerdictDTO` carries.
-#:
-#: ``"run"`` — THIS run attested it. A governed review emits its verdict under
-#: its own run id, so a review run's page shows the round it actually judged.
-#:
+#: Whose decision a :class:`RunVerdictDTO` carries. ``"run"`` — THIS run attested it.
 #: ``"item"`` — no verdict names this run, and the reading is the latest one
-#: standing over the work item. For an implementation run that is the useful
-#: answer ("which review decision now stands over the branch I pushed"), but it
-#: may have been recorded for a LATER attempt, so the surface must say whose it
-#: is rather than print its round and ``head_sha`` as this run's own evidence.
+#: standing over the work item; it may have been recorded for a LATER attempt.
 VERDICT_SCOPE_RUN = "run"
 VERDICT_SCOPE_ITEM = "item"
 
@@ -115,17 +82,10 @@ VERDICT_SCOPE_ITEM = "item"
 class RunVerdictDTO(BaseModel):
     """One attested governed-review verdict, as a run page reads it.
 
-    Read from the ``adversarial_review_verdict`` audit event — the attested
-    fact — rather than from the ``review_rounds`` table, which is operational
-    state and carries no reviewer model. Null fields are the honest answer for
-    a degenerate round (a refusal, a DEGRADED verdict) that produced no
-    reviewer output, never a guess.
-
+    Null fields are the honest answer for a degenerate round (a refusal, a
+    DEGRADED verdict) that produced no reviewer output, never a guess.
     ``scope`` says WHOSE verdict it is (:data:`VERDICT_SCOPE_RUN` /
-    :data:`VERDICT_SCOPE_ITEM`). Without it an earlier attempt's run page
-    reported a later attempt's round and reviewed head as its own — the
-    cross-attempt confusion #2300 fixed on the epic's Gantt lane by naming the
-    attempt a bar links to.
+    :data:`VERDICT_SCOPE_ITEM`).
     """
 
     round: int
@@ -155,8 +115,6 @@ class RunDTO(MotionDTO):
     channel: str = "hosted"
     started_at: str | None = None
     finished_at: str | None = None
-    # Flight-recorder columns (F3a) — additive, optional/defaulted so no
-    # existing caller breaks. Sourced from the recorded run_store row.
     duration_seconds: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
@@ -172,11 +130,9 @@ class RunDTO(MotionDTO):
     error_category: str = ""
     complexity: str = ""
     branch: str = ""
-    # The stage this run's recorded kind executes, and the detail line under it
-    # (FUI-13). `stage` is one of kew.service.runs.RUN_STAGES; "unknown" is the
-    # honest answer for a kind this vocabulary has no word for, never a guess.
-    # `stage_detail` is the dot-separated second line ("round 1 · PR #2059"),
-    # empty when nothing recorded qualifies it.
+    # `stage` is one of kew.service.runs.RUN_STAGES; "unknown" is the honest
+    # answer for a kind this vocabulary has no word for. `stage_detail` is the
+    # dot-separated second line, empty when nothing recorded qualifies it.
     stage: str = "unknown"
     stage_detail: str = ""
     posture: str = "not recorded"
@@ -187,15 +143,9 @@ class RunDTO(MotionDTO):
     command_guard: str = "not recorded"
     admission: str = "not recorded"
     reason: str | None = None
-    # C3 (#2300) — the recorded columns the run page reads, projected straight
-    # off the row. Every one is additive and defaulted, so a narrow read double
-    # or a row that predates the column answers "" / None rather than a guess.
-    #
-    # `model` is what kew ROUTED to and `reported_model` is what the runner
-    # said it used; the run page shows both because a substitution is only
-    # visible as the difference. `planned_cost_usd` is the governor's estimate
-    # against `cost_usd`'s actual, and `accounting_status` says whether that
-    # actual has settled.
+    # `model` is what kew ROUTED to and `reported_model` is what the runner said
+    # it used. `planned_cost_usd` is the governor's estimate against `cost_usd`'s
+    # actual, and `accounting_status` says whether that actual has settled.
     run_kind: str = ""
     item_id: str | None = None
     reported_model: str | None = None
@@ -215,7 +165,7 @@ class MetaDTO(BaseModel):
     plan_label: str
     plan_monthly_usd: float
     version: str
-    # `[serve] palette_ask` (#2518): whether the palette may offer ask mode.
+    # `[serve] palette_ask`: whether the palette may offer ask mode.
     palette_ask: bool = False
 
 
@@ -236,11 +186,7 @@ class BundleDTO(BaseModel):
 class StepDTO(BaseModel):
     """One checkpoint in the live activity stream for a run.
 
-    ``has_diff`` is retained for wire compatibility and is now always False:
-    per-step diffs came from speculative git snapshots of the agent's own
-    worktree, and I16 replaced them with one diff bound to the sealed artifact
-    (:class:`ArtifactDiffDTO`). A step is an activity marker, not a checkpoint
-    anything can be diffed against.
+    ``has_diff`` is retained for wire compatibility and is now always False.
     """
 
     id: str
@@ -262,21 +208,16 @@ class TimelineDTO(BaseModel):
     nodes: list[StepDTO]
 
 
-# --- Receipt-backed Flight evidence (I16) ----------------------------------
-#
-# The canonical projection of one run's evidence: the audit host sequence, the
-# receipt prefix that seals part of it, and the change set of the preserved
-# package that receipt addresses. Every field here comes from a durable,
-# host-owned row or from bytes under the host's private package root — nothing
-# is read out of a repository that could have moved on since the run ended.
+# --- Receipt-backed Flight evidence ----------------------------------------
+# Every field here comes from a durable, host-owned row or from bytes under the
+# host's private package root.
 
 
 class EvidenceAvailabilityDTO(BaseModel):
     """Whether one evidence dimension could be read, and on what basis.
 
     ``provenance`` distinguishes "nothing was ever recorded" (``unobserved``)
-    from "something was recorded and cannot be trusted" (``error``). A surface
-    must be able to say which without inventing the difference.
+    from "something was recorded and cannot be trusted" (``error``).
     """
 
     dimension: str
@@ -296,8 +237,7 @@ class FlightEventDTO(BaseModel):
     producer_name: str
     producer_version: str
     attested_by_host: bool
-    # Covered by the receipt's sealed prefix. False marks a later chained fact
-    # — E5's publication, judgment and synchronization all arrive after a seal.
+    # Covered by the receipt's sealed prefix. False marks a later chained fact.
     sealed: bool
     terminal: bool = False
     facts: dict[str, Any] = {}
@@ -337,10 +277,9 @@ class FlightTimelineDTO(BaseModel):
 class ArtifactFileDTO(BaseModel):
     """One path the sealed package accounts for.
 
-    ``change`` is ``changed`` or ``deleted`` and never ``added``: a package
-    carries final content, not the base that would say whether a path existed
-    before. ``text`` is the final content when this route will inline it, and
-    ``text_availability`` says why when it will not.
+    ``change`` is ``changed`` or ``deleted`` and never ``added``. ``text`` is
+    the final content when this route will inline it, and ``text_availability``
+    says why when it will not.
     """
 
     path: str
@@ -356,10 +295,8 @@ class ArtifactFileDTO(BaseModel):
 class DiffDTO(BaseModel):
     """The change set of one sealed artifact, named by what binds it.
 
-    ``node_id`` and ``text`` keep the shape the earlier snapshot diff had, so
-    an existing client keeps working; everything else states the lineage the
-    change set is bound to. A response only exists when the receipt verified
-    and the preserved package re-hashed to the digest it was sealed with.
+    A response only exists when the receipt verified and the preserved package
+    re-hashed to the digest it was sealed with.
     """
 
     node_id: str
@@ -376,14 +313,14 @@ class DiffDTO(BaseModel):
 
 
 class ProtectedPromptDTO(BaseModel):
-    """The one response that may carry the exact compiled prompt bytes (I17).
+    """The one response that may carry the exact compiled prompt bytes.
 
     Every field except ``text`` is the digest-only description that a list, a
     receipt, an export or a certificate is allowed to carry; ``text`` is filled
     in only on the dedicated protected read, and only while the bytes are still
     retained. Once retention purges them the digest, the byte length and the
     purge provenance stay behind, so a reader sees *unavailable* rather than
-    *empty* — the two are different facts about the run.
+    *empty*.
     """
 
     run_id: str
@@ -424,17 +361,17 @@ class LoopDTO(MotionDTO):
     repo: str | None = None
     goal_text: str
     runner_name: str
-    # The durable model half of the loop's route (#1111). "" for pre-v35 loops,
-    # which recorded a runner but no model.
+    # The durable model half of the loop's route. "" for pre-v35 loops, which
+    # recorded a runner but no model.
     model: str = ""
-    # Derived from the runner's loop_style; NOT stored (spec R3).
+    # Derived from the runner's loop_style; NOT stored.
     drive_mode: str  # "delegated" | "driven" | "unknown"
     status: str
     status_reason: str = ""
     needs_human: bool = False
     # Derived on read (never written): a `pursuing` loop that has not iterated
     # in 2x its cadence. Loops have no owner and no heartbeat, so this is the
-    # only signal that one has stopped moving (#2297).
+    # only signal that one has stopped moving.
     stale: bool = False
     budget_usd: float | None = None
     spent_usd: float = 0.0
@@ -484,9 +421,8 @@ class FleetStatusDTO(BaseModel):
 class WaitLinkDTO(BaseModel):
     """The one link a wait's move is made through, when it is not a command.
 
-    A merge decision has no kew command (the merge happens on the forge), so
-    its move is a link: ``Open PR #2059 to merge``. The label carries no arrow;
-    the console's markup adds ``↗`` to every link that leaves kew.
+    The label carries no arrow; the console's markup adds ``↗`` to every link
+    that leaves kew.
     """
 
     label: str
@@ -496,33 +432,12 @@ class WaitLinkDTO(BaseModel):
 class NodeAttentionDTO(BaseModel):
     """Why ONE epic node needs a person, in the judgment queue's own words.
 
-    Composed in ``kew.service.attention`` from the same work projection and row
-    wording the console's judgment queue reads, so the DAG's needs-you diamond
-    and the work surface's needs-you band cannot disagree.
-
-    ``kind`` is an open vocabulary (a reader must tolerate an unknown one):
-    ``merge_decision`` (an artifact awaiting a human decision), ``approval``
-    (an open spend approval hold) and ``work_exception`` (any other
-    judgment-queue exception on this item) are composed from the work
-    projection, and ``kew.waits``'s own kinds — ``merge_ready``, ``held``,
-    ``budget_exhausted``, ``publication_held``, ``sandbox_refused`` — are
-    composed from the epic's journaled node states and its open holds (#2207).
+    ``kind`` is an open vocabulary (a reader must tolerate an unknown one).
     ``url`` is the artifact to act on when there is one, never invented.
-
-    ``action`` is what the operator does next, in the words the driver's own
-    attention stream uses (``kew.waits``). Empty when the kind carries no
-    single next move.
-
-    ``command`` is that move as a line an operator can paste, with this node's
-    epic and item already in it — never a template, and never scraped back out
-    of ``action``. ``action`` is PROSE about the move ("kew epic unhold, which
-    also restarts the review cycle", "re-check the worktree its reason names,
-    then kew epic unhold"), so a surface that printed its leading words under a
-    Copy button offered ``kew epic unhold`` with no arguments, which exits 2.
-    The same guard the needs-you rows use fills this one
-    (``kew.waits.fill_command``), and the same rule holds: "" when no kew
-    command clears this wait, or when the epic and item are not both plain
-    arguments.
+    ``action`` is what the operator does next. Empty when the kind carries no
+    single next move. ``command`` is that move as a line an operator can paste,
+    with this node's epic and item already in it; "" when no kew command clears
+    this wait, or when the epic and item are not both plain arguments.
     """
 
     kind: str
@@ -530,15 +445,12 @@ class NodeAttentionDTO(BaseModel):
     url: str | None = None
     action: str = ""
     command: str = ""
-    # The wait in one sentence, written by ``kew.service.attention.say_wait``
-    # — the same call that writes ``DashboardRowDTO.sentence`` for the same
-    # item, so the epic popover, the rail, Work and Monitor print one string
-    # rather than four paraphrases of it (#2539).
+    # The wait in one sentence, written by ``kew.service.attention.say_wait``.
     sentence: str = ""
     link: WaitLinkDTO | None = None
     # A merge over a merge verify that failed at the PR's current head: the
     # item's MERGE VERIFY section, which is the first move — ``link`` (the PR)
-    # is the second (#3460). None on every other wait.
+    # is the second. None on every other wait.
     verify_link: WaitLinkDTO | None = None
 
 
@@ -557,11 +469,9 @@ class EpicNodeDTO(MotionDTO):
     # What the driver recorded about a blocked node, verbatim; None when it
     # recorded nothing. A reader renders nothing rather than inventing a cause.
     blocked_reason: str | None = None
-    # A failed node's recovery command, filled from its own stuck reason
-    # (``kew.waits.failed_node_command``): retry for a plain failure, continue
-    # for preserved work, "" when no command recovers it or for any other
-    # status. A reader prints this, never a command inferred from a missing
-    # ``attention`` — attention clears while a continuation runs (#2960).
+    # A failed node's recovery command, filled from its own stuck reason; "" when
+    # no command recovers it or for any other status. A reader prints this, never
+    # a command inferred from a missing ``attention``.
     recovery_command: str = ""
 
 
@@ -575,24 +485,14 @@ class EpicSnapshotDTO(BaseModel):
     nodes: list[EpicNodeDTO]
     edges: list[tuple[str, str]]  # (src, dst)
     # Derived annotations this snapshot could NOT compose, named so a clean
-    # ``attention=None`` is never mistaken for "nobody is waiting": "attention"
-    # (the whole join did not happen or its projection was unreadable),
-    # "attention:approval_holds" (the hold reader failed) or "attention:<item>"
-    # (that one item's work facts were unreadable).
+    # ``attention=None`` is never mistaken for "nobody is waiting": "attention",
+    # "attention:approval_holds" or "attention:<item>".
     unavailable: list[str] = []
 
 
 class EpicAttentionDTO(BaseModel):
     """The live needs-you join on its own, as a stream frame.
 
-    Attention moves for reasons the tick journal never records: serve's own
-    sweep persisting a PR merge, an approval hold opening or clearing. Binding
-    the streamed join to a new journal row would leave a live subscriber
-    rendering the reading composed at the last tick — and the watch hub's
-    latest-frame replay would then overwrite a fresh tab's detail read with it.
-
-    Carrying ONLY the join lets a reader refresh the annotations on the
-    snapshot it already holds without re-animating a tick it has already shown.
     ``by_node`` is complete for the nodes it was composed against: a node
     absent from it has no one waiting on it, subject to ``unavailable`` (same
     vocabulary and same silence-on-failure rule as
@@ -612,16 +512,11 @@ class NodeRecoveryDTO(BaseModel):
 
 
 class EpicRecoveryDTO(BaseModel):
-    """Each node's recovery state on its own, as a stream frame (#2960).
+    """Each node's recovery state on its own, as a stream frame.
 
-    A node's stuck reason and recovery command move without a tick: a
-    continuation claimed or abandoned by another operator rereads the journaled
-    reason against the continuation history as it stands now. A snapshot frame
-    is sent only for a new journal row, and the attention frame carries only
-    the join, so a mounted page would keep printing the command of the moment
-    it loaded. Hashed apart from the attention frame, so it is re-sent exactly
-    when one of these fields moves. ``by_node`` covers every node of the
-    epic's newest journaled snapshot.
+    Hashed apart from the attention frame, so it is re-sent exactly when one of
+    these fields moves. ``by_node`` covers every node of the epic's newest
+    journaled snapshot.
     """
 
     by_node: dict[str, NodeRecoveryDTO]
@@ -644,28 +539,23 @@ class EpicHeartbeatDTO(BaseModel):
     tick_count: int
     # The cadence this heartbeat is thresholded against: a poller's own
     # `--interval`, else the operator's configured expectation for an
-    # externally-driven epic. `cadence_source` below says which (#2297).
+    # externally-driven epic. `cadence_source` below says which.
     interval_s: float | None
     last_signal: str | None
     change_count: int  # journaled-change count (count_epic_ticks)
     # Which control plane this driver reads ("github"/"linear"), off the durable
     # epic_driver_state.tracker column; None on a row no tick has refreshed
-    # since the v33 migration. Defaulted so a client predating it still parses.
+    # since the v33 migration.
     tracker: str | None = None
     # The liveness READING for this driver: "live" | "gone" | "unknown".
     # "unknown" is not "not gone" — it means no cadence was recorded to
-    # threshold the heartbeat against (#2297).
+    # threshold the heartbeat against.
     driver_status: str = "unknown"
-    # Where the thresholding cadence came from: "recorded" | "expected" | "none"
-    # — which is also the provenance of `interval_s` above, since that field
-    # carries the cadence this reading was taken against (#2297).
+    # Where the thresholding cadence came from: "recorded" | "expected" | "none".
     cadence_source: str = "none"
-    # The epic's tick-ATTEMPT stamp (#2304): a token that moves whenever a row
-    # of `epic_tick_log` is opened or closed. `tick_count` above cannot serve:
-    # it is written past the lock, the preflight and the non-empty-graph guard,
-    # so a driver that is locked out or failing preflight moves it never — and
-    # those attempts are exactly what a tick strip is for. Readers re-read a
-    # strip when this changes. Defaulted so a client predating it still parses.
+    # The epic's tick-ATTEMPT stamp: a token that moves whenever a row of
+    # `epic_tick_log` is opened or closed. Readers re-read a strip when this
+    # changes.
     tick_attempt_stamp: str = ""
 
 
@@ -676,56 +566,35 @@ class EpicSummaryDTO(BaseModel):
     drain_total_usd: float
     last_tick_ts: UtcIsoOrNone
     # The tick's START, written before any work is done, where `last_tick_ts`
-    # only lands once a tick FINISHES. This is the field `driver_liveness`
-    # thresholds (kew.service.epics), and the Epics list needs the same one:
-    # read off the finish stamp, a driver whose tick runs longer than its own
-    # interval draws "no heartbeat" in the list while the server, the dashboard
-    # and the epic page all call it live. Defaulted so a client predating the
-    # field still parses.
+    # only lands once a tick FINISHES.
     last_tick_started_at: UtcIsoOrNone = None
-    # The rest of the heartbeat the epic page reads (#2844 N18), so the row and
-    # the page take ONE freshness reading of one driver. The page widens its
-    # window with the last tick's duration, and takes the newest tick ATTEMPT's
-    # instants over the driver state's when the log is ahead — an attempt that
-    # changed nothing or was turned away before the tick began moves no
-    # heartbeat field. Served on every row, so the reading does not depend on
-    # which rows' strips the list fetched. Defaulted so a client predating the
-    # fields still parses.
+    # The rest of the heartbeat the epic page reads, so the row and the page
+    # take ONE freshness reading of one driver.
     last_tick_duration_s: float | None = None
     last_attempt_started_at: UtcIsoOrNone = None
     last_attempt_finished_at: UtcIsoOrNone = None
-    # That attempt's outcome (#2882), null while it runs: only an attempt
-    # that reached a tick may advance the heartbeat, and a failed, locked-out
-    # or empty-graph attempt is a refusal, not a beat.
+    # That attempt's outcome, null while it runs: only an attempt that reached a
+    # tick may advance the heartbeat, and a failed, locked-out or empty-graph
+    # attempt is a refusal, not a beat.
     last_attempt_outcome: str | None = None
-    # Whether that attempt got past ``begin_epic_tick`` (#2882): an OPEN
-    # attempt is a heartbeat only once it has, since the row opens before the
-    # lock, the preflight and the graph build.
+    # Whether that attempt got past ``begin_epic_tick``: an OPEN attempt is a
+    # heartbeat only once it has, since the row opens before the lock, the
+    # preflight and the graph build.
     last_attempt_reached_tick: bool = False
     interval_s: float | None
     change_count: int
     label: str = "drain spend"  # mirrors EpicEconomicsDTO.label (see there)
-    # The operator's retirement decision (#2206), derived from the latest
-    # attested `epic_archived`/`epic_unarchived` event (kew.epic_archive). The
-    # Epics list splits Active from Finished/Archived on `archived`; the other
-    # two say who retired it and why, so the shelf reads without a second
-    # request. Defaulted so a client predating the field still parses.
+    # The operator's retirement decision, derived from the latest attested
+    # `epic_archived`/`epic_unarchived` event (kew.epic_archive).
     archived: bool = False
     archived_at: str | None = None
     archive_reason: str = ""
-    # Same tick-ATTEMPT stamp as `EpicHeartbeatDTO.tick_attempt_stamp` (see
-    # there): what the roster re-reads a row's tick strip on. Read for the
-    # whole roster in one query, and independent of the heartbeat row — an
-    # epic with attempts but no driver state still stamps.
+    # Same tick-ATTEMPT stamp as `EpicHeartbeatDTO.tick_attempt_stamp`,
+    # independent of the heartbeat row — an epic with attempts but no driver
+    # state still stamps.
     tick_attempt_stamp: str = ""
-    # Same liveness READING as `EpicHeartbeatDTO.driver_status` — "live" |
-    # "gone" | "unknown" — which the roster already composes per row and used
-    # to drop on the floor. The row's tick strip needs it: an OPEN attempt row
-    # carries only its start instant, so a strip bounding "running" on that age
-    # alone draws a tick that legitimately outlasts the bound as quiet and
-    # words it "abandoned" — while this reading, thresholded off the newest
-    # heartbeat the driver writes (the lock's own included, the one
-    # `_lock_keepalive` beats MID-tick), still says live (#2304 review round 5).
+    # Same liveness READING as `EpicHeartbeatDTO.driver_status`: "live" | "gone"
+    # | "unknown".
     driver_status: str = "unknown"
 
 
@@ -738,13 +607,9 @@ class EpicTickDTO(BaseModel):
 
 
 class EpicTickStripDTO(BaseModel):
-    """One epic-driver tick ATTEMPT, as the tick strip draws it (#2304).
+    """One epic-driver tick ATTEMPT, as the tick strip draws it.
 
-    Deliberately not an ``EpicTickDTO``: that one carries a whole DAG snapshot
-    and exists for the journal reader. A strip of two hundred ticks needs the
-    outcome, the counts and two instants — nothing a snapshot would have to be
-    parsed for. ``ts_finished``/``outcome`` are null while the tick is running,
-    which is the one state the strip paints live.
+    ``ts_finished``/``outcome`` are null while the tick is running.
     """
 
     id: int
@@ -758,7 +623,7 @@ class EpicTickStripDTO(BaseModel):
     n_stuck: int = 0
     journal_tick_id: int | None = None
     error_class: str | None = None
-    # Past ``begin_epic_tick`` (#2882): an open attempt without it has not
+    # Past ``begin_epic_tick``: an open attempt without it has not
     # begun a tick, so it is no heartbeat.
     reached_tick: bool = False
 
@@ -793,8 +658,7 @@ class EpicDetailDTO(BaseModel):
 
 class EpicTimelineSpanDTO(BaseModel):
     """The window the timeline draws. ``start`` is the earliest band or run
-    the epic has; None when nothing has happened yet, which is honest rather
-    than a zero-width span anchored at ``now``."""
+    the epic has; None when nothing has happened yet."""
 
     start: UtcIsoOrNone = None
     end: UtcIso
@@ -805,17 +669,13 @@ class EpicTimelineBandDTO(BaseModel):
 
     Built from the ``epic_node_status`` audit events, so a band opens at the
     transition that announced the status and closes at the next one. ``to``
-    is None on the last band — the node is in that status still, and the
-    reader draws it to ``now`` rather than inventing an end the ledger never
-    recorded. The wire name is ``from``, a Python keyword, hence the alias.
+    is None on the last band — the node is in that status still. The wire
+    name is ``from``, a Python keyword, hence the alias.
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
     status: str
-    # Named for the wire on both legs, and ``from_`` in Python. A bare
-    # ``alias=`` would make the keyword the only way to construct one, and
-    # ``from=`` is not a thing anybody can type.
     from_: UtcIso = Field(validation_alias="from", serialization_alias="from")
     to: UtcIsoOrNone = None
 
@@ -831,9 +691,6 @@ class EpicTimelineRunDTO(BaseModel):
     started_at: UtcIsoOrNone = None
     finished_at: UtcIsoOrNone = None
     cost_usd: float = 0.0
-    # Which attempt this bar is (C3/#2300). The Gantt links a bar to the run
-    # page as `?attempt=`, and a run page with no attempt named selects the
-    # latest — which is the wrong evidence for an earlier bar on the lane.
     attempt_number: int = 1
 
 
@@ -842,8 +699,7 @@ class EpicTimelineRoundDTO(BaseModel):
 
     ``verdict`` is the round's ``effective_verdict`` — the driver's
     ``READY_WITH_RESIDUALS`` acceptance when the stop rule accepted a
-    low/medium-only NEEDS_CHANGES round (#2151), the reviewer's verdict
-    otherwise — so a lane never disagrees with its own merge marker.
+    low/medium-only NEEDS_CHANGES round, the reviewer's verdict otherwise.
     """
 
     round: int
@@ -862,13 +718,10 @@ class EpicTimelineNodeDTO(BaseModel):
 
 
 class EpicTimelineDTO(BaseModel):
-    """Where an epic's time went, per node (#2270).
+    """Where an epic's time went, per node.
 
-    Read-only and ledger-only: bands from the audit chain, runs and the merge
-    from ``runs``, verdicts from ``review_rounds``. External boundary nodes
-    are left out — they are another epic's work and have no lane here.
-    ``nodes`` is ordered by first activity, nodes with none last in snapshot
-    order, so the chart reads top-down as the epic actually unfolded.
+    External boundary nodes are left out. ``nodes`` is ordered by first
+    activity, nodes with none last in snapshot order.
     """
 
     epic_ref: str
@@ -885,10 +738,9 @@ class ComplexityCellDTO(BaseModel):
     review_total: int
     review_n: int
     spend: float
-    # Planned/actual cost pair (#1092). ``planned_spend`` is the token x
-    # pricing-bound figure dispatch planned against, ``paired_spend`` the actual
-    # spend of the same ``planned_n`` runs. Runs predating the column record no
-    # bound and are excluded from all three, so the ratio stays honest.
+    # ``planned_spend`` is the token x pricing-bound figure dispatch planned
+    # against, ``paired_spend`` the actual spend of the same ``planned_n`` runs.
+    # Runs predating the column record no bound and are excluded from all three.
     planned_spend: float = 0.0
     paired_spend: float = 0.0
     planned_n: int = 0
@@ -897,9 +749,8 @@ class ComplexityCellDTO(BaseModel):
 class ModelScorecardRowDTO(BaseModel):
     model: str
     # Execution channel for this model's spend, computed on the backend via
-    # ``kew.pricing.is_free_model`` (N11). "local" = free/local inference
-    # (ollama/, lemonade/); "hosted" = a hosted provider. The frontend reads
-    # this instead of re-deriving the free-model heuristic from the model id.
+    # ``kew.pricing.is_free_model``. "local" = free/local inference
+    # (ollama/, lemonade/); "hosted" = a hosted provider.
     channel: str = "hosted"
     # Lifecycle status from the model-eol snapshot: "ok", "untracked", "watch",
     # "scheduled", "retiring", or "retired". Empty string when the model is not
@@ -926,13 +777,9 @@ class SpendCellDTO(BaseModel):
     window_days: int
     spent: float
     cap: float | None
-    # Governance split of ``spent`` (additive; invariant: spent == agentic +
-    # interactive). ``agentic`` is the ENFORCED figure: the cost of every run kew
-    # records, reviews included, over the governor's window (today's UTC day /
-    # that day and the six before it),
-    # computed identically to ``budget.check_budget`` — this is what the web bar
-    # must compare against ``cap`` (N5). ``interactive`` is Claude Code OTel
-    # interactive_usage cost over the same window: observed only, never gated.
+    # Invariant: spent == agentic + interactive. ``agentic`` is the ENFORCED
+    # figure, computed identically to ``budget.check_budget``. ``interactive`` is
+    # Claude Code OTel interactive_usage cost: observed only, never gated.
     agentic: float = 0.0
     interactive: float = 0.0
 
@@ -945,8 +792,7 @@ class SpendWindowsDTO(BaseModel):
 class OutcomeQuantilesDTO(BaseModel):
     """A distribution printed as the three readings a reader acts on.
 
-    None, not 0.0, when the week has no samples: a zero median hour reads as
-    "instant", which is the opposite of "nothing to measure".
+    None, not 0.0, when the week has no samples.
     """
 
     p50: float | None = None
@@ -955,8 +801,7 @@ class OutcomeQuantilesDTO(BaseModel):
 
 
 class OutcomeRoundsDTO(BaseModel):
-    """Review rounds to READY. The worst case matters as much as the middle,
-    so ``max`` is served beside ``p50`` and nothing else."""
+    """Review rounds to READY."""
 
     p50: float | None = None
     max: int | None = None
@@ -964,8 +809,7 @@ class OutcomeRoundsDTO(BaseModel):
 
 class OutcomeCostDTO(BaseModel):
     """Cost per merged PR. ``mean`` is the week's attributed spend over its
-    merge count — the figure a budget is read against — and ``p50`` the
-    typical PR, which a handful of expensive epics otherwise hides."""
+    merge count and ``p50`` the typical PR."""
 
     mean: float | None = None
     p50: float | None = None
@@ -977,8 +821,7 @@ class OutcomeWeekDTO(BaseModel):
     ``merged_main`` is the only field not from the ledger: it is a local
     ``git log`` read of the configured base branch's remote ref
     (``kew.merged_main``, ``origin/main`` unless ``branches.base`` says
-    otherwise) and is None when that read was unavailable, which is why the
-    console can say *why* a chart is empty rather than drawing a zero.
+    otherwise) and is None when that read was unavailable.
     """
 
     week_start: str
@@ -1001,8 +844,7 @@ class OutcomeWeekDTO(BaseModel):
     """Ledger spend on runs DISPATCHED in the week (not the cost of its
     merges, which is ``cost_per_merged``)."""
     spend_unattributed: float = 0.0
-    """The part of ``spend_total`` carrying no PR — printed beside a
-    cost-per-merged figure so the division is never read as the whole bill."""
+    """The part of ``spend_total`` carrying no PR."""
     nodes_done: int = 0
     """Distinct epic nodes that reached ``done`` — the closed-issue proxy."""
     pr_sync_observed_at: UtcIsoOrNone = None
@@ -1017,8 +859,7 @@ class OutcomeReportDTO(BaseModel):
 
     weeks: list[OutcomeWeekDTO]
     min_sample: int
-    """The sample size below which a week is too thin to read. The console
-    greys those points rather than hiding them — a thin week is a fact."""
+    """The sample size below which a week is too thin to read."""
     merged_main_head: str | None = None
     """Short id of the base branch tip the denominator was read at."""
     merged_main_unavailable: str | None = None
@@ -1051,11 +892,7 @@ class RunAuditEventDTO(BaseModel):
     """One ledger event of one run, as the run page's event list reads it.
 
     Narrower than :class:`AuditEventDTO` and carrying the FULL payload rather
-    than a size-capped excerpt: this feed is already scoped to a single run, so
-    the envelope fields that exist to attribute an event across the whole
-    ledger (``issue_num``, ``actor_id``, ``epic_ref``) are not what the reader
-    is asking, and a truncated payload is the one thing a per-run event list
-    cannot work from.
+    than a size-capped excerpt.
     """
 
     seq: int  # the ledger id — also the forward cursor
@@ -1071,9 +908,8 @@ class RunAuditPageDTO(BaseModel):
 
     ``next_seq`` is where to RESUME, not a has-more flag: it is the last
     returned event's seq, or the ``after_seq`` the page was asked with when
-    nothing came back. A live reader therefore polls the same cursor forever
-    without a special case, and a client paging to the end stops when
-    ``events`` comes back empty.
+    nothing came back. A client paging to the end stops when ``events`` comes
+    back empty.
     """
 
     run_id: str
@@ -1091,10 +927,9 @@ class AuditHistogramBucketDTO(BaseModel):
 class AuditHistogramDTO(BaseModel):
     """Event counts over ``[since, until)`` in ``bucket_s``-wide buckets.
 
-    Buckets are dense — every bucket in the window is present, empty ones with
-    no counts — so a client can chart the series without reindexing. The bucket
-    counts sum to ``total``, which equals what a paged read over the same
-    filters would return.
+    Buckets are dense: every bucket in the window is present, empty ones with
+    no counts. The bucket counts sum to ``total``, which equals what a paged
+    read over the same filters would return.
     """
 
     since: UtcIso
@@ -1113,22 +948,18 @@ class AuditStatusDTO(BaseModel):
     anchors_total: int
 
 
-# --- Canonical work projection (I02) ---------------------------------------
-#
+# --- Canonical work projection ---------------------------------------------
 # One tracker-neutral view of one work item, composed (never persisted) from
-# the normalized facts each later slice owns. The six dimensions below are
-# deliberately ORTHOGONAL: `RunStatus` stays execution state and nothing else,
-# so publication, judgment, source synchronization, and remote availability
-# each get their own field rather than another value in that enum.
+# the normalized facts.
 
 
 class RemoteObservationDTO(BaseModel):
     """When and how one remote-derived dimension was last read.
 
-    ``availability`` is the honesty gate this type exists for. ``unavailable``
-    means the read did not happen or failed, and every dimension resting on it
-    stays unknown — an empty/absent result is only ever reported under
-    ``available``, i.e. a successful read that genuinely found nothing.
+    ``unavailable`` means the read did not happen or failed, and every
+    dimension resting on it stays unknown — an empty/absent result is only
+    ever reported under ``available``, i.e. a successful read that genuinely
+    found nothing.
     """
 
     dimension: str
@@ -1165,28 +996,22 @@ class WorkRouteDTO(BaseModel):
     """Dimension 2 — the lane the latest attempt ran on.
 
     ``provenance`` is ``declared`` here: these are the configured/recorded
-    route facts. Enforced/observed/measured provenance belongs to the resolved
-    route profile E2 owns; this dimension must not claim it early.
+    route facts.
     """
 
     runner: str = ""
     model: str = ""
     reported_model: str | None = None
     containment: str = "unknown"  # "host" | "contained" | "unknown"
-    # WHERE the attempt ran (#2398). ``host`` is the fleet host — "local" for
-    # the operator machine, "gcp" for a Compute Engine instance — and
-    # ``instance`` names the machine within it, "" for local, which is one
-    # machine. Two fields rather than one rendered string so the console can
-    # group by host without parsing. Declared, like everything in this
-    # dimension: it is what the ledger recorded at admission, not a probe of
-    # the VM.
+    # ``host`` is the fleet host — "local" for the operator machine, "gcp" for a
+    # Compute Engine instance — and ``instance`` names the machine within it, ""
+    # for local, which is one machine.
     host: str = ""
     instance: str = ""
     provenance: str = "declared"
-    # The route CLAIM, kept separate from the route itself: ``model`` is what
-    # the lane declared, ``reported_model`` is what the runner said it served.
-    # "honored" only when both were read and agree; "substituted" when they
-    # were both read and differ; "unverified" when nothing came back to check.
+    # The route CLAIM: "honored" only when ``model`` and ``reported_model`` were
+    # both read and agree; "substituted" when they were both read and differ;
+    # "unverified" when nothing came back to check.
     claim: str = "unverified"  # "honored" | "substituted" | "unverified"
 
 
@@ -1238,8 +1063,7 @@ class SafestActionDTO(BaseModel):
     """The ONE next action, derived centrally so no surface invents its own.
 
     ``blocked_by`` is set when the safest action is only "find out": a
-    dimension the decision depends on could not be read, so recommending the
-    optimistic action would be a guess.
+    dimension the decision depends on could not be read.
     """
 
     action: str
@@ -1247,26 +1071,11 @@ class SafestActionDTO(BaseModel):
     blocked_by: str | None = None
 
 
-# --- Exception, pressure and availability composition (I19) -----------------
-#
-# I02 gave one work item six orthogonal dimensions. I19 adds the four that
-# later slices made durable — integration health, boundary readiness, the
-# zero-diff judgment, and the human-review pressure the delivery repository is
-# under — plus ONE canonical name for what is off-normal (``WorkExceptionDTO``).
-#
-# The dimensions stay orthogonal on purpose: an exception is *derived* from
-# them and never replaces them, so a surface that wants "why" still reads the
-# dimension rather than parsing a label.
+# --- Exception, pressure and availability composition -----------------------
 
 
 class WorkIntegrationDTO(BaseModel):
-    """Dimension 7 — whether a published artifact can actually land.
-
-    Separate from ``WorkJudgmentDTO`` because a person approving a change and
-    the change being mergeable are different facts: an approved pull request
-    with a red build or a conflicted tree is still not landable, and reporting
-    either as "accepted" is how work quietly stops moving.
-    """
+    """Dimension 7 — whether a published artifact can actually land."""
 
     # "passing" | "failing" | "pending" | "none" | "unknown"
     checks: str = "unknown"
@@ -1296,17 +1105,10 @@ class WorkReadinessDTO(BaseModel):
 class WorkCertificateDTO(BaseModel):
     """Dimension 12 — does a journey certificate stand behind this work?
 
-    The third orthogonal truth, beside the configured capability profile and
-    execution validity. It is deliberately incapable of implying either: a
-    passing live probe never produces a certificate, and a standing
-    certificate never proves current reachability.
-
-    ``state`` is about *evidence that was actually read*. ``uncertified`` is
-    only ever reported when the carrier was read successfully and genuinely
-    holds nothing for this subject; an unfetched, unreadable, stale, or
-    invalid carrier is ``unknown`` with a non-available ``observation``, which
-    surfaces render as "certificate evidence unavailable" rather than
-    converting to ``uncertified`` or preserving an unverified ``certified``.
+    ``uncertified`` is only ever reported when the carrier was read
+    successfully and genuinely holds nothing for this subject; an unfetched,
+    unreadable, stale, or invalid carrier is ``unknown`` with a non-available
+    ``observation``.
     """
 
     # "certified" | "recertification_due" | "suspended"
@@ -1322,9 +1124,8 @@ class WorkCertificateDTO(BaseModel):
 class WorkNoChangeDTO(BaseModel):
     """Dimension 9 — the zero-diff judgment and everything it still owes.
 
-    ``state`` collapses the I10-I12 lifecycle into what a surface must act on;
-    ``judgment_state`` keeps the raw lifecycle value verbatim beside it, the
-    same way ``WorkExecutionDTO`` keeps ``run_status``.
+    ``state`` collapses the lifecycle into what a surface must act on;
+    ``judgment_state`` keeps the raw lifecycle value verbatim beside it.
     """
 
     # "not_applicable" | "pending" | "authorized" | "synchronizing"
@@ -1346,15 +1147,10 @@ class ReviewPressureDTO(BaseModel):
     local detail that explains them to a person and is never compared against
     the cap.
 
-    ``countable`` is the honesty gate. False means the forge could not be read
-    or the reading is too old to count from — which is NOT zero, and is
-    reported as saturated, because an unreadable review queue is the one most
-    likely to be full.
-
-    ``enforcement`` says whether the configured prevention is actually in
-    force. Before the E7 broker promotion it is ``inactive``: the policy is
-    configured and reported, but nothing is being prevented by it yet, and
-    saying otherwise would be a claim the code cannot keep.
+    ``countable`` False means the forge could not be read or the reading is too
+    old to count from — which is NOT zero, and is reported as saturated,
+    because an unreadable review queue is the one most likely to be full.
+    ``enforcement`` says whether the configured prevention is actually in force.
     """
 
     delivery_repo: str = ""
@@ -1376,10 +1172,8 @@ class ReviewPressureDTO(BaseModel):
 class WorkExceptionDTO(BaseModel):
     """The ONE canonical name for what is off-normal about this work.
 
-    Derived from the dimensions, never stored, and never the only thing a
-    surface may read — ``detail`` explains it and the dimension it came from
-    still carries the facts. ``blocking`` marks the exceptions that need a
-    person rather than time.
+    Derived from the dimensions, never stored. ``blocking`` marks the
+    exceptions that need a person rather than time.
     """
 
     state: str = "none"
@@ -1392,28 +1186,21 @@ class WorkActionDTO(BaseModel):
     """One executable next action, offered by the SAME verdict that named the
     exception beside it.
 
-    I20 exposes actions; it does not decide them. The offered set is derived
-    from :class:`WorkExceptionDTO` + :class:`SafestActionDTO` in
-    ``kew.service.work`` and nowhere else, so a surface can never present a
-    button the projection does not stand behind — and an action whose next
-    step belongs to a person (resolve the conflict, fix the build, decide on
-    the pull request) is offered as nothing at all rather than as a redispatch.
-
-    ``target_kind``/``target_ref`` name the thing the owning domain reconciler
-    acts on (a run, a no-change judgment, a publication job, an orphan pull
-    request, this item, the fleet). They are read back out of the same facts,
-    so a caller never has to construct one — and never gets to substitute one.
+    An action whose next step belongs to a person (resolve the conflict, fix
+    the build, decide on the pull request) is offered as nothing at all rather
+    than as a redispatch. ``target_kind``/``target_ref`` name the thing the
+    owning domain reconciler acts on (a run, a no-change judgment, a
+    publication job, an orphan pull request, this item, the fleet). They are
+    read back out of the same facts, so a caller never has to construct one —
+    and never gets to substitute one.
     """
 
     action: str
     intent: str = ""
-    #: Which kind of thing ``target_ref`` names — see the docstring above for
-    #: the set. ``kew.service.work`` owns the mapping; nothing else assigns one.
     target_kind: str = ""
     target_ref: str = ""
     #: Whether this offer IS the derived safest action rather than its
-    #: authorized counterpart (rejecting a no-change is not the safest move,
-    #: but it is a decision the same person is entitled to make).
+    #: authorized counterpart.
     safest: bool = False
     requires_reason: bool = False
 
@@ -1422,8 +1209,7 @@ class WorkViewDTO(BaseModel):
     """One snapshot-bound projection of one work item.
 
     ``view_revision`` digests the fact material (never ``composed_at``), so two
-    surfaces holding the same revision are showing the same facts and can be
-    compared directly instead of at an undefined instant.
+    surfaces holding the same revision are showing the same facts.
     """
 
     identity: WorkIdentityDTO
@@ -1433,18 +1219,16 @@ class WorkViewDTO(BaseModel):
     artifact: WorkArtifactDTO
     judgment: WorkJudgmentDTO
     outcome: WorkOutcomeDTO
-    # I19 dimensions — orthogonal to the six above, never a substitute for them.
     integration: WorkIntegrationDTO
     readiness: WorkReadinessDTO
     no_change: WorkNoChangeDTO
-    #: P1.1 — journey certification, orthogonal to route and readiness above.
     certificate_status: WorkCertificateDTO
     review_pressure: ReviewPressureDTO
     exception: WorkExceptionDTO
     safest_action: SafestActionDTO
     #: Every action a caller may actually request for this work, derived from
     #: the verdict above. Empty is a real answer: it means nothing kew can do
-    #: is safe right now, which is exactly when a surface used to invent one.
+    #: is safe right now.
     actions: list[WorkActionDTO] = []
     view_revision: str
     composed_at: str
@@ -1454,11 +1238,9 @@ class WorkViewDTO(BaseModel):
 class WorkActionResultDTO(BaseModel):
     """What one guarded work action did, and the truth immediately after it.
 
-    ``view`` is recomposed AFTER the effect, so the caller's next decision is
-    made against the post-write world rather than against the one it asked
-    about. ``idempotent`` marks a replay of a request that already applied:
-    the effect is not run twice, and the authoritative projection is still
-    what comes back.
+    ``view`` is recomposed AFTER the effect. ``idempotent`` marks a replay of a
+    request that already applied: the effect is not run twice, and the
+    authoritative projection is still what comes back.
     """
 
     action: str
@@ -1471,13 +1253,11 @@ class WorkActionResultDTO(BaseModel):
     view: WorkViewDTO
 
 
-# --------------------------------------------------------------------------- #
-# Console dashboard (#700, Group 1) — the aggregate judgment-queue payload.
-# --------------------------------------------------------------------------- #
+# Console dashboard — the aggregate judgment-queue payload.
 
 
 class DashboardBannerDTO(BaseModel):
-    """Top-of-console alarms. Both default False — a fresh repo is not an alarm."""
+    """Top-of-console alarms."""
 
     fleet_stopped: bool = False
     no_live_driver: bool = False
@@ -1486,9 +1266,7 @@ class DashboardBannerDTO(BaseModel):
 class DashboardRowDTO(BaseModel):
     """One judgment-queue row, discriminated on ``type``.
 
-    Additive by contract: clients ignore unknown ``type`` values, and the
-    type-specific ids are all optional so a future row type round-trips cleanly
-    through an older client.
+    Additive by contract: clients ignore unknown ``type`` values.
     """
 
     type: str
@@ -1505,24 +1283,11 @@ class DashboardRowDTO(BaseModel):
     epic_ref: str | None = None
     url: str | None = None
     pr_number: int | None = None
-    # True when the work projection could not read THIS item's work facts (I19).
-    # Carried as a flag rather than only as the ``work_unreadable`` row type
-    # because the set collapses to one entry per item: an unreadable item that
-    # also has a higher-consequence entry keeps that entry, and without this the
-    # payload would stop saying its work facts were never read — which is the
-    # fact the console's per-item dismissal guard is made of (`unreadItems` in
-    # frontend/src/lib/dashboard.ts).
+    # True when the work projection could not read THIS item's work facts.
     work_unread: bool = False
-    # The three fields that let a row say what it IS and what to run (#2244).
-    # Additive, default "", so a client that predates them reads every row it
-    # read before.
-    #
     # ``attention_kind`` is a ``kew.waits.AttentionKind`` value (or one of the
     # work projection's own: ``merge_decision``, ``work_exception``,
-    # ``approval``) — the SAME kind the epic DAG's diamond and the driver's
-    # event stream call this wait, so no surface invents a category from the
-    # row ``type``, which is historical (every ``epic_holds`` row is served as
-    # ``budget_hold`` whatever held the node).
+    # ``approval``).
     attention_kind: str = ""
     # The reason in an operator's words: ``kew.waits.StallBucket.label``, which
     # is where the wording lives. "" when no bucket claims the reason — then
@@ -1530,32 +1295,26 @@ class DashboardRowDTO(BaseModel):
     label: str = ""
     # A command an operator can paste, with this row's epic and item already in
     # it, or "" when no kew command clears this row (a cap to raise, a merge
-    # decision, an approval the console has a button for). Never a template:
-    # the console used to print ``kew epic continue <name> <node>`` and a
-    # ``kew epic resume`` that has never existed. See ``kew.waits.fill_command``.
+    # decision, an approval the console has a button for).
     command: str = ""
-    # The row in ONE sentence, written by the server (#2539), with no leading
-    # item reference: every surface prints that in a column of its own. Work,
-    # Monitor, the epic popover and the rail print this and never paraphrase
-    # it; ``kew.service.attention.say_wait`` is its only writer.
+    # The row in ONE sentence, written by the server, with no leading item
+    # reference: every surface prints that in a column of its own.
     sentence: str = ""
-    # The item's own title, as its tracker names it (#2786), or "" where the
-    # source holds none. Work titles a row by this and prints ``sentence`` on
-    # the quiet line under it: titled by the wait, SFD-229 read "the review
-    # round cap was reached" on Work and "budget caps per epic" in its epic.
+    # The item's own title, as its tracker names it, or "" where the source
+    # holds none.
     title: str = ""
     # A merge decision's move: no command clears it, so it is a link instead.
     link: WaitLinkDTO | None = None
     # A merge over a merge verify that failed at the PR's current head leads
     # with the failure: this is the item's MERGE VERIFY section, the row's
-    # first move, and ``link`` its second (#3460). None on every other row.
+    # first move, and ``link`` its second. None on every other row.
     verify_link: WaitLinkDTO | None = None
     # Every pytest node id a ``test_declarations_missing`` hold asks a person
-    # to declare, untruncated (#2884): the reason is capped and ends
-    # ``+N more``. Empty on every other row.
+    # to declare, untruncated: the reason is capped and ends ``+N more``. Empty
+    # on every other row.
     node_ids: list[str] = Field(default_factory=list)
     # The repository a row names when it names no item: a held merge-queue
-    # main (#2982) is one per repo, so the repo is its identity. None elsewhere.
+    # main is one per repo, so the repo is its identity. None elsewhere.
     repo: str | None = None
 
 
@@ -1573,17 +1332,11 @@ class ReadyIssueDTO(BaseModel):
     title: str
     complexity: str = ""
     route: str = ""
-    # No per-issue estimator is wired in Group 1; the field exists for a later group.
     estimate_usd: float | None = None
 
 
 class QueueCandidateDTO(BaseModel):
-    """One open, un-ready issue of the pinned repo — a candidate to queue.
-
-    Sourced from the same non-lagging query as ``surfaced_candidates`` (which
-    ``queue_issue`` validates against), so what the picker offers and what the
-    verb accepts agree.
-    """
+    """One open, un-ready issue of the pinned repo — a candidate to queue."""
 
     issue_num: int
     # Mirrors ``issue_num`` in the durable-id currency (stringified number for
@@ -1612,9 +1365,8 @@ class DashboardGlanceDTO(BaseModel):
     ready_queue: list[ReadyIssueDTO] = []
     queue_candidates: list[QueueCandidateDTO] = []
     recent_completions: list[CompletionDTO] = []
-    # Human-review capacity (I19). ``None`` means the projection itself could
-    # not be read — deliberately not a zeroed reading, which would render an
-    # unreadable review queue as an empty one.
+    # Human-review capacity. ``None`` means the projection itself could not be
+    # read.
     pressure: ReviewPressureDTO | None = None
 
 
@@ -1624,16 +1376,11 @@ class DashboardDTO(BaseModel):
     glance: DashboardGlanceDTO = DashboardGlanceDTO()
     as_of: dict[str, str] = {}
     unavailable: list[str] = []
-    #: ``rows``, counted per epic (#2279). Served rather than left to each
-    #: client because "the needs-you set, filtered by epic" is ONE reading and
-    #: three surfaces take it — the header's counter, each epic page's legend
-    #: and the Epics list. Composed by
-    #: :func:`kew.service.needs_you.needs_you_by_epic`; an epic with nothing
-    #: waiting is absent, and an entry naming no epic is in no bucket, so the
-    #: header's count is this map's sum plus the fleet-wide entries.
+    #: ``rows``, counted per epic. An epic with nothing waiting is absent, and an
+    #: entry naming no epic is in no bucket.
     needs_you_by_epic: dict[str, int] = {}
-    #: The entries naming no epic, counted (#2784) — the "no epic" bucket the
-    #: map above has no key for. The Epics list draws it as a row of its own, so
+    #: The entries naming no epic, counted — the "no epic" bucket the map above
+    #: has no key for, so
     #: ``sum(needs_you_by_epic.values()) + needs_you_no_epic == len(rows)``.
     needs_you_no_epic: int = 0
 
@@ -1643,8 +1390,7 @@ class WorkProjectionDTO(BaseModel):
 
     ``projection_revision`` digests every view revision plus the pressure, so
     two surfaces holding the same projection revision are showing the same
-    facts for the same set of items — the aggregate form of the guarantee
-    ``WorkViewDTO.view_revision`` gives for one item.
+    facts for the same set of items.
     """
 
     views: list[WorkViewDTO] = []
@@ -1654,10 +1400,8 @@ class WorkProjectionDTO(BaseModel):
     unreadable: list[str] = []
 
 
-# --------------------------------------------------------------------------- #
-# Item pipeline projection (FUI-11) — the stages one work item has moved
-# through, as the DWork swimlane draws them.
-# --------------------------------------------------------------------------- #
+# Item pipeline projection — the stages one work item has moved through, as the
+# DWork swimlane draws them.
 
 
 class PipelineEvidenceDTO(BaseModel):
@@ -1676,10 +1420,9 @@ class PipelineEvidenceDTO(BaseModel):
 class PipelineStageDTO(BaseModel):
     """One cell of the pipeline swimlane: where this stage got to, and why.
 
-    ``state`` is a PROGRESS vocabulary, deliberately not an attestation one —
-    whether the facts behind a stage are attested and chain-verified is the
-    evidence chain's question, not this projection's. It is open (a reader
-    must tolerate an unknown value); the states composed today are:
+    ``state`` is a PROGRESS vocabulary, deliberately not an attestation one. It
+    is open (a reader must tolerate an unknown value); the states composed
+    today are:
 
     ``pending`` (not reached yet, or a published artifact with no scan
     recorded), ``working`` (in flight), ``done`` (completed), ``not_ready``
@@ -1690,12 +1433,9 @@ class PipelineStageDTO(BaseModel):
     :attr:`ItemPipelineDTO.unavailable`, never collapsed into a clean state).
 
     ``label`` is the cell's first line and ``detail`` its second, both already
-    worded for display so two surfaces cannot word the same stage differently.
-
-    ``passed`` says the stage is over when ``state`` alone does not: a
-    published artifact nobody scanned is ``pending`` (the scan it still
-    lacks), but its pull request is up. A reader keys "this stage happened" on
-    it, never on the worded ``label``.
+    worded for display. ``passed`` says the stage is over when ``state`` alone
+    does not. A reader keys "this stage happened" on it, never on the worded
+    ``label``.
     """
 
     stage: str
@@ -1710,8 +1450,7 @@ class PipelineLaneDTO(BaseModel):
     """One row of the swimlane, named for the branch the work lands on.
 
     kew composes exactly one lane (the delivery repository's base
-    branch). The list shape is the point: a backport lane is a later,
-    additive fact about the same item, not a different payload.
+    branch).
     """
 
     name: str
@@ -1739,16 +1478,12 @@ class MergeVerifyHeldOutDTO(BaseModel):
 
 
 class MergeVerifyDTO(BaseModel):
-    """The latest ``verify_completed`` for an item's pull request (#3140).
+    """The latest ``verify_completed`` for an item's pull request.
 
-    Joined by head: the event's ``ref_sha``, or the parent that is not
-    ``base_sha`` of a two-parent merge of the base, against the heads the
-    item's pull request has had in its current review cycle. ``outcome`` is
-    ``passed``, ``failed`` or ``incomplete``; ``head`` the pull-request head
-    the event joined on, and ``is_current_head`` whether that is the head the
-    pull request has now —
-    a verify of an older head is not this PR's present state. Allowlisted
-    fields only: the event's free-text error never crosses.
+    ``outcome`` is ``passed``, ``failed`` or ``incomplete``; ``head`` the
+    pull-request head the event joined on, and ``is_current_head`` whether that
+    is the head the pull request has now. Allowlisted fields only: the event's
+    free-text error never crosses.
     """
 
     outcome: str
@@ -1763,9 +1498,7 @@ class ItemPipelineDTO(BaseModel):
     """Every lane and stage for ONE work item, bound to one read snapshot.
 
     Open-ended by construction: a reader renders the lanes and stages it is
-    given, in order, rather than a fixed five-column grid — kew never
-    emits a Reproduce stage or a backport lane, and must not have to change
-    shape when a newer server does.
+    given, in order, rather than a fixed five-column grid.
 
     ``unavailable`` names every fact that could not be read. A stage is only
     honestly ``pending`` when this list is empty of its reason.
@@ -1782,15 +1515,12 @@ class ItemPipelineDTO(BaseModel):
 
 
 class EvidenceChainRowDTO(BaseModel):
-    """One guarantee on the item's evidence checklist (FUI-12).
+    """One guarantee on the item's evidence checklist.
 
-    ``n`` is the 1-based position both artboards number (they render it
-    zero-padded); ``label`` is the guarantee ("Sandboxed"), ``event`` the audit
-    event that records it, and ``summary`` the already-worded second line
-    ("clean · 3670e43f", or the stage's own words when nothing is recorded yet).
-
-    ``ts`` is the recorded row's ISO timestamp, empty when there is no row —
-    the surface formats it. ``state`` is an ATTESTATION vocabulary, not a
+    ``n`` is the 1-based position; ``label`` is the guarantee ("Sandboxed"),
+    ``event`` the audit event that records it, and ``summary`` the
+    already-worded second line. ``ts`` is the recorded row's ISO timestamp,
+    empty when there is no row. ``state`` is an ATTESTATION vocabulary, not a
     progress one: ``attested`` (the host's own fact, on a chain that verifies),
     ``unverified`` (recorded, but not vouched for — never a green check),
     ``pending`` (expected, not recorded yet) and ``missing`` (expected, and its
@@ -1809,12 +1539,8 @@ class ItemEvidenceDTO(BaseModel):
     """The guarantees ONE item's route promises, in order, with their evidence.
 
     Always ``total`` rows, even for an item nothing has been dispatched for:
-    the promises exist before the work does, and they are then all ``pending``
-    with ``reason`` saying why.
-
-    ``attested_count / total`` is the artboard's "3 / 4 attested".
-    ``chain_verified`` is the audit chain's own verdict — the one
-    ``/api/audit/status`` and ``kew audit verify`` reach — and no row reads
+    they are then all ``pending`` with ``reason`` saying why.
+    ``chain_verified`` is the audit chain's own verdict, and no row reads
     ``attested`` while it is false. ``reason`` is one sentence for the reader;
     ``unavailable`` names every fact that could not be read, machine-side.
     """
@@ -1830,17 +1556,15 @@ class ItemEvidenceDTO(BaseModel):
 
 
 class ItemDescriptionDTO(BaseModel):
-    """What a person wrote about ONE item on its tracker (FUI-31).
+    """What a person wrote about ONE item on its tracker.
 
-    The only remote read on the Work screen, so the honesty fields come first:
     ``availability`` is :class:`RemoteObservationDTO`'s vocabulary —
     ``available`` (read, or read recently), ``stale`` (an older reading, served
     because the refresh failed) or ``unavailable`` (no reading at all). A body
     is reportable as empty ONLY under ``available``; every other answer carries
-    ``reason``, and a surface falls back to its "Open on GitHub" link.
-
-    ``expected`` and ``actual`` are filled only from headings that name them;
-    the rest of the body — headings included — stays in ``description``.
+    ``reason``. ``expected`` and ``actual`` are filled only from headings that
+    name them; the rest of the body — headings included — stays in
+    ``description``.
     """
 
     item_id: str
@@ -1857,11 +1581,9 @@ class ItemDescriptionDTO(BaseModel):
 
 
 class ReviewVerdictRefDTO(BaseModel):
-    """The last governed-review round recorded for one item (#2303).
+    """The last governed-review round recorded for one item.
 
-    ``head_sha`` is the head the reviewer actually read. It is the whole point
-    of the row: a verdict is only about the commit it was given, so a head that
-    moved since makes the verdict old news rather than wrong.
+    ``head_sha`` is the head the reviewer actually read.
     """
 
     round: int
@@ -1885,18 +1607,14 @@ class LatestHeadDTO(BaseModel):
 
 
 class BaseStateDTO(BaseModel):
-    """How this head stands against its base branch (#2303).
+    """How this head stands against its base branch.
 
     ``state`` is ``clean``, ``behind`` (the base moved ahead; the factory can
     catch up on its own), ``conflicted`` (a person has to rebase), ``blocked``
     (a branch rule or a draft stands in the way) or ``unknown``. ``reason`` is
-    always a sentence — never a blank box — and ``since`` is when this state was
-    first journaled, so a surface ages it instead of inventing a duration.
-
+    always a sentence, and ``since`` is when this state was first journaled.
     ``at`` is when the state was last actually READ, which is not the row's
-    ``observed_at``: the driver carries a merge state forward across a tick
-    GitHub answered ``UNKNOWN`` on, so a state can be older than the tick that
-    reported it. ``None`` means nothing read it.
+    ``observed_at``. ``None`` means nothing read it.
     """
 
     state: str = "unknown"
@@ -1907,7 +1625,7 @@ class BaseStateDTO(BaseModel):
 
 
 class PrFreshnessRowDTO(BaseModel):
-    """One open item's artifact, as freshness (#2303).
+    """One open item's artifact, as freshness.
 
     ``review_state`` is ``current``, ``stale`` (the head moved after the
     verdict), ``remediating`` (kew owes the next round), ``reviewing`` (a round
@@ -1929,8 +1647,7 @@ class PrFreshnessDTO(BaseModel):
     """A bounded page of :class:`PrFreshnessRowDTO`.
 
     ``next_cursor`` is the ``epic_ref|item_id`` of the last row when the page
-    filled, else ``None`` — a full page with no cursor would be a silent
-    truncation. ``unavailable`` names every read that did not happen, so an
+    filled, else ``None``. ``unavailable`` names every read that did not happen, so an
     empty ``rows`` is only "nothing is stale" when it is empty too.
     """
 

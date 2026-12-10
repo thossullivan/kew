@@ -1,4 +1,4 @@
-"""#2362: a remediation whose publication is deferred must not loop.
+"""A remediation whose publication is deferred must not loop.
 
 The incident, on PR #2352: the remediation merged main into the branch, so the
 publication diff carried main's OWN edits to `.github/workflows/ci.yml` — the
@@ -229,7 +229,7 @@ def test_a_base_merge_workflow_edit_publishes_without_review(
     its diff is main's, byte for byte. Nothing here needs a person.
 
     The merged base is the commit's declared second parent, the only shape the
-    remediation publisher passes it in (#2632)."""
+    remediation publisher passes it in."""
     main = str(merged_scene["main"])
     published = _publish(
         merged_scene,
@@ -449,7 +449,7 @@ def _held_reason(checkout: str | Path) -> str:
     reason rides the operator-facing cap (``safe_hold_reason``), so whether a
     path this long survives it whole is decided by the operator's TMPDIR. Spelt
     out, these assertions passed on the Linux verify VM and failed on a Mac
-    with a 120-char scratch path (#2436).
+    with a 120-char scratch path.
     :func:`test_the_hold_reason_keeps_the_checkout_a_person_must_open` pins
     what the cap may drop from it, which is the part that matters.
     """
@@ -528,7 +528,7 @@ def test_the_tick_after_a_deferral_holds_and_dispatches_nothing(
 def test_the_hold_reason_keeps_the_checkout_a_person_must_open(
     tmp_path: Path,
 ) -> None:
-    """#2436: the cap may shorten this reason, never un-name its checkout.
+    """The cap may shorten this reason, never un-name its checkout.
 
     The operator-facing cap used to cut the END of a long line, so a deferral
     preserved under a long scratch path was held under

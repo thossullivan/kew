@@ -296,7 +296,7 @@ def test_silence_on_failure_no_new_silent_clean_defaults() -> None:
 def test_silence_baseline_ledger_is_sorted_and_free_of_duplicates() -> None:
     """The ledger stays diffable — sorted, unique, positive counts.
 
-    In the policy set (#2174): the ledger is a repo-wide artifact no changed
+    In the policy set: the ledger is a repo-wide artifact no changed
     file selects, so before the mark carried it a remediation that edited the
     ledger learned it was unsorted only on the merge verify.
     """
@@ -319,7 +319,7 @@ def test_fail_loud_selector_is_the_house_example() -> None:
     Cited by CONTRIBUTING.md as the shape every except-and-default path
     should have. Pinned so the citation cannot rot.
 
-    In the policy set (#2174) for the same reason as the ratchet above: it reads
+    In the policy set for the same reason as the ratchet above: it reads
     the real checkout, and a remediation that renames or rewrites the cited
     selector does not select this module from its changed files.
     """

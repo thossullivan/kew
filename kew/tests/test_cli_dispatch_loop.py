@@ -147,7 +147,7 @@ def test_dispatch_loop_unknown_issue_errors(monkeypatch):
 
 
 def test_dispatch_loop_routes_through_the_complexity_table(monkeypatch):
-    """#1111: --loop must resolve its route through [routing], not [agent].
+    """--loop must resolve its route through [routing], not [agent].
 
     A ``simple``-labelled issue routes to the simple tier's runner/model, and
     that same route is what the driver is handed (no second resolution that
@@ -204,7 +204,7 @@ def test_dispatch_loop_route_resolves_from_the_effective_config(monkeypatch):
 
 
 def test_dispatch_loop_records_the_routed_complexity_tier(monkeypatch):
-    """The tier the route was resolved at is recorded with it (#1111).
+    """The tier the route was resolved at is recorded with it.
 
     A later re-resolve (a mid-flight route override on resume) needs the tier, or
     it lands on ``[routing].default`` — the escalation this issue removed.

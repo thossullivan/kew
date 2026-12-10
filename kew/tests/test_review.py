@@ -48,7 +48,7 @@ def _fake_checkout(path: Path, conflict: ConflictInfo | None = None) -> ReviewCh
         conflict=conflict,
         # The base commit kew's own checkout integration merged, which the
         # publication reads to tell base content IT brought from base content
-        # the agent copied in (#2457).
+        # the agent copied in.
         integrated_base_sha="e" * 40,
     )
 
@@ -342,7 +342,6 @@ class TestFetchReviewComments:
         ):
             mock_api.side_effect = [[], inline_data, []]
 
-            # include_resolved=False should exclude comment 201
             comments = fetch_review_comments(
                 pr_number=42,
                 config=config,
@@ -361,7 +360,6 @@ class TestFetchReviewComments:
         ):
             mock_api.side_effect = [[], inline_data, []]
 
-            # include_resolved=True should include both
             comments = fetch_review_comments(
                 pr_number=42,
                 config=config,
@@ -419,11 +417,9 @@ class TestFetchReviewComments:
                 author_filter=None,
             )
 
-        # Only the unresolved comment should remain
         assert len(comments) == 1
         assert comments[0].id == 200
 
-        # With include_resolved=True, all 3 should be present
         with (
             patch("kew.review._run_gh_api") as mock_api,
             patch(
@@ -623,7 +619,6 @@ class TestBuildReviewPrompt:
             "Review comments must be preceded by a preamble warning"
             " that they are untrusted data"
         )
-        # Warning must appear after section header, before comment
         header_pos = prompt.index("Review Comments to Address")
         assert header_pos < body_pos, "Section header must appear before comment body"
         section = prompt[header_pos:body_pos]
@@ -634,7 +629,7 @@ class TestBuildReviewPrompt:
 
 
 class TestRemediationVerificationScope:
-    """#2109: a governed remediation runs targeted tests, never the full suite."""
+    """A governed remediation runs targeted tests, never the full suite."""
 
     @staticmethod
     def _prompt(
@@ -676,8 +671,7 @@ class TestRemediationVerificationScope:
     def test_contained_governed_prompt_names_the_targeted_gates_and_the_host_split(
         self,
     ) -> None:
-        """#2984: remediations ran semgrep and the full suite in the 8 GB
-        sandbox and were OOM-killed (#2940, #2968). A contained round's brief
+        """A contained round's brief
         names what the sandbox may run and what the merge verify runs on the
         verify host."""
         prompt = self._prompt(governed=True, sandboxed=True)
@@ -694,7 +688,7 @@ class TestRemediationVerificationScope:
         ) in verification
 
     def test_contained_governed_prompt_scopes_the_browser_checks(self) -> None:
-        """#2984: a bare `npm run ui-check` starts vite and Chromium and runs
+        """A bare `npm run ui-check` starts vite and Chromium and runs
         every surface module; a contained round names only the surfaces it
         touched, and the merge verify runs the rest."""
         prompt = self._prompt(governed=True, sandboxed=True)
@@ -714,7 +708,7 @@ class TestRemediationVerificationScope:
         assert "policy gate failed" not in prompt
 
     def test_contained_standalone_prompt_runs_no_full_suite(self) -> None:
-        """#2984: a contained `kew review` with no item runs under the same
+        """A contained `kew review` with no item runs under the same
         8 GB cap as a governed round, so it gets the targeted brief and never
         the configured CI command or the policy gates."""
         prompt = self._prompt(governed=False, sandboxed=True, test_policy_mark="policy")
@@ -726,7 +720,7 @@ class TestRemediationVerificationScope:
         assert "8 GB memory cap" in verification
 
     def test_uncontained_governed_prompt_claims_no_sandbox_cap(self) -> None:
-        """#2984: a governed round on the host keeps the policy gates and is
+        """A governed round on the host keeps the policy gates and is
         not told about a memory cap it does not run under."""
         prompt = self._prompt(governed=True, test_policy_mark="policy")
         assert "Run the gates with: `uv run pytest -m policy`" in prompt
@@ -761,16 +755,13 @@ class TestRemediationVerificationScope:
         assert "test_targeted" not in prompt
 
     def test_governed_prompt_always_adds_the_repo_wide_policy_gates(self) -> None:
-        """#2140: PR #2138 added silent `except` handlers, reviewed READY, and
-        failed `tests/test_silence_on_failure.py` on the merge verify — the gate
-        never ran because the change did not import it."""
         prompt = self._prompt(governed=True, test_policy_mark="policy")
         assert "`policy` pytest mark" in prompt
         assert "even when your changes do not import them" in prompt
         assert "Do NOT run the full test suite, `verify.sh`" in prompt
 
     def test_governed_prompt_renders_the_mark_into_the_targeted_runner(self) -> None:
-        """#2174: the mark takes the `{paths}` slot — no hand list of gates."""
+        """The mark takes the `{paths}` slot — no hand list of gates."""
         prompt = self._prompt(governed=True, test_policy_mark="policy")
         assert "Run the gates with: `uv run pytest -m policy`" in prompt
         assert "{paths}" not in prompt.split("Run the gates with:")[1].splitlines()[0]
@@ -790,8 +781,6 @@ class TestRemediationVerificationScope:
         assert "Work out how this checkout's runner selects the `policy` mark" in prompt
 
     def test_standalone_review_runs_the_policy_gates_on_their_own(self) -> None:
-        """#2601: PR #2555, remediated through `kew review`, failed the merge
-        verify on a policy gate the remediation never ran on its own."""
         prompt = self._prompt(governed=False, test_policy_mark="policy")
         assert "`uv run pytest -m policy`" in prompt
         assert "Run: uv run pytest -v" in prompt
@@ -809,7 +798,7 @@ class TestRemediationVerificationScope:
     def test_a_failing_policy_gate_stops_the_remediation_naming_it(
         self, governed: bool
     ) -> None:
-        """#2601: a gate that still fails is not published; the stop names it."""
+        """A gate that still fails is not published; the stop names it."""
         prompt = self._prompt(governed=governed, test_policy_mark="policy")
         assert (
             "do NOT publish: make your final message begin with "
@@ -841,10 +830,10 @@ class TestRemediationVerificationScope:
 
 
 def test_this_repo_selects_its_policy_gates_by_mark() -> None:
-    """Proof for #2140 and #2174: the governed brief this repo renders selects
-    the policy gates by mark, both gates carry it, and each flags the very shape
-    that shipped past a READY review — the silence gate a silent `except`
-    (PR #2138), the id sweep an unguarded work-item id coercion (PR #2154).
+    """The governed brief this repo renders selects
+    the policy gates by mark, both gates carry it, and each flags the shape
+    — the silence gate a silent `except`,
+    the id sweep an unguarded work-item id coercion.
     """
     import tomllib
 
@@ -889,8 +878,8 @@ def test_this_repo_selects_its_policy_gates_by_mark() -> None:
         governed=True,
     )
     assert "`uv run pytest -m policy`" in prompt
-    # #2984: the same governed round run contained — under the 8 GB cap that
-    # killed a `-m policy` run on #2968 — leaves the gates to the verify host.
+    # The same governed round run contained — under the 8 GB cap — leaves the
+    # gates to the verify host.
     contained = build_review_prompt(
         pr_number=2138,
         issue_number=2072,
@@ -927,7 +916,7 @@ def load(path):
         "the marked silence gate must flag a silent except-and-default"
     )
 
-    # The line PR #2154 added behind a `provider == "github"` guard: the sweep
+    # The line behind a `provider == "github"` guard: the sweep
     # flags it, and it is not one of the pinned guarded exemptions.
     coercion = 'issue = int(item_id) if provider == "github" else 0'
     assert _PATTERN.search(coercion), (
@@ -1060,8 +1049,8 @@ class TestDispatchReview:
         mock_cleanup: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """#1030: the governed remediation leg feeds the host-stored sidecar
-        findings, never the PR's GitHub comments (F10) — the GitHub-comment fetch
+        """The governed remediation leg feeds the host-stored sidecar
+        findings, never the PR's GitHub comments — the GitHub-comment fetch
         must be skipped and the finding rendered into the remediation prompt."""
         from kew.review_contract import Finding
         from kew.tracking import DispatchResult
@@ -1379,7 +1368,7 @@ class TestDispatchReviewForceBudget:
 
 
 class TestDispatchReviewStoreFirstResolution:
-    """dispatch_review resolves the issue via the store before the PR body (A6)."""
+    """dispatch_review resolves the issue via the store before the PR body."""
 
     @patch("kew.review.discard_checkout")
     @patch("kew.review.detect_base_branch", return_value="main")
@@ -1487,8 +1476,7 @@ class TestDispatchReviewWithStore:
     @patch("kew.review.check_budget")
     # discard_checkout shells out unconditionally — it prunes the dangling
     # worktree entry a failed removal leaves behind, so a missing directory is
-    # not a reason to skip it. cleanup_worktree used to return early on a
-    # missing dir, which is why this test never needed the patch before.
+    # not a reason to skip it.
     @patch("kew.review.discard_checkout")
     def test_creates_run_record_via_tracked_agent(
         self,
@@ -1539,7 +1527,6 @@ class TestDispatchReviewWithStore:
         assert getattr(rc, "kind", None) == "executed"
         assert rc.exit_code == 0
         mock_tracked.assert_called_once()
-        # Verify store was passed through
         call_kwargs = mock_tracked.call_args.kwargs
         assert call_kwargs["store"] is store
 
@@ -1572,7 +1559,6 @@ class TestReviewDispatchConflicts:
             base_branch="main",
             conflict_info=conflict,
         )
-        # Conflict section appears before review comments
         conflict_pos = result.index("Merge Conflicts")
         review_pos = result.index("Review Comments")
         assert conflict_pos < review_pos
@@ -1603,9 +1589,7 @@ class TestReviewDispatchConflicts:
         assert "Review Comments" in result
 
 
-# ---------------------------------------------------------------------------
-# Task 9 (#978): governed remediation mode
-# ---------------------------------------------------------------------------
+# governed remediation mode
 
 
 def _make_review_comment() -> ReviewComment:
@@ -1656,7 +1640,7 @@ class TestRemediationRowBranch:
         """At the guard's evidence window the row would be one too many, and a
         row kept off the branch could not bind its head either (protected
         history then refuses the next round as ambiguous): refuse the paid
-        launch instead (#1923 round 5)."""
+        launch instead."""
         from kew import review
         from kew.publication_credentials import (
             _MAX_BRANCH_RUNS,
@@ -1678,12 +1662,12 @@ class TestRemediationRowBranch:
                 review._remediation_row_branch(store, "42", "agent/issue-42")
             assert refusal.value.reason == "publication_lineage_too_deep"
             # A second item's row keeps an empty branch and adds no branch row,
-            # so a full window is not its concern (round 6).
+            # so a full window is not its concern.
             assert review._remediation_row_branch(store, "43", "agent/issue-42") == ""
             store.save(self._row("run-beyond"))  # 33 rows: past the window
             for item in ("42", "43"):
                 # The guard refuses every later lookup on this branch, so no
-                # head published now could be reviewed, whichever item (round 7).
+                # head published now could be reviewed, whichever item.
                 with pytest.raises(CredentialPublicationRefused) as refusal:
                     review._remediation_row_branch(store, item, "agent/issue-42")
                 assert refusal.value.reason == "publication_lineage_too_deep"
@@ -1710,7 +1694,7 @@ class TestRemediationRowBranch:
 class TestGovernedReviewMode:
     """dispatch_review governed-mode (item_id set) uses review_remediation
     run_kind, reserves under the review pseudo-epic, and releases the
-    reservation on every terminal path (F3, F5 — #978 Task 9).
+    reservation on every terminal path.
     """
 
     @patch("kew.review.discard_checkout")
@@ -1784,7 +1768,7 @@ class TestGovernedReviewMode:
     ) -> None:
         """A PR closing two issues can be remediated under the second item; a
         row under that item would put a second item on the branch and break
-        the single-item scope every intent lookup needs (#1923 round 3)."""
+        the single-item scope every intent lookup needs."""
         from datetime import UTC, datetime
 
         from kew.readiness import (
@@ -1966,7 +1950,7 @@ class TestGovernedReviewMode:
         """The producer lookup admitted the review at 32 rows; a 33rd row lands
         before the ownership read (another writer). A second-item row would
         add nothing to the branch, but no head published now could be bound,
-        so the remediation is refused pre-launch (#1923 round 7)."""
+        so the remediation is refused pre-launch."""
         from datetime import UTC, datetime
 
         from kew import review
@@ -2122,7 +2106,6 @@ class TestGovernedReviewMode:
         assert seen_reservation == [True], (
             "no REVIEW_EPIC_REF reservation during dispatch"
         )
-        # Reservation released after run completes
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
 
     @patch("kew.review.discard_checkout")
@@ -2187,7 +2170,7 @@ class TestGovernedReviewMode:
         mock_cleanup: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """Regression pin: standalone kew review <PR> still uses run_kind='review'."""
+        """Standalone kew review <PR> still uses run_kind='review'."""
         from kew.tracking import DispatchResult
 
         mock_meta.return_value = _GOVERNED_META
@@ -2224,7 +2207,7 @@ class TestGovernedReviewMode:
         tmp_path: Path,
     ) -> None:
         """Standalone kew review with a store present (item_id=None) must NOT
-        touch the epic reservation table — the real CLI path (F5/#987)."""
+        touch the epic reservation table — the real CLI path."""
         from kew.graph.driver.tick import REVIEW_EPIC_REF
         from kew.run_store import SqliteRunStore
         from kew.tracking import DispatchResult
@@ -2267,7 +2250,7 @@ class TestGovernedReviewMode:
         mock_cleanup: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """Cross-actor clobber guard (F1/#987): if item_id is already reserved
+        """Cross-actor clobber guard: if item_id is already reserved
         by another actor, the governed dispatch must refuse (rc=1), never run,
         and never DELETE the foreign reservation."""
         from kew.run_store import SqliteRunStore
@@ -2286,9 +2269,7 @@ class TestGovernedReviewMode:
 
         assert getattr(rc, "kind", None) == "not_run"
         assert rc.exit_code == 1
-        # The run must never have launched...
         mock_tracked.assert_not_called()
-        # ...and the foreign reservation must survive untouched.
         survivors = store.list_epic_reservations("some-real-epic")
         assert len(survivors) == 1
         assert survivors[0].run_id == "other-run"
@@ -2314,7 +2295,7 @@ class TestGovernedReviewMode:
         mock_cleanup: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """Terminal release must be matched by run_id (#972 semantics / F1/#987):
+        """Terminal release must be matched by run_id:
         if the reconciler releases our generation mid-run and another actor
         re-claims the same item, our success-path release must NOT clobber that
         newer generation."""
@@ -2370,7 +2351,7 @@ class TestGovernedReviewMode:
         tmp_path: Path,
     ) -> None:
         """Governed mode sets budget_override_usd=max_remediation_usd so the
-        runtime kill cap matches the remediation pool cap (#993)."""
+        runtime kill cap matches the remediation pool cap."""
         from kew.run_store import SqliteRunStore
         from kew.tracking import DispatchResult
 
@@ -2435,7 +2416,7 @@ class TestGovernedReviewMode:
         tmp_path: Path,
     ) -> None:
         """Governed remediation draws from max_remediation_usd, not max_review_usd.
-        The budget check must be called with max_remediation_usd as the cap (#993)."""
+        The budget check must be called with max_remediation_usd as the cap."""
         from kew.run_store import SqliteRunStore
 
         config = DispatchConfig()
@@ -2507,10 +2488,10 @@ def test_standalone_codex_review_uses_host_broker(tmp_path):
         repo=None,
         publish="canonical",
         # The PR's own base, so the host can tell a workflow file the base
-        # merge brought along from one the agent wrote (#2362).
+        # merge brought along from one the agent wrote.
         merged_base_branch="main",
         # ...and the commit kew integrated, so it can tell that merge's content
-        # from a copy of a base head it never merged (#2457).
+        # from a copy of a base head it never merged.
         integrated_base_sha="e" * 40,
         before_push=ANY,
     )
@@ -2701,7 +2682,7 @@ def test_review_preflights_the_resolved_runner_before_launch(tmp_path):
 def test_detached_review_is_published_by_the_host_even_for_runner_publication(
     tmp_path,
 ):
-    """A detached checkout has no branch for the runner to push (#1290).
+    """A detached checkout has no branch for the runner to push.
 
     The host publishes it instead — bound to the head the review was cut at.
     """
@@ -2755,23 +2736,17 @@ def test_detached_review_is_published_by_the_host_even_for_runner_publication(
         repo=None,
         publish="canonical",
         # The PR's own base, so the host can tell a workflow file the base
-        # merge brought along from one the agent wrote (#2362).
+        # merge brought along from one the agent wrote.
         merged_base_branch="main",
         # ...and the commit kew integrated, so it can tell that merge's content
-        # from a copy of a base head it never merged (#2457).
+        # from a copy of a base head it never merged.
         integrated_base_sha="e" * 40,
         before_push=ANY,
     )
 
 
 def test_review_cleanup_never_deletes_the_pr_branch(tmp_path):
-    """#1487: the review checkout is a clone, so cleanup must not touch branches.
-
-    It used to call ``cleanup_worktree``, which read the branch name out of the
-    checkout and ran ``git branch -D`` in the OPERATOR's repository — deleting
-    their local copy of the PR branch, unpushed commits included, on every
-    successful non-detached review. ``git worktree remove`` is a no-op on a
-    clone, so the checkout was left on disk as well.
+    """The review checkout is a clone, so cleanup must not touch branches.
 
     The module-level assertion is deliberate: the failure mode is somebody
     reaching for the branch-deleting primitive again, and a name that is not
@@ -2827,15 +2802,7 @@ def test_review_cleanup_never_deletes_the_pr_branch(tmp_path):
 
 
 def test_detached_review_never_tells_the_agent_to_push(tmp_path):
-    """The prompt must agree with the publication decision (#1485).
-
-    These were two separately computed predicates. In the detached case they
-    disagreed: the host published, and the prompt still told an agent-style
-    runner to ``git push origin <branch>``. That push is not a no-op — a
-    detached review clone inherits a LOCAL branch of that name from the
-    operator's checkout, pointing at the OPERATOR's commit, so following the
-    instruction published the operator's unpushed work to the PR and left the
-    remediation behind on detached HEAD.
+    """The prompt must agree with the publication decision.
 
     Asserted on the rendered prompt rather than on the flag, because the flag
     is an implementation detail and the instruction is the thing that reached
@@ -2905,13 +2872,7 @@ def _contained() -> object:
 def test_contained_review_is_published_by_the_host_even_for_runner_publication(
     tmp_path,
 ):
-    """#1673: a contained agent cannot publish, so the host must.
-
-    The container holds no GitHub token by design, so an agent-style runner
-    told to ``git push origin <branch>`` inside one cannot land the work. Its
-    commits stayed in the clone and ``discard_checkout`` deleted them on the
-    success path — the review reported exit 0 with nothing on the PR.
-    """
+    """A contained agent cannot publish, so the host must."""
     from kew.runners.claude_code import ClaudeCodeRunner
     from kew.runners.registry import ResolvedRoute
     from kew.tracking import DispatchResult
@@ -2956,17 +2917,17 @@ def test_contained_review_is_published_by_the_host_even_for_runner_publication(
         repo=None,
         publish="canonical",
         # The PR's own base, so the host can tell a workflow file the base
-        # merge brought along from one the agent wrote (#2362).
+        # merge brought along from one the agent wrote.
         merged_base_branch="main",
         # ...and the commit kew integrated, so it can tell that merge's content
-        # from a copy of a base head it never merged (#2457).
+        # from a copy of a base head it never merged.
         integrated_base_sha="e" * 40,
         before_push=ANY,
     )
     # Publication happens BEFORE the clone is deleted, not instead of it.
     assert publish.call_args is not None
     discard.assert_called_once_with(checkout.path)
-    # The prompt agrees with the decision (#1485): the agent inside the
+    # The prompt agrees with the decision: the agent inside the
     # container is never told to push a branch it has no credential for.
     prompt = launch.call_args.kwargs["prompt"]
     assert "git push origin agent/issue-42" not in prompt
@@ -3191,8 +3152,7 @@ def test_uncontained_host_run_still_lets_an_agent_runner_publish(tmp_path):
     """The containment predicate widens host publication, it does not replace it.
 
     An agent-style runner on the HOST keeps its own publication style — it has
-    the operator's credentials, and taking that away would change a working
-    path to fix a contained one.
+    the operator's credentials.
     """
     from kew.remediation_containment import RemediationContainment
     from kew.runners.claude_code import ClaudeCodeRunner
@@ -3229,7 +3189,7 @@ def test_uncontained_host_run_still_lets_an_agent_runner_publish(tmp_path):
         patch("kew.review.discard_checkout"),
     ):
         # This is the checkout escape hatch's behaviour; under canonical
-        # publication the host publishes for every runner (see the twin below).
+        # publication the host publishes for every runner.
         config = DispatchConfig()
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
@@ -3245,8 +3205,7 @@ def test_canonical_mode_makes_the_host_publish_for_an_agent_runner(tmp_path):
     """The containment predicate widens host publication, it does not replace it.
 
     An agent-style runner on the HOST keeps its own publication style — it has
-    the operator's credentials, and taking that away would change a working
-    path to fix a contained one.
+    the operator's credentials.
     """
     from kew.remediation_containment import RemediationContainment
     from kew.runners.claude_code import ClaudeCodeRunner
@@ -3292,7 +3251,7 @@ def test_canonical_mode_makes_the_host_publish_for_an_agent_runner(tmp_path):
 @pytest.fixture(autouse=True)
 def _agent_pushes_are_republished_by_a_stub():
     """A self-publishing review's pushed head is republished by the host through
-    real git (review round 4). These tests stub that seam; the real behaviour is
+    real git. These tests stub that seam; the real behaviour is
     covered in tests/test_publication_round3.py."""
     from types import SimpleNamespace
 
@@ -3777,12 +3736,7 @@ def test_round_twelve_retry_startup_refusal_at_cli(tmp_path, prior):
 
 
 class TestFailingCriteriaInTheBrief:
-    """#2291: the remediation brief lists the failing criterion ids FIRST.
-
-    A remediation that fixes every finding and still misses what the item asked
-    for has not closed the round, so the brief names the failing criteria above
-    the findings rather than leaving them implicit in the finding bodies.
-    """
+    """The remediation brief lists the failing criterion ids FIRST."""
 
     @staticmethod
     def _finding(criterion: str | None, summary: str) -> Finding:
@@ -3888,7 +3842,7 @@ def _profiled_review_run(store, run_id, *, issue_num, item_id, branch, run_kind)
 def test_hand_started_review_of_a_linked_pr_binds_the_head_to_its_run(
     tmp_path, monkeypatch
 ):
-    """A hand-started ``kew review <PR>`` records its publication intent (#2446).
+    """A hand-started ``kew review <PR>`` records its publication intent.
 
     The run is handed no item, so the PR's owning item is resolved from the head
     branch before it writes its row. The row then names the branch, the push
@@ -3970,7 +3924,7 @@ def test_hand_started_review_of_a_linked_pr_binds_the_head_to_its_run(
 
 
 def test_hand_started_review_never_shares_the_branch_item_worker_slot(tmp_path):
-    """Owning the branch must not hand the review the item's slot (#2446 round 2).
+    """Owning the branch must not hand the review the item's slot.
 
     ``RunRecord.item_id`` is the key the fleet counts a run by, so a review row
     carrying the branch's tracker item would be excluded from its own cap check
@@ -4030,16 +3984,9 @@ def test_hand_started_review_never_shares_the_branch_item_worker_slot(tmp_path):
 
 
 def test_row_branch_resolution_reads_the_ledger_and_nothing_else(tmp_path):
-    """The row-branch resolution consults no config at all (#2446 round 2).
+    """The row-branch resolution consults no config at all.
 
-    A branch-prefix fallback used to be read here for a branch the ledger
-    retains no run for. It bought nothing — the ownership check it feeds names
-    such a branch whatever item it is handed, so the resolved owner could not
-    change the answer — and it aborted the whole dispatch as ``launch_refused``
-    on any config whose prefix was not a string, which is how a review of an
-    unrecorded branch reached ``startswith`` with a non-string and died.
-
-    So: a branch with no retained run names itself, whatever its name, and the
+    A branch with no retained run names itself, whatever its name, and the
     resolution never touches ``config``.
     """
     from kew import review
@@ -4054,8 +4001,8 @@ def test_row_branch_resolution_reads_the_ledger_and_nothing_else(tmp_path):
 def test_remediation_that_stops_on_a_policy_gate_is_not_published(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#2601: a remediation ending `KEW_NEEDS_HUMAN: policy gate failed: ...`
-    usually exits 0. The exit code alone published it; the classification now
+    """A remediation ending `KEW_NEEDS_HUMAN: policy gate failed: ...`
+    usually exits 0. The classification
     refuses publication and the recorded outcome names the failing test."""
     import kew.review as review_mod
     from kew.review import _ReviewDispatch
@@ -4106,9 +4053,7 @@ def test_hand_started_review_on_a_branch_that_names_its_pr_records_the_issue(
     """``kew review <PR>`` on ``agent/issue-N`` records N when runs also name the PR.
 
     The branch's runs name 2436 (its dispatch) and 2443 (a ci-fix on the PR
-    opened from it). The ledger used to read that as two owners: the review's
-    row named no branch and its push recorded no claim at all, so the
-    operator's next commit could not be attested (#3193). The ci-fix served the
+    opened from it). The ci-fix served the
     node's own PR, so the branch is still 2436's.
     """
     from kew import publication_credentials, review, worktree

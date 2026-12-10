@@ -1,4 +1,4 @@
-"""The demo's error-category vocabulary is the one the export publishes (#3144).
+"""The demo's error-category vocabulary is the one the export publishes.
 
 ``kew report provenance`` writes a run's ``error_category`` only when it is in
 :data:`kew.report_provenance.PUBLISHED_ERROR_CATEGORIES`, and ``"other"`` for

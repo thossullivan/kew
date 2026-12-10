@@ -1,4 +1,4 @@
-"""The empty work package a no-change candidate is attested from (#1610).
+"""The empty work package a no-change candidate is attested from.
 
 Attestation reads two things off a *sealed receipt*: the trusted base the run
 worked from, and the work package that attempt produced. The contained path
@@ -236,7 +236,7 @@ class TestWorkspaceThatStillCarriesWork:
 
 
 class TestAVerifiedArtifactThatLeftADirectoryUnread:
-    """#2201: canonical extraction walks PAST an untracked nested worktree or
+    """Canonical extraction walks PAST an untracked nested worktree or
     clone, so a workspace whose only work sits inside one produces an EMPTY
     artifact. Sealing that would attest "nothing was done" about a directory
     nothing ever read -- and the sibling, checkout-reading path refuses the

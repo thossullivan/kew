@@ -1,29 +1,4 @@
-"""The title and body of the pull request kew opens for an agent's work (#3187).
-
-The PR title used to be the issue title — the bug statement — and the squash
-landed that on main, so the history read as a list of complaints. The title now
-states what the product does after the merge, in the agent's own words: the
-Dispatch Report's ``PR title:`` line, or else the first sentence of the
-report's summary paragraph, or else ``Fix: <issue title>``. Never a "What was
-done" bullet: those name code paths. The text is stripped of markdown, folded
-to one line, capped on a word boundary, and a closing keyword followed by a
-reference (``fixes #77``) gets a zero-width space after its first letter, so
-the squash subject on main closes nothing.
-
-The body carries the closing reference, a short cause, change and proof, and
-the agent's **Behavior changes** lines verbatim under **Proposed behavior
-changes**, inside a code fence. That heading is not the one the merge's
-held-out gate reads (:func:`kew.merge_verify.behavior_change_lines`), so an
-agent's own line declares nothing and cannot excuse its own test edits. A line
-becomes a declaration only through the reviewer-requested path (#2872):
-:mod:`kew.behavior_declarations` rebuilds it as ``- <requested id> — <reason>``,
-the id verbatim and only the reason escaped (:func:`escape_text`), and adds it
-under **Behavior changes**.
-
-The body stays under GitHub's 65,536-character limit (:data:`MAX_BODY_CHARS`):
-prose lines are dropped first, whole, and a proposed line is never cut. When
-the proposed lines alone do not fit, :class:`PrBodyTooLong` is raised before
-anything is pushed.
+"""The title and body of the pull request kew opens for an agent's work.
 
 Pure text construction: no config, no I/O.
 """
@@ -48,7 +23,6 @@ from kew.merge_verify import behavior_change_lines
 #: How a repo wants its PR titles (``[publication].pr_title_style``): a plain
 #: sentence, or ``<type>(<scope>): <summary>`` for a repo whose CI checks it.
 PrTitleStyle = Literal["sentence", "conventional"]
-#: The types a conventional title may start with.
 CONVENTIONAL_TYPES = (
     "feat",
     "fix",
@@ -85,8 +59,7 @@ MAX_TITLE_CHARS = 200
 _ENTITIES = {"&": "&#38;", "<": "&#60;", ">": "&#62;", "@": "&#64;", "*": "&#42;"}
 _ESCAPED = re.compile("[&<>@*]")
 #: The break inside a keyword in rendered markdown: GitHub no longer reads a
-#: keyword, the reader still sees one. :func:`unescape_text` removes this exact
-#: entity first; a literal ``&`` is always escaped, so agent text never spells it.
+#: keyword, the reader still sees one.
 _ENTITY_BREAK = "&#8203;"
 #: The same break in plain text (a title, a commit subject), where no entity is
 #: decoded.
@@ -127,7 +100,7 @@ def unsendable(title: str, body: str) -> str | None:
     """Why GitHub's PR create would refuse *title* and *body*, or None.
 
     Checked before anything is pushed, so a refusal never leaves a branch
-    with no PR (#3187).
+    with no PR.
     """
     for name, text in (("title", title), ("body", body)):
         found = _CONTROLS.search(text) or (name == "title" and "\n" in text)
@@ -165,7 +138,7 @@ def unescape_text(text: str) -> str:
 
 def break_closing_references(text: str, mark: str = ZERO_WIDTH_SPACE) -> str:
     """*text* with *mark* after the first letter of each closing keyword that a
-    reference follows: ``fixes #77`` no longer closes issue 77 (#3187)."""
+    reference follows: ``fixes #77`` no longer closes issue 77."""
     return CLOSING_KEYWORD.sub(lambda m: f"{m['first']}{mark}{m['rest']}", text)
 
 
@@ -226,11 +199,7 @@ def conventional_title(text: str) -> str:
 
 
 def _break_conventional(text: str) -> str:
-    """*text* with its summary's closing keywords broken, its type kept whole.
-
-    Breaking ``fix`` itself would leave a title the repo's check refuses, so a
-    ``fix: #9`` title breaks the reference after the type instead.
-    """
+    """*text* with its summary's closing keywords broken, its type kept whole."""
     prefix = _CONVENTIONAL.match(text)
     if prefix is None:
         return break_closing_references(text)
@@ -273,8 +242,6 @@ def agent_pr_title(
 def proposed_lines(report: str | None) -> list[str]:
     """The report's **Behavior changes** lines as written, without the blank
     lines around them; none when the section only says "None"."""
-    # Stripped before the section is read: a line that is a heading only once
-    # its controls go would otherwise ride into the body as a real one.
     lines = behavior_change_lines(strip_controls(report or ""))
     while lines and not lines[0].strip():
         lines.pop(0)
@@ -286,10 +253,7 @@ def proposed_lines(report: str | None) -> list[str]:
 
 
 def _proposed_section(lines: list[str]) -> str:
-    """*lines* verbatim in a code fence under :data:`PROPOSED_HEADING`.
-
-    The fence is one backtick longer than any run inside, so no line ends it.
-    """
+    """*lines* verbatim in a code fence under :data:`PROPOSED_HEADING`."""
     if not lines:
         return ""
     runs = [len(run) for ln in lines for run in re.findall("`+", ln)]
@@ -330,7 +294,7 @@ def proposed_section_lines(body: str | None) -> list[str]:
 
 def with_proposed_lines(body: str, lines: list[str]) -> str:
     """*body* with its proposed section holding *lines*, then every earlier
-    proposed line that names no test *lines* name (#3475).
+    proposed line that names no test *lines* name.
 
     A later run's line for a test replaces the earlier one; the section is
     appended at the end of a body that has none.
@@ -357,11 +321,9 @@ def proposed_block_closed(body: str | None) -> bool:
 
 
 def without_proposed_tests(body: str, node_ids: Collection[str]) -> str:
-    """*body* with every proposed line naming one of *node_ids* removed (#3500).
+    """*body* with every proposed line naming one of *node_ids* removed.
 
-    The reviewer ruled those proposals unneeded, so they leave the block. The
-    heading and fences stay even when no line does: the heading ends any
-    section above it, so removing it would widen that section.
+    The heading and fences stay even when no line does.
     """
     out = body.splitlines()
     span = _proposed_span(out)

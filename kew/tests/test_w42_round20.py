@@ -580,7 +580,7 @@ def test_round20_container_start_owns_cancellation_after_runtime_identity(
         assert all(key is None for key in child.create_credentials)
         if site == "unidentified":
             # Interrupted before the create recorded an id: nothing is killed
-            # by the name, which may be another run's container (#1963), so
+            # by the name, which may be another run's container, so
             # the cleanup stays unconfirmed and the row is kept for recovery,
             # which reads the cidfile it names.
             record = store.get("interrupted")

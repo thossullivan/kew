@@ -1,4 +1,4 @@
-"""Run requests (#2537): the console queues a command, the drive runs it.
+"""Run requests: the console queues a command, the drive runs it.
 
 The acceptance: a Run on a fixture request is executed once by the drive,
 idempotently, with an audit row naming the operator; a request the drive
@@ -590,7 +590,7 @@ def test_an_orphan_with_no_recorded_pid_is_unknown_after_the_grace(
 def test_a_stale_queued_request_holds_its_pair_until_the_drive_refuses_it(
     ledger: Any, config: Any
 ) -> None:
-    """#2975: a pair has one nonterminal request whatever its age. A click on
+    """A pair has one nonterminal request whatever its age. A click on
     a pair whose request sat queued past QUEUE_TTL gets that request back, a
     keyed one is refused; once the drive refuses the stale request, a new
     click queues anew and runs."""
@@ -623,7 +623,7 @@ def test_a_stale_queued_request_holds_its_pair_until_the_drive_refuses_it(
 def test_a_request_row_written_before_superseded_by_existed_still_runs(
     ledger: Any, config: Any
 ) -> None:
-    """#2975: a queued row stored by the kew before the drive fence has no
+    """A queued row stored by the kew before the drive fence has no
     ``superseded_by`` key. The claim's compare-and-set must still match it, or
     the row stays queued forever, holds its pair and stops the queue behind
     it."""
@@ -666,7 +666,7 @@ def test_an_operator_dropped_from_the_approvers_is_refused_at_the_drive(
 
 
 # --------------------------------------------------------------------------- #
-# The drive fence: a copied command already ran it (#2975)
+# The drive fence: a copied command already ran it
 # --------------------------------------------------------------------------- #
 
 
@@ -900,7 +900,7 @@ def test_a_new_request_is_found_behind_any_number_of_settled_ones(
 
 
 # --------------------------------------------------------------------------- #
-# A launchpad model (#2741)
+# A launchpad model
 # --------------------------------------------------------------------------- #
 
 DISPATCH = "kew dispatch 42"
@@ -1004,7 +1004,7 @@ def test_a_row_written_around_queue_cannot_smuggle_an_option(ledger: Any) -> Non
 
 
 # --------------------------------------------------------------------------- #
-# A submission key: a press asked again is the same press (#2975)
+# A submission key: a press asked again is the same press
 # --------------------------------------------------------------------------- #
 
 KEY = "ab" * 16  # a fake submission key, low entropy so the leak scan stays quiet
@@ -1137,7 +1137,7 @@ def test_a_key_sent_again_with_another_command_or_model_is_refused(
 
 
 # --------------------------------------------------------------------------- #
-# A request and its queued fact are one write (#2975)
+# A request and its queued fact are one write
 # --------------------------------------------------------------------------- #
 
 

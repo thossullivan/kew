@@ -1,9 +1,6 @@
-"""Record an item's extracted plan for the dispatch that launches it (#2290).
+"""Record an item's extracted plan for the dispatch that launches it.
 
-One host-side seam, called where kew already holds the issue body it fetched
-for the dispatch prompt: extract the criteria, write them to the ledger keyed on
-the body's digest, and attest the write on the audit chain. No model, no extra
-network call.
+No model, no extra network call.
 
 Two things this deliberately does NOT do:
 
@@ -11,29 +8,22 @@ Two things this deliberately does NOT do:
   label; it is a record, and acceptance of a plan stays a human act
   (``approved_by``).
 - It never swallows a failure silently. A ledger or chain write that fails
-  leaves a warning naming the item and the reason, because "no plan on record"
-  and "we could not record the plan" are different states and a reader has to
-  be able to tell them apart.
+  leaves a warning naming the item and the reason.
 
 The attestation is therefore re-attempted, not fire-and-forget: ``audit.emit``
 is fail-soft by contract, and the row is already committed by the time it runs,
-so a dropped append would otherwise leave that row off the chain forever — the
-next tick reads the same body, writes nothing, and would attest nothing either.
+so a dropped append would otherwise leave that row off the chain forever.
 Every event carries a dedup key naming its ``item_plans`` row, so each later
-observation retries the append until it lands and can never double-record it
-(the ``emit_continuation_evidence`` contract).
+observation retries the append until it lands and can never double-record it.
 
 The retry covers the item's WHOLE recorded history, not just the row the
 current call wrote and the one it displaced. A row whose append failed and was
 then superseded by a later body is never the subject of another write, so
 anything narrower would leave exactly that row — and the supersession it
-caused — off the chain permanently, which is not what the contract above says.
+caused — off the chain permanently.
 
 Each event binds the item and the ledger row it describes through its
-``payload`` (``item_id``, ``item_plan_id``), the way every additive fact binds:
-only ``issue_num`` enters the ``entry_hash`` preimage, and a tracker riding the
-``issue_num = 0`` sentinel would otherwise leave the item-to-plan binding
-outside the chain, where re-pointing a row at another item is not detectable.
+``payload`` (``item_id``, ``item_plan_id``).
 """
 
 from __future__ import annotations
@@ -117,9 +107,7 @@ def _attest(
     Runs on EVERY observation of the body, not only the one that wrote the row:
     the dedup keys make a landed event a no-op and an absent one a retry, which
     is the only way a failed append can still reach the chain (the row itself
-    never gets rewritten). It walks the whole history for the same reason —
-    a row superseded before its own append landed gets no second write of its
-    own, so this walk is its only remaining chance.
+    never gets rewritten).
 
     Oldest row first, each supersession after the ``plan_recorded`` of the row
     it ends and before the ``plan_recorded`` of the row that displaced it, so
@@ -147,8 +135,7 @@ def _attest_this_write(
 
     A store predating the atomic dedup append (a legacy fake) has no identity
     to recover against, so re-attesting against it would duplicate the event
-    rather than fill a gap. An unchanged body wrote no row, so it attests
-    nothing — as before the recovery walk existed.
+    rather than fill a gap.
     """
     if not write.recorded:
         return
@@ -163,11 +150,7 @@ def _plan_history(store: RunStore, current: ItemPlanRow) -> list[ItemPlanRow]:
     """The item's plan rows up to and including *current*, oldest first.
 
     Rows are only ever inserted as the item's current plan, so the row after a
-    superseded one in id order is exactly the row that displaced it. Rows newer
-    than *current* belong to a concurrent write's own attestation, not this
-    one's. A history read that fails leaves *current* to be attested alone: the
-    walk is a recovery, and losing it must not cost the attestation this call
-    was made for.
+    superseded one in id order is exactly the row that displaced it.
     """
     try:
         history = store.list_item_plans(current.item_id)

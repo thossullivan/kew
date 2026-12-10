@@ -1,4 +1,4 @@
-"""W1.1 node 3d-3: ``run_agent`` can execute inside a container (#1462).
+"""W1.1 node 3d-3: ``run_agent`` can execute inside a container.
 
 The whole point of putting containment *here* is that a contained run inherits
 the host lifecycle instead of getting a second one — so most of these tests
@@ -204,7 +204,7 @@ class TestTheContainerIsWhatRuns:
         retry_argv = popen.call_args_list[1].args[0]
         assert retry_argv[retry_argv.index("--cpus") + 1] == "1"
         reprobe.assert_called_once_with("docker")
-        # #1946: a CPU-cap retry is permitted only when this launch recorded no
+        # A CPU-cap retry is permitted only when this launch recorded no
         # container id; the runtime is never asked about the NAME (another
         # launch may own it, and a retry under a taken name fails closed on the
         # runtime's own conflict refusal). #1963: nor is the name removed
@@ -227,7 +227,7 @@ class TestTheContainerIsWhatRuns:
 
         assert result.exit_code == 125
         popen.assert_called_once()
-        # No id recorded, so no pre-launch removal by name (#1963).
+        # No id recorded, so no pre-launch removal by name.
         assert run.call_count == 0
         reprobe.assert_not_called()
 
@@ -296,7 +296,7 @@ class TestTheContainerIsWhatRuns:
         assert popen.call_count == (2 if should_retry else 1)
         # No runtime call either way: no name-based absence probe precedes a
         # retry (#1946: identity is the recorded container id only), and with
-        # no id recorded nothing is removed before the launch (#1963).
+        # no id recorded nothing is removed before the launch.
         assert run.call_count == 0
         assert reprobe.call_count == (1 if should_retry else 0)
         if should_retry:
@@ -360,7 +360,7 @@ class TestTheContainerIsWhatRuns:
 
 
 class TestTheWatchdogsReachIntoTheContainer:
-    """#1462: killing the local `docker run` client leaves the container up."""
+    """Killing the local `docker run` client leaves the container up."""
 
     @pytest.mark.parametrize(
         ("label", "kwargs"),
@@ -407,7 +407,7 @@ class TestTheWatchdogsReachIntoTheContainer:
                 **kwargs,
             )
 
-        # No pre-launch removal by name (#1963); the kill, then the post-stop
+        # No pre-launch removal by name; the kill, then the post-stop
         # removal once the client is gone, both name the recorded id only.
         assert [call.args[0] for call in sandbox_run.call_args_list] == [
             ["docker", "kill", container_id],
@@ -572,7 +572,7 @@ class TestTheHandoffCannotBeRedirected:
         helpers. ``hosts/remote_dispatch`` is the one flow that cannot use
         them: its write lands on ANOTHER machine, over a shell, because a git
         bundle carries committed objects and this file is deliberately
-        untracked (#2397). It carries the same rule in shell — ``rm -f`` then
+        untracked. It carries the same rule in shell — ``rm -f`` then
         ``set -C`` for ``write_prompt_handoff``'s unlink-then-``O_EXCL`` — and
         :func:`test_the_remote_prelude_carries_the_same_unlink_then_o_excl_rule`
         holds it to that. Anything ELSE reaching for the constant is building

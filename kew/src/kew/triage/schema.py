@@ -1,4 +1,4 @@
-"""Plan and decision shapes for the triage station (#2290, #2293).
+"""Plan and decision shapes for the triage station.
 
 An :class:`ItemPlan` is what the host understood an item to ask for. Its field
 names follow the analyst shape used by Vercel's Foreman software-factory
@@ -14,8 +14,8 @@ Every field except ``acceptance_criteria`` is optional: the extract-only
 station that lands first fills only the criteria the body already states, and
 ``source = "extracted"`` on the ledger row says so.
 
-:class:`TriageDecision` is the other half: what a classifier said about an item
-(#2293). It is a *proposal* — the station in shadow mode applies nothing to a
+:class:`TriageDecision` is the other half: what a classifier said about an item.
+It is a *proposal* — the station in shadow mode applies nothing to a
 tracker, and only a person decides.
 """
 

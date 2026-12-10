@@ -1,4 +1,4 @@
-"""Stub ``sudo``, ``busctl``, ``systemctl`` and ``flock`` for a job's scope (#2876).
+"""Stub ``sudo``, ``busctl``, ``systemctl`` and ``flock`` for a job's scope.
 
 A verify job is moved into a root-owned systemd scope, and a stop kills the
 whole scope. Neither the sandbox nor a developer machine gives a test a
@@ -36,7 +36,7 @@ manager that cannot be reached does, for a scope whose end is unknown.
 
 ``flock LOCKFILE COMMAND...`` takes a real exclusive lock on *LOCKFILE*, as
 ``flock(1)`` does, and writes ``LOCK_WAITED`` beside the state once it has
-had to wait for another holder (#2980).
+had to wait for another holder.
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 """The reviewer sees the tests the PR body already declares, and a finding that
-asks only for them never sends the node back (#3516).
+asks only for them never sends the node back.
 
 On 2026-11-07 and 08 three rounds filed mediums naming tests as having "no
 Behavior changes line" while the live PR body's **Behavior changes** section

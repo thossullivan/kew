@@ -1,4 +1,4 @@
-"""Split the xdist phase into N balanced groups, one per verify VM (#2344).
+"""Split the xdist phase into N balanced groups, one per verify VM.
 
 The parallel phase is one process pool on one machine: `-n auto` buys the
 cores of a single box, and after #2340/#2341/#2342 that box's wall clock *is*

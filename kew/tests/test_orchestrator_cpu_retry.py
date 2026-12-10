@@ -2,7 +2,7 @@
 
 A refusal near the deadline must not buy a second full window: the ``timeout``
 wrapper prefix is rebuilt with the remaining seconds, the watchdog gets the
-same remainder, and no remaining time means no retry (#1822, round 5).
+same remainder, and no remaining time means no retry.
 """
 
 from __future__ import annotations

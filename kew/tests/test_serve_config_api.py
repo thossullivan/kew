@@ -218,7 +218,7 @@ class TestGetOverridable:
         assert c.get("/api/config/overridable").status_code == 200
 
 
-# ── breaker.cost_anomaly_factor through the generic write endpoint (#712) ──
+# ── breaker.cost_anomaly_factor through the generic write endpoint ──
 
 
 class TestBreakerOverrideEndpoint:
@@ -500,7 +500,7 @@ class TestOriginHostGuards:
         assert r.status_code == 403
 
 
-# ── Routing/model overrides through the generic endpoint (#659) ──────
+# ── Routing/model overrides through the generic endpoint ──────
 
 
 class TestRoutingModelOverride:
@@ -582,7 +582,7 @@ class TestRoutingModelOverride:
         assert r.json()["field"] == "routing.medium"
 
 
-# ── Approver gate + policy binding for spend-authorizing fields (#681) ──
+# ── Approver gate + policy binding for spend-authorizing fields ──
 
 
 def _make_app_with_approvers(tmp_path: Path, approvers: list[str]):
@@ -604,7 +604,7 @@ def _make_app_with_approvers(tmp_path: Path, approvers: list[str]):
 
 
 class TestApproverGate:
-    """Spend-authorizing overrides are gated on [approval].approvers (#681)."""
+    """Spend-authorizing overrides are gated on [approval].approvers."""
 
     def test_non_approver_denied_403(self, tmp_path, inbox_client, monkeypatch):
         monkeypatch.setenv("KEW_ACTOR", "mallory")
@@ -661,7 +661,7 @@ class TestApproverGate:
 
 
 class TestProvenanceReasonOptional:
-    """Provenance is auto-composed; the human reason stays optional (#681)."""
+    """Provenance is auto-composed; the human reason stays optional."""
 
     def test_empty_reason_still_records_provenance(self, client_and_store):
         client, db = client_and_store
@@ -864,7 +864,7 @@ class TestHumanReviewConfigApi:
 
 
 class TestFileValueExcludesTheEnvironmentLayer:
-    """``file_value`` is the config FILE's value, not whatever the env says (#2298).
+    """``file_value`` is the config FILE's value, not whatever the env says.
 
     ``load_config()`` applies the ``KEW_*`` layer, so with ``KEW_MAX_BUDGET``
     exported the console showed the env number as the file's value AND the DB

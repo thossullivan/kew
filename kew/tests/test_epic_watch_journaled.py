@@ -1,9 +1,4 @@
-"""A one-shot `kew epic watch` answers off the journal, not the forge (#2469).
-
-`kew epic watch design-c3 --json` on a 23-node epic took 92.6 s wall for 3.8 s
-of CPU: the read it shared with `kew epic status` re-queried GitHub per node, so
-operator pollers that allowed it 240 s still timed out and the attention events
-they exist to deliver arrived late or not at all.
+"""A one-shot `kew epic watch` answers off the journal, not the forge.
 
 These tests pin the two halves of the fix: the one-shot path makes no
 subprocess call at all (so a slow forge, or a tick holding the driver lock and
@@ -120,9 +115,7 @@ def store(tmp_path: Path) -> Any:
     opened.close()
 
 
-# ---------------------------------------------------------------------------
 # Composing events off the journal
-# ---------------------------------------------------------------------------
 
 
 def _events(store: Any) -> tuple[Any, ...]:
@@ -221,7 +214,7 @@ def test_a_status_word_this_build_has_no_member_for_refuses_the_snapshot(
     """A snapshot is JSON written by whichever kew ran the tick, so a NEWER
     one's status word is never a crash — and never a row to drop either.
 
-    Dropping it is the invalid-graph failure one node down (#2476 review): the
+    Dropping it is the invalid-graph failure one node down: the
     epic's only waiting node is the unreadable one, so the watch reports that
     nobody is waiting while the hold behind it stands. `None` is the caller's
     signal to pay for the live read, which computes the overlay itself.
@@ -256,9 +249,7 @@ def test_no_journaled_tick_reads_as_no_observations(store: Any) -> None:
     assert read_journaled_observations(store.latest_epic_tick(EPIC)) is None
 
 
-# ---------------------------------------------------------------------------
 # The one-shot CLI path: no subprocess, no lock, bounded time
-# ---------------------------------------------------------------------------
 
 
 def _invoke_watch(tmp_path: Path, *args: str, delay: float = 0.0) -> Any:
@@ -293,7 +284,7 @@ def _invoke_watch(tmp_path: Path, *args: str, delay: float = 0.0) -> Any:
 def test_one_shot_watch_of_a_23_node_epic_makes_no_per_node_call(
     tmp_path: Path,
 ) -> None:
-    """The proof #2469 asked for: 23 nodes, a forge that costs a second per
+    """23 nodes, a forge that costs a second per
     call, a tick holding the driver lock — and the watch still answers off the
     journal in well under five seconds, with the events it owes the poller."""
     nodes = [_node(str(n), "todo") for n in range(1, 22)]
@@ -364,8 +355,7 @@ def test_an_unticked_epic_still_pays_for_a_live_read(tmp_path: Path) -> None:
 def test_a_held_ledger_write_transaction_does_not_stall_the_watch(
     tmp_path: Path,
 ) -> None:
-    """Suspect two in #2469: the watch waiting on the ledger a 30-70 minute
-    tick is holding. It opens read-only — no migration, no `journal_mode`
+    """It opens read-only — no migration, no `journal_mode`
     pragma, nothing that wants the write lock — so a tick mid-transaction
     cannot delay it."""
     with _seeding_store(tmp_path) as seeded:
@@ -386,19 +376,17 @@ def test_a_held_ledger_write_transaction_does_not_stall_the_watch(
     assert [json.loads(line)["item"] for line in invoked.stdout.splitlines()] == ["8"]
 
 
-# ---------------------------------------------------------------------------
-# What the snapshot's `stuck` map actually holds (#2476 review)
-# ---------------------------------------------------------------------------
+# What the snapshot's `stuck` map actually holds
 
 #: A hold reason no `STALL_BUCKETS` prefix names. The vocabulary is additive, so
-#: every hold family arrives here before it gets a bucket (`kew.waits` documents
-#: three that did), and `UNBUCKETED_HELD_HINT` is what carries it meanwhile.
+#: every hold family arrives here before it gets a bucket, and
+#: `UNBUCKETED_HELD_HINT` is what carries it meanwhile.
 UNBUCKETED_HOLD = "weather_hold: the runner host is under water"
 
 
 def test_a_tick_journals_its_waiting_reasons_in_the_stuck_map(store: Any) -> None:
     """`_write_journal` folds `result.waiting` AND `result.stuck` into the one
-    snapshot `nodes[].stuck` map (#661, so the epics DTO's `stuck` field
+    snapshot `nodes[].stuck` map (so the epics DTO's `stuck` field
     carries the held/in_review/blocked lines too).
 
     Pinned here because the journaled reader is built on top of it: read that
@@ -450,10 +438,7 @@ def test_an_unbucketed_hold_reason_still_names_a_person(store: Any) -> None:
     """A journaled HELD node is HELD, and an honored hold no bucket names must
     not go silent (`kew.waits.UNBUCKETED_HELD_HINT`).
 
-    Reading "has a recorded reason" as "is stuck, so not held" is what took the
-    fallback away: every waiting reason is in that map, so the test collapsed to
-    `holds_node_out_of_frontier`, which an unbucketed reason fails by
-    definition. The overlay status is the hold table on this path.
+    The overlay status is the hold table on this path.
     """
     store.hold_epic_node_item(EPIC, "9", UNBUCKETED_HOLD)
     _journal(store, [_node("9", "held", stuck=UNBUCKETED_HOLD)])
@@ -554,7 +539,7 @@ def test_events_come_out_in_the_live_reads_own_node_order(store: Any) -> None:
     states, so they list them in the same order: `tick._waiting_nodes` sorts
     its rows by the plain `node_id` string, and the journaled read sorts the
     same way. Keying it on the natural `item_id_sort_key` instead put node 9
-    ahead of node 10 on one path and behind it on the other (#2476 review).
+    ahead of node 10 on one path and behind it on the other.
     """
     ids = ["10", "9", "SFD-2"]
     _journal(
@@ -575,9 +560,7 @@ def test_a_legacy_unregistered_ledger_pays_for_the_live_read(tmp_path: Path) -> 
     """A ledger with no registry entry and no identity binding is refused by
     the READ-ONLY open alone (`ledger_identity.open_managed_store`): adopting
     and registering one is a write, so the read-write open the live read uses
-    does it and carries on. Routing that refusal through `_c._open_run_store`
-    made a snapshot watch report `REGISTERED-LEDGER-MISSING` and exit 2 on a
-    ledger every other `kew` command still reads (#2476 review).
+    does it and carries on.
     """
     seeded = SqliteRunStore(str(tmp_path / "dispatch.db"), project_root=tmp_path)
     try:
@@ -630,9 +613,7 @@ def test_a_ledger_with_no_epic_ticks_table_pays_for_the_live_read(
     assert isinstance(invoked.exception, AssertionError), invoked.output
 
 
-# ---------------------------------------------------------------------------
-# The snapshot an invalid-graph tick wrote records no observations (#2476 review)
-# ---------------------------------------------------------------------------
+# The snapshot an invalid-graph tick wrote records no observations
 
 
 def _journal_an_invalid_graph(store: Any, *, held: str | None = None) -> None:
@@ -682,10 +663,6 @@ def test_a_frozen_epic_still_pays_for_a_live_read(tmp_path: Path) -> None:
     """The CLI end of it: a watch whose last journaled tick is an invalid-graph
     one falls back to the live read instead of emitting zero events and exiting
     0 while a real hold waits.
-
-    The live read is also the one that can answer: it rebuilds the graph from
-    the tracker, so the instant an operator breaks the cycle it reports the
-    holds and merge-ready PRs this snapshot never recorded.
     """
     with _seeding_store(tmp_path) as seeded:
         _journal_an_invalid_graph(seeded, held=f"{BUDGET_HOLD_PREFIX} $7.00 over")
@@ -699,9 +676,7 @@ def test_a_frozen_epic_still_pays_for_a_live_read(tmp_path: Path) -> None:
     assert isinstance(invoked.exception, AssertionError)
 
 
-# ---------------------------------------------------------------------------
-# Dating the observations: the heartbeat, not the dedup'd row (#2476 review)
-# ---------------------------------------------------------------------------
+# Dating the observations: the heartbeat, not the dedup'd row
 
 #: A later finished tick than the one that journaled `TICK_TS`.
 LATER_TICK_TS = "2026-10-07T18:44:11+00:00"
@@ -740,12 +715,7 @@ def test_a_held_epics_stamp_advances_with_the_tick_that_changed_nothing(
 ) -> None:
     """`epic_ticks` is a CHANGE journal: `append_epic_tick` dedups on the
     snapshot hash, so a held epic's latest row freezes at the instant its state
-    first appeared (the merge-path epic ran 476 ticks and journaled 18).
-
-    Dated by that row alone, `observations_stale_since` cannot tell a driver
-    that ticked ten minutes ago from one that died days ago — the exact mistake
-    the field exists to prevent. `epic_driver_state.last_tick_ts` is written by
-    every finished tick, one point read away on the same connection.
+    first appeared.
     """
     _journal(store, [_node("9", "held", stuck=f"{BUDGET_HOLD_PREFIX} $4.00 over")])
     store.hold_epic_node_item(EPIC, "9", f"{BUDGET_HOLD_PREFIX} $4.00 over")
@@ -812,8 +782,7 @@ def test_a_status_word_only_a_newer_kew_knows_pays_for_a_live_read(
     carries a status word this build has no `DriverStatus` member for, and a
     real `epic_holds` row stands behind it.
 
-    Dropping that node emitted nothing and exited 0 — "nobody is waiting" — on
-    an epic with somebody waiting (#2476 review). The live read computes the
+    The live read computes the
     overlay itself, so it is the read that can name the hold.
     """
     with _seeding_store(tmp_path) as seeded:

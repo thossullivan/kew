@@ -1,4 +1,4 @@
-"""The local merge verify's lease, and the launches that yield to it (#3190).
+"""The local merge verify's lease, and the launches that yield to it.
 
 Every ``kew verify --host local`` holds an exclusive ``flock`` on
 ``<work_root>/verify.lease`` for the life of its job, and writes a small record

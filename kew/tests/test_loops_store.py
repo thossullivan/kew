@@ -188,7 +188,7 @@ def test_list_iterations_empty_for_unknown_loop():
 def test_last_iteration_at_by_loop_reports_the_newest_stamp_per_loop():
     # add_iteration is the write a working loop makes between session start and
     # terminal, and it touches no loops.updated_at — so this read is what lets a
-    # staleness reading see a long-running loop still moving (#2297).
+    # staleness reading see a long-running loop still moving.
     store = SqliteRunStore(":memory:")
     store.save_loop(_loop("L1"))
     store.save_loop(_loop("L2"))

@@ -1,4 +1,4 @@
-"""`kew ingest` command group: ingest external runner usage (#256)."""
+"""`kew ingest` command group: ingest external runner usage."""
 
 from __future__ import annotations
 

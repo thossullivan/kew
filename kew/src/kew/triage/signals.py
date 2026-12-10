@@ -1,4 +1,4 @@
-"""Host-side, deterministic signals about one work item (#2293).
+"""Host-side, deterministic signals about one work item.
 
 Everything a classifier is told about an item that is NOT the item's own prose
 is computed here, by the host, from sources the host reads itself:

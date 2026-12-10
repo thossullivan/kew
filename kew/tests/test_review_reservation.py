@@ -635,7 +635,7 @@ def test_a_hand_run_review_keeps_the_item_when_ps_fails(
 
 @pytest.fixture
 def this_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Pin the machine id: the host running the tests may have none (#2812)."""
+    """Pin the machine id: the host running the tests may have none."""
     machine_id = tmp_path / "pinned-machine-id"
     machine_id.write_text("c" * 32, encoding="ascii")
     monkeypatch.setattr(process_groups, "LINUX_MACHINE_IDS", (machine_id,))

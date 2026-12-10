@@ -408,7 +408,7 @@ def test_round13_resolution_publication_launches_with_configured_policy(
             config=config,
             store=None,
         )
-    # Main's two-axis scheme (#1943) returns a CommandOutcome; the refused
+    # Main's two-axis scheme returns a CommandOutcome; the refused
     # publication still ran and failed, so its exit code stays 1.
     assert result.kind == "executed"
     assert result.exit_code == 1

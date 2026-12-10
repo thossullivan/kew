@@ -1,4 +1,4 @@
-"""Tests for the circuit-breaker decision module (#245)."""
+"""Tests for the circuit-breaker decision module."""
 
 import logging
 import tomllib
@@ -66,7 +66,7 @@ def test_evaluate_run_live_trips_over_threshold():
     assert trip.threshold_usd == 6.0
 
 
-# -- anomaly-vs-compaction (#859) --------------------------------------------
+# -- anomaly-vs-compaction --------------------------------------------
 
 
 def test_compaction_adjusted_cost_no_compaction_is_identity():
@@ -83,7 +83,7 @@ def test_compaction_adjusted_cost_never_negative():
 
 
 def test_compaction_adjusted_cost_discounts_every_compaction_by_default():
-    # The host anomaly rule discounts every compaction it counted (#859).
+    # The host anomaly rule discounts every compaction it counted.
     assert compaction_adjusted_cost(100.0, 50, 1.0) == 50.0
 
 
@@ -215,7 +215,7 @@ def _seed_run(store, run_id, *, model, complexity, run_kind, cost, status="succe
 
 def test_baseline_separates_run_kinds():
     """A ~$5.37 review run is judged against review-kind medians, not the cheap
-    first-dispatch medians that used to false-kill it (#445)."""
+    first-dispatch medians that used to false-kill it."""
     store = SqliteRunStore(":memory:")
     model, complexity = "claude-opus-4-6", "medium"
     # Cheap first-dispatch runs in the same (model, complexity) bucket.
@@ -418,11 +418,11 @@ def test_trip_detail_names_bucket_and_context():
     assert "opus/medium" in detail
 
 
-# -- bucket-relative anomaly floor (#1116) -----------------------------------
+# -- bucket-relative anomaly floor -----------------------------------
 
 
 def test_established_cheap_bucket_gets_a_proportionate_threshold():
-    """Drill 1b (#1101): the OpenRouter `simple` route's dispatch bucket had a
+    """Drill 1b: the OpenRouter `simple` route's dispatch bucket had a
     $0.7245 median, and the $50 absolute floor made the threshold 69x it. With
     the floor bucket-relative, median x factor wins and the threshold lands in
     the low single dollars."""
@@ -551,7 +551,7 @@ def test_a_single_sample_never_arms_an_under_sampled_bucket():
     [(1, None), (2, None), (3, 18.0), (4, 18.0)],
 )
 def test_under_sampled_arming_needs_three_own_samples(count, expected):
-    """The under-sampled window is samples 3..min_samples-1 (#1138 review): a
+    """The under-sampled window is samples 3..min_samples-1: a
     thinner bucket has no central tendency to be proportionate to, so it falls
     back to the pre-#1116 behaviour of staying dormant."""
     bl = run_baseline(
@@ -656,7 +656,7 @@ def test_dispatch_wiring_arms_an_under_sampled_bucket_that_cleared_its_route(
     caplog,
 ):
     """The production path feeds the floor multiple and a route-derived
-    reference into the baseline (#1116). A remediation bucket that has already
+    reference into the baseline. A remediation bucket that has already
     been seen to cost more than the route's other kinds arms proportionately to
     its own median — not at the bare absolute floor (which killed #992) and not
     left unguarded."""
@@ -760,7 +760,7 @@ def test_dispatch_wiring_leaves_a_never_run_bucket_dormant(caplog):
 
 def test_route_reference_excludes_the_rows_the_bucket_median_excludes():
     """#1116 review (medium): the reference must carry the baseline's own
-    exclusions. A history polluted with sub-$0.01 no-op rows (#668) and killed
+    exclusions. A history polluted with sub-$0.01 no-op rows and killed
     rows would otherwise yield a reference of fractions of a cent, which any
     bucket clears — arming a thinly-sampled $1.00 remediation bucket at $3.00
     off rows that represent no real work."""
@@ -1054,7 +1054,7 @@ def test_route_reference_excludes_the_buckets_own_run_kind():
 
 def test_route_reference_is_absent_when_the_bucket_is_the_only_kind():
     """The complement of a route that has only ever run one kind is empty, so
-    there is no reference and nothing gates arming on (#1138 review)."""
+    there is no reference and nothing gates arming on."""
     store = SqliteRunStore(":memory:")
     model, complexity = "claude-opus-4-8", "medium"
     for i in range(4):

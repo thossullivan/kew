@@ -573,7 +573,7 @@ class TestClaudeCodeAssistantUsageEvents:
         assert len(events) == 3
         assert events[0].event_type == "activity"
         usage_ev = next(e for e in events if e.event_type == "usage")
-        # Cache tokens are split out, not folded into input_tokens (#255).
+        # Cache tokens are split out, not folded into input_tokens.
         assert usage_ev.input_tokens == 100
         assert usage_ev.cache_creation_tokens == 500
         assert usage_ev.cache_read_tokens == 200

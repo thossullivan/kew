@@ -1,7 +1,7 @@
-"""A live driver that stopped beating its heartbeat blocks its epic visibly (#3331).
+"""A live driver that stopped beating its heartbeat blocks its epic visibly.
 
-kew never takes an epic's driver lock from the live process that took it
-(#2227), so a driver stopped with Ctrl-Z or SIGSTOP holds the epic until a
+kew never takes an epic's driver lock from the live process that took it,
+so a driver stopped with Ctrl-Z or SIGSTOP holds the epic until a
 person kills it. These tests pin that the stall is not silent: the tick it
 locks out reads STALLED, the drive raises one attention event naming the pid,
 and ``kew drive status`` / ``kew epic status`` show it. The holder is a real

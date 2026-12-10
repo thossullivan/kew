@@ -7,7 +7,7 @@ only when a project sets that key explicitly.  Parsing is strict — a malformed
 document fails loudly rather than degrading into a silently empty lifecycle
 view.
 
-There is no feed, no fetch, and no write path (#1490): every function here
+There is no feed, no fetch, and no write path: every function here
 reads committed bytes and evaluates them.  Lifecycle status itself stays
 advisory and never refuses a route; only a malformed registry raises.
 """

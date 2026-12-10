@@ -23,7 +23,7 @@ ADMISSION_HELD_PREFIX = "admission-held"
 REVIEW_BACKPRESSURE_PREFIX = "review-backpressure"
 
 #: The reasons that mean "this node WAS ready and the tick deliberately did not
-#: start it". A progressing tick prints these (#2094): an epic trickling one
+#: start it". A progressing tick prints these: an epic trickling one
 #: node per tick under a limiter must say which limiter, not go quiet until it
 #: eventually stalls.
 WITHHELD_REASON_PREFIXES = (
@@ -83,7 +83,7 @@ class TickResult:
     locked_out: bool = False
     # Non-terminal nodes that are not making progress (IN_REVIEW awaiting
     # merge, BLOCKED, or HELD) with a human reason line — the "why" behind a
-    # STALLED tick (#661). Additive; empty on a healthy tick.
+    # STALLED tick. Additive; empty on a healthy tick.
     waiting: tuple[StuckNode, ...] = ()
     # Nodes this tick observed already-merged out-of-band and did terminal
     # bookkeeping for (Linear `tracker.close`, GitHub `Closes #N` auto-close):
@@ -91,21 +91,21 @@ class TickResult:
     # terminal-done and are patched to DONE in the tick's own post-action
     # summary/journal (SFD-139). Additive; empty on a normal tick.
     closed: tuple[str, ...] = ()
-    # GitHub GraphQL points the tick's reads spent, as the readers metered them
-    # (#2582); None when no reader meters itself (a Linear epic, a test double).
+    # GitHub GraphQL points the tick's reads spent, as the readers metered them;
+    # None when no reader meters itself (a Linear epic, a test double).
     graphql_points: int | None = None
     # Why each dispatched node went when it did — its priority and blast
-    # radius — in the order the frontier chose (#2575). Additive.
+    # radius — in the order the frontier chose. Additive.
     dispatch_ranks: tuple[FrontierRank, ...] = ()
     # `(node, why)` for each node whose head went to review without the
-    # pre-review gate checking it (#3280). Additive; empty when every
+    # pre-review gate checking it. Additive; empty when every
     # configured gate ran and passed.
     gate_skipped: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
 class PrLink:
-    """How one node was linked to its PR (W2.6/#1741).
+    """How one node was linked to its PR.
 
     `source` is "ledger" (the PR URL kew persisted at publication),
     "closing-ref" (GitHub's `Closes #N` keyword reference), or "branch" (an
@@ -140,22 +140,22 @@ class TickSummary:
     remaining: int
     signal: TerminalSignal
     # See `TickResult.waiting` — the non-progressing nodes with their reasons,
-    # so `kew epic status` can explain a stall (#661). Additive.
+    # so `kew epic status` can explain a stall. Additive.
     waiting: tuple[StuckNode, ...] = ()
     # Per-node PR linkage provenance, for every node that has a PR. Additive.
     pr_links: tuple[PrLink, ...] = ()
     # Per-node state identity: the evidence that CHANGES when the node's state
     # does — the review head and round for a node in review, the run id for one
-    # awaiting publication (#2183). `kew epic watch` carries it on every event
+    # awaiting publication. `kew epic watch` carries it on every event
     # so a watcher can tell a repeat of one state from a second, real one; a
     # node with no such evidence is simply absent. Additive.
     identity: dict[str, str] = field(default_factory=dict)
     # Every node's `DriverStatus.value` as this snapshot read it, so a reader
-    # (`kew epic status --json`, #2504) can list each node's status rather
+    # (`kew epic status --json`) can list each node's status rather
     # than infer it from the bucket lists. Empty for an invalid graph. Additive.
     statuses: dict[str, str] = field(default_factory=dict)
     # The provider usage warnings that still apply, for every known runner's
-    # agent token and not only the runners this epic dispatches to (#3329).
+    # agent token and not only the runners this epic dispatches to.
     # Nothing is held for them; they are said before the refusal stalls the
     # epic. Additive.
     token_warnings: tuple[RunnerQuotaWarning, ...] = ()

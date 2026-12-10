@@ -6,8 +6,8 @@ carries cause, change and proof, and the agent's **Behavior changes** lines
 verbatim under **Proposed behavior changes**, which the merge's held-out gate
 does not read: an agent's own line declares nothing, so the reviewer is asked
 about the edit, and a line becomes a declaration only through the
-reviewer-requested path (#2872). An edit to an existing frontend test with no
-line naming it is flagged before the reviewer can say READY (#3187).
+reviewer-requested path. An edit to an existing frontend test with no
+line naming it is flagged before the reviewer can say READY.
 """
 
 from __future__ import annotations

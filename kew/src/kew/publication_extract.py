@@ -1,13 +1,7 @@
 """Extract a checkout as inert data for canonical publication.
 
 Extraction happens in a **second container** over the finished checkout, rather
-than in the agent's own run. That is deliberate:
-
-* it is additive — the agent entrypoint contract does not change, so a failure
-  here cannot damage a run that already succeeded;
-* it is identical whichever runner produced the work, so publication does not
-  quietly depend on which image was chosen;
-* it happens after the agent has exited, so nothing is racing the tree it reads.
+than in the agent's own run.
 
 The host still never points git at the checkout. The container reads it (with
 untrusted code already resident, so this grants an attacker nothing new) and the
@@ -15,65 +9,10 @@ host reads only the artifact — as opaque bytes, through
 :func:`kew.publication_artifact.read_artifact`, which re-derives every digest.
 
 The container gets no network or runner credentials, and the checkout read-only.
-Every proxy variable is blanked: with no network a forwarded proxy value can
-never be reached, and would only place its embedded credentials inside the
-container. The dispatch's proxy policy still scopes redaction of what comes
-back. See
-:func:`kew.sandbox.build_extract_argv` for why each of those is narrower than
-the agent's own container.
 
 Native dispatches use :func:`extract_on_host`. That producer walks the checkout
-with Python and never asks git to resolve inside it. It includes every unknown
-regular file, with three exceptions, all for untracked paths only:
-
-* it does not enter a real directory named ``node_modules`` or ``.venv`` when
-  the base tracks nothing at or beneath it (#2099). Those are dependency
-  installs (``npm ci``, ``uv sync``) whose symlinks would otherwise refuse
-  every publication. A symlink or file with either name is walked as usual.
-* it leaves out what the BASE commit's ``.gitignore`` files ignore (#2108),
-  such as ``.svelte-kit/`` or a mkdocs ``site/``. The rules are read by the
-  host from the base tree through *read_base_blob*, never from the checkout,
-  so a ``.gitignore`` the agent wrote or edited changes nothing about what is
-  left out; it publishes as an ordinary change. An ignored directory is not
-  entered; an ignored file is not read. A tracked path is never left out,
-  whatever the rules say. Matching is :mod:`kew.publication_ignore`.
-* it does not descend into an untracked directory that is itself a git
-  worktree or repository (#2201). An agent that ran ``git worktree add`` or
-  ``git clone`` inside the workspace left another repository's checkout there:
-  publication cannot carry it (its symlinks and gitlinks would refuse the
-  whole package) and it is not the run's work. The test is git's own, not the
-  NAME ``.git`` alone: a ``.git`` directory holding a ``HEAD`` and object and
-  ref storage (or a ``commondir`` naming where those live), or a ``.git`` file
-  reading ``gitdir: <path>``. A stray entry by that name — a fixture, a note,
-  an empty directory, a symlink — leaves its parent published as before, which
-  is what the base ref and the contained producer both do with it. The
-  checkout's OWN ``.git`` is untouched by this — the walk already skips that
-  name, and a directory the base holds, or tracks anything beneath, is walked
-  as usual.
-
-All three omissions happen before the mode check, so a symlink inside an
-ignored, dependency or nested-repository directory does not refuse the
-publication; a symlink or other non-regular entry that is not left out still
-refuses it. Omitted paths are logged and named on the returned artifact. The
-publication filter remains the authority for every emitted path, mode, and
-payload. It validates every entry before applying its small, explicit
-publication-scope exclusion for generated cache directories and untracked
-dependency installs. The contained producer
-(``docker/extract-artifact.sh``) lists untracked files with
-``--exclude-standard``, so it applies the checkout's own ignore rules instead.
-
-The two producers do NOT agree about a nested repository, and that is recorded
-here rather than reconciled. ``git ls-files --others`` reports the nested
-checkout as one untracked DIRECTORY, which is not a regular file, so the
-contained producer refuses the WHOLE extraction and the run's other, correct
-work is lost with it. Loosening that would mean teaching the contained producer
-to step over a directory git itself named — weakening the rule that every
-enumerated path is either carried or refuses the package, inside the one
-producer that runs where the agent does. The agent prompts forbid the directory
-outright instead (``_templates/*.md.j2``), which is the outcome both producers
-share: work put there never reaches the branch. Neither producer lets it pass
-for real work, and :mod:`kew.no_change_seal` refuses to seal a no-change over a
-workspace whose only content the host walker stepped over.
+with Python and never asks git to resolve inside it. The publication filter
+remains the authority for every emitted path, mode, and payload.
 """
 
 from __future__ import annotations
@@ -120,8 +59,7 @@ if TYPE_CHECKING:
 __all__ = ["ExtractionFailed", "extract_in_container", "extract_on_host"]
 
 #: The producer's exit codes (docker/extract-artifact.sh), so a failure says
-#: what happened instead of "exit 7". Docker itself uses 125/126/127 for
-#: launch failures, which is why the producer's own codes start at 2.
+#: what happened instead of "exit 7".
 _PRODUCER_EXITS = {
     2: "the producer was called with the wrong arguments",
     3: "the image is missing git, jq or sha256sum",
@@ -138,20 +76,13 @@ _PRODUCER_EXITS = {
     127: "the image has no extraction entrypoint — rebuild it",
 }
 
-#: Extraction is git plumbing over a finished checkout; it does not wait on a
-#: model. A run that has not finished in this long is stuck, and the point of a
-#: shadow comparison is that it never delays the publication it observes.
 EXTRACT_TIMEOUT_SECONDS = 300
 
-#: The host walker retains one path per entry until the manifest is written.
 #: Bounding the entry count and the path bytes keeps an attacker-planted
 #: directory of millions of empty files from exhausting host memory before the
-#: artifact reader's own MAX_ENTRIES check could run (review round 3).
+#: artifact reader's own MAX_ENTRIES check could run.
 MAX_MANIFEST_PATH_BYTES = 8 * 1024 * 1024
 
-#: Marker a digest table carries for a base blob above MAX_BLOB_BYTES: the
-#: walker treats it as "changed" without ever reading the base bytes, so a
-#: shrunk replacement of a huge file cannot trigger an unbounded read.
 OVERSIZE_BASE_BLOB = "oversize:base-blob-exceeds-bound"
 
 #: Marker a digest table carries for a base blob above MAX_BLOB_BYTES: the
@@ -161,7 +92,7 @@ OVERSIZE_BASE_BLOB = "oversize:base-blob-exceeds-bound"
 
 
 #: The name git reserves for a repository's own administrative area. The walk
-#: never publishes it, and it is what marks a nested worktree or clone (#2201).
+#: never publishes it, and it is what marks a nested worktree or clone.
 _GIT_NAME = ".git"
 
 #: Object and ref storage a repository directory has unless a ``commondir``
@@ -171,19 +102,13 @@ _GIT_STORAGE_NAMES = frozenset({"objects", "refs"})
 #: What a gitfile has to start with before git treats the path as a repository.
 _GIT_FILE_PREFIX = b"gitdir: "
 
-#: A gitfile holds one line naming one directory, so ``PATH_MAX`` bounds a real
-#: one; this is that with room to spare. A larger file is not a gitfile and is
-#: not read — the walk skips the name itself either way.
+#: A larger file is not a gitfile and is not read — the walk skips the name
+#: itself either way.
 _GIT_FILE_MAX_BYTES = 8192
 
 
 class ExtractionFailed(Exception):
-    """The container did not produce a readable artifact.
-
-    Always recoverable by the caller: in shadow mode the legacy path publishes
-    regardless, and this is a divergence to record rather than an error to
-    raise at an operator.
-    """
+    """The container did not produce a readable artifact."""
 
 
 def _manifest_mode(info: os.stat_result) -> str:
@@ -324,12 +249,7 @@ def _open_checkout_directory(checkout_dir: Path, expected: os.stat_result) -> in
 
 
 class _KnownBase:
-    """What the trusted base already names, so only additions are bounded.
-
-    Every traversed entry the base does not know, files and directories alike,
-    counts towards ``MAX_ENTRIES``; an empty-directory fan-out is bounded the
-    same way as a file fan-out (review round 4).
-    """
+    """What the trusted base already names, so only additions are bounded."""
 
     def __init__(
         self, base_state: Mapping[str, str], ignore_rules: IgnoreRules
@@ -356,11 +276,7 @@ class _KnownBase:
         return relative in self._paths or relative in self._directories
 
     def is_untracked_install(self, relative: str) -> bool:
-        """True for a dependency-install directory the base tracks nothing in.
-
-        The exact-name test runs first, so the folded key set is built only
-        for a walk that meets such a directory.
-        """
+        """True for a dependency-install directory the base tracks nothing in."""
         if self.knows(relative):
             return False
         if self._tracked_keys is None:
@@ -373,7 +289,7 @@ class _KnownBase:
         """True for an untracked path the base's ``.gitignore`` files ignore.
 
         A path the base tracks, or a directory it tracks anything beneath, is
-        never ignored: git does not drop tracked content either.
+        never ignored.
         """
         if self.knows(relative):
             return False
@@ -414,12 +330,7 @@ class _WalkedEntry:
 def _directory_listing(
     directory_fd: int, display_path: Path, known: frozenset[str]
 ) -> list[str]:
-    """List one directory, bounding the names the base does not know.
-
-    Base paths are trusted and bounded by the base tree; only names the
-    checkout added count towards ``MAX_ENTRIES``, so a legitimate large
-    repository is not refused while an attacker-planted fan-out is.
-    """
+    """List one directory, bounding the names the base does not know."""
     names: list[str] = []
     added = 0
     try:
@@ -456,13 +367,7 @@ def _read_entry_content(
 def _holds_git_directory(
     parent_fd: int, info: os.stat_result, display_path: Path
 ) -> bool:
-    """True when this ``.git`` DIRECTORY is one git would open as a repository.
-
-    Git's own test (``is_git_directory``, setup.c): a ``HEAD``, plus object and
-    ref storage — or a ``commondir`` file naming where that storage lives, as a
-    ``--separate-git-dir`` checkout's admin directory has. A directory named
-    ``.git`` that holds none of that is not a repository, whatever it is.
-    """
+    """True when this ``.git`` DIRECTORY is one git would open as a repository."""
     child_fd = _open_directory_at(parent_fd, _GIT_NAME, info, display_path)
     try:
         names = frozenset(os.listdir(child_fd))
@@ -480,17 +385,9 @@ def _names_a_git_directory(
 ) -> bool:
     """True when this ``.git`` FILE is a gitfile: ``gitdir: <path>``.
 
-    Git's own syntax (``read_gitfile_gently``, setup.c) is the whole test. The
-    target is deliberately NOT resolved: a linked worktree's admin directory
+    The target is deliberately NOT resolved: a linked worktree's admin directory
     lives under the main repository, outside the walked tree, and this producer
     reads nothing outside the checkout — least of all a path the agent wrote.
-    So a gitfile whose target has gone stops the descent too; git's answer
-    there is "not a repository" rather than "ordinary work", and what sits
-    beside it is still another checkout.
-
-    A gitfile holds one path, so a larger file is not one and is not read at
-    all. The walk skips the name either way; reading it to decide would let a
-    huge file that merely bears the name refuse an otherwise fine publication.
     """
     if info.st_size > _GIT_FILE_MAX_BYTES:
         return False
@@ -510,19 +407,7 @@ def _is_nested_repository(
     *,
     known: _KnownBase,
 ) -> bool:
-    """True when this directory below the root is a worktree or repository.
-
-    Git's definition of one, not the NAME ``.git`` alone: ``git clone`` writes
-    a ``.git`` directory holding a ``HEAD`` and object and ref storage, ``git
-    worktree add`` a ``.git`` file reading ``gitdir: <path>`` (#2201). A stray
-    entry by that name — a fixture, a note, an empty directory, a symlink the
-    walk does not resolve — leaves its parent published exactly as before, as
-    the base ref and the contained producer both still publish it.
-
-    The checkout's own root never matches — *relative* is empty there — and a
-    directory the base holds, or tracks anything beneath, is walked as usual:
-    leaving it out would publish a deletion the agent never made.
-    """
+    """True when this directory below the root is a worktree or repository."""
     if not relative or _GIT_NAME not in names or known.knows(relative):
         return False
     path = display_path / _GIT_NAME
@@ -532,8 +417,6 @@ def _is_nested_repository(
         # Unreadable is not evidence. The walk never publishes this name, so a
         # `.git` it cannot read is a repository it cannot prove — and refusing
         # the whole package over it would lose the run's real work elsewhere.
-        # It says so rather than deciding quietly: this is the one answer here
-        # reached without reading what it is about.
         _LOG.warning(
             "publication extraction could not read %s (%s), so %r is walked as "
             "ordinary work rather than a nested repository",
@@ -568,8 +451,6 @@ def _walk_directory(
 ) -> Iterator[_WalkedEntry]:
     prefix = "/".join(relative_parts)
     names = _directory_listing(directory_fd, display_path, known.names_under(prefix))
-    # A nested worktree or clone is left out whole, with a recorded reason:
-    # its symlinks and gitlinks would otherwise refuse the publication (#2201).
     if _is_nested_repository(directory_fd, display_path, names, prefix, known=known):
         omitted.nested_repositories.append(prefix)
         return
@@ -581,23 +462,14 @@ def _walk_directory(
         relative = "/".join(parts)
         known.count(relative)
         info = _inspect_at(directory_fd, name, path)
-        # An untracked dependency install is not entered at all (#2099). The
-        # lstat above decides "directory": a symlink or file with the reserved
-        # name takes the ordinary path below and is refused or carried.
         is_dir = stat_module.S_ISDIR(info.st_mode)
         if is_dir and known.is_untracked_install(relative):
             omitted.dependency_directories.append(relative)
             continue
-        # An untracked path the BASE's .gitignore files ignore is left out
-        # before its mode is judged (#2108): an ignored directory is not
-        # entered, an ignored file or symlink is not read. `is_dir` is lstat's,
-        # so `site/` never matches a symlink named site, which refuses below.
         if known.is_ignored_untracked(relative, is_dir=is_dir):
             omitted.ignored_paths.append(relative)
             continue
-        # Descend into every directory that is not a gitlink in the base. A
-        # base FILE replaced by a directory is a deletion plus additions, as
-        # the contained producer already reports it (review round 5).
+        # A base FILE replaced by a directory is a deletion plus additions.
         is_plain_directory = (
             stat_module.S_ISDIR(info.st_mode) and base_state.get(relative) != "160000"
         )
@@ -820,7 +692,7 @@ def _base_ignore_rules(
 
     The checkout's copies are never read: the agent cannot choose what is
     left out. A base ``.gitignore`` above the blob bound is skipped with a
-    warning, which only means less is left out.
+    warning.
     """
     files = {}
     for path in IgnoreRules.gitignore_paths(base_state):
@@ -907,8 +779,7 @@ def extract_on_host(
         ignore_rules=ignore_rules,
     )
     # The agent has exited, but a process it left behind could still be
-    # writing. Two identical walks are the stable snapshot the host can prove
-    # without stopping the world; a difference is refused (review round 4).
+    # writing.
     second = _collect_workspace(
         checkout_dir,
         root_info=root_info,
@@ -954,18 +825,13 @@ def extract_in_container(
     """Extract *checkout_dir*'s work into *artifact_dir*, and read it back.
 
     *artifact_dir* must not exist. It is created here, mode 0700 and owned by
-    this process, because a bind mount target that docker creates is owned by
-    root — and because the producer refuses a directory that already has
-    content, which is the check that stops a re-run from leaving blobs the new
-    manifest does not reference.
+    this process.
 
     *base_sha* must be a full hex object id the AGENT's checkout contains.
     Resolve it from the canonical repository, never from the checkout: asking
     the agent's own repo what its base is means accepting its answer.
     """
-    # Built BEFORE anything is created: it validates the base, and a rejected
-    # base that had already made the directory would leave the corrected retry
-    # failing on "already exists" — one bad call poisoning the good one.
+    # Built BEFORE anything is created: it validates the base.
     argv = build_extract_argv(
         runtime=runtime,
         image=image,
@@ -978,8 +844,7 @@ def extract_in_container(
     )
     artifact_dir.mkdir(mode=0o700, parents=True)
     # mkdir's mode is masked by the umask — under 0o277 it yields 0500, which
-    # this process cannot write the artifact into. Set it explicitly so the
-    # mode is ours rather than ambient process state's.
+    # this process cannot write the artifact into.
     artifact_dir.chmod(0o700)
     with proxy_redaction_scope(proxy_environment):
         result = run_container_with_cpu_cap_retry(argv, timeout=timeout)

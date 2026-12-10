@@ -258,7 +258,7 @@ def test_nested_claude_exception_is_sanitized_before_formatting(
             )
             retained += capsys.readouterr().err
     elif surface == "launch_reason":
-        # Main's refusal delivery (#1943/#1952) hands the reason to the claim
+        # Main's refusal delivery hands the reason to the claim
         # callback and reads the reservation binding from the context.
         rollback_reasons: list[str] = []
         ctx = SimpleNamespace(

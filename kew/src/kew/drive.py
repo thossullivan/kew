@@ -1,32 +1,27 @@
-"""The project drive's ledger state: who holds it, and what it was told (#2615).
+"""The project drive's ledger state: who holds it, and what it was told.
 
 `kew drive` is one supervised process that ticks every active epic of a
 project. Exactly one may run per ledger, so its lock lives IN the ledger — a
-``meta`` row — rather than in a file beside it: every reader that can open the
-ledger can name the holder, and a refusal names it too.
+``meta`` row.
 
-The holder record carries a ``pid``, a ``host`` and a ``heartbeat``. A holder
-is *stale* — and the next ``kew drive`` reclaims it, saying why — when its pid
-is gone on this host or its heartbeat is older than
-``LOCK_HEARTBEAT_STALE_S``. A crashed drive therefore never blocks the next
-start; a live, heartbeating one is never stolen from. Every write to the row is
-a compare-and-set against the exact value last read (``compare_set_meta``), so
-a refresh by a drive that was stolen from detects the loss instead of
-clobbering the thief.
+A holder is *stale* — and the next ``kew drive`` reclaims it, saying why — when
+its pid is gone on this host or its heartbeat is older than
+``LOCK_HEARTBEAT_STALE_S``. Every write to the row is a compare-and-set against
+the exact value last read (``compare_set_meta``), so a refresh by a drive that
+was stolen from detects the loss instead of clobbering the thief.
 
 Three more rows carry the operator's controls:
 
 * ``drive:paused`` — epics (or every epic) the drive must not tick. It is
   persisted, so a pause outlives the drive that saw it; ``resume`` lifts it.
 * ``drive:stop`` — a stop request addressed to ONE drive by its token, for the
-  whole drive or for named epics. Addressing it by token means a request left
-  behind by a drive that already exited can never stop the next one.
-* ``drive:hold`` — an operator hold on admission (#2616): every epic keeps
+  whole drive or for named epics.
+* ``drive:hold`` — an operator hold on admission: every epic keeps
   ticking, so running work finishes and merges, but no tick admits new work.
   Like a pause it is persisted; ``release`` lifts it.
 
 A fourth, ``drive:host-load``, is the drive's own: the host-load episode it
-holds admission for (#2813, :mod:`kew.drive_host_load`), which it lifts by
+holds admission for (:mod:`kew.drive_host_load`), which it lifts by
 itself once the host is calm.
 
 Every mutation of a control row is a compare-and-set loop, so two operators
@@ -72,8 +67,8 @@ DRIVE_STOP_KEY = "drive:stop"
 DRIVE_HOLD_KEY = "drive:hold"
 DRIVE_EXIT_KEY = "drive:exit"
 
-# A drive that starts over a reclaimed holder records ``drive_restarted``
-# (#2810), naming the previous pid and which of these ended it.
+# A drive that starts over a reclaimed holder records ``drive_restarted``,
+# naming the previous pid and which of these ended it.
 DRIVE_RESTARTED_EVENT = "drive_restarted"
 DRIVE_ENDED_REBOOT = "gone after reboot"
 DRIVE_ENDED_EXITED = "exited"
@@ -133,8 +128,8 @@ _RESTART_FIELDS = (
 
 @dataclass(frozen=True)
 class PendingRestart:
-    """A takeover whose ``drive_restarted`` event is not yet known recorded
-    (#2870). It rides in the taker's own lock row from the compare-and-set that
+    """A takeover whose ``drive_restarted`` event is not yet known recorded.
+    It rides in the taker's own lock row from the compare-and-set that
     took the lock until the event is appended, so a taker killed in between
     leaves it for the next drive to record. ``previous_token`` names the
     reclaimed drive, so however many drives record it, the ledger holds it
@@ -227,12 +222,7 @@ class DriveHolder:
         stale_seconds: float = LOCK_HEARTBEAT_STALE_S,
         alive: Callable[[int], bool] = _pid_alive,
     ) -> str | None:
-        """Why this holder is provably dead, or None while it may be live.
-
-        A pid is only probed on its own host; elsewhere the heartbeat alone
-        decides, so a drive on another machine sharing the ledger is never
-        reclaimed for a pid this host happens not to have.
-        """
+        """Why this holder is provably dead, or None while it may be live."""
         if self.host == socket.gethostname() and not alive(self.pid):
             return f"pid {self.pid} is gone"
         age = (now - self.heartbeat).total_seconds()
@@ -324,10 +314,10 @@ def acquire_drive(
     """Take the drive lock, reclaiming a provably-dead holder.
 
     A reclaim writes the restart it owes into the new lock row in the same
-    compare-and-set (#2870), with any its dead holder still owed; ``booted``
+    compare-and-set, with any its dead holder still owed; ``booted``
     is when this host last booted, to tell a reboot apart. ``resume`` is the
     token of the lease this very process held before it re-exec'd itself on
-    new code (#3197): that lease is taken back as it stands, token and all.
+    new code: that lease is taken back as it stands, token and all.
     """
     at = now or _now()
     base = DriveHolder(
@@ -359,9 +349,7 @@ def _take(
     booted: datetime | None,
     resume: str | None,
 ) -> tuple[DriveHolder, str | None] | DriveRefusal:
-    """The holder to write over ``holder`` and what it reclaimed, if anything:
-    ``base`` over a free or unreadable row, this process's own lease back
-    across a re-exec, else a reclaim of a provably-dead holder."""
+    """The holder to write over ``holder`` and what it reclaimed, if anything."""
     if not isinstance(holder, DriveHolder):
         return base, holder
     if _resumes(holder, base, resume):
@@ -446,8 +434,6 @@ def _decode(key: str, raw: str | None) -> Any:
     try:
         return json.loads(raw)
     except ValueError as exc:
-        # Never read an unreadable control row as "nothing paused": that would
-        # silently resume every epic an operator paused.
         raise DriveStateError(f"{key} holds an unreadable value: {exc}") from exc
 
 
@@ -527,11 +513,7 @@ def _stop_from(value: Any) -> DriveStop | None:
 
 
 def request_stop(store: DriveStore, holder: DriveHolder, epic: str | None) -> DriveStop:
-    """Ask ``holder``'s drive to stop (``None``) or to stop ticking ``epic``.
-
-    A request left for an older drive is replaced, never merged: it addresses
-    a drive that no longer runs.
-    """
+    """Ask ``holder``'s drive to stop (``None``) or to stop ticking ``epic``."""
 
     def change(value: Any) -> dict[str, Any]:
         cur = _stop_from(value)
@@ -577,14 +559,14 @@ class DriveReading:
     holder: DriveHolder | None
     heartbeat: DriveHeartbeat | None
     reason: str | None = None
-    #: Why the drive that wrote ``heartbeat`` ended, when it said (#3197).
+    #: Why the drive that wrote ``heartbeat`` ended, when it said.
     ended: DriveExit | None = None
 
 
 @dataclass(frozen=True)
 class DriveExit:
     """Why a drive ended on its own: the exit code it chose and the cause, so
-    ``kew drive status`` names it instead of a stale heartbeat (#3197)."""
+    ``kew drive status`` names it instead of a stale heartbeat."""
 
     token: str
     pid: int
@@ -644,7 +626,7 @@ def read_drive(store: DriveStore, *, now: datetime | None = None) -> DriveReadin
     if holder is None:
         return DriveReading(DRIVE_NOT_RUNNING, None, beat, ended=_ended(store, beat))
     if beat is None or beat.token != holder.token:
-        # A drive that never wrote a heartbeat (one predating it): its lock's
+        # A drive that never wrote a heartbeat: its lock's
         # own heartbeat is the only evidence.
         stale = holder.stale_reason(now=at)
         return DriveReading(
@@ -661,9 +643,7 @@ def read_drive(store: DriveStore, *, now: datetime | None = None) -> DriveReadin
     return DriveReading(DRIVE_STALLED, holder, beat, reason, _ended(store, beat))
 
 
-# --------------------------------------------------------------------------- #
-# Admission (#2616)
-# --------------------------------------------------------------------------- #
+# Admission
 
 
 @dataclass(frozen=True)
@@ -734,9 +714,8 @@ class Admission:
 
     ``cap`` is 0 while held (or while a load threshold says 0): the tick
     admits nothing new and its running work finishes. ``live`` is the ledger's
-    in-flight count when this was read — dispatches, reviews and remediations
-    alike, local or placed on a remote host — for the drive's log line; the
-    tick re-counts it at its own atomic admission.
+    in-flight count when this was read; the tick re-counts it at its own atomic
+    admission.
     """
 
     cap: int
@@ -754,12 +733,6 @@ class Admission:
 def load_cap(config: DispatchConfig, load: float | str) -> tuple[int, str]:
     """``[drive] max_parallel`` lowered by the fleet cap and by every
     ``[drive.load]`` threshold the load is above, and why.
-
-    The drive never raises the fleet cap (#2398): every run the tick starts
-    re-checks admission against it in its own process, so a drive cap above it
-    would only reserve work that is then refused. An unreadable load takes the
-    lowest threshold's cap: a gate that cannot see the load never reads it as
-    idle.
     """
     cap = config.drive.max_parallel
     reason = f"[drive] max_parallel {cap}"
@@ -786,7 +759,7 @@ def admission(
     host: HostLoadHold | None = None,
 ) -> Admission:
     """The cap the drive's next tick admits under, read fresh; ``host`` is
-    the standing host-load episode, which admits nothing (#2813)."""
+    the standing host-load episode, which admits nothing."""
     live = store.live_run_count()
     held = drive_hold(store)
     if held is not None:
@@ -813,8 +786,7 @@ class HostGate:
 
 
 def clear_host_load(store: DriveStore) -> None:
-    """End any host-load episode: a stopping drive's hold is not the next
-    one's, which reads the host afresh before its first tick."""
+    """End any host-load episode."""
     for _ in range(_CAS_ATTEMPTS):
         raw = store.get_meta(DRIVE_HOST_LOAD_KEY)
         if not raw or store.compare_set_meta(DRIVE_HOST_LOAD_KEY, raw, "{}"):
@@ -826,7 +798,6 @@ def _episode_from(value: Any) -> HostLoadHold | None:
     try:
         return host_load_hold_from(value)
     except ValueError as exc:
-        # Never read an unreadable episode as a calm host.
         raise DriveStateError(str(exc)) from exc
 
 
@@ -845,17 +816,14 @@ def host_gate(
     tick: bool = True,
     now: datetime | None = None,
 ) -> HostGate:
-    """Read the host and move the ``drive:host-load`` episode (#2813).
+    """Read the host and move the ``drive:host-load`` episode.
 
-    Above a threshold the episode stands (keeping the time it began) and its
-    calm count restarts; at or below both, each read counts one calm read, and
-    the ``CALM_TICKS``-th ends it. With neither threshold set the host is not
-    read, and an episode left by an earlier config is cleared.
+    With neither threshold set the host is not read, and an episode left by an
+    earlier config is cleared.
 
     Only the drive's tick cadence counts calm reads. A probe (``tick=False``,
     the request runner's read before a spend) may open or extend an episode,
-    but a calm probe leaves it as it stands: request polling every few seconds
-    must never stand in for the ticks that end one.
+    but a calm probe leaves it as it stands.
     """
     drive = config.drive
     if not drive.host_gated:

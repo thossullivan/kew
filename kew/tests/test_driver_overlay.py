@@ -268,7 +268,7 @@ def test_open_pr_with_pending_review_label_is_in_review() -> None:
 
 
 def test_stale_pending_review_label_without_open_pr_is_todo() -> None:
-    # #753: a closed-unmerged PR leaves `pr-pending-review` behind on the
+    # A closed-unmerged PR leaves `pr-pending-review` behind on the
     # issue while its linked-PR reference (pr_number) drops to None. The
     # stale label alone must NOT wedge the node as IN_REVIEW — it falls
     # through to TODO so a retried node re-enters the dispatch frontier.
@@ -445,7 +445,7 @@ _REVIEW_HOLD_REASONS = [
     "review_pr_closed",
     "review_sandbox_refused",
     # The two reviewer-never-started holds also arrive WITH their detail — the
-    # fix for the layer that refused rides in the reason (#2043), so the
+    # fix for the layer that refused rides in the reason, so the
     # routing has to match them by prefix.
     "review_sandbox_refused: the reviewer never started — run kew sandbox "
     "build --runner claude-code, or map [sandbox] images.claude-code",
@@ -467,7 +467,7 @@ def test_review_hold_reason_routes_to_held(reason: str) -> None:
 
 
 def test_containment_hold_reason_routes_to_held() -> None:
-    # #1144: a node whose runner could not be contained is HELD until the
+    # A node whose runner could not be contained is HELD until the
     # operator maps an image and un-holds it. Falling through would put it
     # straight back on the frontier to be refused again on the next tick.
     facts = _facts(state="OPEN", pr_number=42)
@@ -482,7 +482,7 @@ def test_containment_hold_reason_routes_to_held() -> None:
 
 
 def test_detailed_review_budget_hold_reason_routes_to_held() -> None:
-    # #2153: the review-pool hold is the one review reason that carries detail
+    # The review-pool hold is the one review reason that carries detail
     # (pool, spend, and the key to raise). Matched bare-only it routed nowhere,
     # so an exhausted node kept reading IN_REVIEW/REMEDIATING and was
     # re-dispatched and re-refused every tick.
@@ -687,7 +687,7 @@ def test_a_rejected_no_change_leaves_the_open_item_exactly_as_it_was() -> None:
     assert ds is DriverStatus.TODO
 
 
-# --- Merged PR + open item (W2.6/#1741) -----------------------------------
+# --- Merged PR + open item -----------------------------------
 
 
 def test_merged_pr_with_an_open_item_is_held_not_todo() -> None:
@@ -817,7 +817,7 @@ def test_a_closed_unmerged_pr_state_does_not_wedge_the_node_in_review() -> None:
 def test_shared_hold_predicate_is_exactly_what_routes_a_node_to_held(
     reason: str,
 ) -> None:
-    """`kew.epic_holds` is read by the overlay AND by `kew epic retry` (#2154).
+    """`kew.epic_holds` is read by the overlay AND by `kew epic retry`.
 
     Two readers, one vocabulary: the overlay decides whether a hold takes the
     node out of the frontier, and the retry verb refuses on exactly that. Drift

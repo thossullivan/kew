@@ -1,8 +1,8 @@
-"""Merge verify runs the node's acceptance contract against the head's src (#2730).
+"""Merge verify runs the node's acceptance contract against the head's src.
 
 The contract is the read-only acceptance test file an ``acceptance_author``
 run wrote before the implementer started, recorded in the ledger by path,
-sha256 and commit. The held-out phase (#2485) already runs base's tests against
+sha256 and commit. The held-out phase already runs base's tests against
 the head's ``src`` in a tree of its own; a node with a contract adds the
 contract file to that tree as the *contract commit* carries it, so a head that
 weakened its own copy still answers to the version it was handed.
@@ -331,7 +331,7 @@ class TestAShardedContractRun:
         self,
     ) -> None:
         """The held-out phase judges one contract run, whatever the shards, in
-        the gate job that runs before any of them (#3212)."""
+        the gate job that runs before any of them."""
         candidate = merge_verify.VerifyCandidate(
             ref="HEAD",
             ref_sha="a" * 40,
@@ -443,7 +443,7 @@ def _verify_contracts(
 
 
 class TestEveryContractOfATrainRuns:
-    """A merge-queue train verifies one tree for several nodes (#2814), so
+    """A merge-queue train verifies one tree for several nodes, so
     every node's contract runs in it and each one can fail it."""
 
     def test_two_contracts_that_both_pass_pass_and_are_both_recorded(
@@ -482,7 +482,7 @@ class TestEveryContractOfATrainRuns:
 
 
 class TestTheVerifyCommandRunsTheBoundContract:
-    """``kew verify`` binds the candidate to its node through the ledger (#2880)."""
+    """``kew verify`` binds the candidate to its node through the ledger."""
 
     @staticmethod
     def _invoke(

@@ -1,4 +1,4 @@
-"""A dispatch leaves one Dispatch Report on its PR (#1761).
+"""A dispatch leaves one Dispatch Report on its PR.
 
 Every test runs the real report code against a fake ``gh`` registered as the
 allowlisted executable. The fake logs every invocation and serves ``gh pr view``

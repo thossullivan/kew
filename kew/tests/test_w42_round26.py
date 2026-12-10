@@ -1,4 +1,4 @@
-"""Round 26 contract regression, PR #1943.
+"""Round 26 contract regression.
 
 ``finalize_interruption`` retried the durable finalization path forever when
 that path raised a BaseException that is not an Exception. The arm that caught

@@ -1,4 +1,4 @@
-"""Which suite a PR's merge verify runs: the full one, or its selection (#3202).
+"""Which suite a PR's merge verify runs: the full one, or its selection.
 
 With ``[verify] suite = "tiered"`` a PR verify's two pytest phases run the
 test files :mod:`kew.verify_selection` selects for its change, plus every

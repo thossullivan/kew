@@ -1,4 +1,4 @@
-"""#2457: a remediation must not sync its base by COPYING files.
+"""A remediation must not sync its base by COPYING files.
 
 The incident, on PR #2438: a review-remediation commit changed 68 files, and 63
 of them were byte-identical to versions on ``main`` the branch never authored —
@@ -148,7 +148,7 @@ def test_every_copied_path_is_named_in_path_order() -> None:
 
 
 def test_a_deletion_the_base_head_made_is_a_copy() -> None:
-    """#2633: the base deleted the file since kew integrated it, and the agent
+    """The base deleted the file since kew integrated it, and the agent
     deleted it too — the same hand-made sync as copying a newer version."""
     flags = _flags(
         [],
@@ -365,7 +365,7 @@ def test_the_host_record_judges_copies_when_no_merged_base_is_declared(
 def test_a_deletion_copied_from_the_base_head_is_held_and_named(
     scene: dict[str, Any], tmp_path: Path
 ) -> None:
-    """#2633: the base removed a file after kew integrated it; an agent that
+    """The base removed a file after kew integrated it; an agent that
     removes it too has synced the base by hand, and was never judged."""
     (Path(scene["checkout"]) / GONE).unlink()
     (Path(scene["checkout"]) / OWNED).write_text("owned = 3\n")
@@ -467,7 +467,7 @@ def _failing_listing(monkeypatch: pytest.MonkeyPatch, commit_sha: str) -> None:
 def test_an_integrated_base_that_will_not_list_holds(
     scene: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2633: a transient ``ls-tree`` failure on the commit kew merged used to
+    """A transient ``ls-tree`` failure on the commit kew merged used to
     stand the rule down, so the copy below — the exact incident — published.
     A rule that cannot read its evidence holds instead of judging blind, and
     says so rather than naming the path as a copy."""
@@ -494,7 +494,7 @@ def test_an_unfetchable_integrated_base_holds(
 def test_a_base_head_that_will_not_list_holds(
     scene: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2633: an unreadable base head was read as "nothing to recognise", so
+    """An unreadable base head was read as "nothing to recognise", so
     every copy of it published unjudged."""
     (Path(scene["checkout"]) / UNRELATED).write_text("unrelated = 3\n")
     _failing_listing(monkeypatch, str(scene["upstream"]))
@@ -573,7 +573,7 @@ def test_the_guard_is_armed_only_when_the_host_knows_what_it_integrated(
 def test_an_unresolvable_fact_disarms_rather_than_holds(missing: str) -> None:
     """Without the commit kew integrated there is no way to tell the base
     content the HOST brought from base content an agent copied, and holding on
-    that ambiguity would stop every remediation whose base had moved (#2362)."""
+    that ambiguity would stop every remediation whose base had moved."""
     facts: dict[str, Any] = {
         "integrated_base_sha": "a" * 40,
         "upstream_head": "b" * 40,
@@ -638,8 +638,8 @@ def test_the_remediation_publisher_arms_the_rule_with_the_base_head(
     """The rule is dead code unless this one call site passes it. Dropping the
     ``copy_sync`` argument has to fail here, and so has dropping the
     integrated commit that makes the exemption kew's own merge earns the
-    INTEGRATED commit rather than wherever the base has drifted to since
-    (#2457 review)."""
+    INTEGRATED commit rather than wherever the base has drifted to since.
+    """
     kwargs = _canonical_publication_kwargs(tmp_path)
 
     assert kwargs["copy_sync"] == CopySync(
@@ -670,8 +670,8 @@ def test_no_recorded_integration_never_exempts_the_base_head(
 ) -> None:
     """Without the commit kew integrated — a checkout from before #2362 —
     nothing is judged for a copy, and the base branch's current head earns no
-    protected-path exemption either: no parent of the commit is that head
-    (#2632)."""
+    protected-path exemption either: no parent of the commit is that head.
+    """
     kwargs = _canonical_publication_kwargs(
         tmp_path, integration=(), integrated_base_sha=None
     )

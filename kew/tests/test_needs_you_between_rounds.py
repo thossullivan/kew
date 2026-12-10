@@ -1,4 +1,4 @@
-"""A PR between kew's own review rounds is kew's move, not a needs-you (#2328).
+"""A PR between kew's own review rounds is kew's move, not a needs-you.
 
 The follow-up to #2279/D8. That node stopped a round kew is READING from
 counting as somebody's move; this one closes the gap it left — the state
@@ -149,7 +149,7 @@ def test_the_verdict_that_ends_the_cycle_is_a_merge_decision(
     """The other half of the rule, which is what keeps it from being "never".
 
     ``READY_WITH_RESIDUALS`` is the case a reader of the raw ``verdict`` gets
-    wrong (#2151): the reviewer said NEEDS_CHANGES and the stop rule accepted
+    wrong: the reviewer said NEEDS_CHANGES and the stop rule accepted
     the round anyway, so the item is awaiting a merge and nothing is owed.
     """
     nodes = (_node(ITEM, "in_review", pr_url=PR),)

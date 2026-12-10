@@ -39,7 +39,7 @@ READ_PATHS = [
     # I17 canonical evidence reads: same read_guard contract.
     "/api/runs/r1/flight",
     "/api/runs/r1/journal",
-    # The run page's forward-paged ledger read (C3/#2300): the run's own audit
+    # The run page's forward-paged ledger read: the run's own audit
     # events are a read like any other, so dropping the runs router's
     # dependency must fail here too.
     "/api/runs/r1/audit",
@@ -52,7 +52,7 @@ READ_PATHS = [
     "/api/report/models",
     "/api/report/spend",
     "/api/fleet/status",
-    # The model catalog the console picks from (#2542).
+    # The model catalog the console picks from.
     "/api/models",
 ]
 

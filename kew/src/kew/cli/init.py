@@ -1,4 +1,4 @@
-"""`kew init`: write a project's kew.toml from detection and flags (#2502).
+"""`kew init`: write a project's kew.toml from detection and flags.
 
 The command is a thin shell over :mod:`kew.onboarding`: detect, choose, write
 the smallest valid file, then run ``kew setup`` and the ``kew doctor`` checks
@@ -6,7 +6,7 @@ and say what to fix and what to run first.
 
 On a terminal without ``--yes`` it asks for what detection could not answer
 (and the runner, with the posture table), offers to run the fixes it can, and
-ends with the ``kew init --yes`` command that repeats the run (#2503). Without
+ends with the ``kew init --yes`` command that repeats the run. Without
 a terminal and without ``--yes`` it refuses, naming the flags it would have
 asked for, rather than wait on a prompt nobody can answer.
 """
@@ -80,7 +80,7 @@ def _run_setup() -> bool:
     return True
 
 
-#: Each opt-in write: its flag, and the question that says what it changes (#3577).
+#: Each opt-in write: its flag, and the question that says what it changes.
 _OPT_INS: tuple[tuple[str, str], ...] = (
     (
         "--guard-hook",

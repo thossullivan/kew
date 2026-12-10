@@ -1,71 +1,4 @@
-"""I09A/I09B: one persisted job becomes one commit, one branch, one pull request.
-
-The host has to be able to crash anywhere in a publication and come back
-knowing whether it already did the thing it was about to do. For the commit
-step that question has an exact answer, because a git commit is its own content
-hash: if every field of the commit comes off rows that were written *before*
-git was asked for anything, then recomputing the commit and remembering it are
-the same act. Two runs of this module against one job produce one SHA, or the
-second run refuses.
-
-So the order here is deliberate and is the whole design:
-
-1. Refuse anything the state cannot support — a settled job, a repository
-   provisioned at another base, a tree that repository does not hold, a job
-   that disagrees with the receipt I07 sealed for it.
-2. Derive the commit from the persisted row alone
-   (:func:`kew.publication_job.commit_intent_for`). Nothing in it reads a
-   clock, an environment or a repository.
-3. Record the attempt, so a row says "a commit was about to be made" *before*
-   one is.
-4. Create the object, read it back, and confirm it says what the intent said.
-5. Attest the exact SHA against the sealed receipt, then move the job to
-   ``committed``.
-
-Steps 4 and 5 are in that order because the object is real the moment it
-exists: evidence that names a commit which exists is honest, while a row
-claiming ``committed`` with no evidence behind it is not. The attestation is
-idempotent against the head it names, so a crash between 4 and 5 leaves one
-fact and a retry that completes.
-
-## The two effects that leave the host (I09B)
-
-A commit can be recomputed; a push and a pull request cannot. Their equivalent
-of determinism is observation, so every repeat runs the same three steps in the
-same order: **look** at the remote, **classify** what is there against the
-persisted row, and only then act on what is still owed.
-
-1. Look. An unreadable forge is doubt — the job goes ``ambiguous`` remembering
-   what it interrupted, and nothing is attempted blind.
-2. Classify (:func:`~kew.publication_job.push_intent_for`,
-   :func:`~kew.publication_job.pull_request_intent_for`). Compatible state
-   binds: a branch already at our head, or a pull request from our branch onto
-   our base — including one the agent opened — becomes this lineage's, with no
-   second effect. Conflicting state holds: the observation is written down and
-   a typed conflict is raised, because the only ways past it are a force-push
-   and a duplicate pull request.
-3. Act, once, on a lease. The push carries the exact head the observation
-   showed, so a branch that moved underneath us is refused by the forge rather
-   than overwritten; the pull request carries a marker derived from the job id.
-   A lost response is resolved by LOOKING again, never by trying again.
-
-Evidence is appended in the same order the commit step uses — the remote fact
-first, then the row that claims it — so a crash in between leaves a true fact
-and a retry that completes. None of it edits the sealed I07 receipt; every
-publication fact is an attestation against it.
-
-**Nothing here publishes.** :func:`materialize_next` and
-:func:`reconcile_next` are the only doors onto the job selector and the
-selector refuses until E7 installs publication capacity, so this module has —
-and is asserted by its tests to have — no dispatch or product caller at all.
-No forge implementation ships with it either: :class:`PublicationRemote` is a
-structural type, and E7/I14 owns binding one to real credentials.
-
-It also runs no git of its own. Every git call goes through the
-:class:`~kew.publication_repository.CanonicalRepository` I07 provisioned, which
-is the one repository the host is allowed to read or write, so there is no
-second place a directory an agent can write could be passed in.
-"""
+"""One persisted job becomes one commit, one branch, one pull request."""
 
 from __future__ import annotations
 
@@ -143,9 +76,6 @@ __all__ = [
 ]
 
 #: The receipt attestations a publication appends, one per fact it proved.
-#: None of them is terminal: a terminal attestation seals the receipt against
-#: every later fact, and this node is not the last thing that will have
-#: something true to say about a published artifact.
 COMMIT_ATTESTATION = "publication_commit"
 PUSH_ATTESTATION = "publication_push"
 PULL_REQUEST_ATTESTATION = "publication_pull_request"
@@ -202,9 +132,7 @@ def materialize_commit(
     if job.head_sha is not None:
         # A head is only ever written by a materialization, so any job carrying
         # one — committed, pushed, or ambiguous about a push — is confirmed
-        # rather than committed again. Keying on the recorded head instead of
-        # on ``state == committed`` is what makes a job that has moved PAST the
-        # commit re-derivable without a refusal it has already outgrown.
+        # rather than committed again.
         return _confirm_recorded(repo, job, intent)
     store.record_publication_attempt(job_id=job.job_id, step=STEP_COMMIT, now=now)
     head = _create_and_verify(repo, intent)
@@ -236,12 +164,7 @@ def materialize_next(
     now: datetime | str,
     identity: CommitIdentity | None = None,
 ) -> MaterializedCommit | None:
-    """The next job a worker would materialize — closed until E7.
-
-    The single door between persisted intent and a commit. It goes through the
-    gated selector rather than around it, so the E5 feature gate governs this
-    module the same way it governs everything else that could cause an effect.
-    """
+    """The next job a worker would materialize."""
     job = store.next_publication_job()
     if job is None or job.state in TERMINAL_STATES:
         return None
@@ -258,13 +181,7 @@ def _refuse_settled(job: PublicationJob) -> None:
 def _refuse_untrusted_repository(
     repo: CanonicalRepository, job: PublicationJob
 ) -> None:
-    """The repository must be the one this job's tree was promoted into.
-
-    Not merely "a repository holding that tree": a canonical repository is
-    identified by the base it was provisioned at, and committing a tree onto
-    someone else's base is how a publication silently changes what it applies
-    to.
-    """
+    """The repository must be the one this job's tree was promoted into."""
     if repo.base_sha != job.base_sha:
         raise PublicationWorkerError(
             f"job {job.job_id} applies to base {job.base_sha}, but the host's"
@@ -278,13 +195,7 @@ def _refuse_untrusted_repository(
 
 
 def _refuse_unsealed(store: SqliteRunStore, job: PublicationJob) -> None:
-    """The sealed I07 receipt is the only evidence a commit may be made on.
-
-    The store already checks this when a job is created. It is checked again
-    here because a commit is an effect and the row it acts on was read some
-    time ago — and because a job reconstructed by hand, or by a future caller,
-    must not be able to reach git without the evidence behind it.
-    """
+    """The sealed receipt is the only evidence a commit may be made on."""
     receipt = store.get_artifact_receipt(
         run_id=job.run_id, attempt_number=job.attempt_number
     )
@@ -310,12 +221,7 @@ def _predecessor_head(
 ) -> str | None:
     """The commit a successor builds on, or None when it starts from the base.
 
-    A successor takes over a lineage whose branch may already carry its
-    predecessor's commit, so it commits on top of that rather than beside it.
-    A predecessor head the canonical repository cannot see is a refusal: the
-    alternative — quietly re-parenting onto the base — would produce a branch
-    that only a force-push could land, which is the reconciliation problem
-    I09B exists to avoid rather than to inherit.
+    A predecessor head the canonical repository cannot see is a refusal.
     """
     if job.predecessor_job_id is None:
         return None
@@ -332,13 +238,7 @@ def _predecessor_head(
 
 
 def _create_and_verify(repo: CanonicalRepository, intent: CommitIntentLike) -> str:
-    """Create the commit, then prove the object says what the intent said.
-
-    The second ``commit_tree`` is not a retry. It is the repeatability claim
-    being made out loud: the same intent, asked twice, names one SHA. That is
-    the fact :data:`~kew.publication_repository.VERIFICATION_EXACT_COMMIT`
-    records, and without it the attestation would only mean "git exited zero".
-    """
+    """Create the commit, then prove the object says what the intent said."""
     head = commit_tree(repo, intent)
     again = commit_tree(repo, intent)
     if again != head:
@@ -397,13 +297,7 @@ def _attest(
     *,
     now: datetime | str,
 ) -> None:
-    """Append the exact SHA to the receipt's chain, once per head.
-
-    Idempotent against the head it names, so a retry after a crash between the
-    attestation and the state write does not append the same fact twice. A
-    DIFFERENT head for the same job would be a new fact and is appended — the
-    chain records what happened rather than what was tidy.
-    """
+    """Append the exact SHA to the receipt's chain, once per head."""
     _append_once(
         store,
         job,
@@ -427,8 +321,6 @@ def _append_once(
 
     The key is what makes the append idempotent across a crash: a retry that
     re-proves the same head, or re-binds the same pull request, adds nothing.
-    A DIFFERENT head or a different pull request is a different fact and is
-    appended — the chain records what happened rather than what was tidy.
     """
     already = store.artifact_receipt_attestations(
         run_id=job.run_id, attempt_number=job.attempt_number
@@ -450,12 +342,10 @@ def _append_once(
 class PublicationRemote(Protocol):
     """The forge, as reconciliation needs it: two reads and two effects.
 
-    Structural rather than a class kew ships, for the same reason the commit
-    step takes a :class:`~kew.publication_repository.CanonicalRepository`: the
-    type is the boundary. A reconciler can only observe, push under a lease,
-    look a pull request up and open one — there is no verb here for deleting a
-    branch, closing a pull request or forcing anything, so no amount of
-    reconciliation logic can reach for one.
+    A reconciler can only observe, push under a lease, look a pull request up
+    and open one — there is no verb here for deleting a branch, closing a pull
+    request or forcing anything, so no amount of reconciliation logic can reach
+    for one.
     """
 
     def observe_branch(self, branch: str) -> ObservedBranch:
@@ -516,10 +406,8 @@ def push_publication(
 ) -> PushOutcome:
     """Put the job's commit on its branch, whatever happened last time.
 
-    Observes first, every time — including on a repeat, because "did my push
-    land?" has no answer the host can hold in memory across a crash. A branch
-    already at the head is bound rather than pushed again; a branch at a head
-    this lineage never left is held, not forced.
+    A branch already at the head is bound rather than pushed again; a branch at
+    a head this lineage never left is held, not forced.
 
     A head with a recorded finding is refused first, whatever the run's type
     or posture, on every call. The head checked is the head pushed: a row
@@ -561,11 +449,8 @@ def open_publication_pull_request(
 ) -> PullRequestOutcome:
     """Bind this lineage to one pull request, opening it only if none fits.
 
-    The lookup is by branch, which is the exact question the forge can answer
-    without kew having remembered anything: *is there already a pull request
-    from this branch?* One the agent opened counts, provided it targets the
-    base this publication applies to — a second pull request for one change is
-    a worse outcome than adopting the first.
+    One the agent opened counts, provided it targets the base this publication
+    applies to.
     """
     require_normalized_job_credentials(store, job)
     live = _live_row(store, job)
@@ -601,11 +486,9 @@ def finalize_publication(
 ) -> PublicationJob:
     """Settle the job against what the remote shows NOW, exactly once.
 
-    Re-observed rather than remembered: settling is a claim about the current
-    remote, so a branch that has moved off our head or a pull request that has
-    gone holds the job instead of settling it. A job another finalizer already
-    settled comes straight back — a duplicate finalizer is a no-op, never a
-    second write.
+    A branch that has moved off our head or a pull request that has gone holds
+    the job instead of settling it. A job another finalizer already settled
+    comes straight back.
     """
     require_normalized_job_credentials(store, job)
     live = _current(store, job)
@@ -635,10 +518,8 @@ def reconcile_publication(
     """Drive one job to a settled publication, from wherever it stands.
 
     Every step is idempotent on its own, so this is safe to run again after a
-    crash at any point: the commit is recomputed, the branch and the pull
-    request are observed, and only what is still owed is done. A job that is
-    already reconciled answers out of its own evidence and touches no remote at
-    all — completed work is never redispatched.
+    crash at any point. A job that is already reconciled answers out of its own
+    evidence and touches no remote at all.
     """
     require_normalized_job_credentials(store, job)
     current = _current(store, job)
@@ -677,11 +558,7 @@ def reconcile_next(
     now: datetime | str,
     identity: CommitIdentity | None = None,
 ) -> ReconciledPublication | None:
-    """The next job a reconciler would publish — closed until E7.
-
-    The same door :func:`materialize_next` uses, for the same reason: the E5
-    feature gate governs the remote effects exactly as it governs the commit.
-    """
+    """The next job a reconciler would publish."""
     job = store.next_publication_job()
     if job is None or job.state in TERMINAL_STATES:
         return None
@@ -697,11 +574,7 @@ def reconcile_next(
 
 
 def _current(store: SqliteRunStore, job: PublicationJob) -> PublicationJob:
-    """The row as it stands now, not as the caller last saw it.
-
-    Every step re-reads, so two reconcilers racing the same job resolve against
-    one row rather than each writing what it believed a moment ago.
-    """
+    """The row as it stands now, not as the caller last saw it."""
     fresh = store.get_publication_job(job.job_id)
     if fresh is None:
         raise PublicationWorkerError(
@@ -733,12 +606,7 @@ def _refuse_stale_head(job: PublicationJob, live: PublicationJob) -> None:
 
 
 def _refuse_found_head(store: SqliteRunStore, job: PublicationJob) -> None:
-    """A recorded finding for this head refuses the push, permanently.
-
-    Checked before anything else and for every run type and posture: a
-    host, uncontained, ``env:`` or native run alike. A finding is final
-    (:func:`recorded_scan_verdict`), so no later tick may admit the head.
-    """
+    """A recorded finding for this head refuses the push, permanently."""
     if _recorded_head_verdict(store, job) == "found":
         raise CredentialPublicationRefused("credential_in_output")
 
@@ -748,11 +616,9 @@ def _scan_unscanned_head(
 ) -> None:
     """Scan and record a head that has no scan record, so it is not wedged.
 
-    A job materialized before the scan existed carries a head no scan was
-    recorded for. The scan runs now with the commit step's base (the
-    predecessor's head, else the job's base); a finding refuses, and so does a
-    head or base *repo* does not hold. A recorded finding refuses here too,
-    whatever the run's posture; a clean record is left to the gate.
+    The scan runs now with the commit step's base (the predecessor's head, else
+    the job's base); a finding refuses, and so does a head or base *repo* does
+    not hold.
     """
     if job.head_sha is None:
         return
@@ -778,12 +644,7 @@ def _live_row(store: SqliteRunStore, job: PublicationJob) -> PublicationJob:
 
 
 def _predecessor_head_row(store: SqliteRunStore, job: PublicationJob) -> str | None:
-    """The head a predecessor left, read off its row alone.
-
-    The remote steps ask this to decide what a branch may be fast-forwarded
-    from; unlike the commit step they never need the object itself, so they do
-    not read the canonical repository to answer it.
-    """
+    """The head a predecessor left, read off its row alone."""
     if job.predecessor_job_id is None:
         return None
     predecessor = store.get_publication_job(job.predecessor_job_id)
@@ -794,13 +655,7 @@ def _predecessor_head_row(store: SqliteRunStore, job: PublicationJob) -> str | N
 def _holding(
     store: SqliteRunStore, job: PublicationJob, now: datetime | str
 ) -> Iterator[None]:
-    """Write down what the forge showed before a conflict leaves this module.
-
-    A conflict that was not recorded is a conflict the next operator has to
-    rediscover by hand, so the observation lands on the row first — and it
-    moves the job nowhere, because somebody else's branch proves nothing about
-    this publication.
-    """
+    """Write down what the forge showed before a conflict leaves this module."""
     try:
         yield
     except PublicationRemoteConflictError as exc:
@@ -825,13 +680,7 @@ def _advance(
     observation: RemoteObservation,
     now: datetime | str,
 ) -> PublicationJob:
-    """Write the observation only when it actually moves the job.
-
-    A job that is already past this step keeps the reference it holds: a
-    ``pushed`` observation written over an ``opened`` job would replace the
-    pull request URL on the row with a branch name, which is a worse record of
-    the same truth.
-    """
+    """Write the observation only when it actually moves the job."""
     target = resolve_observation(
         state=job.state, resume_state=job.resume_state, observation=observation
     )
@@ -846,11 +695,7 @@ def _doubt(
     exc: Exception,
     now: datetime | str,
 ) -> None:
-    """Record an unreadable remote as doubt, with evidence-safe detail.
-
-    Sanitized rather than raw: the row and the audit chain outlive the host,
-    and forge failures quote URLs, paths and occasionally credentials.
-    """
+    """Record an unreadable remote as doubt, with evidence-safe detail."""
     _note(
         store,
         job,
@@ -915,13 +760,7 @@ def _confirm_push(
     exc: Exception,
     now: datetime | str,
 ) -> None:
-    """A failed push and a lost response look identical from here.
-
-    The remote tells them apart: a branch that now holds our head means the
-    effect landed and only the answer was lost. Anything else is doubt, and
-    doubt is where this stops — a second push under the same lease would either
-    fail again or, if the lease had been widened, overwrite whatever moved.
-    """
+    """A failed push and a lost response look identical from here."""
     observed = _observe_branch(store, remote, job, now)
     if observed.head_sha == intent.head_sha:
         return
@@ -1070,13 +909,7 @@ def _attest_pull_request(
     created: bool,
     now: datetime | str,
 ) -> None:
-    """Which pull request this lineage bound, and whether kew opened it.
-
-    ``marker_present`` is the honest form of that second question: a pull
-    request carrying this job's marker is one kew opened, and one without it is
-    the agent's, adopted. Recording which is which is what lets a reviewer read
-    the compatibility finding rather than infer it.
-    """
+    """Which pull request this lineage bound, and whether kew opened it."""
     _append_once(
         store,
         job,
@@ -1120,12 +953,7 @@ def _attest_reconciled(
 
 
 def _recorded(store: SqliteRunStore, job: PublicationJob) -> ReconciledPublication:
-    """What a settled job published, read off its own append-only evidence.
-
-    No remote call: a reconciled job has nothing left to observe, and asking
-    the forge about it again would be the first half of redispatching work that
-    is already done.
-    """
+    """What a settled job published, read off its own append-only evidence."""
     facts = _last_payload(store, job, PULL_REQUEST_ATTESTATION)
     number = facts.get("pull_request_number")
     return ReconciledPublication(

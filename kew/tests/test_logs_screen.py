@@ -846,7 +846,7 @@ async def test_round10_logs_composes_one_attempt(
 def test_the_selected_run_is_composed_under_the_host_s_in_flight_bound(
     tmp_path, monkeypatch
 ):
-    """The logs screen reads a pending row the way the dashboard does (#2279/D8).
+    """The logs screen reads a pending row the way the dashboard does.
 
     ``pending_run_max_age_s`` is twice the operator's ``agent.timeout_minutes``,
     floored at four hours, and the dashboard's projection — the same screen's

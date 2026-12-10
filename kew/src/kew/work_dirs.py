@@ -2,17 +2,12 @@
 
 Every long-lived tree kew creates — a local verify checkout, a sandbox clone,
 a reviewer checkout, a switchyard or canary scratch directory — lives under
-one root, :func:`work_root`. It used to be the operating system's temp
-directory, which macOS cleans on its own schedule: a verify that ran across
-that cleanup lost files out of its own virtualenv and reported hundreds of
-test failures nothing in the candidate caused (#3171). The default root is
+one root, :func:`work_root`. The default root is
 ``~/.local/state/kew/tmp.noindex``; Spotlight skips a ``.noindex`` folder, so
 a checkout under it is not indexed while a suite runs in it.
 
 The root is ``[paths] work_root`` in kew.toml, or ``KEW_WORK_ROOT``, which
-wins as every ``KEW_*`` override does. ``load_config`` hands the configured
-value and the project's ledger to :func:`configure`; a caller that never
-loaded a config still gets the environment variable or the default.
+wins as every ``KEW_*`` override does.
 
 The default root is shared by every project on the machine, so each tree is
 made inside a subdirectory named for the ledger in force: ``<root>/<ledger
@@ -26,13 +21,10 @@ ledger, or a new or replaced one (a new id), never sees a tree it did not
 make. A tree the ledger still references in a live or held state is never
 removed; any other ``kew-*`` entry is removed once nothing in it has changed
 for :data:`RETENTION`. A ledger that cannot be read keeps everything, and so
-does a root kew did not create itself (:func:`root_refusal`). Trees made
-before this module existed are not moved: they are read from the paths their
-run evidence recorded.
+does a root kew did not create itself (:func:`root_refusal`).
 
 This is the one module that may name ``mkdtemp``, ``TemporaryDirectory`` or
-``gettempdir`` — ``tests/test_work_dirs_policy.py`` refuses them elsewhere,
-apart from a short list of call-local uses.
+``gettempdir``.
 """
 
 from __future__ import annotations
@@ -76,7 +68,7 @@ ROOT_MARKER = ".kew-work-root"
 #: sweep enters it: no ledger can say whether its trees are still held.
 UNSCOPED = "unscoped"
 
-#: The local merge verify's lease (#3190), directly in the work root, where no
+#: The local merge verify's lease, directly in the work root, where no
 #: sweep looks.
 VERIFY_LEASE = "verify.lease"
 
@@ -214,7 +206,7 @@ def lock_path(name: str) -> Path:
 
 
 def verify_lease_path() -> Path:
-    """The lease every local merge verify holds while it runs (#3190)."""
+    """The lease every local merge verify holds while it runs."""
     return work_root() / VERIFY_LEASE
 
 
@@ -298,11 +290,7 @@ def root_refusal(root: Path, project: Path) -> str | None:
 
 
 def _changed_since(entry: Path, limit: float) -> bool:
-    """Whether *entry*, or anything anywhere under it, changed at or after *limit*.
-
-    Walks the whole tree without following a symlink, and stops at the first
-    entry that is new enough.
-    """
+    """Whether *entry*, or anything anywhere under it, changed at or after *limit*."""
     if entry.lstat().st_mtime >= limit:
         return True
     if entry.is_symlink() or not entry.is_dir():
@@ -391,8 +379,7 @@ def _sweepable(entry: Path, limit: float, referenced: set[Path]) -> bool:
 def _remove_unclaimed(entry: Path) -> bool:
     """Remove *entry* while holding its claim lock, if it has one.
 
-    A tree whose ``<tree>.lock`` another process holds is a live claim, so the
-    tree is kept. The lock is held through the removal, so no claimer can take
+    The lock is held through the removal, so no claimer can take
     the tree while it is being deleted.
     """
     lock = entry.with_name(entry.name + LOCK_SUFFIX)
@@ -440,11 +427,7 @@ def _is_lock(entry: Path) -> bool:
 def _lock_is_free(
     lock: Path, limit: float, referenced: set[Path], gone: set[Path]
 ) -> bool:
-    """Whether a claim lock's checkout no longer needs it.
-
-    A lock is kept while its checkout is referenced, or still there and not
-    removed by this pass; and while it is younger than the retention.
-    """
+    """Whether a claim lock's checkout no longer needs it."""
     checkout = lock.with_name(lock.name.removesuffix(LOCK_SUFFIX))
     if _referenced(checkout, referenced):
         return False
@@ -454,11 +437,7 @@ def _lock_is_free(
 
 
 def _remove_lock(lock: Path) -> bool:
-    """Unlink *lock* only while holding it: a lock another process holds stays.
-
-    A claimer that opened the file just before the unlink notices on its own
-    and reopens (``kew.worktree.claim_checkout``).
-    """
+    """Unlink *lock* only while holding it: a lock another process holds stays."""
     descriptor = _flocked(lock)
     if descriptor is None:
         return False

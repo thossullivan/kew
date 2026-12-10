@@ -113,7 +113,7 @@ def issue_driver_key(
         )
     )
     try:
-        # A failed evidence write abandons the minted key (re-audit F9).
+        # A failed evidence write abandons the minted key.
         record_issuance_evidence(
             store,
             run_id,

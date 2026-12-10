@@ -1,32 +1,11 @@
-"""Operator prompt profiles: versioned addenda to an agent role's prompt (#3020).
+"""Operator prompt profiles: versioned addenda to an agent role's prompt.
 
-A profile is an ADDENDUM, never a replacement: each role's packaged prompt
-stays the reviewed base, and the effective prompt is the base plus the role's
-one ``active`` addendum. Addenda live only here, in the operator's
-``dispatch.db``; they are written only through :mod:`kew.service.prompt_profiles`,
-behind the approver gate, and never read from a checkout, a worktree, an
-environment variable or ``kew.toml``.
+Addenda live only here, in the operator's ``dispatch.db``; they are written
+only through :mod:`kew.service.prompt_profiles`, behind the approver gate, and
+never read from a checkout, a worktree, an environment variable or ``kew.toml``.
 
-One ``prompt_profile_versions`` row per proposal, numbered per role. A row
-moves ``proposed`` -> ``active`` | ``declined``, and ``active`` -> ``retired``;
-the partial unique index allows one ``active`` row per role.
-``decided_by`` / ``decided_at`` / ``audit_event_id`` name the decision that put
-the row in its current state, so a row retired by a newer approval carries
-that approval's event.
-
-**The role's generation** is the MAX of its rows' ``generation``. Every
-decision that changes which addendum a role runs (an approval, a retirement)
-stamps ``generation + 1`` on the row it changes, and an approval names the
-generation it saw: a stale one is refused instead of silently replacing an
-addendum its approver never saw.
-
-**Evidence and state commit together.** Each write here takes the audit row
-the service built (:func:`kew.run_store_audit.audit_values`) and, in one
-``BEGIN IMMEDIATE`` transaction, re-checks that the state the event describes
-is still the state in force, chains the event onto the audit log, then writes
-the state row bound to the event's id. A re-check that fails
-(:class:`PromptProfileConflict`) or a state write that fails rolls the event
-back with it, so the audit stream never names a decision that did not happen.
+A row moves ``proposed`` -> ``active`` | ``declined``, and ``active`` ->
+``retired``.
 """
 
 from __future__ import annotations
@@ -98,8 +77,7 @@ class ProfileAudit:
     """The audit row a decision chains, all but its event name.
 
     *by* and *at* are also the row's ``decided_by`` / ``decided_at`` (or
-    ``proposed_by`` / ``proposed_at``): the row and its event name one actor
-    and one moment.
+    ``proposed_by`` / ``proposed_at``).
     """
 
     by: str
@@ -121,43 +99,28 @@ class _Decision:
 
 @dataclass(frozen=True)
 class ImplementerItemOutcome:
-    """One item one version of an implementer role worked on (#3026).
+    """One item one version of an implementer role worked on.
 
     Only **executed** runs count: a run of the role's kinds whose row shows
-    its prompt reached an agent (:data:`_EXECUTED_RUN_SQL`). A pre-launch
-    refusal is not an outcome of any prompt, so it neither adds an item nor
-    closes a window.
+    its prompt reached an agent (:data:`_EXECUTED_RUN_SQL`).
 
     ``version_id`` is the ``prompt_profile_version_id`` the role's executed
     runs on the item recorded (None for the built-in prompt); an item two
     versions ran on is one outcome per version. Each executed run owns a
     **review window** on its item: the rounds recorded at or after the run
     launched and before the item's next executed run of the role's kinds
-    launched (after the last run: every later round). A run launches at its
-    ``started`` receipt's ``launched_at``, not at admission
-    (``runs.started_at``), so a round or merge between the two is never its;
-    a run with no launch time (no receipt, or one settled ``unknown``) falls
-    back to its ``started_at``. A version's rounds on the
-    item are the union of its runs' windows, oldest row first; a round
-    recorded before the role's first run on the item, or in another version's
-    window, is never its.
+    launched (after the last run: every later round).
 
     ``first_verdict`` is the effective verdict,
     ``COALESCE(accepted_verdict, verdict)``, of the version's first round (None
     when its windows hold no round). ``first_ready_round`` is the 1-based
     ordinal, within those rounds, of the first whose effective verdict is in
-    :data:`~kew.run_store_outcomes.READY_VERDICTS` (None when none is). It
-    counts rows rather than reading ``round``, which restarts at 1 after a
-    ``kew epic retry``: superseded rounds in the window still cost rounds.
+    :data:`~kew.run_store_outcomes.READY_VERDICTS` (None when none is).
     ``cost_usd`` is the whole item's cost: what every run on the item spent,
-    whatever its kind, version or status (dispatch, remediation, resolve, CI
-    fix and the rest). Every version that worked on the item carries the same
-    figure; only the version credited with the merge counts it.
+    whatever its kind, version or status. Every version that worked on the item
+    carries the same figure; only the version credited with the merge counts it.
     ``merged`` is true for exactly one version of a merged item, the one whose
-    window holds the merge: the version of the item's last executed run of the
-    role that launched at or before the earliest ``pr_merged_at`` on the item,
-    or of its last such run when the merge is known only by
-    ``pr_state = 'MERGED'``. A merge before the role's first run credits none.
+    window holds the merge. A merge before the role's first run credits none.
     """
 
     item_id: str
@@ -178,13 +141,7 @@ class ReviewerVerdictCount:
 
 
 #: The ``error_category`` values kew writes only for a run whose agent never
-#: started: the dispatch refusal and rollback writers in
-#: :mod:`kew.dispatch_core` / :mod:`kew.dispatch_preflight`
-#: (``dispatch_child_refused`` is what ``_rollback_admitted_claim`` leaves on
-#: an admitted claim that ended before launch) and every category in
-#: ``kew.graph.driver.review_stage._PRE_LAUNCH_HOLDS``. Spelled out here
-#: because the store sits below both; a test holds it to the
-#: driver's table.
+#: started.
 NOT_LAUNCHED_CATEGORIES = frozenset(
     {
         "containment_refused",
@@ -198,16 +155,13 @@ NOT_LAUNCHED_CATEGORIES = frozenset(
         "prompt_configuration_refused",
         "requeued_over_cap",
         "reservation_replaced",
-        # Every container create timed out (#3103): the host, not the prompt.
         "runtime_timeout",
         "sandbox_refused",
-        # The container refused its agent's startup (#3186).
         "sandbox_startup_refused",
     }
 )
 
-#: The statuses a row reaches only after its agent ran, so its duration is
-#: the agent's: a pre-launch refusal also times its own few seconds.
+#: The statuses a row reaches only after its agent ran.
 _RAN_STATUSES = ("success", "awaiting_publication")
 
 
@@ -218,32 +172,11 @@ def _sql_strings(values: Iterable[str]) -> str:
 
 
 #: The launch receipt states that say the agent's process started
-#: (:mod:`kew.run_store_launches`): ``started`` is recorded at the launch
-#: boundary, and ``unknown`` is what a pending receipt settles to when its run
-#: ends some other way than a refusal, so it may have started. ``pending``
-#: (not launched yet) and ``refused`` (startup refused) say it did not.
+#: (:mod:`kew.run_store_launches`).
 _LAUNCHED_RECEIPTS = ("started", "unknown")
 
 #: The predicate a ``runs`` row (joined to its ``run_launches`` receipt as
-#: ``launch``) must meet to be an outcome of its prompt. Two exclusions win
-#: over everything: the row must NOT be a marked or legacy pre-launch refusal,
-#: as :func:`kew.publication_credentials.prelaunch_refusal_without_launch`
-#: reads one (``_marked_or_legacy_refusal``: the ``pre_admission_refusal``
-#: marker the shared refusal writers set, #3023's
-#: ``prompt_configuration_refused`` rows among them, or a legacy
-#: containment/reservation refusal), and must NOT carry a
-#: :data:`NOT_LAUNCHED_CATEGORIES` category. Then the launch receipt decides:
-#: a :data:`_LAUNCHED_RECEIPTS` state counts the run, even one that failed at
-#: once with no session, tokens, spend or PR; any other receipt state does
-#: not. Only a row with no receipt (one written before receipts existed, or by
-#: a path that keeps none) falls back to evidence that exists only once an
-#: agent ran: a ``session_id``, spent tokens (total, input or output) or
-#: money, a first-edit measurement, a ``pr_url``, or a positive duration on a
-#: row whose status (:data:`_RAN_STATUSES`) says the agent ran. The fields kew
-#: fills at admission, before any launch (``pgid``, ``owner_pid``,
-#: ``log_file``, ``container_name``), prove nothing: an admitted claim rolled
-#: back before launch keeps them. Status alone decides nothing either:
-#: publication can refuse a run after its agent ran.
+#: ``launch``) must meet to be an outcome of its prompt.
 _EXECUTED_RUN_SQL = f"""
 NOT (
   (pre_admission_refusal = 1 AND status IN ('refused', 'failure', 'killed')
@@ -266,24 +199,13 @@ AND (
 )
 """
 
-# ``launched`` keeps the executed runs of the role's kinds (read beside their
-# launch receipts) and dates each at its launch: a ``started`` receipt's
-# ``launched_at``, or the row's admission ``started_at`` only when the run has
-# no launch time (a row written before receipts existed, or a receipt settled
-# ``unknown``). ``role_runs`` gives each the launch of the item's next one, in
-# launch order (``ends_at``); ``windowed`` places each review
-# round in the one window it
-# falls in (windows on an item never overlap) and numbers it within its
-# (item, version); ``attributed`` keeps the first round's verdict and the
-# ordinal of the first ready one. ``merges`` dates each merged item by its
-# earliest ``pr_merged_at`` (NULL when only ``pr_state`` says MERGED), read
-# through ``julianday`` because it is GitHub's ``mergedAt`` text
-# (``...T12:00:00Z``), not the store's own ISO stamp, and
-# ``merge_owner`` finds the one window holding it (the open, last window for an
-# undated merge). ``item_cost`` is every run's spend on each item, whatever
-# its kind or version. ``{executed}`` is :data:`_EXECUTED_RUN_SQL`;
-# ``{kinds}`` and ``{ready}`` are runs of ``?`` placeholders. The joins seek
-# ``idx_review_rounds_item``; ``IS`` matches a null (built-in) version to itself.
+# ``merges`` dates each merged item by its earliest ``pr_merged_at`` (NULL when
+# only ``pr_state`` says MERGED), read through ``julianday`` because it is
+# GitHub's ``mergedAt`` text (``...T12:00:00Z``), not the store's own ISO stamp,
+# and ``merge_owner`` finds the one window holding it (the open, last window for
+# an undated merge).
+# ``{executed}`` is :data:`_EXECUTED_RUN_SQL`; ``{kinds}`` and ``{ready}`` are
+# runs of ``?`` placeholders. ``IS`` matches a null (built-in) version to itself.
 _IMPLEMENTER_OUTCOMES_SQL = """
 WITH launched AS (
   SELECT item_id, prompt_profile_version_id AS version_id, runs.run_id,
@@ -448,9 +370,7 @@ class PromptProfileStoreMixin:
     def implementer_item_outcomes(
         self, run_kinds: Sequence[str]
     ) -> list[ImplementerItemOutcome]:
-        """Every (item, version) an executed run of *run_kinds* worked on,
-        with the review rounds of that version's windows on the item, the
-        whole item's cost and whether the item's merge fell in its window
+        """Every (item, version) an executed run of *run_kinds* worked on
         (:class:`ImplementerItemOutcome`).
         """
         if not run_kinds:
@@ -476,8 +396,7 @@ class PromptProfileStoreMixin:
     def reviewer_verdict_counts(self) -> list[ReviewerVerdictCount]:
         """Review rounds per profile version recorded on the round, by verdict.
 
-        The reviewer's own ``verdict``, never the driver's acceptance: the
-        acceptance is the stop rule's, not the prompt's.
+        The reviewer's own ``verdict``, never the driver's acceptance.
         """
         rows = self._execute(
             "SELECT prompt_profile_version_id AS version_id, verdict,"
@@ -542,7 +461,7 @@ class PromptProfileStoreMixin:
         """Chain *event*, then record a ``proposed`` row as *version*.
 
         A concurrent proposal that took *version* first is a conflict, not a
-        renumbering: the event names this number, so it rolls back with it.
+        renumbering.
         """
 
         def _insert(_: None, decision: _Decision) -> PromptProfileVersion:
@@ -619,9 +538,7 @@ class PromptProfileStoreMixin:
         the prior one.
 
         Compare-and-swap on the role's generation: *expected_generation* must
-        still be the one in force, or nothing changes, the event included. The
-        prior active row is retired in the same transaction, so no reader sees
-        two active rows or none between them.
+        still be the one in force, or nothing changes, the event included.
         """
 
         def _check() -> PromptProfileVersion:
@@ -691,8 +608,7 @@ class PromptProfileStoreMixin:
 
         *version* is the active row the event names, and *expected_generation*
         the role's generation the caller saw: if another decision changed
-        either since, this one is refused, event and all, rather than retiring
-        an addendum the event never described.
+        either since, this one is refused, event and all.
         """
 
         def _check() -> PromptProfileVersion:

@@ -1,4 +1,4 @@
-"""kew's report of a red main's failing tests, run inside a PR verify (#3195).
+"""kew's report of a red main's failing tests, run inside a PR verify.
 
 Never imported by kew. While main is red at a commit whose failing tests
 failed alone there, a PR verification runs exactly those node ids once more

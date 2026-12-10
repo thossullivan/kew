@@ -1,10 +1,4 @@
-"""Fleet kill switch: stop all in-flight agent runs and latch dispatch.
-
-`stop_fleet()` engages the latch FIRST (so nothing new dispatches), then
-terminates every pending run's process group (SIGTERM -> grace -> SIGKILL),
-marks runs `killed`, and resets issue labels to ready. Worktrees are
-preserved. `resume_fleet()` clears the latch.
-"""
+"""Fleet kill switch: stop all in-flight agent runs and latch dispatch."""
 
 from __future__ import annotations
 
@@ -105,7 +99,7 @@ def _pgid_command(pgid: int) -> str | None:
     """Return the command name of the process-group leader, or None if dead.
 
     With start_new_session=True the group leader's pid == pgid, so we can
-    ask ps about the pid directly. ps may print a full path on macOS.
+    ask ps about the pid directly.
     """
     if "ps" not in TOOL_PATHS:
         import shutil
@@ -164,7 +158,7 @@ class KilledRun:
     cost_usd: float
     # Durable work-item id (string) alongside the legacy numeric ``issue_num``.
     # For a non-numeric tracker (Linear) ``issue_num`` is the 0 sentinel and
-    # this carries the real key; GitHub rows stringify their number.
+    # this carries the real key.
     item_id: str = ""
     note: str = ""
 
@@ -203,9 +197,6 @@ def _live_agent_pgid(record: RunRecord) -> tuple[int | None, str]:
 
     Returns (pgid, note): pgid is None when there is nothing safe to
     signal, with *note* explaining why; note is "" for a live kew agent.
-
-    Attempts take priority. An exited attempt falls back to its dispatch owner.
-    Event evidence also covers a failed registration during a retry.
     """
     unresolved = ""
     for attempt in _attempt_groups(record):
@@ -443,14 +434,9 @@ def _finish_host_stops(
 def _recorded_runtime(record: RunRecord, config: DispatchConfig) -> str | None:
     """The run's launch runtime, registered for this probe, else None.
 
-    After a docker/podman switch the configured runtime reads a container
-    still running under the recorded one as absent (re-audit F12). A
-    recorded runtime whose binary this host lacks is unknown, never absent.
+    A recorded runtime whose binary this host lacks is unknown, never absent.
     A recorded runtime this build has no backend for is unknown too, and says
-    so: pinning capacity in silence is what that branch must never do. The
-    configured runtime is probed too: ``kew kill`` and the console's stop run
-    no preflight, so nothing has registered it (#3609). One this host lacks
-    stays unregistered, and the allowlist refuses it, so it reads unknown.
+    so: pinning capacity in silence is what that branch must never do.
     """
     runtime = launch_runtime(record, config)
     if runtime not in TOOL_PATHS:
@@ -698,8 +684,7 @@ def format_relative_time(stopped_at: str) -> str:
     """Render an ISO timestamp as a coarse relative string ('5m ago').
 
     Falls back to the raw value when it cannot be parsed, or 'unknown
-    time' when empty. Shared by the CLI and TUI fleet-stop banners so
-    both render the timestamp identically.
+    time' when empty.
     """
     if not stopped_at:
         return "unknown time"

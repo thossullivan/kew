@@ -1,4 +1,4 @@
-"""The console's prompt-catalog fixtures say what ``GET /api/prompts`` serves (#3019).
+"""The console's prompt-catalog fixtures say what ``GET /api/prompts`` serves.
 
 ``frontend/fixtures/factory/prompts.json`` and one ``prompts-<role>.json`` per
 role are what the Prompts page draws in fixture mode and what ``ui-check``
@@ -65,7 +65,7 @@ def test_a_missing_preview_fixture_fails_rather_than_skips() -> None:
 
 
 def test_each_profile_role_has_a_history_fixture_the_api_could_serve() -> None:
-    """``prompts-<role>-versions.json`` (#3025) parses as the served DTO."""
+    """``prompts-<role>-versions.json`` parses as the served DTO."""
     profile_roles = [e.role for e in ROLES if e.profile_applies]
     assert profile_roles
     for role in profile_roles:
@@ -114,7 +114,7 @@ def test_the_write_scenario_answers_parse_as_the_served_dto() -> None:
 def test_each_preview_fixture_says_which_config_rendered_it_as_the_service_does() -> (
     None
 ):
-    """``prompt_config_rendered`` (#3071) is what ``role_preview`` serves for the
+    """``prompt_config_rendered`` is what ``role_preview`` serves for the
     fixtures' inputs: the packaged base, no project root, no store."""
     from kew.prompt_previews import PREVIEW_RENDERERS
     from kew.service.prompts import role_preview

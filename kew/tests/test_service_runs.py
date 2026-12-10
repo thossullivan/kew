@@ -205,7 +205,7 @@ def test_run_reads_the_recorded_posture_by_exact_run_id(tmp_path: Path) -> None:
     for key, value in payload.items():
         assert getattr(run, key) == value
     # The posture read is scoped by exact run id — the point of this test. The
-    # detail read also takes the verdict reads (C3/#2300); they are a separate
+    # detail read also takes the verdict reads; they are a separate
     # question, asserted as separate calls. This double answers every read with
     # the posture payload, which carries no verdict word, so the run-scoped arm
     # finds nothing and the work item's standing verdict is read after it.
@@ -330,7 +330,7 @@ def test_posture_readers_follow_newer_attempt_evidence(
         assert posture.reason == "attempt 2"
         assert posture.credential_names == []
         # Only the posture reads are counted: the detail read also takes one
-        # verdict read scoped by work item (C3/#2300), which is a different
+        # verdict read scoped by work item, which is a different
         # question from "did the posture reader follow the newer attempt".
         posture_calls = [c for c in calls if c.get("event") == "sandbox_resolved"]
         assert posture_calls == [
@@ -742,7 +742,7 @@ def test_run_exists_answers_only_the_404_question(tmp_path: Path):
 
     One point read of the run row and no projection: the posture, stage and
     verdict reads ``get_run`` makes are what a per-second poll of a run's
-    ledger page would otherwise pay for and discard (C3/#2300).
+    ledger page would otherwise pay for and discard.
     """
     store = _seed(tmp_path)
 
@@ -1059,7 +1059,7 @@ def test_run_work_view_reads_a_pending_row_against_the_bound_it_is_given(
 ) -> None:
     """The run detail surface composes under the CALLER's in-flight bound.
 
-    ``pending_run_max_age_s`` (#2279/D8) is twice the operator's
+    ``pending_run_max_age_s`` is twice the operator's
     ``agent.timeout_minutes``, floored at four hours, and ``view_revision``
     digests the composed view. A detail page that kept the bare floor while the
     projection beside it read a six-hour agent's budget printed

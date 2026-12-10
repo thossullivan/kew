@@ -1,21 +1,4 @@
-"""Foreground delegation watch-loop assembly (D5).
-
-Wires the pieces the earlier nodes built into one foreground tick loop:
-
-    D3 watcher (:mod:`kew.delegate.watch`) emits deduped candidate ids
-      → D2 recognition (:mod:`kew.delegate.recognize`) filters delegated-and-
-        actionable issues off their LIVE fields
-        → the shared fleet cap gates admission (delegated + epic reservations
-          share one ceiling, #864)
-          → D4 claim/dispatch (:mod:`kew.delegate.claim`) does the money-path
-            reservation + hand-off.
-
-This module is pure orchestration: every external dependency — the watcher,
-tracker, dispatch sink, run store, and the loop's ``sleep`` — is injected, so
-the whole loop is unit-testable with fakes and the CLI (``cli/delegate.py``)
-supplies the live Linear wiring. ``--dry-run`` is threaded through as a flag
-that short-circuits before any reservation or spend, logging intent only.
-"""
+"""Foreground delegation watch-loop assembly."""
 
 from __future__ import annotations
 
@@ -53,8 +36,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Non-zero exit code the watch loop terminates with on a fatal tracker error
-# (Task 3, #971) — mirrors the CLI's key-not-set exit (both are auth problems).
+# Non-zero exit code the watch loop terminates with on a fatal tracker error.
 _FATAL_TRACKER_EXIT_CODE = 2
 
 
@@ -79,20 +61,16 @@ class WatchOutcome(enum.Enum):
     #: Budget/preflight refused: a refusal row + comment were written.
     REFUSED = "refused"
     #: The item is permanently gone (deleted / not found): a terminal decision
-    #: was recorded so the cursor advances past it (N3). Never crash-loops.
+    #: was recorded so the cursor advances past it.
     SKIPPED_ITEM_GONE = "skipped_item_gone"
     #: A transient tracker error (rate-limit / blip): backed off and deferred to
-    #: a later tick, leaving the candidate undecided so it retries (N3).
+    #: a later tick, leaving the candidate undecided so it retries.
     DEFERRED_TRANSIENT = "deferred_transient"
     #: Recognized, but a budget refusal for this item is still inside the
-    #: ``refusal_cooldown_seconds`` window — skipped without re-claiming to damp the
-    #: refuse → comment churn loop a surviving trigger label would otherwise
-    #: drive every poll interval.
+    #: ``refusal_cooldown_seconds`` window — skipped without re-claiming.
     SKIPPED_RECENT_REFUSAL = "skipped_recent_refusal"
 
 
-# Pass-through mapping from the D4 claim decision to the watch-loop outcome, so
-# a caller sees one flat enum regardless of which layer decided.
 _CLAIM_OUTCOME_MAP = {
     ClaimOutcome.DISPATCHED: WatchOutcome.DISPATCHED,
     ClaimOutcome.SKIPPED_LOST_CLAIM: WatchOutcome.SKIPPED_LOST_CLAIM,
@@ -108,13 +86,11 @@ ClaimFn = Callable[..., ClaimOutcome]
 def make_is_terminally_decided(
     store: RunStore, epic_ref: str = DELEGATION_EPIC_REF
 ) -> Callable[[str], bool]:
-    """Build the watcher's ``is_terminally_decided`` predicate (D3 injection).
+    """Build the watcher's ``is_terminally_decided`` predicate.
 
     An item is decided once kew has committed to it: it either holds a live
     delegation reservation (claimed → dispatched) or has a run row (a dispatch
-    child or a terminal refusal, #898). Anything else is still undecided, so the
-    watcher leaves the cursor behind it and a crash re-emits it safely — the
-    reservation, not the cursor, is the double-dispatch guard.
+    child or a terminal refusal).
     """
 
     def _decided(item_id: str) -> bool:
@@ -133,16 +109,9 @@ def reconcile_delegation_reservations(
     now: datetime,
     epic_ref: str = DELEGATION_EPIC_REF,
 ) -> set[str]:
-    """Release delegation reservations whose run has terminated (N1).
+    """Release delegation reservations whose run has terminated.
 
-    The epic driver reconciles its own reservations inside every tick, but
-    delegated work parks under the ``DELEGATION_EPIC_REF`` pseudo-epic that no
-    driver ever ticks — so without this pass a completed delegated run holds its
-    fleet slot forever and ``live_run_count()`` never returns to baseline,
-    deadlocking every dispatch path in the fleet after ``max_workers``
-    completions. Reuses the driver's exact reconciler (terminal-run release +
-    dead-child reclaim past the startup grace) scoped to the delegation
-    pseudo-epic. Returns the item ids still reserved after the pass.
+    Returns the item ids still reserved after the pass.
     """
     from kew.graph.driver.tick import reconcile_epic_reservations
 
@@ -172,17 +141,9 @@ def _recently_refused(
     cooldown_s: float,
     now: Callable[[], datetime],
 ) -> bool:
-    """True while a budget refusal for ``item_id`` is inside its cooldown (N1).
+    """True while a budget refusal for ``item_id`` is inside its cooldown.
 
-    Damps the refuse → comment churn loop: releasing the reservation on a
-    budget refusal (correct for N1) removes the accidental damping the leak
-    provided, so a *label*-triggered item — whose trigger label survives the
-    retained claim — is re-surfaced by the poll floor every
-    ``poll_interval_seconds`` and would re-claim → refuse → comment indefinitely while
-    over budget. Skipping the re-claim while the newest run row is a recent
-    budget refusal bounds that to one refusal per ``cooldown_s`` and still
-    retries once the budget is raised (after at most one cooldown). ``0``
-    disables the check.
+    ``0`` disables the check.
     """
     from kew.dispatch_core import _BUDGET_REFUSAL_CATEGORY
 
@@ -199,13 +160,7 @@ def _recently_refused(
 
 
 def _mark_item_gone(store: RunStore, item_id: str) -> None:
-    """Record a terminal decision for a permanently-gone item (N3).
-
-    ``is_terminally_decided`` keys on a run row via ``list_by_item``; writing a
-    terminal row makes the watcher's cursor advance past the ghost event so a
-    deleted issue is never re-fetched forever. Distinct ``error_category`` keeps
-    it out of the budget/dead-child reconcilers' interpretation.
-    """
+    """Record a terminal decision for a permanently-gone item."""
     from kew.run_store import RunRecord
 
     now = datetime.now(UTC)
@@ -282,13 +237,10 @@ def process_candidate(
 ) -> WatchOutcome:
     """Recognize, then claim/dispatch (or dry-run) one candidate.
 
-    Recognition reads live fields and rejects stale or non-actionable candidates.
     Dry runs return before reservation or spend.
-    The claim prepares owner-aware admission before atomically checking capacity
-    and inserting the reservation.
 
-    Hard tracker errors are handled per-candidate so the loop never crash-loops
-    (N3): a permanently-gone item records a terminal decision (cursor advances,
+    Hard tracker errors are handled per-candidate so the loop never crash-loops:
+    a permanently-gone item records a terminal decision (cursor advances,
     no re-fetch), and a transient failure backs off and defers to a later tick.
     """
     item_id = candidate.item_id
@@ -319,11 +271,6 @@ def process_candidate(
     if recognition is not None:
         return recognition
 
-    # Refusal-churn damping (N1): a budget-refused, label-triggered item keeps
-    # its trigger label without a claim, so the poll floor re-surfaces it every
-    # interval. Skip the re-claim while a refusal is still inside its cooldown so
-    # we don't re-refuse + re-comment on every poll; the window still lets a
-    # raised budget retry.
     if _recently_refused(store, item_id, cooldown_s=refusal_cooldown_seconds, now=now):
         _logger.info(
             "delegation: %s (%s) refused within the last %ss — skipping re-claim "
@@ -354,9 +301,6 @@ def process_candidate(
             fleet_cap=fleet_cap,
         )
     except ItemGone:
-        # The live re-verify inside the claim saw the item vanish AFTER the cheap
-        # recognition fetch (the claim already released its reservation before
-        # re-raising). Record a terminal decision so the cursor advances (N3).
         _logger.warning(
             "delegation: %s went gone during claim — recording terminal decision",
             item_id,
@@ -386,22 +330,15 @@ def run_watch_loop(
 ) -> None:
     """Drive the watcher at ``fast_interval_seconds``, processing each candidate.
 
-    Foreground and unbounded by design (like ``kew ingest serve``): it ticks
-    until a ``KeyboardInterrupt`` propagates out of ``watcher.tick()`` or
-    ``sleep`` — the CLI catches that for a clean Ctrl-C shutdown. The remote
-    poll's own throttle to ``poll_interval_seconds`` lives inside the watcher, so the
-    two cadences stay independent while this loop only paces the fast read.
+    Foreground and unbounded by design: it ticks until a ``KeyboardInterrupt``
+    propagates out of ``watcher.tick()`` or ``sleep``.
 
-    ``reconcile`` runs once at the head of every tick (N1): it releases
-    delegation reservations whose run terminated so a finished delegated run
-    frees its fleet slot BEFORE this tick's cap check, exactly as the epic
-    driver reconciles at the head of its own tick. A crash-hardened
-    ``process_one`` (D-N3) keeps one bad candidate from killing the loop.
+    ``reconcile`` runs once at the head of every tick.
 
-    A :class:`FatalTrackerError` (an expired/revoked key, Task 3, #971) — from
+    A :class:`FatalTrackerError` (an expired/revoked key) — from
     the poll leg inside ``watcher.tick()`` or the per-candidate fetch — is NOT
     survivable: it terminates the loop with a loud, actionable message and a
-    non-zero exit rather than retrying forever, silently doing nothing.
+    non-zero exit.
     """
     while True:
         reap()
@@ -418,12 +355,9 @@ def run_watch_loop(
             except FatalTrackerError as exc:
                 _fatal_tracker_exit(exc)
             except Exception:
-                # Last-resort guard (N3): the classified tracker errors are
-                # handled inside ``process_candidate``; this catches anything
-                # else (an unmapped API error from a tracker write, a bug) so a
+                # Last-resort guard: the classified tracker errors are handled
+                # inside ``process_candidate``; this catches anything else so a
                 # single bad candidate can never crash-loop the foreground watch.
-                # The reservation seam already releases on its own failures, so
-                # the item is left undecided and retried on a later tick.
                 _logger.exception(
                     "delegation: unhandled error processing %s — skipping this "
                     "candidate, loop continues",
@@ -433,11 +367,9 @@ def run_watch_loop(
 
 
 def _fatal_tracker_exit(exc: FatalTrackerError) -> NoReturn:
-    """Terminate the watch loop on a fatal tracker error (Task 3, #971).
+    """Terminate the watch loop on a fatal tracker error.
 
-    Logs a loud, actionable message and exits non-zero. An auth failure is not
-    transient: retrying only spins forever doing nothing, so the operator must
-    fix the key and restart rather than let a dead watcher look alive.
+    Logs a loud, actionable message and exits non-zero.
     """
     _logger.error(
         "kew delegate watch: fatal tracker error — %s. Linear authentication "

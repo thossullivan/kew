@@ -59,7 +59,7 @@ def _row(card: scorecard.ModelScorecard, model: str) -> scorecard.ModelRow:
 
 
 def test_pr_is_credited_to_the_authoring_dispatch_not_the_reviewer() -> None:
-    """A reviewed PR's opened/merged land on the model that wrote it (#1131).
+    """A reviewed PR's opened/merged land on the model that wrote it.
 
     The reviewer's run starts after the dispatch and carries the same pr_url,
     so latest-started_at attribution used to hand it the merge.
@@ -112,7 +112,7 @@ def test_pr_is_not_credited_to_a_clock_skewed_ci_fix() -> None:
 
 def test_review_cycles_land_on_the_author_row_not_the_reviewer() -> None:
     """``review_cycles`` is a per-PR fact (GitHub review submissions), so it
-    belongs to the PR's author row alongside opened/merged (#1131)."""
+    belongs to the PR's author row alongside opened/merged."""
     from datetime import UTC, datetime
 
     card = scorecard.compute_model_scorecard(
@@ -151,7 +151,7 @@ def test_earliest_dispatch_authors_the_pr_when_redispatched() -> None:
 
 
 def test_review_only_pr_still_attributed_to_latest_run() -> None:
-    """No dispatch run for the pr_url (out-of-band PR, #611): fall back to the
+    """No dispatch run for the pr_url (out-of-band PR): fall back to the
     latest-started run so the PR is not dropped from the scorecard."""
     from datetime import UTC, datetime
 
@@ -200,7 +200,7 @@ def test_non_authoring_kinds_cover_the_store_pr_subject_kinds() -> None:
 
 def test_scorecard_counts_non_success_representative_as_merged() -> None:
     """A run whose status is not 'success' but whose PR merged out-of-band
-    (backfilled by the widened sync, #611) still counts as a merged PR for its
+    (backfilled by the widened sync) still counts as a merged PR for its
     model. The representative run need not be successful."""
     from datetime import UTC, datetime
     from types import SimpleNamespace
@@ -276,7 +276,7 @@ def test_probe_presence_leaves_the_scorecard_identical() -> None:
 
 
 def test_acceptance_author_runs_do_not_count_as_authoring() -> None:
-    """The acceptance author is not the PR's author (#2726).
+    """The acceptance author is not the PR's author.
 
     It writes the node's acceptance tests BEFORE the implementer starts, so it
     is the earliest run on the PR. Earliest-non-review attribution would hand
@@ -308,7 +308,7 @@ def test_acceptance_author_runs_do_not_count_as_authoring() -> None:
 
 
 def test_non_authoring_kinds_cover_the_store_acceptance_author_kind() -> None:
-    """The scorecard's literal tracks the store's constant (#2726)."""
+    """The scorecard's literal tracks the store's constant."""
     from kew.run_store import ACCEPTANCE_AUTHOR_RUN_KIND, KNOWN_RUN_KINDS
     from kew.run_store_outcomes import NON_AUTHORING_RUN_KINDS
 

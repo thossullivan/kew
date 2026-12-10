@@ -1,4 +1,4 @@
-"""Task 11 (#980) — THE governed-review merge-pass invariant (N1).
+"""Task 11 — THE governed-review merge-pass invariant (N1).
 
 For every policy-covered candidate of a review-enabled BLOCKING epic the merge
 pass merges only if the latest verdict is READY, bound to the current head SHA,
@@ -323,7 +323,7 @@ def test_blocked_merge_is_attested() -> None:
 def test_advisory_mode_does_not_enforce_invariant() -> None:
     # blocking_review=False (advisory or non-review epic): a NEEDS_CHANGES round
     # does NOT block an approved+green merge. An attested NEEDS_CHANGES verdict
-    # on the head does (the merge verdict rule, #3196); this store holds none.
+    # on the head does (the merge verdict rule); this store holds none.
     store = _ReviewStore(rounds=[_round("NEEDS_CHANGES", "head1")])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
@@ -443,7 +443,7 @@ def test_non_review_skips_are_not_awaiting_merge() -> None:
 
 def test_a_standing_verdict_skip_is_awaiting_merge_and_a_broken_ledger_is_not() -> None:
     """The merge verdict rule's NEEDS_CHANGES / NEEDS_FULL skips wait on a
-    re-review (#3196); an unknown verdict or an unreadable ledger is a broken
+    re-review; an unknown verdict or an unreadable ledger is a broken
     pipeline an operator must fix, which STALLED says."""
     from kew.graph.driver.merge import MergeVerdict
     from kew.graph.driver.tick import _is_awaiting_merge

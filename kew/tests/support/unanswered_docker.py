@@ -1,4 +1,4 @@
-"""A ``docker`` whose ``create`` never answers (#3103, #3186).
+"""A ``docker`` whose ``create`` never answers.
 
 kew's own process call times the create out and kills it, exactly as it does a
 slow ``docker`` on a loaded host. Pair it with a small

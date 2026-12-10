@@ -1,4 +1,4 @@
-"""Task 12 (#980) — human-action races with a LIVE reviewer (F6, F7).
+"""Task 12 — human-action races with a LIVE reviewer (F6, F7).
 
 Both races are driven against a live (fake) reviewer run: a real reservation
 under the ``review`` pseudo-epic plus a pending run row. The driver's race

@@ -1,4 +1,4 @@
-"""Dispatch launchpad read API (#2302) — ``GET /api/dispatch/resolve``.
+"""Dispatch launchpad read API — ``GET /api/dispatch/resolve``.
 
 Read-only, behind ``read_guard``, and it makes **no GitHub call**: the
 complexity is the caller's (kew's own classifier reads the item's labels, which
@@ -67,7 +67,7 @@ def get_dispatch_resolve(
     """What would run if this item were dispatched now, field by field, with sources.
 
     An absent ``complexity`` is not an error: it is the tier label the ready
-    queue's last read found on the item (#2785), and failing that ``unknown``
+    queue's last read found on the item, and failing that ``unknown``
     with ``known: false`` and the default tier's route, because the label that
     would answer it lives on the tracker.
     """

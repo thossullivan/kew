@@ -1,7 +1,7 @@
 """Public URLs and install commands that runtime messages show to users.
 
-Keep them here so the public launch changes one line, not every message
-(#2004). kew installs two ways: the published ``kew-cli`` package on PyPI,
+Keep them here so the public launch changes one line, not every message.
+kew installs two ways: the published ``kew-cli`` package on PyPI,
 or a local source checkout. Upgrade hints name the PyPI command and tell a
 source install to reinstall from its checkout. The upgrade command names
 the ``serve`` extra and replaces the requirement: ``uv tool install --upgrade

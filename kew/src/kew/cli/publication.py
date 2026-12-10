@@ -31,7 +31,7 @@ def _attestation_base_branch(config_base: str) -> str:
     for raises. Every other read this command makes is injected and turned into
     a refusal by the policy layer; this one is eager, so it is turned into one
     here, which keeps an unreadable repository inside this family's documented
-    exit codes instead of an exit-1 traceback (#2177).
+    exit codes instead of an exit-1 traceback.
     """
     try:
         return operator_base_branch(config_base)
@@ -100,7 +100,7 @@ def publication_attest(
         except (PublicationError, PublicationHeld) as exc:
             # The verb converts the evidence layer's refusals itself; this is
             # the backstop that keeps any it has not seen inside this family's
-            # documented exit codes, which have no code 1 (#2124).
+            # documented exit codes, which have no code 1.
             _error(f"kew publication attest: {exception_text(exc)}")
             raise typer.Exit(2) from None
     _success(f"Attested {sha[:12]} on {branch} as the output of run {producer}.")

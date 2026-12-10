@@ -1,4 +1,4 @@
-"""#2729: publication keeps a node's acceptance contract byte-identical.
+"""Publication keeps a node's acceptance contract byte-identical.
 
 A node's acceptance contract is its acceptance test file, recorded in the
 ledger by path and sha256 before the implementer starts. A publication whose

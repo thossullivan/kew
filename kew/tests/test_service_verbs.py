@@ -1,4 +1,4 @@
-"""Tests for kew.service.verbs — intent-first operator verbs (#682 Group 3).
+"""Tests for kew.service.verbs — intent-first operator verbs.
 
 Every verb emits its chained audit event BEFORE the effector runs, so an
 effector that fails after the emit leaves the event standing (attest, then
@@ -139,11 +139,7 @@ def _awaiting_run(store: Any, *, run_id: str = "run-publication") -> None:
 def test_finalize_names_the_verified_remote_head_as_the_run_output(
     store: Any,
 ) -> None:
-    """#2124: the operator published by hand, so finalize records the head.
-
-    Without this the branch carries no claim at all and every governed
-    remediation leg afterwards refuses it as unbound, permanently.
-    """
+    """The operator published by hand, so finalize records the head."""
     from kew.publication_credentials import publication_producer_for_head
 
     _awaiting_run(store)
@@ -198,12 +194,7 @@ def test_finalize_records_why_no_head_was_named_when_the_origin_is_unreadable(
 def test_finalize_leaves_a_head_claim_another_run_already_made_standing(
     store: Any,
 ) -> None:
-    """A second stranded run on one branch must not break the first's binding.
-
-    Two claims on one head refuse as ambiguous wherever the binding is read,
-    and a chained claim cannot be withdrawn, so a blind append here would turn
-    a working head binding into a permanent refusal (#2124).
-    """
+    """A second stranded run on one branch must not break the first's binding."""
     from kew.publication_credentials import publication_producer_for_head
 
     head = "a" * 40
@@ -244,9 +235,6 @@ def test_two_finalizers_racing_for_one_head_record_only_one_claim(
     The guard reads the recorded claims and the writer appends in a separate
     transaction, so both finalizers pass the guard — this pins the window
     itself, with both of them held past their check before either appends.
-    Only the append settles who owns the head: two claims would refuse the
-    branch as ``publication_lineage_ambiguous`` permanently, which is the
-    deadlock this whole repair exists to clear (#2124).
     """
     from kew.publication_attest import head_unclaimable_for_run
     from kew.publication_credentials import publication_producer_for_head
@@ -390,7 +378,7 @@ def test_finalize_interleaved_with_defer_cannot_park_finished_run(
     db_path = str(tmp_path / "dispatch.db")
     worktree = tmp_path / "preserved"
     (worktree / ".git").mkdir(parents=True)
-    # A checkout kew created carries its identity (review round 17 of #1440).
+    # A checkout kew created carries its identity.
     from kew.worktree import write_checkout_generation
 
     write_checkout_generation(worktree)
@@ -441,8 +429,7 @@ def test_finalize_interleaved_with_defer_cannot_park_finished_run(
         ctx.issue_num = 42
         ctx.item_id = "42"
         ctx.branch = "agent/issue-42"
-        # Canonical minting binds the run's trusted base (review round 15 of
-        # #1440); without one nothing is minted.
+        # Canonical minting binds the run's trusted base; without one nothing is minted.
         ctx.publication_base_sha = "c" * 40
         result = DispatchResult(
             exit_code=0,
@@ -515,9 +502,7 @@ def test_defer_committed_before_finalize_still_settles_the_handle(
         assert continuations[0].state == "terminal"
 
 
-# --------------------------------------------------------------------------- #
-# Task 1 — epic_retry
-# --------------------------------------------------------------------------- #
+# epic_retry
 
 
 def test_epic_retry_happy_path_emits_then_effects(store: Any) -> None:
@@ -586,7 +571,7 @@ def test_retry_via_serve_rejects_non_canonical_id(store: Any) -> None:
 def test_epic_retry_event_stands_when_effector_fails(store: Any) -> None:
     """Effector failure AFTER the emit → event persists, error propagates.
 
-    The retry marker commits with the event (#2960), so the effector that can
+    The retry marker commits with the event, so the effector that can
     still fail after it is the GitHub label edit.
     """
     config = _config()
@@ -690,7 +675,7 @@ def test_epic_resume_records_the_claim_evidence_the_launch_check_reads(
     """The launch credential check binds a continuation to its family through
     the immutable ``continuation_claimed`` event, not the mutable claim row;
     a resume that claims without recording it is refused as a requeue that
-    lost its evidence (go-live drive, SFD-232 run 59a3d7e2)."""
+    lost its evidence."""
     worktree = tmp_path / "preserved"
     record = store.record_continuation(
         "epic:x",
@@ -1220,7 +1205,7 @@ def test_epic_retry_refuses_awaiting_continuation_with_sanitized_hint(
 def test_epic_retry_refuses_a_review_held_node_and_leaves_it_held(
     store: Any,
 ) -> None:
-    """#2154: retry claimed success while the node stayed HELD."""
+    """Retry claimed success while the node stayed HELD."""
     config = _config()
     store.hold_epic_node_item("epic:x", "12", "review_unparseable")
 
@@ -1266,13 +1251,11 @@ def test_epic_retry_refusal_flattens_an_untrusted_hold_reason(store: Any) -> Non
 def test_epic_retry_runs_for_a_hold_the_driver_overlay_does_not_honor(
     store: Any, reason: str
 ) -> None:
-    """A hold row is not automatically a HELD node (#2154 review).
+    """A hold row is not automatically a HELD node.
 
     ``tick._hold_refused_frontier_node`` writes these two reasons, and
     ``overlay_status`` matches neither: the node keeps reading FAILED and stays
-    in the dispatch frontier. Refusing retry on them would take away the very
-    recovery path `docs/cli/epic.md` documents for a failed node and leave the
-    operator a `kew epic unhold` they never needed.
+    in the dispatch frontier.
     """
     from kew.epic_holds import holds_node_out_of_frontier
 
@@ -1294,9 +1277,7 @@ def test_epic_retry_refuses_exactly_the_reasons_the_predicate_names(
     """The refusal is the shared predicate, node by node — nothing wider.
 
     Refuse more than the overlay holds and a dispatchable node loses retry;
-    refuse less and retry reports a recovery the hold outlives — the bug #2154
-    fixed. ``tests/test_driver_overlay.py`` pins the other half: that the same
-    predicate is exactly what ``overlay_status`` routes to HELD.
+    refuse less and retry reports a recovery the hold outlives.
     """
     from kew.epic_holds import holds_node_out_of_frontier
 
@@ -1340,9 +1321,7 @@ def test_epic_retry_still_runs_for_an_unheld_node_in_a_held_epic(store: Any) -> 
     gh.assert_called()
 
 
-# --------------------------------------------------------------------------- #
-# Task 2 — queue_issue
-# --------------------------------------------------------------------------- #
+# queue_issue
 
 
 def _gh_issue_list(numbers: list[int]) -> MagicMock:
@@ -1411,9 +1390,7 @@ def test_surfaced_candidates_failclosed_on_gh_error(store: Any) -> None:
         assert verbs.surfaced_candidates(config) == set()
 
 
-# --------------------------------------------------------------------------- #
-# Task 3 — ack_orphan_pr
-# --------------------------------------------------------------------------- #
+# ack_orphan_pr
 
 
 def _seed_orphan(store: Any, pr_number: int = 7) -> None:
@@ -1455,9 +1432,7 @@ def test_ack_orphan_pr_unknown_returns_false(store: Any) -> None:
     assert verbs.ack_orphan_pr(store, pr_number=999, config=config) is False
 
 
-# ---------------------------------------------------------------------------
-# I14: the operator end of the publication-capacity transaction.
-# ---------------------------------------------------------------------------
+# The operator end of the publication-capacity transaction.
 
 _BASE = "b" * 40
 _TREE = "c" * 40
@@ -1691,14 +1666,11 @@ def test_finalize_publication_run_settles_the_job_and_frees_its_slot(
     assert event[0].payload["job_id"] == job.job_id
 
 
-# ---------------------------------------------------------------------------
-# I11 (Tasks 46-48): the audited no-change verbs.
-#
+# The audited no-change verbs.
 # These three verbs are the ONLY way a no-change outcome may be confirmed,
 # rejected or retried, so what is asserted here is not just "the store moved"
 # but "the ledger says who moved it, under which authority rule, and against
 # what evidence" — a closed item with no diff leaves nothing else to read.
-# ---------------------------------------------------------------------------
 
 from kew.no_change import (  # noqa: E402
     AUTHORITY_RULE_ALLOWLIST,
@@ -1747,7 +1719,7 @@ class _NoChangeTracker:
 
 
 def _pending_no_change(store: Any, *, item: str = "1533") -> Any:
-    """One attested candidate waiting for a person, exactly as I10B leaves it."""
+    """One attested candidate waiting for a person."""
     judgment = store.open_no_change_judgment(
         intent=NoChangeIntent(
             source_kind="github",
@@ -1820,8 +1792,8 @@ def _fake_gh(
     """A ``gh`` that answers by argv, so the verbs resolve a REAL login path.
 
     ``observe_repository_authority`` is deliberately NOT patched here: the bug
-    in #2463 was the argument it was called with, so a test that stubs the
-    whole read cannot see it. The collaborators route answers ``none`` for any
+    was the argument it was called with, so a test that stubs the whole read
+    cannot see it. The collaborators route answers ``none`` for any
     name other than *login*, exactly as the forge does for an OS username that
     is not an account.
     """
@@ -1967,13 +1939,10 @@ class TestNoChangeAuthorityAtTheVerb:
 
 
 class TestNoChangeForgeIdentity:
-    """#2463: the permission rule asks the forge about a forge login.
+    """The permission rule asks the forge about a forge login.
 
-    The bug this class exists for refused the repository's own owner on his own
-    repository: with no approvers configured, authority was read for the LOCAL
-    OS username, the forge answered ``none`` for a name that is not an account,
-    and every console confirm/reject was a 403. So what is asserted here is
-    *which name the forge was asked about*, not merely that a grant happened.
+    What is asserted here is *which name the forge was asked about*, not merely
+    that a grant happened.
     """
 
     def test_the_permission_rule_asks_about_the_forge_login(
@@ -2371,12 +2340,9 @@ class TestRetryNoChangeSync:
         assert [job["state"] for job in result["sync"]] == [SYNC_ACKED]
 
 
-# --------------------------------------------------------------------------- #
-# I20 — the guarded work action.
-#
+# The guarded work action.
 # Each test below asks the same question from a different angle: can a caller
 # make something happen that the projection did not itself derive as safe?
-# --------------------------------------------------------------------------- #
 
 WA_NOW = datetime(2026, 8, 22, 9, 0, tzinfo=UTC)
 
@@ -2706,7 +2672,7 @@ class TestPerformWorkAction:
         self, store: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The work action adds a gate and an audit envelope; the decision
-        itself is still made by the I11 verb, authority rules and all."""
+        itself is still made by the verb, authority rules and all."""
         monkeypatch.setenv("KEW_ACTOR", "ada")
         judgment = _pending_no_change(store, item="42")
         before = _wa_view(store)
@@ -2932,7 +2898,7 @@ class TestPerformWorkAction:
         assert len(_wa_events(store, "publication_risk_confirmed")) == 1
 
 
-# Issue #1931: immutable recovery transitions and operator abandonment.
+# Immutable recovery transitions and operator abandonment.
 
 
 def _abandon_verb():
@@ -3498,12 +3464,10 @@ def test_abandon_checks_every_released_child_owner(
 
 
 def test_finalize_claims_the_head_of_a_run_the_tick_reconciled(store: Any) -> None:
-    """A run the drive settled from its open PR can still be finalized (#3193).
+    """A run the drive settled from its open PR can still be finalized.
 
     ``reconcile_awaiting_publication`` settles the run and claims no head (the
-    drive never claims one), and finalize then refused the run as no longer
-    awaiting publication — leaving the PR's head unbound for good. Finalize
-    now makes the human claim for it, once.
+    drive never claims one). Finalize makes the human claim for it, once.
     """
     from kew.graph.driver.facts import reconcile_awaiting_publication
     from kew.publication_credentials import recorded_head_producer

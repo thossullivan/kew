@@ -1,4 +1,4 @@
-"""A test failure must never be able to print an operator secret (#2197).
+"""A test failure must never be able to print an operator secret.
 
 The container launcher hands the *process* environment to the child, so a mock
 whose ``assert_called_once_with`` fails prints that environment verbatim in its
@@ -111,7 +111,7 @@ def test_the_suite_starts_with_no_secret_variables_in_the_environment() -> None:
 
 #: A variable the live round sweeps for — claude-code declares it — so the
 #: opt-in holds it back; ``_SECRET_SENTINEL`` is secret-looking but swept for
-#: by nothing, so even the opt-in must not keep it (#2638).
+#: by nothing, so even the opt-in must not keep it.
 _SWEPT_SENTINEL = "ANTHROPIC_API_KEY"
 _SWEPT_VALUE = "kew-2638-swept-sentinel"
 
@@ -146,9 +146,9 @@ def test_the_live_round_opt_in_holds_only_what_the_round_sweeps_for(
     It asserts that no real credential reached the sandbox it created, and the
     operator's own credential is the only real value it can look for — but the
     scrub had already deleted exactly the names the runner declares, so the
-    sweep ran over an empty set (PR #2520 review). The hold is what gives it
+    sweep ran over an empty set. The hold is what gives it
     something to look for. It once held every secret-looking variable the
-    operator's shell exported, for the whole session (#2638); it holds the
+    operator's shell exported, for the whole session; it holds the
     names the round sweeps for and nothing wider.
     """
     from kew.sandbox import runner_credential_env_vars
@@ -192,7 +192,7 @@ def test_the_live_round_fixture_takes_the_values_out_of_conftest(
     """The fixture is the one way to the values, and using it consumes them.
 
     A module-level accessor any module could import and call kept the
-    operator's credentials readable for the whole session (#2638). Now the
+    operator's credentials readable for the whole session. Now the
     fixture moves them out of ``conftest`` as the round starts, a second
     request gets nothing, and the copy it handed over is cleared when the round
     ends — checked by ``_held_sentinel``'s teardown.

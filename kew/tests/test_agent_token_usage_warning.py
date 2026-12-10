@@ -1,4 +1,4 @@
-"""#3329 — kew warns when its agent token nears a provider usage limit.
+"""kew warns when its agent token nears a provider usage limit.
 
 Incident (2026-10-28): the agent token hit its provider usage limit with no
 warning, and reviews and dispatches stalled until the operator swapped the

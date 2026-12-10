@@ -1,20 +1,20 @@
-"""Governed-review verdict attestation (Task 13, F1/F10 — #977 epic).
+"""Governed-review verdict attestation.
 
 The per-round ``adversarial_review_verdict`` is an **additive attested fact**:
 it binds through the already-hashed audit ``payload`` dict, never as a new
 ``entry_hash`` preimage slot or column (the audit-chain forward rule — see the
-``audit-chain-change`` skill). Policy binding follows the #250 precedent: a
+``audit-chain-change`` skill). A
 verdict is only meaningful relative to the policy in force, so the policy block
 travels inside the payload.
 
 Two honesty invariants live here:
 
-- **Spend comes from RunRecords, never the sidecar** (F10): the reviewer's
+- **Spend comes from RunRecords, never the sidecar**: the reviewer's
   self-reported ``spend_usd`` is dropped by the parser and never reaches this
   module; :func:`review_spend_usd` sums the node's review-kind runs instead.
 - **Join keys** ``{pr_number, item_id, head_sha}`` make "show me this merged
   PR's review provenance" a chain lookup, not an inference.
-- **The round's scope is attested** (#2111): ``review_mode`` records whether the
+- **The round's scope is attested**: ``review_mode`` records whether the
   round reviewed the whole PR diff (``full``) or only the change since the
   previous reviewed head (``delta``). Without it the chain cannot tell a delta
   READY from a full one, and the rule that a READY always has a recent full
@@ -23,7 +23,7 @@ Two honesty invariants live here:
 Beyond the reviewer's READY / NEEDS_CHANGES sidecar verdicts, the driver emits
 degenerate verdicts when a human action or a policy grandfather short-circuits
 the stage: DEGRADED (advisory reviewer crash), UNPARSEABLE (blocking reviewer
-crash — the node is HELD, but the launch evidence is still attested, #1393),
+crash — the node is HELD, but the launch evidence is still attested),
 MERGED_UNREVIEWED (out-of-band merge over a live reviewer), PRE_POLICY (flag
 flipped after the node was already in review). The chain records them rather
 than going silent.
@@ -39,8 +39,8 @@ from kew.ids import GITHUB_ID_RE
 from kew.run_store import REVIEW_RUN_KINDS, RunStore
 
 REVIEW_VERDICT_EVENT = "adversarial_review_verdict"
-#: A reviewer round that collected no verdict and is run again instead of held
-#: (#3174). Not a verdict: no round is recorded, and the retry bound reads it.
+#: A reviewer round that collected no verdict and is run again instead of held.
+#: Not a verdict: no round is recorded, and the retry bound reads it.
 REVIEW_RETRIED_EVENT = "adversarial_review_retried"
 
 # Degenerate verdicts the driver attests beyond the reviewer's sidecar shapes.
@@ -54,7 +54,7 @@ _DRIVER_ACTOR = Actor("policy", "epic-driver")
 
 
 def review_policy_block(review: ReviewConfig) -> dict[str, Any]:
-    """The policy-in-force block bound into every verdict payload (#250).
+    """The policy-in-force block bound into every verdict payload.
 
     A verdict without the policy it was judged under is unfalsifiable — the same
     NEEDS_CHANGES means different things at ``blocking=true`` vs ``false``.
@@ -67,7 +67,7 @@ def review_policy_block(review: ReviewConfig) -> dict[str, Any]:
 
 
 def review_spend_usd(store: RunStore, item_id: str) -> float:
-    """Total review-pool spend for *item_id* from RunRecords (F10).
+    """Total review-pool spend for *item_id* from RunRecords.
 
     Sums ``estimated_cost_usd`` over the node's review-kind runs
     (``adversarial_review`` / ``review_remediation``) only — implementation
@@ -111,10 +111,10 @@ def build_review_verdict_payload(
     is a set-containment test, not a shape-by-verdict special case.
 
     ``prompt_profile_version_id`` names the operator addendum the reviewer ran
-    under (#3024), None for none; ``effective_prompt_sha`` is sha256 of the
+    under, None for none; ``effective_prompt_sha`` is sha256 of the
     whole text it received, addendum and verdict channel included.
-    ``base_ref`` and ``base_commit`` name where the base artifact was read
-    (#3088): the commit whose artifact bytes hash to ``prompt_artifact_sha``.
+    ``base_ref`` and ``base_commit`` name where the base artifact was read:
+    the commit whose artifact bytes hash to ``prompt_artifact_sha``.
     """
     payload: dict[str, Any] = {
         "pr_number": pr_number,
@@ -145,7 +145,7 @@ def build_review_verdict_payload(
     if error_category is not None:
         payload["error_category"] = error_category
     if refusal is not None:
-        # Why the reviewer's stream carried no admissible verdict (#3174), so
+        # Why the reviewer's stream carried no admissible verdict, so
         # the attested crash says what was wrong, not only that it was.
         payload["refusal"] = refusal
     return payload
@@ -180,7 +180,7 @@ def emit_review_verdict(
     """Append one ``adversarial_review_verdict`` attested fact.
 
     Best-effort (delegates to :func:`kew.audit.emit`, which never raises). Spend
-    is always drawn from RunRecords via :func:`review_spend_usd` (F10): the
+    is always drawn from RunRecords via :func:`review_spend_usd`: the
     attested ``spend_usd`` can never be a caller-supplied figure while the
     payload claims ``spend_source: run_records``. ``actor`` defaults to the
     driver; a human race passes ``Actor("human", "out_of_band")`` and its id is

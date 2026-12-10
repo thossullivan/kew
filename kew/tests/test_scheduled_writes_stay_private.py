@@ -213,6 +213,27 @@ def test_scheduled_workflows_read_visibility_from_the_api(name: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "name", ["pricing-freshness.yml", "scheduled-audits.yml", "sast-rule-drift.yml"]
+)
+def test_scheduled_maintenance_jobs_skip_cron_runs_in_public(name: str) -> None:
+    expected = (
+        "github.event_name != 'schedule' || "
+        "needs.visibility.outputs.visibility == 'private'"
+    )
+    jobs = _workflows()[name]["jobs"]
+    worker_jobs = {k: v for k, v in jobs.items() if k != "visibility"}
+    assert worker_jobs
+    for job_name, job in worker_jobs.items():
+        needs = job.get("needs")
+        needs_list = [needs] if isinstance(needs, str) else list(needs or ())
+        assert "visibility" in needs_list, (
+            f"{name}: {job_name} missing needs: visibility"
+        )
+        actual = " ".join(str(job.get("if") or "").split())
+        assert actual == expected, f"{name}: {job_name} if={actual!r}"
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "git push origin HEAD:main",

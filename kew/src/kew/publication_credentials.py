@@ -3,7 +3,7 @@
 This policy reads immutable profiles, issuer lifecycle evidence, and the
 host's output-scan evidence. A contained run that held a reusable provider
 credential (``env:`` auth path), and a runner-native run, publish only a head
-the host scanned clean immediately before the push (#1969, #1980).
+the host scanned clean immediately before the push.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ _MAX_LINEAGE_DEPTH = 32
 _MAX_PREDECESSOR_DEPTH = 32
 _MAX_BRANCH_RUNS = 32
 #: The producer guard reads at most ``_MAX_BRANCH_RUNS`` runs on a branch, a hard
-#: cap because it bounds a security check (#3193). From this many on, the
+#: cap because it bounds a security check. From this many on, the
 #: verdict comment warns that the branch is nearing it.
 BRANCH_RUNS_CAP = _MAX_BRANCH_RUNS
 BRANCH_RUNS_WARNING = 24
@@ -54,9 +54,7 @@ _EMPTY_REVIEW_DIGEST = hashlib.sha256(b"").hexdigest()
 _REVIEW_VERDICT_EVENT = "adversarial_review_verdict"
 _PUBLICATION_INTENT_EVENT = "publication_intent"
 HEAD_ATTESTATION_EVENT = "publication_head_attested"
-#: The evidence shapes that may claim a remote head for a run. The host
-#: publisher claims what it pushed itself; a named human claims a head an
-#: operator published by hand after the owner approved it (#2124). Each entry
+#: The evidence shapes that may claim a remote head for a run. Each entry
 #: is ``(event, actor_type, actor_id)``; ``None`` accepts any actor id.
 _HEAD_CLAIM_SOURCES: tuple[tuple[str, str, str | None], ...] = (
     (_PUBLICATION_INTENT_EVENT, "policy", "host-publication"),
@@ -158,26 +156,21 @@ class CredentialPublicationRefused(PublicationError):
 
 
 #: The diagnosis that sets the branch-run cap apart from every other bounded
-#: walk refused as ``publication_lineage_too_deep`` (#3193): only this one is
-#: the branch's own run count, which no later round on the branch clears.
+#: walk refused as ``publication_lineage_too_deep``.
 _BRANCH_RUN_CAP_DIAGNOSIS = (
     f"the branch reached the {BRANCH_RUNS_CAP} runs the producer guard reads"
 )
 
 
 def branch_run_cap_refusal() -> CredentialPublicationRefused:
-    """The refusal of a branch at the producer guard's run cap (#3193)."""
+    """The refusal of a branch at the producer guard's run cap."""
     return CredentialPublicationRefused(
         "publication_lineage_too_deep", diagnosis=_BRANCH_RUN_CAP_DIAGNOSIS
     )
 
 
 def is_branch_run_cap(detail: str | None) -> bool:
-    """Whether a refusal's text is the branch-run cap, which never clears itself.
-
-    Other bounded walks (evidence, lineage, predecessor depth) share the reason
-    and its message but not this diagnosis, so they are not mistaken for it.
-    """
+    """Whether a refusal's text is the branch-run cap, which never clears itself."""
     return bool(detail) and str(branch_run_cap_refusal()) in str(detail)
 
 
@@ -309,11 +302,7 @@ def _require_output_scan(store: RunStore, head: _PublishedHead | None) -> None:
 
 
 def _refuse_found_head(store: RunStore, head: _PublishedHead | None) -> None:
-    """A recorded finding for the head refuses, whatever the run's posture.
-
-    Runs before any posture is read: a host, uncontained, ``env:`` or native
-    run alike never publishes a head the host scan found a credential in.
-    """
+    """A recorded finding for the head refuses, whatever the run's posture."""
     if head is None:
         return
     try:
@@ -596,20 +585,11 @@ def _require_run_evidence(
 def _require_issued_keys_revoked(
     store: RunStore, run_id: str, *, admission: bool, publishing: bool
 ) -> None:
-    """Gate on issuance evidence, not containment (re-audit F8, 2026-09-22).
+    """Gate on issuance evidence, not containment.
 
-    Direct OpenRouter routes mint bounded keys on host and native launches
-    too, so every key a run's profiles or issuer events name needs recorded
-    successful revocation before its output is published. A launch admission
-    precedes revocation of the run's own shared key. Runs only after the
-    lineage walk, so a structural refusal is never masked by a retryable hold.
-
-    A driver-dispatched child publishes while the driver still owns its key:
-    the driver records issuance under the child's run id and revokes only
-    after the child exits. The publishing run's own driver-issued keys keep
-    the containment-scoped treatment they had before this gate (governed
-    review of PR #1984, round 1); keys the run minted itself, and every key
-    of an ancestor, still need recorded revocation.
+    A launch admission precedes revocation of the run's own shared key. Runs
+    only after the lineage walk, so a structural refusal is never masked by a
+    retryable hold.
     """
     if admission:
         return
@@ -658,11 +638,9 @@ def _driver_key_still_owned(
 ) -> bool:
     """Whether the driver may still revoke this key after its child exits.
 
-    Only an unexpired key with no revocation outcome yet. Any revocation
-    record (refused, pending, or failed) or a passed expiry ends the
-    exemption, so the key is gated like a self-minted one (PR #1984 review
-    round 2). Expiry is the bound: the driver sizes it to the child's whole
-    schedule plus grace, and reconciliation records the outcome after it.
+    Only an unexpired key with no revocation outcome yet. Expiry is the bound:
+    the driver sizes it to the child's whole schedule plus grace, and
+    reconciliation records the outcome after it.
     """
     payloads = [_issued_key_payload(event, run_id, key_hash) for event in events]
     if any(p.get("phase") in {"revocation", "revocation_pending"} for p in payloads):
@@ -827,8 +805,7 @@ def ensure_publication_credentials(
     This admission check never reconciles dormant publication jobs. A caller
     may supply its policy seam; every retry uses that same policy.
     ``published_head`` is the exact commit a push is about to publish; push
-    primitives supply it after the scan of that commit is recorded
-    (:func:`publication_output_guard`, the publication worker's push).
+    primitives supply it after the scan of that commit is recorded.
     """
     policy = policy or require_publication_credentials
     seen: set[tuple[str, str]] = set()
@@ -848,9 +825,6 @@ def ensure_publication_credentials(
                 raise
             seen.add(target)
             reconcile_pending_key(store, *target)
-
-
-# Compatibility for callers of the original credential recovery helper.
 
 
 def require_publication_credentials(
@@ -1003,14 +977,7 @@ def publication_output_guard(
 def _admitted_scan_values(
     store: RunStore | None, publishing: str | None, producer_run_id: str | None
 ) -> tuple[tuple[str, str], ...]:
-    """The scan's needles, holding every credential the lineage was admitted with.
-
-    An ``env:<NAME>`` profile the gate relies on (contained or native) needs
-    NAME's value in the publishing process, and a native profile needs the
-    host Codex login's secret fields: without them a clean verdict would not
-    prove the credential absent, so the scan is unavailable and records
-    nothing (#1969 round 12).
-    """
+    """The scan's needles, holding every credential the lineage was admitted with."""
     if store is None or not publishing:
         return output_scan_values()
     seeds = tuple(dict.fromkeys(s for s in (publishing, producer_run_id) if s))
@@ -1036,8 +1003,7 @@ def _scan_requirements(
 ) -> tuple[frozenset[str], bool]:
     """``env:`` names and native posture across the seeds' continuation lineage.
 
-    Only profiles whose output the gate admits on the scan count: contained
-    and native attempts. The gate itself validates the evidence afterwards.
+    The gate itself validates the evidence afterwards.
     """
     names: set[str] = set()
     native = False
@@ -1181,9 +1147,7 @@ def publication_producer_for_head(
     Precedence: a normalized publication job for the head, then the run a
     recorded claim (``publication_intent`` from the host publisher, or an
     operator's ``publication_head_attested``) names for this exact branch and
-    head, then the legacy newest-run heuristic. The claim binding is the check
-    the legacy path lacked: it ties the remediation to the run that actually
-    produced the head instead of to whatever ran on the branch last.
+    head, then the legacy newest-run heuristic.
     """
     producer = recorded_head_producer_with_credentials(
         store, branch=branch, head_sha=head_sha
@@ -1200,10 +1164,7 @@ def recorded_head_producer_with_credentials(
 
     :func:`recorded_head_producer` plus the credential checks
     :func:`publication_producer_for_head` applies to the run it finds. A head
-    nobody claimed reads None, never the branch's newest run: operator
-    attestation binds only through a recorded producer, because the legacy
-    guess names a run for every commit on the branch, including commits that
-    run never produced (#2635).
+    nobody claimed reads None, never the branch's newest run.
     """
     job = _normalized_job_for_head(store, branch=branch, head_sha=head_sha)
     if job is not None:
@@ -1238,21 +1199,9 @@ def _attested_head_producer(
 ) -> str | None:
     """The run whose recorded head claim names this exact branch and head.
 
-    Two shapes may claim a head. The host publisher writes
-    ``publication_intent`` (policy actor ``host-publication``) immediately
-    before the push that creates the head. A named human writes
-    ``publication_head_attested`` for a head kew did not push itself — the
-    owner approved protected output and an operator published it by hand
-    (#2124) — naming the run whose output it is. Exactly one claim of either
-    shape may hold a head; two claims refuse as ambiguous. An absent claim
-    hands over to the legacy heuristic, so heads published before claims were
-    recorded keep their existing protection.
-
-    Item scope requires one tracker item across the branch's runs.
-    Branch scope applies only when every run names no tracker item.
-    Mixed ownership reads every scope the branch's runs name, under stricter
-    rules (:func:`_mixed_branch_head_producer`). Evidence overflow refuses
-    binding. The bound run must have a row on the requested branch.
+    Two shapes may claim a head. Exactly one claim of either shape may hold a
+    head; two claims refuse as ambiguous. The bound run must have a row on the
+    requested branch.
     """
     if not isinstance(head_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
         return None
@@ -1280,14 +1229,7 @@ def _attested_head_producer(
 def _mixed_branch_head_producer(
     store: RunStore, *, branch: str, head_sha: str
 ) -> str | None:
-    """The one run a recorded claim names for this head on a mixed branch (#3067).
-
-    A branch whose runs name more than one tracker item (the drive's own item,
-    and the empty item its merge-main ``resolve`` run recorded) used to skip
-    every claim and fall to the newest-run heuristic, which refuses for good
-    once any run on the branch is contained. The claim naming this exact head
-    is still the evidence of who produced it, so it is read under each item
-    scope a branch run names, and under the branch scope.
+    """The one run a recorded claim names for this head on a mixed branch.
 
     No one scope owns such a branch, so the read is stricter than the
     single-scope one: exactly one (run, scope) claim may name the head across
@@ -1351,14 +1293,11 @@ def recorded_head_claim_scopes(
     The one-claim-per-head rule is enforced where claims are *read*:
     :func:`_attested_head_producer` refuses two claims on one head as
     ambiguous. A writer needs the same fact *before* it appends, because a
-    chained claim cannot be withdrawn — a second claim on a head another run
-    already claimed turns a working binding into a permanent refusal (#2124).
+    chained claim cannot be withdrawn.
 
     A branch whose runs name more than one item is read across every scope its
-    head lookup reads (#3193), and that lookup counts (run, scope) pairs: one
-    run claiming the head under two scopes is two claims. So the scope key is
-    kept, and a writer can tell its own claim under the scope it would write
-    from the same run's claim under another.
+    head lookup reads, and that lookup counts (run, scope) pairs: one
+    run claiming the head under two scopes is two claims.
 
     This refuses rather than returning an empty set when the branch's claims
     cannot be paged under one scope at all: evidence that cannot be read is not
@@ -1415,13 +1354,7 @@ def _intent_claims(
 def _scoped_intent_events(
     store: RunStore, *, item_id: str, branch: str, scope: str
 ) -> list[Any]:
-    """Page every claim shape's shared audit key under one evidence bound.
-
-    Host intents and human head attestations are separate events with separate
-    actor types, so each is paged on its own. The bound spans both: thirty-two
-    claims for one item is already more evidence than a decision may rest on,
-    whichever shape wrote them.
-    """
+    """Page every claim shape's shared audit key under one evidence bound."""
     relevant: list[Any] = []
     for event, actor_type, _actor_id in _HEAD_CLAIM_SOURCES:
         _collect_scoped_claims(
@@ -1491,7 +1424,6 @@ def _marked_or_legacy_refusal(record: Any) -> bool:
             and isinstance(getattr(record, "exit_code", None), int)
             and record.exit_code >= 0
         )
-    # Legacy rows retain the narrow proof used before the durable marker existed.
     return bool(
         getattr(record, "status", None) == "refused"
         and getattr(record, "error_category", None)
@@ -1578,25 +1510,17 @@ def publication_run_item(record: Any) -> str | None:
 def abstains_from_branch_ownership(record: Any) -> bool:
     """Whether *record*'s ``item_id`` can say nothing about who owns its branch.
 
-    A standalone ``review`` row's ``item_id`` is a key the fleet counts it by —
-    the reviewed PR's number, or its own run id when there is no number (the
-    store backfills one so no row shares another's concurrency slot). It is
-    never a tracker item: the governed remediation kind is
-    ``review_remediation``. Such a row therefore ABSTAINS from its branch's
-    ownership — it is not a run asserting the branch names no tracker work, so
-    it must not make an owned branch read as ambiguously owned (#2446).
+    A standalone ``review`` row's ``item_id`` is a key the fleet counts it by.
+    It is never a tracker item.
     """
     return getattr(record, "run_kind", None) == "review"
 
 
 def serves_its_own_pr(record: Any) -> bool:
-    """Whether *record* is a run on the PR opened from its branch (#3193).
+    """Whether *record* is a run on the PR opened from its branch.
 
-    A ``ci-fix``, a merge-main ``resolve`` or an older review row records the
-    PR number as its issue and, on older rows, as its item (or no item at all).
     Such a row says nothing about which node owns the branch: it worked on that
-    node's PR. Recognised from the row alone — a PR-subject run whose item is
-    empty or the PR number it records as its issue.
+    node's PR.
     """
     from kew.run_store import PR_SUBJECT_RUN_KINDS
 
@@ -1608,14 +1532,9 @@ def serves_its_own_pr(record: Any) -> bool:
 
 
 def branch_owner_beside_its_prs(store: RunStore, *, branch: str) -> str | None:
-    """The one item owning a branch whose other runs only served its PR (#3193).
+    """The one item owning a branch whose other runs only served its PR.
 
-    A branch carrying the node's runs and runs on the PR opened from it reads
-    as two items to :func:`_single_branch_item`, so the head lookup reads it as
-    a mixed branch, under every item its runs name. A writer that has to pick
-    one scope for that branch — an operator's attestation, a hand review's
-    claim — picks the item left once those PR runs are set aside. ``None`` when
-    no single tracker item is left.
+    ``None`` when no single tracker item is left.
     """
     items = {
         publication_run_item(record) or ""
@@ -1718,13 +1637,12 @@ def _legacy_branch_producer(store: RunStore, *, branch: str) -> str | None:
 
 
 def _base_integration_marker(store: RunStore, record: Any) -> bool:
-    """Whether *record* is the epic driver's merge-main bookkeeping row (#3067).
+    """Whether *record* is the epic driver's merge-main bookkeeping row.
 
     ``record_base_integration_step`` writes a ``resolve`` row with a marker
     ``error_category`` to bound its streak. No agent ran under it, so it has no
-    route profile and never produced a head. Named as the newest producer, it
-    refused every later launch as missing ancestor evidence, for good. A row
-    that carries a profile is not bookkeeping and keeps its protection.
+    route profile and never produced a head. A row that carries a profile is
+    not bookkeeping and keeps its protection.
     """
     if (
         getattr(record, "run_kind", None) != "resolve"
@@ -1761,12 +1679,6 @@ def _terminal_failed_adversarial_review(record: Any) -> bool:
 def _empty_failed_adversarial_review(store: RunStore, record: Any) -> bool:
     """Exclude attested empty DEGRADED or UNPARSEABLE failures from producer selection.
 
-    Both need exactly one policy-attested verdict event naming this run with
-    the empty digest, and a run that retains no lineage and names no issued
-    key. DEGRADED also needs its one matching output-free round. UNPARSEABLE
-    is decided by the run's own verdict event alone: the driver records no
-    round for it, so any row at its head and round belongs to a later review
-    that reused the number, and must not revoke this exemption.
     Missing or conflicting evidence leaves the original protection in place.
     Explicit ancestors, continuations, and normalized jobs never use this rule.
     """
@@ -1788,12 +1700,8 @@ def _empty_failed_adversarial_review(store: RunStore, record: Any) -> bool:
 def _verdict_events_for_run(store: RunStore, run_id: str) -> list[Any]:
     """Every ``adversarial_review_verdict`` event naming *run_id*, any item.
 
-    The lookup is keyed on the run, not on the record's item: a second
-    verdict event for the same run filed under another item id is
-    conflicting evidence, and filtering by item would hide it. The caller
-    requires exactly one event and then validates its envelope and payload
-    item ids against the record. More events than the evidence window holds
-    refuses rather than deciding from a truncated view.
+    More events than the evidence window holds refuses rather than deciding
+    from a truncated view.
     """
     events = store.list_audit_events(
         limit=_MAX_REVIEW_EVIDENCE + 1,
@@ -1808,11 +1716,6 @@ def _verdict_events_for_run(store: RunStore, run_id: str) -> list[Any]:
 def _reviewer_retains_no_lineage(store: RunStore, record: Any) -> bool:
     """A real reviewer records no route profile, continues from nothing, and
     mints no key.
-
-    Any one means the record is not the unprofiled reviewer the exemptions
-    describe: a relabeled producer keeps its exposure profile, a continuation
-    keeps the ancestry the guard must still walk, and an issued key must stay
-    under the issuance-evidence gate, which an exempted run would skip.
     """
     if list(store.list_route_profiles(record.run_id)):
         return False
@@ -1873,7 +1776,7 @@ def _matching_empty_review_round(store: RunStore, item_id: str, payload: Any) ->
     )
 
 
-# NEEDS_FULL (#2111) is a reviewer's delta READY recorded as still owing a
+# NEEDS_FULL is a reviewer's delta READY recorded as still owing a
 # full round: a real reviewer run with a real sidecar, like the other two.
 _GOVERNED_REVIEW_VERDICTS = frozenset({"READY", "NEEDS_CHANGES", "NEEDS_FULL"})
 
@@ -1902,18 +1805,8 @@ def _terminal_completed_adversarial_review(record: Any) -> bool:
 def _attested_governed_adversarial_review(store: RunStore, record: Any) -> bool:
     """Exclude an attested completed governed review from producer selection.
 
-    A contained reviewer never publishes a branch head: the review checkout
-    is read for a verdict and the run kind is exempt from launch credentials.
-    Selecting it as the legacy branch producer refused every remediation
-    after a successful contained review, because the reviewer records no
-    route profile. The exemption is as narrow as the empty-failure one: the
-    run finished successfully without a PR, it retains no route profile, no
-    continuation origin, and no issuer record (a real reviewer has none; any
-    one means the record is not the unprofiled reviewer this rule describes),
-    exactly one policy-attested ``adversarial_review_verdict`` names it with a
-    real verdict and a non-empty sidecar digest, and exactly one stored review
-    round agrees on head, round, verdict, and digest. Missing, unavailable,
-    or conflicting evidence leaves the original protection in place.
+    Missing, unavailable, or conflicting evidence leaves the original
+    protection in place.
     """
     try:
         if not _terminal_completed_adversarial_review(record):

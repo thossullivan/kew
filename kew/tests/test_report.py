@@ -970,7 +970,7 @@ def test_list_audit_events_event_prefix_filters_by_prefix(tmp_path):
 def test_open_approval_holds_scoped_to_issue_nums(tmp_path):
     """The scope is a narrowing, not a second rule: inside it the latest-event
     rule still decides. A caller that only cares about one epic's nodes must
-    not pay to parse every approval event on the host (#2129)."""
+    not pay to parse every approval event on the host."""
     from kew.report import open_approval_holds
     from kew.run_store import SqliteRunStore
 
@@ -1493,7 +1493,7 @@ def test_scorecard_author_is_earliest_dispatch_started_at():
     from kew.report import compute_model_scorecard
 
     pr = "https://github.com/o/r/pull/3"
-    # two dispatch runs share the PR -> the one that opened it authored it (#1131)
+    # two dispatch runs share the PR -> the one that opened it authored it
     records = [
         _sc(
             "r1",
@@ -1519,7 +1519,7 @@ def test_scorecard_author_is_earliest_dispatch_started_at():
 
 def test_scorecard_credits_merge_to_author_not_adversarial_reviewer():
     """End-to-end over real RunRecords: an `adversarial_review` run carries the
-    author's pr_url and starts later, but must not win the merge (#1131)."""
+    author's pr_url and starts later, but must not win the merge."""
     from datetime import UTC, datetime
 
     from kew.report import compute_model_scorecard
@@ -1840,7 +1840,7 @@ def test_cli_report_export_html(tmp_path, monkeypatch):
     html = out.read_text()
     assert html.startswith("<!DOCTYPE html>")
     assert "Economics summary" in html
-    # The pack inlines its logo and IBM Plex faces as base64 (#1126); strip the
+    # The pack inlines its logo and IBM Plex faces as base64; strip the
     # payloads first so three random letters inside one can't read as a CDN.
     assert "cdn" not in _without_base64(html).lower()
 
@@ -1887,7 +1887,7 @@ def test_cli_report_export_json_twin(tmp_path, monkeypatch):
 def test_cli_report_export_uses_db_config_overrides(
     tmp_path, monkeypatch, override_cap
 ):
-    """A live budget override — up or down — governs the pack's caps (#1130)."""
+    """A live budget override — up or down — governs the pack's caps."""
     monkeypatch.chdir(tmp_path)
     logs = tmp_path / "logs"
     (tmp_path / "kew.toml").write_text(

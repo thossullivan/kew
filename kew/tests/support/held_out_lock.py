@@ -1,4 +1,4 @@
-"""A ``kew/uv.lock`` for a tiny held-out repository (#3194).
+"""A ``kew/uv.lock`` for a tiny held-out repository.
 
 The held-out and contract runs load only what the base's ``kew/uv.lock`` pins,
 at the version it pins, so a repository verified end to end needs one: this

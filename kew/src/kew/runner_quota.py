@@ -1,49 +1,11 @@
-"""A runner whose provider account refused it for quota (#2643).
+"""A runner whose provider account refused it for quota.
 
-On 2026-10-09 the agent token's account hit its seven-day limit. Every run
-after that failed in two seconds with zero tokens, each was recorded as an
-ordinary failure, and the epic loops kept dispatching into the wall — every
-node it touched then needed a manual ``kew epic retry``. The cause sat in the
-transcript the whole time: a ``rate_limit_event`` with ``status=rejected``.
-
-This module owns that fact end to end:
-
-* :class:`QuotaRejection` is what a runner adapter reads off its stream — the
-  limit that refused the run and, when the provider said, when it resets.
-* ``quota_exhausted`` is the run's category. It is not a failure: the node goes
-  back to ready, and the run row is ``refused``, which the epic overlay never
-  latches as FAILED.
-* :class:`RunnerQuotaHold` is the lane hold the run leaves in the store's meta
-  table. The epic tick dispatches nothing to a held runner's lane until the
-  reset passes, and ``kew doctor``'s ``runner-quota`` check reports it — both
-  read the store, neither makes a paid call.
-
-A hold has three ways out besides its reset: it never outlasts
-:data:`MAX_HOLD` past the refusal, so a bogus ``resetsAt`` cannot park the
-lane for a month; it stops applying once the runner's credential in the
-environment is not the one the provider refused (a new token is a new
-account window, so the next dispatch re-probes); and an operator can clear it
-with ``kew quota clear <runner>``, which records who cleared it and when.
-
-The same stream also warns before it refuses (#3329): a ``rate_limit_event``
+The same stream also warns before it refuses: a ``rate_limit_event``
 with ``status=allowed_warning`` says the window is filling up.
-:class:`QuotaWarning` is that notice, and :class:`RunnerQuotaWarning` is the
-one per runner and limit in the meta table, under the credential fingerprint
-it was seen with. It holds nothing: the epic surfaces name the token and the
-limit while the warning still applies — until its reset passes, or until the
-runner's latest run launched under a different credential.
-
-Every hold or wait a usage limit causes ends with the token it refused
-(#3330, :func:`refused_token`): a lane hold with the credential it stored, a
-reviewer's wait with the :class:`RunCredential` its limited round ran under.
-
 A contained agent can write that stream, so a warning is advisory and never
-gates dispatch: an unknown limit name is "a usage limit", a reset outside
-``[seen, seen + MAX_HOLD]`` is unknown, and a notice cannot pull a warning in
-force back to an earlier reset.
+gates dispatch.
 
-Leaf module: stdlib only, so the stream fold, the runner adapters, dispatch,
-the tick and doctor can all import it without a cycle.
+Leaf module: stdlib only.
 """
 
 from __future__ import annotations
@@ -62,7 +24,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The run category a quota rejection earns. Distinct from every failure kind.
+#: The run category a quota rejection earns.
 QUOTA_EXHAUSTED_CATEGORY = "quota_exhausted"
 
 #: Reason prefix on a frontier node the tick kept back for a held runner lane.
@@ -72,14 +34,10 @@ RUNNER_QUOTA_HELD_PREFIX = "runner-quota-held"
 QUOTA_EVENT_TYPE = "quota_exhausted"
 QUOTA_REJECTION_KEY = "quota_rejection"
 
-#: How long a lane stays held when the provider gave no reset time. Long enough
-#: to stop a loop hammering the wall, short enough that a transient refusal
-#: does not park the fleet for a day.
+#: How long a lane stays held when the provider gave no reset time.
 FALLBACK_HOLD = timedelta(hours=1)
 
-#: The longest a hold lasts past the refusal, whatever reset the provider gave:
-#: longer than any provider window (seven days), so a real reset is never cut
-#: short, and short enough that a misread ``resetsAt`` cannot park the lane.
+#: The longest a hold lasts past the refusal, whatever reset the provider gave.
 MAX_HOLD = timedelta(days=8)
 
 #: Hex characters of SHA-256 kept as a credential fingerprint. Enough to tell
@@ -92,9 +50,7 @@ _LAUNCH_META_PREFIX = "runner_credential_seen:"
 _RUN_CREDENTIAL_META_PREFIX = "run_credential:"
 _MAX_TOKEN_CHARS = 64
 
-#: The provider windows a usage warning may name. The name comes off a stream a
-#: contained agent can write to, and it reaches status, watch and the desktop
-#: notification, so any other name is read as "a usage limit".
+#: The provider windows a usage warning may name.
 KNOWN_LIMIT_TYPES = frozenset(
     {"five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage"}
 )
@@ -115,8 +71,7 @@ QUOTA_WARNING_KEY = "quota_warning"
 #: How long a warning applies when the provider gave no reset time.
 FALLBACK_WARNING = timedelta(hours=5)
 
-#: The CLI's out-of-credits error text, lower-cased. Matched only on a result
-#: event that already says it is an error.
+#: The CLI's out-of-credits error text, lower-cased.
 _OUT_OF_CREDITS_MARKERS = (
     "credit balance is too low",
     "out of credits",
@@ -141,8 +96,7 @@ def _limit_type(value: object) -> str:
 def _reset_time(value: object) -> datetime | None:
     """A provider reset time: epoch seconds or ISO-8601, in UTC.
 
-    None when unreadable, and when it has no UTC form: ``9999-12-31T23:59:59``
-    at a negative offset parses, then overflows on conversion.
+    None when unreadable, and when it has no UTC form.
     """
     if isinstance(value, bool):
         return None
@@ -175,8 +129,7 @@ def credential_fingerprint(env: Mapping[str, str], names: Sequence[str]) -> str:
     """The first 12 hex of SHA-256 over the runner's credentials in *env*.
 
     *names* are the env vars the runner authenticates with, in the runner's
-    declared order; every one that is set feeds the digest, so replacing any of
-    them changes the fingerprint. "" when none is set — an unknown credential,
+    declared order. "" when none is set — an unknown credential,
     which never releases a hold. The values themselves are never kept, logged
     or returned.
     """
@@ -190,11 +143,7 @@ def credential_fingerprint(env: Mapping[str, str], names: Sequence[str]) -> str:
 
 
 def agent_token(names: Sequence[str], fingerprint: str, runner: str = "") -> str:
-    """``agent token NAME (fingerprint abc) for runner`` — never a value.
-
-    The one wording every surface names a token in (#3329, #3330). No
-    fingerprint leaves it out; no *runner* leaves ``for runner`` out.
-    """
+    """``agent token NAME (fingerprint abc) for runner`` — never a value."""
     joined = "/".join(names)
     subject = f"agent token {joined}" if joined else "agent token"
     if fingerprint:
@@ -205,19 +154,14 @@ def agent_token(names: Sequence[str], fingerprint: str, runner: str = "") -> str
 def refused_token(names: Sequence[str], fingerprint: str) -> str:
     """The credential a provider limit refused, as a hold or wait ENDS with.
 
-    ``agent token NAME (fingerprint abc)``, so the operator knows which token
-    to raise or replace; ``unknown credential`` when kew never saw it. A
-    reason longer than the operator surfaces' echo cap loses its middle and
-    keeps its last 72 characters (:func:`kew.epic_holds.safe_hold_reason`):
-    the names and the fingerprint fit in those, so a reason that ends with the
-    token keeps it on every surface.
+    ``agent token NAME (fingerprint abc)``; ``unknown credential`` when kew
+    never saw it.
     """
     return agent_token(names, fingerprint) if fingerprint else "unknown credential"
 
 
 #: The operator surfaces' echo cap on a hold or wait reason
-#: (``kew.epic_holds.HOLD_REASON_MAX_CHARS``; a leaf cannot import it). A
-#: reason within it reads the same on every surface.
+#: (``kew.epic_holds.HOLD_REASON_MAX_CHARS``; a leaf cannot import it).
 REASON_MAX_CHARS = 160
 
 
@@ -314,8 +258,7 @@ class QuotaWarning:
     def describe(self, *, usage: bool = True) -> str:
         """``near its seven_day limit (92% used), resets <iso>``.
 
-        ``usage=False`` leaves the percentage out: it rises notice by notice
-        within one window, so a line a watcher de-dups on must not carry it.
+        ``usage=False`` leaves the percentage out.
         """
         limit = f"its {self.limit_type} limit" if self.limit_type else "a usage limit"
         used = self.utilization if self.utilization is not None else self.threshold
@@ -349,11 +292,7 @@ class QuotaWarning:
 
 
 def warning_from_rate_limit_event(event: Mapping[str, Any]) -> QuotaWarning | None:
-    """A Claude Code ``rate_limit_event`` WARNING of a filling window, else None.
-
-    Only ``allowed_warning``: ``allowed`` is routine traffic, and ``rejected``
-    is the refusal :func:`rejection_from_rate_limit_event` reads.
-    """
+    """A Claude Code ``rate_limit_event`` WARNING of a filling window, else None."""
     if event.get("type") != _RATE_LIMIT_EVENT_TYPE:
         return None
     info = event.get("rate_limit_info")
@@ -380,21 +319,14 @@ def rejection_from_result_event(event: Mapping[str, Any]) -> QuotaRejection | No
     return QuotaRejection(limit_type="credits")
 
 
-#: Categories a quota rejection replaces: the generic verdicts a two-second,
-#: zero-token refusal is read as. Budget, kill and watchdog verdicts are kew's
-#: own and keep their meaning.
+#: Categories a quota rejection replaces.
 _REPLACEABLE_CATEGORIES = frozenset({"", "permanent", "transient"})
 
 
 def is_quota_exhausted(
     *, category: str, exit_code: int, rejection: QuotaRejection | None
 ) -> bool:
-    """Whether a finished run is ``quota_exhausted`` rather than its category.
-
-    A rejection only explains a run that did not succeed: a run that exited
-    0 got served after all (an overage, a retried request), and keeps its
-    success.
-    """
+    """Whether a finished run is ``quota_exhausted`` rather than its category."""
     return (
         rejection is not None and exit_code != 0 and category in _REPLACEABLE_CATEGORIES
     )
@@ -442,12 +374,7 @@ class RunnerQuotaHold:
         return self.cleared is None and (now or datetime.now(UTC)) < self.until
 
     def released_by_credential(self, current_fingerprint: str | None) -> bool:
-        """Whether the environment now carries a different credential.
-
-        Only two KNOWN fingerprints that differ release the hold: a hold
-        recorded without one, or an environment without one, keeps holding —
-        kew cannot tell that the account changed.
-        """
+        """Whether the environment now carries a different credential."""
         return bool(
             self.credential_fingerprint
             and current_fingerprint
@@ -467,13 +394,7 @@ class RunnerQuotaHold:
         return refused_token(self.credential_names, self.credential_fingerprint)
 
     def reason(self) -> str:
-        """The operator-facing hold reason, prefix first so it buckets.
-
-        It ends with the refused token (#3330), so the operator knows which
-        one to raise or replace. A token named by two env vars leaves no room
-        for every time the hold knows within the echo cap, so the wording
-        shortens to fit — the time the lane frees is the one always kept.
-        """
+        """The operator-facing hold reason, prefix first so it buckets."""
         until = _iso(self.until)
         subject = " ".join(p for p in (self.runner, self.rejection.limit_type) if p)
         full = self.rejection.describe()
@@ -485,8 +406,6 @@ class RunnerQuotaHold:
             f"{RUNNER_QUOTA_HELD_PREFIX}: {subject} quota exhausted, held until "
             f"{until}{tail}",
             f"{RUNNER_QUOTA_HELD_PREFIX}: {subject} until {until}{tail}",
-            # The limit name comes off a stream the agent can write: one long
-            # enough to crowd out the token is what goes.
             f"{RUNNER_QUOTA_HELD_PREFIX}: {self.runner} until {until}{tail}",
         )
 
@@ -539,9 +458,7 @@ def record_runner_quota_hold(
     """Hold *rejection*'s runner lane. Latest rejection wins. None if unnamed.
 
     *credential_fingerprint* is the refused credential's fingerprint (never
-    the value), so a later dispatch under a different credential re-probes;
-    *credential_names* are the env vars it was read from, so the hold names
-    the token.
+    the value); *credential_names* are the env vars it was read from.
     """
     if not rejection.runner:
         return None
@@ -597,9 +514,8 @@ def clear_runner_quota_hold(
 ) -> RunnerQuotaHold | None:
     """Release *runner*'s active hold early; the hold as it stood, or None.
 
-    The cleared hold stays in the store marked with who cleared it and when,
-    so ``kew doctor`` and a later reader see the release, not a gap. None —
-    and nothing written — when no hold is active.
+    The cleared hold stays in the store marked with who cleared it and when.
+    None — and nothing written — when no hold is active.
     """
     moment = now or datetime.now(UTC)
     hold = read_runner_quota_hold(store, runner)
@@ -663,9 +579,7 @@ class RunnerQuotaWarning:
 
         *credential_fingerprint* is the one the runner's latest run LAUNCHED
         under (:func:`read_runner_launch_credential`), never a reader's own
-        environment. As for a hold, only two KNOWN fingerprints that differ say
-        the token was replaced: a new token is a new window, so its warning is
-        stale.
+        environment.
         """
         replaced = bool(
             self.credential_fingerprint
@@ -683,29 +597,19 @@ class RunnerQuotaWarning:
     def reason(self, *, usage: bool = True) -> str:
         """The operator line: which token, which limit, when it resets.
 
-        ``usage=False`` is the attention event's reason: an event's
-        ``state_key`` includes its reason, so the percentage — which rises
-        with each repeated notice — would make every notice a new event.
+        ``usage=False`` is the attention event's reason.
         """
         return f"{self.token()} is {self.warning.describe(usage=usage)}"
 
     @property
     def item(self) -> str:
-        """The attention item: the runner, and the limit when kew knows it.
-
-        One runner can be near two windows at once; a watcher remembers one
-        state per item, so each window needs its own.
-        """
+        """The attention item: the runner, and the limit when kew knows it."""
         limit = self.warning.limit_type
         return f"{self.runner}:{limit}" if limit else self.runner
 
     @property
     def identity(self) -> str:
-        """What makes this a distinct warning state: token, limit and window.
-
-        A repeated notice in the same window keeps the same identity, so a
-        watcher reports it once; the next window, or a new token, is new.
-        """
+        """What makes this a distinct warning state: token, limit and window."""
         resets = _iso(self.warning.resets_at) if self.warning.resets_at else ""
         return ":".join((self.credential_fingerprint, self.warning.limit_type, resets))
 
@@ -751,10 +655,7 @@ def record_runner_quota_warning(
     the value.
 
     The notice comes off a stream the agent can write to, so it is trusted
-    only as far as it cannot hide or bend a real one: a limit kew does not know
-    is "a usage limit", a reset outside ``[now, now + MAX_HOLD]`` is unknown,
-    and a notice that would pull a warning still in force for the same
-    credential back to an earlier reset, or to none, is not written.
+    only as far as it cannot hide or bend a real one.
     """
     if not warning.runner:
         return None
@@ -793,7 +694,7 @@ def _within_window(warning: QuotaWarning, observed_at: datetime) -> QuotaWarning
 
 def _stands_against(stored: RunnerQuotaWarning, new: RunnerQuotaWarning) -> bool:
     """Whether *stored* keeps its place: same credential, still in force, and
-    *new* carries no reset or an earlier one. The later reset is kept."""
+    *new* carries no reset or an earlier one."""
     kept = stored.warning.resets_at
     if stored.credential_fingerprint != new.credential_fingerprint or kept is None:
         return False
@@ -823,12 +724,10 @@ def read_runner_quota_warning(
 def record_runner_launch_credential(
     store: RunStore, runner: str, fingerprint: str
 ) -> None:
-    """Record the fingerprint *runner*'s run is launching under (#3329).
+    """Record the fingerprint *runner*'s run is launching under.
 
-    The latest launch is what says a token was replaced: a warning recorded
-    under any other fingerprint no longer applies. An empty or malformed
-    fingerprint — no credential set — records nothing, and an unchanged one
-    is not rewritten.
+    An empty or malformed fingerprint — no credential set — records nothing,
+    and an unchanged one is not rewritten.
     """
     value = _fingerprint_token(fingerprint)
     key = _LAUNCH_META_PREFIX + _token(runner)
@@ -856,11 +755,7 @@ class RunCredential:
         return refused_token(self.names, self.fingerprint)
 
     def replaced_by(self, current_fingerprint: str) -> bool:
-        """Whether *current_fingerprint* is a different, known credential.
-
-        As for a hold (:meth:`RunnerQuotaHold.released_by_credential`), only
-        two KNOWN fingerprints that differ say the token was replaced.
-        """
+        """Whether *current_fingerprint* is a different, known credential."""
         return bool(
             self.fingerprint
             and current_fingerprint
@@ -871,7 +766,7 @@ class RunCredential:
 def record_run_credential(
     store: RunStore, run_id: str, credential: RunCredential
 ) -> None:
-    """Record the credential run *run_id* ran under (#3330), so a limit it hit
+    """Record the credential run *run_id* ran under, so a limit it hit
     is named by the token it hit, whatever the environment holds later."""
     if not _token(run_id):
         return
@@ -923,8 +818,7 @@ def active_runner_quota_warnings(
 
     A warning recorded under a credential other than the one the runner's
     latest run launched under was for a token since replaced, and is not
-    returned. Whoever is reading — and whatever its own environment holds —
-    gets the same answer.
+    returned.
     """
     found: list[RunnerQuotaWarning] = []
     for runner in sorted(set(runners)):

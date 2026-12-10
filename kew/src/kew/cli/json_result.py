@@ -1,4 +1,4 @@
-"""``--json`` result summary for ``dispatch``, ``run`` and ``review`` (#2505).
+"""``--json`` result summary for ``dispatch``, ``run`` and ``review``.
 
 In JSON mode a command's progress still streams for people, on stderr, and its
 stdout carries exactly one JSON document once it ends: the run's id, item,

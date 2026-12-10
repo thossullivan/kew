@@ -1,4 +1,4 @@
-"""Tests for governed-review round-counter persistence (F8/#977, Task 2).
+"""Tests for governed-review round-counter persistence.
 
 Review state (round counter + per-round {head_sha, verdict, sidecar_digest})
 lives in the run store so a driver restart mid-review resumes the round count
@@ -115,7 +115,7 @@ def test_review_round_dataclass_roundtrip(tmp_path):
 
 def test_v29_creates_review_rounds_preserves_data(tmp_path):
     """Reopening a pre-v29 DB creates the off-chain review_rounds table
-    without disturbing existing rows (F8/#977)."""
+    without disturbing existing rows."""
     db_path = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db_path) as store:
         store.save(
@@ -154,7 +154,7 @@ def test_v29_creates_review_rounds_preserves_data(tmp_path):
 
 
 def test_review_mode_roundtrips_and_rounds_in_cycle_scope_to_retry(tmp_path):
-    """#2111: a round records full/delta, and the cycle reader stops at the
+    """A round records full/delta, and the cycle reader stops at the
     latest retry marker like the round counter does."""
     db_path = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db_path) as store:
@@ -205,7 +205,7 @@ def test_v58_adds_review_mode_and_preserves_rounds(tmp_path):
 
 
 def test_accept_review_round_records_merge_readiness_in_the_ledger(tmp_path):
-    """#2151: the stop rule's acceptance is a ROUND fact, not only a chain fact.
+    """The stop rule's acceptance is a ROUND fact, not only a chain fact.
 
     A watcher polling recorded verdicts saw ``NEEDS_CHANGES`` for a round the
     driver had already accepted, so an accepted PR sat unmerged for hours. The
@@ -332,7 +332,7 @@ def test_v59_adds_accepted_verdict_and_preserves_rounds(tmp_path):
 
 
 def test_review_cycle_start_publishes_the_boundary_the_cycle_readers_use(tmp_path):
-    """The public boundary reader (#2075): a fact recorded OUTSIDE this table —
+    """The public boundary reader: a fact recorded OUTSIDE this table —
     an ``adversarial_review_verdict`` row on the audit chain — has to be placed
     in the current cycle or in the superseded history, and it must use the same
     marker ``review_rounds_in_cycle`` scopes to, not a second rule."""

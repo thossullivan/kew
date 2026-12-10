@@ -1,4 +1,4 @@
-"""A no-change stays confirmable while main moves past none of its paths (#2828).
+"""A no-change stays confirmable while main moves past none of its paths.
 
 The judgment used to be bound to the exact base sha, so on a driven repo every
 merge elsewhere made it stale, and the refusal named no way forward. These

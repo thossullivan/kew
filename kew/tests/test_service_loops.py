@@ -82,7 +82,7 @@ def test_list_loops_serializes_record_to_dto():
 
 
 def test_list_loops_surfaces_the_loops_durable_model():
-    """Both halves of the route reach the API (#1111).
+    """Both halves of the route reach the API.
 
     runner_name alone cannot answer "what is this loop actually running on?" —
     a complexity-routed loop and the [agent] default can name the same runner

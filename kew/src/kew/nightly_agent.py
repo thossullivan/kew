@@ -1,4 +1,4 @@
-"""`kew verify nightly install`: the nightly full verify as a launchd agent (#3195).
+"""`kew verify nightly install`: the nightly full verify as a launchd agent.
 
 Follows :mod:`kew.drive_agent`: a per-user LaunchAgent with no credential in
 it, a minimal ``PATH``, the project and the ``KEW_*`` config variables pinned,

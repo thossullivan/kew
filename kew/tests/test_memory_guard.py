@@ -1,6 +1,6 @@
 """Lesson-channel guard tests (Task 8, spec D8).
 
-The D6/D7 lessons loader and fenced injection were deleted (#1647); the D8
+The D6/D7 lessons loader and fenced injection were deleted; the D8
 channel separation stays because ``scripts/check_memory_channel.py`` is a CI
 gate. Three concerns live here:
 
@@ -11,8 +11,8 @@ gate. Three concerns live here:
 * the ``scripts/check_memory_channel.py`` CLI over an explicit path list.
 * the no-arg *history mode* actually run in CI (``_resolve_base`` /
   ``_check_history`` / ``_commits_ahead`` / ``_files_in_commit``, plus
-  ``MEMORY_GUARD_BASE`` handling), incl. the D8 fail-open regression lock
-  (issue #1055): a pinned-but-unresolvable base fails closed.
+  ``MEMORY_GUARD_BASE`` handling), incl. the D8 fail-open regression lock:
+  a pinned-but-unresolvable base fails closed.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def test_memory_guard_bad_configured_base_exits_nonzero() -> None:
     assert "does not resolve" in proc.stderr
 
 
-# --- no-arg history mode: the path actually run in CI (issue #1055) -----------
+# --- no-arg history mode: the path actually run in CI -----------
 #
 # The `_resolve_base`/`_check_history`/`_commits_ahead`/`_files_in_commit` path
 # had zero coverage — only the explicit-path classifier above was tested. These

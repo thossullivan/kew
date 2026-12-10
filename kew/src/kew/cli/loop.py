@@ -60,7 +60,7 @@ def loop_resume(
     log_dir.mkdir(parents=True, exist_ok=True)
     with _c._open_run_store(str(log_dir / "dispatch.db")) as store:
         # Re-resolve with the store so DB overrides (e.g. agent.max_budget_usd)
-        # govern the continuation's budget enforcement (R1, #902).
+        # govern the continuation's budget enforcement.
         config = _c.load_config(store=store)
         _c._detect_repo(config)
         loop = store.get_loop(loop_id)

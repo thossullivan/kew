@@ -1,4 +1,4 @@
-"""Which audit rows a renamed repository owns (#3527).
+"""Which audit rows a renamed repository owns.
 
 ``repo_match`` reads the ``repo_renamed`` events a real ledger holds; the rows
 it is asked about are real audit rows of that ledger.

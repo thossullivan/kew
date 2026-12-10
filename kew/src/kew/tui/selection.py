@@ -148,7 +148,7 @@ class HeldListItem(WorkListItem):
 
 
 class SectionHeaderListItem(ListItem):
-    """A non-selectable section header row in the Holds & Queue pane (#685)."""
+    """A non-selectable section header row in the Holds & Queue pane."""
 
     def __init__(self, *, text: str) -> None:
         super().__init__(Static(text), disabled=True)
@@ -230,7 +230,7 @@ def get_selected_work_ref(
 
     None for a row that names no work item (a section header, an orphan PR):
     a surface must not substitute a neighbouring row's identity for a missing
-    one, which is what reading ``issue_num`` off anything used to allow.
+    one.
     """
     try:
         lv = screen.query_one(f"#{panel_id}", ListView)

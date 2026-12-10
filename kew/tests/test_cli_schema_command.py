@@ -1,4 +1,4 @@
-"""`kew schema` prints the live command tree as JSON (#2506)."""
+"""`kew schema` prints the live command tree as JSON."""
 
 from __future__ import annotations
 

@@ -1633,7 +1633,7 @@ class TestSchedulerOverlapIntegration:
 
 
 class TestSchedulerClaimRollback:
-    """A failed pool.submit must release the claim, not strand the issue (#272).
+    """A failed pool.submit must release the claim, not strand the issue.
 
     try_claim_issue swaps the issue to in-progress on GitHub; if the
     subsequent pool.submit raises (executor shutting down) the issue would
@@ -1844,7 +1844,7 @@ class TestSchedulerFleetLatch:
         self, mock_pool, tmp_path
     ):
         """When _check_fleet_breaker latches mid-iteration, no new work is claimed
-        in that same pass — resolve/selection/dispatch are all skipped (#245)."""
+        in that same pass — resolve/selection/dispatch are all skipped."""
         (tmp_path / ".git").mkdir(exist_ok=True)
         from kew.run_store import SqliteRunStore
 
@@ -1878,7 +1878,7 @@ class TestSchedulerFleetLatch:
 
 
 class TestSchedulerFleetBreaker:
-    """A live daily/weekly spend breach engages the fleet stop (#245)."""
+    """A live daily/weekly spend breach engages the fleet stop."""
 
     def _scheduler_with_logs(self, tmp_path):
         from kew.config import DispatchConfig, ParallelConfig

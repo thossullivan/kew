@@ -1,5 +1,5 @@
 """The serve sweep reads PR outcomes in one batched GraphQL request a cycle and
-backs off from PRs that have not moved (#2750).
+backs off from PRs that have not moved.
 
 The fake answers at the process boundary — ``kew.outcomes.run`` is where every
 ``gh`` call leaves — from a small model of a repository's pull requests, so the

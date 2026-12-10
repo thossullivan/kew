@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Model prefix -> runner name mapping. Order matters: earlier patterns win.
+# Order matters: earlier patterns win.
 _MODEL_PATTERNS: list[tuple[str, str]] = [
     ("claude-", "claude-code"),
     ("gemini-", "opencode"),
@@ -44,15 +44,11 @@ _MODEL_PATTERNS: list[tuple[str, str]] = [
     ("lemonade/", "lemonade"),
 ]
 
-# Valid complexity levels for routing lookup
 _VALID_COMPLEXITY = {"simple", "medium", "complex"}
 
 # Every runner name the registry can resolve. Declared as a plain frozenset so
 # config validation can check a runner-keyed key (``[sandbox] images.<runner>``)
-# without importing the runner CLASSES — kew.config cannot import this module at
-# module scope (registry imports kew.config), and the runner modules are the
-# heavy half of that cycle. ``test_known_runner_names_match_the_factories``
-# pins it to ``_get_runner_factories()`` so the two cannot drift.
+# without importing the runner CLASSES.
 KNOWN_RUNNER_NAMES = frozenset(
     {"claude-code", "codex", "opencode", "pi", "hermes", "lemonade"}
 )
@@ -117,19 +113,10 @@ def runner_capabilities(runner_name: str) -> RunnerCapabilities:
 
 
 def runner_required_credentials(runner_name: str) -> tuple[str, ...]:
-    """The env var names ``runner_name`` authenticates with in-container (#1146).
-
-    The single resolution site for the container env allowlist: ``kew.sandbox``
-    asks THIS function rather than keeping its own runner→credential table, so
-    a new runner's declaration reaches containment the moment the runner is
-    registered, and no second copy can drift from the runners themselves.
+    """The env var names ``runner_name`` authenticates with in-container.
 
     Returns ``()`` for an unknown runner as well as for a runner that declares
-    no in-container credential — both are un-containable for the same reason
-    (nothing kew can forward), and both fail closed at
-    ``resolve_effective_sandbox``. Never guess another runner's credentials:
-    handing one runner's key to another's container is the #1104 mismatch with
-    an exfiltration surface attached.
+    no in-container credential.
     """
     factory = _get_runner_factories().get(runner_name)
     if factory is None:
@@ -142,8 +129,7 @@ def runner_credential_fingerprint(
 ) -> str:
     """Fingerprint of *runner_name*'s credential in *env* (default: os.environ).
 
-    A runner quota hold recorded under one fingerprint stops applying under
-    another (#2643): a new token is a new account window. "" when the runner
+    "" when the runner
     declares no credential or none is set. Never the value itself.
     """
     return credential_fingerprint(
@@ -167,7 +153,7 @@ def run_credential(
     runner_name: str, env: Mapping[str, str] | None = None
 ) -> RunCredential:
     """The credential a *runner_name* run launched from *env* (default:
-    os.environ) runs under (#3330): names and fingerprint, never the value."""
+    os.environ) runs under: names and fingerprint, never the value."""
     return RunCredential(
         runner_name,
         runner_credential_names(runner_name, env),
@@ -182,11 +168,7 @@ def record_runner_token_warning(
     run_id: str = "",
     env: Mapping[str, str] | None = None,
 ) -> RunnerQuotaWarning | None:
-    """Record a usage warning against the runner's credential in *env* (#3329).
-
-    The record names the credential env vars that are set (every declared one
-    when none is) and the fingerprint of their values — never a value.
-    """
+    """Record a usage warning against the runner's credential in *env*."""
     return record_runner_quota_warning(
         store,
         warning,
@@ -199,10 +181,9 @@ def record_runner_token_warning(
 def record_runner_launch(
     store: RunStore | None, runner_name: str, env: Mapping[str, str] | None = None
 ) -> None:
-    """Record the credential fingerprint *runner_name* launches under (#3329).
+    """Record the credential fingerprint *runner_name* launches under.
 
-    A usage warning seen under any other fingerprint is for a token since
-    replaced. Advisory: a store that refuses the write is logged, and the
+    Advisory: a store that refuses the write is logged, and the
     launch goes on. No store (an unrecorded run), nothing recorded.
     """
     if store is None:
@@ -225,12 +206,7 @@ def active_runner_token_warnings(
     *,
     now: datetime | None = None,
 ) -> tuple[RunnerQuotaWarning, ...]:
-    """Each runner's usage warnings that still apply, per limit.
-
-    Read off the store alone: a warning stops applying once the runner's
-    latest run launched under another credential (:func:`record_runner_launch`),
-    never because of the reader's own environment.
-    """
+    """Each runner's usage warnings that still apply, per limit."""
     return active_runner_quota_warnings(store, runners, now=now)
 
 
@@ -240,16 +216,12 @@ def runner_containment_posture(
     """Return the containment posture declared by ``runner_name``'s code.
 
     Unknown runners declare nothing and continue through the existing
-    fail-closed image admission path. Keeping this lookup in the registry makes
-    the capability runner-owned; there is deliberately no config fallback.
+    fail-closed image admission path.
 
     ``runtime`` is forwarded verbatim to the runner, and the caller owns which
     question it is asking: the configured ``[sandbox] runtime`` when kew is
     deciding whether to contain this dispatch itself, and ``None`` (the
-    default) when there is no kew boundary on offer at all. See
-    :meth:`kew.runners.protocol.AgentRunner.containment_posture` — the answers
-    legitimately differ, and passing a runtime kew is not actually launching
-    into would pick the wrong one.
+    default) when there is no kew boundary on offer at all.
     """
     factory = _get_runner_factories().get(runner_name)
     if factory is None:
@@ -261,12 +233,7 @@ def preflight_runner_workspace(runner_name: str, checkout_dir: Path) -> None:
     """Admit the tree ``runner_name`` is about to be handed, or raise.
 
     SECURITY SURFACE. The repo-supplied-config admission check, asked by NAME
-    so that every launch lane can ask the same question. It used to live only
-    in :func:`kew.orchestrator._preflight_runner_workspace`, which is the HOST
-    lane's single launch site; when codex stopped declaring ``"native"`` on
-    ``openshell`` (node N10) its dispatches started resolving to the contained
-    lane instead, and that lane uploaded and exec'd the very ``.codex/`` tree
-    this check exists to refuse (PR #2461 review).
+    so that every launch lane can ask the same question.
 
     An unknown runner has no tree rule, which is not a pass for its image: the
     name never reaches a launch without going through
@@ -295,14 +262,7 @@ def runner_uncontainable_reason(runner_name: str) -> str | None:
 
 
 def get_runner(name: str) -> AgentRunner:
-    """Instantiate the runner called ``name``, or raise ``ValueError``.
-
-    The name→instance lookup for call sites that carry a runner NAME rather than
-    the resolved instance — the sandbox path, where the name rides from the
-    dispatch decision down to the container argv build (#1145). Unknown names
-    fail closed here rather than defaulting to claude: a wrong guess puts one
-    runner's flags in another runner's image (the #1104 class).
-    """
+    """Instantiate the runner called ``name``, or raise ``ValueError``."""
     runner_classes = _get_runner_factories()
     if name not in runner_classes:
         available = ", ".join(sorted(runner_classes))
@@ -313,14 +273,7 @@ def get_runner(name: str) -> AgentRunner:
 def _infer_runner_name_from_model(
     model: str, runner_classes: dict[str, Callable[[], AgentRunner]]
 ) -> str:
-    """Infer runner name from model. Raises ValueError if not mappable.
-
-    Resolution order:
-      1. Known prefix match (claude-, gemini-, gpt-, o1-, o3-, o4-, ollama/,
-         openrouter/)
-      2. Fallback: any model containing "/" (i.e. provider/model form) -> opencode
-      3. Otherwise raise.
-    """
+    """Infer runner name from model. Raises ValueError if not mappable."""
     for prefix, mapped_runner in _MODEL_PATTERNS:
         if model.startswith(prefix):
             if mapped_runner not in runner_classes:
@@ -338,9 +291,6 @@ def _infer_runner_name_from_model(
 
 
 # Namespaces a runner can drive that `_MODEL_PATTERNS` attributes elsewhere.
-# Inference must pick exactly ONE runner per model; compatibility is the wider
-# question ("can X run M?"), and the OpenRouter namespace is shared by three
-# harnesses (opencode/pi/hermes) even though inference names only opencode.
 _RUNNER_EXTRA_PREFIXES: dict[str, tuple[str, ...]] = {
     "codex": ("gpt-", "o1-", "o3-", "o4-"),
     "pi": ("openrouter/",),
@@ -353,14 +303,7 @@ _RUNNER_EXTRA_MODELS: dict[str, frozenset[str]] = {
 
 
 def runner_accepts_model(runner_name: str, model: str) -> bool:
-    """Can ``runner_name`` run ``model``? The registry's compatibility answer.
-
-    Derived from ``_MODEL_PATTERNS`` (so a new prefix cannot be added to routing
-    inference and silently miss this check) plus ``_RUNNER_EXTRA_PREFIXES`` for
-    namespaces more than one runner drives. Used to fail closed on a route no
-    operator chose — e.g. ``loop resume --runner claude-code`` inheriting a
-    recorded ``openrouter/...`` model (#1111).
-    """
+    """Can ``runner_name`` run ``model``? The registry's compatibility answer."""
     if not model:
         return False
     if model in _RUNNER_EXTRA_MODELS.get(runner_name, ()):
@@ -370,7 +313,6 @@ def runner_accepts_model(runner_name: str, model: str) -> bool:
     ) + _RUNNER_EXTRA_PREFIXES.get(runner_name, ())
     if any(model.startswith(prefix) for prefix in prefixes):
         return True
-    # Mirror the inference fallback: a bare provider/model form is opencode's.
     return "/" in model and runner_name == "opencode"
 
 
@@ -381,15 +323,12 @@ def _resolve_route_entry(
 ) -> ResolvedRoute:
     """Resolve a RouteEntry or string shorthand to a ResolvedRoute."""
     if isinstance(entry, str):
-        # String shorthand: entry is the runner name; model inherited from agent config
         runner_name = entry
         model = fallback_model
     else:
-        # RouteEntry
         runner_name = entry.runner
         model = entry.model or fallback_model
 
-        # If runner_name is not set, infer from model
         if not runner_name:
             if model:
                 runner_name = _infer_runner_name_from_model(model, runner_classes)
@@ -406,71 +345,46 @@ def _resolve_route_entry(
 def resolve_runner(
     config: DispatchConfig, complexity: str | None = None
 ) -> ResolvedRoute:
-    """Resolve the AgentRunner and effective model from config.
-
-    Priority when routing is configured:
-    1. Look up the entry for the given complexity level
-    2. Fall back to config.routing.default if complexity level is absent or None
-
-    Priority when no routing config:
-    1. Explicit runner in config -> use it
-    2. Model prefix match -> infer runner
-    3. No model, no runner -> default to claude-code
-    """
+    """Resolve the AgentRunner and effective model from config."""
     runner_classes = _get_runner_factories()
     fallback_model = config.agent.model
 
-    # --- Routing path ---
     if config.routing is not None:
         routing: RoutingConfig = config.routing
 
-        # Look up entry for this complexity level (None complexity uses default)
         entry: RouteEntry | str | None = None
         if complexity is not None and complexity in _VALID_COMPLEXITY:
             entry = getattr(routing, complexity, None)
 
-        # Fall back to default if no entry for this complexity
         if entry is None:
             entry = routing.default
 
         return _resolve_route_entry(entry, runner_classes, fallback_model)
 
-    # --- No-routing path (existing behaviour, wrapped in ResolvedRoute) ---
     runner_name = config.agent.runner
 
-    # 1. Explicit runner
     if runner_name:
         if runner_name not in runner_classes:
             available = ", ".join(sorted(runner_classes))
             raise ValueError(f"Unknown runner {runner_name!r}. Available: {available}")
         return ResolvedRoute(runner=runner_classes[runner_name](), model=fallback_model)
 
-    # 2. Infer from model
     model = config.agent.model
     if model:
         inferred = _infer_runner_name_from_model(model, runner_classes)
         return ResolvedRoute(runner=runner_classes[inferred](), model=model)
 
-    # 3. Default
     return ResolvedRoute(runner=runner_classes["claude-code"](), model=fallback_model)
 
 
 @dataclass(frozen=True)
 class RouteExplanation:
-    """A resolved route plus WHICH rule decided each of its two fields (#2302).
-
-    The sibling of :func:`resolve_runner` the dispatch launchpad reads: the
-    route alone cannot tell an operator why ``codex`` is about to run, and a
-    surface that guessed at the provenance would be a second resolver free to
-    disagree with the first. So the same walk that picks the entry names it.
+    """A resolved route plus WHICH rule decided each of its two fields.
 
     ``field`` is the config field in the dotted form the DB override table is
-    keyed by (``routing.simple``, ``agent.model``), so a caller with a store can
-    ask whether an override — not the file — is what is steering the route.
+    keyed by (``routing.simple``, ``agent.model``).
     ``model_field`` is the same thing for the model half, which is NOT always
-    the same field: a tier entry without a ``model`` leaves the runner steered
-    by ``routing.<tier>`` and the model by ``agent.model``, and an override on
-    one of those must not be reported against the other.
+    the same field.
     ``runner_source`` / ``model_source`` are the operator-facing strings
     (``kew.toml [routing].simple``).
     """
@@ -518,14 +432,7 @@ def _routing_explanation(
 def _agent_explanation(
     config: DispatchConfig, route: ResolvedRoute
 ) -> RouteExplanation:
-    """Explain the no-routing path: the env, the pin, the inference, or the default.
-
-    The environment is asked FIRST because ``load_config`` applies it last, so
-    ``KEW_RUNNER`` is what decided ``config.agent.runner`` whenever it is set —
-    and reporting that as ``kew.toml [agent].runner`` sent the operator to a
-    file line that does not exist, which is the one thing a provenance string
-    must never do (``kew.service.config.config_snapshot``'s rule, #2302 review).
-    """
+    """Explain the no-routing path: the env, the pin, the inference, or the default."""
     env_var = env_source("agent.runner")
     if env_var is not None:
         runner_source, field = f"env ({env_var})", "agent.runner"
@@ -548,8 +455,7 @@ def explain_runner_route(
 ) -> RouteExplanation:
     """:func:`resolve_runner`'s answer, with the rule that produced it.
 
-    Raises whatever ``resolve_runner`` raises — an unresolvable route has no
-    provenance to report, and a reader that wants the refusal catches it there.
+    Raises whatever ``resolve_runner`` raises.
     """
     if config.routing is not None:
         return _routing_explanation(config, config.routing, complexity)

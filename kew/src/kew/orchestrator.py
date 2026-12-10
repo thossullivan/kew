@@ -133,8 +133,7 @@ def _native_cost_usd(metadata: dict[str, object]) -> float | None:
     """A runner's native per-step cost from event metadata, or None.
 
     None means "no native figure reported" (claude-code) — distinct from a
-    genuine $0 — so callers fall back to a token estimate (#1082). ``bool`` is
-    rejected explicitly since it is an ``int`` subclass.
+    genuine $0 — so callers fall back to a token estimate.
     """
     cost = metadata.get("cost_usd")
     if isinstance(cost, (int, float)) and not isinstance(cost, bool):
@@ -148,7 +147,7 @@ def _step_event_cost(
     pricing_overrides: dict[str, tuple[float, float]] | None,
 ) -> float:
     """Cost to record for a 'step' event: native per-step figure when the
-    runner reports one (opencode/pi), else a per-step token estimate (#1082)."""
+    runner reports one (opencode/pi), else a per-step token estimate."""
     native = _native_cost_usd(event.metadata)
     if native is not None:
         return native
@@ -174,13 +173,7 @@ def _emit_stream_event(
     pricing_overrides: dict[str, tuple[float, float]] | None = None,
     safe_line: str | None = None,
 ) -> None:
-    """Map a StreamEvent to an event file entry.
-
-    The event file is durable evidence, so no raw provider text reaches it
-    (I06T): an ``activity`` line carries only *safe_line* — the one sanitized
-    progress string the derivation already vetted for the log — and a
-    ``tool_use`` carries the sanitized tool name with its raw target dropped.
-    """
+    """Map a StreamEvent to an event file entry."""
     if fh is None:
         return
     if event.event_type in ("init", "result"):
@@ -215,20 +208,13 @@ def _emit_stream_event(
             cost_usd=cost,
         )
     elif event.event_type == "activity":
-        # Never event.message — that is the provider's own prose. Only the
-        # sanitized progress line the derivation produced may be persisted.
         if safe_line:
             _write_event(fh, "activity", msg=safe_line)
     elif event.event_type == "tool_use":
-        # The tool NAME is sanitized the same way the log's `tools=` list is;
-        # the raw target is dropped — it is provider-controlled input that can
-        # carry a secret, an absolute path, or file contents.
         _write_event(
             fh, "tool_use", tool=_safe_token(event.message, "tool_name"), target=""
         )
     elif event.event_type != "result":
-        # Unknown event types written as activity (per design spec) — again the
-        # sanitized progress line only, never the raw message.
         if safe_line:
             _write_event(fh, "activity", msg=safe_line)
 
@@ -254,17 +240,6 @@ def _setup_log_paths(
     return log_file, event_file
 
 
-# KEW_* variables are the orchestrator's OWN config (KEW_LOG_DIR, KEW_ACTOR,
-# KEW_MAX_BUDGET, KEW_SERVE_TOKEN, ...). An agent subprocess — and any nested
-# `kew` it invokes — must NOT inherit them: a leaked KEW_LOG_DIR once pointed a
-# worktree kew at the LIVE dispatch.db and auto-migrated it to a newer schema
-# mid-drive, locking out every other consumer (#688). The child env is built by
-# allowlist: every KEW_* var is dropped unless it is named here (none are), and
-# everything non-KEW (PATH, HOME, provider credentials, locale, ...) normally
-# passes through unchanged so runners keep what they need. The one narrower
-# exception is a GitHub token activated from the detached-publication handoff:
-# that capability belongs to the supervisor's later push/PR phase, not the
-# agent subprocess.
 _KEW_ENV_ALLOWLIST: frozenset[str] = frozenset()
 
 
@@ -277,7 +252,7 @@ def _build_child_env(*, host_publishes: bool = False) -> dict[str, str]:
     credentials activated specifically for detached publication, and, when
     the host publishes this run (canonical mode or a host-style runner),
     every publication credential by name: an agent that is told not to push
-    must also be unable to (review round 6 of #1440).
+    must also be unable to.
     """
     detached_publication = bool(os.environ.get(DETACHED_PUBLICATION_TOKEN_ENV))
     host_only = {"GH_TOKEN", "GITHUB_TOKEN"} if detached_publication else set()
@@ -291,8 +266,6 @@ def _build_child_env(*, host_publishes: bool = False) -> dict[str, str]:
         if (not key.startswith("KEW_") or key in _KEW_ENV_ALLOWLIST)
         and key != PROVISIONING_ENV
         and key not in host_only
-        # GIT_CONFIG_COUNT / GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n is how the
-        # publication credential travels; the whole family goes with it.
         and not (host_publishes and key.startswith("GIT_CONFIG_"))
     }
 
@@ -347,9 +320,8 @@ def _wrap_with_timeout(
 ) -> tuple[list[str], str | None, int]:
     """Wrap *cmd* with ``timeout`` when one is available.
 
-    Shared by the host and contained paths so a container gets the same wall
-    clock an agent does. ``docker run`` proxies signals to the container by
-    default, so the timeout reaches the agent rather than orphaning it.
+    ``docker run`` proxies signals to the container by default, so the timeout
+    reaches the agent rather than orphaning it.
     """
     timeout_minutes = (
         timeout_override_minutes
@@ -371,14 +343,7 @@ def _wrap_with_timeout(
 
 
 def _accumulate_native_step_cost(result: DispatchResult, ev: StreamEvent) -> None:
-    """Sum a 'step' event's native per-step cost into ``reported_cost_usd``.
-
-    opencode/pi carry the provider-billed figure per step; summing them makes
-    it the run's authoritative spend (``compute_cost`` prefers
-    ``reported_cost_usd`` over the ~10x token-bound estimate). claude-code sends
-    ``cost_usd=None`` and reports its total on the result event, so this leaves
-    its ``reported_cost_usd`` untouched (#1082).
-    """
+    """Sum a 'step' event's native per-step cost into ``reported_cost_usd``."""
     native = _native_cost_usd(ev.metadata)
     if native is not None:
         result.reported_cost_usd = (result.reported_cost_usd or 0.0) + native
@@ -406,14 +371,7 @@ def _capture_stream_model(ev: StreamEvent, result: DispatchResult, model: str) -
 
 
 def _note_spending(result: DispatchResult, ev: StreamEvent) -> None:
-    """A usage or step event after a terminal event proves the run went on.
-
-    Only a line that carries a terminal event is spared (codex reports its
-    last usage on ``turn.completed`` itself, before the terminal event on that
-    line). Spending after it means that terminal event did not end the run, so
-    the crossing is judged normally until another terminal event arrives
-    (#1798).
-    """
+    """A usage or step event after a terminal event proves the run went on."""
     if ev.event_type == "step" or event_contributes_usage(ev):
         result.terminal_observed = False
 
@@ -431,7 +389,7 @@ def _handle_stream_event(
     model = _capture_stream_model(ev, result, model)
     _capture_reported_service_tier(ev, result)
     # Capture session_id as early as possible so it survives a mid-flight
-    # SIGTERM (the final result JSON is never emitted on a kill) (#401).
+    # SIGTERM (the final result JSON is never emitted on a kill).
     meta_session = ev.metadata.get("session_id")
     if meta_session is not None:
         capture_session_id(result, meta_session, runner_name)
@@ -439,11 +397,11 @@ def _handle_stream_event(
         return model
     if ev.event_type == "compaction":
         # Autocompaction inflates the next step's cache-creation cost; count it
-        # so the anomaly rule can discount the overhead (#859).
+        # so the anomaly rule can discount the overhead.
         result.compaction_count += 1
         return model
     if ev.event_type == "result":
-        # The runner's typed terminal event: the agent's turn is over (#1798).
+        # The runner's typed terminal event: the agent's turn is over.
         result.terminal_observed = True
         reported = ev.metadata.get("total_cost_usd")
         if isinstance(reported, (int, float)):
@@ -485,9 +443,7 @@ def _should_trip_budget(
 ) -> bool:
     """Budget/anomaly trip decision. True when the watchdog should kill the run.
 
-    *max_discounted_compactions* caps the compactions discounted; only the
-    contained governor passes one, since its count comes from the agent's own
-    stream (#1462). The host discounts every compaction it counted."""
+    *max_discounted_compactions* caps the compactions discounted."""
     if budget_check is not None and budget_check(run_cost):
         _withdraw_breaker_flag(result)
         result.budget_exceeded = True
@@ -497,8 +453,6 @@ def _should_trip_budget(
         return True
 
     if anomaly_threshold_usd is not None:
-        # Discount autocompaction overhead so a run that legitimately compacted
-        # several times isn't mistaken for a genuine cost anomaly (#859).
         adjusted = compaction_adjusted_cost(
             run_cost,
             result.compaction_count,
@@ -517,10 +471,10 @@ def _trip_cost_anomaly(
     """Record a cost-anomaly crossing; True when the run must be stopped.
 
     A crossing on the line that carries the runner's typed terminal event
-    happens on a run that has finished: killing it would discard paid-for work
-    (#1798). It is flagged instead and left to exit on its own, and its work
+    happens on a run that has finished: killing it would discard paid-for work.
+    It is flagged instead and left to exit on its own, and its work
     takes the normal publication path. Any other crossing, including one on a
-    line that spent after a terminal event, stops the run as before.
+    line that spent after a terminal event, stops the run.
     """
     result.breaker_rule = "cost_anomaly"
     result.breaker_threshold_usd = threshold_usd
@@ -534,11 +488,7 @@ def _trip_cost_anomaly(
 
 
 def _withdraw_breaker_flag(result: DispatchResult) -> None:
-    """A budget stop on a flagged run is the budget's stop, not the breaker's.
-
-    The flag said the run had finished; a later budget trip proves it had not,
-    so the flag no longer describes the run and must not name its stop.
-    """
+    """A budget stop on a flagged run is the budget's stop, not the breaker's."""
     if result.breaker_after_terminal:
         result.breaker_rule = ""
         result.breaker_threshold_usd = None
@@ -555,13 +505,7 @@ def _budget_tripped(
     anomaly_threshold_usd: float | None = None,
     anomaly_compaction_allowance_usd: float = 0.0,
 ) -> bool:
-    """Return True (and mutate result) if the watchdog fires; False otherwise.
-
-    Two ceilings, checked each poll while the process is still running: the
-    caller-provided ``budget_check`` (the existing max_budget_usd watchdog) and
-    the circuit breaker's ``anomaly_threshold_usd`` (3x the (model, complexity)
-    median, #245). The anomaly ceiling is compaction-adjusted (#859).
-    """
+    """Return True (and mutate result) if the watchdog fires; False otherwise."""
     if proc.poll() is not None:
         return False
     if budget_check is None and anomaly_threshold_usd is None:
@@ -608,16 +552,10 @@ def _terminate_group(
 ) -> None:
     """Gracefully stop the agent's whole process GROUP, then SIGKILL on grace timeout.
 
-    For sandboxed runs, delegates to container_handle.kill() (docker kill).
-    For host runs: signals the session GROUP (start_new_session=True) to ensure no
-    child keeps mutating the worktree after a pause; falls back to leader-only kill.
-
-    ``grace_seconds`` is the wrap-up window between SIGTERM and SIGKILL. A budget
-    watchdog kill passes a longer window so the agent can commit WIP before the
-    hard kill — a graceful, non-destructive budget stop (#859).
+    ``grace_seconds`` is the wrap-up window between SIGTERM and SIGKILL.
     """
     if container_handle is not None:
-        container_handle.kill()  # removed after the client exits (the sweep)
+        container_handle.kill()
         return
     pgid: int | None
     try:
@@ -652,19 +590,10 @@ def _process_line(
     last_meaningful_line: str | None,
     derivation: StreamDerivation,
 ) -> tuple[str | None, str]:
-    """Fold a raw provider line into evidence, then discard it (I06T).
+    """Fold a raw provider line into evidence, then discard it.
 
-    The raw line is never written anywhere: *derivation* extracts the
-    structured facts (first edit, tool use, terminal type, the bounded Dispatch
-    Report) and hands back the one sanitized progress line the operational log
-    may keep. Whatever the provider echoed back — its private reasoning, the
-    source it quoted, a credential, an absolute path — leaves this function
-    only as a step/tool counter.
-
-    *last_meaningful_line* stays the RAW line, in memory only: the runner's
-    ``classify_result`` reads the terminal JSON to decide a stop reason, and
-    that classification happens before this function's caller returns. It is
-    never persisted.
+    *last_meaningful_line* stays the RAW line, in memory only. It is never
+    persisted.
 
     Returns (last_meaningful_line, model).
     """
@@ -677,9 +606,6 @@ def _process_line(
     try:
         stream_events = runner.parse_line(line)
     except Exception:  # noqa: BLE001 - untrusted agent output, never fatal
-        # The contained path ignores an unparsable line; the host path must
-        # not let one malformed protocol field end a live run (governed
-        # review round 2, 2026-09-21).
         _logger.warning("host telemetry: unparsable stream line ignored")
         stream_events = []
     if safe_line is None and not stream_events:
@@ -759,9 +685,6 @@ def _stream_output(
                 break
             if not ready:
                 continue
-            # Bounded: the agent (contained or not) chooses how many bytes it
-            # writes before a newline, and an unbounded readline turns that
-            # choice into unbounded HOST memory (#1431).
             line = _readline_bytes(proc.stdout)
             if not line:
                 break
@@ -956,16 +879,10 @@ def _terminate_after_stream(
     container_handle: ContainerHandle | None,
     budget_stop_grace_seconds: int,
 ) -> None:
-    """Terminate a still-running agent after a pause/budget/breaker break.
-
-    A budget watchdog kill gets a longer wrap-up grace so the agent can commit
-    WIP before SIGKILL — a graceful, non-destructive budget stop (#859).
-    Pauses and anomaly kills keep the default terminate grace.
-    """
+    """Terminate a still-running agent after a pause/budget/breaker break."""
     if proc.poll() is not None:
         return
     grace = budget_stop_grace_seconds if result.budget_exceeded else 10
-    # SIGTERM the session group, SIGKILL on grace timeout.
     _terminate_group(proc, container_handle=container_handle, grace_seconds=grace)
 
 
@@ -987,13 +904,7 @@ def _kill_handle(
     *,
     event_window_start: float | None = None,
 ) -> ContainerHandle | None:
-    """How a watchdog must stop this run: by container name, or not at all.
-
-    A contained run's *proc* is the local runtime client, not the agent —
-    terminating it leaves the container up — so it gets a handle that issues
-    ``docker kill <name>``. A caller-supplied handle wins (it already knows its
-    own container); a host run gets None and is stopped by process group.
-    """
+    """How a watchdog must stop this run: by container name, or not at all."""
     if container_handle is not None:
         return container_handle
     return (
@@ -1016,8 +927,7 @@ def _contained_cpu_retry_command(
     Returns the wrapper prefix, the retry argv and its execution — NOT an
     assembled command: validation here (waiting for the runtime, the absence
     check, the CPU re-probe) spends real time, so the caller rebuilds the
-    prefix from the remainder it measures immediately before relaunch. No time
-    left going in means no retry at all.
+    prefix from the remainder it measures immediately before relaunch.
     """
     if contained is None or cpu_cap_rejection_maximum is None:
         return None
@@ -1048,12 +958,7 @@ def _cpu_retry_launch_plan(
     retry: tuple[list[str], list[str], ContainedExecution],
     enforcement: _TimeoutEnforcement,
 ) -> tuple[list[str], ContainedExecution, float] | None:
-    """The relaunch command, bounded by the time left NOW, or None when spent.
-
-    Measured after retry validation: the runtime wait, the absence check and
-    the CPU re-probe spend real time, and the relaunch must fit what is left
-    at this instant, not what was left when validation began.
-    """
+    """The relaunch command, bounded by the time left NOW, or None when spent."""
     remaining = enforcement.remaining()
     if remaining <= 0:
         _warn("Sandbox: CPU-cap retry skipped because the run's timeout is spent")
@@ -1075,7 +980,7 @@ def _kill_unreaped_group(proc: subprocess.Popen[str]) -> None:
 
     A fleet stop that raced the spawn may already have killed the group: macOS
     then reports EPERM for a group whose only member is a zombie, which is not
-    a permission failure. Only a still-running leader re-raises it.
+    a permission failure.
     """
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -1136,19 +1041,7 @@ def _kill_container_after_timeout(
     timeout_exit: int | None,
     returncode: int | None,
 ) -> None:
-    """Make the wall-clock kill reach the CONTAINER, not just the client (#1431).
-
-    Both timeout paths stop the local ``docker run`` process and neither stops
-    what it launched: ``timeout`` signals the CLI (whose signal proxying a
-    container's PID 1 is free to ignore), and the Python-level path calls
-    ``proc.terminate()`` on the CLI. Either way the timed-out agent kept its
-    cores, its memory and its write access to the checkout, with nothing left
-    watching it. ``docker kill`` by name is the only stop that lands.
-
-    Exit 124 is ``timeout``'s own convention and the code the Python-level path
-    reports, so it identifies a timeout from either path. Killing an already
-    finished container is a no-op ``check=False`` run.
-    """
+    """Make the wall-clock kill reach the CONTAINER, not just the client."""
     if container_handle is None:
         return
     if _is_timeout_exit(timeout_exit) or _is_timeout_exit(returncode):
@@ -1233,14 +1126,7 @@ def _finish_process_after_stream(
 
 
 def _sweep_stale_container(contained: ContainedExecution | None) -> None:
-    """Free what this launch's own cidfile records before `docker run`.
-
-    The post-stop sweep can miss: a client that dies before the daemon
-    answers leaves a container the next `docker run` would collide with. Only
-    the id this launch recorded is removed (#1963): ``kew-<item>`` is
-    host-wide, and on a loaded host the container under it may be another
-    launch's. With no recorded id nothing is removed, and the reason is logged.
-    """
+    """Free what this launch's own cidfile records before `docker run`."""
     if contained is None:
         return
     if contained.prepared:
@@ -1280,10 +1166,7 @@ def _remove_container_after_stop(
 ) -> None:
     """Once the client is gone, remove what an abnormal stop may have left.
 
-    A timeout during a slow `docker create` leaves the container in Created
-    under its per-item name, and the next attempt's `docker run --name` fails
-    125. Only abnormal stops are swept: a normal exit was removed by --rm.
-    The removal names only the id the launch recorded, never the name (#1963).
+    Only abnormal stops are swept: a normal exit was removed by --rm.
     """
     if container_handle is None:
         return
@@ -1415,11 +1298,7 @@ def _cleanup_owned_process(
 def _raise_unspawned_start(
     contained: ContainedExecution | None, result: DispatchResult, exc: BaseException
 ) -> None:
-    """A ``start`` client that could not be spawned left its container (#2973).
-
-    Nothing owns that ``created`` container once the launch unwinds, so it is
-    removed by its own id here and the failure is named for the container.
-    """
+    """A ``start`` client that could not be spawned left its container."""
     if contained is None or not isinstance(exc, Exception):
         return
     try:
@@ -1514,9 +1393,7 @@ def _run_process(
     Returns (last_meaningful_line, resolved_model, returncode).
 
     When *contained* is set, *cmd* is a container-run argv and the process
-    launched here is the local runtime client, not the agent. Killing that
-    client would leave the container running, so the kill handle is built from
-    it and every watchdog terminates by container name instead (#1462).
+    launched here is the local runtime client, not the agent.
     """
     stop_heartbeat = threading.Event()
     with open(log_file, "a") as lf:
@@ -1693,7 +1570,7 @@ def _apply_classification(
     """Fold the runner's post-hoc classification into the result.
 
     A circuit-breaker kill (cost_anomaly) or a budget watchdog kill has already
-    classified the run; don't let classify_result overwrite that verdict (#245).
+    classified the run; don't let classify_result overwrite that verdict.
     """
     if startup_refused(result) or result.error_category == "sandbox_startup_unknown":
         return
@@ -1706,7 +1583,7 @@ def _apply_classification(
         result.subtype = reported_identity(classification.subtype, "subtype")
     # Prefer the classification's session_id (from the terminal result JSON)
     # but keep the stream-captured value when the classification has none
-    # (e.g. mid-flight SIGTERM before the result event) (#401).
+    # (e.g. mid-flight SIGTERM before the result event).
     capture_session_id(result, classification.session_id, runner_name)
     result.stop_reason = reported_identity(classification.stop_reason, "stop_reason")
 
@@ -1823,8 +1700,6 @@ def _apply_proxy_served_model(
     elif current and current.startswith("switchyard/"):
         # Keep the admitted alias in transport metadata, never in the
         # served-model slot when no trustworthy identity was observed.
-        # The source must clear with it, or persistence would attest a
-        # runner-reported identity behind an empty served model.
         result.resolved_model = ""
         result.resolved_model_source = ""
 
@@ -1888,8 +1763,7 @@ def _collect_managed_evidence(
 
     Best-effort by construction: a supervisor without the hook, a malformed
     return, or any exception from the metrics path yields ``None`` rather than
-    propagating, because proxy evidence must never turn a successful runner
-    result into a failed dispatch.
+    propagating.
     """
     collect_evidence = getattr(managed, "accounting_evidence", None)
     if not callable(collect_evidence):
@@ -1898,11 +1772,7 @@ def _collect_managed_evidence(
         candidate = collect_evidence(
             served_model=result.resolved_model or None,
             # The proxy counts the WHOLE prompt: switchyard.prompt_tokens is
-            # recorded as input + cached + cache_creation. Runners report those
-            # legs separately (#1564), so the uncached leg alone would never
-            # equal the proxy's counter and the exact usage match could not
-            # fire. Recombine them here rather than teaching the matcher about
-            # cache shapes.
+            # recorded as input + cached + cache_creation.
             runner_input_tokens=(
                 result.input_tokens
                 + result.cache_read_tokens
@@ -1911,8 +1781,6 @@ def _collect_managed_evidence(
             runner_output_tokens=result.output_tokens,
         )
     except Exception:
-        # Proxy evidence is diagnostic only.  No metrics failure may reach the
-        # outer handler that writes a `failed` event and re-raises.
         return None
     if isinstance(candidate, SwitchyardSelectionEvidence):
         return candidate
@@ -2066,10 +1934,7 @@ def _contained_prompt_handoff(
 ) -> Iterator[None]:
     """Place the prompt where a contained agent can read it; remove it after.
 
-    #695: the container entrypoint reads this file from the mounted checkout and
-    feeds it to the agent on stdin, so the prompt never travels in argv.
-
-    Removed on EVERY exit path (#725) — success, failure, or kill — because the
+    Removed on EVERY exit path — success, failure, or kill — because the
     caller may publish this checkout to a PR branch immediately afterwards, and
     a surviving handoff file lands in somebody's pull request.
 
@@ -2171,13 +2036,7 @@ def _name_signal_exit(result: DispatchResult) -> None:
 def _honor_quota_exhausted(
     result: DispatchResult, rejection: QuotaRejection | None, runner_name: str
 ) -> None:
-    """Read a run the provider refused for quota as ``quota_exhausted`` (#2643).
-
-    Such a run ends in seconds with zero tokens and a generic error exit, so
-    the adapter's own classification calls it a failure. The stream said why;
-    the category says it too, so dispatch holds the runner's lane instead of
-    failing the node.
-    """
+    """Read a run the provider refused for quota as ``quota_exhausted``."""
     if rejection is None or not is_quota_exhausted(
         category=result.error_category,
         exit_code=result.exit_code,
@@ -2192,14 +2051,9 @@ def _honor_quota_exhausted(
 def _honor_needs_human(
     classification: ResultClassification, reason: str | None
 ) -> ResultClassification:
-    """Turn a run the agent stopped for a human into a refusal (#2601).
+    """Turn a run the agent stopped for a human into a refusal.
 
-    The prompts tell the agent to end ``KEW_NEEDS_HUMAN: <reason>`` instead of
-    publishing — a policy gate it could not make pass, say. Such a run usually
-    exits 0, and only the Codex adapter read the marker, so on every other
-    runner the exit code published the change the agent refused. Read here,
-    from the parsed stream, every runner refuses it the same way. A run that
-    already failed keeps its own category.
+    A run that already failed keeps its own category.
     """
     if reason is None or classification.category:
         return classification
@@ -2266,13 +2120,10 @@ def run_agent(
 
     *contained* switches the EXECUTION STEP to a container and changes nothing
     else: the same streaming, budget watchdog, circuit breaker, pause check,
-    classification and :class:`DispatchResult` accounting apply either way. That
-    is the point of putting it here rather than beside this function — a
-    parallel contained lifecycle is what left contained runs with no per-run
-    cost governor at all (#1462).
+    classification and :class:`DispatchResult` accounting apply either way.
 
     Two things differ inside the container, both forced by the boundary: the
-    prompt travels as a mounted file rather than in argv (#695), and resume is
+    prompt travels as a mounted file rather than in argv, and resume is
     unavailable, so a retry restarts the agent instead of continuing its
     session.
     """
@@ -2313,8 +2164,6 @@ def run_agent(
             timeout_override_minutes,
         )
     else:
-        # The prompt does not go in argv here; _contained_prompt_handoff below
-        # places it in the mounted checkout for the entrypoint to read (#695).
         cmd, timeout_cmd, timeout_seconds = _wrap_with_timeout(
             list(contained.argv), config, timeout_override_minutes
         )
@@ -2390,9 +2239,7 @@ def run_agent(
                 raise
             finally:
                 # The sidecar is this run's ONLY durable evidence — the log holds
-                # sanitized progress and nothing to re-derive from. Write it on
-                # every exit path, including the raising one, or a crashed run
-                # loses facts it demonstrably had (#1517).
+                # sanitized progress and nothing to re-derive from.
                 write_derived_evidence(log_file, derivation.evidence())
 
         _finalize_agent_result(

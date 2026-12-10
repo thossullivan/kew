@@ -1,4 +1,4 @@
-"""Tests for the pricing audit module (pricing freshness loop, #269)."""
+"""Tests for the pricing audit module (pricing freshness loop)."""
 
 import importlib.util
 import json
@@ -245,7 +245,7 @@ class TestFindMissingModels:
         assert missing == []
 
     def test_an_id_extending_a_priced_id_is_missing(self):
-        # No prefix ride (#2709): claude-opus-4-6 does not borrow claude-opus-4.
+        # No prefix ride: claude-opus-4-6 does not borrow claude-opus-4.
         runs = [AuditRun("claude-opus-4-6", 1000, 100)]
         missing = find_missing_models(runs, shipped={"claude-opus-4": (15.0, 75.0)})
         assert missing == ["claude-opus-4-6"]

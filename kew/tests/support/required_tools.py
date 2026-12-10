@@ -1,4 +1,4 @@
-"""``KEW_REQUIRE_TOOLS=1``: a skip the environment caused fails the run (#2480).
+"""``KEW_REQUIRE_TOOLS=1``: a skip the environment caused fails the run.
 
 Most skips in this suite are a missing tool — docker, git, bash, gitleaks,
 jq — or a platform that cannot host the check. That is right on a laptop
@@ -169,7 +169,7 @@ def pytest_make_collect_report(
     return report
 
 
-# --- the verify host's tools (#2763) ----------------------------------------
+# --- the verify host's tools ----------------------------------------
 # A test that finds one of these absent skips; under KEW_REQUIRE_TOOLS=1 that
 # skip fails the run, so kew's own verify-host recipe
 # (kew/src/kew/hosts/provision/ubuntu-24.04.sh) must install every one.
@@ -177,7 +177,7 @@ def pytest_make_collect_report(
 # ``shutil.which(...)`` in tests/ to this list or HOST_PROVIDED_TOOLS, so a new
 # tool lookup cannot leave the recipe behind unnoticed — a lookup whose name it
 # cannot read off the source (a literal, a literal loop, a parametrization or
-# a module constant) fails that test rather than escaping it (#2867).
+# a module constant) fails that test rather than escaping it.
 
 #: Executable a test looks up with ``shutil.which`` → the Ubuntu package that
 #: installs it, or ``None`` for one the recipe installs from a pinned release

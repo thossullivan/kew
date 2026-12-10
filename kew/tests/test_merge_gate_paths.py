@@ -1,24 +1,9 @@
-"""#2192 gate — the shipped ``merge_gate_paths`` cover THIS repo's gate files.
+"""The shipped ``merge_gate_paths`` cover THIS repo's gate files.
 
-The serial merge queue holds a PR whose diff touches a path in ``[epic]
-merge_gate_paths``, because a PR that edits what the gates ARE is a PR that can
-decide what proves it (#2184). The list shipped with that change was spelled
-root-anchored — ``.semgrep/``, ``.xenon-excludes``, no lockfile at all — while
-this repo keeps the pinned semgrep ruleset at ``kew/.semgrep/pinned.yml``, the
-xenon exclude list at ``kew/.xenon-excludes`` and lockfiles at ``uv.lock`` and
-``kew/uv.lock``. Every one of them was unmatched, so a PR that rewrote the rules
-it is scanned by merged unheld.
-
-Nothing caught it because the tests asserted the patterns against hand-written
-paths, and the hand-written paths were spelled the way the patterns were. The
-first repair reproduced that in a subtler form: it named a gate definition with
-a hand list of basenames and directories that restated the pattern list, so it
-stayed green while ``.gitleaks.toml``, ``.gitleaksignore`` and ``mkdocs.yml``
-— the secrets gate's own allowlist and the docs gate's own exclude list — went
-unmatched. A list that is checked against a restatement of itself cannot fail
+A list that is checked against a restatement of itself cannot fail
 for the omitted-tool-config class it was written to catch.
 
-So this gate does not define a gate definition at all. It asks the GATE RUNNERS
+This gate does not define a gate definition at all. It asks the GATE RUNNERS
 — the CI workflows, the scripts they invoke, the ``scripts`` table of each
 ``package.json`` — which tracked files they name, and requires every answer to
 be covered by the patterns or listed here as a subject/artifact with a reason.
@@ -29,7 +14,7 @@ runner that invokes `<tool>` — without it the whole JS/TS tool-config class is
 invisible here and the gate cannot fail for it.
 
 Both of those oracles read `git ls-files`, and that is a third blind spot, the
-widest one (#2192): the gate config that matters most need not EXIST yet. `ruff`
+widest one: the gate config that matters most need not EXIST yet. `ruff`
 reads a root `.ruff.toml` or `ruff.toml` in preference to `pyproject.toml`,
 `pytest` reads `pytest.ini`, `tox.ini` or `setup.cfg`; none of them is in this
 tree, so a scan of this tree says nothing about them — while a PR that ADDS one
@@ -39,12 +24,8 @@ every tool a runner invokes, `_CONVENTIONAL_CONFIGS` names the files that tool
 would obey if they appeared, and every one of them must be matched at the repo
 root and inside each project directory.
 
-Naming the tools by hand made that oracle only as good as someone's memory, and
-it had no `semgrep` key while `semgrep scan` was one of the gates (#2192):
-pinning a scanner's RULES (`--config .semgrep/pinned.yml`, covered by
-`**/.semgrep/`) does nothing about its TARGETS, and a one-line `.semgrepignore`
-the branch adds is obeyed anyway — the gate then scans nothing, passes
-everything, and the queue attests `result: pass`. So the tool roster is read off
+Naming the tools by hand made that oracle only as good as someone's memory.
+So the tool roster is read off
 the runners' own invocations too, and each tool must either name its
 conventional configs or be recorded in `_NO_CONVENTIONAL_CONFIG` as reading
 none.
@@ -88,13 +69,12 @@ _CONFIG_SUFFIXES = (".lock", ".toml", ".yml", ".yaml", ".cfg", ".ini", ".json")
 #: tree scan cannot see. Each one either OUTRANKS the `pyproject.toml` the same
 #: tool would otherwise read or, for a scanner's ignore list, empties the set
 #: of files it is allowed to look at — either way the file the PR under test
-#: ADDS is the file that decides what proves it (#2192). This table is the
-#: whole contract, so it must name a file for EVERY tool a runner invokes: it
-#: had no `semgrep` key while `_invoked("semgrep")` was True, and the
-#: `.semgrepignore` hole stayed open under a green test. Keyed by the token a
-#: runner spells to invoke the tool; values are basenames, checked at the root
-#: and under each project directory, because a config lives where its project
-#: does — `semgrep` runs from `kew/`, `gitleaks` from the repo root.
+#: ADDS is the file that decides what proves it. This table is the
+#: whole contract, so it must name a file for EVERY tool a runner invokes.
+#: Keyed by the token a runner spells to invoke the tool; values are basenames,
+#: checked at the root and under each project directory, because a config lives
+#: where its project does — `semgrep` runs from `kew/`, `gitleaks` from the repo
+#: root.
 _CONVENTIONAL_CONFIGS: dict[str, tuple[str, ...]] = {
     # `ruff check` / `ruff format`: either spelling outranks `pyproject.toml`.
     "ruff": (".ruff.toml", "ruff.toml"),
@@ -133,8 +113,7 @@ _CONVENTIONAL_CONFIGS: dict[str, tuple[str, ...]] = {
 #: The other side of the table: a tool a runner invokes that reads NO config
 #: by convention, with the reason. Every tool a runner spells must be on one
 #: side or the other — that is what turns the table above from a list someone
-#: remembered to extend into a contract. Leaving `semgrep` off both sides is
-#: exactly how `.semgrepignore` went unnoticed while the tests were green.
+#: remembered to extend into a contract.
 _NO_CONVENTIONAL_CONFIG = {
     # The interpreter and kew itself. Which interpreter is chosen is `uv`'s
     # `.python-version`, above; neither reads a config that gates anything.
@@ -176,10 +155,8 @@ _PROJECT_DIRS = ("", "kew/", "frontend/", "www/", "create-kew/")
 #: `vite.config.ts` from the working directory and `svelte-check` reads
 #: `svelte.config.js`; neither name is ever spelled by a runner, so the
 #: file-naming scan above is structurally blind to the whole JS/TS tool-config
-#: class — it stayed green with `svelte.config.js` unmatched, and stayed green
-#: with the `**/vite.config.*` pattern deleted (#2192). These get their own
-#: oracle: `<tool>.config.<ext>` is read by `<tool>`, so it is a gate
-#: definition whenever a runner invokes `<tool>`.
+#: class. These get their own oracle: `<tool>.config.<ext>` is read by
+#: `<tool>`, so it is a gate definition whenever a runner invokes `<tool>`.
 _DISCOVERED_CONFIG = re.compile(r"^(?P<tool>[A-Za-z0-9_-]+)\.config\.[A-Za-z]+$")
 
 #: Trees a gate READS AS ITS SUBJECT: the source it lints, the tests it runs,
@@ -192,7 +169,7 @@ _SUBJECT_TREES = (
     "docs/",
     # The canned API payloads `ui-check` and the design gallery render: the
     # page data under test, like `kew/tests/`. A gallery shot names its
-    # scenario file by path, which is not a rule it obeys (#2280).
+    # scenario file by path, which is not a rule it obeys.
     "frontend/fixtures/",
     "frontend/src/",
     "kew/src/",
@@ -238,7 +215,7 @@ def _runner_text() -> str:
     tracked path, so every answer derived from it — the invoked tools, the
     conventional configs, the gate definitions — is computed once too. Asking
     per path made the two sweeps 40 s each, which was the whole cost of this
-    module (#2340).
+    module.
     """
     chunks: list[str] = []
     for path in tracked_paths():
@@ -326,7 +303,7 @@ def test_every_gate_definition_in_this_repo_is_matched_by_the_defaults() -> None
     # `.gitleaksignore` and `mkdocs.yml` are the omitted-tool-config class the
     # restated-list version of this test could not see; the four
     # `*.config.{js,ts}` files are the same class one layer down, invisible to
-    # a scan that only believes a config a runner spells (#2192).
+    # a scan that only believes a config a runner spells.
     assert {
         "kew/.semgrep/pinned.yml",
         "kew/.xenon-excludes",
@@ -350,7 +327,7 @@ def test_every_gate_definition_in_this_repo_is_matched_by_the_defaults() -> None
 
 
 def test_a_conventional_config_is_covered_before_any_pr_adds_one() -> None:
-    """The class neither tree-reading oracle above can see (#2192).
+    """The class neither tree-reading oracle above can see.
 
     `ruff` prefers a root `.ruff.toml` or `ruff.toml` to `pyproject.toml`, and
     `pytest` prefers `pytest.ini`, `tox.ini` or `setup.cfg`. None exists here,
@@ -393,14 +370,10 @@ def test_a_conventional_config_is_covered_before_any_pr_adds_one() -> None:
 
 
 def test_every_tool_a_runner_invokes_is_on_one_side_of_the_table() -> None:
-    """What makes the table above a contract rather than a memory (#2192).
+    """What makes the table above a contract rather than a memory.
 
     The test above asserts that the conventional configs `_CONVENTIONAL_CONFIGS`
-    names are matched — it cannot notice a tool the table never mentions. That
-    is the shape the `.semgrepignore` hole had: the SAST gate was invoked, the
-    patterns covered its pinned ruleset (`**/.semgrep/`) and nothing covered
-    the ignore file it obeys regardless, so a PR adding one scanned nothing,
-    was not held and was attested `result: pass` — under a green suite.
+    names are matched — it cannot notice a tool the table never mentions.
 
     So the roster comes from the runners, not from this file: every tool they
     launch must either name its conventional configs or be recorded as having
@@ -424,8 +397,8 @@ def test_every_tool_a_runner_invokes_is_on_one_side_of_the_table() -> None:
 
 
 def test_the_ratchet_ledgers_are_gate_definitions() -> None:
-    """A ratchet ledger is what its policy test compares the tree against
-    (#2493): a PR that raises its own allowance there is verified green by
+    """A ratchet ledger is what its policy test compares the tree against:
+    a PR that raises its own allowance there is verified green by
     the allowance it wrote. So every ledger is held — read off the directory
     on disk, so a ledger added later is covered without editing this list."""
     patterns = DispatchConfig().epic.merge_gate_paths

@@ -1,4 +1,4 @@
-"""The planned/actual cost pair (#1092, phase 2 of #1082).
+"""The planned/actual cost pair (phase 2 of #1082).
 
 ``planned_cost_usd`` is the token-bound figure — the run's realized token
 usage priced at the snapshot/override *bound* (a conservative max-across-
@@ -263,7 +263,7 @@ class TestReportSurface:
 class TestWebSurface:
     def test_service_dto_and_json_twin_carry_the_pair(self, tmp_path):
         """The web/scorecard API and the evidence-pack JSON both expose the
-        pair plus the derived planning ratio (#1092)."""
+        pair plus the derived planning ratio."""
         from datetime import timedelta
 
         from kew.report_export import _scorecard_metrics
@@ -479,7 +479,7 @@ class TestSandboxPair:
 
 
 class TestKilledReviewerKeepsItsPair:
-    """A reviewer killed mid-review really did spend tokens (F6/F7, #977)."""
+    """A reviewer killed mid-review really did spend tokens."""
 
     def test_terminal_kill_row_preserves_the_live_row_telemetry(self, tmp_path):
         from datetime import timedelta

@@ -1,4 +1,4 @@
-"""Approve/decline dialog for a needs-approval hold (#237)."""
+"""Approve/decline dialog for a needs-approval hold."""
 
 from __future__ import annotations
 

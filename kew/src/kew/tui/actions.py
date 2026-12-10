@@ -21,37 +21,17 @@ from kew.tui.selection import (
 from kew.tui.widgets.confirm_dialog import ConfirmDialog
 
 # Action handlers accept ``app: Any`` rather than ``KewApp`` because
-# ``Screen.app`` returns ``App[Any]`` in Textual's type stubs.  The
-# functions access KewApp-specific attributes (state, config, _store)
-# duck-typed at runtime.
+# ``Screen.app`` returns ``App[Any]`` in Textual's type stubs.
 
 
-# --------------------------------------------------------------------------- #
-# Canonical work actions (I23).
-#
-# A terminal row is not a mandate. Every critical mutation below is decided by
-# ``kew.service.work`` — the same projection the row is rendered from — and
-# applied by ``kew.service.verbs.perform_work_action`` against the exact
-# revision the operator was looking at. The TUI therefore cannot offer a button
-# the projection does not stand behind, cannot act on facts that have since
-# moved, and cannot turn preserved-but-unpublished work into a second attempt.
-# --------------------------------------------------------------------------- #
+# Canonical work actions.
 
 #: A reason-requiring decision needs words, and the TUI has no free-text field.
-#: It records what it actually knows — where the decision was taken — instead
-#: of inventing a justification nobody typed. *Who* took it already rides on
-#: the audit event as its actor.
 TUI_DECISION_REASON = "decided from the kew TUI; no written reason was captured"
 
 
 def _canonical_view(app: Any, item_id: str) -> Any:
-    """The canonical work view for one item, or None when there is no opinion.
-
-    "No opinion" and "no" are different answers. A surface without state, an
-    item the projection did not read, and a view that carries no offers list
-    all return None here — which lets the legacy paths keep working rather
-    than fabricating a refusal out of an unread fact.
-    """
+    """The canonical work view for one item, or None when there is no opinion."""
     state = getattr(app, "state", None)
     view = state.work_view(item_id) if state is not None else None
     return view if isinstance(getattr(view, "actions", None), list) else None
@@ -73,12 +53,7 @@ def _refusal(view: Any, action: str) -> str:
 
 
 def refuses_work_action(app: Any, item_id: str, action: str) -> bool:
-    """True when the projection read this item and does not offer ``action``.
-
-    This is the whole of "no blind retry": a run whose implementation is
-    preserved but unpublished offers ``finalize_publication`` and nothing
-    else, so dispatch and retry cannot be aimed at it from any pane.
-    """
+    """True when the projection read this item and does not offer ``action``."""
     view = _canonical_view(app, item_id)
     if view is None or _offered(view, action) is not None:
         return False
@@ -87,13 +62,7 @@ def refuses_work_action(app: Any, item_id: str, action: str) -> bool:
 
 
 def _chosen_offer(view: Any, action: str, counterpart: bool) -> Any:
-    """The named offer, or the derived safest one / its authorized counterpart.
-
-    ``safest`` is set by the projection on exactly one offer; anything else it
-    lists is the counterpart decision the same person may make with the same
-    facts in front of them (refusing a zero-diff outcome rather than
-    confirming it).
-    """
+    """The named offer, or the derived safest one / its authorized counterpart."""
     if action:
         return _offered(view, action)
     matching = [
@@ -112,8 +81,7 @@ def handle_work_action(
     """Perform ONE centrally derived safe action against the highlighted item.
 
     With no ``action`` this runs whatever the projection says is safest — or,
-    with ``counterpart``, the authorized decision beside it. Either way the
-    item id is the opaque canonical one and the revision is the one on screen.
+    with ``counterpart``, the authorized decision beside it.
     """
     ref = get_selected_work_ref(app.screen, panel_id)
     if ref is None:
@@ -168,12 +136,7 @@ def _work_result_message(result: Any) -> str:
 
 
 async def _resync_work(app: Any) -> None:
-    """Re-read canonical truth, then rebuild the pane from it.
-
-    Runs after a refusal as well as after a success: an action that failed
-    because the world moved must not leave the operator deciding against the
-    facts that just lost. The error notification stays on screen either way.
-    """
+    """Re-read canonical truth, then rebuild the pane from it."""
     import asyncio
 
     state = getattr(app, "state", None)
@@ -192,13 +155,7 @@ async def _do_work_action(
     expected_revision: str,
     reason: str = "",
 ) -> None:
-    """Apply one guarded work action and adopt ONLY what came back.
-
-    The notification is read out of the authoritative post-write response, so
-    the UI never reports a state it assigned itself. A denial, a moved
-    revision or a failed effect surfaces as an error and is never retried on
-    the operator's behalf.
-    """
+    """Apply one guarded work action and adopt ONLY what came back."""
     import asyncio
 
     from kew.service.verbs import perform_work_action
@@ -223,12 +180,7 @@ async def _do_work_action(
 
 
 def _refuses_dispatch(app: Any, item_id: str) -> bool:
-    """Whether the projection refuses a (re)dispatch of this item.
-
-    ``dispatch`` is the canonical name for "start another attempt", so both
-    the queue keys and the retry key ask this one question. Preserved work,
-    a stalled source write and a declined artifact all answer no.
-    """
+    """Whether the projection refuses a (re)dispatch of this item."""
     return refuses_work_action(app, item_id, "dispatch")
 
 
@@ -262,7 +214,6 @@ def handle_dispatch(app: Any) -> None:
         return
     title = issue.get("title", "")
 
-    # Pre-check budget if store is available
     store = getattr(app, "_store", None)
     if store is not None:
         from kew.budget import BudgetExceeded, check_budget
@@ -288,7 +239,6 @@ def handle_dispatch(app: Any) -> None:
             )
             return
 
-    # Budget OK or no store — show normal confirmation
     prompt = f"Dispatch #{issue_num} — {title}?"
 
     def on_confirm(confirmed: bool) -> None:
@@ -354,7 +304,6 @@ def handle_retry(app: Any) -> None:
     """Retry the selected failed run."""
     from rich.markup import escape
 
-    # Check workers panel first (now contains completed runs interleaved)
     run_id = get_selected_run(app.screen, "workers-panel")
     if run_id is None or app.state is None:
         return
@@ -366,7 +315,6 @@ def handle_retry(app: Any) -> None:
     title = getattr(run, "title", "") or f"Issue #{run.issue_num}"
     issue_num = run.issue_num
 
-    # Pre-check budget if store is available
     store = getattr(app, "_store", None)
     if store is not None:
         from kew.budget import BudgetExceeded, check_budget
@@ -491,7 +439,6 @@ def handle_review(app: Any) -> None:
         return
     title = pr.get("title", "")
 
-    # Pre-check budget if store is available
     store = getattr(app, "_store", None)
     if store is not None:
         from kew.budget import BudgetExceeded, check_budget
@@ -534,8 +481,6 @@ async def _do_review(app: Any, pr_number: int, *, force_budget: bool = False) ->
     from kew.review import dispatch_review
 
     try:
-        # Pass store to dispatch_review so run_tracked_agent handles
-        # RunRecord lifecycle (pending → success/failure) automatically.
         outcome = await asyncio.to_thread(
             dispatch_review,
             pr_number=pr_number,
@@ -573,7 +518,6 @@ def handle_resolve(app: Any) -> None:
         return
     title = pr.get("title", "")
 
-    # Pre-check budget if store is available
     store = getattr(app, "_store", None)
     if store is not None:
         from kew.budget import BudgetExceeded, check_budget
@@ -690,7 +634,6 @@ def handle_toggle_ready(app: Any) -> None:
     failed_label = app.config.labels.agent_failed
 
     if currently_ready:
-        # Move from ready to backlog (existing logic — unchanged)
         issue = None
         for i, iss in enumerate(app.state.queue_ready):
             if iss.get("number") == issue_num:
@@ -704,7 +647,6 @@ def handle_toggle_ready(app: Any) -> None:
         app._update_widgets()
         app.run_worker(_do_unmark_ready(app, issue_num))
     elif currently_failed:
-        # Move from failed to ready
         issue = None
         for i, iss in enumerate(app.state.queue_failed):
             if iss.get("number") == issue_num:
@@ -712,7 +654,6 @@ def handle_toggle_ready(app: Any) -> None:
                 break
         if issue is None:
             return
-        # Save original labels for revert, then strip lifecycle labels
         original_labels = list(issue.get("labels", []))
         remove_labels = {
             failed_label,
@@ -731,7 +672,6 @@ def handle_toggle_ready(app: Any) -> None:
         app._update_widgets()
         app.run_worker(_do_mark_ready_from_failed(app, issue_num, original_labels))
     else:
-        # Move from backlog to ready (existing logic — unchanged)
         issue = None
         for i, iss in enumerate(app.state.queue_backlog):
             if iss.get("number") == issue_num:
@@ -755,7 +695,6 @@ async def _do_mark_ready(app: Any, issue_num: int) -> None:
     try:
         await asyncio.to_thread(mark_ready, issue_num, app.config)
     except Exception as exc:
-        # Revert: move issue back from ready to backlog
         if app.state is not None:
             for i, iss in enumerate(app.state.queue_ready):
                 if iss.get("number") == issue_num:
@@ -781,7 +720,6 @@ async def _do_unmark_ready(app: Any, issue_num: int) -> None:
     try:
         await asyncio.to_thread(unmark_ready, issue_num, app.config)
     except Exception as exc:
-        # Revert: move issue back from backlog to ready
         if app.state is not None:
             for i, iss in enumerate(app.state.queue_backlog):
                 if iss.get("number") == issue_num:
@@ -817,7 +755,6 @@ async def _do_mark_ready_from_failed(
             current_labels=current_label_names,
         )
     except Exception as exc:
-        # Revert: move issue back from ready to failed, restoring original labels
         if app.state is not None:
             for i, iss in enumerate(app.state.queue_ready):
                 if iss.get("number") == issue_num:
@@ -965,19 +902,13 @@ async def _do_approval(app: Any, issue_num: int, decision: str) -> None:
     app.notify(template.format(n=issue_num), severity=severity, timeout=3)
 
 
-# --- Holds & Queue pane verbs (#685) -----------------------------------------
+# --- Holds & Queue pane verbs -----------------------------------------
 # Each verb reaches a mutation only through ``kew.service`` (never run_store or
 # gh directly) and confirms first with the shared ConfirmDialog pattern.
 
 
 def _hold_retry_cannot_clear(app: Any, item_id: str, epic_ref: str) -> str | None:
     """The selected row's hold reason when retry would only be refused for it.
-
-    The holds pane is the retry verb's only selection surface, so without this
-    the key pushes a confirm dialog and then reports a failure the row already
-    knew about: ``epic_retry`` refuses every hold the driver honors (#2154).
-    Answer up front instead, naming the command that does release the node.
-    Rows held for a reason the overlay ignores keep their retry path.
 
     Keyed on the durable ``item_id``, never ``issue_num``: a non-numeric
     tracker writes that column as the ``0`` sentinel, so matching on it aliases
@@ -1002,16 +933,10 @@ def handle_retry_node(app: Any) -> None:
     if sel is None:
         return
     issue_num, epic_ref = sel
-    # The row's canonical id — the hold lookup and the `unhold` command it
-    # names both key on it, and it is the ONLY id a Linear row has (its
-    # ``issue_num`` is the shared ``0`` sentinel).
     ref = get_selected_work_ref(app.screen)
     item_id = ref.item_id if ref is not None else str(issue_num)
     reason = _hold_retry_cannot_clear(app, item_id, epic_ref)
     if reason is not None:
-        # ``notify`` renders Rich markup, and an ``admission_refused`` reason
-        # carries a detached child's stderr tail — escape it like every other
-        # untrusted string the TUI renders (kew.tui.log_formatter).
         app.notify(
             f"{escape(item_ref(item_id))} is held ({escape(reason)}) — retry "
             f"cannot clear a hold; run "
@@ -1038,37 +963,23 @@ async def _do_retry_node(app: Any, epic_ref: str, issue_num: int) -> None:
 
     try:
         await asyncio.to_thread(
-            # The console's gated verb: approver check + bound policy (#2552).
+            # The console's gated verb: approver check + bound policy.
             epic_retry_gated,
             app._store,
             epic_ref=epic_ref,
-            # The verb is item-keyed; the TUI hold selector still yields an
-            # int issue_num, so pass its stringified id (the TUI-side item-id
-            # sweep threads the durable id through separately).
             item_id=str(issue_num),
             config=app.config,
             source="tui",
         )
         app.notify(f"Retried epic node #{issue_num}", timeout=3)
     except Exception as exc:
-        # ``EpicRetryHeld`` names the hold's reason, and an
-        # ``admission_refused`` one carries a detached child's stderr tail —
-        # unescaped, a bracketed tail raises MarkupError while the toast
-        # renders and the refusal never reaches the operator at all. Escaped
-        # exactly like the pre-check's refusal above.
         app.notify(
             f"Retry node failed: {escape(str(exc))}", severity="error", timeout=3
         )
 
 
 def handle_queue_issue(app: Any) -> None:
-    """Queue the highlighted item — through the derived ``dispatch`` offer.
-
-    The blind counterpart of this used to label whatever number the row was
-    carrying, so an item whose work was already preserved could be queued for
-    a second attempt. Asking the projection for ``dispatch`` by name means the
-    key does nothing (and says why) whenever queueing is not the safe move.
-    """
+    """Queue the highlighted item — through the derived ``dispatch`` offer."""
     handle_work_action(app, action="dispatch")
 
 

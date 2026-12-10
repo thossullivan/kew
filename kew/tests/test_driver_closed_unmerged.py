@@ -1,4 +1,4 @@
-"""A node whose PR closed unmerged reads the same everywhere (#2689).
+"""A node whose PR closed unmerged reads the same everywhere.
 
 Its overlay status is TODO, so `kew epic status` listed it ready while every
 tick's dispatch was refused, silently, by the closed PR's branch still on the
@@ -159,7 +159,7 @@ def test_status_and_tick_report_one_closed_unmerged_reason(
     assert RESTART in tick_text
 
     text = _status_cli(tmp_path, facts)
-    # The text view itself (stdout) names it under `Stuck:` (#2695).
+    # The text view itself (stdout) names it under `Stuck:`.
     assert f"Stuck:\n  #1 {REASON} — {RESTART}" in text.stdout
     assert "Ready to dispatch: ['1']" not in text.output
 

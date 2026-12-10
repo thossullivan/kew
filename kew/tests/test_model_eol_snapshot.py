@@ -1,6 +1,6 @@
 """Curated lifecycle registry parsing, hydration, and advisory warnings.
 
-The model-eol feed is gone (#1490). What remains is a committed, strictly
+The model-eol feed is gone. What remains is a committed, strictly
 parsed registry: reading it touches no socket and writes no byte, and only a
 malformed document raises — lifecycle status itself is always advisory.
 """
@@ -32,10 +32,10 @@ from kew.runners import resolve_runner
 MODEL = "claude-opus-5"
 
 # The routed, reviewer, and priced ids the curated registry covers (eleven
-# since the 5.5 generation joined on 2026-10-08, #2531).
+# since the 5.5 generation joined on 2026-10-08).
 # `claude-haiku-4-5` is the disabled classifier model and is deliberately out.
-# `gpt-5.6-sol` joined on 2026-09-01 when every delivery lane moved to it
-# (#1796); the site build refuses a selected model with no curated row.
+# `gpt-5.6-sol` joined on 2026-09-01 when every delivery lane moved to it;
+# the site build refuses a selected model with no curated row.
 
 
 def _catalog_ids() -> tuple[str, ...]:

@@ -1,4 +1,4 @@
-"""Serve coverage for GET /api/dispatch/resolve (#2302, AC1).
+"""Serve coverage for GET /api/dispatch/resolve.
 
 The four properties the endpoint promises, each as a test: it is behind
 ``read_guard``, it carries no credential value, it makes no ``gh`` call, and it

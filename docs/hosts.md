@@ -501,7 +501,7 @@ image, the runner and the credential names:
   "payload": {
     "host": "gcp",
     "instance": "agent-1",
-    "image": "kew-agent:docker-236e8d2ed49d",
+    "image": "kew-agent:docker-23cc27b2277e",
     "runner": "claude-code",
     "credentials": ["CLAUDE_CODE_OAUTH_TOKEN"],
     "image_built": false,

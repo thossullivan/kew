@@ -21,7 +21,7 @@
         "type": "object"
       },
       "ArtifactFileDTO": {
-        "description": "One path the sealed package accounts for.\n\n``change`` is ``changed`` or ``deleted`` and never ``added``: a package\ncarries final content, not the base that would say whether a path existed\nbefore. ``text`` is the final content when this route will inline it, and\n``text_availability`` says why when it will not.",
+        "description": "One path the sealed package accounts for.\n\n``change`` is ``changed`` or ``deleted`` and never ``added``. ``text`` is\nthe final content when this route will inline it, and ``text_availability``\nsays why when it will not.",
         "properties": {
           "byte_length": {
             "default": 0,
@@ -199,7 +199,7 @@
         "type": "object"
       },
       "AuditHistogramDTO": {
-        "description": "Event counts over ``[since, until)`` in ``bucket_s``-wide buckets.\n\nBuckets are dense \u2014 every bucket in the window is present, empty ones with\nno counts \u2014 so a client can chart the series without reindexing. The bucket\ncounts sum to ``total``, which equals what a paged read over the same\nfilters would return.",
+        "description": "Event counts over ``[since, until)`` in ``bucket_s``-wide buckets.\n\nBuckets are dense: every bucket in the window is present, empty ones with\nno counts. The bucket counts sum to ``total``, which equals what a paged\nread over the same filters would return.",
         "properties": {
           "bucket_s": {
             "title": "Bucket S",
@@ -292,7 +292,7 @@
         "type": "object"
       },
       "BaseStateDTO": {
-        "description": "How this head stands against its base branch (#2303).\n\n``state`` is ``clean``, ``behind`` (the base moved ahead; the factory can\ncatch up on its own), ``conflicted`` (a person has to rebase), ``blocked``\n(a branch rule or a draft stands in the way) or ``unknown``. ``reason`` is\nalways a sentence \u2014 never a blank box \u2014 and ``since`` is when this state was\nfirst journaled, so a surface ages it instead of inventing a duration.\n\n``at`` is when the state was last actually READ, which is not the row's\n``observed_at``: the driver carries a merge state forward across a tick\nGitHub answered ``UNKNOWN`` on, so a state can be older than the tick that\nreported it. ``None`` means nothing read it.",
+        "description": "How this head stands against its base branch.\n\n``state`` is ``clean``, ``behind`` (the base moved ahead; the factory can\ncatch up on its own), ``conflicted`` (a person has to rebase), ``blocked``\n(a branch rule or a draft stands in the way) or ``unknown``. ``reason`` is\nalways a sentence, and ``since`` is when this state was first journaled.\n``at`` is when the state was last actually READ, which is not the row's\n``observed_at``. ``None`` means nothing read it.",
         "properties": {
           "at": {
             "anyOf": [
@@ -482,7 +482,7 @@
         "type": "object"
       },
       "DashboardBannerDTO": {
-        "description": "Top-of-console alarms. Both default False \u2014 a fresh repo is not an alarm.",
+        "description": "Top-of-console alarms.",
         "properties": {
           "fleet_stopped": {
             "default": false,
@@ -626,7 +626,7 @@
         "type": "object"
       },
       "DashboardRowDTO": {
-        "description": "One judgment-queue row, discriminated on ``type``.\n\nAdditive by contract: clients ignore unknown ``type`` values, and the\ntype-specific ids are all optional so a future row type round-trips cleanly\nthrough an older client.",
+        "description": "One judgment-queue row, discriminated on ``type``.\n\nAdditive by contract: clients ignore unknown ``type`` values.",
         "properties": {
           "age": {
             "default": "",
@@ -812,7 +812,7 @@
         "type": "object"
       },
       "DiffDTO": {
-        "description": "The change set of one sealed artifact, named by what binds it.\n\n``node_id`` and ``text`` keep the shape the earlier snapshot diff had, so\nan existing client keeps working; everything else states the lineage the\nchange set is bound to. A response only exists when the receipt verified\nand the preserved package re-hashed to the digest it was sealed with.",
+        "description": "The change set of one sealed artifact, named by what binds it.\n\nA response only exists when the receipt verified and the preserved package\nre-hashed to the digest it was sealed with.",
         "properties": {
           "attempt_number": {
             "default": 0,
@@ -1563,7 +1563,7 @@
         "type": "object"
       },
       "EpicTickStripDTO": {
-        "description": "One epic-driver tick ATTEMPT, as the tick strip draws it (#2304).\n\nDeliberately not an ``EpicTickDTO``: that one carries a whole DAG snapshot\nand exists for the journal reader. A strip of two hundred ticks needs the\noutcome, the counts and two instants \u2014 nothing a snapshot would have to be\nparsed for. ``ts_finished``/``outcome`` are null while the tick is running,\nwhich is the one state the strip paints live.",
+        "description": "One epic-driver tick ATTEMPT, as the tick strip draws it.\n\n``ts_finished``/``outcome`` are null while the tick is running.",
         "properties": {
           "error_class": {
             "anyOf": [
@@ -1662,7 +1662,7 @@
         "type": "object"
       },
       "EpicTimelineBandDTO": {
-        "description": "One stretch a node spent in one status.\n\nBuilt from the ``epic_node_status`` audit events, so a band opens at the\ntransition that announced the status and closes at the next one. ``to``\nis None on the last band \u2014 the node is in that status still, and the\nreader draws it to ``now`` rather than inventing an end the ledger never\nrecorded. The wire name is ``from``, a Python keyword, hence the alias.",
+        "description": "One stretch a node spent in one status.\n\nBuilt from the ``epic_node_status`` audit events, so a band opens at the\ntransition that announced the status and closes at the next one. ``to``\nis None on the last band \u2014 the node is in that status still. The wire\nname is ``from``, a Python keyword, hence the alias.",
         "properties": {
           "from": {
             "title": "From",
@@ -1692,7 +1692,7 @@
         "type": "object"
       },
       "EpicTimelineDTO": {
-        "description": "Where an epic's time went, per node (#2270).\n\nRead-only and ledger-only: bands from the audit chain, runs and the merge\nfrom ``runs``, verdicts from ``review_rounds``. External boundary nodes\nare left out \u2014 they are another epic's work and have no lane here.\n``nodes`` is ordered by first activity, nodes with none last in snapshot\norder, so the chart reads top-down as the epic actually unfolded.",
+        "description": "Where an epic's time went, per node.\n\nExternal boundary nodes are left out. ``nodes`` is ordered by first\nactivity, nodes with none last in snapshot order.",
         "properties": {
           "epic_ref": {
             "title": "Epic Ref",
@@ -1776,7 +1776,7 @@
         "type": "object"
       },
       "EpicTimelineRoundDTO": {
-        "description": "One recorded governed-review verdict, as a point on the node's lane.\n\n``verdict`` is the round's ``effective_verdict`` \u2014 the driver's\n``READY_WITH_RESIDUALS`` acceptance when the stop rule accepted a\nlow/medium-only NEEDS_CHANGES round (#2151), the reviewer's verdict\notherwise \u2014 so a lane never disagrees with its own merge marker.",
+        "description": "One recorded governed-review verdict, as a point on the node's lane.\n\n``verdict`` is the round's ``effective_verdict`` \u2014 the driver's\n``READY_WITH_RESIDUALS`` acceptance when the stop rule accepted a\nlow/medium-only NEEDS_CHANGES round, the reviewer's verdict otherwise.",
         "properties": {
           "recorded_at": {
             "title": "Recorded At",
@@ -1856,7 +1856,7 @@
         "type": "object"
       },
       "EpicTimelineSpanDTO": {
-        "description": "The window the timeline draws. ``start`` is the earliest band or run\nthe epic has; None when nothing has happened yet, which is honest rather\nthan a zero-width span anchored at ``now``.",
+        "description": "The window the timeline draws. ``start`` is the earliest band or run\nthe epic has; None when nothing has happened yet.",
         "properties": {
           "end": {
             "title": "End",
@@ -1881,7 +1881,7 @@
         "type": "object"
       },
       "EvidenceAvailabilityDTO": {
-        "description": "Whether one evidence dimension could be read, and on what basis.\n\n``provenance`` distinguishes \"nothing was ever recorded\" (``unobserved``)\nfrom \"something was recorded and cannot be trusted\" (``error``). A surface\nmust be able to say which without inventing the difference.",
+        "description": "Whether one evidence dimension could be read, and on what basis.\n\n``provenance`` distinguishes \"nothing was ever recorded\" (``unobserved``)\nfrom \"something was recorded and cannot be trusted\" (``error``).",
         "properties": {
           "availability": {
             "title": "Availability",
@@ -1910,7 +1910,7 @@
         "type": "object"
       },
       "EvidenceChainRowDTO": {
-        "description": "One guarantee on the item's evidence checklist (FUI-12).\n\n``n`` is the 1-based position both artboards number (they render it\nzero-padded); ``label`` is the guarantee (\"Sandboxed\"), ``event`` the audit\nevent that records it, and ``summary`` the already-worded second line\n(\"clean \u00b7 3670e43f\", or the stage's own words when nothing is recorded yet).\n\n``ts`` is the recorded row's ISO timestamp, empty when there is no row \u2014\nthe surface formats it. ``state`` is an ATTESTATION vocabulary, not a\nprogress one: ``attested`` (the host's own fact, on a chain that verifies),\n``unverified`` (recorded, but not vouched for \u2014 never a green check),\n``pending`` (expected, not recorded yet) and ``missing`` (expected, and its\nstage has passed).",
+        "description": "One guarantee on the item's evidence checklist.\n\n``n`` is the 1-based position; ``label`` is the guarantee (\"Sandboxed\"),\n``event`` the audit event that records it, and ``summary`` the\nalready-worded second line. ``ts`` is the recorded row's ISO timestamp,\nempty when there is no row. ``state`` is an ATTESTATION vocabulary, not a\nprogress one: ``attested`` (the host's own fact, on a chain that verifies),\n``unverified`` (recorded, but not vouched for \u2014 never a green check),\n``pending`` (expected, not recorded yet) and ``missing`` (expected, and its\nstage has passed).",
         "properties": {
           "event": {
             "title": "Event",
@@ -2374,7 +2374,7 @@
         "type": "object"
       },
       "ItemDescriptionDTO": {
-        "description": "What a person wrote about ONE item on its tracker (FUI-31).\n\nThe only remote read on the Work screen, so the honesty fields come first:\n``availability`` is :class:`RemoteObservationDTO`'s vocabulary \u2014\n``available`` (read, or read recently), ``stale`` (an older reading, served\nbecause the refresh failed) or ``unavailable`` (no reading at all). A body\nis reportable as empty ONLY under ``available``; every other answer carries\n``reason``, and a surface falls back to its \"Open on GitHub\" link.\n\n``expected`` and ``actual`` are filled only from headings that name them;\nthe rest of the body \u2014 headings included \u2014 stays in ``description``.",
+        "description": "What a person wrote about ONE item on its tracker.\n\n``availability`` is :class:`RemoteObservationDTO`'s vocabulary \u2014\n``available`` (read, or read recently), ``stale`` (an older reading, served\nbecause the refresh failed) or ``unavailable`` (no reading at all). A body\nis reportable as empty ONLY under ``available``; every other answer carries\n``reason``. ``expected`` and ``actual`` are filled only from headings that\nname them; the rest of the body \u2014 headings included \u2014 stays in\n``description``.",
         "properties": {
           "actual": {
             "default": "",
@@ -2450,7 +2450,7 @@
         "type": "object"
       },
       "ItemEvidenceDTO": {
-        "description": "The guarantees ONE item's route promises, in order, with their evidence.\n\nAlways ``total`` rows, even for an item nothing has been dispatched for:\nthe promises exist before the work does, and they are then all ``pending``\nwith ``reason`` saying why.\n\n``attested_count / total`` is the artboard's \"3 / 4 attested\".\n``chain_verified`` is the audit chain's own verdict \u2014 the one\n``/api/audit/status`` and ``kew audit verify`` reach \u2014 and no row reads\n``attested`` while it is false. ``reason`` is one sentence for the reader;\n``unavailable`` names every fact that could not be read, machine-side.",
+        "description": "The guarantees ONE item's route promises, in order, with their evidence.\n\nAlways ``total`` rows, even for an item nothing has been dispatched for:\nthey are then all ``pending`` with ``reason`` saying why.\n``chain_verified`` is the audit chain's own verdict, and no row reads\n``attested`` while it is false. ``reason`` is one sentence for the reader;\n``unavailable`` names every fact that could not be read, machine-side.",
         "properties": {
           "attested_count": {
             "title": "Attested Count",
@@ -2505,7 +2505,7 @@
         "type": "object"
       },
       "ItemPipelineDTO": {
-        "description": "Every lane and stage for ONE work item, bound to one read snapshot.\n\nOpen-ended by construction: a reader renders the lanes and stages it is\ngiven, in order, rather than a fixed five-column grid \u2014 kew never\nemits a Reproduce stage or a backport lane, and must not have to change\nshape when a newer server does.\n\n``unavailable`` names every fact that could not be read. A stage is only\nhonestly ``pending`` when this list is empty of its reason.",
+        "description": "Every lane and stage for ONE work item, bound to one read snapshot.\n\nOpen-ended by construction: a reader renders the lanes and stages it is\ngiven, in order, rather than a fixed five-column grid.\n\n``unavailable`` names every fact that could not be read. A stage is only\nhonestly ``pending`` when this list is empty of its reason.",
         "properties": {
           "composed_at": {
             "title": "Composed At",
@@ -3039,7 +3039,7 @@
         "type": "object"
       },
       "MergeVerifyDTO": {
-        "description": "The latest ``verify_completed`` for an item's pull request (#3140).\n\nJoined by head: the event's ``ref_sha``, or the parent that is not\n``base_sha`` of a two-parent merge of the base, against the heads the\nitem's pull request has had in its current review cycle. ``outcome`` is\n``passed``, ``failed`` or ``incomplete``; ``head`` the pull-request head\nthe event joined on, and ``is_current_head`` whether that is the head the\npull request has now \u2014\na verify of an older head is not this PR's present state. Allowlisted\nfields only: the event's free-text error never crosses.",
+        "description": "The latest ``verify_completed`` for an item's pull request.\n\n``outcome`` is ``passed``, ``failed`` or ``incomplete``; ``head`` the\npull-request head the event joined on, and ``is_current_head`` whether that\nis the head the pull request has now. Allowlisted fields only: the event's\nfree-text error never crosses.",
         "properties": {
           "error_category": {
             "anyOf": [
@@ -3273,7 +3273,7 @@
         "type": "object"
       },
       "NodeAttentionDTO": {
-        "description": "Why ONE epic node needs a person, in the judgment queue's own words.\n\nComposed in ``kew.service.attention`` from the same work projection and row\nwording the console's judgment queue reads, so the DAG's needs-you diamond\nand the work surface's needs-you band cannot disagree.\n\n``kind`` is an open vocabulary (a reader must tolerate an unknown one):\n``merge_decision`` (an artifact awaiting a human decision), ``approval``\n(an open spend approval hold) and ``work_exception`` (any other\njudgment-queue exception on this item) are composed from the work\nprojection, and ``kew.waits``'s own kinds \u2014 ``merge_ready``, ``held``,\n``budget_exhausted``, ``publication_held``, ``sandbox_refused`` \u2014 are\ncomposed from the epic's journaled node states and its open holds (#2207).\n``url`` is the artifact to act on when there is one, never invented.\n\n``action`` is what the operator does next, in the words the driver's own\nattention stream uses (``kew.waits``). Empty when the kind carries no\nsingle next move.\n\n``command`` is that move as a line an operator can paste, with this node's\nepic and item already in it \u2014 never a template, and never scraped back out\nof ``action``. ``action`` is PROSE about the move (\"kew epic unhold, which\nalso restarts the review cycle\", \"re-check the worktree its reason names,\nthen kew epic unhold\"), so a surface that printed its leading words under a\nCopy button offered ``kew epic unhold`` with no arguments, which exits 2.\nThe same guard the needs-you rows use fills this one\n(``kew.waits.fill_command``), and the same rule holds: \"\" when no kew\ncommand clears this wait, or when the epic and item are not both plain\narguments.",
+        "description": "Why ONE epic node needs a person, in the judgment queue's own words.\n\n``kind`` is an open vocabulary (a reader must tolerate an unknown one).\n``url`` is the artifact to act on when there is one, never invented.\n``action`` is what the operator does next. Empty when the kind carries no\nsingle next move. ``command`` is that move as a line an operator can paste,\nwith this node's epic and item already in it; \"\" when no kew command clears\nthis wait, or when the epic and item are not both plain arguments.",
         "properties": {
           "action": {
             "default": "",
@@ -3338,7 +3338,7 @@
         "type": "object"
       },
       "OutcomeCostDTO": {
-        "description": "Cost per merged PR. ``mean`` is the week's attributed spend over its\nmerge count \u2014 the figure a budget is read against \u2014 and ``p50`` the\ntypical PR, which a handful of expensive epics otherwise hides.",
+        "description": "Cost per merged PR. ``mean`` is the week's attributed spend over its\nmerge count and ``p50`` the typical PR.",
         "properties": {
           "mean": {
             "anyOf": [
@@ -3367,7 +3367,7 @@
         "type": "object"
       },
       "OutcomeQuantilesDTO": {
-        "description": "A distribution printed as the three readings a reader acts on.\n\nNone, not 0.0, when the week has no samples: a zero median hour reads as\n\"instant\", which is the opposite of \"nothing to measure\".",
+        "description": "A distribution printed as the three readings a reader acts on.\n\nNone, not 0.0, when the week has no samples.",
         "properties": {
           "max": {
             "anyOf": [
@@ -3451,7 +3451,7 @@
         "type": "object"
       },
       "OutcomeRoundsDTO": {
-        "description": "Review rounds to READY. The worst case matters as much as the middle,\nso ``max`` is served beside ``p50`` and nothing else.",
+        "description": "Review rounds to READY.",
         "properties": {
           "max": {
             "anyOf": [
@@ -3480,7 +3480,7 @@
         "type": "object"
       },
       "OutcomeWeekDTO": {
-        "description": "One UTC week of delivered outcomes, Monday-first.\n\n``merged_main`` is the only field not from the ledger: it is a local\n``git log`` read of the configured base branch's remote ref\n(``kew.merged_main``, ``origin/main`` unless ``branches.base`` says\notherwise) and is None when that read was unavailable, which is why the\nconsole can say *why* a chart is empty rather than drawing a zero.",
+        "description": "One UTC week of delivered outcomes, Monday-first.\n\n``merged_main`` is the only field not from the ledger: it is a local\n``git log`` read of the configured base branch's remote ref\n(``kew.merged_main``, ``origin/main`` unless ``branches.base`` says\notherwise) and is None when that read was unavailable.",
         "properties": {
           "cost_per_merged": {
             "$ref": "#/components/schemas/OutcomeCostDTO"
@@ -3687,7 +3687,7 @@
         "type": "object"
       },
       "PipelineLaneDTO": {
-        "description": "One row of the swimlane, named for the branch the work lands on.\n\nkew composes exactly one lane (the delivery repository's base\nbranch). The list shape is the point: a backport lane is a later,\nadditive fact about the same item, not a different payload.",
+        "description": "One row of the swimlane, named for the branch the work lands on.\n\nkew composes exactly one lane (the delivery repository's base\nbranch).",
         "properties": {
           "name": {
             "title": "Name",
@@ -3709,7 +3709,7 @@
         "type": "object"
       },
       "PipelineStageDTO": {
-        "description": "One cell of the pipeline swimlane: where this stage got to, and why.\n\n``state`` is a PROGRESS vocabulary, deliberately not an attestation one \u2014\nwhether the facts behind a stage are attested and chain-verified is the\nevidence chain's question, not this projection's. It is open (a reader\nmust tolerate an unknown value); the states composed today are:\n\n``pending`` (not reached yet, or a published artifact with no scan\nrecorded), ``working`` (in flight), ``done`` (completed), ``not_ready``\n(a review round ended with a not-ready verdict), ``needs_you`` (a person\nmust act), ``failed`` (ended terminally), ``not_required`` (does not apply\nto this item) and\n``unknown`` (a fact could not be read \u2014 the reason is named in\n:attr:`ItemPipelineDTO.unavailable`, never collapsed into a clean state).\n\n``label`` is the cell's first line and ``detail`` its second, both already\nworded for display so two surfaces cannot word the same stage differently.\n\n``passed`` says the stage is over when ``state`` alone does not: a\npublished artifact nobody scanned is ``pending`` (the scan it still\nlacks), but its pull request is up. A reader keys \"this stage happened\" on\nit, never on the worded ``label``.",
+        "description": "One cell of the pipeline swimlane: where this stage got to, and why.\n\n``state`` is a PROGRESS vocabulary, deliberately not an attestation one. It\nis open (a reader must tolerate an unknown value); the states composed\ntoday are:\n\n``pending`` (not reached yet, or a published artifact with no scan\nrecorded), ``working`` (in flight), ``done`` (completed), ``not_ready``\n(a review round ended with a not-ready verdict), ``needs_you`` (a person\nmust act), ``failed`` (ended terminally), ``not_required`` (does not apply\nto this item) and\n``unknown`` (a fact could not be read \u2014 the reason is named in\n:attr:`ItemPipelineDTO.unavailable`, never collapsed into a clean state).\n\n``label`` is the cell's first line and ``detail`` its second, both already\nworded for display. ``passed`` says the stage is over when ``state`` alone\ndoes not. A reader keys \"this stage happened\" on it, never on the worded\n``label``.",
         "properties": {
           "detail": {
             "default": "",
@@ -3753,7 +3753,7 @@
         "type": "object"
       },
       "PrFreshnessDTO": {
-        "description": "A bounded page of :class:`PrFreshnessRowDTO`.\n\n``next_cursor`` is the ``epic_ref|item_id`` of the last row when the page\nfilled, else ``None`` \u2014 a full page with no cursor would be a silent\ntruncation. ``unavailable`` names every read that did not happen, so an\nempty ``rows`` is only \"nothing is stale\" when it is empty too.",
+        "description": "A bounded page of :class:`PrFreshnessRowDTO`.\n\n``next_cursor`` is the ``epic_ref|item_id`` of the last row when the page\nfilled, else ``None``. ``unavailable`` names every read that did not happen, so an\nempty ``rows`` is only \"nothing is stale\" when it is empty too.",
         "properties": {
           "composed_at": {
             "title": "Composed At",
@@ -3794,7 +3794,7 @@
         "type": "object"
       },
       "PrFreshnessRowDTO": {
-        "description": "One open item's artifact, as freshness (#2303).\n\n``review_state`` is ``current``, ``stale`` (the head moved after the\nverdict), ``remediating`` (kew owes the next round), ``reviewing`` (a round\nis reading it now) or ``no_round`` (nothing has reviewed it yet).",
+        "description": "One open item's artifact, as freshness.\n\n``review_state`` is ``current``, ``stale`` (the head moved after the\nverdict), ``remediating`` (kew owes the next round), ``reviewing`` (a round\nis reading it now) or ``no_round`` (nothing has reviewed it yet).",
         "properties": {
           "base": {
             "$ref": "#/components/schemas/BaseStateDTO",
@@ -3945,7 +3945,7 @@
         "type": "object"
       },
       "ProfileVersionsDTO": {
-        "description": "A role's addendum history, newest first, and the generation in force.\n\n``generation`` is what an approve or a retire sends back: the role as this\nread showed it. ``can_decide`` says whether the acting human passes the\napprover gate (#3092), so the console offers a write only to someone\nwhose write the server would take. ``decide_refusal`` is the gate's own\nsentence while nobody can pass it (no config, or no approver configured),\nthe same detail that write's refusal carries, so the console names the\nfix (#3119); None otherwise.",
+        "description": "A role's addendum history, newest first, and the generation in force.\n\n``generation`` is what an approve or a retire sends back: the role as this\nread showed it. ``can_decide`` says whether the acting human passes the\napprover gate. ``decide_refusal`` is the gate's own sentence while nobody\ncan pass it (no config, or no approver configured); None otherwise.",
         "properties": {
           "active_version": {
             "anyOf": [
@@ -4006,7 +4006,7 @@
         "type": "object"
       },
       "PromptOutcomesDTO": {
-        "description": "A role's outcomes, one row per version, newest first, built-in last.\n\nEvery active or retired version has a row, run or not, and so does the\nbuilt-in prompt once the role has one; any other version has a row only\nwhen something was recorded under it.\n\n``generation`` is the role's profile generation the rows were read at \u2014\nthe ``generation`` its versions read serves \u2014 so the console never pairs\none decision's table with another's history. None is a role a decision\nchanged inside every attempt: a generation the reader cannot match to\nanything.",
+        "description": "A role's outcomes, one row per version, newest first, built-in last.\n\nEvery active or retired version has a row, run or not, and so does the\nbuilt-in prompt once the role has one; any other version has a row only\nwhen something was recorded under it.\n\n``generation`` is the role's profile generation the rows were read at.\nNone is a role a decision changed inside every attempt.",
         "properties": {
           "generation": {
             "anyOf": [
@@ -4271,7 +4271,7 @@
         "type": "object"
       },
       "ProtectedPromptDTO": {
-        "description": "The one response that may carry the exact compiled prompt bytes (I17).\n\nEvery field except ``text`` is the digest-only description that a list, a\nreceipt, an export or a certificate is allowed to carry; ``text`` is filled\nin only on the dedicated protected read, and only while the bytes are still\nretained. Once retention purges them the digest, the byte length and the\npurge provenance stay behind, so a reader sees *unavailable* rather than\n*empty* \u2014 the two are different facts about the run.",
+        "description": "The one response that may carry the exact compiled prompt bytes.\n\nEvery field except ``text`` is the digest-only description that a list, a\nreceipt, an export or a certificate is allowed to carry; ``text`` is filled\nin only on the dedicated protected read, and only while the bytes are still\nretained. Once retention purges them the digest, the byte length and the\npurge provenance stay behind, so a reader sees *unavailable* rather than\n*empty*.",
         "properties": {
           "artifact_kind": {
             "title": "Artifact Kind",
@@ -4374,7 +4374,7 @@
         "type": "object"
       },
       "QueueCandidateDTO": {
-        "description": "One open, un-ready issue of the pinned repo \u2014 a candidate to queue.\n\nSourced from the same non-lagging query as ``surfaced_candidates`` (which\n``queue_issue`` validates against), so what the picker offers and what the\nverb accepts agree.",
+        "description": "One open, un-ready issue of the pinned repo \u2014 a candidate to queue.",
         "properties": {
           "issue_num": {
             "title": "Issue Num",
@@ -4472,7 +4472,7 @@
         "type": "object"
       },
       "RemoteObservationDTO": {
-        "description": "When and how one remote-derived dimension was last read.\n\n``availability`` is the honesty gate this type exists for. ``unavailable``\nmeans the read did not happen or failed, and every dimension resting on it\nstays unknown \u2014 an empty/absent result is only ever reported under\n``available``, i.e. a successful read that genuinely found nothing.",
+        "description": "When and how one remote-derived dimension was last read.\n\n``unavailable`` means the read did not happen or failed, and every\ndimension resting on it stays unknown \u2014 an empty/absent result is only\never reported under ``available``, i.e. a successful read that genuinely\nfound nothing.",
         "properties": {
           "availability": {
             "title": "Availability",
@@ -4518,7 +4518,7 @@
         "type": "object"
       },
       "ReviewPressureDTO": {
-        "description": "How much human review one delivery repository is holding, and why.\n\n``used``/``total`` are the authoritative capacity numbers; ``held``,\n``oldest_hold_age_seconds`` and ``diff_burden_lines`` are the bounded\nlocal detail that explains them to a person and is never compared against\nthe cap.\n\n``countable`` is the honesty gate. False means the forge could not be read\nor the reading is too old to count from \u2014 which is NOT zero, and is\nreported as saturated, because an unreadable review queue is the one most\nlikely to be full.\n\n``enforcement`` says whether the configured prevention is actually in\nforce. Before the E7 broker promotion it is ``inactive``: the policy is\nconfigured and reported, but nothing is being prevented by it yet, and\nsaying otherwise would be a claim the code cannot keep.",
+        "description": "How much human review one delivery repository is holding, and why.\n\n``used``/``total`` are the authoritative capacity numbers; ``held``,\n``oldest_hold_age_seconds`` and ``diff_burden_lines`` are the bounded\nlocal detail that explains them to a person and is never compared against\nthe cap.\n\n``countable`` False means the forge could not be read or the reading is too\nold to count from \u2014 which is NOT zero, and is reported as saturated,\nbecause an unreadable review queue is the one most likely to be full.\n``enforcement`` says whether the configured prevention is actually in force.",
         "properties": {
           "countable": {
             "default": false,
@@ -4605,7 +4605,7 @@
         "type": "object"
       },
       "ReviewVerdictRefDTO": {
-        "description": "The last governed-review round recorded for one item (#2303).\n\n``head_sha`` is the head the reviewer actually read. It is the whole point\nof the row: a verdict is only about the commit it was given, so a head that\nmoved since makes the verdict old news rather than wrong.",
+        "description": "The last governed-review round recorded for one item.\n\n``head_sha`` is the head the reviewer actually read.",
         "properties": {
           "head_sha": {
             "title": "Head Sha",
@@ -4713,7 +4713,7 @@
         "type": "object"
       },
       "RunAuditEventDTO": {
-        "description": "One ledger event of one run, as the run page's event list reads it.\n\nNarrower than :class:`AuditEventDTO` and carrying the FULL payload rather\nthan a size-capped excerpt: this feed is already scoped to a single run, so\nthe envelope fields that exist to attribute an event across the whole\nledger (``issue_num``, ``actor_id``, ``epic_ref``) are not what the reader\nis asking, and a truncated payload is the one thing a per-run event list\ncannot work from.",
+        "description": "One ledger event of one run, as the run page's event list reads it.\n\nNarrower than :class:`AuditEventDTO` and carrying the FULL payload rather\nthan a size-capped excerpt.",
         "properties": {
           "actor_type": {
             "anyOf": [
@@ -4771,7 +4771,7 @@
         "type": "object"
       },
       "RunAuditPageDTO": {
-        "description": "One forward page of a run's ledger events, oldest first.\n\n``next_seq`` is where to RESUME, not a has-more flag: it is the last\nreturned event's seq, or the ``after_seq`` the page was asked with when\nnothing came back. A live reader therefore polls the same cursor forever\nwithout a special case, and a client paging to the end stops when\n``events`` comes back empty.",
+        "description": "One forward page of a run's ledger events, oldest first.\n\n``next_seq`` is where to RESUME, not a has-more flag: it is the last\nreturned event's seq, or the ``after_seq`` the page was asked with when\nnothing came back. A client paging to the end stops when ``events`` comes\nback empty.",
         "properties": {
           "events": {
             "items": {
@@ -5178,7 +5178,7 @@
         "type": "object"
       },
       "RunVerdictDTO": {
-        "description": "One attested governed-review verdict, as a run page reads it.\n\nRead from the ``adversarial_review_verdict`` audit event \u2014 the attested\nfact \u2014 rather than from the ``review_rounds`` table, which is operational\nstate and carries no reviewer model. Null fields are the honest answer for\na degenerate round (a refusal, a DEGRADED verdict) that produced no\nreviewer output, never a guess.\n\n``scope`` says WHOSE verdict it is (:data:`VERDICT_SCOPE_RUN` /\n:data:`VERDICT_SCOPE_ITEM`). Without it an earlier attempt's run page\nreported a later attempt's round and reviewed head as its own \u2014 the\ncross-attempt confusion #2300 fixed on the epic's Gantt lane by naming the\nattempt a bar links to.",
+        "description": "One attested governed-review verdict, as a run page reads it.\n\nNull fields are the honest answer for a degenerate round (a refusal, a\nDEGRADED verdict) that produced no reviewer output, never a guess.\n``scope`` says WHOSE verdict it is (:data:`VERDICT_SCOPE_RUN` /\n:data:`VERDICT_SCOPE_ITEM`).",
         "properties": {
           "head_sha": {
             "anyOf": [
@@ -5235,7 +5235,7 @@
         "type": "object"
       },
       "SafestActionDTO": {
-        "description": "The ONE next action, derived centrally so no surface invents its own.\n\n``blocked_by`` is set when the safest action is only \"find out\": a\ndimension the decision depends on could not be read, so recommending the\noptimistic action would be a guess.",
+        "description": "The ONE next action, derived centrally so no surface invents its own.\n\n``blocked_by`` is set when the safest action is only \"find out\": a\ndimension the decision depends on could not be read.",
         "properties": {
           "action": {
             "title": "Action",
@@ -5321,7 +5321,7 @@
         "type": "object"
       },
       "StepDTO": {
-        "description": "One checkpoint in the live activity stream for a run.\n\n``has_diff`` is retained for wire compatibility and is now always False:\nper-step diffs came from speculative git snapshots of the agent's own\nworktree, and I16 replaced them with one diff bound to the sealed artifact\n(:class:`ArtifactDiffDTO`). A step is an activity marker, not a checkpoint\nanything can be diffed against.",
+        "description": "One checkpoint in the live activity stream for a run.\n\n``has_diff`` is retained for wire compatibility and is now always False.",
         "properties": {
           "cost_usd": {
             "title": "Cost Usd",
@@ -5483,7 +5483,7 @@
         "type": "object"
       },
       "WaitLinkDTO": {
-        "description": "The one link a wait's move is made through, when it is not a command.\n\nA merge decision has no kew command (the merge happens on the forge), so\nits move is a link: ``Open PR #2059 to merge``. The label carries no arrow;\nthe console's markup adds ``\u2197`` to every link that leaves kew.",
+        "description": "The one link a wait's move is made through, when it is not a command.\n\nThe label carries no arrow; the console's markup adds ``\u2197`` to every link\nthat leaves kew.",
         "properties": {
           "href": {
             "title": "Href",
@@ -5525,7 +5525,7 @@
         "type": "object"
       },
       "WorkActionDTO": {
-        "description": "One executable next action, offered by the SAME verdict that named the\nexception beside it.\n\nI20 exposes actions; it does not decide them. The offered set is derived\nfrom :class:`WorkExceptionDTO` + :class:`SafestActionDTO` in\n``kew.service.work`` and nowhere else, so a surface can never present a\nbutton the projection does not stand behind \u2014 and an action whose next\nstep belongs to a person (resolve the conflict, fix the build, decide on\nthe pull request) is offered as nothing at all rather than as a redispatch.\n\n``target_kind``/``target_ref`` name the thing the owning domain reconciler\nacts on (a run, a no-change judgment, a publication job, an orphan pull\nrequest, this item, the fleet). They are read back out of the same facts,\nso a caller never has to construct one \u2014 and never gets to substitute one.",
+        "description": "One executable next action, offered by the SAME verdict that named the\nexception beside it.\n\nAn action whose next step belongs to a person (resolve the conflict, fix\nthe build, decide on the pull request) is offered as nothing at all rather\nthan as a redispatch. ``target_kind``/``target_ref`` name the thing the\nowning domain reconciler acts on (a run, a no-change judgment, a\npublication job, an orphan pull request, this item, the fleet). They are\nread back out of the same facts, so a caller never has to construct one \u2014\nand never gets to substitute one.",
         "properties": {
           "action": {
             "title": "Action",
@@ -5564,7 +5564,7 @@
         "type": "object"
       },
       "WorkActionResultDTO": {
-        "description": "What one guarded work action did, and the truth immediately after it.\n\n``view`` is recomposed AFTER the effect, so the caller's next decision is\nmade against the post-write world rather than against the one it asked\nabout. ``idempotent`` marks a replay of a request that already applied:\nthe effect is not run twice, and the authoritative projection is still\nwhat comes back.",
+        "description": "What one guarded work action did, and the truth immediately after it.\n\n``view`` is recomposed AFTER the effect. ``idempotent`` marks a replay of a\nrequest that already applied: the effect is not run twice, and the\nauthoritative projection is still what comes back.",
         "properties": {
           "action": {
             "title": "Action",
@@ -5658,7 +5658,7 @@
         "type": "object"
       },
       "WorkCertificateDTO": {
-        "description": "Dimension 12 \u2014 does a journey certificate stand behind this work?\n\nThe third orthogonal truth, beside the configured capability profile and\nexecution validity. It is deliberately incapable of implying either: a\npassing live probe never produces a certificate, and a standing\ncertificate never proves current reachability.\n\n``state`` is about *evidence that was actually read*. ``uncertified`` is\nonly ever reported when the carrier was read successfully and genuinely\nholds nothing for this subject; an unfetched, unreadable, stale, or\ninvalid carrier is ``unknown`` with a non-available ``observation``, which\nsurfaces render as \"certificate evidence unavailable\" rather than\nconverting to ``uncertified`` or preserving an unverified ``certified``.",
+        "description": "Dimension 12 \u2014 does a journey certificate stand behind this work?\n\n``uncertified`` is only ever reported when the carrier was read\nsuccessfully and genuinely holds nothing for this subject; an unfetched,\nunreadable, stale, or invalid carrier is ``unknown`` with a non-available\n``observation``.",
         "properties": {
           "certified_at": {
             "anyOf": [
@@ -5714,7 +5714,7 @@
         "type": "object"
       },
       "WorkExceptionDTO": {
-        "description": "The ONE canonical name for what is off-normal about this work.\n\nDerived from the dimensions, never stored, and never the only thing a\nsurface may read \u2014 ``detail`` explains it and the dimension it came from\nstill carries the facts. ``blocking`` marks the exceptions that need a\nperson rather than time.",
+        "description": "The ONE canonical name for what is off-normal about this work.\n\nDerived from the dimensions, never stored. ``blocking`` marks the\nexceptions that need a person rather than time.",
         "properties": {
           "blocking": {
             "default": false,
@@ -5881,7 +5881,7 @@
         "type": "object"
       },
       "WorkIntegrationDTO": {
-        "description": "Dimension 7 \u2014 whether a published artifact can actually land.\n\nSeparate from ``WorkJudgmentDTO`` because a person approving a change and\nthe change being mergeable are different facts: an approved pull request\nwith a red build or a conflicted tree is still not landable, and reporting\neither as \"accepted\" is how work quietly stops moving.",
+        "description": "Dimension 7 \u2014 whether a published artifact can actually land.",
         "properties": {
           "checks": {
             "default": "unknown",
@@ -5938,7 +5938,7 @@
         "type": "object"
       },
       "WorkNoChangeDTO": {
-        "description": "Dimension 9 \u2014 the zero-diff judgment and everything it still owes.\n\n``state`` collapses the I10-I12 lifecycle into what a surface must act on;\n``judgment_state`` keeps the raw lifecycle value verbatim beside it, the\nsame way ``WorkExecutionDTO`` keeps ``run_status``.",
+        "description": "Dimension 9 \u2014 the zero-diff judgment and everything it still owes.\n\n``state`` collapses the lifecycle into what a surface must act on;\n``judgment_state`` keeps the raw lifecycle value verbatim beside it.",
         "properties": {
           "effects_outstanding": {
             "default": 0,
@@ -6002,7 +6002,7 @@
         "type": "object"
       },
       "WorkProjectionDTO": {
-        "description": "Many work views and one pressure reading, bound to ONE snapshot.\n\n``projection_revision`` digests every view revision plus the pressure, so\ntwo surfaces holding the same projection revision are showing the same\nfacts for the same set of items \u2014 the aggregate form of the guarantee\n``WorkViewDTO.view_revision`` gives for one item.",
+        "description": "Many work views and one pressure reading, bound to ONE snapshot.\n\n``projection_revision`` digests every view revision plus the pressure, so\ntwo surfaces holding the same projection revision are showing the same\nfacts for the same set of items.",
         "properties": {
           "composed_at": {
             "title": "Composed At",
@@ -6086,7 +6086,7 @@
         "type": "object"
       },
       "WorkRouteDTO": {
-        "description": "Dimension 2 \u2014 the lane the latest attempt ran on.\n\n``provenance`` is ``declared`` here: these are the configured/recorded\nroute facts. Enforced/observed/measured provenance belongs to the resolved\nroute profile E2 owns; this dimension must not claim it early.",
+        "description": "Dimension 2 \u2014 the lane the latest attempt ran on.\n\n``provenance`` is ``declared`` here: these are the configured/recorded\nroute facts.",
         "properties": {
           "claim": {
             "default": "unverified",
@@ -6173,7 +6173,7 @@
         "type": "object"
       },
       "WorkViewDTO": {
-        "description": "One snapshot-bound projection of one work item.\n\n``view_revision`` digests the fact material (never ``composed_at``), so two\nsurfaces holding the same revision are showing the same facts and can be\ncompared directly instead of at an undefined instant.",
+        "description": "One snapshot-bound projection of one work item.\n\n``view_revision`` digests the fact material (never ``composed_at``), so two\nsurfaces holding the same revision are showing the same facts.",
         "properties": {
           "actions": {
             "default": [],
@@ -7070,7 +7070,7 @@
     },
     "/api/dispatch/resolve": {
       "get": {
-        "description": "What would run if this item were dispatched now, field by field, with sources.\n\nAn absent ``complexity`` is not an error: it is the tier label the ready\nqueue's last read found on the item (#2785), and failing that ``unknown``\nwith ``known: false`` and the default tier's route, because the label that\nwould answer it lives on the tracker.",
+        "description": "What would run if this item were dispatched now, field by field, with sources.\n\nAn absent ``complexity`` is not an error: it is the tier label the ready\nqueue's last read found on the item, and failing that ``unknown``\nwith ``known: false`` and the default tier's route, because the label that\nwould answer it lives on the tracker.",
         "operationId": "get_dispatch_resolve_api_dispatch_resolve_get",
         "parameters": [
           {
@@ -7315,7 +7315,7 @@
     },
     "/api/epics/{epic_ref}/tick-strip": {
       "get": {
-        "description": "The epic driver's last `limit` tick ATTEMPTS, oldest-first (#2304).\n\nA separate read from `/ticks` on purpose: that route returns full DAG\nsnapshots, and building a strip out of them would parse two hundred\nsnapshots to draw two hundred coloured slots. This one reads the\n`epic_tick_log` table, which is bounded in SQL and makes no GitHub call.\n`changes=true` serves only the rows a change strip draws (#2844 D23).",
+        "description": "The epic driver's last `limit` tick ATTEMPTS, oldest-first.\n\nA separate read from `/ticks` on purpose: that route returns full DAG\nsnapshots, and building a strip out of them would parse two hundred\nsnapshots to draw two hundred coloured slots. This one reads the\n`epic_tick_log` table, which is bounded in SQL and makes no GitHub call.\n`changes=true` serves only the rows a change strip draws.",
         "operationId": "tick_strip_route_api_epics__epic_ref__tick_strip_get",
         "parameters": [
           {
@@ -7758,7 +7758,7 @@
     },
     "/api/loops/{loop_id}/iterations": {
       "get": {
-        "description": "One bounded page of a loop's newest iterations, oldest-first (#2304).\n\nThe loops roster draws an iteration strip per row and the loop page draws a\nfull one; both used to get their iterations from `/loops/{id}`, which\nreturns every iteration a loop ever ran. No 404 \u2014 a loop with no\niterations returns [].",
+        "description": "One bounded page of a loop's newest iterations, oldest-first.\n\nThe loops roster draws an iteration strip per row and the loop page draws a\nfull one. No 404 \u2014 a loop with no\niterations returns [].",
         "operationId": "loop_iterations_api_loops__loop_id__iterations_get",
         "parameters": [
           {
@@ -8276,7 +8276,7 @@
     },
     "/api/prs/freshness": {
       "get": {
-        "description": "One page of \"what moved since the verdict\" over every open artifact.\n\n``epic`` narrows the page to one epic ref, pushed into the store's own\nquery. The epic console draws one epic, and a global page can fill before\nreaching it \u2014 which on screen is indistinguishable from \"nothing here is\nstale\" (#2303).",
+        "description": "One page of \"what moved since the verdict\" over every open artifact.\n\n``epic`` narrows the page to one epic ref, pushed into the store's own\nquery. The epic console draws one epic, and a global page can fill before\nreaching it \u2014 which on screen is indistinguishable from \"nothing here is\nstale\".",
         "operationId": "pr_freshness_api_prs_freshness_get",
         "parameters": [
           {
@@ -8796,7 +8796,7 @@
     },
     "/api/runs/{run_id}/audit": {
       "get": {
-        "description": "One forward page of this run's ledger events, oldest first (C3/#2300).\n\n`/api/audit` can only page backwards, which is the wrong direction for a\nrun page: it opens at the run's first event and walks forward, and a live\nrun resumes from the cursor it last read. Both the window and the run\nnarrowing are SQL predicates over the ``audit_events.run_id`` index, and no\nGitHub call is made \u2014 this is the ledger, read.\n\nA run this store has never heard of is a 404, the same answer `/flight`\ngives: \"no such run\" and \"that run recorded nothing\" are different\nstatements, and an empty page is the second one. That check is a point read\nof the run row inside this request's own store scope, so a live tail's\npoll costs one ``runs`` read and one ``audit_events`` page \u2014 never the\ndetail projection's posture, stage and verdict reads on top.",
+        "description": "One forward page of this run's ledger events, oldest first.\n\n`/api/audit` can only page backwards, which is the wrong direction for a\nrun page: it opens at the run's first event and walks forward, and a live\nrun resumes from the cursor it last read. Both the window and the run\nnarrowing are SQL predicates over the ``audit_events.run_id`` index, and no\nGitHub call is made \u2014 this is the ledger, read.\n\nA run this store has never heard of is a 404, the same answer `/flight`\ngives: \"no such run\" and \"that run recorded nothing\" are different\nstatements, and an empty page is the second one. That check is a point read\nof the run row inside this request's own store scope, so a live tail's\npoll costs one ``runs`` read and one ``audit_events`` page \u2014 never the\ndetail projection's posture, stage and verdict reads on top.",
         "operationId": "run_audit_api_runs__run_id__audit_get",
         "parameters": [
           {

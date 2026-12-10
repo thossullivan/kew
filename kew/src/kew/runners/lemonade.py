@@ -137,7 +137,7 @@ class LemonadeRunner:
 
     @property
     def required_credentials(self) -> tuple[str, ...]:
-        """None — and therefore not containable (#1146).
+        """None — and therefore not containable.
 
         Lemonade authenticates to a HOST-LOCAL endpoint with a key that comes
         from ``[agent.lemonade] api_key`` in the config, not from the host
@@ -184,8 +184,7 @@ class LemonadeRunner:
         """Sandbox ``"$@"`` args — see :meth:`AgentRunner.container_args`.
 
         ``--session-id`` is dropped for the same reason as pi's (a host-side
-        resume handle), and the API key still travels by env, never argv — the
-        per-runner in-container env allowlist is #779 N5.
+        resume handle), and the API key still travels by env, never argv.
         """
         lemo = config.agent.lemonade
         args = ["--base-url", lemo.base_url, "--max-steps", str(lemo.max_steps)]

@@ -1,4 +1,4 @@
-"""What the nightly's image scan found, and the issues it files (#3195).
+"""What the nightly's image scan found, and the issues it files.
 
 ``scripts/scan-agent-image.sh`` gates every image and fails at the end. Per
 image it prints a gate section — ``==> gate: … in <tag> (<id>)`` and trivy's

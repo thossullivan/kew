@@ -1,4 +1,4 @@
-"""End-to-end: scripted drain -> journal -> replay sequence (#454)."""
+"""End-to-end: scripted drain -> journal -> replay sequence."""
 
 from pathlib import Path
 
@@ -34,7 +34,7 @@ def test_scripted_drain_journals_the_demo_sequence(tmp_path: Path, monkeypatch):
     )  # dependent unblocked
     failed_tick = next(t for t in ticks if status_of(t, "105") == "failed")
     fnode = [n for n in failed_tick.snapshot["nodes"] if n["id"] == "105"][0]
-    # The stall reason now carries the failing run's exit code (#661).
+    # The stall reason now carries the failing run's exit code.
     assert fnode["stuck"] == "failed-terminal (exit 1)"
     assert ticks[-1].snapshot["signal"] == "stalled"  # FAILED branch keeps it honest
     # journal is changed-only: every consecutive pair differs

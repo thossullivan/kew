@@ -1,6 +1,6 @@
 """Transition-table tests for the governed adversarial-review overlay states.
 
-Task 10 (#977/#980): `overlay_status` places an open-PR node of a
+Task 10: `overlay_status` places an open-PR node of a
 review-enabled epic into the adversarial-review lifecycle
 (ADVERSARIAL_REVIEW / REMEDIATING) and back out to IN_REVIEW only on an
 evidenced READY verdict bound to the current head. These tests pin the whole
@@ -74,7 +74,7 @@ def test_enabled_no_rounds_already_approved_is_grandfathered() -> None:
 
 
 def test_attempted_review_without_a_round_is_not_grandfathered() -> None:
-    """#2147: a reviewer that ran without producing a round (a pre-launch
+    """A reviewer that ran without producing a round (a pre-launch
     sandbox refusal deferred for a bounded retry, a crashed launch) enrolled the
     node — it owes a verdict, so a human approval landing meanwhile must not
     grandfather it back to IN_REVIEW, where nothing would ever re-review it."""

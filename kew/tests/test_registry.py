@@ -254,7 +254,7 @@ class TestResolveRunnerWithRouting:
 
 
 class TestRunnerAcceptsModel:
-    """The registry's model<->runner compatibility answer (#1111).
+    """The registry's model<->runner compatibility answer.
 
     Inference must name exactly ONE runner per model; compatibility is the wider
     question a route swap asks, so these are deliberately not the same function.
@@ -322,7 +322,7 @@ class TestRunnerAcceptsModel:
 
 class TestKnownRunnerNames:
     """KNOWN_RUNNER_NAMES is the name-only view config validation checks
-    `[sandbox] images.<runner>` keys against (#1144), declared separately
+    `[sandbox] images.<runner>` keys against, declared separately
     because kew.config cannot import the runner classes. Drift would either
     reject a real runner's image mapping or accept a dead one."""
 
@@ -334,7 +334,7 @@ class TestKnownRunnerNames:
 
 class TestRequiredCredentials:
     """Every runner declares the env var names it authenticates with
-    in-container (#1146). That declaration IS the container env allowlist, so a
+    in-container. That declaration IS the container env allowlist, so a
     runner missing it (or declaring a name-shaped value) is a security defect,
     not a typing one."""
 
@@ -372,7 +372,7 @@ class TestRequiredCredentials:
 
 
 class TestContainmentPosture:
-    """Native containment is an explicit runner-code capability (#1322)."""
+    """Native containment is an explicit runner-code capability."""
 
     def test_only_codex_declares_native_containment(self):
         from kew.runners.registry import (
@@ -421,7 +421,7 @@ class TestContainmentPosture:
 
 
 class TestExplainRunnerRoute:
-    """``resolve_runner``'s sibling: the same answer, plus the rule (#2302)."""
+    """``resolve_runner``'s sibling: the same answer, plus the rule."""
 
     def test_it_agrees_with_resolve_runner_on_every_tier(self):
         from kew.runners.registry import explain_runner_route
@@ -472,7 +472,7 @@ class TestExplainRunnerRoute:
         A caller asks the override table one question per row, and a tier entry
         without a ``model`` leaves the runner steered by ``routing.<tier>`` and
         the model by ``agent.model`` — so one dotted field for both rows
-        reported an override against a row it does not set (#2302 review, P2).
+        reported an override against a row it does not set.
         """
         from kew.runners.registry import explain_runner_route
 
@@ -522,7 +522,7 @@ class TestExplainRunnerRoute:
         file line that does not exist — the rule
         ``kew.service.config.config_snapshot`` states ("an environment variable
         can never be reported as something the file said"), on the one layer
-        this explanation could not see (#2302 review).
+        this explanation could not see.
         """
         from kew.runners.registry import explain_runner_route
 
@@ -552,7 +552,7 @@ class TestExplainRunnerRoute:
 
 
 class TestPreflightRunnerWorkspace:
-    """One workspace-admission rule, asked by name (PR #2461 review)."""
+    """One workspace-admission rule, asked by name."""
 
     def test_the_codex_project_tree_rule_is_asked_by_runner_name(self, tmp_path):
         from kew.runners.codex import CodexProjectConfigError

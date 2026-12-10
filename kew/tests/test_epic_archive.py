@@ -1,4 +1,4 @@
-"""The epic-archive state read off the audit chain (#2206).
+"""The epic-archive state read off the audit chain.
 
 `kew epic archive` records its decision as an attested audit event and nothing
 else: no column, no row, no deletion. So the archived set is DERIVED — the
@@ -114,7 +114,7 @@ def test_an_event_without_an_epic_ref_is_skipped_not_guessed(store: Any) -> None
 
 
 # --------------------------------------------------------------------------- #
-# The operator verb: attest, then the state follows (#2206)
+# The operator verb: attest, then the state follows
 # --------------------------------------------------------------------------- #
 
 
@@ -213,7 +213,7 @@ def test_the_verb_refuses_a_no_op_rather_than_attesting_one(
 
 
 # --------------------------------------------------------------------------- #
-# The CLI: `kew epic archive` / `kew epic unarchive` (#2206)
+# The CLI: `kew epic archive` / `kew epic unarchive`
 # --------------------------------------------------------------------------- #
 
 runner = CliRunner()

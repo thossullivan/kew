@@ -387,7 +387,7 @@ def test_refusal_history_does_not_block_review_retry(
     scene.launch.assert_called_once()
     # A hand-started review resolves the PR's owning item from the head branch,
     # so its row names the branch exactly as a governed remediation's does and
-    # its publication records an intent the next round can bind to (#2446). The
+    # its publication records an intent the next round can bind to. The
     # row still carries only the item it was handed: `item_id` is the key the
     # fleet counts the run by, never the branch owner it publishes under.
     assert scene.launch.call_args.kwargs["branch"] == scene.checkout.branch

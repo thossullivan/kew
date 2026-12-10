@@ -1,52 +1,7 @@
 """`kew doctor` — local environment diagnostics.
 
 Checks the local setup for known issues that cause silent failures or wasted
-dispatch spend. Currently checks:
-
-- Runner credential: each configured runner's container credential is in the
-  environment (containers cannot inherit CLI login, #721). Names only, never
-  values; a runner with its own native sandbox is exempt.
-- gh login: ``gh auth status`` succeeds, and a missing login is told apart from
-  a GitHub that ``gh`` could not reach (#1731).
-- Container runtime: verifies the configured binary and its daemon response.
-- Route image: verifies the default route's effective image exists locally.
-- Allowlist network: verifies the configured posture and local network.
-- Agent image freshness: warns if the local agent image predates the last
-  commit to ``docker/agent.Dockerfile`` (stale image can fail-close a fleet).
-- Retained agent tags: warns about unprotected tags in the three exact packaged
-  agent repositories. It reads image identities and container references only.
-- Pinned reservations: warns if any pseudo-epic reservation (delegation OR
-  review — every ref in ``kew.pseudo_epics.PSEUDO_EPIC_REFS``) is pinned: a
-  reservation whose run has ended (or whose dispatch never started) has sat
-  unreleased past a grace, so the watcher is likely down rather than just
-  between sweeps.
-- Shadow dispatch.db: warns if a ``dispatch.db`` exists at the CWD or in a
-  common wrong location that would shadow the canonical configured path and
-  mislead raw SQLite queries (2026-07-23 footgun — #1037).
-- Anchor age: warns when the newest line in ``audit-anchors.jsonl`` is older
-  than ``[audit] anchor_max_age_days`` (default 7). An unanchored chain still
-  verifies clean, so integrity cannot be the alarm for a dead witness (#1408).
-- Route live validity: reports the STORED verdict for the complex route's exact
-  execution boundary. Read-only and free — every other check here is static, so
-  a route with no probe evidence reads ``unverified``, never "fine".
-- Temporary storage: reports bounded, metadata-only pytest and task storage.
-- Host providers: reports the configured ``[hosts]`` providers. ``local`` is
-  always listed; a configured gcp host is probed read-only for the gcloud CLI,
-  a usable login, and instance reachability, and each failure carries the
-  command that fixes it (an expired ``gcloud auth login`` is the common one). A
-  probe blocked by an earlier failure reads "not probed", never as a pass.
-
-Each check records one :class:`kew.readiness.CheckResult` under a stable id
-(``CHECK_IDS``). The prose report and ``kew doctor --json`` both render from
-that one list (:func:`run_checks`), so the two cannot disagree. Every id is
-reported exactly once, in ``CHECK_IDS`` order: a check that does not apply, or
-that an earlier failure blocked, is ``skip`` with the reason, and a check that
-raises is ``fail`` rather than the end of the report.
-
-``kew doctor route-live-confirm`` is the one action in kew that spends money on
-a diagnostic: one bounded provider call across that exact boundary (#1516). It
-is a separate, explicitly confirmed subcommand precisely so no passive
-surface — bare ``kew doctor`` included — can ever trigger a charge.
+dispatch spend.
 """
 
 from __future__ import annotations
@@ -181,9 +136,7 @@ from kew.subprocess_utils import (
 
 # A reservation whose run has ended but is not yet swept is transient during
 # normal operation (the watcher reconciles every ~20s). Only flag it as pinned
-# once it has sat terminal past this grace, so `kew doctor` reports a real leak
-# rather than the healthy window between a run finishing and the next sweep
-# (#972 review Finding 4).
+# once it has sat terminal past this grace.
 _PINNED_TERMINAL_GRACE_SECONDS = 180
 _DEGRADED_REVIEW_THRESHOLD = 3
 _CONTAINER_CHECKS = ("container-runtime", "route-image", "allowlist-network")
@@ -193,11 +146,7 @@ _STORAGE_SCAN_SECONDS = 5.0
 _TASK_STORAGE_NAMES = frozenset({".venv", "uv-cache", "uv-tools", "venv"})
 _ENV_CACHE_UNSET = object()
 # Derived from the packaged image map so a new packaged runner cannot be added
-# without doctor sweeping its repository. A packaged repository missing here
-# falls past _exact_agent_tag into a live `image inspect` that exits 1 for an
-# image this host has not built, degrading the whole check to "inventory
-# unknown" and failing `kew doctor` (#2317 review: the codex pin did exactly
-# this while `kew-agent-codex` was absent from these two tables).
+# without doctor sweeping its repository.
 _RETAINED_AGENT_REPOSITORIES = tuple(
     sorted({tag.partition(":")[0] for tag in _PACKAGED_IMAGE_TAGS.values()})
 )
@@ -213,9 +162,7 @@ _IMAGE_TAG_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 _IMAGE_SIZE_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:B|kB|KB|KiB|MB|MiB|GB|GiB|TB|TiB)")
 
 
-#: Every id a check can report under, pinned by ``tests/test_doctor_cli.py`` so a
-#: rename is a deliberate change: ``kew init``, the console and any agent
-#: reading ``kew doctor --json`` key on these strings.
+#: Every id a check can report under.
 CHECK_IDS: tuple[str, ...] = (
     "project-config",
     "required-tools",
@@ -274,9 +221,7 @@ _OPENSHELL_DOWNSTREAM_IDS = (
 _OPENSHELL_IDS = ("openshell-gateway", *_OPENSHELL_DOWNSTREAM_IDS)
 _GCP_HOST_IDS = ("host-gcloud", "host-gcloud-auth", "host-gcp-instance")
 
-#: The most one :func:`run_checks` may spend on subprocesses. Every probe it
-#: reaches is also bounded on its own; this caps the sum, so a web caller gets
-#: an answer in bounded time even when several probes hang.
+#: The most one :func:`run_checks` may spend on subprocesses.
 _RUN_CHECKS_DEADLINE_SECONDS = 120.0
 _DEADLINE_REASON = "not run: kew doctor's overall deadline passed"
 
@@ -324,8 +269,6 @@ def _render_check(result: CheckResult) -> None:
     emit(f"  {result.id}: {_HUMAN_STATUS[result.status]} ({result.summary})")
     for detail in result.details:
         emit(f"  {result.id}: {detail}")
-    # Advisory lines keep the warning emitter whatever the verdict: a passing
-    # check's warning is still a warning.
     for warning in result.warnings:
         _warn(f"  {result.id}: WARN ({warning})")
     if result.hint:
@@ -610,12 +553,7 @@ def _check_temporary_storage(
     default_uv_cache: Path | None = None,
     work_root: Path | None = None,
 ) -> str | None:
-    """Report bounded logical sizes without deleting or reading file contents.
-
-    The work root (:func:`kew.work_dirs.configured_root`) is measured beside
-    the temp roots, in the same pass, so a file under both counts once
-    (:func:`_measured_work_root`).
-    """
+    """Report bounded logical sizes without deleting or reading file contents."""
     work_root = _measured_work_root(work_root, temp_roots)
     roots = temp_roots if temp_roots is not None else _resolved_temp_roots()
     if explicit_uv_cache is _ENV_CACHE_UNSET:
@@ -662,9 +600,7 @@ def _check_temporary_storage(
 def _storage_inventory_verdict(
     inventory: _StorageInventory, temporary_bytes: int, details: tuple[str, ...]
 ) -> str | None:
-    # An incomplete inventory is advisory: a large or unreadable shared temp
-    # directory says nothing about the install, so it never fails doctor
-    # (#2002). Only a measured total over the threshold is an issue; an
+    # Only a measured total over the threshold is an issue; an
     # incomplete one under it is a skip — never a pass.
     if inventory.incomplete:
         incomplete = (
@@ -709,7 +645,7 @@ _NETWORK_CAVEAT = (
 
 
 #: Creates the allowlist network on whichever runtime ``[sandbox]`` configures,
-#: with exactly the settings this check verifies (#2501).
+#: with exactly the settings this check verifies.
 _NETWORK_FIX = "kew sandbox network"
 
 
@@ -850,7 +786,7 @@ def _check_allowlist_network(
     """Verify the attachment network is shown closed, or its egress acknowledged.
 
     ``needed_by`` names the configured routes that launch a credentialed
-    container on this network, so a failure says which route it is about.
+    container on this network.
     """
     if config.runtime == OPENSHELL_RUNTIME:
         _record(
@@ -958,18 +894,9 @@ def _open_certification_ledger(
 ) -> Iterator[RunStore | None]:
     """Open the ledger the OpenShell egress gate reads its proof from.
 
-    ``kew doctor`` only DESCRIBES the boundary, but it describes it by
-    resolving it, and the resolution reads the certification off a ledger. A
-    storeless resolution reported every OpenShell boundary as
-    ``openshell-egress-uncertified``, hinted that "no ledger is available" and
-    prescribed a ``kew sandbox certify`` that had already run — with the fresh
-    passing proof sitting on this project's own ledger (#2389 review).
-
-    Opened the way every other read-only doctor check opens it: raw, so a
-    diagnostic reports on whatever ledger is there without migrating it or
-    refusing over identity, and an absent or unreadable one yields ``None``.
-    ``None`` still fails the gate closed, which is the honest answer when there
-    is no ledger to read the proof from.
+    Opened raw, so a diagnostic reports on whatever ledger is there without
+    migrating it or refusing over identity, and an absent or unreadable one
+    yields ``None``.
     """
     db_path = Path(config.logging.dir).resolve() / "dispatch.db"
     if not db_path.is_file():
@@ -978,9 +905,6 @@ def _open_certification_ledger(
     try:
         store = SqliteRunStore(str(db_path), read_only=True)
     except (SchemaTooNewError, sqlite3.DatabaseError) as exc:
-        # Said out loud rather than defaulted to None in silence: the refusal
-        # that follows would otherwise blame a missing certification for a
-        # ledger kew could not open.
         _record_advisory(check_id, f"ledger unreadable ({exc}); no egress proof read")
         yield None
         return
@@ -999,13 +923,9 @@ def _resolve_doctor_sandbox(
 ) -> tuple[SandboxDecision | None, SandboxRuntimeUnavailable | None]:
     """Resolve dispatch posture while retaining fail-closed diagnostics.
 
-    ``direct`` carries the configured transport mode, because dispatch resolves
-    with it: on the OpenShell runtime a switchyard route needs a provider on
-    the gateway and a direct OpenRouter route may mint its own, so a doctor
-    that assumed "direct" would report a readiness the dispatch then refuses.
+    ``direct`` carries the configured transport mode.
 
-    ``store`` is the ledger the OpenShell egress gate reads its certification
-    from (:func:`_open_certification_ledger`).
+    ``store`` is the ledger the OpenShell egress gate reads its certification from.
     """
     try:
         return resolve_effective_sandbox(
@@ -1127,11 +1047,7 @@ def _routing_container_routes(
 def _container_routes(
     config: DispatchConfig, default: _ContainerRoute
 ) -> list[_ContainerRoute]:
-    """Every configured route that needs the shared container checks.
-
-    The adversarial reviewer always launches a container, whatever the
-    routing table resolves to and whatever the skip flag says.
-    """
+    """Every configured route that needs the shared container checks."""
     from kew.graph.driver.review_launcher import review_runner
 
     routes = _routing_container_routes(config, default)
@@ -1233,11 +1149,7 @@ def _check_containment_readiness(
 def _check_route_networks(
     config: SandboxConfig, runtime: str | None, routes: list[_ContainerRoute]
 ) -> str | None:
-    """Judge the attachment network for the routes that attach to it.
-
-    A sidecar route's worker sits on its own per-run internal network, so
-    dispatch admits it on any ``[sandbox] network``; doctor leaves it out too.
-    """
+    """Judge the attachment network for the routes that attach to it."""
     direct = [route.label for route in routes if not route.sidecar]
     if direct:
         return _check_allowlist_network(config, runtime, ", ".join(direct))
@@ -1548,8 +1460,8 @@ def _retained_agent_tag_unknown(reason: str) -> str:
 
 def _stale_retained_agent_tags(config: SandboxConfig) -> list[_RetainedAgentTag]:
     """The agent tags no pin and no container protects, read without changing
-    runtime state; ``kew gc`` removes the same set. Raises
-    :class:`_RetainedTagInventoryError` when the inventory cannot be read."""
+    runtime state. Raises :class:`_RetainedTagInventoryError` when the inventory
+    cannot be read."""
     records = _read_retained_agent_tags(config.runtime)
     container_references = _read_container_image_references(config.runtime)
     protected = _protected_agent_image_identities(
@@ -1596,8 +1508,7 @@ def _check_pinned_reservations(db_path: Path) -> str | None:
 
     try:
         # Open read-only: doctor is a diagnostics command and must not migrate
-        # the schema (which would hard-block a live older kew) as a side effect
-        # (#972 review Finding 3).
+        # the schema (which would hard-block a live older kew) as a side effect.
         with SqliteRunStore(str(db_path), read_only=True) as store:
             now = datetime.now(UTC)
             pinned = _find_pinned_reservations(
@@ -1607,13 +1518,7 @@ def _check_pinned_reservations(db_path: Path) -> str | None:
         _record("reservations", _WARN, str(exc))
         return "dispatch.db schema too new for this kew"
     except sqlite3.DatabaseError as exc:
-        # An older-schema DB (pre-v25, before epic_reservations/item_id existed),
-        # an empty/foreign DB ("no such table"), or a corrupt file ("file is not
-        # a database") reaches list_epic_reservations as a sqlite3 error, not a
-        # SchemaTooNewError (which only rejects NEWER schemas). Skip the check
-        # with the DB error rather than crashing `kew doctor` — the one command
-        # whose job is to report issues, not raise them (#972 review Finding 3
-        # residual; CodeRabbit follow-up).
+        # Skip the check with the DB error rather than crashing `kew doctor`.
         _record("reservations", _SKIP, f"dispatch database unreadable: {exc}")
         return None
     if pinned:
@@ -1636,10 +1541,8 @@ def _find_pinned_reservations(
     store: RunStore, now: datetime, grace_seconds: int
 ) -> list[str]:
     """Sweep EVERY pseudo-epic (delegation + review + any future one) for
-    stranded reservations, not just delegation (#979-F2). A ``review``
-    reservation orphaned by a crashed reviewer is otherwise invisible to
-    ``kew doctor``. Each pinned entry is labelled ``<pseudo-epic>:<item_id>`` so
-    the report says which pool leaked."""
+    stranded reservations. Each pinned entry is labelled
+    ``<pseudo-epic>:<item_id>``."""
     from kew.pseudo_epics import PSEUDO_EPIC_REFS
 
     pinned: list[str] = []
@@ -1660,9 +1563,7 @@ def _reservation_is_pinned(
     past_startup_grace = run is None and (now - res.reserved_at) > timedelta(
         seconds=grace_seconds
     )
-    # A terminated run whose reservation has sat unreleased past a short grace —
-    # long enough that the watcher's next sweep should have caught it (Finding 4:
-    # don't flag the healthy just-finished window).
+    # A terminated run whose reservation has sat unreleased past a short grace.
     settled = run.finished_at or run.started_at if run is not None else None
     terminal_past_grace = (
         run is not None
@@ -1676,10 +1577,7 @@ def _reservation_is_pinned(
 def _check_shadow_db(canonical: Path) -> str | None:
     """Warn if a dispatch.db exists at CWD that is NOT the configured canonical path.
 
-    A stray CWD-level file (e.g. ``./dispatch.db``) shadows the live store when
-    a developer runs raw SQLite queries — they hit the empty shadow and conclude
-    the feature is broken (#1037). This is a read-only diagnostic: the shadow is
-    reported but never deleted.
+    This is a read-only diagnostic: the shadow is reported but never deleted.
     """
     shadow = Path.cwd() / "dispatch.db"
     if shadow != canonical and shadow.is_file():
@@ -1705,11 +1603,7 @@ _LIVE_CONFIRM_HINT = (
 def _check_route_live(db_path: Path, config: DispatchConfig) -> str | None:
     """Report STORED live validity for the complex route. Spends nothing.
 
-    Every other doctor check is static: it reads config, manifests, images and
-    binaries. None of them can tell you a turn actually completes across the
-    boundary, so this check refuses to imply it — an unprobed route is
-    ``unverified``, which is a skip, not a pass. Only a probe that ran and
-    FAILED is an issue.
+    Only a probe that ran and FAILED is an issue.
     """
     if not db_path.is_file():
         _record("route-live", _SKIP, "no dispatch database found")
@@ -1771,12 +1665,9 @@ def _read_runner_quota_holds(db_path: Path) -> list[RunnerQuotaHold]:
 
 
 def _check_runner_quota(db_path: Path) -> str | None:
-    """Report a runner lane the provider refused for quota (#2643). Free.
+    """Report a runner lane the provider refused for quota. Free.
 
-    Reads the rejection each runner's last refused run left in the store — the
-    rate-limit event's limit and reset time — and makes no provider call. A
-    lane still inside its hold is a ``fail``: every dispatch into it would be
-    refused in seconds, which is exactly what readiness used to call healthy.
+    A lane still inside its hold is a ``fail``.
     """
     if not db_path.is_file():
         _record("runner-quota", _SKIP, "no dispatch database found")
@@ -1842,14 +1733,7 @@ def _report_runner_quota(
 
 
 def _check_degraded_review_lane(db_path: Path, config: DispatchConfig) -> str | None:
-    """Warn when a reviewer route has produced only crash verdicts lately.
-
-    Verdict events are the durable lane-health signal. Counts are maintained
-    independently per route, so activity from a healthy route cannot mask a
-    dark one. A real verdict resets that route's trailing count. Both crash
-    verdicts count: DEGRADED (advisory) and UNPARSEABLE (blocking, #1393) are
-    the same dark lane seen under two policies.
-    """
+    """Warn when a reviewer route has produced only crash verdicts lately."""
     if not db_path.is_file():
         _record("degraded-review", _SKIP, "no dispatch database found")
         return None
@@ -1895,11 +1779,7 @@ def _check_degraded_review_lane(db_path: Path, config: DispatchConfig) -> str | 
 
 
 def _check_model_lifecycle(config: DispatchConfig) -> str | None:
-    """Warn about every configured route and pinned reviewer model.
-
-    Lifecycle data is advisory in v1: a feed gap or an end-of-life status is
-    visible to the operator, but never prevents a dispatch from proceeding.
-    """
+    """Warn about every configured route and pinned reviewer model."""
     models = [config.agent.model, config.review.model]
     skipped: list[str] = []
     for complexity in ("simple", "medium", "complex"):
@@ -1927,9 +1807,7 @@ def _check_model_lifecycle(config: DispatchConfig) -> str | None:
 def _read_anchors(path: Path) -> list[Anchor] | None:
     """Parse the anchors file, or report why it cannot be read.
 
-    Every unreadable state is a *skipped* check, never a pass: doctor is a
-    diagnostic, and a corrupt anchors file is already reported (as exit 1) by
-    ``kew audit verify --anchors``.
+    Every unreadable state is a *skipped* check, never a pass.
     """
     if not path.is_file():
         _record("anchor-age", _SKIP, f"no anchors file at {path}")
@@ -1942,12 +1820,7 @@ def _read_anchors(path: Path) -> list[Anchor] | None:
 
 
 def _check_anchor_age(config: DispatchConfig) -> str | None:
-    """Warn when the newest anchor is older than ``[audit] anchor_max_age_days``.
-
-    The anchor workflow can die silently — it did, from 2026-07-30 (#1408) —
-    and a chain nobody is anchoring still verifies perfectly. Chain integrity
-    therefore cannot be the alarm; anchor *age* is.
-    """
+    """Warn when the newest anchor is older than ``[audit] anchor_max_age_days``."""
     threshold = config.audit.anchor_max_age_days
     if threshold <= 0:
         _record("anchor-age", _SKIP, "[audit] anchor_max_age_days = 0")
@@ -1960,8 +1833,6 @@ def _check_anchor_age(config: DispatchConfig) -> str | None:
         _record("anchor-age", _SKIP, "no readable anchor timestamp")
         return None
     if age.days < 0:
-        # A future stamp is clock skew or a forged one. Either way it is not
-        # evidence that anchoring is alive, so it is skipped, never passed.
         _record(
             "anchor-age",
             _SKIP,
@@ -2059,8 +1930,7 @@ def _check_hosts(config: DispatchConfig) -> str | None:
 
 
 #: Where an operator reads the whole setup, printed with every OpenShell
-#: failure: the checks below name one fix each, and the runbook is the order
-#: they have to happen in.
+#: failure.
 _OPENSHELL_RUNBOOK_HINT = "setup runbook: docs/openshell.md"
 
 
@@ -2079,12 +1949,7 @@ def _report_openshell_checks(checks: list[OpenShellCheck]) -> list[str]:
 def _openshell_gateway_facts(
     client: OpenShellClient, config: SandboxConfig
 ) -> tuple[str, GatewayReport, OpenShellCheck]:
-    """Every read that talks to the gateway, so one failure reports once.
-
-    Grouped deliberately: a timeout on the provider read says nothing about
-    whether the provider exists, so it must surface as an unproven gateway
-    rather than as a missing credential the operator would go create.
-    """
+    """Every read that talks to the gateway, so one failure reports once."""
     return (
         client.version(),
         client.report(),
@@ -2094,9 +1959,7 @@ def _openshell_gateway_facts(
 
 #: The failures that mean no byte of a reply reached this host, so every
 #: setting below is unproven because nothing was read — as distinct from a
-#: gateway that answered with something kew cannot parse. Both collapse to the
-#: one `openshell-gateway` issue, but they are different host problems and an
-#: operator told the wrong one restarts the wrong thing.
+#: gateway that answered with something kew cannot parse.
 _OPENSHELL_SILENT_GATEWAY = (
     OpenShellMissing,
     OpenShellGatewayUnreachable,
@@ -2114,9 +1977,7 @@ def _openshell_gateway_fault(exc: OpenShellError) -> str:
 def _check_openshell(config: DispatchConfig) -> list[str]:
     """Report the OpenShell control plane, or say why none of it is proven.
 
-    Inert on every other runtime: ``[sandbox.openshell]`` is only read when
-    ``[sandbox] runtime`` selects openshell, so checking it elsewhere would
-    report on settings no dispatch consults.
+    Inert on every other runtime.
     """
     sandbox_cfg = config.sandbox
     if sandbox_cfg.runtime != OPENSHELL_RUNTIME:
@@ -2231,13 +2092,7 @@ def _credential_host_name(declared: tuple[str, ...]) -> str:
 def _report_host_fallback(
     missing: list[str], hints: list[str], details: tuple[str, ...]
 ) -> str:
-    """Report missing credentials that dispatch answers with a host run.
-
-    With ``dangerously_skip_containment`` set, dispatch resolves a contained
-    runner whose credential is absent to the uncontained host path instead of
-    refusing it (:func:`kew.sandbox._credential_missing_outcome`), so the gap
-    costs containment, not the dispatch: a warning, not a failure.
-    """
+    """Report missing credentials that dispatch answers with a host run."""
     _record(
         "runner-credential",
         _WARN,
@@ -2251,14 +2106,7 @@ def _report_host_fallback(
 
 
 def _check_runner_credentials(config: DispatchConfig) -> str | None:
-    """Each configured runner's container credential is in the environment.
-
-    Containers cannot inherit a CLI login (#721), so a contained runner with
-    none of its declared names set is refused at dispatch — unless
-    ``dangerously_skip_containment`` is set, where dispatch runs it on the host
-    CLI login instead (:func:`_report_host_fallback`). Presence only, and
-    names only: no value is read past a truthiness check or ever reported.
-    """
+    """Each configured runner's container credential is in the environment."""
     present: list[str] = []
     missing: list[str] = []
     hints: list[str] = []
@@ -2344,13 +2192,7 @@ def _report_github_unreachable(detail: str) -> str:
 
 
 def _check_gh_auth() -> str | None:
-    """``gh`` is logged in, told apart from a GitHub ``gh`` could not reach.
-
-    A missing login and an unreachable host fail differently at dispatch
-    (#1731), so they get different summaries here: only one is fixed by
-    ``gh auth login``. ``gh`` masks the token it prints, and every result field
-    is redacted besides, so no credential value reaches either rendering.
-    """
+    """``gh`` is logged in, told apart from a GitHub ``gh`` could not reach."""
     try:
         result = _gh_auth_status()
     except subprocess.TimeoutExpired:
@@ -2463,12 +2305,7 @@ def _check_groups(
 def _run_guarded(
     recorder: _Recorder, check_ids: tuple[str, ...], check: Callable[[], object]
 ) -> None:
-    """Run one check so that nothing it does can end the report.
-
-    A check that raises is a ``fail`` for every id it had not yet reported,
-    naming the exception; the next check still runs. Past the overall deadline
-    a check is not started, and a probe the deadline cut short is a skip.
-    """
+    """Run one check so that nothing it does can end the report."""
     if time.monotonic() >= recorder.deadline:
         _skip_unreported(check_ids, _DEADLINE_REASON)
         return
@@ -2493,16 +2330,10 @@ def _dispatch_db_path(config: DispatchConfig) -> Path:
 def run_checks(config: DispatchConfig) -> list[CheckResult]:
     """Run every ``kew doctor`` check silently and return the results.
 
-    The one entry point for anything that needs readiness — ``kew doctor``
-    itself, ``kew init`` and the console — so none of them re-implements a
-    check. Read-only and free: it never spends on a probe, never prints, and
+    Read-only and free: it never spends on a probe, never prints, and
     never creates a file (the readiness key included). It returns one result
-    per id in ``CHECK_IDS``, in that order. Every subprocess it reaches is
-    bounded, and all of them together by one overall deadline. It blocks while
-    they run, so an async caller runs it off its event loop.
-
-    It lives here rather than in :mod:`kew.readiness` because the dispatch
-    stack imports that module and must never import the CLI.
+    per id in ``CHECK_IDS``, in that order. It blocks, so an async caller runs
+    it off its event loop.
     """
     recorder = _Recorder()
     token = _RECORDER.set(recorder)
@@ -2516,7 +2347,7 @@ def run_checks(config: DispatchConfig) -> list[CheckResult]:
 
 
 #: The first check that reads the dispatch database; the report names the
-#: database just before it, where it always has.
+#: database just before it.
 _FIRST_STORE_CHECK = "degraded-review"
 
 
@@ -2546,8 +2377,7 @@ def doctor(
 ) -> None:
     """Run local environment diagnostics and report any known issues."""
     # Registered as a group callback (not a subcommand) so the command is
-    # `kew doctor`, not `kew doctor doctor`. invoke_without_command lets it run
-    # bare while leaving room to hang future `kew doctor <check>` subcommands.
+    # `kew doctor`, not `kew doctor doctor`.
     if ctx.invoked_subcommand is not None:
         return
 
@@ -2566,14 +2396,7 @@ def doctor(
 
 @contextmanager
 def _open_spend_ledger(config: DispatchConfig) -> Iterator[SqliteRunStore]:
-    """Open the REGISTERED ledger for the one doctor action that writes.
-
-    Every other check on this command opens raw and read-only on purpose: a
-    diagnostic must report on whatever ledger is there without migrating it or
-    refusing over identity. This action is different in kind — it records real
-    spend — so it goes through the managed identity boundary, where a stray or
-    unregistered ledger is a refusal rather than a second place money lands.
-    """
+    """Open the REGISTERED ledger for the one doctor action that writes."""
     root = canonical_project_root(project_root())
     try:
         store = open_managed_store(
@@ -2671,8 +2494,7 @@ def route_live_confirm(
     log_dir.mkdir(parents=True, exist_ok=True)
 
     # One resolution, inside the ledger: this leg's OpenShell certification is
-    # read off that store, so resolving it storeless first only to describe it
-    # refused the whole command before a word was logged (#2389 review).
+    # read off that store.
     with _open_spend_ledger(config) as store:
         route = resolve_probe_route(
             config, complexity=complexity, store=store, create_key=True

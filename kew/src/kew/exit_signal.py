@@ -1,4 +1,4 @@
-"""Name a runner that died of a signal, and keep what it last said (#2887).
+"""Name a runner that died of a signal, and keep what it last said.
 
 A sandbox that runs out of memory does not fail politely: the cgroup OOM
 killer SIGKILLs a process (exit 137), or a runtime that cannot allocate
@@ -37,11 +37,11 @@ _EXPLAINED_HARD_STOPS = frozenset({"wall_clock", "resource_cap"})
 
 #: ``ResourceCapCode.OOM``'s value: the cap a confirmed OOM kill records. A
 #: confirmed OOM is not explained by its cap — the memory ran out, which is
-#: exactly a ``resource`` exit (#3191).
+#: exactly a ``resource`` exit.
 OOM_CAP_CODE = "oom"
 
 #: Reasons a runner records when it saw no result at all. They say less than
-#: the signal does, so a signal exit replaces them (#3191).
+#: the signal does, so a signal exit replaces them.
 PLACEHOLDER_REASONS = frozenset({"", "incomplete"})
 
 DIAGNOSTIC_TAIL_LINES = 5
@@ -132,13 +132,13 @@ def is_resource_exit(
 
 
 def name_signal_exit(result: DispatchResult) -> str:
-    """Give a 134/137 death its signal, last output and category (#2887).
+    """Give a 134/137 death its signal, last output and category.
 
     An OOM kill or abort prints no protocol result, so the adapter saw a bare
     nonzero exit: the run recorded no reason, or a placeholder one such as
     ``incomplete``, and read as ``permanent``. Every exit path calls this once
     its hard stop is classified — the host runner and the sandboxed container
-    alike (#3191). Returns the signal reason when the run now reads as
+    alike. Returns the signal reason when the run now reads as
     ``resource``, else ``""``.
     """
     oom = (

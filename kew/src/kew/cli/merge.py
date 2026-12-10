@@ -1,11 +1,11 @@
 """``kew merge``: the merge verdict rule and the project's merge queue.
 
-``check`` (#3196) applies the one merge verdict rule (:mod:`kew.merge_verdict`)
+``check`` applies the one merge verdict rule (:mod:`kew.merge_verdict`)
 to a PR head an operator is about to merge by hand: it refuses while the newest
 real review verdict on that exact head is NEEDS_CHANGES or NEEDS_FULL, unless
 an attested ``--override-reason`` names why.
 
-``kew merge queue`` is the project's merge queue (#2814).
+``kew merge queue`` is the project's merge queue.
 
 ``add`` puts a READY PR head in the one FIFO every session on the host shares,
 ``list`` shows it, ``remove`` takes a PR out, and ``run`` drives one pass of it
@@ -13,7 +13,7 @@ here — what ``kew drive`` does every round. The queue lives in the ledger
 (:mod:`kew.project_merge_queue`), so it outlives the session that filled it.
 
 ``kew merge claim`` takes, renews and releases the merge claim ``kew verify
---pr`` holds by itself (#3198), for a hand flow that verifies a head some
+--pr`` holds by itself, for a hand flow that verifies a head some
 other way: while the claim is live the drive pushes nothing onto that head.
 ``renew`` and ``release`` name the owner explicitly (``--owner`` or
 ``KEW_SESSION``): the ``user:pid`` fallback differs on every call.
@@ -225,7 +225,7 @@ def run_queue() -> None:
             config,
             store,
             repo=repo,
-            # The project's repository, as the drive's merge pass uses (#3108).
+            # The project's repository, as the drive's merge pass uses.
             repo_root=repo_root(project_root()),
             base=config.branches.base or "main",
             say=typer.echo,

@@ -1,4 +1,4 @@
-"""Sandbox telemetry goes through ``runner.parse_line()`` (#1147, Task N4).
+"""Sandbox telemetry goes through ``runner.parse_line()``.
 
 The contained path used to read claude-shaped stream-json fields directly, so a
 non-claude image recorded zero cost and zero tokens (the #761 blindness class)
@@ -37,7 +37,7 @@ SANDBOX_IMAGE = SandboxConfig().image
 
 @pytest.fixture(autouse=True)
 def _launch_image_resolves(monkeypatch):
-    """The fail-closed image gate (#1550 F1) refuses when no runtime resolves
+    """The fail-closed image gate refuses when no runtime resolves
     the tag; these tests run with detect_runtime_cached forced to None, so
     resolve to a stable fake ID by default."""
     monkeypatch.setattr(
@@ -261,10 +261,10 @@ class TestNonClaudeStreamTelemetry:
         row = _stream_and_finalize(
             tmp_path, _opencode_stream(), "opencode", "openrouter/deepseek-v4-flash"
         )
-        # Native provider-billed cost = sum of the per-step figures (#1082).
+        # Native provider-billed cost = sum of the per-step figures.
         assert row.estimated_cost_usd == pytest.approx(0.10)
-        # opencode reports uncached input separately from cache read/write
-        # (#1564); reasoning still folds into output.
+        # opencode reports uncached input separately from cache read/write;
+        # reasoning still folds into output.
         assert row.input_tokens == 1000 + 2000
         assert row.output_tokens == 200 + 300 + 50
         assert row.cache_read_tokens == 500
@@ -341,7 +341,7 @@ class TestNonClaudeStreamTelemetry:
         Without a mark, a run that burned real tokens against a model kew
         cannot price is summed as free by every consumer of the cost column —
         cost_per_merged_pr, the cost_anomaly_factor baselines, and the
-        published evidence packs (#1565)."""
+        published evidence packs."""
         row = _stream_and_finalize(
             tmp_path,
             _pi_stream_without_native_cost(),
@@ -414,7 +414,7 @@ class TestClaudeRouteCharacterization:
         assert row.tokens_to_first_edit == 100 + 40 + 10 + 5 + 200 + 60
 
     def test_planned_bound_is_priced_off_the_new_telemetry(self, tmp_path):
-        """#1092: the planned half of the cost pair is repriced from the same
+        """The planned half of the cost pair is repriced from the same
         authoritative totals the new parser produces."""
         from kew.pricing import compute_cost_from_tokens
 
@@ -514,7 +514,7 @@ def _stream_and_finalize_with_overrides(
 
 
 class TestHonestRunnerName:
-    """#1147: the sandbox run row must name the runner that actually ran.
+    """The sandbox run row must name the runner that actually ran.
 
     A hardcoded ``"claude-code"`` made run history assert a falsehood about
     every contained non-claude run — and ``kew status`` buckets spend by this
@@ -528,9 +528,9 @@ class TestHonestRunnerName:
         from kew import dispatch_core, run_credentials
 
         # The credential route is out of scope here: a contained direct
-        # OpenRouter route requires a bounded per-run key (#1944 round 9) and
+        # OpenRouter route requires a bounded per-run key and
         # an issued key records an env auth path that the publication gate
-        # refuses (#1862). Keep this run on the non-direct path so the row's
+        # refuses. Keep this run on the non-direct path so the row's
         # runner name and cost are what this test observes.
         monkeypatch.setattr(
             run_credentials, "direct_openrouter_route", lambda *a, **k: False
@@ -910,7 +910,7 @@ class TestNoRawReingest:
 
         # ``sandbox_log_fold`` is the contained path's writer: the per-line body
         # of ``_stream_sandbox_log`` moved into it when a run placed on a host
-        # had to fold its relayed stream through the same code (#2526). The
+        # had to fold its relayed stream through the same code. The
         # guarantee follows the writer, so this inspects the function that
         # actually holds the ``write`` — inspecting the loop that calls it would
         # pass against any body it delegated to.

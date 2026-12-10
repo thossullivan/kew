@@ -1,5 +1,4 @@
-"""Every re-read of a stored verdict sees the findings the round was judged on
-(#3516).
+"""Every re-read of a stored verdict sees the findings the round was judged on.
 
 kew takes the tests a PR body declares off a round's ``kind: "declaration"``
 findings, unless the finding failed an acceptance criterion. A later tick

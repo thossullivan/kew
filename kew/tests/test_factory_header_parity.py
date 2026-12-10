@@ -11,7 +11,7 @@ language.
 
 The rows themselves are the needs-you set, composed in
 :func:`kew.service.needs_you.needs_you_set` and carried through
-:func:`kew.service.dashboard.assemble` verbatim (#2207) — so the row sources are
+:func:`kew.service.dashboard.assemble` verbatim — so the row sources are
 read out of the first and the glance-only sources out of the second.
 
 Nothing tied the two lists together, which is the whole reason for this module:
@@ -38,7 +38,7 @@ from kew.service import dashboard as dashboard_service
 from kew.service import needs_you as needs_you_service
 
 # Every check here reads the needs-you set and the glance off their syntax trees:
-# the two languages' lists are one rule, kept in sync (#2491).
+# the two languages' lists are one rule, kept in sync.
 pytestmark = pytest.mark.policy
 
 _HEADER_TS = "frontend/src/lib/shell/header-state.ts"

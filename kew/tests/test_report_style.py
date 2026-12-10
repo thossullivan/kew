@@ -1,4 +1,4 @@
-"""The evidence pack's stylesheet is on-palette, legible and offline (#1126).
+"""The evidence pack's stylesheet is on-palette, legible and offline.
 
 The pack is the one artifact that leaves the operator's machine, so its colours
 must come from the light theme in ``frontend/src/app.css`` (transcribed in

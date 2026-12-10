@@ -2,7 +2,7 @@
 
 ``tests/conftest.py`` marks every test in a module that drives a Textual app
 through its pilot ``serial`` unless that module waits through
-``tests/support/tui_wait.py``, whose waits all carry a deadline (#2342).
+``tests/support/tui_wait.py``, whose waits all carry a deadline.
 ``tests/test_serial_phase.py`` pins both halves of that rule and refuses a
 deadline-free pump in a module that claims the escape. Both read the rule
 from here, so there is one answer rather than two regexes to keep in step.

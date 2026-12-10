@@ -40,6 +40,8 @@ jobs:
           echo "visibility=${visibility}" >> "$GITHUB_OUTPUT"
 
   runner-liveness:
+    needs: visibility
+    if: github.event_name != 'schedule' || needs.visibility.outputs.visibility == 'private'
     # This check must stay on GitHub-hosted infrastructure: its purpose is to
     # report a dead self-hosted fleet even when that fleet cannot start jobs.
     # The fleet still matters after the move to hosted CI — approval.yml,
@@ -71,6 +73,7 @@ jobs:
 
   mutation-testing:
     needs: visibility
+    if: github.event_name != 'schedule' || needs.visibility.outputs.visibility == 'private'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -169,6 +172,7 @@ jobs:
 
   gitleaks-history:
     needs: visibility
+    if: github.event_name != 'schedule' || needs.visibility.outputs.visibility == 'private'
     runs-on: ubuntu-latest
     permissions:
       contents: read

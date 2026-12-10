@@ -1,4 +1,4 @@
-"""kew health — read-only attestation that the control plane is functioning (#247).
+"""kew health — read-only attestation that the control plane is functioning.
 
 Pure check functions plus a thin aggregator. Each check returns a CheckResult;
 the CLI renders the HealthReport and maps it to an exit code.
@@ -304,7 +304,7 @@ def check_dispatch_state(
     here, not merely reported: carried in ``detail`` alone this check returned
     ``pass`` identically with no heartbeat, a 2019 heartbeat and a fresh one, so
     a sweep that died (and with it outcome sync, orphan reconciliation and the
-    auth probe) read exactly like a healthy one (#2297 review). A stale beat is a
+    auth probe) read exactly like a healthy one. A stale beat is a
     warn; NO beat stays a pass, because a control plane that has never run
     ``kew serve`` is not unhealthy for it — absence is not failure.
     """
@@ -334,15 +334,14 @@ def check_github_api(cached: str | None, *, now: datetime | None = None) -> Chec
     Reads ONLY the reading the serve sweep already cached in the run store
     (``github_rate_limit``) — no GitHub call of its own, so ``kew health`` stays
     free and offline-safe. A 401 reading is a **fail**: that reading is kew's
-    auth probe, and before #2297 nothing read it, so a broken credential was
-    surfaced nowhere. A reading that could not be taken at all is a warn, and no
+    auth probe. A reading that could not be taken at all is a warn, and no
     reading (no sweep has run here) is a skip — absence is not health.
 
     The reading's own ``observed_at`` is thresholded against
     ``STALE_SWEEP_SECONDS``, because the sweep is its only writer and stops
     refreshing it when ``kew serve`` stops: untested, a year-old ``ok`` passed
     long after the token was revoked, and a year-old 401 held ``kew health`` at
-    exit 1 forever after the credential was fixed (#2297 review). A stale
+    exit 1 forever after the credential was fixed. A stale
     reading is a warn that says how old it is — history, not health. A reading
     with no ``observed_at`` at all cannot be aged, so its verdict stands.
     """

@@ -1029,7 +1029,7 @@ def test_filter_install_threads_proxy_policy(monkeypatch, mode):
             proxy_port=4000,
             proxy_environment=mode,
         )
-    # Main's helper ownership (#1943) stops the failed helper after creation,
+    # Main's helper ownership stops the failed helper after creation,
     # so the creation argv is the first runtime call, not the last.
     argv = command.call_args_list[0].args[0]
     assert argv[:2] == ["docker", "create"]
@@ -1090,7 +1090,7 @@ def test_direct_breaker_audit_redacts_inherited_proxy(tmp_path, monkeypatch):
 
 
 def test_a_sidecar_attempt_auth_path_outranks_a_brokered_provider():
-    """The narrowest credential owner names the auth path (#2318 review).
+    """The narrowest credential owner names the auth path.
 
     On the OpenShell runtime a sidecar launch brokers nothing: the supervisor
     mints its worker credential for this attempt and no gateway provider holds
@@ -1166,7 +1166,7 @@ def test_a_sidecar_launch_carries_no_broker_provider_into_its_profile():
 def test_dispatch_attests_the_transport_mode_not_the_egress_route(
     tmp_path: Path, monkeypatch, mode, expected
 ):
-    """The production wiring carries the transport's own `direct` fact (#2318).
+    """The production wiring carries the transport's own `direct` fact.
 
     `_attest_direct_sandbox_resolution` attests every launch without a sidecar,
     switchyard included — so "direct egress" cannot stand in for "talks
@@ -1232,7 +1232,7 @@ def _openshell_config():
 def test_a_stop_during_the_openshell_upload_never_reaches_an_exec(
     tmp_path, monkeypatch
 ):
-    """The creation permit is rechecked once the sandbox exists (#2401 review).
+    """The creation permit is rechecked once the sandbox exists.
 
     The docker path rechecks between `docker create` and `docker start`
     (`prepare_registered_container`), and the OpenShell docstring claimed that
@@ -1247,7 +1247,7 @@ def test_a_stop_during_the_openshell_upload_never_reaches_an_exec(
     from kew.dispatch_sandbox import _launch_openshell_sandbox, _record_sandbox_start
     from kew.openshell import OpenShellClient
 
-    # The certification match each launch makes (#2624) is not this test's
+    # The certification match each launch makes is not this test's
     # subject; tests/test_openshell_launch.py::TestTheLaunchGate runs it.
     monkeypatch.setattr(
         openshell_launch, "require_launch_certification", lambda *_a, **_k: None
@@ -1310,7 +1310,7 @@ def test_a_stop_during_the_openshell_upload_never_reaches_an_exec(
 
 
 def test_a_sidecar_supervisor_is_refused_rather_than_handed_a_docker_argv(tmp_path):
-    """`runtime = "openshell"` with a sidecar has no launch path (#2401 review).
+    """`runtime = "openshell"` with a sidecar has no launch path.
 
     The branch was gated on `sidecar_supervisor is None`, so a switchyard
     sidecar transport on this runtime fell through to `prepare_sidecar_worker`
@@ -1353,7 +1353,7 @@ def test_a_sidecar_supervisor_is_refused_rather_than_handed_a_docker_argv(tmp_pa
 
 
 def test_a_sidecarless_switchyard_transport_is_refused_rather_than_unwired(tmp_path):
-    """Shown to fail: it launched, with the endpoint nowhere (#2401 review).
+    """Shown to fail: it launched, with the endpoint nowhere.
 
     The branch was gated on `sidecar_supervisor is None` alone, so a Switchyard
     transport without a sidecar went to `launch_openshell_container` — which
@@ -1460,7 +1460,7 @@ def test_a_store_backed_openshell_launch_registers_its_own_client(
     64-hex id of every runtime. So `_record_retry_pgid` raised for each launch,
     `_announce_spawn` swallowed the raise and SIGKILLed the agent's client, and
     what the caller got back was a handle over a dead client instead of the
-    streaming one it waits on (PR #2401 review).
+    streaming one it waits on.
 
     The client here is a real child in its own session, because the two facts
     asserted belong to the OS: the registered `attempt_pgid` has to be a group
@@ -1479,7 +1479,7 @@ def test_a_store_backed_openshell_launch_registers_its_own_client(
     from kew.openshell_launch import OpenShellSandboxHandle
     from kew.runtime_names import OPENSHELL_RUNTIME
 
-    # The certification match each launch makes (#2624) is not this test's
+    # The certification match each launch makes is not this test's
     # subject; tests/test_openshell_launch.py::TestTheLaunchGate runs it.
     monkeypatch.setattr(
         openshell_launch, "require_launch_certification", lambda *_a, **_k: None
@@ -1580,7 +1580,7 @@ def test_the_openshell_lane_refuses_a_repo_supplied_codex_config(tmp_path, monke
     `openshell` (node N10) is what first routed a codex dispatch into the
     contained lane, so the one runtime this PR adds was also the one lane where
     a repo could ship its own `.codex/config.toml` — `sandbox_upload` put it in
-    the sandbox and `sandbox_exec` ran codex on top of it (PR #2461 review).
+    the sandbox and `sandbox_exec` ran codex on top of it.
     """
     from test_openshell_launch import FakeGateway
 
@@ -1663,7 +1663,7 @@ def test_every_launch_call_in_the_tree_names_its_run_kind():
     ``.codex/config.toml`` admission tests above — written on one branch while
     the argument became required on another — raised ``TypeError`` before
     reaching a single assertion, and the containment guard they are the only
-    cover for was uncovered with a green-looking module (PR #2520 review).
+    cover for was uncovered with a green-looking module.
 
     Repo-wide rather than per-module because the direct callers are spread
     across a dozen test files; ``**kwargs`` forwarding is exempt, since the
@@ -1700,7 +1700,7 @@ def test_every_launch_call_in_the_tree_names_its_run_kind():
 
 
 class TestWhatAPlacedAttemptAttests:
-    """A placed container's boundary is the INSTANCE's bytes (#2526 review).
+    """A placed container's boundary is the INSTANCE's bytes.
 
     The containment profile is defined as the boundary resolved immediately
     before one paid child launch, and #1550 F1 is that capture and execution
@@ -1808,7 +1808,7 @@ class TestWhatAPlacedAttemptAttests:
             assert self.LOCAL_IMAGE_ID not in recorded
 
 
-# ── an OpenShell sandbox whose delete is unconfirmed (#2625) ─────────────────
+# ── an OpenShell sandbox whose delete is unconfirmed ─────────────────
 
 
 def test_a_launch_unwind_that_left_its_sandbox_keeps_the_run_pending() -> None:
@@ -1869,7 +1869,7 @@ def test_a_failed_stream_releases_its_sandbox_before_finalizing(
 
     The failure arm used to finalize the row terminal first and release the
     sandbox only in the cleanup after it, so an unconfirmed delete was left
-    behind a terminal row with no cleanup evidence (PR #2692 review).
+    behind a terminal row with no cleanup evidence.
     """
     from test_openshell_launch import FakeGateway, _handle, _StuckGateway
 

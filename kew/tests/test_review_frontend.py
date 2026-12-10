@@ -1,4 +1,4 @@
-"""The governed reviewer's frontend dependencies (#2559).
+"""The governed reviewer's frontend dependencies.
 
 A real two-commit repo pins the decision to real git refs: the mount is keyed
 by the BASE lockfile, and a PR that changes that lockfile gets no mount and a

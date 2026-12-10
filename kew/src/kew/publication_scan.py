@@ -1,4 +1,4 @@
-"""Scan agent output for held credentials before any push (#1969, #1980).
+"""Scan agent output for held credentials before any push.
 
 The scan reads every object the push transfers, as raw bytes: each blob, each
 tree (file names), and each commit (message, author, committer, and every
@@ -24,9 +24,7 @@ time; over a bound the scan refuses rather than publish unscanned. Key-shape
 strings are held once for the whole push, settled against the base for each
 blob holding them, under the same deadline; more than
 :data:`MAX_KEY_SHAPE_MATCHES` distinct strings across the push refuse as a
-finding, since kew cannot clear that many. Repeating one string in any number
-of blobs is not over that bound, and costs neither a copy of its bytes nor a
-search of base content already answered for it. What repeats do bound is
+finding, since kew cannot clear that many. What repeats do bound is
 :data:`MAX_KEY_SHAPE_SETTLEMENTS`, the ``(blob, string)`` pairs held at all.
 
 A head the agent already pushed (``already_published``) is scanned over its
@@ -106,9 +104,7 @@ KEY_SHAPES: Mapping[str, re.Pattern[str]] = {
         r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})"
     ),
     # Project, service-account and admin keys carry a typed prefix; a legacy
-    # key is ``sk-`` straight into its body. Both need 40+ key characters, so
-    # ``sk-learn`` never matches, and ``sk-ant-``/``sk-or-v1-`` (a hyphen
-    # after the class word) never match the legacy branch.
+    # key is ``sk-`` straight into its body.
     "openai_key_shape": re.compile(
         r"\bsk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{40,})"
     ),
@@ -117,19 +113,14 @@ KEY_SHAPES: Mapping[str, re.Pattern[str]] = {
 _OID = re.compile(r"[0-9a-f]{40}")
 
 #: Most distinct key-shape strings the scan checks against the base, however
-#: many blobs hold each one. Every held string is settled against every path
-#: its blobs are pushed at, under the scan's deadline; over this many distinct
-#: strings the scan cannot clear them and refuses (``KEY_SHAPE_OVERFLOW``).
+#: many blobs hold each one. Over this many distinct strings the scan cannot
+#: clear them and refuses (``KEY_SHAPE_OVERFLOW``).
 MAX_KEY_SHAPE_MATCHES = 256
 KEY_SHAPE_OVERFLOW = "key_shape_overflow"
 
-#: Most ``(blob, key-shape string)`` pairs the scan holds to settle, which is
-#: what the settling costs and what it keeps in memory: the distinct bound
-#: above says nothing about how many blobs repeat each string. Every held
-#: string in as many blobs as that bound allows distinct strings, so a
-#: placeholder the base carries in thousands of files is well within it; over
-#: this many pairs the scan refuses (``KEY_SHAPE_SETTLE_OVERFLOW``) rather
-#: than hold the push in memory or settle past its deadline.
+#: Most ``(blob, key-shape string)`` pairs the scan holds to settle. Over this
+#: many pairs the scan refuses (``KEY_SHAPE_SETTLE_OVERFLOW``) rather than hold
+#: the push in memory or settle past its deadline.
 MAX_KEY_SHAPE_SETTLEMENTS = 65536
 KEY_SHAPE_SETTLE_OVERFLOW = "key_shape_settle_overflow"
 
@@ -250,8 +241,7 @@ ISSUED_RUN_KEY = "issued_run_key"
 
 #: The official Codex CLI login file, and the fields in it that hold a secret.
 #: A native Codex run can read this file (docs/security.md), so its values are
-#: needles like any held credential. ``account_id`` and ``last_refresh`` are
-#: identifiers, not secrets.
+#: needles like any held credential.
 CODEX_AUTH_SOURCE = "codex_auth"
 _CODEX_AUTH_FIELDS: tuple[tuple[str, ...], ...] = (
     ("OPENAI_API_KEY",),
@@ -264,12 +254,7 @@ _MAX_CODEX_AUTH_BYTES = 1024 * 1024
 
 
 def output_scan_names() -> tuple[str, ...]:
-    """The exact credential names whose values the gate matches.
-
-    Every runner's declared credential names, plus the publication and
-    provisioning names kew holds. Never a name heuristic: a gate must not
-    refuse on a variable that only looks secret (``GIT_AUTHOR_NAME``).
-    """
+    """The exact credential names whose values the gate matches."""
     from kew.runners.registry import KNOWN_RUNNER_NAMES, runner_required_credentials
 
     declared = {
@@ -286,13 +271,7 @@ def output_scan_values(
     admitted_names: Iterable[str] = (),
     codex_login_required: bool = False,
 ) -> tuple[tuple[str, str], ...]:
-    """``(name, value)`` for every held credential at or above the bound.
-
-    The environment's declared names, the ``env:`` names the publishing run
-    was admitted with (``admitted_names``), issued run keys, and the host
-    Codex login file's secret fields (:func:`codex_auth_values`, strict when
-    ``codex_login_required``).
-    """
+    """``(name, value)`` for every held credential at or above the bound."""
     source = os.environ if environ is None else environ
     names = {*output_scan_names(), *admitted_names}
     pairs = {(name, source.get(name, "")) for name in names}
@@ -316,11 +295,7 @@ def _codex_auth_path(source: Mapping[str, str]) -> Path | None:
 
 
 def _read_codex_auth(path: Path) -> bytes:
-    """The login file's bytes: a regular file under the bound, never a FIFO.
-
-    Opened non-blocking and checked with ``fstat``, so a FIFO or a device put
-    where the file belongs cannot stall the scan.
-    """
+    """The login file's bytes: a regular file under the bound, never a FIFO."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(handle.fileno())
@@ -423,11 +398,7 @@ class _Tally:
         self.matches: dict[str, int] = {}
         self.findings: dict[tuple[str, str, str], int] = {}
         #: Each distinct key-shape string held until the base is consulted,
-        #: with the shape it matched and every blob holding it. Keyed by the
-        #: string, so the bytes are kept once however many blobs repeat it and
-        #: the push is never held in memory. At most
-        #: :data:`MAX_KEY_SHAPE_MATCHES` strings and
-        #: :data:`MAX_KEY_SHAPE_SETTLEMENTS` ``(blob, string)`` pairs.
+        #: with the shape it matched and every blob holding it.
         self.shapes: dict[bytes, tuple[_Needle, set[str]]] = {}
         self.pairs = 0
         self.overflow: str | None = None
@@ -456,14 +427,7 @@ class _Tally:
                     break
 
     def _retain(self, oid: str, needle: _Needle, text: bytes) -> bool:
-        """Hold one blob key-shape string once; False once over a bound.
-
-        Two bounds, because they count different things. A string already held
-        for another blob is held again for this one -- the base must carry it
-        at every path each blob is pushed at -- so the distinct strings bound
-        what has to be cleared, and the ``(blob, string)`` pairs bound the
-        settling itself: how much is held, and how many lookups it takes.
-        """
+        """Hold one blob key-shape string once; False once over a bound."""
         if self.overflow is not None:
             return False
         entry = self.shapes.get(text)
@@ -517,8 +481,7 @@ class _Tally:
         )
 
 
-#: Evidence class prefix per object type. Blobs keep the bare classes; tree
-#: entries carry file names, commits carry messages and identities.
+#: Evidence class prefix per object type.
 _TYPE_PREFIX = {"blob": "", "tree": "tree_", "commit": "commit_", "tag": "tag_"}
 
 
@@ -563,11 +526,7 @@ def _git_bytes(
 
 
 def _pushed_objects(target: OutputScanTarget, deadline: float) -> list[str]:
-    """Every object the push transfers: reachable from the head, not the tips.
-
-    The object set, not a diff view: a blob written in one commit and removed
-    in the next is still sent, so it is still scanned.
-    """
+    """Every object the push transfers: reachable from the head, not the tips."""
     for sha in (target.base_sha, target.head_sha, *target.other_parents):
         if not _OID.fullmatch(sha):
             raise OutputScanError("publication scan needs full commit ids")
@@ -605,7 +564,6 @@ def _shallow_commits(target: OutputScanTarget, deadline: float) -> frozenset[str
     if not path.is_absolute():
         path = target.repository / path
     if not path.exists():
-        # A complete repository has no shallow list; nothing is cut short.
         return frozenset()
     try:
         text = path.read_text(encoding="ascii")
@@ -842,12 +800,6 @@ def _base_carries(
     True only when every path the blob is pushed at exists in the base commit
     and that path's base content holds the exact string. A blob with no known
     path, or any path new at the base, is not carried: its match counts.
-
-    Each blob's paths collapse to the distinct base blobs they name, and every
-    answer is kept, so settling a string costs one search per base blob that
-    has to answer for it rather than one per ``(blob, string, path)``: the work
-    is the base content read times the distinct strings held, whatever the push
-    repeats.
     """
     paths: dict[str, set[bytes]] = {}
     for commit in commits:
@@ -887,8 +839,7 @@ def _base_sources(
     """The base blobs each pushed blob's paths name, or ``None`` for no answer.
 
     ``None`` when the blob has no known path or any path is new at the base: a
-    string in it counts whatever the base holds elsewhere. Blobs naming the
-    same base blobs share one set, so they share one settled answer too.
+    string in it counts whatever the base holds elsewhere.
     """
     pool: dict[frozenset[str], frozenset[str]] = {}
     sources: dict[str, frozenset[str] | None] = {}

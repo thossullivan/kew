@@ -1,4 +1,4 @@
-"""The drive restarts on new code at a quiet point (#3197).
+"""The drive restarts on new code at a quiet point.
 
 A running drive records its code identity at start and reads it again before
 every launch. When the code under it moves — or a newer kew migrates the
@@ -818,7 +818,7 @@ def test_a_stop_requested_alongside_a_restart_stops_the_drive(
     assert current_holder(ledger) is None
 
 
-# --- A refusal that will repeat leaves a launchd drive down (#3284) ----------
+# --- A refusal that will repeat leaves a launchd drive down ----------
 
 
 def _start(cfg: Any, ledger: Any, source: Path) -> int:

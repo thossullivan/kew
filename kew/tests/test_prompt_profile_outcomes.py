@@ -1,4 +1,4 @@
-"""Outcomes per prompt version: first-pass approval, rounds to READY, verdicts (#3026).
+"""Outcomes per prompt version: first-pass approval, rounds to READY, verdicts.
 
 Each run of an implementer role whose prompt reached an agent is charged with
 the review rounds that follow its launch on its item, until the item's next
@@ -331,7 +331,7 @@ def test_an_approved_version_with_nothing_recorded_has_a_zero_row(
 def _refuse_prompt_configuration(
     store: SqliteRunStore, config: DispatchConfig, item: str, version_id: int
 ) -> None:
-    # The fix-up flows' writer (#3023): it records no profile version.
+    # The fix-up flows' writer: it records no profile version.
     record_prompt_refusal(
         store,
         config,

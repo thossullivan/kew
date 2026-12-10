@@ -1,4 +1,4 @@
-"""A test steps one sleeper, not the process's ``time.sleep`` (#3176).
+"""A test steps one sleeper, not the process's ``time.sleep``.
 
 ``monkeypatch.setattr("kew.run_store.time.sleep", hook)`` reads like a patch
 of one module, but ``kew.run_store.time`` is the stdlib ``time`` module, so it

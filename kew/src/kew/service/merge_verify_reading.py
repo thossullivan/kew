@@ -1,37 +1,16 @@
-"""The latest merge verify of one item's pull request, read off the audit (#3140).
+"""The latest merge verify of one item's pull request, read off the audit.
 
 A ``verify_completed`` row names no item, issue or pull request. What it names
 is the commit it verified (``ref_sha``), the base it verified against
-(``base_sha``) and, since #3140, the verified commit's parents
-(``ref_parents``). The drive's merge verify (``drive_merge._combine``) and an
-operator's ad hoc merge both verify a merge commit of the base and the PR head,
-so ``ref_sha`` is almost never a PR head. The drive merges main into the PR
-head, so the head is the FIRST parent; the ad hoc merge checks out main and
-merges the PR in, so there the head is the SECOND parent.
+(``base_sha``) and the verified commit's parents (``ref_parents``). The drive's
+merge verify (``drive_merge._combine``) and an operator's ad hoc merge both
+verify a merge commit of the base and the PR head, so ``ref_sha`` is almost
+never a PR head.
 
-So the join is by head, and this module owns both halves of it:
-
-* :func:`item_pr_heads` — every head the item's pull request is known to have
-  had in its CURRENT review cycle: the head the drive's newest snapshot holds,
-  the ``review_rounds_in_cycle`` heads, and the heads the newest publication
-  scan, credential finding and review verdict name. One of them is the
-  current head.
-* :func:`latest_merge_verify` — the newest ``verify_completed`` (by
-  ``recorded_at``) that joins that set: its ``ref_sha`` is one of the heads,
-  or it has exactly two parents, one of them is its ``base_sha``, and the
-  OTHER one is one of the heads. Any other parent never joins: a stacked PR's
-  bare verify has the PR below it as its parent, and that is not a verify of
-  the PR below. Within the head the newest match joined on, the newest row
-  that reached a verdict (``passed`` or ``failed``) is served; an
-  ``incomplete`` one only when that head has no verdict (#3479), so a
-  re-verify that did not finish never hides a failure. The reading says which
-  head matched and whether that is the current one.
+So the join is by head.
 
 A verify recorded before ``ref_parents`` existed links only when it verified
-the bare head. A malformed row is skipped, never a 500. A caller that names a
-``repo`` (``kew report provenance``) joins only the rows recorded against it,
-or against a slug ``kew rename-repo`` renamed to it before that rename
-(:func:`kew.repo_rename.repo_match`).
+the bare head. A malformed row is skipped, never a 500.
 
 Only allowlisted fields cross into the DTO: the outcome, the head, the
 ``error_category`` and the held-out ids. The event's free-text ``error`` never
@@ -55,19 +34,13 @@ from kew.service.models import MergeVerifyDTO, MergeVerifyHeldOutDTO
 
 _logger = logging.getLogger(__name__)
 
-#: How far back the verify events are read. Same window as
-#: ``drive_merge.browser_checked``: the events are not item-keyed, so the read
-#: is a bounded scan of the newest rows.
+#: How far back the verify events are read.
 VERIFY_EVENT_WINDOW = 500
 
-#: The verify's own outcome vocabulary (``VerifyResult.outcome``).
 _OUTCOMES = frozenset({"passed", "failed", "incomplete"})
-#: The outcomes that are a verdict on a head: a verify that did not finish
-#: never replaces one at the same head (#3479).
 _VERDICTS = frozenset({"passed", "failed"})
 
-#: The audit events whose ``head_sha`` names a head the pull request had: the
-#: pushed head the host scanned, the head a credential reached, the reviewed one.
+#: The audit events whose ``head_sha`` names a head the pull request had.
 HEAD_EVENTS: tuple[str, ...] = (
     REVIEW_VERDICT_EVENT,
     OUTPUT_SCAN_EVENT,
@@ -103,9 +76,8 @@ def _payload(row: Any) -> Mapping[str, Any]:
 def _snapshot_head(store: Any, item_id: str, epic_ref: str | None) -> str:
     """The head the drive's newest snapshot of *epic_ref* journaled for the item.
 
-    ``""`` when there is no epic, no snapshot or no head in it. A store that
-    cannot answer raises :class:`VerifyUnreadable`: an older head must never be
-    read as the current one because the current one went unread.
+    A store that cannot answer raises :class:`VerifyUnreadable`: an older head
+    must never be read as the current one because the current one went unread.
     """
     reader = getattr(store, "latest_node_pr_facts", None)
     if not epic_ref or not callable(reader):
@@ -135,8 +107,8 @@ def item_head_events(
 ) -> tuple[Any, ...]:
     """The newest scan, credential finding and verdict recorded for the item.
 
-    With *repo*, the newest of each recorded against *repo* (:func:`_of_repo`):
-    a same-numbered item of another repo, or a row with no repo, names no head.
+    With *repo*, the newest of each recorded against *repo*: a same-numbered
+    item of another repo, or a row with no repo, names no head.
     """
     reader = getattr(store, "list_audit_events", None)
     if not callable(reader):
@@ -220,19 +192,13 @@ def _current_recorded_head(round_heads: Sequence[str], events: Sequence[Any]) ->
 
 
 #: How many ids of each held-out list cross into the DTO, and how long each may
-#: be. The payload is the host's: a broken base can fail thousands of tests, and
-#: a parametrized id can carry a whole input. The rest is counted, not dropped.
+#: be. The rest is counted, not dropped.
 HELD_OUT_IDS_MAX = 50
 HELD_OUT_ID_CHARS_MAX = 300
 
 
 def _clip(node_id: str) -> str:
-    """*node_id*, or its head plus a short digest of the whole id when too long.
-
-    The digest keeps two ids that share their first 300 characters apart (the
-    page keys its list by id, and marks excused ids by matching them), and the
-    same id clips the same way in ``failed``, ``declared`` and ``undeclared``.
-    """
+    """*node_id*, or its head plus a short digest of the whole id when too long."""
     if len(node_id) <= HELD_OUT_ID_CHARS_MAX:
         return node_id
     digest = hashlib.sha256(node_id.encode()).hexdigest()[:8]
@@ -274,14 +240,7 @@ def _recorded_at(row: Any, payload: Mapping[str, Any]) -> str:
 
 
 def _merged_head(parents: Sequence[str], base_sha: object) -> str:
-    """The PR head a merge of it and the base was made from, else ``""``.
-
-    Only a two-parent commit one of whose parents IS the base the verify
-    recorded is such a merge; the other parent is the head, in either order —
-    the drive merges main into the PR head (head first), an operator's ad hoc
-    merge checks out main and merges the PR in (head second). Any other parent
-    list (a stacked PR's single parent, a merge of two branches) names no head.
-    """
+    """The PR head a merge of it and the base was made from, else ``""``."""
     base = _sha(base_sha)
     if len(parents) != 2 or not base or base not in parents:
         return ""
@@ -290,12 +249,7 @@ def _merged_head(parents: Sequence[str], base_sha: object) -> str:
 
 
 def _matched_head(payload: Mapping[str, Any], known: frozenset[str]) -> str | None:
-    """The head this row joins on, ``""`` for none, ``None`` for a malformed row.
-
-    The verified commit itself, when it is one of *known*; else the head a
-    merge of the base was made from (:func:`_merged_head`). An event recorded
-    before ``ref_parents`` existed has none, and joins on ``ref_sha`` alone.
-    """
+    """The head this row joins on, ``""`` for none, ``None`` for a malformed row."""
     ref_sha = payload.get("ref_sha")
     parents = payload.get("ref_parents", [])
     if not isinstance(ref_sha, str) or not isinstance(parents, list):
@@ -316,9 +270,7 @@ def _dto(
     category = payload.get("error_category")
     return MergeVerifyDTO(
         # An outcome some newer host wrote is not one this reader can word: it
-        # reads incomplete, never passed. A pass is served only when a verify
-        # recorded it, and stands when a later verify of its head ends with no
-        # verdict (:func:`_served`).
+        # reads incomplete, never passed.
         outcome=outcome
         if isinstance(outcome, str) and outcome in _OUTCOMES
         else "incomplete",
@@ -331,12 +283,7 @@ def _dto(
 
 
 def _of_repo(row: Any, repo: RepoMatch | None) -> bool:
-    """Whether *row* may join: always without *repo*, else only *repo*'s row.
-
-    *repo*'s row is one recorded against it, or against a slug renamed to it
-    before the rename (:class:`kew.repo_rename.RepoMatch`). Fails closed: with
-    a *repo* named, a row with no recorded repo never joins.
-    """
+    """Whether *row* may join: always without *repo*, else only *repo*'s row."""
     return repo is None or repo.holds(row)
 
 
@@ -372,17 +319,14 @@ def latest_merge_verify(
 
     The newest match picks the head. Of that head's matches, the newest that
     reached a verdict (``passed`` or ``failed``) is served, and an
-    ``incomplete`` one only when the head has no verdict: a re-verify that
-    did not finish knows nothing new about the head (#3479).
+    ``incomplete`` one only when the head has no verdict.
 
     ``None`` is "no verify is linked to these heads". A store that cannot be
-    read raises :class:`VerifyUnreadable` instead, so a caller can name it.
-    *window* bounds the scan to the newest events; ``None`` reads them all,
-    for a reader that covers the whole history (``kew report provenance``).
+    read raises :class:`VerifyUnreadable` instead.
+    *window* bounds the scan to the newest events; ``None`` reads them all.
     *repo*, when given, joins only the rows recorded against it. *rows*, when
     given, are the ``verify_completed`` rows already read
-    (:func:`read_verify_rows`), so a caller joining many items reads them once;
-    *window* is then unused.
+    (:func:`read_verify_rows`); *window* is then unused.
     """
     if not heads.known:
         return None
@@ -408,7 +352,7 @@ def latest_merge_verify(
 
 def _served(matches: Sequence[_Match]) -> _Match:
     """The match served: the newest verdict at the newest match's head, else
-    that newest match (#3479). *matches* is never empty."""
+    that newest match. *matches* is never empty."""
     newest = max(matches, key=lambda match: match[0])
     verdicts = [
         match
@@ -436,7 +380,6 @@ def item_merge_verify(
 ) -> MergeVerifyDTO | None:
     """The latest merge verify of *item_id*'s pull request, or ``None``.
 
-    The one join the work page and ``kew report provenance`` (#3143) share.
     *window*, *repo* and *rows* are :func:`latest_merge_verify`'s.
     """
     heads = item_pr_heads(
@@ -447,8 +390,7 @@ def item_merge_verify(
 
 #: Why a failed verify failed, read off ``held_out.outcome`` — the words the
 #: Work screen's MERGE VERIFY section prints (``FAILED_BECAUSE`` in
-#: frontend/src/lib/work/merge-verify.ts), so a merge decision that leads with
-#: the failure says what that section says (#3460).
+#: frontend/src/lib/work/merge-verify.ts).
 _FAILED_BECAUSE = {
     "passed": "the PR's own checks failed; main's tests pass on it",
     "skipped": "the PR's own checks failed, and main's tests were skipped",
@@ -475,9 +417,7 @@ def failed_verify_sentence(verify: MergeVerifyDTO | None) -> str:
     """The failure of a verify that failed at the PR's CURRENT head, else ``""``.
 
     "Merge verify failed at 3670e43f: 2 of main's tests fail on this PR", with
-    no closing period: a merge decision's sentence leads with it (#3460). A
-    verify that passed, did not finish, or failed at a head the pull request
-    has since moved past is not this head's failure, and says nothing here.
+    no closing period.
     """
     if verify is None or verify.outcome != "failed" or not verify.is_current_head:
         return ""

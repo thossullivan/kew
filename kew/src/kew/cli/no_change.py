@@ -1,4 +1,4 @@
-"""`kew no-change` command group: decide one no-change outcome (#2463).
+"""`kew no-change` command group: decide one no-change outcome.
 
 A no-change hold waits on a person, and until this group existed the only way
 to release one was the web console. That made the console a single point of

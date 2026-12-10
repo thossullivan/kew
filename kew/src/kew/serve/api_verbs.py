@@ -1,4 +1,4 @@
-"""Operator-verb write API — resume / epic-retry / queue / orphan-ack (#684),
+"""Operator-verb write API — resume / epic-retry / queue / orphan-ack,
 the no-change decisions (I11), and the one guarded work action (I20).
 
 Thin shims over the ``kew.service.verbs`` functions (kew.serve may not import
@@ -107,7 +107,7 @@ def retry(
     # ``item`` accepts both id currencies (a GitHub number or a bare tracker
     # id); ``retry_via_serve`` validates it against the configured tracker and
     # raises ``InvalidItemIdError`` (a ``ValueError``) for a non-canonical id.
-    # The body is optional so a bare POST (this route's pre-#2546 shape) is the
+    # The body is optional so a bare POST is the
     # verb's own 400 "confirm required", not a schema 422.
     try:
         with request.app.state.store_factory() as store:

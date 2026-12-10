@@ -1,4 +1,4 @@
-"""The needs-you set, wrong in both directions on the live ledger (#2538).
+"""The needs-you set, wrong in both directions on the live ledger.
 
 Two readings from design review c4, each with the source the row came from:
 

@@ -1,40 +1,11 @@
-"""The ``publication_job`` surface of ``SqliteRunStore`` (I08).
+"""The ``publication_job`` surface of ``SqliteRunStore``.
 
 Every write here is a check-then-act on state another host may be touching, so
 every one of them runs inside ``BEGIN IMMEDIATE``: the read that decides whether
-a move is legal and the write that makes it are one serialized step. Two hosts
-racing to create the first job for a lineage, or to advance the same job, both
-resolve to exactly one winner and one loud refusal.
-
-Three rules give the table its meaning:
-
-* **A job may not outrun its receipt.** Creation reads the sealed I07 receipt
-  for the run and attempt and refuses an intent that names a different receipt,
-  base or tree. Publication intent that contradicts sealed evidence is not
-  intent, it is a second story.
-* **Transitions are compare-and-set.** :meth:`mark_publication_state` takes the
-  state the caller believes the job is in. A worker resuming after a crash
-  re-reads the row first; a worker holding a stale belief is refused rather
-  than allowed to clobber a newer fact.
-* **Reading legacy rows writes nothing.** ``awaiting_publication`` runs are
-  decoded into views on the way out (see
-  :func:`kew.publication_job.decode_legacy_publication`); no row is backfilled
-  on their behalf, because no legacy run has a receipt to back one.
+a move is legal and the write that makes it are one serialized step.
 
 The one gated method is :meth:`next_publication_job` — the selector that would
-hand a job to a worker. It refuses until E7 installs publication capacity, so
-persisting this lifecycle cannot cause a publication.
-
-:class:`HumanReviewStoreMixin` at the foot of the file adds the I13 surface:
-the human-review policy in force, and the risk, effective policy and review
-slot of one job — written onto the SAME row, never a second one.
-
-:class:`ReviewCapacityStoreMixin` beneath it adds I14's capacity transaction.
-Its rule is the one the other three do not cover: occupancy spans a boundary
-this database does not own, so the remote read happens OUTSIDE the transaction
-and leaves a typed observation behind, and the transaction refuses to count
-from an observation that is unavailable or stale. "We could not ask" never
-resolves to "nobody is waiting".
+hand a job to a worker.
 """
 
 from __future__ import annotations
@@ -119,8 +90,7 @@ _JOB_COLS = (
 
 # Every SQL string below is built from these column names and from the
 # lifecycle constants — never from caller input, whose values are all bound
-# parameters. bandit flags the concatenation sites, so the suppressions live
-# here rather than being scattered over the call sites.
+# parameters.
 _JOB_SELECT = f"SELECT {', '.join(_JOB_COLS)} FROM publication_job"  # nosec B608
 _JOB_INSERT = (
     f"INSERT INTO publication_job ({', '.join(_JOB_COLS)})"  # nosec B608
@@ -143,10 +113,8 @@ _UPDATE_ATTEMPT = (
     "UPDATE publication_job SET attempt_count = attempt_count + 1,"
     " last_step = ?, last_attempt_at = ?, updated_at = ? WHERE job_id = ?"
 )
-# Superseding also hands back any review slot the predecessor held. A
-# successor SHA means nobody is going to publish the predecessor's tree, so a
-# hold left on it would occupy capacity forever — and the release has to be in
-# the SAME statement, or a crash between them leaks the slot.
+# Superseding also hands back any review slot the predecessor held. The release
+# has to be in the SAME statement, or a crash between them leaks the slot.
 _SUPERSEDE = (
     f"UPDATE publication_job SET state = '{SUPERSEDED}', resume_state = NULL,"  # nosec B608
     f" review_state = CASE WHEN review_state = '{REVIEW_PENDING}'"  # nosec B608
@@ -177,13 +145,7 @@ def _refuse(condition: bool, message: str) -> None:
 def _same_or_conflict(
     existing: PublicationJob, intent: PublicationIntent
 ) -> PublicationJob:
-    """A retry of the SAME intent converges; a different one is a conflict.
-
-    The job id is derived from the lineage, run and attempt, so a caller can
-    reach an existing row while naming a different tree, base, receipt or
-    message. Returning the old row would quietly publish something other than
-    what was asked for, so the disagreement is raised instead.
-    """
+    """A retry of the SAME intent converges; a different one is a conflict."""
     differs = next(
         (
             field
@@ -238,13 +200,7 @@ class PublicationJobStoreMixin:
     def open_successor_publication_job(
         self, *, intent: PublicationIntent, now: datetime | str
     ) -> PublicationJob:
-        """Take over a lineage from its predecessor, in one transaction.
-
-        A successor SHA for the same branch means the predecessor's tree is no
-        longer what the host would publish. Superseding it and creating the
-        successor cannot be two steps: a crash between them would leave either
-        two live intents or none.
-        """
+        """Take over a lineage from its predecessor, in one transaction."""
         intent.validate()
         return self._with_busy_retry(
             "open_successor_publication_job",
@@ -277,7 +233,7 @@ class PublicationJobStoreMixin:
         return self._insert_job(intent, stamp=stamp, predecessor=predecessor)
 
     def _check_receipt(self, intent: PublicationIntent) -> None:
-        """The sealed I07 receipt is the only evidence a job may act on."""
+        """The sealed receipt is the only evidence a job may act on."""
         receipt = self.get_artifact_receipt(
             run_id=intent.run_id, attempt_number=intent.attempt_number
         )
@@ -298,12 +254,6 @@ class PublicationJobStoreMixin:
             receipt.base_sha == intent.base_sha,
             "the intent disagrees with the sealed base",
         )
-        # The lineage_key the unique-active index and supersession key on is built
-        # from the intent's OWN source (source_kind:source_id:branch), so the
-        # source must match the sealed receipt or a job could copy a genuine
-        # receipt's digest/tree/base while binding an arbitrary, foreign lineage.
-        # receipt_digest bakes source into its preimage, so a mismatch here means
-        # the persisted lineage and the sealed evidence disagree.
         _refuse(
             receipt.source_kind == intent.source_kind,
             "the intent claims a different source kind than the sealed receipt",
@@ -366,13 +316,7 @@ class PublicationJobStoreMixin:
     def record_publication_attempt(
         self, *, job_id: str, step: str, now: datetime | str
     ) -> PublicationJob:
-        """Record "about to do *step*" BEFORE the effect it describes.
-
-        A crash between this write and the effect leaves a row that says an
-        attempt was made and nothing that claims it succeeded — which is
-        exactly what a restarted host needs to know before it looks at the
-        remote.
-        """
+        """Record "about to do *step*" BEFORE the effect it describes."""
         stamp = _iso(now)
         return self._with_busy_retry(
             "record_publication_attempt",
@@ -455,12 +399,7 @@ class PublicationJobStoreMixin:
     def observe_publication_remote(
         self, *, job_id: str, observation: RemoteObservation, now: datetime | str
     ) -> PublicationJob:
-        """Record what the forge showed, and move the job to what that proves.
-
-        The observation is the only thing that resolves an ambiguous job: an
-        unreadable remote keeps it ambiguous, an absent one returns it to the
-        state it interrupted, and a branch or pull request advances it.
-        """
+        """Record what the forge showed, and move the job to what that proves."""
         stamp = _iso(now)
         return self._with_busy_retry(
             "observe_publication_remote",
@@ -620,12 +559,7 @@ class PublicationJobStoreMixin:
         return [_row_to_job(row) for row in rows]
 
     def legacy_publication_backlog(self) -> list[LegacyPublicationView]:
-        """Legacy ``awaiting_publication`` runs, decoded and never written.
-
-        These views carry no receipt, no tree and no job id, because no legacy
-        run produced any. They exist so a reader can see the outstanding
-        publications honestly while I14 owns the writer cutover.
-        """
+        """Legacy ``awaiting_publication`` runs, decoded and never written."""
         rows = self._conn.execute(_LEGACY_SELECT).fetchall()  # nosemgrep
         views = [
             decode_legacy_publication(
@@ -644,12 +578,10 @@ class PublicationJobStoreMixin:
     # ---- the gate ---------------------------------------------------------
 
     def next_publication_job(self) -> PublicationJob | None:
-        """The oldest job a worker could act on — closed until E7.
+        """The oldest job a worker could act on.
 
-        This is the single door between persisted intent and a real commit,
-        push or pull request. It refuses loudly rather than returning None
-        while the gate is shut, so a future caller cannot mistake "inactive"
-        for "no work to do".
+        It refuses loudly rather than returning None while the gate is shut, so a
+        future caller cannot mistake "inactive" for "no work to do".
         """
         require_publication_jobs_active("select a publication job for effect")
         row = self._conn.execute(_NEXT_ACTIVE).fetchone()  # nosemgrep
@@ -658,7 +590,7 @@ class PublicationJobStoreMixin:
 
 @dataclass(frozen=True)
 class PublicationReview:
-    """The review facts on one publication job row (I13).
+    """The review facts on one publication job row.
 
     A projection, not a second job: every field here lives on the
     ``publication_job`` row the worker will publish, so the tree a person
@@ -726,15 +658,8 @@ _CONFIRM_REVIEW = (
     "UPDATE publication_job SET review_state = ?, confirmed_at = ?,"
     " confirmed_by = ?, updated_at = ? WHERE job_id = ? AND review_state = ?"
 )
-# Occupancy is ALWAYS filtered by delivery_repo. There is deliberately no
-# statement in this module that counts holds without one: a global count would
-# let a busy repository's backlog stop an unrelated repository's work.
-#
-# It is deliberately NOT filtered by publication state (I14). A hold is a
-# review fact, and a job that reached ``reconciled`` is precisely one whose
-# pull request a person is now looking at — dropping it here would let a
-# successful publication hand its own slot back the moment it succeeded, and
-# would make this count disagree with the one the capacity transaction takes.
+# Occupancy is ALWAYS filtered by delivery_repo. It is deliberately NOT filtered
+# by publication state.
 _OCCUPANCY = (
     "SELECT COUNT(*) AS holds FROM publication_job"  # nosec B608
     f" WHERE delivery_repo = ? AND review_state = '{REVIEW_PENDING}'"  # nosec B608
@@ -805,20 +730,9 @@ def _require_repo(delivery_repo: str) -> str:
     return delivery_repo
 
 
-# ---------------------------------------------------------------------------
-# I14: the atomic capacity transaction.
-#
-# Reserving a review slot is a check-then-act over facts that live in two
-# different places — this database, and a GitHub repository nobody here owns.
+# The atomic capacity transaction.
 # The remote read is a network call, so it happens BEFORE the transaction and
-# leaves a typed observation behind (:meth:`record_review_observation`). The
-# transaction then takes the slot with no network call at all: it demands the
-# fresh, successful observation generation the caller just reconciled, resolves
-# any expired policy override (appending the system reversion on the way),
-# counts occupancy for this job's delivery repository and nobody else's, and
-# writes the hold. Two hosts finishing at the same instant serialize on
-# ``BEGIN IMMEDIATE``, so the second one counts the first one's hold.
-# ---------------------------------------------------------------------------
+# leaves a typed observation behind (:meth:`record_review_observation`).
 
 #: Where one repository's last remote observation lives. Keyed by repository
 #: because occupancy is, so one repository's outage can never be read as
@@ -829,16 +743,7 @@ _META_UPSERT = (
     "INSERT INTO meta (key, value) VALUES (?, ?)"
     " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
 )
-#: The lineages this host is holding for one repository. Lineage, not job id:
-#: a successor SHA inherits its predecessor's place in the queue rather than
-#: taking a second one.
-#:
-#: Deliberately unfiltered by publication state, unlike I13's :data:`_OCCUPANCY`.
-#: A hold is a *review* fact: the pull request a reconciled job successfully
-#: opened is exactly the thing a person is now looking at, so reaching the end
-#: of the publication lifecycle must not quietly hand the slot back. It is
-#: given back by :meth:`release_publication_capacity`, or by the supersession
-#: statement above, and by nothing else.
+#: The lineages this host is holding for one repository.
 _HELD_LINEAGES = (
     "SELECT lineage_key FROM publication_job"  # nosec B608
     f" WHERE delivery_repo = ? AND review_state = '{REVIEW_PENDING}'"  # nosec B608
@@ -851,19 +756,13 @@ _RELEASE_REVIEW = (
     f" WHERE job_id = ? AND review_state = '{REVIEW_PENDING}'"  # nosec B608
 )
 
-#: The states a publication may take *publication* capacity from. Not
-#: ``required``: that hold is I13's, taken so a person can look at the risk,
-#: and released by their confirmation. This one is taken immediately before the
-#: remote effect and kept for the whole time the pull request is in front of a
-#: reviewer.
+#: The states a publication may take *publication* capacity from.
 _CAPACITY_READY = {
     REVIEW_NOT_REQUIRED: REVIEW_NOT_REQUIRED,
     REVIEW_CONFIRMED: REVIEW_CONFIRMED,
 }
 
-#: How old a remote observation may be and still be reserved against. Short:
-#: the whole point is that the count reflects the forge as it is now, and a
-#: caller that finds it stale simply reconciles again.
+#: How old a remote observation may be and still be reserved against.
 DEFAULT_OBSERVATION_MAX_AGE_SECONDS = 300.0
 
 
@@ -914,14 +813,7 @@ class ReviewCapacityStoreMixin:
     def record_review_observation(
         self, observation: RemoteReviewObservation
     ) -> RemoteReviewObservation:
-        """Persist what the forge showed, refusing a non-advancing generation.
-
-        Monotonic so that a slow reconciliation cannot overwrite a newer one
-        and hand a reservation an observation older than the one it asked for.
-        An *unavailable* observation is persisted like any other: recording
-        that the forge could not be read is the fact that stops the next
-        reservation, and dropping it would silently leave stale truth standing.
-        """
+        """Persist what the forge showed, refusing a non-advancing generation."""
         observation.validate()
         return self._with_busy_retry(
             "record_review_observation",
@@ -981,8 +873,7 @@ class ReviewCapacityStoreMixin:
         """Take this job's review slot, or refuse without taking anything.
 
         Makes no network call. *expected_generation* is the generation the
-        caller's own reconciliation just persisted, so a reservation cannot ride
-        on somebody else's older look at the forge.
+        caller's own reconciliation just persisted.
         """
         system_policy.validate()
         return self._with_busy_retry(
@@ -1048,12 +939,7 @@ class ReviewCapacityStoreMixin:
     def release_publication_capacity(
         self, *, job_id: str, disposition: str, now: datetime | str
     ) -> PublicationReview:
-        """Hand the slot back, but only for a disposition that frees it.
-
-        ``held`` is not an error and not a no-op worth hiding: it is the answer
-        for an open pull request and for a forge nobody could read, and it
-        leaves the hold exactly where it was.
-        """
+        """Hand the slot back, but only for a disposition that frees it."""
         stamp = _iso(now)
         return self._with_busy_retry(
             "release_publication_capacity",
@@ -1079,9 +965,7 @@ class ReviewCapacityStoreMixin:
 def _check_capacity_reservable(review: PublicationReview, policy: ReviewPolicy) -> str:
     """Only a job already cleared under THIS policy may take a publication slot.
 
-    Returns the review state the reserving UPDATE compares against, so the
-    write is a compare-and-set on the state this check was made against rather
-    than on whatever the row happens to say when the UPDATE runs.
+    Returns the review state the reserving UPDATE compares against.
     """
     expected = _CAPACITY_READY.get(review.review_state)
     if expected is None:
@@ -1103,24 +987,7 @@ def _check_capacity_reservable(review: PublicationReview, policy: ReviewPolicy) 
 
 
 class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
-    """Human-review policy and per-job risk, on the existing job row (I13).
-
-    Split from :class:`PublicationJobStoreMixin` only for readability — both
-    are composed into ``SqliteRunStore`` and write the same table. Three rules
-    hold everything here together:
-
-    * **Capacity belongs to a repository.** Every occupancy read names a
-      canonical GitHub delivery repository, and :func:`_require_repo` refuses
-      the question when it does not.
-    * **Lowering evicts nothing.** A tightened or expired policy is checked at
-      reservation time only. Three holds taken under a limit of three stay
-      exactly where they are when the limit drops to one; what changes is that
-      no fourth — or second — may be taken until occupancy falls below it.
-    * **A confirmation is bound to a tree.** :meth:`confirm_publication_review`
-      compares the confirmation's base, tree, risk digest and policy
-      generation/hash against the row. Remediation produces a successor job
-      with a different tree, so the old confirmation cannot follow it.
-    """
+    """Human-review policy and per-job risk, on the existing job row."""
 
     if TYPE_CHECKING:
         _conn: sqlite3.Connection
@@ -1153,9 +1020,7 @@ class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
     ) -> PublicationReview:
         """Bind the measured risk and the effective policy to the job.
 
-        Records only — it never takes a slot. Writing what the artifact *is*
-        and taking scarce capacity are separate acts, so a host that crashes
-        between them leaves a measured job rather than a leaked hold.
+        Records only — it never takes a slot.
         """
         stamp = _iso(now)
         return self._with_busy_retry(
@@ -1229,11 +1094,7 @@ class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
     ) -> PublicationReview:
         """Take one review slot for this job, or refuse without taking any.
 
-        The occupancy read and the write are one ``BEGIN IMMEDIATE`` step, so
-        two hosts finishing at the same moment cannot both see the last free
-        slot. A refusal raises :class:`ReviewCapacityError` and changes
-        nothing — in particular it evicts no existing hold, whatever the limit
-        has since been lowered to.
+        A refusal raises :class:`ReviewCapacityError` and changes nothing.
         """
         stamp = _iso(now)
         return self._with_busy_retry(
@@ -1269,9 +1130,7 @@ class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
         """Release one hold, for the exact tree and policy it was given on.
 
         Refuses a confirmation whose base, tree, risk digest, policy hash or
-        policy generation disagrees with the row. That is what makes a
-        successor SHA start over: the new job carries a different tree, so
-        yesterday's approval simply does not match it.
+        policy generation disagrees with the row.
         """
         stamp = _iso(now)
         return self._with_busy_retry(
@@ -1373,9 +1232,7 @@ class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
         """The policy in force, reverting an expired override on the way.
 
         The reversion is a chained audit event appended BEFORE the override
-        row is cleared, in the same transaction — attest, then act. Reading
-        the effective policy is therefore the moment an expiry becomes a
-        durable fact, rather than something each host decides privately.
+        row is cleared, in the same transaction — attest, then act.
         """
         system.validate()
         return self._with_busy_retry(
@@ -1449,9 +1306,6 @@ def _check_review_inputs(
     )
 
 
-#: Re-measuring is only honest before anyone acts on the measurement. Once a
-#: slot is held, confirmed or the artifact refused, overwriting the risk would
-#: leave a confirmation attached to numbers nobody approved.
 _REMEASURABLE = frozenset({REVIEW_NOT_REQUIRED, REVIEW_REQUIRED})
 
 

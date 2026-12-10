@@ -71,7 +71,7 @@ def hosts_provision(
     try:
         provider = provider_named(config, name)
         # A dead holder's lease is taken over only with the takeover on the
-        # audit trail before the recipe runs (#2874).
+        # audit trail before the recipe runs.
         with _c._open_run_store(str(log_dir / "dispatch.db")) as store:
             record_lapsed_leases(store, [provider], config=config)
             report = provision_host(

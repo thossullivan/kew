@@ -1,4 +1,4 @@
-"""``--json`` result summary for dispatch, run and review (#2505).
+"""``--json`` result summary for dispatch, run and review.
 
 The fake runner is ``execute_dispatch`` / ``dispatch_review`` replaced at the CLI
 boundary: it records a run the way the real one does and prints to both streams,
@@ -257,7 +257,7 @@ def test_empty_queue_run_json(
 
 
 def test_a_free_run_keeps_its_zero_cost(boundary: DispatchConfig) -> None:
-    """Zero is a recorded cost, not an absence (#1565): it is not nulled."""
+    """Zero is a recorded cost, not an absence: it is not nulled."""
     record = _record(estimated_cost_usd=0.0)
     execute = _fake_execute(record, DispatchOutcome(exit_code=0, run_id="run-json"))
     document = _summary(_invoke(["dispatch", "42", "--json"], execute))

@@ -1,4 +1,4 @@
-"""Admission parity between the dispatch dry run and the real run (#2058).
+"""Admission parity between the dispatch dry run and the real run.
 
 ``kew dispatch N --dry-run`` printed the route, the budget and "Would dispatch"
 for an issue that the real ``kew dispatch N`` then refused for a missing
@@ -174,7 +174,7 @@ def test_dry_run_with_approve_previews_a_held_issue(capsys: Any) -> None:
 
 
 def test_dry_run_reports_a_surviving_remote_branch(capsys: Any) -> None:
-    """The preview reads the duplicate-dispatch guard the real run reads (#2058).
+    """The preview reads the duplicate-dispatch guard the real run reads.
 
     A ready issue whose branch still exists on the remote previewed as "Would
     dispatch" and exited 0 while the real run refused it and exited 2.
@@ -363,7 +363,7 @@ def test_dispatch_has_no_queue_mode_to_document() -> None:
 
 
 def test_dispatch_exit_row_never_promises_an_empty_queue() -> None:
-    """The empty cycle is ``kew run``'s outcome; a named refusal is dispatch's (#2058).
+    """The empty cycle is ``kew run``'s outcome; a named refusal is dispatch's.
 
     A round of review once moved "no dispatchable issue in the queue" back into
     the dispatch family's exit-0 column, where no invocation can reach it: every
@@ -396,7 +396,7 @@ DISPATCH_DOC = Path(__file__).resolve().parents[2] / "docs" / "cli" / "dispatch.
 
 
 def test_loop_dispatch_applies_no_admission_check(monkeypatch, tmp_path) -> None:
-    """``--loop`` reads none of the three admission facts (#2191 review).
+    """``--loop`` reads none of the three admission facts.
 
     ``_run_loop_dispatch`` loads the named issue through
     ``select_next_issue(force_issue=...)``, which is a bare ``gh issue view``:

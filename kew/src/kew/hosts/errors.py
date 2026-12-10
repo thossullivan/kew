@@ -83,7 +83,7 @@ class HostInterrupted(HostError):
 class HostConnectionLost(HostInterrupted):
     """The session ended with no exit marker, so the connection was lost.
 
-    What a half-open TCP connection looks like from this end (#2465): the local
+    What a half-open TCP connection looks like from this end: the local
     ``ssh`` reports an end — or none at all — and the remote marker that would
     have carried the job's own exit code never arrives. ``gcloud``'s status
     cannot tell a failed job from a failed connection, so the missing marker is

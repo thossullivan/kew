@@ -1,4 +1,4 @@
-"""Recorded item plans: the ledger's copy of what an item asks for (#2290).
+"""Recorded item plans: the ledger's copy of what an item asks for.
 
 kew's adversarial reviewer is told to judge a diff against "the acceptance
 criteria it claims to satisfy", but nothing ever recorded those criteria. This

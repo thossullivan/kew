@@ -1,4 +1,4 @@
-"""Tests for Phase 3: cache-TTL-aware dispatch ordering (#350)."""
+"""Tests for Phase 3: cache-TTL-aware dispatch ordering."""
 
 from __future__ import annotations
 

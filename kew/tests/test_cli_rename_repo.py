@@ -1,5 +1,5 @@
 """`kew rename-repo` moves a project's stored rows from an old repository slug
-to the configured ``project.repo`` without rewriting the audit chain (#3527).
+to the configured ``project.repo`` without rewriting the audit chain.
 
 Each test builds a real managed ledger holding rows under the old slug ``o/old``
 in every column the command rewrites, and rows of an unrelated repository

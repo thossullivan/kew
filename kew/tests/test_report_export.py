@@ -463,7 +463,7 @@ class TestAttestation:
         assert att.verified is False
 
     def test_rechained_anchor_history_flags_attestation(self, tmp_path):
-        # #912: a broken anchor chain (re-chained history) surfaces in the pack.
+        # A broken anchor chain (re-chained history) surfaces in the pack.
         from kew.audit_chain import Anchor, format_anchor
 
         config = _config(tmp_path)
@@ -486,7 +486,7 @@ class TestAttestation:
         )
 
     def test_pack_reports_how_many_anchor_links_were_verified(self, tmp_path):
-        # #1122: "chain intact" over a legacy anchor file verified zero links —
+        # "chain intact" over a legacy anchor file verified zero links —
         # the pack must say so rather than imply the defence ran.
         from kew.audit_chain import Anchor, format_anchor
 
@@ -502,7 +502,7 @@ class TestAttestation:
         assert "chain intact (0 link(s) verified)" in render_evidence_pack_html(pack)
 
     def test_count_shrink_anchor_flags_attestation(self, tmp_path):
-        # #912: latest anchor count exceeds the live chain → count-shrink fail.
+        # Latest anchor count exceeds the live chain → count-shrink fail.
         config = _config(tmp_path)
         _seed_audit(config, [("dispatch.start", "2026-07-19T00:00:00Z")])
         _count, head = _chain_head(config)
@@ -875,7 +875,7 @@ class TestBranding:
 
 
 class TestGeneratedPackPalette:
-    """#1126 — a *generated* pack carries nothing off the light token set.
+    """A *generated* pack carries nothing off the light token set.
 
     ``tests/test_report_style.py`` guards the stylesheet in isolation; this is
     the end-to-end grep the acceptance criteria ask for, over the real artifact

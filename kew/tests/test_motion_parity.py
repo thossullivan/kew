@@ -1,4 +1,4 @@
-"""The backend and the browser agree on what is MOVING (#2305, AC1).
+"""The backend and the browser agree on what is MOVING.
 
 ``kew/src/kew/motion.py`` decides whether a status word is ``executing``,
 ``waiting_kew``, ``waiting_human`` or ``settled``, and serves it on the run,

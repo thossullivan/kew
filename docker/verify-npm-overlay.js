@@ -22,7 +22,7 @@ const MIN_BUNDLE_ENTRIES = 50;
 const EXPECTED = {
   "brace-expansion": "5.0.11",
   "ip-address": "10.3.1",
-  tar: "7.5.21",
+  tar: "7.5.24",
   undici: "6.29.1",
 };
 

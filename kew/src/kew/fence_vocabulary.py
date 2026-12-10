@@ -1,4 +1,4 @@
-"""The reserved fence vocabulary, free of the dispatch stack (#3020).
+"""The reserved fence vocabulary, free of the dispatch stack.
 
 :mod:`kew.prompt` fences untrusted bodies with sentinels drawn from this
 vocabulary and strips it from everything else it renders. The service layer
@@ -14,9 +14,8 @@ rendered prompt do so by walking its fence boundaries
 a quoted body used to shift every span after it. So the vocabulary is removed
 from untrusted bodies before they are fenced: a full sentinel-shaped token
 when the body spells one, and the bare prefix otherwise, which keeps
-``prefix count == 2 * fenced blocks`` true for every prompt kew renders
-(#2454 round 3), in the unfenced slots as much as in the fenced ones
-(#2454 round 4).
+``prefix count == 2 * fenced blocks`` true for every prompt kew renders,
+in the unfenced slots as much as in the fenced ones.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The ``triage_decisions`` ledger: a proposal, and who resolved it (#2293).
+"""The ``triage_decisions`` ledger: a proposal, and who resolved it.
 
 The schema's two load-bearing properties are asserted here rather than
 described:

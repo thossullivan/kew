@@ -1,4 +1,4 @@
-"""``GET /api/models`` serves the model catalog to the console (#2542)."""
+"""``GET /api/models`` serves the model catalog to the console."""
 
 from __future__ import annotations
 

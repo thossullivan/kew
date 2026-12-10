@@ -1,4 +1,4 @@
-"""The triage station end to end, against a fake classifier (#2293, AC3).
+"""The triage station end to end, against a fake classifier.
 
 :mod:`kew.triage.station` is the only place a triage decision is written, so
 this module exercises it over a real loopback OpenAI-compatible server and

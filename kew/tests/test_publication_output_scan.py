@@ -1,4 +1,4 @@
-"""Agent output is scanned for held credentials before every push (#1969, #1980).
+"""Agent output is scanned for held credentials before every push.
 
 A contained run that held a reusable provider credential, and a native run that
 can read host credential files, publish only a head the host scanned clean
@@ -627,7 +627,7 @@ def _repo_with_base_files(
 def test_one_base_carried_placeholder_in_many_blobs_is_allowed(
     tmp_path: Path,
 ) -> None:
-    """The cap counts distinct strings, not (blob, string) pairs (#2054)."""
+    """The cap counts distinct strings, not (blob, string) pairs."""
     from kew.publication_scan import (
         MAX_KEY_SHAPE_MATCHES,
         OutputScan,
@@ -730,7 +730,7 @@ def test_repeats_cost_one_base_search_per_distinct_base_blob_and_string(
     Bounding only the distinct strings left the (blob, string) pair count, and
     the paths each blob is pushed at, driving the settle work: a push well
     inside every byte bound turned a fraction of a second into a
-    ``credential_scan_timeout`` refusal (#2054 review).
+    ``credential_scan_timeout`` refusal.
     """
     from kew.publication_scan import OutputScan, OutputScanTarget, scan_output
 

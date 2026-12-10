@@ -1,4 +1,4 @@
-"""The weekly outcome scorecard, against a hand-computed week (C3/#2301).
+"""The weekly outcome scorecard, against a hand-computed week.
 
 AC1 of #2301: "an SQL test on a seeded ledger reproduces a hand-computed
 week". The ledger below is small enough to add up on paper and is seeded with
@@ -363,7 +363,7 @@ def test_ready_round_without_a_dispatch_is_omitted_not_invented(ledger: Any) -> 
 def test_readiness_reads_the_accepted_verdict_not_only_the_reviewers(
     tmp_path: Path,
 ) -> None:
-    """A round the review stop rule accepted is a readiness (#2151).
+    """A round the review stop rule accepted is a readiness.
 
     Item 107 was dispatched 09-28 09:00 and its one round came back
     NEEDS_CHANGES; the driver then accepted it as READY_WITH_RESIDUALS, which
@@ -504,7 +504,7 @@ def test_window_is_bounded(ledger: Any) -> None:
 def test_a_pr_dispatched_before_the_window_counts_in_the_week_it_merged(
     tmp_path: Path,
 ) -> None:
-    """Membership is decided by the merge, not by when the work started (#2387).
+    """Membership is decided by the merge, not by when the work started.
 
     The attribution scan reaches ``ATTRIBUTION_LOOKBACK_DAYS`` behind the
     window. PR 301's only run started 40 days before it — but it merged on
@@ -722,7 +722,7 @@ def test_restated_constants_have_not_drifted() -> None:
     assert NodeStatus.DONE.value == NODE_STATUS_DONE
     # ``READY_VERDICTS`` restates the two dispositions that read merge-ready:
     # the reviewer's own word and the stop rule's acceptance of a round the
-    # reviewer did not call ready (#2151). A literal that drifts from either
+    # reviewer did not call ready. A literal that drifts from either
     # drops those items out of the readiness figures silently.
     assert set(READY_VERDICTS) == {VERDICT_READY, READY_WITH_RESIDUALS}
     # ``MERGED_PR_STATE`` has to be the spelling the writer accepts: a merged
@@ -774,7 +774,7 @@ def test_endpoint_serves_the_report(tmp_path: Path, ledger: Any, inbox_client) -
 def test_endpoint_reads_the_denominator_at_the_configured_base_branch(
     tmp_path: Path, inbox_client
 ) -> None:
-    """The route hands the serve process's config to the report (#2387).
+    """The route hands the serve process's config to the report.
 
     Reading the denominator at ``branches.base`` instead of ``main`` always is
     only true of a running serve process if this argument is on the call, and

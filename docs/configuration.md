@@ -1641,7 +1641,7 @@ silently falling back to the host.
 [sandbox]
 enabled = "auto"                                   # "auto" (default) | true | false
 runtime = "docker"                                 # "docker" (default) | "podman" | "openshell"
-image = "kew-agent:docker-236e8d2ed49d"            # pinned Claude Code image, built locally
+image = "kew-agent:docker-23cc27b2277e"            # pinned Claude Code image, built locally
 network = "allowlist"                              # container network mode ("allowlist" default | "open" opt-out)
 acknowledge_open_egress = false                    # admit credentialed containers on observed open egress
 proxy_environment = "none"                         # "none" (default) | "inherit"
@@ -1657,8 +1657,8 @@ dangerously_skip_containment = false               # run agents on the host, no 
 
 [sandbox.images]                                   # runner name -> container image
 # Intentional runner-image mapping example.
-opencode = "kew-agent-opencode:docker-236e8d2ed49d" # pinned OpenCode image, built locally
-codex = "kew-agent-codex:docker-236e8d2ed49d"       # pinned Codex image, built locally
+opencode = "kew-agent-opencode:docker-23cc27b2277e" # pinned OpenCode image, built locally
+codex = "kew-agent-codex:docker-23cc27b2277e"       # pinned Codex image, built locally
 
 [sandbox.openshell]                                # only read when runtime = "openshell"
 gateway = ""                                       # "" (default) = the CLI's own default; OPENSHELL_GATEWAY wins
@@ -1856,16 +1856,16 @@ extraction, merge-queue command verification) stay at the hard caps.
     - **The remediation flows run uncontained or not at all.** `kew review`, `kew resolve`, `kew ci-fix` and an epic's plan run swap one execution step for a container command line rather than handing the whole launch to the gateway, and a gateway sandbox has no command line to be the subject of. Where they would be contained, all four are refused at admission, before any sandboxed posture is recorded: as `openshell-egress-uncertified` without a matching certification, and as `openshell-runtime-unavailable` with one. `kew review` and `kew resolve` have a documented host fallback, so under `enabled = "auto"` (or with `allow_uncontained_flows = true`) they run on the host and record the gap, exactly as they do on a machine with no container runtime at all. `kew ci-fix` and an epic's plan run resolve through the dispatch admission, which has no such fallback: they refuse whatever `enabled` says, and `dangerously_skip_containment` does not excuse it — naming a runtime is asking for containment. Set `runtime = "docker"` to contain them.
     - **kew sets no resource cap on the sandbox.** `max_memory` and `max_cpus` are Docker `--memory` / `--cpus` flags, and `openshell sandbox create` (v0.1.2) takes an image, credential providers, an egress policy and labels — no resource flag at all. So the per-container caps kew enforces under Docker are the gateway's business here: kew warns at launch when either is configured, and the run's `sandbox_resolved` event attests `null` for both rather than a cap no cgroup held. The caps kew enforces in its own watchdog — the wall clock, the transcript byte cap and the host free-space floor — are unchanged. Keep a run that needs a memory ceiling on `runtime = "docker"`.
     - **The image ID is still read locally.** v0.1.2 of the CLI has no image surface, so kew resolves the tag to its immutable ID through the Docker/Podman driver the gateway runs images under. The dispatching host needs one even though it runs nothing in it.
-- **`image`** (default `"kew-agent:docker-236e8d2ed49d"`) — the OCI image used for a `claude-code` dispatch container. **kew never pulls it.** Run `kew sandbox build` to build the digest pin from the inputs shipped with `kew-cli`. Launch passes `--pull=never`. The container is ephemeral (`--rm`) and mounts only the standalone checkout. It never mounts host `~/.claude`, `dispatch.db`, or GitHub credentials. The stock image ships only the `claude` CLI, so this field is the **`claude-code` image**. Every other non-native runner needs an entry in `[sandbox.images]`.
+- **`image`** (default `"kew-agent:docker-23cc27b2277e"`) — the OCI image used for a `claude-code` dispatch container. **kew never pulls it.** Run `kew sandbox build` to build the digest pin from the inputs shipped with `kew-cli`. Launch passes `--pull=never`. The container is ephemeral (`--rm`) and mounts only the standalone checkout. It never mounts host `~/.claude`, `dispatch.db`, or GitHub credentials. The stock image ships only the `claude` CLI, so this field is the **`claude-code` image**. Every other non-native runner needs an entry in `[sandbox.images]`.
 - **`images`** (default `{}`) — a map of runner name (`claude-code`, `codex`, `opencode`, `pi`, `hermes`, `lemonade`) to the container image that runs it. The image kew launches is chosen by the **resolved runner** for that dispatch, not by the environment: routing picks the runner, the runner picks the image. An entry here wins over `image` for a container runner; `claude-code` falls back to `image` when unmapped, which is why existing configs keep working untouched. A runner-native declaration takes precedence over image lookup *on the runtime it is declared for*, which is why a `codex` mapping is launched on `openshell` and not on `docker` or `podman` (see [the Codex reference](runners/codex.md)). Keys must be runner names the registry knows — an unknown key is rejected at config load rather than sitting inert, since lookup is by exact name and a typo would never match anything.
 
     Intentional per-runner image override examples.
 
     ```toml
     [sandbox.images]
-    claude-code = "kew-agent:docker-236e8d2ed49d"
-    opencode = "kew-agent-opencode:docker-236e8d2ed49d"
-    codex = "kew-agent-codex:docker-236e8d2ed49d"
+    claude-code = "kew-agent:docker-23cc27b2277e"
+    opencode = "kew-agent-opencode:docker-23cc27b2277e"
+    codex = "kew-agent-codex:docker-23cc27b2277e"
     ```
 
     Every image here must already exist in the local runtime.

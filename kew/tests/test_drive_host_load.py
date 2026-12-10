@@ -1,4 +1,4 @@
-"""`kew drive` holds admission while the host is overloaded (#2813).
+"""`kew drive` holds admission while the host is overloaded.
 
 The acceptance: above ``[drive] max_load_per_cpu`` (or ``max_swap_used_pct``)
 a ready node is admission-held with the load named and nothing launches;

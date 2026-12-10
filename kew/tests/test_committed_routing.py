@@ -43,8 +43,8 @@ def test_codex_effort_is_xhigh(committed: dict) -> None:
 
 
 def test_the_delivery_model_is_priced(committed: dict) -> None:
-    # Standard dispatch refuses an unpriced model; review remediation does not
-    # (#1795). Assert the committed route is priced so neither path can launch
+    # Standard dispatch refuses an unpriced model; review remediation does not.
+    # Assert the committed route is priced so neither path can launch
     # a $0-accounted run.
     from kew.pricing import catalog_pricing
 

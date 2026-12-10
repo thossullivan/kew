@@ -1,4 +1,4 @@
-"""The one rule for reading an epic driver's RECORDED cadence (#2297).
+"""The one rule for reading an epic driver's RECORDED cadence.
 
 ``epic_driver_state.interval_s`` is a measured cadence: the interval of the
 ``kew epic run --interval N`` poller that last ticked. Two sides consume it and
@@ -27,8 +27,8 @@ DRIVER_GONE_INTERVALS = 2.0
 #: A driver lock whose heartbeat is older than this is stale: the lock layer
 #: (``kew.graph.driver.lock``) reclaims it even from a pid that still looks
 #: alive. Defined here so the liveness reader can bound its ``busy`` reading by
-#: the same line — a holder the lock layer would steal from is not working
-#: (#2534 review), and the service layer cannot import the lock module.
+#: the same line — a holder the lock layer would steal from is not working,
+#: and the service layer cannot import the lock module.
 LOCK_HEARTBEAT_STALE_S: int = 300
 
 

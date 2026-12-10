@@ -1,4 +1,4 @@
-"""A dead run whose container never started gives its slot back (#3124).
+"""A dead run whose container never started gives its slot back.
 
 The owner of a contained dispatch died before its container ever started: no
 attempt group was registered, and the container sat ``created`` with pid 0,
@@ -365,7 +365,7 @@ def test_settle_reaps_a_proven_dead_never_started_run_and_audits_the_operator(
 def test_a_stopped_container_frees_its_slot_only_once_kew_has_removed_it(
     tmp_path: Path, daemon: FakeDaemon, store: SqliteRunStore
 ) -> None:
-    """A stopped container still exists, so it frees nothing by itself (#3009).
+    """A stopped container still exists, so it frees nothing by itself.
 
     Its owner and its registered client group are proven dead, so kew removes
     it by id, without force; the slot is freed by that removal. A daemon that
@@ -393,7 +393,7 @@ def test_a_stopped_container_frees_its_slot_only_once_kew_has_removed_it(
 def test_a_dead_never_started_run_does_not_supersede_a_queued_run_request(
     daemon: FakeDaemon, store: SqliteRunStore
 ) -> None:
-    """The Run-request fence reconciles liveness first (#3010 F2)."""
+    """The Run-request fence reconciles liveness first."""
     store.save(_dead_row())
     daemon.add(CREATED, "kew-42", "created", _ours(store, "dead-run"))
     queued_at = datetime.now(UTC)
@@ -422,7 +422,7 @@ def test_a_failed_creates_stderr_reaches_the_run_and_its_hold_redacted(
     store: SqliteRunStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The runtime's own words travel with the failure, bounded (#2913).
+    """The runtime's own words travel with the failure, bounded.
 
     The daemon refuses the create and makes nothing, so the run is finalized
     as a container start failure whose recorded reason, and the failed node's
@@ -619,7 +619,7 @@ def test_a_daemon_that_cannot_answer_keeps_the_run(
 def test_the_removal_is_recorded_before_the_container_is_removed(
     tmp_path: Path, daemon: FakeDaemon, store: SqliteRunStore
 ) -> None:
-    """Write-ahead, as the stale-name removal does (#2973): the intent naming
+    """Write-ahead, as the stale-name removal does: the intent naming
     the container, its runtime and its run is on the chain when ``rm`` runs."""
     store.save(_dead_row())
     daemon.add(CREATED, "kew-42", "created", _ours(store, "dead-run"))
@@ -703,7 +703,7 @@ def test_a_stopped_containers_removal_is_recorded_before_it_is_made(
 
 @pytest.fixture
 def this_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Pin the machine id: the host running the tests may have none (#2812)."""
+    """Pin the machine id: the host running the tests may have none."""
     machine_id = tmp_path / "pinned-machine-id"
     machine_id.write_text("c" * 32, encoding="ascii")
     monkeypatch.setattr(process_groups, "LINUX_MACHINE_IDS", (machine_id,))

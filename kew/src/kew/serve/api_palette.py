@@ -1,4 +1,4 @@
-"""Palette ask mode — ``POST /api/palette/ask`` (#2518).
+"""Palette ask mode — ``POST /api/palette/ask``.
 
 The browser cannot call a model (the CSP forbids it), and an agent holding the
 operator's session would act with the operator's whole authority. So the

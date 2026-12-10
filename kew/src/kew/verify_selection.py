@@ -1,4 +1,4 @@
-"""Which test files a change selects, and why (#3189).
+"""Which test files a change selects, and why.
 
 A pure function of (base tree, candidate tree, selector version, ``GATE_RE``):
 every input is read from git objects, never from the working tree, so the same
@@ -7,26 +7,9 @@ merge gate paths come from the candidate's committed ``kew.toml``, on top of
 the defaults. Nothing here changes what a verify runs — it only explains a
 selection.
 
-The graph is the stdlib ``ast`` reading of ``src/kew`` and ``tests/`` in BOTH
-trees, unioned, so an import the candidate removed still selects the files
-that used to depend on it. Function-local imports count, and importing
-``kew.a.b`` counts as importing ``kew.a`` and ``kew`` too, since Python runs
-every package ``__init__`` on the way down.
-
-A test-side file also selects on the repo files it reads outside ``src/kew``
-(#3211): the string constants and ``Path`` / ``os.path.join`` chains that name
-docs, frontend sources, fixtures and the like, and so does a kew module that
-reads one by a literal path. A path the selector cannot name runs its reader
-on every change, never nothing: one built from a variable after a repo-root
-anchor, an upward search or a step up, one under a root a support module
-exports, a ``..`` the selector cannot follow beside a directory read under a
-variable, which it may climb out of, and a script the test runs, whose reads
-no parse sees.
-
 Whatever the selector cannot trace answers the full suite: a changed path that
 is neither a module, a test-side file nor a path some test could read, a file
-that does not parse, a ``kew.toml`` it cannot read. A selection that misses a
-test the change can break must never be possible silently.
+that does not parse, a ``kew.toml`` it cannot read.
 """
 
 from __future__ import annotations
@@ -2047,7 +2030,7 @@ def _full_rules(
     reads: bool = True,
 ) -> list[tuple[str, Callable[[str], bool]]]:
     """Each path rule that forces the full suite, in the order it is named;
-    *reads* False is the selector before the file-read rule (#3211)."""
+    *reads* False is the selector before the file-read rule."""
 
     def untraced(path: str) -> bool:
         return not (reads and _is_readable(path, prefix))
@@ -2327,7 +2310,7 @@ def select(
     reads: bool = True,
 ) -> Selection:
     """The selection for *inputs*; *transform* rewrites the graph (what-ifs),
-    and *reads* False leaves out the file-read rule, as selector v2 did."""
+    and *reads* False leaves out the file-read rule."""
     cand = inputs.candidate
     tests = {p: f for p, f in cand.facts.items() if _is_test_file(p, cand.prefix)}
     base = Selection(

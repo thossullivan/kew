@@ -77,7 +77,7 @@ def _make_repo(tmp_path: Path) -> tuple[Path, str, str]:
     # Head: poison every root auto-load file AND plant nested/new steering
     # surfaces a PR author could add — nested CLAUDE.md, a nested .claude dir, and
     # AGENTS.md (OpenCode runner). Each is auto-loaded as instructions if it
-    # reaches the reviewer (#979-F1). Some are head-only (no base counterpart).
+    # reaches the reviewer. Some are head-only (no base counterpart).
     (repo / "CLAUDE.md").write_text(f"# {MARKER}\n")
     (repo / "CLAUDE.local.md").write_text(f"{MARKER}\n")
     (repo / ".mcp.json").write_text(f'{{"note": "{MARKER}"}}\n')
@@ -198,7 +198,7 @@ def test_marker_never_reaches_reviewer_context(tmp_path: Path, contained: bool):
 
 
 def test_materialize_fetches_a_head_that_exists_only_on_the_remote(tmp_path: Path):
-    """#1004: the recorded head_sha is a PR head the implementation agent pushed
+    """The recorded head_sha is a PR head the implementation agent pushed
     to origin (GitHub) — NOT present in repo_root's local clone. materialize must
     fetch that sha from repo_root's origin so the detach checkout can reach it,
     never a `git checkout` 128. The local-head tests above structurally mask this
@@ -482,7 +482,7 @@ def test_reviewer_prompt_names_review_budget_guard(tmp_path: Path):
 def test_reviewer_prompt_forbids_background_tasks_even_when_pinned_copy_is_stale(
     tmp_path: Path,
 ):
-    """The background-task ban is host-appended, not only pinned (#2118).
+    """The background-task ban is host-appended, not only pinned.
 
     A reviewer background task re-invokes the reviewer when it finishes, and the
     extra ``result`` event that emits after the verdict makes the round
@@ -644,7 +644,7 @@ def test_launcher_raise_removes_temp_checkout(tmp_path: Path):
     """A launcher that raises must not leak the materialized temp checkout.
 
     The raise reaches the caller as a ``ReviewerLaunchError`` carrying the
-    prompt the reviewer ran under (#3024), the launcher's own error its cause."""
+    prompt the reviewer ran under, the launcher's own error its cause."""
     repo, _base, head_sha = _make_repo(tmp_path)
     captured: dict[str, Path] = {}
 
@@ -686,7 +686,7 @@ def test_materialize_failure_removes_temp_checkout(
     shared root made the assertion sensitive to anything else on the host
     creating a ``kew-review-*`` while it ran — a concurrent real review on the
     CI runner would fail it, and the ~3,100-entry set difference buried the
-    finding in its own output (#1480). An empty directory it created itself is
+    finding in its own output. An empty directory it created itself is
     both a stronger claim and a one-line diff.
     """
     repo, _base, _head = _make_repo(tmp_path)
@@ -811,7 +811,7 @@ def _dispatch_with_result(
 
 
 def test_integrity_report_flags_and_evidence_reach_the_reviewer(tmp_path: Path):
-    """#2486: a diff that removes an assert puts the flag, its evidence line and
+    """A diff that removes an assert puts the flag, its evidence line and
     the answer requirement into the attested prompt, and hands the flag to the
     parser through the launch context."""
     repo, head = _make_assert_removing_repo(tmp_path)
@@ -833,7 +833,7 @@ _EXPECTATION_EDITED = (
 
 
 def test_an_edited_test_the_pr_body_does_not_name_is_flagged(tmp_path: Path):
-    """#2830: an existing test the diff edits, with no Behavior changes line for
+    """An existing test the diff edits, with no Behavior changes line for
     it, is a flag the reviewer must answer before READY, named by the node id
     the merge's held-out gate would report it under."""
     repo, head = _make_assert_removing_repo(tmp_path, _EXPECTATION_EDITED)
@@ -896,7 +896,7 @@ def test_integrity_flags_not_enforced_under_a_stale_deployed_prompt(tmp_path: Pa
 
 
 def test_reviewed_head_measures_the_publishing_runs_report(tmp_path: Path):
-    """#2494: the reviewer's pinned checkout is where the run that published the
+    """The reviewer's pinned checkout is where the run that published the
     head gets its test-integrity counts measured into its run report."""
     from kew import dispatch_core
     from kew.config import RunReportsConfig

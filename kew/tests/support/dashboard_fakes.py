@@ -39,9 +39,9 @@ class FakeRun:
     error_category: str = ""
     # Which lane produced the row. The projection reads it to tell a run kew
     # is implementing from a governed review round kew is reading an artifact
-    # with (``review_in_flight`` in kew/src/kew/service/work.py, #2279).
+    # with (``review_in_flight`` in kew/src/kew/service/work.py).
     run_kind: str = "dispatch"
-    # WHERE the run ran (#2398). The route dimension reports the placement, so
+    # WHERE the run ran. The route dimension reports the placement, so
     # the fake carries it: "local" and no instance is what every row read as
     # before a run could land on a VM.
     run_host: str = "local"
@@ -92,7 +92,7 @@ class FakeStore:
         self._review_rounds = review_rounds or []
 
     # open_approval_holds reads this newest-first with event_prefix="approval_"
-    # and the archive reader (#2206) with an exact event= name, which this
+    # and the archive reader with an exact event= name, which this
     # honours so a fake cannot answer a narrower query with a wider list.
     def list_audit_events(
         self,
@@ -107,7 +107,7 @@ class FakeStore:
         if issue_nums is not None:
             rows = [ev for ev in rows if ev.issue_num in set(issue_nums)]
         if item_ids is not None:
-            # The epic_merge scope (#2392), answered as narrowly as the real
+            # The epic_merge scope, answered as narrowly as the real
             # store answers it so the fake cannot pass a wider list off as one.
             scope = {str(i) for i in item_ids}
             rows = [
@@ -152,8 +152,8 @@ class FakeStore:
         return None
 
     # The work projection reads the item's latest recorded review round to tell
-    # a cycle kew still owes a round to from one awaiting a merge decision
-    # (#2328). Newest-last here, as the real store's own id order serves it;
+    # a cycle kew still owes a round to from one awaiting a merge decision.
+    # Newest-last here, as the real store's own id order serves it;
     # cycle scoping (the post-retry window) is the store's business, not a
     # fake's — a test that needs it seeds the round it means.
     def latest_review_round(self, item_id: str):
@@ -191,7 +191,7 @@ class FakeAuditEvent:
     event: str
     issue_num: int | None
     payload: dict[str, Any]
-    # The envelope fields the archive reader orders and attributes by (#2206).
+    # The envelope fields the archive reader orders and attributes by.
     id: int = 0
     timestamp: str = ""
     actor_id: str | None = None

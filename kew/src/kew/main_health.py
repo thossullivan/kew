@@ -1,41 +1,6 @@
-"""Main's health: the nightly full verify, the red-main gate, and the bisect (#3195).
+"""Main's health: the nightly full verify, the red-main gate, and the bisect.
 
-Main's health is read off the audit trail, with no table of its own. The newest
-of these about the newest commit on main's first-parent history that has one
-decides it:
-
-* a ``verify_completed`` of the full suite with ``kind: nightly`` — what
-  ``kew verify nightly`` records for ``origin/main``;
-* a ``verify_completed`` of the full suite for a PR whose candidate landed
-  unchanged — the candidate itself, or a main commit on the verified base
-  carrying the candidate's tree (a squash merge of exactly what was verified);
-* a ``main_health_cleared`` an operator wrote with
-  ``kew verify main-health clear <sha> --issue N --reason …``.
-
-A verification that reached no verdict says nothing about main and is skipped.
-
-While main is red every PR verify runs the full suite and the verdict names the
-red commit and its issue: an unrelated PR fails, because main's failing test
-still fails in it, and a PR that fixes it passes, and reads main green once it
-lands. Both the drive and the operator scripts merge through ``kew verify``, so
-this one rule blocks both.
-
-A red nightly (:mod:`kew.nightly`) first runs the failing test ids alone at
-the red commit. When none of them fails there, the red did not reproduce (a
-flake, or an interaction with the rest of the suite): its issue says so, names
-no PR, and nothing bisects. When one does, it walks main's first-parent commits
-since the last green full verify by binary search, running only those tests at
-each probe; the first commit where they fail names the PR. It files one
-``regression`` issue per red main commit, deduplicated by sha, one issue per
-new CVE the nightly image scan's gate finds, deduplicated by CVE id, and one
-per sha whose scan failed without naming a CVE.
-
-How a red clears depends on that first probe. A red that reproduced is a real
-break: a landed PR whose full verify passed with the failing tests still in its
-tree clears it. Any other red (one that did not reproduce, one no probe reached
-a verdict on, one whose log named no failing test) clears only through
-``kew verify main-health clear`` or a newer green nightly; a landed PR never
-clears it.
+Main's health is read off the audit trail, with no table of its own.
 """
 
 from __future__ import annotations
@@ -67,18 +32,16 @@ PR_KIND = "pr"
 NIGHTLY_KIND = "nightly"
 
 #: The ``suite`` a ``verify_completed`` payload carries. Only a verification
-#: of the whole suite says anything about main: while main is red, one that ran
-#: less could not tell a fix from a PR that never ran main's failing test.
+#: of the whole suite says anything about main.
 SUITE_FULL = "full"
 
 #: The ``suite`` of a PR verify that ran only the test files its change selects
-#: (``[verify] suite = "tiered"``, #3202). Health never reads one.
+#: (``[verify] suite = "tiered"``). Health never reads one.
 SUITE_SELECTED = "selected"
 
 #: The ``frontend_selection.mode`` of a PR verify that ran only the vitest
 #: files and ui-check modules its change owns (``[verify] frontend =
-#: "scoped"``, #3213). Like a selected suite, health never reads one: the full
-#: vitest and ui-check never ran on it. Only ``full`` is evidence.
+#: "scoped"``). Only ``full`` is evidence.
 FRONTEND_FULL = "full"
 FRONTEND_SCOPED = "scoped"
 
@@ -107,8 +70,7 @@ NOT_REPRODUCED = "not_reproduced"
 #: The label every regression issue carries; created when the repo lacks it.
 REGRESSION_LABEL = "regression"
 
-#: A nightly older than this reads stale: the nightly runs once a day, so a
-#: day and two hours is a nightly that did not run.
+#: A nightly older than this reads stale.
 STALE_AFTER = timedelta(hours=26)
 
 #: How many of main's first-parent commits health and the bisect read at most.
@@ -141,7 +103,7 @@ _PR_SUFFIX = re.compile(r"\(#(\d+)\)\s*$")
 _MERGE_PR = re.compile(r"^Merge pull request #(\d+)\b")
 _ISSUE_URL = re.compile(r"/issues/(\d+)\s*$")
 
-#: Runs one command for the forge (``gh``); the process boundary tests fake.
+#: Runs one command for the forge (``gh``).
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 
 
@@ -321,8 +283,7 @@ def _verify_record(event: AuditEvent, commits: Sequence[MainCommit]) -> _Record 
     tests = tuple(str(test) for test in payload.get("failing_tests") or ())
     if outcome == "failed" and payload.get("gate_ran") is False:
         # The job never really ran its gates (a kill, an OOM, a broken host
-        # environment, a refused preflight): incomplete, never red. Any other
-        # failure is red, with or without failing test ids.
+        # environment, a refused preflight): incomplete, never red.
         return None
     return _Record(
         event_id=event.id,
@@ -375,11 +336,9 @@ def _clear_record(event: AuditEvent) -> _Record | None:
 def _records(store: RunStore, commits: Sequence[MainCommit]) -> Iterator[_Record]:
     """The deciding record of each main commit, newest commit first.
 
-    Ordered by main's history, not by when the record was written: a later
-    re-verify of an older main commit says nothing about main's tip. At one
+    Ordered by main's history, not by when the record was written. At one
     commit the newest nightly or clear decides, and a PR verification only
-    where neither exists: a PR verify that re-ran a red main commit and passed
-    is not a clear.
+    where neither exists.
     """
     from kew.merge_verify import VERIFY_EVENT
 
@@ -428,14 +387,7 @@ def reproduction(store: RunStore, sha: str) -> str | None:
 def _clearing_landing(
     store: RunStore, red: _Record, landed: Sequence[_Record]
 ) -> _Record | None:
-    """The oldest of *landed* (newest first) that clears *red*, or ``None``.
-
-    Only a red that reproduced alone is a real break a landed PR can clear,
-    and only a landing whose own verify ran each failing node id — exactly,
-    class and parameters included — and saw it pass. A dropped parameter, a
-    deleted class, a skip or an xfail is not a pass, and a verify that
-    recorded no outcomes for those ids is no evidence: it clears nothing.
-    """
+    """The oldest of *landed* (newest first) that clears *red*, or ``None``."""
     if not red.tests or reproduction(store, red.sha) != REPRODUCED:
         return None
     for record in reversed(landed):
@@ -544,11 +496,7 @@ def newest_green_nightly(
     """The main commit the newest green nightly on record is about, and when
     it was recorded; ``None`` when there is none.
 
-    Only a nightly counts. A PR's full verify that landed unchanged is still
-    evidence of main's health, but it is no nightly: when the nightly stops,
-    nothing bisects or pins a failure a selection let through. A clear is not
-    a verify, and a nightly of a commit not on main's first-parent history is
-    about something else.
+    Only a nightly counts.
     """
     from kew.merge_verify import VERIFY_EVENT
 
@@ -587,9 +535,7 @@ def clear(
 ) -> int:
     """Read main green at *sha*: one audited event with the actor and reason.
 
-    The one way a flake clears, besides a newer green nightly. Never
-    automatic: an operator names a commit a full verify read red, the issue
-    that tracks it and why.
+    Never automatic.
     """
     if not reason.strip():
         raise MainHealthError("a clear needs a --reason")
@@ -628,9 +574,7 @@ def clear(
 def failing_tests(log: str) -> tuple[str, ...]:
     """The test ids a pytest short summary in *log* names, from ``kew/``.
 
-    Only the ``short test summary info`` block is read (:func:`summary_text`):
-    a ``FAILED`` line a test printed outside it is not a failing id, and a log
-    whose summary shape is ambiguous names none at all.
+    Only the ``short test summary info`` block is read (:func:`summary_text`).
     """
     seen: dict[str, None] = {}
     for match in _FAILED_LINE.finditer(summary_text(log)):
@@ -641,12 +585,7 @@ def failing_tests(log: str) -> tuple[str, ...]:
 
 
 def _node_id(text: str) -> str | None:
-    """The node id at the start of a summary line's text.
-
-    It runs to the first `` - `` outside its brackets, or the end of the line:
-    a parametrized id can hold spaces and even `` - `` inside its brackets
-    (``test_x[a - b]``), and only the reason after it is not the id.
-    """
+    """The node id at the start of a summary line's text."""
     depth = 0
     for index, char in enumerate(text):
         if char == "[":
@@ -676,10 +615,7 @@ class Bisect:
 def bisect(commits: Sequence[str], fails: Probe) -> Bisect:
     """The first of *commits* (oldest first) where *fails* answers ``True``.
 
-    The commit before the first is known green and the last is known red —
-    the caller has seen it fail first (:func:`kew.nightly.pin_regression`
-    probes it before anything bisects) — so the walk probes at most
-    ``ceil(log2(len(commits)))`` more commits.
+    The commit before the first is known green and the last is known red.
     """
     if not commits:
         return Bisect(None, (), "no commit between the green and the red one")
@@ -710,15 +646,12 @@ def probe_budget(commits: int) -> int:
 def probe_script(tests: Sequence[str], *, at_tip: bool = False) -> str:
     """The job one probe runs: only *tests*, each on its own, from ``kew/``.
 
-    One invocation over every id exits 4 as soon as one id does not exist yet
-    at that commit, without running the rest, so a test that exists and fails
-    there read as green. Each id runs alone; the job exits 1 when any failed,
-    0 when none ran into anything but "not there yet", and otherwise with the
-    first exit that is no verdict.
+    Each id runs alone; the job exits 1 when any failed, 0 when none ran
+    into anything but "not there yet", and otherwise with the first exit that
+    is no verdict.
 
-    *at_tip* is the probe of the red commit itself, where every id was just
-    seen failing: one that is not there, or ran nothing, is no verdict rather
-    than a pass.
+    *at_tip* is the probe of the red commit itself: one that is not there, or
+    ran nothing, is no verdict rather than a pass.
     """
     ids = " ".join(shlex.quote(test) for test in tests)
     absent = "0)" if at_tip else "0|4|5)"
@@ -751,8 +684,7 @@ def probe_verdict(exit_code: int | None, *, at_tip: bool = False) -> bool | None
 
     Exit 1 is a failure. 0, and 4 or 5 — the tests do not exist yet at that
     commit — are not. Anything else, or no exit at all, is no verdict. At the
-    red commit itself (*at_tip*), 4 or 5 is no verdict too: those tests just
-    failed there, so not finding them is not a pass.
+    red commit itself (*at_tip*), 4 or 5 is no verdict too.
     """
     if exit_code == 1:
         return True
@@ -862,9 +794,7 @@ NOT_REPRODUCED_TEXT = "did not reproduce alone (flake or interaction)"
 
 
 def code_span(text: str) -> str:
-    """*text* as Markdown inline code: fenced by one backtick more than its
-    longest backtick run, so nothing in it — a mention, an image — renders
-    as markup on the forge. A plain id reads `` `id` ``, as before."""
+    """*text* as Markdown inline code."""
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * (longest + 1)
     pad = " " if text.startswith("`") or text.endswith("`") else ""
@@ -872,7 +802,6 @@ def code_span(text: str) -> str:
 
 
 def regression_body(regression: Regression) -> str:
-    # A failing id is read off the log, so it is fenced, never trusted as text.
     tests = "\n".join(f"- {code_span(test)}" for test in regression.tests)
     tests = tests or "- (none named)"
     return "\n".join(
@@ -912,10 +841,7 @@ def _gate_text(regression: Regression) -> list[str]:
 
 
 #: Signatures of the gates ``scripts/verify.sh`` and the job run that fail
-#: without a pytest ``FAILED``/``ERROR`` line, the last one in a stream
-#: winning: what a red with no failing test names as its failing gate. Each
-#: matches a FAILURE only — a gate that passed early in the run (semgrep's
-#: ``Ran 150 rules on 221 files: 0 findings.``) must not name a later one.
+#: without a pytest ``FAILED``/``ERROR`` line. Each matches a FAILURE only.
 _GATE_SIGNATURES = (
     (re.compile(r"ImportError while loading conftest"), "pytest (a conftest import)"),
     (re.compile(r"Required test coverage of .* not reached"), "the coverage floor"),
@@ -983,10 +909,7 @@ def _last_gate(text: str) -> str | None:
 def failing_gate(log: str) -> GateFailure:
     """The gate a failure with no failing test id came from, as the log shows.
 
-    Read stream by stream, stdout first: on a host that appends all of stderr
-    after all of stdout, the last line in the log is not the last thing that
-    happened, so a passing gate's stderr must not name a later failure, and
-    the tail is taken from the stream the failing gate printed to.
+    Read stream by stream, stdout first.
     """
     streams = _streams(log)
     for stream, text in streams:
@@ -1000,12 +923,7 @@ def failing_gate(log: str) -> GateFailure:
 
 
 def log_tail(text: str) -> tuple[str, ...]:
-    """The last lines of *text*, cleaned for a public issue.
-
-    The window before them is cleaned first, then sliced
-    (:func:`kew.public_log.public_lines`): a PEM body whose ``BEGIN`` line is
-    above the tail is still dropped.
-    """
+    """The last lines of *text*, cleaned for a public issue."""
     from kew.public_log import public_lines
 
     window = [
@@ -1077,14 +995,7 @@ def record_tip_probe(
 
 
 def _title_names(regression: Regression) -> str:
-    """What a regression issue's title says failed, as plain text.
-
-    A title renders no inline code, so only an id of the strict
-    :data:`~kew.verify_ledger.FILEABLE_ID` shape, or a bare test file that
-    failed to collect, reaches it — no space, no mention, no link; up to
-    three. Failing tests none of which may be named are counted instead. The
-    body still lists every id, fenced.
-    """
+    """What a regression issue's title says failed, as plain text."""
     tests = regression.tests
     plain = [
         test

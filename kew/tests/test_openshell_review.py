@@ -1,25 +1,7 @@
-"""The adversarial reviewer under OpenShell (epic ``openshell-runtime``, N12).
+"""The adversarial reviewer under OpenShell.
 
-The reviewer is the single most exposed launch kew makes: its prompt requires it
-to execute the reviewed PR's tests, and before this node it did that beside a
-reusable credential, on a plain bridge network, with nothing on the audit chain
-to say so. These tests pin the four properties that change:
-
-* the launch goes through the OpenShell backend and **never** falls back to
-  docker — a fallback would hand the real token to the one launch that runs the
-  reviewed code;
-* the reviewer sandbox holds the placeholder and the provisioning sandbox holds
-  no provider at all, so there is no credential in either;
-* every reviewer launch attests ``sandbox_resolved``, on both routes, so the
-  docker route's unverified egress is at least visible;
-* an OpenShell reviewer without a fresh certification for ITS OWN boundary — the
-  review policy's digest, not the dispatch one — refuses.
-
-The gateway is faked at :class:`FakeGateway`, the N2 client's surface. Everything
-above it is production: ``sandbox_reviewer_launcher`` is the real launcher, the
-real ``run_container_and_stream``, the real ``launch_openshell_container``, the
-real ``provision_review_environment`` and the real certification gate reading a
-proof the real ``kew sandbox certify`` path appended.
+The gateway is faked at :class:`FakeGateway`. Everything
+above it is production.
 """
 
 from __future__ import annotations
@@ -60,9 +42,7 @@ _READY = {
 INTERPRETER_LINE = "kew-interpreter /work/kew/.venv/bin/python\n"
 
 
-# --------------------------------------------------------------------------- #
-# The gateway double                                                          #
-# --------------------------------------------------------------------------- #
+# The gateway double
 class _Stream:
     """A merged exec stdout that serves both consumers kew has for one.
 
@@ -254,8 +234,7 @@ class FakeGateway:
             "sandbox_download", name=name, source=source, destination=destination
         )
         if not source.endswith("/.venv"):
-            # The reviewer's own checkout realization: nothing comes back,
-            # which the N7 refusal records and the read-only reviewer ignores.
+            # The reviewer's own checkout realization: nothing comes back.
             return
         built = Path(destination) / ".venv"
         (built / "bin").mkdir(parents=True, exist_ok=True)
@@ -269,24 +248,15 @@ class FakeGateway:
         return ""
 
 
-# --------------------------------------------------------------------------- #
-# Fixtures                                                                    #
-# --------------------------------------------------------------------------- #
+# Fixtures
 #: The marker on the one test in this module that talks to a real gateway.
 LIVE_MARKER = "live_openshell"
 
 
 def _is_live(request: pytest.FixtureRequest) -> bool:
-    """Whether this test is the AC7 round against the operator's gateway.
+    """Whether this test is the round against the operator's gateway.
 
-    Every autouse fixture below steps aside for it. The fakes are what make
-    the faked rounds assertable and what would make the live round a lie: an
-    image id this module invents is handed straight to a real
-    ``sandbox_create`` (``openshell_launch`` passes the resolved id through),
-    a runtime of ``/bin/true`` is not the gateway, a free-space probe answered
-    here lets a transfer start on a device that cannot hold it, and a fake
-    credential planted in the environment turns "no real token in the
-    sandbox" into a sweep for a value nothing ever held (PR #2520 review).
+    Every autouse fixture below steps aside for it.
     """
     return request.node.get_closest_marker(LIVE_MARKER) is not None
 
@@ -338,8 +308,6 @@ def _reviewer_host(
 
     The credential is real-looking on purpose: every assertion that the sandbox
     sees only a placeholder is worthless unless a real value was there to leak.
-
-    None of it applies to the live round — see :func:`_is_live`.
     """
     if _is_live(request):
         return
@@ -369,9 +337,7 @@ def _config(tmp_path: Path, *, runtime: str) -> Any:
     config = DispatchConfig()
     config.review.adversarial = True
     # Pinned because the gateway launch REFUSES an exec that names no model
-    # (``openshell_launch.require_model_flag``): the routed model reaches the
-    # agent through that flag alone, so a blank one would silently run the
-    # runner CLI's default.
+    # (``openshell_launch.require_model_flag``).
     config.review.model = "claude-sonnet-5"
     config.logging.dir = str(tmp_path / "logs")
     Path(config.logging.dir).mkdir(parents=True, exist_ok=True)
@@ -466,12 +432,7 @@ def _ctx(tmp_path: Path, config: Any) -> ReviewerLaunchContext:
 
 
 def _review(store: Any, config: Any, ctx: ReviewerLaunchContext) -> Any:
-    """Run the production launcher with the container stream faked at nothing.
-
-    Nothing between the launcher and the gateway is replaced: the argv build, the
-    sandbox create, the upload, the exec environment and the stream capture are
-    all production, so what the assertions read is what a real review would do.
-    """
+    """Run the production launcher with the container stream faked at nothing."""
     from kew.graph.driver.review_launcher import sandbox_reviewer_launcher
 
     return sandbox_reviewer_launcher(config, store)(ctx)
@@ -485,17 +446,13 @@ def _postures(store: Any) -> list[dict[str, Any]]:
     ]
 
 
-# --------------------------------------------------------------------------- #
-# AC1 — the backend, and no fallback                                          #
-# --------------------------------------------------------------------------- #
+# The backend, and no fallback
 def test_the_reviewer_launches_through_the_openshell_backend(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``runtime = "openshell"`` puts the reviewer in a gateway sandbox.
 
-    Under its OWN policy, not the dispatch one: the reviewer executes the
-    reviewed PR's tests, so the boundary it runs behind is not the boundary a
-    dispatch was certified for.
+    Under its OWN policy, not the dispatch one.
     """
     import kew.dispatch_core as dispatch_core
     from kew.openshell_egress import openshell_policy_path
@@ -523,13 +480,7 @@ def test_the_reviewer_launches_through_the_openshell_backend(
 def test_a_reviewer_that_cannot_get_a_sandbox_refuses_rather_than_using_docker(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No gateway, no review. The docker route is not a fallback.
-
-    Falling back would put the reviewer's real credential in the environment of
-    the one launch that executes code written by another agent — the exposure
-    this node exists to close — and it would do it silently, on a host the
-    operator configured for the gateway.
-    """
+    """No gateway, no review. The docker route is not a fallback."""
     import kew.dispatch_core as dispatch_core
     from kew.openshell import OpenShellMissing
 
@@ -555,16 +506,7 @@ def test_a_reviewer_that_cannot_get_a_sandbox_refuses_rather_than_using_docker(
 def test_a_reviewer_pinned_off_claude_is_refused_by_the_verdict_channel_gate(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Which gate an ``opencode`` reviewer really meets, named as itself.
-
-    This test used to claim the review-POLICY refusal below, and never reached
-    it: the verdict-channel gate (``STREAM_VERDICT_RUNNERS``) is asked first
-    and refuses any runner without a typed terminal result event, so the
-    launcher never asks the OpenShell layer anything (PR #2520 review). The
-    two are told apart here rather than left to a shared
-    ``error_category``: this one names the verdict channel, resolves no
-    boundary, and therefore attests no posture at all.
-    """
+    """Which gate an ``opencode`` reviewer really meets, named as itself."""
     config = _config(tmp_path, runtime="openshell")
     config.review.runner = "opencode"
     config.sandbox.images["opencode"] = "kew-agent-opencode:docker-000000000000"
@@ -579,8 +521,6 @@ def test_a_reviewer_pinned_off_claude_is_refused_by_the_verdict_channel_gate(
         "host_failure"
     ]
     assert "verdict channel" in host_failure
-    # Nothing was resolved, so nothing is attested: the posture writers run
-    # only past this gate, and a refusal here must not claim a boundary.
     assert _postures(store) == []
 
 
@@ -614,18 +554,11 @@ def test_the_review_policy_refusal_names_the_flow_it_could_not_resolve(
     assert token == REFUSAL_OPENSHELL_REVIEW_UNLAUNCHABLE
 
 
-# --------------------------------------------------------------------------- #
-# AC2 — no credential in either sandbox                                       #
-# --------------------------------------------------------------------------- #
+# No credential in either sandbox
 def test_the_reviewer_sandbox_sees_the_placeholder_and_never_the_real_token(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The provider holds the credential; the sandbox holds a placeholder.
-
-    Both halves are asserted: the create names the provider the launch
-    authenticates through, and the exec's whole forwarded environment is swept
-    for the real value.
-    """
+    """The provider holds the credential; the sandbox holds a placeholder."""
     from kew.openshell_broker import PLACEHOLDER_CREDENTIAL_VALUE
 
     config = _config(tmp_path, runtime="openshell")
@@ -647,12 +580,7 @@ def test_the_reviewer_sandbox_sees_the_placeholder_and_never_the_real_token(
 def test_the_provisioning_sandbox_is_created_with_no_provider_at_all(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Not even a placeholder: nothing in there authenticates to anything.
-
-    The install runs the reviewed PR's own build backend. A provider on that
-    sandbox would be a credential kew could not account for reaching code it
-    has not read, for no benefit — uv needs an index, not a model.
-    """
+    """Not even a placeholder: nothing in there authenticates to anything."""
     config = _config(tmp_path, runtime="openshell")
     gateway = FakeGateway(transcript=reviewer_stream(_READY, HEAD))
     _install_gateway(monkeypatch, gateway)
@@ -676,15 +604,9 @@ def test_the_provisioning_exec_client_is_launched_with_a_path_and_a_home(
 ) -> None:
     """The gateway CLI is a host program, and it needs the baseline to run.
 
-    ``sandbox_exec`` intersects whatever it is handed with the admitted names
-    (``kew.openshell.SANDBOX_EXEC_ENV_NAMES``), so passing the environment pin
-    ALONE launched the openshell client with neither ``PATH`` nor ``HOME`` —
-    the two names every other call site forwards and that the allowlist
-    documents as required (PR #2520 review).
-
     ``PATH`` is the fixed sandbox one rather than the host's: the client's
     environment is the sandbox's, and a host PATH naming the checkout let the
-    PR's own root ``uv`` run in place of the governed one (#2637). The install
+    PR's own root ``uv`` run in place of the governed one. The install
     names uv by its absolute governed path as well.
     """
     from kew.openshell import SANDBOX_PATH
@@ -731,12 +653,7 @@ def test_the_provisioning_policy_governs_the_install_sandbox(
 def test_provisioning_and_review_never_share_a_sandbox(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two sandboxes, and the install one is gone before the reviewer starts.
-
-    Ordering matters as much as separation: the install sandbox holds a tree the
-    PR's build backend wrote into, and the reviewer must not be able to reach
-    it. The provisioned environment travels on the realized download instead.
-    """
+    """Two sandboxes, and the install one is gone before the reviewer starts."""
     config = _config(tmp_path, runtime="openshell")
     gateway = FakeGateway(transcript=reviewer_stream(_READY, HEAD))
     _install_gateway(monkeypatch, gateway)
@@ -756,14 +673,10 @@ def test_provisioning_and_review_never_share_a_sandbox(
     assert order.index(("sandbox_delete", install)) < order.index(
         ("sandbox_create", review)
     )
-    # And the environment the install built reached the reviewed checkout, so
-    # the reviewer's uploaded copy carries it.
     assert (ctx.worktree / "kew" / ".venv" / "pyvenv.cfg").is_file()
 
 
-# --------------------------------------------------------------------------- #
-# AC4 — a posture on every reviewer launch, on both routes                     #
-# --------------------------------------------------------------------------- #
+# A posture on every reviewer launch, on both routes
 def test_the_openshell_reviewer_records_a_certified_posture(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -781,8 +694,6 @@ def test_the_openshell_reviewer_records_a_certified_posture(
     assert posture["egress_verification"] == "openshell-certified"
     assert posture["egress_verification_basis"] == "openshell-selftest"
     assert posture["image"] == IMAGE_ID
-    # The provider holds the credential; every variable claude-code declares is
-    # named as holding a placeholder, and none as holding a value.
     assert posture["credential_names"] == [
         "provider:kew-anthropic",
         "placeholder:ANTHROPIC_API_KEY",
@@ -793,13 +704,7 @@ def test_the_openshell_reviewer_records_a_certified_posture(
 def test_the_docker_reviewer_records_the_unverified_posture_it_really_has(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The docker route is not certifiable, and now says so out loud.
-
-    It was the absence of this record that made the reviewer's exposure
-    invisible: the credential is in the container's environment and the network
-    is whatever the operator configured, which is exactly what
-    ``operator-managed-unverified`` means.
-    """
+    """The docker route is not certifiable, and now says so out loud."""
     from support.review_stream import FakeReviewerContainer, draining_stream
 
     import kew.dispatch_core as dispatch_core
@@ -821,19 +726,13 @@ def test_the_docker_reviewer_records_the_unverified_posture_it_really_has(
     assert posture["runtime"] == "docker"
     assert posture["egress_verification"] == DIRECT_ROUTE_EGRESS_VERIFICATION
     assert posture["egress_verification_basis"] == "operator-asserted"
-    # The docker reviewer's credential is a VALUE in the container environment,
-    # which is the exposure the OpenShell route removes.
     assert posture["credential_names"] == ["ANTHROPIC_API_KEY"]
 
 
 def test_a_refused_reviewer_records_a_refused_posture_with_its_cause(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A refusal leaves the same kind of record a refused dispatch does.
-
-    Silence for a launch that did not happen is how "was this contained?" became
-    unanswerable for the reviewer in the first place.
-    """
+    """A refusal leaves the same kind of record a refused dispatch does."""
     from kew.sandbox import REFUSAL_OPENSHELL_UNCERTIFIED
 
     config = _config(tmp_path, runtime="openshell")
@@ -849,9 +748,7 @@ def test_a_refused_reviewer_records_a_refused_posture_with_its_cause(
     assert posture["egress_verification"] == "unavailable"
 
 
-# --------------------------------------------------------------------------- #
-# AC5 — the reviewer's own certification                                      #
-# --------------------------------------------------------------------------- #
+# The reviewer's own certification
 def test_an_uncertified_openshell_reviewer_refuses(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -874,10 +771,7 @@ def test_a_dispatch_certification_does_not_satisfy_the_reviewer_boundary(
 ) -> None:
     """The one property the separate policy file buys.
 
-    Same image, same gateway, same launcher — a different policy digest. An
-    operator who certified the dispatch boundary and nothing else has proven
-    nothing about the launch that executes the reviewed PR's tests, and a gate
-    that matched on the dispatch digest would tell them otherwise.
+    Same image, same gateway, same launcher — a different policy digest.
     """
     from kew.openshell_egress import DISPATCH_FLOW
 
@@ -890,24 +784,14 @@ def test_a_dispatch_certification_does_not_satisfy_the_reviewer_boundary(
 
     assert collected.error_category == "sandbox_refused"
     assert "sandbox_create" not in gateway.names
-    # And the remedy names the flow whose proof is missing, not the one that is
-    # already on the chain.
     assert "--flow review" in (collected.parsed.unparseable_reason or "")
 
 
-# --------------------------------------------------------------------------- #
-# AC6 — the verdict channel survives the N6 stream                            #
-# --------------------------------------------------------------------------- #
+# The verdict channel survives the stream
 def test_the_typed_verdict_survives_the_openshell_exec_stream(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The result event the capture stores is the one the sandbox emitted.
-
-    ``openshell sandbox exec`` gives ONE merged pipe, so the review contract's
-    checks — one result event, terminal, ``subtype == "success"``, exit 0 — are
-    applied to a transcript the gateway folded rather than to a docker one. The
-    capture is re-parsed here through the same production reader the stage uses.
-    """
+    """The result event the capture stores is the one the sandbox emitted."""
     from kew.review_contract import collect_stream_verdict
     from kew.review_stream import read_capture
 
@@ -922,8 +806,6 @@ def test_the_typed_verdict_survives_the_openshell_exec_stream(
     assert collected.parsed.verdict == "READY"
     capture = read_capture(Path(config.logging.dir) / f"review-{RUN_ID}.log")
     assert capture is not None
-    # The contract's four checks, read off the capture the gateway's one merged
-    # pipe produced: exactly one result event, terminal, success, exit 0.
     assert capture["result_events"] == 1
     assert capture["terminal_is_result"] is True
     assert capture["subtype"] == "success"
@@ -931,8 +813,6 @@ def test_the_typed_verdict_survives_the_openshell_exec_stream(
     assert capture["unparsed_lines"] == 0
     assert capture["split_lines"] == 0
     assert json.loads(capture["verdict_block"])["verdict"] == "READY"
-    # And re-collecting that stored transcript gives the same verdict, which is
-    # what makes the capture the record rather than a by-product.
     again = collect_stream_verdict(
         capture,
         head_sha=HEAD,
@@ -943,9 +823,7 @@ def test_the_typed_verdict_survives_the_openshell_exec_stream(
     assert again.parsed.verdict == "READY"
 
 
-# --------------------------------------------------------------------------- #
-# AC7 — one real round on the operator gateway                                #
-# --------------------------------------------------------------------------- #
+# One real round on the operator gateway
 def _operator_credential_values(
     declared: tuple[str, ...], scrubbed: dict[str, str]
 ) -> set[str]:
@@ -954,14 +832,9 @@ def _operator_credential_values(
     NOT ``os.environ``: ``tests/conftest.py`` deletes every secret-looking
     variable at import, which is exactly the set ``declared`` names, so a sweep
     built from the environment of this process is empty and "no real credential
-    reached the sandbox" would hold however badly the launch leaked (PR #2520
-    review). The values come from conftest's ``live_round_credentials``
-    fixture, which holds them only for an opted-in live run and only until the
-    round has used them (#2638).
+    reached the sandbox" would hold however badly the launch leaked.
 
-    Refuses an empty sweep rather than returning one: the operator's shell must
-    export the credential their gateway provider holds, or this round proves
-    nothing about leakage and should say so instead of passing.
+    Refuses an empty sweep rather than returning one.
     """
     values = {scrubbed[name] for name in declared if scrubbed.get(name)}
     assert values, (
@@ -984,12 +857,6 @@ def test_live_openshell_reviewer_round(
 ) -> None:
     """One real review round in a real sandbox, with no real token inside it.
 
-    What the fakes above cannot show: that a sandbox created from kew's image
-    under the REVIEWER policy, with the credential held in a gateway provider
-    and only a placeholder inside, actually reaches the model, answers, and
-    returns a verdict kew records — and that the reviewer's own environment is
-    provisioned in a second sandbox that never held a provider.
-
     The gateway, the provider, the image and the reviewed checkout all come from
     the operator's environment; nothing here invents a default that would dial
     somewhere. Skipped in CI by both the marker and the variable.
@@ -998,7 +865,6 @@ def test_live_openshell_reviewer_round(
     exported in the shell that starts it (``ANTHROPIC_API_KEY`` or
     ``CLAUDE_CODE_OAUTH_TOKEN``) — not to run the review, which reads it from
     the provider, but to give the leak sweep below a real value to look for.
-    See :func:`_operator_credential_values`; without one the round refuses.
     """
     import shutil
 
@@ -1035,9 +901,7 @@ def test_live_openshell_reviewer_round(
 
     # A pass-through recorder on the real client. Nothing about the exec
     # changes — the real method runs with the real arguments — but the
-    # environment the host hands each one becomes readable, which is what
-    # makes "only the placeholder crossed" assertable on a real gateway and
-    # not just against the double above.
+    # environment the host hands each one becomes readable.
     forwarded: list[dict[str, str]] = []
     real_exec = OpenShellClient.sandbox_exec
 
@@ -1071,11 +935,8 @@ def test_live_openshell_reviewer_round(
     assert collected.parsed.verdict in {"READY", "CHANGES_REQUESTED"}, collected
     assert postures[-1]["egress_verification"] == "openshell-certified"
 
-    # Only the placeholder crossed into the real sandbox: every credential
-    # variable claude-code declares arrived bound to it, which is the whole
-    # point of holding the credential in a gateway provider. This is the half
-    # that cannot go vacuous — it asserts a value that must be present, not
-    # the absence of one this process may not even be able to see.
+    # This is the half that cannot go vacuous — it asserts a value that must be
+    # present, not the absence of one this process may not even be able to see.
     declared = tuple(runner_credential_env_vars("claude-code"))
     assert declared, "claude-code must declare a model credential"
     reviewer_env = forwarded[-1]
@@ -1083,8 +944,7 @@ def test_live_openshell_reviewer_round(
         PLACEHOLDER_CREDENTIAL_VALUE
     ] * len(declared)
 
-    # And no real credential value anywhere the sandbox produced or was
-    # handed. The module's fake token is NOT in force here (``_is_live``), so
+    # The module's fake token is NOT in force here (``_is_live``), so
     # the only values swept for are the operator's own: a sweep for the fake
     # would be a sweep for a value the gateway provider never holds.
     assert REAL_TOKEN not in os.environ.values(), (
@@ -1101,22 +961,7 @@ def test_live_openshell_reviewer_round(
 
 
 def test_every_host_fake_in_this_module_steps_aside_for_the_live_round() -> None:
-    """The AC7 round must meet the operator's host, not this module's doubles.
-
-    Nothing else can cover this: the live test is skipped wherever this suite
-    runs, so an autouse fixture that forgets to stand down is invisible until
-    an operator runs the round and gets a test of the fakes. The two that
-    matter most are an image id (``openshell_launch`` hands the resolved id
-    straight to ``sandbox_create``, so one invented here names an image the
-    gateway cannot pull) and a planted credential (it turns the "no real
-    token" sweep into a search for a value the provider never holds) — PR
-    #2520 review.
-
-    Asserted on behaviour, not on source text: each fixture is called twice
-    with a recording stand-in for ``monkeypatch``, once for a live node and
-    once for an ordinary one, and must patch nothing in the first case and
-    something in the second.
-    """
+    """The round must meet the operator's host, not this module's doubles."""
 
     class _Recorder:
         """Counts the fakes a fixture installs, without installing any."""
@@ -1167,17 +1012,7 @@ def test_every_host_fake_in_this_module_steps_aside_for_the_live_round() -> None
 
 
 def test_the_live_rounds_leak_sweep_cannot_look_for_nothing() -> None:
-    """The AC7 sweep must hold a real value to look for, or refuse the round.
-
-    This is the shipped defect, not a hypothetical one: the sweep was built
-    from ``os.environ``, and ``tests/conftest.py`` deletes every secret-looking
-    variable at import — which is exactly the set claude-code declares — so on
-    the operator's own host it iterated an empty set and neither the transcript
-    nor the per-exec leak assertion ever ran (PR #2520 review).
-
-    The live round cannot cover its own sweep: it is skipped wherever this
-    suite runs, so a vacuous one is invisible until an operator trusts it.
-    """
+    """The sweep must hold a real value to look for, or refuse the round."""
     import inspect
 
     import conftest
@@ -1190,7 +1025,6 @@ def test_the_live_rounds_leak_sweep_cannot_look_for_nothing() -> None:
     # this predicate accepts, before this module is collected.
     assert [name for name in declared if not conftest.is_secret_env_name(name)] == []
 
-    # An empty hold fails the round rather than passing it in silence.
     with pytest.raises(AssertionError, match="nothing for the leak sweep"):
         _operator_credential_values(declared, {})
 
@@ -1199,10 +1033,6 @@ def test_the_live_rounds_leak_sweep_cannot_look_for_nothing() -> None:
     held = {declared[0]: REAL_TOKEN, "LINEAR_API_KEY": "some-other-secret"}
     assert _operator_credential_values(declared, held) == {REAL_TOKEN}
 
-    # And the round itself reaches the sweep through here, fed by the conftest
-    # fixture, which is the only part of this a suite that always skips the
-    # round can check: a call site that went back to reading ``os.environ``
-    # would be vacuous again.
     live = globals()["test_live_openshell_reviewer_round"]
     assert _operator_credential_values.__name__ in live.__code__.co_names, (
         "the live round must build its leak sweep from the conftest hold"
@@ -1212,19 +1042,11 @@ def test_the_live_rounds_leak_sweep_cannot_look_for_nothing() -> None:
     )
 
 
-# --------------------------------------------------------------------------- #
-# Provisioning: fail closed on a sandbox nobody confirmed gone                 #
-# --------------------------------------------------------------------------- #
+# Provisioning: fail closed on a sandbox nobody confirmed gone
 def test_a_provisioning_sandbox_that_cannot_be_deleted_stops_the_review(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An install sandbox kew cannot prove is gone must not outlive its review.
-
-    It holds a tree the reviewed PR's build backend wrote into, and on this
-    runtime ending a workload IS deleting the sandbox — so a delete whose
-    outcome the gateway could not report leaves the review refused rather than
-    started beside a sandbox that may still be running.
-    """
+    """An install sandbox kew cannot prove is gone must not outlive its review."""
     from kew.openshell import OpenShellError
 
     config = _config(tmp_path, runtime="openshell")
@@ -1255,12 +1077,7 @@ def test_a_provisioning_sandbox_that_cannot_be_deleted_stops_the_review(
 def test_a_failed_install_degrades_the_review_rather_than_blocking_it(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An install that exits non-zero is reported; the review still runs.
-
-    Unchanged from the docker route on purpose: a reviewer with no installed
-    environment reports unverifiable acceptance, which is an answer. Only a
-    sandbox kew cannot account for is fail-closed.
-    """
+    """An install that exits non-zero is reported; the review still runs."""
     config = _config(tmp_path, runtime="openshell")
     gateway = FakeGateway(transcript=reviewer_stream(_READY, HEAD), install_exit=2)
     _install_gateway(monkeypatch, gateway)
@@ -1274,18 +1091,9 @@ def test_a_failed_install_degrades_the_review_rather_than_blocking_it(
     assert not (ctx.worktree / "kew" / ".venv").exists()
 
 
-# --------------------------------------------------------------------------- #
-# Provisioning: the two host caps the exec pipe has no runtime flag for        #
-# --------------------------------------------------------------------------- #
+# Provisioning: the two host caps the exec pipe has no runtime flag for
 class _LiveStream:
-    """An exec pipe that stays OPEN and silent, the way a live build backend does.
-
-    The reviewed PR's own build backends are what ``uv`` executes, so "still
-    running, printing nothing" is a state the host has to survive rather than
-    an unlikely one. ``readline`` blocks until the test releases it, which is
-    what a real pipe with a live writer at the other end does — and what no
-    deadline-free reader ever returns from.
-    """
+    """An exec pipe that stays OPEN and silent, the way a live build backend does."""
 
     def __init__(self, release: threading.Event) -> None:
         self._release = release
@@ -1333,14 +1141,7 @@ def _provision_deletes(gateway: FakeGateway) -> list[str]:
 def test_a_silent_install_is_cut_off_at_its_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A build backend that stays alive and quiet must not hold the review stage.
-
-    The provisioning read used to be a plain ``for line in stream``, which has
-    no deadline at all: an exec whose pipe stayed open and silent held the
-    reader — and the whole review stage behind it — for as long as the workload
-    chose to live. The docker path's equivalent read is output-independent and
-    cuts off at the deadline, and this one now is too (PR #2520 review).
-    """
+    """A build backend that stays alive and quiet must not hold the review stage."""
     release = threading.Event()
 
     class _Silent(FakeGateway):
@@ -1361,20 +1162,13 @@ def test_a_silent_install_is_cut_off_at_its_deadline(
 
     assert installed is False
     assert "host cap" in capsys.readouterr().err
-    # And the sandbox that held the live workload is gone, not left running.
     assert _provision_deletes(gateway)
 
 
 def test_a_transcript_flood_ends_the_install_rather_than_being_left_unread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A cap breach ends the WORKLOAD, as the docker path's kill does.
-
-    Stopping the reader alone left the sandbox running and handed everything it
-    printed next to ``OpenShellExec.wait``, which takes the whole remainder off
-    the pipe into one host string — so the breach that exists to bound host
-    memory grew it instead (PR #2520 review).
-    """
+    """A cap breach ends the WORKLOAD, as the docker path's kill does."""
     import kew.review_environment as provisioner
 
     monkeypatch.setattr(provisioner, "TRANSCRIPT_BYTE_CAP", 64)

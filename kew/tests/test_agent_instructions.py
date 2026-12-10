@@ -1,4 +1,4 @@
-"""The root ``AGENTS.md`` is the one agent-instructions file (#2481).
+"""The root ``AGENTS.md`` is the one agent-instructions file.
 
 Codex reads ``AGENTS.md`` from the repo root down; Claude Code reads
 ``CLAUDE.md``. The root ``CLAUDE.md`` only imports ``AGENTS.md``, so both

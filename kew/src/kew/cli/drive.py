@@ -1,13 +1,12 @@
-"""`kew drive`: one supervised process ticks every active epic (#2615).
+"""`kew drive`: one supervised process ticks every active epic.
 
-The drive replaces the per-epic shell loops and their pause/stop files. Each
-epic tick is a fresh ``kew epic _tick`` child on the kew that ``--kew-binary``
-resolves to when the tick starts (#2458), and the review stage runs detached
-from it (#2459), so no tick waits on a review or reads a half-moved checkout.
+Each epic tick is a fresh ``kew epic _tick`` child on the kew that
+``--kew-binary`` resolves to when the tick starts, and the review stage runs
+detached from it.
 
-The drive's lock and its operator controls live in the ledger — see
-:mod:`kew.drive` — so ``kew drive pause|resume|stop`` work from any shell while
-it runs, and a second ``kew drive`` refuses and names the holder.
+The drive's lock and its operator controls live in the ledger, so
+``kew drive pause|resume|stop`` work from any shell while it runs, and a second
+``kew drive`` refuses and names the holder.
 """
 
 from __future__ import annotations
@@ -118,12 +117,11 @@ IssueClosedFn = Callable[[Any], "bool | None"]
 IssueClosedFactory = Callable[[Any], IssueClosedFn]
 
 # How often a running drive refreshes its heartbeat, and the longest it sleeps
-# between looks at its stop row. The heartbeat runs on its own thread so a long
-# tick never lets it go stale.
+# between looks at its stop row.
 _HEARTBEAT_EVERY_S = LOCK_HEARTBEAT_STALE_S / 10
 _SLEEP_STEP_S = 5
 # How many refused ledger opens in a row the heartbeat takes before it gives
-# up: the drive then restarts, or reports itself lost (#3197).
+# up: the drive then restarts, or reports itself lost.
 _HEARTBEAT_REFUSALS = 3
 _RECLAIMED = "its heartbeat went stale and it was reclaimed"
 
@@ -135,24 +133,24 @@ DRIVE_LOG = "drive.log"
 DRIVE_PID = "drive.pid"
 ARCHIVE_REASON = "complete — archived by kew drive"
 
-#: One merge pass over the due epics (``[drive.merge]``, #2618), and what builds
+#: One merge pass over the due epics (``[drive.merge]``), and what builds
 #: it from the drive's open ledger — None when the rule is off.
 MergePass = Callable[[Sequence[str]], None]
 MergeFactory = Callable[[Any], MergePass | None]
 
-#: One pass over the queued run requests (#2537), and what builds it from the
+#: One pass over the queued run requests, and what builds it from the
 #: drive's open ledger and lease.
 RequestPass = Callable[[], None]
 RequestFactory = Callable[[Any, DriveLease], RequestPass]
 
-#: What a drive stopped by a schema refusal needs (#3284).
+#: What a drive stopped by a schema refusal needs.
 _REFUSAL_FIX = (
     "upgrade the kew the drive runs, then `kew drive install`, "
     "or run `kew drive` by hand"
 )
 
 #: Replace this process (``os.execve``'s shape): the drive's restart on new
-#: code (#3197). It returns only by raising.
+#: code. It returns only by raising.
 Exec = Callable[[str, list[str], dict[str, str]], object]
 
 
@@ -161,22 +159,18 @@ def _ledger(config: DispatchConfig) -> Path:
 
 
 class _Heartbeat(threading.Thread):
-    """Refresh the drive's lock and write its heartbeat (#2617).
+    """Refresh the drive's lock and write its heartbeat.
 
-    The thread beats every ``_HEARTBEAT_EVERY_S`` on its own ledger connection,
-    so a long tick never lets either go stale; the drive's loop also beats on
-    every stage change (:meth:`note`) through its own connection. Both beat
-    under one lock and snapshot the state inside it, so the row always ends on
-    the newest stage, never on an older snapshot written late.
+    The thread beats every ``_HEARTBEAT_EVERY_S`` on its own ledger connection;
+    the drive's loop also beats on every stage change (:meth:`note`) through
+    its own connection. Both beat under one lock and snapshot the state inside
+    it, so the row always ends on the newest stage, never on an older snapshot
+    written late.
 
     ``lost`` is set the moment a refresh finds the lock no longer ours — the
-    drive was reclaimed from — and the loop stops at its next look. A beat
-    after that writes nothing: the heartbeat row is the new holder's. A refresh
-    that fails in a way a retry cannot cure sets it too: the heartbeat would
-    otherwise go stale unseen, another drive would reclaim the lock, and this
-    one would keep ticking. ``cause`` says which happened, and ``refused``
-    whether the ledger open refused it — what a ledger a newer kew migrated
-    does, which is the restart's to report, not a lost lock (#3197).
+    drive was reclaimed from — and the loop stops at its next look. A refresh
+    that fails in a way a retry cannot cure sets it too. ``cause`` says which
+    happened, and ``refused`` whether the ledger open refused it.
     """
 
     def __init__(self, db: Path, lease: DriveLease) -> None:
@@ -208,9 +202,8 @@ class _Heartbeat(threading.Thread):
 
     def beat(self, store: Any) -> None:
         """Refresh the lock and write the heartbeat, unless the lock is lost.
-        Once the ledger open refused the thread, the drive's own connection —
-        opened before a newer kew migrated the ledger — still beats, so the
-        lock stays fresh while the drive settles before its restart (#3197)."""
+        Once the ledger open refused the thread, the drive's own connection
+        still beats."""
         with self._lock:
             if self.lost.is_set() and not self.refused:
                 return
@@ -230,8 +223,7 @@ class _Heartbeat(threading.Thread):
         tick: DriveEpicTick | None = None,
     ) -> None:
         """Record what the drive does now and beat at once. ``rotation`` is
-        the epics it will tick — paused and stopped ones are not in it, so the
-        heartbeat never vouches for an epic the drive has stopped ticking."""
+        the epics it will tick — paused and stopped ones are not in it."""
         with self._lock:
             self._stage, self._epic = stage, epic
             if rotation is not None:
@@ -242,13 +234,12 @@ class _Heartbeat(threading.Thread):
             self.beat(store)
         except sqlite3.Error as exc:
             _warn(f"kew drive: heartbeat write failed ({exc}); retrying.")
-        except Exception as exc:  # the same give-up as the thread's (#2665)
+        except Exception as exc:  # the same give-up as the thread's
             _warn(f"kew drive: heartbeat refresh failed ({exc!r}); giving up.")
             self._give_up(f"its heartbeat failed: {type(exc).__name__}: {exc}")
 
     def _give_up(self, cause: str, *, refused: bool = False) -> None:
-        """Report the lock lost, and why; under the beat's lock, so a beat
-        never reads ``refused`` and ``lost`` half-written."""
+        """Report the lock lost, and why; under the beat's lock."""
         with self._lock:
             self.cause, self.refused = cause, refused
             self.lost.set()
@@ -261,12 +252,11 @@ class _Heartbeat(threading.Thread):
                     self.beat(store)
                 refused = 0
             except sqlite3.Error as exc:
-                # Not fatal on its own: a heartbeat that keeps failing goes
-                # stale, and the refresh after a reclaim reports the loss.
+                # Not fatal on its own.
                 _warn(f"kew drive: heartbeat refresh failed ({exc}); retrying.")
             except typer.Exit as exc:
                 # The open refused the ledger (a newer schema, another
-                # ledger): no retry cures that (#3197).
+                # ledger).
                 refused += 1
                 if refused >= _HEARTBEAT_REFUSALS:
                     cause = (
@@ -322,7 +312,7 @@ def _roster(store: Any, tracker: str) -> tuple[str, ...]:
 
 def _stalled_lock(config: DispatchConfig, name: str) -> LockHolder | None:
     """The live holder of epic ``name``'s driver lock that stopped beating its
-    heartbeat, or None (#3331)."""
+    heartbeat, or None."""
     return stalled_holder(_c._epic_lock_path(config, name))
 
 
@@ -379,12 +369,12 @@ class _Drive:
     verify: VerifyProbe = verify_running
     issue_closed: IssueClosedFn | None = None
     code: CodeWatch | None = None
-    #: Why the drive must restart on new code, once it must (#3197).
+    #: Why the drive must restart on new code, once it must.
     restart: CodeMove | None = None
 
     def _restart_due(self) -> bool:
         """Whether the code under the drive has moved since it started, read
-        fresh before every launch (#3197). The first look that finds it moved
+        fresh before every launch. The first look that finds it moved
         raises the one attention event; after it, nothing new launches."""
         if self.restart is not None:
             return True
@@ -411,7 +401,7 @@ class _Drive:
         return True
 
     def _host_gate(self, *, tick: bool = True) -> HostGate:
-        """Read the host (#2813): an episode that begins raises its one
+        """Read the host: an episode that begins raises its one
         attention event, and one that ends says admission resumes. Only a
         ``tick`` read counts toward ending one."""
         gate = host_gate(self.store, self.config, self.host, tick=tick)
@@ -432,8 +422,7 @@ class _Drive:
         return gate
 
     def _admission(self) -> int:
-        """The cap the next tick admits under, read fresh before every tick
-        so a hold or a load change reaches the very next one (#2616)."""
+        """The cap the next tick admits under, read fresh before every tick."""
         gate = self._host_gate()
         now = admission(self.store, self.config, self.load(), gate.hold)
         if now.cap != self.rotation.cap:
@@ -449,10 +438,7 @@ class _Drive:
         return now.cap
 
     def _verify_gate(self) -> None:
-        """Say when a local merge verify starts or stops holding its lease
-        (#3190). The cap stands: each launch reads the lease at its own spawn,
-        admits ``[drive] launches_during_verify`` nodes per verify and defers
-        the rest with one event per node."""
+        """Say when a local merge verify starts or stops holding its lease."""
         lease = self.verify()
         seen = None if lease is None else lease.token or lease.describe()
         if seen == self.rotation.verify:
@@ -471,8 +457,7 @@ class _Drive:
     def _check_lock(self) -> None:
         """Exit 2 once the drive lock is lost. A heartbeat the ledger open
         refused while the code under the drive moved, or a newer kew migrated
-        the ledger, is the restart's to handle (#3197): the caller's next
-        restart check returns, and the drive re-execs or exits naming why."""
+        the ledger, is the restart's to handle."""
         if not self.heartbeat.is_lost():
             return
         if self.heartbeat.refused and self._restart_due():
@@ -519,7 +504,6 @@ class _Drive:
         )
         cap = self._admission()
         if self._restart_due():
-            # The code moved while the tick was admitted: it never spawns.
             return
         code = self.tick(name, cap)
         finished = replace(
@@ -566,7 +550,7 @@ class _Drive:
 
     def _lock_stall(self, name: str) -> AttentionEvent | None:
         """The attention event for an epic whose driver lock a stalled live
-        process holds (#3331): never stolen, so its tick only locks out."""
+        process holds: never stolen, so its tick only locks out."""
         holder = _stalled_lock(self.config, name)
         if holder is None or holder.started is None:
             return None
@@ -574,11 +558,7 @@ class _Drive:
 
     def _sweep(self) -> None:
         """Release the reservations, under ANY epic, that hold a slot for work
-        that is gone (#3192): only an epic's own tick reconciles its own, so
-        one under an epic nobody ticks would otherwise hold its slot forever.
-        The sweep reports a reservation it cannot settle and goes on to the
-        next; anything else that fails it is reported here and the next round
-        sweeps again — the sweep never ends the drive."""
+        that is gone."""
         from kew.graph.driver.reservation_sweep import sweep_reservations
 
         try:
@@ -598,18 +578,14 @@ class _Drive:
             _warn(f"{released.describe()}.")
 
     def _idle_read(self) -> None:
-        """Stand in for the tick a round without one never ran (#2813): an
+        """Stand in for the tick a round without one never ran: an
         empty roster or every epic paused still counts one calm read per
-        round, so an episode a request probe opened ends by itself."""
+        round."""
         if self._host_gate().resumed:
             self._requests()
 
     def _merge(self, due: list[str]) -> None:
-        """Run the standing merge rule over the due epics, after their ticks.
-
-        A failure is reported and the next round tries again: the rule never
-        merges on a fact it could not read, so a skipped pass merges nothing.
-        """
+        """Run the standing merge rule over the due epics, after their ticks."""
         if self.merge is None:
             return
         try:
@@ -618,9 +594,7 @@ class _Drive:
             _error(f"kew drive: merge pass failed ({exc}); retried next round.")
 
     def _requests(self) -> None:
-        """Run what the console queued (#2537). A failure is reported and the
-        next pass tries again; every request step is a compare-and-set, so a
-        pass that broke halfway never runs a request twice."""
+        """Run what the console queued."""
         if self.requests is None:
             return
         if self._restart_due():
@@ -633,7 +607,7 @@ class _Drive:
 
     def _request_child_runs(self) -> bool:
         """Whether the run-request child this drive started still runs,
-        collecting it once it has ended (#3197); a pass that cannot say counts
+        collecting it once it has ended; a pass that cannot say counts
         it as running, so a restart never execs over it."""
         from kew.drive_requests import RequestRunner
 
@@ -647,11 +621,9 @@ class _Drive:
             return runner.child is not None
 
     def settle(self) -> bool:
-        """Before a restart, launch nothing and wait — a sleep step at a time,
-        the lock checked and the heartbeat kept — until the run-request child
-        this drive started has been collected (#3197): an exec would leave it
-        running under the same lease with nothing to collect it. False when
-        a stop arrives meanwhile: the stop wins over the restart."""
+        """Before a restart, launch nothing and wait until the run-request child
+        this drive started has been collected. False when a stop arrives
+        meanwhile."""
         said = False
         while not stop_for(self.store, self.lease).all:
             if not self._request_child_runs():
@@ -692,9 +664,7 @@ def _remove_pid(path: Path) -> None:
 
 
 def _gate_requests(requests: RequestPass | None, gate: Callable[[], object]) -> None:
-    """Have the request runner read the host before each spend it admits
-    (#2813): at start, during sleep and with an empty roster no tick has. The
-    read is a probe: it opens or extends an episode, never counts a calm read."""
+    """Have the request runner read the host before each spend it admits."""
     from kew.drive_requests import RequestRunner
 
     if isinstance(requests, RequestRunner):
@@ -709,18 +679,11 @@ def _refusal(refused: DriveRefusal) -> str:
 
 
 def _record_restart(store: Any, lease: DriveLease, config: DispatchConfig) -> None:
-    """Record that this drive took over from one that did not stop (#2810):
+    """Record that this drive took over from one that did not stop:
     the previous pid, and whether it went with a reboot, exited or stalled.
-    Every rotation, pause, hold and cap is read back from the ledger as on
-    any start, so the event is the only thing a restart adds.
 
-    The takeover wrote each restart it owes into this drive's own lock row
-    (#2870), with any a drive killed before recording its own still owed, so
-    each is appended here under its reclaimed drive's key — once, however
-    many drives get this far — and only then dropped from the row. The write
-    is strict: when it fails the lock row goes back as it was and the drive
-    exits 1, so the next start (launchd retries) reclaims it again and records
-    the restart."""
+    The write is strict: when it fails the lock row goes back as it was and the
+    drive exits 1."""
     from kew.audit import emit, resolve_actor
 
     for restart in lease.holder.restarts:
@@ -749,8 +712,6 @@ def _record_restart(store: Any, lease: DriveLease, config: DispatchConfig) -> No
     try:
         settle_restarts(store, lease)
     except sqlite3.Error as exc:
-        # Recorded already: a row that still owes them only costs the next
-        # drive a deduplicated append.
         _warn(f"kew drive: the recorded restart stays on the lock row ({exc}).")
 
 
@@ -765,10 +726,9 @@ def _record_exit(store: Any, lease: DriveLease, code: int, reason: str) -> None:
 def _restart(
     store: Any, lease: DriveLease, heartbeat: _Heartbeat, moved: CodeMove, execv: Exec
 ) -> None:
-    """Re-exec this drive with the same argv once its work has settled — no
-    tick child runs between rounds, and :meth:`_Drive.settle` has collected
-    its run-request child — keeping its lease: the new process takes
-    it back by token, on the same pid (#3197). When the exec fails, or would
+    """Re-exec this drive with the same argv once its work has settled,
+    keeping its lease: the new process takes it back by token, on the same
+    pid. When the exec fails, or would
     only reload this same code onto a ledger it refuses, the drive exits
     ``DRIVE_RESTART_EXIT``, which launchd restarts and status names."""
     heartbeat.stop()
@@ -795,11 +755,10 @@ def _restart(
 
 def _refuse_newer_ledger(db: Path, source: Path | None) -> None:
     """Record, beside the ledger, a start about to refuse a newer ledger
-    schema, so the ledger open exits ``DRIVE_RESTART_EXIT`` as before. A start
+    schema, so the ledger open exits ``DRIVE_RESTART_EXIT``. A start
     that repeats a refusal recorded within ``REFUSAL_REPEAT_S`` on the same
-    kew prints it and exits 0 instead, so launchd's ``KeepAlive`` leaves the
-    drive down rather than restarting it every ten seconds (#3284). A start
-    the ledger does not refuse clears the record."""
+    kew prints it and exits 0 instead. A start the ledger does not refuse
+    clears the record."""
     # Read without opening it as a store, whose open refuses a newer schema.
     schema = _read_db_schema_version(db)
     if schema is None or schema <= CURRENT_SCHEMA_VERSION:
@@ -872,7 +831,7 @@ def run_drive(
 
     ``source`` is the kew package whose identity the drive watches (default:
     its own); when it moves, or the ledger's schema passes this drive's, the
-    drive launches nothing new and restarts itself through ``execv`` (#3197).
+    drive launches nothing new and restarts itself through ``execv``.
     """
     db = _ledger(config)
     resume = os.environ.pop(DRIVE_RESUME_ENV, None)
@@ -945,7 +904,7 @@ def _pinned_tick(
 
 def _merge_factory(config: DispatchConfig, repo: str, prefix: str) -> MergeFactory:
     """Build the drive's merge pass once the ledger is open: the standing rule
-    when ``[drive.merge]`` is on, then one pass of the merge queue (#2814)."""
+    when ``[drive.merge]`` is on, then one pass of the merge queue."""
 
     def build(store: Any) -> MergePass | None:
         from kew.config import project_root
@@ -953,8 +912,7 @@ def _merge_factory(config: DispatchConfig, repo: str, prefix: str) -> MergeFacto
         from kew.project_merge_queue import QueueRunner
 
         base = config.branches.base or "main"
-        # The project's repository, never the cwd's: the tick's merge verifier
-        # and `kew epic merge` work there too (#3108).
+        # The project's repository, never the cwd's.
         root = repo_root(project_root())
         rule = _standing_rule(config, store, repo, prefix, root, base)
         queue = QueueRunner(
@@ -1007,8 +965,8 @@ def _request_factory(config: DispatchConfig, binary: Path) -> RequestFactory:
         from kew.subprocess_utils import pin_current_executable, spawn_pinned_request
 
         def spawn(argv: list[str], log: Path, actor: str, env: dict[str, str]) -> Any:
-            # Resolved and pinned per request, like a tick: a repointed kew
-            # reaches the next request, never one already starting.
+            # Resolved and pinned per request: a repointed kew reaches the
+            # next request, never one already starting.
             pinned = pin_current_executable(Path(os.path.realpath(binary)))
             return spawn_pinned_request(pinned, argv, log, actor, extra_env=env)
 
@@ -1024,9 +982,8 @@ def _issue_closed_factory(
 ) -> IssueClosedFactory:
     """Read whether a reservation's tracker item is closed, for the sweep.
 
-    The facts reader is built on the first read, so a drive whose sweep never
-    asks builds none. Anything that keeps the item unread answers None, and
-    an unread item is never released on.
+    Anything that keeps the item unread answers None, and an unread item is
+    never released on.
     """
 
     def build(store: Any) -> IssueClosedFn:
@@ -1147,9 +1104,8 @@ def drive(
 def _install_agent(store: Any, spec: Any) -> Any:
     """Write and load ``spec``, replacing only the install the ledger records
     (an unreadable record is rewritten, not trusted), once a reinstall a kill
-    left in flight is settled (#2870). A restore that is still unsettled
-    stops the install, so its journal and saved plist stay for `status` to
-    retry (#2955)."""
+    left in flight is settled. A restore that is still unsettled
+    stops the install."""
     from kew.drive_agent import (
         AgentRefused,
         pending_switch,
@@ -1209,8 +1165,6 @@ def drive_install(
         raise typer.Exit(2)
     config = _c.load_config()
     db = _ledger(config)
-    # The agent this loads starts a drive on the kew it names: a refusal the
-    # last one recorded must not keep it down (#3284).
     clear_refusal(db.parent)
     try:
         sourced = None if env_file is None else checked_env_file(env_file)
@@ -1257,12 +1211,7 @@ def drive_uninstall() -> None:
 
     def act(store: Any) -> str:
         try:
-            # The lock is taken even when the LaunchAgents directory has gone,
-            # so the bootout runs under it and an orphaned one keeps it (#2930).
             with agent_lock(agent_label(project_root()), create=launchd_available()):
-                # A reinstall a kill left in flight is settled first, and an
-                # install killed before it recorded is found at its plist
-                # (#2870).
                 recover_switch(project_root())
                 agent, recorded = known_agent(store, project_root())
                 if agent is None:
@@ -1403,7 +1352,7 @@ def _beat_document(beat: DriveHeartbeat, now: datetime) -> dict[str, Any]:
 
 def _settled_switch() -> str | None:
     """Settle a reinstall a kill left in flight, unless an install or
-    uninstall is running now: its switch is live, not left (#2870)."""
+    uninstall is running now: its switch is live, not left."""
     from kew.config import project_root
     from kew.drive_agent import (
         AgentBusy,
@@ -1426,12 +1375,11 @@ def _settled_switch() -> str | None:
 def _agent_reading(store: Any) -> dict[str, str] | None:
     """The installed launchd agent and what launchd makes of it, if any —
     recorded in the ledger, or found at its plist when an install was killed
-    before it recorded (#2870)."""
+    before it recorded."""
     from kew.config import project_root
     from kew.drive_agent import AgentRefused, agent_state, known_agent
 
     try:
-        # A reinstall a kill left in flight is settled before it is read.
         recovered = _settled_switch()
         agent, recorded = known_agent(store, project_root())
         state = None if agent is None else agent_state(agent)
@@ -1489,7 +1437,7 @@ def _age(seconds: float) -> str:
 
 def _slot_holders(store: Any, now: datetime) -> list[dict[str, Any]]:
     """Every epic reservation in the ledger: each holds a fleet slot until its
-    run ends or the sweep releases it (#3192), with the run's owner pid, what
+    run ends or the sweep releases it, with the run's owner pid, what
     is known of that owner, and the sweep's verdict on it."""
     from kew.graph.driver.reservation_sweep import slot_holders
 
@@ -1595,14 +1543,13 @@ def _print_status(reading: DriveReading, now: datetime) -> None:
 
 
 def _stalled_locks(store: Any, config: DispatchConfig) -> list[dict[str, Any]]:
-    """Every rotation epic whose driver lock a stalled live process holds
-    (#3331): its ticks only lock out until a person kills that process."""
+    """Every rotation epic whose driver lock a stalled live process holds:
+    its ticks only lock out until a person kills that process."""
     stalled: list[dict[str, Any]] = []
     for name in _roster(store, config.tracker.type):
         try:
             holder = _stalled_lock(config, name)
         except Exception as exc:  # noqa: BLE001 — any failed read is the same
-            # A damaged lock file must not end the status read (#3331).
             _warn(f"epic {name}: driver lock unreadable ({exc}); not listed.")
             continue
         if holder is None:
@@ -1699,8 +1646,7 @@ def drive_status(
 
 def _standing_refusal(db: Path) -> SchemaRefusal | None:
     """The recorded refusal while it still applies: the ledger's schema is
-    still newer than the refused drive's. A ledger since put right, or one a
-    newer drive's kew can read, leaves the record standing for nothing."""
+    still newer than the refused drive's."""
     refusal = read_refusal(db.parent)
     if refusal is None:
         return None
@@ -1722,7 +1668,7 @@ def _report_refused(
     """Report a refusal the ledger open is about to repeat. The text names it
     and lets the open fail as it does (exit 2); ``--json`` cannot open the
     ledger to read the rest, so it prints a ``refused`` document and exits 2
-    without the open (#3331)."""
+    without the open."""
     if not json_output:
         _print_refusal(refusal, now)
         return

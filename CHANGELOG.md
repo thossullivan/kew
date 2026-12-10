@@ -4,6 +4,29 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 1.1.1
+
+### Changed
+
+- Package classifier updated from `Development Status :: 3 - Alpha` to
+  `Development Status :: 4 - Beta`.
+- Scheduled maintenance workflows (`pricing-freshness.yml`,
+  `sast-rule-drift.yml`, and `scheduled-audits.yml`) skip cron runs on the
+  public repository while remaining runnable via manual `workflow_dispatch`.
+
+### Fixed
+
+- `README.md` and `kew/README.md` now document
+  `[sandbox] acknowledge_open_egress = true` and the 1.1.0 egress refusal
+  across all credentialed container routes.
+- `CONTRIBUTING.md` removes the broken GitHub Discussions link and directs
+  questions to GitHub Issues.
+- Upgraded `filelock` to `4.4.2` to resolve upstream dependency advisories,
+  bumped the agent-image `tar` overlay to `7.5.24` (default agent image tag
+  `kew-agent:docker-23cc27b2277e`, fixing `CVE-2026-140242`), and added a
+  time-bounded `.trivyignore` for the `node-tar` `<8.0.0`/`<8.0.2` advisories
+  that have no `npm@12`-compatible backport.
+
 ## 1.1.0
 
 ### Upgrade note

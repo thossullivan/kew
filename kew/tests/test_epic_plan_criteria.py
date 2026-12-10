@@ -1,4 +1,4 @@
-"""Item-specific acceptance criteria on every planned issue (#2292).
+"""Item-specific acceptance criteria on every planned issue.
 
 `kew epic plan` used to stamp the same four boilerplate criteria into every
 generated issue, so a review station that extracts the criteria would judge
@@ -108,7 +108,7 @@ class TestGenericDenyList:
             "Format check passes (as configured in kew.toml `commands.format`)",
             "All tasks 3-7 from the plan are implemented",
             # The form the template, the docs and the shipped skill all name as
-            # refused: the range is a placeholder, not digits (round 2 of #2310).
+            # refused: the range is a placeholder, not digits.
             "All tasks N-M from the plan are implemented",
             "All tasks N-M implemented",
             "All tasks N–M from the plan are implemented",
@@ -139,7 +139,7 @@ class TestGenericDenyList:
 
 
 class TestPlaceholderCriteria:
-    """The skeleton the prompt prints is not a criterion (round 2 of #2310):
+    """The skeleton the prompt prints is not a criterion:
     a draft that copies the template verbatim judges the work against nothing,
     and the deny-list cannot see it — the skeleton's words differ per line."""
 

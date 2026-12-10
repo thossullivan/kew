@@ -57,6 +57,7 @@ jobs:
 
   catalog-refresh:
     needs: visibility
+    if: github.event_name != 'schedule' || needs.visibility.outputs.visibility == 'private'
     runs-on: ubuntu-latest
     # Two runs at once would race their force-pushes of the refresh branch.
     concurrency:
@@ -226,6 +227,7 @@ jobs:
 
   pricing-drift:
     needs: visibility
+    if: github.event_name != 'schedule' || needs.visibility.outputs.visibility == 'private'
     runs-on: ubuntu-latest
     permissions:
       contents: read

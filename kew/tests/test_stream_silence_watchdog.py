@@ -1,4 +1,4 @@
-"""A contained run whose model call goes silent is stopped and named (#2240).
+"""A contained run whose model call goes silent is stopped and named.
 
 The stream consumer blocks reading the container's stdout, so the watchdog runs
 beside it. These drive the real ``_stream_sandbox_log`` (and, at the end, the

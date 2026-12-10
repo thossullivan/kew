@@ -1,5 +1,5 @@
 """Claude Code OTel adapter: the only module that knows CC's metric/attribute
-vocabulary (#256). Maps OTLP DataPoints -> runner-neutral InteractiveUsage.
+vocabulary. Maps OTLP DataPoints -> runner-neutral InteractiveUsage.
 
 Drift containment: the names below are the sole CC-specific surface. A rename
 upstream edits one constant. Metric/attribute reference:

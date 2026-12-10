@@ -320,7 +320,7 @@ class TestOpenCodeRunnerParseStepFinish:
         assert "usage" in kinds
         assert "step" in kinds
         usage = next(e for e in events if e.event_type == "usage")
-        # tokens.input is uncached input; the cache legs stay separate (#1564).
+        # tokens.input is uncached input; the cache legs stay separate.
         assert usage.input_tokens == 100
         # output + reasoning = 50 + 10
         assert usage.output_tokens == 60
@@ -388,7 +388,7 @@ class TestOpenCodeRunnerParseStepFinish:
         """Cache reads/writes land in their own fields, not folded into input.
 
         Folding them in reported every opencode run as 0% cached while the raw
-        stream showed ~91-96% hit rates (#1564). The split must also stay
+        stream showed ~91-96% hit rates. The split must also stay
         reconcilable with the pre-fix totals, so the three input-side legs sum
         to what ``input_tokens`` alone used to carry.
         """
@@ -464,7 +464,7 @@ class TestOpenCodeRunnerParseStepFinish:
 
     def test_step_carries_native_per_step_cost(self):
         """The paired 'step' event carries opencode's native per-step cost so
-        the orchestrator sums billed truth, not the token estimate (#1082)."""
+        the orchestrator sums billed truth, not the token estimate."""
         runner = OpenCodeRunner()
         line = _ndjson(
             {
@@ -483,7 +483,7 @@ class TestOpenCodeRunnerParseStepFinish:
 
     def test_step_cost_is_none_when_runner_reports_no_cost(self):
         """Absent 'cost' → None (not 0.0) so the orchestrator can fall back to
-        a token estimate instead of recording a spurious $0 (#1082)."""
+        a token estimate instead of recording a spurious $0."""
         runner = OpenCodeRunner()
         line = _ndjson(
             {

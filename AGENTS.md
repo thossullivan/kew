@@ -65,8 +65,9 @@ each trap has caused a red main; use the exact command when iterating on one gat
 - A docstring says what the code does, what it returns or raises, and what a
   caller must know. It does not say how the code got there.
 - Keep the reason a security check exists when no test pins it.
-- `kew/tests/test_comment_ratchet.py` refuses a rise in issue references or
-  history lines per file (`kew/ratchets/comment_history.json`).
+- `kew/tests/test_comment_ratchet.py` refuses a rise in issue references,
+  history lines or `#` blocks over 3 lines per file
+  (`kew/ratchets/comment_history.json`).
 
 ## TUI (Textual) Patterns
 

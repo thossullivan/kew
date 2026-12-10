@@ -539,7 +539,7 @@ class TestRunAgent:
 
     def test_budget_check_trip_terminates_and_flags(self, tmp_path):
         """When budget_check returns True (no compaction grace), the group
-        is terminated and the run is flagged budget_exceeded (#401)."""
+        is terminated and the run is flagged budget_exceeded."""
         usage_ev = StreamEvent(
             raw_line="l1", event_type="usage", input_tokens=100, output_tokens=50
         )
@@ -577,7 +577,7 @@ class TestRunAgent:
 
     def test_budget_trip_uses_graceful_grace_window(self, tmp_path):
         """A budget watchdog kill terminates with the longer wrap-up grace so the
-        agent can commit WIP before SIGKILL (graceful budget stop, #859)."""
+        agent can commit WIP before SIGKILL (graceful budget stop)."""
         events = [
             StreamEvent(
                 raw_line="l1", event_type="usage", input_tokens=100, output_tokens=50
@@ -614,7 +614,7 @@ class TestRunAgent:
 
     def test_compaction_event_increments_count(self, tmp_path):
         """An autocompaction boundary event bumps result.compaction_count so the
-        anomaly rule can later discount the compaction overhead (#859)."""
+        anomaly rule can later discount the compaction overhead."""
         events = [
             StreamEvent(raw_line="c1", event_type="compaction"),
             StreamEvent(
@@ -650,7 +650,7 @@ class TestRunAgent:
         """A cost-anomaly kill must keep error_category='circuit_breaker' —
         the runner's post-hoc classify_result (here 'permanent') must NOT
         overwrite it, or dispatch_core would store the run as a failure,
-        not killed (#245)."""
+        not killed."""
         usage_ev = StreamEvent(
             raw_line="l1", event_type="usage", input_tokens=100, output_tokens=50
         )
@@ -983,7 +983,7 @@ class TestChildEnvIsolation:
     """The agent subprocess must not inherit the orchestrator's KEW_* config.
 
     A leaked KEW_LOG_DIR once pointed a worktree kew at the live dispatch.db and
-    auto-migrated it mid-drive (#688). The child env is built by dropping every
+    auto-migrated it mid-drive. The child env is built by dropping every
     KEW_* var while passing PATH/HOME/credentials through unchanged.
     """
 
@@ -1082,7 +1082,7 @@ def test_should_trip_budget_anomaly_trips_without_compaction():
 
 def test_should_trip_budget_anomaly_discounts_compaction_allowance():
     # Raw cost $10 > $6 threshold, but one compaction with a $5 allowance
-    # discounts to $5 <= $6 — not a genuine anomaly (#859).
+    # discounts to $5 <= $6 — not a genuine anomaly.
     r = _anomaly_result(compaction_count=1)
     assert (
         _should_trip_budget(10.0, None, 6.0, r, anomaly_compaction_allowance_usd=5.0)
@@ -1102,7 +1102,7 @@ def test_should_trip_budget_genuine_anomaly_survives_compaction_discount():
 
 def test_should_trip_budget_host_discounts_every_compaction():
     # Ten compactions at $1 each discount $10 off $15: $5 <= $6 on the host,
-    # which counts compactions itself and caps none of them (#859).
+    # which counts compactions itself and caps none of them.
     r = _anomaly_result(compaction_count=10)
     assert (
         _should_trip_budget(15.0, None, 6.0, r, anomaly_compaction_allowance_usd=1.0)
@@ -1444,7 +1444,7 @@ def test_budget_tripped_no_anomaly_when_under_threshold():
 
 def test_session_id_captured_from_init_event(tmp_path):
     """session_id from the init stream event is captured on result, surviving
-    a mid-flight SIGTERM where the terminal result JSON is never emitted (#401)."""
+    a mid-flight SIGTERM where the terminal result JSON is never emitted."""
     init_ev = StreamEvent(
         raw_line="init",
         event_type="init",
@@ -1505,7 +1505,7 @@ def test_runner_proxy_session_id_is_rejected(tmp_path, monkeypatch, event_type):
 
 def test_session_id_not_clobbered_by_none_classification(tmp_path):
     """When classify_result returns session_id=None (e.g. SIGTERM killed before
-    result JSON), the stream-captured session_id is preserved (#401)."""
+    result JSON), the stream-captured session_id is preserved."""
     init_ev = StreamEvent(
         raw_line="init",
         event_type="init",
@@ -1635,7 +1635,7 @@ def test_finished_event_uses_reported_cost_when_present(tmp_path):
 def test_native_step_costs_sum_into_reported_cost(tmp_path):
     """opencode/pi carry a native per-step cost on each 'step' event; the
     orchestrator sums them into reported_cost_usd so compute_cost records the
-    provider-billed truth instead of the ~10x token-bound estimate (#1082)."""
+    provider-billed truth instead of the ~10x token-bound estimate."""
     step_a = StreamEvent(
         raw_line="s1",
         event_type="step",
@@ -1685,7 +1685,7 @@ def test_native_step_costs_sum_into_reported_cost(tmp_path):
 def test_step_without_native_cost_leaves_reported_cost_none(tmp_path):
     """claude-code sends cost_usd=None on 'step' events (its total arrives on
     the result event), so step accumulation must not fabricate a reported cost
-    that would shadow the token estimate (#1082)."""
+    that would shadow the token estimate."""
     step_ev = StreamEvent(
         raw_line="s1",
         event_type="step",
@@ -1720,7 +1720,7 @@ def test_step_without_native_cost_leaves_reported_cost_none(tmp_path):
 
 def test_emit_step_event_prefers_native_cost_over_token_estimate():
     """When a 'step' event carries a native cost, the events-file step line
-    records it verbatim so the loop's spent_usd sums billed truth (#1082)."""
+    records it verbatim so the loop's spent_usd sums billed truth."""
     import io
     import json
 
@@ -2029,7 +2029,7 @@ class TestNoRawTranscriptRetention:
 
 
 class TestWallClockKillReachesTheContainer:
-    """#1431: a timed-out CONTAINED run must actually stop.
+    """A timed-out CONTAINED run must actually stop.
 
     Both timeout paths stop the local ``docker run`` client and neither stops
     what it launched — ``timeout`` signals the CLI, whose signal proxying the
@@ -2046,7 +2046,7 @@ class TestWallClockKillReachesTheContainer:
     def test_teardown_removes_a_container_left_in_created_state(self, tmp_path: Path):
         # The sweep runs once the client is gone; a Created leftover under the
         # per-item name would make the next attempt's `docker run` fail 125.
-        # It is removed by the id the launch recorded, never by name (#1963).
+        # It is removed by the id the launch recorded, never by name.
         from kew.orchestrator import _remove_container_after_stop
 
         proc = MagicMock()
@@ -2336,7 +2336,7 @@ class TestWallClockKillReachesTheContainer:
         # The kill starts before identity capture. Removal uses the exact ID
         # after the daemon probe loads it from the cidfile.
         argvs = [c.args[0] for c in killer.call_args_list]
-        # The daemon asked whether this 137 was an OOM (#1767 — it was not).
+        # The daemon asked whether this 137 was an OOM (it was not).
         assert [argv[:2] for argv in argvs] == [
             ["docker", "kill"],
             ["docker", "events"],
@@ -2596,7 +2596,7 @@ def test_stream_reads_are_bounded_so_one_line_cannot_exhaust_host_memory(
     tmp_path: Path,
 ):
     # The agent chooses how many bytes it writes before a newline; an unbounded
-    # readline turns that choice into unbounded host memory (#1431).
+    # readline turns that choice into unbounded host memory.
     runner = FakeRunner(lines=[], exit_code=0, stream_events=[])
     mock_proc = TestRunAgent._mock_popen(exit_code=0, lines=["a\n"])
     config = DispatchConfig()
@@ -2975,7 +2975,7 @@ def _run_stream(
     "runner_name", ["claude-code", "opencode", "pi", "lemonade", "hermes"]
 )
 def test_needs_human_stop_refuses_on_every_runner(runner_name, tmp_path):
-    """#2601: the policy-gate stop the prompts prescribe exits 0 on every
+    """The policy-gate stop the prompts prescribe exits 0 on every
     runner. Only the Codex adapter read the marker, so on the rest the run
     classified as a success and was published. The stop now classifies as
     needs_human whichever runner ran it, with the failing test as the reason."""
@@ -3090,7 +3090,7 @@ def _codex_turn_completed(input_tokens: int = _TURN_INPUT) -> str:
 
 
 def test_spending_after_a_terminal_event_is_judged_and_stops_the_run(tmp_path):
-    """#1798: a terminal event spares only the line that carries it. A usage
+    """A terminal event spares only the line that carries it. A usage
     line after it proves the run had not finished, so its crossing stops the
     run as any other crossing does."""
     import signal

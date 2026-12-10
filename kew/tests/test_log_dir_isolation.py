@@ -1,4 +1,4 @@
-"""Test isolation: no CLI test may open the repo-local dispatch.db (SFD-134 / kew #784).
+"""Test isolation: no CLI test may open the repo-local dispatch.db.
 
 Background: ~20 CLI/integration tests invoke the CLI with a bare
 ``DispatchConfig()`` whose default ``logging.dir`` is the CWD-relative

@@ -1,4 +1,4 @@
-"""Acceptance contracts: the ledger's record of a node's acceptance tests (#2726).
+"""Acceptance contracts: the ledger's record of a node's acceptance tests.
 
 A node's acceptance contract is its read-only acceptance test file, written by
 an ``acceptance_author`` run before the implementer starts. The file lives on
@@ -52,7 +52,7 @@ class AcceptanceContractRow:
     """The commit that carries the file as authored."""
     created_at: datetime
     plan_sha: str | None = None
-    """The digest of the plan the file was authored for (#2774); None on a row
+    """The digest of the plan the file was authored for; None on a row
     recorded before plans were bound, which no current plan matches."""
     test_names: tuple[str, ...] = ()
     """The ``test_ac<k>`` functions that plan required, in plan order."""
@@ -125,7 +125,7 @@ class AcceptanceContractStoreMixin:
         and the insert of the next one share one ``BEGIN IMMEDIATE``
         transaction, so two writers cannot both mint the same version (the
         ``UNIQUE`` key would refuse the second anyway). *plan_sha* and
-        *test_names* bind the row to the plan it was authored for (#2774).
+        *test_names* bind the row to the plan it was authored for.
         """
         _validate_contract(
             path=path, sha256=sha256, author_run_id=author_run_id, commit=commit

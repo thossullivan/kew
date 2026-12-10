@@ -1,6 +1,6 @@
 """Extract an item's acceptance criteria from the body it already states them in.
 
-This is the extract-only half of the triage station (#2290): no model, no
+This is the extract-only half of the triage station: no model, no
 network, no tracker read of its own. The host hands in the issue body it already
 fetched for the dispatch prompt and gets back the criteria the body states, in
 body order, verbatim.
@@ -9,7 +9,7 @@ Why verbatim: kew's adversarial reviewer is told to judge a diff against "the
 acceptance criteria it claims to satisfy", and a paraphrased criterion is a
 different contract. The extractor therefore keeps each statement exactly as
 written and never invents a ``check``. The one markup it reads is a trailing
-``(kind: test|behavior|static)`` marker the epic planner writes (#2727): that is
+``(kind: test|behavior|static)`` marker the epic planner writes: that is
 recorded as the criterion's ``kind`` and stripped from the statement, like a
 task checkbox. A criterion without the marker stays ``behavior``.
 

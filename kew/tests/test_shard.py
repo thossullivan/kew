@@ -368,7 +368,7 @@ def test_the_repo_inventory_is_recorded_before_the_shard_deselects(
     """The repo-wide gates still answer for the whole suite inside a shard.
 
     ``conftest`` records the collection that ``support/repo_inventory`` hands
-    the policy gates (#2340), and those gates assert about every test in the
+    the policy gates, and those gates assert about every test in the
     suite. Deselecting first would have shard 2 of 3 record a third of the
     collection: ``covers_every_test_module`` would reject it and every policy
     gate in that shard would fall back to a whole-tree child collection, which

@@ -304,7 +304,7 @@ def test_anchor_history_allows_only_one_legacy_to_v2_transition():
         v2,
     ]
     # Anchored regex: the message is the operator's whole diagnosis, so a
-    # mutation that pads or rewrites it must fail (#1175).
+    # mutation that pads or rewrites it must fail.
     with pytest.raises(ValueError, match=r"^legacy anchor after v2 transition$"):
         parse_anchors("\n".join((format_anchor(v2), format_anchor(legacy))))
 
@@ -385,7 +385,7 @@ def test_classify_anchors_absent_in_range_is_tamper():
 
 
 def test_classify_anchors_lagging_beyond_window_is_shrink():
-    # #912: a lagging anchor (id/count beyond the local head) is no longer
+    # A lagging anchor (id/count beyond the local head) is no longer
     # automatically benign — with the default zero window it is count-shrink
     # (the live chain trails the latest anchor), so ok fails closed.
     r1 = _row(1, GENESIS_PREV)
@@ -395,7 +395,7 @@ def test_classify_anchors_lagging_beyond_window_is_shrink():
 
 
 def test_classify_anchors_lagging_within_window_is_tolerated():
-    # #912: a lag within the configured staleness window is tolerated (ok), so a
+    # A lag within the configured staleness window is tolerated (ok), so a
     # clone that trails the anchor by a bounded amount still verifies.
     r1 = _row(1, GENESIS_PREV)
     anchors = [Anchor(id=5, entry_hash="d" * 64, count=5, timestamp="t")]
@@ -420,7 +420,7 @@ def test_count_shrink_among_anchors_classifies_tamper():
 
 
 def test_count_shrink_relative_to_latest_anchor_is_tamper():
-    # #912: the live chain lost rows below the latest anchor's count — the
+    # The live chain lost rows below the latest anchor's count — the
     # exact field a DB-level adversary would demote to advisory. Fails closed.
     r1 = _row(1, GENESIS_PREV)
     r2 = _row(2, entry_hash(r1))
@@ -442,7 +442,7 @@ def test_live_count_at_or_ahead_of_latest_anchor_is_ok():
 
 
 # ---------------------------------------------------------------------------
-# Anchor chain: each new anchor binds the previous anchor's hash (#912)
+# Anchor chain: each new anchor binds the previous anchor's hash
 # ---------------------------------------------------------------------------
 
 
@@ -514,7 +514,7 @@ def test_verify_anchor_chain_skips_a_whole_legacy_prefix():
 
 
 def test_verify_anchor_chain_missing_prev_after_a_linked_anchor_is_a_break():
-    # #1122: dropping "prev" must not opt an anchor out of the re-chain defence.
+    # Dropping "prev" must not opt an anchor out of the re-chain defence.
     # Once the chain carries links, a prev-less anchor is forged history.
     a1 = _anchor(1, 1, prev=GENESIS_PREV)
     a2_stripped = _anchor(2, 2, prev=None)
@@ -544,7 +544,7 @@ def test_verify_anchor_chain_first_prev_must_be_genesis():
 
 
 # ---------------------------------------------------------------------------
-# Mutation-derived assertions (#1175, Task 83)
+# Mutation-derived assertions
 #
 # Each test below kills at least one mutant that survived `mutmut run` over
 # src/kew/audit_chain.py. The mutants they answer are named in the docstrings so

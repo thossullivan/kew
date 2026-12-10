@@ -16,7 +16,7 @@ reason, and the difference is invisible in the payload's ``availability``:
 sort again on the shell's 7s pulse, up to ``DESCRIPTION_RETRIES`` times, and must
 never take the second: eleven reads of one unreadable item, to be told the same
 thing eleven times, ration away every other item's — and every other operator's —
-cold read for the rest of the window (the #2155 review finding).
+cold read for the rest of the window.
 
 It tells them apart by the words the gates end with, transcribed into
 ``DESCRIPTION_UNATTEMPTED``. That transcription is what this module anchors:

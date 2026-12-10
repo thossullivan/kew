@@ -362,7 +362,7 @@ class TestRetention:
 
 
 class TestScopes:
-    """Every project's trees sit under their own ledger's id (#3183 H2)."""
+    """Every project's trees sit under their own ledger's id."""
 
     def test_another_projects_sweep_and_a_fresh_ledger_leave_a_held_tree(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -539,7 +539,7 @@ class TestClaimLocks:
 
 
 class TestScopeSafety:
-    """A scope entry that is a symlink is never followed (#3183 round 4)."""
+    """A scope entry that is a symlink is never followed."""
 
     def _operator_repo(self, base: Path) -> tuple[Path, Path]:
         operator_dir = base / "Projects"

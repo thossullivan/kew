@@ -1,4 +1,4 @@
-"""Ask a classifier what one item is (#2293). It proposes; it never acts.
+"""Ask a classifier what one item is. It proposes; it never acts.
 
 One render, one JSON call, one validated :class:`~kew.triage.schema.TriageDecision`
 — or ``None`` with a reason, which the policy turns into ``unavailable``. The

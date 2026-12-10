@@ -1,47 +1,12 @@
-"""The acceptance author: red-at-base acceptance tests before the implementer (#2728).
+"""The acceptance author: red-at-base acceptance tests before the implementer.
 
 When a node's recorded plan has at least one ``kind = "test"`` criterion, an
 ``acceptance_author`` run writes the node's acceptance contract before the
 implementer's first dispatch: ``kew/tests/acceptance/test_issue_<N>.py``, one
-``test_ac<k>`` per such criterion. The author is a fresh session with no
-implementer context, routed to the other model family from the implementer's
-(Sol implements, Opus authors, and the reverse), so the tests are not written
-by the mind that will then try to pass them.
+``test_ac<k>`` per such criterion.
 
-The host, not the author, decides what the run produced:
-
-- the file must exist, define exactly the expected ``test_ac<k>`` functions,
-  and be the ONLY change in the checkout — the tests run against the base, and
-  an author that also edited ``src/`` would be testing a different base;
-- every test must FAIL at the base, on an ``AssertionError``. A test that
-  passes there proves nothing about the change, and a collection error, a
-  setup error, ``raise RuntimeError("not implemented")`` or pytest's own
-  ``Failed`` (a bare ``pytest.fail`` can never pass, so it checks nothing) is
-  not a failure of the criterion either, so each refuses the run and no
-  contract is recorded.
-  The junit report is written by the process running the author's code, so a
-  hostile author could overwrite it; that threat is out of scope here;
-- that run executes the author's code, so it must leave the checkout exactly
-  as it found it (#2772): the contract's bytes and mode unchanged, and no file
-  created, edited or removed anywhere, ignored and ``skip-worktree`` paths,
-  every index entry and flag, and the git directories (object-store control
-  files such as ``objects/info/alternates`` too) included. The author run is
-  held to the same baseline, taken before it launches, so what it plants is
-  not blessed;
-- only then is the file committed, from its judged bytes with no filter or
-  hook in between, as the first commit on the node's branch and, once the
-  checkout is compared again and the committed blob is shown to hash to the
-  judged bytes, the contract (path, sha256, author run id, commit) recorded in
-  the ledger, bound to the plan's digest and its expected ``test_ac<k>`` names
-  (#2774). A redispatch restores a contract only while the plan still has that
-  digest.
-
-Any refusal puts the checkout back as it was found: what was not there is
-removed, what held its committed content is written back, every index entry
-and flag is as it was, and ``HEAD`` is at the base again.
-
-The :func:`contract_checks` helper can produce those check commands.
-Production code does not call that helper yet.
+The junit report is written by the process running the author's code, so a
+hostile author could overwrite it; that threat is out of scope here.
 """
 
 from __future__ import annotations
@@ -103,8 +68,7 @@ ACCEPTANCE_DIR = "kew/tests/acceptance"
 
 Family = Literal["anthropic", "openai"]
 
-#: The model that authors when the implementer is of the OTHER family (decided
-#: 2026-10-11): a Sol implementer gets an Opus author, and the reverse.
+#: The model that authors when the implementer is of the OTHER family.
 _FAMILY_AUTHOR_MODEL: dict[Family, str] = {
     "anthropic": "claude-opus-5-5",
     "openai": "gpt-5.6-sol",
@@ -196,8 +160,6 @@ def contract_checks(plan: ItemPlan, issue_num: int) -> ItemPlan:
     return plan.model_copy(update={"acceptance_criteria": criteria})
 
 
-#: Any other file the author creates or changes, ignored ones included,
-#: refuses its run; running the tests the usual way writes some.
 _WRITES_NOTHING_ELSE = (
     "Run nothing that writes into the checkout: any other file you create or"
     " change, ignored ones and `.git` included, refuses the run. To run the"
@@ -231,8 +193,6 @@ def author_prompt(
     )
 
 
-#: A replace ref makes git read one object as another: ``git status`` and
-#: ``diff-tree`` would judge a stand-in for the base, not the base itself.
 _NO_REPLACE = "--no-replace-objects"
 
 #: ``--no-verify`` skips only the pre-commit and commit-msg hooks; the
@@ -278,8 +238,7 @@ def _pytest_project(worktree: Path, node_id: str) -> str:
     """The checkout-relative directory of the project the test file belongs to.
 
     The nearest directory at or above the file's real path, never above the
-    checkout's, that holds a ``pyproject.toml``: ``kew`` in this repository,
-    ``.`` in one whose project sits at its root. The checkout root when none
+    checkout's, that holds a ``pyproject.toml``. The checkout root when none
     does.
     """
     root = worktree.resolve()
@@ -306,7 +265,7 @@ def _lockfile_slots(worktree: Path, project: str) -> list[Path]:
 def _declares_workspace(pyproject: Path) -> bool:
     """Whether *pyproject* declares a uv workspace; no file declares none.
 
-    One that does not parse is refused: uv could not run the project either.
+    One that does not parse is refused.
     """
     if not pyproject.is_file():
         return False
@@ -335,9 +294,7 @@ def _written_lockfile(worktree: Path, project: str) -> Path:
 def _remove_written_lockfile(worktree: Path, lock: Path) -> None:
     """Remove the ``uv.lock`` a lockless run wrote, so the checkout is as found.
 
-    Only called when no lock slot held one before the run, and only a regular
-    file inside the checkout is removed: anything else is left for the caller
-    to refuse.
+    Only called when no lock slot held one before the run.
     """
     if lock.is_file() and not lock.is_symlink() and _inside(worktree.resolve(), lock):
         lock.unlink()
@@ -346,9 +303,9 @@ def _remove_written_lockfile(worktree: Path, lock: Path) -> None:
 def _locked_pins(worktree: Path, project: str) -> Pins:
     """What *project*'s ``uv.lock`` pins the run to (:mod:`kew.pinned_pytest_plugins`).
 
-    The checkout is the base, so its lock is the base's. A project with no lock
-    pins no version and loads no ``-p`` plugin (:func:`unlocked`). A lock that
-    does not parse is refused rather than read as pinning nothing.
+    A project with no lock pins no version and loads no ``-p`` plugin
+    (:func:`unlocked`). A lock that does not parse is refused rather than read
+    as pinning nothing.
     """
     lock = next(
         (slot for slot in _lockfile_slots(worktree, project) if slot.is_file()), None
@@ -412,18 +369,7 @@ def run_pytest_node(worktree: Path, node_id: str) -> BaseOutcome:
     collection or usage error, or no report at all are no verdict (``error``).
     Exit 0 is ``passed``.
 
-    Plugin autoload is off, and kew's report plugin
-    (:mod:`kew.held_out_report_plugin`) runs the test, as the merge verify's
-    held-out runs do: loaded first, from a file in the scratch directory under
-    a name drawn at random, it loads only the pinned plugins the project's
-    lock installs and refuses a run that registered anything else — and a
-    refused run is no verdict (``error``), whatever it exited.
-
-    The run writes nothing into the checkout of its own accord, because the
-    caller refuses a run that changed it: no bytecode, no ``uv.lock`` rewrite
-    (``--frozen``), and the project's environment lives in the scratch
-    directory rather than in its ``.venv``. A project with no lockfile cannot
-    run frozen, so uv resolves it and the one lockfile it writes is removed.
+    The run writes nothing into the checkout of its own accord.
     """
     if "uv" not in subprocess_utils.TOOL_PATHS:
         uv = shutil.which("uv")
@@ -479,14 +425,7 @@ def _test_function(name: str) -> str:
 
 
 def _is_assertion_failure(case: ET.Element) -> bool:
-    """True when *case* failed on an assertion and did not error.
-
-    pytest writes ``<failure>`` for any exception in the call phase and prefixes
-    its message with the exception's type (``RuntimeError: ...``), except for a
-    rewritten ``assert``, whose message is the bare ``assert ...`` expression.
-    pytest's own ``Failed`` (``pytest.fail``, ``DID NOT RAISE``) is not an
-    ``AssertionError``: ``def test_ac1(): pytest.fail()`` checks nothing.
-    """
+    """True when *case* failed on an assertion and did not error."""
     failure = case.find("failure")
     if failure is None or case.find("error") is not None:
         return False
@@ -503,10 +442,7 @@ def junit_outcome(junit: str, expected: Iterable[str]) -> BaseOutcome:
 
     Red needs a testcase for every expected test function, and every testcase
     in the report to have failed on an ``AssertionError``. Anything else is
-    ``error``: a testcase with ``<error>`` (setup/teardown), one that passed or
-    was skipped, one that failed on another exception (``raise
-    RuntimeError("not implemented")``), a report that does not name each
-    expected test, unparsable XML or no testcase at all.
+    ``error``.
     """
     try:
         root = ET.fromstring(junit)  # nosec B314
@@ -582,12 +518,7 @@ def _hidden_paths(worktree: Path) -> list[str]:
 
 
 def _index_entries(worktree: Path) -> dict[str, str]:
-    """Each indexed path to its flag letter, mode, object id and stage.
-
-    Read from the index itself, so a staged blob under a ``skip-worktree`` or
-    ``assume-unchanged`` flag (which ``git status`` and the worktree file
-    never show) is still a change.
-    """
+    """Each indexed path to its flag letter, mode, object id and stage."""
     listing = _git_listing(worktree, "ls-files", "--stage", "-v", "-z")
     entries: dict[str, list[str]] = {}
     for record in listing.split("\0"):
@@ -604,11 +535,7 @@ _INERT_GIT_ENTRIES = frozenset({"index", "logs"})
 
 
 def _is_object_payload(objects: Path, name: str) -> bool:
-    """Whether *name* under ``objects`` holds content-addressed objects only.
-
-    The loose-object fan-out and the packs; ``objects/info`` (alternates
-    included) and any other control file are not payload.
-    """
+    """Whether *name* under ``objects`` holds content-addressed objects only."""
     if (objects / name).is_symlink():
         return False
     fan_out = len(name) == 2 and all(c in "0123456789abcdef" for c in name)
@@ -616,11 +543,7 @@ def _is_object_payload(objects: Path, name: str) -> bool:
 
 
 def _git_dir_entries(git_dir: Path) -> Iterator[Path]:
-    """Every entry under *git_dir* but the inert ones, through symlinked dirs.
-
-    A symlinked directory is walked like a real one, each target once, so what
-    a run writes through a link it planted earlier shows as a change.
-    """
+    """Every entry under *git_dir* but the inert ones, through symlinked dirs."""
     seen: set[str] = set()
     for root, dirs, files in os.walk(git_dir, followlinks=True):
         real = os.path.realpath(root)
@@ -659,13 +582,7 @@ def _git_dirs(worktree: Path) -> list[Path]:
 
 
 def _git_dir_state(worktree: Path) -> dict[str, str]:
-    """Every file under the git directories, but inert ones, to its digest.
-
-    A hook, a config line, an attributes file or a ref planted there runs or
-    redirects the host's later git calls, and ``git status`` never reports
-    it. A symlink is recorded by its target, and a symlinked directory's files
-    by their own digests.
-    """
+    """Every file under the git directories, but inert ones, to its digest."""
     state: dict[str, str] = {}
     for git_dir in _git_dirs(worktree):
         for entry in _git_dir_entries(git_dir):
@@ -753,8 +670,7 @@ def _prune_empty_parents(target: Path, stop: Path) -> None:
 def _remove_new(paths: list[str], root: Path, *, prune: bool = True) -> None:
     """Remove each of *paths* under *root*, but those under one removed first.
 
-    A link is removed, never what lies behind it. With *prune*, a directory
-    left empty goes too; a git directory keeps its (possibly empty) layout.
+    With *prune*, a directory left empty goes too.
     """
     removed: list[str] = []
     for path in sorted(paths):
@@ -832,11 +748,7 @@ def _sort_restorable(
     changed: list[str],
     committed: dict[str, str],
 ) -> tuple[list[str], list[str]]:
-    """Split *changed* into the paths to remove and those to put back.
-
-    A path that was not there (or a hidden one that was absent) is removed;
-    one that held its committed content is put back; any other is neither.
-    """
+    """Split *changed* into the paths to remove and those to put back."""
     new: list[str] = []
     back: list[str] = []
     for path in changed:
@@ -897,11 +809,8 @@ def _restore_flags(worktree: Path, tag: str, path: str) -> None:
 def _restore_checkout(worktree: Path, before: _CheckoutState) -> None:
     """Put the checkout back as *before* found it, as far as it can be.
 
-    Every path that was not there is removed, git-directory files included;
-    every changed path that held its committed content is written back; each
-    index entry is as it was, flags included; and ``HEAD`` points at the base
-    again. A file that held something else (an
-    edited ignored file, a changed git config) cannot be put back, and stays.
+    A file that held something else (an edited ignored file, a changed git
+    config) cannot be put back, and stays.
     """
     planted = _git_dir_state(worktree).keys() - before.git.keys()
     for git_dir in _git_dirs(worktree):
@@ -937,8 +846,6 @@ def _require_only_change(
 ) -> bytes:
     """Refuse an author run that touched anything but its one file.
 
-    Ignored files and the git directories count: what the author plants there
-    before the red-at-base run would otherwise be part of its baseline.
     Returns the file's bytes.
     """
     changed = before.changed(_checkout_state(worktree))
@@ -996,12 +903,7 @@ def _require_committed_digest(
 def _run_checked(
     worktree: Path, node_id: str, run_test: BaseTestRunner, check: Callable[[], None]
 ) -> BaseOutcome:
-    """Run *node_id*, then *check* the checkout before anything else runs.
-
-    The check runs whatever the outcome, so a passing or crashing test that
-    changed the checkout is refused for the change, and the next node's run
-    (whose ``uv`` may build the project) never sees it.
-    """
+    """Run *node_id*, then *check* the checkout before anything else runs."""
     try:
         return run_test(worktree, node_id)
     finally:
@@ -1041,9 +943,7 @@ def _commit_contract(
 ) -> str:
     """Commit *source* at *path* as the first commit on the branch.
 
-    Built from the bytes themselves, so no clean filter, ``ident``, ``eol`` or
-    ``text`` attribute, and no hook, comes between the judged file and the
-    committed blob. Returns the commit id.
+    Returns the commit id.
     """
     if _git(worktree, "rev-parse", "HEAD") != base:
         raise AcceptanceAuthorRefused(
@@ -1086,11 +986,7 @@ def _commit_verified(
     *,
     issue_num: int,
 ) -> str:
-    """Commit the judged *source*, then prove the checkout and commit are it.
-
-    The final comparison runs after the commit, so nothing the commit does
-    goes unseen; the only change it may make is the branch's ref.
-    """
+    """Commit the judged *source*, then prove the checkout and commit are it."""
     try:
         commit = _commit_contract(worktree, path, source, issue_num, before.base)
         moved = [_head_ref_file(worktree)]
@@ -1152,9 +1048,8 @@ def _recommit_proven_red(
 ) -> str:
     """Write *source* to *path*, prove each test red here, and commit it.
 
-    The run must leave the file and the rest of the checkout as it found them,
-    as the author's red-at-base run must. A refusal names each test not red
-    here and puts the checkout back as it was.
+    The run must leave the file and the rest of the checkout as it found them.
+    A refusal names each test not red here and puts the checkout back as it was.
     """
     node_ids = [f"{path}::{name}" for name in sorted(_defined_tests(source))]
     runner = run_test or run_pytest_node
@@ -1202,16 +1097,12 @@ def restore_acceptance_contract(
 ) -> AcceptanceContractRow | None:
     """Put a recorded contract on *worktree*'s branch; None when it cannot be.
 
-    A redispatch can start on a fresh checkout at the base, which the ledger's
-    contract was never committed into. A branch that already holds the
-    recorded commit keeps it. The recorded commit goes onto the branch itself
-    when it sits directly on this base; on a moved base its file, as authored,
-    is committed again and that commit recorded — but only once every contract
-    test is proven red at the new base, since that base may already satisfy a
-    criterion (#2773), and whether or not the file is already in the checkout.
-    A *contained* restore cannot run that check, so it refuses a moved base.
-    None means the recorded commit is gone, and the caller authors a new
-    contract.
+    The recorded commit goes onto the branch itself when it sits directly on
+    this base; on a moved base its file, as authored, is committed again and
+    that commit recorded — but only once every contract test is proven red at
+    the new base. A *contained* restore cannot run that check, so it refuses a
+    moved base. None means the recorded commit is gone, and the caller authors
+    a new contract.
     """
     if not _git_succeeds(worktree, "cat-file", "-e", f"{contract.commit}^{{commit}}"):
         return None
@@ -1268,8 +1159,7 @@ def author_acceptance_contract(
 ) -> AcceptanceContractRow | None:
     """Run the author for a node and record its contract; None when none is due.
 
-    No ``kind = "test"`` criterion means no author run at all. Otherwise the
-    author runs once in *worktree* (checked out at the node's base), and any
+    The author runs once in *worktree* (checked out at the node's base), and any
     refusal raises :class:`AcceptanceAuthorRefused` before a ledger row exists,
     with the checkout as it was before the author ran.
     """
@@ -1339,13 +1229,7 @@ def _require_unbuilt_continuation(worktree: Path, item_id: str, base: str) -> No
 def _refuse_to_replace(
     store: RunStore, contract: AcceptanceContractRow, dispute: PendingDispute | None
 ) -> None:
-    """Refuse to author afresh over a lost contract a person acted on (#2731).
-
-    Authoring a new contract is the answer only to a lost first contract. An
-    amendment's commit may live only in the checkout it was made in, which a
-    fresh clone of the base never carries, and a new contract would silently
-    discard it; an open dispute would be left against a version nobody runs.
-    """
+    """Refuse to author afresh over a lost contract a person acted on."""
     if dispute is not None:
         lost = "an open acceptance dispute is recorded against it"
     elif is_amended_contract(store, contract):
@@ -1418,9 +1302,9 @@ def prepare_acceptance_contract(
 ) -> AcceptanceContractRow | None:
     """Restore or author the contract needed before an implementation launch.
 
-    Only a contract recorded for this very plan is restored (#2774). One
-    written for another plan — a criterion reworded or added since — is
-    superseded: a new one is authored, or a contained dispatch refuses.
+    Only a contract recorded for this very plan is restored. One written for
+    another plan is superseded: a new one is authored, or a contained dispatch
+    refuses.
 
     A continuation passes the base its branch was cut from as
     *continuation_base*. A recorded contract is restored as for any launch, but
@@ -1428,7 +1312,7 @@ def prepare_acceptance_contract(
     the implementer has committed, a contract could no longer be the branch's
     first commit, so the continuation is refused instead.
 
-    A dispute a person referred to the author step (#2731) is answered here,
+    A dispute a person referred to the author step is answered here,
     on the restored contract, before the implementer continues on it. A new
     contract for a new plan closes any dispute still open against the old one.
     """
@@ -1490,7 +1374,7 @@ def prepare_acceptance_contract(
 def dispute_prompt(
     *, issue_num: int, path: str, dispute: PendingDispute, names: list[str]
 ) -> str:
-    """The author's brief when it answers an implementer's dispute (#2731)."""
+    """The author's brief when it answers an implementer's dispute."""
     found = dispute.dispute
     return (
         f"You wrote the acceptance tests for issue #{issue_num} in `{path}`."
@@ -1524,11 +1408,9 @@ def answer_acceptance_dispute(
 ) -> AcceptanceContractRow:
     """Run the author again with *dispute* as input; record the amended contract.
 
-    The checks a first contract passes apply again: only the contract file
-    changed, it defines exactly the expected tests, and each is red on the
-    checkout. An author that changes nothing is refused and the dispute stays
-    open for a person. The amendment's ``acceptance_amended`` event carries
-    the dispute it answered.
+    The checks a first contract passes apply again. An author that changes
+    nothing is refused and the dispute stays open for a person. The
+    amendment's ``acceptance_amended`` event carries the dispute it answered.
     """
     path = contract.path
     names = [criterion_test_name(c) for c in tested_criteria(plan)]
@@ -1574,7 +1456,7 @@ def amend_by_hand(
     actor: Actor,
     repo: str | None = None,
 ) -> AcceptanceContractRow:
-    """Record the contract file as committed at *checkout*'s HEAD (#2731).
+    """Record the contract file as committed at *checkout*'s HEAD.
 
     A person commits the changed file first; this records that commit and the
     file's digest there as the next version, attested as ``acceptance_amended``.

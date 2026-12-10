@@ -218,7 +218,7 @@ def test_budget_refused_ci_fix_never_checks_out_and_warns_each_tick(
 def test_issue_implementation_spend_never_blocks_its_ci_fix(
     store: Any, caplog: Any
 ) -> None:
-    """#1932: the per-issue implementation cap does not bind a ci-fix. An
+    """The per-issue implementation cap does not bind a ci-fix. An
     item past its per-issue cap, with another implementation run in flight,
     still gets its PR's CI fixed ($70 worst case is within a $100 daily cap;
     the per-issue cap stays at the shipped $15)."""
@@ -618,7 +618,7 @@ def test_run_ci_recovery_ignores_ci_node_not_in_held(store: Any) -> None:
 def test_a_ci_fix_waits_for_a_running_local_verify_then_dispatches(
     store: Any,
 ) -> None:
-    """#3190: a ci-fix is a dispatch launch; while a local merge verify holds
+    """A ci-fix is a dispatch launch; while a local merge verify holds
     its lease the node stays held unchanged, with one deferral recorded."""
     from support.verify_lease_holder import lease_held
 
@@ -746,7 +746,7 @@ def test_epic_status_names_a_deferred_ci_fix_on_the_node_the_event_names(
 def test_a_refused_ci_fix_profile_holds_the_node_and_is_not_retried(
     store: Any, tmp_path: Any, monkeypatch: Any
 ) -> None:
-    """#3023: ``auto_ci_fix``, a red ``ci_pending`` node, and an active
+    """``auto_ci_fix``, a red ``ci_pending`` node, and an active
     ``ci_fix`` profile whose digest no longer matches.
 
     The production dispatcher runs the real CI fix, which refuses before any

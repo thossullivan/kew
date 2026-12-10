@@ -1,4 +1,4 @@
-"""Job log text fit for a PUBLIC GitHub issue (#3195).
+"""Job log text fit for a PUBLIC GitHub issue.
 
 The nightly files regression and scan-failure issues that quote the verify
 job's log. Those issues are public, so every line is cleaned here first, and

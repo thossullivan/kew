@@ -1,4 +1,4 @@
-"""Code under review cannot forge the governed review verdict (#2021).
+"""Code under review cannot forge the governed review verdict.
 
 The contained reviewer runs the PR's own tests as acceptance evidence, in the
 same container and over the same ``/work`` checkout. Before #2021 the host read

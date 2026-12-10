@@ -95,7 +95,7 @@ def governed_spend_windows(
     ``/api/report/spend`` and the dashboard's ``glance.caps`` serve the same two
     windows, and built them from two configs: the report re-read
     ``load_config(store=...)`` while the dashboard took the config ``kew serve``
-    started with, which never sees a Budget-panel override set since (#2847 Q2).
+    started with, which never sees a Budget-panel override set since.
     Both now go through here, and here resolves the caps the way the governor
     does (``kew.budget``): ``load_config(config_path=..., store=store)`` — DB
     override > kew.toml > default, the file read again on each call. A config
@@ -137,7 +137,7 @@ def spend_windows(
     the cost of every run kew records, reviews included. This is deliberately
     identical to the governor so the web bar can compare ``agentic`` against
     ``cap`` and never
-    contradict enforcement (N5). ``interactive`` (Claude Code OTel
+    contradict enforcement. ``interactive`` (Claude Code OTel
     ``interactive_usage``) is observed spend over the same window that the
     governor does NOT gate; ``spent == agentic + interactive`` is kept for the
     total, but only ``agentic`` is the enforced quantity.

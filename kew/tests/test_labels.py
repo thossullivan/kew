@@ -146,7 +146,7 @@ class TestMarkCompletedNoChanges:
 
 
 class TestMarkNoChangeCandidate:
-    """The claim release a zero-diff completion owes the item (#1611).
+    """The claim release a zero-diff completion owes the item.
 
     ``mark_completed_no_changes`` decides the outcome — it comments and closes.
     This one only hands the item back: the candidate it labels is still waiting

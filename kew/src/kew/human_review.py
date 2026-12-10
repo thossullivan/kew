@@ -1,44 +1,28 @@
-"""The one human-review policy, and the artifact risk it judges (I13).
-
-Before this module there were three different answers to "does a person have
-to look at this?" — a diff-line threshold nothing read, a publication filter
-that flagged executable paths, and an unbounded queue of work waiting on a
-human. This module makes them one policy with one decision.
+"""The one human-review policy, and the artifact risk it judges.
 
 ## What the policy owns
 
 * **Capacity** — how many publications may sit awaiting a human at once.
   Occupancy is counted for one canonical GitHub delivery repository and never
-  across repositories. A global count would let a busy repo starve a quiet one
-  and would make "3 pending reviews" a fact about the host rather than about
-  the thing being delivered, so :meth:`ReviewPolicy.validate` refuses a policy
-  that does not name its delivery repository.
-* **Risk thresholds** — changed lines (additions **plus** deletions, because a
-  deletion is not the harmless direction) and distinct paths touched.
+  across repositories.
+* **Risk thresholds** — changed lines (additions **plus** deletions) and
+  distinct paths touched.
 * **Terminal judgment** — who may release a hold.
 
-## Four outcomes, and why they are not three
+## Four outcomes
 
 :data:`ALLOWED` and :data:`CONFIRMATION_REQUIRED` are the ordinary pair.
 The other two differ in a way that matters to the caller:
 
-* :data:`BLOCKED` means the delivery repository is at review capacity. Nothing
-  is wrong with the artifact; there is nowhere to put the review. It clears on
-  its own when a slot frees, and it evicts nothing that already holds one.
+* :data:`BLOCKED` means the delivery repository is at review capacity. It
+  clears on its own when a slot frees, and it evicts nothing that already
+  holds one.
 * :data:`REFUSED` means the publication filter rejected an entry. **No
-  approver can override it.** A refusal is evidence about the agent that
-  produced the whole artifact, not a threshold someone may raise, so there is
-  deliberately no argument anywhere in this module that turns one into a
-  confirmation.
+  approver can override it.**
 
 ## Confirmation is bound to the exact SHA
 
-A person confirms *this tree, under this policy* — never "this branch". The
-confirmation carries the base, the tree, the digest of the measurement and the
-policy hash and generation it was given under, and
-:func:`confirmation_covers` compares all five. Remediation that changes the
-SHA therefore invalidates the prior confirmation by construction rather than
-by anyone remembering to clear it.
+A person confirms *this tree, under this policy* — never "this branch".
 
 Thresholds are **inclusive**: exactly ``max_diff_lines`` changed lines and
 exactly ``max_paths`` paths pass unattended, one more stops for a human.
@@ -98,8 +82,7 @@ __all__ = [
     "resolve_policy",
 ]
 
-#: The defaults the product ships with. They are named rather than inlined so
-#: that "the system value" an expired override reverts to has one definition.
+#: The defaults the product ships with.
 SYSTEM_MAX_PENDING_REVIEWS = 3
 SYSTEM_MAX_DIFF_LINES = 500
 SYSTEM_MAX_PATHS = 20
@@ -121,9 +104,7 @@ REASON_FILTER_REFUSAL = "filter_refusal"
 REVERSION_EXPIRED = "expired"
 
 #: The review lifecycle of one publication job. ``REVIEW_PENDING`` is the only
-#: state that occupies a capacity slot: a hold is what a person is holding, so
-#: a job that has been confirmed, refused or released has already stopped
-#: consuming the scarce thing.
+#: state that occupies a capacity slot.
 REVIEW_NOT_REQUIRED = "not_required"
 REVIEW_REQUIRED = "required"
 REVIEW_PENDING = "pending"
@@ -245,8 +226,7 @@ class ReviewPolicy:
 def policy_from_config(config: Any, *, generation: int = 0) -> ReviewPolicy:
     """The system policy a ``kew.toml`` states, bound to its delivery repo.
 
-    ``[human_review].approvers`` falls back to ``[approval].approvers`` so a
-    project that already named its approvers does not have to name them twice.
+    ``[human_review].approvers`` falls back to ``[approval].approvers``.
     """
     section = config.human_review
     approvers = tuple(section.approvers) or tuple(config.approval.approvers)
@@ -318,8 +298,7 @@ class PathChange:
 
     ``binary`` and ``measurable`` are separate facts. A known-binary blob is
     measurable in bytes but not in lines; an unreadable one is not measurable
-    at all. Both stop for a human, and saying which is which is the difference
-    between "we can't count this" and "we didn't try".
+    at all.
     """
 
     path: str
@@ -345,7 +324,7 @@ class ArtifactRisk:
 
     @property
     def changed_lines(self) -> int:
-        """Additions plus deletions — removing 900 lines is not a small diff."""
+        """Additions plus deletions."""
         return self.added_lines + self.deleted_lines
 
     @property
@@ -383,13 +362,7 @@ def measure_risk(
     review_flags: Sequence[str] = (),
     refusals: Sequence[str] = (),
 ) -> ArtifactRisk:
-    """Fold per-path changes into one risk measurement for one exact tree.
-
-    An unmeasurable or binary path contributes nothing to the line count —
-    counting a blob's bytes as lines would let a threshold be gamed in either
-    direction — so it is carried as a named path instead, which is what makes
-    the publication stop.
-    """
+    """Fold per-path changes into one risk measurement for one exact tree."""
     _require(bool(_OID.match(base_sha)), f"base {base_sha!r} is not a commit id")
     _require(bool(_OID.match(tree_sha)), f"tree {tree_sha!r} is not a tree id")
     added = deleted = 0
@@ -481,13 +454,7 @@ def decide_publication(
 ) -> RiskDecision:
     """Judge one artifact under one policy, against this repo's occupancy.
 
-    *pending_reviews* must already be scoped to ``policy.delivery_repo``;
-    passing a cross-repository count would make one repo's backlog hold another
-    repo's work, which is the thing this policy exists to prevent.
-
-    Capacity is only consulted when a review is actually wanted. An artifact
-    under every threshold publishes while three others wait for a human,
-    because it needs no slot to leave free.
+    *pending_reviews* must already be scoped to ``policy.delivery_repo``.
     """
     policy.validate()
     _require(
@@ -524,10 +491,7 @@ class RiskConfirmation:
 def authorize_approver(policy: ReviewPolicy, actor: str) -> None:
     """Refuse terminal judgement from anyone the policy did not name.
 
-    An empty allowlist means "any authenticated actor", the same stance
-    ``[approval].approvers`` already takes for spend. It never means "anyone",
-    because an actor with no id is nobody: a hold released by an unnamed caller
-    leaves no one to ask afterwards.
+    An empty allowlist means "any authenticated actor".
     """
     if not actor or not actor.strip():
         raise ReviewAuthorityError(
@@ -549,10 +513,8 @@ def confirm_risk(
 ) -> RiskConfirmation:
     """Record that a named person cleared this exact tree under this policy.
 
-    Refuses a :data:`REFUSED` decision unconditionally — there is no actor,
-    allowlist entry or flag that turns a filter rejection into a publication —
-    and refuses a :data:`BLOCKED` one because a review with no slot is not a
-    review anyone is holding.
+    Refuses a :data:`REFUSED` decision unconditionally and refuses a
+    :data:`BLOCKED` one.
     """
     if decision.outcome == REFUSED:
         raise RefusalNotOverridableError(
@@ -590,13 +552,7 @@ def confirm_risk(
 def confirmation_covers(
     confirmation: RiskConfirmation, *, decision: RiskDecision
 ) -> bool:
-    """True only for the exact tree, measurement and policy edit confirmed.
-
-    Remediation that changes the SHA produces a different tree and a different
-    risk digest, so the prior confirmation stops covering the work without
-    anyone having to remember to revoke it. A policy edit or an expiry
-    reversion moves the generation and does the same.
-    """
+    """True only for the exact tree, measurement and policy edit confirmed."""
     return (
         confirmation.delivery_repo == decision.delivery_repo
         and confirmation.base_sha == decision.base_sha

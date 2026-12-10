@@ -34,7 +34,7 @@ _PREFIX = Query(default=None, description="Event name prefix; repeatable (OR)")
 # wider than int64 (``OverflowError`` — a 500). Declaring the bind range on the
 # param makes an out-of-range value a 422 from the boundary instead, and puts
 # the range in the OpenAPI schema. Purely widening: no value that ever answered
-# is excluded, since binding it is what answering required (#2247).
+# is excluded, since binding it is what answering required.
 _ISSUE = Query(default=None, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
 _AFTER = Query(default=None, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
 

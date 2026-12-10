@@ -106,7 +106,7 @@ def test_round23_definite_claim_failure_has_no_retention(
         assert not claim.outcome_unknown
         assert transport.issue == original
         # A pre-send DNS failure is a definite outage: retried within the
-        # client's budget (#1117), never an unknown outcome.
+        # client's budget, never an unknown outcome.
         assert transport.mutations == (3 if kind == "dns" else 1)
         assert transport.verifications == 0
 
@@ -200,7 +200,7 @@ def test_round23_rejection_preserves_earlier_ambiguity(
 @pytest.mark.parametrize(
     "reason,retryable",
     [
-        # #1117: socket-level connect failures are outages (retryable and
+        # Socket-level connect failures are outages (retryable and
         # classified linear-unavailable); TLS stays fail-fast. All definite.
         (socket.gaierror("DNS failed"), True),
         (ConnectionRefusedError("refused"), True),

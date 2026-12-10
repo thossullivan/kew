@@ -1,4 +1,4 @@
-"""Is a contained agent waiting on its model provider right now? (#2240)
+"""Is a contained agent waiting on its model provider right now?
 
 The no-output watchdog stops a run whose provider went quiet, and only that:
 an agent that ended a turn and waits on a tool call or a background task can

@@ -1,4 +1,4 @@
-"""#2556 — `kew review --governed`: one governed review round on a standalone PR.
+"""`kew review --governed`: one governed review round on a standalone PR.
 
 The epic review stage's own per-node action runs against a PR no epic drives,
 with the item read off the PR's head branch. A PR whose head kew did not
@@ -220,7 +220,7 @@ def test_ready_records_one_round_and_posts_one_verdict(tmp_path: Path, surfaces)
 
 
 def _answered_twice_launcher(ctx: ReviewerLaunchContext):
-    """A reviewer whose runner wrote its one verdict twice (#3174)."""
+    """A reviewer whose runner wrote its one verdict twice."""
     evidence = {"command": "uv run pytest -q", "output_digest": "sha256:beef"}
     ready = {"verdict": "READY", "findings": [], "acceptance_evidence": [evidence]}
     genuine = reviewer_stream(ready, ctx.head_sha)
@@ -464,7 +464,7 @@ def _labelled(*labels: str):
 def test_an_item_a_running_epic_drives_is_refused_and_names_the_epic(
     tmp_path: Path, surfaces
 ):
-    """#2584: a standalone round between an epic's ticks would record the
+    """A standalone round between an epic's ticks would record the
     item's rounds under two epic refs."""
     comment, status = surfaces
     repo, head = _make_repo(tmp_path)
@@ -576,7 +576,7 @@ def test_read_item_labels_carries_a_malformed_reply_as_unreadable(monkeypatch):
 def test_a_spent_review_pool_is_refused_before_any_container_starts(
     tmp_path: Path, surfaces
 ):
-    """#2584: the pool is checked before the stage publishes a pending status,
+    """The pool is checked before the stage publishes a pending status,
     takes a reservation or materializes a reviewer checkout."""
     comment, status = surfaces
     repo, head = _make_repo(tmp_path)

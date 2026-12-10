@@ -1,4 +1,4 @@
-"""The drive's sweep of every epic's reservations (#3192).
+"""The drive's sweep of every epic's reservations.
 
 Only an epic's own tick reconciles its reservations, so a reservation under an
 epic nobody ticks any more — archived, on another tracker, never rostered —
@@ -14,7 +14,7 @@ probe:
 
 A ``pending`` run is never touched here: proving its owner dead is the owning
 tick's job. Nor is the reservation of a hand-run ``kew review`` whose process
-still lives, whatever its run row says (#3208): that review gives it back.
+still lives, whatever its run row says: that review gives it back.
 Each release is generation-conditional, so a reservation another actor
 re-wrote between the read and the release survives.
 
@@ -137,7 +137,7 @@ def _settle(
     from kew.review_occupancy import hand_run_review_running
 
     if hand_run_review_running(store, reservation):
-        # Its run row ends before it publishes (#3208); the review gives the
+        # Its run row ends before it publishes; the review gives the
         # reservation back itself.
         return None
     owner = _continuation_owned_by_run(store, reservation.epic_ref, reservation.run_id)

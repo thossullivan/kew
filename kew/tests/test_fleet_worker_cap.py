@@ -1,4 +1,4 @@
-"""Fleet-wide `[parallel] max_workers` cap across concurrently-driven epics (F4/#864).
+"""Fleet-wide `[parallel] max_workers` cap across concurrently-driven epics.
 
 The fleet-wide cap is shared across every epic ticking concurrently: a node
 reserved by ANY epic consumes a slot, counted fleet-wide off the item-keyed
@@ -124,8 +124,8 @@ def test_contending_epic_refs_excludes_terminal(store: Any) -> None:
 
 def test_contending_epic_refs_ages_out_a_never_again_ticked_epic(store: Any) -> None:
     """An epic whose last tick was PROGRESSING but which is never ticked again
-    (finished by hand, abandoned) stops contending once its row goes stale
-    (#2094). Left counted, four such rows made the fair share ceil(6/6)=1 and
+    (finished by hand, abandoned) stops contending once its row goes stale.
+    Left counted, four such rows made the fair share ceil(6/6)=1 and
     the one epic still being driven trickled a single node per tick."""
     _ticked(store, "live", signal="progressing", ago=timedelta(minutes=5))
     _ticked(store, "abandoned", signal="progressing", ago=timedelta(days=2))
@@ -138,7 +138,7 @@ def test_contending_epic_refs_keeps_a_stale_epic_holding_a_reservation(
 ) -> None:
     """Staleness is about the DRIVER, not the work: an epic whose tick loop
     stopped while a node is still reserved holds a live fleet slot, so it keeps
-    contending regardless of how old its last tick is (#2094)."""
+    contending regardless of how old its last tick is."""
     _ticked(store, "stale-but-live", signal="progressing", ago=timedelta(days=30))
     store.reserve_epic_node_item("stale-but-live", "100", "r1")
 
@@ -298,8 +298,8 @@ def test_budget_helper_counts_cold_contending_sibling(store: Any) -> None:
 def test_stale_siblings_do_not_shrink_the_fair_share(
     tmp_path: Path, store: Any
 ) -> None:
-    """Three epics that stopped being ticked a day ago no longer divide the cap
-    (#2094): the one epic still being driven takes the whole fleet cap of 4
+    """Three epics that stopped being ticked a day ago no longer divide the cap:
+    the one epic still being driven takes the whole fleet cap of 4
     instead of the ceil(4/4)=1 node per tick the stale rows used to allow."""
     store.register_epic(EPIC)
     for name in ("canary-hygiene", "publication-dogfood", "product-coherence"):
@@ -351,7 +351,7 @@ def test_budget_helper_never_negative(store: Any) -> None:
 
 
 # ---------------------------------------------------------------------------
-# run_store + driver tick: the reservation exemption is liveness-aware (#2094)
+# run_store + driver tick: the reservation exemption is liveness-aware
 # ---------------------------------------------------------------------------
 
 
@@ -382,7 +382,7 @@ def test_contending_epic_refs_drops_a_reservation_whose_owner_is_dead(
     store: Any,
 ) -> None:
     """The age-out's reservation exemption must PROBE the slot, not just read the
-    row (#2094). An epic abandoned mid-drive leaves a hard-killed run holding a
+    row. An epic abandoned mid-drive leaves a hard-killed run holding a
     reservation nobody reconciles — that leaked row would exempt the epic from
     the age-out forever and keep dividing the fair share, which is the exact
     failure the age-out retires."""

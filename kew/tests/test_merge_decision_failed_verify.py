@@ -1,4 +1,4 @@
-"""A merge decision over a failed merge verify leads with the failure (#3460).
+"""A merge decision over a failed merge verify leads with the failure.
 
 The needs-you set used to read "PR #2059 is open — the merge decision is
 yours" directly above a red MERGE VERIFY section: it asked a person to merge a

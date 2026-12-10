@@ -1,4 +1,4 @@
-"""Model catalog read API (#2542) — ``GET /api/models``.
+"""Model catalog read API — ``GET /api/models``.
 
 Serves the packaged catalog (``kew.model_catalog``) so the console offers a
 model from a list instead of validating free text after the fact. Read-only,

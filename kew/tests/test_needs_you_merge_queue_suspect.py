@@ -1,4 +1,4 @@
-"""A held merge-queue main is a needs-you entry until it clears (#2982).
+"""A held merge-queue main is a needs-you entry until it clears.
 
 The queue's ``merge_queue_attention`` is one audit event, so it scrolls off
 Monitor's default page after 200 newer events while the suspect row in

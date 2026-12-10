@@ -3,7 +3,7 @@
 Every agent image kew builds carries the digest of the inputs it was built
 from as the image label :data:`AGENT_IMAGE_INPUTS_LABEL`, and a launch of a
 ``docker-<12 hex>`` pin tag whose label does not name the same inputs is
-refused (#3160). A fake standing in for the image store therefore answers the
+refused. A fake standing in for the image store therefore answers the
 way a store holding a kew-built image does: the ID it was asked for and, for a
 pin tag, a full 64-hex digest starting with the tag's 12 hex.
 """

@@ -1,10 +1,8 @@
-"""A run the host died under is re-admitted once, not failed (#2812).
+"""A run the host died under is re-admitted once, not failed.
 
-When the operator machine rebooted mid-drive, one orphaned run was reaped to
-``failed-terminal`` and stalled its node until ``kew epic retry``, and another
-held a cap slot for many minutes. A run's owner records the boot it ran under,
-so the drive's first tick after start can prove the owner died with an earlier
-boot, reap the run, and re-admit its node once.
+A run's owner records the boot it ran under, so the drive's first tick after
+start can prove the owner died with an earlier boot, reap the run, and
+re-admit its node once.
 
 The fixture owner is this test process's own LIVE process group: after a
 reboot, a recorded pid may well name a stranger, and the boot is what tells
@@ -71,7 +69,7 @@ _FAILURE_STATUSES = {"failure", "killed", "budget_exceeded", "budget_stopped"}
 
 @pytest.fixture(autouse=True)
 def _this_machine_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Pin the machine id: the host running the tests may have none (#2812)."""
+    """Pin the machine id: the host running the tests may have none."""
     machine_id = tmp_path / "pinned-machine-id"
     machine_id.write_text("c" * 32, encoding="ascii")
     monkeypatch.setattr(process_groups, "LINUX_MACHINE_IDS", (machine_id,))
@@ -234,7 +232,7 @@ def _counted_failures(store: Any) -> int:
 def test_an_earlier_boots_pending_run_is_reaped_on_the_first_tick(
     store: Any, tmp_path: Path
 ) -> None:
-    """AC1: one tick, no liveness window — even though the recorded pid is
+    """One tick, no liveness window — even though the recorded pid is
     alive (it names someone else now)."""
     config, _ = _pending_run_with_checkout(store, tmp_path, "dispatch-1", dirty=False)
 
@@ -250,7 +248,7 @@ def test_an_earlier_boots_pending_run_is_reaped_on_the_first_tick(
 def test_the_node_is_re_admitted_once_without_counting_a_failure(
     store: Any, tmp_path: Path
 ) -> None:
-    """AC2: a retry marker with reason ``host_restart``; the node dispatches
+    """A retry marker with reason ``host_restart``; the node dispatches
     again and its failure count is unchanged."""
     before = _counted_failures(store)
     reservation = _reserve(store, "reservation-1")
@@ -397,7 +395,7 @@ def test_admission_before_the_first_tick_leaves_a_contained_run_to_the_tick(
 ) -> None:
     """A queued admission that proves a contained earlier-boot run and its
     container gone frees the slot but does not reap it: the tick re-admits the
-    node once instead of the run failing as an ordinary orphan (#2971)."""
+    node once instead of the run failing as an ordinary orphan."""
     _containers_gone(monkeypatch)
     before = _counted_failures(store)
     config = _clone_config(tmp_path)
@@ -442,8 +440,8 @@ def test_a_contained_run_restarted_under_moments_after_it_started_frees_its_slot
 ) -> None:
     """The startup grace is no reason to keep a contained run from an earlier
     boot counted: the reboot already ended its client, so a container the
-    runtime says is gone frees the slot at once, not ten minutes later
-    (#2971)."""
+    runtime says is gone frees the slot at once, not ten minutes later.
+    """
     _containers_gone(monkeypatch)
     clock = datetime.now(UTC)
     config = _clone_config(tmp_path)
@@ -504,7 +502,7 @@ def test_a_contained_run_restarted_under_whose_container_is_stopped_keeps_its_sl
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A stopped container still exists, holding its name, so it frees no
-    slot on its own (#3009 F2): admission leaves the run, and its slot, to
+    slot on its own: admission leaves the run, and its slot, to
     the tick that stops and reaps it."""
     _containers_stopped(monkeypatch)
     clock = datetime.now(UTC)
@@ -566,7 +564,7 @@ def test_a_reap_clock_behind_the_run_still_re_admits_it_once(
     store: Any, tmp_path: Path
 ) -> None:
     """A reboot clock behind the run's start does not matter: the marker names
-    the reaped run, so that run is superseded and the node dispatches (#2969)."""
+    the reaped run, so that run is superseded and the node dispatches."""
     started_at = NOW + timedelta(minutes=1)
     reservation = _reserve(store, "reservation-1")
     pending = _pending_run("dispatch-1", boot=_earlier_boot(), started_at=started_at)
@@ -593,7 +591,7 @@ def test_a_reap_clock_behind_the_run_still_re_admits_it_once(
 def test_a_second_host_death_fails_the_node_and_asks_a_person_once(
     store: Any, tmp_path: Path
 ) -> None:
-    """AC3: the second host-death reap of the node fails it, writes no
+    """The second host-death reap of the node fails it, writes no
     second retry marker, and the attention stream carries one event for it."""
     reservation = _reserve(store, "reservation-1")
     _admit_bound_pending(
@@ -658,7 +656,7 @@ def test_a_second_host_death_fails_the_node_whatever_the_clocks_say(
     second_start: datetime,
     second_reap: datetime,
 ) -> None:
-    """#2969: the marker supersedes the first reaped run only. The
+    """The marker supersedes the first reaped run only. The
     replacement's own host death fails the node with one attention event,
     even when its clock reads earlier than the first run or the first reap."""
     reservation = _reserve(store, "reservation-1")
@@ -693,7 +691,7 @@ def test_a_second_host_death_fails_the_node_whatever_the_clocks_say(
         now=second_reap + timedelta(seconds=1),
     )
     events = [e for e in attention_events(EPIC, summary) if e.item == "1010"]
-    # A repeated host death raises its own attention kind on main (#2971).
+    # A repeated host death raises its own attention kind on main.
     assert [(e.kind, e.reason) for e in events] == [
         (
             AttentionKind.HOST_RESTART_REPEATED,
@@ -741,7 +739,7 @@ def test_an_operator_retry_still_supersedes_after_a_host_restart(
 def test_an_operator_retry_does_not_supersede_the_replacements_host_death(
     store: Any, tmp_path: Path
 ) -> None:
-    """#2969: after an operator retry, the retried run's host death binds the
+    """After an operator retry, the retried run's host death binds the
     marker; the replacement's own host death fails the node even when the
     clock was set back to before the operator retry."""
     operator_now = datetime.now(UTC)
@@ -787,7 +785,7 @@ def test_an_operator_retry_does_not_supersede_the_replacements_host_death(
 def test_an_operator_retry_keeps_the_reaped_run_superseded(
     store: Any, tmp_path: Path
 ) -> None:
-    """#2969: a later time-based retry keeps the marker's run binding, so a
+    """A later time-based retry keeps the marker's run binding, so a
     reaped run whose clock reads ahead of the retry never fails the node again
     once its replacement has succeeded."""
     reservation = _reserve(store, "reservation-1")
@@ -825,7 +823,7 @@ def test_an_operator_retry_keeps_the_reaped_run_superseded(
 def test_a_future_dated_reaped_run_does_not_hide_its_replacements_publication(
     store: Any, tmp_path: Path
 ) -> None:
-    """#2969: the bound run is dropped before every precedence check. A reaped
+    """The bound run is dropped before every precedence check. A reaped
     run whose clock reads ahead of its replacement must not stand for the
     node's newest run, or the replacement's preserved work reads as TODO and
     the node is dispatched a third time."""
@@ -871,7 +869,7 @@ def test_a_future_dated_reaped_run_does_not_hide_its_replacements_publication(
 def test_a_review_run_is_not_carried_into_the_bound_marker(
     store: Any, tmp_path: Path
 ) -> None:
-    """#2969: a bound marker carries only the implementation runs an operator
+    """A bound marker carries only the implementation runs an operator
     retry cleared, by name. A review run between the cleared failure and the
     retry is not named, and the marker keeps no cutoff, so a replacement whose
     clock was set back past that review still fails the node when it dies with
@@ -946,7 +944,7 @@ def test_a_review_run_is_not_carried_into_the_bound_marker(
 def test_a_replacement_older_than_a_cleared_failure_still_counts(
     store: Any, tmp_path: Path, death: str
 ) -> None:
-    """#2969: an operator-cleared failure stays cleared by name, not by a
+    """An operator-cleared failure stays cleared by name, not by a
     cutoff. A replacement whose clock was set back to before that failure
     must not sort behind it and vanish: its death fails the node, and no
     third attempt is dispatched."""
@@ -1013,7 +1011,7 @@ def test_a_replacement_older_than_a_cleared_failure_still_counts(
 def test_a_closed_replacement_pr_stays_stuck_behind_a_future_dated_reap(
     store: Any, tmp_path: Path
 ) -> None:
-    """#2969: the host-restart marker is not the operator's restart. A reaped
+    """The host-restart marker is not the operator's restart. A reaped
     run whose clock reads ahead must not stand in for the replacement whose
     PR then closed unmerged: the node stays closed-unmerged until a later
     `kew epic retry`."""
@@ -1075,7 +1073,7 @@ def test_a_closed_replacement_pr_stays_stuck_behind_a_future_dated_reap(
 def test_a_live_run_of_the_current_boot_is_not_reaped(
     store: Any, tmp_path: Path
 ) -> None:
-    """AC4: same live owner, recorded under this boot — it keeps its row,
+    """Same live owner, recorded under this boot — it keeps its row,
     its reservation and its slot."""
     reservation = _reserve(store, "reservation-1")
     _admit_bound_pending(
@@ -1095,7 +1093,7 @@ def test_a_live_run_of_the_current_boot_is_not_reaped(
 def test_a_dirty_earlier_boot_run_awaits_explicit_continuation(
     store: Any, tmp_path: Path
 ) -> None:
-    """Admission is honored (#2964): with ``max_parallel = 0`` the automatic
+    """Admission is honored: with ``max_parallel = 0`` the automatic
     continuation claims nothing, and the preserved work stays waiting."""
     config, worktree = _pending_run_with_checkout(
         store, tmp_path, "dispatch-1", dirty=True
@@ -1133,8 +1131,8 @@ def test_a_driver_killed_before_the_continuation_is_recorded_offers_it_next_tick
     between the two writes leaves the reservation held, and the next tick
     records the missing continuation before it releases that reservation, so
     the node awaits its continuation instead of failing with its work on
-    disk (#2971). ``max_parallel = 0`` keeps the automatic continuation
-    (#2964) from claiming it, so the recorded state is what this pins."""
+    disk. ``max_parallel = 0`` keeps the automatic continuation
+    from claiming it, so the recorded state is what this pins."""
     config, worktree = _pending_run_with_checkout(
         store, tmp_path, "dispatch-1", dirty=True
     )
@@ -1254,7 +1252,7 @@ def test_a_dirty_contained_clone_awaits_explicit_continuation(
 ) -> None:
     """The work in a contained run's own clone is brought to the host
     dispatch path and preserved for ``kew epic continue``, not discarded by
-    a fresh dispatch (#2971)."""
+    a fresh dispatch."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=True
     )
@@ -1280,8 +1278,8 @@ def test_a_dirty_contained_clone_brought_home_is_continued_once_automatically(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The copy at the host dispatch path is ordinary preserved work, so the
-    host death's one automatic continuation (#2964) resumes it there, while
-    the clone is left as it was (#2971)."""
+    host death's one automatic continuation resumes it there, while
+    the clone is left as it was."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=True
     )
@@ -1374,7 +1372,7 @@ def test_a_committed_but_unpublished_clone_awaits_explicit_continuation(
 ) -> None:
     """Under checkout publication a committed change leaves the clone's tree
     clean, yet no remote holds it: it is preserved for ``kew epic continue``,
-    not discarded by a fresh dispatch (#2971)."""
+    not discarded by a fresh dispatch."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=False
     )
@@ -1393,7 +1391,7 @@ def test_a_committed_clone_with_a_rewritten_base_ref_awaits_continuation(
 ) -> None:
     """The agent moves its own clone's ``origin/main`` onto its unpublished
     commit, so nothing is ahead of THAT ref; no remote holds the commit, so
-    it is preserved all the same (#2971)."""
+    it is preserved all the same."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=False
     )
@@ -1412,7 +1410,7 @@ def test_a_clone_left_on_its_published_base_is_re_admitted_once(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A clone whose HEAD is still the base it was cut from holds no commit
-    a remote lacks: nothing is lost, and the node is re-admitted (#2971)."""
+    a remote lacks: nothing is lost, and the node is re-admitted."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=False
     )
@@ -1443,7 +1441,7 @@ def test_a_clean_clone_at_its_published_item_branch_is_re_admitted_once(
 ) -> None:
     """The clone's HEAD is ahead of main but is exactly what origin's item
     branch holds: nothing is lost, and the node is re-admitted once rather
-    than parked for a continuation (#2971)."""
+    than parked for a continuation."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=False
     )
@@ -1466,7 +1464,7 @@ def test_a_commit_past_the_published_item_branch_awaits_continuation(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A commit on top of the published item branch is on no remote: it is
-    preserved for ``kew epic continue`` (#2971)."""
+    preserved for ``kew epic continue``."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=False
     )
@@ -1486,7 +1484,7 @@ def _assert_committed_clone_preserved(
 ) -> None:
     """The committed clone is preserved, awaiting its continuation.
 
-    ``max_parallel = 0`` keeps the automatic continuation (#2964) from
+    ``max_parallel = 0`` keeps the automatic continuation from
     claiming the preserved work, so the preserved state is what this pins."""
     assert store.get("dispatch-1").error_category == "orphaned_pending_preserved"
     [continuation] = store.list_continuations(EPIC)
@@ -1507,8 +1505,8 @@ def test_dirty_contained_work_after_a_host_restart_retry_awaits_continuation(
     retry, ``dispatch-1``, dies under a second restart with uncommitted work
     in its clone. The first attempt's terminal row on the same branch does
     not stand in the way: the work is preserved for ``kew epic continue``
-    under checkout publication (#2971). It is the node's second host death,
-    so nothing continues it automatically and a person is asked (#2964)."""
+    under checkout publication. It is the node's second host death,
+    so nothing continues it automatically and a person is asked."""
     _containers_gone(monkeypatch)
     config = _clone_config(tmp_path)
     config.publication.publish = "checkout"
@@ -1583,7 +1581,7 @@ def test_a_dispatch_started_after_a_stale_refusal_hold_reads_in_progress(
     """A driver killed after a dispatch returned but before it cleared the
     refusal that dispatch disproved leaves the stale hold beside the live
     child. The child started after the hold, so the node reads in progress
-    and nothing asks a person (#2971)."""
+    and nothing asks a person."""
     store.hold_epic_node_item(EPIC, "1010", "preexisting_worktree_refused: stale")
     [hold] = store.list_epic_holds(EPIC)
     reservation = _reserve(store, "reservation-1")
@@ -1619,7 +1617,7 @@ def test_a_refusal_hold_clears_once_a_later_pass_preserves_the_clone(
     """Once the operator clears what refused the clone's preservation, the
     next pass preserves it and settles the reservation; the refusal hold that
     pass disproved goes with it, so the node awaits continuation instead of
-    reading HELD over live work (#2971)."""
+    reading HELD over live work."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=True
     )
@@ -1668,7 +1666,7 @@ def test_a_refusal_hold_stands_while_its_reservation_is_unsettled(
 ) -> None:
     """A pass that cannot tell whether the run is dead leaves the reservation
     in place and proved nothing about the refused checkout, so it keeps the
-    hold (#2971)."""
+    hold."""
     config, _, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=True
     )
@@ -1699,7 +1697,7 @@ def test_a_recorded_contained_clone_gone_after_the_reboot_holds_the_node(
 ) -> None:
     """A clone binding proves a checkout existed; once its path is gone,
     nothing says whether it held work. The node is held with the operator's
-    guidance, neither retried nor dispatched fresh (#2971)."""
+    guidance, neither retried nor dispatched fresh."""
     config, clone, host = _contained_run_with_clone(
         store, tmp_path, monkeypatch, dirty=True
     )
@@ -1733,7 +1731,7 @@ def test_unholding_a_gone_clone_hold_re_admits_the_node_once(
     """The gone clone never comes back, so ``kew epic unhold`` is the
     person's word that its work is accounted for: the next tick re-admits the
     node instead of writing the same hold again and leaving it wedged with its
-    run pending (#2971)."""
+    run pending."""
     from kew.cli.epic import _record_unhold
 
     config, clone, _ = _contained_run_with_clone(
@@ -1814,8 +1812,8 @@ def test_a_reviewer_contained_run_without_a_clone_binding_frees_its_slot(
     run_kind: str,
 ) -> None:
     """A reviewer records its container but never owns a clone. A no-clone
-    refusal there would keep its run pending and its fleet slot held forever
-    (#1059): the reconciler reaps it and releases the reservation instead."""
+    refusal there would keep its run pending and its fleet slot held forever:
+    the reconciler reaps it and releases the reservation instead."""
     from kew.graph.driver.tick import reconcile_epic_reservations
 
     epic_ref = "review"
@@ -1862,7 +1860,7 @@ def test_an_unbound_delegated_dispatch_keeps_its_reservation(
     """The synthetic epic proves nothing about a delegated dispatch's clone:
     one launched before clone binding existed may hold work no row names. Its
     run stays pending and its reservation held, never reaped or released for
-    a fresh dispatch to duplicate (#2971)."""
+    a fresh dispatch to duplicate."""
     from kew.graph.driver.tick import reconcile_epic_reservations
     from kew.pseudo_epics import DELEGATION_EPIC_REF
 
@@ -1937,7 +1935,7 @@ def test_a_legacy_contained_run_without_a_checkout_binding_is_held(
     a contained row with no clone recorded predates that binding: its clone
     sits somewhere under the system temp directory, unfound and unproved
     clean. The node is held with the operator's guidance, neither reaped nor
-    dispatched fresh over that clone (#2971)."""
+    dispatched fresh over that clone."""
     _containers_gone(monkeypatch)
     config = _clone_config(tmp_path)
     clone = _clone(tmp_path, dirty=True)
@@ -2002,7 +2000,7 @@ def test_a_dirty_delegated_contained_clone_remains_recoverable_before_release(
     """A delegated run's dirty clone is brought home and preserved under the
     delegation pseudo-epic before its reservation is released, as a delegated
     run's dirty host checkout is — never reaped with the work left unnamed in
-    the system temp directory (#2971)."""
+    the system temp directory."""
     from kew.graph.driver.tick import reconcile_epic_reservations
     from kew.pseudo_epics import DELEGATION_EPIC_REF
 
@@ -2326,7 +2324,7 @@ def test_v72_binds_retry_markers_and_keeps_existing_ones_time_based(
         assert after.supersedes_before == before.retried_at
 
 
-# --- #2964: dirty host-death work is continued automatically, once ---------
+# --- dirty host-death work is continued automatically, once ---------
 
 
 def _dirty_first_death(
@@ -2687,7 +2685,7 @@ def test_the_retry_a_clean_second_death_offers_is_not_refused_as_preserved_work(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The closed continuation holds no bytes, so retry's preserved-work
-    refusal (#2960) does not refuse the command the attention row offers."""
+    refusal does not refuse the command the attention row offers."""
     from unittest.mock import MagicMock, patch
 
     from kew.service import verbs
@@ -3159,10 +3157,7 @@ def test_a_driver_dying_mid_preservation_counts_one_host_death_and_continues_onc
 ) -> None:
     """Every boundary of the dirty preservation keeps the death's budget.
 
-    The marker was written after the continuation, so a driver that died in
-    between left a continuation no death had been charged for: it was never
-    continued automatically, and the node's next host death counted as its
-    first. The next tick here starts from whatever the dead driver committed.
+    The next tick here starts from whatever the dead driver committed.
     """
     config, worktree = _dirty_first_death(store, tmp_path)
     real = getattr(store, write)
@@ -3327,7 +3322,7 @@ def _awaiting_continuation(store: Any, tmp_path: Path) -> Any:
 def test_max_parallel_zero_holds_an_awaiting_continuation_across_a_reload(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``--max-parallel 0`` is an operator stop (#3192): it reaches the tick
+    """``--max-parallel 0`` is an operator stop: it reaches the tick
     as 0, not as "unset", both at start and after a per-tick config reload, so
     the awaiting continuation is never claimed and nothing is spawned."""
     from kew.cli.epic import (
@@ -3368,7 +3363,7 @@ def test_a_lost_continuation_claim_reports_the_node_in_flight(
     store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Another caller (``kew epic continue``) wins the claim CAS between the
-    tick's read and its claim (#3192). The tick re-reads the winner and
+    tick's read and its claim. The tick re-reads the winner and
     reports the node in flight under it — not refused, not STALLED — and
     spawns nothing of its own."""
     from kew.graph.driver.result import TerminalSignal

@@ -1,4 +1,4 @@
-"""`kew plan show` reads the recorded plan out of the ledger (#2290)."""
+"""`kew plan show` reads the recorded plan out of the ledger."""
 
 from __future__ import annotations
 

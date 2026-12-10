@@ -1,62 +1,9 @@
-"""Serial merge queue: the combined tree must be green before a merge (#2148).
+"""Serial merge queue: the combined tree must be green before a merge.
 
-The approval-gated merge pass (:mod:`kew.graph.driver.merge`) proves a PR is
-approved, reviewed READY and green **on its own head**. It cannot prove the PR is
-green against the base it is about to land on, and two siblings each green alone
-can be red together. Both confirmed instances came from one epic: #2072 and #2075
-reached READY carrying silent ``except`` handlers a repo-wide policy gate catches
-(#2140), and PR #2096 added a required API field that a sibling's fixtures —
-merged first — did not carry. The operator caught both by hand, with a script
-that merged main into the READY head in a scratch worktree, ran the full gates on
-that combined tree, and merged one PR at a time.
-
-This module is that script, as a driver step an operator opts into per epic
-(``[epic] merge_queue = true``). For every candidate the merge pass would merge:
-
-1. one verification AND the merge it releases at a time, repo-wide, under
-   ``merge-queue.lock`` — the lock is held until the merge has landed, so the
-   next verification reads a base that contains it;
-2. the base branch is fetched from the REAL upstream (never a possibly-stale
-   local ``main``: the sibling merged one verification ago exists only there),
-   its OID is recorded, and it is merged into the head in a scratch clone;
-3. the PR's diff against that base is intersected with ``[epic]
-   merge_gate_paths``: a PR that edits what the gates ARE is HELD before any
-   command runs (#2184), until a human reads that diff and ``kew epic unhold``s
-   it — which leaves the receipt this pass reads, because a hold re-derived from
-   an unchanged diff is otherwise one no release can clear;
-4. ``commands.verify_loop`` — required, never inferred from ``commands.ci`` —
-   runs in that combined tree, CONTAINED (#2184);
-5. green → the merge proceeds, still under the queue lock, but only while the
-   head still equals the head that was verified (the caller re-reads it inside
-   the lease, `merge._verified_merge`) and the base still equals the OID the
-   tree was built on;
-6. red → the base binding is re-checked FIRST (a tree that went red against a
-   base something outside kew has since moved proves nothing about the PR), and
-   only then is the failure recorded as an evidenced NEEDS_CHANGES review round
-   naming the failing gate, which the review stage remediates next tick.
-
-No path here can produce a silent green. An unconfigured command, a refused
-checkout, a base merge git could not run, a timeout, a refused containment
-posture, a base that moved, and a busy lock each withhold the merge and say why;
-only an exit-0 verify command releases it.
+No path here can produce a silent green.
 
 TRUST BOUNDARY: the verify command is OPERATOR-CONFIG-ONLY — never issue- or
-agent-sourced, exactly like ``commands.verify_loop`` for the loop gate. What it
-EXECUTES, though, is agent-owned: every gate worth running runs files from the
-tree under test (a gate script, a build backend, a ``conftest.py``), so a host
-child would hand a PR the driver's environment and its merge credentials. The
-command therefore runs under the same containment-first admission the loop gate
-resolves (:func:`kew.loops.verification.resolve_command_verification_admission`):
-the default posture is :data:`CONTAINED_VERIFICATION_POSTURE` — the approved
-image, no network, no host environment — and the host is reached only when the
-operator's own ``[sandbox] dangerously_skip_containment`` produces that fallback
-posture. A refused admission holds the candidate; it never runs anyway. Gates
-that CANNOT run contained (a docker build, anything needing the network) are
-named in ``[epic] merge_queue_uncontained_gates``, recorded as not proven on
-every attestation, and left to CI, which the merge pass gates on separately.
-``[epic] merge_queue`` also requires ``[review] adversarial`` (a config-load
-error otherwise): the review stage is the only thing that remediates the round a
-red combined tree records.
+agent-sourced, exactly like ``commands.verify_loop`` for the loop gate.
 """
 
 from __future__ import annotations
@@ -129,32 +76,21 @@ _logger = logging.getLogger(__name__)
 
 MERGE_QUEUE_LOCK_NAME = "merge-queue.lock"
 
-#: Wall-clock budget for one combined-tree verification. A command that overruns
-#: it is a gate that could not finish, never a green and never a PR defect.
+#: Wall-clock budget for one combined-tree verification.
 MERGE_VERIFY_TIMEOUT_SECONDS = 1800.0
 
 #: How often the epic driver's lock heartbeat is refreshed while a verification
-#: runs. Must stay well under ``lock.HEARTBEAT_STALE_SECONDS`` (300s): the
-#: verification blocks inside the tick, and a tick-end-only refresh let a
-#: verification longer than that mark THIS driver stale, so a second driver of
-#: the same epic could steal the lock and tick concurrently.
+#: runs. Must stay well under ``lock.HEARTBEAT_STALE_SECONDS`` (300s).
 MERGE_VERIFY_HEARTBEAT_SECONDS = 30.0
 
-#: ``review_mode`` recorded on a merge-queue round. Deliberately neither ``full``
-#: nor ``delta``: no reviewer ran, so :func:`kew.review_delta.is_full_round` must
-#: not count it as a full review pass, and
-#: :func:`kew.review_delta.counts_toward_remediation_cap` must not spend a
-#: ``[review] max_rounds`` cycle on it.
+#: ``review_mode`` recorded on a merge-queue round.
 MERGE_VERIFY_REVIEW_MODE = REVIEW_MODE_MERGE_VERIFY
 
 # Verdict reasons. Every one withholds the merge; the FAILED family is the only
 # one that also records a round for the driver to remediate.
 MERGE_QUEUE_BUSY = "merge-queue-busy"
 #: A queue lock the kernel would not give us for a reason that is NOT contention
-#: — a filesystem without locking, a permission error. Deliberately distinct from
-#: ``MERGE_QUEUE_BUSY``: the tick reads a busy queue as another driver working
-#: and re-ticks, so a lock that can never be taken had to stop reading as a
-#: routine wait forever (#2173 review round 4).
+#: — a filesystem without locking, a permission error.
 MERGE_QUEUE_LOCK_UNUSABLE = "merge-queue-lock-unusable"
 MERGE_VERIFY_UNCONFIGURED = "merge-verify-unconfigured"
 MERGE_VERIFY_UNCONTAINED = "merge-verify-uncontained"
@@ -162,21 +98,17 @@ MERGE_VERIFY_CHECKOUT_REFUSED = "merge-verify-checkout-refused"
 MERGE_VERIFY_BASE_UNMERGEABLE = "merge-verify-base-unmergeable"
 MERGE_VERIFY_TIMEOUT = "merge-verify-timeout"
 MERGE_VERIFY_UNRUNNABLE = "merge-verify-unrunnable"
-#: Another local merge verify holds the machine-wide verify lease (#3190): a
-#: hand ``kew verify``, a nightly, another project's drive. Contention, not a
-#: broken pipeline — the next round verifies once that one ends.
+#: Another local merge verify holds the machine-wide verify lease.
 MERGE_VERIFY_LEASE_BUSY = "merge-verify-lease-busy"
 MERGE_VERIFY_FAILED = "merge-verify-failed"
 MERGE_VERIFY_HEAD_MOVED = "merge-verify-head-moved"
 MERGE_VERIFY_HEAD_UNREADABLE = "merge-verify-head-unreadable"
 #: A READY whose reviewer could not run the browser check, with no passing
-#: browser-checked verify of the head on record yet (#3421). Re-read every
+#: browser-checked verify of the head on record yet. Re-read every
 #: pass: the verify host recording one lifts it, with no hold to release.
 MERGE_VERIFY_BROWSER_UNCHECKED = "merge-verify-browser-unchecked"
 MERGE_VERIFY_NO_BRANCH = "merge-verify-no-branch"
-#: The base branch moved between the tree being verified and the merge (#2184).
-#: Benign and self-resolving — the next tick verifies against the new base — so
-#: it reports like a moved head rather than like a broken pipeline.
+#: The base branch moved between the tree being verified and the merge.
 MERGE_VERIFY_BASE_MOVED = "merge-verify-base-moved"
 #: The base OID could not be read, so the tree cannot be BOUND to a base at all.
 #: A verification whose base is unknown proves nothing about the merge it would
@@ -186,36 +118,23 @@ MERGE_VERIFY_BASE_UNREADABLE = "merge-verify-base-unreadable"
 #: cannot run. Fails closed: an unread diff is not an empty diff.
 MERGE_VERIFY_DIFF_UNREADABLE = "merge-verify-diff-unreadable"
 
-#: The hold a PR that edits its own gate definitions earns (#2184). Shares the
-#: ``epic_holds`` vocabulary so the overlay routes the node to HELD and only
-#: ``kew epic unhold`` — a human — releases it. The reason carries the head it
-#: was written against, which is what that release is scoped to.
+#: The hold a PR that edits its own gate definitions earns.
 MERGE_GATE_TOUCHED = MERGE_GATE_TOUCHED_HOLD_PREFIX
 
 #: Environment variable the contained verify child carries, naming the gates
-#: ``[epic] merge_queue_uncontained_gates`` declares unrunnable there. A verify
-#: command that can skip them reads it; the queue records them as unproven
-#: either way, so a command that ignores it cannot make the green dishonest.
+#: ``[epic] merge_queue_uncontained_gates`` declares unrunnable there.
 UNCONTAINED_GATES_ENV = "KEW_MERGE_QUEUE_UNCONTAINED_GATES"
 
-#: Why a named gate did not run. Recorded verbatim on every attestation, so the
-#: evidence for a green says what the green does not cover.
+#: Why a named gate did not run. Recorded verbatim on every attestation.
 UNCONTAINED_GATES_REASON = (
     "declared unrunnable under contained verification; covered by CI"
 )
 
-# The verdict a failed combined tree is recorded as — a reviewer verdict the
-# review stage already knows how to remediate.
 _VERDICT_NEEDS_CHANGES = "NEEDS_CHANGES"
 _VERDICT_READY = "READY"
 
 #: The ``held`` reasons that mean "another process is doing this work right now",
-#: never "an operator must repair something". All are ``flock`` contention — on
-#: the repo-wide queue lock, on this PR's review checkout, or on the local verify
-#: lease (#3190) — so the holder (or its death) releases them, and the next tick
-#: re-evaluates with no intervention. :func:`is_queue_contention` is what keeps
-#: them out of the STALLED reading that ends ``kew epic run`` with a repair exit
-#: code (#2173 review round 4).
+#: never "an operator must repair something".
 _QUEUE_CONTENTION_REASONS = (
     MERGE_QUEUE_BUSY,
     f"{MERGE_VERIFY_CHECKOUT_REFUSED}: {CHECKOUT_BUSY}",
@@ -236,13 +155,6 @@ class MergeVerifyResult:
     decide (busy, unconfigured, unrunnable — re-evaluated every pass), ``skip``
     for a decided refusal the review stage now owns (a recorded round, or a head
     that moved out from under the verification).
-
-    The tick reads the *reason* to decide whether the epic is broken: a ``held``
-    contention reason is another driver working (:func:`is_queue_contention` →
-    PROGRESSING), every other ``held`` reason is a pipeline an operator must fix
-    (STALLED), and the ``skip`` reasons are awaiting re-review (AWAITING_MERGES).
-    A by-design outcome that read STALLED ended ``kew epic run`` with a repair
-    exit code (#2173 review round 4), so the distinction is load-bearing.
     """
 
     ok: bool
@@ -286,11 +198,7 @@ class MergeVerifier(Protocol):
     """The merge pass's seam onto this module (None disables the queue).
 
     A context manager, NOT a plain call: the queue lock must still be held while
-    the caller performs the merge. Released when the verification returned, it
-    left a window in which a second epic driver verified — and merged — a
-    combined tree built on a base that did not yet contain the merge about to
-    land, the cross-epic invalidation :func:`merge_queue_lock_path` exists to
-    prevent. The merge belongs INSIDE the ``with`` body.
+    the caller performs the merge. The merge belongs INSIDE the ``with`` body.
     """
 
     def __call__(
@@ -304,10 +212,6 @@ def merge_queue_lock_path(config: DispatchConfig) -> Path:
     Not per epic, unlike ``_epic_lock_path``: two epics tick concurrently on
     purpose, but they merge into the same base branch, so their verifications
     must queue behind one another or each verifies a tree the other invalidates.
-    The lock therefore spans verification AND merge (:class:`MergeVerifier` is a
-    context manager for exactly this reason): a lock released at the verdict
-    still lets the second driver verify against a base missing the first
-    driver's merge.
     """
     base = (
         Path(config.epic.lock_path)
@@ -319,15 +223,7 @@ def merge_queue_lock_path(config: DispatchConfig) -> Path:
 
 @dataclass(frozen=True)
 class QueueLease:
-    """Whether the queue lock is ours, and if not, the refusal to report.
-
-    Two very different things deny a non-blocking ``flock``, and they must not
-    report the same way: EWOULDBLOCK is contention — another verification holds
-    the queue, the by-design serialization outcome the next tick retries — while
-    any other errno is a lock that cannot be taken at all. Collapsed into one
-    "busy", a filesystem without locking read as a routine queue wait forever,
-    which is exactly the reading :func:`is_queue_contention` now grants.
-    """
+    """Whether the queue lock is ours, and if not, the refusal to report."""
 
     acquired: bool
     reason: str = ""
@@ -371,8 +267,7 @@ def merge_queue_lock(lock_path: Path) -> Iterator[QueueLease]:
     reclaims a holder whose heartbeat is older than ``HEARTBEAT_STALE_SECONDS``
     (300s), and one combined-tree verification can legitimately run longer than
     that — the steal would put two verifications, and then two merges, on the
-    same base at once. A bare flock has no staleness path to get wrong: the
-    kernel releases it when the holding process dies, and never before.
+    same base at once.
     """
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     handle: IO[str] = open(lock_path, "a+", encoding="utf-8")  # noqa: SIM115
@@ -391,21 +286,7 @@ def merge_queue_lock(lock_path: Path) -> Iterator[QueueLease]:
 
 @contextmanager
 def keep_driver_lock_alive(keepalive: Callable[[], None] | None) -> Iterator[None]:
-    """Beat *keepalive* every ``MERGE_VERIFY_HEARTBEAT_SECONDS`` for the body.
-
-    The verification blocks the epic driver's tick for up to
-    ``MERGE_VERIFY_TIMEOUT_SECONDS`` (1800s), and the driver lock's heartbeat is
-    otherwise only refreshed when the whole tick returns. Six times over
-    ``HEARTBEAT_STALE_SECONDS`` of silence marks a perfectly healthy driver stale,
-    and a stale heartbeat is stolen automatically (#970) — which would put a
-    second driver of the same epic on the same base concurrently, the exact race
-    ``merge_queue_lock`` refuses to allow for the queue lock itself.
-
-    The beat is a daemon thread, so an interpreter teardown never waits on it, and
-    it is joined on exit so no beat outlives the verification it covers.
-    ``refresh_lock_heartbeat`` is ownership-checked, so a beat that races a real
-    steal refuses to write rather than resurrecting the stolen lock.
-    """
+    """Beat *keepalive* every ``MERGE_VERIFY_HEARTBEAT_SECONDS`` for the body."""
     if keepalive is None:
         yield
         return
@@ -487,8 +368,7 @@ def verify_combined_tree(
     merges inside the body, and only releasing the lock after that merge keeps
     the next verification — this driver's or another epic driver's — on a base
     that already contains it. A verdict reached before the lock (a standing
-    refusal, a preflight refusal) is yielded without one: nothing is verified and
-    nothing will be merged, so there is no tree to serialize.
+    refusal, a preflight refusal) is yielded without one.
     """
     standing = _standing_refusal(store, item_id=item_id, head_oid=head_oid)
     if standing is not None:
@@ -539,17 +419,6 @@ class _Preflight:
 def _preflight(config: DispatchConfig, *, item_id: str, command: str) -> _Preflight:
     """Refuse before any clone: nothing to run, or no authority to run it.
 
-    The admission is the load-bearing half. The scratch clone holds
-    agent-authored code and the verify command executes the FILES IN IT — the
-    gate script, the build backend, the ``conftest.py`` — so it resolves the
-    same containment-first admission the loop gate resolves for the same kind of
-    execution (#1946/#2184). Containment is the ordinary outcome; the host
-    posture exists only where the operator's own
-    ``[sandbox] dangerously_skip_containment`` produces it, and a refusal holds
-    the candidate rather than running anything. ``[epic] merge_queue = true`` on
-    its own is an opt-in to the queue, never an authority to execute agent code
-    on the host.
-
     The image is the one mapped for this epic's runner, falling back to the
     stock image runner when ``[agent] runner`` is unset — verification needs no
     runner credentials, only the project's toolchain, and an unset runner must
@@ -591,15 +460,7 @@ def _preflight(config: DispatchConfig, *, item_id: str, command: str) -> _Prefli
 def _standing_refusal(
     store: RunStore, *, item_id: str, head_oid: str
 ) -> MergeVerifyResult | None:
-    """The refusal this queue already recorded against this exact head, if any.
-
-    Verifying the same head twice would re-run the whole gate and record a second
-    identical round on every tick — an unbounded cost, and unbounded rounds, for
-    as long as the head stands. The recorded round IS the refusal: repeat it
-    verbatim until the head moves. (In a blocking-review epic the governed-review
-    invariant refuses this candidate earlier, so this is the guard for an
-    advisory-mode epic, whose review stage still remediates the round.)
-    """
+    """The refusal this queue already recorded against this exact head, if any."""
     latest = store.latest_review_round(item_id)
     if (
         latest is None
@@ -637,14 +498,7 @@ def _verify_locked(
     command: str,
     admission: HostVerificationAdmission,
 ) -> MergeVerifyResult:
-    """Materialize the combined tree, verify it, and always discard it.
-
-    The scratch tree is the review checkout primitive (#1290) — a standalone
-    clone, exclusively claimed, refused when a reviewer already holds it — cut at
-    the intended head, which also refuses a head that moved before we started.
-    It is discarded on every path: leaving a tree that carries base commits the
-    PR head does not would silently change what a later review round reads.
-    """
+    """Materialize the combined tree, verify it, and always discard it."""
     try:
         checkout = materialize_review_checkout(
             pr_number=pr_number,
@@ -676,16 +530,7 @@ def _verify_locked(
 
 
 def _refused_checkout(exc: ReviewCheckoutError, *, item_id: str) -> MergeVerifyResult:
-    """Report a checkout the queue could not materialize as what it actually is.
-
-    ``head_mismatch`` is not a broken pipeline: the PR head moved between this
-    tick's classification read and the moment the tree was cut, which is the same
-    benign condition as a head that moves *during* the verification — so it
-    reports under the same ``MERGE_VERIFY_HEAD_MOVED`` reason, the one the tick
-    already reads as awaiting re-review rather than a stall. Every other
-    classification is held: a busy checkout is contention
-    (:func:`is_queue_contention`), the rest need an operator.
-    """
+    """Report a checkout the queue could not materialize as what it actually is."""
     if exc.classification == HEAD_MISMATCH:
         _logger.warning(
             "merge queue: %s head moved before the verification tree was cut — "
@@ -716,9 +561,6 @@ class _BaseIntegration:
 def _fetch_base(worktree: Path, *, base: str, repo_root: Path) -> str | None:
     """Fetch the REAL upstream ``base`` and return the OID it now points at.
 
-    The fetch goes through :func:`kew.worktree.fetch_ref`, so ``origin/<base>``
-    in the scratch clone is the upstream branch as it is right now — including
-    the sibling this queue merged a moment ago, which exists nowhere locally.
     None means the fetch or the read failed; the caller withholds the merge,
     because a combined tree with no base OID is a tree bound to nothing.
     """
@@ -751,10 +593,6 @@ def _integrate_base(worktree: Path, *, base: str) -> _BaseIntegration:
 def _changed_paths(worktree: Path, *, base_sha: str, head_oid: str) -> list[str] | None:
     """The PR's own files: ``git diff --name-only <base>...<head>``.
 
-    Three dots on purpose — the diff against the MERGE BASE, so the files the
-    base branch changed since this PR forked are not read as the PR's edits.
-    ``--ignore-submodules=none``: a ``.gitmodules`` entry set ``ignore = all``
-    would otherwise drop a moved submodule pointer from the list (#3422).
     None means git could not answer, and an unread diff is never an empty one.
     """
     try:
@@ -787,19 +625,12 @@ def _changed_paths(worktree: Path, *, base_sha: str, head_oid: str) -> list[str]
 
 
 def _matches_gate_path(path: str, pattern: str) -> bool:
-    """Whether one changed path is one of the configured gate definitions.
-
-    ``PurePosixPath.full_match`` semantics, so ``**/pyproject.toml`` catches the
-    root one and every nested one, and ``frontend/package*.json`` catches the
-    lockfile beside the manifest. A trailing ``/`` is the directory form —
-    everything under it — which is how an operator names ``scripts/`` without
-    having to know the glob spelling.
-    """
+    """Whether one changed path is one of the configured gate definitions."""
     if pattern.endswith("/"):
         pattern = f"{pattern}**"
     try:
         return PurePosixPath(path).full_match(pattern)
-    except ValueError:  # An unparsable pattern matches nothing, and says so.
+    except ValueError:
         _logger.error("merge queue: ignoring unusable merge_gate_paths %r", pattern)
         return False
 
@@ -807,13 +638,7 @@ def _matches_gate_path(path: str, pattern: str) -> bool:
 def touched_gate_paths(
     paths: Sequence[str], patterns: Sequence[str]
 ) -> tuple[str, ...]:
-    """The changed paths that DEFINE the gates (#2184).
-
-    Public because it is the whole content of the check and is tested directly:
-    the queue's command proves nothing about a PR that can edit the command's
-    own definition — the gate script it runs, the build backend that assembles
-    the project under it, the ``conftest.py`` that collects its tests.
-    """
+    """The changed paths that DEFINE the gates."""
     return tuple(
         path
         for path in paths
@@ -822,8 +647,7 @@ def touched_gate_paths(
 
 
 def _named_paths(paths: tuple[str, ...]) -> str:
-    """Name the touched gate paths, bounded — the reason is a stored string an
-    operator reads back (the same bound the merge-main hold uses)."""
+    """Name the touched gate paths, bounded."""
     named = ", ".join(paths[:MAX_NAMED_PATHS])
     extra = len(paths) - MAX_NAMED_PATHS
     return f"{named} (+{extra} more)" if extra > 0 else named
@@ -832,13 +656,7 @@ def _named_paths(paths: tuple[str, ...]) -> str:
 def _hold_merge_gate(
     store: RunStore, provider: str, *, epic_ref: str, item_id: str, reason: str
 ) -> None:
-    """Persist the gate hold, never over an honored hold we do not own.
-
-    Mirrors ``merge._hold_ci_pending``: ``hold_epic_node`` upserts, and another
-    writer's honored reason says something this one cannot. The refusal is
-    returned either way, so a node already held for a different reason is still
-    not merged — it just keeps the reason that is actually blocking it.
-    """
+    """Persist the gate hold, never over an honored hold we do not own."""
     existing = next(
         (h.reason for h in store.list_epic_holds(epic_ref) if h.item_id == item_id),
         None,
@@ -870,17 +688,7 @@ def _unreleased(
     head_oid: str,
     named: Sequence[str],
 ) -> tuple[str, ...]:
-    """The risks in *named* no ``kew epic unhold`` of *head_oid* released.
-
-    The hold is DERIVED from the PR's diff and review, so the release has to be
-    readable here or the next pass just re-derives it: ``kew epic unhold``
-    writes the released reason to this node's ``meta`` receipt in the same
-    transaction as the delete. The reason carries the head it was written
-    against AND what the human was shown, so a release of a gate-path hold on H
-    never answers a ``docker`` a later re-review of H names. A list part — the
-    unanswered flags, the unrun checks — is released when the receipt's part
-    of the same kind named each of its entries.
-    """
+    """The risks in *named* no ``kew epic unhold`` of *head_oid* released."""
     receipt = store.get_meta(merge_gate_ack_key(epic_ref, item_id))
     if merge_gate_reviewed_head(receipt) != head_oid:
         return tuple(named)
@@ -903,15 +711,7 @@ def _released_part(part: str, released: Sequence[str]) -> bool:
 
 
 def _gate_paths_named(paths: Sequence[str], config: DispatchConfig) -> str | None:
-    """The gate definitions a PR's net *paths* edit, named; None for none.
-
-    The command is operator-owned; the files it executes are not. A PR that
-    edits ``scripts/verify.sh``, a ``pyproject.toml``, a ``conftest.py`` or the
-    container the gates build can decide what proves it, and a green from a gate
-    the PR wrote is not evidence. Configured paths only
-    (``[epic] merge_gate_paths``, empty = the operator turned the check off),
-    and the hold names them so the human who un-holds knows what to read.
-    """
+    """The gate definitions a PR's net *paths* edit, named; None for none."""
     patterns = config.epic.merge_gate_paths
     if not patterns:
         return None
@@ -925,15 +725,11 @@ def _stored_verdict(
     """The verdict this head was reviewed with, as stored.
 
     The latest round on *head_oid* when it is READY — or, with *accepted*, a
-    NEEDS_CHANGES whose residuals the stop rule accepted on both of its records
-    (#2112, #2151), the other round a merge path merges on. ``{}`` when the
+    NEEDS_CHANGES whose residuals the stop rule accepted on both of its records,
+    the other round a merge path merges on. ``{}`` when the
     head has no such round with a sidecar; None when it has one kew cannot
     stand behind — unreadable, or no longer matching the digest the round
     recorded — so each rule decides how such a verdict fails closed.
-
-    A sidecar FILE that is gone is unreadable too: what its reviewer could not
-    run is unknown, not empty, so it holds as ``other`` for a person, and
-    ``kew epic unhold`` releases that head like any other hold.
     """
     latest = store.latest_review_round(item_id)
     if latest is None or latest.head_sha != head_oid or not latest.sidecar_path:
@@ -965,25 +761,14 @@ def _stored_verdict(
 
 
 def _verdict_answers(store: RunStore, item_id: str, head_oid: str) -> dict[str, Any]:
-    """The READY verdict this head was reviewed with, as stored; ``{}`` if none.
-
-    Read from the host's own stored sidecar, and only while it still matches
-    the digest the round recorded — a verdict kew cannot stand behind answers
-    nothing.
-    """
+    """The READY verdict this head was reviewed with, as stored; ``{}`` if none."""
     return _stored_verdict(store, item_id, head_oid) or {}
 
 
 def _integrity_named(
     report: TestIntegrityReport, store: RunStore, *, item_id: str, head_oid: str
 ) -> str | None:
-    """The test-integrity flags its READY verdict did not answer, named.
-
-    The verdict parser already refuses such a READY (#2486), but only when the
-    reviewer was shown the flags under the prompt that states the contract —
-    a stale deployed prompt, or a round reviewed before it, reaches here with
-    no **Test changes** section at all. A human reads the test changes.
-    """
+    """The test-integrity flags its READY verdict did not answer, named."""
     open_flags = unanswered_test_flags(
         _verdict_answers(store, item_id, head_oid), report.flags
     )
@@ -992,7 +777,7 @@ def _integrity_named(
     return MERGE_GATE_INTEGRITY_PART + ", ".join(open_flags)
 
 
-#: The ``not_checked`` kinds (#3419) the merge path treats on their own: a
+#: The ``not_checked`` kinds the merge path treats on their own: a
 #: browser check a later verify of the head can record, and the full suite a
 #: ``kew verify`` merge gate runs itself. Every other kind waits for a person.
 UNCHECKED_BROWSER = "browser"
@@ -1004,12 +789,7 @@ def unchecked_kinds(answers: Mapping[str, Any]) -> tuple[str, ...]:
     """The kinds a stored verdict's ``not_checked`` names, sorted, once each.
 
     Read off the raw sidecar, never a re-parsed verdict: every re-parser runs
-    without the coverage contract and leaves ``not_checked`` empty. A sidecar
-    with no ``not_checked`` key was written before #3419 and names nothing.
-    Anything else that is not a list of entries naming a known kind — an entry
-    with no kind, an invented one, a ``not_checked`` that is not a list — is a
-    check the reviewer could not run that this cannot classify, so it reads as
-    ``other`` and waits for a person.
+    without the coverage contract and leaves ``not_checked`` empty.
     """
     raw = answers.get("not_checked")
     if raw is None:
@@ -1029,10 +809,7 @@ def review_unchecked_kinds(
 ) -> tuple[str, ...]:
     """The :func:`unchecked_kinds` of the round *head_oid* merges on, as stored:
     its latest READY, or the accepted NEEDS_CHANGES every merge path takes as
-    READY (#2112) — whose reviewer ran in the same sandbox.
-
-    A sidecar kew cannot stand behind (unreadable, or off its digest) may list
-    anything, so it reads as ``other``: a person reads it.
+    READY.
     """
     stored = _stored_verdict(store, item_id, head_oid, accepted=True)
     return (_UNCHECKED_OTHER,) if stored is None else unchecked_kinds(stored)
@@ -1040,8 +817,8 @@ def review_unchecked_kinds(
 
 def ran_a_browser_module(payload: Mapping[str, Any]) -> bool:
     """Whether a verify that ran ``ui-check`` ran any module of it: its
-    ``ui_check_modules`` is ``None`` (or absent, from before #3213) for every
-    module, else the list a scoped run ran."""
+    ``ui_check_modules`` is ``None`` (or absent) for every module, else the
+    list a scoped run ran."""
     modules = payload.get("ui_check_modules")
     if modules is None:
         return True
@@ -1051,12 +828,7 @@ def ran_a_browser_module(payload: Mapping[str, Any]) -> bool:
 def browser_checked(store: RunStore, head: str) -> bool:
     """Whether a passing ``kew verify`` that ran the UI check verified *head*:
     the head itself, or a merge whose ``ref_parents`` carry it (the drive's
-    combined tree of main merged into the head, an operator's merge). Every
-    merge path — both queues and the drive — reads this one predicate.
-
-    A scoped run (``[verify] frontend = "scoped"``, #3213) counts when it ran
-    at least one module: a scoped run of none made the builds and opened no
-    browser, so it checked nothing."""
+    combined tree of main merged into the head, an operator's merge)."""
     for event in store.list_audit_events(limit=500, event=VERIFY_EVENT):
         payload = event.payload or {}
         parents = payload.get("ref_parents")
@@ -1092,19 +864,17 @@ def unrun_checks(
     verify_gate: bool,
     ui_checkable: bool,
 ) -> UnrunChecks:
-    """Sort what the merged-on verdict of *head_oid* could not check (#3421).
+    """Sort what the merged-on verdict of *head_oid* could not check.
 
-    The reviewer runs offline, with no browser, Docker or network, and a READY
-    needs only one executed command. *verify_gate* says the path's own merge
-    gate runs the full suite — the epic queue's ``[commands] verify_loop``, or
-    a ``kew verify`` its caller forces full for a head that names one, whatever
-    ``[verify] suite`` says — so a ``full_suite`` entry adds nothing there;
-    where it does not, the full suite is as unrun as Docker. A browser check
-    waits for a passing browser-checked verify of the head — but only while
-    *ui_checkable*, a ui-check verify of the head's diff answering every
-    browser check it needs (:func:`verify_answers_browser`):
-    for any other diff no verify record answers it, so the browser check is a
-    person's. Docker, network, host and other checks are always a person's.
+    *verify_gate* says the path's own merge gate runs the full suite — the epic
+    queue's ``[commands] verify_loop``, or a ``kew verify`` its caller forces
+    full for a head that names one, whatever ``[verify] suite`` says — so a
+    ``full_suite`` entry adds nothing there; where it does not, the full suite
+    is as unrun as Docker. A browser check waits for a passing browser-checked
+    verify of the head — but only while *ui_checkable*, a ui-check verify of the
+    head's diff answering every browser check it needs
+    (:func:`verify_answers_browser`): for any other diff no verify record
+    answers it, so the browser check is a person's.
     """
     kinds = [
         kind
@@ -1135,22 +905,6 @@ def _merge_gate_refusal(
 ) -> MergeVerifyResult | None:
     """Hold *head_oid* for every risk in *named* at once, or wait for a browser
     check of it; None when nothing is left to answer.
-
-    ONE hold names the gate definitions the PR edits, the test-integrity flags
-    its READY left unanswered and the checks only a person can run, so the
-    human who un-holds sees everything the release answers: one
-    ``kew epic unhold`` receipt for this head releases them all.
-
-    Releasable, which a derived hold is not for free: the diff does not change
-    when the ``epic_holds`` row is deleted, so a bare unhold would be re-held by
-    this very function on the next pass, forever. The release an operator
-    already performs leaves a receipt naming the head it read (see
-    :func:`_unreleased`), and a receipt for THIS head lets the node
-    through. A push moves the head, the receipt stops matching and the new diff
-    is held again — the receipt says "a human read this diff", never "this node
-    is exempt". It answers only the risks the released reason named
-    (:func:`_unreleased`): a re-review of the same head that adds one is held
-    again. It never answers a browser check a verify can still record.
     """
     if named:
         what = MERGE_GATE_PARTS_SEP.join(named)
@@ -1204,11 +958,7 @@ def merge_gate_refusal(
 
     *paths* is the PR's net diff against *base_sha* (None: git could not read
     it, and an unread diff is never an empty one); *integrity_root* is a
-    checkout holding both commits, which the test-integrity report reads. The
-    gate definitions it edits (#2184), the test-integrity flags its READY left
-    unanswered (#2486) and the checks its review could not run (#3421) are held
-    together under one reason (:func:`_merge_gate_refusal`); a browser check a
-    verify of the head can still record waits instead.
+    checkout holding both commits, which the test-integrity report reads.
     """
     report = (
         None
@@ -1309,9 +1059,7 @@ def _prepare_combined_tree(
 ) -> _CombinedTree:
     """Bind a base OID, check the gate definitions, then merge the base in.
 
-    *posture* is the admission the verify command WOULD have run under; it is
-    only used to attest the one decision this step can make on its own (a base
-    that will not merge), so that refusal reads like every other one.
+    *posture* is the admission the verify command WOULD have run under.
     """
     base_sha = _fetch_base(worktree, base=base, repo_root=repo_root)
     if base_sha is None:
@@ -1374,11 +1122,8 @@ def _uncontained_gates(config: DispatchConfig) -> tuple[str, ...]:
 def _executed_command(command: str, gates: Sequence[str]) -> str:
     """The verify command with the declared-unrunnable gates named in its env.
 
-    The contained child inherits nothing from the host, so the declaration has
-    to travel inside the program: an export the operator's command may read to
-    skip those gates. ``shlex.quote`` keeps a gate name a value and never a
-    second command. The clean command is what gets reported and attested; this
-    string only ever runs.
+    ``shlex.quote`` keeps a gate name a value and never a second command. The
+    clean command is what gets reported and attested; this string only ever runs.
     """
     if not gates:
         return command
@@ -1409,24 +1154,7 @@ def _base_binding_refusal(
     repo_root: Path,
     item_id: str,
 ) -> MergeVerifyResult | None:
-    """Refuse ANY verdict whose base moved while the verification was running.
-
-    The queue lock serializes kew's own merges, so the base can only move under
-    a verification when something OUTSIDE kew merges — a human, another bot, a
-    revert. A tree built on the old base then proves nothing about the merge it
-    would release, which is the whole point of verifying a combined tree. The
-    OID is re-read from the real upstream as late as possible, still under the
-    lock; the residual window between this read and GitHub's own merge is
-    GitHub's to close (the merge argv binds the HEAD with
-    ``--match-head-commit`` and GitHub re-checks mergeability itself).
-
-    A RED tree is checked here too, and before the failure is attributed to the
-    PR (#2192). The base that moved may be exactly what made the tree red, and
-    a NEEDS_CHANGES round is not a withheld merge the next tick retries: it
-    stands against the head until a remediation and a re-review clear it, so
-    the queue would refuse to re-verify the new combined tree for a whole cycle
-    over a defect the PR may not have.
-    """
+    """Refuse ANY verdict whose base moved while the verification was running."""
     current = _fetch_base(worktree, base=base, repo_root=repo_root)
     if current is None:
         return MergeVerifyResult(
@@ -1492,8 +1220,6 @@ def _verify_in_tree(
 
     result = _run_verify(worktree, config, command=command, admission=admission)
     if result.timed_out or result.unrunnable:
-        # A gate that could not run is never a green, and never a PR defect
-        # either: report it as the operator problem it is and withhold the merge.
         reason = MERGE_VERIFY_TIMEOUT if result.timed_out else MERGE_VERIFY_UNRUNNABLE
         _logger.error(
             "merge queue: %s is not merged — the verify command did not complete: %s",
@@ -1501,11 +1227,6 @@ def _verify_in_tree(
             result.evidence,
         )
         return MergeVerifyResult(False, "held", f"{reason}: {result.evidence}")
-    # BEFORE the red/green split, not after it: a red tree whose base moved is
-    # a tree that will never be merged, so reading it as a PR defect records a
-    # NEEDS_CHANGES round against a head that may be perfectly good — and that
-    # standing round then blocks the re-verification of the NEW combined tree
-    # until a full remediation and re-review cycle has run (#2192).
     moved = _base_binding_refusal(
         worktree,
         base=base,
@@ -1569,12 +1290,7 @@ def _verify_in_tree(
 
 
 def _unproven_payload(config: DispatchConfig) -> dict[str, Any]:
-    """What this verification did NOT prove, on the record with the green.
-
-    A gate the contained run cannot execute is not a gate that passed. Naming
-    it on the attestation is what keeps the green honest — and keeps the reader
-    pointed at CI, which is what actually covers those gates.
-    """
+    """What this verification did NOT prove, on the record with the green."""
     gates = _uncontained_gates(config)
     if not gates:
         return {}
@@ -1597,21 +1313,7 @@ def _failed(
     evidence: str,
     posture: str | None,
 ) -> MergeVerifyResult:
-    """Send the failure back to the item as a round the driver can remediate.
-
-    The round is recorded against the head that was verified, so the review
-    stage reads it as findings standing against the CURRENT head and remediates
-    (and the merge gate reads the same round as not-READY until it does). The
-    sidecar carries the evidenced, high-severity finding naming *gate*; the audit
-    event records the refusal even if nothing ever reads the round.
-
-    The attestation carries the same facts as the green one (#2192): a red is a
-    decision about a specific combined tree, so without the base OID and the
-    posture nothing can say afterwards WHICH main this head was red against or
-    what it ran under — and the gates the containment could not run are as
-    unproven here as they are on a pass, which is what the docs and the
-    ``merge_queue_uncontained_gates`` contract promise for EVERY attestation.
-    """
+    """Send the failure back to the item as a round the driver can remediate."""
     sidecar = merge_verify_failure_sidecar(
         Path(config.logging.dir).resolve(),
         f"merge-verify-{item_id.replace('/', '-')}-{head_oid[:12]}",
@@ -1663,7 +1365,7 @@ def _attest(
     """Record one queue decision. Facts ride in ``payload`` (never new columns).
 
     A non-numeric tracker item attests under the chained 0 sentinel and stays
-    addressable by ``item_id``, like ``merge._attest``.
+    addressable by ``item_id``.
     """
     emit(
         store,

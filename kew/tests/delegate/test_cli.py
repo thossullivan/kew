@@ -1,4 +1,4 @@
-"""Tests for the foreground ``kew delegate watch`` assembly (D5, #924).
+"""Tests for the foreground ``kew delegate watch`` assembly.
 
 Two layers: the pure orchestration in :mod:`kew.delegate.run` (recognition →
 shared fleet cap → claim/dispatch, plus the terminally-decided predicate), and
@@ -180,7 +180,7 @@ def test_process_candidate_skips_epic_admitted_item_assigned_to_kew(tmp_path):
 
 
 def test_process_candidate_queues_when_shared_fleet_cap_full(tmp_path):
-    """A delegated claim is refused/queued when the shared cap (#864) is full.
+    """A delegated claim is refused/queued when the shared cap is full.
 
     Two existing reservations — one epic, one prior delegation — fill a cap of
     two, so the recognized candidate is queued (never reserved, never

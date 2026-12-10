@@ -1,28 +1,11 @@
 """LinearTracker: a thin write vertical over :class:`LinearClient`.
 
-Group L1 of the Linear drive slice — the mutating half of Phase C, kept
-deliberately small: ``list_ready`` / ``claim`` / ``comment`` / ``close``. The
-full ``Tracker`` port (WorkItem/WorkState/ClaimResult, flag vocabulary, epic
-isolation) is Phase B and lands separately; this vertical is only what driving
-one Linear-tracked DAG end-to-end needs today.
-
-Three invariants carry over from the client and the spec:
-
-* **Gated on tracker type.** A ``LinearTracker`` only exists for a config whose
-  ``tracker.type == "linear"`` — construction rejects anything else, so no
-  Linear mutation can fire against a GitHub-configured project.
 * **Env-only key.** The key lives on the injected client (from
   ``LINEAR_API_KEY``); this module never sees, stores, or logs it.
 * **Redaction on every error path.** All API traffic goes through
   ``client.execute``, which redacts the key from any raised message; the
   semantic errors this module raises are built from item ids / state names /
   the team key only — never response bodies — so they cannot carry the key.
-
-Workflow-state names are resolved from the team's states once per process (the
-``in_review_state`` disambiguation pattern, config.py:39-47) and cached on the
-instance alongside the viewer id.
-
-Spec: docs/superpowers/specs/2026-07-01-linear-surface-design.md@4a387c0b §Phase C.
 """
 
 from __future__ import annotations
@@ -57,13 +40,10 @@ def claim_snapshot_matches(
 
 
 # The started state a claim moves an issue INTO — distinct from the review
-# state kew writes on PR creation. When a team runs multiple `started` states,
-# this name disambiguates (the in_review_state pattern, inverted).
+# state kew writes on PR creation.
 _IN_PROGRESS_DEFAULT = "In Progress"
 
-# The Linear state types an item is still OPEN in. ``completed`` and
-# ``canceled`` are both closed for this purpose: a cancelled item is not one
-# kew may claim it closed as a no-change.
+# The Linear state types an item is still OPEN in.
 _OPEN_STATE_TYPES = frozenset({"backlog", "unstarted", "started", "triage"})
 
 _TEAM_STATES_QUERY = """
@@ -79,8 +59,6 @@ query TeamStates($key: String!) {
 
 _VIEWER_QUERY = "query Viewer { viewer { id } }"
 
-# includeArchived per API-F3 (Linear auto-archives completed issues); harmless
-# for unstarted issues, uniform with the graph adapter's every-query rule.
 _READY_ISSUES_QUERY = """
 query ReadyIssues($key: String!, $stateId: ID!) {
   issues(
@@ -92,10 +70,8 @@ query ReadyIssues($key: String!, $stateId: ID!) {
 }
 """
 
-# Dispatch fetch (L3): `issue(id:)` accepts BOTH the UUID and the human
-# identifier ("SFD-133"), so title/description/url/labels all resolve from a
-# bare identifier lookup — unlike the relation *projections* (linear_native.py),
-# which are UUID-only. That quirk does not bite here: no relations are read.
+# `issue(id:)` accepts BOTH the UUID and the human identifier ("SFD-133"), so
+# title/description/url/labels all resolve from a bare identifier lookup.
 _ISSUE_FETCH_QUERY = """
 query IssueForDispatch($id: String!) {
   issue(id: $id) {
@@ -125,11 +101,9 @@ mutation IssueUpdate($id: String!, $input: IssueUpdateInput!) {
 }
 """
 
-# The no-change outcome look (I11): is the item still open, and does it already
+# The no-change outcome look: is the item still open, and does it already
 # carry this judgment's synchronization marker? One query, because the two
-# answers have to describe the same moment — an item read as open in one call
-# and unmarked in another is two moments, and a write between them is a
-# duplicate.
+# answers have to describe the same moment.
 _ISSUE_OUTCOME_QUERY = """
 query IssueOutcome($id: String!) {
   issue(id: $id) {
@@ -177,7 +151,6 @@ class LinearTracker:
         self._team = config.tracker.linear.team
         self._in_review_state = config.tracker.linear.in_review_state
         self._client = client
-        # Resolved once per process (per instance) and reused across calls.
         self._states: list[dict[str, Any]] | None = None
         self._viewer_id: str | None = None
         self.mutation_outcome_ambiguous = False
@@ -196,14 +169,9 @@ class LinearTracker:
     def fetch_issue(self, item_id: str) -> GhIssue:
         """Fetch ``item_id`` shaped like ``select_next_issue``'s dispatch dict.
 
-        The agent-facing fields mirror the GitHub selector's JSON so
-        ``execute_dispatch`` consumes both without a branch: ``title``, ``body``
-        (the Linear description — the seeded spec), ``url``, and ``labels`` (as
-        ``[{"name": ...}]`` so complexity routing reads them uniformly; an empty
-        list is acceptable — routing falls back to the default). ``number`` is
-        the ``0`` sentinel: a non-numeric tracker id is never a GitHub issue
-        number, so the durable id travels beside this dict as ``item_id`` (L3),
-        not inside ``number``.
+        ``number`` is the ``0`` sentinel: a non-numeric tracker id is never a
+        GitHub issue number, so the durable id travels beside this dict as
+        ``item_id``, not inside ``number``.
         """
         issue = self._client.execute(_ISSUE_FETCH_QUERY, {"id": item_id})["issue"]
         if issue is None:
@@ -237,8 +205,7 @@ class LinearTracker:
         """Assign the viewer and transition ``item_id`` to the started state.
 
         The target is the ``started``-type state that is *not* the review state
-        (defaulting to ``In Progress``) — kew reserves ``in_review_state`` for
-        PR-open, so a claim must not land there.
+        (defaulting to ``In Progress``).
         """
         self.mutation_outcome_ambiguous = False
         self._claim_fields = {}
@@ -272,7 +239,6 @@ class LinearTracker:
 
         Unassigns the viewer and moves the item to the ready state.
         Only an explicit operator action may request this unconditional update.
-        Automatic refusal and recovery paths retain claims.
         """
         state_id = self._resolve_state_id("unstarted")
         return self._issue_update(item_id, {"stateId": state_id, "assigneeId": None})
@@ -290,19 +256,12 @@ class LinearTracker:
         state_id = self._resolve_state_id("completed")
         self._issue_update(item_id, {"stateId": state_id})
 
-    # -- no-change outcome adapter (I11) ------------------------------------
-    #
-    # The Linear dialect of the same two moves ``kew.labels`` gives GitHub:
-    # look once, then write once. Every decision between them belongs to the
-    # reconciler, so this pair reports what it saw and whether the write was
-    # confirmed — never what should happen next.
+    # -- no-change outcome adapter ------------------------------------------
 
     def observe_no_change_item(self, item_id: str, *, marker: str) -> ItemObservation:
         """One look at a Linear issue: open or closed, and marked or not.
 
-        An API error comes back ``available=False`` rather than raising: an
-        outage must leave the outcome sync-pending, and a tracker kew could
-        not read is never a tracker kew may write to blind.
+        An API error comes back ``available=False`` rather than raising.
         """
         try:
             issue = self._client.execute(_ISSUE_OUTCOME_QUERY, {"id": item_id})["issue"]
@@ -319,11 +278,8 @@ class LinearTracker:
     ) -> bool:
         """Comment (and optionally close). True ONLY if Linear confirmed both.
 
-        ``commentCreate``/``issueUpdate`` answer ``success: false`` for a
-        mutation the API accepted but did not perform. That is a warning, not
-        an acknowledgement, and it returns False here so the sync job stays
-        unacknowledged. ``body=None`` finishes a closure whose comment already
-        landed, so a resumed pass never posts the note twice.
+        ``body=None`` finishes a closure whose comment already landed, so a
+        resumed pass never posts the note twice.
         """
         try:
             if body is not None:
@@ -356,17 +312,15 @@ class LinearTracker:
 
         ``exclude`` drops a state by name (e.g. the review state when claiming);
         ``prefer`` picks a named match among the survivors before falling back
-        to the first — the in_review_state disambiguation pattern, generalized.
+        to the first.
         """
         matches = [s for s in self._workflow_states() if s.get("type") == state_type]
-        # ``exclude=None`` never matches a name, so survivors == matches then.
         survivors = [s for s in matches if s.get("name") != exclude]
         candidates = survivors or matches
         if not candidates:
             raise LinearApiError(
                 f"Linear team {self._team!r} has no {state_type!r} workflow state."
             )
-        # ``prefer=None`` matches nothing, so this falls through to the first.
         chosen = next((s for s in candidates if s.get("name") == prefer), candidates[0])
         return str(chosen["id"])
 

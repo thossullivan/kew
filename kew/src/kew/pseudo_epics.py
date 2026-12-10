@@ -9,19 +9,17 @@ which is kind-blind) never corrupts the node's status while the work holds a slo
 
 Centralised here (a leaf module with no kew imports, so no layer can create a
 cycle by importing it) so every reconcile/doctor sweep can iterate EVERY
-pseudo-epic instead of hard-coding one — closing the #979-F1 string-duplication
-and #979-F2 doctor-coverage gaps. When a new pseudo-epic is added, append it to
+pseudo-epic instead of hard-coding one. When a new pseudo-epic is added, append it to
 ``PSEUDO_EPIC_REFS`` and both the driver reconcile and ``kew doctor`` cover it.
 """
 
 from __future__ import annotations
 
 DELEGATION_EPIC_REF = "delegation"
-"""Delegated (`kew delegate`) reservations park here (D5)."""
+"""Delegated (`kew delegate`) reservations park here."""
 
 REVIEW_EPIC_REF = "review"
-"""Governed adversarial-review (reviewer + remediation) reservations park here
-(N2/#977)."""
+"""Governed adversarial-review (reviewer + remediation) reservations park here."""
 
 PSEUDO_EPIC_REFS: tuple[str, ...] = (DELEGATION_EPIC_REF, REVIEW_EPIC_REF)
 """Every pseudo-epic ref — iterate this in reconcile/doctor sweeps so no

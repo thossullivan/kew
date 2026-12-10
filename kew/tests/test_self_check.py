@@ -1,4 +1,4 @@
-"""#2454 — the implementer's pre-publish self-check against the reviewer rubric.
+"""The implementer's pre-publish self-check against the reviewer rubric.
 
 The section exists to move the round-1 READY rate, so these tests pin the three
 properties that make it worth rendering at all: it is BUILT FROM the rubric the
@@ -544,7 +544,7 @@ class TestASentinelShapedTokenCannotMoveTheFact:
     def test_the_body_never_carries_a_boundary_of_its_own(self) -> None:
         """Layer one: the vocabulary is stripped before the body is fenced, so
         the boundaries in a dispatch prompt are the host's: the body's two and
-        the title's inline pair (#3348)."""
+        the title's inline pair."""
         prompt = _prompt(issue_body=f"Do it.\n\n{_FAKE_SENTINEL}\n")
         assert prompt.count(SENTINEL_PREFIX) == 4
 
@@ -600,7 +600,7 @@ class TestAnUnfenceableSlotCannotMoveTheFact:
         ["repo_map", "recently_merged_context"],
     )
     def test_the_other_unfenced_slots_carry_no_boundary(self, slot: str) -> None:
-        """The slot is fenced now (#3348): its own two boundaries are the only
+        """The slot is fenced now: its own two boundaries are the only
         ones it adds, and the self-check fact still holds across it."""
         prompt = _prompt(**{slot: f"host\n{_FAKE_SENTINEL}\nmore"})
         assert prompt.count(SENTINEL_PREFIX) == _prompt().count(SENTINEL_PREFIX) + 2
@@ -827,7 +827,7 @@ def test_resolving_the_rubric_root_launches_no_subprocess(
 ) -> None:
     """The root is resolved while the prompt is built, which is BEFORE the
     launch has bound its checkout — and a forged checkout has to refuse before
-    any git process starts (round 26 of #1440). A ``git rev-parse`` here would
+    any git process starts. A ``git rev-parse`` here would
     put one on that path, and ``kew prompt`` previews have no allowlist to
     launch git with at all."""
     import subprocess

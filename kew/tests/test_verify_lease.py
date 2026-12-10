@@ -1,4 +1,4 @@
-"""The drive yields to a running local merge verify (#3190).
+"""The drive yields to a running local merge verify.
 
 Every lease here is held by a real helper process
 (``tests/support/verify_lease_holder.py``) through the production

@@ -1,4 +1,4 @@
-"""Loopback-only OTLP/HTTP receiver for Claude Code metrics (#256).
+"""Loopback-only OTLP/HTTP receiver for Claude Code metrics.
 
 Single-threaded stdlib http.server. Accepts POST /v1/metrics with an
 OTLP/JSON body (<= 1 MiB), feeds ingest_document, and never crashes on bad

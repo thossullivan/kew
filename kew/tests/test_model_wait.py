@@ -1,4 +1,4 @@
-"""When is a claude-code run waiting on its model? (#2240)
+"""When is a claude-code run waiting on its model?
 
 ``ClaudeTurns`` folds claude-code ``stream-json`` lines into "a model call is
 outstanding", the only time the no-output watchdog counts silence. The

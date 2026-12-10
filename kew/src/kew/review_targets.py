@@ -1,12 +1,9 @@
-"""Test modules a governed remediation round must always run (#2200).
+"""Test modules a governed remediation round must always run.
 
 A remediation brief asks for "the tests covering your changes", which leaves
-the agent to decide what that means from the finding alone. #2053 edited
-`src/kew/sandbox.py` across its fix rounds, never once ran
-`tests/test_sandbox.py`, and broke four asserts that only the pre-merge verify
-caught. The host takes the judgement call back: it reads the diff and names the
-test module carrying each changed module's name. The agent may add to that set,
-never remove from it.
+the agent to decide what that means from the finding alone. The host takes the
+judgement call back: it reads the diff and names the test module carrying each
+changed module's name. The agent may add to that set, never remove from it.
 
 A diff names paths from the repository root; a test runner is configured for
 the package that owns the tests. The two differ in this very repo, so each
@@ -129,7 +126,7 @@ def remediation_test_targets(
     root: Path,
     base_branch: str,
 ) -> list[TargetGroup] | None:
-    """The tests a remediation round must run, scoped to what it answers (#3201).
+    """The tests a remediation round must run, scoped to what it answers.
 
     A round answers its findings, not the whole PR: a 100-module PR with one
     file named in one finding needs that file's tests, and a brief that listed

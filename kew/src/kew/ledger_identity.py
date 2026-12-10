@@ -210,7 +210,7 @@ def canonical_project_root(project_root: str | Path) -> Path:
 
 def canonical_checkout_path(path: str | Path) -> Path:
     """*path*'s place in the canonical checkout, so a directory in a linked
-    worktree maps to the same directory in the main checkout (#3576)."""
+    worktree maps to the same directory in the main checkout."""
     requested = Path(path).resolve()
     git_entry = _find_git_entry(requested)
     if git_entry is None:
@@ -233,7 +233,7 @@ def ledger_never_created(
     project_root: str | Path, db_path: str | Path, anchors_path: str | Path
 ) -> bool:
     """True only when the database, the registry and the anchor history are
-    all absent: a project no ledger was ever created for (#3081).
+    all absent: a project no ledger was ever created for.
 
     Any one of them surviving means a ledger existed, so a read must go
     through the managed open and its lost-ledger refusal, never read the
@@ -722,7 +722,7 @@ def _path_mismatch_detail(registry: RegistryRecord, db_path: Path) -> str:
     )
     if registry.db_path.exists():
         # An earlier release registered a relative logging.dir inside a linked
-        # worktree; the main checkout's path now wins (#3576).
+        # worktree; the main checkout's path now wins.
         return (
             f"; registered path exists at {registry.db_path}. To keep that"
             f" ledger at {db_path}, stop kew, move it there with any -wal and"

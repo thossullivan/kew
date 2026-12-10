@@ -1,4 +1,4 @@
-"""The shared node-state rule, and the two vocabularies it has to match (#2392).
+"""The shared node-state rule, and the two vocabularies it has to match.
 
 :mod:`kew.epic_node_states` is read from both sides of an import boundary —
 ``kew.graph.driver.overlay`` and ``kew.service.epics`` — and imports no kew
@@ -14,7 +14,7 @@ other test.
 anchor covers both: the tick's facts-computed held wait, and the merge pass's
 ``merged-not-closed`` from a close that did not take. Matching only the first
 is what let the second — the longer-lived of the two — be promoted to ``done``
-with its reason erased (#2392 review).
+with its reason erased.
 """
 
 from __future__ import annotations

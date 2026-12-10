@@ -45,7 +45,7 @@ def test_gpt_5_6_sol_uses_conservative_long_context_price_and_cache():
 def test_the_5_5_generation_and_sonnet_5_carry_their_list_prices(model, price):
     """Pricing page, 2026-10-08. Each id resolves to its OWN key: before its
     row existed, claude-opus-5-5 rode claude-opus-5 by dash prefix at $5/$25.
-    Prefix matching is gone (#2709), so an undeclared dated id has no price."""
+    Prefix matching is gone, so an undeclared dated id has no price."""
     assert resolve_pricing_key(model, PRICES) == model
     assert resolve_pricing_key(model + "-20261008", PRICES) is None
     assert PRICES[model] == price
@@ -87,7 +87,7 @@ def test_gpt_5_6_luna_uses_conservative_long_context_price_and_cache():
 
 def test_codex_cache_rate_does_not_change_other_openai_models():
     assert get_model_cache_params("gpt-5.6-sol", "openai").read_mult == 0.10
-    # No prefix ride (#2709): an undeclared dated id reads the provider default.
+    # No prefix ride: an undeclared dated id reads the provider default.
     suffixed = get_model_cache_params("gpt-5.6-sol-20260721", "openai")
     assert suffixed.read_mult == 0.50
     assert get_model_cache_params("gpt-5.6-sol", "openai").write_mult == 1.25
@@ -95,7 +95,7 @@ def test_codex_cache_rate_does_not_change_other_openai_models():
 
 
 def test_catalog_cache_ttl_overrides_the_provider_default():
-    # #2714: Luna's catalog row keeps its 1800 s warmth window; Sol's row
+    # Luna's catalog row keeps its 1800 s warmth window; Sol's row
     # records no TTL, so it keeps the OpenAI provider default.
     assert get_model_cache_params("gpt-5.6-luna", "openai").ttl_seconds == 1800
     assert get_model_cache_params("gpt-5.6-sol", "openai").ttl_seconds == 600
@@ -154,7 +154,7 @@ def test_opus_4_base_prices_only_itself():
     """`claude-opus-4` lists at $15/$75 and prices only that exact id.
 
     Opus 4.5 onward list at $5/$25 under their own rows. With prefix matching
-    gone (#2709), no dated id inherits either price.
+    gone, no dated id inherits either price.
     """
     assert estimate_cost(
         "claude-opus-4", input_tokens=1_000_000, output_tokens=0
@@ -203,7 +203,7 @@ def test_exact_cost_per_mtok_by_family():
     ],
 )
 def test_undeclared_dated_ids_have_no_price(dated):
-    """A dated id is priced only when its row declares it as an alias (#2709).
+    """A dated id is priced only when its row declares it as an alias.
 
     Longest-prefix matching let an unpriced id borrow another model's price
     (#2531: ``claude-opus-5-5`` metered as ``claude-opus-5``).
@@ -242,7 +242,7 @@ def test_sonnet_4_6_carries_the_same_list_price_as_sonnet_4():
 
 
 def test_overrides_for_shorter_ids_do_not_reprice_a_longer_id():
-    """An override prices its own id only (#2709): neither shorter id below
+    """An override prices its own id only: neither shorter id below
     reprices claude-sonnet-4-6, which keeps its catalog row's $3 input price."""
     overrides = {
         "claude-sonnet": (1.0, 2.0),

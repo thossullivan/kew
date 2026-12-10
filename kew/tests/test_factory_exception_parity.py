@@ -29,7 +29,7 @@ Python vocabulary, so a state missing from BOTH passed: the guard compared one
 copy to the other, and ``declined`` was absent from each. This module is the
 missing anchor, read from ``derive_verdict``'s own source.
 
-A fourth table has the same shape and the same trap (#2246):
+A fourth table has the same shape and the same trap:
 
 * ``ATTENTION_STATE_WORD`` in ``frontend/src/lib/work/list.ts`` — the State
   column's word for a needs-you ROW, keyed on ``DashboardRow.attention_kind``.
@@ -58,7 +58,7 @@ from kew.service import work as work_service
 from kew.waits import AttentionKind
 
 # Every check here reads the projection's vocabulary off its syntax tree: the
-# frontend tables and derive_verdict are one rule, kept in sync (#2491).
+# frontend tables and derive_verdict are one rule, kept in sync.
 pytestmark = pytest.mark.policy
 
 _DASHBOARD_TS = "frontend/src/lib/dashboard.ts"
@@ -358,7 +358,7 @@ def test_the_work_list_names_a_state_word_for_every_attention_kind() -> None:
     """Every kind a needs-you ROW can carry gets a word, not just a fallback.
 
     ``ATTENTION_STATE_WORD`` in ``frontend/src/lib/work/list.ts`` is the third
-    table of this shape (#2246): a needs-you entry has no projection view, so
+    table of this shape: a needs-you entry has no projection view, so
     neither table above can speak for its row, and this one decides the State
     column's word from ``DashboardRow.attention_kind``.
 

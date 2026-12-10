@@ -1,4 +1,4 @@
-"""Runner-agnostic OTLP/JSON metrics envelope walker (#256).
+"""Runner-agnostic OTLP/JSON metrics envelope walker.
 
 Walks the stable CNCF OTLP shape
 resourceMetrics -> scopeMetrics -> metrics -> {sum|gauge}.dataPoints

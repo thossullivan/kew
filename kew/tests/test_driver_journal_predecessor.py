@@ -1,4 +1,4 @@
-"""A malformed latest journal row never stops the driver's journal (#2949).
+"""A malformed latest journal row never stops the driver's journal.
 
 The driver reads the epic's latest ``epic_ticks`` row back as the previous
 snapshot. A row that is valid JSON but not a snapshot this build can read

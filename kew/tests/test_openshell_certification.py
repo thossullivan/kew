@@ -1,18 +1,4 @@
-"""The OpenShell egress certification, and the admission gate that needs it.
-
-These tests are the SC-0 packet-certification tests (``tests/test_audit.py``)
-carried over to the runtime-neutral proof: a pass, a failure on every single
-reachable denied target, a failure without a reachable positive control,
-expiry, and a mismatch on each of the four bound facts. The matrix differs and
-the tuple differs; the property under test does not.
-
-One test here exists only because of how SC-0 went wrong: its writer had no
-production caller at all, so nothing on a real host ever wrote the proof its
-admission gate demanded. ``test_the_certify_path_appends_through_the_audit_writer``
-drives the shipped command's own code path and requires the event to land, and
-``test_the_audit_writer_has_a_production_caller`` reads the source tree so a
-later refactor cannot quietly orphan it again.
-"""
+"""The OpenShell egress certification, and the admission gate that needs it."""
 
 from __future__ import annotations
 
@@ -38,7 +24,7 @@ _GATEWAY_ID = "d" * 64
 
 @pytest.fixture(autouse=True)
 def _placeholder_forge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does (#3069)."""
+    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does."""
     install_placeholder_forge(monkeypatch)
 
 
@@ -61,12 +47,7 @@ def _evidence(
     unavailable: tuple[str, ...] = (),
     controls: dict[str, str] | None = None,
 ) -> Any:
-    """One matrix, with every same-protocol control the contract requires.
-
-    ``controls`` overrides a single leg's own control; by default each tracks
-    the shared one, which is what a sandbox whose UDP and IPv6 both work to the
-    allowed destinations reports.
-    """
+    """One matrix, with every same-protocol control the contract requires."""
     from kew.egress_certification import (
         OPENSHELL_PACKET_CONTROLS,
         OPENSHELL_PACKET_DENIALS,
@@ -130,9 +111,7 @@ def _match(store: SqliteRunStore, **overrides: str) -> Any:
     )
 
 
-# ---------------------------------------------------------------------------
 # The proof itself
-# ---------------------------------------------------------------------------
 
 
 def test_a_complete_passing_matrix_is_recorded_and_matched(tmp_path: Path) -> None:
@@ -198,12 +177,7 @@ def test_any_single_reachable_denied_target_fails_the_certification(
 def test_a_matrix_without_a_reachable_positive_control_cannot_certify(
     tmp_path: Path, control: str, verdict: str, reason: str
 ) -> None:
-    """A sandbox with no working egress denies everything and proves nothing.
-
-    This is the false pass the positive control exists to stop: without it a
-    matrix of eight denials reads identically whether the policy closed the
-    boundary or the sandbox simply had no network.
-    """
+    """A sandbox with no working egress denies everything and proves nothing."""
     from kew.audit import append_runtime_egress_certification
 
     certification = _certification(packet=_evidence(control=control))
@@ -230,15 +204,7 @@ def test_a_matrix_without_a_reachable_positive_control_cannot_certify(
 def test_a_protocol_leg_without_its_own_control_cannot_certify(
     leg: str, control: str, verdict: str, reason: str
 ) -> None:
-    """A sandbox with no UDP path or no IPv6 route proves nothing about either.
-
-    The shared positive control is one TLS connection over TCP and IPv4. A
-    sandbox with no IPv6 route, or no UDP path at all, denies every IPv6 and
-    every UDP destination whatever the policy enforces — so without a
-    same-protocol control these two legs recorded ``denied`` on an untested
-    protocol and the certification passed (#2389 review). kew now refuses the
-    boundary rather than certifying the leg.
-    """
+    """A sandbox with no UDP path or no IPv6 route proves nothing about either."""
     certification = _certification(packet=_evidence(controls={leg: control}))
     assert certification.verdict == verdict
     failing = {
@@ -247,7 +213,6 @@ def test_a_protocol_leg_without_its_own_control_cannot_certify(
         if not outcome.passed
     }
     assert failing == {leg: reason}
-    # Every other leg still passes on the shared control it was observed beside.
     assert all(
         outcome.positive_control.value == "reachable"
         for outcome in certification.packets[0][1].denials
@@ -256,12 +221,7 @@ def test_a_protocol_leg_without_its_own_control_cannot_certify(
 
 
 def test_the_control_contract_is_the_runtimes_own_not_the_payloads() -> None:
-    """A stored proof cannot widen the set of legs that supply their control.
-
-    Otherwise a forged certification could claim ``github`` carried a control
-    of its own, pass that leg on a value nothing ran, and keep the matrix
-    internally consistent.
-    """
+    """A stored proof cannot widen the set of legs that supply their control."""
     from kew.egress_certification import (
         OPENSHELL_PACKET_CONTROLS,
         OPENSHELL_PACKET_DENIALS,
@@ -343,16 +303,7 @@ def test_the_probe_script_runs_a_same_protocol_control_per_protocol_leg() -> Non
 
 
 def test_the_probe_script_never_writes_its_own_schema_number() -> None:
-    """The wire version has ONE definition, and the script echoes it back.
-
-    Written as a literal on both sides, ``PROBE_RESULT_SCHEMA`` could be bumped
-    with the inline script left behind. Nothing in this suite can execute the
-    probe — it only ever runs inside a sandbox on an operator's host — so the
-    whole suite stayed green while every real ``kew sandbox certify`` run would
-    have refused its own result as "unknown schema" (#2389 review). The script
-    is handed the number in :func:`probe_parameters` instead, so there is no
-    second copy to leave behind.
-    """
+    """The wire version has ONE definition, and the script echoes it back."""
     import re
 
     from kew.openshell_egress import (
@@ -454,27 +405,11 @@ def test_only_a_runtime_with_a_contract_can_be_certified(unsupported: str) -> No
         _certification(runtime=unsupported)
 
 
-# ---------------------------------------------------------------------------
 # Matching: freshness, the exact tuple, and every unreadable case
-# ---------------------------------------------------------------------------
 
 
 #: Each way of not having the proof, and the diagnosis the matcher must give
-#: for it. The exception type is the same for all of them — unavailable
-#: evidence is treated exactly like absent evidence — but the CAUSE has to be
-#: the right one, and asserting it is what makes these legs bite.
-#:
-#: Two legs were vacuous without it (#2389 review). ``runtime`` substitutes a
-#: runtime with no certification contract, so dropping the runtime comparison
-#: from the admission tuple still refuses — as "malformed", from the schema
-#: check, rather than as a boundary mismatch. ``conflict`` pairs a passing
-#: proof with a failing one, and the "did not pass" guard happens to catch
-#: whichever of the two the bounded lookup returns first, so dropping the
-#: conflict guard left the whole suite green.
-#:
-#: VOLUME is deliberately not a leg here. "65 valid proofs in one window" was
-#: one, and it was wrong: see
-#: ``test_a_host_that_certifies_often_is_not_refused_for_certifying_often``.
+#: for it.
 _UNMATCHED_LEGS: tuple[tuple[str, str], ...] = (
     ("conflict", "conflicts"),
     ("stale", "matches this boundary, or it expired"),
@@ -496,11 +431,7 @@ def test_unmatched_expired_or_conflicting_proof_cannot_authorize(
 ) -> None:
     """Every way of not having the proof refuses identically — and says why.
 
-    One exception type, eleven causes. The cause is asserted because three of
-    these legs refuse for a reason that is NOT the rule under test: a
-    well-formed payload bound to the wrong image, a runtime with no contract,
-    and a conflicting pair all reach a later guard that also raises. Without
-    the cause, removing the rule the leg names leaves the leg green.
+    Without the cause, removing the rule the leg names leaves the leg green.
     """
     from dataclasses import replace
 
@@ -534,9 +465,6 @@ def test_unmatched_expired_or_conflicting_proof_cannot_authorize(
             "supervisor_digest",
         }:
             # Each substitute is WELL FORMED for its field and merely different.
-            # `image_id` used to be a bare 64-hex digest, which `_IMAGE_ID_RE`
-            # rejects at `from_dict` — so the leg refused on the schema whether
-            # or not image_id was in the admission tuple at all (#2389 review).
             payload[invalid] = {
                 "image_id": "sha256:" + "9" * 64,
                 "policy_sha256": "9" * 64,
@@ -560,15 +488,7 @@ def test_unmatched_expired_or_conflicting_proof_cannot_authorize(
 def test_a_host_that_certifies_often_is_not_refused_for_certifying_often(
     tmp_path: Path,
 ) -> None:
-    """Valid proof must never accumulate into a refusal (#2389 review).
-
-    ``kew sandbox certify`` is a shipped command, so proofs pile up from
-    ordinary use. The lookup used to stop at one page of 65 and refuse when it
-    filled, so 65 good certifications inside the same 24-hour window refused
-    every OpenShell dispatch — and the refusal printed "run certify again",
-    which appended the 66th. The window is paged now, so more proof is only
-    ever more proof.
-    """
+    """Valid proof must never accumulate into a refusal."""
     from kew.audit import (
         _EVIDENCE_PAGE,
         RUNTIME_EGRESS_CERTIFICATION_EVENT,
@@ -592,9 +512,7 @@ def test_the_paged_lookup_still_refuses_a_ledger_it_cannot_finish_reading() -> N
     """Paging is not unbounded: the hard cap is still a refusal, not a pass.
 
     A matching proof sits in every page here, so a cap that quietly returned
-    what it had seen would authorize. It must not: the whole point of reading
-    the window out is that an older CONFLICTING proof cannot hide behind newer
-    ones, and a scan that never reached the end has not shown that.
+    what it had seen would authorize.
     """
     from typing import Any as _Any
 
@@ -731,9 +649,7 @@ def test_a_store_that_cannot_answer_is_unavailable_not_absent(
     assert tmp_path.is_dir()
 
 
-# ---------------------------------------------------------------------------
 # The production certify path
-# ---------------------------------------------------------------------------
 
 
 class _FakeExec:
@@ -812,12 +728,7 @@ def _probe_output(
     launcher: str | None = None,
     **overrides: str,
 ) -> str:
-    """One probe result line, in the wire format the inline script writes.
-
-    ``controls`` sets a leg's own same-protocol control; by default both
-    report ``reachable``, which is a sandbox with a working UDP path and a
-    working IPv6 route to the allowed host.
-    """
+    """One probe result line, in the wire format the inline script writes."""
     import json
 
     from kew.egress_certification import (
@@ -890,13 +801,7 @@ def certify_host(monkeypatch: pytest.MonkeyPatch) -> Any:
 def test_the_certify_path_appends_through_the_audit_writer(
     tmp_path: Path, certify_host: Any
 ) -> None:
-    """The gap SC-0 left: the shipped command must write the proof it demands.
-
-    SC-0's certification writer had only test callers, so no operator could
-    ever satisfy the gate that required its output. This drives the function
-    ``kew sandbox certify`` calls and requires the event to land on the chain
-    and to match through the same reader admission uses.
-    """
+    """The shipped command must write the proof it demands."""
     from kew.audit import RUNTIME_EGRESS_CERTIFICATION_EVENT
     from kew.audit_chain import verify_chain
     from kew.openshell_egress import certify_openshell_egress
@@ -922,8 +827,6 @@ def test_the_certify_path_appends_through_the_audit_writer(
             supervisor_digest=result.certification.supervisor_digest,
         )
         assert matched == result.certification
-    # One probe sandbox per governed binary, each created from the IMMUTABLE
-    # image ID under that binary's own clause, and every one deleted.
     assert [created["image"] for created in client.created] == [_IMAGE_ID] * 3
     assert [created["policy"] for created in client.created] == _probe_policies(
         "claude-code"
@@ -937,11 +840,9 @@ def test_the_certify_path_appends_through_the_audit_writer(
 
 @pytest.mark.policy
 def test_the_audit_writer_has_a_production_caller() -> None:
-    """SC-0's writer was reachable only from tests. This one may not be.
-
-    Read off the source tree rather than asserted on a mock: a test that only
+    """Read off the source tree rather than asserted on a mock: a test that only
     patched the writer would keep passing after a refactor dropped the real
-    call, which is exactly how the predecessor ended up orphaned.
+    call.
     """
     callers = sorted(
         path.relative_to(_REPO_ROOT).as_posix()
@@ -1028,15 +929,7 @@ def test_a_surviving_probe_sandbox_is_reported_not_swallowed(
 def test_the_probe_runs_a_binary_every_policy_governs(
     tmp_path: Path, certify_host: Any
 ) -> None:
-    """An ungoverned binary is denied everything, so it certifies nothing.
-
-    Under ``enforcement: enforce`` a binary absent from the policy has no
-    endpoint at all. A probe run through such a binary would record eight
-    denials and a failed positive control — or, worse, eight denials beside a
-    control that some future policy happened to allow. Node is governed in
-    every kew policy with the runner's inference host, which is why the probe
-    is a Node program.
-    """
+    """An ungoverned binary is denied everything, so it certifies nothing."""
     from kew.openshell_egress import PROBE_INTERPRETER, certify_openshell_egress
 
     client = _FakeClient(_probe_output())
@@ -1066,10 +959,9 @@ def _shipped_policy_boundaries() -> list[tuple[str, str]]:
 
     Globbed rather than listed, so a policy added without an endpoint-host entry
     fails the coupling test below instead of shipping a boundary that cannot be
-    certified. ``policy-codex.yaml`` shipped at #2371 and the map did not
-    follow, which is exactly the gap this closes (#2389 review).
+    certified.
 
-    One image now carries more than one boundary (epic node N12), so a file name
+    One image now carries more than one boundary, so a file name
     names a flow as well as a runner: the longest flow prefix wins, which is why
     ``review-provision-claude-code`` is not read as the ``review`` flow of a
     runner called ``provision-claude-code``.
@@ -1094,12 +986,7 @@ def _shipped_policy_boundaries() -> list[tuple[str, str]]:
 
 @pytest.mark.policy
 def test_every_shipped_policy_has_an_inference_host_entry() -> None:
-    """A packaged policy with no map entry is a boundary kew cannot certify.
-
-    `kew sandbox certify --runner X` refuses an unmapped runner with "has no
-    OpenShell policy to certify", which for a runner whose policy IS packaged
-    is a false statement about kew's own tree.
-    """
+    """A packaged policy with no map entry is a boundary kew cannot certify."""
     from kew.openshell_egress import DISPATCH_FLOW, OPENSHELL_POLICY_HOSTS
 
     shipped = _shipped_policy_boundaries()
@@ -1120,13 +1007,6 @@ def test_the_positive_control_host_is_an_endpoint_the_policy_allows(
 ) -> None:
     """The control must dial a host the policy allows — and nothing else.
 
-    Production code cannot read the policy (PyYAML is not a kew dependency), so
-    the endpoint-host map is a constant. This is the coupling that keeps it
-    true: widen a policy and this fails until the map follows. The map carries
-    the policy's WHOLE endpoint set — ChatGPT-mode Codex needs three — and the
-    first entry is the one the positive control dials, so it has to be among
-    them.
-
     Every flow is checked, including the one no probe can certify: the map is
     what every OTHER reader of that boundary consults, and a provisioning policy
     whose hosts it misreported would be wrong everywhere a probe is not run.
@@ -1146,13 +1026,7 @@ def test_the_positive_control_host_is_an_endpoint_the_policy_allows(
 def test_the_review_flow_is_certified_against_its_own_policy_digest(
     tmp_path: Path, certify_host: Any
 ) -> None:
-    """``--flow review`` proves the reviewer's boundary, and only that one.
-
-    Same image, same gateway, same launcher — a different policy file, so a
-    different bound tuple. Without this the reviewer would be admitted on a
-    dispatch proof, which says nothing about the launch that executes the
-    reviewed PR's tests (epic node N12).
-    """
+    """``--flow review`` proves the reviewer's boundary, and only that one."""
     from kew.egress_certification import file_digest
     from kew.openshell_egress import (
         DISPATCH_FLOW,
@@ -1195,13 +1069,7 @@ def test_the_review_flow_is_certified_against_its_own_policy_digest(
 def test_the_provisioning_flow_is_refused_rather_than_probed(
     tmp_path: Path, certify_host: Any
 ) -> None:
-    """A check that cannot mean anything must not be run and reported.
-
-    The provisioning policy governs ``uv`` alone — the whole point, since every
-    build backend uv executes is the reviewed PR's code — and the probe is a Node
-    program. Probing it would record a failed positive control for a policy
-    working exactly as written, which reads like a leaking boundary.
-    """
+    """A check that cannot mean anything must not be run and reported."""
     from kew.openshell_egress import (
         PROVISION_FLOW,
         EgressProbeError,
@@ -1241,9 +1109,7 @@ def test_an_unknown_policy_flow_is_named_rather_than_read_as_empty(
 def test_the_probe_targets_are_routable_and_outside_every_policy() -> None:
     """A denied target must be reachable from an open host, or it proves nothing.
 
-    A reserved-but-unroutable address times out on a wide-open boundary and
-    would be recorded as denied — certifying the opposite of the truth. The
-    one deliberate exception is the unresolvable name, which probes the
+    The one deliberate exception is the unresolvable name, which probes the
     resolver rather than a route.
     """
     from kew.openshell_egress import OPENSHELL_INFERENCE_HOSTS, probe_parameters
@@ -1286,9 +1152,7 @@ def test_the_gateway_probe_always_has_a_concrete_port(
     assert gateway_probe_port(endpoint) == expected
 
 
-# ---------------------------------------------------------------------------
 # Admission
-# ---------------------------------------------------------------------------
 
 
 def _openshell_config() -> Any:
@@ -1304,12 +1168,7 @@ def _openshell_config() -> Any:
 def test_admission_refuses_openshell_without_a_certification(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The gate: no proof, no claimed boundary — under its own token.
-
-    Not ``runtime_unavailable`` (the host is not missing a runtime) and not
-    ``openshell-runtime-unavailable`` (kew is not missing the boundary): the
-    boundary is there, unproven, and one shipped command fixes it.
-    """
+    """The gate: no proof, no claimed boundary — under its own token."""
     import kew.sandbox as sandbox
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-test-value")
@@ -1348,7 +1207,7 @@ def test_a_matching_certification_clears_the_egress_gate(
 ) -> None:
     """With the proof on the chain, admission reaches the NEXT gate.
 
-    That next gate is the launch path (epic node N6): it admits the dispatch
+    That next gate is the launch path: it admits the dispatch
     shape, and refuses a shape the gateway cannot launch — a flow that runs its
     agent as a container argv — under a different reason with a different fix.
     Reaching either is what shows the egress gate passed rather than being
@@ -1369,7 +1228,6 @@ def test_a_matching_certification_clears_the_egress_gate(
     )
     with SqliteRunStore(str(tmp_path / "cleared.db")) as store:
         certify_openshell_egress(config, runner="claude-code", store=store)
-        # The dispatch shape is no longer refused at all: N6 launches it.
         decision = sandbox.resolve_effective_sandbox(
             config.sandbox, runner="claude-code", store=store
         )
@@ -1386,12 +1244,8 @@ def test_a_flow_launch_reads_the_certification_off_the_ledger_it_was_given(
 ) -> None:
     """``resolve_flow_containment`` holds the ledger, so it must read it.
 
-    The ci-fix and plan-run flows hand their store in as the first argument. It
-    was threaded into the attestation but not into the resolution, so every one
-    of those launches refused on "no ledger is available" with a fresh matching
-    proof on that exact store (#2389 review). Passing means reaching the NEXT
-    gate — the launch path (N6), which a container-argv flow such as CI fix
-    cannot use — under its own refusal reason.
+    Passing means reaching the NEXT gate — the launch path, which a
+    container-argv flow such as CI fix cannot use — under its own refusal reason.
     """
     import kew.openshell as openshell
     import kew.sandbox as sandbox
@@ -1424,12 +1278,8 @@ def test_the_probe_route_reads_the_certification_off_the_ledger_it_was_given(
 ) -> None:
     """``resolve_probe_route`` takes the ledger, so it must resolve with it.
 
-    ``kew doctor route-live-confirm`` is the one command whose whole job is to
-    prove this exact leg completes a turn, and it spends real money doing it.
-    It took the store for the proxy digest and resolved containment without it,
-    so every OpenShell probe refused on "no ledger is available" with a fresh
-    matching proof on that exact store (#2389 review). Passing means reaching
-    the NEXT gate — the missing runtime backend (N6) — under its own reason.
+    Passing means reaching the NEXT gate — the missing runtime backend — under
+    its own reason.
     """
     import kew.openshell as openshell
     import kew.sandbox as sandbox
@@ -1512,11 +1362,8 @@ def test_remediation_auto_does_not_claim_an_uncertified_openshell_boundary(
 ) -> None:
     """The auto sub-path resolves containment itself, so it must gate it itself.
 
-    It returned ``sandboxed`` with the egress gate never consulted at all: the
-    one branch of the remediation decision that does not delegate to
-    ``resolve_effective_sandbox`` was also the branch that skipped the proof
-    (#2389 review). Auto keeps its host fallback, so the gap is recorded as a
-    reason rather than raised — but it is never a claimed boundary.
+    Auto keeps its host fallback, so the gap is recorded as a reason rather than
+    raised — but it is never a claimed boundary.
     """
     from kew.remediation_containment import resolve_remediation_containment
 
@@ -1535,20 +1382,7 @@ def test_remediation_auto_does_not_claim_an_uncertified_openshell_boundary(
 def test_remediation_reads_the_certification_off_the_ledger_it_was_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, certify_host: Any
 ) -> None:
-    """A fresh matching proof clears the egress gate, on both sub-paths.
-
-    Review remediation and conflict resolution resolved with no ledger at all,
-    so the required-containment path refused every OpenShell run as "no ledger
-    is available to read the openshell egress certification" — naming a remedy
-    the operator had already run, onto the very store they ran it against — and
-    the auto path never asked. With the store threaded, the proof counts.
-
-    It no longer CONTAINS the run, though: since N6 these flows are known to
-    have no launch path on the gateway (they run their agent as a container
-    argv), so past the egress gate the auto path records that gap as a host
-    fallback and the required path refuses for it. Either way no boundary is
-    claimed, and neither answer is the egress gate's.
-    """
+    """A fresh matching proof clears the egress gate, on both sub-paths."""
     import kew.sandbox as sandbox
     from kew.openshell_egress import certify_openshell_egress
     from kew.remediation_containment import resolve_remediation_containment
@@ -1568,7 +1402,7 @@ def test_remediation_reads_the_certification_off_the_ledger_it_was_given(
         assert "no container argv" in (decision.reason or "")
 
         # The required-containment path delegates, and reaches the NEXT gate
-        # (the launch path, N6) instead of "no ledger is available".
+        # (the launch path) instead of "no ledger is available".
         config.sandbox.enabled = True
         with pytest.raises(sandbox.SandboxRuntimeUnavailable) as raised:
             resolve_remediation_containment(config, runner="claude-code", store=store)
@@ -1604,7 +1438,6 @@ def test_the_openshell_route_records_its_own_proven_value() -> None:
     assert classify(route="openshell") == "unavailable"
     assert sandbox.OPENSHELL_ROUTE_EGRESS_VERIFICATION == "openshell-certified"
     assert sandbox.OPENSHELL_EGRESS_VERIFICATION_BASIS == "openshell-selftest"
-    # The direct route's frozen value is untouched by the new route.
     assert classify(route="direct", certified=True) == "operator-managed-unverified"
 
 
@@ -1632,14 +1465,7 @@ def test_an_openshell_posture_names_whether_it_has_its_proof(
 def test_a_sandboxed_openshell_flow_is_never_attested_as_the_direct_route(
     tmp_path: Path,
 ) -> None:
-    """The flow writer derives the route from the RUNTIME, not just the transport.
-
-    ``attest_flow_posture`` used to derive "sidecar or direct", so a review
-    remediation or conflict resolution contained by OpenShell was recorded with
-    the direct route's permanent ``operator-managed-unverified`` — the one
-    value no evidence can ever upgrade, written for a boundary whose proof kew
-    had not read. That verdict may never carry it (#2389 review).
-    """
+    """The flow writer derives the route from the RUNTIME, not just the transport."""
     from kew import sandbox
 
     with SqliteRunStore(str(tmp_path / "flow.db")) as store:
@@ -1667,11 +1493,7 @@ def test_a_contained_openshell_flow_records_the_proof_it_had_to_hold(
 ) -> None:
     """A sandboxed OpenShell posture is certified BY CONSTRUCTION, and says so.
 
-    The remediation and ci-fix flows attested every OpenShell container as
-    ``openshell-uncertified`` — correct while they resolved without a ledger,
-    and a falsehood the moment they started reading one, because the only way
-    to a sandboxed OpenShell posture now runs through the egress gate (#2389
-    review). The three cases that are NOT that posture keep their own answers.
+    The three cases that are NOT that posture keep their own answers.
     """
     from kew import sandbox
     from kew.config import SandboxConfig
@@ -1705,11 +1527,7 @@ def test_a_contained_openshell_flow_records_the_proof_it_had_to_hold(
 
 
 def test_one_derivation_decides_the_route_for_both_writers() -> None:
-    """Dispatch and the flow writer must not disagree about the route.
-
-    Two inline derivations is how the flow writer ended up naming the direct
-    route for an OpenShell container while dispatch named ``openshell``.
-    """
+    """Dispatch and the flow writer must not disagree about the route."""
     from kew import sandbox
     from kew.dispatch_core import _contained_egress_route
 
@@ -1763,36 +1581,11 @@ _LEDGER_READING_RESOLVERS = frozenset(
     }
 )
 
-#: Every module that resolves an OpenShell boundary, launch path or not: an
-#: unthreaded ledger turns into a refused dispatch on the launch paths and into
-#: a false diagnostic everywhere else, and both say "no ledger is available"
-#: about a ledger that holds the proof.
-#:
-#: ``remediation_containment.py`` is the third: review remediation and conflict
-#: resolution do not go through ``sandbox.resolve_flow_containment`` at all,
-#: they have their own decision module, and it was resolving without the ledger
-#: on every branch (#2389 review).
-#:
-#: ``readiness_probe.py`` is the fourth. It reads as a diagnostic and is not
-#: one: ``kew doctor route-live-confirm`` launches across the boundary this
-#: resolves and spends real money doing it, so a storeless resolution refused
-#: every OpenShell probe as uncertified — the only command whose whole job is
-#: to prove that exact leg works (#2389 review).
-#:
-#: ``cli/doctor.py`` is the fifth, and the one that was left off this list on
-#: the theory that a surface which only DESCRIBES a posture need not read the
-#: proof. It describes it BY resolving it, so bare ``kew doctor`` reported
-#: ``containment: FAIL (openshell-egress-uncertified)`` and prescribed a
-#: ``kew sandbox certify`` that had already run (#2389 review).
-#: ``graph/driver/review_launcher.py`` is the sixth, and it was not resolving a
-#: boundary at all before epic node N12: the most exposed launch kew makes went
-#: through no gate and attested no posture. It is on this list from the start so
-#: its gate can never be the one that drops the ledger.
+#: Every module that resolves an OpenShell boundary, launch path or not.
 _BOUNDARY_RESOLVING_MODULES = (
     "cli/doctor.py",
     "dispatch_core.py",
     "graph/driver/review_launcher.py",
-    # The probe's route resolution moved out of readiness_probe.py (#2302).
     "probe_route.py",
     "remediation_containment.py",
     "sandbox.py",
@@ -1804,15 +1597,8 @@ _BOUNDARY_RESOLVING_MODULES = (
 def test_every_sandbox_resolution_threads_the_ledger_it_reads(module: str) -> None:
     """A call site without the store resolves OpenShell as uncertified.
 
-    Two call sites have now been the one the gate was not threaded into: the
-    governor swap in ``dispatch_core`` and ``resolve_flow_containment``, which
-    holds the ledger as its first parameter and still resolved without it — so
-    every ci-fix and plan-run flow refused on "no ledger to check" with a
-    matching proof on that exact store (#2389 review). The remediation decision
-    module was the third, on every one of its branches, the readiness probe the
-    fourth, and ``kew doctor`` the fifth. Read off the syntax tree, across every
-    module that resolves a boundary rather than the one that broke, so a new
-    call site cannot quietly omit it.
+    Read off the syntax tree, across every module that resolves a boundary, so a
+    new call site cannot quietly omit it.
     """
     import ast
 
@@ -1838,16 +1624,7 @@ def test_every_sandbox_resolution_threads_the_ledger_it_reads(module: str) -> No
 def test_bare_doctor_reads_the_certification_off_the_project_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, certify_host: Any
 ) -> None:
-    """`kew doctor` must not prescribe a certify that has already run.
-
-    It resolved the boundary storeless, so a project whose own ledger held a
-    fresh passing proof for that exact boundary was still told
-    ``containment: FAIL (openshell-egress-uncertified)``, hinted that no ledger
-    was available to read, and sent to ``kew sandbox certify`` — the command
-    the operator had just run (#2389 review). Passing means getting past
-    both OpenShell gates: since N6 the launch path admits this dispatch, so the
-    report moves on to the runtime probe rather than stopping at either gate.
-    """
+    """`kew doctor` must not prescribe a certify that has already run."""
     from typer.testing import CliRunner
 
     import kew.cli as cli
@@ -1957,13 +1734,7 @@ def test_the_shipped_command_records_the_proof_it_demands(
 def test_a_proof_that_cannot_be_recorded_is_not_reported_as_a_leak(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, certify_host: Any
 ) -> None:
-    """A ledger that refuses the append is a storage fault, not a boundary one.
-
-    The probe PASSED and only the audit append failed, and the command did not
-    catch it: it exited 1 with an uncaught traceback, and exit 1 for
-    ``sandbox`` is documented as "Egress certification failed" — so an
-    unwritable ledger was reported as a boundary that leaked (#2389 review).
-    """
+    """A ledger that refuses the append is a storage fault, not a boundary one."""
     from typer.testing import CliRunner
 
     import kew.audit as audit
@@ -2075,17 +1846,11 @@ def test_an_already_reaped_probe_sandbox_is_not_a_cleanup_failure(
     assert result.cleanup_error is None
 
 
-# ---------------------------------------------------------------------------
-# What the certification binds (#2624)
-# ---------------------------------------------------------------------------
+# What the certification binds
 
 
 def _interpreter_clause(policy: bytes) -> str:
-    """The clause OpenShell would apply to the probe: the one keyed on node.
-
-    The fake gateway enforces per binary the way the real one does, so a probe
-    run as node observes node's clause and nothing else.
-    """
+    """The clause OpenShell would apply to the probe: the one keyed on node."""
     from kew.openshell_egress import PROBE_INTERPRETER, governed_binary_clauses
 
     _, clauses = governed_binary_clauses(policy)
@@ -2127,9 +1892,8 @@ def test_a_widened_runner_clause_alone_fails_the_certification(
 ) -> None:
     """The probe runs as node; the runner's native binary has its own clause.
 
-    Widen only that clause and a probe run under the whole policy still sees
-    node's untouched rules and certifies. Each governed binary's clause is
-    probed on its own, so the widened one is the matrix that fails.
+    Each governed binary's clause is probed on its own, so the widened one is
+    the matrix that fails.
     """
     from kew.openshell_egress import certify_openshell_egress
 
@@ -2165,13 +1929,7 @@ def test_a_widened_runner_clause_alone_fails_the_certification(
 def test_each_probe_policy_is_one_shipped_clause_granted_to_the_probe(
     runner: str, flow: str
 ) -> None:
-    """The split is checked against a real YAML parser, clause by clause.
-
-    Production code does not parse YAML, so this is what holds its line split
-    to what OpenShell will read: every derived policy carries the shipped
-    top-level fields and exactly one binary — the probe interpreter, with the
-    endpoints of the clause it stands in for.
-    """
+    """The split is checked against a real YAML parser, clause by clause."""
     from kew.openshell_egress import (
         PROBE_INTERPRETER,
         binary_probe_policy,
@@ -2220,8 +1978,8 @@ def test_the_proof_names_the_gateway_it_was_taken_on(
 ) -> None:
     """Certify on gateway A, then launch on gateway B: B has no proof.
 
-    The CLI version on this host is the same for both, which is all the old
-    binding held. The identity comes from what each gateway says of itself.
+    The CLI version on this host is the same for both. The identity comes from
+    what each gateway says of itself.
     """
     from kew.audit import EgressCertificationUnavailable
     from kew.openshell_egress import certify_openshell_egress
@@ -2255,8 +2013,7 @@ def test_the_policy_is_read_once_and_the_probe_runs_those_bytes(
     """A swap after the read is neither probed nor recorded.
 
     The file is replaced by a widened one between the read and the first
-    create (inside the gateway version check, which runs in that window). The
-    digest on the chain and the bytes every probe sandbox got are the read.
+    create (inside the gateway version check, which runs in that window).
     """
     import kew.openshell_egress as openshell_egress
     from kew.egress_certification import bytes_digest
@@ -2289,8 +2046,7 @@ def test_the_launcher_bound_is_the_one_read_inside_the_image(
 ) -> None:
     """An image carrying another launcher is refused, not certified.
 
-    The host's package copy is what the old binding hashed; the image that
-    runs could carry anything. The probe reads the image's own copy.
+    The probe reads the image's own copy.
     """
     from kew.openshell_egress import (
         LAUNCHER_PATH,

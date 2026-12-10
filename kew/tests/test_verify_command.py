@@ -1,4 +1,4 @@
-"""``kew verify`` — the merge verification, as a kew command (#2379).
+"""``kew verify`` — the merge verification, as a kew command.
 
 The gcp host is driven entirely through the fake ``gcloud`` on PATH that the
 host-provider tests use: no test here touches a real cloud, and no test runs
@@ -107,8 +107,8 @@ from kew.verify_ledger import (
 
 runner = CliRunner()
 
-#: What a host's log carries when the held-out phase ran both its runs clean
-#: (#2485). A stubbed gate that reported no held-out phase is a verification
+#: What a host's log carries when the held-out phase ran both its runs clean.
+#: A stubbed gate that reported no held-out phase is a verification
 #: that never reported it, which fails. The phase's lines sit in its own
 #: section of the log, behind its opening line (``held_out_section``).
 _HELD_OUT_PASSED = opened("kew-held-out: exit 0 seconds 1\n" * 2)
@@ -241,7 +241,7 @@ def _merge_main_into(repo: Path) -> tuple[str, str]:
 
 
 class TestVerifiedCommitParents:
-    """#3140 — the event names the parents of the commit it verified.
+    """The event names the parents of the commit it verified.
 
     A drive verify is of a merge commit, not of the PR head; the head is that
     commit's first parent, and the work page joins the event to its item by it.
@@ -385,7 +385,7 @@ class TestCandidate:
     def test_a_frontend_change_is_detected_against_the_base(
         self, tmp_path: Path
     ) -> None:
-        """AC3 — the candidate that touches frontend/ is the one that says so."""
+        """The candidate that touches frontend/ is the one that says so."""
         assert resolve_candidate(
             _project(tmp_path / "a", frontend=True)
         ).frontend_changed
@@ -437,9 +437,9 @@ class TestJob:
             phase_line("held_out", "start"),
         ]
         assert script.splitlines()[: len(gate)] == gate
-        # Then the held-out phase (#2485), before any pytest phase (#3212), and
-        # nothing else but its closing ledger marker (#3215): the mutation
-        # report runs after the merge, as its own job (#2817).
+        # Then the held-out phase, before any pytest phase, and
+        # nothing else but its closing ledger marker: the mutation
+        # report runs after the merge, as its own job.
         assert script.splitlines()[len(gate) :] == [
             *held_out_lines(
                 _candidate(), (HELD_OUT_PARALLEL, HELD_OUT_SERIAL), main_python=True
@@ -449,12 +449,8 @@ class TestJob:
         assert "mutmut-sampler" not in script
 
     def test_the_pinned_tool_preflight_runs_before_the_suite(self) -> None:
-        """#2462 — the scanner check used to be the gate's LAST step.
-
-        The whole suite passed on the verify host and then the run failed at the
-        agent-image scan, because the host's trivy was not the pinned one:
-        twelve minutes burned per attempt. The same check, in the same script,
-        in a mode that builds nothing, runs first.
+        """The scanner check, in the same script, in a mode that builds nothing,
+        runs first.
         """
         script = job_script(_candidate(), images=[("codex", "kew-agent-codex:pin")])
         assert "--check-tools" in PREFLIGHT_COMMAND
@@ -462,7 +458,7 @@ class TestJob:
         assert script.index(PREFLIGHT_COMMAND) < script.index("bash scripts/verify.sh")
 
     def test_ui_check_runs_only_when_the_frontend_moved(self) -> None:
-        """AC3 — one candidate runs ui-check; the other does not."""
+        """One candidate runs ui-check; the other does not."""
         moved = suite_job_script(_candidate(frontend_changed=True))
         still = suite_job_script(_candidate(frontend_changed=False))
         lines = moved.splitlines()
@@ -473,7 +469,7 @@ class TestJob:
             "cd ../kew",
         ]
         # In the suite job, after its pytest phases; the held-out phase ran in
-        # the gate job before them (#3212).
+        # the gate job before them.
         assert moved.index("KEW_VERIFY_STAGE=suite") < moved.index(UI_CHECK_COMMAND)
         assert "kew-held-out: begin" not in moved
         assert "ui-check" not in still
@@ -780,12 +776,7 @@ class TestBundle:
         assert (checkout / "README.md").is_file()
 
     def test_the_bundle_is_written_from_a_linked_worktree(self, tmp_path: Path) -> None:
-        """A linked worktree's ``.git`` is a file, so git names the objects.
-
-        Hard-coding ``<root>/.git/objects`` made every ``kew verify`` run from
-        a worktree fail with "unable to normalize alternate object path" (#2379
-        review) rather than bundling the candidate it was standing on.
-        """
+        """A linked worktree's ``.git`` is a file, so git names the objects."""
         repo = _project(tmp_path / "repo")
         linked = tmp_path / "linked"
         _run([*_GIT, "worktree", "add", "--quiet", "--detach", str(linked)], repo)
@@ -813,7 +804,7 @@ class TestBundle:
 
 
 class TestLocalHost:
-    """AC1 — a local verification exits 0 and records exactly one event."""
+    """A local verification exits 0 and records exactly one event."""
 
     @patch("kew.cli.load_config")
     def test_the_job_really_runs_the_gate_inside_the_clone(
@@ -826,7 +817,7 @@ class TestLocalHost:
         script kew composes executes, in the shipped clone, from ``kew/``. The
         pinned-tool preflight is a stand-in for the same reason, and the order
         the two ran in is asserted: the preflight is the cheap check that has to
-        come first (#2462).
+        come first.
         """
         repo = _project(tmp_path)
         gate = repo / "kew" / "scripts"
@@ -861,7 +852,7 @@ class TestLocalHost:
     def test_a_refused_preflight_fails_before_the_suite_runs(
         self, load_cfg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """#2462 — a host whose trivy is off the pin burns no twelve minutes.
+        """A host whose trivy is off the pin burns no twelve minutes.
 
         The preflight is a stand-in that refuses the way the real one does (its
         own refusals are asserted against the real script in
@@ -970,7 +961,7 @@ class TestLocalHost:
     def test_a_failing_verify_returns_the_jobs_exit_code_and_records_it(
         self, load_cfg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """AC4 — a drive script reads the gate's status, not kew's verdict."""
+        """A drive script reads the gate's status, not kew's verdict."""
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
         load_cfg.return_value = _config(repo)
@@ -1011,12 +1002,10 @@ class TestLocalHost:
     def test_a_lost_connection_is_attested_with_its_own_category(
         self, load_cfg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """#2465 — an interruption is recorded as one, not as a red gate.
+        """An interruption is recorded as one, not as a red gate.
 
         The reason text is for a person; the category is what a retry decision
-        can be made on. A host whose session died says nothing about the code
-        under test, so running the job again is the work — and a plain
-        ``incomplete`` with prose cannot be read for that.
+        can be made on.
         """
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
@@ -1038,12 +1027,7 @@ class TestLocalHost:
     def test_a_release_failure_does_not_discard_the_gates_answer(
         self, load_cfg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The host's cleanup is not the gate's verdict (#2379 review).
-
-        A ``release()`` that raises used to replace a passing verification
-        with ``incomplete`` and no exit code at all, so a gate that passed
-        was attested as never having answered and ``kew verify`` exited 2.
-        """
+        """The host's cleanup is not the gate's verdict."""
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
         load_cfg.return_value = _config(repo, host="local")
@@ -1081,16 +1065,11 @@ class TestLocalHost:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """A killed gate never answered, so nothing is passed through (#2379).
-
-        The ``-9`` used to be recorded as ``failed`` and re-raised as a 247
-        exit status, which is neither the gate's verdict nor a could-not-run
-        code a drive script can act on.
+        """A killed gate never answered, so nothing is passed through.
 
         ``137`` is the same kill in the shape a *shell* reports it: the job's
         own ``sh`` propagates ``128 + 9`` when the OOM killer reaches the gate
-        underneath it rather than the shell itself, and reading only the
-        negative shape attested that as a ``failed`` verdict (#2379 review).
+        underneath it rather than the shell itself.
         """
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
@@ -1113,12 +1092,7 @@ class TestLocalHost:
     def test_a_release_failure_is_recorded_when_the_job_answered_nothing(
         self, load_cfg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """An instance left billing is not lost behind the job's own failure.
-
-        The no-answer path built its own result and never consulted the
-        release, so a host kew could not release went unrecorded exactly when
-        the job gave it nothing to be recorded beside (#2379 review).
-        """
+        """An instance left billing is not lost behind the job's own failure."""
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
         load_cfg.return_value = _config(repo, host="local")
@@ -1151,11 +1125,7 @@ class TestLocalHost:
     def test_a_machine_without_the_github_cli_still_verifies(
         self, load_cfg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Nothing in a verification touches GitHub (#2379 review).
-
-        Preflighting every required tool refused the command outright on a
-        machine without ``gh``, over a CLI the job never calls.
-        """
+        """Nothing in a verification touches GitHub."""
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
         load_cfg.return_value = _config(repo, host="local")
@@ -1184,7 +1154,7 @@ class TestLocalHost:
     def test_a_frontend_candidate_runs_ui_check_on_the_host(
         self, load_cfg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """AC3, end to end: the shipped job carries the browser check."""
+        """End to end: the shipped job carries the browser check."""
         repo = _project(tmp_path, frontend=True)
         _enter(repo, monkeypatch)
         load_cfg.return_value = _config(repo)
@@ -1273,7 +1243,7 @@ class _RefusesTheProbe(SqliteRunStore):
 
 
 class TestTheLedgerAfterAVerify:
-    """What resolving the PR's previous verify may do after this one (#3215)."""
+    """What resolving the PR's previous verify may do after this one."""
 
     def test_a_drive_verify_the_host_refused_pairs_with_the_prs_next_verify(
         self, tmp_path: Path, fake_gcloud: Path
@@ -1385,7 +1355,7 @@ class TestTheLedgerAfterAVerify:
 
 
 class TestGcpHost:
-    """AC2 — with a fake gcloud, the gcp host ships, runs and is recorded."""
+    """With a fake gcloud, the gcp host ships, runs and is recorded."""
 
     def _gcp_config(self, repo: Path) -> DispatchConfig:
         config = _config(repo, host="gcp")
@@ -1456,12 +1426,10 @@ class TestGcpHost:
         monkeypatch: pytest.MonkeyPatch,
         fake_gcloud: Path,
     ) -> None:
-        """The remote host reports a kill as ``128 + N`` (#2379 review).
+        """The remote host reports a kill as ``128 + N``.
 
         The wrapper around the job prints ``$?``, so an OOM-killed gate came
-        back as ``137`` and was attested as ``failed`` with ``137`` as the
-        CLI's exit code — a verdict the gate never gave, on the host the
-        operator's drive actually uses.
+        back as ``137``.
         """
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
@@ -1487,14 +1455,7 @@ class TestGcpHost:
         monkeypatch: pytest.MonkeyPatch,
         fake_gcloud: Path,
     ) -> None:
-        """Bringing the host up is inside the released scope (#2379 review).
-
-        ``ensure_up()`` used to run above the ``finally`` that releases, so an
-        instance kew had just started and then could not reach over ssh was
-        left RUNNING and billing with no idle stop armed and no release so
-        much as attempted — while the recorded reason told the operator a
-        shutdown was pending on a machine that had just booted.
-        """
+        """Bringing the host up is inside the released scope."""
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
         load_cfg.return_value = self._gcp_config(repo)
@@ -1563,7 +1524,7 @@ def _terminate_once_the_job_runs(state: Path, sent: list[str]) -> None:
 
 
 class TestTheGcpLeaseOutlivesNoOperator:
-    """#2811 — a dead verify does not leave the instance leased for hours."""
+    """A dead verify does not leave the instance leased for hours."""
 
     @staticmethod
     def _configure(repo: Path) -> None:
@@ -1625,7 +1586,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         monkeypatch: pytest.MonkeyPatch,
         fake_gcloud: Path,
     ) -> None:
-        """Review of #2811: a host left leased is not a clean verify.
+        """A host left leased is not a clean verify.
 
         The gate's verdict stands; the release that could not prove its job
         stopped is named beside it, in the output and the event.
@@ -1687,11 +1648,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         monkeypatch: pytest.MonkeyPatch,
         fake_gcloud: Path,
     ) -> None:
-        """Review of #2811: the event is not left behind the verdict.
-
-        It used to be written after verify and the held-out runs finished, so
-        a SIGTERM during the job that followed the takeover lost it.
-        """
+        """The event is not left behind the verdict."""
         repo = _project(tmp_path)
         _enter(repo, monkeypatch)
         self._configure(repo)
@@ -1738,7 +1695,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         monkeypatch: pytest.MonkeyPatch,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: a SIGKILL or reboot mid-job runs no ``finally``.
+        """A SIGKILL or reboot mid-job runs no ``finally``.
 
         So the event is read from the store while the job is still running —
         what a process killed at that moment would have left behind.
@@ -1782,7 +1739,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: no job runs under a takeover the audit trail does not hold."""
+        """No job runs under a takeover the audit trail does not hold."""
 
         repo = _project(tmp_path)
         config = _config(repo, host="gcp")
@@ -1805,7 +1762,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         assert not [c for c in _calls(fake_gcloud) if c[:2] == ["compute", "scp"]]
 
     def test_a_takeover_on_a_shard_thread_is_recorded(self, tmp_path: Path) -> None:
-        """#2874: a sharded verify takes over on its worker threads, and a
+        """A sharded verify takes over on its worker threads, and a
         SQLite handle refuses every thread but its own — the write must not."""
         from kew.run_store import SqliteRunStore
 
@@ -1841,7 +1798,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: the pending row is written before the instance is asked."""
+        """The pending row is written before the instance is asked."""
         from kew.run_store import SqliteRunStore
 
         repo = _project(tmp_path)
@@ -1874,7 +1831,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: no pending row, no takeover — the dead holder keeps its lease."""
+        """No pending row, no takeover — the dead holder keeps its lease."""
         from kew.run_store import SqliteRunStore
 
         repo = _project(tmp_path)
@@ -1905,7 +1862,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: the dead holder kept its lease, and the ledger says so."""
+        """The dead holder kept its lease, and the ledger says so."""
         from kew.run_store import SqliteRunStore
 
         repo = _project(tmp_path)
@@ -1931,7 +1888,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: the dead holder's lease went between the hold and the takeover.
+        """The dead holder's lease went between the hold and the takeover.
 
         The takeover settles as refused with the lease changed, no marker is
         written and no ``host_lease_lapsed`` is recorded; the verify takes the
@@ -1965,7 +1922,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: a ledger that will not take a write is found before any host
+        """A ledger that will not take a write is found before any host
         call, not after ``ensure_up`` has changed the host."""
         from kew.run_store import SqliteRunStore
 
@@ -1990,7 +1947,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: a takeover with nowhere to be recorded is never risked."""
+        """A takeover with nowhere to be recorded is never risked."""
         repo = _project(tmp_path)
         _write_state(
             fake_gcloud,
@@ -2010,7 +1967,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: SIGKILL right after the instance answered the takeover.
+        """SIGKILL right after the instance answered the takeover.
 
         A child process takes the lease over and is killed by its own store
         the moment it would settle the takeover — after the SSH returned, before
@@ -2060,7 +2017,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: a stop clears ``/run``, and the takeover with it.
+        """A stop clears ``/run``, and the takeover with it.
 
         Whether it went through is no longer known, so it goes on record as
         unconfirmed rather than staying pending — or being dropped.
@@ -2099,7 +2056,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: a hold whose login failed never read the takeover record.
+        """A hold whose login failed never read the takeover record.
 
         The instance may still name the takeover, so settling it unconfirmed
         would put the wrong answer on record for good; it stays pending for
@@ -2142,7 +2099,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: this process's own pending row is not left pending for good.
+        """This process's own pending row is not left pending for good.
 
         The settle write fails once, so the first verify fails after the
         takeover. The second, from the same process, reads the takeover back
@@ -2179,7 +2136,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2874: SIGKILL after the pending row, before the takeover's SSH.
+        """SIGKILL after the pending row, before the takeover's SSH.
 
         The instance never heard of that takeover, so the next verify settles
         it as not confirmed — never as a lease taken — and then takes the
@@ -2224,7 +2181,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
     def test_same_named_instances_never_see_or_settle_each_others_takeovers(
         self, tmp_path: Path
     ) -> None:
-        """#2874: an instance is its project, zone and name, not its name alone."""
+        """An instance is its project, zone and name, not its name alone."""
         from kew.hosts.gcp import GcpProvider
 
         def ledger(project: str, zone: str, store: SqliteRunStore) -> TakeoverLedger:
@@ -2264,7 +2221,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2978: the takeover's gcloud session outlives its SIGKILLed operator.
+        """The takeover's gcloud session outlives its SIGKILLed operator.
 
         The retry's hold reads the marker, finds no proof and settles the
         takeover unconfirmed. Only then does the delayed session reach the
@@ -2319,7 +2276,7 @@ class TestTheGcpLeaseOutlivesNoOperator:
         tmp_path: Path,
         fake_gcloud: Path,
     ) -> None:
-        """#2978: two processes, one store, one host.
+        """Two processes, one store, one host.
 
         The first takes the lease over and fails to write the answer, then
         stays alive. Its pid is running, so it never reads as lapsed; the
@@ -2557,7 +2514,7 @@ class TestHostSelection:
 
 
 class TestHeldOutEvent:
-    """AC4 (#2485) — the verify event records the held-out phase's outcome.
+    """The verify event records the held-out phase's outcome.
 
     The phase itself runs for real in ``tests/test_held_out_base_tests.py``;
     here the host's log is stubbed so the event is asserted for each verdict.
@@ -2691,6 +2648,6 @@ class TestResultShape:
 
         ``128 + N`` is a shell saying a command it ran was killed; past the
         signal range a status is the gate's own, and reading one as a kill
-        would discard a real verdict (#2379 review).
+        would discard a real verdict.
         """
         assert killing_signal(status) == signal

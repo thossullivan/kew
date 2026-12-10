@@ -1,6 +1,6 @@
 """Wave 2 convergence guard: the reviewer and implementation dispatch share
 one operator-routed clone and fetch path in ``kew.worktree``. The remote-head
-fetch (#1004) and local-clone upstream setup (#1002) cannot diverge again.
+fetch and local-clone upstream setup cannot diverge again.
 
 The load-bearing test here is ``test_shared_remote_head_fetch_flips_both_callers``:
 a single mutation to the shared operator fetch step must break BOTH

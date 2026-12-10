@@ -1,9 +1,7 @@
 """Reactive data store for the TUI — polls SQLite + tails event files.
 
 What a work item *is* comes from :mod:`kew.service.work`, never from a
-``RunRecord.status`` this module reinterprets: a run row knows its own exit
-code and nothing about publication, judgment, source synchronization or review
-capacity, so every terminal surface that read it was guessing the rest. The
+``RunRecord.status`` this module reinterprets. The
 projection is retained here with its revision, and :func:`work_display` is the
 ONE mapping from that projection to a terminal row — no screen keeps a second.
 """
@@ -49,12 +47,7 @@ def _build_token_buckets(
     return buckets
 
 
-# --- the ONE canonical-projection -> terminal mapping (I22) -----------------
-#
-# ``_BADGE_BY_OUTCOME`` is a RENDERING table, not a state machine: it turns an
-# already-derived :class:`WorkOutcomeDTO` state into a five-column glyph. No
-# ``RunStatus`` appears in it, and no screen may keep another one — what the
-# work *is* was decided once, in :mod:`kew.service.work`.
+# --- the ONE canonical-projection -> terminal mapping ------------------------
 
 _BADGE_BY_OUTCOME: dict[str, tuple[str, str]] = {
     "delivered": ("OK", ATTESTED),
@@ -73,8 +66,7 @@ class WorkDisplay:
     """One work item as a terminal row: badge, canonical words, evidence.
 
     Every field is *read* from the projection rather than derived here. The
-    revision travels with it so a surface can say which facts it is showing —
-    and, in I23, decide an action against exactly those facts.
+    revision travels with it so a surface can say which facts it is showing.
     """
 
     badge: str
@@ -201,7 +193,6 @@ class TuiState:
         self._completed_tokens: dict[str, list[int]] = {}  # complexity -> token counts
         self.fleet_stopped: dict[str, str] | None = None  # kew stop latch
         self.queue_held: list[dict[str, Any]] = []
-        # Holds & Queue pane (#685): cross-epic DAG holds + persisted orphan PRs
         self.epic_holds: list[EpicHold] = []
         self.orphan_prs: list[OrphanPRRecord] = []
 
@@ -214,7 +205,7 @@ class TuiState:
         # Worker live state (from event files)
         self.worker_snapshots: dict[str, dict[str, Any]] = {}  # run_id -> snapshot
 
-        # Canonical work truth (I22) — the shared projection every terminal
+        # Canonical work truth — the shared projection every terminal
         # surface renders. ``None`` means it could not be composed: no surface
         # may fall back to reinterpreting a RunStatus on its own.
         self.work_projection: WorkProjectionDTO | None = None
@@ -223,16 +214,10 @@ class TuiState:
         self.filter_text: dict[str, str] = {}  # panel_id -> filter string
         self._all_runs: list[RunRecord] = []
 
-    # -- canonical work projection (I22) --
+    # -- canonical work projection --
 
     def _work_item_ids(self) -> list[str]:
-        """Every item on screen, by canonical id, in a stable order.
-
-        In-flight work, held nodes and the ready queue are always projected;
-        finished work is projected newest-first up to
-        :data:`WORK_HISTORY_LIMIT`. A row past that limit renders as *not
-        read* — an honest blank, never an assumed OK.
-        """
+        """Every item on screen, by canonical id, in a stable order."""
         ids: dict[str, None] = {}
         for run in self.pending_runs:
             ids[work_item_id(run)] = None
@@ -248,11 +233,8 @@ class TuiState:
     def refresh_work(self) -> None:
         """Recompose the canonical work projection for everything on screen.
 
-        One held read snapshot, one shared review-pressure reading: two rows of
-        the same TUI can never disagree about the same world. A projection that
-        cannot be composed stays ``None`` rather than becoming a stale or empty
-        one — a healthier-looking world than the real one is the failure this
-        slice exists to end.
+        A projection that cannot be composed stays ``None`` rather than becoming
+        a stale or empty one.
         """
         item_ids = self._work_item_ids()
         wanted = set(item_ids)
@@ -334,7 +316,6 @@ class TuiState:
             for h in open_approval_holds(self.store)
         ]
 
-        # Holds & Queue pane data (#685) — cross-epic holds + persisted orphans
         self.epic_holds = self.store.list_all_epic_holds()
         self.orphan_prs = self.store.list_orphan_prs()
 
@@ -377,7 +358,7 @@ class TuiState:
         if len(all_tokens) >= 3:
             return int(statistics.quantiles(all_tokens, n=4, method="inclusive")[2])
 
-        return 100_000  # Default fallback
+        return 100_000
 
     def weekly_spend(self) -> float:
         cutoff = datetime.now(UTC) - timedelta(days=7)
@@ -397,7 +378,7 @@ class TuiState:
         now = datetime.now(UTC)
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         hours = (now - midnight).total_seconds() / 3600
-        if hours < 5 / 60:  # less than 5 minutes
+        if hours < 5 / 60:
             return 0.0
         return self.daily_spend / hours
 
@@ -436,8 +417,7 @@ def tail_events(path: Path, offset: int = 0) -> tuple[list[dict[str, Any]], int]
 
     Returns (new_events, new_offset). Only advances the offset past
     fully-parsed lines — partial lines (from a concurrent writer mid-flush)
-    are left for the next call. Uses binary mode to ensure byte-accurate
-    offset tracking regardless of encoding.
+    are left for the next call.
 
     If file doesn't exist or can't be read, returns ([], offset).
     """

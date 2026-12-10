@@ -2,9 +2,7 @@
 
 :func:`kew.approval.estimate_dispatch_cost` records WHY an estimate is what it
 is as a short basis string, which the audit payload stores verbatim and the
-CLI's confirm prompt prints. The console read that string raw, so an approval
-hold said "awaiting approval — no history — assuming per-issue cap of $25.00"
-(design review c9, D12): debug output, naming no action.
+CLI's confirm prompt prints.
 
 The three formats live here, beside the reader that words them, so the two
 cannot drift: the writer formats with these templates, and

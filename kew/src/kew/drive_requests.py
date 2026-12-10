@@ -1,36 +1,6 @@
-"""The drive's run-request executor (#2537): run what the console queued.
+"""The drive's run-request executor: run what the console queued.
 
-One pass, called by ``kew drive`` before every round, after every epic tick and
-on every step of its sleep, so a Run pressed while the drive sleeps starts
-within one sleep step:
-
-1. reap this drive's own child when it has exited, recording its exit code and
-   the tail of its output on the request;
-2. settle any request a *previous* drive left ``running``: while its child is
-   still alive on this host it is left alone (and nothing new starts), once it
-   is gone the request is ``unknown`` — never re-run, since nobody can say
-   whether it took effect. A request this drive's own token left running with
-   no child in hand is one its self before a re-exec started (#3197): the
-   exec kept that child, so the pass waits on it the same way and collects
-   it, recording its exit code, once it ends;
-3. take the oldest queued request: refuse it (fleet stopped, drive held by
-   the operator, daily budget reached), leave it queued with the reason while
-   a host-load episode holds admission (it starts once the episode ends) or,
-   for a dispatch or a continuation, while a local merge verify runs (it
-   starts once the verify ends, #3190), or
-   claim it and start it as a fresh kew child. A spend-bearing request reads
-   the host first (:attr:`RequestRunner.gate`), so the host-load check sees
-   the host as it is now, not as the last epic tick saw it. A ``kew dispatch``
-   whose item has a run in flight, or a dispatch run newer than the request,
-   is ``superseded`` by the claim instead (#2975): a copied command already
-   ran it.
-
-Requests run one at a time, in queue order. Request rows are never deleted, so
-after one full read at start a pass reads only the last day's rows plus the
-requests it already knows are unsettled (:attr:`RequestRunner.unsettled`).
-Each step is a compare-and-set on the request row (:mod:`kew.run_requests`), so
-a request is claimed once and a second drive racing the first cannot run it
-again.
+Requests run one at a time, in queue order.
 """
 
 from __future__ import annotations
@@ -98,13 +68,8 @@ def refusal(
 
     A *request* queued longer than :data:`kew.run_requests.QUEUE_TTL` ago is
     refused whatever it carries; time it spent waiting on a running local
-    verify does not count (:func:`kew.run_requests.waited`), time it waited on
-    host load does.
-    Every other reason is a state that already
-    refuses the same work elsewhere, said before the child would only discover
-    it: an operator no longer in ``[approval].approvers``, a stopped fleet, an
-    operator hold on the drive's admission, a spent daily budget. A host-load
-    episode refuses nothing: it lifts by itself (:func:`host_wait`).
+    verify does not count, time it waited on host load does. A host-load
+    episode refuses nothing: it lifts by itself.
     """
     if request is not None and request.stale(now):
         return (
@@ -165,7 +130,7 @@ def _spend_refusal(store: Any, config: Any) -> str | None:
 
 def host_wait(store: Any, config: Any, argv: list[str]) -> str | None:
     """Why a spend-bearing *argv* waits in the queue now: a standing host-load
-    episode (#2813), or None. The request stays queued and starts once the
+    episode, or None. The request stays queued and starts once the
     drive's ticks end the episode."""
     if rr.verb_of(argv) not in rr.SPENDS or not config.drive.host_gated:
         return None
@@ -188,9 +153,8 @@ def verify_wait(
     store: Any, config: Any, argv: list[str], request: rr.RunRequest
 ) -> str | None:
     """Why a launching *argv* waits in the queue now: a running local merge
-    verify (#3190), or None. The request stays queued, with one
-    ``launch_deferred`` event per verify, and starts once the verify ends —
-    as the drive's own launches do. A hand-typed command only warns."""
+    verify, or None. The request stays queued, with one
+    ``launch_deferred`` event per verify, and starts once the verify ends."""
     if rr.verb_of(argv) not in LAUNCHES:
         return None
     deferral = verify_deferral(
@@ -234,9 +198,7 @@ def child_env(request: rr.RunRequest) -> dict[str, str]:
 def collect(pid: int) -> int | None:
     """The exit code of this process's child *pid* once it has exited —
     collecting it, so it never lingers as a zombie — or None while it runs.
-    Raises :class:`ChildProcessError` when *pid* is not this process's child.
-    A child a drive started before it re-exec'd itself is still its child
-    after the exec, with no ``Popen`` left to reap it (#3197)."""
+    Raises :class:`ChildProcessError` when *pid* is not this process's child."""
     done, status = os.waitpid(pid, os.WNOHANG)
     if done == 0:
         return None
@@ -260,7 +222,7 @@ class RequestRunner:
     #: Ids of requests last read queued or running; None before the first
     #: (full) read.
     unsettled: set[str] | None = None
-    #: Reads the host just before a spend-bearing request is admitted (#2813),
+    #: Reads the host just before a spend-bearing request is admitted,
     #: so a request never starts on an overload no tick has sampled yet.
     gate: Callable[[], object] | None = None
     #: The drive's clock: the queue TTL and the wait credit read it.
@@ -317,7 +279,7 @@ class RequestRunner:
 
     def busy(self) -> bool:
         """Collect this drive's own child once it has exited; True while it
-        still runs. A drive about to re-exec waits on this (#3197): the exec
+        still runs. A drive about to re-exec waits on this: the exec
         would leave the child running with nothing holding it."""
         self._reap()
         return self.child is not None
@@ -349,10 +311,9 @@ class RequestRunner:
 
     def _own_left_running(self, request: rr.RunRequest) -> bool:
         """Settle a request this drive's own token left running with no child
-        in hand: its self before a re-exec started it (#3197). The exec kept
+        in hand: its self before a re-exec started it. The exec kept
         that child, so it is collected here with its exit code once it ends;
-        True while it still runs. A pid that is not this process's child is
-        judged by whether it lives, as an earlier drive's would be."""
+        True while it still runs."""
         if request.pid is not None and request.host == socket.gethostname():
             try:
                 code = collect(request.pid)
@@ -431,7 +392,7 @@ class RequestRunner:
                 self.say(f"run request {request.id}: refused — {reason}.")
             return True
         host = host_wait(self.store, self.config, argv)
-        if host is not None:  # still ages toward the TTL (#2864 decides that)
+        if host is not None:  # still ages toward the TTL
             self._wait(request, host, credit=False)
             return False
         verify = verify_wait(self.store, self.config, argv, request)
@@ -455,7 +416,7 @@ class RequestRunner:
         return True
 
     def _superseded(self, request: rr.RunRequest) -> None:
-        """Audit the fence's refusal (#2975): the item's run already did it."""
+        """Audit the fence's refusal: the item's run already did it."""
         rr.record(
             self.store,
             "run_request_superseded",
@@ -468,7 +429,7 @@ class RequestRunner:
     def _wait(self, request: rr.RunRequest, reason: str, *, credit: bool) -> None:
         """Leave *request* queued, saying why, for status and the console; a
         *credit* wait (a running local verify) is credited against its queue
-        TTL (:func:`kew.run_requests.waited`), a host-load wait is not."""
+        TTL, a host-load wait is not."""
         now = self.clock()
         if not rr.wait_due(request, reason, now, credit=credit):
             return

@@ -50,7 +50,7 @@ class TestSelectNextIssue:
         self, mock_run: MagicMock
     ):
         # gh exiting 0 with no body is a broken gh, not "nothing ready":
-        # strict selection must raise rather than dispatch nothing (#1436).
+        # strict selection must raise rather than dispatch nothing.
         from kew.selector import GhQueryError
 
         mock_run.return_value = MagicMock(returncode=0, stdout="")

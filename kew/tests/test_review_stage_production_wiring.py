@@ -1,10 +1,7 @@
-"""Production-path wiring tests for the governed adversarial-review stage (#991).
+"""Production-path wiring tests for the governed adversarial-review stage.
 
-The stage's LOGIC is proven by ``test_driver_review_stage.py`` (which calls
-``drive_review_stage`` directly). These tests close the completeness gap that
-adversarial review flagged on the first cut: they drive the REAL production
-``advance()`` tick with only the reviewer's *container* faked, so they prove the
-connective tissue is actually wired —
+They drive the REAL production ``advance()`` tick with only the reviewer's
+*container* faked, so they prove the connective tissue is actually wired —
 
     advance() -> _run_tick -> drive_review_stage -> reviewer_launcher
       -> dispatch_reviewer (real git clone at head) -> sidecar -> parse
@@ -12,7 +9,7 @@ connective tissue is actually wired —
 
 and prove the concrete production launcher (``sandbox_reviewer_launcher``) runs
 its orchestration with the container faked at the shared ``_launch_container`` /
-``_stream_sandbox_log`` seam (#1023). A test that stubbed
+``_stream_sandbox_log`` seam. A test that stubbed
 ``drive_review_stage`` or the launcher itself would prove nothing; here the only
 fakes are the container process and the dispatch sink, exactly the seams a
 reviewer subprocess and the merge broker occupy in production — the git clone
@@ -75,7 +72,7 @@ ITEM = "1"
 
 @pytest.fixture(autouse=True)
 def _placeholder_forge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does (#3069)."""
+    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does."""
     install_placeholder_forge(monkeypatch)
 
 
@@ -87,7 +84,7 @@ def store(tmp_path: Path) -> Any:
 
 @pytest.fixture(autouse=True)
 def _reviewer_image_resolves(monkeypatch):
-    """The reviewer now launches by the resolved immutable image ID (#1552);
+    """The reviewer launches by the resolved immutable image ID;
     without a runtime these tests would refuse at resolution, so resolve to a
     stable fake ID."""
     monkeypatch.setattr(
@@ -99,7 +96,7 @@ def _reviewer_image_resolves(monkeypatch):
 @pytest.fixture(autouse=True)
 def _register_git(monkeypatch: pytest.MonkeyPatch) -> None:
     """Put the real git on the subprocess allowlist so ``dispatch_reviewer``
-    can clone the reviewer's checkout (mirrors test_driver_review_stage.py)."""
+    can clone the reviewer's checkout."""
     git = shutil.which("git")
     assert git is not None, "git required for production-wiring tests"
     monkeypatch.setitem(TOOL_PATHS, "git", git)
@@ -217,9 +214,7 @@ def _advance_one(
     )
 
 
-# --------------------------------------------------------------------------- #
-# A. Production-path E2E through advance() — the completeness-critic requirement #
-# --------------------------------------------------------------------------- #
+# A. Production-path E2E through advance()
 def test_advance_drives_the_full_review_loop_and_attests(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -244,11 +239,11 @@ def test_advance_drives_the_full_review_loop_and_attests(
         tmp_path=tmp_path,
     )
 
-    assert launcher.calls == [ITEM]  # production tick really invoked it
+    assert launcher.calls == [ITEM]
     latest = store.latest_review_round(ITEM)
     assert latest is not None and latest.verdict == "READY"
-    assert latest.head_sha == head  # verdict bound to the reviewed head
-    assert verify_chain(store.read_chain_rows()).ok  # attested, chain still verifies
+    assert latest.head_sha == head
+    assert verify_chain(store.read_chain_rows()).ok
 
 
 def test_advance_needs_changes_is_recorded_through_the_production_tick(
@@ -295,18 +290,13 @@ def test_advance_needs_changes_is_recorded_through_the_production_tick(
     assert verify_chain(store.read_chain_rows()).ok
 
 
-# --------------------------------------------------------------------------- #
-# B. Blocking-mode happy path — the deadlock #991 exists to prevent            #
-# --------------------------------------------------------------------------- #
+# B. Blocking-mode happy path
 def test_blocking_mode_dispatches_reviewer_and_produces_a_bound_verdict(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """In blocking mode the reviewer is still dispatched and a READY verdict is
     produced, bound to the current head — the precondition the merge-pass
-    invariant (#988) consumes to let the node merge. Before #991 NOTHING
-    produced a verdict in production, so a blocking node blocked forever; this
-    proves the dispatch path is live under blocking, closing that deadlock. (The
-    merge-pass invariant itself is exercised by test_driver_tick's merge tests.)
+    invariant consumes to let the node merge.
     """
     repo, head = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
@@ -326,25 +316,20 @@ def test_blocking_mode_dispatches_reviewer_and_produces_a_bound_verdict(
         tmp_path=tmp_path,
     )
 
-    assert launcher.calls == [ITEM]  # blocking mode did NOT deadlock at dispatch
+    assert launcher.calls == [ITEM]
     latest = store.latest_review_round(ITEM)
     assert latest is not None and latest.verdict == "READY"
-    assert latest.head_sha == head  # bound to current head → invariant satisfiable
+    assert latest.head_sha == head
     assert verify_chain(store.read_chain_rows()).ok
 
 
-# --------------------------------------------------------------------------- #
-# B2. #1002 regressions — the conditions the first advisory drive found that   #
-# the tests above structurally masked (cwd == git root; launcher always fake). #
-# --------------------------------------------------------------------------- #
 def test_advance_from_a_package_subdir_clones_the_reviewer_from_the_git_root(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#1002 Bug A: kew runs from the ``kew/`` package SUBDIR, but the reviewer
+    """kew runs from the ``kew/`` package SUBDIR, but the reviewer
     worktree is cloned from ``repo_root`` — which must be the git toplevel, not
     ``Path.cwd()``. With cwd a subdir of the repo, the drive must still resolve
-    the git root and clone successfully (before the fix, ``git clone <subdir>``
-    exited 128 and crashed the tick). Other advance()-path tests chdir to the
+    the git root and clone successfully. Other advance()-path tests chdir to the
     git ROOT, which is exactly what masked this."""
     repo, head = _make_repo(tmp_path)
     subdir = repo / "pkg"
@@ -366,16 +351,13 @@ def test_advance_from_a_package_subdir_clones_the_reviewer_from_the_git_root(
         tmp_path=tmp_path,
     )
 
-    # The reviewer clone (from the git root, resolved from the subdir cwd) worked
-    # → the launcher ran and a verdict was recorded. No tick crash.
     assert launcher.calls == [ITEM]
     latest = store.latest_review_round(ITEM)
     assert latest is not None and latest.verdict == "READY"
 
 
 def _make_monorepo(tmp_path: Path) -> tuple[Path, str, str]:
-    """A one-commit repo whose CODE lives in a SUBDIR — the mini-monorepo /
-    nested-package shape kew's target market actually has. Returns
+    """A one-commit repo whose CODE lives in a SUBDIR. Returns
     ``(repo_root, head_sha, code_subdir)``; the git root is still the mount
     root, but the code (and thus any agent's natural cwd) is ``packages/api``.
     """
@@ -395,9 +377,9 @@ def _make_monorepo(tmp_path: Path) -> tuple[Path, str, str]:
 
 def _spy_subdir_planting_launcher(code_subdir: str):
     """A reviewer run in which the code under review planted a READY verdict
-    file, with the recorded head SHA, in the CODE SUBDIR of a monorepo — the
-    shape #1026's subdir recovery used to collect — while the reviewer itself
-    ended without a verdict block. Routes through the REAL stream collection."""
+    file, with the recorded head SHA, in the CODE SUBDIR of a monorepo while
+    the reviewer itself ended without a verdict block. Routes through the REAL
+    stream collection."""
     calls: list[str] = []
 
     def _launch(ctx: ReviewerLaunchContext) -> CollectedSidecar:
@@ -416,11 +398,11 @@ def _spy_subdir_planting_launcher(code_subdir: str):
 def test_advance_never_collects_a_verdict_file_planted_in_a_monorepo_subdir(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2021 guard at the production ``advance()`` tick: on a target repo whose
+    """At the production ``advance()`` tick, on a target repo whose
     CODE lives in a SUBDIR (a mini-monorepo), a READY verdict file the reviewed
     code planted in that subdir is never collected. The reviewer ended without
     a verdict block, so the round is the crash path — HELD in blocking mode —
-    never READY. Before #2021 the subdir recovery attested it as READY."""
+    never READY."""
     repo, head, code_subdir = _make_monorepo(tmp_path)
     monkeypatch.chdir(repo / code_subdir)  # cwd is the code subdir, not the root
     config = _review_config(tmp_path, blocking=True)  # blocking → false-HELD if lost
@@ -439,15 +421,15 @@ def test_advance_never_collects_a_verdict_file_planted_in_a_monorepo_subdir(
         tmp_path=tmp_path,
     )
 
-    assert launcher.calls == [ITEM]  # production tick really invoked it
+    assert launcher.calls == [ITEM]
     latest = store.latest_review_round(ITEM)
     assert latest is None or latest.verdict != "READY"
     assert any("review_unparseable" in h.reason for h in store.list_epic_holds(EPIC))
-    assert verify_chain(store.read_chain_rows()).ok  # attested, chain still verifies
+    assert verify_chain(store.read_chain_rows()).ok
 
 
 def _refused_launcher():
-    """The sandbox refuses the reviewer BEFORE launch — the #2147 incident: the
+    """The sandbox refuses the reviewer BEFORE launch — the
     pinned image was momentarily absent from the local container runtime, so no
     container ran and no review happened ($0 spent)."""
     from kew.review_contract import infrastructure_failure_sidecar
@@ -462,7 +444,7 @@ def _refused_launcher():
             failure_layer="image",
             error_category="sandbox_refused",
             reason=(
-                "image kew-agent:docker-236e8d2ed49d is not present in the "
+                "image kew-agent:docker-23cc27b2277e is not present in the "
                 "local container runtime"
             ),
         )
@@ -474,14 +456,11 @@ def _refused_launcher():
 def test_pre_launch_refusal_keeps_the_tick_progressing_and_names_the_refusal(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2147 at the production tick: a review the sandbox refused before launch
-    leaves the node ready for re-review and the tick names the refusal. The
-    incident recorded it as ``review_unparseable``, HELD the node, and reported
-    ``AWAITING_MERGES — 0 PRs awaiting a human merge`` while four downstream
-    nodes waited for an operator to run `kew epic retry`."""
+    """A review the sandbox refused before launch
+    leaves the node ready for re-review and the tick names the refusal."""
     repo, head = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
-    config = _review_config(tmp_path, blocking=True)  # the incident's mode
+    config = _review_config(tmp_path, blocking=True)
     facts = FakeFactsReader(
         issue_facts_by_num={int(ITEM): _pr_open_facts(head)},
         pr_facts_by_num={7: _pr_facts(head, approved=False, ci_clean=False)},
@@ -497,7 +476,7 @@ def test_pre_launch_refusal_keeps_the_tick_progressing_and_names_the_refusal(
         tmp_path=tmp_path,
     )
 
-    assert launcher.calls == [ITEM]  # the production tick really invoked it
+    assert launcher.calls == [ITEM]
     # Ready for re-review: no hold, no round, no guessed verdict.
     assert store.list_epic_holds(EPIC) == []
     assert store.latest_review_round(ITEM) is None
@@ -522,7 +501,7 @@ def test_pre_launch_refusal_keeps_the_tick_progressing_and_names_the_refusal(
 def test_a_refused_review_is_re_reviewed_on_the_next_tick(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2147's proof: the node the sandbox refused is still due a reviewer, so
+    """The node the sandbox refused is still due a reviewer, so
     the very next tick reviews it — the image was present again a minute later.
     No operator `kew epic retry` in between."""
     repo, head = _make_repo(tmp_path)
@@ -563,9 +542,9 @@ def test_a_refused_review_is_re_reviewed_on_the_next_tick(
 def test_reviewer_infra_failure_degrades_and_never_crashes_the_tick(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#1002 Bug B: a reviewer INFRA failure (a launcher/materialize raise) must
+    """A reviewer INFRA failure (a launcher/materialize raise) must
     fail closed — DEGRADED attested (advisory) — and NEVER propagate out of the
-    tick. Before the fix, a raise crashed the whole epic drive (exit 1)."""
+    tick."""
     repo, head = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
     config = _review_config(tmp_path, blocking=False)  # advisory → DEGRADED
@@ -612,10 +591,8 @@ def test_reviewer_infra_failure_degrades_and_never_crashes_the_tick(
 def test_blocking_infra_failure_attests_its_launch_evidence_while_holding(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#1393: a blocking-mode launch failure HELDs the node — and still attests
-    the crash. Before this, the blocking branch held and returned before any
-    emit, so the failing layer + error category existed only on the run row and
-    a dark lane was invisible to the verdict stream (and to `kew doctor`)."""
+    """A blocking-mode launch failure HELDs the node — and still attests
+    the crash."""
     repo, head = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
     config = _review_config(tmp_path, blocking=True)  # blocking → HELD, not DEGRADED
@@ -636,8 +613,7 @@ def test_blocking_infra_failure_attests_its_launch_evidence_while_holding(
         tmp_path=tmp_path,
     )
 
-    # Held needs-human, exactly as before — the fix adds evidence, not a merge.
-    # The reason is the launch failure's own (#2043): the reviewer never started,
+    # The reason is the launch failure's own: the reviewer never started,
     # so there is no verdict — and no verdict channel — for a human to look at.
     (hold,) = store.list_epic_holds(EPIC)
     assert hold.reason.startswith("review_launch_failed")
@@ -663,14 +639,12 @@ def test_blocking_infra_failure_attests_its_launch_evidence_while_holding(
 def test_a_reviewer_that_ran_is_not_published_as_one_that_never_started(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2043 re-review: the review STAGE's own infra-failure handler is the second
-    producer of ``launch_failed``, and it hard-coded the category for ANY raise
-    escaping ``dispatch_reviewer``. The launcher's post-run bookkeeping sits
+    """The review STAGE's own infra-failure handler is the second
+    producer of ``launch_failed``. The launcher's post-run bookkeeping sits
     outside its except guard, so a reviewer that started, streamed and exited 0
-    landed there and was held — and published to the PR — as one that never
-    started, with its finished run row rewritten to a synthetic $0 failure.
+    landed there.
 
-    The stage now reads the run row that raise left behind: a row exists, so the
+    The stage reads the run row that raise left behind: a row exists, so the
     launch cannot be disproven, and the round earns the crash path's honest
     ``review_unparseable`` under a ``host`` layer."""
     repo, head = _make_repo(tmp_path)
@@ -722,7 +696,7 @@ def test_a_reviewer_that_ran_is_not_published_as_one_that_never_started(
 def test_a_reviewer_create_the_runtime_never_answers_holds_as_never_started(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3186: every ``create`` of the reviewer's container timed out — the host
+    """Every ``create`` of the reviewer's container timed out — the host
     was too slow and no reviewer ever ran. The node holds as a pre-launch
     failure naming the runtime timeout: no review round, and never
     ``review_unparseable``. The ``docker`` is a real executable that never
@@ -750,7 +724,7 @@ def test_a_reviewer_create_the_runtime_never_answers_holds_as_never_started(
 def test_create_retries_stop_at_the_container_attempts_ceiling(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3186: the create retries stop at the container attempt's ceiling
+    """The create retries stop at the container attempt's ceiling
     (``WALL_CLOCK_LIMIT_SECONDS`` from its launch). The clock is pinned and
     moves only by the backoff waits; a backoff of half the ceiling leaves room
     for one retry but not a second, although the attempt count would allow it.
@@ -829,7 +803,7 @@ def _review_facts(head: str) -> FakeFactsReader:
 def _earlier_timed_out_launches(store: SqliteRunStore) -> None:
     """Two earlier reviewer launches of the node, an hour back, that a runtime
     timeout ended: the scene's launch is the third in a row, the one the
-    stage holds on (#3246), and the back-off after the second is long over."""
+    stage holds on, and the back-off after the second is long over."""
     from kew.run_store import RunRecord
 
     for minutes in (70, 60):
@@ -873,7 +847,7 @@ def test_a_dispatch_that_raised_before_any_run_row_still_reports_launch_failed(
 ) -> None:
     """The other half of the stage's pair: a raise with NO reviewer row behind it
     landed before the launcher admitted anything — before any container — so the
-    #2043 hold that says the reviewer never started is exactly right."""
+    hold that says the reviewer never started is exactly right."""
     repo, head = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
     rec = _record_review_status(monkeypatch)
@@ -909,9 +883,7 @@ def test_a_dispatch_that_raised_before_any_run_row_still_reports_launch_failed(
     assert verify_chain(store.read_chain_rows()).ok
 
 
-# --------------------------------------------------------------------------- #
-# C. The concrete production launcher, container faked                         #
-# --------------------------------------------------------------------------- #
+# C. The concrete production launcher, container faked
 @pytest.mark.parametrize("runner", ["", "claude-code"])
 def test_sandbox_reviewer_launcher_runs_orchestration_with_faked_container(
     tmp_path: Path, store: SqliteRunStore, runner: str
@@ -922,9 +894,9 @@ def test_sandbox_reviewer_launcher_runs_orchestration_with_faked_container(
     a real container runtime.
 
     The container is faked at the shared seam (``dispatch_core._launch_container``
-    / ``_stream_sandbox_log``) both callers now route through (#1023). Both
+    / ``_stream_sandbox_log``) both callers route through. Both
     ``review.runner = ""`` and the explicit ``"claude-code"`` take this path
-    unchanged (#1069)."""
+    unchanged."""
     config = _fx._config()
     config.review.adversarial = True
     config.review.runner = runner
@@ -939,10 +911,9 @@ def test_sandbox_reviewer_launcher_runs_orchestration_with_faked_container(
     def _fake_stream(handle, log_file, st, run_id, *, model, overrides, runner) -> int:
         pending = [r for r in st.list_by_item(ITEM) if r.run_id == run_id]
         seen["pending_kinds"] = [r.run_kind for r in pending]
-        # #1059: the pending reviewer row must carry the container liveness
+        # The pending reviewer row must carry the container liveness
         # signal so the driver's orphan reconciler can reap a hard-killed
-        # reviewer (breaker process-group kill / crash) that never runs its
-        # in-process ``finally`` — without it the row pins a fleet slot forever.
+        # reviewer that never runs its in-process ``finally``.
         seen["pending_container"] = [r.container_name for r in pending]
         return draining_stream()(
             handle,
@@ -981,7 +952,7 @@ def test_sandbox_reviewer_launcher_runs_orchestration_with_faked_container(
     assert seen["pending_kinds"] == [ADVERSARIAL_REVIEW_RUN_KIND]
     # The reviewer container is named ``kew-<slug>`` (sandbox.build_run_argv);
     # the pending row records exactly that so ``default_run_liveness`` can prove
-    # a dead reviewer's container gone and reap the orphan (#1059).
+    # a dead reviewer's container gone and reap the orphan.
     assert seen["pending_container"] == [f"kew-{branch_slug(ITEM)}"]
     finalized = [r for r in store.list_by_item(ITEM) if r.run_id == "rev-run-1"]
     assert finalized and finalized[0].status != "pending"
@@ -1030,7 +1001,7 @@ def test_the_reviewer_refuses_unacknowledged_open_egress_on_the_chain(
 def test_the_production_launcher_excuses_findings_for_declared_tests(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The tests the prompt listed as declared reach the parse (#3516): a
+    """The tests the prompt listed as declared reach the parse: a
     NEEDS_CHANGES whose only finding asks for a declared test comes back READY."""
     import kew.dispatch_core as _dc
     import kew.graph.driver.review_launcher as _rl
@@ -1110,8 +1081,8 @@ def test_reviewer_oom_records_cap_sidecar_and_breaker_audit(
     def daemon(argv, **kwargs):
         if argv[1] == "network":
             # The reviewer's own posture record reads the attachment network
-            # the launch would use, exactly as a dispatch's does (epic node
-            # N12). Not an assertion target here; the posture tests own it.
+            # the launch would use, exactly as a dispatch's does. Not an
+            # assertion target here; the posture tests own it.
             return MagicMock(returncode=1, stdout="")
         if argv[1] == "inspect":
             # The real handle observes startup before probing this OOM exit.
@@ -1165,7 +1136,7 @@ def test_reviewer_oom_records_cap_sidecar_and_breaker_audit(
 def test_reviewer_prompt_names_the_stream_verdict_channel(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
-    """#2021: the host-appended prompt tells the reviewer to end with one
+    """The host-appended prompt tells the reviewer to end with one
     delimited verdict block naming the recorded head SHA, and names no verdict
     file — a file in the checkout is writable by the code under review.
     """
@@ -1281,14 +1252,14 @@ class _StartedReviewerContainer:
 def test_a_reviewer_that_died_mid_stream_is_not_reported_as_never_started(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
-    """#2043 re-review: ``launch_failed`` is the category the review stage holds
+    """``launch_failed`` is the category the review stage holds
     under "the reviewer never started" and publishes that sentence to the PR, so
     the launcher may claim it only when the launch evidence PROVES the container
     never ran.
 
     A reviewer whose workload start WAS observed and whose stream then died is
     the counter-case: it keeps its own stream-layer category and lands on the
-    crash path's ``review_unparseable``, which was accurate all along."""
+    crash path's ``review_unparseable``."""
     from kew.graph.driver.review_stage import _crash_hold_reason
 
     config = _fx._config()
@@ -1339,7 +1310,7 @@ def test_a_reviewer_that_died_mid_stream_is_not_reported_as_never_started(
 def test_a_reviewer_the_silence_watchdog_stopped_reports_a_silent_stream(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2240: the container primitive returns 137 with the run named
+    """The container primitive returns 137 with the run named
     ``stream_silent`` — the watchdog stopped a reviewer whose model call went
     quiet. The launcher hands the stage that category on the stream lane, the
     one the stage retries without spending a round, never a bare unparseable
@@ -1392,7 +1363,7 @@ def test_a_usage_limit_the_stream_reported_outranks_a_later_silence_stop(
     """A reviewer whose stream carried rejected usage-limit notices and then
     went quiet until the watchdog stopped it is a rate-limited round, never a
     silent one: the stage must wait out the limit and record the round's
-    credential (#3330), not retry at once."""
+    credential, not retry at once."""
     import json as _json
 
     from support.review_stream import capture_of, rate_limited_stream
@@ -1440,7 +1411,7 @@ def test_a_reviewer_whose_container_never_launched_still_reports_launch_failed(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
     """The other half of the pair: with no launch evidence at all the failure IS
-    a reviewer that never started, and keeps the #2043 hold that says so."""
+    a reviewer that never started, and keeps the hold that says so."""
     from kew.graph.driver.review_stage import _crash_hold_reason
 
     config = _fx._config()
@@ -1499,7 +1470,7 @@ class _StartupRefusedContainer:
 def test_a_reviewer_whose_container_refused_startup_never_started(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
-    """#3186: a container that refused its agent's startup returns normally
+    """A container that refused its agent's startup returns normally
     with ``launched=False``. Read by its exit code alone it was a failed run's
     missing verdict; it is a reviewer that never started."""
     from kew.graph.driver.review_stage import _crash_hold_reason
@@ -1549,9 +1520,9 @@ def test_review_runner_without_a_verdict_channel_fails_closed_before_any_contain
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """``review.runner`` pinned to a runner without a typed final result →
-    fail closed (#2021) before the image map is even consulted: no container is
+    fail closed before the image map is even consulted: no container is
     launched and the crash-path record is returned — NEVER a silent
-    review-with-claude under a config that pinned a different runner (#1069)."""
+    review-with-claude under a config that pinned a different runner."""
     config = _fx._config()
     config.review.adversarial = True
     config.review.runner = "opencode"  # deliberately unmapped
@@ -1602,8 +1573,8 @@ def test_review_runner_without_a_verdict_channel_fails_closed_before_any_contain
 def test_mapped_opencode_reviewer_is_refused_before_credentials_or_container(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
-    """A mapped opencode reviewer (#1163) has no typed final result record kew
-    can bind a verdict to (#2021), so it is refused before any credential is
+    """A mapped opencode reviewer has no typed final result record kew
+    can bind a verdict to, so it is refused before any credential is
     minted or container launched, even though its image is mapped."""
     config = _fx._config()
     config.review.adversarial = True
@@ -1700,7 +1671,7 @@ def test_mapped_codex_reviewer_refuses_before_sidecar_or_container(
 def test_reviewer_argv0_is_the_bare_runtime_name_not_the_resolved_path(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
-    """Bug D: detect_runtime_cached returns the shutil.which() PATH
+    """detect_runtime_cached returns the shutil.which() PATH
     (``/usr/local/bin/docker`` in production), but argv[0] goes through the
     subprocess allowlist, which matches bare NAMES only. If the launcher passes
     the resolved path to build_run_argv, the container launch dies with
@@ -1711,7 +1682,7 @@ def test_reviewer_argv0_is_the_bare_runtime_name_not_the_resolved_path(
     name either way. Here we return a realistic PATH and assert the captured
     argv[0] survives the REAL resolve_cmd allowlist (the exact production gate).
     The argv is captured at the shared ``_launch_container`` seam the reviewer
-    now routes through via ``run_container_and_stream`` (#1023).
+    routes through via ``run_container_and_stream``.
     """
     config = _fx._config()
     config.review.adversarial = True
@@ -1764,9 +1735,7 @@ def test_reviewer_argv0_is_the_bare_runtime_name_not_the_resolved_path(
     )
 
 
-# --------------------------------------------------------------------------- #
-# D. The concrete production remediator (#1030) — dispatch_review faked          #
-# --------------------------------------------------------------------------- #
+# D. The concrete production remediator — dispatch_review faked
 def _needs_changes_sidecar(path: Path) -> None:
     path.write_text(
         json.dumps(
@@ -1820,8 +1789,8 @@ def test_sandbox_remediator_feeds_host_stored_findings_to_dispatch_review(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
     """The production remediator loads the evidenced findings from the HOST-stored
-    sidecar and hands them to the #987 governed remediation path (item_id set),
-    never fetching PR comments (F10)."""
+    sidecar and hands them to the governed remediation path (item_id set),
+    never fetching PR comments."""
     config = _fx._config()
     config.review.adversarial = True
     config.logging.dir = str(tmp_path / "logs")
@@ -1938,9 +1907,7 @@ def monkeypatch_runtime(mod: Any, value: Any) -> None:
     mod.detect_runtime_cached = lambda _cfg: value
 
 
-# --------------------------------------------------------------------------- #
-# D. `kew-review` GitHub status check (#1056) — the human-merge-race gate       #
-# --------------------------------------------------------------------------- #
+# D. `kew-review` GitHub status check — the human-merge-race gate
 def _record_review_status(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
     """Record the `kew-review` status posts the production tick emits.
 
@@ -1993,8 +1960,8 @@ def test_opening_a_review_pr_posts_pending_then_flips_to_success_on_ready(
         tmp_path=tmp_path,
     )
 
-    assert rec["pending"] == [head]  # gate went pending the moment review dispatched
-    assert rec["verdict"] == [(head, "READY")]  # ...and flipped to success on READY
+    assert rec["pending"] == [head]
+    assert rec["verdict"] == [(head, "READY")]
 
 
 def test_needs_changes_holds_the_check_at_failure(
@@ -2047,7 +2014,7 @@ def test_a_post_verdict_force_push_returns_the_check_to_pending(
 ) -> None:
     """A verdict recorded on head1, then a force-push to head2: the next tick
     re-dispatches on the MOVED head and re-posts `pending` on head2 — the gate
-    follows the code, never satisfied by a stale review of head1 (mirrors F1)."""
+    follows the code, never satisfied by a stale review of head1."""
     repo, head1 = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
     # Force-push: a new commit moves the head the verdict no longer attests.
@@ -2076,7 +2043,7 @@ def test_a_post_verdict_force_push_returns_the_check_to_pending(
         tmp_path=tmp_path,
     )
 
-    assert head2 in rec["pending"]  # moved head → back to pending on the new SHA
+    assert head2 in rec["pending"]
     # The stale head1 READY never posts success on head2 without a fresh round.
     assert (head1, "READY") not in rec["verdict"]
 
@@ -2148,7 +2115,7 @@ def test_reviewer_launch_provisions_the_environment_before_the_container(
 def test_reviewer_launch_binds_the_base_lock_node_modules_read_only(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
-    """#2559: the launched reviewer argv carries the cached frontend tree,
+    """The launched reviewer argv carries the cached frontend tree,
     keyed by the base lockfile hash the dispatch recorded, as a ``:ro`` bind."""
     config = _fx._config()
     config.review.adversarial = True
@@ -2198,7 +2165,7 @@ def test_reviewer_launch_binds_the_base_lock_node_modules_read_only(
     argv = launch.argvs[0]
     assert bind in argv, argv
     assert argv[argv.index(bind) - 1] == "-v"
-    # The mounted reviewer keeps the agent's one pids cap (#2927).
+    # The mounted reviewer keeps the agent's one pids cap.
     pids = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--pids-limit"]
     assert pids == ["1024"], argv
     assert not [arg for arg in argv if arg.startswith("--pids-limit=")]
@@ -2208,7 +2175,7 @@ def test_reviewer_launch_binds_the_base_lock_node_modules_read_only(
     ("detail", "timed_out", "category", "layer"),
     [
         ("could not be confirmed gone", False, "launch_failed", "launch"),
-        # #3246: the ``rm -f`` timed out — the category the stage retries
+        # The ``rm -f`` timed out — the category the stage retries
         # after a back-off, not a bare launch failure.
         ("could not be removed (timed out)", True, "runtime_timeout", "container"),
     ],

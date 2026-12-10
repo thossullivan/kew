@@ -1,4 +1,4 @@
-"""Palette ask mode (#2518): a model ranks entries the palette already offers.
+"""Palette ask mode: a model ranks entries the palette already offers.
 
 The console's Cmd-K palette sends one free-text query and the ids and labels of
 the entries it is showing. This module asks the configured model which of
@@ -164,8 +164,8 @@ def daily_budget_reached(
 
     The window is :func:`kew.budget.check_budget`'s calendar day, and the spend
     is what the console's budget bar shows for it: dispatched run cost plus
-    ``interactive_usage``. Shared by an ask's refusal and a run request's
-    (#2537), so the two never disagree about whether today is spent.
+    ``interactive_usage``. Shared by an ask's refusal and a run request's,
+    so the two never disagree about whether today is spent.
     """
     if now is None:
         now = datetime.now(UTC)

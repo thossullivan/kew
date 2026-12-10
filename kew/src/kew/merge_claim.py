@@ -1,4 +1,4 @@
-"""Holding a merge claim for the length of an operator's merge verify (#3198).
+"""Holding a merge claim for the length of an operator's merge verify.
 
 :class:`ClaimHeartbeat` renews a claim every
 :data:`~kew.run_store_merge_claims.MERGE_CLAIM_RENEW_EVERY` on a thread of its
@@ -10,11 +10,6 @@ unwinding exit.
 
 The heartbeat renews through a store it opens itself on each tick: a
 ``SqliteRunStore`` connection belongs to the thread that opened it.
-
-:func:`wait_out_merge_claim` is the publishing side: a remediation, merge-main
-step or ci-fix already running when a verify took its claim calls it just
-before it pushes, and waits for the claim to end instead of pushing under it.
-Its finished work stays where it is and is published once the head is free.
 """
 
 from __future__ import annotations
@@ -76,8 +71,7 @@ def claim_owner(flow: str = "kew verify") -> str:
 class ClaimHeartbeat:
     """Renews one owner's claim on ``(pr, heads)`` until stopped or lost.
 
-    :meth:`tick` is one renewal at the clock's *now*; the thread calls it every
-    *every*. A renewal that fails means the claim lapsed or someone else holds
+    A renewal that fails means the claim lapsed or someone else holds
     it: the heartbeat says so once and stops, because reviving a claim the drive
     may already have acted past would promise a protection that did not hold.
     """
@@ -147,10 +141,7 @@ class HeldClaim:
 
     :meth:`lapsed` turns True once the heartbeat failed to renew, or once the
     claim is no longer this owner's live claim on every head at the wall
-    clock's *now*. The second reading is what catches a Mac asleep past one
-    TTL: the claim expired by the wall clock while the heartbeat's monotonic
-    wait never woke to notice, and the drive may have pushed onto the head the
-    verify was testing in the gap.
+    clock's *now*.
     """
 
     def __init__(
@@ -266,11 +257,9 @@ def wait_out_merge_claim(
 ) -> MergeClaim | None:
     """Block while a live merge claim holds *pr* at *head*; the claim waited on.
 
-    A publisher calls this just before it pushes onto *head* (#3198): a merge
+    A publisher calls this just before it pushes onto *head*: a merge
     verify that took its claim after this run launched would otherwise see the
-    head move under it. The run's finished work is kept where it is and
-    published once the claim is released or lapses — no hold for a person,
-    nothing redone. None, and no wait, when nothing claims the head or there
+    head move under it. None, and no wait, when nothing claims the head or there
     is no ledger, PR or head to ask about. A store that keeps no claims (a
     test's stand-in) is read as one with none. *sleep* defaults to
     ``time.sleep``, read when called.
@@ -363,9 +352,8 @@ def busy_claim_runs(store: RunStore, items: frozenset[str]) -> list[BusyRun]:
     """The runs of *items* a new merge claim would race.
 
     A node's review reservation, which its reviewer, remediation or merge-main
-    step holds for as long as it runs (:mod:`kew.graph.driver.review_detach`),
-    and any ci-fix run still in flight: all but the reviewer push onto the head
-    when they finish.
+    step holds for as long as it runs, and any ci-fix run still in flight: all
+    but the reviewer push onto the head when they finish.
     """
     busy = [
         BusyRun("review action", row.item_id, row.run_id)
@@ -403,10 +391,7 @@ def defer_if_claimed(
 ) -> None:
     """Raise :class:`PublishDeferred` when a live claim holds *pr* at *head*.
 
-    For a publisher that must not block where it runs — ci-fix runs inside the
-    drive's tick, so waiting there would stop every merge and status update for
-    the length of the verify. It publishes nothing, keeps its work where it is,
-    and the next tick tries again once the claim ends.
+    For a publisher that must not block where it runs.
     """
     lookup = getattr(store, "live_merge_claim", None)
     if pr is None or not head or not callable(lookup):

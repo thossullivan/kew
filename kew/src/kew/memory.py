@@ -1,8 +1,6 @@
-"""`.kew/memory/` channel guard — the lesson/work change-set separation (spec D8).
+"""`.kew/memory/` channel guard — the lesson/work change-set separation.
 
-Only the classifier survives here. The lessons loader and fenced prompt
-injection (spec D6/D7) were never wired into a dispatch path and were deleted
-(#1647); the D8 channel separation is enforced in CI by
+Only the classifier survives here. The channel separation is enforced in CI by
 ``scripts/check_memory_channel.py``, which imports :func:`classify_memory_channel`
 from this module so the rule has one definition.
 """
@@ -18,7 +16,7 @@ LESSONS_DIR = ".kew/memory"
 
 @dataclass(frozen=True)
 class ChannelVerdict:
-    """Whether a change set respects the lesson-channel separation (spec D8)."""
+    """Whether a change set respects the lesson-channel separation."""
 
     ok: bool
     memory_paths: tuple[str, ...]
@@ -35,10 +33,10 @@ def _under_lessons_dir(path: str) -> bool:
 
 
 def classify_memory_channel(paths: Iterable[str]) -> ChannelVerdict:
-    """Enforce the lesson-channel separation ahead of any distiller (spec D8).
+    """Enforce the lesson-channel separation ahead of any distiller.
 
     A change set that edits both ``.kew/memory/`` **and** ordinary work files in
-    one shot is the inline-smuggling channel D8 closes: it lets code review of a
+    one shot is the inline-smuggling channel: it lets code review of a
     work PR carry a lesson-corpus edit past the reviewer's attention. So a change
     set is valid only when it is *pure* — either every path is under
     ``.kew/memory/`` (a lesson change) or none is (an ordinary work change).

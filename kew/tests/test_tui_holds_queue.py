@@ -1,4 +1,4 @@
-"""Holds & Queue TUI pane + verbs (#685, Group 5).
+"""Holds & Queue TUI pane + verbs (Group 5).
 
 Proves: the pane renders epic holds / ready-queue issues / orphan PRs from
 store fixtures; each verb (retry-node, queue-issue, ack-orphan, resume-fleet)
@@ -474,7 +474,7 @@ class TestVerbsHitServiceLayer:
     def test_retry_node_worker_refuses_an_excluded_actor_unmocked(
         self, tmp_path, monkeypatch
     ):
-        """#2552: the TUI retry binds the console's approver gate. An actor
+        """The TUI retry binds the console's approver gate. An actor
         outside ``[approval].approvers`` is refused after the confirm with no
         marker, event, reservation release or label edit."""
         from kew.config import DispatchConfig
@@ -508,7 +508,7 @@ class TestVerbsHitServiceLayer:
     def test_retry_node_worker_binds_the_policy_for_an_approver(
         self, tmp_path, monkeypatch
     ):
-        """#2552: an approver's TUI retry event carries the bound policy hash."""
+        """An approver's TUI retry event carries the bound policy hash."""
         from kew.config import DispatchConfig
         from kew.run_store import SqliteRunStore
         from kew.tui.actions import _do_retry_node

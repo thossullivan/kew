@@ -1,4 +1,4 @@
-"""Production code never asks whether it is under test (#2480, #2482).
+"""Production code never asks whether it is under test.
 
 Special-casing the harness in shipped code is a known way an agent makes tests
 pass without making the code right (ImpossibleBench): branch on

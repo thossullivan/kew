@@ -8,7 +8,7 @@ def test_usage_event_with_tokens_contributes():
 
 
 def test_step_event_never_contributes():
-    # claude/opencode emit a paired usage+step; counting both double-counts (#310)
+    # claude/opencode emit a paired usage+step; counting both double-counts
     ev = StreamEvent(raw_line="", event_type="step", input_tokens=10, output_tokens=5)
     assert event_contributes_usage(ev) is False
 

@@ -232,7 +232,7 @@ def test_round10_status_composes_one_attempt(
 def test_status_run_reads_a_pending_row_against_the_operator_s_budget(
     tmp_path, monkeypatch
 ):
-    """`kew status --run` composes under THIS host's in-flight bound (#2279/D8).
+    """`kew status --run` composes under THIS host's in-flight bound.
 
     ``pending_run_max_age_s`` is twice the operator's ``agent.timeout_minutes``,
     floored at four hours, and the printed ``view_revision`` is what a scripted

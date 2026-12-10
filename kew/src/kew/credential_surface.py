@@ -2,11 +2,7 @@
 
 Every surface that shows or retains agent text needs to recognize the shapes a
 credential can take: the host's own secrets, a proxy URL's userinfo and its
-percent- and base64-encoded forms, and the keys that name them. That
-recognition needs nothing from the launch stack, so it lives here rather than
-in :mod:`kew.sandbox`: the progress display redacts every line it prints, and
-importing the sandbox to do it broke the layered dispatch-stack import contract
-(governed review round 6 of PR #1941, 2026-09-22).
+percent- and base64-encoded forms, and the keys that name them.
 """
 
 from __future__ import annotations
@@ -49,9 +45,9 @@ _CREDENTIAL_MARKERS: ContextVar[Mapping[str, str] | None] = ContextVar(
 
 
 #: Minted run keys live only in a child's launch environment, never in this
-#: process's, so the host-environment scan cannot see them (re-audit F7,
-#: 2026-09-22). Counted, because retries and nested scopes may register one
-#: secret twice; module-level, because stream readers may run on threads.
+#: process's, so the host-environment scan cannot see them. Counted, because
+#: retries and nested scopes may register one secret twice; module-level,
+#: because stream readers may run on threads.
 _ISSUED_SECRETS: dict[str, int] = {}
 _ISSUED_SECRETS_LOCK = threading.Lock()
 _ISSUED_LABEL = "OPENROUTER_API_KEY"
@@ -61,7 +57,7 @@ _ISSUED_LABEL = "OPENROUTER_API_KEY"
 _OPENROUTER_KEY_RE = re.compile(r"sk-or-v1-[0-9A-Za-z]{16,}")
 _OPENROUTER_KEY_MARKER = "<OPENROUTER_API_KEY redacted>"
 #: The same backstop for an Anthropic key or OAuth token absent from this
-#: process's environment, such as one quoted in reviewer text (#1920).
+#: process's environment, such as one quoted in reviewer text.
 _ANTHROPIC_KEY_RE = re.compile(r"sk-ant-[0-9A-Za-z_-]{16,}")
 _ANTHROPIC_KEY_MARKER = "<ANTHROPIC_KEY redacted>"
 
@@ -112,11 +108,7 @@ def _credential_shaped_proxy(name: str, value: str) -> bool:
 def _split_proxy(value: str) -> tuple[SplitResult, bool]:
     """Parse a proxy value, with or without a scheme, into URL parts.
 
-    ``user:secret@proxy:3128`` is valid for common clients, and ``urlsplit``
-    reads its ``user`` as a scheme and reports no userinfo at all; parsing
-    it as an authority (``//`` prefix) is what makes the credential visible.
-    Returns the parts and whether the value carried a scheme. Raises
-    ``ValueError`` when the value cannot be parsed or names no host.
+    Raises ``ValueError`` when the value cannot be parsed or names no host.
     """
 
     has_scheme = "://" in value
@@ -240,14 +232,7 @@ def _no_proxy_entry_components(entry: str, *, inherited: bool) -> list[str]:
 def _proxy_component_selected(
     component: str, inherited: bool, *, credential: bool = False
 ) -> bool:
-    """Select inherited components, except short provenance-only ASCII numbers.
-
-    Credential keys retain numeric values. Decode before selecting components.
-    Forms shorter than six characters match only at ASCII alphanumeric boundaries.
-    Short forms inside longer alphanumeric tokens remain unredacted.
-    These substrings do not identify credentials.
-    Substring replacement destroys unrelated evidence.
-    """
+    """Select inherited components, except short provenance-only ASCII numbers."""
     decoded = min(_percent_decoded_stages(component), key=len)
     if len(decoded) >= _REDACT_MIN_CHARS:
         return True
@@ -350,12 +335,7 @@ def _build_credential_forms() -> list[tuple[str, credential_redaction.Form]]:
 def _credential_forms() -> list[tuple[str, credential_redaction.Form]]:
     """Read launch proxies and current host secrets without persisting encodings.
 
-    Rebuilding and recompiling every form on every call cost tens of
-    milliseconds per redaction, which this branch made a per-stream-line cost
-    inside the read loop (governed review round 4, 2026-09-21). The forms are
-    cached against the exact values they derive from, so a changed credential
-    or launch proxy rebuilds them and an unchanged one does not. The cache
-    holds no value the process does not already hold in its environment.
+    The cache holds no value the process does not already hold in its environment.
     """
     global _CREDENTIAL_FORMS_CACHE
 
@@ -507,9 +487,7 @@ _SERIALIZED_KEY_ESCAPE_RE = re.compile(_KEY_ESCAPE)
 _BARE_KEY_WORD = r"(?:(?!:[ \t\r\n]|:$)[^\s\"'{}\[\],=])"
 
 
-# A bare key is at most five space-joined words. An unbounded run made the
-# scan rescan the rest of the line from every offset, so separator-free prose
-# cost quadratic time (governed review round 2, 2026-09-21).
+# A bare key is at most five space-joined words.
 _OPAQUE_FIELD_RE = re.compile(
     r"(?<![\w\\?&/:-])(?:(?P<bytes>[bB]?)(?P<key_quote>[\"'])"
     r"(?P<key>(?:\\[^\r\n]|(?!(?P=key_quote))[^\\\r\n])+)(?P=key_quote)"
@@ -626,10 +604,7 @@ def _inline_value_is_open(inline: str) -> bool:
     """Whether an inline value continues on the lines below it.
 
     It does when it opens a flow collection, or a quoted scalar it never
-    closes. A quote only opens a scalar where a value can start: at the head of
-    the value or just inside a flow collection. Treating every quote as an
-    opener made an ordinary prose apostrophe swallow the rest of a retained
-    report (governed review round 5, 2026-09-22).
+    closes.
     """
     state = _InlineScan()
     for char in inline:
@@ -670,18 +645,7 @@ class _InlineScan:
 
 
 def _opaque_block_end(text: str, field: re.Match[str]) -> int:
-    """End an uncertain value at the next line of equal or lesser indentation.
-
-    A key whose value starts on its own line, or whose inline value opens a
-    flow collection or quote it does not close, owns the more-indented block
-    that follows and every same-indent sequence item, up to the next key at
-    its own indentation or less. A key with a closed inline value owns only
-    the more-indented lines below it and a same-indent sequence item that
-    carries no key of its own; the next other line at equal or lesser
-    indentation is a sibling, whatever it contains. Without that distinction
-    a markdown bullet such as "- Tokens: 45,120 across 3 turns" consumed every
-    later section of a dispatch report (governed review round 1, 2026-09-21).
-    """
+    """End an uncertain value at the next line of equal or lesser indentation."""
     line_start = text.rfind("\n", 0, field.start()) + 1
     prefix = text[line_start : field.start()]
     indent = len(prefix) - len(prefix.lstrip(" \t"))
@@ -689,11 +653,7 @@ def _opaque_block_end(text: str, field: re.Match[str]) -> int:
     inline = text[field.end() : line_end if line_end >= 0 else len(text)].strip()
     closed_inline = bool(inline) and not _inline_value_is_open(inline)
     # A key written inside a sequence item is a peer of the items around it, so
-    # it never owns them. A plain mapping key still can: `token: true` followed
-    # by `- secret` is one uncertain value, while `- password: x` followed by
-    # `- We ran the tests` is two bullets (governed review round 7, 2026-09-22).
-    # Read the line, not the text before the key: a bare key can begin at
-    # the bullet marker itself, leaving no prefix to inspect.
+    # it never owns them.
     key_line = text[line_start : line_end if line_end >= 0 else len(text)]
     in_sequence_item = key_line.lstrip(" \t").startswith("- ")
     for line in re.finditer(r"(?m)^[ \t]*(?=\S)", text[field.end() :]):
@@ -722,13 +682,7 @@ def _opaque_block_ends_at(
 
 
 def _plain_scalar_within_indent(text: str, field: re.Match[str], raw: str) -> str:
-    """Keep only the continuation lines a plain scalar can own.
-
-    A plain scalar continues on lines indented deeper than its own key. Taking
-    every following line with any leading whitespace let one field swallow its
-    same-indent siblings and delete them from a retained report (governed
-    review round 3, 2026-09-21).
-    """
+    """Keep only the continuation lines a plain scalar can own."""
     line_start = text.rfind("\n", 0, field.start()) + 1
     prefix = text[line_start : field.start()]
     indent = len(prefix) - len(prefix.lstrip(" \t"))
@@ -882,13 +836,7 @@ def _retained_json_token(original: str, sanitized: str, value: str) -> str:
 
 
 def _redact_plain_authorization(text: str) -> str:
-    """Apply header containment to plain text, including malformed JSON.
-
-    Known values are matched on the text as written first: a field value is
-    replaced only to its line end, which would strand the wrapped second half
-    of a known secret on the next line. The recheck after the field pass
-    covers a value that pass reshaped; text it left alone is already checked.
-    """
+    """Apply header containment to plain text, including malformed JSON."""
     known = redact_credential_values(text)
     fields_redacted = _redact_plain_opaque_fields(known)
     if fields_redacted == known:

@@ -31,7 +31,7 @@ _P = "kew.dispatch_core"
 
 @pytest.fixture(autouse=True)
 def _launch_image_resolves(monkeypatch):
-    """The fail-closed image gate (#1550 F1) refuses when no runtime resolves
+    """The fail-closed image gate refuses when no runtime resolves
     the tag; these tests run with detect_runtime_cached forced to None, so
     resolve to a stable fake ID by default."""
     monkeypatch.setattr(
@@ -202,7 +202,7 @@ class TestRunTrackedAgentRunRecordFields:
         assert rec.cache_read_tokens == 100
         assert rec.estimated_cost_usd == 0.042
 
-        # Runner-reported model (#251) — normalised and stored
+        # Runner-reported model — normalised and stored
         assert rec.reported_model == "claude-sonnet-4-6"
 
         # run_id is a non-empty UUID string
@@ -645,7 +645,7 @@ class TestExecuteDispatchLabelTransitions:
         mock_run_agent.return_value = _ok_result()
         config = _make_config(tmp_path)
         # The escape hatch: canonical minting needs a trusted base, which a
-        # mocked checkout has none of (review round 15 of #1440).
+        # mocked checkout has none of.
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
 
@@ -863,7 +863,7 @@ class TestExecuteDispatchLabelTransitions:
         self._resolve_runner(mock_resolve_runner)
         config = _make_config(tmp_path)
         # The escape hatch: canonical mode records a no-change candidate for a
-        # clean budget stop instead of completing (review round 11 of #1440).
+        # clean budget stop instead of completing.
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
 
@@ -917,7 +917,7 @@ class TestExecuteDispatchLabelTransitions:
         self._resolve_runner(mock_resolve_runner)
         config = _make_config(tmp_path)
         # The escape hatch: canonical mode records a no-change candidate for a
-        # clean budget stop instead of completing (review round 11 of #1440).
+        # clean budget stop instead of completing.
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
 
@@ -961,7 +961,7 @@ class TestExecuteDispatchLabelTransitions:
         Sets budget_exceeded=True so run_tracked_agent's watchdog branch executes
         (dispatch_core.py: ``if result.budget_exceeded: result.error_category =
         'budget_stop'``). This exercises the actual trigger, not a
-        directly-set error_category (#859).
+        directly-set error_category.
         """
         from kew.dispatch_core import execute_dispatch
 
@@ -1082,7 +1082,7 @@ class TestExecuteDispatchWorktreeLifecycle:
         assert rc.exit_code == 0
         mock_setup_wt.assert_called_once()
         # The branch is threaded from the dispatch context, never read back out
-        # of the agent's directory (#1445).
+        # of the agent's directory.
         mock_cleanup.assert_called_once_with(Path("/tmp/wt"), "agent/issue-42")
 
     @patch(f"{_P}._check_github_connectivity", return_value=True)

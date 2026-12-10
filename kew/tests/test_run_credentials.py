@@ -567,8 +567,8 @@ def test_an_inherited_bounded_key_gets_the_same_per_run_provider(tmp_path, monke
     process at all. Skipping the broker here created no provider while the
     launch sites still recorded `broker:openshell:kew-run-<run_id>` as what
     authenticated the attempt — an auth path naming a provider that does not
-    exist, beside a posture event naming the operator's long-lived provider
-    (#2318 review). The driver owns revocation, so this child creates and
+    exist, beside a posture event naming the operator's long-lived provider.
+    The driver owns revocation, so this child creates and
     deletes the provider and revokes nothing.
     """
     from kew.openshell_broker import (
@@ -693,7 +693,7 @@ def test_openshell_launch_environment_forwards_only_the_allowlist(monkeypatch):
     kew's credential names, it handed the agent every host variable kew does
     not enumerate — the two below stand for a CI token and an operator's
     editor session token — while the docker boundary beside it passes the
-    runner's declared credential names and nothing else (PR #2401 review).
+    runner's declared credential names and nothing else.
 
     The assertion is the exact key set rather than "the secrets are absent": a
     denylist passes that weaker form until the next unenumerated name appears,

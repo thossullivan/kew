@@ -1,4 +1,4 @@
-"""#1977: a loop's agent launch is contained or explicitly admitted to the host.
+"""A loop's agent launch is contained or explicitly admitted to the host.
 
 A loop launches its agent through ``run_tracked_agent`` with no contained
 image. Without ``[sandbox] dangerously_skip_containment = true`` the default

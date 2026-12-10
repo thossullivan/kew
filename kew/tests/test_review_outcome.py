@@ -1,4 +1,4 @@
-"""Tests for watcher-independent review outcome persistence + notification (#1291).
+"""Tests for watcher-independent review outcome persistence + notification.
 
 A review that ends with nobody attached must still leave a durable, queryable
 record and fire a notification.
@@ -40,7 +40,7 @@ from kew.subprocess_utils import preflight_tools
 
 @pytest.fixture(autouse=True)
 def _placeholder_forge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does (#3069)."""
+    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does."""
     install_placeholder_forge(monkeypatch)
 
 
@@ -715,7 +715,7 @@ def test_a_completed_outcome_records_the_integrated_and_published_trees(
     """kew merged a moved main into the checkout before the agent ran, so the
     published commit moves whether or not the agent did anything. The outcome
     records the tree that merge left beside the tree it published: equal when
-    the agent changed nothing, different when it edited (#3276)."""
+    the agent changed nothing, different when it edited."""
     from kew.remediation_containment import RemediationContainment
     from kew.review_checkout import ReviewCheckout
     from kew.tracking import DispatchResult

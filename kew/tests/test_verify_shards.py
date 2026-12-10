@@ -1,4 +1,4 @@
-"""``kew verify --shards N`` — the parallel phase across N hosts (#2380).
+"""``kew verify --shards N`` — the parallel phase across N hosts.
 
 The gcp pool is driven entirely through the fake ``gcloud`` on PATH, which
 answers each job by a substring of its command (``job_responses``): that is how
@@ -157,11 +157,11 @@ def _report(
     )
 
 
-#: A job's held-out run, reported clean (#2485), in the phase's own section.
+#: A job's held-out run, reported clean, in the phase's own section.
 _HELD_OUT_RAN = opened("kew-held-out: exit 0 seconds 1\n")
 
 #: The gate job's two held-out runs, parallel and serial, reported clean: the
-#: held-out phase runs once, in the gate job, before any shard (#3212).
+#: held-out phase runs once, in the gate job, before any shard.
 _GATE_PASSED = opened(
     "kew-held-out: exit 0 seconds 1\nkew-held-out: exit 0 seconds 1\n"
 )
@@ -230,7 +230,7 @@ def _ssh_commands(state: Path) -> list[tuple[str, str]]:
 
 
 #: The provisioning recipe's own marker. Every job now runs under a root-owned
-#: systemd scope (#2876), so a privileged command alone no longer means "the
+#: systemd scope, so a privileged command alone no longer means "the
 #: recipe, not a job".
 _RECIPE_MARKER = "KEW_JOB_PATH"
 
@@ -297,7 +297,7 @@ class TestJobScripts:
         assert "tests collected" in script
 
     def test_a_shard_checks_its_run_executed_what_it_collected(self) -> None:
-        """#2629: the run writes junit, a stale one is removed first, and the
+        """The run writes junit, a stale one is removed first, and the
         operator's check — shipped as source, not read off the candidate —
         runs after the run whatever the run's own status."""
         script = shard_job_script(2, 3, _candidate())
@@ -341,13 +341,13 @@ class TestJobScripts:
         assert "--shard=" not in collect, "the union check needs one whole collection"
         assert script.index(collect) < script.index("scripts/verify.sh")
         # Cheapest first: the pinned-tool preflight is seconds and the gate it
-        # guards is the last step of a twelve-minute run (#2462).
+        # guards is the last step of a twelve-minute run.
         assert script.index(PREFLIGHT_COMMAND) < script.index(collect)
 
     def test_the_single_run_job_runs_ui_check_only_when_the_console_moved(self) -> None:
         assert "ui-check" not in single_job_script(_candidate(), images=[])
         moved = single_job_script(_candidate(frontend_changed=True), images=[])
-        # The held-out phase ran in the gate job, before any shard (#3212).
+        # The held-out phase ran in the gate job, before any shard.
         assert "kew-held-out: begin" not in moved
         assert moved.index("uv run pytest -m serial") < moved.index(UI_CHECK_COMMAND)
 
@@ -810,7 +810,7 @@ class TestShardedRunOnTheFakePool:
 
         project = _project(tmp_path / "repo")
         config = _config(tmp_path)
-        # A gcp verify needs a ledger for any lease takeover (#2874).
+        # A gcp verify needs a ledger for any lease takeover.
         with SqliteRunStore(str(tmp_path / "audit.db")) as store:
             return run_verify(
                 config, store=store, shards=shards, repo_root=project, host="gcp"
@@ -933,7 +933,7 @@ class TestShardedRunOnTheFakePool:
     def test_every_job_is_run_by_a_worker_that_leaves_sigterm_to_the_main_thread(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#3121 — a worker that took ``SIGTERM`` would hold the unwind off.
+        """A worker that took ``SIGTERM`` would hold the unwind off.
 
         A process-directed signal goes to any thread that does not block it,
         so the shard workers block the unwinding signals. Each job's process
@@ -954,7 +954,7 @@ class TestShardedRunOnTheFakePool:
     def test_sigterm_mid_job_ends_every_hosts_job_and_releases_it_promptly(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#2811 — the signal does not wait out the other shards' jobs.
+        """The signal does not wait out the other shards' jobs.
 
         The fake runs one call at a time, so the jobs queue behind the first,
         and every job waits at a gate this test holds until the run has
@@ -962,7 +962,7 @@ class TestShardedRunOnTheFakePool:
         directed at the process as a supervisor's is. The run unwinds, and
         ends every job, while the gate is still held: a run that waited for
         its jobs could never get past them, and only the fake's hang guard
-        would let them go (#3121). The handler records the thread it ran on.
+        would let them go. The handler records the thread it ran on.
         """
         started = tmp_path / "job-started"
         gate_path = tmp_path / "job-gate"
@@ -1172,7 +1172,7 @@ class TestTheRecordAndTheCommand:
     def test_a_sharded_event_names_the_verified_commits_parents(
         self, tmp_path: Path, fake_gcloud: Path
     ) -> None:
-        """#3140 — the work page joins the event to its item by these."""
+        """The work page joins the event to its item by these."""
         from kew.run_store import SqliteRunStore
 
         _write_state(

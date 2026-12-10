@@ -1,4 +1,4 @@
-"""The dispatch and reviewer previews take the shape a launch would (#3018).
+"""The dispatch and reviewer previews take the shape a launch would.
 
 Each preview is checked against the production builder called with the same
 inputs, so a preview that drifts from the launch fails here. The dispatch
@@ -114,7 +114,7 @@ def test_the_dispatch_preview_is_the_prompt_its_declared_launch_would_build(
         "posture": posture,
         "contained": posture != "uncontained",
         "publication": publication,
-        # No host store was handed in, so no active profile (#3023).
+        # No host store was handed in, so no active profile.
         "profile": "none",
     }
     if sandboxed:

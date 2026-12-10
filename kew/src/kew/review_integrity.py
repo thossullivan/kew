@@ -1,11 +1,7 @@
-"""The test-integrity report a reviewer must answer (#2486, epic #2477).
+"""The test-integrity report a reviewer must answer.
 
 :mod:`kew.test_integrity` measures what a ``base...head`` diff does to its
-tests. Nobody read it until the reviewer had to: the dispatch computes the
-report over the same pinned refs the reviewer's diff boundary names, renders
-its flags and evidence into the prompt, and hands the flag names to the verdict
-parser, which refuses a READY that leaves one unanswered or REJECTED
-(:func:`kew.review_contract.unanswered_test_flags`).
+tests.
 
 Every evidence line is text from the diff under review — adversary-authored —
 so it is rendered fenced as data and capped, never as instructions.
@@ -52,12 +48,7 @@ _COMMIT_MARK = "\0"
 #: What an undeclared edit's evidence says after its node id.
 _NO_LINE = "is edited and no Behavior changes line names it"
 
-#: How to answer ``undeclared_test_edits`` (#2830). The merge's held-out gate
-#: runs the BASE copy of each test against the head's src and reads only the PR
-#: body's Behavior changes section, so the issue asking for the change answers
-#: nothing: the merge fails 40 minutes in all the same. The reviewer rules on
-#: the implementer's proposed lines in its own verdict (#3475), and kew writes
-#: the accepted ones into that section before it records the verdict.
+#: How to answer ``undeclared_test_edits``.
 _UNDECLARED_EDITS_RULE = (
     "`undeclared_test_edits` names existing test functions this diff edits that "
     "no line of the PR body's **Behavior changes** section names. The merge's "
@@ -120,7 +111,7 @@ def read_integrity_report(
 
     With *pr_body*, every existing test function the diff edits is checked
     against its **Behavior changes** section the way the held-out gate reads
-    it (#2830); ``None`` means the body was not read, and nothing is checked.
+    it; ``None`` means the body was not read, and nothing is checked.
     """
     # --no-renames: a test file renamed away is its base path removed, so an
     # edit made under the new name is still judged against the old file.
@@ -189,7 +180,7 @@ def _removed_ids(
     checkout: Path, base: str, head: str, report: TestIntegrityReport
 ) -> tuple[str, ...]:
     """The node ids of the tests *report* flags removed, read off the base
-    file's syntax tree so a test inside a class keeps its class (#2872)."""
+    file's syntax tree so a test inside a class keeps its class."""
     ids: list[str] = []
     for path in dict.fromkeys(e.path for e in report.tests_removed):
         before = _git_text(checkout, ["show", f"{base}:{path}"])
@@ -212,10 +203,7 @@ def _test_edits(
 
     A frontend test (a vitest ``*.test.ts``, a browser check) has no pytest
     node ids: an edit to it is named by its path, and any change to the file
-    is one. Added lines are not told apart from edits: a lone ``return;``,
-    a comment around an ``it(``, an ``it.only`` or a ``vi.mock`` only adds
-    lines and still changes what the existing cases check. One deleted, or
-    renamed away, is changed too: it is named by its base path.
+    is one.
     """
     if not path.endswith(".py") and not is_frontend_test_path(path):
         return []
@@ -235,7 +223,7 @@ def _test_edits(
 
 #: A path-shaped token in a **Behavior changes** line. SvelteKit route paths
 #: carry ``(group)``, ``[param]``, ``+page`` and ``@layout`` segments, so those
-#: characters belong to the token (:func:`_path_of` trims what wraps it).
+#: characters belong to the token.
 _PATH_TOKEN = re.compile(r"[\w./()\[\]+@-]+")
 
 
@@ -298,7 +286,7 @@ def declared_test_paths(line: str) -> frozenset[str]:
     """The frontend test paths one **Behavior changes** line declares.
 
     A frontend test has no pytest node ids, so its path is what a line names
-    (#3187) — only when the line also gives a reason, as a node id needs one.
+    — only when the line also gives a reason, as a node id needs one.
     On a line with a separator only the part before it declares: a path the
     reason mentions is prose. A ``.py`` test is declared by the held-out
     gate's own rule, never here.
@@ -443,9 +431,7 @@ def integrity_section(
 ) -> str:
     """The prompt section for one round's report, then the tests the PR body
     already declares with their reasons (*declared*, :func:`declared_reasons`),
-    whatever the report says: the reviewer cannot read the PR, so without them
-    a declared base failure looks undeclared, and without the reason it cannot
-    tell that failure from a new one in the same test (#3516)."""
+    whatever the report says."""
     return _report_section(report, required=required, proposed=proposed) + "\n".join(
         _declared_block(declared)
     )
@@ -462,8 +448,6 @@ def _report_section(
     *required* is False when the deployed reviewer prompt predates the
     ``test_changes`` contract: the flags are still shown, but the parser will
     not hold the verdict to them, so the section does not claim it will.
-    *proposed* are the PR body's proposed **Behavior changes** lines, shown
-    with the undeclared-edits rule for the reviewer to rule on (#3475).
     """
     head = "\n\n## Test-integrity report (host-computed)\n\n"
     if report is None:

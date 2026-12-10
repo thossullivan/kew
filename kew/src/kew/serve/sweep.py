@@ -1,4 +1,4 @@
-"""Serve-side outcome sweep worker (#683, Group 6 Task 1).
+"""Serve-side outcome sweep worker.
 
 A single fail-soft daemon thread run inside the serve lifecycle that
 periodically drives outcome sync + orphan reconciliation, so `pr_state`
@@ -36,8 +36,7 @@ DEFAULT_INTERVAL_S = 60.0
 #: The three readings a finished cycle can have. ``ok`` = every query the cycle
 #: made answered, INCLUDING the free rate-limit reading that doubles as the auth
 #: probe; ``partial`` = some answered and some failed; ``failed`` = the cycle
-#: raised, or every query failed. A cycle where every ``gh`` call failed used to
-#: record exactly what a clean one did (#2297).
+#: raised, or every query failed.
 RESULT_OK = "ok"
 RESULT_PARTIAL = "partial"
 RESULT_FAILED = "failed"
@@ -51,10 +50,10 @@ class SweepCycleResult:
     cycle without importing ``kew.outcomes`` (the import-linter contract keeps
     ``kew.serve`` the far side of ``kew.service``) — the counts mirror
     ``outcomes.SyncResult``, and ``rate_limit`` is the serialized free
-    rate-limit reading the cycle took. A callable returning ``None`` (the
-    pre-#2297 shape) is read as a clean cycle that reported nothing.
+    rate-limit reading the cycle took. A callable returning ``None``
+    is read as a clean cycle that reported nothing.
     ``graphql_calls`` is the GraphQL requests the cycle's outcome sync made —
-    its quota spend, shown on the health page (#2750).
+    its quota spend, shown on the health page.
     """
 
     synced: int = 0
@@ -88,9 +87,7 @@ class SweepCycleResult:
 
         The rate-limit reading counts as one of the cycle's queries: a cycle
         whose auth probe came back 401 is NOT a clean cycle, however little
-        outcome work it happened to have (#2297). It used to read ``ok`` and
-        stamp ``last_ok_at``, so the one call that proves the credential is
-        broken proved nothing at all.
+        outcome work it happened to have.
         """
         failures = self.query_failures + (1 if self.rate_limit_ok is False else 0)
         if failures <= 0:

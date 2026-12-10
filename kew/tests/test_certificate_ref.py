@@ -1,4 +1,4 @@
-"""The certificate evidence carrier and its fail-closed resolver (P1.1, #1615).
+"""The certificate evidence carrier and its fail-closed resolver.
 
 Three properties are load-bearing here, and each has an attack case below:
 
@@ -570,7 +570,7 @@ def test_the_audit_chain_still_verifies_after_a_certificate_write(
     repo: Path, tmp_path: Path
 ) -> None:
     """The binding is a real chained row, not a note beside the ledger — so
-    the whole chain must still verify with it in place (#1612)."""
+    the whole chain must still verify with it in place."""
     store = SqliteRunStore(str(tmp_path / "dispatch.db"))
     try:
         store.append_audit_event(

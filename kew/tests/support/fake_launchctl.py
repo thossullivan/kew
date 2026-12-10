@@ -1,4 +1,4 @@
-"""A fake ``launchctl`` on PATH for the `kew drive install` tests (#2810).
+"""A fake ``launchctl`` on PATH for the `kew drive install` tests.
 
 No test touches the real launchd. The shim keeps launchd's facts a test
 needs — which labels are loaded, and the definition each was loaded from — as

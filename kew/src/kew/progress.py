@@ -21,14 +21,14 @@ _display_muted: ContextVar[bool] = ContextVar("kew_display_muted", default=False
 
 
 # Set while a driver worker thread runs one node's review or remediation, so
-# its lines stay attributable when several run at once (#2110).
+# its lines stay attributable when several run at once.
 _line_scope: ContextVar[str | None] = ContextVar("kew_line_scope", default=None)
 # One console line at a time: concurrent workers never interleave mid-line.
 # Reentrant: a signal handler (SIGINT) runs on the main thread and prints
 # through _emit; if it fires while that thread is inside _emit, a plain Lock
 # would deadlock the process.
 _echo_lock = threading.RLock()
-# Set by a ``--json`` command (#2505): every warning and error line is also
+# Set by a ``--json`` command: every warning and error line is also
 # kept here, so the result summary can name why a command refused or failed.
 _problem_lines: ContextVar[list[str] | None] = ContextVar(
     "kew_problem_lines", default=None
@@ -144,7 +144,7 @@ def display_suppressed() -> Iterator[None]:
     which is right when the line is being read live and wrong when a finished
     transcript is REPLAYED for its telemetry — the sandbox finalizer does
     exactly that, and without this the whole run would print a second time at
-    completion (#1147). A ``ContextVar`` rather than a module global so a replay
+    completion. A ``ContextVar`` rather than a module global so a replay
     in one thread never mutes another thread's live stream.
     """
     token = _display_muted.set(True)

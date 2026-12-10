@@ -916,7 +916,7 @@ def test_unverified_coordination_file_is_ignored(lock_files, fake_daemon) -> Non
 def test_following_job_acquire_is_not_a_producer(lock_files, fake_daemon, worker):
     """After a worker dies the runner can start the next job in the same
     checkout; its acquire (cwd inside the workspace) waits on this lock and
-    must not keep the drain busy until the hold bound (#1950 round 6)."""
+    must not keep the drain busy until the hold bound."""
     lock, first, second = lock_files
     _, _, env = fake_daemon
     workspace = Path(env["GITHUB_WORKSPACE"])
@@ -964,8 +964,8 @@ def test_workload_that_mentions_the_script_is_still_a_producer(
     lock_files, fake_daemon, worker
 ) -> None:
     """Only an argv of <python> <this script> <verb> is coordination; a live
-    workload wrapper whose arguments mention the script keeps the lock held
-    (#1950 round 7)."""
+    workload wrapper whose arguments mention the script keeps the lock held.
+    """
     lock, marker, _ = lock_files
     _, _, env = fake_daemon
     workspace = Path(env["GITHUB_WORKSPACE"])
@@ -1011,7 +1011,7 @@ def test_script_verb_recognizes_the_native_interpreter_in_real_ps(
 ) -> None:
     """The real ps reports the interpreter by its native name (on macOS the
     framework binary ".../Python.app/Contents/MacOS/Python"); a waiting
-    acquire must still be recognised as coordination (#1950 round 8)."""
+    acquire must still be recognised as coordination."""
     real_ps = Path("/bin/ps")
     if not real_ps.exists():
         pytest.skip("no /bin/ps on this host")

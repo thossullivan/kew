@@ -1,4 +1,4 @@
-"""The adversarial reviewer runs its base prompt plus the operator addendum (#3024).
+"""The adversarial reviewer runs its base prompt plus the operator addendum.
 
 The addendum comes from the host store only — approved through
 :mod:`kew.service.prompt_profiles` — never from the checkout under review. The
@@ -189,7 +189,7 @@ def test_the_reviewer_runs_addendum_then_base_and_attests_the_version(
     assert ctx.prompt.count(HEADING) == 1
     assert ctx.prompt.count(base_text) == 1
     # The rubric and the host sections render after it, below the host text
-    # that gives them precedence (#3088).
+    # that gives them precedence.
     addendum_at = ctx.prompt.index(ADDENDUM)
     assert addendum_at < ctx.prompt.index(PRECEDENCE) < ctx.prompt.index(base_text)
     assert ctx.prompt.index(base_text) < ctx.prompt.index(BOUNDARY)
@@ -531,7 +531,7 @@ def test_production_reviewer_run_records_active_profile_version(
 
     row = store.get(ctx.run_id)
     assert row is not None
-    # The refused create names itself by its class (#3186), not the generic
+    # The refused create names itself by its class, not the generic
     # lane failure: the container never started either way.
     assert row.error_category == "container_start_failed"
     assert store.run_prompt_profile_version_id(ctx.run_id) == (
@@ -665,7 +665,7 @@ def test_fixed_sections_assert_precedence_after_addendum_body(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
     """An addendum that tells the reviewer to ignore what follows is answered
-    by host text AFTER it, before the rubric and the fixed sections (#3088)."""
+    by host text AFTER it, before the rubric and the fixed sections."""
     config = _config(tmp_path)
     _approve(store, config)
     repo = _repo(tmp_path)
@@ -688,7 +688,7 @@ def test_a_rubric_contradicting_profile_renders_before_the_whole_rubric(
 ) -> None:
     """A validator-valid profile that tells the reviewer to ignore the rubric
     is activated, and still renders before every rubric line, with the host
-    precedence sentence between them (#3088)."""
+    precedence sentence between them."""
     config = _config(tmp_path)
     active = _approve(store, config, RUBRIC_OVERRIDE)
     assert active.version == 1  # the validator accepted it
@@ -758,7 +758,7 @@ def test_a_review_launch_records_the_base_commit_its_artifact_hashes_to(
     tmp_path: Path, store: SqliteRunStore
 ) -> None:
     """The launch names the base ref and the commit whose deployed artifact
-    bytes hash to ``prompt_artifact_sha`` (#3088), not the working tree's."""
+    bytes hash to ``prompt_artifact_sha``, not the working tree's."""
     config = _config(tmp_path)
     _approve(store, config)
     repo = _repo(tmp_path)

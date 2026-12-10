@@ -1,11 +1,7 @@
-"""#2149 — the epic driver merges main into a READY branch that stopped merging.
+"""The epic driver merges main into a READY branch that stopped merging.
 
 The incident: with siblings landing in parallel, READY PRs fell behind `main`
-and conflicted in shared export barrels, fixtures and the factory shell (#2096,
-#2102, #2131). The driver had no step for it, so an operator merged `main` in by
-hand — and that operator commit then hit #2124, a head bound to no producer,
-which the driver refuses to remediate. One manual merge cost a manual
-remediation too.
+and conflicted in shared export barrels, fixtures and the factory shell.
 
 The proof this file carries: a branch conflicting only on an export barrel is
 brought current by the driver's own governed step — no operator commit — and the
@@ -54,7 +50,7 @@ BARREL = "src/pkg/__init__.py"
 
 @pytest.fixture(autouse=True)
 def _placeholder_forge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does (#3069)."""
+    """No ``gh`` call reaches GitHub: the forge answers as ``o/r`` does."""
     install_placeholder_forge(monkeypatch)
 
 
@@ -181,13 +177,12 @@ def _drive(
 def test_barrel_conflict_is_integrated_then_the_lifecycle_runs_on_the_new_head(
     tmp_path: Path,
 ) -> None:
-    """The whole point of #2149, end to end on a real conflicting branch.
+    """The whole point, end to end on a real conflicting branch.
 
     Tick 1: the PR no longer merges, so the driver spends the node's one action
     on the governed merge-main step instead of a reviewer — and the step, not an
     operator, lands the merge commit. Tick 2: the moved head is reviewed.
-    Tick 3: the NEEDS_CHANGES leg remediates the head the step produced, which
-    is the part #2124 broke when a human's merge commit was the new head.
+    Tick 3: the NEEDS_CHANGES leg remediates the head the step produced.
     """
     repo, pr_head = _diverged_repo(tmp_path)
     config = _config(tmp_path)
@@ -479,7 +474,7 @@ def _integration_ctx() -> BaseIntegrationContext:
 def test_the_production_step_reads_kew_resolve_exactly(
     tmp_path: Path, outcome, conflicts, expected
 ) -> None:
-    """The adapter over the governed `kew resolve` path (#2149).
+    """The adapter over the governed `kew resolve` path.
 
     Only exit 0 is an integration. A non-zero exit with observed conflicts
     names them; a non-zero exit without them is a step that could not run, not
@@ -491,7 +486,7 @@ def test_the_production_step_reads_kew_resolve_exactly(
 
     def fake_resolve(*, pr_number, config, store, on_conflict, expected_head_sha):
         assert pr_number == 7
-        # Pinned to the head the stage read (#3200).
+        # Pinned to the head the stage read.
         assert expected_head_sha == "a" * 40
         if conflicts:
             on_conflict(ConflictInfo("merge", list(conflicts), "main", "b" * 40))
@@ -508,9 +503,7 @@ def test_the_production_step_reads_kew_resolve_exactly(
 def test_the_epic_driver_actually_wires_the_merge_main_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, adversarial: bool
 ) -> None:
-    """ "Built but unwired" is this project's recurring review-stage failure.
-
-    The step only fixes the incident if `kew epic run` hands it to the driver,
+    """The step only fixes the incident if `kew epic run` hands it to the driver,
     so this asserts the CLI does — and hands None when the governed review
     stage (the thing that re-reviews the integrated delta) is off.
     """
@@ -546,9 +539,6 @@ def test_the_epic_driver_actually_wires_the_merge_main_step(
         assert hasattr(integrator, "bind_store"), "must rebind per worker handle"
 
 
-# --------------------------------------------------------------------------- #
-# Regressions on the first cut of #2149 — the step reached nothing it named.    #
-# --------------------------------------------------------------------------- #
 def _ready_overlay(head: str) -> ReviewOverlay:
     """The overlay of a node whose READY verdict stands on the current head."""
     return ReviewOverlay(
@@ -561,16 +551,12 @@ def _ready_overlay(head: str) -> ReviewOverlay:
 
 
 def test_a_ready_branch_is_the_status_the_step_has_to_reach(tmp_path: Path) -> None:
-    """The population #2149 names — a READY branch — reads IN_REVIEW, not
+    """The population — a READY branch — reads IN_REVIEW, not
     ADVERSARIAL_REVIEW.
 
     A READY verdict bound to the current head is the one review state that
     falls THROUGH the review lifecycle (``overlay._persisted_verdict_status``
-    returns None for it) to IN_REVIEW. The first cut drove the merge-main step
-    off ADVERSARIAL_REVIEW/REMEDIATING alone, so the branch the CLI comment,
-    the module docstring and the docs all point at was the one branch it could
-    never touch: it fell straight to the merge pass's ``ci_pending`` hold,
-    exactly as before the step existed.
+    returns None for it) to IN_REVIEW.
     """
     repo, pr_head = _diverged_repo(tmp_path)
     facts = _facts(pr_head)
@@ -658,14 +644,7 @@ def test_the_holds_are_sticky_because_the_overlay_honors_them(
     tmp_path: Path, outcome: BaseIntegrationOutcome
 ) -> None:
     """Both hold reasons route the node to HELD — the only thing making the
-    step "not re-tried every tick".
-
-    The first cut wrote the reasons in ``base_integration`` alone. Unmatched by
-    ``holds_node_out_of_frontier``, the overlay left the node reading
-    ADVERSARIAL_REVIEW, the stage found it due again, and — the seam has no
-    in-flight guard of its own — it spent another governed ``kew resolve`` run
-    on the same unresolvable conflict on every single tick.
-    """
+    step "not re-tried every tick"."""
     repo, pr_head = _diverged_repo(tmp_path)
     reason = base_integration_hold_reason(outcome, base="main")
     assert holds_node_out_of_frontier(reason)
@@ -722,13 +701,11 @@ def test_the_holds_are_sticky_because_the_overlay_honors_them(
 def test_the_tick_reports_the_merge_main_step_to_the_operator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, standing_ready: bool
 ) -> None:
-    """The step is reported, through the real ``advance()`` tick (#2149).
+    """The step is reported, through the real ``advance()`` tick.
 
     A node whose whole tick went to the merge-main step is neither held nor
     dispatched and keeps its status, so nothing else in the tick's report shows
-    it: the first cut collected ``ReviewStageOutcome.integrated`` and then
-    dropped it, leaving the operator a line that reads like an untouched
-    in-review node while the driver rewrote its branch.
+    it.
 
     Both populations the step serves, because they fail differently: a standing
     READY verdict (IN_REVIEW) is the node the step could not even reach, and a
@@ -788,16 +765,9 @@ def test_the_tick_reports_the_merge_main_step_to_the_operator(
     assert result.signal is TerminalSignal.PROGRESSING
 
 
-# --------------------------------------------------------------------------- #
-# Regressions on round 2 of #2149 — the SAME tick's merge pass undid the step. #
-# --------------------------------------------------------------------------- #
-#
-# The review stage runs BEFORE the merge pass, on facts both of them share. So
-# the moment the merge-main step acts, the tick's facts for that node describe a
-# branch that no longer exists — and the merge pass, reading `DIRTY` off them,
-# wrote its own sticky `ci_pending` hold on top of the step's work. That single
-# write broke the step both ways, which is why these are tick-level tests: at
-# `drive_review_stage` alone both ticks look perfect.
+# The review stage runs BEFORE the merge pass, on facts both of them share.
+# These are tick-level tests: at `drive_review_stage` alone both ticks look
+# perfect.
 
 #: The approving human. Must be in ``approvers`` AND resolve to a write
 #: permission, or the merge pass skips at ``awaiting-approval`` and never
@@ -806,7 +776,7 @@ REVIEWER = "reviewer-human"
 
 
 def _approved_pr(head: str, *, merge_state: str) -> dict[str, object]:
-    """An open PR at *head* carrying a verified human approval (#4)."""
+    """An open PR at *head* carrying a verified human approval."""
     return {
         "number": 7,
         "state": "OPEN",
@@ -818,9 +788,8 @@ def _approved_pr(head: str, *, merge_state: str) -> dict[str, object]:
         "latestReviews": [
             {
                 "state": "APPROVED",
-                # Postdates the recorded verdict, so N1 reads a fresh approval
-                # and the governed-review gate passes the candidate through to
-                # the CI/mergeability branch.
+                # Postdates the recorded verdict, so the governed-review gate
+                # passes the candidate through to the CI/mergeability branch.
                 "submittedAt": "2099-01-01T00:00:00Z",
                 "author": {
                     "login": REVIEWER,
@@ -895,14 +864,7 @@ def test_the_integrated_node_is_not_re_held_by_the_same_ticks_merge_pass(
 ) -> None:
     """The step's own tick must not wedge the node it just unblocked.
 
-    The merge pass runs after the review stage on the SAME facts, so for a
-    standing-READY (IN_REVIEW) node it read the `DIRTY` state the step had just
-    resolved and held the node `ci_pending`. That hold is sticky, HELD is a
-    status `_due_nodes` cannot reach, and the merge gate refuses the verdict the
-    moved head just staled — so the node the step exists for was never
-    re-reviewed and never merged, the exact opposite of the documented "the new
-    head is reviewed on the next tick". Two ticks, because one tick cannot tell
-    a missing hold from a harmless one.
+    Two ticks, because one tick cannot tell a missing hold from a harmless one.
     """
     repo, pr_head = _diverged_repo(tmp_path)
     monkeypatch.chdir(repo)
@@ -946,8 +908,7 @@ def test_the_integrated_node_is_not_re_held_by_the_same_ticks_merge_pass(
         )
         latest = store.latest_review_round(ITEM)
 
-    # The round the node was wedged out of: a fresh reviewer verdict, recorded
-    # against the head the step produced.
+    # A fresh reviewer verdict, recorded against the head the step produced.
     assert latest is not None
     assert (latest.round, latest.verdict, latest.head_sha) == (
         2,
@@ -965,12 +926,7 @@ def test_a_conflict_hold_is_never_downgraded_to_ci_pending(
 ) -> None:
     """The hold the step writes has to survive every later merge pass.
 
-    ``hold_epic_node`` upserts the reason, so the merge pass rewrote
-    ``base_integration_conflict`` to ``ci_pending`` — losing the conflicting
-    paths that are the one fact an operator can act on, and replacing an
-    unhold-only hold with one the docs describe as clearing itself. It happened
-    in the step's own tick (pre-step facts) and again on every tick after it,
-    where the node is HELD and still a merge candidate.
+    ``hold_epic_node`` upserts the reason.
     """
     repo, pr_head = _diverged_repo(tmp_path)
     monkeypatch.chdir(repo)
@@ -1015,16 +971,6 @@ def test_a_conflict_hold_is_never_downgraded_to_ci_pending(
     assert len(calls) == 1, "an unresolvable conflict is not re-resolved every tick"
 
 
-# --------------------------------------------------------------------------- #
-# Regressions on round 3 of #2149 — reachability and the bound, one coin.      #
-# --------------------------------------------------------------------------- #
-#
-# Skipping the merge pass for the node the step just acted on (round 2) took
-# away the `ci_pending` hold that used to stop a repeating step by accident, so
-# the step needs a bound of its own. And the same `ci_pending` hold, written one
-# cause earlier, kept the step from ever reaching a node that needed it.
-
-
 def _held(store, epic_ref: str = EPIC) -> list[str]:
     return [h.reason for h in store.list_epic_holds(epic_ref)]
 
@@ -1035,11 +981,8 @@ def test_a_step_that_keeps_reporting_success_is_bounded_and_then_holds(
     """A merge-main step that reports ``integrated`` and changes nothing.
 
     ``integrated`` is the one outcome that holds nothing and leaves the node due
-    again, and round 2 stopped the merge pass from classifying that node — so
-    nothing bounded it: the driver spent a governed ``kew resolve`` run on it
-    every tick forever, reported the tick as PROGRESSING, and left no hold row
-    for the stall clock to run against. The bound ends it with the one thing an
-    operator can act on: a hold that says the step kept claiming success.
+    again. The bound ends it with the one thing an operator can act on: a hold
+    that says the step kept claiming success.
     """
     repo, pr_head = _diverged_repo(tmp_path)
     config = _config(tmp_path)
@@ -1073,7 +1016,7 @@ def test_a_step_that_keeps_reporting_success_is_bounded_and_then_holds(
         [reason] = _held(store)
 
         # The hold is honored, so the node is out of the frontier and the stall
-        # clock runs against a row — the two things the loop had neither of.
+        # clock runs against a row.
         assert holds_node_out_of_frontier(reason)
         assert reason.startswith("base_integration_failed: ")
         assert f"ran {MAX_CONSECUTIVE_STEPS} times in a row" in reason
@@ -1154,7 +1097,7 @@ def test_the_bound_counts_a_streak_not_a_lifetime(tmp_path: Path) -> None:
 
 
 def _barrel(*, mine: bool, extra: int) -> str:
-    """The export barrel every sibling lands in — the file #2096 conflicted on."""
+    """The export barrel every sibling lands in."""
     lines = ["from .base import Base\n"]
     if mine:
         lines.append("from .mine import Mine\n")
@@ -1175,15 +1118,11 @@ def _land_sibling(repo: Path, ordinal: int) -> None:
 def test_a_step_that_keeps_moving_the_head_is_never_bounded(tmp_path: Path) -> None:
     """A busy epic: the base keeps moving and every step really integrates it.
 
-    The bound is only ever allowed to catch a step that changes nothing, and
-    the streak used to count marker rows alone — with the review run in between
-    as its only way of ending. But the merge-main step OUTRANKS the review
-    action (``_drive_one_node``), so a node that is DIRTY on every tick never
-    gets a run of any other kind in between: three honest integrations in a row,
-    each moving the head onto a base that had moved again, HELD the node under a
-    reason that said the step "reported success each time" while the branch
-    stood still. It had moved three times. The streak therefore counts only the
-    steps written at the head this tick is acting on.
+    The bound is only ever allowed to catch a step that changes nothing. The
+    merge-main step OUTRANKS the review action (``_drive_one_node``), so a node
+    that is DIRTY on every tick never gets a run of any other kind in between.
+    The streak therefore counts only the steps written at the head this tick is
+    acting on.
     """
     repo, pr_head = _diverged_repo(tmp_path)
     config = _config(tmp_path)
@@ -1239,14 +1178,10 @@ def test_a_step_that_keeps_moving_the_head_is_never_bounded(tmp_path: Path) -> N
 def test_a_node_wedged_on_ci_pending_still_gets_the_merge_main_step(
     tmp_path: Path,
 ) -> None:
-    """The wedge one cause further back than the one round 2 fixed.
-
-    ``ci_pending`` is written for red CI and for any non-green merge state, and
+    """``ci_pending`` is written for red CI and for any non-green merge state, and
     it routes the node to HELD. A node already carrying it when its branch goes
     DIRTY therefore read HELD — a status the due pass did not admit — while the
-    merge pass's only answer to DIRTY was to write that same hold again. The
-    node never got the step, which is the exact failure #2149 exists to remove
-    and the exact opposite of what the docs promise for a DIRTY branch.
+    merge pass's only answer to DIRTY was to write that same hold again.
     """
     repo, pr_head = _diverged_repo(tmp_path)
     statuses = {ITEM: DriverStatus.HELD}
@@ -1376,7 +1311,7 @@ def test_the_tick_unwedges_a_ci_pending_node_and_reviews_the_moved_head(
 def test_a_refused_resolve_profile_holds_with_its_reason_and_exit_parity(
     tmp_path: Path,
 ) -> None:
-    """#3023: a DIRTY node whose active ``resolve`` profile is refused.
+    """A DIRTY node whose active ``resolve`` profile is refused.
 
     The governed resolve refuses before any runner, with conflicts already
     observed. The step returns the refused row's raw exit 2 with its category,

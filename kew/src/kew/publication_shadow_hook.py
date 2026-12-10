@@ -1,15 +1,6 @@
-"""W1.1 node 5d: run the shadow comparison beside a real dispatch.
+"""Run the shadow comparison beside a real dispatch.
 
-This is the only module that knows both the broker and ``DispatchConfig``.
-:mod:`kew.publication_shadow` is deliberately config-free so it can be tested
-against fixtures; everything that reads configuration, touches the operator's
-directories, or prints lives here.
-
-**Nothing here may affect the dispatch it observes.** ``compare_publication``
-already guarantees that for itself; this adds the two steps that happen before
-it — resolving the base commit and the legacy tree — and the ones after —
-reporting and pruning. All of them are inside one fail-soft boundary, because a
-shadow that can raise makes "leave it off" the correct operational choice.
+**Nothing here may affect the dispatch it observes.**
 """
 
 from __future__ import annotations
@@ -43,21 +34,16 @@ __all__ = ["EVIDENCE_DIR_NAME", "resolve_shadow_inputs", "run_shadow_comparison"
 EVIDENCE_DIR_NAME = "shadow"
 
 #: A workspace touched more recently than this may still be being written, so it
-#: is never pruned regardless of the keep limit. Comparisons involve a network
-#: fetch and a container run, so "recent" has to be generous; these are small
-#: diagnostic artifacts and deleting one late costs nothing, while deleting one
-#: early corrupts the evidence the feature exists to collect.
+#: is never pruned regardless of the keep limit.
 IN_FLIGHT_GRACE_SECONDS = 3600
 
 
 def _git_read(checkout_dir: Path, args: list[str]) -> str:
     """A host git READ of the agent's checkout — shadow mode only.
 
-    Acceptance criterion 1 of the spec forbids exactly this, and it is here on
-    purpose and temporarily: these two reads sit next to the ones the legacy
-    path already performs (``_checkout_has_no_changes``), so shadow mode adds no
-    new CLASS of exposure to a flow that has not been fixed yet. They go away
-    with the flip in node 6, which is when the criterion becomes enforceable.
+    These two reads sit next to the ones the legacy path already performs
+    (``_checkout_has_no_changes``), so shadow mode adds no new CLASS of exposure
+    to a flow that has not been fixed yet.
     """
     result = run(["git", "-C", str(checkout_dir), *args], check=False)
     if result.returncode != 0:
@@ -72,9 +58,7 @@ def resolve_shadow_inputs(checkout_dir: Path, base_branch: str) -> tuple[str, st
     """``(base_sha, legacy_tree)`` for one comparison.
 
     *base_sha* is the merge base with the base branch — the commit the agent
-    branched from, and therefore the one the producer must diff against. Taken
-    from ``origin/<base>`` rather than the local branch so it names a commit the
-    canonical remote actually has; a purely local base could not be fetched.
+    branched from, and therefore the one the producer must diff against.
 
     *legacy_tree* is ``HEAD^{tree}``: exactly what the legacy path is about to
     publish, read here so the comparison itself never touches the checkout.
@@ -85,18 +69,13 @@ def resolve_shadow_inputs(checkout_dir: Path, base_branch: str) -> tuple[str, st
 
 
 def _publication_slug(config: DispatchConfig) -> str | None:
-    """``owner/name`` for the canonical remote, resolved the way kew already
-    resolves it for publication.
+    """``owner/name`` for the canonical remote.
 
     Explicit config binds strongest; otherwise the OPERATOR checkout's ``origin``
     supplies it — deliberately not the agent's. Reading the agent's remote would
     let a dispatch point this fetch at a server it controls, and the whole point
     of the canonical repository is that it is the one source no agent has
     written to.
-
-    Found by running shadow mode against kew's own configuration, which leaves
-    ``project.repo`` empty: the feature refused to start, exactly as a real
-    dispatch would have.
     """
     explicit = (config.project.repo or "").strip()
     if explicit:
@@ -124,23 +103,14 @@ def prune_evidence(
 ) -> None:
     """Keep the *keep* most recent evidence directories, remove the stale rest.
 
-    An unbounded pile of bare clones turns an observability feature into a
-    disk-space incident, and the operator who most needs shadow mode on is the
-    one least likely to be watching for it. Newest-first by name, which sorts
-    correctly because the names are timestamped.
+    Newest-first by name, which sorts correctly because the names are
+    timestamped.
 
     **Two things are never pruned, because kew dispatches in parallel and every
-    worker prunes this one directory.** Verified before fixing: a comparison
-    that was still running had its workspace deleted out from under it by a
-    later one finishing, and with ``keep=0`` a run deleted the very workspace
-    whose path it had just printed.
+    worker prunes this one directory.**
 
     * *protect* — this run's workspace name, and anything sorting after it.
-      Deterministic, and it keeps the reported evidence path true.
-    * Anything modified within :data:`IN_FLIGHT_GRACE_SECONDS`. *protect* alone
-      cannot cover a concurrent run that started EARLIER, because that
-      workspace sorts before this one; recency can. A directory that might be
-      in use is not safe to delete on a count alone.
+    * Anything modified within :data:`IN_FLIGHT_GRACE_SECONDS`.
     """
     if not root.is_dir():
         return
@@ -158,11 +128,7 @@ def prune_evidence(
 
 
 def _report(outcome: ShadowOutcome, slug: str) -> None:
-    """One line per comparison, and the evidence path whenever there is any.
-
-    A retained workspace nobody can find is the same as no workspace: the path
-    is printed with the finding, not left for someone to derive.
-    """
+    """One line per comparison, and the evidence path whenever there is any."""
     if outcome.status == STATUS_MATCH:
         _dim(
             f"shadow[{slug}]: broker agrees ({outcome.entries} entries, "
@@ -179,12 +145,7 @@ def _report(outcome: ShadowOutcome, slug: str) -> None:
 
 
 def _bounded_line(value: object, limit: int) -> str:
-    """Return one printable, bounded audit string.
-
-    Path-redacted on top of the general sanitizer: these strings outlive the
-    host in the audit ledger, where a checkout path is a leak rather than a
-    salvage hint.
-    """
+    """Return one printable, bounded audit string."""
     if not str(value):
         return ""
     return sanitize_publication_evidence(value)[:limit]
@@ -291,8 +252,7 @@ def run_shadow_comparison(
     Canonical mode emits ``shadow.skipped`` instead of reading legacy input
     through checkout-rooted Git after the agent has run.
 
-    Never raises, and never changes what is published: the caller runs this for
-    its report, not for its answer.
+    Never raises, and never changes what is published.
     """
     if not config.publication.shadow:
         return None

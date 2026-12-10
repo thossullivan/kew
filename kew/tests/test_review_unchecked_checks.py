@@ -1,4 +1,4 @@
-"""A READY whose reviewer could not run some checks waits for them (#3421).
+"""A READY whose reviewer could not run some checks waits for them.
 
 The reviewer runs offline, with no browser, Docker or network, and a READY
 needs one executed command. After #3419 every verdict names what it could not
@@ -485,7 +485,7 @@ def test_resolve_candidate_reads_the_ui_check_rule_off_both_sides_of_a_rename(
 def test_an_accepted_needs_changes_is_read_for_what_it_could_not_check(
     tmp_path: Path, store: Any, verify_gate: bool
 ) -> None:
-    """Every merge path takes an accepted NEEDS_CHANGES (#2112) as READY: its
+    """Every merge path takes an accepted NEEDS_CHANGES as READY: its
     reviewer ran in the same sandbox, so its ``not_checked`` holds the same."""
     record_reviewed(
         store,

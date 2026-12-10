@@ -1,4 +1,4 @@
-"""The weekly outcome scorecard, composed for the web surface (C3/#2301).
+"""The weekly outcome scorecard, composed for the web surface.
 
 Four bounded SQL reads (``kew.run_store_outcomes``) plus one local
 ``git log origin/<base>`` read (``kew.merged_main``, against the configured

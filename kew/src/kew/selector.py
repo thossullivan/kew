@@ -34,18 +34,11 @@ class GhQueryError(RuntimeError):
 
     Raised instead of returning an empty list so a genuine gh failure (an
     expired token, a network outage) is never mistaken for a drained queue.
-    An overnight ``kew run --drain`` used to exit "queue empty" the moment the
-    token lapsed; this makes that failure loud and gives it a distinct exit
-    code (see ``GH_QUERY_FAILURE_EXIT_CODE`` in ``cli``).
     """
 
 
 def _priority_sort_key(issue: GhIssue) -> int:
-    """Return a numeric sort key from priority labels (lower = higher priority).
-
-    Recognises labels like 'p0-critical', 'p1-high', 'P0', 'P2', etc.
-    Issues with no priority label sort last (value 9).
-    """
+    """Return a numeric sort key from priority labels (lower = higher priority)."""
     labels = issue.get("labels", [])
     min_priority = 9
     for lbl in labels:
@@ -63,9 +56,7 @@ def _run_gh_json(
 
     When *strict* is True, a nonzero gh exit (after transient-retry backoff has
     been exhausted), a timeout, or an empty / non-JSON / non-list body raises
-    :class:`GhQueryError` rather than degrading to an empty list — so the
-    dispatch selection path can tell "queue is empty" apart from "gh failed".
-    Non-strict callers (TUI panels) keep the lenient behaviour.
+    :class:`GhQueryError` rather than degrading to an empty list.
     """
     try:
         result = run_with_backoff(cmd, check=False, timeout=timeout)
@@ -88,7 +79,7 @@ def _parse_gh_list(
     """Parse a gh JSON-list body; under *strict* a bad body is a failed read.
 
     A gh that exits 0 with an empty or non-JSON body is a broken gh, not an
-    empty queue: strict callers must not select nothing on it (#1436).
+    empty queue: strict callers must not select nothing on it.
     """
     problem: str | None = None
     parsed: Any = None
@@ -117,12 +108,7 @@ def _gh_issue_list(
     limit: int = 100,
     strict: bool = False,
 ) -> list[GhIssue]:
-    """Fetch open issues from GitHub, optionally filtered by label.
-
-    *strict* propagates to :func:`_run_gh_json`: the dispatch selection path
-    passes ``strict=True`` so a gh failure surfaces loudly instead of looking
-    like an empty queue.
-    """
+    """Fetch open issues from GitHub, optionally filtered by label."""
     cmd = [
         "gh",
         "issue",
@@ -161,10 +147,7 @@ def select_next_issue(
     """Pick the next issue to work on. Returns issue dict or None.
 
     When the queue looks empty, re-query exactly once after a short delay
-    to absorb GitHub label-write lag: ``gh issue edit --add-label ready``
-    followed immediately by a list often returns stale (empty) results
-    for a few seconds (CS-2, CS-6). ``sleep`` is injectable for tests;
-    it defaults to ``time.sleep`` resolved at call time.
+    to absorb GitHub label-write lag.
     """
     _sleep = sleep if sleep is not None else time.sleep
     repo = config.project.repo
@@ -199,8 +182,6 @@ def select_next_issue(
     if issue is not None:
         return issue
 
-    # Zero-result re-query: absorb GitHub label-write lag. Re-check exactly
-    # once before giving up; ``kew run --drain`` already re-polls beyond this.
     _logger.info(
         "Ready queue empty — re-checking once "
         "(GitHub label writes lag list results by a few seconds)..."
@@ -213,13 +194,11 @@ def _full_ready_pass(
     *, config: DispatchConfig, exclude: set[int] | None
 ) -> GhIssue | None:
     """Run one full selection pass: priority labels then any-ready fallback."""
-    # Search by priority label (highest first)
     for label in config.labels.priorities:
         issue = _query_ready_issue(config=config, extra_label=label, exclude=exclude)
         if issue is not None:
             return issue
 
-    # Fallback: any ready issue
     return _query_ready_issue(config=config, exclude=exclude)
 
 
@@ -227,12 +206,10 @@ def empty_queue_message(config: DispatchConfig) -> str:
     """Build a teaching message shown when no ready issues are found.
 
     Lists up to three open issues that lack the ready label, each with the
-    exact ``gh issue edit`` command to queue it, so a first-run user is not
-    left at a dead end (CS-2, CS-6). Falls back to a generic hint when there
-    is nothing to label.
+    exact ``gh issue edit`` command to queue it. Falls back to a generic hint
+    when there is nothing to label.
     """
     ready_label = config.labels.ready
-    # All open issues (no label filter), then subtract already-ready ones.
     # Best-effort: this hint must never crash dispatch, so a gh failure
     # degrades to the generic message below.
     try:
@@ -277,12 +254,7 @@ def _query_ready_issue(
     extra_label: str | None = None,
     exclude: set[int] | None = None,
 ) -> GhIssue | None:
-    """Query for a single ready issue, optionally filtered by extra label.
-
-    Exclusion is done in Python, not via --search, because combining
-    --search with --label and --json in the gh CLI produces unreliable
-    results (GitHub search API index inconsistency).
-    """
+    """Query for a single ready issue, optionally filtered by extra label."""
     batch_size = max(10, len(exclude) + 1) if exclude else 10
     extra_args = [
         "--json",
@@ -321,13 +293,7 @@ def _has_skip_label(issue: GhIssue, config: DispatchConfig) -> bool:
 
 
 def _has_epic_label(labels: list[GhLabel], prefix: str = "epic:") -> bool:
-    """Return True if any label name starts with *prefix* (default ``"epic:"``).
-
-    Epic-DAG nodes are owned by the driver and must be POSITIVELY excluded
-    from the fleet selector, conflict resolver, and auto-unblock — this is
-    checked independently of any other label (e.g. ``ready``) an epic node
-    may carry, since reset paths (``reset_issue_to_ready``) re-add ``ready``.
-    """
+    """Return True if any label name starts with *prefix* (default ``"epic:"``)."""
     return any(
         isinstance(lbl, dict) and str(lbl.get("name", "")).startswith(prefix)
         for lbl in labels
@@ -355,8 +321,7 @@ def _first_eligible(
 ) -> GhIssue | None:
     """Return the first issue not excluded or blocked, or None.
 
-    Also checks ``<!-- kew:depends -->`` comments. If unresolved
-    dependencies exist, the ``blocked`` label is applied and the
+    If unresolved dependencies exist, the ``blocked`` label is applied and the
     issue is skipped.
     """
     for issue in issues:
@@ -405,11 +370,7 @@ def _effective_default_runner(config: DispatchConfig) -> str:
 
 
 def predict_cluster_key(config: DispatchConfig, complexity: str) -> str:
-    """Predict the (runner, model) routing for *complexity* as a cluster key.
-
-    Issues with the same cluster key share a prefix_key and benefit from
-    back-to-back dispatch inside the provider cache TTL.
-    """
+    """Predict the (runner, model) routing for *complexity* as a cluster key."""
     if config.routing is not None:
         entry = getattr(config.routing, complexity, None) or config.routing.default
         if isinstance(entry, str):
@@ -583,9 +544,6 @@ def list_ready_issues(
 ) -> list[GhIssue]:
     """Return all open issues with the ready label, sorted by priority then age.
 
-    Issues are sorted ascending by priority (P0 first) and then by
-    ``createdAt`` so that older issues of equal priority rank higher.
-
     When ``routing.cache.order_aware`` is true, applies a within-tier
     reorder pass that clusters same-prefix_key issues adjacently for
     cache warmth.
@@ -615,7 +573,7 @@ def list_queue_issues(
     - backlog: issues with no dispatch lifecycle labels
 
     Issues with lifecycle labels (in-progress, agent-working, etc.)
-    are excluded — they appear in Workers/Recent/Reviews panels.
+    are excluded.
     All three lists are sorted by priority then age.
     """
     labels_cfg = config.labels
@@ -659,7 +617,7 @@ def list_queue_issues(
             continue
         has_lifecycle = bool(label_names & lifecycle_labels)
         if has_lifecycle:
-            continue  # visible in Workers/Recent/Reviews panels
+            continue
         if labels_cfg.ready in label_names:
             ready.append(issue)
         else:

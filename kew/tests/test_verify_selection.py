@@ -1,4 +1,4 @@
-"""``kew verify --explain-selection`` / ``--selection-report`` (#3189).
+"""``kew verify --explain-selection`` / ``--selection-report``.
 
 Every fixture is a real git repository: the selector reads git objects and
 never the working tree, so the tests build commits and assert on what the
@@ -859,7 +859,7 @@ def test_the_selector_reads_this_repository_s_own_conftest() -> None:
     assert starts <= set(snap.module_paths)
 
 
-# ── the files a test reads (#3211) ──────────────────────────────────────────
+# ── the files a test reads ──────────────────────────────────────────
 
 _READS_DIR = (
     "from pathlib import Path\n\nimport kew.z\n\n"

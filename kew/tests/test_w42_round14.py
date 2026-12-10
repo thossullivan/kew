@@ -243,7 +243,7 @@ def _assert_resolve_refusal(tmp_path, refused):
 
 
 # No codex: docker/agent-codex.Dockerfile is OpenShell-only and ships no
-# entrypoint (#2317). The same refusal on that path is
+# entrypoint. The same refusal on that path is
 # tests/test_openshell_launcher.py's
 # test_launcher_refuses_a_missing_prompt_and_a_missing_runner.
 @pytest.mark.parametrize("agent", ["claude", "opencode"])

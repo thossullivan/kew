@@ -261,7 +261,7 @@ class TestCheckBudgetIssueLimit:
 
 
 class TestCheckBudgetPerItem:
-    """Per-item caps key on the durable ``item_id`` (#809): non-GitHub items
+    """Per-item caps key on the durable ``item_id``: non-GitHub items
     all ride ``issue_num=0`` but must NOT share the ``0`` sentinel bucket."""
 
     def test_non_github_items_do_not_share_a_bucket(self, store):
@@ -907,7 +907,7 @@ def _make_review_record(
 
 
 class TestReviewPoolSeparation:
-    """check_budget filters review runs from the implementation cap (F5/#978).
+    """check_budget filters review runs from the implementation cap.
 
     Implementation-kind budget checks must NOT count review-pool spend, so a
     remediation run burning the review pool cannot block a fresh implementation
@@ -954,7 +954,7 @@ class TestReviewPoolSeparation:
         assert status.issue_spent_usd == pytest.approx(5.0)
 
     def test_pending_ci_fix_rows_stay_out_of_the_implementation_pool(self, store):
-        """#1932: an in-flight ci_fix row is not implementation work, even at
+        """An in-flight ci_fix row is not implementation work, even at
         the kill-cap reservation."""
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
         budget = BudgetConfig(per_issue_usd=15.0, daily_usd=100.0)
@@ -978,7 +978,7 @@ class TestReviewPoolSeparation:
 
 class TestPrSubjectBudget:
     """check_pr_subject_budget: the ci-fix gate binds daily and weekly caps,
-    never the per-issue implementation cap (#1932)."""
+    never the per-issue implementation cap."""
 
     NOW = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
 
@@ -1040,7 +1040,7 @@ class TestPrSubjectBudget:
         assert refusal.value.which_limit == "weekly"
 
     def test_own_reservation_over_the_weekly_cap_is_refused(self, store):
-        """The weekly twin of the daily reservation test (#2049). An in-flight
+        """The weekly twin of the daily reservation test. An in-flight
         run from three days ago and the admitting run's own row, both valued at
         the $25 kill cap, breach a $40 weekly cap while today's window stays
         far inside the daily cap. Mutation caught: dropping the weekly
@@ -1080,7 +1080,7 @@ class TestPrSubjectBudget:
 
     def test_admitting_run_reservation_is_reported_in_weekly_spend(self, store):
         """The weekly twin of the status assertion in
-        ``test_issue_implementation_spend_does_not_bind`` (#2049): the
+        ``test_issue_implementation_spend_does_not_bind``: the
         predicted reservation shows up in the reported weekly worst case, not
         just in the refusal arithmetic."""
         store.save(
@@ -1099,7 +1099,7 @@ class TestPrSubjectBudget:
         assert status.daily_spent_usd == pytest.approx(25.0)
 
     def test_lone_admitting_run_may_overshoot_the_weekly_cap(self, store):
-        """The weekly twin of the CS-7 posture (#2049): the admitting run's own
+        """The weekly twin of the CS-7 posture: the admitting run's own
         $25 reservation alone passes a $10 weekly cap, because a single
         in-flight run is bounded by its kill cap rather than refused."""
         check_pr_subject_budget(
@@ -1134,7 +1134,7 @@ class TestPrSubjectBudget:
 
 
 class TestCheckReviewBudget:
-    """check_review_budget enforces the per-item review pool cap (F5/#978)."""
+    """check_review_budget enforces the per-item review pool cap."""
 
     def test_within_limit_returns_without_raising(self, store):
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
@@ -1173,7 +1173,7 @@ class TestCheckReviewBudget:
     def test_both_review_kinds_draw_down_both_caps(
         self, store, spending_kind, pool_limit
     ):
-        """One pool, two caps (#2153 review): whichever cap is handed in, the
+        """One pool, two caps: whichever cap is handed in, the
         sum behind it counts *both* review kinds — so remediation spend alone
         can exhaust ``max_review_usd`` and vice versa. The docs must not sell
         the caps as two independent pools."""
@@ -1197,7 +1197,7 @@ class TestCheckReviewBudget:
 
 
 class TestReviewBudgetHoldReason:
-    """The hold an exhausted review pool writes, and reading it back (#2153)."""
+    """The hold an exhausted review pool writes, and reading it back."""
 
     def test_reason_names_the_pool_the_spend_and_the_key_to_raise(self):
         from kew.budget import REMEDIATION_POOL_KEY, review_budget_hold_reason
@@ -1244,7 +1244,7 @@ class TestReviewBudgetHoldReason:
 
 
 class TestDailyCapIsDirectoryIndependent:
-    """The daily cap sums one ledger from any directory in the project (#1156)."""
+    """The daily cap sums one ledger from any directory in the project."""
 
     @staticmethod
     def _project(tmp_path):

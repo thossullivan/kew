@@ -1,4 +1,4 @@
-"""Tracker-error classification the delegation watch loop handles (N3).
+"""Tracker-error classification the delegation watch loop handles.
 
 The watch loop must never crash-loop on a hard tracker error: a deleted issue or
 an exhausted rate-limit in the per-candidate process leg would otherwise kill the
@@ -39,7 +39,7 @@ class FatalTrackerError(DelegationTrackerError):
 
     Distinct from :class:`TransientTrackerError`: retrying an auth failure only
     spins forever doing nothing, so the watch loop must terminate loudly with a
-    non-zero exit rather than back off (Task 3, #971). The live adapter maps a
+    non-zero exit rather than back off. The live adapter maps a
     ``LinearAuthError`` onto this so neither the poll leg (swallowed as a
     transient blip) nor the per-candidate fetch leg (deferred) can hide it.
     """

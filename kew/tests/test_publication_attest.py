@@ -1,4 +1,4 @@
-"""Operator attestation binds a head kew did not push itself (#2124).
+"""Operator attestation binds a head kew did not push itself.
 
 The reported deadlock: an owner approves protected output, the operator
 publishes it by hand, and from then on every governed remediation leg on that
@@ -337,7 +337,7 @@ def test_attest_binds_a_later_commit_through_its_bound_parent(
 
 
 # --------------------------------------------------------------------------- #
-# The operator's hand-resolved base merge (#2177).
+# The operator's hand-resolved base merge.
 # --------------------------------------------------------------------------- #
 
 
@@ -358,7 +358,7 @@ def _bound_head_on_branch(store: SqliteRunStore) -> None:
 def test_attest_binds_a_hand_resolved_merge_of_the_base_into_the_bound_head(
     store: SqliteRunStore,
 ) -> None:
-    """agent/issue-2151's shape: a textual conflict resolved by hand (#2177)."""
+    """agent/issue-2151's shape: a textual conflict resolved by hand."""
     _bound_head_on_branch(store)
 
     bound = attest_published_head(
@@ -460,7 +460,7 @@ def test_attest_reports_an_unreadable_base_reachability_read(
 
 
 # --------------------------------------------------------------------------- #
-# The operator's chain of commits (#2199).
+# The operator's chain of commits.
 # --------------------------------------------------------------------------- #
 
 MERGE = "e" * 40
@@ -653,7 +653,7 @@ def test_a_bound_chain_still_checks_every_merge_it_binds_through(
 
 
 # --------------------------------------------------------------------------- #
-# A claimed commit on the path is never stepped over (#2199).
+# A claimed commit on the path is never stepped over.
 # --------------------------------------------------------------------------- #
 
 MID = "f" * 40
@@ -710,7 +710,7 @@ def test_attest_refuses_a_chain_over_a_commit_two_claims_hold(
 def test_attest_refuses_a_chain_over_a_commit_whose_claim_does_not_bind(
     store: SqliteRunStore,
 ) -> None:
-    """A claim naming a run with no row on the branch refuses, hard (#2124).
+    """A claim naming a run with no row on the branch refuses, hard.
 
     The commit is claimed, so its refusal is the claim's own — not the
     ordinary "this branch has nothing bound on it" the walk continues past.
@@ -805,7 +805,7 @@ def test_attest_refuses_an_unbound_parent(store: SqliteRunStore) -> None:
 def test_attest_refuses_a_parent_only_the_legacy_heuristic_names(
     store: SqliteRunStore,
 ) -> None:
-    """An unclaimed commit on a legacy branch is not a bound history (#2635).
+    """An unclaimed commit on a legacy branch is not a bound history.
 
     The run here is uncontained, so the branch-wide newest-run heuristic would
     name it for any head on the branch, claimed or not. That guess is not a
@@ -1082,7 +1082,7 @@ def test_two_writers_racing_for_one_head_cannot_both_claim_it(
     racing ``kew publication attest``, actually run in. Exactly one claim may
     reach the chain: two would refuse the branch as
     ``publication_lineage_ambiguous`` permanently, which is the failure this
-    module exists to prevent (#2124).
+    module exists to prevent.
     """
     from kew.publication_attest import head_unclaimable_for_run
 
@@ -1152,7 +1152,7 @@ def test_two_writers_racing_for_one_head_cannot_both_claim_it(
 
 
 # --------------------------------------------------------------------------- #
-# A branch whose runs name the node and its own PR (#3193).
+# A branch whose runs name the node and its own PR.
 # --------------------------------------------------------------------------- #
 
 #: The PR opened from ``agent/issue-7``.

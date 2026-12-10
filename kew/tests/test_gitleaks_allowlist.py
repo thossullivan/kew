@@ -1,7 +1,7 @@
 """The repository gitleaks allowlists must never hide a real credential.
 
-`.gitleaks.toml` allowlists the bounded-run-key fixture ``bounded-secret-<n>``
-(#1957). The allowlist is scoped to the captured secret and anchored, so a real
+`.gitleaks.toml` allowlists the bounded-run-key fixture ``bounded-secret-<n>``.
+The allowlist is scoped to the captured secret and anchored, so a real
 token that shares a line with the fixture, or that merely contains the phrase,
 is still reported. These cases run the installed gitleaks against a scratch
 directory with the repository configuration; they skip when the binary is
@@ -129,7 +129,7 @@ CONFORMANCE_MODULE = "kew/tests/test_certification_conformance.py"
 
 
 def test_conformance_module_is_not_a_blind_spot(tmp_path: Path) -> None:
-    """#1962: the sanitizer test was allowlisted by path alone, which skipped
+    """The sanitizer test was allowlisted by path alone, which skipped
     every rule for the file. A real token committed there is now reported."""
     token_line = f'github_token = "{_FAKE_PAT}"'
     findings = _scan(tmp_path, "conformance-token", token_line, CONFORMANCE_MODULE)
@@ -162,7 +162,7 @@ SCAN_TEST_MODULES = (
 def test_only_the_synthetic_provider_placeholder_is_exempt(
     tmp_path: Path, module: str
 ) -> None:
-    """#1969: the fake SYNTHETIC_PROVIDER_KEY is exempt in the two publication-
+    """The fake SYNTHETIC_PROVIDER_KEY is exempt in the two publication-
     scan test files only; elsewhere it is reported, and another generic key in
     those files is still reported."""
     fixture = "-".join(("kew", "placeholder", "synthetic", "key", "0123"))
@@ -196,7 +196,7 @@ def _launcher_samples() -> dict[str, str]:
     "shape", ["stripe-secret-key", "aws-access-key-id", "slack-bot-token"]
 )
 def test_only_the_launcher_samples_are_exempt(tmp_path: Path, shape: str) -> None:
-    """#2317: the launcher test's fake samples are exempt in that one file only;
+    """The launcher test's fake samples are exempt in that one file only;
     the same value elsewhere is reported, and another token in that file is too."""
     sample = _launcher_samples()[shape]
     line = f'    "{shape}": "{sample}",'
@@ -212,7 +212,7 @@ RUN_CREDENTIALS_MODULE = "kew/tests/test_run_credentials.py"
 
 
 def test_run_credentials_module_is_not_a_blind_spot(tmp_path: Path) -> None:
-    """#2318: the run-credentials test's fake value is exempt by exact value, so
+    """The run-credentials test's fake value is exempt by exact value, so
     any other token committed to that file is still reported."""
     token_line = f'github_token = "{_FAKE_PAT}"'
     findings = _scan(
@@ -235,7 +235,7 @@ REDACTION_TEST_MODULE = "kew/tests/test_credential_redaction.py"
 def test_only_the_redaction_test_placeholders_are_exempt(
     tmp_path: Path, name: str, fixture: str
 ) -> None:
-    """#3345: the fake known secrets the wrapped-secret redaction tests trace are
+    """The fake known secrets the wrapped-secret redaction tests trace are
     exempt in that one file only; elsewhere they are reported, and another
     generic key in that file is still reported."""
     line = f'    secret = "{fixture}"'

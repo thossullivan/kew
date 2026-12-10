@@ -69,7 +69,7 @@ def _require_run(request: Request, run_id: str) -> None:
             raise _not_found()
 
 
-# Session-gated reads (audit 2026-07-01 F7): loopback-only while not exposed;
+# Session-gated reads: loopback-only while not exposed;
 # under --expose every read — incl. SSE agent stdout and diffs — needs a session.
 router = APIRouter(prefix="/api", tags=["runs"], dependencies=[Depends(read_guard)])
 
@@ -127,7 +127,7 @@ def run_audit(
     after_seq: int = Query(default=0, ge=0, le=SQLITE_INT_MAX),
     limit: int = Query(default=MAX_RUN_AUDIT, ge=1, le=MAX_RUN_AUDIT),
 ) -> RunAuditPageDTO:
-    """One forward page of this run's ledger events, oldest first (C3/#2300).
+    """One forward page of this run's ledger events, oldest first.
 
     `/api/audit` can only page backwards, which is the wrong direction for a
     run page: it opens at the run's first event and walks forward, and a live
@@ -287,11 +287,10 @@ def loop_iterations(
     request: Request,
     limit: int = Query(default=MAX_LOOP_ITERATIONS, ge=1, le=MAX_LOOP_ITERATIONS),
 ) -> list[IterationDTO]:
-    """One bounded page of a loop's newest iterations, oldest-first (#2304).
+    """One bounded page of a loop's newest iterations, oldest-first.
 
     The loops roster draws an iteration strip per row and the loop page draws a
-    full one; both used to get their iterations from `/loops/{id}`, which
-    returns every iteration a loop ever ran. No 404 — a loop with no
+    full one. No 404 — a loop with no
     iterations returns [].
     """
     with request.app.state.store_factory() as store:

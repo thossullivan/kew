@@ -1,4 +1,4 @@
-"""Serve coverage for GET /api/readiness (#2514).
+"""Serve coverage for GET /api/readiness.
 
 The route serves ``kew doctor``'s own checks rather than re-checking, so the
 parity test drives BOTH surfaces through the real ``run_checks`` with one faked

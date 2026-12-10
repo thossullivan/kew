@@ -1,4 +1,4 @@
-"""Tests for the collision-free review checkout (#1290).
+"""Tests for the collision-free review checkout.
 
 Covers the four cases the incident demanded: a clean repo, a DIRTY
 implementation checkout holding the PR branch, a reused/detached review
@@ -239,7 +239,7 @@ class TestCleanRepo:
     def test_records_the_tree_its_base_integration_left(self, tmp_path, monkeypatch):
         """The tree kew's own merge of the base produced, before any agent runs:
         a remediation that publishes exactly this tree changed nothing, however
-        far the merge moved the commit (#3276)."""
+        far the merge moved the commit."""
         work = _origin_repo(tmp_path)
         monkeypatch.chdir(work)
         pr_tree = _git("rev-parse", f"origin/{PR_BRANCH}^{{tree}}", cwd=work)
@@ -605,7 +605,7 @@ class TestHeadBinding:
 
 
 class TestOriginOnlyBranch:
-    """#1655: the PR branch exists on origin but nowhere in the operator's repo.
+    """The PR branch exists on origin but nowhere in the operator's repo.
 
     Every review of somebody else's PR looks like this — the operator never
     checked the branch out, so ``git clone`` of their repository carries no ref
@@ -659,7 +659,7 @@ class TestOriginOnlyBranch:
 def _legacy_checkout_reuse(monkeypatch):
     """These tests document the checkout escape hatch's reuse and refusal
     semantics. Under canonical publication an existing review checkout is moved
-    aside intact instead (review round 10 of #1440)."""
+    aside intact instead."""
     monkeypatch.setattr(
         "kew.worktree.quarantine_agent_checkout", lambda *_a, **_k: None
     )
@@ -702,7 +702,7 @@ def test_repoint_refuses_when_the_branch_moved_past_the_recorded_head(
 def test_a_local_branch_ahead_of_origin_never_becomes_the_review_head(
     tmp_path, monkeypatch
 ):
-    """#1734: the review lands on the head the tracker names, from origin.
+    """The review lands on the head the tracker names, from origin.
 
     The operator's local branch of the PR's name carries a commit origin has
     never seen. The review checkout is the origin head, and the private commit

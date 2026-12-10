@@ -327,7 +327,7 @@ class TestAmbientGitEnvironmentCannotSteerIt:
             "GIT_INDEX_FILE",
             "GIT_NO_REPLACE_OBJECTS",
             "GIT_NO_LAZY_FETCH",
-            # The inert settings this module sets itself (#2569 review): no
+            # The inert settings this module sets itself: no
             # system, global or attributes file, and only its own command-scope
             # config — the inherited GIT_CONFIG_KEY_0 above is overwritten.
             "GIT_CONFIG_NOSYSTEM",
@@ -342,7 +342,7 @@ class TestAmbientGitEnvironmentCannotSteerIt:
             "GIT_CONFIG_VALUE_2",
         }
         # The exact values, not just the names: a key set to the wrong value is
-        # exactly as live as one left out (#2591).
+        # exactly as live as one left out.
         assert [
             (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(3)
         ] == [

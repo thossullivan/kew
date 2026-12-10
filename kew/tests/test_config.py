@@ -90,10 +90,10 @@ def test_codex_config_rejects_arbitrary_extra_args():
 
 
 class TestW43RemovedConfigSpellings:
-    """W4.3 (#2000): removed config spellings fail at load; the new ones work."""
+    """Removed config spellings fail at load; the new ones work."""
 
     RENAMED_KEYS = (
-        # (section path, old key, new key, value) -- rows 8-12
+        # (section path, old key, new key, value)
         (
             ("tracker", "linear"),
             "reconcile_interval_s",
@@ -137,10 +137,10 @@ class TestW43RemovedConfigSpellings:
     @pytest.mark.parametrize(
         "key",
         [
-            "minimum_kew_version",  # row 14
-            "minimum_schema_version",  # row 15
-            "min_schema",  # row 15
-            "schema",  # row 15
+            "minimum_kew_version",
+            "minimum_schema_version",
+            "min_schema",
+            "schema",
         ],
     )
     def test_capability_field_aliases_are_rejected(self, key: str) -> None:
@@ -165,7 +165,7 @@ class TestW43RemovedConfigSpellings:
         assert config.inference_transport.capability.min_schema_version == 0
 
     def test_capability_pin_table_alias_is_rejected(self) -> None:
-        """Row 16: the table is spelled ``capability`` only."""
+        """The table is spelled ``capability`` only."""
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             DispatchConfig.model_validate(
                 {"inference_transport": {"capability_pin": {"min_schema_version": 0}}}
@@ -183,7 +183,7 @@ class TestW43RemovedConfigSpellings:
     def test_section_level_capability_fields_are_rejected(
         self, key: str, value: object
     ) -> None:
-        """Row 17: the pin lives only in the nested ``capability`` table."""
+        """The pin lives only in the nested ``capability`` table."""
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             DispatchConfig.model_validate({"inference_transport": {key: value}})
 
@@ -778,7 +778,7 @@ class TestReviewConfig:
 
     def test_runner_round_trips_through_toml(self, tmp_path: Path):
         """[review] runner pins the reviewer's own route independently of node
-        routing (#1069); empty default = claude-code."""
+        routing; empty default = claude-code."""
         toml_file = tmp_path / "kew.toml"
         toml_file.write_bytes(b'[review]\nrunner = "claude-code"\n')
         assert load_config(config_path=toml_file).review.runner == "claude-code"
@@ -787,8 +787,8 @@ class TestReviewConfig:
     def test_a_runner_without_a_verdict_channel_is_a_config_error(
         self, tmp_path: Path, runner: str
     ):
-        """The verdict comes only from the runner's own terminal stream event
-        (#2021); a reviewer that could never produce one fails at load, not on
+        """The verdict comes only from the runner's own terminal stream event;
+        a reviewer that could never produce one fails at load, not on
         every review round."""
         toml_file = tmp_path / "kew.toml"
         toml_file.write_text(f'[review]\nrunner = "{runner}"\n')
@@ -817,8 +817,7 @@ class TestReviewConfig:
         assert ReviewConfig(max_remediation_usd=0.0).max_remediation_usd == 0.0
 
     def test_review_config_refuses_the_removed_severity_floor(self, tmp_path: Path):
-        """[review].min_severity_to_block is gone (#2017): it was documented and
-        attested into every verdict, but nothing ever blocked on it. The
+        """[review].min_severity_to_block is gone. The
         severity knob kew enforces is ``stop_rule_max_severity``, so a config
         that still sets the floor fails at load, naming the key."""
         with pytest.raises(ValidationError) as exc_info:
@@ -832,8 +831,7 @@ class TestReviewConfig:
         assert "review.stop_rule_max_severity" in str(load_info.value)
 
     def test_effort_key_is_rejected(self):
-        """[review].effort is gone (A04): it was attested into the verdict
-        payload but never reached the reviewer command, so a config that still
+        """[review].effort is gone, so a config that still
         sets it must fail loudly rather than be silently ignored."""
         with pytest.raises(ValidationError) as exc_info:
             ReviewConfig.model_validate({"effort": "high"})
@@ -867,7 +865,6 @@ ci = "make test"
         assert config.project.name == "test-project"
         assert config.agent.timeout_minutes == 60
         assert config.commands.ci == "make test"
-        # Non-overridden fields keep defaults
         assert config.agent.max_budget_usd == 25.0
 
     def test_load_missing_file_returns_defaults(self, tmp_path: Path):
@@ -900,7 +897,7 @@ ci = "make test"
 
         result = CliRunner().invoke(app, ["status"])
 
-        # A configuration failure is "could not run": public code 2 (W4.2).
+        # A configuration failure is "could not run": public code 2.
         assert result.exit_code == 2
         assert len(result.output.splitlines()) <= 3
         assert str(config_path) in result.output
@@ -1058,7 +1055,7 @@ timeout_minutes = 120
         assert config.project.name == "from-parent"
 
     def test_dispatch_toml_in_parent_directory_refuses_to_load(self, tmp_path: Path):
-        """W4.3 row 19: a lone dispatch.toml is refused, never parsed or defaulted.
+        """A lone dispatch.toml is refused, never parsed or defaulted.
 
         Loading defaults in its place would silently drop the operator's budget
         caps; the file holds invalid TOML to prove kew never reads it.
@@ -1121,7 +1118,6 @@ timeout_minutes = 120
         sub.mkdir()
         with patch("kew.config.Path.cwd", return_value=sub):
             config = load_config()
-        # Should get defaults, not the config above git root
         assert config.project.name == ""
 
     def test_returns_defaults_when_no_config_found(self, tmp_path: Path):
@@ -1151,7 +1147,7 @@ timeout_minutes = 120
 
 
 class TestProjectSelection:
-    """--project / KEW_PROJECT resolve config + DB from a chosen dir (F1, #862)."""
+    """--project / KEW_PROJECT resolve config + DB from a chosen dir."""
 
     def test_kew_project_resolves_config_regardless_of_cwd(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1342,7 +1338,7 @@ class TestProjectSelection:
 
 
 class TestRelativeLogDirAnchoring:
-    """A relative logging.dir follows the project root, not cwd (#1156)."""
+    """A relative logging.dir follows the project root, not cwd."""
 
     @staticmethod
     def _make_project(tmp_path: Path, log_dir: str = "./logs/dispatch") -> Path:
@@ -1369,9 +1365,9 @@ class TestRelativeLogDirAnchoring:
     def test_db_equals_project_plus_log_dir_from_every_subdirectory(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        """`db=` must agree with `project=` — the banner's two halves (#1156).
+        """`db=` must agree with `project=` — the banner's two halves.
 
-        This is the acceptance criterion: status / audit verify / report /
+        Status / audit verify / report /
         dispatch all derive the DB from ``logging.dir``, so one ledger from any
         directory inside the project.
         """
@@ -1471,9 +1467,9 @@ class TestTriggersConfig:
 
 
 class TestDeletedDeadKnobsAreUnknownKeys:
-    """A01: four config surfaces that nothing read are gone, not silent.
+    """Four config surfaces that nothing read are gone, not silent.
 
-    Each key below had zero consumers. Deleting the field is only half the
+    Deleting the field is only half the
     job — ``extra="forbid"`` is what turns a stale ``kew.toml`` into a loud
     load error instead of a setting the operator believes is in force.
     """
@@ -1594,7 +1590,7 @@ class TestNewLabelFields:
 
 
 class TestCiApprovedLabel:
-    """The human CI approval label for agent PRs (#2033)."""
+    """The human CI approval label for agent PRs."""
 
     def test_missing_ci_approved_falls_back_to_the_default(self, tmp_path: Path):
         toml_file = tmp_path / "kew.toml"
@@ -1650,7 +1646,7 @@ overrides = {"custom-model" = [10.0, 50.0]}
 
 
 class TestTheHumanReviewPolicySection:
-    """I13: [human_review] owns the review policy — the only one."""
+    """[human_review] owns the review policy — the only one."""
 
     def test_human_review_defaults_are_three_reviews_500_lines_and_20_paths(self):
         config = DispatchConfig()
@@ -1766,7 +1762,7 @@ class TestKewTomlLoading:
     def test_lone_dispatch_toml_in_cwd_refuses_to_load(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """W4.3 row 19: kew refuses rather than loading defaults."""
+        """kew refuses rather than loading defaults."""
         monkeypatch.chdir(tmp_path)
         (tmp_path / "dispatch.toml").write_text("[budget]\nper_issue_usd = 3.0\n")
         with pytest.raises(ConfigError) as exc_info:
@@ -1827,7 +1823,7 @@ class TestKewEnvVars:
         read,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """W4.3 rows 18 and 20: the pre-rename env names change nothing, and
+        """The pre-rename env names change nothing, and
         kew says so, since a silent drop would lose a cap such as the budget."""
         monkeypatch.chdir(tmp_path)
         (tmp_path / "kew.toml").write_text("")
@@ -1851,7 +1847,7 @@ class TestKewEnvVars:
     def test_kew_worktree_base_env_override(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """W4.3 row 20: KEW_WORKTREE_BASE replaces WORKTREE_BASE."""
+        """KEW_WORKTREE_BASE replaces WORKTREE_BASE."""
         monkeypatch.chdir(tmp_path)
         (tmp_path / "kew.toml").write_text("")
         target = tmp_path / "checkouts"
@@ -2375,7 +2371,7 @@ class TestCommandsVerifyLoop:
 
 
 class TestCommandsTestTargeted:
-    """#2115: the governed remediation brief needs a runnable targeted-test
+    """The governed remediation brief needs a runnable targeted-test
     command, and a value that would run the whole suite must be refused."""
 
     def test_defaults_empty(self):
@@ -2399,10 +2395,9 @@ class TestCommandsTestTargeted:
 
 
 class TestCommandsTestPolicyMark:
-    """#2140/#2174: targeted selection picks tests by the changed files, so a
+    """Targeted selection picks tests by the changed files, so a
     repo-wide policy gate that the change does not import never runs. The gates
-    carry this mark and join the targeted set unconditionally — a hand list of
-    paths drifted and let the id sweep through."""
+    carry this mark and join the targeted set unconditionally."""
 
     def test_defaults_empty(self):
         assert CommandsConfig().test_policy_mark == ""
@@ -2437,7 +2432,7 @@ class TestCommandsTestPolicyMark:
         assert config.commands.test_policy_mark == "policy"
 
     def test_the_replaced_path_list_names_its_successor(self, tmp_path):
-        """#2174 renamed the key; an unknown key otherwise stalls kew with a
+        """An unknown key otherwise stalls kew with a
         fix line that does not say what to write instead."""
         from kew.config import ConfigError, load_config
 
@@ -2602,7 +2597,7 @@ def test_resolved_config_path_finds_upward(tmp_path, monkeypatch):
 
 
 def test_resolved_config_path_ignores_dispatch_toml(tmp_path, monkeypatch):
-    # W4.3 row 19: the pre-rename dispatch.toml name is not discovered.
+    # The pre-rename dispatch.toml name is not discovered.
     from kew.config import resolved_config_path
 
     (tmp_path / ".git").mkdir()
@@ -2683,9 +2678,7 @@ def test_ingest_config_rejects_negative_cap_usd():
         IngestConfig(cap_usd=-1.0)
 
 
-# ---------------------------------------------------------------------------
-# FlightRecorderConfig — expose + loopback validator (#252)
-# ---------------------------------------------------------------------------
+# FlightRecorderConfig — expose + loopback validator
 
 
 def test_flight_recorder_loopback_default_ok():
@@ -2749,7 +2742,7 @@ def test_flight_recorder_extra_origins_rejects_path_and_bad_scheme():
             FlightRecorderConfig(extra_origins=[bad])
 
 
-# ── config overrides (web config-manager #368) ──────────────────────
+# ── config overrides (web config-manager) ──────────────────────
 
 
 class TestConfigOverridePrecedence:
@@ -2926,7 +2919,7 @@ class TestConfigOverrideAllowlist:
 
 
 class TestBreakerOverrideValidation:
-    """validate_override widened to steer breaker.cost_anomaly_factor (#712)."""
+    """validate_override widened to steer breaker.cost_anomaly_factor."""
 
     def test_cost_anomaly_factor_accepted(self):
         from kew.config import validate_override
@@ -2970,7 +2963,7 @@ class TestBreakerOverrideValidation:
 
 
 class TestRoutingModelOverrideValidation:
-    """validate_override widened to steer agent.model + routing.* (#659)."""
+    """validate_override widened to steer agent.model + routing.*."""
 
     def test_agent_model_accepted(self):
         from kew.config import validate_override
@@ -3096,15 +3089,15 @@ class TestEpicConfig:
         assert cfg.epic.max_parallel is None
         assert cfg.epic.approvers == []
         assert cfg.epic.lock_path is None
-        assert cfg.epic.auto_ci_fix is False  # opt-in recovery (F5)
-        assert cfg.epic.merge_queue is False  # opt-in serial merge queue (#2148)
+        assert cfg.epic.auto_ci_fix is False  # opt-in recovery
+        assert cfg.epic.merge_queue is False  # opt-in serial merge queue
 
     def test_epic_config_rejects_nonpositive_stall_days(self):
         with pytest.raises(ValueError):
             EpicConfig(stall_days=0)
 
     def test_merge_queue_without_the_review_stage_is_refused_at_load(self):
-        """#2148: the review stage is the ONLY thing that remediates the
+        """The review stage is the ONLY thing that remediates the
         NEEDS_CHANGES round a red combined tree records. Without it the queue
         repeats the same refusal every tick, nothing ever fixes the tree, and the
         node reads as awaiting a merge that can never happen — so the combination
@@ -3124,11 +3117,8 @@ class TestEpicConfig:
         assert cfg.epic.merge_queue is True
 
     def test_merge_queue_without_verify_loop_is_refused_at_load(self):
-        """#2184: the queue no longer falls back to `commands.ci`. On this repo
-        `ci` is pytest alone, so the fallback merged combined trees nothing had
-        linted, typed or scanned while the node's evidence said the queue had
-        verified them — a gate whose coverage depends on which key happens to be
-        set. The command the queue runs has to be chosen for the queue."""
+        """The queue no longer falls back to `commands.ci`. The command the
+        queue runs has to be chosen for the queue."""
         with pytest.raises(ValidationError, match=r"requires \[commands\] verify_loop"):
             DispatchConfig(
                 epic=EpicConfig(merge_queue=True),
@@ -3144,12 +3134,12 @@ class TestEpicConfig:
         assert "**/pyproject.toml" in paths
         assert "**/conftest.py" in paths
         assert ".github/workflows/" in paths
-        # Every file entry is `**/`-anchored (#2192): a gate definition lives
+        # Every file entry is `**/`-anchored: a gate definition lives
         # wherever the project it gates lives, and the root-anchored spellings
         # matched none of this repo's own (`kew/.semgrep/`, `kew/uv.lock`).
         assert {"**/uv.lock", "**/.semgrep/", "**/.xenon-excludes"} <= set(paths)
         assert not {".semgrep/", ".xenon-excludes", "uv.lock"} & set(paths)
-        # Every gate's own configuration, not only the Python ones (#2192): the
+        # Every gate's own configuration, not only the Python ones: the
         # secrets gate IS its allowlist and the docs gate IS its exclude list.
         assert {
             "**/.gitleaks.toml",
@@ -3159,8 +3149,8 @@ class TestEpicConfig:
             "**/tsconfig*.json",
             "**/*.config.*",
         } <= set(paths)
-        # Configs a tool reads BY CONVENTION and that need not exist yet
-        # (#2192): each outranks the `pyproject.toml` the same tool would
+        # Configs a tool reads BY CONVENTION and that need not exist yet:
+        # each outranks the `pyproject.toml` the same tool would
         # otherwise read, so a PR that ADDS one decides what proves it.
         assert {
             "**/.ruff.toml",
@@ -3171,11 +3161,9 @@ class TestEpicConfig:
             "**/.python-version",
             "**/.npmrc",
         } <= set(paths)
-        # The scanner's OTHER conventional file (#2192): an ignore list does
+        # The scanner's OTHER conventional file: an ignore list does
         # not choose the rules, it chooses the targets, and it is obeyed
-        # whatever ruleset `--config` pinned. `**/.semgrep/` covered the pin
-        # and read as if the SAST gate were handled while a one-line
-        # `.semgrepignore` scanned nothing and was attested `result: pass`.
+        # whatever ruleset `--config` pinned.
         assert {
             "**/.semgrepignore",
             "**/.trivyignore",
@@ -3195,7 +3183,7 @@ class TestEpicConfig:
 
 
 class TestSandboxLowerOnlyCaps:
-    """[sandbox] max_memory / max_cpus may only lower a cap (#2360).
+    """[sandbox] max_memory / max_cpus may only lower a cap.
 
     The container caps are not knobs and these do not make them knobs: every
     value that would raise a cap, remove it, or spell it "unlimited" is a load
@@ -3332,8 +3320,7 @@ class TestSandboxHostOverrides:
     def test_placement_off_this_machine_loads_once_the_boundary_holds(
         self, tmp_path: Path, toml: str, kind: str, host: str
     ) -> None:
-        """#2569 closed the gaps the #2550 load gate held for: a config that
-        places a run on a VM loads again."""
+        """A config that places a run on a VM loads."""
         path = tmp_path / "kew.toml"
         path.write_text(toml)
 
@@ -3354,7 +3341,7 @@ class TestSandboxConfig:
 
     def test_sandbox_config_defaults_and_parse(self):
         cfg = DispatchConfig()
-        # #654: default is now tri-state "auto" (sandbox when a runtime exists).
+        # Default is tri-state "auto" (sandbox when a runtime exists).
         assert cfg.sandbox.enabled == "auto"
         assert cfg.sandbox.runtime == "docker"
         assert isinstance(cfg.sandbox.image, str) and cfg.sandbox.image != ""
@@ -3393,12 +3380,7 @@ class TestSandboxConfig:
         ["", "nerdctl", "Docker", " docker ", "/usr/local/bin/docker", "custom"],
     )
     def test_sandbox_runtime_rejects_unknown_values(self, runtime: str):
-        """An unsupported runtime name is inert, so it must fail at load.
-
-        It used to be a free string: a typo, or a path where only a name is
-        resolvable, reached dispatch and failed as "runtime not found" — a
-        missing-Docker message for a config error.
-        """
+        """An unsupported runtime name is inert, so it must fail at load."""
         with pytest.raises(
             ValidationError,
             match="sandbox.runtime must be one of 'docker', 'podman', 'openshell'",
@@ -3410,7 +3392,7 @@ class TestSandboxConfig:
 
         On the OpenShell runtime this map, not the host environment, is what
         admission checks: no credential VALUE reaches the agent, so an unmapped
-        runner cannot authenticate at all (epic `openshell-runtime`, node N5).
+        runner cannot authenticate at all.
         """
         toml = tmp_path / "kew.toml"
         toml.write_text(
@@ -3437,7 +3419,7 @@ class TestSandboxConfig:
             OpenShellConfig(providers={"codex": "kew-codex", " codex": "kew-other"})
 
     def test_sandbox_images_map_parses(self, tmp_path: Path):
-        """[sandbox.images] maps a runner name to the image that runs it (#1144).
+        """[sandbox.images] maps a runner name to the image that runs it.
 
         model_config forbids extra keys, so an unrecognised `images` table would
         be a hard config-load error, not a tolerated no-op.
@@ -3473,8 +3455,7 @@ class TestSandboxConfig:
     def test_sandbox_images_rejects_unknown_runner_keys(self, key: str):
         # A misspelled or wrong-case key resolves to nothing at dispatch time:
         # the runner is looked up by its registry name, misses, and the dispatch
-        # fails closed as "unmapped" while pointing at a key the operator can
-        # see they already set. Reject it at load instead.
+        # fails closed as "unmapped". Reject it at load instead.
         with pytest.raises(ValidationError) as excinfo:
             SandboxConfig(images={key: "example/img:tag"})
         message = str(excinfo.value)
@@ -3525,8 +3506,7 @@ class TestSandboxConfig:
 
         `extra = "forbid"` would reject it with "Extra inputs are not
         permitted", which tells an upgrading operator nothing about why their
-        config stopped working or what to do — the error-quality problem the
-        gap audit raised as its own theme.
+        config stopped working or what to do.
         """
         with pytest.raises(ValueError, match="dangerously_skip_containment"):
             SandboxConfig(on_missing_runtime="host")
@@ -3537,8 +3517,7 @@ class TestSandboxConfig:
         """A config that demands containment and skips it is rejected at load.
 
         `enabled = true` means "refuse without a container"; the skip flag means
-        "run without one". Resolution silently favoured the flag, so a config
-        asking for a guarantee got the opposite with no signal at all. kew
+        "run without one". kew
         cannot know which half was meant, and guessing wrong in one direction
         dispatches an uncontained agent.
         """
@@ -3656,7 +3635,7 @@ class TestExtraForbidden:
             load_config(config_path=toml)
         assert "typo_key" in str(exc_info.value)
 
-    # --- W4.3 row 13: the flat [agent] Claude Code keys are removed ---
+    # --- the flat [agent] Claude Code keys are removed ---
 
     @pytest.mark.parametrize(
         ("key", "value"), [("skip_permissions", False), ("autocompact_pct", 50)]
@@ -3674,7 +3653,7 @@ class TestExtraForbidden:
             load_config(config_path=toml)
         assert "skip_permissions" in str(exc_info.value)
 
-    # --- W4.3 row 21: [agent.claude-code] is spelled [agent.claude_code] ---
+    # --- [agent.claude-code] is spelled [agent.claude_code] ---
 
     def test_agent_kebab_claude_code_table_is_rejected(self, tmp_path: Path):
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
@@ -3700,7 +3679,7 @@ class TestExtraForbidden:
             raw = tomllib.load(f)
         cfg = DispatchConfig.model_validate(raw)
         assert cfg.project.name == "kew"
-        # #2349: this repo accepts only lows, from round 2 on.
+        # This repo accepts only lows, from round 2 on.
         assert cfg.review.stop_rule_after_rounds == 1
         assert cfg.review.stop_rule_max_severity == "low"
         # The rule fires strictly AFTER the threshold and counts every recorded
@@ -3708,7 +3687,7 @@ class TestExtraForbidden:
         # or above the cap is usually dead config (the driver HELDs
         # `review_rounds_exhausted` first, and a release restarts round
         # numbering at 1) but a merge-queue round can instead carry it one round
-        # PAST the cap — see test_review_stop_rule.py for both arrangements.
+        # PAST the cap.
         assert cfg.review.stop_rule_after_rounds < cfg.review.max_rounds
 
     def test_create_kew_template_validates(self, tmp_path: Path):
@@ -3789,7 +3768,7 @@ class TestEnvVarConverterErrors:
 
 
 class TestSnapshotProvenanceIsLoaderOnly:
-    """[model_eol] snapshot_models is loader-set, never operator-set (#1679).
+    """[model_eol] snapshot_models is loader-set, never operator-set.
 
     The values are provenance read out of the curated lifecycle registry. They
     are still carried on the loaded config — every consumer reads them from
@@ -3852,7 +3831,6 @@ class TestSnapshotProvenanceIsLoaderOnly:
     def test_deleted_openrouter_overlay_keys_are_rejected(
         self, tmp_path: Path, key: str
     ) -> None:
-        # `kew models refresh` replaced the overlay with no shim (#2711).
         toml = tmp_path / "kew.toml"
         toml.write_text(f'[pricing]\n{key} = "x"\n', encoding="utf-8")
 
@@ -3964,7 +3942,7 @@ def test_command_verification_write_declaration_is_operator_opt_in():
 
 
 class TestTriageConfig:
-    """``[triage]`` (#2293) — the station is off until an operator says so.
+    """``[triage]`` — the station is off until an operator says so.
 
     Every knob is refused rather than coerced when it is nonsense: a classifier
     pointed at a backend that does not exist, or gated on a confidence outside

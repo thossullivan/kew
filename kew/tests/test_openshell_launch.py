@@ -1,7 +1,7 @@
-"""The OpenShell launch lifecycle (epic ``openshell-runtime``, node N6).
+"""The OpenShell launch lifecycle.
 
 Nothing here contacts a gateway or needs the ``openshell`` CLI installed: the
-N2 client (:class:`kew.openshell.OpenShellClient`) is replaced by
+client (:class:`kew.openshell.OpenShellClient`) is replaced by
 :class:`FakeGateway`, which records every call in order and hands back the
 shapes the recorded v0.1.2 fixtures have. That makes the call ORDER assertable,
 which is the half of this node a type signature cannot pin — a sandbox exec'd
@@ -88,7 +88,7 @@ class Call:
 
 
 class FakeGateway:
-    """The N2 client's surface, recording calls instead of making them.
+    """The client's surface, recording calls instead of making them.
 
     Only the five calls the launch lifecycle makes are implemented. A sixth
     one appearing in this module would be an ``AttributeError`` rather than a
@@ -203,11 +203,10 @@ _REAL_LAUNCH_GATE = openshell_launch.require_launch_certification
 
 @pytest.fixture(autouse=True)
 def launch_gate(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Stand in for the certification match every launch makes (#2624).
+    """Stand in for the certification match every launch makes.
 
     The lifecycle tests here are about create / upload / exec order with no
-    ledger, and the gate would refuse them all. It is recorded instead of
-    skipped, and :class:`TestTheLaunchGate` runs the real one.
+    ledger, and the gate would refuse them all.
     """
     calls: list[dict[str, Any]] = []
 
@@ -336,14 +335,7 @@ class TestTheLaunchLifecycle:
     def test_an_earlier_attempts_realized_tree_is_retired_before_the_launch(
         self, tmp_path: Path
     ) -> None:
-        """A retry re-enters the SAME host checkout (PR #2451 review).
-
-        The realization this launch ends in refuses a destination that is
-        already occupied — a download into an existing tree keeps the files the
-        agent deleted — so the tree the previous attempt realized has to go
-        before this attempt starts, or this attempt's work is deleted with its
-        sandbox having never been downloaded.
-        """
+        """A retry re-enters the SAME host checkout."""
         checkout = tmp_path / "work"
         checkout.mkdir()
         superseded = realized_checkout_dir(checkout)
@@ -405,14 +397,7 @@ class TestTheLaunchLifecycle:
     def test_the_review_flow_creates_the_sandbox_under_the_reviewer_policy(
         self, tmp_path: Path
     ) -> None:
-        """One image, two boundaries (epic node N12).
-
-        The adversarial reviewer executes the reviewed PR's tests, so it is not
-        the boundary a dispatch was certified for. The policy is a parameter of
-        the launch rather than a property of the runner, and the flow travels on
-        the sandbox label too, so an operator reading the gateway can tell the
-        two apart without reading kew's ledger.
-        """
+        """One image, two boundaries."""
         gateway = FakeGateway()
 
         launch_openshell_container(
@@ -437,13 +422,7 @@ class TestTheLaunchLifecycle:
         assert create["labels"][FLOW_LABEL] == REVIEW_FLOW
 
     def test_the_run_kind_is_what_decides_the_policy_flow(self) -> None:
-        """Derived from the kind the launch seam already carries, in ONE place.
-
-        A reviewer launch whose policy came from somewhere other than the
-        certification gate's own flow constant could run under a boundary its
-        proof was never bound to, which is the mismatch the split exists to
-        prevent.
-        """
+        """Derived from the kind the launch seam already carries, in ONE place."""
         from kew.openshell_launch import policy_flow_for_run_kind
         from kew.run_store import ADVERSARIAL_REVIEW_RUN_KIND
 
@@ -454,13 +433,7 @@ class TestTheLaunchLifecycle:
     def test_the_checkout_lands_where_the_in_sandbox_launcher_looks(
         self, tmp_path: Path
     ) -> None:
-        """``/work``: the prompt path, the published tree and git's safe.directory.
-
-        The launcher defaults ``KEW_PROMPT_FILE`` to ``/work/.kew-prompt.txt``
-        and bootstraps ``safe.directory /work``, and ``openshell sandbox exec``
-        takes no environment overrides — so uploading anywhere else loses the
-        prompt handoff and makes every agent commit fail on dubious ownership.
-        """
+        """``/work``: the prompt path, the published tree and git's safe.directory."""
         gateway = FakeGateway()
 
         launch_openshell_container(
@@ -508,11 +481,8 @@ class TestTheLaunchLifecycle:
     ) -> None:
         """The docker path's second creation check, in its gateway spelling.
 
-        Create, the id read-back and a whole-checkout upload all run with the
-        sandbox alive and no agent in it yet, so the caller's pre-create check
-        cannot see a stop that lands inside that window. The recheck runs
-        after the upload and before the exec, and its refusal deletes the
-        sandbox like any other mid-launch failure (PR #2401 review).
+        The recheck runs after the upload and before the exec, and its refusal
+        deletes the sandbox like any other mid-launch failure.
         """
         gateway = FakeGateway()
         asked: list[list[str]] = []
@@ -551,7 +521,7 @@ class TestTheLaunchLifecycle:
         The name first, so a create whose delete cannot be confirmed still
         leaves a row a recovery can follow; the gateway id second, under the
         gateway's own shape check, because it is what recovery compares before
-        it downloads or deletes anything (#2625).
+        it downloads or deletes anything.
         """
         gateway = FakeGateway()
         store = MagicMock()
@@ -616,13 +586,7 @@ class TestTheModelFlag:
 
 class TestTheProgramTable:
     def test_every_program_is_the_path_shim_its_policy_governs(self) -> None:
-        """An unmapped program would run outside the policy's governed set.
-
-        The policies govern ``/usr/bin/<program>`` — the npm shim on PATH that
-        the in-sandbox launcher resolves. A table entry naming anything else
-        would exec a binary the gateway enforces no endpoint rule for, which
-        reads like containment and governs nothing.
-        """
+        """An unmapped program would run outside the policy's governed set."""
         import yaml
 
         for runner, program in RUNNER_PROGRAMS.items():
@@ -633,13 +597,7 @@ class TestTheProgramTable:
             assert f"/usr/bin/{program}" in governed, runner
 
     def test_the_launchability_gate_asks_for_both_runner_facts(self) -> None:
-        """What admission calls, so it refuses what the launch path would.
-
-        `require_launchable_runner` is the whole runner-side question in one
-        call. `kew.sandbox` asks it before recording a `sandboxed` posture; a
-        runner answering only half of it used to be admitted and then refused
-        here (PR #2401 review).
-        """
+        """What admission calls, so it refuses what the launch path would."""
         from kew.openshell_launch import require_launchable_runner
 
         for runner in sorted(RUNNER_PROGRAMS):
@@ -652,15 +610,7 @@ class TestTheProgramTable:
     def test_the_asking_spelling_of_that_gate_returns_the_same_sentences(
         self,
     ) -> None:
-        """`launchable_runner_refusal` answers where admission must not refuse.
-
-        `kew.sandbox._offered_runtime` needs to know whether kew has a boundary
-        to offer this dispatch BEFORE the runner is asked for its own posture,
-        and a runner with no launch path here is a reason to fall back to the
-        no-runtime question rather than to refuse a run the runner's own
-        sandbox contains (PR #2461 review round 2). Built on the raising form,
-        so the two cannot answer differently.
-        """
+        """`launchable_runner_refusal` answers where admission must not refuse."""
         from kew.openshell_launch import (
             launchable_runner_refusal,
             require_launchable_runner,
@@ -685,10 +635,7 @@ class TestTheProgramTable:
     def test_the_launcher_is_handed_the_governed_path_never_a_bare_name(
         self,
     ) -> None:
-        """A bare name is resolved through the sandbox PATH, which a checkout on
-        it decides: a committed ``bin/claude`` would run as the runner (#2637).
-        The absolute path is the very binary each runner's policy governs.
-        """
+        """The absolute path is the very binary each runner's policy governs."""
         import yaml
 
         for runner in RUNNER_PROGRAMS:
@@ -707,11 +654,9 @@ class TestStdinAndTheEnvironment:
     ) -> None:
         """Run on the shipped client, not the fake: the fake cannot prove it.
 
-        An open stdin would make the host a channel into the contained agent;
-        the agent is driven by its prompt file and nothing else. Only the
-        resolved executable is swapped for a child that echoes its stdin, and
-        the host's fd 0 is a pipe holding input for the duration — so an exec
-        that inherited stdin would print that input back.
+        Only the resolved executable is swapped for a child that echoes its
+        stdin, and the host's fd 0 is a pipe holding input for the duration — so
+        an exec that inherited stdin would print that input back.
         """
         import sys
 
@@ -772,11 +717,6 @@ class TestStdinAndTheEnvironment:
     ) -> None:
         """Shown to fail: a host secret kew does not enumerate crossed anyway.
 
-        The launch environment was the host environment minus kew's credential
-        names, so every other variable — ``ACME_DEPLOY_TOKEN`` here, a CI
-        token, a cloud key, the operator's editor session token — was handed to
-        the contained agent, while the docker boundary beside it forwarded the
-        runner's declared credential names and nothing else (PR #2401 review).
         The proxy variables are in the same position: ``[sandbox]
         proxy_environment`` defaults to ``"none"``, which BLANKS all ten in the
         docker argv, and this runtime has no proxy argv to blank them in.
@@ -812,12 +752,7 @@ class TestStdinAndTheEnvironment:
         assert "PATH" in (gateway.exec_env or {})
 
     def test_the_host_path_never_crosses_into_the_sandbox(self, tmp_path: Path) -> None:
-        """The sandbox runs under the fixed PATH, not the host's (#2637).
-
-        ``sandbox exec`` forwards the client's environment, so a host PATH
-        naming the checkout (or ``.``, with ``/work`` the workdir) would let a
-        committed ``bin/claude`` or root ``uv`` stand in for the governed one.
-        """
+        """The sandbox runs under the fixed PATH, not the host's."""
         from kew.openshell import SANDBOX_PATH
 
         gateway = FakeGateway()
@@ -839,7 +774,7 @@ class TestStdinAndTheEnvironment:
         assert not {".", "/work", "/work/bin"} & set(SANDBOX_PATH.split(":"))
 
 
-# ── the launch gate: the bytes matched are the bytes created (#2624) ────────
+# ── the launch gate: the bytes matched are the bytes created ────────
 
 
 def _launch(gateway: FakeGateway, tmp_path: Path, store: Any = None) -> None:
@@ -908,9 +843,7 @@ class TestTheLaunchGate:
     ) -> None:
         """Hash once, create from those bytes.
 
-        The file is replaced the moment the gate has matched it. The launch
-        used to hand the gateway the packaged PATH, so the swapped bytes were
-        what the sandbox ran under; it now hands over a copy of the read.
+        The file is replaced the moment the gate has matched it.
         """
         import kew.openshell_egress as openshell_egress
 
@@ -953,7 +886,7 @@ class TestTheLaunchGate:
     ) -> None:
         """Certify on gateway A, launch on gateway B: refused, nothing created.
 
-        Same CLI version on both, which is all the old binding compared.
+        Same CLI version on both.
         """
         from kew.run_store import SqliteRunStore
 
@@ -1167,11 +1100,7 @@ class TestAnUncertainDeleteIsSettledByReading:
 
 class TestTheIdentityDiagnostic:
     def test_no_daemon_probe_is_attempted_against_the_gateway(self) -> None:
-        """``openshell events`` does not exist; the probe must say so instead.
-
-        The base class, finding no cidfile, would report a missing id file and
-        send the OOM probe shelling out to a subcommand the CLI has never had.
-        """
+        """``openshell events`` does not exist; the probe must say so instead."""
         handle = _handle(FakeGateway())
 
         identity, diagnostic = handle._container_identity()
@@ -1181,7 +1110,7 @@ class TestTheIdentityDiagnostic:
         assert SANDBOX_ID in diagnostic
 
 
-# ── the codex lane (epic openshell-runtime, node N10) ────────────────────────
+# ── the codex lane ────────────────────────
 
 
 class TestTheCodexExec:
@@ -1192,9 +1121,7 @@ class TestTheCodexExec:
     :func:`_agent_args`, not by a literal in this file: the two facts worth
     pinning at this seam are that the subcommand sequence survives the trip
     (ONE ``exec``, after the root flags) and that the model the caller routed
-    is in it. Both were silently wrong before this node — the deleted
-    reference entrypoint added a second ``exec``, and a blank model produced
-    an argv the Codex CLI answered with its own default model.
+    is in it.
     """
 
     CODEX_MODEL = "gpt-5.6-sol"
@@ -1239,8 +1166,7 @@ class TestTheCodexExec:
     def test_codex_keeps_its_own_seatbelt_inside_the_sandbox(
         self, tmp_path: Path
     ) -> None:
-        """Nested, not replaced — see the companion test in
-        ``tests/test_runner_container_args.py`` for why."""
+        """Nested, not replaced."""
         argv = self._exec_argv(tmp_path, self.CODEX_MODEL)
 
         assert argv[argv.index("--sandbox") + 1] == "workspace-write"
@@ -1292,17 +1218,11 @@ def test_a_live_gateway_runs_claude_and_answers_ok(
     This proves the one thing the fakes above cannot: that a sandbox created
     from kew's image, governed by kew's policy, with the credential held in a
     gateway provider and only a placeholder inside, actually reaches the model
-    and answers. The prompt handoff is the shipped one — ``claude -p`` is the
-    ``--print`` the in-sandbox launcher injects plus the prompt file this
-    writes into the checkout — so the live run is the dispatch path, not a
-    simplified stand-in for it.
+    and answers.
 
-    It also proves the return trip (node N7): the agent is asked to COMMIT in
+    It also proves the return trip: the agent is asked to COMMIT in
     the sandbox, and the assertion is that the commit is in the realized
-    checkout on the host. That is the one thing the download fakes cannot
-    show, because every piece of it is the gateway's — whether the upload
-    carried a usable ``.git``, whether the agent's commit lands in it, and
-    whether ``sandbox download`` brings the objects and the modes back out.
+    checkout on the host.
 
     ``[sandbox.openshell] providers`` and the image come from the operator's
     environment, because the gateway, the provider and the built image are all
@@ -1351,29 +1271,21 @@ def test_a_live_gateway_runs_claude_and_answers_ok(
     assert realization is not None and realization.refusal == "", realization
     realized = realization.checkout.path
     assert realized == realized_checkout_dir(checkout)
-    # The commit the agent made inside the sandbox reached the host.
     assert "realized" in _live_git(realized, "log", "--format=%s")
     assert (realized / "realized.txt").is_file()
-    # And the host's own tree is still the launch snapshot, which is why the
-    # realized one had to be a separate directory.
     assert not (checkout / "realized.txt").exists()
 
 
 def _live_checkout(root: Path) -> Path:
     """A real standalone checkout for the live run to upload.
 
-    ``git init`` plus one commit, because the agent is asked to commit: an
-    uploaded directory that is not a repository would fail the live assertion
-    for a reason that has nothing to do with the gateway.
-
     The identity is written into the repository's own config rather than
     passed as ``-c`` to this function's commit, because the commit that
     matters is the AGENT's, inside the sandbox. Only what travels in
     ``.git/config`` reaches it: a ``-c`` override lives for one host process,
     so the agent's ``git commit`` would exit on "unable to auto-detect email
-    address" unless the image happened to carry a global identity, and the N7
-    assertion below would fail for a reason that is this fixture's
-    (PR #2451 review).
+    address" unless the image happened to carry a global identity, and the
+    assertion below would fail for a reason that is this fixture's.
     """
     root.mkdir(parents=True, exist_ok=True)
     _live_git(root, "init", "--quiet")
@@ -1396,17 +1308,16 @@ def _live_git(repo: Path, *args: str) -> str:
     return result.stdout
 
 
-# ── the recovery download (node N8) ─────────────────────────────────────────
+# ── the recovery download ─────────────────────────────────────────
 
 
 @pytest.fixture(autouse=True)
 def _a_host_with_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The recovery refuses a download the host has no room for (#2626).
+    """The recovery refuses a download the host has no room for.
 
     It asks for a checkout at the cap (4 GiB) plus the free-space floor
     (1 GiB), which the test device is not obliged to have, so the probe is
-    faked for the module the way ``test_openshell_checkout`` fakes it. The
-    host-room tests below fake it the other way.
+    faked for the module.
     """
     _fake_free_space(monkeypatch, lambda _path: 64 * 1024**3)
 
@@ -1444,8 +1355,7 @@ def test_the_download_lands_the_checkout_for_either_cli_shape(
     """``sandbox download /work DEST`` may fill DEST or create DEST/work in it.
 
     v0.1.2 is undocumented on which, and the spike recorded no fixture, so both
-    are accepted. Guessing wrong would copy an empty tree over the recovered
-    work and report success.
+    are accepted.
     """
     from kew.openshell_launch import download_checkout
 
@@ -1490,11 +1400,7 @@ def test_the_download_merges_and_keeps_the_checkout_its_own_identity(
 def test_a_download_the_gateway_refused_reports_unmerged_and_never_raises(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The caller is finalizing a run; a raise would replace its outcome.
-
-    The work staying in the sandbox is bad and has to be said out loud, but it
-    must not stop the run from being finalized and its capacity released.
-    """
+    """The caller is finalizing a run; a raise would replace its outcome."""
     from kew.openshell import OpenShellGatewayUnreachable
     from kew.openshell_launch import download_checkout
 
@@ -1532,10 +1438,7 @@ def test_a_nested_download_with_a_cli_sibling_still_merges_at_the_right_level(
 ) -> None:
     """Counting entries cannot tell ``DEST/work`` plus a sibling from a filled DEST.
 
-    Guessing "filled" there merges the checkout one level down, as
-    ``<checkout>/work/...``, and reports the work recovered — so the sandbox
-    holding the only copy is deleted over a checkout that never got it. The
-    uploaded tree's own ``.git`` directory says which level is the checkout.
+    The uploaded tree's own ``.git`` directory says which level is the checkout.
     """
     from kew.openshell_launch import download_checkout
 
@@ -1606,10 +1509,7 @@ def test_a_download_that_wrote_no_files_reports_unmerged_rather_than_success(
 ) -> None:
     """A download may exit 0 and hand back nothing; that is not a recovery.
 
-    ``"merged"`` is what deletes the sandbox holding the only copy of the
-    agent's work and attests ``checkout_recovered``, and merging an empty tree
-    succeeds — so success is claimed off bytes actually downloaded, never off
-    a copy that had nothing to copy. The host checkout is left as it was.
+    The host checkout is left as it was.
     """
     from kew.openshell_launch import download_checkout
 
@@ -1635,11 +1535,7 @@ def test_a_merge_that_failed_part_way_reports_part_merged_not_unmerged(
 
     ``copytree`` copies every entry it can and raises carrying only the ones
     it could not, so one unwritable path leaves the rest of the sandbox's
-    files on the host. Reporting that as ``"unmerged"`` would attest
-    ``checkout_recovered: false`` over a checkout that is half the sandbox's —
-    and the orphan path reads that same tree as the agent's work and offers a
-    continuation from it, so the operator deciding whether to continue would
-    be told the host was untouched.
+    files on the host.
     """
     from kew.openshell_launch import download_checkout
 
@@ -1668,13 +1564,7 @@ def test_a_merge_that_failed_part_way_reports_part_merged_not_unmerged(
 def test_a_merge_blocked_on_its_only_entry_is_unmerged_not_part_merged(
     tmp_path: Path,
 ) -> None:
-    """Nothing of the sandbox landed, so the host checkout is as it was.
-
-    The mirror of the part-way case, and the reason the verdict is read off
-    the host checkout rather than off the fact that an error was raised: a
-    multi-file copy reports the same exception type whether it wrote one entry
-    or none.
-    """
+    """Nothing of the sandbox landed, so the host checkout is as it was."""
     from kew.openshell_launch import download_checkout
 
     destination = tmp_path / "issue-1010"
@@ -1696,11 +1586,7 @@ def test_a_merge_blocked_on_its_only_entry_is_unmerged_not_part_merged(
 
 
 def test_a_download_of_a_symlink_is_recovered_work(tmp_path: Path) -> None:
-    """The merge preserves symlinks, so a tree of them is work that came back.
-
-    The emptiness check looks for files; a symlink is not one, and counting it
-    out would refuse a real recovery and strand the sandbox.
-    """
+    """The merge preserves symlinks, so a tree of them is work that came back."""
     from kew.openshell_launch import download_checkout
 
     destination = tmp_path / "issue-1010"
@@ -1716,10 +1602,9 @@ def test_a_download_of_a_symlink_is_recovered_work(tmp_path: Path) -> None:
 
 
 def test_the_merge_never_writes_through_a_host_symlink(tmp_path: Path) -> None:
-    """A host ``escape -> /outside`` met by sandbox entries of that name (#2626).
+    """A host ``escape -> /outside`` met by sandbox entries of that name.
 
-    ``copytree(dirs_exist_ok=True)`` followed the link and wrote the sandbox's
-    files into ``/outside``. The link is replaced where the sandbox has an
+    The link is replaced where the sandbox has an
     entry of its name, and what it pointed at is never written: not a
     directory's contents, not a file's bytes.
     """
@@ -1778,11 +1663,7 @@ def test_a_recovered_checkout_over_the_caps_is_not_merged(
     caps: dict[str, int],
     describe: str,
 ) -> None:
-    """Recovery applies the checkout caps the realization does (#2626).
-
-    The work stays in the sandbox (``"unmerged"`` never deletes it) rather
-    than an over-cap tree landing on the host.
-    """
+    """Recovery applies the checkout caps the realization does."""
     from kew.openshell_launch import download_checkout
 
     destination = tmp_path / "issue-1010"
@@ -1870,15 +1751,7 @@ def test_the_merge_creates_a_host_checkout_that_does_not_exist_yet(
     ),
 )
 def test_a_live_gateway_runs_codex_exec_with_an_explicit_model(tmp_path: Path) -> None:
-    """One real ``codex exec`` through the gateway (epic node N10).
-
-    The sibling of the claude live test above, and the proof the fakes cannot
-    give for this runner: that the argv kew builds — root flags, ONE ``exec``,
-    ``--json`` — is an argv the Codex CLI accepts inside an OpenShell sandbox,
-    that the ChatGPT-mode placeholder ``auth.json`` the in-sandbox launcher
-    writes lets it reach the endpoint its policy governs, and that Codex's own
-    ``workspace-write`` seatbelt installs nested inside that sandbox rather
-    than aborting the run.
+    """One real ``codex exec`` through the gateway.
 
     The model is read WITHOUT a default, because "an explicit model" is the
     thing under test: every Codex launch names one (``_require_model``), and a
@@ -1922,7 +1795,7 @@ def test_the_live_test_cannot_run_by_accident() -> None:
     assert os.environ.get(LIVE_ENV) in (None, "", "1")
 
 
-# ── sandbox identity and an unconfirmed release (#2625) ─────────────────────
+# ── sandbox identity and an unconfirmed release ─────────────────────
 
 
 class TestTheSandboxNameIsTheRunsOwn:
@@ -1979,13 +1852,7 @@ class TestAnUnconfirmedReleaseIsNotAFinishedOne:
     def test_a_twice_timed_out_launch_unwind_names_the_sandbox_on_the_error(
         self, tmp_path: Path
     ) -> None:
-        """The create AND its unwind's delete time out: the error says so.
-
-        ``kew.dispatch_sandbox`` turns that attribute into the unconfirmed
-        cleanup evidence that keeps the run pending, rather than finalizing it
-        ``sandbox_launch_error`` beside a sandbox that may still hold its
-        provider.
-        """
+        """The create AND its unwind's delete time out: the error says so."""
         from kew.openshell_launch import UNRELEASED_SANDBOX_ATTR
 
         gateway = _StuckGateway(create_fails=True)

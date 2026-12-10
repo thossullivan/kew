@@ -287,7 +287,7 @@ class TestPreflightTools:
     def test_a_narrowed_requirement_does_not_demand_the_others(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """`kew verify` needs git and a shell, never gh (#2379 review)."""
+        """`kew verify` needs git and a shell, never gh."""
         monkeypatch.setattr(
             shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd == "git" else None
         )
@@ -665,7 +665,7 @@ class TestPreflightRegistersPs:
 
 
 # ---------------------------------------------------------------------------
-# Runner reachability inspection (#247)
+# Runner reachability inspection
 # ---------------------------------------------------------------------------
 
 
@@ -796,7 +796,7 @@ def test_inspect_runners_covers_all_routing_tiers(monkeypatch):
 
 
 def test_the_subscription_token_counts_as_a_credential(monkeypatch):
-    """#2298: the common auth path used to read as "no credential at all".
+    """The common auth path used to read as "no credential at all".
 
     ``CLAUDE_CODE_OAUTH_TOKEN`` is what ``claude setup-token`` mints and the only
     name a container can inherit for a subscription account. The hand-kept
@@ -847,7 +847,7 @@ def test_the_claude_auth_names_are_the_runner_declaration_plus_the_host_paths():
 
 
 def test_inspect_runners_includes_the_review_lane(monkeypatch):
-    """The review lane has its own runner pin (#2298).
+    """The review lane has its own runner pin.
 
     A reading taken over the routing tiers alone said nothing about the stage
     that holds every PR: with every node routed to opencode, a reviewer whose
@@ -1003,7 +1003,7 @@ def test_round6_generic_explicit_environment_cannot_hide_ambient_marker(monkeypa
     assert child_environment({"OPENROUTER_API_KEY": "bounded-secret-1944"}) == {}
 
 
-# --- subprocess_deadline (#2499 review) ---------------------------------------
+# --- subprocess_deadline ---------------------------------------
 
 
 def test_subprocess_deadline_caps_an_unbounded_run(monkeypatch) -> None:

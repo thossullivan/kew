@@ -121,7 +121,7 @@ def test_check_directory_redacts_a_proxy_path_from_its_own_evidence(
     (a bare segment is not credential-shaped on its own). ``check_directory`` is
     public — the serial merge queue calls it directly and *retains* its evidence
     in a review sidecar — so the scope belongs in the primitive, not in each
-    caller (#2173 review round 4)."""
+    caller."""
     monkeypatch.setenv("https_proxy", "http://proxy.internal:3128/pr0xypathsecret/")
     cond = CommandCondition("printenv https_proxy | cut -d/ -f4; exit 1")
 
@@ -1439,7 +1439,7 @@ def test_contained_verification_stops_output_flood(tmp_path, monkeypatch, stream
 def test_check_admitted_directory_contains_or_refuses_but_never_leaks_to_host(
     monkeypatch, tmp_path
 ):
-    """#2184: the merge queue's seam onto this primitive. A contained admission
+    """The merge queue's seam onto this primitive. A contained admission
     executes in the image; a refused one is returned as an unrunnable result
     and reaches no host child at all — a caller holding an admission must not
     be able to run agent code on the host by calling the runner directly."""
@@ -1517,7 +1517,7 @@ def test_a_contained_launch_that_never_ran_says_so(
 
 
 def test_a_runs_extra_guarded_path_is_sabotage_when_edited(tmp_path: Path):
-    """#2729: the node's acceptance file joins the guard for that run, even
+    """The node's acceptance file joins the guard for that run, even
     where no default glob would reach it."""
     gate = GateEvaluator([_FakeCondition(met=True)], guarded_paths=[])
     changed = ["acceptance/contract_7.py", "src/foo.py"]
@@ -1540,7 +1540,7 @@ def test_a_red_contained_command_keeps_its_whole_output_redacted(
     contained_command, tmp_path
 ):
     """The evidence keeps each stream's tail; ``output`` keeps every line, so
-    an error printed before a screen of warnings is still there (#3495)."""
+    an error printed before a screen of warnings is still there."""
     condition, _, _, completed, _ = contained_command
     completed.code = 1
     completed.stdout = (

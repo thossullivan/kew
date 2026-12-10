@@ -1,4 +1,4 @@
-"""The code a running ``kew drive`` was started on, and when it moved (#3197).
+"""The code a running ``kew drive`` was started on, and when it moved.
 
 A long-lived drive keeps the modules it loaded at start while the checkout or
 install under it moves on: it then lazily imports new modules beside the old
@@ -32,10 +32,10 @@ from kew.progress import _warn
 #: it. The exit it records tells it apart from a lost lock.
 DRIVE_RESTART_EXIT = 2
 
-#: The env var a re-exec'd drive reads to take its own lease back (#3197).
+#: The env var a re-exec'd drive reads to take its own lease back.
 DRIVE_RESUME_ENV = "KEW_DRIVE_RESUME_TOKEN"
 
-#: The refusal record beside the ledger (#3284): launchd restarts any
+#: The refusal record beside the ledger: launchd restarts any
 #: non-zero exit, and the restarted drive fails at the ledger open before it
 #: can write to the ledger, so the refusal that stopped it lives outside it.
 DRIVE_REFUSAL = "drive-refusal.json"

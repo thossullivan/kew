@@ -1,4 +1,4 @@
-"""CI poll loop for the ci_green stopping condition (#289).
+"""CI poll loop for the ci_green stopping condition.
 
 Polls GitHub commit check-runs to a terminal conclusion. Pure and gate-agnostic
 (the gate adapter is CiGreenCondition in verification.py). All time and network
@@ -37,7 +37,7 @@ CiConclusion = Literal[
 # = NO job executed any step across the whole run (billing failure, runner
 # offline) — a first-class distinct verdict from "steps ran and failed" so the
 # driver can park the node with an infra diagnostic instead of burning a
-# doomed ci-fix run (F5; see the 2026-07-20 zero-step billing-red incident).
+# doomed ci-fix run.
 CiFailureClass = Literal["code_failure", "infra_dead"]
 
 # gh step conclusions that mean the step actually executed. A step that never
@@ -184,8 +184,8 @@ def _aggregate(runs: list[CheckRun], gated_checks: Sequence[str]) -> tuple[str, 
 def _no_runs_terminal(
     status: CommitStatus | str | None, elapsed: float, grace_secs: int
 ) -> tuple[CiResult | None, str]:
-    """No check runs: decide from the legacy commit status, as the driver does
-    (#2033). A commit status never makes the head green: failure/error is red,
+    """No check runs: decide from the legacy commit status, as the driver does.
+    A commit status never makes the head green: failure/error is red,
     pending keeps polling, and success keeps polling until the grace period (the
     head's check runs may still register) and then ends as ``no_checks``. None
     at all is not green either. A string is why the status could not be read:
@@ -255,7 +255,7 @@ def wait_for_ci(
     """Poll commit check-runs until a terminal CiConclusion.
 
     success/failure resolve as soon as all checks complete; with no check runs
-    the legacy commit status decides (#2033); zero checks and zero statuses
+    the legacy commit status decides; zero checks and zero statuses
     past grace -> no_checks; still pending past timeout -> timeout; a fetch error is
     transient (keep polling) and never passes.
     """

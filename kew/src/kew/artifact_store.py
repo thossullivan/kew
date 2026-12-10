@@ -1,40 +1,7 @@
-"""Durable, host-owned placement for a verified work package (I07).
-
-The package the container produced lives in the mounted checkout — a directory
-the agent can write for as long as it exists. Every fact the rest of this epic
-records is a claim about *those bytes*: the tree they build, the receipt that
-seals them, the audit prefix the receipt closes. A claim about bytes an agent
-can still edit is not evidence, so the first move is to stop the bytes being
-agent-reachable.
-
-## What "durable" means here
-
-* The store root is created ``0o700`` and refused if it is a symlink or is
-  owned by anyone but this process. A copy placed somewhere the agent can also
-  reach would have preserved nothing.
-* A placement is atomic. Content is staged in a sibling directory and renamed
-  into place in one step, so a crash leaves either a complete package or a
-  discardable staging directory — never a half-written one that reads as whole.
-* Files land ``0o400``. That is a guard rail, not the guarantee: the guarantee
-  is that every read re-hashes, so an edit made with the owner's own privileges
-  is refused rather than returned.
-
-## Why the name is the content
-
-A package is addressed by :func:`kew.publication_artifact.package_digest` — a
-digest over the package's meaning, not over the producer's run. "The same work"
-and "the same directory" therefore become one statement, which is what makes a
-re-run after a crash *recover* the package rather than place a second copy of
-it. It is also the whole of this module's path safety: only 64 hex characters
-ever join onto the root, so a manifest path — still attacker-controlled — has
-no way to reach the filesystem here.
-
-## What this module deliberately does not do
+"""Durable, host-owned placement for a verified work package.
 
 It records nothing. Indexing the placement (``run_artifact``) and sealing it
-(:mod:`kew.artifact_receipt`) are separate steps on purpose: placement is the
-only part that can be safely retried after a crash, because it is idempotent by
-construction, and folding a database write into it would make it not so.
+(:mod:`kew.artifact_receipt`) are separate steps.
 """
 
 from __future__ import annotations
@@ -121,9 +88,7 @@ def _hex_of(digest: object) -> str:
     """The one name shape that may join onto the store root.
 
     Every reference reaching this module — including one read back out of the
-    database — is checked here before it becomes a path. A digest cannot be a
-    traversal, an absolute path, or a device name, so the constraint is the
-    defence rather than a denylist of the things it happens to exclude.
+    database — is checked here before it becomes a path.
     """
     if not isinstance(digest, str) or not digest.startswith(_DIGEST_PREFIX):
         raise PackageStoreError(f"package reference {digest!r} is not a sha256 digest")
@@ -139,8 +104,7 @@ def _ensure_owner_only(path: Path) -> None:
         raise PackageStoreError(f"package store path is a symlink: {path}")
     try:
         path.mkdir(parents=True, mode=_DIR_MODE, exist_ok=True)
-        # 0o700 TIGHTENS a pre-existing directory and never widens one, which is
-        # the opposite of the "0o644 is a good default" advice: preserved
+        # 0o700 TIGHTENS a pre-existing directory and never widens one: preserved
         # evidence is exactly what nobody but the owner may read or replace.
         os.chmod(path, _DIR_MODE)  # noqa: S103,E501  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     except OSError as exc:
@@ -182,10 +146,7 @@ def _fsync_dir(path: Path) -> None:
 def _canonical_manifest(artifact: Artifact) -> bytes:
     """The HOST's own manifest bytes for *artifact*.
 
-    The container's manifest is never copied. It is agent-written JSON that may
-    carry fields nothing verified, and preserving it would make "what the host
-    believes" and "what the agent wrote" the same file. This re-serializes only
-    the facts :func:`read_artifact` proved, in the order
+    This re-serializes only the facts :func:`read_artifact` proved, in the order
     :func:`package_digest` fixes — so the stored package re-derives its own
     name.
     """
@@ -218,9 +179,7 @@ class PackageStore:
     def preserve(self, artifact: Artifact) -> PreservedPackage:
         """Place *artifact* durably and return where it landed.
 
-        Idempotent by construction: the destination is the package's own
-        digest, so preserving the same work twice — including the retry after a
-        crash — converges on one directory instead of accumulating copies.
+        Idempotent by construction.
         """
         digest = package_digest(artifact)
         destination = self._packages / _hex_of(digest)
@@ -233,20 +192,14 @@ class PackageStore:
             shutil.rmtree(staged, ignore_errors=True)
             if destination.exists():
                 # Another host process placed the same package while this one
-                # was staging it. Same bytes, same name — nothing was lost.
+                # was staging it.
                 return self.describe(digest)
             raise PackageStoreError(f"could not place package {digest}: {exc}") from exc
         _fsync_dir(self._packages)
         return self.describe(digest)
 
     def load(self, digest: str) -> Artifact:
-        """The preserved package, re-verified from disk on every read.
-
-        :func:`read_artifact` re-hashes every blob, and the package digest is
-        re-derived from what it found. An edit made after placement — by the
-        owner, since nobody else can — is therefore refused rather than handed
-        back as evidence.
-        """
+        """The preserved package, re-verified from disk on every read."""
         destination = self._packages / _hex_of(digest)
         if not destination.is_dir():
             raise PackageUnavailable(f"no package is preserved under {digest}")
@@ -280,9 +233,7 @@ class PackageStore:
             scope=artifact.scope,
             entry_count=len(artifact.entries),
             deletion_count=len(artifact.deletions),
-            # Aggregated over ENTRIES, matching the reader's own bound: many
-            # paths may share one blob, and the cost of applying the package is
-            # measured in entries rather than in unique content.
+            # Aggregated over ENTRIES, matching the reader's own bound.
             byte_length=sum(sizes[e.sha256] for e in artifact.entries),
         )
 
@@ -308,8 +259,6 @@ class PackageStore:
         for entry in artifact.entries:
             if entry.sha256 in written:
                 continue
-            # Fetched by DIGEST, and re-hashed by the reader on the way out, so
-            # the bytes preserved are the bytes that were verified.
             _write_exclusive(blobs / entry.sha256, artifact.content(entry))
             written.add(entry.sha256)
         _write_exclusive(staged / MANIFEST_NAME, _canonical_manifest(artifact))
@@ -320,12 +269,7 @@ class PackageStore:
         return staged
 
     def _clear_stale(self, digest: str) -> None:
-        """Drop staging left by a crashed placement of this same package.
-
-        A staging directory that was ever complete would have been renamed, so
-        anything still under this digest's prefix is by definition unfinished
-        and cannot be recovered from — only rebuilt, which is what happens next.
-        """
+        """Drop staging left by a crashed placement of this same package."""
         prefix = f"{_hex_of(digest)}."
         for child in self._staging.iterdir():
             if child.name.startswith(prefix):

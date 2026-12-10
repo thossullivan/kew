@@ -8,7 +8,7 @@ is ``<top>/.claude/kew/adversarial-reviewer.md`` on the base ref, and
 ``kew prompts``, the served API and the launch must all name that one copy:
 a preview of the merge gate that disagrees with the gate is worse than none.
 Each test commits a different copy under ``svc/.claude/kew/`` that none of
-them may use (#3087).
+them may use.
 """
 
 from __future__ import annotations

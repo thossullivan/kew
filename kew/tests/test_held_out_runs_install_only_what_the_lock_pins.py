@@ -1,4 +1,4 @@
-"""Held-out runs install exactly what the lock says, under the real uv (#3194).
+"""Held-out runs install exactly what the lock says, under the real uv.
 
 ``uv run`` with no ``--frozen`` re-locks when ``pyproject.toml`` and
 ``uv.lock`` disagree, so a head that only adds ``[tool.uv.sources]`` — its

@@ -64,7 +64,7 @@ class _FakeReader:
         self.pr_facts_calls: list[int] = []
         self.permission = "write"
         self.permission_calls: list[str] = []
-        # What the head's own check runs say (#2033); the real reader decides
+        # What the head's own check runs say; the real reader decides
         # this with kew.ci_checks, tested in test_driver_facts.py.
         self.checks: tuple[str, str] = ("success", "CI green (2 checks)")
         self.checked_heads: list[str] = []
@@ -111,7 +111,7 @@ class _FakeStore:
 
     def latest_review_round(self, item_id: str) -> None:
         """No review round on record: the no-queue merge reads the latest READY
-        round's ``not_checked`` (#3421), and these nodes were never reviewed."""
+        round's ``not_checked``, and these nodes were never reviewed."""
         return None
 
     def append_audit_event(self, **kwargs: Any) -> int:
@@ -413,7 +413,7 @@ def test_has_hooks_is_clean_equivalent_and_merges() -> None:
 
 
 # ---------------------------------------------------------------------------
-# #2033: GitHub reports a skipped required check as passing, so CLEAN alone
+# GitHub reports a skipped required check as passing, so CLEAN alone
 # cannot merge an agent PR whose tests never ran.
 # ---------------------------------------------------------------------------
 
@@ -553,7 +553,7 @@ def test_pending_checks_over_a_red_ci_hold_keep_the_row_and_its_clock() -> None:
     self-healing verdict over a live row, `advance` read the node as awaiting a
     human merge while `status` — reading the row — read it held and then
     stalled, so `kew epic run` polled forever instead of exiting for the
-    repair (#2183).
+    repair.
     """
     for checks in (
         ("pending", "1/3 checks still running"),
@@ -625,7 +625,7 @@ def test_blocked_merge_state_is_sticky_held() -> None:
     verdict = _run_one("7", reader, store, run)
 
     assert verdict.action == "held"
-    # The merge state rides on the hold reason (#2303) so a surface can tell a
+    # The merge state rides on the hold reason so a surface can tell a
     # conflict a person must rebase from a base the factory catches up to.
     assert verdict.held_reason == "ci_pending:blocked"
     assert verdict.reason == "ci-blocked"
@@ -661,7 +661,7 @@ def test_a_non_green_merge_state_never_downgrades_another_writers_hold(
 
     `hold_epic_node` UPSERTS the reason, so the pass's sticky hold silently
     rewrote whatever reason the node already carried. For the merge-main step
-    (#2149) that was fatal in both directions: the conflicting paths the hold
+    that was fatal in both directions: the conflicting paths the hold
     named were lost, and an unhold-only hold became one the docs describe as
     self-clearing. The verdict is unchanged — the node is still reported held on
     `ci_pending`, so the tick's stall clock and CI recovery behave as before.
@@ -915,7 +915,7 @@ def test_already_merged_pr_state_is_skip() -> None:
 
 
 def test_out_of_band_merge_clears_sticky_hold_and_reports_done() -> None:
-    """#782: a node held at ci_pending whose PR is hand-merged out-of-band gets
+    """A node held at ci_pending whose PR is hand-merged out-of-band gets
     its hold cleared + label stripped, so the overlay reports DONE (not HELD)."""
     reader = _FakeReader(pr=_pr(state="MERGED"), issue_state="CLOSED")
     calls, run = _make_run(reader=reader)
@@ -1102,7 +1102,7 @@ def test_merge_command_racing_external_merge_reconciles_without_attestation() ->
 
 
 # ---------------------------------------------------------------------------
-# 10. Linear terminal-state semantics (#817)
+# 10. Linear terminal-state semantics
 # ---------------------------------------------------------------------------
 
 
@@ -1177,7 +1177,7 @@ def _run_one_linear(reader: _LinearTermReader, tracker: Any, store: _FakeStore):
 
 
 def test_linear_out_of_band_merge_closes_item_via_tracker() -> None:
-    """#817: a Linear node whose PR is merged out-of-band closes its item via
+    """A Linear node whose PR is merged out-of-band closes its item via
     ``tracker.close`` (no `Closes #N` auto-close on Linear PRs) — hold/label
     bookkeeping unchanged, no attestation, no ``gh issue close``."""
     reader = _LinearTermReader(pr_state="MERGED")
@@ -1195,7 +1195,7 @@ def test_linear_out_of_band_merge_closes_item_via_tracker() -> None:
 
 
 def test_linear_out_of_band_merge_close_failure_is_stuck() -> None:
-    """#817: if ``tracker.close`` doesn't take (item never reaches done), the
+    """If ``tracker.close`` doesn't take (item never reaches done), the
     verdict is loud (stuck), never a silent skip."""
     reader = _LinearTermReader(pr_state="MERGED")
     tracker = _LinearTermTracker(reader, close_flips=False)

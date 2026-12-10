@@ -645,7 +645,7 @@ def test_linear_facts_never_claim_a_missing_closing_reference() -> None:
 
 
 def test_fresh_pr_facts_bypasses_the_prepared_batch() -> None:
-    """The merge queue's post-verification head re-read (#2148) must reach
+    """The merge queue's post-verification head re-read must reach
     GitHub, never this tick's batch row the classification already used — a
     head that moves mid-verification cannot appear in a once-per-tick batch."""
     calls: list[list[str]] = []

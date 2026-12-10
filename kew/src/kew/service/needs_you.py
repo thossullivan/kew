@@ -1,41 +1,7 @@
-"""ONE query for the needs-you set (#2207).
+"""ONE query for the needs-you set.
 
-Four surfaces print "a person is needed here": the factory header's counter,
-Monitor's holds-and-blocks list, an epic's needs-you legend entry, and the Work
-screen's needs-you filter. Each used to decide for itself what the words meant,
-and they came apart in the way that disagreement always comes apart — the header
-said 16, Monitor said 4, a go-live epic's legend said 0 over six waiting nodes,
-and Work showed one row under a banner apologising for the rest.
-
-So the set is composed once, here, and every surface reads it:
-
-* :func:`needs_you_set` is the query. It returns one entry per thing waiting on
-  a person — an open spend approval, an epic hold, a stalled driver, an epic
-  node awaiting a merge or a continuation, a work-projection exception, an
-  orphan PR — each naming its **epic**, its **item** and the **action**.
-* ``kew.service.dashboard.assemble`` serves those entries as the judgment queue
-  (``rows``), which is what the header counts, what Monitor's column lists and
-  what Work's filter and list read. One field, so no two of the three can
-  diverge.
-* The epic surfaces read the same entries node-scoped, through
-  ``kew.service.attention.compose_node_attention``, which classifies a node's
-  wait with the same ``kew.waits`` table used here.
-* :func:`needs_you_by_epic` counts the SAME entries per epic, served beside
-  them as ``DashboardDTO.needs_you_by_epic`` (#2279). The epic surfaces that
-  show a NUMBER rather than a row — each epic page's legend, and every row of
-  the Epics list — read a bucket of that map. They used to count for
-  themselves, and did not agree: 1 on the header over legends saying 1 and 2,
-  with the Epics list showing none at all.
-
-Fail-soft per source, like the payload it feeds: a reader that raises is named
-in ``unavailable`` and contributes no entries, so a count is a floor rather than
-a lie. "Nobody is waiting" and "we could not tell" stay different answers.
-
-The entry type is :class:`~kew.service.models.DashboardRowDTO` — the shipped
-judgment-row wire contract, which already carries the type, the consequence, the
-reason, the action, the item, the epic and the URL. Reusing it is what lets the
-header and Monitor read the set without a second payload, and keeps every client
-that already groups on ``type`` working unchanged.
+Fail-soft per source: a reader that raises is named in ``unavailable`` and
+contributes no entries, so a count is a floor.
 """
 
 from __future__ import annotations
@@ -97,13 +63,7 @@ CONSEQUENCE = {
     "epic_wait": "wait",
     "orphan_pr": "hygiene",
     "work_unreadable": "hygiene",
-    # A triage proposal is a judgment waiting on a person, so it ranks with the
-    # other review-pressure rows: above a bare wait, below an open epic hold
-    # and below money. Nothing dispatches off it (#2293).
     "triage_proposal": "review",
-    # A merge queue stopped on an unverified main merges nothing for anybody
-    # until a person repairs main and resumes it, so it ranks with a stalled
-    # epic (#2883).
     "merge_queue_suspect": "epic",
 }
 CONSEQUENCE_ORDER = {"money": 0, "epic": 1, "review": 2, "wait": 3, "hygiene": 4}
@@ -140,8 +100,7 @@ class NeedsYouSet:
 
     ``projection`` is the work projection the entries were composed from, handed
     back so a caller needing the review-pressure reading takes it from THIS
-    snapshot rather than reading the store a second time — which is how two
-    halves of one console start disagreeing.
+    snapshot rather than reading the store a second time.
     """
 
     entries: list[DashboardRowDTO] = field(default_factory=list)
@@ -176,30 +135,13 @@ def needs_you_set(
     projection: WorkProjectionDTO | None = source(
         "pr_reviews", lambda: work_projection(store, config, now=now), None
     )
-    # The epic walk reads the archive ledger once and deserializes a full
-    # snapshot per epic, and THREE sources below need its answer, so it is read
-    # once per set rather than once each: ten `latest_epic_tick` calls for five
-    # epics, on a 5-10s poll, for one answer. Memoized rather than hoisted so a
-    # failure still reaches each source's own `source()` and is named there —
-    # the set has no "epic_roster" name of its own, and a raise outside the
-    # wrappers would sink the whole payload.
+    # Memoized rather than hoisted so a failure still reaches each source's own
+    # `source()` and is named there.
     roster = _epic_roster_reader(store)
-    # The open holds answer two questions too — which nodes a person has to
-    # unblock, and which journaled hold an operator has since cleared — so they
-    # are read once per set, under the same success-only memo.
     epic_holds = _memoize(lambda: list(store.list_all_epic_holds()))
 
     def held_nodes() -> dict[str, frozenset[str]] | None:
-        """The live hold table for the stale-hold check, or ``None`` for unread.
-
-        Read off ``budget_holds``'s OWN confession rather than a second
-        handler: that source runs first over the same memo, so a failure is
-        named once, where it is already named, and asking again here is a cache
-        hit. ``None`` suppresses nothing (see
-        :func:`kew.service.attention.stale_hold_wait`) — a read that did not
-        happen cannot prove a hold was cleared, so ``epic_waits`` serves its
-        journaled waits rather than following ``budget_holds`` down.
-        """
+        """The live hold table for the stale-hold check, or ``None`` for unread."""
         if "budget_holds" in unavailable:
             return None
         return _held_by_epic(epic_holds())
@@ -280,31 +222,14 @@ def needs_you_set(
 def epic_entries(
     entries: Iterable[DashboardRowDTO], epic_ref: str
 ) -> list[DashboardRowDTO]:
-    """The set, narrowed to one epic — the ENTRIES behind that epic's count.
-
-    :func:`needs_you_by_epic` is the same filter, counted, and is what the
-    console's epic surfaces read. This is for a caller that needs the rows
-    themselves, and for the tests that hold the two to each other.
-    """
+    """The set, narrowed to one epic — the ENTRIES behind that epic's count."""
     return [e for e in entries if (e.epic_ref or "") == epic_ref]
 
 
 def needs_you_by_epic(entries: Iterable[DashboardRowDTO]) -> dict[str, int]:
     """How many of the set each epic owns — one number per epic, from the set.
 
-    This is the ONE filter (#2279/D6). Before it, the header counted ``rows``,
-    each epic page's legend counted the diamonds its own node join had put on
-    its own snapshot, and the Epics list counted nothing at all — so the header
-    said 1 over legends saying 1 and 2, and no reading could be checked against
-    another. Composing it here means the three surfaces read one number each
-    out of one set, and :func:`needs_you_set` is the only thing that decides
-    what is in it.
-
-    An entry naming no epic is in no bucket, which is why this is a map and not
-    a partition: an open spend approval on a loose issue and an orphan PR
-    belong to the fleet, not to a drain. The header's count is therefore the
-    sum of the buckets PLUS those, and
-    ``kew/tests/test_needs_you_one_set.py`` holds it to exactly that.
+    An entry naming no epic is in no bucket.
     """
     counts: dict[str, int] = {}
     for entry in entries:
@@ -315,50 +240,19 @@ def needs_you_by_epic(entries: Iterable[DashboardRowDTO]) -> dict[str, int]:
 
 
 def needs_you_without_epic(entries: Iterable[DashboardRowDTO]) -> int:
-    """How many of the set name no epic — the "no epic" bucket's size (#2784).
-
-    :func:`needs_you_by_epic` leaves these out, so the header used to read 11
-    over an Epics list totalling 10, the eleventh an epic-less PR wait with no
-    visible home. Served beside the map so the Epics list can give them a row
-    of their own, and the header is the map's sum plus exactly this.
-    """
+    """How many of the set name no epic — the "no epic" bucket's size."""
     return sum(1 for entry in entries if not entry.epic_ref)
 
 
 def _without_executing(
     entries: list[DashboardRowDTO], executing: frozenset[str]
 ) -> list[DashboardRowDTO]:
-    """The set less every entry on an item a run is executing on (#2784)."""
+    """The set less every entry on an item a run is executing on."""
     return [e for e in entries if not (e.item_id and e.item_id in executing)]
 
 
 def _epic_by_item(roster: _EpicRoster) -> dict[str, str]:
-    """Which live epic each node belongs to.
-
-    The map that makes an entry addressable BY EPIC. Three of the set's sources
-    start from something that has no epic on it — an approval hold is keyed by
-    issue number, the work projection by item, an orphan PR by pull request —
-    so a merge decision on an epic node reached the set with ``epic_ref``
-    empty, and an epic legend filtering the set by its own ref could not show
-    the very row the header was counting (#2279/D6).
-
-    An ``external`` node is skipped for the reason :func:`_epic_wait_rows`
-    skips it: ``build_graph`` copies a resolved out-of-epic dependency into
-    every epic that depends on it, and the epic that OWNS the node is the one
-    where a person can act. First writer wins for the same reason — the walk is
-    in the store's own order, so the answer is stable.
-
-    The node join drops those copies too
-    (``kew.service.attention.boundary_ids``), and it has to: this map is what
-    files an item-keyed entry under ONE epic, so a copy that stayed in the join
-    drew a diamond on the dependent epic's DAG while that epic's legend —
-    counting this map's buckets — read 0.
-
-    A node belonging to a RETIRED epic is in no bucket either, because the
-    roster's ``live`` list is what is walked here. The join is gated on the same
-    predicate (``kew.service.attention._retirement``), so the two still agree:
-    an archived epic's legend and its DAG both read nobody.
-    """
+    """Which live epic each node belongs to."""
     by_item: dict[str, str] = {}
     for epic_ref, snapshot in roster.live:
         for node in (snapshot or {}).get("nodes") or ():
@@ -373,41 +267,24 @@ def _epic_by_item(roster: _EpicRoster) -> dict[str, str]:
 def _place_in_epics(entries: list[DashboardRowDTO], by_item: dict[str, str]) -> None:
     """Fill in the epic an entry belongs to, where its own reader knew none.
 
-    Never overwrites: a reader that named an epic named the one the row is
-    about, and the hold table's ``epic_ref`` is the authority on a hold.
-    An unreadable walk serves an empty map, which leaves every entry exactly as
-    its own source wrote it — the header still counts them, and the legend that
-    cannot place them says so through ``unavailable`` rather than through a
-    quietly shorter list.
+    Never overwrites.
     """
     for entry in entries:
         if not entry.epic_ref and entry.item_id:
             entry.epic_ref = by_item.get(entry.item_id) or None
 
 
-# --------------------------------------------------------------------------- #
 # One entry per waiting thing
-# --------------------------------------------------------------------------- #
 
 
 def _collapse(entries: list[DashboardRowDTO]) -> list[DashboardRowDTO]:
     """One entry per item, in consequence order, with the others folded in.
 
-    An item can be waiting in more than one of the readers' eyes at once: a node
-    the driver holds is both an epic hold and a journaled ``held`` state, and a
-    node awaiting a merge is both an epic wait and the projection's
-    ``awaiting_human_decision``. Each of those is ONE thing a person has to do,
-    so counting both would inflate every surface's count by exactly the overlap
-    — the header's 16 over Monitor's 4 was this, in the other direction.
-
     The highest-consequence entry wins (money before epic before review before a
-    bare wait), because that is the order the console already ranks rows in. What
-    the losers know that the winner does not is folded into it rather than
-    dropped: an epic wait is usually the only reader that knows which epic the
-    item belongs to, and the epic is half of what makes an entry addressable.
+    bare wait). What the losers know that the winner does not is folded into it
+    rather than dropped.
 
-    An entry naming no item is never collapsed: a stalled epic and an orphan PR
-    are each distinct, and a shared empty ``item_id`` is not an identity.
+    An entry naming no item is never collapsed.
     """
     entries.sort(key=lambda r: CONSEQUENCE_ORDER.get(r.consequence, 99))
     kept: dict[str, DashboardRowDTO] = {}
@@ -427,19 +304,7 @@ def _collapse(entries: list[DashboardRowDTO]) -> list[DashboardRowDTO]:
 
 
 #: The fields a collapsed entry donates to the one that outranked it, each only
-#: when the winner has nothing of its own there. None of them changes what the
-#: entry IS; they make it addressable (which epic, which issue, which artifact)
-#: — or, for ``work_unread``, they carry forward what the read COULD NOT say.
-#:
-#: ``work_unread`` is the one that is not addressability. An item in
-#: ``projection.unreadable`` reaches the set as a ``work_unreadable`` entry, and
-#: that entry is the lowest consequence there is, so an item that is BOTH
-#: unreadable and (say) held loses it to the hold — and the payload stopped
-#: saying the item's work facts were never read. That fact is what the console's
-#: per-item dismissal guard is made of (``unreadItems`` in
-#: frontend/src/lib/dashboard.ts): without it a decided review on an unreadable
-#: item is drawn again the moment the projection recovers, the CS-6
-#: resurrection the dismissal exists to prevent.
+#: when the winner has nothing of its own there.
 _FOLDED_FIELDS = ("epic_ref", "issue_num", "url", "pr_number", "age", "work_unread")
 
 
@@ -461,9 +326,7 @@ def _approval_rows(store: Any) -> list[DashboardRowDTO]:
             estimate_usd=hold.estimate_usd,
             attention_kind="approval",
             # `kew approve <issue>` exists, but the console decides a spend
-            # approval with its own button against `/api/approvals`, and the
-            # one row that already carries that button is not the place to
-            # print a second way of doing it.
+            # approval with its own button against `/api/approvals`.
             command="",
         )
         for hold in open_approval_holds(store)
@@ -475,41 +338,10 @@ def _budget_rows(
 ) -> list[DashboardRowDTO]:
     """One entry per open epic hold a PERSON can clear, on an epic still live.
 
-    Which holds those are is not decided here: ``epic_hold_attention`` is the
-    same call the node join makes, so a hold that raises the epic legend's
-    diamond is exactly a hold that reaches the header's count. The CI gate is
-    the one it takes out (``kew.waits.classify_wait`` — an operator cannot make
-    a check finish). Left in, it was the four-surface disagreement this module
-    exists to remove, twice over: the header, Monitor and Work counted a
-    machine's own wait as somebody's move while the legend showed no diamond
-    for it, and — money outranking review in :func:`_collapse` — a CI hold on a
-    node with an open PR rewrote that node's real merge decision as
-    "budget_hold / ci_pending / approve".
-
-    A RETIRED epic's hold is the other half of that (#2243). An open hold is a
-    live row, so it used to be served whatever shelf its epic was on — four
-    `budget_hold` rows on two abandoned drains, counting 6 on the header where
-    the operator expected 2, with no legend diamond behind any of them, because
-    the legend's own epic had already left the active views. `kew epic archive`
-    promises the epic "is excluded from the console's needs-you count", so the
-    promise is kept for every entry the epic owns, this one included.
-
-    A LANDED node's hold is the per-node form of that same exclusion (#2392
-    review). A partially landed epic is still live, so the ref test above lets
-    it through, and the uncleared hold of a node whose work has finished went
-    on filing a row — one payload serving that node ``status=done, stuck=None``
-    while counting it as waiting on a person, with ``kew epic status``
-    reporting no hold for it at all. Nothing clears a hold once its node stops
-    being dispatched, so the node's own reading decides, exactly as it does in
-    the driver's hold precedence (``overlay._hold_stands``).
-
     *roster* is the shared walk (:func:`_epic_roster`), asked only when there
-    is a hold to judge: with an empty table there is nothing to leak, and
-    naming this source unavailable over an epic read it did not need would
-    blank the header's count for no reason. When there IS a hold, a failed
-    archive read propagates to :func:`needs_you_set`'s wrapper, which names
-    this source and serves none of them — a leak and a silent drop are both
-    worse than "at least N".
+    is a hold to judge. When there IS a hold, a failed archive read propagates
+    to :func:`needs_you_set`'s wrapper, which names this source and serves none
+    of them.
     """
     rows = []
     epics = roster() if holds else _EpicRoster([], frozenset(), {})
@@ -527,8 +359,7 @@ def _budget_rows(
                 consequence=CONSEQUENCE["budget_hold"],
                 age=_iso(hold.held_at),
                 reason=attention.reason,
-                # Unchanged, because the console's own verbs read it
-                # (frontend/src/lib/dashboard.ts). It is not the move: an
+                # The console's own verbs read it. It is not the move: an
                 # approve answers `not_held` on an `epic_holds` row, which is
                 # what `command` is for.
                 primary_action="approve",
@@ -546,14 +377,14 @@ def _budget_rows(
 
 
 def _declaration_node_ids(store: Any, hold: Any, item_id: str) -> list[str]:
-    """Every id a ``test_declarations_missing`` hold names, in full (#2884)."""
+    """Every id a ``test_declarations_missing`` hold names, in full."""
     if not str(hold.reason or "").startswith(TEST_DECLARATIONS_HOLD_PREFIX):
         return []
     return list(store.epic_hold_node_ids(item_id))
 
 
 def _node_title(epics: _EpicRoster, epic_ref: str, item_id: str) -> str:
-    """The title a live epic's snapshot gives *item_id*, or "" (#2786)."""
+    """The title a live epic's snapshot gives *item_id*, or ""."""
     for ref, snapshot in epics.live:
         if ref != epic_ref:
             continue
@@ -564,11 +395,7 @@ def _node_title(epics: _EpicRoster, epic_ref: str, item_id: str) -> str:
 
 
 def _hold_is_settled(hold: Any, epics: _EpicRoster) -> bool:
-    """Is there nothing left for a person to decide behind this hold?
-
-    Either its whole epic has been retired, or the node it stands on is read
-    ``done`` — see :func:`_budget_rows` for why each exclusion is there.
-    """
+    """Is there nothing left for a person to decide behind this hold?"""
     epic_ref = str(getattr(hold, "epic_ref", "") or "")
     if epic_ref in epics.retired:
         return True
@@ -576,14 +403,7 @@ def _hold_is_settled(hold: Any, epics: _EpicRoster) -> bool:
 
 
 def _hold_words(hold: Any, item_id: str) -> tuple[str, str]:
-    """One hold's operator label and the command that clears it, filled in.
-
-    Read off the BUCKET rather than off a second ``classify_wait`` so the
-    unbucketed fallback lands here in the shape the rest of the table is
-    written in: no label — the reason is the only thing anybody wrote, and a
-    surface prints that — and an unhold, which is what removes a row in
-    ``epic_holds`` whatever wrote it.
-    """
+    """One hold's operator label and the command that clears it, filled in."""
     bucket = bucket_for(str(getattr(hold, "reason", "") or ""))
     label = bucket.label if bucket is not None else ""
     template = bucket.command if bucket is not None else UNBUCKETED_HELD_COMMAND
@@ -596,17 +416,14 @@ def _hold_words(hold: Any, item_id: str) -> tuple[str, str]:
 class _EpicRoster:
     """The epics split by whether a person still has work on them.
 
-    ``live`` pairs each epic nobody has retired with its latest SNAPSHOT, for
-    the two sources that read one. ``retired`` is every ref on the other side
-    of the line — the sources that start from a ROW rather than from the walk
-    (an open epic hold) need the exclusion, not the inclusion, and a hold can
-    name an epic the walk never reached.
+    ``live`` pairs each epic nobody has retired with its latest SNAPSHOT.
+    ``retired`` is every ref on the other side of the line — the sources that
+    start from a ROW rather than from the walk (an open epic hold) need the
+    exclusion, not the inclusion, and a hold can name an epic the walk never
+    reached.
 
-    ``done`` is the per-NODE form of that exclusion, for the same row-first
-    sources: which nodes of each live epic the reconciled snapshot reads as
-    ``done``. A PARTIALLY landed epic is not retired, so its refs are in
-    neither set, and an uncleared hold on one of its finished nodes needs the
-    node's own answer (#2392 review).
+    ``done`` is the per-NODE form of that exclusion: which nodes of each live
+    epic the reconciled snapshot reads as ``done``.
     """
 
     live: list[tuple[str, dict[str, Any] | None]]
@@ -617,31 +434,15 @@ class _EpicRoster:
 def _epic_roster(store: Any) -> _EpicRoster:
     """Each epic, sorted into the live ones and the retired ones.
 
-    An archived epic has been retired by an operator (#2206): its drain stays in
-    the ledger and on the Epics list's Finished shelf, but a driver nobody
-    intends to resume is not a thing a person has to act on, so it leaves the
-    needs-you set — and with it the header's count. A COMPLETE epic leaves for
-    the same reason: there is no remaining work for an entry to be about.
-
-    An epic with no tick at all is LIVE. "This ledger has journaled nothing for
-    this epic" is not a retirement decision, and a driver killed before its
-    first tick had already written its holds — exactly the ones somebody has to
-    clear.
+    An epic with no tick at all is LIVE.
 
     The snapshot each live entry carries is the RECONCILED one
     (:func:`kew.service.epics.reconciled_epic_snapshots`), which is also what
-    decides the retirement: the Epics list and every epic page read the journal
-    through that same repair, and a node the ledger has settled reaching this
-    walk as live work is the #2207 one-page-two-answers failure — the same
-    payload reporting an epic ``complete`` with no node attention while its
-    judgment queue lists its nodes as waiting on a person (#2392 review).
+    decides the retirement.
     """
     archived = archived_epic_refs(store)
     # Seeded with the archived refs rather than collected from the walk: a hold
-    # can name an epic that `list_epic_refs` no longer returns, and the archive
-    # decision is the authority on it either way. Archived refs are also dropped
-    # ahead of the reconciliation: an archived epic is retired whatever any
-    # snapshot of it says, so it is not worth a read.
+    # can name an epic that `list_epic_refs` no longer returns.
     retired = set(archived)
     refs = [ref for ref in store.list_epic_refs() if ref not in archived]
     snapshots = reconciled_epic_snapshots(
@@ -658,8 +459,6 @@ def _epic_roster(store: Any) -> _EpicRoster:
     return _EpicRoster(
         live=live,
         retired=frozenset(retired),
-        # The same reading the node join drops a settled node's diamond by, so
-        # the legend and the diamonds under it count one set (#2392 review).
         done={
             ref: done_node_ids((snapshot or {}).get("nodes")) for ref, snapshot in live
         },
@@ -669,9 +468,7 @@ def _epic_roster(store: Any) -> _EpicRoster:
 def _memoize[T](read: Callable[[], T]) -> Callable[[], T]:
     """*read*, run at most once — and only if somebody asks.
 
-    Only a SUCCESS is cached: a read that raised is re-run by the next caller,
-    so each fail-soft source that needed it names itself unavailable on its own
-    rather than inheriting a neighbour's cached exception.
+    Only a SUCCESS is cached: a read that raised is re-run by the next caller.
     """
     held: list[T] = []
 
@@ -715,13 +512,7 @@ def _stalled_rows(
 
 
 def _held_by_epic(holds: list[Any]) -> dict[str, frozenset[str]]:
-    """Which node each epic still holds.
-
-    Grouped BY EPIC because a hold is keyed by (epic, item) and ``build_graph``
-    copies a resolved out-of-epic dependency into every epic that depends on it
-    — the owning epic is the one where a person can act, so another epic's hold
-    must not keep this epic's boundary copy alive.
-    """
+    """Which node each epic still holds."""
     by_epic: dict[str, set[str]] = {}
     for hold in holds:
         ref = str(getattr(hold, "epic_ref", "") or "")
@@ -744,29 +535,12 @@ def _epic_wait_rows(
 ) -> list[DashboardRowDTO]:
     """One entry per epic node whose journaled state waits on a person.
 
-    This is the source the first-pass UI had nowhere: a node awaiting a merge, a
-    continuation, a host publication or a no-change decision is waiting on a
-    human, and none of those reaches the work projection unless the store can
-    also sync a pull request for it. The classification is ``kew.waits``'s, the
-    same table the driver's live attention stream reads, so a node's row here
-    and its tick line there say the same thing.
-
-    An ``external`` node is skipped: ``build_graph`` records a resolved
-    out-of-epic dependency inside every epic that depends on it, and the epic
-    that OWNS the node is the one where a person can act.
-
     The snapshot is a JOURNAL, not live state, so a journaled HOLD is checked
     against the live hold table (*held*, see
-    :func:`kew.service.attention.stale_hold_wait`) — the one wait here that has
-    a row behind it, and so the one that can be cleared without the snapshot
-    ever being rewritten.
+    :func:`kew.service.attention.stale_hold_wait`).
 
     A wait on a pull request is checked the same way, against the PR state the
-    run row records (*merged*, see :func:`kew.service.attention.merged_pr_waits`):
-    the merge happens on the forge, and the journal that still says "awaiting
-    merge" is only rewritten by a tick — which an epic nobody is driving never
-    gets (#2538). The node join drops the same waits, so the legend and the
-    diamonds under it still count one set.
+    run row records (*merged*, see :func:`kew.service.attention.merged_pr_waits`).
     """
     rows = []
     for epic_ref, snapshot in live:
@@ -808,11 +582,7 @@ def _epic_wait_row(
         url=node.get("pr_url") or node.get("url"),
         attention_kind=wait.kind.value,
         label=wait.label,
-        # The node's own title, the one its epic card prints (#2786).
         title=str(node.get("title") or ""),
-        # The one that named this issue: SFD-232's row said "resume with `kew
-        # epic resume go-live-2026-09 SFD-232`", and `primary_action` carries
-        # the bucket's hint with its `<name> <node>` placeholders still in it.
         command=command,
     )
 
@@ -837,13 +607,8 @@ PRIMARY_ACTION = {
 
 
 #: One safest action -> the command that performs it, as a template over the
-#: facts the row already carries. Deliberately short: a command is here only
-#: when this projection holds every argument it needs, so `kew review <pr>`,
-#: `kew resolve <pr>` and `kew ci-fix <actions-run>` are absent — the view
-#: carries a PR *url* and no Actions run id at all, and a command whose
-#: argument a surface had to guess is the wrong command, which is the whole of
-#: #2244. An action with no entry serves "", and the console keeps the verb it
-#: already renders from ``primary_action``.
+#: facts the row already carries. A command is here only when this projection
+#: holds every argument it needs. An action with no entry serves "".
 SAFEST_COMMAND = {
     "finalize_publication": "kew finalize {run}",
     "observe_remote": "kew report sync",
@@ -854,24 +619,12 @@ def _work_rows(
     projection: WorkProjectionDTO | None, store: Any, prefix: str = ""
 ) -> list[DashboardRowDTO]:
     """One row per item the projection found waiting on a PERSON, plus the ones
-    it could not read at all — an item dropped in silence would render as a
-    shorter, healthier world than the real one.
+    it could not read at all.
 
-    Off-normal is not the same as needing somebody:
-    :data:`kew.service.attention.QUIET_EXCEPTIONS` is the one place that line
-    is drawn, and the node join reads it too.
+    Every row is keyed by the item its pull request CLOSES, never by
+    the pull request's own number.
 
-    Every row is keyed by the item its pull request CLOSES (#2576), never by
-    the pull request's own number: a run recorded under a PR number on the
-    ``<prefix><n>`` branch of item *n* is item *n*'s work. When item *n* has a
-    view of its own over the SAME pull request, that view is the one judged —
-    it carries the item's review rounds, which the PR-numbered view never sees —
-    and the PR-numbered one is dropped rather than counted a second time.
-
-    A branch can carry more than one pull request over time, and either view
-    may be the one holding the earlier, dead one. Only the item's CURRENT pull
-    request is judged (:func:`_current_prs`): a view about any other answers
-    nothing about the live one, and its row would hide it.
+    Only the item's CURRENT pull request is judged (:func:`_current_prs`).
     """
     if projection is None:
         return []
@@ -917,9 +670,7 @@ def _current_prs(
     """Each item's CURRENT pull request, over every view that closes it.
 
     An open pull request outranks a closed or merged one — a branch has at most
-    one open — and otherwise the latest-started run's does. Which view carries
-    it (the item's own, or one recorded under a PR number) says nothing about
-    which is newer, so neither is presumed to be.
+    one open — and otherwise the latest-started run's does.
     """
     best: dict[str, tuple[tuple[bool, str], str]] = {}
     for view in views:
@@ -945,7 +696,7 @@ def _work_row(view: WorkViewDTO, rec: Any, item_id: str = "") -> DashboardRowDTO
     own = view.identity.item_id or ""
     item_id = item_id or own
     # A row re-keyed to the item its pull request closes names THAT issue, not
-    # the PR number the run was recorded under (#2576).
+    # the PR number the run was recorded under.
     issue_num = int(item_id) if item_id != own else getattr(rec, "issue_num", None)
     kind = (
         "pr_review"
@@ -962,11 +713,7 @@ def _work_row(view: WorkViewDTO, rec: Any, item_id: str = "") -> DashboardRowDTO
         issue_num=issue_num,
         item_id=item_id,
         url=view.artifact.pr_url,
-        # ``exception_kind`` is the node join's own call, so this row and the
-        # DAG diamond over the same item file it under one kind.
         attention_kind=exception_kind(view),
-        # No label: the wording in that field is ``kew.waits``'s, and no bucket
-        # describes a projection exception — here ``reason`` is the words.
         command=fill_command(
             SAFEST_COMMAND.get(view.safest_action.action, ""),
             run=view.identity.run_id or "",
@@ -983,7 +730,7 @@ def _unreadable_row(item_id: str) -> DashboardRowDTO:
         primary_action="inspect",
         item_id=item_id,
         # Survives :func:`_collapse` even when a higher-consequence entry on the
-        # same item takes this one's place — see :data:`_FOLDED_FIELDS`.
+        # same item takes this one's place.
         work_unread=True,
     )
 
@@ -1004,34 +751,20 @@ def _orphan_rows(store: Any) -> list[DashboardRowDTO]:
 
 
 MERGE_QUEUE_RUN_COMMAND = "kew merge queue run"
-"""The command that resumes a stopped merge queue (#2883).
-
-A pass verifies main before it merges anything, and a green verify clears the
-stop — so this is the resume, run once main is repaired. ``kew merge queue
-list`` shows the stop and its reason first.
-"""
+"""The command that resumes a stopped merge queue."""
 
 
 def _merge_queue_rows(store: Any, repo: str, now: datetime) -> list[DashboardRowDTO]:
     """The rows for this project's merge queue, while it is stopped.
 
-    Read off the ledger's ``merge_queue_suspects`` table, not off the
-    ``merge_queue_attention`` audit event: the event is said once, and the row
-    has to stay until the queue is resumed — a pass that verifies main green
-    deletes the suspect row, and with it this entry.
-
     Only the configured repo: ``kew merge queue run`` and ``list`` act on the
-    project they are run in, so a stopped queue of another repo sharing this
-    ledger is that project's row, where its command works as printed. With no
-    repo (``kew serve`` pins the detected one, so detection failed) a stop
-    cannot be placed, and hiding it would hide the alert: every stop is
-    served, each naming the checkout its command runs in, and the caller names
-    the source unavailable so no count reads as complete.
+    project they are run in. With no repo every stop is served, each naming the
+    checkout its command runs in.
     """
     reader = getattr(store, "list_merge_queue_suspects", None)
     if reader is None:
-        # A fake store with no merge queue has no stopped queue to serve, as
-        # for triage. A FAILED read raises and is named in ``unavailable``.
+        # A fake store with no merge queue has no stopped queue to serve. A
+        # FAILED read raises and is named in ``unavailable``.
         return []
     stops = [s for s in reader() if not repo or s.repo == repo]
     rows = []
@@ -1064,14 +797,11 @@ TRIAGE_DECIDE_COMMAND = "kew triage decide {item}"
 """The command that resolves a triage proposal, filled with the row's item.
 
 This is the ONLY thing that acts on a proposal: the station records what it
-proposed and stops (#2293). The command is runnable as printed —
-``tests/test_triage_needs_you.py`` walks the Typer app to hold it to that, the
-same guard ``kew.waits``'s templates are under (#2244).
+proposed and stops.
 """
 
 #: What each outcome asks a person to do, in the words the row prints. Keyed on
-#: the ``triage_decisions.outcome`` vocabulary, so a new outcome shows up as a
-#: missing key here rather than as a row with no words.
+#: the ``triage_decisions.outcome`` vocabulary.
 _TRIAGE_WORDS = {
     "propose_dispatch": "dispatch",
     "ask": "ask",
@@ -1083,13 +813,7 @@ _TRIAGE_WORDS = {
 
 
 def _triage_rows(store: Any) -> list[DashboardRowDTO]:
-    """One row per unresolved triage proposal. Fail-soft via its own source.
-
-    A store that cannot serve triage proposals (a ledger predating the
-    ``triage_decisions`` table) raises, and :func:`needs_you_set` names
-    ``triage_proposals`` in ``unavailable`` — so the count is a floor rather
-    than a claim that nobody is waiting.
-    """
+    """One row per unresolved triage proposal. Fail-soft via its own source."""
     reader = getattr(store, "list_unresolved_triage_decisions", None)
     if reader is None:
         # A fake or legacy store predating the station has no proposals to
@@ -1108,7 +832,7 @@ def _triage_row(row: Any) -> DashboardRowDTO:
         age=_iso(getattr(row, "recorded_at", None)),
         reason=_triage_reason(row),
         # The exact command, not a verb: a proposal has no console button, so
-        # the one thing a surface can print is what to run (#2293).
+        # the one thing a surface can print is what to run.
         primary_action=command,
         command=command,
         attention_kind="triage_proposal",
@@ -1121,10 +845,8 @@ def _triage_row(row: Any) -> DashboardRowDTO:
 def _triage_reason(row: Any) -> str:
     """The sentence an operator reads: what triage proposed, and off what.
 
-    Taken from the stored ``decision_json`` reason the policy wrote, so the row
-    prints the policy's own words rather than a second wording of them. A row
-    whose JSON cannot be read says so instead of printing a bare outcome name —
-    an unreadable record is not a clean one.
+    Taken from the stored ``decision_json`` reason the policy wrote. A row
+    whose JSON cannot be read says so instead of printing a bare outcome name.
     """
     outcome = str(getattr(row, "outcome", "") or "")
     stored = _triage_decision_reason(row)

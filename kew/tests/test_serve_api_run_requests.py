@@ -1,4 +1,4 @@
-"""The console's Run button (#2537): ``/api/run-requests``.
+"""The console's Run button: ``/api/run-requests``.
 
 The write is ``require_write`` (session + CSRF + Origin) like every other; it
 queues a row and an audit fact and launches nothing. With no drive running it
@@ -172,7 +172,7 @@ def test_a_non_approver_run_is_403_and_queues_nothing(
 
 
 # --------------------------------------------------------------------------- #
-# The launchpad's model (#2741)
+# The launchpad's model
 # --------------------------------------------------------------------------- #
 
 DISPATCH = "kew dispatch 42"
@@ -258,7 +258,7 @@ def test_a_matching_model_rides_the_request(client: Any, claude_route: None) -> 
 def test_a_model_filter_finds_its_request_behind_a_full_page_of_others(
     client: Any,
 ) -> None:
-    """#2878: the list filters by model before its limit, so the selected
+    """The list filters by model before its limit, so the selected
     model's queued request behind more than a page of newer requests for other
     models still reaches the Run button."""
     c, db = client
@@ -293,7 +293,7 @@ def test_a_model_filter_finds_its_request_behind_a_full_page_of_others(
 
 
 # --------------------------------------------------------------------------- #
-# A submission key (#2975)
+# A submission key
 # --------------------------------------------------------------------------- #
 
 KEY = "ab" * 16  # a fake submission key, low entropy so the leak scan stays quiet

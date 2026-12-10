@@ -13,11 +13,7 @@ if TYPE_CHECKING:
 
 
 LoopStyle = Literal["native"]
-"""Whether a runner drives its own agentic loop.
-
-All supported runners (Claude Code, OpenCode, pi) loop internally — kew
-delegates and observes.
-"""
+"""Whether a runner drives its own agentic loop."""
 
 PublicationStyle = Literal["agent", "host"]
 """Who performs commit, push, PR creation, and report publication."""
@@ -30,11 +26,7 @@ COMMAND_GUARD_RUNNER = "claude-code"
 
 
 def loop_style_to_drive_mode(style: LoopStyle) -> Literal["delegated"]:
-    """The single source of truth for the UI's drive-mode word.
-
-    Native runners are *delegated to*. Kept here (next to ``LoopStyle``) so
-    the service/UI layer never re-derives the vocab.
-    """
+    """The single source of truth for the UI's drive-mode word."""
     return "delegated"
 
 
@@ -57,19 +49,13 @@ RUN_TOTALS_KEY = "run_totals"
 class RunTotals:
     """A runner's authoritative end-of-run totals, carried on a ``result`` event.
 
-    Some runners close their stream with a summary that restates the WHOLE run's
-    spend (claude-code's ``modelUsage`` block); others report only per-turn
-    figures and never restate a total (opencode, pi, lemonade, hermes). A
-    consumer that accumulates ``usage``/``step`` events — the sandbox telemetry
-    path (#1147) — OVERWRITES its running totals when the terminal event carries
-    a ``RunTotals``, and keeps the accumulated per-turn figures when it does not.
-    Overwriting with an absent summary is exactly the zeroing #761 was about, so
-    "no summary" must stay expressible: runners that have none omit
-    :data:`RUN_TOTALS_KEY` entirely rather than emitting an empty ``RunTotals``.
+    A consumer that accumulates ``usage``/``step`` events OVERWRITES its running totals
+    when the terminal event carries a ``RunTotals``, and keeps the accumulated per-turn
+    figures when it does not. "No summary" must stay expressible: runners that have none
+    omit :data:`RUN_TOTALS_KEY` entirely rather than emitting an empty ``RunTotals``.
 
     ``cost_usd`` is ``None`` — not ``0.0`` — when the summary reports no dollar
-    figure, keeping "no native total" distinguishable from "genuinely free" (the
-    same convention as the per-step ``cost_usd`` metadata, #1082).
+    figure, keeping "no native total" distinguishable from "genuinely free".
     """
 
     cost_usd: float | None = None
@@ -127,21 +113,18 @@ class AgentRunner(Protocol):
     ) -> ContainmentPosture | None:
         """A containment boundary enforced by the runner itself, if any.
 
-        SECURITY SURFACE (#1322). Only runner code may make this declaration;
+        SECURITY SURFACE. Only runner code may make this declaration;
         configuration cannot grant a runner native containment. ``None`` means
         the external container admission rules apply unchanged.
 
         ``runtime`` is the container boundary kew would otherwise put this
         launch inside — the ``[sandbox] runtime`` of the dispatch being
-        resolved — and ``None`` means kew is offering no boundary at all (a
-        first-class loop's agent, a remediation flow taking its documented host
-        fallback). The two are different questions and a runner may answer them
+        resolved — and ``None`` means kew is offering no boundary at all.
+        The two are different questions and a runner may answer them
         differently: a runner whose own sandbox is the only boundary available
         on one runtime can still be the weaker of the two on another, and
         answering ``"native"`` there would keep kew from using the boundary it
-        has (epic ``openshell-runtime``, node N10). Keyword-only and defaulted
-        so the question with no runtime in it — "do you contain yourself at
-        all?" — stays the short spelling it reads as.
+        has.
         """
         ...
 
@@ -149,13 +132,12 @@ class AgentRunner(Protocol):
     def uncontainable_reason(self) -> str | None:
         """Why this runner can NEVER run inside kew's container, if it cannot.
 
-        SECURITY SURFACE (W1.1 / D2). ``None`` — the normal case — means the
+        SECURITY SURFACE. ``None`` — the normal case — means the
         container admission rules apply unchanged. A string means containment
         is impossible by construction rather than merely unbuilt, and the
         string says why, in a sentence an operator can act on.
 
-        The distinction matters because the two refuse differently. An unmapped
-        image or an undeclared credential is a gap on *kew's* side: it fails
+        An unmapped image or an undeclared credential is a gap on *kew's* side: it fails
         closed and no operator opt-in can wave it through, because the fix is
         for kew to build the missing piece. A runner that cannot be contained
         at all has no such fix pending, so refusing it forever would just make
@@ -173,7 +155,7 @@ class AgentRunner(Protocol):
     def required_credentials(self) -> tuple[str, ...]:
         """Host env var names this runner can authenticate with INSIDE a container.
 
-        SECURITY SURFACE (#1146). This declaration is the container env
+        SECURITY SURFACE. This declaration is the container env
         allowlist: ``kew.sandbox.build_run_argv`` forwards exactly these names
         (by name only, never a value, never a mounted credential file) for the
         resolved runner and nothing else, so a contained run only ever sees its
@@ -186,7 +168,7 @@ class AgentRunner(Protocol):
         credential", which makes the runner un-containable in an external
         container — ``resolve_effective_sandbox`` refuses rather than launching
         a container that would authenticate as nothing and burn the dispatch at
-        $0 (#721). A separately declared native containment posture does not
+        $0. A separately declared native containment posture does not
         use this container credential path.
         """
         ...
@@ -209,11 +191,9 @@ class AgentRunner(Protocol):
         """The agent flags a sandboxed run needs: ``build_command()`` minus the
         binary and minus the prompt handoff.
 
-        This fills the ``"$@"`` slot of the container entrypoint contract
-        (``docs/sandbox-entrypoint-contract.md``, element 3). The IMAGE owns the
-        binary and the prompt handoff — the prompt travels as a mounted file fed
-        to stdin and must NEVER appear in argv (#695) — so a runner returns
-        neither here. Host-only argv (a session id for resume, a host-path
+        The IMAGE owns the binary and the prompt handoff — the prompt travels as
+        a mounted file fed to stdin and must NEVER appear in argv — so a runner
+        returns neither here. Host-only argv (a session id for resume, a host-path
         sidecar) is dropped too: the container has no host to resume into.
 
         ``model`` is the effective, ALREADY-ROUTED model the caller resolved;
@@ -267,10 +247,7 @@ def security_capabilities(runner: AgentRunner) -> RunnerSecurityCapabilities:
     """Return the runner's declared security capabilities.
 
     Asked with no runtime, so ``native_containment`` is the runner's own
-    boundary considered on its own — the claim the generated docs table makes.
-    A runner whose posture depends on the configured ``[sandbox] runtime``
-    (see :meth:`AgentRunner.containment_posture`) is documented per runtime on
-    its own reference page; one boolean cannot carry both answers.
+    boundary considered on its own.
     """
     native = runner.containment_posture() is not None
     external = not native and runner.uncontainable_reason is None

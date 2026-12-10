@@ -1,4 +1,4 @@
-"""Docs links into the demo console open a tour step that exists (#3150).
+"""Docs links into the demo console open a tour step that exists.
 
 A docs page links to ``https://demo.kew.dev/<route>?tour=<id>&step=<n>``. The
 tours are the JSON files under ``frontend/demo/tours/``; a link whose tour is

@@ -1,4 +1,4 @@
-"""Tests for review_comment — edit-in-place PR verdict comment (issue #1046).
+"""Tests for review_comment — edit-in-place PR verdict comment.
 
 Covers:
 - _build_body: body content for READY, NEEDS_CHANGES, DEGRADED, stale, blocking
@@ -700,7 +700,7 @@ def test_drive_review_stage_second_round_updates_comment(
 
 
 # ---------------------------------------------------------------------------
-# #2291: the per-criterion table
+# The per-criterion table
 # ---------------------------------------------------------------------------
 
 
@@ -871,7 +871,7 @@ def test_a_reviewer_summary_cannot_forge_findings_table_rows() -> None:
 
 
 # ---------------------------------------------------------------------------
-# What the round did NOT judge (#2291)
+# What the round did NOT judge
 # ---------------------------------------------------------------------------
 
 
@@ -1103,7 +1103,7 @@ def _seed_branch_runs(store: object, count: int) -> None:
 def test_verdict_comment_warns_when_the_branch_nears_the_run_cap(
     tmp_path: Path, runs: int, warned: bool
 ) -> None:
-    """From 24 branch runs the posted verdict comment warns before the cap (#3193).
+    """From 24 branch runs the posted verdict comment warns before the cap.
 
     At 32 kew can no longer bind a head it pushes to the branch, so the
     operator is told while there is still room to finish the PR.
@@ -1444,7 +1444,7 @@ def test_the_verdict_comment_says_the_pre_review_gate_was_skipped_and_why():
 
 
 # ---------------------------------------------------------------------------
-# A READY on a merge-gate-path head awaits a second full review (#3422)
+# A READY on a merge-gate-path head awaits a second full review
 # ---------------------------------------------------------------------------
 
 

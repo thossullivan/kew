@@ -1,61 +1,30 @@
-"""The operator-signed standing merge rule, and ``kew drive``'s merge executor (#2618).
+"""The operator-signed standing merge rule, and ``kew drive``'s merge executor.
 
 ``[drive.merge]`` names what the drive may merge without a person: a READY PR
-whose NET paths (the diff against the merge base, so what main changed since
-the PR forked is not read as the PR's) avoid every gate class
-(:data:`GATE_CLASSES`) and every protected publication class
+whose NET paths avoid every gate class (:data:`GATE_CLASSES`) and every
+protected publication class
 (:func:`kew.publication_filter.protected_path_reason`), and that is not a UI
 change unless a browser check of its own head is on record. Everything else is
-left where it already is — a node awaiting a merge, on the needs-you set — and
-the drive records why it declined (``drive_merge_declined``, once per head).
+left where it already is, and the drive records why it declined
+(``drive_merge_declined``, once per head).
 
-**The signature.** The rule names its signer, the operator's GitHub login. The
-drive fingerprints the rule as it reads it and compares that with the last
-``drive_merge_rule_signed`` event on the audit chain. A new or changed rule is
-signed — recorded on the chain under the login ``gh`` runs as — only when that
-login is the signer of record (the rule's own ``signer`` for a first rule, the
-previous rule's signer for an edit, so a signer can hand over but nobody else
-can take over). A rule changed under any other login is refused, and nothing
-merges until the signer runs the drive or the rule is put back.
+**The signature.** The rule names its signer, the operator's GitHub login. A
+new or changed rule is signed — recorded on the chain under the login ``gh``
+runs as — only when that login is the signer of record (the rule's own
+``signer`` for a first rule, the previous rule's signer for an edit, so a
+signer can hand over but nobody else can take over).
 
 **The merge.** One at a time, and never two verifications at once: each runs
 under the repo-wide merge-queue lock (:func:`merge_queue_lock`) that ``kew epic
-merge`` and the driver's own queue take, held until the merge has landed. Every
-fact :func:`kew.graph.driver.operator_merge.operator_merge` proves still has to
-hold — membership, no hold, live work, the READY verdict bound to the head, the
-open PR at that head, both CI gates, and the in-lease re-proof of all of them.
-Its verifier here is :class:`_CombinedVerify`: fetch main and the PR head, merge
-main into the head in a fresh worktree, classify the net paths, run ``kew
-verify`` (on ``[verify] host``) over the merged commit, and re-read main. A main
-that moved while the verification ran refuses, and the next round retries. The
-merge is a squash carrying the PR's title and body, bound to the verified head.
-The acceptance contract id and version must also match immediately before the
-merge. An amendment during verification requires another verification.
-Under ``[drive.merge] gate = "verify"`` (#2814) both CI gates are skipped: that
-passing ``kew verify`` of the candidate is the evidence the tests ran.
+merge`` and the driver's own queue take, held until the merge has landed.
+Under ``[drive.merge] gate = "verify"`` both CI gates are skipped.
 
-**The mutation report** (#2817) is off the merge's critical path: the
+**The mutation report** is off the merge's critical path: the
 gating ``kew verify`` reports ``mutation=deferred``, and each merge queues a
 report job for the commit it verified, against the main it was verified on.
-The queue is the store's, not the process's: the merge records
-:data:`REPORT_QUEUED_EVENT`, and a report is owed until a
-:data:`~kew.merge_verify.MUTATION_EVENT` or :data:`REPORT_DROPPED_EVENT` for
-its commit says otherwise (:func:`pending_reports`), so a drive that restarts
-between a merge and its report still runs it. The queue runs at the end of a
-pass — after every merge the pass attempted — and only while it holds the
-merge-queue lock: it yields, staying queued, while a gating verification holds
-that lock or another job holds the host, and while a report runs, a gating
-verification that arrives finds the queue busy — a wait it retries next round —
-never a host it is refused as an ``incomplete`` verify
-(:meth:`ReportQueue.run_owed`). Its survivors are recorded and posted to
-the PR thread.
 
 **A verify host that cannot be reached** (an expired cloud login, an instance
-gone) pauses merges and nothing else: each merge pass probes ``[verify] host``
-first (:func:`probe_verify_host`), and while the probe fails the pass merges
-nothing — the ticks before it still dispatch and review. The first failed probe
-of an outage sends one notification naming the fix; the first probe that
-answers again resumes merges, with no operator action. The suite runs on the
+gone) pauses merges and nothing else. The suite runs on the
 operator machine instead only when ``[drive.merge] local_fallback`` says so.
 
 TRUST BOUNDARY: the rule is operator config; its authority is the signer's
@@ -154,11 +123,9 @@ GATE_CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("conftest", ("**/conftest.py",)),
     ("kew.toml", ("**/kew.toml",)),
     ("frontend/scripts", ("frontend/scripts/",)),
-    # Everything the merge queue holds as a gate definition by default — the
-    # scanner ignore lists, the lint/test/coverage configs, the docs build: a
-    # PR editing what its own `kew verify` runs against is never merged
-    # without a person (#2184, #2192). The configured `[epic]
-    # merge_gate_paths` are declined on top of these, never instead of them.
+    # Everything the merge queue holds as a gate definition by default: a PR
+    # editing what its own `kew verify` runs against is never merged without a
+    # person.
     (
         "gate definitions",
         tuple(EpicConfig.model_fields["merge_gate_paths"].default),
@@ -173,15 +140,12 @@ _SHA_RE = re.compile(r"\A[0-9a-fA-F]{40}\Z")
 
 #: Where the drive fetches main and the PR head. Private refs, never
 #: ``FETCH_HEAD``: a tick fetching in the same checkout would rewrite that file
-#: between this fetch and its read. Only the drive writes these, and only one
-#: drive runs per project, under the queue lock.
+#: between this fetch and its read.
 _BASE_REF = "refs/kew/drive-merge/base"
 _HEAD_REF = "refs/kew/drive-merge/head"
 _UI_DECLINE = "is a UI change"
 #: The ``not_checked`` kinds the drive's own gates answer: its ``kew verify``
-#: runs the full suite (forced when the READY names it, whatever
-#: ``[verify] suite`` says), and a browser check of the head answers a browser
-#: one.
+#: runs the full suite, and a browser check of the head answers a browser one.
 _VERIFY_RUNS_UNCHECKED = frozenset({UNCHECKED_BROWSER, UNCHECKED_FULL_SUITE})
 
 
@@ -196,16 +160,10 @@ def rule_fingerprint(rule: DriveMergeConfig) -> str:
         "ui_paths": sorted(rule.ui_paths),
         "gate_classes": [[name, list(globs)] for name, globs in GATE_CLASSES],
     }
-    # Only when on, so turning it on is a change the signer must sign while
-    # every rule signed before the option existed keeps its fingerprint.
     if rule.local_fallback:
         body["local_fallback"] = True
-    # Likewise only when set: excluding an epic narrows what merges, and the
-    # signer still signs it, since lifting it later widens the rule again.
     if rule.exclude_epics:
         body["exclude_epics"] = excluded_epics(rule)
-    # Only when it trades GitHub's checks for the verify: a wider rule the
-    # signer signs, while every rule signed before it keeps its fingerprint.
     if rule.gate != "github":
         body["gate"] = rule.gate
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
@@ -292,13 +250,8 @@ def decline_reason(
     """Why the rule does not cover a PR with these net *paths*, or None.
 
     *gate_paths* is the configured ``[epic] merge_gate_paths``: it can only add
-    to :data:`GATE_CLASSES`, so emptying it never widens what the drive merges.
-    *unchecked* is the ``not_checked`` kinds of the head's READY (#3421). The
-    drive's own ``kew verify`` runs the full suite, and a browser check of the
-    head lifts a browser entry like a UI path — while a ui-check verify of
-    *paths* answers every browser check they need
-    (:func:`verify_answers_browser`); otherwise the browser check is a
-    person's. Any other kind is a check only a person can stand behind.
+    to :data:`GATE_CLASSES`. *unchecked* is the ``not_checked`` kinds of the
+    head's READY.
     """
     for name, globs in (*GATE_CLASSES, ("gate definitions", tuple(gate_paths))):
         touched = touched_gate_paths(paths, globs)
@@ -383,9 +336,7 @@ class Candidate:
     head: str
 
 
-#: Driver statuses a node never leaves: nothing of it is left to merge. Only
-#: these skip a candidate; every other status (a label-derived ``blocked``,
-#: a transient ``held``) still reaches ``operator_merge``'s live gates.
+#: Driver statuses a node never leaves: nothing of it is left to merge.
 _FINISHED = frozenset({"done", "cancelled"})
 
 
@@ -421,13 +372,9 @@ def _aware(moment: datetime) -> datetime:
 def ready_candidates(store: RunStore, epic: str) -> list[Candidate]:
     """The epic's nodes whose latest review round is READY, with its head.
 
-    A merged node keeps its last READY round, so a node the epic's latest
-    tick shows finished (done, cancelled) is skipped: it has nothing to
-    merge, and reading its PR every round spent the tracker's budget for
-    nothing (#2742). A READY round recorded AFTER that tick is never hidden
-    by it (a tie fails open), and any other status still goes to the live
-    gates. A finished item reopened after that tick waits for the next
-    journaled tick to read it live again: one round, not a wrong merge.
+    A node the epic's latest tick shows finished (done, cancelled) is skipped.
+    A READY round recorded AFTER that tick is never hidden by it (a tie fails
+    open).
     """
     finished = _finished_nodes(store, epic)
     seen: dict[str, None] = {}
@@ -503,13 +450,9 @@ class _CombinedVerify:
     #: The main and the merged commit a passing ``kew verify`` ran on: what
     #: the post-merge mutation report is run against.
     verified: tuple[str, str] | None = None
-    #: The PR the verify is for. The drive holds no merge claim, so the verify
-    #: records it as data: the ledger pairs the PR's verifies by it, across
-    #: its heads (:mod:`kew.verify_ledger`).
     pr: int | None = None
     #: The head's READY names a ``full_suite`` its reviewer could not run, so
-    #: the verify runs the full suite whatever ``[verify] suite`` says: the
-    #: rule waives that entry only because this verify runs it (#3421).
+    #: the verify runs the full suite whatever ``[verify] suite`` says.
     force_full: bool = False
 
     def _git(self, *args: str, cwd: Path, strip: bool = True) -> str:
@@ -612,8 +555,6 @@ class _CombinedVerify:
                 f"PR #{pr_number} is at {fetched[:12]}, not {head[:12]}",
             )
         self._git("worktree", "add", "--detach", str(tree), head, cwd=repo_root)
-        # NUL-separated: a quoted path ("scripts/\303\244.sh") would match no
-        # gate glob, so an unusual name could carry a gate edit past the rule.
         names = self._git(
             "diff",
             "--no-renames",
@@ -668,8 +609,6 @@ class _CombinedVerify:
                 **where,
             )
         except VerifyLeaseRefused as exc:
-            # Another local verify has the machine (#3190): contention, never
-            # remembered as a failure, retried next round.
             return MergeVerifyResult(False, "held", f"{MERGE_VERIFY_LEASE_BUSY}: {exc}")
         except VerifyRefused as exc:
             return MergeVerifyResult(False, "held", f"{MERGE_VERIFY_UNRUNNABLE}: {exc}")
@@ -684,9 +623,6 @@ class _CombinedVerify:
     ) -> MergeVerifyResult | None:
         """Why ``kew verify``'s result does not let the merge go on, or None."""
         if result.outcome == "incomplete" and self._host_went_away(config):
-            # No verdict because the host went away says nothing about the
-            # tree, so it is not remembered as a failure: the next round's
-            # probe pauses merges until the host answers, then retries.
             return MergeVerifyResult(
                 False,
                 "held",
@@ -694,9 +630,6 @@ class _CombinedVerify:
                 f"{result.host} ({result.error or 'no exit code'})",
             )
         if result.outcome != "passed":
-            # A failure — or no verdict from a host that still answers (a
-            # suite timeout, a kill), which the same tree would repeat — is
-            # held until main moves rather than re-run every round.
             self.failed_on = base_sha
             code = result.exit_code
             detail = result.error or (
@@ -868,8 +801,7 @@ class DriveMerger:
         reader: GitHubFactsReader,
     ) -> list[Candidate]:
         """The candidates the rule may merge; an excluded epic's are declined
-        here, before any git fetch or verify, and never wake the host probe
-        on their own. (The PR number is still read from the tracker.)"""
+        here, before any git fetch or verify."""
         eligible = []
         for candidate in candidates:
             reason = excluded_reason(candidate.epic, self.config.drive.merge)
@@ -886,12 +818,7 @@ class DriveMerger:
         reader: GitHubFactsReader,
         reason: str,
     ) -> None:
-        """Decline an excluded epic's PR once per head, with *reason*.
-
-        Remembered only once the decline is on the chain: a tracker that does
-        not answer, a PR not linked yet, or an audit write that fails is
-        retried next round rather than recorded wrong or never.
-        """
+        """Decline an excluded epic's PR once per head, with *reason*."""
         key = f"{candidate.item_id}@{candidate.head}"
         facts_key: Any = (
             int(candidate.item_id) if self.provider == "github" else candidate.item_id
@@ -919,21 +846,7 @@ class DriveMerger:
     def _read_conflict(self, candidate: Candidate, pr_number: int) -> None:
         """Hold an excluded epic's READY PR that stopped merging into the base.
 
-        The merge pass never reaches an excluded epic, so nothing else reads
-        whether its PR still merges, and a conflicting one kept reading
-        merge-ready (#2862). Read every round, since the base moves under an
-        unchanged head. A conflict at the reviewed head gets the merge pass's
-        own ``ci_pending:dirty`` hold: the tick reports the node as conflicting,
-        and its review stage runs the merge-main step (the resolve) exactly as
-        for any other epic. Nothing here merges. A clean read releases that
-        hold once the conflict is gone; an unreadable one changes nothing.
-
-        The epic's own tick classifies a conflict it reads first, before its
-        review stage (``excluded_conflict.hold_excluded_conflicts``); this
-        read, after the round, catches one a merge in the same round caused.
-        Both transitions are atomic and scoped to the conflict hold (#2869),
-        so a detached resolver's ``base_integration_*`` hold is never replaced
-        or erased.
+        Nothing here merges.
         """
         pr = self._mergeability(pr_number)
         if pr is None:
@@ -978,11 +891,7 @@ class DriveMerger:
         )
 
     def _verify_host(self) -> str | None:
-        """The host this pass verifies on, or None while merges are paused.
-
-        Probed every pass that has something to merge, so an outage ends on
-        its own the round the host answers again.
-        """
+        """The host this pass verifies on, or None while merges are paused."""
         host = self.config.verify.host
         down = self.probe(self.config)
         if down is None:
@@ -1057,8 +966,8 @@ class DriveMerger:
         )
 
     def _failed_on_this_main(self, key: str, verifier: _CombinedVerify) -> bool:
-        """A head whose verify failed on the main still current: a re-run would
-        verify the same tree. A push (a new head) or a new main retries it."""
+        """A head whose verify failed on the main still current. A push (a new
+        head) or a new main retries it."""
         failed = self._failed.get(key)
         if failed is None:
             return False
@@ -1171,8 +1080,6 @@ class DriveMerger:
                 "paths": list(paths[:50]),
                 "rule": signed.fingerprint,
             },
-            # An exclusion is its own decline: a UI decline of the same head
-            # recorded before the epic was excluded must not hide it.
             dedup_key=(
                 f"{DECLINED_EVENT}:{candidate.item_id}:{candidate.head}"
                 + (f":{kind}" if kind else "")
@@ -1208,22 +1115,14 @@ class DriveMerger:
         )
 
     def _run_reports(self) -> None:
-        """Run the queued mutation reports unless the verify host is down.
-
-        Called after the pass's merges, so a READY PR this pass verifies never
-        waits behind a report (:meth:`ReportQueue.run_owed`).
-        """
+        """Run the queued mutation reports unless the verify host is down."""
         if self.host_down is None:
             self._report_queue().run_owed()
 
 
 @dataclass
 class ReportQueue:
-    """The post-merge mutation reports the store owes, and the job that runs them.
-
-    Every merge path queues here — the standing rule and the project's merge
-    queue (#2814) — so each merged PR is owed one report whichever merged it.
-    """
+    """The post-merge mutation reports the store owes, and the job that runs them."""
 
     config: DispatchConfig
     store: RunStore
@@ -1263,14 +1162,7 @@ class ReportQueue:
         )
 
     def run_owed(self) -> None:
-        """Run the queued mutation reports, yielding to any gating verify.
-
-        Each report runs holding the merge-queue lock: a gating verification
-        already holding it makes the report yield, and one arriving while the
-        report runs is refused the queue — contention, which it retries —
-        instead of reaching a host the report holds, where it would be refused
-        as an incomplete verify and held until main moved.
-        """
+        """Run the queued mutation reports, yielding to any gating verify."""
         ran: set[str] = set()
         while True:
             with merge_queue_lock(merge_queue_lock_path(self.config)) as lease:
@@ -1282,9 +1174,8 @@ class ReportQueue:
     def _run_next(self, ran: set[str]) -> bool:
         """Run the oldest owed report; False when none is owed or it yields.
 
-        Read under the queue lock, so a report another drive ran meanwhile is
-        already answered and is not run twice. *ran* is this pass's: a report
-        whose answer the store failed to keep is not re-run until the next.
+        *ran* is this pass's: a report whose answer the store failed to keep is
+        not re-run until the next.
         """
         owed = (p for p in self.owed() if p.merged_sha not in ran)
         pending = next(owed, None)
@@ -1301,8 +1192,6 @@ class ReportQueue:
                 repo_root=self.repo_root,
             )
         except VerifyRefused as exc:
-            # A refusal (a commit kew cannot bundle, a host config it cannot
-            # use) would refuse again: dropped, so the queue moves.
             self._record(REPORT_DROPPED_EVENT, pending, reason=str(exc))
             self.say(
                 f"kew drive: mutation report for PR #{pending.pr_number} "

@@ -1,57 +1,18 @@
-"""Item description read (FUI-31) — the tracker's issue body, cached.
+"""Item description read — the tracker's issue body, cached.
 
-The DWork description panel (artboard x 468–853, y ≈624–928) shows the words a
-person wrote on the tracker, which kew records nowhere: every other projection
-on the Work screen is composed from the local store, and this one is a *remote*
-read. It exists under the owner's ruling of 2026-09-24 on #2056, which moves
-software-factory information into the web UI in kew; FUI-21 renders it and
-keeps its "Open on GitHub" link as the fallback for every answer below that is
-not ``available``.
+**A failed read is never an empty description.** An empty ``description`` is
+reportable only under ``available``, i.e. a read that succeeded and genuinely
+found nothing. Anything else carries ``reason``.
 
-Five rules shape the module.
+**The read is cached, and the cache is bounded.** Entries live
+:data:`DESCRIPTION_TTL_S` seconds, keyed by tracker, source and item so one
+process serving two repositories cannot cross-hit.
 
-**A failed read is never an empty description.** ``availability`` is the same
-vocabulary :class:`~kew.service.models.RemoteObservationDTO` uses — an empty
-``description`` is reportable only under ``available``, i.e. a read that
-succeeded and genuinely found nothing. Anything else carries ``reason``.
-
-**The read is cached, and the cache is bounded.** A tracker read costs a
-subprocess (GitHub) or an API call (Linear), and the Work screen polls. Entries
-live :data:`DESCRIPTION_TTL_S` seconds, keyed by tracker, source and item so one
-process serving two repositories cannot cross-hit. A refresh that fails does not
-discard the last reading — it serves it as ``stale`` with the failure's reason
-attached, because an old description is worth more to a reader than none.
-
-**Every read is bounded, in time, in parallelism and in rate.** A browser is
-waiting, so the read gets :data:`READ_TIMEOUT_S` and one attempt — not the
-retry schedule a background tick can afford — and at most
-:data:`MAX_CONCURRENT_READS` reads are in flight process-wide. The serve route
-is a synchronous one, so an in-flight read holds a worker thread, and the cache
-cannot bound that: the item id comes from the client, and a novel id is always
-a cold miss. For the same reason the reads are rationed over time as well —
-:data:`MAX_READS_PER_WINDOW` per :data:`READ_BUDGET_WINDOW_S` — because the
-GitHub rate budget this spends is the dispatch driver's too, and a caller
-walking novel ids would otherwise recycle those four slots as fast as the
-tracker answers. Past either bound a read is refused at once, which under the
-first rule is an answer the panel can draw. What the ration counts is what left
-the box: a read refused for a reason that costs the tracker nothing — an id that
-is not an issue number, an unconfigured repo, a tracker with no read, a missing
-Linear key, or either bound itself — spends none of it, or the ration would be a
-way to blank every uncached read from behind the guard at no off-box cost.
+**Every read is bounded, in time, in parallelism and in rate.**
 
 **One read per item, not one per poll.** Inside the process-wide bound sits a
 per-key gate: while a read of an item is out at the tracker, a second read of
-that *same* item is refused without being attempted. The Work screen polls, so
-duplicates are the common case, and without the gate they are the expensive
-one — they multiply tracker load by the poll fan-out and spend the whole
-process-wide bound on ONE item, refusing every other item's cold or expired
-read. A refused duplicate costs the caller nothing it did not already have: the
-read that won is filling the very cache entry the duplicate would have filled.
-
-**The split is structural, not clever.** ``expected`` and ``actual`` are filled
-only from headings that say so; everything else stays in ``description``, in
-order. Nothing is inferred from position, and a ``#`` inside a fenced code block
-is code, not a heading.
+that *same* item is refused without being attempted.
 """
 
 from __future__ import annotations
@@ -82,45 +43,23 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: How long a reading may be served without touching the tracker again. An
-#: issue body changes when a person edits it, which is rare next to the Work
-#: screen's poll rate; two minutes bounds how long an edit stays invisible.
+#: How long a reading may be served without touching the tracker again.
 DESCRIPTION_TTL_S = 120.0
 
-#: Most readings retained. The Work screen reads one item at a time, so this is
-#: a leak bound rather than a working-set size: past it, the coldest entries go.
+#: Most readings retained.
 CACHE_MAX_ENTRIES = 64
 
-#: Payload bound. A tracker body is user-supplied text of no fixed size, and
-#: this read answers a browser panel; a longer body is clipped, never refused.
+#: Payload bound.
 MAX_BODY_CHARS = 20_000
 
-#: How long the tracker read may take before it is reported unavailable. It
-#: bounds the ``gh`` subprocess outright, and the socket operations of the ONE
-#: Linear attempt this read makes (see :func:`_linear_client`).
+#: How long the tracker read may take before it is reported unavailable.
 READ_TIMEOUT_S = 20.0
 
-#: How many tracker reads may be in flight at once, process-wide. The serve
-#: route is a ``def``, not an ``async def``, so every read in flight holds one
-#: of anyio's worker threads (40 by default) for as long as the tracker takes:
-#: unbounded, a burst of reads for ids nothing has cached would leave the rest
-#: of the app's synchronous routes waiting behind a remote tracker. Past this
-#: many, a read is refused immediately rather than queued — a refusal costs the
-#: caller a reason (or the last reading, as ``stale``), and the panel has a
-#: fallback for both. It bounds reads of DISTINCT items: a duplicate read of one
-#: item is turned away ahead of it, by :func:`_admitted`, and spends no slot.
+#: How many tracker reads may be in flight at once, process-wide.
 MAX_CONCURRENT_READS = 4
 
 #: How many tracker reads may be STARTED per :data:`READ_BUDGET_WINDOW_S`,
-#: process-wide. :data:`MAX_CONCURRENT_READS` bounds what this read holds at one
-#: instant; this bounds what it SPENDS over time, and the two are not the same
-#: thing — four slots recycled as fast as a tracker answers is an unbounded
-#: request rate against the operator's GitHub credentials, whose rate budget the
-#: dispatch driver shares. The cache cannot bound it either: the item id comes
-#: from the client, so a caller walking novel ids misses every time and pays a
-#: tracker read every time. This is that ceiling, far above what the Work screen
-#: costs (one read per item per TTL, so ~one a minute for an operator moving
-#: briskly between items) and far below a spend worth noticing.
+#: process-wide.
 MAX_READS_PER_WINDOW = 30
 READ_BUDGET_WINDOW_S = 60.0
 
@@ -167,17 +106,12 @@ _cache_lock = threading.Lock()
 _in_flight = threading.BoundedSemaphore(MAX_CONCURRENT_READS)
 
 #: The cache keys whose read is out at the tracker right now — a single-flight
-#: register, and deliberately not a lock: a duplicate poll is turned away, never
-#: parked behind the read it duplicates. Guarded by its own lock, which is never
-#: held across a tracker read.
+#: register. Guarded by its own lock, which is never held across a tracker read.
 _reading_keys: set[tuple[str, str, str]] = set()
 _keys_lock = threading.Lock()
 
 #: When each tracker read of the current window started, oldest first — the
-#: read-budget ledger. Only starts are recorded: what it rations is requests
-#: made of the tracker, not time spent waiting for them. And only reads that
-#: reach the tracker are recorded at all: a read refused at a gate, or refused
-#: before there is a request to make (:func:`_request`), never appears here.
+#: read-budget ledger.
 _read_starts: deque[float] = deque()
 _budget_lock = threading.Lock()
 
@@ -188,25 +122,18 @@ def _now() -> float:
 
 
 def clear_cache() -> None:
-    """Drop every cached reading (used by tests and by a config change)."""
+    """Drop every cached reading."""
     with _cache_lock:
         _cache.clear()
 
 
 def reset_read_budget() -> None:
-    """Forget the current window's reads (tests; never a request path).
-
-    Separate from :func:`clear_cache` on purpose: dropping the readings makes
-    the next read a miss, and a miss must still be paid for out of the budget,
-    or clearing the cache would be a way to refill it.
-    """
+    """Forget the current window's reads (tests; never a request path)."""
     with _budget_lock:
         _read_starts.clear()
 
 
-# --------------------------------------------------------------------------- #
 # Reading the tracker.
-# --------------------------------------------------------------------------- #
 
 
 def _github_reading(item_id: str, repo: str, *, now: datetime) -> Reading:
@@ -239,27 +166,14 @@ def _github_reading(item_id: str, repo: str, *, now: datetime) -> Reading:
 
 
 def _linear_client(api_key: str) -> LinearClient:
-    """A Linear client on this read's budget, not the epic driver's.
-
-    :class:`~kew.linear.client.LinearClient`'s defaults are a background tick's:
-    three attempts, a 30s socket and 1s+2s of backoff between them, ~93s before
-    it gives up. Nothing waits on that tick; a browser panel waits on this read.
-    So it gets ONE attempt, bounded by :data:`READ_TIMEOUT_S` like the ``gh``
-    path beside it — a tracker that is slow or down is an answer this module
-    already knows how to give (``unavailable``, or the last reading as
-    ``stale``), and it is worth more to a reader than a held request.
-    """
+    """A Linear client on this read's budget, not the epic driver's."""
     return LinearClient(api_key, max_retries=1, timeout=READ_TIMEOUT_S)
 
 
 def _linear_reading(
     item_id: str, config: DispatchConfig, api_key: str, *, now: datetime
 ) -> Reading:
-    """One issue body from Linear, whose ``fetch_issue`` already normalizes it.
-
-    The key is found by :func:`_linear_request` ahead of the gates, so a read
-    that gets here is one that will be made.
-    """
+    """One issue body from Linear, whose ``fetch_issue`` already normalizes it."""
     tracker = LinearTracker(config, _linear_client(api_key))
     try:
         issue = tracker.fetch_issue(item_id)
@@ -343,20 +257,7 @@ def _slot() -> Iterator[None]:
 def _admitted(key: tuple[str, str, str]) -> Iterator[None]:
     """Admit ONE read of ``key``, inside both bounds this module keeps.
 
-    Every gate refuses rather than queues: the read runs on the worker thread
-    the serve route was handed, and holding that thread is the one thing the
-    in-flight bound exists to protect. The order is what makes each bound mean
-    what it says. The per-key gate is taken FIRST and given back LAST, so a
-    duplicate read of one item neither spends the budget nor takes a slot, and
-    cannot starve another item's read. The budget is taken LAST, with the slot
-    already held and nothing left between it and the tracker, because it rations
-    requests the tracker actually receives: a read refused for being busy is one
-    the tracker never sees, and charging it would let a caller spend the ration
-    without ever leaving the box. Holding a slot across that check costs nothing
-    the in-flight bound protects — what it protects the worker threads from is a
-    REMOTE read, and the check is a scan of a deque of at most
-    :data:`MAX_READS_PER_WINDOW` timestamps. Every path out — a refusal at any
-    gate, a failed read, a successful one — gives back exactly what it took.
+    Every gate refuses rather than queues.
     """
     if not _claim(key):
         raise TrackerReadError(SAME_ITEM_REASON)
@@ -372,8 +273,7 @@ def _read(
     item_id: str, config: DispatchConfig, *, key: tuple[str, str, str], now: datetime
 ) -> Reading:
     """One tracker read: resolved by :func:`_request`, admitted by
-    :func:`_admitted`. Resolution comes first so that a read which will make no
-    request is refused before it holds, spends or charges anything."""
+    :func:`_admitted`."""
     request = _request(item_id, config)
     with _admitted(key):
         return request(now=now)
@@ -385,10 +285,7 @@ def _request(item_id: str, config: DispatchConfig) -> _Request:
     Every refusal that issues no tracker request is made here, ahead of the
     gates in :func:`_admitted`: an unsupported tracker, an unset
     ``project.repo``, an id that is not a GitHub issue number, a Linear key that
-    is not set. Such a read costs nothing off-box, so it must cost nothing
-    on-box either — the ledger :func:`_spend_budget` keeps records requests made
-    of the tracker, and a caller who can charge it without making one can blank
-    every uncached read for a window from behind the guard, for free.
+    is not set.
     """
     tracker = config.tracker.type
     if tracker == "github":
@@ -403,8 +300,6 @@ def _github_request(item_id: str, config: DispatchConfig) -> _Request:
     repo = config.project.repo
     if not repo:
         raise TrackerReadError(NO_REPO_REASON)
-    # ASCII digits only: ``str.isdigit`` is true for "٢" too, and a non-ASCII
-    # "number" is not an issue reference — it is an argument nobody vetted.
     if not (item_id.isascii() and item_id.isdigit()):
         raise TrackerReadError(NOT_A_GITHUB_NUMBER.format(item_id=item_id))
     return partial(_github_reading, item_id, repo)
@@ -418,9 +313,7 @@ def _linear_request(item_id: str, config: DispatchConfig) -> _Request:
     return partial(_linear_reading, item_id, config, api_key)
 
 
-# --------------------------------------------------------------------------- #
 # Splitting the body.
-# --------------------------------------------------------------------------- #
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*)$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
@@ -440,9 +333,7 @@ def _section_of(heading: str) -> str | None:
 class _Split:
     """Line-by-line state of a body being split into its three parts.
 
-    Small on purpose: a heading's meaning depends on where the reader already
-    is (inside a fence, inside a section), and that context is the whole
-    algorithm. ``depth`` is the level of the heading that opened the current
+    ``depth`` is the level of the heading that opened the current
     section, so a deeper heading is a subsection of it and a shallower one ends
     it; ``seen`` keeps the FIRST "Expected" from being reopened by a second.
     """
@@ -500,9 +391,7 @@ def _tidy(lines: list[str]) -> str:
     return _clip("\n".join(lines).strip())
 
 
-# --------------------------------------------------------------------------- #
 # Composition.
-# --------------------------------------------------------------------------- #
 
 
 def _cached(key: tuple[str, str, str]) -> tuple[float, Reading] | None:

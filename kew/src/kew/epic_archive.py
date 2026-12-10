@@ -1,4 +1,4 @@
-"""Which epics an operator has retired from the active views (#2206).
+"""Which epics an operator has retired from the active views.
 
 An epic has no end. `complete` is a signal the driver may re-read as
 `awaiting_merges` the moment a merged PR reopens something, and an abandoned
@@ -19,7 +19,7 @@ Four readers ask this module, and must not disagree:
 * the Epics list (:mod:`kew.service.epics`) splits the roster on it;
 * the judgment queue (:mod:`kew.service.dashboard`) drops EVERY entry an
   archived epic owns — its stalled row, its nodes' journaled waits and its
-  driver's open holds — so none of them counts against "needs you" (#2243),
+  driver's open holds — so none of them counts against "needs you",
   and the epic legend's join (:mod:`kew.service.attention`) drops the same
   ones so the two numbers agree;
 * ``kew epic run --all`` (:mod:`kew.cli.epic`) does not drive one;
@@ -136,8 +136,7 @@ def epic_is_retired(signal: Any, *, archived: bool) -> bool:
     (``_epic_roster`` in :mod:`kew.service.needs_you`), and the epic detail
     route composes no needs-you join for one (:mod:`kew.service.epics`). Split,
     the legend counted waiting nodes on an epic that no surface reading
-    ``rows`` counted — the four-way disagreement #2207 exists to end, one epic
-    over.
+    ``rows`` counted.
     """
     return archived or str(signal or "") in TERMINAL_SIGNALS
 

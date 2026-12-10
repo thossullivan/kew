@@ -93,7 +93,7 @@ class FakeFactsReader:
     issue_facts_by_num: dict[int, NodeFacts] = field(default_factory=dict)
     pr_facts_by_num: dict[int, dict[str, Any]] = field(default_factory=dict)
     permissions_by_login: dict[str, str] = field(default_factory=dict)
-    # What every PR head's own check runs say (#2033).
+    # What every PR head's own check runs say.
     checks: tuple[str, str] = ("success", "CI green")
 
     def issue_facts(self, issue_num: int) -> NodeFacts:
@@ -127,7 +127,7 @@ class FakeSink:
         return True
 
     def continue_claimed(self, item_id: str, continuation_run_id: str) -> bool:
-        """Record one claimed continuation the driver handed off (#2964)."""
+        """Record one claimed continuation the driver handed off."""
         self.continued.append((item_id, continuation_run_id))
         return True
 

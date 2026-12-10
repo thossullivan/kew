@@ -1,6 +1,6 @@
 """CLI tests for `kew doctor` — the command must be reachable as `kew doctor`.
 
-Regression guard for the sub-app footgun: a single-command Typer group would
+A single-command Typer group would
 expose the check only as `kew doctor doctor` and make bare `kew doctor` error
 with "Missing command".
 """
@@ -693,7 +693,7 @@ def test_doctor_sweeps_every_packaged_agent_image_repository() -> None:
     A packaged runner whose repository is missing here falls past
     ``_exact_agent_tag`` into a live ``image inspect`` that exits 1 for an
     image this host has not built, degrading the check to "inventory unknown"
-    and failing `kew doctor` (#2317 review: the `[sandbox.images] codex` pin).
+    and failing `kew doctor`.
     """
     packaged = {tag.partition(":")[0] for tag in _PACKAGED_IMAGE_TAGS.values()}
 
@@ -709,9 +709,9 @@ def test_doctor_protects_configured_codex_pin_without_live_inspect(
 ) -> None:
     """A per-runner pin naming a packaged repository resolves from the read-only
     inventory, never through an ``image inspect`` that exits 1 for an image this
-    host has not built yet (#2317 review)."""
+    host has not built yet."""
     commands: list[list[str]] = []
-    config = SandboxConfig(images={"codex": "kew-agent-codex:docker-236e8d2ed49d"})
+    config = SandboxConfig(images={"codex": "kew-agent-codex:docker-23cc27b2277e"})
 
     issue, messages = _run_retained_agent_tag_check(
         monkeypatch,
@@ -843,9 +843,7 @@ def test_retained_agent_tag_docs_name_every_repository_doctor_sweeps() -> None:
 
     `_RETAINED_AGENT_REPOSITORIES` is derived from the packaged image map, so
     adding a packaged runner silently widens the sweep and the page keeps
-    describing the narrower one. It did: the page named `kew-agent` and
-    `kew-agent-opencode` only, after `kew-agent-codex` joined both the sweep
-    and the protected set (#2317 review). Derived from the code rather than
+    describing the narrower one. Derived from the code rather than
     restated, so the next packaged runner fails this instead of drifting.
     """
     page = _doctor_page()
@@ -871,7 +869,7 @@ def test_retained_agent_tag_docs_name_every_rebuild_command() -> None:
     """The page's recovery step must cover every pin the check protects.
 
     A protected pin whose rebuild command is absent leaves the operator who
-    removed it with no documented way back (#2317 review).
+    removed it with no documented way back.
     """
     section = _doctor_page().split("### Retained agent tags", 1)[1]
 
@@ -917,7 +915,7 @@ def test_doctor_runs_the_temporary_storage_check(tmp_path, monkeypatch) -> None:
 def test_doctor_exits_zero_when_storage_inventory_is_incomplete(
     tmp_path, monkeypatch, limit_name, limit_value
 ) -> None:
-    """#2002: a capped temp inventory on a clean install is advisory only."""
+    """A capped temp inventory on a clean install is advisory only."""
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
     temp_root = tmp_path / "temp"
@@ -1828,7 +1826,7 @@ def test_doctor_warns_when_the_allowlist_network_is_a_plain_bridge(
     """A present network still says nothing about egress unless it is internal.
 
     Docker and Podman spell these two attributes differently, so the WARN has
-    to read whichever runtime the operator configured (#2313).
+    to read whichever runtime the operator configured.
     """
     monkeypatch.chdir(tmp_path)
     _write_contained_config(tmp_path)
@@ -2117,7 +2115,7 @@ def test_doctor_missing_allowlist_network_fix_is_runtime_neutral_on_podman(
     assert result.exit_code == 1, result.output
     assert "allowlist-network: FAIL ('kew-allowlist' is not present)" in result.output
     # `kew sandbox network` creates it on whichever runtime is configured, so
-    # the fix names no runtime binary at all (#2501).
+    # the fix names no runtime binary at all.
     assert "kew sandbox network" in result.output
     assert "network create" not in result.output
 
@@ -2227,7 +2225,7 @@ def test_doctor_unreadable_dispatch_db_is_skipped_not_crashed(
     """An older-schema (pre-v25), empty/foreign, or corrupt dispatch.db reaches
     the reservation query as a raw sqlite3 error — not SchemaTooNewError, which
     only rejects NEWER schemas. `kew doctor` must skip the check with the DB
-    error rather than crash (#972 review Finding 3 residual)."""
+    error rather than crash."""
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
     # A foreign/corrupt file at the dispatch.db path: read-only open succeeds but
@@ -2244,7 +2242,7 @@ def test_doctor_unreadable_dispatch_db_is_skipped_not_crashed(
 
 
 def test_doctor_flags_pinned_review_reservation(tmp_path, monkeypatch) -> None:
-    """#979-F2: a stranded ``review`` reservation whose run ended past the
+    """A stranded ``review`` reservation whose run ended past the
     terminal grace must be swept by `kew doctor` (not just delegation) — it
     reports the ``review:<item>`` leak and exits non-zero."""
     monkeypatch.chdir(tmp_path)
@@ -2284,7 +2282,7 @@ def test_doctor_surfaces_consecutive_degraded_review_lane(
     """A dark reviewer route is visible without waiting for shadow scoring.
 
     Both crash verdicts count: advisory review attests DEGRADED, blocking review
-    attests UNPARSEABLE (#1393) — the same dark lane under two policies, so
+    attests UNPARSEABLE — the same dark lane under two policies, so
     neither policy hides it from the operator."""
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
@@ -2357,7 +2355,7 @@ def test_doctor_unknown_image_is_not_reported_as_pass(tmp_path, monkeypatch) -> 
 
 def test_doctor_prints_canonical_db_path(tmp_path, monkeypatch) -> None:
     """kew doctor always prints the canonical dispatch.db path so operators
-    know where to run raw queries (#1037)."""
+    know where to run raw queries."""
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
     with (
@@ -2372,7 +2370,7 @@ def test_doctor_prints_canonical_db_path(tmp_path, monkeypatch) -> None:
 
 def test_doctor_warns_on_shadow_dispatch_db(tmp_path, monkeypatch) -> None:
     """kew doctor exits non-zero and warns when a shadow dispatch.db exists at
-    CWD while the canonical store is at a different configured path (#1037)."""
+    CWD while the canonical store is at a different configured path."""
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
     (tmp_path / "dispatch.db").write_bytes(b"")
@@ -2389,7 +2387,7 @@ def test_doctor_warns_on_shadow_dispatch_db(tmp_path, monkeypatch) -> None:
 
 def test_doctor_no_shadow_warning_when_cwd_is_canonical(tmp_path, monkeypatch) -> None:
     """When the CWD dispatch.db IS the canonical store, no shadow warning is
-    emitted (#1037)."""
+    emitted."""
     monkeypatch.chdir(tmp_path)
     logs = tmp_path
     (tmp_path / "kew.toml").write_text(
@@ -2404,12 +2402,12 @@ def test_doctor_no_shadow_warning_when_cwd_is_canonical(tmp_path, monkeypatch) -
     assert "shadow dispatch.db" not in result.output
 
 
-# ── the one action that spends money to diagnose (#1516) ────────────────────
+# ── the one action that spends money to diagnose ────────────────────
 #
 # `kew doctor` is a read-only command; `kew doctor route-live-confirm` is the
 # single exception, and it is a separate, explicitly confirmed subcommand for
-# exactly that reason. These tests hold that line: bare doctor never reaches a
-# provider, and the subcommand cannot spend without being told to.
+# exactly that reason. Bare doctor never reaches a provider, and the subcommand
+# cannot spend without being told to.
 
 
 def _write_uncontained_config(tmp_path) -> None:
@@ -2600,9 +2598,7 @@ def test_doctor_flags_a_route_whose_last_live_probe_failed(tmp_path, monkeypatch
     assert "FAILED its last live probe" in result.output
 
 
-# ---------------------------------------------------------------------------
-# Anchor staleness alarm (#1408 / #1121)
-# ---------------------------------------------------------------------------
+# Anchor staleness alarm
 
 
 def _write_anchor(tmp_path, *, days_old: float, timestamp: str | None = None) -> None:
@@ -2640,7 +2636,7 @@ def _run_doctor():
 
 def test_doctor_warns_when_the_newest_anchor_is_stale(tmp_path, monkeypatch) -> None:
     """The anchor workflow can die silently; an unwitnessed chain still verifies
-    clean. doctor is the alarm that the witness stopped (#1408)."""
+    clean. doctor is the alarm that the witness stopped."""
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
     _write_anchor(tmp_path, days_old=30)
@@ -2765,7 +2761,7 @@ def test_doctor_reports_the_local_host_provider(tmp_path, monkeypatch) -> None:
 def test_doctor_reports_an_expired_gcloud_login_with_its_fix(
     tmp_path, monkeypatch
 ) -> None:
-    """AC4: the common gcp failure is a failed check carrying its fix command."""
+    """The common gcp failure is a failed check carrying its fix command."""
     monkeypatch.chdir(tmp_path)
     logs = tmp_path / "logs"
     logs.mkdir()
@@ -2793,12 +2789,7 @@ def test_doctor_reports_an_expired_gcloud_login_with_its_fix(
     assert "issue(s) found: host-gcloud-auth" in result.output
 
 
-# --- OpenShell runtime checks (#2321) ---------------------------------------
-#
-# One pass and one fail per check. Each check is exercised as the verdict
-# function `kew doctor` prints, plus two tests through the command itself: the
-# all-pass report, and the unreachable gateway that must fail as ONE issue
-# rather than as eight settings nobody read.
+# --- OpenShell runtime checks ---------------------------------------
 
 
 _SUPERVISOR_PIN = f"ghcr.io/nvidia/openshell-supervisor@sha256:{'a' * 64}"
@@ -3002,12 +2993,7 @@ def test_openshell_tls_check_fails_when_the_gateway_reports_tls_off() -> None:
 
 
 def test_openshell_tls_check_fails_on_a_plaintext_endpoint() -> None:
-    """#2321 review: a TLS gateway kew dials over http:// is still in the clear.
-
-    The runbook requires TLS and the only recorded gateway payload named a
-    plaintext endpoint, so the half nothing covered was the one kew decides —
-    which endpoint it dials.
-    """
+    """A TLS gateway kew dials over http:// is still in the clear."""
     check = openshell_doctor.check_tls(
         _gateway_report(gateway=openshell.Gateway("http://127.0.0.1:8080", "config"))
     )
@@ -3027,7 +3013,7 @@ def test_openshell_tls_check_fails_when_the_cli_default_decided_the_scheme() -> 
 
 
 def test_no_openshell_check_compares_gateway_held_policies() -> None:
-    """#2321 review: the gateway holds no runner-keyed policy to compare.
+    """The gateway holds no runner-keyed policy to compare.
 
     kew hands each sandbox its policy file at `sandbox create` time, so a check
     that diffed packaged digests against a gateway policy map could not pass on
@@ -3085,7 +3071,7 @@ def test_openshell_checks_are_inert_on_another_runtime(capsys) -> None:
     config = DispatchConfig(sandbox=SandboxConfig(runtime="docker"))
     assert doctor_module._check_openshell(config) == []
     lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
-    # Every OpenShell id still reports, as a skip naming why (#2499 review).
+    # Every OpenShell id still reports, as a skip naming why.
     assert len(lines) == len(doctor_module._OPENSHELL_IDS), lines
     for check_id, line in zip(doctor_module._OPENSHELL_IDS, lines, strict=True):
         assert f"{check_id}: skipped ([sandbox] runtime is 'docker'" in line
@@ -3264,12 +3250,10 @@ def test_gateway_report_refuses_a_payload_missing_a_containment_fact(
 
 
 def test_gateway_report_parses_a_gateway_holding_no_policies() -> None:
-    """#2321 review: a correctly set-up gateway has no policy map of its own.
+    """A correctly set-up gateway has no policy map of its own.
 
     kew hands each sandbox its policy at create time, so every host the runbook
-    produces answers with no `policies` object — or an empty one. Refusing that
-    at parse time collapsed all eight remaining checks into a single
-    `openshell-gateway` failure and hid the containment faults behind it.
+    produces answers with no `policies` object — or an empty one.
     """
     for payload in (_status_payload(), _status_payload(policies={})):
         report = _report_from(payload)
@@ -3278,7 +3262,7 @@ def test_gateway_report_parses_a_gateway_holding_no_policies() -> None:
 
 
 def test_a_gateway_with_real_faults_still_reports_each_one(tmp_path, capsys) -> None:
-    """#2321 review: the faults are named, not hidden behind a parse message."""
+    """The faults are named, not hidden behind a parse message."""
     config = _openshell_dispatch_config(tmp_path)
     report = _report_from(
         _status_payload(
@@ -3313,7 +3297,7 @@ def test_a_gateway_with_real_faults_still_reports_each_one(tmp_path, capsys) -> 
 def test_doctor_separates_a_silent_gateway_from_an_unreadable_report(
     tmp_path, capsys
 ) -> None:
-    """#2321 review: both collapse to one issue, but they are not one problem."""
+    """Both collapse to one issue, but they are not one problem."""
     config = _openshell_dispatch_config(tmp_path)
 
     class _Garbage(_FakeClient):
@@ -3338,9 +3322,7 @@ def test_doctor_separates_a_silent_gateway_from_an_unreadable_report(
 
 
 def test_the_recorded_gateway_fixture_is_the_posture_the_runbook_prescribes() -> None:
-    """#2321 review: the recorded payload named a plaintext endpoint.
-
-    `tests/fixtures/openshell/status.json` is the one recorded gateway payload
+    """`tests/fixtures/openshell/status.json` is the one recorded gateway payload
     in the tree, so it is what a reader takes for a correctly set-up gateway.
     It has to pass every check the runbook's step 2 writes out.
     """
@@ -3404,7 +3386,7 @@ def test_doctor_runs_the_openshell_checks_from_the_command(tmp_path, monkeypatch
     assert "openshell-gateway" in result.output.splitlines()[-1]
 
 
-# --- kew doctor --json (#2499) ------------------------------------------------
+# --- kew doctor --json ------------------------------------------------
 
 _PINNED_CHECK_IDS = (
     "project-config",
@@ -3493,7 +3475,7 @@ def test_doctor_json_prints_one_entry_per_check_with_every_field(
     assert report["ok"] is False
     checks = report["checks"]
     ids = [check["id"] for check in checks]
-    # Every id exactly once, in order — not a subset (#2499 review).
+    # Every id exactly once, in order — not a subset.
     assert tuple(ids) == _PINNED_CHECK_IDS
     for check in checks:
         assert set(check) == _RESULT_FIELDS, check
@@ -3670,11 +3652,8 @@ def test_doctor_json_docs_document_the_flag_and_every_check_id() -> None:
     assert missing == []
 
 
-# --- #2499 adversarial review -------------------------------------------------
-
-
 def test_doctor_json_survives_a_check_that_raises(tmp_path, monkeypatch) -> None:
-    """Finding 1: one broken check is a structured failure, not an empty stdout."""
+    """One broken check is a structured failure, not an empty stdout."""
     with patch.object(
         doctor_module, "_check_model_lifecycle", side_effect=RuntimeError("boom")
     ):
@@ -3724,7 +3703,7 @@ def test_a_check_that_raises_part_way_fails_only_what_it_left_unreported(
 
 
 def test_doctor_json_redacts_a_credential_a_check_echoes(tmp_path, monkeypatch) -> None:
-    """Finding 2: the machine rendering is redacted like the prose one."""
+    """The machine rendering is redacted like the prose one."""
     secret = "ghp_EXAMPLEtokenVALUE1234567890abcdef"
     monkeypatch.setenv("GH_TOKEN", secret)
     echoed = RunnerLivenessResult(
@@ -3758,7 +3737,7 @@ def test_check_result_redacts_every_text_field(monkeypatch) -> None:
 def test_doctor_json_reports_every_openshell_id_as_skipped_on_docker(
     tmp_path, monkeypatch
 ) -> None:
-    """Finding 3: an inapplicable check is a skip with a reason, never absent."""
+    """An inapplicable check is a skip with a reason, never absent."""
     result = _invoke_doctor_without_network(tmp_path, monkeypatch, "--json")
 
     checks = {check["id"]: check for check in json.loads(result.stdout)["checks"]}
@@ -3772,7 +3751,7 @@ def test_doctor_json_reports_every_openshell_id_as_skipped_on_docker(
 def test_run_checks_reports_a_missing_tool_without_printing(
     tmp_path, monkeypatch, capsys
 ) -> None:
-    """Finding 4: no CLI preflight output from the library entry point."""
+    """No CLI preflight output from the library entry point."""
     monkeypatch.chdir(tmp_path)
     _write_contained_config(tmp_path)
     from kew.config import load_config
@@ -3847,7 +3826,7 @@ def test_run_checks_bounds_every_subprocess_by_one_deadline(
 def test_route_live_check_does_not_create_the_readiness_key(
     tmp_path, monkeypatch
 ) -> None:
-    """Finding 4: a passive check reads the readiness key, never writes it."""
+    """A passive check reads the readiness key, never writes it."""
     key_path = tmp_path / "config" / "kew" / "readiness-hmac.key"
     monkeypatch.setenv("KEW_READINESS_HMAC_KEY_PATH", str(key_path))
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
@@ -3866,7 +3845,7 @@ def test_route_live_check_does_not_create_the_readiness_key(
 
 
 def test_advisory_warnings_render_through_the_warning_emitter() -> None:
-    """Finding 6: a passing check's warning is not printed as a success."""
+    """A passing check's warning is not printed as a success."""
     from kew.readiness import CheckResult, CheckStatus
 
     success: list[str] = []
@@ -3898,7 +3877,7 @@ def test_doctor_names_the_database_just_before_the_store_checks(
     assert "degraded-review:" in lines[db_line + 1]
 
 
-# --- runner-credential and gh-auth (#2500) -------------------------------------
+# --- runner-credential and gh-auth -------------------------------------
 
 #: Credential-shaped fixtures, built at run time so no whole credential-shaped
 #: literal is ever committed.
@@ -4149,7 +4128,7 @@ def test_gh_auth_asks_gh_auth_status_with_a_bound(monkeypatch) -> None:
     assert check.fix == "gh auth login"
 
 
-# --- project-config (#2652) ----------------------------------------------------
+# --- project-config ----------------------------------------------------
 
 
 def _project_config_result(tmp_path, monkeypatch):

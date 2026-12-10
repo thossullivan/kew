@@ -1,4 +1,4 @@
-"""#2508: one getting-started path built on ``kew init``, plus an agent page.
+"""One getting-started path built on ``kew init``, plus an agent page.
 
 Every ``kew`` command the two onboarding pages tell a reader to run must be a
 real command with real flags, the getting-started path must be one numbered

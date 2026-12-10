@@ -1,4 +1,4 @@
-"""The free GitHub rate-limit reading (#2297).
+"""The free GitHub rate-limit reading.
 
 ``rate_limit`` is the one GitHub REST endpoint that costs no quota, so kew can
 read it on a schedule and know — before a dispatch burns an agent run — how much

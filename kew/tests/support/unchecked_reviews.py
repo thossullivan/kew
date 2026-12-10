@@ -1,8 +1,8 @@
 """Review rounds whose verdict names checks the review sandbox could not run.
 
-Every merge path reads ``not_checked`` (#3419, #3421) off the stored sidecar of
+Every merge path reads ``not_checked`` off the stored sidecar of
 the round it merges on: the head's latest READY, or a NEEDS_CHANGES whose
-residuals the stop rule accepted (#2112). :func:`record_reviewed` writes either
+residuals the stop rule accepted. :func:`record_reviewed` writes either
 the way the review stage and the stop rule do — the round with its sidecar
 file and digest, then for an acceptance the chain event and the round's mark.
 """

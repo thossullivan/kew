@@ -1,4 +1,4 @@
-"""`kew drive install`: the drive survives a reboot as a launchd agent (#2810).
+"""`kew drive install`: the drive survives a reboot as a launchd agent.
 
 The plist is read back with ``plistlib`` and asserted on what launchd would
 run; launchd itself is a fake ``launchctl`` that remembers which labels are
@@ -156,7 +156,7 @@ def test_install_writes_an_agent_that_runs_this_projects_drive_at_login(
     }
     # kew's ownership mark, so an unrecorded plist is claimed only when marked.
     assert agent["EnvironmentVariables"]["KEW_DRIVE_AGENT"] == "1"
-    # The whole definition's stamp, which reconciliation reads back (#2930).
+    # The whole definition's stamp, which reconciliation reads back.
     assert agent["EnvironmentVariables"]["KEW_AGENT_DEFINITION_SHA256"] == (
         definition_hash(agent)
     )
@@ -492,7 +492,7 @@ def test_install_writes_the_plist_whole_with_a_fixed_mode(
     assert result.exit_code == 0, result.output
     path = _plist(project)
     assert path.stat().st_mode & 0o777 == 0o644
-    # Beside it only the agent lock, which outlives the install (#2870).
+    # Beside it only the agent lock, which outlives the install.
     lock = path.with_name(f".{agent_label(project)}.lock")
     assert sorted(p.name for p in path.parent.iterdir()) == [lock.name, path.name]
     assert lock.stat().st_mode & 0o777 == 0o600
@@ -979,9 +979,9 @@ def _reinstall_killed(
 def _wait_for_agent_lock(project: Path) -> None:
     """Block until the killed kew's keeper lets the agent lock go.
 
-    The keeper holds the lock it was handed until its launchctl exits (#2930),
+    The keeper holds the lock it was handed until its launchctl exits,
     so it can outlive the SIGKILLed kew by a moment; the next kew process would
-    then read the switch as still in progress (#3163). The kernel answers when
+    then read the switch as still in progress. The kernel answers when
     it is free: a blocking ``flock``, never a sleep."""
     lock = _plist(project).with_name(f".{agent_label(project)}.lock")
     fd = os.open(lock, os.O_RDWR | os.O_CLOEXEC)
@@ -1391,7 +1391,7 @@ def test_an_orphaned_launchctl_cannot_act_after_a_concurrent_recovery(
     concurrent status leaves the switch alone rather than restoring the
     previous job under it, and once it exits the next kew process settles the
     switch against what launchd then holds: the agent is loaded with the
-    definition the switch's plist names (#2930)."""
+    definition the switch's plist names."""
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1444,7 +1444,7 @@ def test_a_reinstall_whose_bootstrap_loads_another_job_is_rolled_back(
 ) -> None:
     """A bootstrap that exits 0 does not settle the switch: launchd must hold
     the new plist's own job first. One it does not is booted out and the
-    previous agent put back (#2930)."""
+    previous agent put back."""
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1509,7 +1509,7 @@ def test_a_reinstall_whose_job_loads_with_stale_settings_is_rolled_back(
     switch: a job with another environment, working directory, log path or
     launch policy — ``KeepAlive`` in its exact form, so an unconditional or
     on-success one is not kew's restart-on-failure — is not the new plist's,
-    so the previous agent is put back (#2930)."""
+    so the previous agent is put back."""
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1533,7 +1533,7 @@ def test_an_orphaned_uninstall_bootout_without_a_launchagents_directory_keeps_th
     agent lock, so when it is SIGKILLed while its bootout is blocked in
     launchd, an install cannot load a replacement the released bootout would
     then unload: the install is refused until the bootout exits, and the
-    agent it loads afterwards stays loaded (#2930)."""
+    agent it loads afterwards stays loaded."""
     _install(tmp_path)
     shutil.rmtree(Path.home() / "Library" / "LaunchAgents")
     shim = launchd / "launchctl"
@@ -1586,7 +1586,7 @@ def test_a_reinstall_whose_job_differs_only_where_print_is_silent_is_rolled_back
     ``ProcessType``, but every definition kew writes carries the hash of the
     whole of it in its environment. A loaded job written with another value
     carries another hash, so it is not the new plist's and the previous agent
-    is put back (#2930)."""
+    is put back."""
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1656,7 +1656,7 @@ def test_an_interrupted_reinstall_rolls_back_only_after_its_launchctl_exits(
     """A SIGINT to the install while its launchctl is blocked does not kill
     the keeper holding the agent lock: the install waits for that launchctl
     to exit before it rolls back, so nothing it restores is undone by the
-    launchctl afterwards, and the previous agent is left loaded (#2930)."""
+    launchctl afterwards, and the previous agent is left loaded."""
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1689,7 +1689,7 @@ def test_a_second_interrupt_leaves_the_reinstall_to_the_next_kew_process(
     """A second SIGINT while the install waits for its launchctl ends the
     install without rolling back: it says launchctl is still running, the
     journal stays, and the keeper keeps the agent lock until launchctl exits.
-    Then the next kew process settles the switch (#2930)."""
+    Then the next kew process settles the switch."""
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1738,7 +1738,7 @@ def test_a_reinstall_refuses_to_stop_a_loaded_agent_whose_plist_is_gone(
 ) -> None:
     """With the recorded agent loaded and its plist deleted there is nothing
     to put back if the replacement fails to load, so the reinstall refuses
-    and the old job keeps running (#2955)."""
+    and the old job keeps running."""
     _install(tmp_path)
     loaded = launchd / f"loaded.{agent_label(project)}"
     running = loaded.read_bytes()
@@ -1764,8 +1764,8 @@ def test_a_reinstall_leaves_the_agent_alone_when_launchd_does_not_answer(
 ) -> None:
     """Only launchd's not-found answer means nothing is loaded: a `print`
     that fails any other way stops the reinstall before it writes or boots
-    out anything, so a loaded agent whose plist is gone keeps running
-    (#2955)."""
+    out anything, so a loaded agent whose plist is gone keeps running.
+    """
     _install(tmp_path)
     loaded = launchd / f"loaded.{agent_label(project)}"
     running = loaded.read_bytes()
@@ -1831,7 +1831,7 @@ def test_a_restore_that_does_not_load_keeps_its_recovery_files(
 ) -> None:
     """When the replacement and the saved plist both fail to load, the journal
     and the saved plist stay, so the next `kew drive status` retries the
-    restore and the previous agent runs again (#2955)."""
+    restore and the previous agent runs again."""
     from kew import drive_agent
 
     _install(tmp_path)
@@ -1866,8 +1866,8 @@ def test_a_second_install_leaves_an_unrestored_agent_for_status_to_restore(
 ) -> None:
     """A failed reinstall leaves the previous agent unrestored; a second
     install whose retry fails too stops without touching the journal or the
-    saved plist, so a later `status` still puts the original agent back
-    (#2955)."""
+    saved plist, so a later `status` still puts the original agent back.
+    """
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1907,7 +1907,7 @@ def test_a_restore_that_registers_then_fails_counts_as_loaded(
 ) -> None:
     """Both bootstraps register their plist and then exit non-zero: launchd
     holds the previous job's own definition after the restore, so it is
-    settled as restored rather than booted out (#2955)."""
+    settled as restored rather than booted out."""
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)
@@ -1932,8 +1932,8 @@ def test_a_restore_launchd_does_not_confirm_stays_loaded_with_its_recovery_files
     """Both bootstraps register their plist and exit non-zero, then the
     `print` verifying the restore fails without launchd's not-found answer:
     an unanswered query is not a failed restore, so the restored job stays
-    loaded, the recovery files stay, and the next `status` settles it
-    (#2955)."""
+    loaded, the recovery files stay, and the next `status` settles it.
+    """
     from kew.drive_agent import pending_switch
 
     _install(tmp_path)

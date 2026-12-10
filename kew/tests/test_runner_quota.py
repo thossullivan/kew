@@ -1,4 +1,4 @@
-"""#2643 — a provider quota rejection holds the runner's lane, never fails work.
+"""A provider quota rejection holds the runner's lane, never fails work.
 
 Incident (console-qol drive, 2026-10-09): the agent token's account hit its
 seven-day limit. Every Claude run then failed in two seconds with zero tokens,
@@ -178,7 +178,7 @@ def test_a_window_filling_up_is_not_quota_exhausted(status: str) -> None:
 
 
 def test_an_allowed_warning_notice_is_read_as_a_usage_warning() -> None:
-    """#3329: the window filling up is a warning, read off the same stream."""
+    """The window filling up is a warning, read off the same stream."""
     line = _rate_limit_line("allowed_warning")
     expected = QuotaWarning(
         runner="claude-code", limit_type="seven_day", resets_at=RESET, utilization=1

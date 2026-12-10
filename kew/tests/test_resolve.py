@@ -96,7 +96,7 @@ class TestResolveTemplate:
         assert "NEVER push to main" in result
 
     def test_no_nested_worktree_or_clone_in_the_workspace(self):
-        """#2201: a worktree the resolve agent created inside the workspace is
+        """A worktree the resolve agent created inside the workspace is
         another repository's tree. The native producer walks past it and the
         contained one refuses the whole package, so the guard must not promise
         the gentler of the two outcomes -- both lose the work."""
@@ -107,7 +107,7 @@ class TestResolveTemplate:
         assert "never reaches the branch" in result
 
     def test_template_carries_injection_guard_and_anti_merge(self):
-        """Proving test (#936): the resolve template renders attacker-influenced
+        """Proving test: the resolve template renders attacker-influenced
         conflicted paths, so it must carry BOTH the treat-as-data injection guard
         and the never-merge/approve/label block."""
         result = self._render(strategy="merge", conflicted_files=["src/a.py"])
@@ -318,7 +318,7 @@ class TestDispatchResolve:
             before_push=ANY,
         )
         # Host-authored branch name, not one read back out of the worktree
-        # the agent has written (#1445).
+        # the agent has written.
         mock_cleanup.assert_called_once_with(worktree, "agent/issue-5")
 
     def test_canonical_resolution_publishes_verified_merge_commit(
@@ -1754,7 +1754,7 @@ def _make_real_merge_conflict(worktree: Path) -> str:
 
 
 class TestPushCleanIntegration:
-    """_push_clean_integration publishes a real integration commit (#790)."""
+    """_push_clean_integration publishes a real integration commit."""
 
     def test_up_to_date_branch_not_pushed(self, tmp_path, _git_allowed):
         origin, work = _origin_with_branch(tmp_path)
@@ -1871,7 +1871,7 @@ class TestPushCleanIntegration:
         assert _git_out("show", f"{remote_head}:f.txt", cwd=origin) == "rebased"
 
     def test_rejected_push_reports_failure(self, tmp_path, _git_allowed):
-        """A rejected push surfaces as push_failed, never a false success (#790)."""
+        """A rejected push surfaces as push_failed, never a false success."""
         origin, work = _origin_with_branch(tmp_path)
         expected_head = _git_out("rev-parse", "HEAD", cwd=work)
         base_head = _git_out("rev-parse", "main", cwd=origin)
@@ -1957,7 +1957,7 @@ class TestPushCleanIntegration:
     def test_conflicted_publication_survives_a_fast_forwarded_base(
         self, tmp_path, _git_allowed
     ):
-        """A base that only advanced keeps the resolution publishable (#2654)."""
+        """A base that only advanced keeps the resolution publishable."""
         origin, work = _origin_with_branch(tmp_path)
         expected_head = _make_real_merge_conflict(work)
         resolved_base = _git_out("rev-parse", "main", cwd=origin)
@@ -2874,7 +2874,7 @@ def test_resolve_refuses_checkout_aba(resolve_checkout_scene, clean, drift):
         == "original"
     )
     # An env: producer binds the head it already published; the push that
-    # published it was scanned, and any new push is scanned again (#1969).
+    # published it was scanned, and any new push is scanned again.
     assert (
         publication_producer_for_head(
             scene.store, branch=scene.branch, head_sha=scene.exposed
@@ -3164,7 +3164,7 @@ def test_round_twelve_retry_startup_refusal_at_cli(tmp_path, prior):
 
 
 def test_on_conflict_observes_the_paths_before_any_resolution_attempt(tmp_path):
-    """#2149: the exit code alone cannot say WHICH files an operator must fix.
+    """The exit code alone cannot say WHICH files an operator must fix.
 
     The epic driver's merge-main step names the conflicting paths in the hold a
     failed integration earns, so `_run_resolve` hands them over the moment the
@@ -3252,7 +3252,7 @@ def test_resolve_after_a_standalone_review_names_the_branch_owner(tmp_path):
 
     The review row's ``item_id`` is the PR number, a fleet key rather than a
     tracker item. Resolving from it recorded no item at all, which left the
-    branch naming two items and its next head's claim unbindable (#3067).
+    branch naming two items and its next head's claim unbindable.
     """
     from datetime import UTC, datetime
 

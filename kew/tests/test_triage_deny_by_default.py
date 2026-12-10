@@ -1,4 +1,4 @@
-"""The triage path writes nothing to the tracker (#2293, AC2).
+"""The triage path writes nothing to the tracker.
 
 The station's whole premise is that a model may classify and propose while a
 person decides. That premise is one assertion: **the triage path calls no

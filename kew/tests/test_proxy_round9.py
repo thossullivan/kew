@@ -257,7 +257,7 @@ def test_binary_decode_failure_never_reaches_preflight_surfaces(
     elif surface == "cli_message":
         with pytest.raises(typer.Exit) as refusal:
             _preflight_runner(config, runner_name="codex")
-        # Main's two-axis exit scheme (#1943) reports a pre-launch refusal as
+        # Main's two-axis exit scheme reports a pre-launch refusal as
         # "did not run", exit 2; this test pins only the redaction.
         assert refusal.value.exit_code == 2
         retained = capsys.readouterr().err

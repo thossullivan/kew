@@ -87,7 +87,7 @@ class TestDispatchResult:
         assert result.estimated_cost_usd == pytest.approx(30.0)
 
     def test_compute_cost_undeclared_dated_opus_4_id_borrows_no_price(self):
-        """An undeclared dated ID has no catalog row, so it prices at $0 (#2709).
+        """An undeclared dated ID has no catalog row, so it prices at $0.
 
         Prefix matching is gone: the dated ID neither rides its point release
         ($5/$25) nor falls back onto the $15/$75 family base. Pricing it takes

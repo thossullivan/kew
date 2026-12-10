@@ -1,4 +1,4 @@
-"""A sandbox's test-runner pools are sized to its ``--cpus`` cap (#2887).
+"""A sandbox's test-runner pools are sized to its ``--cpus`` cap.
 
 ``--cpus`` is a CFS quota, so ``nproc`` in the container still prints the
 host's count and ``pytest -n auto`` started ten ~370 MB workers in a 3-CPU,

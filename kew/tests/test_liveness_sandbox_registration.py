@@ -713,7 +713,7 @@ def test_round11_standard_creation_retries_cpu_refusal(
     monkeypatch.setattr("kew.sandbox.subprocess_utils.run", runtime)
     monkeypatch.setattr("kew.sandbox._daemon_cpu_count", lambda r: 2)
     assert create_registered_container(argv) == CID
-    # main (#1956) confirms a failed creation through the recorded id, not a
+    # main confirms a failed creation through the recorded id, not a
     # name-based `ps` probe, so the CPU refusal retries the creation directly.
     assert [command[1] for command in commands] == ["create", "create"]
     assert commands[-1][commands[-1].index("--cpus") + 1] == "1"

@@ -1,7 +1,7 @@
 """Tests for the governed-review contract: pinned prompt + verdict channel.
 
 Covers Task 5 (pinned prompt artifact resolution) and Task 8 (verdict sidecar
-evidence-symmetry validation + collection from the reviewer stream, #2021).
+evidence-symmetry validation + collection from the reviewer stream).
 """
 
 import hashlib
@@ -74,7 +74,7 @@ def test_prompt_artifact_deploys_via_kew_skills():
 
 
 def test_pinned_prompt_forbids_background_tasks():
-    """Background tasks void the round, so the pinned prompt bans them (#2118).
+    """Background tasks void the round, so the pinned prompt bans them.
 
     A background task the reviewer starts re-invokes it once the task finishes,
     and each re-invocation emits another ``result`` event. The verdict channel
@@ -290,7 +290,7 @@ def test_an_injected_second_result_event_makes_the_round_ambiguous(tmp_path: Pat
 
 
 def test_a_second_turn_repeating_the_verdict_is_a_runner_fault(tmp_path: Path):
-    """#3174: the runner started a second turn after its first ``result``. The
+    """The runner started a second turn after its first ``result``. The
     round is still refused — nothing is admitted — but it names the runner
     fault, which the stage retries, and the reason says how many results."""
     genuine = reviewer_stream(NEEDS_OK, HEAD)
@@ -315,7 +315,7 @@ def test_two_different_verdict_blocks_stay_refused_and_unretried(tmp_path: Path)
 
 
 def test_a_failed_run_names_its_exit_and_what_its_stream_lacked(tmp_path: Path):
-    """#3174: a failed run's empty sidecar names itself, with the exit and the
+    """A failed run's empty sidecar names itself, with the exit and the
     stream refusal, instead of a bare unparseable verdict."""
     genuine = reviewer_stream(NEEDS_OK, HEAD)
     collected = _collect([*genuine, genuine[-1]], tmp_path, exit_code=1)
@@ -347,7 +347,7 @@ def test_an_error_result_fails(tmp_path: Path, is_error: bool, subtype: str):
 
 @pytest.mark.parametrize("exit_code", [0, 1])
 def test_a_usage_limited_run_is_named_as_rate_limited(tmp_path: Path, exit_code: int):
-    """#2219: a limit notice in the stream plus an error result is the provider
+    """A limit notice in the stream plus an error result is the provider
     cutting the reviewer off. The round still fails — there is no verdict — but
     it is named ``rate_limited`` so the stage retries it instead of holding the
     node over a verdict channel that was never reached."""
@@ -362,7 +362,7 @@ def test_a_usage_limited_run_is_named_as_rate_limited(tmp_path: Path, exit_code:
 def test_a_limit_that_killed_the_run_mid_stream_is_rate_limited(
     tmp_path: Path, exit_code: int
 ):
-    """#2219: the other shape the same limit leaves — the run dies after its
+    """The other shape the same limit leaves — the run dies after its
     limit notices, so the stream carries NO result event and the capture never
     recorded ``is_error`` at all. Requiring ``is_error is True`` read that
     absence as a reviewer that finished cleanly and held the node on
@@ -398,7 +398,7 @@ def test_a_limitless_error_result_is_not_rate_limited(tmp_path: Path):
 def test_a_failed_run_under_a_benign_limit_notice_is_not_rate_limited(
     tmp_path: Path, status: str
 ):
-    """#2219: the runner emits ``rate_limit_event`` whenever its rate-limit info
+    """The runner emits ``rate_limit_event`` whenever its rate-limit info
     CHANGES, so a long run that never came near a limit still carries
     ``allowed``/``allowed_warning`` notices. Counting those reclassified every
     reviewer round that failed for its own reasons as a provider usage limit:
@@ -407,13 +407,13 @@ def test_a_failed_run_under_a_benign_limit_notice_is_not_rate_limited(
     had reached. Only ``rejected`` counts."""
     collected = _collect(rate_limited_stream(status=status), tmp_path, exit_code=1)
     assert collected.parsed.unparseable
-    # A failed run names itself (#3174), never the provider's limit.
+    # A failed run names itself, never the provider's limit.
     assert collected.error_category == "review_failed_no_verdict"
     assert collected.failure_layer == "stream"
 
 
 def test_a_limit_notice_the_runner_never_writes_is_not_counted(tmp_path: Path):
-    """#2219: the status is read out of ``rate_limit_info``, the runner's own
+    """The status is read out of ``rate_limit_info``, the runner's own
     field. A notice in any other shape — a future runner's, or a planted one —
     carries no status this host recognises and is never evidence that a limit
     ended the run."""
@@ -425,7 +425,7 @@ def test_a_limit_notice_the_runner_never_writes_is_not_counted(tmp_path: Path):
 
 
 def test_a_limit_notice_after_the_result_keeps_the_verdict(tmp_path: Path):
-    """#2219: the runner forwards rate-limit notices asynchronously off the
+    """The runner forwards rate-limit notices asynchronously off the
     provider's response headers, so one can land after the result event.
     Treating it as a late non-system event turned a reviewer's valid READY
     verdict into an unparseable one and HELD the node over a line the reviewer
@@ -499,7 +499,7 @@ def test_credential_refusal_sidecar_is_host_owned_and_deterministic(tmp_path: Pa
     assert first.stored_path.parent == tmp_path
 
 
-# --- S3 (#1431): the verdict read is bounded ---
+# --- S3: the verdict read is bounded ---
 # The final message is written by a process in the sandbox, so its size is
 # chosen by whatever ran in that container.
 
@@ -603,7 +603,7 @@ _LIFECYCLE_NOTICES = "".join(
 
 def test_system_notices_after_the_genuine_result_keep_its_verdict(tmp_path: Path):
     # Claude Code keeps emitting lifecycle notices after its result while
-    # background tasks settle (2026-09-24, kew #1969 round 10).
+    # background tasks settle.
     stdout = _stdout_ending_in(_genuine_needs_changes() + _LIFECYCLE_NOTICES)
     collected = _collect_stdout(stdout, tmp_path)
     assert not collected.parsed.unparseable, collected.parsed.unparseable_reason
@@ -964,7 +964,7 @@ def test_coverage_target_may_name_a_line_range():
 
 @pytest.mark.parametrize("kind", ["vibes", "  Vibes "], ids=["unknown", "padded"])
 def test_not_checked_entry_with_an_unknown_kind_is_unparseable(kind: str):
-    """An invented kind is a reviewer writing outside its contract (#3419)."""
+    """An invented kind is a reviewer writing outside its contract."""
     for body in (
         _covered_ready(not_checked=[_not_checked(), _not_checked(kind)]),
         {**NEEDS_OK, "not_checked": [_not_checked(kind)]},

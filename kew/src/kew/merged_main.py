@@ -1,4 +1,4 @@
-"""What actually landed on ``main``, read from the local clone (C3/#2301).
+"""What actually landed on ``main``, read from the local clone.
 
 The ledger knows every PR kew touched. It cannot know the ones it never saw —
 a hand-made PR, a hotfix, a dependency bump — and "merged by kew" means

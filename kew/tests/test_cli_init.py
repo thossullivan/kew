@@ -1,4 +1,4 @@
-"""`kew init` over fixture repositories (#2502).
+"""`kew init` over fixture repositories.
 
 Detection that would reach this machine — ``gh``, the container runtime, the
 runner CLIs on PATH — is pinned per test, as are ``kew setup`` and the doctor

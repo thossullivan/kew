@@ -1,4 +1,4 @@
-"""Committed posture reads without sharing the writer's transaction (#1958)."""
+"""Committed posture reads without sharing the writer's transaction."""
 
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ class CommittedReadStoreMixin:
         """The writer connection, or this thread's open ``read_snapshot``.
 
         A snapshot holds its own read-only connection, so its BEGIN and
-        ROLLBACK never touch the writer another thread may be inside (#1958).
+        ROLLBACK never touch the writer another thread may be inside.
         """
         state = self.__dict__
         snapshot = getattr(state.get("_read_snapshot_local"), "connection", None)
@@ -151,7 +151,7 @@ class CommittedReadStoreMixin:
 
         Used in every journal mode. Without WAL its SHARED lock makes another
         thread's commit wait (``busy_timeout``, then the busy retry) until the
-        block ends: a stall, never a lost save (#1958). Any thread may close
+        block ends: a stall, never a lost save. Any thread may close
         the connection, so a generator finalized elsewhere does not leak it.
         """
         connection = sqlite3.connect(self._read_uri, uri=True, check_same_thread=False)

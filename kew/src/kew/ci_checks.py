@@ -1,4 +1,4 @@
-"""Decide what a commit's GitHub check runs say (#2033).
+"""Decide what a commit's GitHub check runs say.
 
 One decision, shared by the loop ``ci_green`` gate (``kew.loops.ci``) and the
 epic driver's merge gate (``kew.graph.driver``). GitHub reports a skipped

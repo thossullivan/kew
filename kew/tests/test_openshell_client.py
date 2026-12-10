@@ -787,7 +787,7 @@ class TestExec:
         pid is a pgid of nothing: a later process holding only the row cannot
         ``killpg`` the live client, and ``process_groups.attempts_are_dead``
         reports a running attempt as dead — so a fleet stop misses it and a
-        reconcile is free to finalize it (PR #2401 review).
+        reconcile is free to finalize it.
 
         Read off the launch keywords here; the test below asserts the same
         thing against the kernel, on a real child.
@@ -846,7 +846,7 @@ class TestExec:
         the contained agent, and so did the proxy variables ``[sandbox]
         proxy_environment = "none"`` blanks on the docker boundary. The gateway
         endpoint is left out too: it travels as ``--gateway-endpoint``, and the
-        agent being contained has no business learning it (PR #2401 review).
+        agent being contained has no business learning it.
         """
         cli = FakeCli().install(monkeypatch)
         client = make_client(

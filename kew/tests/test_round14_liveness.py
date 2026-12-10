@@ -136,20 +136,20 @@ def test_round14_v54_token_columns_replay_export_readback(tmp_path):
         store._conn.commit()
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]
-            # 73: v58 review_mode (#2111), v59 accepted_verdict (#2151),
-            # v60 item_plans + the round's plan binding (#2290),
-            # v61 triage_decisions (#2293), v62 the driver's expected cadence,
-            # v63 its lock snapshot (#2297), v64 the epic_tick_log
-            # tick-attempt table (#2304), v65 the prompt's self-check section
-            # (#2454), v66 a run's fleet placement (#2398), v67 the
-            # acceptance_contracts table (#2726), v68 its plan binding
-            # (#2774), v69 the boot a run's owner ran under (#2812), v70 the
-            # epic_merge_state_reads table (#2879), and v71 the merge_queue
-            # table (#2814), and v72 the run a host-restart retry marker
-            # supersedes (#2969), and v73 the queue stop's kind and failure
-            # (#2883). v74 adds prompt profiles (#3020). v75 marks the tick
-            # attempt that journaled each change (#2949). v76 adds the merge
-            # claims an operator verify holds (#3198).
+            # 73: v58 review_mode, v59 accepted_verdict,
+            # v60 item_plans + the round's plan binding,
+            # v61 triage_decisions, v62 the driver's expected cadence,
+            # v63 its lock snapshot, v64 the epic_tick_log
+            # tick-attempt table, v65 the prompt's self-check section,
+            # v66 a run's fleet placement, v67 the
+            # acceptance_contracts table, v68 its plan binding,
+            # v69 the boot a run's owner ran under, v70 the
+            # epic_merge_state_reads table, and v71 the merge_queue
+            # table, and v72 the run a host-restart retry marker
+            # supersedes, and v73 the queue stop's kind and failure.
+            # v74 adds prompt profiles. v75 marks the tick
+            # attempt that journaled each change. v76 adds the merge
+            # claims an operator verify holds.
             == 77
         )
     with SqliteRunStore(path) as store:
@@ -290,7 +290,7 @@ def _pause(seconds):
     ``time`` module, so that no-op lands on ``time.sleep`` process-wide. Under
     it the tick separation below evaporates, both children are born on one
     kernel tick, and their start tokens compare equal: that, not a second
-    boundary, is what made this test red (#2221). ``Event.wait`` blocks in the
+    boundary, is what made this test red. ``Event.wait`` blocks in the
     C lock, so it cannot be hollowed out by a patch of ``time.sleep``.
     """
     threading.Event().wait(seconds)

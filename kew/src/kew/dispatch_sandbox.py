@@ -1,39 +1,8 @@
 """Sandboxed dispatch execution: the container half of the dispatch core.
 
-This module owns the container-execution sub-surface of the dispatch core: the
-``pending``-row write (``_record_sandbox_start``), the telemetry folders
-(``_telemetry_from_evidence`` and friends), the live-tailing loop
-(``_stream_sandbox_log``), the terminal row update (``_finalize_sandbox_run``),
-and the two-layer launcher (``_run_sandboxed`` / ``_run_sandboxed_container``).
-
-Every telemetry path here reads the container's stdout through the RESOLVED
-runner's ``parse_line`` — the same parser the host path uses — so kew
-keeps one interpretation of a stream rather than a claude-only second one.
-Telemetry parsing suppresses adapter display because raw events can contain credentials.
-The terminal update reads the derived sidecar without replaying a transcript.
-
-The review launcher reaches ``_stream_sandbox_log`` and
-``_finalize_sandbox_run`` through ``dispatch_core``, which re-exports them, so
-both keep their signatures and stay importable from there.
-
-Container entrypoint contract
-----------------------------
 ``docs/sandbox-entrypoint-contract.md`` is the CANONICAL text for the interface
 this module drives: mounted checkout, prompt-file→stdin handoff, ``"$@"``
-extra-args slot, one JSON event per line on stdout, and the reviewer verdict
-sidecar. Change it there first — the launcher and the stream-json parsers below
-implement that page, they do not re-specify it.
-
-Collaborators that live in (or are imported into) ``kew.dispatch_core`` — and in
-particular the ones the dispatch/sandbox suites ``mock.patch`` at
-``kew.dispatch_core.*`` (``_launch_container``, ``_stream_sandbox_log``,
-``_push_and_open_pr``, ``_post_agent_report``, ``_detect_sandbox_runtime``) — are
-reached as attributes of the ``kew.dispatch_core`` module at call time. That
-both preserves the patch targets and breaks the import cycle (``dispatch_core``
-imports these names back at load time for the re-export).
-The dispatch core module is deliberately imported only at call time below. It
-re-exports this module's seams, so importing it while this module is still
-initializing makes a cold ``dispatch_sandbox`` import order-dependent.
+extra-args slot, and one JSON event per line on stdout.
 """
 
 from __future__ import annotations
@@ -189,8 +158,6 @@ from kew.transcript_metrics import (
 from kew.usage import event_contributes_usage
 from kew.worktree import has_uncommitted_changes
 
-# Sandbox error category strings — used in _finalize_sandbox_run calls
-# so the run history carries a named classification, not just an exit code.
 _SANDBOX_NO_CHANGE_CATEGORY = "sandbox_no_change_needed"
 #: A contained run whose host publication failed after a successful exit.
 SANDBOX_PUBLICATION_FAILED_CATEGORY = "sandbox_push_failed"
@@ -431,15 +398,7 @@ def _sandbox_route_profile(
     credential: BoundedRunKey | None = None,
     broker_provider: str | None = None,
 ) -> RealizedRouteProfile | None:
-    """The realized profile of a contained attempt, or None when not contained.
-
-    Records the same owned facts the host path records — source tracker,
-    inference provider, requested model, containment — differing only in the
-    identity a container can own: the image ID the runtime resolved the tag to.
-    An unresolvable image REFUSES the dispatch upstream (the caller resolves
-    the ID before any row is written), so by the time this composes, the ID is
-    real — never the tag dressed up as immutable evidence.
-    """
+    """The realized profile of a contained attempt, or None when not contained."""
     from kew.readiness import (
         Containment,
         RealizedLaunchBoundary,
@@ -454,10 +413,6 @@ def _sandbox_route_profile(
         capability_manifest(runner_name)
     except ValueError:
         return None
-    # The caller resolved the immutable image ID (and refused the dispatch if
-    # it could not) and resolved the transport BEFORE this capture — so the
-    # profile records the endpoint the money actually goes through, not None
-    # dressed up as evidence.
     boundary = RealizedLaunchBoundary(
         containment=Containment.CONTAINED,
         source_provider=tracker or None,
@@ -500,15 +455,6 @@ def _record_placed_profile(
 ) -> None:
     """Attest a PLACED attempt's boundary with the instance's own image ID.
 
-    Called by the placement once the instance holds the image and before its
-    container is launched, which is the remote equivalent of the moment the
-    local path resolves its ID: the same "immediately before one paid child
-    launch" the profile is defined by. *image_id* is what THAT machine's image
-    store resolved the tag to, because that is the only answer describing the
-    bytes the agent runs — this machine's ID for the same tag names bytes no
-    container on the instance ever reads, and the tag they share names build
-    inputs rather than content.
-
     The publication-credential gate runs here too, for the same reason it runs
     in :func:`_record_ready_sidecar_profile`: it reads the attempt's profile,
     so a deferred profile defers the gate with it — and it runs BEFORE the
@@ -544,12 +490,7 @@ def _record_placed_profile(
 def _placed_attestation(
     placed: bool, attest: Callable[[str], None]
 ) -> Callable[[str], None] | None:
-    """*attest*, or None when this run is not placed on an instance.
-
-    A function so the launch site stays a sequence of calls: a local placement
-    passes no attestation at all, because the local launcher already resolved
-    and recorded the immutable ID of the image it launches.
-    """
+    """*attest*, or None when this run is not placed on an instance."""
     if placed:
         return attest
     return None
@@ -558,17 +499,7 @@ def _placed_attestation(
 def _profile_recorded_after_launch(
     deferred: bool, transport: ResolvedInferenceTransport | None
 ) -> bool:
-    """Whether this attempt's realized profile is recorded AFTER its launch.
-
-    Two launches cannot describe their own boundary at admission. A sidecar
-    attempt's topology is not verified until the proxy is up
-    (:func:`_record_ready_sidecar_profile`), and a PLACED attempt's container
-    is launched from the mutable tag against another machine's image store, so
-    the immutable ID that describes its bytes is the one that instance resolves
-    — read before its container starts and attested there
-    (:func:`_record_placed_profile`). Recording this machine's ID for either
-    would attest bytes the agent never ran.
-    """
+    """Whether this attempt's realized profile is recorded AFTER its launch."""
     if deferred:
         return True
     return transport is not None and transport.sidecar
@@ -661,57 +592,17 @@ def _record_sandbox_start(
 ) -> str:
     """Write the "pending" run row for a sandboxed dispatch.
 
-    This row is the epic driver's liveness signal: ``_reconcile_reservations``
-    treats a reservation with no run row past the startup grace as a dead
-    spawn and fails the node with a ``dispatch_child_died`` diagnostic — so a
-    slow-but-alive container that never wrote this row would be wrongly
-    declared dead. ``run_tracked_agent`` writes this row for host runs; the
-    sandboxed path must do the same.
-
     ``worker_cap`` > 0 makes this row an atomic worker-slot admission,
     mirroring ``run_tracked_agent``: it is inserted only if the fleet is below
     the cap in the same transaction as the count, else ``WorkerCapReached`` is
     raised (no row written) so the caller requeues.
 
-    ``runner_name`` is the RESOLVED runner behind the container image, not a
-    constant. The stored value is what ``kew status`` attributes spend with —
-    ``_status_cost_by_runner`` buckets every run's cost by this column — so a
-    wrong one moves a contained run's dollars onto another runner's line. It is
-    a plain column on the record; the admission call below is untouched by it.
-
-    The row goes through ``admit_run_with_identity`` — the same normalized
-    primitive the host path uses — so the immutable admission identity
-    (``tracker`` + opaque ``item_id`` + delivery ``repo`` + epic node) is
-    written in the same transaction as the run row. ``tracker`` and ``repo``
-    are passed in rather than re-derived here: this function has no config, and
-    guessing the tracker from the id's shape is exactly the inference this
-    identity exists to replace.
-
-    ``repo`` lands on the run ROW as well as the identity, exactly as
-    ``_save_pending_run`` does it. The row is the only repository binding a
-    detached canonical publication gets, because it deliberately never reads
-    its worktree's origin. Without it that publication has no slug to resolve,
-    and the two dispatch paths disagree on the very column
-    ``_label_request_superseded`` matches stop-label ownership on — so a newer
-    contained run of an item could not supersede an older run's pending label
-    reset.
-
-    ``self_check`` is whether the prompt handed to this container carried the
-    pre-publish self-check — the contained path's half of the fact the
-    host path records through ``run_tracked_agent``, so the round-1 READY rate
-    can be read for every dispatch rather than only the uncontained ones.
-
     ``profile_deferred`` says this attempt's realized profile is recorded after
-    its launch rather than in this transaction, which is what a run PLACED on
-    an instance needs: the bytes its container runs are named by that
-    instance's image store, not this one's
-    (:func:`_profile_recorded_after_launch`).
+    its launch rather than in this transaction.
 
     ``image``/``runtime`` carry the containment boundary this row is
     admitted for, so the same transaction also records the attempt's realized
-    route profile — the resolved IMAGE ID, never the mutable tag. They default
-    to ``None`` for callers that are not a contained dispatch; such a caller
-    records no profile rather than a host profile it has no evidence for.
+    route profile — the resolved IMAGE ID, never the mutable tag.
     """
     run_id = run_id or str(uuid.uuid4())
     if store is not None:
@@ -741,10 +632,6 @@ def _record_sandbox_start(
             self_check=self_check,
             prompt_profile_version_id=prompt_profile_version_id,
         )
-        # Fleet concurrency is keyed on item_id: exclude this run's own
-        # item so it never counts itself. exclude_item wins over the legacy
-        # int exclude_issue, which collapses every Linear row onto the 0
-        # sentinel.
         profile = (
             None
             if _profile_recorded_after_launch(profile_deferred, transport)
@@ -769,8 +656,6 @@ def _record_sandbox_start(
             cap=worker_cap,
             exclude_issue=cap_exclude_issue,
             exclude_item=item_id,
-            # The held review-stage slot this run starts under is not
-            # a second run against it — same rule as the host path.
             exclude_run=held_reservation(),
             on_admit=admit_budget_check if worker_cap > 0 else None,
             reservation=reservation,
@@ -791,13 +676,7 @@ def _record_sandbox_start(
 def config_with_run_cap(
     config: DispatchConfig, budget_override_usd: float | None
 ) -> DispatchConfig:
-    """*config*, carrying a runtime override as the run cap.
-
-    The container argv reads its cap from ``config.agent.max_budget_usd``, so a
-    caller holding an override (``max_remediation_usd``) hands the runner
-    a copy carrying it — the override then wins in the container as it does in
-    the host argv. The caller's config is never mutated.
-    """
+    """*config*, carrying a runtime override as the run cap."""
     if budget_override_usd is None:
         return config
     capped = config.model_copy(deep=True)
@@ -807,21 +686,12 @@ def config_with_run_cap(
 
 @dataclass(frozen=True)
 class ContainedCostGovernor:
-    """The host path's mid-run cost ceilings, applied to a contained run.
-
-    ``budget_check`` is the run cap (``budget_watchdog(..., contained=True)``)
-    and ``anomaly_threshold_usd`` the circuit breaker's ceiling, both decided
-    by :func:`kew.orchestrator._should_trip_budget` exactly as on the host. The
-    stream fold reports the streamed cost and compaction count after each
-    usage-bearing line; on a trip the container is stopped through its handle
-    and the category lands on the run's result.
-    """
+    """The host path's mid-run cost ceilings, applied to a contained run."""
 
     budget_check: Callable[[float], bool] | None = None
     anomaly_threshold_usd: float | None = None
     anomaly_compaction_allowance_usd: float = 0.0
-    #: The least time between two kill requests for one run: a refused kill is
-    #: asked again on a later line, not on every line of a burst.
+    #: The least time between two kill requests for one run.
     kill_retry_seconds: float = 1.0
     #: The breaker baseline the anomaly ceiling came from, for its audit event.
     baseline: RunBaseline | None = None
@@ -834,11 +704,7 @@ class ContainedCostGovernor:
         return _CostStop(self, result, handle).observe
 
 
-#: What a contained cost stop is recorded as. The host's ``_classify_attempt``
-#: turns a watchdog trip into ``budget_stop``: the item fails and the
-#: checkout is kept. ``budget_exceeded`` would complete a clean tree and delete
-#: it, and a contained agent commits inside the container, so its clean clone
-#: is exactly where the work is.
+#: What a contained cost stop is recorded as.
 _CONTAINED_BUDGET_STOP = "budget_stop"
 _COST_STOP_CATEGORIES = frozenset({_CONTAINED_BUDGET_STOP, "circuit_breaker"})
 
@@ -849,14 +715,7 @@ CostObserver = Callable[[float, int], bool]
 
 @dataclass
 class _CostStop:
-    """One run's trip decision and the kill it owes the container.
-
-    The cost it judges is a high-water mark, so nothing the stream says later
-    lowers it. Once tripped, a later line asks the runtime again — at most once
-    per ``kill_retry_seconds`` — until it accepts the kill
-    (``ContainerHandle.kill`` latches only on acceptance), and each answer is
-    recorded on the result.
-    """
+    """One run's trip decision and the kill it owes the container."""
 
     governor: ContainedCostGovernor
     result: DispatchResult
@@ -870,7 +729,6 @@ class _CostStop:
     def observe(self, cost: float, compactions: int) -> bool:
         self.peak_usd = max(self.peak_usd, cost)
         if not self.tripped:
-            # The host counts compactions on the result the breaker reads.
             self.result.compaction_count = compactions
             self.tripped = _should_trip_budget(
                 self.peak_usd,
@@ -884,7 +742,6 @@ class _CostStop:
                 return False
             if self.result.budget_exceeded:
                 self.result.error_category = _CONTAINED_BUDGET_STOP
-            # The trip was judged on the raw figure; what is recorded is bounded.
             self.result.estimated_cost_usd = _recordable_usd(
                 self.result.estimated_cost_usd
             )
@@ -912,17 +769,7 @@ class _CostStop:
 
 
 def _stop_container(handle: Any) -> KillStatus:
-    """Stop the container itself, never just its local runtime client.
-
-    Killing the ``docker run`` client leaves the container running, so the
-    stop goes through the handle's own ``kill`` — as ``_terminate_group`` does
-    for a contained host-path run. On OpenShell that kill deletes the sandbox,
-    and the agent's work with it, so the work is downloaded first: a cost stop
-    keeps it, where a cap breach does not.
-
-    A kill another path already landed (a cap breach, a cancel) is the stop:
-    the handle refuses a second one, and that refusal is not a running
-    container."""
+    """Stop the container itself, never just its local runtime client."""
     if _killed_elsewhere(handle):
         return KillStatus.ACCEPTED
     return _kill_container(handle, reason="tripped its cost cap")
@@ -934,10 +781,7 @@ def _killed_elsewhere(handle: Any) -> bool:
 
 
 def _kill_container(handle: Any, *, reason: str) -> KillStatus:
-    """The handle's own kill, after downloading OpenShell work; its answer only.
-
-    A container another path already stopped is refused here as the handle
-    refuses it, never reported as this caller's accepted kill."""
+    """The handle's own kill, after downloading OpenShell work; its answer only."""
     realize = getattr(handle, "realize_checkout", None)
     if callable(realize):
         realize()
@@ -965,8 +809,7 @@ def _pause_until_done(done: threading.Event, seconds: float) -> bool:
 @dataclass(frozen=True)
 class SilencePacing:
     """The clock a :class:`StreamSilenceWatch` reads and the pause between its
-    checks. *pause* returns True once the watch is disarmed; a test injects
-    one that checks only when the test says so."""
+    checks. *pause* returns True once the watch is disarmed."""
 
     now: Callable[[], float] = time.monotonic
     pause: Callable[[threading.Event, float], bool] = _pause_until_done
@@ -974,28 +817,7 @@ class SilencePacing:
 
 
 class StreamSilenceWatch:
-    """Stop a contained run whose model call went silent for too long.
-
-    The stream consumer blocks in ``for line in handle``, so the watch runs on a
-    thread beside it. Every line the wrapped stream yields is output and resets
-    the clock, and is folded through the runner's :mod:`kew.model_wait` state:
-    the clock counts only while a model call is outstanding, never while a tool
-    call is open, after a turn's ``result``, or while a background task runs.
-    Once *limit_seconds* of such silence pass, the container is stopped by its
-    handle, as a cost stop is. Every poll checks the silence again first, so a
-    stop whose kill did not land is retried only while the run is still silent.
-
-    The watch disarms when the stream's lines run out — before the consumer
-    waits on the exit — so a container that wrote its last line and exits
-    slowly is never called silent, and no kill (with OpenShell's download of
-    the work) starts beside the stream's own end.
-
-    The thread only kills: the run row is written on the consumer's own thread
-    when :meth:`watching` closes (the store's connection is not shared), and
-    only for a kill this watch landed on a run no cost stop ended — a stream
-    that ended by itself, or a container another path already stopped, is
-    never named silent.
-    """
+    """Stop a contained run whose model call went silent for too long."""
 
     def __init__(
         self,
@@ -1092,14 +914,9 @@ class StreamSilenceWatch:
     def _check(self) -> bool:
         """One poll, under the lock; True once there is nothing left to do."""
         if not self._silent():
-            # Output resumed, or the model call ended: a stop not yet landed
-            # is called off.
             self._tripped = False
             return False
         if _killed_elsewhere(self._handle):
-            # Another path stopped it — the run timeout, a cap breach, a
-            # cancel — before this attempt, even after an unsettled one of
-            # this watch's own: not this watch's stop.
             return True
         if not self._tripped:
             self._tripped = True
@@ -1130,11 +947,7 @@ def _settle_kill(handle: Any) -> KillStatus:
 
 @dataclass
 class _SilenceTap:
-    """A container stream that tells its :class:`StreamSilenceWatch` each line.
-
-    Keeps the consumer's contract (iterate, then ``wait``); anything else is
-    read through to the wrapped stream, as the taps under it expose it. The
-    watch is disarmed the moment the lines end, however they end."""
+    """A container stream that tells its :class:`StreamSilenceWatch` each line."""
 
     stream: Any
     watch: StreamSilenceWatch
@@ -1175,21 +988,7 @@ def _record_stream_silence(
 
 @dataclass
 class _SandboxTelemetry:
-    """Cost/token/model telemetry folded from a sandbox stream's ``StreamEvent``s.
-
-    Host runs get this via ``run_tracked_agent`` and contained runs get it here,
-    or cost tracking, ``kew report``, budget accounting, and the breaker's
-    per-(model, complexity) buckets would under-count sandboxed runs. All
-    fields default to zero/``None`` — the fallback for a stream that reported
-    nothing. ``from_result_event`` distinguishes "the run genuinely
-    reported these zeros" from "the stream never reached a terminal result
-    event", so the terminal update can preserve live-flushed telemetry instead
-    of overwriting it with a truncated replay. ``has_native_cost`` draws the
-    other distinction the host path draws with ``reported_cost_usd is None``:
-    a runner that reported NO provider-billed figure (lemonade always, pi and
-    hermes when the provider omits one) is not a runner that ran for free, so
-    ``cost_usd == 0.0`` alone must never be read as the run's spend.
-    """
+    """Cost/token/model telemetry folded from a sandbox stream's ``StreamEvent``s."""
 
     cost_usd: float = 0.0
     input_tokens: int = 0
@@ -1200,10 +999,6 @@ class _SandboxTelemetry:
     reported_service_tier: str | None = None
     from_result_event: bool = False
     has_native_cost: bool = False
-    # What the cost governor prices, as the host's watchdog does: the
-    # per-turn usage and per-step native cost exactly as streamed. A result
-    # event restates the run over the fields above; it never touches these, so
-    # a forged or early summary line cannot lower the cost the governor sees.
     streamed_input_tokens: int = 0
     streamed_output_tokens: int = 0
     streamed_cache_creation_tokens: int = 0
@@ -1218,11 +1013,7 @@ def _resolve_stream_parser(runner: str) -> AgentRunner | None:
 
     Fail-SAFE, not fail-closed, and deliberately so: this resolution also runs
     during terminal finalization, where raising would leave the run row
-    "pending" forever and pin the node's reservation. The fail-CLOSED
-    gate is at launch (``run_container_and_stream`` → ``get_runner``), so an
-    unknown runner never reaches a container in the first place; reaching here
-    with an unresolvable name means kew lost the name after the run, and the
-    right response is a loud log plus zero telemetry, not a stuck row.
+    "pending" forever and pin the node's reservation.
     """
     try:
         return get_runner(runner)
@@ -1244,15 +1035,7 @@ def _capture_reported_model(live: _SandboxTelemetry, raw: object) -> None:
 
 
 def _accumulate_native_cost(live: _SandboxTelemetry, event: StreamEvent) -> bool:
-    """Sum a ``step`` event's native per-step cost into *live*.
-
-    Mirrors ``orchestrator._accumulate_native_step_cost``: opencode/pi report
-    the provider-billed figure per step, so a run's spend exists ONLY as this
-    sum; claude-code sends ``None`` here and restates its total on the result
-    event instead. ``bool`` is rejected explicitly (it is an ``int`` subclass),
-    and so is a negative step: a bill never refunds, and a negative figure
-    would buy back spend under the cost governor.
-    """
+    """Sum a ``step`` event's native per-step cost into *live*."""
     cost = event.metadata.get("cost_usd")
     if not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost < 0:
         return False
@@ -1263,20 +1046,7 @@ def _accumulate_native_cost(live: _SandboxTelemetry, event: StreamEvent) -> bool
 
 
 def _apply_run_totals(live: _SandboxTelemetry, event: StreamEvent) -> None:
-    """Overwrite *live* from a result event's :class:`RunTotals`, when it has one.
-
-    A runner that restates the whole run (claude-code's ``modelUsage``) is
-    authoritative and replaces the per-turn accumulation. One that does not
-    (opencode, pi, lemonade, hermes) leaves the accumulated per-step figures
-    standing — overwriting those with an absent summary would zero the run's
-    real cost and tokens.
-
-    Each half of the summary is applied only when the runner actually reported
-    it, cost and tokens alike: claude-code ALWAYS attaches a ``RunTotals`` (a
-    result event IS its run summary), so an error/abort result carrying neither
-    ``modelUsage`` nor ``usage`` arrives here all-zero — and taking those zeros
-    would re-zero a run whose turns demonstrably reported tokens.
-    """
+    """Overwrite *live* from a result event's :class:`RunTotals`, when it has one."""
     totals = event.metadata.get(RUN_TOTALS_KEY)
     if not isinstance(totals, RunTotals):
         return
@@ -1292,11 +1062,7 @@ def _apply_run_totals(live: _SandboxTelemetry, event: StreamEvent) -> None:
 
 
 def _reports_tokens(totals: RunTotals) -> bool:
-    """True when a run summary carries any token figure at all.
-
-    An all-zero summary is a runner saying nothing about tokens, not a run that
-    used none — see ``_apply_run_totals``.
-    """
+    """True when a run summary carries any token figure at all."""
     return bool(
         totals.input_tokens
         or totals.output_tokens
@@ -1308,17 +1074,7 @@ def _reports_tokens(totals: RunTotals) -> bool:
 def _fold_stream_event(live: _SandboxTelemetry, event: StreamEvent) -> bool:
     """Fold one parsed ``StreamEvent`` into *live*, mirroring the host path.
 
-    Deliberately the SAME event grammar ``orchestrator._handle_stream_event``
-    reads, so a contained run and a host run derive one run's telemetry the same
-    way rather than kew keeping two interpretations of ``StreamEvent``:
-    ``metadata["model"]`` names the model, ``usage`` events accumulate tokens
-    (``step`` is excluded — runners emit a paired usage+step per turn and
-    summing both double-counts), ``step`` events sum the native
-    per-step cost, and a ``result`` event applies the run summary if it carries
-    one.
-
-    Returns True when the event moved a cost/token figure — the signal
-    ``_stream_sandbox_log`` uses to decide the row is worth refreshing.
+    Returns True when the event moved a cost/token figure.
     """
     _capture_reported_model(live, event.metadata.get("model"))
     if "service_tier" in event.metadata:
@@ -1333,8 +1089,6 @@ def _fold_stream_event(live: _SandboxTelemetry, event: StreamEvent) -> bool:
     if event.event_type == "step":
         return _accumulate_native_cost(live, event)
     if event.event_type == "compaction":
-        # Counted for the breaker's compaction allowance, as the host's
-        # ``_handle_stream_event`` counts it.
         live.compaction_count += 1
         return False
     if not event_contributes_usage(event):
@@ -1343,7 +1097,6 @@ def _fold_stream_event(live: _SandboxTelemetry, event: StreamEvent) -> bool:
     live.output_tokens += event.output_tokens
     live.cache_creation_tokens += event.cache_creation_tokens
     live.cache_read_tokens += event.cache_read_tokens
-    # Never negative, so the governor's estimate only ever grows.
     live.streamed_input_tokens += max(0, event.input_tokens)
     live.streamed_output_tokens += max(0, event.output_tokens)
     live.streamed_cache_creation_tokens += max(0, event.cache_creation_tokens)
@@ -1359,13 +1112,6 @@ def _accumulate_stream_line(
 ) -> bool:
     """Fold one container stream line into *live* via ``runner.parse_line``.
 
-    Routing through the runner's OWN parser, not claude-shaped JSON fields, is
-    what makes a contained opencode/pi run's spend land on the row, and it is
-    the same parser the host path (``orchestrator._process_line``) uses.
-
-    Container stdout is another process's untrusted output: a parser that trips
-    on a malformed or interleaved line must not kill the tail loop (which would
-    abort a live run under ``sandbox_stream_error``) or the terminal replay.
     *derivation*, when given, reads each parsed event for the agent's
     ``KEW_NEEDS_HUMAN`` stop exactly as the host path does.
     Returns True when the line moved a cost/token figure."""
@@ -1383,19 +1129,7 @@ def _accumulate_stream_line(
 
 
 def _telemetry_from_evidence(log_file: Path | None) -> _SandboxTelemetry:
-    """A finished sandbox run's telemetry from its DERIVED evidence.
-
-    The fold happens once, live, in ``_stream_sandbox_log`` — the runner's
-    ``parse_line`` over the stream, at the only moment the raw bytes are allowed
-    to be in memory — and the totals ride to the finalizer in the sidecar, so
-    no transcript is re-read here.
-
-    ``from_result_event`` is False when the stream carried no terminal result
-    event at all, and equally when there is no sidecar (a legacy contained run,
-    or one whose sidecar could not be written): the caller must then keep
-    whatever the live path already flushed rather than treating an absent
-    derivation as a run that reported zeros.
-    """
+    """A finished sandbox run's telemetry from its DERIVED evidence."""
     evidence = read_derived_evidence(log_file)
     if evidence is None:
         return _SandboxTelemetry()
@@ -1429,9 +1163,7 @@ def _runner_totals(live: _SandboxTelemetry) -> RunnerTotals:
 
 
 #: The most a contained run's row, stop reason or breaker fact records as its
-#: cost. Container output can claim any figure, including sums that overflow
-#: to infinity, and strict JSON readers (the console, jq) reject ``Infinity``.
-#: The governor still judges the raw figure; only what is written is bounded.
+#: cost.
 MAX_RECORDED_COST_USD = 1e12
 
 
@@ -1443,10 +1175,6 @@ def _recordable_usd(cost: float) -> float:
     return min(cost, MAX_RECORDED_COST_USD)
 
 
-# How often (wall-clock seconds) the streaming loop flushes accumulated live
-# telemetry to the run row. Cheap SQLite writes, but no need to hammer the store
-# on every assistant turn — a couple seconds keeps the surface fresh without
-# turning the tail loop into a write storm (#SFD-155).
 _SANDBOX_LIVE_FLUSH_SECS = 2.0
 
 
@@ -1457,11 +1185,6 @@ def _planned_bound_usd(
 ) -> float | None:
     """The planned half of a sandbox row's cost pair: *tokens* priced at
     *model*'s bound, or None when there is no usable rate to price against.
-
-    Mirrors ``DispatchResult.compute_cost`` on the host path — an unpriced model
-    records "no bound" rather than a fabricated $0 one, so unpriced runs stay out
-    of the planning-accuracy ratio instead of dragging every mixed bucket toward
-    a spurious over-run.
     """
     from kew.pricing import is_priced_model
 
@@ -1486,14 +1209,7 @@ def _priced_tokens_usd(
     cache_creation_tokens: int,
     cache_read_tokens: int,
 ) -> float | None:
-    """Token counts priced at *model*, or None when no finite price exists.
-
-    The counts come from container output, which is untrusted: a count past
-    what a float holds raises out of the pricing arithmetic. The
-    parser bounds each figure (``protocol_int``), so only an absurd sum gets
-    here; the governor reads None as unbounded spend, and a row write records
-    :data:`MAX_RECORDED_COST_USD`.
-    """
+    """Token counts priced at *model*, or None when no finite price exists."""
     from kew.pricing import compute_cost_from_tokens
 
     try:
@@ -1520,14 +1236,7 @@ def _mark_unpriced_accounting(
     model: str,
     overrides: dict[str, tuple[float, float]] | None,
 ) -> None:
-    """Make "we could not price this" an explicit fact, not a $0.00 claim.
-
-    The sandbox twin of ``dispatch_core._mark_unpriced_accounting``. A run that
-    burned tokens against a model with no usable rate records $0.00, which the
-    ledger cannot tell from a run that genuinely cost nothing — local inference
-    under a free provider prefix is $0 *by design* and stays readable as such,
-    because ``is_priced_model`` counts a free prefix as priced.
-    """
+    """Make "we could not price this" an explicit fact, not a $0.00 claim."""
     from kew.pricing import is_priced_model
 
     if tokens.has_native_cost:
@@ -1546,24 +1255,10 @@ def _effective_cost_usd(
 ) -> float | None:
     """A sandbox row's spend: the runner's native figure, else a token estimate.
 
-    Mirrors ``DispatchResult.compute_cost``'s preference on the host path — a
-    provider-billed number beats a rate-card estimate whenever the stream
-    produced one, and a runner that never reports one (lemonade; pi and
-    hermes when the provider omits it) is priced from its tokens rather than
-    recorded as free. claude-code reports nothing until its result event, so it
-    is estimate-priced for the whole run and native-priced at the end.
-
-    Used by BOTH the live flush and the terminal update, deliberately: a
-    terminal update that took ``cost_usd`` raw would finalize every
-    no-native-cost runner at $0.00, throwing away the estimate the live path
-    already wrote and under-counting daily/per-issue budget spend.
-
     None means neither source exists — no native figure and no model to price
-    against — so the caller leaves the recorded cost alone instead of
-    overwriting a real number with a fabricated zero. A figure too large to be
+    against. A figure too large to be
     a finite cost — native or priced — is recorded as
-    :data:`MAX_RECORDED_COST_USD`: the row never holds an unbounded number, and
-    budget surfaces still see the run as spending the most a row can say.
+    :data:`MAX_RECORDED_COST_USD`.
     """
     if tokens.has_native_cost:
         return _recordable_usd(tokens.cost_usd)
@@ -1587,15 +1282,7 @@ def _write_live_sandbox_telemetry(
     model: str,
     overrides: dict[str, tuple[float, float]] | None,
 ) -> None:
-    """Refresh the in-flight run row with accumulated live telemetry (#SFD-155).
-
-    Leaves status/timestamps untouched — only the token/cost/model fields the
-    runs surface reads — so a running contained row stops showing false zeros.
-    Cost prefers the runner's own native figure when the stream has already
-    reported one (opencode/pi bill per step) and falls back to a token-derived
-    estimate otherwise (claude-code reports only at the end);
-    ``_finalize_sandbox_run`` replaces it with the authoritative figure at
-    completion."""
+    """Refresh the in-flight run row with accumulated live telemetry."""
     stored = store.get(run_id)
     if stored is None:
         return
@@ -1612,9 +1299,6 @@ def _write_live_sandbox_telemetry(
     live_cost = _effective_cost_usd(live, model, overrides)
     if live_cost is not None:
         stored.estimated_cost_usd = live_cost
-    # The planned half of the pair, kept in step with the token columns
-    # written just above. Provisional: this is the token subset seen so far, and
-    # ``_finalize_sandbox_run`` recomputes it from the authoritative totals.
     stored.planned_cost_usd = _planned_bound_usd(live, model, overrides)
     if live.reported_model:
         stored.reported_model = live.reported_model
@@ -1637,26 +1321,9 @@ def _stream_sandbox_log(
 ) -> int:
     """Fold the container stream into evidence, writing a sanitized log.
 
-    The container's stdout is raw provider output. It is folded twice as it
-    arrives — through the runner's own ``parse_line`` for cost/tokens
-    and through :class:`StreamDerivation` for first-edit, tool, terminal and
-    report facts — and then dropped. What lands on disk is the sanitized
-    progress log plus the derived-evidence sidecar the finalizer, the report
-    publisher and the first-edit columns all read; nothing re-reads the log,
-    because it holds no raw stream to re-read.
-
     Live telemetry still flushes to the run row at most every
     ``_SANDBOX_LIVE_FLUSH_SECS``. Returns the container exit code.
-
-    *runner* names the parser: the container is running THAT agent, so
-    its stream is read by that agent's ``parse_line`` rather than assumed to be
-    claude stream-json.
-
-    *on_cost* is a :meth:`ContainedCostGovernor.watch` observer: it sees the
-    streamed cost and compaction count after every usage-bearing line and
-    stops the container on a trip, asking again on every later line until the
-    runtime accepts. The stream is still read to its end, so the usage the
-    agent reported on its way down is folded too."""
+    """
     with sandbox_log_fold(
         log_file,
         store,
@@ -1686,26 +1353,13 @@ def sandbox_log_fold(
 ) -> Iterator[Callable[[str], None]]:
     """The per-line fold :func:`_stream_sandbox_log` applies, as a callable.
 
-    Split out so a run whose agent is NOT on this machine folds its stream
-    through exactly this code (:mod:`kew.dispatch_placement`). A remote
-    placement relays its lines to a callback rather than over a pipe, and a
-    second fold written against that shape would be a second set of evidence
-    rules — a sanitized log and a derived-evidence sidecar that drifted from
-    the ones every consumer downstream reads.
-
     The sidecar is written when the context closes, on EVERY exit path
-    including a stream that died mid-run: it is the only durable evidence this
-    fold produces.
+    including a stream that died mid-run.
     """
     live = _SandboxTelemetry()
     derivation = StreamDerivation()
     parser = _resolve_stream_parser(runner)
-    # Seed the last-flush clock a full interval in the past so the FIRST
-    # usage-bearing line updates the row immediately (no initial zero window
-    # once the agent starts reporting).
     flushed_at = [_now() - _SANDBOX_LIVE_FLUSH_SECS]
-    # The credential this run launches under: a usage warning seen under
-    # another one is for a token since replaced.
     record_runner_launch(store, runner)
     tripped = [False]
     try:
@@ -1718,17 +1372,10 @@ def sandbox_log_fold(
                     fh.write(safe_line + "\n")
                 if parser is None:
                     return
-                # Fold telemetry whether or not a store is attached: the fold
-                # is how the totals reach the sidecar, and this is the only
-                # moment the raw line exists. Only the periodic row FLUSH
-                # needs a store.
                 results = live.result_events
                 moved = _accumulate_stream_line(live, line, parser, derivation)
-                # Once tripped, every line re-asks for a kill not yet accepted.
                 if not (moved or tripped[0]):
                     return
-                # A tripped run flushes every line: its row must carry the
-                # whole usage observed, and no result event will restate it.
                 tripped[0] = _cost_tripped(
                     on_cost,
                     live,
@@ -1754,15 +1401,7 @@ def sandbox_log_fold(
 def _record_stream_quota_warning(
     store: RunStore | None, derivation: StreamDerivation, runner: str, run_id: str
 ) -> None:
-    """Record the stream's usage warning against the runner's token.
-
-    Every contained run — a dispatch and a reviewer alike — folds through
-    here, so a warning either kind's stream carried is recorded once, before
-    the refusal it foretells stalls reviews and dispatches.
-
-    Advisory, and read off a stream the agent can write: whatever goes wrong
-    recording it is logged, and never fails the run it rode in on.
-    """
+    """Record the stream's usage warning against the runner's token."""
     warning = derivation.quota_warning
     if store is None or warning is None:
         return
@@ -1796,14 +1435,7 @@ def _cost_tripped(
     ends_run: bool = False,
     tripped: bool = False,
 ) -> bool:
-    """Report the streamed cost to the governor; True once it has tripped.
-
-    A line that carries the run's result is not judged unless the run already
-    tripped: the run has finished, as the host's watchdog never trips an
-    exited process. codex reports its last usage on that same
-    ``turn.completed`` line; the usage still counts toward the row. Only a
-    line that carries a result is spared: a line after it that spends is
-    judged normally."""
+    """Report the streamed cost to the governor; True once it has tripped."""
     if on_cost is None or (ends_run and not tripped):
         return tripped
     return on_cost(_governed_cost_usd(live, model, overrides), live.compaction_count)
@@ -1816,15 +1448,6 @@ def _governed_cost_usd(
 ) -> float:
     """The cost the governor judges: the streamed native step cost or the
     streamed tokens priced at *model*, whichever is higher.
-
-    The host's watchdog prices accumulated tokens and never reads the runner's
-    own total (``orchestrator._budget_tripped``), so a runner-reported figure
-    can raise this but never lower it — and a result event, which is the run's
-    summary at its end, moves neither half: a finished run is not stopped by
-    its own closing line.
-
-    Fails closed: tokens with no finite price are judged as unbounded spend,
-    so a line too large to price stops the run rather than the fold.
     """
     estimate: float | None = 0.0
     if model:
@@ -1842,23 +1465,13 @@ def _governed_cost_usd(
 
 
 def _is_diagnostic_line(line: str) -> bool:
-    """Whether *line* is a runtime's own output, not the agent's protocol.
-
-    Every runner's protocol is one JSON object per line, and the entrypoint's
-    startup acknowledgement is kew's own; anything else on the merged pipe is
-    what an aborting runtime printed on its way down.
-    """
+    """Whether *line* is a runtime's own output, not the agent's protocol."""
     return not line.lstrip().startswith("{") and not is_startup_ack(line)
 
 
 @dataclass
 class _DiagnosticTap:
-    """A container stream that keeps its last non-protocol lines.
-
-    Keeps the stream consumer's contract (iterate, then ``wait``) unchanged,
-    as :class:`kew.review_stream.ReviewResultTap` does, so every run kind's
-    merged stream says what preceded a signal exit.
-    """
+    """A container stream that keeps its last non-protocol lines."""
 
     stream: Any
     diagnostic: DiagnosticTail
@@ -1868,9 +1481,7 @@ class _DiagnosticTap:
     @property
     def handle(self) -> Any:
         """The container handle under the wrapped stream, as
-        :class:`kew.sandbox.LaunchObservedStream` exposes it: lifecycle
-        operations (identity, the CPU-cap relaunch, hard-stop cleanup) read the
-        handle off the stream they were given, so the tap must not hide it."""
+        :class:`kew.sandbox.LaunchObservedStream` exposes it."""
         return self.stream.handle
 
     @property
@@ -1897,13 +1508,7 @@ def _checkout_has_no_changes(
     publish: str = "checkout",
     dangerously_skip_containment: bool = False,
 ) -> bool:
-    """True when the checkout has no meaningful agent work to publish.
-
-    Checks both uncommitted changes (dirty worktree / untracked files) and
-    committed changes (commits on the agent branch ahead of the base). Used
-    to detect zero-change container completions so they can be classified as
-    ``no_change_needed`` instead of pushed to a PR that would fail.
-    """
+    """True when the checkout has no meaningful agent work to publish."""
     from kew.publication import select_publication_mode
 
     if (
@@ -1918,7 +1523,6 @@ def _checkout_has_no_changes(
         return False
     if has_uncommitted_changes(checkout_dir):
         return False
-    # Check whether the branch has any commits beyond the base ref.
     base_ref = f"origin/{base_branch}"
     result = _run(
         ["git", "rev-list", "--count", f"{base_ref}..HEAD"],
@@ -1951,25 +1555,7 @@ def _finalize_sandbox_run(
     *cost_floor_usd* is the least cost the row may record: a cost-stopped
     run's cost at the stop (:func:`_cost_stop_floor_usd`), which no line the
     agent wrote afterwards can lower.
-
-    Reads the run's cost/token/model telemetry from the derived-evidence
-    sidecar the streaming loop wrote, so a contained row records the run's
-    cost and model without replaying a transcript. *runner* does not select a
-    parser here — the runner that parsed the stream is the one that tailed it —
-    it only names the producer the derived facts are imported into the ledger
-    under, so a runner claim stays distinguishable from a host attestation forever.
-
-    *model*/*overrides* price the planned bound against the SAME
-    authoritative token totals written below. The live streaming path flushes
-    only periodically and never after its last line, so its provisional bound
-    covers a token subset; recomputing here keeps both halves of the pair
-    describing one run. Passing no *model* leaves the recorded bound alone
-    (nothing to reprice against).
-
-    A stream that ended before any result event (launch/stream error, killed
-    container) has NO authoritative telemetry to write: the live-flushed
-    token/cost/bound fields are kept as-is rather than zeroed, since a run that
-    demonstrably spent tokens must not be re-recorded as free."""
+    """
     require_claim_recovery(store, run_id)
     if store is None:
         return
@@ -1981,9 +1567,6 @@ def _finalize_sandbox_run(
         store.reconcile_host_stops()
         return
     now = datetime.now(UTC)
-    # *status* overrides the derived one so a finished run whose publication
-    # failed lands directly in awaiting_publication: one write, no window in
-    # which the row reads as a plain success.
     stored.status = status or ("success" if exit_code == 0 else "failure")
     stored.exit_code = exit_code
     stored.finished_at = now
@@ -2014,16 +1597,7 @@ def _finalize_sandbox_run(
 def _import_contained_runner_evidence(
     store: RunStore, stored: RunRecord, runner: str
 ) -> None:
-    """Import a contained run's derived stream facts into the ledger.
-
-    The host path does this from ``dispatch_core._import_runner_evidence``; a
-    contained run finalizes here instead, so a receipt can describe the same
-    run in a container as well as on the host.
-
-    Telemetry, so best-effort — a ledger that cannot take these must never
-    leave a terminal row unwritten. An absent derivation is imported as an
-    explicit ``evidence_unavailable`` phase, not as a run that did nothing.
-    """
+    """Import a contained run's derived stream facts into the ledger."""
     evidence = read_derived_evidence(stored.log_file)
     producer = Producer(
         kind=ProducerKind.RUNNER, name=runner or "unknown", version=__version__
@@ -2057,11 +1631,7 @@ def _record_terminal_telemetry(
     overrides: dict[str, tuple[float, float]] | None,
     cost_floor_usd: float,
 ) -> None:
-    """Write the run's derived telemetry onto *stored*, never below the floor.
-
-    A cost-stopped run's agent can still write a summary after the stop that
-    restates the run as nearly free; the row keeps the cost it was stopped at.
-    """
+    """Write the run's derived telemetry onto *stored*, never below the floor."""
     telemetry = _telemetry_from_evidence(stored.log_file)
     if telemetry.from_result_event:
         _apply_terminal_telemetry(stored, telemetry, model, overrides)
@@ -2077,13 +1647,7 @@ def _apply_terminal_telemetry(
 ) -> None:
     """Overwrite *stored*'s cost/token/model columns with the run's
     authoritative result-event telemetry, repricing the planned bound
-    from the same totals. Only ever called with telemetry that came
-    from a real result event — see ``_finalize_sandbox_run``.
-
-    Cost goes through ``_effective_cost_usd`` for the same reason the host path
-    keeps ``DispatchResult.compute_cost``'s fallback: a runner that reports
-    tokens but no provider-billed figure would otherwise finalize at $0.00 and
-    silently discard the token-bound estimate the live path already wrote."""
+    from the same totals."""
     cost = _effective_cost_usd(telemetry, model, overrides)
     if cost is not None:
         stored.estimated_cost_usd = cost
@@ -2114,13 +1678,7 @@ def host_producer() -> Producer:
 
 
 def _artifact_recorder(store: RunStore) -> Callable[..., Any]:
-    """The store's normalized artifact writer, or a refusal.
-
-    ``RunStore`` is a Protocol; the artifact index is a mixin on the SQLite
-    implementation. A store without it cannot index the prompt,
-    and an unindexed prompt is one no receipt can name — so this refuses rather
-    than retaining bytes nothing points at.
-    """
+    """The store's normalized artifact writer, or a refusal."""
     recorder = getattr(store, "record_artifact", None)
     if not callable(recorder):
         raise LaunchEvidenceRefused("store cannot record a prompt artifact row")
@@ -2145,24 +1703,17 @@ TRUSTED_BASE_UNAVAILABLE = "unavailable"
 def _trusted_base_observation(checkout_dir: Path) -> tuple[str, str]:
     """The commit the container will start from, as the HOST observed it.
 
-    Read here, before the container exists, because after launch the checkout
-    is agent-writable: a base read afterwards is a base the agent could have
-    rewritten, and the run's package and artifact tree are bound to this exact
-    commit.
-
     Returns ``(value, source)``. An unreadable or non-SHA answer is recorded as
     an explicit :data:`TRUSTED_BASE_UNAVAILABLE` observation with an
     ``unobservable`` source — never as a plausible-looking sha, and never as
-    silence. The consumer that needs a real base (the package, the artifact
-    tree) refuses on the typed gap; a dispatch that can still be
-    described honestly is not this node's to stop.
+    silence.
     """
     sha = ""
     failed = True
     try:
         result = _run(["git", "rev-parse", "HEAD"], cwd=checkout_dir, check=False)
     except (OSError, ValueError):
-        result = None  # no git on PATH, or a subprocess allowlist that refuses it
+        result = None
     if result is not None:
         sha = (result.stdout or "").strip()
         failed = result.returncode != 0
@@ -2176,23 +1727,7 @@ def _trusted_base_observation(checkout_dir: Path) -> tuple[str, str]:
 
 
 def _placed_base_observation(checkout_dir: Path, placement: Placement) -> str:
-    """The base a REMOTE placement extracts against, and ``""`` for a local one.
-
-    The observation itself is :func:`_trusted_base_observation`'s and is taken
-    before the agent exists for its reason: once a container starts, a local
-    checkout is agent-writable, so a base read afterwards is a base the agent
-    could have rewritten. What this adds is that the local path does not pay
-    for it — a placement on this machine publishes from the checkout the agent
-    wrote, with no artifact to bind to a base — so ``placement = local`` makes
-    no ``git`` call here.
-
-    An UNOBSERVABLE base refuses the placement, before admission, rather than
-    travelling as the :data:`TRUSTED_BASE_UNAVAILABLE` marker. The instance
-    extracts its workspace against this value and the artifact that comes back
-    is checked against it, so a marker in its place would be a package nothing
-    could bind to a commit — the lineage refusal the local path takes later,
-    taken here instead, where nothing has been spent.
-    """
+    """The base a REMOTE placement extracts against, and ``""`` for a local one."""
     if placement.site is not None and placement.site.is_local:
         return ""
     from kew.dispatch_placement import DispatchPlacementRefused
@@ -2218,13 +1753,7 @@ def _held_placement(
     run_kind: str,
     transport: ResolvedInferenceTransport | None,
 ) -> Iterator[tuple[HeldPlacement, str]]:
-    """Where this dispatch runs, held for the block, and the base it ships.
-
-    Both are pre-admission refusals (:class:`DispatchPlacementRefused`), so
-    both are taken here, ahead of the admission the caller enters next: the
-    instance is claimed (:func:`kew.dispatch_placement.hold_contained_placement`)
-    and an unobservable base releases that claim on its way out.
-    """
+    """Where this dispatch runs, held for the block, and the base it ships."""
     from kew.dispatch_placement import hold_contained_placement, placed_remotely
 
     with hold_contained_placement(
@@ -2258,15 +1787,7 @@ def protected_prompt_root(config: DispatchConfig) -> Path:
 
     Anchored on the LOG directory — the one host-owned directory kew already
     owns, where the durable record itself lives and which is never mounted into
-    a container — rather than on the process's cwd. The protected artifact and
-    the normalized row that indexes it then travel together: a record moved to
-    another log dir does not leave its prompts orphaned behind a path nothing
-    points at, and a second project (or a test) pointed at its own log dir gets
-    its own protected tree instead of writing into the developer's checkout.
-
-    The layout under that anchor is
-    :func:`kew.sensitive_prompt.default_root`'s: ``.kew/private/
-    prompts``, owner-only, outside SQLite, never staged by a backup.
+    a container — rather than on the process's cwd.
     """
     return default_root(Path(config.logging.dir).resolve())
 
@@ -2284,21 +1805,10 @@ def _capture_launch_evidence(
 ) -> None:
     """Record the exact prompt and the trusted base BEFORE the provider runs.
 
-    Two facts, both of which stop being knowable once the container starts:
-
-    * the **exact compiled prompt** — retained by :mod:`kew.sensitive_prompt`
-      as owner-only bytes outside SQLite, indexed by a normalized artifact row,
-      and named in the ledger by digest only. The prompt is written into
-      the mounted checkout for the entrypoint to read, and the checkout is
-      agent-writable, so the copy the host attests to must be taken from the
-      string it compiled, not read back from the mount.
-    * the **trusted base commit** the package, artifact tree and receipt are
-      later bound to.
-
-    Fail-closed: both are required evidence, so a store that cannot record them
-    refuses the launch rather than running an attempt no receipt can describe.
-    The caller finalizes the admitted row before re-raising, so a refusal never
-    leaves a ``pending`` row pinning a node's reservation.
+    The prompt is written into
+    the mounted checkout for the entrypoint to read, and the checkout is
+    agent-writable, so the copy the host attests to must be taken from the
+    string it compiled, not read back from the mount.
     """
     if store is None:
         raise LaunchEvidenceRefused("a contained dispatch requires a run store")
@@ -2395,12 +1905,7 @@ def _capture_launch_evidence_or_finalize(
     finalize: Callable[[int, str], None],
     **kwargs: Any,
 ) -> None:
-    """Capture launch evidence, finalizing the admitted row on a refusal.
-
-    The row is written before this runs, so an unwinding refusal would
-    otherwise leave a ``pending`` row pinning the node's reservation — the
-    exact stuck-forever failure ``_finalize_sandbox_run`` exists to prevent.
-    """
+    """Capture launch evidence, finalizing the admitted row on a refusal."""
     try:
         _capture_launch_evidence(store, **kwargs)
     except LaunchEvidenceRefused:
@@ -2464,27 +1969,10 @@ def _run_sandboxed(
 ) -> DispatchResult:
     """Run dispatch inside a container; broker git push + gh pr create from the host.
 
-    Container mounts only checkout_dir. On exit code 0 the host runs
-    `git push` and `gh pr create` so the agent never needs a GitHub token.
-
-    ``worker_cap``/``cap_exclude_issue`` forward the atomic worker-slot
-    admission down to the ``pending``-row write (``_record_sandbox_start``).
-    ``tracker`` names which work tracker ``item_id`` belongs to — the same
-    dispatch-time value ``execute_dispatch`` validated the id against — so the
-    admission identity records the id's namespace instead of re-deriving it
-    from the id's shape.
-
     ``image`` is the caller's runner-derived image (``SandboxDecision.image``).
     An empty one means the caller lost it somewhere between the decision and
     here: refuse rather than guess, because the only guess available is the
     claude image, which would run a non-claude agent in the wrong image.
-    ``runner`` is the resolved runner name behind that image; it rides down to
-    the container args build and to the credential env allowlist, so the
-    flags, the credentials and the image all describe the same agent.
-
-    ``cost_governor`` is the run's mid-flight cost authority: the admission
-    gate only refuses new work, so without it a contained run that passed its
-    cap mid-run would run to completion.
     """
     run_id = run_id or str(uuid.uuid4())
     if not image:
@@ -2493,13 +1981,6 @@ def _run_sandboxed(
             "to launch (the sandbox decision carries the runner's image; see "
             "[sandbox] images in docs/configuration.md)."
         )
-    # Probe result gates availability only; argv[0] must be the BARE
-    # allowlisted runtime name, never the shutil.which() path, because the
-    # subprocess allowlist matches names only.
-    # These three sandbox-runtime shims are aliased imports in dispatch_core
-    # (renamed from kew.sandbox), so mypy does not treat them as re-exported
-    # attributes — but the dispatch/sandbox suites patch them at
-    # kew.dispatch_core.*, so they must be reached through the module here.
     from kew.dispatch_core import _detect_sandbox_runtime  # type: ignore[attr-defined]
 
     resolved = _detect_sandbox_runtime(config.sandbox)
@@ -2507,9 +1988,7 @@ def _run_sandboxed(
     if runtime is None:
         # This path is only reached once a sandboxed launch was already decided
         # on, so a runtime that has since vanished is a hard failure — there is
-        # no "downgrade to the host" here. `dangerously_skip_containment` is
-        # resolved earlier, in resolve_effective_sandbox; by the time we are
-        # launching a container, the posture question is settled.
+        # no "downgrade to the host" here.
         _warn(
             f"Sandbox runtime '{config.sandbox.runtime}' not found "
             "— sandbox unavailable"
@@ -2521,10 +2000,6 @@ def _run_sandboxed(
             error_category="sandbox_runtime_missing",
         )
 
-    # Prompt handoff (docs/sandbox-entrypoint-contract.md): the entrypoint feeds
-    # this file to the agent on stdin. The shared helper, because a plain write
-    # would follow a symlink planted in the agent-writable checkout out of it
-    # entirely.
     write_prompt_handoff(checkout_dir, prompt)
 
     result = None
@@ -2563,9 +2038,6 @@ def _run_sandboxed(
         result = partial_dispatch_result(exc)
         raise
     finally:
-        # Delete the mounted prompt handoff host-side on every exit path —
-        # success, failure, or kill — so it never lands in a PR branch.
-        # Tolerant of it already being gone, mirroring container teardown.
         with preserve_dispatch_result(result):
             remove_prompt_handoff(checkout_dir)
 
@@ -2581,26 +2053,7 @@ def build_agent_container_argv(
     inference_transport: ResolvedInferenceTransport | None,
     read_only_mounts: tuple[tuple[Path, str], ...] = (),
 ) -> list[str]:
-    """The container-run argv for one agent. THE argv-build site.
-
-    The runner's own flags become the container command (``"$@"`` for the
-    entrypoint, contract element 3): ``build_command()`` minus the binary and
-    minus the prompt, which travels via the mounted file and never argv.
-    ``model`` is the effective (routed) model the caller resolved, so routing
-    reaches the container and not just the run row. An unknown runner
-    raises out of ``get_runner`` rather than falling back to claude flags.
-
-    ``runtime`` is passed as the BARE name from config, never a
-    ``shutil.which()`` path: argv[0] goes through the subprocess allowlist,
-    which matches names only, so a resolved ``/usr/local/bin/docker`` is
-    rejected at launch. Every contained caller builds its argv here, rather
-    than assembling its own and re-deriving that invariant.
-
-    ``inference_transport`` comes from the caller because the two callers
-    resolve it at different moments: the sandbox launcher resolves it inline,
-    while ``run_tracked_agent`` has already resolved AND admitted one, and
-    re-resolving there would discard that admission.
-    """
+    """The container-run argv for one agent. THE argv-build site."""
     import kew.dispatch_core as dispatch_core
 
     agent_args = get_runner(runner).container_args(config=config, model=model)
@@ -2660,12 +2113,7 @@ def _own_sidecar_identity(
     supervisor: Any,
     worker_id: str,
 ) -> None:
-    """Hand the worker's full id to its cleanup before anything else can fail.
-
-    A worker whose ``start`` then fails is still ``created``; only an id lets
-    the unwind remove it, and an unconfirmed removal would also keep the
-    supervisor from tearing down the proxy, network and volume.
-    """
+    """Hand the worker's full id to its cleanup before anything else can fail."""
     handle.container_id = worker_id
     _register_sidecar_identity(store, run_id, supervisor, worker_id)
 
@@ -2957,11 +2405,7 @@ def _permit_container_replacement(
 def _container_owned_elsewhere(
     store: RunStore, run_id: str, name: str, container_id: str
 ) -> bool:
-    """A pending run other than *run_id* that names this container owns it.
-
-    A pending row with the name and no id yet is mid-creation, so it owns
-    whatever holds the name until it records which container is its own.
-    """
+    """A pending run other than *run_id* that names this container owns it."""
     return any(
         row.run_id != run_id
         and (
@@ -2981,12 +2425,7 @@ def _stale_removal_key(event: str, container_id: str) -> str:
 
 
 def _labelled_create_argv(argv: list[str], store: RunStore, run_id: str) -> list[str]:
-    """Stamp the container with the ledger and run creating it.
-
-    ``kew-<item>`` names are host-wide, so a leftover is only ever traced to
-    an owner through these labels. A legacy ledger with no identity labels
-    nothing, and so can never reclaim anything.
-    """
+    """Stamp the container with the ledger and run creating it."""
     ledger = store.read_ledger_id()
     if ledger is None:
         return argv
@@ -3002,13 +2441,7 @@ def _labelled_create_argv(argv: list[str], store: RunStore, run_id: str) -> list
 def _proven_dead_here(
     store: RunStore, run_id: str, labels: Mapping[str, str]
 ) -> str | None:
-    """The run that left this container, when this ledger proves it dead.
-
-    The labels must name this ledger and a run it recorded that is no longer
-    pending (or this run's own earlier attempt, which
-    :func:`_permit_container_replacement` already proved dead). A container
-    without labels, or another ledger's, belongs to someone kew cannot see.
-    """
+    """The run that left this container, when this ledger proves it dead."""
     ledger = store.read_ledger_id()
     owner = labels.get(KEW_RUN_LABEL)
     if ledger is None or labels.get(KEW_LEDGER_LABEL) != ledger or not owner:
@@ -3022,14 +2455,7 @@ def _proven_dead_here(
 def _remove_stale_created_container(
     store: RunStore, run_id: str, runtime: str, name: str
 ) -> bool:
-    """Free the item's container name from a never-started leftover.
-
-    A container left ``created`` keeps ``kew-<item>``, and every later create
-    of that name is refused. Only a never-started one that this ledger proves
-    is its own dead run's is removed; a running one fails the state read and
-    is never touched. The intent is recorded before the removal, so a removal
-    whose audit is lost is completed by :func:`_complete_stale_removals`.
-    """
+    """Free the item's container name from a never-started leftover."""
     stale = read_never_started_container(runtime, name)
     if stale is None:
         return False
@@ -3039,13 +2465,8 @@ def _remove_stale_created_container(
         return False
     daemon = runtime_daemon_identity(runtime)
     if daemon is None and not _finished_run(store, owner):
-        # This run's own earlier attempt is reclaimed only on a named daemon;
-        # its committed create is removed by the id its row records instead.
         _warn(f"Sandbox: stale container {name!r} kept: {runtime} daemon unnamed")
         return False
-    # A finished run's leftover goes by its id even when a loaded daemon cannot
-    # be named: its intent then names no daemon, so only the removal
-    # audited right after ``rm`` records it.
     audit = _stale_removal_audit(store, run_id, runtime, name, stale_id, daemon)
     return _audited_removal(store, runtime, audit)
 
@@ -3083,13 +2504,7 @@ def _stale_removal_audit(
 
 
 def _audited_removal(store: RunStore, runtime: str, audit: dict[str, Any]) -> bool:
-    """Record the intent, remove the never-started container by id, record it.
-
-    Nothing is removed under an intent that could not be recorded. A removal
-    whose own record is lost is completed by :func:`_complete_stale_removals`
-    once the daemon its intent names confirms the id gone; an intent that names
-    no daemon stays open.
-    """
+    """Record the intent, remove the never-started container by id, record it."""
     name = audit["payload"]["container_name"]
     try:
         _append_stale_removal(store, STALE_REMOVAL_INTENDED, audit)
@@ -3118,14 +2533,7 @@ def _append_stale_removal(store: RunStore, event: str, audit: dict[str, Any]) ->
 
 
 def _complete_stale_removals(store: RunStore, runtime: str) -> None:
-    """Record the removal of every intended stale container now gone.
-
-    An intent without its removal is a reclaim interrupted between ``rm`` and
-    its audit. The removal is recorded once the runtime answers that the
-    container no longer exists; one still present is left for its next reclaim.
-    Absence is only read from the runtime and daemon the intent names: another
-    daemon never held that id, so its "no such container" proves nothing.
-    """
+    """Record the removal of every intended stale container now gone."""
     done: set[str] = set()
     outstanding = _outstanding_stale_removals(store, done)
     if not outstanding:
@@ -3187,20 +2595,10 @@ def _create_freeing_stale_name(
     *,
     deadline: float,
 ) -> str:
-    """Create once more only after a refused name was freed from a leftover.
-
-    A create that times out is retried, after whatever it may have left is
-    cleared, before the run is failed as :class:`ContainerCreateTimedOut`.
-    The retries also stop at *deadline*, a ceiling per container
-    attempt on :data:`launch_clock` — by default ``WALL_CLOCK_LIMIT_SECONDS``
-    from this attempt's launch, not the run's configured timeout — and no
-    retry starts that could end past it.
-    """
+    """Create once more only after a refused name was freed from a leftover."""
     try:
         _complete_stale_removals(store, argv[0])
     except Exception as exc:
-        # Before the create nothing names a container of this run, so a
-        # failure here must not reach the launch unwind's stop by name.
         _warn(f"Sandbox: stale container audit deferred: {exception_text(exc)}")
     argv = _labelled_create_argv(argv, store, run_id)
     for attempt in range(1, CREATE_TIMEOUT_ATTEMPTS + 1):
@@ -3238,15 +2636,13 @@ def run_deadline(seconds: float = WALL_CLOCK_LIMIT_SECONDS) -> float:
 
 
 #: How many times one launch tries a ``create`` the runtime did not answer in
-#: time. A loaded host is slow to create, not wrong: the next attempt usually
-#: lands, and a failure here is infrastructure, not the run.
+#: time.
 CREATE_TIMEOUT_ATTEMPTS = 3
 #: The first wait before a timed-out create is tried again; it doubles each time.
 CREATE_TIMEOUT_BACKOFF_SECONDS = 2.0
 CREATE_RETRIED = "container_create_retried"
 #: The clock a container attempt's create-retry ceiling is read on, and the wait between
-#: create retries. Process boundaries, named once, so a test pins the
-#: clock instead of sitting out a backoff.
+#: create retries.
 launch_clock: Callable[[], float] = time.monotonic
 launch_wait: Callable[[float], None] = time.sleep
 
@@ -3258,13 +2654,7 @@ def _create_once_freeing_stale_name(
     name: str,
     credential: BoundedRunKey | None,
 ) -> str:
-    """Create, and create once more only after the name was freed.
-
-    A failed create whose container this run's own create committed
-    is not a conflict with anyone: that container is removed by its id and the
-    create runs again. Only a container from another run goes down the
-    stale-name path, which removes it only when its run is proven dead.
-    """
+    """Create, and create once more only after the name was freed."""
     from kew.sandbox import create_registered_container
 
     try:
@@ -3285,14 +2675,7 @@ def _removed_own_committed_create(
     name: str,
     exc: ContainerStartFailed,
 ) -> bool:
-    """Remove a never-started container this run's own create left.
-
-    Ownership is the ledger and run labels, and the id is persisted on the
-    row before anything is removed under it (:func:`_adopt_ambiguous_create`).
-    Nothing is removed by name. A removal that does not land raises a create
-    failure that is not a name refusal, so the launch unwind still owns the
-    adopted container rather than certifying the create clean.
-    """
+    """Remove a never-started container this run's own create left."""
     from kew.sandbox import _argv_cidfile
 
     runtime = argv[0]
@@ -3316,12 +2699,7 @@ def _removed_own_committed_create(
 def _removed_adopted_id(
     store: RunStore, run_id: str, runtime: str, name: str, adopted: str
 ) -> bool:
-    """Remove this run's own adopted create by its id, audited, and forget it.
-
-    The audit names the daemon this run recorded before its create. Once the
-    container is gone the row's id is cleared, so a crash before the next
-    create returns leaves recovery the cidfile, never the removed id.
-    """
+    """Remove this run's own adopted create by its id, audited, and forget it."""
     daemon = store.get_meta(container_daemon_key(run_id))
     audit = _stale_removal_audit(store, run_id, runtime, name, adopted, daemon)
     if not _audited_removal(store, runtime, audit):
@@ -3333,22 +2711,11 @@ def _removed_adopted_id(
 def _clear_timed_out_create(
     store: RunStore, run_id: str, argv: list[str], name: str
 ) -> bool:
-    """Free the name and cidfile a timed-out create may have taken.
-
-    The daemon may have made the container after its client was killed. This
-    run's own never-started container is removed through the stale-container
-    path, or, when that refuses, by the id its labels prove; otherwise the
-    runtime must answer that the name is free. Anything else (a running
-    holder, an unreadable daemon) is left alone and no retry follows. The
-    client may have left its cidfile, which the next create would refuse, so
-    it goes once nothing holds the name.
-    """
+    """Free the name and cidfile a timed-out create may have taken."""
     from kew.sandbox import _argv_cidfile
 
     runtime = argv[0]
     if not _remove_stale_created_container(store, run_id, runtime, name):
-        # A daemon too loaded to name refuses the audited reclaim; this run's
-        # own create is still removed, by the id its labels prove.
         adopted = _adopt_ambiguous_create(store, run_id, runtime, name)
         freed = (
             _removed_adopted_id(store, run_id, runtime, name, adopted)
@@ -3397,15 +2764,7 @@ def _record_create_retry(
 
 
 def _record_container_daemon(store: RunStore, run_id: str, runtime: str) -> None:
-    """Record which daemon this run's container is created on.
-
-    A container id means something only on its own daemon, so recovery
-    trusts "no such container" only from the daemon recorded here
-    (:func:`kew.stop_recovery.absence_refusal`). Recorded before the create,
-    so a container the create commits is always covered. A daemon that cannot
-    be named records nothing, and recovery treats the run as it treats a
-    legacy one.
-    """
+    """Record which daemon this run's container is created on."""
     try:
         daemon = runtime_daemon_identity(runtime)
         if daemon is not None:
@@ -3541,28 +2900,6 @@ def _launch_openshell_sandbox(
 ) -> Any:
     """Launch one attempt into an OpenShell sandbox.
 
-    The gateway owns create / upload / exec / delete, so there is no argv to
-    build here and no daemon to register a container id with; everything the
-    stream consumer then does is the docker path's, because the handle keeps
-    ``ContainerHandle``'s contract. The creation permit is rechecked the same
-    way — before the create, and again once the sandbox exists and before the
-    agent is exec'd into it, because create / id read / whole-checkout upload
-    is exactly the window the docker path's second check covers.
-
-    Neither Switchyard topology is launched here. A sidecar one is refused for
-    the reason :data:`~kew.openshell_launch.SIDECAR_LAUNCH_REFUSAL` states, and
-    a sidecar-less one for the reason
-    :data:`~kew.openshell_launch.SWITCHYARD_LAUNCH_REFUSAL` states: the gateway
-    exec carries no endpoint override and the packaged egress policy permits
-    only the runner's upstream host, so the transport that was attested would
-    not be the one the agent used — it would talk straight past Switchyard to
-    the upstream. Admission refuses both first
-    (:func:`kew.sandbox.resolve_transport_sandbox`), so reaching either raise
-    means a caller resolved containment some other way; they are kept because
-    neither a docker command line nor an undeliverable endpoint may reach the
-    gateway on any path, and each raise reads the same sentence as its
-    admission refusal.
-
     ``separate_stderr`` is not threaded through: ``openshell sandbox exec``
     gives one merged stream, so the second pipe a governed review wants
     does not exist on this runtime. The adversarial reviewer does run here,
@@ -3572,14 +2909,6 @@ def _launch_openshell_sandbox(
     "any line that is not a typed event" rule. It fails the round CLOSED — a
     forged or stray line is never read as a verdict — and the remedy is the
     gateway growing a second pipe, not anything this module can thread.
-
-    ``run_kind`` decides which packaged policy the sandbox is created under.
-    An adversarial review is a different boundary from a
-    dispatch on the same image — it executes the reviewed PR's own tests — so
-    it is created under the reviewer policy and certified against that policy's
-    digest. Derived here from the kind the caller already threads rather than
-    taken as a policy path, so the launch and the certification gate cannot
-    name two different files.
     """
     from kew.inference_transport import direct_route
     from kew.openshell_launch import (
@@ -3617,15 +2946,7 @@ def _launch_openshell_sandbox(
 
 
 def _record_unreleased_sandbox(exc: BaseException) -> None:
-    """Turn a launch unwind's unconfirmed sandbox delete into cleanup evidence.
-
-    ``kew.openshell_launch`` cannot build :class:`ContainerLaunchFailure` (this
-    module imports it, not the other way round), so it names the sandbox on
-    the error and the evidence is attached here. Unconfirmed evidence is what
-    keeps the run pending instead of finalizing it ``sandbox_launch_error``:
-    a terminal run is one no recovery comes back for, and the sandbox may still
-    hold the run's provider.
-    """
+    """Turn a launch unwind's unconfirmed sandbox delete into cleanup evidence."""
     from kew.openshell_launch import UNRELEASED_SANDBOX_ATTR
     from kew.runtime_names import OPENSHELL_RUNTIME
 
@@ -3648,22 +2969,7 @@ def _register_openshell_client(
     name: str,
     identity: str,
 ) -> None:
-    """Persist the sandbox identity and the client pid before startup.
-
-    The docker counterpart (``_register_sandbox_client``) REQUIRES a container
-    id on the row and raises without one; here the row carries the sandbox
-    name and no id by design (``openshell_launch._record_identity``), so the
-    event carries the gateway's own id instead of a column that will never be
-    filled. ``_check_spawn_permit`` exempts the gateway runtime from its id
-    demand, which would otherwise refuse this registration on every
-    store-backed launch.
-
-    Everything after that — the retry pgid and the spawn announcement — is the
-    same bookkeeping, because the client process is an ordinary child whichever
-    runtime it talks to. Including its group: ``OpenShellClient.sandbox_exec``
-    starts it with ``start_new_session=True``, so the pid recorded here as
-    ``attempt_pgid`` is a group a stop holding only the run row can signal.
-    """
+    """Persist the sandbox identity and the client pid before startup."""
     from kew.dispatch_core import _record_retry_pgid
     from kew.orchestrator import _announce_spawn
 
@@ -3720,10 +3026,6 @@ def _launch_streaming_container(
     from kew.openshell_launch import is_openshell
     from kew.runners.registry import preflight_runner_workspace
 
-    # The contained lane's workspace admission, and the host lane's rule
-    # (``orchestrator._preflight_runner_workspace``) asked of the same
-    # function: a tree refused on one lane must be refused on the other, or
-    # naming a runtime is a way around the check.
     preflight_runner_workspace(runner, checkout_dir)
     if is_openshell(config.sandbox):
         return _launch_openshell_sandbox(
@@ -3771,8 +3073,6 @@ def _launch_streaming_container(
                     store=store,
                     run_id=run_id,
                     credential=credential,
-                    # A ceiling per container attempt, from this launch: the
-                    # create retries never run past it.
                     deadline=run_deadline(),
                 ),
                 env=launch_environment(os.environ, credential, contained=True),
@@ -3823,8 +3123,6 @@ class ContainerLaunchFailure:
 
     cleanup_confirmed: bool
     owners: frozenset[tuple[str, str]] = frozenset()
-    # The runtime reported the container ``created`` with no process before
-    # cleanup removed it: kew made it and could never start it.
     never_started: bool = False
 
 
@@ -3870,14 +3168,7 @@ def _stop_failed_container(handle: Any, exc: BaseException) -> None:
 def _adopt_ambiguous_create(
     store: RunStore, run_id: str, runtime: str, name: str
 ) -> str | None:
-    """Claim the container a failed ``create`` may still have committed.
-
-    The daemon can make the container and its client still exit nonzero. A
-    container under the name that is ``created`` with no process, and labelled
-    with this ledger and this run, is this create's own: its id is persisted
-    on the row, so recovery reads it by id from here on, and it is returned
-    for the unwind to remove. Anything else stays unclaimed.
-    """
+    """Claim the container a failed ``create`` may still have committed."""
     stale = read_never_started_container(runtime, name)
     ledger = store.read_ledger_id()
     if (
@@ -3890,8 +3181,6 @@ def _adopt_ambiguous_create(
     try:
         store.set_container_identity(run_id, name, stale.container_id)
     except Exception as exc:
-        # Unpersisted, the id is not claimed: nothing is removed under it, and
-        # the create's own failure is the one that propagates.
         _warn(f"Sandbox: container {name!r} kept: {exception_text(exc)}")
         return None
     return stale.container_id
@@ -3911,24 +3200,14 @@ def _settle_ambiguous_create(
     previous: ContainerLaunchFailure | None,
     owner: tuple[str, str],
 ) -> None:
-    """Certify a failed create clean only when it provably left nothing.
-
-    A create committed under this run's own labels is removed by the id it
-    was adopted under, and then the run fails as a container start.
-    """
+    """Certify a failed create clean only when it provably left nothing."""
     removed = _removed_adopted_create(handle)
     clean = removed or _create_left_name_free(handle, exc)
     _record_container_cleanup(exc, previous, owner, clean, never_started=removed)
 
 
 def _create_left_name_free(handle: Any, exc: BaseException) -> bool:
-    """A failed create that left nothing under the name made nothing.
-
-    The runtime answering that no container holds the name proves there is
-    nothing to clean, so the run is finalized with the create's own reason.
-    A timed-out create is excluded: its daemon may still commit the container
-    after the client was killed.
-    """
+    """A failed create that left nothing under the name made nothing."""
     return (
         not isinstance(exc, ContainerCreateTimedOut)
         and getattr(handle, "adopted_id", None) is None
@@ -3937,22 +3216,13 @@ def _create_left_name_free(handle: Any, exc: BaseException) -> bool:
 
 
 def _refused_create(handle: Any, exc: BaseException) -> bool:
-    """A create the runtime refused made nothing, so nothing is stopped by name.
-
-    Only a name refusal proves that: the daemon checks the name before it
-    makes anything.
-    """
+    """A create the runtime refused made nothing, so nothing is stopped by name."""
     failed = _failed_create(handle, exc)
     return failed is not None and failed.name_conflict
 
 
 def _ambiguous_create(handle: Any, exc: BaseException) -> bool:
-    """Any other failed create may have been committed before its client failed.
-
-    The daemon can make the container and the client still exit nonzero, so
-    the name is neither stopped (it may not be ours) nor certified as clean:
-    the cidfile and the pending row stay for recovery.
-    """
+    """Any other failed create may have been committed before its client failed."""
     failed = _failed_create(handle, exc)
     return failed is not None and not failed.name_conflict
 
@@ -3975,12 +3245,7 @@ def _never_started(handle: Any) -> bool:
 
 
 def _created_container_removed(handle: Any) -> bool:
-    """Remove a container the kill could not stop, under its own registration.
-
-    A never-started container refuses ``kill`` and would otherwise keep the
-    item's name, so every later create of it fails. Only the full id
-    this registration created is removed, never a name.
-    """
+    """Remove a container the kill could not stop, under its own registration."""
     if not isinstance(handle, _CreatedContainerHandle) or handle.container_id is None:
         return False
     try:
@@ -4027,7 +3292,7 @@ class _CreatedContainerHandle:
     cidfile: Path | None = None
     owned: bool = True
     # The id of a container a failed create committed under this run's
-    # labels: read by name, persisted, then removed by this id.
+    # labels.
     adopted_id: str | None = None
 
     def _recorded_target(self) -> str | None:
@@ -4109,11 +3374,7 @@ def _deliver_container_launch(
 
 
 def launch_error_category(exc: BaseException) -> str:
-    """Name a container that could not be created or started as just that.
-
-    A start whose client could not even be spawned leaves the container kew
-    created in ``created``; the cleanup evidence says so.
-    """
+    """Name a container that could not be created or started as just that."""
     if isinstance(exc, ContainerStartFailed):
         return exc.category
     evidence = container_launch_failure(exc)
@@ -4157,10 +3418,7 @@ def _cleanup_container_identity(
     permitted: bool,
     result: DispatchResult | None = None,
 ) -> None:
-    """Preserve identity until container termination has been confirmed.
-
-    Launch evidence is retained on *result* first, so a cleanup failure can
-    never erase what the container was observed to start."""
+    """Preserve identity until container termination has been confirmed."""
     if result is not None:
         capture_container_launch(handle, result)
     if not permitted:
@@ -4177,20 +3435,7 @@ def _cleanup_container_identity(
 
 
 def _require_sandbox_released(handle: object) -> None:
-    """Refuse to let a run finish while its OpenShell sandbox may still exist.
-
-    On this runtime releasing the sandbox IS the cleanup, and the release
-    already settled an unknown outcome by reading the sandbox back and retried
-    a delete that did not land. A release that is still unconfirmed raises
-    here, carrying the unconfirmed cleanup evidence every launch path already
-    honours: the run stays pending with its reservation, and the driver's
-    recovery — which finds a present sandbox whose agent has ended — is what
-    brings the work home and deletes it. Finishing the run instead
-    would leave a credential-attached sandbox behind a terminal row nothing
-    ever reads again.
-
-    Every other runtime's handle has no ``released`` fact and passes.
-    """
+    """Refuse to let a run finish while its OpenShell sandbox may still exist."""
     from kew.openshell_launch import OpenShellSandboxHandle
     from kew.runtime_names import OPENSHELL_RUNTIME
 
@@ -4209,27 +3454,10 @@ def _require_sandbox_released(handle: object) -> None:
 def _capture_realized_checkout(
     handle: ContainerHandle | _CreatedContainerHandle, result: DispatchResult | None
 ) -> None:
-    """Carry an OpenShell handle's realized checkout onto the result.
-
-    Read HERE, at the one seam both the success and the failure arms run
-    through, because that is also where the realization happens: on this
-    runtime releasing the sandbox and bringing the work back are one step, and
-    the download has to precede the delete. Every other runtime has no
-    realization to report and leaves the result untouched.
-
-    The outcome has to be copied rather than raised: ``cleanup_identity``
-    above swallows what it raises, so a refusal that stayed on the handle
-    would be a refusal nobody could act on — and the caller acting on it is
-    what keeps a run whose work never came back from publishing the launch
-    snapshot instead.
-    """
+    """Carry an OpenShell handle's realized checkout onto the result."""
     from kew.openshell_checkout import CheckoutRealization
 
     realization = getattr(handle, "realization", None)
-    # The TYPE, not just the attribute name: every launch double in the test
-    # suites is a bare ``MagicMock``, which answers any attribute with another
-    # mock — so a name check alone reads a realization off every docker handle
-    # a test ever built.
     if result is None or not isinstance(realization, CheckoutRealization):
         return
     _write_realization_evidence(result.log_file, realization)
@@ -4251,19 +3479,7 @@ def _capture_realized_checkout(
 
 
 def _bind_realized_generation(realized: Path) -> str:
-    """Bind a checkout generation to the realized tree, and return it.
-
-    Bound here rather than inside the realization because
-    :mod:`kew.openshell_checkout` is reached from the sandbox layer, which may
-    not import :mod:`kew.worktree` (``lint-imports``). The moment is the same
-    either way: nothing writes to this tree between the download that made it
-    and the publication that reads it.
-
-    A generation is bound at all because the publication tail checks one
-    before it pushes, and the original checkout's binds the ORIGINAL's inode
-    and an out-of-tree sidecar — so carrying it across the swap would fail the
-    gate, and carrying nothing would silently retire it.
-    """
+    """Bind a checkout generation to the realized tree, and return it."""
     from kew import worktree
 
     return worktree.write_checkout_generation(realized)
@@ -4272,14 +3488,7 @@ def _bind_realized_generation(realized: Path) -> str:
 def _write_realization_evidence(
     log_file: Path | None, realization: CheckoutRealization
 ) -> None:
-    """Append the realization event beside the run's log, fail-soft.
-
-    The same ``.events.jsonl`` sidecar the sandbox identity is recorded in
-    (``_register_openshell_client``): this runtime's facts have no run_store
-    column, and the denial events are the account of what the gateway refused
-    the agent — which is evidence whether or not the checkout came back, and
-    is gone from the gateway the moment the sandbox is deleted.
-    """
+    """Append the realization event beside the run's log, fail-soft."""
     if log_file is None:
         return
     try:
@@ -4326,41 +3535,7 @@ def run_container_and_stream(
     re-raises launch/stream failures after finalizing the (already-recorded)
     row under its named category (``sandbox_launch_error`` /
     ``sandbox_stream_error``) so the run history names the layer that failed.
-
-    Launch callables, including test doubles, implement
-    ``sandbox.launch_container(argv, *, container_name=None, container_id=None,
-    checkout_dir=None, admission=None, on_spawn=None, prepare=None)``.
-    This primitive always supplies
-    ``admission``; sidecar launches also supply the existing container identity.
-    The client registration callback executes before the workload can start.
-
-    The bare-runtime invariant lives in the single argv-build site exercised by
-    BOTH callers: ``argv[0]`` is the canonical BARE ``config.sandbox.runtime``
-    name, never the resolved ``shutil.which()`` path. The subprocess allowlist
-    matches bare names only, so a resolved ``/usr/local/bin/docker`` is rejected
-    at launch.
-
-    ``image``/``runner`` are supplied by the caller: the image is resolved from
-    the runner and is deliberately NOT read from ``config.sandbox.image``
-    here (that field names the claude image only, so reading it would let a
-    non-claude runner land in the claude CLI's image), and the runner name is
-    what the container args are derived from and what keys the credential env
-    allowlist — so the container is handed its
-    OWN provider's credentials and no other runner's. Both coming from the
-    caller is what stops image, flags and credentials describing different
-    runners.
-
-    ``cost_governor`` carries the run cap and the breaker ceiling: a
-    trip stops the container through its handle and records the category on
-    ``result``.
     """
-    # The runner's own flags become the container command ("$@", contract
-    # element 3); the prompt travels via the mounted file, never argv, and an
-    # unknown runner raises out of get_runner, never falling back to claude flags.
-    #
-    # Build and launch share one failure arm: the caller has already written the
-    # ``pending`` row, so an argv that cannot even be BUILT must finalize it too
-    # — otherwise the row sits pending forever on a refusal that never launched.
     with (
         proxy_redaction_scope(config.sandbox.proxy_environment),
         _admission or PendingAdmission(store, run_id) as admission,
@@ -4436,8 +3611,6 @@ def run_container_and_stream(
         stream_failed = False
         try:
             _deliver_container_launch(handle, on_launch)
-            # A runtime client alone proves nothing. Observe the daemon signal
-            # when available; otherwise observe the existing workload stream.
             capture_container_launch(handle, result)
             diagnostic = DiagnosticTail()
             tap = _DiagnosticTap(
@@ -4512,20 +3685,6 @@ def _classify_stream_silence(
 class RunnerBudgetLatch:
     """Whether any result event of this run said the runner stopped at its own
     run cap. Sticky: a later line can add to it, never take it back.
-
-    claude carries ``--max-budget-usd`` into the container and stops itself
-    there, reporting a budget subtype or a total at/over the cap — the two
-    signals the host's ``categorize`` reads (``ClaudeCodeRunner._classify_error``).
-    Reading only the last line let an agent that wrote one more line after
-    that result unsay it, so every protocol line is parsed by the runner's own
-    ``parse_line``, and the highest total any result event reported is kept.
-
-    That parse is the line's SECOND: the stream fold already read it live and
-    narrated it to the console, so this one is muted (``display_suppressed``).
-    Nothing an untrusted line holds escapes :meth:`observe`. A total the parser
-    hands on that no float holds reads as unbounded, at or over any cap; a line
-    the parser itself refuses (claude refuses a bare non-finite
-    ``total_cost_usd``) is skipped as unreadable.
     """
 
     def __init__(self, runner: str, config: DispatchConfig) -> None:
@@ -4548,7 +3707,6 @@ class RunnerBudgetLatch:
             with display_suppressed():
                 events = self._parser.parse_line(line)
         except Exception as exc:  # noqa: BLE001 - untrusted agent output
-            # The fold logged this line already; one record per line is enough.
             self.unreadable += 1
             _logger.debug(
                 "sandbox budget latch: protocol line unreadable (%s), "
@@ -4590,12 +3748,7 @@ _BUDGET_STOP_REPLACES = frozenset({"", "permanent", "transient"})
 def classify_runner_budget_stop(
     latch: RunnerBudgetLatch | None, result: DispatchResult
 ) -> None:
-    """Record a run the agent stopped at its own run cap as a cost stop.
-
-    Where no governor is armed (the reviewer launcher, a remote placement)
-    nothing else would see the stop, and a run that stopped mid-task — often
-    reporting success — would publish as one.
-    """
+    """Record a run the agent stopped at its own run cap as a cost stop."""
     if latch is None or not latch.stopped or _cost_stopped(result):
         return
     if result.error_category not in _BUDGET_STOP_REPLACES:
@@ -4606,7 +3759,6 @@ def classify_runner_budget_stop(
         return
     result.error_category = _CONTAINED_BUDGET_STOP
     result.subtype = latch.subtype or "runner_budget"
-    # The stop is recorded at the cost the runner said it stopped at.
     result.estimated_cost_usd = max(
         result.estimated_cost_usd, _recordable_usd(latch.peak_total_usd)
     )
@@ -4620,13 +3772,7 @@ def classify_runner_budget_stop(
 def _name_container_signal_exit(
     handle: Any, result: DispatchResult, diagnostic: DiagnosticTail
 ) -> None:
-    """Give a contained 134/137 its signal, last output and category.
-
-    The same rule the host runner applies (:func:`kew.exit_signal.name_signal_exit`),
-    read after the hard stop is classified so a confirmed OOM is ``resource``.
-    The last output is the merged stream's non-protocol lines, then a
-    separated stderr pipe's (a review's), whichever the run had.
-    """
+    """Give a contained 134/137 its signal, last output and category."""
     separated = getattr(handle, "diagnostic_lines", None)
     lines = diagnostic.lines() + (separated if isinstance(separated, list) else [])
     result.diagnostic_tail = lines[-DIAGNOSTIC_TAIL_LINES:]
@@ -4636,14 +3782,7 @@ def _name_container_signal_exit(
 
 
 def _separates_container_stderr(run_kind: str) -> bool:
-    """Whether this run's client needs the container's stderr on a second pipe.
-
-    Only a governed review reads a VERDICT from the stream it folds, where any
-    line that is not a typed event fails the round. The client merges the
-    container's stderr into that same pipe by default, where a stray runtime
-    warning would fail a genuine round; a review therefore gets two pipes, and
-    every other run keeps the single merged operator view.
-    """
+    """Whether this run's client needs the container's stderr on a second pipe."""
     from kew.run_store import ADVERSARIAL_REVIEW_RUN_KIND
 
     return run_kind == ADVERSARIAL_REVIEW_RUN_KIND
@@ -4663,16 +3802,13 @@ def _stream_with_review_capture(
 ) -> int:
     """Stream the container, capturing a reviewer's terminal result.
 
-    An adversarial review's verdict is the runner's own typed result event as
-    the host reads it here, from the container's stdout. The capture sees each
+    The capture sees each
     raw line before the sanitizing consumer drops it, and lands beside the host
-    log, which is never mounted into the container. It is written on every
-    exit path, so a stream that died still leaves its (refusing) record.
+    log, which is never mounted into the container.
     """
     import kew.dispatch_core as dispatch_core
     from kew.run_store import ADVERSARIAL_REVIEW_RUN_KIND
 
-    # Named only when armed, so an unwatched run calls the seam as it always has.
     governed: dict[str, Any] = {} if on_cost is None else {"on_cost": on_cost}
     if run_kind != ADVERSARIAL_REVIEW_RUN_KIND:
         return dispatch_core._stream_sandbox_log(
@@ -4772,13 +3908,7 @@ def _container_stream_failed(
     model: str,
     overrides: dict[str, tuple[float, float]] | None,
 ) -> bool:
-    """Finalize a stream failure and say whether identity cleanup may proceed.
-
-    Container cleanup evidence decides first and keeps identity until the
-    termination is confirmed. An interruption cancels the launch under deferred
-    SIGINT and leaves terminalization to the admission. Any other failure keeps
-    its launch evidence on the exception and finalizes under its own category.
-    """
+    """Finalize a stream failure and say whether identity cleanup may proceed."""
     result.exit_code = -1
     if isinstance(exc, Exception):
         capture_container_stream_failure(handle, result, exc)
@@ -4801,7 +3931,6 @@ def _container_stream_failed(
             run_id,
             exit_code=-1,
             error_category=result.error_category,
-            # A stream that failed after a cost trip is still that stop.
             status=_failed_run_status(result),
             reason=_cost_stop_reason(result) or result.stop_reason,
             model=model,
@@ -4817,18 +3946,7 @@ def _container_stream_failed(
 def _release_sandbox_before_finalize(
     handle: Any, result: DispatchResult, exc: Exception
 ) -> None:
-    """Release an OpenShell sandbox BEFORE its failed run can be finalized.
-
-    The failure arm finalizes the row terminal, and the identity cleanup — on
-    this runtime the realization and the delete — runs only afterwards, so a
-    delete that could not be confirmed would be left behind a terminal row with
-    no cleanup evidence. Releasing first lets an unconfirmed delete become
-    UNCONFIRMED cleanup evidence on *exc*, which keeps the run pending with
-    its reservation, exactly as :func:`_require_sandbox_released` does for a
-    run that finished. Both steps are idempotent, so the cleanup the caller
-    still runs afterwards repeats nothing. Unconfirmed evidence already on
-    *exc* is left alone: it withholds cleanup, and this would perform one.
-    """
+    """Release an OpenShell sandbox BEFORE its failed run can be finalized."""
     from kew.openshell_launch import OpenShellSandboxHandle
     from kew.runtime_names import OPENSHELL_RUNTIME
 
@@ -4849,24 +3967,7 @@ def _attempt_auth_path(
     transport: ResolvedInferenceTransport | None,
     broker_provider: str | None,
 ) -> str | None:
-    """WHICH credential path one contained attempt authenticated through.
-
-    Three mutually exclusive boundaries, checked in the order of narrowing
-    ownership: a sidecar mints a credential per attempt, a gateway provider
-    holds one for the life of the run (OpenShell), or the launch was handed an
-    environment variable.
-
-    The sidecar is first because its ownership is the narrowest: the supervisor
-    mints that credential for this attempt and no gateway provider holds it, so
-    a sidecar launch brokers nothing even on the OpenShell runtime
-    (:func:`kew.openshell_broker.broker_route` returns it no provider at all).
-    Reading the broker first attested a sidecar attempt as authenticating
-    through the operator's long-lived provider.
-
-    The env variable is last because on the brokered runtime those variables
-    hold a placeholder — reading them would report ``env:<NAME>`` for a launch
-    that was handed no value.
-    """
+    """WHICH credential path one contained attempt authenticated through."""
     if transport is not None and transport.sidecar:
         return "synthetic:per-attempt"
     if broker_provider:
@@ -4894,11 +3995,7 @@ def _contained_auth_path(runner_name: str) -> str | None:
 
 
 def _require_sandbox_store(store: RunStore | None) -> None:
-    """Refuse a paid contained run that would leave no realized-route row.
-
-    The same rule the host path enforces.
-    Every production caller opens a store.
-    """
+    """Refuse a paid contained run that would leave no realized-route row."""
     if store is None:
         raise ValueError(
             "sandboxed dispatch requires a store so the realized route "
@@ -4912,11 +4009,7 @@ def _resolve_launch_inputs(
     """Everything the capture must know before a row is written or money moves.
 
     (immutable image ID, resolved transport, effective model, service tier,
-    resolved runner) — resolved once so the profile, the argv, the credentials
-    and the spend describe the same launch. The runner
-    comes back with them because the bounded key is minted from its declared
-    credential names, and resolving it again later would put a fail-closed
-    runner lookup between the admission and its run row.
+    resolved runner).
     """
     image_id = _resolve_launch_image_id(config, image, runner=runner)
     agent_runner = get_runner(runner)
@@ -4927,23 +4020,9 @@ def _resolve_launch_inputs(
 
 
 def _resolve_launch_image_id(config: DispatchConfig, image: str, *, runner: str) -> str:
-    """Resolve *image* to the immutable ID this dispatch will launch, or refuse.
-
-    One seam for the fail-closed rule: the profile records
-    this ID and the container argv launches by it, so capture and execution
-    cannot describe different bytes. No runtime, an image that was never built,
-    or an unreadable daemon each refuse the dispatch before any row is written
-    or money moves — and ``require_image_id`` says which of the three it was.
-
-    ``runner`` is REQUIRED, with no default. It selects the packaged Dockerfile
-    named by missing-image guidance. A default could build Claude Code under an
-    OpenCode tag, so an omission is a type error.
-    """
+    """Resolve *image* to the immutable ID this dispatch will launch, or refuse."""
     from kew.sandbox import image_id_runtime, require_image_id
 
-    # ``image_id_runtime``, not the probed runtime directly: on ``openshell``
-    # the gateway has no image surface to inspect, and the ID is read from the
-    # driver underneath it (see that function).
     return require_image_id(
         image_id_runtime(config.sandbox, detect_runtime_cached(config.sandbox)),
         image,
@@ -5007,11 +4086,7 @@ def _emit_sandbox_hard_stop(
 
 @contextmanager
 def _hard_stop_audited(emit_hard_stop: Callable[[], None]) -> Iterator[None]:
-    """Emit the run's breaker fact when the block ends, however it ends.
-
-    A stream that fails after the cost governor tripped raises past the code
-    that read the trip, so the ``circuit_breaker`` fact health counts would be
-    lost with it; this emits it on that path too."""
+    """Emit the run's breaker fact when the block ends, however it ends."""
     try:
         yield
     finally:
@@ -5099,14 +4174,7 @@ def _require_initial_sandbox_publication_credentials(
     *,
     deferred: bool = False,
 ) -> None:
-    """Run the launch gate here, unless this attempt's profile is not written yet.
-
-    The gate reads the attempt's realized profile, so it goes wherever that
-    profile goes: a sidecar attempt runs it from
-    :func:`_record_ready_sidecar_profile` and a PLACED attempt from
-    :func:`_record_placed_profile` — in both cases still before the container
-    the gate protects (:func:`_profile_recorded_after_launch`).
-    """
+    """Run the launch gate here, unless this attempt's profile is not written yet."""
     if not _profile_recorded_after_launch(deferred, transport):
         require_publication_launch_credentials(
             store, run_id=run_id, run_kind="dispatch", attempt_number=1
@@ -5138,7 +4206,6 @@ def _cost_stop_reason(result: DispatchResult) -> str:
         f"{result.error_category} ({result.subtype or 'cost'}) at "
         f"${_recordable_usd(result.estimated_cost_usd):.2f}; container kill {kill}"
     )
-    # The signal exit the kill produced, when it was named, rides along.
     return f"{reason}; {result.stop_reason}" if result.stop_reason else reason
 
 
@@ -5153,14 +4220,12 @@ def _cost_stop_floor_usd(result: DispatchResult) -> float:
 
 def _failed_run_status(result: DispatchResult) -> RunStatus:
     """The row status a failed contained run lands in: a cost stop's is the
-    host's (``budget_stop``, and ``killed`` for a breaker kill), which is what
-    health's guard count and the budget surfaces read."""
+    host's (``budget_stop``, and ``killed`` for a breaker kill)."""
     if result.error_category == _CONTAINED_BUDGET_STOP:
         return "budget_stop"
     if result.error_category == "circuit_breaker":
         return "killed"
     if result.containment_refusal:
-        # A placement refused for containment after admission: not a failure.
         return "refused"
     return "failure"
 
@@ -5192,12 +4257,7 @@ def _sandbox_refuses_publication(
 def _sandbox_quota_exhausted(
     exit_code: int, result: DispatchResult, log_file: Path
 ) -> bool:
-    """Read a contained run the provider refused for quota as such.
-
-    The rejection is read from the derived evidence the stream fold wrote, as
-    on the host. The row lands ``refused`` — never a failure the epic overlay
-    latches — and dispatch's collect step holds the runner's lane.
-    """
+    """Read a contained run the provider refused for quota as such."""
     evidence = read_derived_evidence(log_file)
     rejection = None if evidence is None else evidence.quota_exhausted
     if rejection is None or not is_quota_exhausted(
@@ -5212,15 +4272,7 @@ def _sandbox_quota_exhausted(
 def _sandbox_needs_human(
     result: DispatchResult, log_file: Path, finalize: Callable[..., None]
 ) -> bool:
-    """Refuse publication of a run whose agent stopped for a human.
-
-    The prompts tell the agent to end ``KEW_NEEDS_HUMAN: <reason>`` rather
-    than publish — a policy gate it could not make pass, say. Such a run exits
-    0, so without this the contained path would push the change the agent
-    refused.
-    The stop is read from the derived evidence the stream fold wrote, and the
-    run reaches dispatch's collect step as ``needs_human``, as on the host.
-    """
+    """Refuse publication of a run whose agent stopped for a human."""
     evidence = read_derived_evidence(log_file)
     reason = None if evidence is None else evidence.needs_human
     if reason is None:
@@ -5233,16 +4285,11 @@ def _sandbox_needs_human(
     return True
 
 
-#: Why this run reached no publishable tree. One category for every
-#: realization refusal; the realization's own ``refusal_code`` names which
-#: check refused, and it rides the finalized row's reason.
+#: Why this run reached no publishable tree.
 _REALIZED_CHECKOUT_CATEGORY = "sandbox_realized_checkout_refused"
 
 #: What a run on the OpenShell runtime that produced no realization at all is
-#: refused with. Reached when the handle never got to realize — a cleanup the
-#: stream arm did not permit, for instance — and never silently treated as "so
-#: publish the uploaded tree": that tree is the launch snapshot, and pushing it
-#: would land a PR holding none of the agent's work.
+#: refused with.
 _NO_REALIZATION_REFUSAL = (
     "the agent's work was never downloaded off its OpenShell sandbox, so the "
     "only tree on this host is the one the launch uploaded"
@@ -5257,15 +4304,7 @@ def _publication_checkout(
     checkout_dir: Path,
     checkout_generation: str | None,
 ) -> tuple[Path, str | None] | None:
-    """The checkout publication runs against, or None once it is refused.
-
-    Identity on every runtime but OpenShell, where the agent edited an
-    uploaded copy and the tree to publish is the realized one
-    (:mod:`kew.openshell_checkout`). The generation travels with it: the
-    original's binds the original's inode and an out-of-tree sidecar, so the
-    realized tree carries its own, bound when it was realized — the gate stays
-    live across the swap instead of being dropped at it.
-    """
+    """The checkout publication runs against, or None once it is refused."""
     from kew.openshell_launch import is_openshell
 
     if not is_openshell(config.sandbox):
@@ -5337,16 +4376,7 @@ def _run_sandboxed_container(
 ) -> DispatchResult:
     """Record the start row, run the shared container primitive, and broker
     push+PR on exit 0.
-
-    Split out of ``_run_sandboxed`` so the caller's ``finally`` owns the
-    host-side prompt-file cleanup for every exit path. The argv build,
-    launch, and stream (and their error finalization) live in the shared
-    ``run_container_and_stream`` primitive; this caller keeps
-    only the record-start and the exit-0 broker tail.
     """
-    # The routed effective model (what execute_dispatch resolved for the
-    # banner), else the config default: recorded on the row and passed to the
-    # primitive, so routing reaches the container and the row names what runs.
     from kew.dispatch_core import _invoke_admitted, _project_repo_slug
     from kew.dispatch_placement import (
         RemoteInputs,
@@ -5371,29 +4401,15 @@ def _run_sandboxed_container(
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / f"sandbox-{slug}.log"
 
-    # Boundary and transport resolve BEFORE any row is written or money moves,
-    # so the profile records the immutable image ID and endpoint the launch uses.
-    # An unresolvable ID refuses: a mutable tag is not evidence of what ran.
     _require_sandbox_store(store)
     assert store is not None  # nosec B101 - required immediately above
-    # The host path's resolution: an unset ``project.repo`` falls back to the
-    # project origin, in the parent that holds the checkout. Both dispatch paths
-    # must agree on this column — stop-label supersede matches runs on it.
     delivery_repo = _project_repo_slug(config)
     image_id, resolved_transport, effective_model, tier, agent_runner = (
         _resolve_launch_inputs(
             config, image=image, runner=runner, model=effective_model
         )
     )
-    # WHERE this agent runs, decided before admission: a ``gcp`` pin with no free
-    # instance refuses with no row written, no reservation spent, nothing charged.
-    # ``local``, the default, asks the ledger nothing and constructs no provider.
-    # Named, never defaulted: this launcher records a ``dispatch`` row, and the
-    # placement, the remote launch and its credential fence all read this kind.
     run_kind = DISPATCH_RUN_KIND
-    # The instance is CLAIMED, not just chosen, and held for the whole dispatch,
-    # so another process deciding at the same moment reads it as taken instead
-    # of picking it too and losing the host lock after admission.
     with (
         _held_placement(
             config,
@@ -5406,13 +4422,7 @@ def _run_sandboxed_container(
         PendingAdmission(store, run_id) as admission,
         execution_cancellation(admission),
     ):
-        # A placed run launches the mutable TAG on the instance, so this machine's
-        # image ID does not describe its bytes: the profile and its publication
-        # gate wait for the placement's attestation there, before launch.
         placed = placed_remotely(held.placement)
-        # The bounded key lives exactly as long as the paid launch: minted before
-        # the admitted row records its identity, and revoked when this context
-        # closes, BEFORE publication, which requires its confirmed revocation.
         with bounded_run_credentials(
             run_id=run_id,
             config=config,
@@ -5432,8 +4442,6 @@ def _run_sandboxed_container(
                 issued=credential is not None,
                 sidecar=resolved_transport.sidecar,
             )
-            # The pending row, the reservation binding and the dispatcher's owner
-            # evidence commit in this one transaction, before the claim hook runs.
             run_id = _record_sandbox_start(
                 store,
                 run_id=run_id,
@@ -5460,8 +4468,6 @@ def _run_sandboxed_container(
                 runtime=config.sandbox.runtime,
                 credential=credential,
                 broker_provider=broker_provider,
-                # A placed run's boundary is attested on the instance, from the
-                # image ID that machine resolved.
                 profile_deferred=placed,
             )
 
@@ -5544,8 +4550,6 @@ def _run_sandboxed_container(
                 run_container_and_stream,
                 config,
                 store,
-                # The captured immutable ID, never the tag: what the profile claims
-                # and what launches must be the same bytes.
                 image=image_id,
                 runner=runner,
                 checkout_dir=checkout_dir,
@@ -5582,9 +4586,6 @@ def _run_sandboxed_container(
             )
 
             with preserve_dispatch_result(result):
-                # The placement decided before admission runs here; a local one
-                # is ``launch_here`` and nothing else. The breaker fact is emitted
-                # however the run ends, a stream failing after a cost trip included.
                 with _hard_stop_audited(
                     partial(
                         _emit_sandbox_hard_stop,
@@ -5608,9 +4609,6 @@ def _run_sandboxed_container(
                             runner=runner,
                             slug=slug,
                             model=effective_model,
-                            # The TAG on this path: an instance resolves it against
-                            # its own image store, where the local immutable ID
-                            # names nothing.
                             image_tag=image,
                             checkout_dir=checkout_dir,
                             base_sha=trusted_base,
@@ -5618,8 +4616,6 @@ def _run_sandboxed_container(
                             scratch=log_dir / "placed",
                             run_kind=run_kind,
                             transport=resolved_transport,
-                            # The same bounded key the local container would
-                            # receive, never the operator's ambient one.
                             credential=credential,
                             issue_num=issue_num,
                             item_id=item_id,
@@ -5630,14 +4626,9 @@ def _run_sandboxed_container(
                         on_launch=on_launch,
                         attest_launch=attest_placed,
                     )
-                # Failed execution or entrypoint preparation cannot reach
-                # publication, and nor can an agent that stopped for a human.
                 if _sandbox_refuses_publication(exit_code, result, log_file, finalize):
                     return result
 
-                # The realized checkout replaces the uploaded one for every
-                # step below. Resolved inside the credential context, so
-                # a refusal finalizes before publication is reached at all.
                 realized = _publication_checkout(
                     config,
                     result,
@@ -5649,12 +4640,7 @@ def _run_sandboxed_container(
                     return result
                 checkout_dir, checkout_generation = realized
 
-        # The bounded key is revoked above. Publication runs outside that
-        # context and inside the admission, which still owns cancellation.
         with preserve_dispatch_result(result):
-            # Exit 0 with no real changes must NOT attempt push+PR: `gh pr create`
-            # fails on a branch with no diff, and the exception handler below
-            # would misclassify that as a push failure.
             _require_checkout_generation_or_finalize(
                 checkout_dir,
                 checkout_generation,
@@ -5669,21 +4655,13 @@ def _run_sandboxed_container(
                 dangerously_skip_containment=config.sandbox.dangerously_skip_containment,
             ):
                 finalize(0, _SANDBOX_NO_CHANGE_CATEGORY)
-                # Carry the run identity and the classification back out: the
-                # host records the contained zero-change exit as the SAME durable
-                # no-change candidate the host-broker path records, and it can only
-                # bind that judgment to the attempt it names here.
                 result.error_category = _SANDBOX_NO_CHANGE_CATEGORY
                 return result
 
-            # Shadow mode, default OFF (kew.publication_shadow_hook): compares the
-            # tree the host-owned broker WOULD publish with the one the push below is
-            # about to, after the zero-change check. It publishes and blocks nothing.
             _run_sandbox_shadow(
                 config=config,
                 checkout_dir=checkout_dir,
                 slug=slug,
-                # The shadow's extraction container launches by the same resolved ID.
                 image_id=image_id,
                 store=store,
                 run_id=run_id,
@@ -5694,10 +4672,6 @@ def _run_sandboxed_container(
                 runner=runner,
             )
 
-            # The row is NOT success until the host broker actually lands the
-            # branch + PR on GitHub (#SFD-152). Finalizing success before the push let
-            # a push/`gh pr create` failure leave a "success" row with no PR. Order it
-            # after the broker; a broker failure finalizes a distinct failure category.
             return _publish_completed_sandbox(
                 result,
                 finalize=finalize,
@@ -5832,8 +4806,6 @@ def _publish_completed_sandbox(
             checkout_dir=checkout_dir,
         )
     if pr_url is not None:
-        # Carried on the result itself: best-effort persistence must not be
-        # the only record of a PR that exists.
         result.published_pr_url = pr_url
     if pr_url is None:
         result.canonical_no_change = no_changes[0] if no_changes else None
@@ -5841,7 +4813,6 @@ def _publish_completed_sandbox(
         result.error_category = _SANDBOX_NO_CHANGE_CATEGORY
         return result
     finalize(0)
-    # Publish the agent's own report after the branch and PR exist.
     dispatch_core._post_agent_report(pr_url, log_file, config, result=result)
     return result
 

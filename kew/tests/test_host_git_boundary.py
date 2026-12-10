@@ -1029,7 +1029,7 @@ def test_canonical_remediation_records_a_publication_intent_under_the_run_item(
 
     A remediation publishes onto the PR branch through this path; without the
     intent the head was only bindable by the newest-run heuristic, which any
-    unattested review on the branch defeats (#1917).
+    unattested review on the branch defeats.
     """
     checkout = agent_checkout["checkout"]
     origin = agent_checkout["origin"]

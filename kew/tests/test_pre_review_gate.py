@@ -1,4 +1,4 @@
-"""The merge gate's static checks and ui-checks run before any review (#3201).
+"""The merge gate's static checks and ui-checks run before any review.
 
 Real git (a bare origin, a working clone, a pushed agent branch), a real run
 store and the real review stage. Only the container runtime is faked, at the
@@ -1203,7 +1203,7 @@ def test_the_drive_tick_names_the_skip_its_detached_review_child_recorded(
     """The drive's review stage is detached: the gate runs in the
     ``kew epic _review-node`` child, whose outcome never reaches the tick; only
     the run store does. The next tick reads the skip the child's gate recorded
-    there, so its line names it (#3344)."""
+    there, so its line names it."""
     _, work, head = _repo(tmp_path, {"src/app/run.py": "VALUE = 1\n"})
     monkeypatch.chdir(work)
     install_placeholder_forge(monkeypatch)

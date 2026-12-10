@@ -1,4 +1,4 @@
-"""Aggregate dashboard read surface (#700). Loopback read via read_guard.
+"""Aggregate dashboard read surface. Loopback read via read_guard.
 
 A thin shim: the fail-soft assembly lives in ``kew.service.dashboard`` and the
 snapshot-bound projection it reads — shared with the epic DAG's needs-you join

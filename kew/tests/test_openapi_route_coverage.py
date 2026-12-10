@@ -859,7 +859,7 @@ def test_the_committed_schema_is_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
     ``src/kew/serve/`` is ever named ``test_openapi_route_coverage``. #2300
     drifted the same docstring-to-schema way as #2085 for exactly that reason,
     so this one carries ``policy`` — the mark for a gate no targeted selection
-    would reach, which every governed remediation round runs (#2174).
+    would reach, which every governed remediation round runs.
     """
     export = _load_export_script()
     monkeypatch.setattr(sys, "argv", ["export_openapi.py", "--check"])

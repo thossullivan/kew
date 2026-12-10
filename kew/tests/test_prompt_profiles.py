@@ -1,4 +1,4 @@
-"""Prompt profiles: versioned operator addenda, approved and audited (#3020).
+"""Prompt profiles: versioned operator addenda, approved and audited.
 
 The service (:mod:`kew.service.prompt_profiles`) is the only writer of a role's
 addendum. These tests read the outcome off the store: the ``prompt_profile_*``
@@ -589,7 +589,7 @@ def test_review_profile_lookup_distinguishes_first_rounds_for_two_items(
 
 
 class _StoreAtV73(SqliteRunStore):
-    """A kew whose newest step is main's v73 (#3030): every step, none after."""
+    """A kew whose newest step is main's v73: every step, none after."""
 
     def _apply_v74(self, cursor: sqlite3.Cursor) -> None:
         return None
@@ -635,7 +635,7 @@ def test_the_migration_upgrades_a_store_at_the_previous_version(
             ),
         )
         # The round a v73 kew wrote, in its v73 shape: today's
-        # ``record_review_round`` also writes the v74 profile column (#3024).
+        # ``record_review_round`` also writes the v74 profile column.
         round_id = 1
         store._conn.execute(
             "INSERT INTO review_rounds"
@@ -740,7 +740,7 @@ def test_approve_activates_a_store_written_proposal_whose_digest_matches(
 def test_an_empty_approver_list_refuses_every_decision_and_writes_nothing(
     store: SqliteRunStore, config: Any
 ) -> None:
-    """Profiles fail closed (#3086): no approvers configured means no decider,
+    """Profiles fail closed: no approvers configured means no decider,
     even for the actor who proposed under an earlier list."""
     _propose(store, config)
     profiles.approve(

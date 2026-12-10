@@ -1,7 +1,7 @@
 """Self-hosted CI never runs an agent PR's code before a human approves it.
 
 While the repository is private, pull-request CI runs on the operator's Mac
-with a secret in the environment (#2033, audit F1). An agent-authored PR can
+with a secret in the environment (audit F1). An agent-authored PR can
 add an ordinary test file, so every job that runs pull-request code on the
 self-hosted runner carries a job-level ``if:`` that GitHub evaluates before
 any runner picks the job up. For an agent PR the job runs only while the

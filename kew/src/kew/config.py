@@ -1,8 +1,4 @@
-"""Configuration loading and validation for kew.
-
-Reads kew.toml, applies environment variable
-overrides, and validates the merged config with Pydantic.
-"""
+"""Configuration loading and validation for kew."""
 
 import ipaddress
 import json
@@ -59,11 +55,8 @@ ConfigErrorKind = Literal[
     "unread_config_file",
 ]
 
-# A bare pytest marker name — what `pytest -m <name>` accepts without quoting.
 _PYTEST_MARK_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
-# Keys that moved. An unknown key is a hard load failure (the models forbid
-# extras), so naming the replacement turns a stalled kew into a one-line edit.
 _RENAMED_KEYS = {
     "[commands].test_policy_paths": (
         "commands.test_policy_mark — the governed remediation's policy set is"
@@ -187,26 +180,15 @@ def _validation_config_error(path: Path, exc: ValidationError) -> ConfigError:
     return first
 
 
-#: Parsed-kew.toml cache. The console re-reads config on every
-#: ``/api/config/*`` and ``/api/report/spend`` request, and each read parsed
-#: the file again (C3/#2296). Key = the file's identity and last-write stamp,
-#: so ANY save invalidates it; the entry is a parse, never a resolved config,
-#: so DB overrides and env vars are still layered per call and a change to
-#: either is never masked. The window this CAN mask is a rewrite that lands on
+#: Parsed-kew.toml cache. The window this CAN mask is a rewrite that lands on
 #: the same inode with the same size inside one mtime tick — the next write
-#: clears it. Bounded in size because a process may serve several projects.
+#: clears it.
 _TOML_CACHE_MAX = 8
 _toml_cache: dict[tuple[str, int, int, int], dict[str, Any]] = {}
 
 
 def _toml_identity(path: Path) -> tuple[str, int, int, int] | None:
-    """The file's (path, mtime, size, inode), or None when it cannot be stat'd.
-
-    None means "this file has no cacheable identity", and the caller reads it
-    uncached. The reason is logged rather than swallowed: a config file whose
-    metadata cannot be read is worth a line even though the read itself still
-    goes ahead.
-    """
+    """The file's (path, mtime, size, inode), or None when it cannot be stat'd."""
     try:
         stat = path.stat()
     except OSError as exc:
@@ -220,10 +202,7 @@ def _toml_identity(path: Path) -> tuple[str, int, int, int] | None:
 def _read_toml_cached(path: Path) -> dict[str, Any]:
     """:func:`_read_toml`, memoized on the file's last-write identity.
 
-    Returns a deep copy: ``load_config`` mutates the raw mapping in place
-    (log-dir anchoring, snapshot merges, env overrides), and a shared entry
-    must not accumulate one caller's merges for the next one. A file that
-    cannot be stat'd is read uncached rather than guessed at.
+    Returns a deep copy: ``load_config`` mutates the raw mapping in place.
     """
     key = _toml_identity(path)
     if key is None:
@@ -313,12 +292,11 @@ class LinearTrackerConfig(BaseModel):
 
     team: str = ""
     in_review_state: str = "In Review"
-    # W2 (#894): once Linear webhooks are delivering (rows land in
+    # Once Linear webhooks are delivering (rows land in
     # `tracker_events`), the driver / `kew epic status` short-circuit the
     # GraphQL fetch when nothing changed. A full fetch still runs at least this
-    # often to heal any missed webhook delivery — generous by default so the
-    # cold, event-driven case almost never hits it. Zero (or negative) disables
-    # the short-circuit entirely (always fetch, i.e. today's polling).
+    # often to heal any missed webhook delivery. Zero (or negative) disables
+    # the short-circuit entirely (always fetch).
     reconcile_interval_seconds: int = 600
 
 
@@ -381,8 +359,7 @@ class LemonadeConfig(BaseModel):
 
     Targets any OpenAI-compatible server: AMD Lemonade (default port 13305),
     llama-server, LM Studio, vLLM, or Ollama's ``/v1``. ``api_key`` is usually
-    unnecessary for a local server; leave it blank. Local inference has no
-    per-token dollar price (see ``BillingConfig``); ``max_steps`` bounds the
+    unnecessary for a local server; leave it blank. ``max_steps`` bounds the
     agent loop and the outer dispatch budget gate still applies as a wall.
     """
 
@@ -409,12 +386,11 @@ class AgentConfig(BaseModel):
     runner: str = ""
     timeout_minutes: int = 120
     # Minutes a contained run's stream may stay silent before its container is
-    # stopped (#2240); 0 turns the watchdog off.
+    # stopped; 0 turns the watchdog off.
     no_output_minutes: int = 15
     max_budget_usd: float = 25.0
     # Grace window (seconds) after the budget watchdog SIGTERMs a run for it to
-    # wrap up and commit WIP before SIGKILL (#859). Longer than the default
-    # terminate grace so a graceful budget stop lands a commit, not a discard.
+    # wrap up and commit WIP before SIGKILL.
     budget_stop_grace_seconds: int = 30
     model: str = ""
     claude_code: ClaudeCodeConfig = ClaudeCodeConfig()
@@ -465,7 +441,7 @@ class RouteEntry(BaseModel):
 
 
 class CacheConfig(BaseModel):
-    """Cache-economics routing configuration ([routing.cache], Phase 2+3)."""
+    """Cache-economics routing configuration ([routing.cache])."""
 
     model_config = {"extra": "forbid"}
 
@@ -561,8 +537,7 @@ class LabelConfig(BaseModel):
     agent_failed: str = "agent-failed"
     agent_pr: str = "agent-pr"
     # A human adds this to an agent PR to let the self-hosted CI runner test
-    # its current head (#2033). The host removes it before it pushes new agent
-    # commits, so every new agent head needs fresh approval.
+    # its current head.
     ci_approved: str = "ci-approved"
     pr_pending_review: str = "pr-pending-review"
     blocked: str = "blocked"
@@ -591,49 +566,31 @@ class CommandsConfig(BaseModel):
     ci: str = "make test"
     format: str = ""
     verify: str = ""
-    # Scoped test invocation the governed remediation brief renders (#2115).
-    # That brief forbids the full suite, so it cannot name `ci`; without this it
-    # named no runner at all and the agent guessed one. Must carry `{paths}` —
-    # a bare runner (`uv run pytest`) would run everything, which is exactly
-    # what the governed round refuses. Empty = the brief says so out loud.
+    # Scoped test invocation the governed remediation brief renders.
+    # Must carry `{paths}`. Empty = the brief says so out loud.
     test_targeted: str = ""
     # Pytest mark naming the repo-wide policy gates the governed brief ALWAYS
-    # adds to that scoped set (#2140, #2174). Targeted selection picks tests by
-    # the changed files, so a gate the change does not import never runs: PR
-    # #2138 added three silent `except` handlers, reviewed READY on a green
-    # targeted round, and failed `tests/test_silence_on_failure.py` on the merge
-    # verify. The hand list of paths that fixed it then drifted the other way
-    # (#2174) — it named the silence gate but not the id sweep, so PR #2154
-    # shipped an unguarded work-item id coercion past a green targeted round. A
-    # mark the gate itself carries cannot drift: a new gate joins the set the
-    # moment it is written. Empty (the default) adds nothing.
+    # adds to that scoped set. Empty (the default) adds nothing.
     test_policy_mark: str = ""
     # The merge gate's static checks (ruff, ruff format, mypy, lint-imports,
     # bandit, semgrep, xenon — whatever the project's gate runs), run on an
-    # agent head BEFORE any adversarial review (#3201). OPERATOR-CONFIG-ONLY: it
-    # runs inside the approved image with no credentials and no network, never
-    # on the host — mypy loads plugins the candidate's pyproject.toml names, so
-    # the command executes candidate code. A failure is a remediation round
-    # carrying its output, and no reviewer launches. Empty = no static step.
+    # agent head BEFORE any adversarial review. Empty = no static step.
     static: str = ""
     # The browser checks for the surfaces a head touches, run in the same
-    # container on a throwaway merge of the current base into the head (#3201).
-    # Must carry `{modules}`: kew replaces it with the ui-check modules the head
-    # adds or changes and the modules that own its changed files. Empty = none.
+    # container on a throwaway merge of the current base into the head.
+    # Must carry `{modules}`. Empty = none.
     ui_check: str = ""
     verify_loop: str = ""  # Command the loop verification GATE runs (kew executes
     # it via `sh -c`, exit 0 = goal met). OPERATOR-CONFIG-ONLY: never set from
-    # issue/agent text (it is arbitrary code). Distinct from `verify`, which is
-    # prompt text the agent reads. Empty = driver falls back to `ci`. See
-    # first-class-loops.
-    # Which stopping condition the loop verification GATE uses (#289).
+    # issue/agent text (it is arbitrary code). Empty = driver falls back to `ci`.
+    # Which stopping condition the loop verification GATE uses.
     # "command" runs verify_loop/ci as sh -c; "ci_green" polls GitHub CI for the
-    # pushed HEAD commit (kew.loops.ci.wait_for_ci) and replaces the command.
+    # pushed HEAD commit and replaces the command.
     verify_loop_mode: Literal["command", "ci_green"] = "command"
     # Operator-only declaration. The disposable verification checkout is read-only
     # unless this flag is true. The container root remains read-only.
     verify_loop_needs_writes: bool = False
-    # Max seconds wait_for_ci polls CI before -> timeout -> needs_human (#289).
+    # Max seconds wait_for_ci polls CI before -> timeout -> needs_human.
     ci_poll_timeout_seconds: int = Field(default=1800, gt=0)
     commit_prefix: str = "feat(#{issue}): "
     co_author: str = ""  # Co-authored-by trailer. Empty = omit.
@@ -688,13 +645,9 @@ class PromptConfig(BaseModel):
     include_dispatch_report: bool = True
     include_repo_map: bool = True
     repo_map_tokens: int = 1024
-    # "hint" (default, current behavior): map generated with the issue
-    # title/body as a hint, so file ordering — and thus repo_map_hash /
-    # prefix_key — varies per issue. "stable": map generated with no hint
-    # (deterministic path-alphabetical ordering), so the hash stays constant
-    # between main merges. The hint-vs-stable trade-off is decided by the
-    # pre-registered Phase-1 experiment, never by flipping this default
-    # (spec D1/D4/D11).
+    # "hint" (default): map generated with the issue title/body as a hint, so file
+    # ordering — and thus repo_map_hash / prefix_key — varies per issue. "stable":
+    # map generated with no hint, so the hash stays constant between main merges.
     repo_map_mode: Literal["hint", "stable"] = "hint"
 
     @field_validator("repo_map_tokens")
@@ -717,10 +670,7 @@ class SecurityConfig(BaseModel):
 class OpenShellConfig(BaseModel):
     """``[sandbox.openshell]`` — the gateway, the CLI, and the credential map.
 
-    Read by :mod:`kew.openshell`, the only module that shells out to the
-    ``openshell`` CLI, and by :mod:`kew.openshell_broker`, which decides
-    admission and attestation from ``providers``. Every key is inert unless
-    ``[sandbox] runtime`` selects ``openshell``.
+    Every key is inert unless ``[sandbox] runtime`` selects ``openshell``.
     """
 
     model_config = {"extra": "forbid"}
@@ -735,14 +685,7 @@ class OpenShellConfig(BaseModel):
     version: str = "0.1.2"
 
     #: ``<runner>`` = ``<provider name>``: which gateway credential provider
-    #: authenticates each runner. On this runtime no credential VALUE reaches
-    #: the agent's environment — the provider holds it and the gateway injects
-    #: it at the endpoint — so this map, not the host environment, is what
-    #: admission checks (:func:`kew.openshell_broker.provider_admission`).
-    #:
-    #: An unmapped runner cannot authenticate, so it refuses the dispatch
-    #: naming the missing entry; it is never a silent fall-through to another
-    #: runner's provider, which would spend the wrong account.
+    #: authenticates each runner.
     providers: dict[str, str] = {}
 
     @field_validator("gateway", "version")
@@ -766,12 +709,6 @@ class OpenShellConfig(BaseModel):
     @classmethod
     def validate_providers(cls, v: dict[str, str]) -> dict[str, str]:
         """Reject a mapping that could never resolve, at load.
-
-        Three ways this map can be set and still be inert, each checked here
-        because each one otherwise surfaces much later as "no credential":
-        a key no runner is ever called, a blank half, and a provider name the
-        ledger's ``auth_path`` grammar would refuse at profile composition —
-        after the dispatch was already paid for.
 
         Imported inside the validator for the same reason
         :meth:`SandboxConfig.validate_images` is: ``kew.runners.*`` imports
@@ -813,8 +750,7 @@ class OpenShellConfig(BaseModel):
         return normalized
 
 
-#: Place every run on the operator machine. Today's behaviour, and the only
-#: policy that needs no cloud account — which is why it stays the default.
+#: Place every run on the operator machine.
 PLACEMENT_LOCAL = "local"
 
 #: Place every run on a gcp instance. A run arriving when every instance is at
@@ -823,19 +759,14 @@ PLACEMENT_LOCAL = "local"
 PLACEMENT_GCP = "gcp"
 
 #: Place on gcp while an instance has room, and on the operator machine when
-#: none does. The policy that keeps the queue moving through a full cloud.
+#: none does.
 PLACEMENT_PREFER_GCP = "prefer-gcp"
 
-#: Every placement policy kew carries out.
 KNOWN_PLACEMENTS = frozenset({PLACEMENT_LOCAL, PLACEMENT_GCP, PLACEMENT_PREFER_GCP})
 
 
 def _known_sandbox_host(key: str, value: str) -> str:
-    """*value* as a host kew knows, or a refusal naming *key* and the two that exist.
-
-    One refusal for ``[sandbox] host`` and every ``[sandbox] hosts`` entry, so
-    the override cannot admit a name the default refuses.
-    """
+    """*value* as a host kew knows, or a refusal naming *key* and the two that exist."""
     from kew.run_store import KNOWN_RUN_HOSTS
 
     name = value.strip().lower()
@@ -848,15 +779,8 @@ def _known_sandbox_host(key: str, value: str) -> str:
 def _known_run_kind(key: str, kind: str) -> str:
     """*kind* as a run kind kew launches, or a refusal naming the ones it does.
 
-    The host half of a ``[sandbox] hosts`` entry was checked and the key half
-    was not, so a misspelled run kind passed load-time validation and matched
-    no placement — leaving the kind it meant to move on the default host, which
-    is the same invisible failure one level up from the one the load-time check
-    exists to prevent (#2437 review).
-
-    The taxonomy is imported lazily, and only once an override exists: this
-    module keeps ``kew.run_store`` out of its module scope, exactly as
-    :func:`validate_capability_pin` does for the schema version.
+    The taxonomy is imported lazily: this module keeps ``kew.run_store`` out
+    of its module scope.
     """
     from kew.run_store import KNOWN_RUN_KINDS
 
@@ -874,37 +798,18 @@ class SandboxConfig(BaseModel):
 
     ``enabled`` is tri-state:
     - ``"auto"`` (default): sandbox when a container runtime is detected. When
-      one is NOT detected, kew refuses rather than downgrading — see
-      ``dangerously_skip_containment``.
+      one is NOT detected, kew refuses rather than downgrading.
     - ``True``: hard-require a runtime; refuse to dispatch without one.
     - ``False``: do not sandbox. Uncontained, so it also requires
       ``dangerously_skip_containment``.
 
-    No value of ``enabled`` reaches uncontained host execution on its own. That
-    used to be the default behaviour of ``"auto"``: a machine with no container
-    runtime silently ran the agent directly on the host, and the only signal was
-    a one-line notice among the dispatch output. An operator could be in the
-    unsafe posture without ever having chosen it, which is why the choice now
-    has a name.
-
     ``images`` maps a runner name (``claude-code``, ``opencode``, ``pi``,
     ``hermes``, ``lemonade``) to the container image that implements the
-    entrypoint contract for it. Keys are stripped and checked against the
-    runner registry at load, because an unknown key is silently inert — it can
-    never be looked up, so it degrades to "unmapped" at dispatch while looking
-    set in the config. ``image`` stays the back-compat default for
-    ``claude-code`` — every committed config sets it, and the stock kew-agent
-    image ships only the claude CLI. A runner with neither an ``images`` entry
-    nor that fallback cannot be contained (see ``resolve_runner_image``).
+    entrypoint contract for it. ``image`` stays the default for
+    ``claude-code``. A runner with neither an ``images`` entry nor that fallback
+    cannot be contained.
 
     The ``image`` default names the digest pin for the packaged build inputs.
-    Nothing publishes a kew agent image and nothing will (2026-08-07 ruling,
-    W3.8), so a registry default described a pull that could only ever fail —
-    and the failure surfaced as a registry error, which reads as "kew is
-    broken" rather than "build the image". ``kew sandbox build`` uses the
-    Dockerfiles shipped in the package. Every launch passes ``--pull=never``
-    (``kew.sandbox.build_run_argv``), so the runtime never resolves a missing
-    local image through a registry.
     """
 
     model_config = {"extra": "forbid"}
@@ -913,21 +818,15 @@ class SandboxConfig(BaseModel):
     # Only enabled=True activates this exception for remediation flows.
     allow_uncontained_flows: bool | None = Field(default=None, strict=True)
     runtime: str = "docker"
-    image: str = "kew-agent:docker-236e8d2ed49d"
+    image: str = "kew-agent:docker-23cc27b2277e"
     images: dict[str, str] = {}
     #: The image the pre-review gate's static and ui-check halves and the
-    #: resolver's checks run in (#3281): the approved agent image with the
-    #: repository's dependencies built in (``scripts/build-check-image.sh``
-    #: builds kew's). Empty runs them in the runner image. A tag the runtime
-    #: cannot resolve refuses the checks; it never falls back.
+    #: resolver's checks run in. Empty runs them in the runner image. A tag the
+    #: runtime cannot resolve refuses the checks; it never falls back.
     check_image: str = ""
-    #: The files :attr:`check_image` is built from, as ``[epic]
-    #: merge_gate_paths`` globs (same full-match semantics). A head that
-    #: changes one of them, and that the merge queue therefore holds for a
-    #: person, has its failures in the check image skipped rather than judged
-    #: by the base: the image's dependencies predate the head's. Empty falls
-    #: back to every dependency manifest and lock in the tree, which is broad;
-    #: set it to what the image's build actually copies.
+    #: The files :attr:`check_image` is built from, as ``[epic] merge_gate_paths``
+    #: globs. Empty falls back to every dependency manifest and lock in the tree,
+    #: which is broad; set it to what the image's build actually copies.
     check_image_inputs: list[str] = []
     network: str = "allowlist"
     acknowledge_open_egress: bool = Field(default=False, strict=True)
@@ -936,11 +835,6 @@ class SandboxConfig(BaseModel):
     #: Which host an agent container runs on: ``"local"`` (the default, and
     #: the only one that needs no cloud account) or ``"gcp"``, which ships the
     #: run to a Compute Engine instance (:mod:`kew.hosts.remote_dispatch`).
-    #:
-    #: Here rather than in ``[hosts] provider`` for the reason ``[verify]
-    #: host`` is: the provider is which machine kew *has*, and this is which
-    #: machine an agent *runs on*, so an operator can keep a configured gcp
-    #: host and still run agents on the laptop in front of them.
     host: str = "local"
 
     #: Per-run-kind overrides of :attr:`host`, e.g. ``hosts = {dispatch =
@@ -948,57 +842,28 @@ class SandboxConfig(BaseModel):
     #: this machine. A kind with no entry falls back to :attr:`host`.
     hosts: dict[str, str] = {}
 
-    #: The fleet's placement POLICY, which :attr:`host` is the one-host case of
-    #: (#2398). ``"local"`` keeps every run on the operator machine (the
-    #: default, and the only policy that needs no cloud account); ``"gcp"``
-    #: places every run on a Compute Engine instance and makes a run WAIT when
-    #: every instance is at ``[hosts.gcp] max_runs``; ``"prefer-gcp"`` places on
-    #: gcp while an instance has room and falls back to this machine when none
-    #: does — so a full cloud never idles the queue.
-    #:
-    #: Empty (the default) means "whatever :attr:`host` says", so an operator
-    #: who already pinned ``[sandbox] host = "gcp"`` keeps that behaviour
-    #: without learning a second key. A per-kind :attr:`hosts` entry is an
-    #: explicit pin and still wins over the policy for that kind.
+    #: The fleet's placement POLICY, which :attr:`host` is the one-host case of.
+    #: Empty (the default) means "whatever :attr:`host` says".
     placement: str = ""
     openshell: OpenShellConfig = OpenShellConfig()
 
     #: Lower the per-container memory cap from the hard 8g ceiling, so the
     #: operator can fit ``max_workers`` containers inside a container VM that
-    #: is smaller than the host. Lower-only and never clamped — see
-    #: :mod:`kew.sandbox_caps`. Unset keeps the ceiling.
+    #: is smaller than the host. Lower-only and never clamped. Unset keeps the ceiling.
     max_memory: str | None = None
     #: Lower the per-container CPU cap from the hard 4-CPU ceiling. The
     #: effective value is still clamped to the daemon's own CPU count at
     #: launch, because a cap above it is rejected outright.
     max_cpus: int | None = None
 
-    #: Run agents directly on the host, with no container boundary.
-    #:
-    #: Named after Claude Code's ``--dangerously-skip-permissions`` rather than
-    #: "yolo mode": kew *drives* Codex as a runner and yolo is Codex's own term,
-    #: so one session would carry two different ones. The danger travels in the
-    #: name, so a copy-pasted config line warns the next person to read it.
-    #:
-    #: The framing is what kew already does elsewhere — the agent runs with
-    #: permissions skipped BECAUSE the container is the boundary. Skipping the
-    #: container too is the dangerous part, and this says so.
-    #:
-    #: Supported, not deprecated: no-Docker machines and local-model runners
-    #: that expose a host shell genuinely need it. It must be *chosen*.
+    #: Run agents directly on the host, with no container boundary. It must be
+    #: *chosen*.
     dangerously_skip_containment: bool = False
 
     @field_validator("runtime")
     @classmethod
     def validate_runtime(cls, value: str) -> str:
-        """Reject a runtime kew has no backend seam for.
-
-        It was a free string, so a typo — or a path, where only a bare name is
-        resolvable through the subprocess allowlist — reached dispatch and was
-        reported as "runtime not found": a missing-Docker message for what is
-        really a config error. The runtime is also the container boundary, so
-        an inert value here is a containment question answered by accident.
-        """
+        """Reject a runtime kew has no backend seam for."""
         if value not in SUPPORTED_RUNTIMES:
             supported = ", ".join(repr(name) for name in SUPPORTED_RUNTIMES)
             raise ValueError(f"sandbox.runtime must be one of {supported}")
@@ -1025,14 +890,7 @@ class SandboxConfig(BaseModel):
     @field_validator("hosts")
     @classmethod
     def known_agent_hosts(cls, value: dict[str, str]) -> dict[str, str]:
-        """Every override names one run kind kew runs and one host kew knows.
-
-        Both halves are checked at load because an override is read once, at
-        placement: a misspelled host would silently fall back to this machine,
-        and a misspelled run kind matches no placement at all — so the kind the
-        operator meant to move keeps the default host. Neither is visible to
-        the operator who asked for a VM and got this machine.
-        """
+        """Every override names one run kind kew runs and one host kew knows."""
         resolved: dict[str, str] = {}
         for kind, host in value.items():
             name = _known_run_kind("sandbox.hosts", kind)
@@ -1042,13 +900,7 @@ class SandboxConfig(BaseModel):
     @field_validator("placement")
     @classmethod
     def known_placement(cls, value: str) -> str:
-        """A policy kew cannot carry out must fail at load, not at placement.
-
-        Checked here for the same reason :attr:`host` is: the policy is read
-        once, when a run is placed, and a misspelling there is indistinguishable
-        from "the operator wanted this machine" — which is exactly the silent
-        fallback an operator who asked for a VM would never see.
-        """
+        """A policy kew cannot carry out must fail at load, not at placement."""
         name = value.strip().lower()
         if name and name not in KNOWN_PLACEMENTS:
             known = ", ".join(sorted(KNOWN_PLACEMENTS))
@@ -1059,21 +911,12 @@ class SandboxConfig(BaseModel):
         """The placement governing *run_kind*: its override, else the policy.
 
         A per-kind :attr:`hosts` entry is an explicit pin and outranks the
-        policy — an operator who wrote ``hosts = {review = "local"}`` asked for
-        this machine by name. Everything else reads
-        :meth:`placement_policy`, NOT :attr:`host` directly: two readers that
-        could disagree about the same run kind is how an operator who set
-        ``placement`` and left ``host`` alone would find half of kew placing
-        work one way and half the other.
+        policy.
         """
         return self.hosts.get(run_kind.strip(), self.placement_policy())
 
     def placement_policy(self) -> str:
-        """The resolved placement policy: :attr:`placement`, else :attr:`host`.
-
-        One reader for the two keys, so no caller has to know that ``[sandbox]
-        host`` predates the policy it is now the single-host case of.
-        """
+        """The resolved placement policy: :attr:`placement`, else :attr:`host`."""
         return self.placement or self.host
 
     @field_validator("proxy_environment")
@@ -1092,11 +935,7 @@ class SandboxConfig(BaseModel):
     @field_validator("network")
     @classmethod
     def validate_network(cls, v: str) -> str:
-        """``allowlist``, ``open``, or a real Docker network name — never blank.
-
-        A blank name would inspect nothing, report an empty network as absent,
-        and later hand ``docker run --network ""`` a value it refuses.
-        """
+        """``allowlist``, ``open``, or a real Docker network name — never blank."""
         if not v or not v.strip():
             raise ValueError(
                 "[sandbox] network must be 'allowlist', 'open', or a Docker "
@@ -1107,14 +946,7 @@ class SandboxConfig(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def reject_removed_on_missing_runtime(cls, data: object) -> object:
-        """``on_missing_runtime`` is gone; point at what replaced it.
-
-        It selected between "downgrade to the host" and "refuse" when no runtime
-        was found. Refusing is now the only default, so the knob's sole
-        remaining meaning was the unsafe half — expressed here under a name that
-        says what it does. Intercepted before ``extra="forbid"`` so the operator
-        gets a migration instead of "Extra inputs are not permitted".
-        """
+        """``on_missing_runtime`` is gone; point at what replaced it."""
         if isinstance(data, dict) and "on_missing_runtime" in data:
             previous = data["on_missing_runtime"]
             replacement = (
@@ -1131,17 +963,7 @@ class SandboxConfig(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_posture(self) -> "SandboxConfig":
-        """``enabled = true`` and ``dangerously_skip_containment`` cannot both hold.
-
-        ``enabled = true`` means "hard-require containment; refuse without it".
-        The flag means "run with no container boundary". Together they are a
-        direct contradiction, and resolution silently favoured the flag — a
-        config asking for a guarantee got the opposite, with no signal.
-
-        Refusing at load is the only honest answer: kew cannot know which half
-        the operator meant, and guessing wrong in one direction dispatches an
-        uncontained agent from a config that demanded containment.
-        """
+        """``enabled = true`` and ``dangerously_skip_containment`` cannot both hold."""
         if self.enabled is True and self.dangerously_skip_containment:
             raise ValueError(
                 "[sandbox] enabled = true requires containment, and "
@@ -1162,14 +984,6 @@ class SandboxConfig(BaseModel):
     @field_validator("images")
     @classmethod
     def validate_images(cls, v: dict[str, str]) -> dict[str, str]:
-        # A mapping is looked up by EXACT runner name at dispatch time, so any
-        # key the registry doesn't know — a typo, a stray space, the wrong case
-        # — is silently inert: the runner resolves to something this map has no
-        # entry for and the dispatch fails closed as "unmapped", pointing at a
-        # key the operator can see they already set. Normalize what is
-        # unambiguous (surrounding whitespace) and reject what is not, at config
-        # load where the fix is obvious.
-        #
         # Imported inside the validator, not at module scope: kew.runners.*
         # imports this module (via the package __init__ -> registry), so a
         # top-level import here is a cycle.
@@ -1201,8 +1015,6 @@ class SandboxConfig(BaseModel):
     @field_validator("enabled", mode="before")
     @classmethod
     def validate_enabled(cls, v: object) -> bool | str:
-        # Back-compat: existing bool TOML keeps working; "auto" is the new
-        # tri-state default. Accept case-insensitive string forms too.
         if isinstance(v, bool):
             return v
         if isinstance(v, str):
@@ -1215,12 +1027,7 @@ class SandboxConfig(BaseModel):
 
 
 class GcpHostConfig(BaseModel):
-    """``[hosts.gcp]`` — which Compute Engine instance runs a verification job.
-
-    Read only by :class:`kew.hosts.GcpProvider`, which drives the ``gcloud``
-    CLI. ``gcloud`` is an optional external tool like ``docker`` and ``gh``:
-    probed at use, reported by ``kew doctor``, never a Python dependency.
-    """
+    """``[hosts.gcp]`` — which Compute Engine instance runs a verification job."""
 
     model_config = {"extra": "forbid"}
 
@@ -1235,35 +1042,22 @@ class GcpHostConfig(BaseModel):
     instance: str = ""
 
     #: The instances a sharded verification spreads across, in order
-    #: (``kew verify --shards N`` takes the first N). The first of them runs
-    #: the single-run phases beside its own shard. Empty means the pool is
+    #: (``kew verify --shards N`` takes the first N). Empty means the pool is
     #: :attr:`instance` alone, which is what an unsharded verify uses.
     instances: list[str] = []
 
-    #: How many agent runs one instance may host at a time (#2398). The
-    #: per-host half of the fleet's slot accounting: ``[fleet] max_concurrent``
-    #: bounds the whole fleet, and this bounds each machine in it, so a
-    #: ``prefer-gcp`` placement knows when an instance is full and has to look
-    #: elsewhere. Exactly 1 today, and refused above it — see
-    #: :meth:`runs_the_host_transport_honours`: the number placement spends has
-    #: to be the number a host will actually run.
+    #: How many agent runs one instance may host at a time. Exactly 1 today,
+    #: and refused above it — see :meth:`runs_the_host_transport_honours`.
     max_runs: int = 1
 
     #: Minutes of idle time ``release()`` arms the host's own stop after, as a
     #: ``systemd`` timer rather than a ``shutdown`` (which would close logins
-    #: before it fired). The host stops itself, so a crashed driver cannot
-    #: leave a VM billing forever.
+    #: before it fired).
     idle_stop_minutes: int = 30
 
     #: The deadline, in minutes, for one job's ssh session when the job names
-    #: no ceiling of its own (``[verify] timeout_seconds = 0``). A backstop
-    #: against a connection that died silently, which the local ``ssh`` would
-    #: otherwise wait on forever while holding this host's lock (#2465): the
-    #: session is killed and the job reported as interrupted. It never cuts a
-    #: ceiling the caller did name, and the default sits above the longest one
-    #: kew itself ships (:attr:`VerifyConfig.timeout_seconds`, 7200s) — a
-    #: deadline reached by a job that was merely slow would be attested as a
-    #: lost connection (review of #2475).
+    #: no ceiling of its own (``[verify] timeout_seconds = 0``). It never cuts a
+    #: ceiling the caller did name.
     job_timeout_minutes: int = 240
 
     @field_validator("project", "zone", "instance")
@@ -1275,23 +1069,7 @@ class GcpHostConfig(BaseModel):
     @field_validator("max_runs")
     @classmethod
     def runs_the_host_transport_honours(cls, value: int) -> int:
-        """Exactly 1: capacity kew spends has to be capacity a host will honour.
-
-        Below 1 is a host that is not a host — nothing would ever be placed on
-        it, so it would only bill for being up.
-
-        Above 1 is worse, which is why it is refused rather than clamped (PR
-        #2466 review). The transport serializes runs on an instance twice over:
-        a job holds the host's non-blocking ``flock`` for its whole session
-        (:mod:`kew.hosts.lock`), and every job on that machine shares the one
-        checkout directory ``ship()`` writes. So a second run placed on a busy
-        instance does not run beside the first — it is refused with
-        :class:`~kew.hosts.errors.HostBusy`, and under ``prefer-gcp`` that
-        refusal lands where the fallback to the operator machine should have.
-        Clamping it quietly would be the silently-lowered cap ``[sandbox]
-        max_memory`` refuses to be. Raising this ceiling is a transport change —
-        a checkout per run on the instance — not a config edit.
-        """
+        """Exactly 1: capacity kew spends has to be capacity a host will honour."""
         if value < 1:
             raise ValueError(
                 "hosts.gcp.max_runs must be at least 1: a host with room for "
@@ -1322,11 +1100,7 @@ class GcpHostConfig(BaseModel):
     @field_validator("job_timeout_minutes")
     @classmethod
     def require_positive_deadline(cls, value: int) -> int:
-        """A deadline of zero is not "unbounded" here; it is already expired.
-
-        The hang this bounds is a job that never ends, so there is no spelling
-        for "no deadline": a host that cannot give up is the defect.
-        """
+        """A deadline of zero is not "unbounded" here; it is already expired."""
         if value < 1:
             raise ValueError(
                 "hosts.gcp.job_timeout_minutes must be at least 1: a zero "
@@ -1337,13 +1111,7 @@ class GcpHostConfig(BaseModel):
     @field_validator("instances")
     @classmethod
     def usable_instance_pool(cls, value: list[str]) -> list[str]:
-        """Every pool entry names one instance, and no instance twice.
-
-        A blank entry addresses nothing, and a repeated one is two shards
-        aimed at one machine: kew runs one job at a time per host, so they
-        would queue behind each other's lock and the shard that was supposed
-        to halve the wall clock would double a host's.
-        """
+        """Every pool entry names one instance, and no instance twice."""
         names = [entry.strip() for entry in value]
         for name, entry in zip(names, value, strict=True):
             if not name or len(name.split()) != 1:
@@ -1374,19 +1142,13 @@ class GcpHostConfig(BaseModel):
     def pool(self) -> tuple[str, ...]:
         """The instances a verification may address, in the pool's order.
 
-        ``instance`` alone when no pool is configured, so an unsharded verify
-        reads the same host whether or not an operator ever listed a second.
+        ``instance`` alone when no pool is configured.
         """
         return tuple(self.instances) if self.instances else (self.instance,)
 
 
 class HostsConfig(BaseModel):
-    """``[hosts]`` — where a verification job runs.
-
-    ``local`` is the default and needs no cloud account at all. Selecting
-    ``gcp`` requires the three ``[hosts.gcp]`` identifiers: a provider that
-    cannot name its instance would only fail later, at the first job.
-    """
+    """``[hosts]`` — where a verification job runs."""
 
     model_config = {"extra": "forbid"}
 
@@ -1417,13 +1179,7 @@ class HostsConfig(BaseModel):
 
 
 class VerifyConfig(BaseModel):
-    """``[verify]`` — how ``kew verify`` runs one merge verification.
-
-    The host name lives here rather than in ``[hosts] provider``: the provider
-    is which machine kew *has*, and this is which machine a verification *runs
-    on*, so an operator can keep a configured gcp host and still default the
-    gate to the laptop in front of them.
-    """
+    """``[verify]`` — how ``kew verify`` runs one merge verification."""
 
     model_config = {"extra": "forbid"}
 
@@ -1440,29 +1196,22 @@ class VerifyConfig(BaseModel):
     #: that outruns a ceiling has no exit code and is recorded as incomplete.
     timeout_seconds: int = 7200
 
-    #: Run the held-out phase on the verify host before a reviewer launches
-    #: (#3212): the base's tests against the head merged with the current base,
-    #: judged against the PR body's **Behavior changes** section. An undeclared
-    #: failure is sent back as a remediation round and no reviewer launches.
+    #: Run the held-out phase on the verify host before a reviewer launches. An
+    #: undeclared failure is sent back as a remediation round and no reviewer launches.
     held_out_before_review: bool = False
 
     #: The ceiling of that pre-review held-out run, in seconds. A run that
     #: outruns it is skipped for the head, never a finding against it.
     held_out_before_review_timeout_seconds: int = 1200
 
-    #: Which tests a PR's merge verify runs (#3202). ``"full"`` (the default)
-    #: runs the whole suite. ``"tiered"`` runs the test files
-    #: :mod:`kew.verify_selection` selects plus every ``policy`` test, and
-    #: falls back to the full suite whenever safety is in doubt
-    #: (:mod:`kew.verify_suite`). The nightly always runs the full suite.
+    #: Which tests a PR's merge verify runs. ``"tiered"`` runs the test files
+    #: :mod:`kew.verify_selection` selects plus every ``policy`` test, and falls
+    #: back to the full suite whenever safety is in doubt (:mod:`kew.verify_suite`).
     suite: Literal["full", "tiered"] = "full"
 
-    #: What vitest and ``ui-check`` run on a PR that changes ``frontend/``
-    #: (#3213). ``"full"`` (the default) runs them whole. ``"scoped"`` runs
-    #: ``vitest related`` on the changed files and the ui-check modules that
-    #: own the change, and runs them whole whenever that is in doubt
-    #: (:mod:`kew.verify_frontend`). svelte-check, the builds and the www
-    #: gates always run whole, and the nightly runs everything.
+    #: What vitest and ``ui-check`` run on a PR that changes ``frontend/``.
+    #: ``"scoped"`` runs ``vitest related`` on the changed files and the ui-check
+    #: modules that own the change, and runs them whole whenever that is in doubt.
     frontend: Literal["full", "scoped"] = "full"
 
     @field_validator("host")
@@ -1510,16 +1259,13 @@ class VerifyConfig(BaseModel):
 
 
 class CiConfig(BaseModel):
-    """How kew reads a head's GitHub check runs (#2033)."""
+    """How kew reads a head's GitHub check runs."""
 
     model_config = {"extra": "forbid"}
 
     # The CI jobs that skip an agent PR until a human adds `labels.ci_approved`.
     # A check run of one of these names (or a matrix leg, "test (3.12)") whose
-    # every run was skipped did not run: the head waits for approval. Any other
-    # all-skipped check (push-only, paths-filtered, matrix-excluded) is ignored,
-    # as GitHub ignores it. Defaults to the two gated jobs in ci.yml, pinned by
-    # tests/test_workflow_agent_pr_gate.py.
+    # every run was skipped did not run: the head waits for approval.
     approval_gated_checks: list[str] = ["test", "agent-image-scan"]
 
 
@@ -1536,10 +1282,8 @@ class RetryConfig(BaseModel):
 
     @model_validator(mode="after")
     def _apply_backward_compat(self) -> "RetryConfig":
-        # Ensure at least one attempt
         if self.max_attempts < 1:
             self.max_attempts = 1
-        # Clamp max_resume_attempts
         max_retries = max(self.max_attempts - 1, 0)
         if self.max_resume_attempts > max_retries:
             self.max_resume_attempts = max_retries
@@ -1563,20 +1307,7 @@ class ParallelConfig(BaseModel):
 
 
 class FleetConfig(BaseModel):
-    """``[fleet]`` — how many agent runs the WHOLE fleet may have in flight.
-
-    ``[parallel] max_workers`` was this bound for as long as there was one
-    machine to spend it on: a worker was a process on the operator's Mac, so
-    counting workers and counting machines-worth-of-agent were the same count.
-    Once a run can land on a Compute Engine instance they come apart —
-    ``max_workers`` reads as "how many agents this machine runs", and the thing
-    the owner actually caps is how many agents exist anywhere (owner decision
-    2026-10-06: VMs REPLACE Mac slots, they do not add to them).
-
-    So this is the fleet-wide number, read off the ledger rather than off any
-    host's process table, and it DEFAULTS to ``[parallel] max_workers`` — an
-    operator who never opens this section keeps exactly today's cap.
-    """
+    """``[fleet]`` — how many agent runs the WHOLE fleet may have in flight."""
 
     model_config = {"extra": "forbid"}
 
@@ -1588,17 +1319,7 @@ class FleetConfig(BaseModel):
     @field_validator("max_concurrent")
     @classmethod
     def require_at_least_one_agent(cls, value: int | None) -> int | None:
-        """At least one, exactly as ``[parallel] max_workers`` is.
-
-        This key REPLACES ``max_workers`` as the number every concurrency
-        reader takes, so it inherits that key's floor rather than inventing a
-        value below it. 0 does not mean "unbounded" here: it is the cap the
-        scheduler sizes its process pool from (``ProcessPoolExecutor`` refuses
-        ``max_workers=0``), the capacity the drain loop reports, and the epic
-        driver's dispatch budget — so a 0 that the admission gate alone reads
-        as unbounded would stop the fleet dead everywhere else. An operator who
-        wants a bigger cap writes a bigger number.
-        """
+        """At least one, exactly as ``[parallel] max_workers`` is."""
         if value is not None and value < 1:
             raise ValueError(
                 "fleet.max_concurrent must be at least 1: it is the number of "
@@ -1617,47 +1338,34 @@ class ReviewConfig(BaseModel):
     include_resolved: bool = False
     max_review_usd: float = 10.0
     # Separate cap for the governed remediation leg (``kew review <PR>`` driven
-    # for an epic node — fixing what the reviewer flagged).  Remediation runs
-    # have a fundamentally different cost profile from a single adversarial
-    # reviewer pass, so they get their own pool rather than sharing
-    # ``max_review_usd``.  $40 covers substantial multi-file fixes; raise it
-    # per project for heavier remediations (#993).
+    # for an epic node — fixing what the reviewer flagged).
     max_remediation_usd: float = 40.0
-    # Governed adversarial-review stage (#977 epic). ``adversarial`` gates the
-    # whole stage; ``blocking`` decides whether a non-READY verdict HELDs the
-    # node (True) or is merely attested and proceeds (False, the advisory
-    # on-ramp). ``max_rounds`` caps remediation cycles before HELD. ``model``
-    # picks the reviewer runner model (empty = runner default).
+    # ``adversarial`` gates the whole stage; ``blocking`` decides whether a non-READY
+    # verdict HELDs the node (True) or is merely attested and proceeds (False).
+    # ``max_rounds`` caps remediation cycles before HELD.
     adversarial: bool = False
     blocking: bool = True
     max_rounds: int = 2
     model: str = ""
-    # Pin the reviewer's runner independently of node routing (#1069). Empty =
-    # claude-code, the only accepted value today: the verdict must come from
-    # the runner's own typed terminal stream event (#2021), and only
-    # claude-code emits one kew can read. Any other runner is a ConfigError at
-    # load (see ``validate_runner``), not a failure on every review round.
+    # Pin the reviewer's runner independently of node routing. Empty =
+    # claude-code, the only accepted value today.
     runner: str = ""
     # Mirror the verdict onto the PR head SHA as a ``kew-review`` GitHub commit
-    # status branch protection on ``main`` can REQUIRE — the GitHub-native gate
-    # that blocks the merge button even against a human race (#1056). Best-effort:
-    # a publish failure never crashes the tick and never changes the verdict.
+    # status branch protection on ``main`` can REQUIRE. Best-effort: a publish
+    # failure never crashes the tick and never changes the verdict.
     publish_status: bool = True
     # Post/update one edit-in-place machine comment on the PR for every verdict
-    # attestation (#1046): verdict, bound head SHA, round, findings summary,
-    # acceptance-evidence digests, and a stale marker when the head has moved.
-    # Best-effort: a failure never crashes the tick and never changes the verdict.
+    # attestation. Best-effort: a failure never crashes the tick and never changes
+    # the verdict.
     publish_comment: bool = True
-    # Review stop rule (#2112): after this many rounds, a NEEDS_CHANGES verdict
+    # Review stop rule: after this many rounds, a NEEDS_CHANGES verdict
     # whose findings are all within ``stop_rule_max_severity`` is accepted as
-    # READY-with-residuals — the findings are filed as one GitHub issue and the
-    # node proceeds to the merge gate. A severity above the ceiling, or an
-    # unknown one, keeps remediating. 0 disables the rule.
+    # READY-with-residuals. A severity above the ceiling, or an unknown one, keeps
+    # remediating. 0 disables the rule.
     stop_rule_after_rounds: int = 6
-    # The severity ceiling the stop rule accepts as residual (#2349): "low"
-    # accepts a round of lows only, "medium" also accepts mediums. Anything
-    # else is a ConfigError at load. A failed acceptance criterion blocks
-    # whatever the ceiling.
+    # The severity ceiling the stop rule accepts as residual: "low"
+    # accepts a round of lows only, "medium" also accepts mediums. A failed
+    # acceptance criterion blocks whatever the ceiling.
     stop_rule_max_severity: Literal["low", "medium"] = "medium"
 
     @field_validator("max_review_usd")
@@ -1724,23 +1432,16 @@ class ReviewConfig(BaseModel):
 
 
 class PublicationConfig(BaseModel):
-    """The host-owned publication broker (W1.1).
+    """The host-owned publication broker.
 
     ``shadow`` runs the broker BESIDE a real sandboxed dispatch — extract the
     agent's work in a container, filter it, rebuild the tree in a clone the
     agent never touched — and compares that tree against the one the legacy
     path is about to publish. It never publishes anything and never blocks a
-    dispatch: it exists to answer, from real work rather than fixtures, whether
-    the broker would drop a file class.
+    dispatch.
 
-    Default off, and the kill switch is this line: an operator who sees shadow
-    comparisons costing time or disk turns it off in config, without a release.
-
-    ``shadow_evidence`` bounds what a divergence leaves behind. Each non-matching
-    comparison keeps its workspace — a bare clone plus the artifact — so there is
-    something to look at; matching ones are removed. Keeping them forever would
-    make an observability feature a disk-space incident, so only the most recent
-    N are retained.
+    ``shadow_evidence`` bounds what a divergence leaves behind. Only the most
+    recent N are retained.
 
     ``pr_title_style`` is how the PRs kew opens are titled, and so their squash
     commits on main: ``sentence`` (one plain sentence) or ``conventional``
@@ -1770,24 +1471,8 @@ class ResolveConfig(BaseModel):
     strategy: str = "merge"
     auto: bool = False
     # The checks a resolution must pass on the resolved tree before kew pushes
-    # it (#3200). A merge that applies cleanly can still break the build: on
-    # 2026-10-25 a resolution reintroduced a TypeScript symbol an operator fix
-    # had removed, and nothing ran the tree before it reached the branch. Each
-    # runs from the root of the resolved worktree when the integration changed
-    # files of its kind, under the same containment-first admission as the
-    # merge queue's verify. A red check pushes nothing. A cheap guard, not the
-    # merge gate (the merge verify runs the full suite), so whole-tree static
-    # gates are the recommended form: a semantic conflict breaks files the
-    # integration never touched. `{paths}` is optional and, when present, is
-    # replaced by the changed files of the kind (root-relative, so never with a
-    # `cd <subdir> &&` prefix). E.g.
-    # python_checks = "cd kew && uv run ruff check . && uv run mypy src/",
-    # frontend_checks = "cd frontend && npm ci && npm run check". Those install
-    # dependencies, and a contained check has no network and a read-only
-    # checkout: they need `dangerously_skip_containment` or a check image with
-    # the dependencies built in (`[sandbox] check_image`, #3281), else they
-    # hold every merge-main step.
-    # Empty = that kind is not checked (logged at WARNING when it changes).
+    # it. `{paths}` is optional and, when present, is replaced by the changed files
+    # of the kind. Empty = that kind is not checked.
     python_checks: str = ""
     frontend_checks: str = ""
 
@@ -1833,13 +1518,7 @@ class OverlapConfig(BaseModel):
 
 
 class TriggersConfig(BaseModel):
-    """How many times a CI failure may be re-dispatched (``ci_fix.py``).
-
-    The three event-trigger stubs that shared this section (label, review,
-    and CI-failure dispatch) never reached a consumer and are gone. A stale
-    ``kew.toml`` that still declares them now fails to load rather than
-    reading as an enabled trigger nothing acts on.
-    """
+    """How many times a CI failure may be re-dispatched (``ci_fix.py``)."""
 
     model_config = {"extra": "forbid"}
 
@@ -1884,7 +1563,7 @@ class BudgetConfig(BaseModel):
 
 
 class BreakerConfig(BaseModel):
-    """Automatic circuit breaker policy (#245)."""
+    """Automatic circuit breaker policy."""
 
     model_config = {"extra": "forbid"}
 
@@ -1893,24 +1572,14 @@ class BreakerConfig(BaseModel):
     min_samples: int = 5
     # Absolute backstop under the cost-anomaly threshold. Its only job is to
     # absorb noise in near-zero buckets — the bucket-relative floor below does
-    # the real guarding, because one dollar value cannot serve buckets whose
-    # medians span three orders of magnitude (#1116).
+    # the real guarding.
     min_anomaly_threshold_usd: float = 0.0
     # Bucket-relative floor: the anomaly threshold is never below
-    # ``bucket_median * anomaly_floor_multiple``. At the 3.0 default it ties
-    # with the 3.0 cost_anomaly_factor, so on an established bucket this term
-    # never wins; its effect is confined to the under-sampled path, where it
-    # arms proportionately instead of at the absolute floor (which
-    # SIGTERM-killed the #992 remediation). Setting it to 0 disables it, and
-    # with it the whole under-sampled path: falling back to the flat absolute
-    # floor there is the #992 mode, so that bucket stays dormant instead.
+    # ``bucket_median * anomaly_floor_multiple``. Setting it to 0 disables it, and
+    # with it the whole under-sampled path.
     anomaly_floor_multiple: float = 3.0
     # Per-autocompaction cost allowance, as a fraction of the run-kind baseline
-    # median, discounted before the cost-anomaly rule fires (#859). Keeps a long
-    # run that legitimately autocompacts several times from tripping on the
-    # compaction overhead alone. A contained run discounts at most
-    # ``breaker.MAX_DISCOUNTED_COMPACTIONS``: its count is the agent's own
-    # claim (#1462). 0 disables the discount.
+    # median, discounted before the cost-anomaly rule fires. 0 disables the discount.
     compaction_allowance_factor: float = 0.5
 
     @field_validator("cost_anomaly_factor")
@@ -1986,117 +1655,22 @@ class EpicConfig(BaseModel):
     max_parallel: int | None = None  # None => config.parallel.max_workers
     stall_days: int = 3
     # Expected seconds between advances when something OUTSIDE kew drives the
-    # loop — a cron/systemd timer or a wrapper script calling `kew epic advance`
-    # (#2297). `kew epic run --interval N` records its own real cadence; a
-    # one-shot advance has none, which is why every drive used to record a NULL
-    # interval and `driver_liveness` could never say "gone". Recorded in its own
-    # `epic_driver_state.expected_interval_s` column — refreshed by every drive
-    # that supplies it, so editing this value takes effect at the next drive,
-    # and never folded into the measured cadence, so a reading can report a
-    # guess AS a guess (`cadence_source="expected"`).
+    # loop — a cron/systemd timer or a wrapper script calling `kew epic advance`.
     driver_expected_interval_seconds: int = 300
     approvers: list[str] = []  # falls back to approval.approvers if empty
     # Base path; keyed per epic. None => <logging.dir>/epic-driver.lock
     lock_path: str | None = None
     # When True, a tick whose node has a red (definitively failed) PR CI may
-    # dispatch a bounded ci-fix run (reusing the ci_green loop machinery)
-    # instead of parking for a human. Off by default: recovery only engages
-    # when an operator opts in. Infra-dead CI (zero executed steps across jobs
-    # — billing failure / runner-offline) is never fixable and parks the node
-    # with an infra diagnostic instead of burning an agent run (F5).
+    # dispatch a bounded ci-fix run instead of parking for a human. Infra-dead CI
+    # is never fixable and parks the node with an infra diagnostic.
     auto_ci_fix: bool = False
-    # Serial merge queue (#2148). When True, every candidate the merge pass
-    # would merge is first verified as the tree it will PRODUCE: the base branch
-    # is merged into the READY head in a scratch clone and ``commands.verify_loop``
-    # runs on that combined tree, one verification at a time repo-wide. Two
-    # siblings each green alone can be red together, which no per-PR check can
-    # see. ``commands.verify_loop`` is the only key read: the config REFUSES to
-    # load without it rather than falling back to ``commands.ci``, which is
-    # usually a narrower gate than the one a combined tree has to pass (#2184).
-    # The command executes the PR's own files, so it runs under the same
-    # containment-first admission the loop gate resolves (#1444) — the image
-    # mapped for ``agent.runner``, else the stock ``sandbox.image``, with no
-    # network and none of the host's environment. ``[sandbox]
-    # dangerously_skip_containment`` is NOT needed; where it is unset and no
-    # image resolves, every candidate is held ``merge-verify-uncontained``
-    # rather than reaching the host. Off by default because engaging it is an
-    # operator decision: it additionally needs ``[review] adversarial``, whose
-    # stage is the only thing that remediates a red combined tree.
+    # Serial merge queue. When True, every candidate the merge pass would merge is
+    # first verified as the tree it will PRODUCE. Off by default: it additionally
+    # needs ``[review] adversarial``.
     merge_queue: bool = False
-    # Paths whose content DEFINES what the verify command checks (#2184). The
-    # queue runs an operator-configured command, but the files that command
-    # executes — the gate scripts themselves, the build/test configuration they
-    # read, the container they build — live in the tree the PR may edit, so a PR
-    # that edits one is a PR that can decide what proves it. Before any command
-    # runs, the queue intersects `git diff --name-only <base>...<head>` with this
-    # list and HOLDs a node that hits it (`merge_gate_touched`, released by
-    # `kew epic unhold` once a human has read the diff). Patterns match with
-    # `PurePosixPath.full_match`; a trailing `/` means "this directory and
-    # everything under it". Empty disables the check — an explicit operator
-    # decision to let a PR redefine its own gates.
-    #
-    # Every entry naming a file or a tool-owned directory is `**/`-anchored,
-    # because a gate definition lives wherever the project it gates lives: this
-    # repo keeps the pinned semgrep ruleset at `kew/.semgrep/pinned.yml`, the
-    # xenon exclude list at `kew/.xenon-excludes`, gate scripts under both
-    # `scripts/` and `kew/scripts/`, and lockfiles at both `uv.lock` and
-    # `kew/uv.lock`. The root-anchored spellings matched none of those, so a PR
-    # that rewrote the rules it is scanned by — or added itself to the
-    # complexity exclude list — was verified by a gate it authored and merged
-    # unheld. The lockfiles are here for the same reason as the gate scripts:
-    # they pin the ruff / bandit / semgrep / pytest versions the gates ARE.
-    # ``.github/workflows/`` and ``kew.toml`` stay root-anchored: those are the
-    # only copies anything reads.
-    #
-    # The list covers EVERY gate's own configuration, not just the ones a Python
-    # project notices first (#2192): a scanner's allowlist is as much a gate
-    # definition as the script that invokes it. `.gitleaks.toml` /
-    # `.gitleaksignore` are the secrets gate's — a PR that allowlists away its
-    # own leaked credential is otherwise scanned by rules it wrote; `mkdocs.yml`
-    # is the docs gate's (its `exclude_docs` decides what may reach a published
-    # site); `tsconfig*.json` is what `tsc` IS for the frontend gate;
-    # `.dockerignore` decides the build context of the images `docker/` holds.
-    #
-    # The generic `**/*.config.*` entry stands in for every framework config a
-    # gate DISCOVERS instead of being pointed at: `vite.config.*` is what
-    # `vite build` and `vitest run` ARE, and `svelte.config.*` decides what
-    # `svelte-check` checks (`svelte-kit sync` generates the
-    # `.svelte-kit/tsconfig.json` both tracked `tsconfig.json`s extend) and,
-    # through `prerender.handleHttpError`, which broken links the site build is
-    # allowed to survive. Naming those two by hand left the rest of the class
-    # open — `vitest.config.ts` alone would have overridden the test config the
-    # frontend gate runs under.
-    #
-    # The same blindness had a bigger Python half (#2192). A gate config is
-    # dangerous when it need not EXIST yet: a PR that ADDS a root `.ruff.toml`,
-    # `ruff.toml`, `pytest.ini`, `tox.ini` or `setup.cfg` outranks the
-    # `pyproject.toml` those tools would otherwise read, so `select = []` in a
-    # file the PR itself introduced turns the lint gate off and the queue
-    # verifies the PR green. `.python-version` and `uv.toml` are the same move
-    # one level down — they choose the interpreter and the resolution the gates
-    # run under — and `.npmrc` / `.nvmrc` are its JS spelling. Every entry below
-    # is a file the tool finds by convention, for a tool this repo's runners
-    # actually invoke; none of them has to be present for the hole to open.
-    #
-    # A scanner has a second conventional file, and pinning its RULES does not
-    # close it (#2192): `.semgrepignore` and `.trivyignore` do not choose what
-    # the scanner looks for, they choose what it is allowed to look AT, and
-    # both are read from the working directory whatever `--config` was passed.
-    # `**/.semgrep/` covered the pinned ruleset and read as if the SAST gate
-    # were handled, while a PR adding a one-line `.semgrepignore` scanned
-    # nothing, was not held, and was attested `result: pass`. `trivy.y*ml` is
-    # here for the same reason as its ignore list: the container scan passes
-    # no `--config` either, so a trivy config the branch adds is the one the
-    # scanner obeys.
-    # ``tests/test_merge_gate_paths.py`` keeps the list honest against this
-    # repo's own tree, naming a gate definition by the gate runners that read
-    # it — or, for a config the tool DISCOVERS rather than is pointed at, by
-    # the tool those runners invoke — rather than by restating this list.
-    #
-    # `**/ratchets/` holds the ratchet ledgers the policy tests compare the
-    # tree against (#2493) — a ledger is as much what the gate IS as the test
-    # reading it, so a PR that raises its own allowance is held. They live
-    # outside `tests/` for the same reason.
+    # Paths whose content DEFINES what the verify command checks. Patterns match
+    # with `PurePosixPath.full_match`; a trailing `/` means "this directory and
+    # everything under it". Empty disables the check.
     merge_gate_paths: list[str] = [
         "**/scripts/",
         "**/ratchets/",
@@ -2137,31 +1711,23 @@ class EpicConfig(BaseModel):
         "**/*.config.*",
         # A Caddyfile sets a site's security headers, its Content-Security-
         # Policy among them, and a check that serves a build with those headers
-        # is defined by it: a PR that loosened it would be checked against the
-        # policy it wrote.
+        # is defined by it.
         "**/Caddyfile",
-        # The demo world (#3141): the demo browser checks take every ref and
-        # expected figure from its files — `manifest.json` names what the
-        # header must count and which tests the refused PR failed on — so a
-        # PR that rewrote the world would be checked against expectations it
-        # wrote. The leak scan's allowlist clears findings the way
-        # `.gitleaksignore` does, and the scanner beside it is the gate itself.
+        # The demo world: the demo browser checks take every ref and expected
+        # figure from its files, so a PR that rewrote the world would be checked
+        # against expectations it wrote.
         "**/demo/world/",
         "**/demo/leak-scan*",
         # The demo checks also decide whether a served build carries the real
         # build history by matching its PR links against the repository
-        # `public-repo.json` names (#3207), so a PR that renamed it would pick
+        # `public-repo.json` names, so a PR that renamed it would pick
         # which assertions run against its own build.
         "**/demo/public-repo.json",
         ".github/workflows/",
         "kew.toml",
     ]
     # Gates the contained combined-tree verification CANNOT run — a docker
-    # build, anything needing the network — named so the queue's green is honest
-    # about what it did not prove (#2184). The names are recorded on every
-    # merge-verify attestation with the reason, and exported to the verify
-    # command as `KEW_MERGE_QUEUE_UNCONTAINED_GATES` (comma-separated) so a
-    # command that can skip them does. They are expected to be covered by CI,
+    # build, anything needing the network. They are expected to be covered by CI,
     # which the merge pass gates on separately.
     merge_queue_uncontained_gates: list[str] = []
 
@@ -2197,7 +1763,7 @@ class EpicConfig(BaseModel):
 
 class DriveLoadStep(BaseModel):
     """One ``[drive.load]`` threshold: while the load average is above
-    ``above``, the drive admits under at most ``max_parallel`` (#2616)."""
+    ``above``, the drive admits under at most ``max_parallel``."""
 
     model_config = {"extra": "forbid"}
 
@@ -2214,7 +1780,7 @@ class DriveLoadStep(BaseModel):
 
 class DriveLoadConfig(BaseModel):
     """The load gate (``[drive.load]``): thresholds that lower the drive's cap
-    while this machine's one-minute load average is above them (#2616)."""
+    while this machine's one-minute load average is above them."""
 
     model_config = {"extra": "forbid"}
 
@@ -2233,11 +1799,8 @@ class RunReportsConfig(BaseModel):
     When enabled, every run that reaches a terminal state writes one small
     markdown report (kew-authored structured frontmatter only) into
     ``sink_path`` — a machine-level location shared by every repo kew
-    orchestrates, so cross-project retrieval has a single corpus. Default off:
-    no behavior change until the operator opts in. Export is best-effort and
-    never fails a run. Named ``run_reports`` (not ``reports``) because
-    ``[report]`` already carries evidence-pack branding. Spec:
-    docs/design/2026-08-21-run-report-sink-design.md (#1578).
+    orchestrates, so cross-project retrieval has a single corpus. Export is
+    best-effort and never fails a run.
     """
 
     model_config = {"extra": "forbid"}
@@ -2265,7 +1828,7 @@ _LIFECYCLE_ENTRIES = TypeAdapter(dict[str, LifecycleEntry])
 
 
 class ModelEolConfig(BaseModel):
-    """Offline model lifecycle policy over the curated registry (#1490).
+    """Offline model lifecycle policy over the curated registry.
 
     There is no feed and no fetch: the wheel-packaged curated registry is the
     runtime source. ``snapshot_path`` is the *explicit project override* — set
@@ -2278,7 +1841,7 @@ class ModelEolConfig(BaseModel):
     snapshot_path: str = ""
 
     # Lifecycle rows hydrated by the loader from the curated registry.
-    # Loader-only (#1679): carried on the config object, rejected when an
+    # Loader-only: carried on the config object, rejected when an
     # operator writes it in kew.toml.
     _snapshot_models: dict[str, LifecycleEntry] = PrivateAttr(default_factory=dict)
 
@@ -2314,25 +1877,19 @@ class FlightRecorderConfig(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    # Inert since I16: the per-step git-tree capture this toggled is gone, and
-    # what a run produced is now read from the sealed artifact instead (see
-    # kew.flight.evidence). The key stays accepted because `extra: forbid`
-    # would otherwise reject an existing config that switched it on; dropping
-    # it is a config-contract change for a release that can announce one.
+    # Inert: the per-step git-tree capture this toggled is gone.
+    # The key stays accepted because `extra: forbid`
+    # would otherwise reject an existing config that switched it on.
     snapshots: bool = False
     host: str = "127.0.0.1"
     port: int = Field(default=8765, ge=1, le=65535)
     expose: bool = False  # opt-in to bind a non-loopback host (see model validator)
     # Public origins to add to the write Origin-allowlist when fronting kew with a
-    # TLS reverse proxy. The browser sends its public Origin (e.g.
-    # "https://kew.example.com", no port) which never matches the internal
-    # bind_host:port — without this, writes silently 403. Reads are unaffected.
+    # TLS reverse proxy. Reads are unaffected.
     extra_origins: list[str] = Field(default_factory=list)
     # Addresses of the reverse proxies kew trusts: the only peers whose
-    # X-Forwarded-For/-Proto are believed, and — because kew never terminates
-    # TLS — the operator's declaration that a TLS terminator is in front.
-    # `kew serve --expose` is refused while this is empty (see
-    # kew.serve.security.expose_transport_refusal).
+    # X-Forwarded-For/-Proto are believed, and the operator's declaration that a
+    # TLS terminator is in front. `kew serve --expose` is refused while this is empty.
     trusted_proxies: list[str] = Field(default_factory=list)
 
     @field_validator("trusted_proxies")
@@ -2346,10 +1903,6 @@ class FlightRecorderConfig(BaseModel):
                     "name the proxy addresses instead"
                 )
             try:
-                # strict=True: uvicorn parses these strictly too, and keeps a
-                # host-bits entry ("10.0.0.5/24") as an opaque literal that
-                # matches no peer — an allowlist that is silently inert. Fail
-                # here instead, naming the fix.
                 network = ipaddress.ip_network(entry, strict=True)
             except ValueError as exc:
                 raise ValueError(
@@ -2396,7 +1949,7 @@ class FlightRecorderConfig(BaseModel):
 
 
 class IngestConfig(BaseModel):
-    """Cross-runner usage ingestion settings (#256).
+    """Cross-runner usage ingestion settings.
 
     `kew ingest serve` exposes a loopback-only OTLP/HTTP receiver; the cap
     is an alert threshold, never an enforced limit.
@@ -2425,35 +1978,20 @@ class IngestConfig(BaseModel):
         )
 
 
-# Test-only override for the default log dir. Left None in production; the test
-# suite sets it (see tests/conftest.py) so a *bare* ``DispatchConfig()`` never
-# falls back to the CWD-relative ``./logs/dispatch`` — i.e. the repo-local
-# dispatch.db — and poisons the checkout for the next cross-schema run
-# (SFD-134 / kew #784). It is a *default*, not an override: a kew.toml value or
-# an explicit ``logging.dir`` still wins, since the factory only fires when the
-# field is unset.
+# Test-only override for the default log dir. It is a *default*, not an override:
+# a kew.toml value or an explicit ``logging.dir`` still wins.
 _DEFAULT_LOG_DIR_OVERRIDE: str | None = None
 
 
 def _default_log_dir() -> str:
-    """Default log dir, honoring KEW_LOG_DIR.
-
-    load_config already layers this env var over any kew.toml value via
-    _ENV_OVERRIDES, but a *bare* ``DispatchConfig()`` (built directly, e.g. in
-    tests or ad-hoc call sites) would otherwise ignore them. Reading the env
-    here keeps every construction path pointed at the same log dir.
-    """
+    """Default log dir, honoring KEW_LOG_DIR."""
     if _DEFAULT_LOG_DIR_OVERRIDE is not None:
         return _DEFAULT_LOG_DIR_OVERRIDE
     return os.environ.get("KEW_LOG_DIR") or "./logs/dispatch"
 
 
 class LoggingConfig(BaseModel):
-    """Where run logs live and how long they are kept.
-
-    ``level`` used to sit here; nothing ever read it, so verbosity is not a
-    kew.toml setting.
-    """
+    """Where run logs live and how long they are kept."""
 
     model_config = {"extra": "forbid"}
 
@@ -2469,26 +2007,21 @@ class LoggingConfig(BaseModel):
 
 
 class HumanReviewConfig(BaseModel):
-    """The one human-review policy ([human_review], I13).
-
-    Three numbers and an allowlist decide when a publication stops for a
-    person, and there is exactly one place to change them.
+    """The one human-review policy ([human_review]).
 
     * ``max_pending_reviews`` is *capacity*: how many publications may sit
       awaiting a human at once. It is counted per canonical GitHub delivery
-      repository, never across unrelated repositories — a busy repo must not
-      be able to starve a quiet one.
+      repository, never across unrelated repositories.
     * ``max_diff_lines`` counts additions **plus** deletions between the
-      trusted base and the artifact. A deletion is not the harmless direction.
+      trusted base and the artifact.
     * ``max_paths`` counts distinct paths the artifact touches.
     * ``approvers`` is the terminal-judgment allowlist. Empty falls back to
       ``[approval].approvers``; empty there too means any authenticated actor
-      may confirm, which is the stance the spend gate already takes.
+      may confirm.
 
     Both thresholds are *inclusive*: exactly ``max_diff_lines`` changed lines
     or exactly ``max_paths`` paths pass unattended; one more stops for a human.
-    Zero is legal and means "hold everything" — the loud end of the range,
-    never a disabled check.
+    Zero is legal and means "hold everything".
     """
 
     model_config = {"extra": "forbid"}
@@ -2509,22 +2042,17 @@ class HumanReviewConfig(BaseModel):
 
 
 class AuditConfig(BaseModel):
-    """Audit-chain verification policy (trust hardening, T1/#912)."""
+    """Audit-chain verification policy."""
 
     model_config = {"extra": "forbid"}
 
     #: How many events the live chain may trail the latest anchor's count before
-    #: ``kew audit verify --anchors`` fails closed. In honest operation the live
-    #: DB is at or ahead of the newest anchor (anchors trail the head), so any
-    #: positive lag beyond this window signals truncation or a stale/lagging
-    #: anchor. 0 = the live chain must be at least as long as the latest anchor.
+    #: ``kew audit verify --anchors`` fails closed. 0 = the live chain must be at
+    #: least as long as the latest anchor.
     staleness_window: int = 0
 
     #: How old (in days) the newest anchor may be before ``kew doctor`` warns
-    #: that the chain is unwitnessed (#1408). ``staleness_window`` measures the
-    #: chain against the anchors that exist; this measures whether anchors are
-    #: still being *taken* — a silently dead anchor workflow leaves an intact,
-    #: verifiable, and entirely unwitnessed chain. ``0`` disables the alarm.
+    #: that the chain is unwitnessed. ``0`` disables the alarm.
     anchor_max_age_days: int = 7
 
     @field_validator("staleness_window")
@@ -2545,10 +2073,7 @@ class AuditConfig(BaseModel):
 class AlertingConfig(BaseModel):
     """Where run outcomes are announced ([alerting]).
 
-    The spend caps kew actually enforces live in :class:`BudgetConfig`. Two
-    dead threshold knobs here used to shadow them and were read by nothing;
-    a second set of numbers that looked like limits but bound nothing is
-    worse than no numbers at all.
+    The spend caps kew actually enforces live in :class:`BudgetConfig`.
     """
 
     model_config = {"extra": "forbid"}
@@ -2560,24 +2085,18 @@ class AlertingConfig(BaseModel):
 
 
 class DelegationConfig(BaseModel):
-    """assign-to-kew delegation trigger settings ([delegation], D1/#920).
+    """assign-to-kew delegation trigger settings ([delegation]).
 
     A human assigns a Linear issue to the ``kew`` member (or adds the configured
     label) and ``kew delegate watch`` claims → dispatches it as a one-node
-    ephemeral epic, reusing the epic claim → dispatch → close path. ``assignee``
-    is the kew member's Linear name, resolved to a member id at use (D2); it has
-    no safe default, so it is required only when the watcher actually runs, not
-    at config load. ``poll_interval_seconds`` is the throttled Linear poll floor;
-    ``fast_interval_seconds`` is the local ``tracker_events`` read cadence.
+    ephemeral epic. ``assignee`` is the kew member's Linear name, resolved to a
+    member id at use; it has no safe default, so it is required only when the
+    watcher actually runs, not at config load. ``poll_interval_seconds`` is the
+    throttled Linear poll floor; ``fast_interval_seconds`` is the local
+    ``tracker_events`` read cadence.
 
-    ``refusal_cooldown_seconds`` damps the budget-refusal re-claim loop: a label
-    triggered item that a budget preflight refuses is unclaimed but keeps its
-    trigger label, so the poll floor re-surfaces it every ``poll_interval_seconds``.
-    Without a cooldown that re-claims → refuses → comments every poll forever
-    while over budget; within the cooldown the watcher skips the re-claim
-    entirely (no In-Progress flip, no refusal row, no comment), so a raised
-    budget is still retried after at most ``refusal_cooldown_seconds``. ``0`` disables
-    the damping.
+    ``refusal_cooldown_seconds`` damps the budget-refusal re-claim loop. ``0``
+    disables the damping.
     """
 
     model_config = {"extra": "forbid"}
@@ -2696,7 +2215,7 @@ class CapabilityPinConfig(BaseModel):
 
 
 class InferenceTransportConfig(BaseModel):
-    """Inference transport selection; direct mode preserves existing behavior."""
+    """Inference transport selection."""
 
     model_config = {"extra": "forbid"}
 
@@ -2891,30 +2410,26 @@ def validate_capability_pin(pin: CapabilityPinConfig) -> None:
 
 
 class TriageConfig(BaseModel):
-    """Triage-station policy ([triage], #2293) — shadow mode.
+    """Triage-station policy ([triage]) — shadow mode.
 
-    In this node every triage outcome is a **proposal**. Nothing here can make
-    the station act on a tracker: it applies no label, writes no comment, never
-    marks an item ``ready`` and never closes one. The only thing that acts is
+    Every triage outcome is a **proposal**. The only thing that acts is
     ``kew triage decide``, run by a person.
 
-    * ``enabled`` gates the station entirely. Off by default — a classifier that
-      runs before an operator asked for it is a surprise, not a feature.
+    * ``enabled`` gates the station entirely.
     * ``intake_label`` is the label an operator puts on an item to say "triage
       this". kew only READS it.
     * ``backend`` is where the classifier runs: ``local`` is the
       OpenAI-compatible endpoint in ``[agent.lemonade]``; ``runner`` means a
       registered runner. ``fallback_backend`` is tried when the first is
       unreachable, and when it too is unreachable the outcome is
-      ``unavailable`` — never a dispatch.
+      ``unavailable``.
     * ``min_confidence`` is the floor under which a decision is a person's to
       make. ``human_types`` are the classifications that are a person's to make
       whatever the confidence.
     * ``dedupe_candidates`` caps how many duplicate candidates the host looks
       up; ``max_body_chars`` caps the body handed to the model;
       ``max_usd_per_item`` caps one item's classification spend.
-    * ``skip_epic_nodes`` leaves items an epic already planned alone: their
-      plan came from the epic, and re-triaging them proposes nothing new.
+    * ``skip_epic_nodes`` leaves items an epic already planned alone.
     """
 
     model_config = {"extra": "forbid"}
@@ -2976,11 +2491,8 @@ class DriveMergeConfig(BaseModel):
 
     With ``enabled``, the drive merges a READY PR on its own when its net paths
     avoid every gate class and protected publication class, and it is not a UI
-    change without a recorded browser check (:mod:`kew.drive_merge`). The rule
-    is SIGNED: ``signer`` is the operator's GitHub login, and the drive records
-    the rule on the audit chain the first time it reads it, and again whenever
-    it changes — and only while the login ``gh`` runs as is the signer. A rule
-    changed under any other login is refused, and nothing merges.
+    change without a recorded browser check. A rule changed under any other
+    login is refused, and nothing merges.
     """
 
     model_config = {"extra": "forbid"}
@@ -2998,20 +2510,17 @@ class DriveMergeConfig(BaseModel):
 
     #: When ``[verify] host`` cannot be reached, run the merge verification on
     #: the operator machine instead. Off by default: an unreachable host
-    #: pauses merges until it answers again (#2619).
+    #: pauses merges until it answers again.
     local_fallback: bool = False
 
     #: Epics the standing rule never merges: their READY PRs stay on Needs-you
-    #: for a person, with the reason recorded once per head. For an epic
-    #: another session merges by hand (a browser probe the rule cannot see).
+    #: for a person, with the reason recorded once per head.
     #: Matched trimmed, case-insensitively, with or without ``epic:``.
     exclude_epics: list[str] = []
 
     #: What stands in for the tests at merge time. ``"github"`` (the default)
-    #: needs green GitHub checks on the head as well as the passing ``kew
-    #: verify`` of the candidate the drive runs before every merge;
-    #: ``"verify"`` accepts that passing verify alone, for when GitHub Actions
-    #: cannot run (#2814). Signed with the rule.
+    #: needs green GitHub checks on the head as well as the passing ``kew verify``;
+    #: ``"verify"`` accepts that passing verify alone. Signed with the rule.
     gate: Literal["github", "verify"] = "github"
 
     @model_validator(mode="after")
@@ -3031,7 +2540,7 @@ class DriveMergeConfig(BaseModel):
 
 
 class MergeQueueConfig(BaseModel):
-    """``[merge_queue]`` — the project's merge queue (``kew merge queue``, #2814).
+    """``[merge_queue]`` — the project's merge queue (``kew merge queue``).
 
     The queue verifies ``main`` plus up to ``train`` queued PRs, in queue order,
     with one ``kew verify``, and merges them all when it passes. A failing train
@@ -3053,22 +2562,22 @@ class MergeQueueConfig(BaseModel):
 
 
 class DriveConfig(BaseModel):
-    """``[drive]`` — the project drive (``kew drive``): admission (#2616) and
-    the standing merge rule (#2618)."""
+    """``[drive]`` — the project drive (``kew drive``): admission and
+    the standing merge rule."""
 
     model_config = {"extra": "forbid"}
 
     #: The most runs — dispatches, reviews and remediations alike, on every
     #: host — the drive's ticks admit up to.
     max_parallel: int = 3
-    #: Hold admission while the one-minute load average per CPU is above this
-    #: (#2813); None is off.
+    #: Hold admission while the one-minute load average per CPU is above this;
+    #: None is off.
     max_load_per_cpu: float | None = None
-    #: Hold admission while more than this percentage of swap is in use
-    #: (#2813); None is off.
+    #: Hold admission while more than this percentage of swap is in use;
+    #: None is off.
     max_swap_used_pct: float | None = None
     #: Nodes the drive launches new agent work for while a local merge verify
-    #: holds its lease, per verify (#3190); 0 launches nothing until it ends.
+    #: holds its lease, per verify; 0 launches nothing until it ends.
     launches_during_verify: int = 0
     load: DriveLoadConfig = DriveLoadConfig()
     merge: DriveMergeConfig = Field(default_factory=DriveMergeConfig)
@@ -3103,18 +2612,17 @@ class DriveConfig(BaseModel):
 
     @property
     def host_gated(self) -> bool:
-        """Whether either host-load threshold is set (#2813)."""
+        """Whether either host-load threshold is set."""
         return self.max_load_per_cpu is not None or self.max_swap_used_pct is not None
 
 
 class ServeConfig(BaseModel):
-    """``[serve]`` — opt-in console features that spend (#2518).
+    """``[serve]`` — opt-in console features that spend.
 
     ``palette_ask`` turns on the palette's ask mode: ``POST /api/palette/ask``
     hands one query and the titles the palette already offers to a model, which
-    may only rank those entries. Off by default, because every ask is a model
-    call the operator pays for. ``palette_ask_model`` names the model; empty
-    falls back to ``[agent] model``.
+    may only rank those entries. Off by default. ``palette_ask_model`` names
+    the model; empty falls back to ``[agent] model``.
     """
 
     model_config = {"extra": "forbid"}
@@ -3174,7 +2682,7 @@ class DispatchConfig(BaseModel):
     model_eol: ModelEolConfig = ModelEolConfig()
     billing: BillingConfig = BillingConfig()
     # default_factory (not a shared instance) so each construction re-reads
-    # KEW_LOG_DIR via LoggingConfig's own default_factory (SFD-134 / kew #784).
+    # KEW_LOG_DIR via LoggingConfig's own default_factory.
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     ingest: IngestConfig = IngestConfig()
     human_review: HumanReviewConfig = HumanReviewConfig()
@@ -3191,41 +2699,22 @@ class DispatchConfig(BaseModel):
     )
 
     def fleet_concurrency(self) -> int:
-        """The fleet-wide in-flight cap every admission check reads (#2398).
+        """The fleet-wide in-flight cap every admission check reads.
 
         ``[fleet] max_concurrent`` when the operator set it, else ``[parallel]
-        max_workers`` — so an operator who never opens ``[fleet]`` keeps exactly
-        today's cap, and one who does gets a number that means "agents anywhere"
-        rather than "processes on this machine". Both keys have a floor of 1, so
-        this never returns a number a process pool or a dispatch budget cannot
-        be sized from.
-
-        A method, not a resolved field: resolving into ``self.fleet`` at load
-        would make the stored value depend on load order, and both keys are
-        still edited at runtime by ``--workers`` (see ``kew/cli``, which sets
-        BOTH so the flag cannot be shadowed by a configured fleet cap). Reading
-        it here means a late edit is honoured.
+        max_workers``. Both keys have a floor of 1, so this never returns a
+        number a process pool or a dispatch budget cannot be sized from.
 
         Because ``[fleet] max_concurrent`` wins here, every layer ABOVE the file
         has to write both keys or it would be shadowed by a file value it
-        outranks — which is what ``--workers`` and the ``KEW_MAX_WORKERS`` env
-        layer (:func:`_carry_env_workers_to_the_fleet_cap`) do.
+        outranks.
         """
         cap = self.fleet.max_concurrent
         return self.parallel.max_workers if cap is None else cap
 
     @model_validator(mode="after")
     def _merge_queue_needs_a_remediation_path(self) -> "DispatchConfig":
-        """``[epic] merge_queue`` requires the governed review stage (#2148).
-
-        A red combined tree is recorded as a ``NEEDS_CHANGES`` review round, and
-        the review stage is the ONLY thing that remediates one. With
-        ``[review] adversarial = false`` that stage never runs, so the round
-        stands against the head forever: the queue repeats the same refusal every
-        tick, nothing fixes the tree, and the node reads as awaiting a merge that
-        can never happen. Refuse the combination at load rather than wedge a node
-        silently at merge time.
-        """
+        """``[epic] merge_queue`` requires the governed review stage."""
         if self.epic.merge_queue and not self.review.adversarial:
             raise ValueError(
                 "[epic] merge_queue = true requires [review] adversarial = true: "
@@ -3236,14 +2725,7 @@ class DispatchConfig(BaseModel):
 
     @model_validator(mode="after")
     def _excluded_epics_need_a_resolve_path(self) -> "DispatchConfig":
-        """``[drive.merge] exclude_epics`` requires the governed review stage (#2869).
-
-        An excluded epic's READY PR that stops merging into the base is held
-        ``ci_pending:dirty``, and the review stage's merge-main step is the ONLY
-        thing that resolves it. With ``[review] adversarial = false`` that stage
-        never runs, so the hold stands until a person fixes the PR by hand while
-        the node reads as waiting on CI. Refuse the combination at load.
-        """
+        """``[drive.merge] exclude_epics`` requires the governed review stage."""
         if self.drive.merge.exclude_epics and not self.review.adversarial:
             raise ValueError(
                 "[drive.merge] exclude_epics requires [review] adversarial = true: "
@@ -3254,15 +2736,7 @@ class DispatchConfig(BaseModel):
 
     @model_validator(mode="after")
     def _merge_queue_needs_an_explicit_verify_command(self) -> "DispatchConfig":
-        """``[epic] merge_queue`` requires ``[commands] verify_loop`` (#2184).
-
-        The queue used to fall back to ``commands.ci``, which is a different
-        promise: on this repo ``ci`` is pytest alone, so the fallback silently
-        merged combined trees nothing had linted, typed, or scanned while the
-        node's evidence said the queue had verified it. A gate whose coverage
-        depends on which key happens to be set is the silent-clean-default
-        archetype; the command the queue runs must be chosen for the queue.
-        """
+        """``[epic] merge_queue`` requires ``[commands] verify_loop``."""
         if self.epic.merge_queue and not self.commands.verify_loop.strip():
             raise ValueError(
                 "[epic] merge_queue = true requires [commands] verify_loop: the "
@@ -3296,8 +2770,7 @@ def config_variables() -> tuple[str, ...]:
 def config_environment(environ: Mapping[str, str], cwd: Path) -> dict[str, str]:
     """The ``KEW_*`` config layer in ``environ``, to carry into another process.
 
-    A process started elsewhere (a launchd agent, #2810) must resolve the same
-    config: same ledger, same caps. A relative ``KEW_LOG_DIR`` is read against
+    A relative ``KEW_LOG_DIR`` is read against
     the cwd (the env layer overrides the project anchoring), so it is carried
     resolved against ``cwd``. ``KEW_PROJECT`` is not carried here: the caller
     pins the project it resolved.
@@ -3310,13 +2783,7 @@ def config_environment(environ: Mapping[str, str], cwd: Path) -> dict[str, str]:
 
 
 def _env_workers_carry_the_fleet_cap(environ: Mapping[str, str]) -> bool:
-    """Whether the env layer derives ``[fleet] max_concurrent`` from workers.
-
-    The single condition, shared by the writer
-    (:func:`_carry_env_workers_to_the_fleet_cap`) and by the provenance reader
-    (:func:`env_source`) so the two cannot drift: ``KEW_MAX_WORKERS`` is set and
-    no explicit ``KEW_FLEET_MAX_CONCURRENT`` outranks it.
-    """
+    """Whether the env layer derives ``[fleet] max_concurrent`` from workers."""
     return "KEW_MAX_WORKERS" in environ and "KEW_FLEET_MAX_CONCURRENT" not in environ
 
 
@@ -3332,20 +2799,7 @@ def env_source(field: str, env: Mapping[str, str] | None = None) -> str | None:
 
     :func:`load_config` applies the env layer LAST — after the file and after
     the DB overrides — so a name returned here is the layer that decided the
-    value, whatever the other two said. Every surface that reports provenance
-    has to apply that rule ("an environment variable can never be reported as
-    something the file said", :func:`kew.service.config.config_snapshot`), and
-    they do not all sit above ``kew.service``: the runner registry's
-    :func:`~kew.runners.registry.explain_runner_route` is below it and reported
-    ``KEW_RUNNER`` as a ``kew.toml [agent].runner`` line, sending an operator to
-    a file line that does not exist. So the rule lives here, beside the table it
-    reads.
-
-    :data:`_ENV_CARRIED` is read for the same reason one layer down: the env
-    layer also writes fields no variable NAMES, and a field it carried but no
-    reader knows about is reported as ``kew.toml`` — the file credited with a
-    number it never stated (#2398). A carried field is only reported when its
-    own variable is unset, because the loop below answers that case first.
+    value, whatever the other two said.
     """
     environ = os.environ if env is None else env
     for env_var, (section, attr, _converter) in _ENV_OVERRIDES.items():
@@ -3362,10 +2816,7 @@ def _project_root() -> Path | None:
 
     Resolves ``KEW_PROJECT`` (set by the global ``--project`` CLI option). When
     present, config + DB are resolved from this directory regardless of cwd,
-    short-circuiting the cwd-upward walk — the fix for the wrong-cwd footgun
-    (empty-graph tick / wrong tracker selection). Read directly from the
-    environment, like ``_default_log_dir``: a path-selecting env var can't be a
-    section override in ``_ENV_OVERRIDES`` (it steers discovery, not a field).
+    short-circuiting the cwd-upward walk.
     """
     value = os.environ.get("KEW_PROJECT")
     if not value:
@@ -3386,7 +2837,6 @@ def _discovery_dirs() -> Iterator[Path]:
     current = Path.cwd().resolve()
     while True:
         yield current
-        # Stop at git root — don't escape the repository
         if (current / ".git").exists():
             return
         parent = current.parent
@@ -3411,8 +2861,7 @@ def _discover_config_path() -> Path | None:
 def _refuse_unread_dispatch_toml() -> None:
     """Refuse to run where discovery meets a dispatch.toml before any kew.toml.
 
-    kew does not read ``dispatch.toml``. Loading defaults in its place would
-    silently drop the operator's budget caps and move the ledger, so the first
+    kew does not read ``dispatch.toml``. The first
     directory holding either file decides: a kew.toml is authoritative (a
     dispatch.toml beside it is ignored); a lone dispatch.toml is refused
     without being parsed.
@@ -3448,12 +2897,7 @@ def project_root(config_path: Path | None = None) -> Path:
     """The directory every *relative* kew path resolves against.
 
     Precedence: ``KEW_PROJECT`` / ``--project`` > the directory holding the
-    config file in force > cwd. This is the same root the ``project=`` banner
-    reports, so ``db=`` can no longer disagree with it (#1156): a relative
-    ``logging.dir`` used to resolve against cwd, so every subdirectory kew was
-    invoked from silently minted its own ledger — two live chains, a false
-    ``COUNT-SHRINK`` from the wrong one, and a daily budget cap you could reset
-    by changing directory.
+    config file in force > cwd.
     """
     selected = _project_root()
     if selected is not None:
@@ -3474,10 +2918,10 @@ OVERRIDABLE_FIELDS: frozenset[str] = frozenset(
         "budget.daily_usd",
         "budget.weekly_usd",
         "agent.max_budget_usd",
-        # Routing/model runtime overrides (#659) — steer the effective route
+        # Routing/model runtime overrides — steer the effective route
         # from the DB so a committed kew.toml can't win a race mid-epic.
         "agent.model",
-        # The reviewer's model (#2741). Which model reviews agent PRs is a
+        # The reviewer's model. Which model reviews agent PRs is a
         # trust boundary, so the write path (``kew.service.config``) accepts
         # only a routable, unretired catalog id on the reviewer's runner.
         "review.model",
@@ -3485,8 +2929,8 @@ OVERRIDABLE_FIELDS: frozenset[str] = frozenset(
         "routing.simple",
         "routing.medium",
         "routing.complex",
-        # Circuit-breaker sensitivity (#245) — spend governance, hand-committed
-        # repeatedly; override it from the DB like the budget knobs (#659 config page).
+        # Circuit-breaker sensitivity — spend governance; override it from the
+        # DB like the budget knobs.
         "breaker.cost_anomaly_factor",
     }
 )
@@ -3501,9 +2945,6 @@ def validate_override(field: str, value: Any) -> None:
         raise ValueError(f"field {field!r} is not overridable")
     section, attr = field.split(".", 1)
 
-    # routing.* entries round-trip through RouteEntry. A bare string is the
-    # runner-name shorthand in a TOML file, but as an override it's the footgun
-    # found 2026-07-15 (silently means "runner", drops the model) — reject it.
     if section == "routing":
         if isinstance(value, str):
             raise ValueError(
@@ -3517,8 +2958,6 @@ def validate_override(field: str, value: Any) -> None:
             raise ValueError(str(exc.errors()[0]["msg"])) from None
         return
 
-    # A model override must be a non-empty string (an empty override is a
-    # no-op that would silently fall through to the file value/default).
     if field in ("agent.model", "review.model"):
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{field} must be a non-empty string")
@@ -3573,7 +3012,7 @@ def _coerce_env_override(*, source_var: str, value: str, converter: type) -> Any
         ) from None
 
 
-# Environment names kew read before W4.3 (#2000). They are generic enough to
+# Environment names kew read before. They are generic enough to
 # belong to other tools, so kew does not refuse on them; it says they are
 # ignored, because a silent drop would lose a cap such as DISPATCH_MAX_BUDGET.
 _REMOVED_ENV: dict[str, str] = {
@@ -3598,29 +3037,11 @@ def _warn_removed_env(environ: Mapping[str, str]) -> None:
 def _carry_env_workers_to_the_fleet_cap(
     raw: dict[str, Any], environ: Mapping[str, str]
 ) -> None:
-    """``KEW_MAX_WORKERS`` must move the cap that is actually enforced (#2398).
+    """``KEW_MAX_WORKERS`` must move the cap that is actually enforced.
 
-    :meth:`DispatchConfig.fleet_concurrency` reads ``[fleet] max_concurrent``
-    ahead of ``[parallel] max_workers``, so an operator throttling the fleet by
-    exporting ``KEW_MAX_WORKERS`` over a kew.toml that happens to set ``[fleet]
-    max_concurrent`` was silently ignored for the ONE number every admission
-    check, the drain's capacity gate and the epic driver's dispatch budget read
-    — :func:`load_config`'s documented **env > DB > toml** precedence, inverted
-    for exactly the operator who configured a fleet cap.
-
-    So the env layer writes BOTH keys, for the same reason ``--workers`` does
-    (:func:`kew.cli._apply_workers_override`): nothing reading ``max_workers``
-    directly may report a number the environment overrode, and nothing reading
-    the fleet cap may keep a file value the environment overrode. An explicit
-    ``KEW_FLEET_MAX_CONCURRENT`` still wins — it names the fleet cap and sits in
-    the same layer — and a ``[fleet] max_concurrent`` with no ``KEW_MAX_WORKERS``
-    set is untouched, so a file-only fleet cap still overrides the file's own
-    worker count.
-
-    The write is also a provenance fact, so the condition lives in
-    :func:`_env_workers_carry_the_fleet_cap` and :func:`env_source` reads it
-    through :data:`_ENV_CARRIED`: a key written here and reported as the file's
-    is the #2298 rule inverted for the operator who set a fleet cap.
+    An explicit ``KEW_FLEET_MAX_CONCURRENT`` still wins, and a ``[fleet]
+    max_concurrent`` with no ``KEW_MAX_WORKERS`` set is untouched, so a file-only
+    fleet cap still overrides the file's own worker count.
     """
     if not _env_workers_carry_the_fleet_cap(environ):
         return
@@ -3653,7 +3074,7 @@ def _apply_env_overrides(
 
 
 def _require_routed_lifecycle_rows(config: "DispatchConfig", config_path: Path) -> None:
-    """A routed model id needs a lifecycle row (#1490, #2709).
+    """A routed model id needs a lifecycle row.
 
     The rows come from the model catalog, or the explicit
     ``[model_eol].snapshot_path`` override. Free local models (``ollama/*``)
@@ -3688,9 +3109,6 @@ def _merge_model_eol_snapshot(raw: dict[str, Any], config_path: Path) -> None:
             path=config_path.resolve(),
             key="model_eol.snapshot_path",
             expectation="a JSON snapshot written by kew model-eol",
-            # The registry's own reason (unreadable, unsorted ids, bad
-            # reviewedAt, ...) is the actionable part; keep it on the line the
-            # operator reads, not only on __cause__.
             fix=f"{exc}; replace the configured file with a valid model-eol "
             "JSON snapshot",
             kind="snapshot",
@@ -3720,7 +3138,7 @@ def _resolve_config_path(root: Path | None) -> Path:
     """Config file to load when the caller passed none.
 
     Discovery wins; otherwise a selected project resolves from its own dir (never
-    the cwd — the wrong-cwd footgun), and only a bare invocation falls back to
+    the cwd), and only a bare invocation falls back to
     ``cwd/kew.toml``.
     """
     _refuse_unread_dispatch_toml()
@@ -3734,15 +3152,11 @@ def _resolve_config_path(root: Path | None) -> Path:
 def _anchor_log_dir(raw: dict[str, Any], root: Path) -> None:
     """Anchor a relative ``logging.dir`` (and thus the DB) to the project root.
 
-    So the DB is resolved from the project dir regardless of cwd — whether that
-    dir came from ``--project`` / ``KEW_PROJECT`` or from the discovered
-    kew.toml (#1156). An explicit KEW_LOG_DIR still wins (the env loop overrides
-    this); absolute log dirs are left untouched.
+    An explicit KEW_LOG_DIR still wins (the env loop overrides this); absolute
+    log dirs are left untouched.
 
     The anchor is the canonical checkout, so a linked worktree and its main
-    checkout open the same ledger (#3576): the registry is shared through the
-    git common directory, and a database registered inside a worktree locked
-    the main checkout out with WRONG-LEDGER once the worktree was removed.
+    checkout open the same ledger.
     """
     logging_raw = raw.get("logging")
     toml_dir = logging_raw.get("dir") if isinstance(logging_raw, dict) else None
@@ -3755,9 +3169,9 @@ def _anchor_log_dir(raw: dict[str, Any], root: Path) -> None:
 def _ledger_root(root: Path) -> Path:
     """*root*'s place in the checkout every linked worktree shares, else *root*.
 
-    A project in a subdirectory keeps that subdirectory, so the main checkout
-    resolves exactly as before. Git metadata the ledger cannot read keeps the
-    checkout's own root: the managed open refuses that layout itself.
+    A project in a subdirectory keeps that subdirectory. Git metadata the
+    ledger cannot read keeps the checkout's own root: the managed open refuses
+    that layout itself.
     """
     from kew.ledger_identity import LedgerIdentityError, canonical_checkout_path
 
@@ -3786,9 +3200,7 @@ def _anchor_worktree_base(raw: dict[str, Any], root: Path) -> None:
 
 
 # Snapshot provenance the loader injects into the raw mapping after reading
-# kew.toml (#1679). These are not operator keys: the values come from the
-# curated lifecycle registry, and they are carried on the config object as
-# private attributes rather than fields.
+# kew.toml. These are not operator keys.
 _SNAPSHOT_PROVENANCE: dict[str, tuple[str, ...]] = {
     "model_eol": ("snapshot_models",),
 }
@@ -3852,25 +3264,18 @@ def load_config(
     """Load config from kew.toml, optional DB overrides, and env var overrides.
 
     Precedence (highest wins): **env > DB override > kew.toml > defaults**.
-    When *store* is None the DB layer is skipped — file-only behaviour is
-    unchanged for read-only / test callers.
+    When *store* is None the DB layer is skipped.
 
     Args:
         config_path: Explicit path to a TOML config file. If None, walks up
             from cwd to find kew.toml, stopping at the git root.
         store: Optional run store. When provided, allowlisted rows from the
             ``config_overrides`` table are merged after TOML and before env
-            vars, giving precedence **env > DB > toml > defaults**.
+            vars.
         env: The environment the ``KEW_*`` layer is read from; ``os.environ``
-            when None. Pass ``{}`` to compose the layers BELOW the environment —
-            which is the only honest way to answer "what does the file say?".
-            ``/api/config/budget`` reported an env-sourced number as the config
-            file's own value, so an operator who set ``KEW_MAX_BUDGET`` saw the
-            web override they had just made described as having no effect on a
-            value it really did not control (#2298). Discovery is deliberately
-            NOT affected: ``KEW_PROJECT`` and the log-dir anchoring still read
-            the real environment, so the file in force is the same file either
-            way.
+            when None. Pass ``{}`` to compose the layers BELOW the environment.
+            Discovery is deliberately NOT affected: ``KEW_PROJECT`` and the
+            log-dir anchoring still read the real environment.
 
     Returns:
         Validated DispatchConfig.
@@ -3879,7 +3284,6 @@ def load_config(
     if config_path is None:
         config_path = _resolve_config_path(root)
 
-    # Load TOML if it exists
     raw: dict[str, Any] = {}
     if config_path.exists():
         raw = _read_toml_cached(config_path)
@@ -3887,13 +3291,8 @@ def load_config(
     selected_root = project_root(config_path)
     _anchor_log_dir(raw, selected_root)
 
-    # Curated model lifecycle registry (#1490): the wheel-packaged registry is
-    # the source unless [model_eol].snapshot_path names an explicit override.
-    # Lifecycle status stays advisory; a routed model with no row at all, or a
-    # malformed registry, raises rather than hydrating an empty view.
     _merge_model_eol_snapshot(raw, config_path)
 
-    # DB overrides layer (after toml, before env)
     if store is not None:
         _apply_db_overrides(raw, store)
 

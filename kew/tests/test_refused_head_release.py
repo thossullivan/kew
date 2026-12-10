@@ -1,7 +1,7 @@
-"""A refused head clears itself when the PR head moves (#3193).
+"""A refused head clears itself when the PR head moves.
 
 Three identical pre-launch remediation refusals for one head hold the node
-under ``admission_refused`` (#3106). The hold names that head, and the first
+under ``admission_refused``. The hold names that head, and the first
 real drive tick that reads a different PR head from the forge releases it and
 reviews the new head once. Only the forge (the PR head) and the agent launch
 seams are faked; the store, the overlay, the review stage and git are real.

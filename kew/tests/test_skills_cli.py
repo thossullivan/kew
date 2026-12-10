@@ -54,7 +54,7 @@ def test_skills_install_all_then_current(tmp_path):
 
 
 def test_skills_install_all_writes_no_internal_playbook(tmp_path):
-    """kew's own concurrent-state-change playbook is not a user artifact (#2016)."""
+    """kew's own concurrent-state-change playbook is not a user artifact."""
     with _in(tmp_path):
         result = runner.invoke(app, ["skills", "install", "--all"])
         listing = runner.invoke(app, ["skills", "list"])

@@ -1,4 +1,4 @@
-"""A ``kind = test`` criterion is judged by its acceptance-contract test (#2732).
+"""A ``kind = test`` criterion is judged by its acceptance-contract test.
 
 The node's acceptance contract holds one test per ``kind = test`` criterion,
 ``test_ac<k>``. The reviewer's ``criteria_results`` entry for such a criterion

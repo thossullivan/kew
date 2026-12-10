@@ -1,81 +1,34 @@
-"""The merge gate's static checks and ui-checks, run on a head before review (#3201).
+"""The merge gate's static checks and ui-checks, run on a head before review.
 
-A head that the merge gate would refuse for a ruff, mypy or bandit finding, or
-whose browser checks break once current ``origin/<base>`` is merged in, used to
-reach a paid adversarial reviewer first, and the defect surfaced only at merge.
 This step runs those gates before any reviewer launches:
 
 - ``[commands] static`` over the head;
 - ``[commands] ui_check`` over a throwaway merge of the current base into the
-  head (the merge candidate), for the ui-check modules the head touches
-  (:func:`kew.ui_check_modules.touched_modules`).
+  head (the merge candidate), for the ui-check modules the head touches.
 
-Both run inside the approved image — ``[sandbox] check_image`` when one is set
-(:func:`kew.loops.verification.resolve_check_image_admission`) — with no
-credentials and no network
-(:meth:`kew.loops.verification.CommandCondition.check_admitted_directory`),
-never on the host: mypy loads the plugins the candidate's ``pyproject.toml``
-names, so the static command executes candidate code. Without a container the
-step does not run and the head goes to review as it did before.
+Both run inside the approved image with no credentials and no network, never on
+the host: mypy loads the plugins the candidate's ``pyproject.toml`` names, so
+the static command executes candidate code. Without a container the step does
+not run and the head goes to review.
 
-**Host git never reads a tree a container wrote.** Every host git step — the
-base fetch, the diff, the module selection, the merge that builds the candidate
-— runs in a preparation clone no container ever mounts, before any container
-starts, under the inert git environment
-(:func:`kew.worktree.checkout_object_env`: no hooks, no fsmonitor, no replace
-refs or grafts). Each container then gets its own clone of one commit, made
-from that preparation clone, and host git never touches it again: a hook, an
-fsmonitor or a replace ref the candidate plants there runs nowhere and moves
-nothing. Paths a finding cites are checked against the commit's tree as git
-listed it beforehand, never against the container-written directory.
+**Host git never reads a tree a container wrote.**
 
-**A failure counts against the head only when the base passes.** A command
-that fails on the head is run once more, the same way, on the base commit. If
-the base fails too, the image lacks what the command needs (the image has no
-network, so dependencies must be prebuilt into it) or the base is red, and the
-check is ``skipped``, never a finding. A command that exits 126 or 127 (not
-executable, not found) is skipped without the control run.
-
-That rule assumes the image serves the base and the head alike, which a
-``[sandbox] check_image`` does not: its dependencies were frozen when it was
-built. A head that changes a file it was built from can fail there for a
-dependency it added while the base passes, and an agent with no network cannot
-fix that. Those files are ``[sandbox] check_image_inputs`` (empty: every
-dependency manifest and lock in the tree), counted only where ``[epic]
-merge_gate_paths`` names them too, the rule the held-out half uses. In the check
-image, a red result on such a head (not a missing tool) is ``skipped`` with that
-reason, never a finding: the merge queue holds the head for a person, and the
-merge verify, which installs the head's own lock, runs the gate. When the diff
-that names those files cannot be taken (no merge base), the base decides as for
-any other failure.
+**A failure counts against the head only when the base passes.**
 
 With ``[verify] held_out_before_review`` the step also runs the merge
-verify's **held-out** phase (#3212) on the merge candidate, on the verify host
-rather than in a container — its runs sync their own environment from the lock,
-which the container's missing network cannot. That host is never this machine:
-with ``[verify] host = "local"`` the half is skipped, because the run imports
-the head's ``src`` before any review, and this machine's shell has the
-operator's credentials in reach. It runs only for a change whose held-out
-selection is a set of test files: a change that selects the whole base tree is
-left to the merge verify, which runs it anyway. The base's own tests run against
-the candidate and are judged against the PR body's **Behavior changes** section
-by the merge's own rule (:func:`kew.merge_verify.run_held_out_check`), so a
-failure no line declares is sent back in seconds, before a reviewer is paid,
-instead of at the merge after the whole suite. The declaration it asks for is
-the one the merge still requires; only the time it is asked for changes. A
-failure counts against the head only when it is not main's: a test main's
-health lists as red is never one, and every other failing test runs once more
-on the base's own ``src``, and a test that fails there too is main's.
+verify's **held-out** phase on the merge candidate, on the verify host
+rather than in a container. That host is never this machine: with ``[verify]
+host = "local"`` the half is skipped. The base's own tests run against the
+candidate and are judged against the PR body's **Behavior changes** section by
+the merge's own rule. A failure counts against the head only when it is not
+main's.
 
 A failure is recorded as a NEEDS_CHANGES round carrying the output
 (``review_mode`` :data:`REVIEW_MODE_PRE_REVIEW_GATE`), which the review stage
-remediates; no reviewer launches on that head. A check that could not run (a
-launch the runtime refused, a timeout, a tool the image lacks, a red base, a
-verify host that was busy or down) proves nothing about the head and is never
-recorded as a defect. It is recorded as a skip instead, per item and per head
-with its reason (:func:`record_skips`, #3280): the tick's outcome, ``kew epic
-status`` and the PR's verdict comment each say the gate did not check that
-head, and why. A gate that ran and passed records nothing.
+remediates; no reviewer launches on that head. A check that could not run
+proves nothing about the head and is never recorded as a defect. It is recorded
+as a skip instead, per item and per head with its reason. A gate that ran and
+passed records nothing.
 """
 
 from __future__ import annotations
@@ -136,34 +89,27 @@ from kew.worktree import (
 
 _logger = logging.getLogger(__name__)
 
-#: Rounds this step may record in one review cycle before the node is held. The
-#: rounds sit outside ``[review] max_rounds`` (see
-#: :data:`REVIEW_MODE_PRE_REVIEW_GATE`), so this is what bounds a head that
-#: keeps failing the same gate however often it is remediated.
+#: Rounds this step may record in one review cycle before the node is held.
 MAX_GATE_ROUNDS = 3
 
-#: The step's budget per command. A full static gate set legitimately runs for
-#: minutes; this is kew's constant, not operator input.
+#: The step's budget per command.
 GATE_TIMEOUT_SECONDS = 1800.0
 
-#: Files a finding may cite, at most: the brief scopes its tests to them.
+#: Files a finding may cite, at most.
 _MAX_CITED_PATHS = 20
 
 _SETTLED_META_PREFIX = "pre_review_gate_settled:"
 _SKIPPED_META_PREFIX = "pre_review_gate_skipped:"
-#: The most of one skip's reason kept: a red base's reason carries its output.
+#: The most of one skip's reason kept.
 _MAX_SKIP_CHARS = 500
 #: An IPv4 address in a skip's reason (a verify host's ssh error names one).
-#: An address ending a sentence (``Last tried 10.0.0.7.``) is still one.
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)")
-#: ``user@`` before a host already redacted to a marker: the public cleaner's
-#: ``user@host`` rule wants a letter after ``@``, so a configured name or an
-#: IPv4 address swapped out around it leaves the user behind.
+#: ``user@`` before a host already redacted to a marker.
 _USER_AT_MARKER = re.compile(r"[\w.+-]+@<[\w-]+>")
 #: How much text the public cleaner may hand back before the reason is
 #: trimmed: its markers can lengthen it, and a cut must come after them.
 _PUBLIC_CHARS = 1 << 16
-#: Node statuses whose head is finished with: a skip on it is no longer news.
+#: Node statuses whose head is finished with.
 _FINISHED_STATUSES = frozenset({DriverStatus.DONE.value, DriverStatus.CANCELLED.value})
 
 STATIC_GATE = "static checks"
@@ -181,12 +127,9 @@ _HALVES = (STATIC_HALF, UI_HALF, HELD_OUT_HALF)
 #: a tool the image does not carry, not a defect in the head.
 _NOT_RUNNABLE_EXITS = frozenset({126, 127})
 
-#: Why a failure in the check image is not the head's when the head changes
-#: what that image was built from (see the module doc).
 STALE_CHECK_IMAGE_REASON = "the head changes the check image's inputs"
 
-#: The check image's inputs when ``[sandbox] check_image_inputs`` is empty:
-#: every dependency manifest and lock in the tree, which is broad.
+#: The check image's inputs when ``[sandbox] check_image_inputs`` is empty.
 _DEFAULT_CHECK_IMAGE_INPUTS = (
     "**/pyproject.toml",
     "**/uv.lock",
@@ -211,8 +154,7 @@ _EXITED = re.compile(r"^command exited -?\d+: ")
 #: The stream label a contained run's evidence puts before each stream.
 _STREAM_LABEL = re.compile(r"^(?:stdout|stderr): ?")
 
-#: The scratch refs the preparation clone names its commits by, so a container
-#: clone made from it receives exactly those.
+#: The scratch refs the preparation clone names its commits by.
 _HEAD_REF = "refs/heads/kew-gate-head"
 _BASE_REF = "refs/heads/kew-gate-base"
 _CANDIDATE_REF = "refs/heads/kew-gate-candidate"
@@ -231,7 +173,7 @@ class GateOutcome:
     findings: tuple[GateFinding, ...] = ()
     detail: str = ""
     ran: tuple[str, ...] = field(default=())
-    """The gates that actually ran, for the log line."""
+    """The gates that actually ran."""
     settled: tuple[str, ...] = ()
     """The halves whose result stands for this head (passed, or skipped for a
     reason the head cannot change), so a deferred review does not re-run them."""
@@ -240,7 +182,7 @@ class GateOutcome:
     held_out: tuple[str, ...] = ()
     """The base tests the held-out half found failing undeclared, by node id."""
     skipped: tuple[tuple[str, str], ...] = ()
-    """``(half, why)`` for each half that did not check the head (#3280)."""
+    """``(half, why)`` for each half that did not check the head."""
 
 
 @dataclass(frozen=True)
@@ -324,18 +266,14 @@ def record_skips(
     kept: Collection[str] = (),
     private: Mapping[str, str] | None = None,
 ) -> None:
-    """Record why the gate did not check *head*, half by half (#3280).
+    """Record why the gate did not check *head*, half by half.
 
-    The record is per item and per head, so a deferred review of the same head
-    and ``kew epic status`` read it after the tick is gone. Of an earlier
-    record for *head*, only the halves in *kept* (settled, so not run again)
-    stand; every other half's entry is replaced by this run's result. A
-    *skipped* that is empty, on halves that all ran, clears the record.
+    Of an earlier record for *head*, only the halves in *kept* (settled, so not
+    run again) stand; every other half's entry is replaced by this run's result.
+    A *skipped* that is empty, on halves that all ran, clears the record.
 
-    Each reason is redacted before it is kept (:func:`_public_reason`): the
-    PR's verdict comment prints it, and a host error carries what the host
-    said. *private* maps names the configuration knows (:func:`private_names`)
-    to what stands in for them.
+    Each reason is redacted before it is kept. *private* maps names the
+    configuration knows to what stands in for them.
     """
     prior = _skip_entries(store, item_id, head)
     entries = {half: why for half, why in prior.items() if half in kept}
@@ -355,14 +293,7 @@ def private_names(config: DispatchConfig) -> dict[str, str]:
 
 
 def _public_reason(why: str, private: Mapping[str, str]) -> str:
-    """*why* as a public PR comment may carry it, one line and bounded.
-
-    The configured *private* names go first, by exact match; then the public
-    log cleaner (:func:`kew.public_log.public_line`: credentials, URL
-    secrets, secret assignments, path ancestry, GCP hosts, projects and
-    buckets, addresses, IPv6 and this machine's name); then IPv4 addresses;
-    then the user of any ``user@`` left before a redacted host.
-    """
+    """*why* as a public PR comment may carry it, one line and bounded."""
     text = redact_credentials(why)
     for name in sorted(private, key=len, reverse=True):
         pattern = rf"(?<![\w.-]){re.escape(name)}(?![\w-])"
@@ -393,8 +324,7 @@ def gate_skip_lines(
     """One ``kew epic status`` line per item whose last skipped head the gate
     did not check, naming that head and why.
 
-    An item *statuses* reads as done or cancelled gets none: its PR merged or
-    closed, so the skip on its last head is history, not something to act on.
+    An item *statuses* reads as done or cancelled gets none.
     """
     lines = []
     for item_id in sorted(item_ids):
@@ -500,7 +430,7 @@ def _runnable_halves(
     """The configured halves still due on the head that may run at all.
 
     The held-out half never runs on the ``local`` host, whatever else is
-    configured (see the module doc): it is skipped into *results* instead.
+    configured: it is skipped into *results* instead.
     """
     halves = configured_halves(config) - set(settled)
     if HELD_OUT_HALF in halves and config.verify.host == "local":
@@ -535,11 +465,9 @@ def _check_image_inputs_changed(
     config: DispatchConfig, prepared: _Prepared
 ) -> tuple[str, ...]:
     """The paths the head changes that ``[sandbox] check_image`` was built
-    from (see the module doc); none without a check image, and none when the
-    diff cannot be taken, so the base decides as for any failure.
+    from; none without a check image, and none when the diff cannot be taken.
 
-    Only paths ``[epic] merge_gate_paths`` also names count: those are the
-    heads the merge queue holds for a person, which the skip reason says.
+    Only paths ``[epic] merge_gate_paths`` also names count.
     """
     if not config.sandbox.check_image.strip():
         return ()
@@ -593,15 +521,12 @@ class _Unanswered(Exception):
 
 
 class _HeldOutRun:
-    """The merge verify's held-out phase on the merge candidate (#3212).
+    """The merge verify's held-out phase on the merge candidate.
 
     Only a base test that failed, that no **Behavior changes** line declares,
     and that is not main's is a failure of the head. A run that broke, or
     never reported, proves nothing about it and is skipped, as is a head that
-    does not merge with the base (the ui-check half names the conflict). A
-    verify host that was busy or could not be reached is skipped without
-    settling, so a deferred review tries again; a run that outran its ceiling
-    is skipped and settled, since it would outrun it again.
+    does not merge with the base.
 
     A head that edits a gate definition (``[epic] merge_gate_paths``: the lock,
     a ``conftest.py``, the pytest configuration) is skipped too. The merge
@@ -733,13 +658,8 @@ class _HeldOutRun:
         """The *nodes* that fail on the base's own ``src`` too: the control run,
         on the same host, of just those tests.
 
-        The run names each node's test *function*, never the case: a case the
-        head's ``src`` parametrizes into being does not exist on the base, and
-        pytest given a node id it cannot find runs nothing at all. A case the
-        base does not collect is the head's by construction, so it stays a
-        finding. A control run that reached no verdict — a run that broke, a
-        report that does not count, runs that collected nothing — proves
-        nothing about any node: :class:`_Unanswered`, never "the base passed".
+        A control run that reached no verdict proves nothing about any node:
+        :class:`_Unanswered`, never "the base passed".
         """
         if not nodes:
             return ()
@@ -778,8 +698,7 @@ def _failed_in(node: str, failed: Sequence[str]) -> bool:
 
 def _verdictless_control(report: HeldOutReport) -> str | None:
     """Why the control run's report is no verdict on the tests it was given,
-    or ``None`` when it is one. Its only acceptable error is its own verdict
-    that tests failed: with no PR body, every failure is undeclared."""
+    or ``None`` when it is one."""
     if report.verdictless:
         return report.verdictless
     if report.exits and all(code == _NOTHING_COLLECTED for code in report.exits):
@@ -809,13 +728,7 @@ DECLARATION_RULE = (
 
 
 def _to_declare(report: HeldOutReport) -> tuple[tuple[str, ...], dict[str, int]]:
-    """The ids to ask a line for, and each collapsed file's uncollected count.
-
-    A test file whose collector failed is asked for once, for the file: one
-    line for it declares every test of it the run never collected. A test of
-    it that was collected and failed is still asked for by name, and an
-    acceptance contract file is never collapsed — no line declares it.
-    """
+    """The ids to ask a line for, and each collapsed file's uncollected count."""
     broken = {
         node
         for node in report.undeclared
@@ -927,7 +840,7 @@ def _prepare(
     """Fetch, diff, select modules and build the candidate: all host git.
 
     The candidate is built when a ui-check module is touched, or always with
-    *with_merge* (the held-out half runs on it).
+    *with_merge*.
 
     *clone* is never mounted into a container, so everything read here is what
     git wrote, not what candidate code wrote.
@@ -966,8 +879,7 @@ def _control_modules(
     clone: Path, base_sha: str, modules: tuple[str, ...]
 ) -> tuple[str, ...]:
     """The modules the base control run uses: those of *modules* the base has,
-    or, when the head adds every one of them, the first module the base has —
-    enough to show whether the image can run a browser check at all."""
+    or, when the head adds every one of them, the first module the base has."""
     on_base = sorted(_module_blobs(clone, base_sha))
     shared = tuple(name for name in modules if name in on_base)
     return shared or tuple(on_base[:1])
@@ -978,9 +890,7 @@ def _module_blobs(clone: Path, commit: str) -> dict[str, str]:
 
     Read from git objects, never through the checkout's filesystem: a head can
     commit the modules directory, or one module, as a symlink to a host path,
-    and every filesystem read would follow it. A directory that is not a tree,
-    a symlink (mode ``120000``), a submodule and a non-``.mjs`` entry are all
-    skipped.
+    and every filesystem read would follow it.
     """
     kind = _git(clone, "cat-file", "-t", f"{commit}:{UI_CHECKS_DIR}", check=False)
     if kind.strip() != "tree":
@@ -1037,9 +947,7 @@ def _with_candidate(prepared: _Prepared) -> _Prepared:
     if conflicted:
         return replace(prepared, conflicted=tuple(conflicted))
     if merge.returncode != 0:
-        # Not a conflict, so nothing the head can be told to fix: the halves
-        # that need the candidate sit this try out, and the static half, which
-        # runs on the head alone, still runs.
+        # Not a conflict, so nothing the head can be told to fix.
         detail = (merge.stderr or merge.stdout or "").strip()
         return replace(
             prepared, merge_error=f"the merge with the base did not run: {detail}"
@@ -1102,15 +1010,14 @@ class _Runner:
     def _settle(
         self, gate: str, result: ConditionResult, control: Callable[[], str | None]
     ) -> tuple[HalfKind, str]:
-        """Is *result* a failure of the head? The base decides (see module doc).
+        """Is *result* a failure of the head? The base decides.
 
         *control* runs the base's side and returns None when the base passed,
         else why it did not.
         """
         # An output budget overflow is the command failing loudly (thousands
         # of type errors), not a launch problem: the base decides, as for any
-        # failure. Skipping it would let a head buy a paid review by failing
-        # hard enough.
+        # failure.
         if (result.timed_out or result.unrunnable) and not result.output_overflowed:
             return "skipped", f"{gate}: {result.evidence}"
         if result.met:
@@ -1287,9 +1194,7 @@ def _cited_paths(output: str, files: frozenset[str]) -> list[str]:
     """``path:line`` locations the output names that are files in the commit.
 
     *files* is the commit's tree as host git listed it before the container
-    ran. A gate run from a subdirectory (``cd kew && ruff check``) prints paths
-    relative to it, so a path not found at the root is looked for one level
-    down. Repository-rooted, de-duplicated, in first-cited order.
+    ran. Repository-rooted, de-duplicated, in first-cited order.
     """
     tops = sorted({path.split("/", 1)[0] for path in files if "/" in path})
     seen: list[str] = []

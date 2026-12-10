@@ -1,4 +1,4 @@
-"""Regression guards for the single-palette rule (#1095).
+"""Regression guards for the single-palette rule.
 
 Two rules, both mechanically enforced here:
 

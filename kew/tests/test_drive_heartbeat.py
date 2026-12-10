@@ -1,4 +1,4 @@
-"""The drive's heartbeat, `kew drive status`, and the console's driver health (#2617).
+"""The drive's heartbeat, `kew drive status`, and the console's driver health.
 
 The acceptance: a stalled drive (heartbeat older than its interval x3) reads
 gone; a busy one reads busy; archived epics never count. Every test runs on a

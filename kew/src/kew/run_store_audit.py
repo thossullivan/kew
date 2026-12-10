@@ -1,14 +1,4 @@
-"""Audit-chain store operations, extracted from ``run_store`` (Task 1).
-
-This module owns the append/read surface of the tamper-evident audit chain:
-the chained writer (``append_audit_event`` → ``_chained_insert``) and the raw
-chain readers (``read_chain_rows``, ``read_chain_head_key``). It is a pure seam
-extraction — the ``entry_hash``/preimage semantics live in ``audit_chain.py``;
-this module only decides which chain format a new row is written in.
-
-``SqliteRunStore`` mixes :class:`AuditChainStoreMixin` in, and ``run_store``
-re-exports the module-level helpers so no caller import path changes.
-"""
+"""Audit-chain store operations."""
 
 from __future__ import annotations
 
@@ -31,11 +21,7 @@ _T = TypeVar("_T")
 
 
 def _normalize_event_ts(timestamp: str) -> str:
-    """Canonical UTC ISO-8601 so TEXT-based timestamp comparisons hold.
-
-    Naive timestamps are treated as UTC; unparseable strings are stored
-    as given (the read side already tolerates arbitrary text).
-    """
+    """Canonical UTC ISO-8601 so TEXT-based timestamp comparisons hold."""
     try:
         parsed = datetime.fromisoformat(timestamp)
     except ValueError:
@@ -102,11 +88,7 @@ _INSERT_COLS = (
 
 
 def _row_to_chain_row(row: sqlite3.Row) -> ChainRow:
-    """Build a ChainRow from RAW column values (payload stays verbatim TEXT).
-
-    A row from before the chain-format step has no ``chain_format`` column
-    (or a NULL in it) and reads as the legacy format.
-    """
+    """Build a ChainRow from RAW column values (payload stays verbatim TEXT)."""
     keys = row.keys()
     chain_format = row["chain_format"] if "chain_format" in keys else None
     return ChainRow(
@@ -129,12 +111,7 @@ def _row_to_chain_row(row: sqlite3.Row) -> ChainRow:
 
 
 def _writer_chain_format(conn: sqlite3.Connection) -> int:
-    """The format a new row is written in.
-
-    Item-keys once the v77 column exists. A migration step before v77 that
-    writes an event (v36 binds the ledger identity) writes the legacy format,
-    which is what the chain held then.
-    """
+    """The format a new row is written in."""
     columns = {col[1] for col in conn.execute("PRAGMA table_info(audit_events)")}
     if "chain_format" in columns:
         return CHAIN_FORMAT_ITEM_KEYS
@@ -170,12 +147,7 @@ def chained_insert_statement(
 
 
 class AuditChainStoreMixin:
-    """The append/read audit-chain surface of ``SqliteRunStore``.
-
-    Mixed into ``SqliteRunStore``; relies on the composition root for the
-    connection, the in-process transaction lock, and the busy-retry / execute
-    wrappers declared below.
-    """
+    """The append/read audit-chain surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
         # Provided by the composed SqliteRunStore — declared here so the mixin
@@ -209,7 +181,7 @@ class AuditChainStoreMixin:
 
         prev_hash is recomputed from the current tail under BEGIN IMMEDIATE,
         so the caller-supplied value is ignored. ``item_id`` (v24) enters the
-        entry_hash preimage of every row written from v77 on (#2029); rows
+        entry_hash preimage of every row written from v77 on; rows
         written before that step leave it out.
         """
         values = audit_values(
@@ -271,13 +243,12 @@ class AuditChainStoreMixin:
         One insert into the audit table under ``BEGIN IMMEDIATE``, rolled
         back: a store that refuses it — read-only, locked past its retries,
         out of space — raises here, before a caller that cannot go on
-        unrecorded does anything it would have to record (#2874). The row is
-        never committed, so it is no event and joins no chain.
+        unrecorded does anything it would have to record.
 
         Its INSERT comes from ``chained_insert_statement``, linked to the
         chain tail, so it carries the writer's chain format: a legacy-format
         probe is refused by the v77 downgrade trigger once the ledger holds a
-        format-2 row (#3332).
+        format-2 row.
         """
         values = (
             _normalize_event_ts(datetime.now(UTC).isoformat()),
@@ -324,8 +295,6 @@ class AuditChainStoreMixin:
 
     def _chained_insert(self, values: tuple[Any, ...]) -> int | None:
         """BEGIN IMMEDIATE → chain onto raw tail → INSERT → COMMIT.
-
-        Returns the new row id (lastrowid).
 
         Owns its rollback: _with_busy_retry only rolls back in its "locked"
         branch, so any other exception here must not leave the write
@@ -376,9 +345,7 @@ class AuditChainStoreMixin:
         """Cheap cache key: (row_count, entry_hash_of_tail), or None if empty.
 
         COUNT and tail are read under one transaction so the pair is a
-        consistent snapshot. This only matters if the table can *shrink*
-        concurrently (backup/restore); under append-only growth a torn read
-        yields a stale key and at worst one harmless extra verify.
+        consistent snapshot.
         """
         with self._txn_lock:
             try:

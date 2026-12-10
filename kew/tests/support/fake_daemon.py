@@ -1,7 +1,7 @@
 """A container runtime answering ``subprocess.run`` the way a daemon would.
 
 It holds containers by id, refuses a duplicate name, and answers ``create``,
-``inspect``, ``rm``, ``kill``, ``wait``, ``info`` and ``image`` (#2973).
+``inspect``, ``rm``, ``kill``, ``wait``, ``info`` and ``image``.
 """
 
 from __future__ import annotations

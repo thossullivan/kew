@@ -1,6 +1,6 @@
 """W1.1 node 3d-3: review and resolve actually run their agent in a container.
 
-The seam and the decision landed separately (#1461, #1463). This is the wiring,
+The seam and the decision landed separately. This is the wiring,
 and the properties worth testing are the ones the wiring could quietly lose:
 the image reaching the container, the cost cap surviving the move, and the
 publication head-binding staying on the HOST side of the boundary.
@@ -32,7 +32,7 @@ IMAGE = "ghcr.io/example/agent:latest"
 
 @pytest.fixture(autouse=True)
 def _launch_image_resolves(monkeypatch):
-    """The fail-closed image gate (#1550 F1) refuses when no runtime resolves
+    """The fail-closed image gate refuses when no runtime resolves
     the tag; these tests run with detect_runtime_cached forced to None, so
     resolve to a stable fake ID by default."""
     monkeypatch.setattr(
@@ -76,7 +76,7 @@ class TestTheImageReachesTheContainer:
         contained = mock_run_agent.call_args.kwargs["contained"]
         assert contained is not None
         # The argv launches by the RESOLVED immutable ID, never the tag
-        # (#1550 review F1) — what the profile captures is what runs.
+        # — what the profile captures is what runs.
         assert "sha256:" + "f" * 64 in contained.argv
         assert IMAGE not in contained.argv
         # The container is named for the work item, and that name is what a
@@ -109,7 +109,7 @@ class TestTheImageReachesTheContainer:
 class TestTheCostCapSurvivesContainment:
     """#1462. The regression this wiring would otherwise have shipped.
 
-    ``max_remediation_usd`` (#993) reaches claude-code as an argv flag, and the
+    ``max_remediation_usd`` reaches claude-code as an argv flag, and the
     container command deliberately omits that flag. Moving these flows into a
     container without a kew-side watchdog would have removed the cap entirely
     while looking like a pure relocation.
@@ -199,7 +199,7 @@ class TestReviewWiring:
 
             store = MagicMock()
             # Explicit None: the default mock return gets compared numerically
-            # (record.issue_num > 0) and a mock is not inert (#1464).
+            # (record.issue_num > 0) and a mock is not inert.
             store.find_run_by_branch.return_value = None
             store.publication_jobs_for_head.return_value = []
             store.normalized_jobs_for_head.return_value = []
@@ -236,7 +236,7 @@ class TestReviewWiring:
     def test_a_contained_governed_round_leaves_the_policy_gates_to_the_host(
         self, tmp_path: Path
     ):
-        """#2984: the round runs under the sandbox's 8 GB cap, so its brief
+        """The round runs under the sandbox's 8 GB cap, so its brief
         does not send it to the repo-wide policy gates."""
         from kew.remediation_containment import RemediationContainment
 
@@ -252,7 +252,7 @@ class TestReviewWiring:
     def test_governed_uncontained_remediation_keeps_host_policy_gates(
         self, tmp_path: Path
     ):
-        """#2984: a governed round on the host has no sandbox cap to respect,
+        """A governed round on the host has no sandbox cap to respect,
         so its brief keeps the policy gates and claims no 8 GB sandbox."""
         from kew.remediation_containment import RemediationContainment
 
@@ -266,7 +266,7 @@ class TestReviewWiring:
         assert "8 GB" not in kwargs["prompt"]
 
     def test_governed_native_remediation_keeps_host_policy_gates(self, tmp_path: Path):
-        """#2984: a ``native`` runner isolates itself on the host, outside the
+        """A ``native`` runner isolates itself on the host, outside the
         container's memory cap, so its brief keeps the policy gates and claims
         no 8 GB sandbox."""
         from kew.remediation_containment import RemediationContainment
@@ -279,7 +279,7 @@ class TestReviewWiring:
         assert "8 GB" not in kwargs["prompt"]
 
     def test_a_contained_standalone_review_runs_no_full_suite(self, tmp_path: Path):
-        """#2984: `kew review` without an item still runs under the 8 GB cap
+        """`kew review` without an item still runs under the 8 GB cap
         when it is contained, so its brief names targeted tests and leaves the
         configured CI command and the policy gates to the verify host."""
         from kew.remediation_containment import RemediationContainment

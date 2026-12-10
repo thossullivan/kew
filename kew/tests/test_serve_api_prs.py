@@ -1,4 +1,4 @@
-"""Serve-surface coverage for GET /api/prs/freshness (#2303, design-c3).
+"""Serve-surface coverage for GET /api/prs/freshness (design-c3).
 
 The read sits behind the router-level ``read_guard`` like every other ``/api``
 read: session-gated under ``--expose`` and for non-loopback peers, loopback-open
@@ -115,7 +115,7 @@ def test_payload_shape(tmp_path: Path, inbox_client) -> None:
 def test_the_epic_filter_is_pushed_into_the_store_query(
     tmp_path: Path, inbox_client
 ) -> None:
-    """A surface drawing ONE epic must be able to ask only for it (#2303).
+    """A surface drawing ONE epic must be able to ask only for it.
 
     Without it a page bounded by ``limit`` over every epic can fill before
     reaching the epic on screen, and the empty result is indistinguishable from

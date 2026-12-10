@@ -1,4 +1,4 @@
-"""GET /api/runs/{id}/audit — the run page's forward-paged event feed (C3/#2300).
+"""GET /api/runs/{id}/audit — the run page's forward-paged event feed.
 
 The audit feed `/api/audit` serves can only page BACKWARDS: it orders newest
 first and `after=` is an upper-exclusive id bound. A run page reads the other

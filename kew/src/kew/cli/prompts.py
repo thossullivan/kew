@@ -1,15 +1,7 @@
-"""`kew prompts` command group: see and change each role's prompt profile (#3021).
+"""`kew prompts` command group: see and change each role's prompt profile.
 
 A profile is an operator addendum to a role's packaged prompt, never a
-replacement. This module adds no judgment of its own: the approver gate, the
-generation check and the chained audit event all live in
-:mod:`kew.service.prompt_profiles`, exactly as they do for the console. It
-reads the ledger, calls the service, and turns each refusal into exit 2.
-
-``approve`` and ``retire`` take the role generation the person SAW, from
-``kew prompts list`` or ``kew prompts show``. It is never read again here just
-before the call: a generation re-read at decision time would always match, and
-the check would prove nothing.
+replacement.
 """
 
 from __future__ import annotations
@@ -94,13 +86,7 @@ def _never_created(db_path: Path) -> bool:
 
 
 def _classify_for_decision(command: str, db_path: Path, json_output: bool) -> bool:
-    """True when no ledger was ever created; refuse (exit 2) a lost one.
-
-    A lost ledger is refused here, not by the open, only when the open would
-    refuse it as REGISTERED-LEDGER-MISSING too; a registry recorded for
-    another path is left to the open's WRONG-LEDGER refusal. A layout the
-    classifier cannot resolve is refused with its own reason.
-    """
+    """True when no ledger was ever created; refuse (exit 2) a lost one."""
     try:
         root = canonical_project_root(project_root())
         anchors = root / DEFAULT_ANCHORS_PATH
@@ -155,9 +141,6 @@ def _profile_state(store: SqliteRunStore | None, role: str) -> dict[str, Any]:
 def _read(reader: Callable[[SqliteRunStore | None], Any]) -> Any:
     """Run *reader* over the ledger read-only, or over None when there is none."""
     db_path = _db_path(_c.load_config())
-    # No ledger was ever created: nothing is approved. A ledger whose file is
-    # gone while its registry or anchors survive is not that; the open below
-    # refuses it, as a launch does, instead of reading it as "no profile".
     try:
         never_created = _never_created(db_path)
     except _LAYOUT_ERRORS as exc:
@@ -169,8 +152,6 @@ def _read(reader: Callable[[SqliteRunStore | None], Any]) -> Any:
         with _c._open_run_store(str(db_path), read_only=True) as store:
             return reader(store)
     except sqlite3.DatabaseError as exc:
-        # A ledger older than prompt profiles migrates on its next write; a
-        # read-only open cannot, so say so instead of a traceback.
         _error(f"kew prompts: cannot read profiles from {db_path}: {exc}")
         raise typer.Exit(2) from None
 
@@ -185,13 +166,8 @@ def _decide(
 ) -> PromptProfileVersion:
     """Run one service decision against the ledger, or exit 2 on a refusal.
 
-    A SQLite failure of the open or the decision is a refusal too.
-
     The actor and the input are checked before the ledger is opened, because
-    the open is create-capable: a refusal leaves the filesystem unchanged
-    (#3080). The service checks both again against the opened store. Only a
-    proposal may create the ledger; every other decision acts on a version
-    that one recorded.
+    the open is create-capable: a refusal leaves the filesystem unchanged.
     """
     config = _c.load_config()
     db_path = _db_path(config)
@@ -216,9 +192,6 @@ def _decide(
             except _REFUSALS as exc:
                 _refuse(command, str(exc), json_output)
     except sqlite3.DatabaseError as exc:
-        # A lock held past the retry budget, a read-only file or a failed
-        # write: the service writes each decision in one transaction, so
-        # nothing was applied (#3079).
         _refuse(command, f"cannot write {db_path}: {exc}", json_output)
 
 
@@ -272,9 +245,7 @@ def _list_line(row: dict[str, Any]) -> str:
 
 def _reviewed_repo_root() -> Path:
     """The root a preview reads deployed prompts from: the top of the
-    project's Git repository, the root the drive passes every review launch
-    (``kew.graph.driver.tick``) and ``kew serve`` serves, never the project's
-    own subdirectory of it."""
+    project's Git repository, never the project's own subdirectory of it."""
     return _git_repo_root(project_root())
 
 
@@ -325,16 +296,9 @@ def prompts_list(json_output: _JSON = False) -> None:
 def _show_previews(
     role: str, store: SqliteRunStore | None
 ) -> tuple[PromptPreviewDTO, PromptPreviewDTO, dict[str, Any]]:
-    """*role*'s base preview, its effective preview and its profile state.
-
-    The effective preview is the launch's own composition over the host
-    store's approved profile (:func:`role_preview` with the store), so the
-    addendum sits where the launch puts it, before the fixed sections, and a
-    profile the launch would refuse leaves the base and says why.
-    """
+    """*role*'s base preview, its effective preview and its profile state."""
     from kew.prompt_previews import PREVIEW_RENDERERS
 
-    # The launch's configuration: the file plus the store's live overrides.
     config = _c.load_config(store=store)
     root = _reviewed_repo_root()
     for _ in range(_SHOW_READ_ATTEMPTS):
@@ -386,7 +350,7 @@ def _launch_refusal(preview: PromptPreviewDTO) -> str | None:
     """Why *preview*'s launch builds no prompt, or None when it builds one.
 
     A composer refusal leaves the base text standing in for the prompt, so
-    that text is never the prompt the launch renders (#3071).
+    that text is never the prompt the launch renders.
     """
     refusal = preview.variant.get("refusal")
     return refusal if isinstance(refusal, str) and refusal else None

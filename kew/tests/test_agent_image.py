@@ -294,13 +294,13 @@ class TestAgentDockerfileShape:
         )
 
     def test_procps_installed(self, content: str) -> None:
-        # #762: `ps` is needed by test_fleet; procps is a trivial apt addition.
+        # `ps` is needed by test_fleet; procps is a trivial apt addition.
         assert re.search(r"apt-get\s+install[^\n]*\bprocps\b", content), (
             "procps (for `ps`) must be installed via apt-get in the agent image"
         )
 
     def test_jq_installed(self, content: str) -> None:
-        # #797: the security-guard.sh hook parses its JSON payload with `jq`.
+        # The security-guard.sh hook parses its JSON payload with `jq`.
         # Without jq in the image the guard fails closed (refuses every call),
         # so jq must be present for the guard to inspect commands in-container.
         assert re.search(r"apt-get\s+install[^\n]*\bjq\b", content), (
@@ -317,10 +317,10 @@ class TestAgentDockerfileShape:
         )
 
     def test_uv_preinstalled(self, content: str) -> None:
-        # #762: every Python-repo agent otherwise re-downloads uv into the
+        # Every Python-repo agent otherwise re-downloads uv into the
         # bind-mounted /work per run. Preinstall it in the image instead.
         # From the digest-checked release archive, never the astral.sh install
-        # script (#2428).
+        # script.
         assert re.search(r"github\.com/astral-sh/uv/releases/download/", content), (
             "uv must be preinstalled in the agent image (uv release archive)"
         )
@@ -338,7 +338,7 @@ class TestAgentDockerfileShape:
 # The build is a 45 s no-cache build on the shared Docker daemon; under
 # parallel workers the buildkit session dropped mid-build (rpc Unavailable,
 # EOF). Serial phase: tests/conftest.py. It runs only when the daemon holds no
-# image for the current docker/ inputs (#2341) — _resolve_agent_image.
+# image for the current docker/ inputs — _resolve_agent_image.
 @pytest.mark.serial
 class TestAgentDockerfileLiveBuild:
     """Live build test — requires a running Docker daemon."""

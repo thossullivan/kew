@@ -1,4 +1,4 @@
-"""A container ``create`` that times out on a loaded host is retried (#3103).
+"""A container ``create`` that times out on a loaded host is retried.
 
 The runtime here is a real executable on ``TOOL_PATHS``: kew's own process
 call times it out and kills it, exactly as it does a slow ``docker``.
@@ -257,7 +257,7 @@ def test_a_tracked_run_whose_create_always_times_out_spends_no_round(
 def test_a_create_that_times_out_three_times_is_a_startup_refusal(
     tmp_path: Path, runtime_factory: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3186: the tracked run three timed-out creates leave behind is a startup
+    """The tracked run three timed-out creates leave behind is a startup
     refusal — the one predicate a CI fix settles its repair on and ``kew
     review`` reads as an agent that never started (the review half, through
     ``kew review`` itself, is in ``test_review_checkout_retention.py``)."""
@@ -290,7 +290,7 @@ def test_a_create_that_times_out_three_times_is_a_startup_refusal(
 def test_create_retries_stop_at_the_attempts_deadline(
     tmp_path: Path, runtime_factory: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#3186: the retries stop at the attempt's *deadline*, never past it. The
+    """The retries stop at the attempt's *deadline*, never past it. The
     clock is pinned and moves only by the backoff waits: with a deadline of 10 s
     and a 4 s first backoff, one retry fits and the next (8 s wait plus a
     create that again times out) would end past the bound."""
@@ -319,7 +319,7 @@ def test_create_retries_stop_at_the_attempts_deadline(
 
 
 def test_one_set_of_pre_launch_categories_means_never_started_on_every_lane() -> None:
-    """#3186: the categories ``ci_fix`` and ``kew review`` settle as startup
+    """The categories ``ci_fix`` and ``kew review`` settle as startup
     refusals are exactly the ones the review stage holds as "the reviewer
     never started", and the prompt-outcome ledger counts none of them."""
     from kew.graph.driver.review_stage import _PRE_LAUNCH_HOLDS

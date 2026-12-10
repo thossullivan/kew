@@ -1,38 +1,14 @@
-"""`kew drive install`: the drive as a per-user launchd agent (#2810).
+"""`kew drive install`: the drive as a per-user launchd agent.
 
-A detached ``kew drive`` dies with its host; the operator learns it is gone
-only when they look. On macOS ``kew drive install`` writes a LaunchAgent that
-starts the drive at login (``RunAtLoad``) and restarts it whenever it exits
-abnormally (``KeepAlive`` / ``SuccessfulExit: false``) — a ``kew drive stop``
-exits 0 and stays stopped.
+On macOS ``kew drive install`` writes a LaunchAgent that starts the drive at
+login (``RunAtLoad``) and restarts it whenever it exits abnormally
+(``KeepAlive`` / ``SuccessfulExit: false``) — a ``kew drive stop`` exits 0 and
+stays stopped.
 
-No credential goes into the plist. The agent's environment is a minimal
-``PATH`` (the kew binary's directory, operator-owned Homebrew directories and
-the system's), the project (``KEW_PROJECT``) and the ``KEW_*`` config
-variables in force at install, so the agent's drive resolves the same ledger,
-lock and budget cap the install did. With ``--env-file`` the agent sources
-that file when it starts, so the secret stays in the file the operator already
-keeps it in, and the plist only names the file's path. The project and config
-variables are re-applied after it, so the file cannot retarget the agent, and
-a plist that would hold a credential is refused, never written.
-
-The agent runs unattended with the operator's rights, so everything it runs,
-sources or writes must be something only the operator can change: the env
-file (checked at install and again before each start), the kew binary, the
-plist and the log. Install and uninstall only replace, stop or delete a job
-whose plist is the one kew writes for this project.
-
-The install is recorded in the ledger (``drive:agent``) so ``kew drive status``
-can say when an installed agent's plist has gone missing, is not loaded, or is
-disabled — not only that the drive is not running. A reinstall keeps the
-previous plist beside the new one and its own progress beside it too
-(``.<label>.switch``) until the new job loads, so a kill partway is settled by
-the next kew process rather than losing the working agent (#2870). Install,
-uninstall and status each hold the agent lock (an ``flock`` beside the plist,
-:func:`agent_lock`) while they touch it, so only a switch whose install has
-died is ever settled — never one still in progress. The lock and the switch
-follow the label, which only the project picks, so two installs of one
-project under different ledgers still take turns.
+No credential goes into the plist. The agent runs unattended with the
+operator's rights, so everything it runs, sources or writes must be something
+only the operator can change: the env file (checked at install and again
+before each start), the kew binary, the plist and the log.
 """
 
 from __future__ import annotations
@@ -67,19 +43,11 @@ DEFINITION_HASH = "KEW_AGENT_DEFINITION_SHA256"
 LABEL_PREFIX = "dev.kew.drive."
 # How long one launchctl call may take; one that runs over has failed.
 LAUNCHCTL_TIMEOUT_S = 30
-# launchd waits this long before restarting a drive that exited abnormally, so
-# a drive that keeps refusing (another one holds the lock) is not a hot loop.
+# launchd waits this long before restarting a drive that exited abnormally.
 THROTTLE_S = 60
-# A shell that sources the env file into the environment and execs the drive.
-# The paths travel as positional arguments, never spliced into the script.
-# Before sourcing it re-checks what install checked: the file and its directory
-# are the operator's, neither group- nor world-writable, and the file is no
-# symlink — so a later chmod or swap is refused, not run. 78 is EX_CONFIG;
-# launchd retries it once a THROTTLE_S, so fixing the file brings it back.
-# After sourcing it re-applies the pins (``NAME=VALUE`` exported, a bare
-# ``NAME`` unset) up to ``--``, so the file cannot point the agent at another
-# project or ledger. The file is sourced inside a function, so a ``set --`` in
-# it cannot touch the pins or the program.
+# The paths travel as positional arguments, never spliced into the script. The
+# file is sourced inside a function, so a ``set --`` in it cannot touch the pins
+# or the program.
 _SOURCE_AND_EXEC = (
     'f="$1"; shift; d="$(dirname "$f")"; u="$(id -u)"; '
     'ok() { [ -n "$(find "$1" -prune -type "$2" -user "$u" '
@@ -94,8 +62,6 @@ _SOURCE_AND_EXEC = (
     'done; shift; exec "$@"'
 )
 _SHELL_PREFIX = ["/bin/sh", "-c", _SOURCE_AND_EXEC, "kew-drive"]
-# A repository the plist may name: ``owner/name``, or a URL with one of these
-# schemes and no userinfo, query or fragment.
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _REPO_SCHEMES = ("https", "ssh")
 # Credential forms no plist kew writes may hold, whatever put them there.
@@ -147,18 +113,9 @@ def agent_lock(
 ) -> Iterator[None]:
     """Hold ``label``'s agent lock (``.<label>.lock`` beside its plist, 0600)
     for the context, or raise ``AgentBusy`` at once when another kew process
-    holds it. The kernel drops it when its holder dies, so a switch journalled
-    while it is free was left by a kill (#2870). The lock follows the label,
-    not the ledger, so installs of one project under different ledgers take
-    turns. The LaunchAgents directory is made when ``create``; otherwise,
-    without one there is no plist or switch to guard, nothing is made and no
-    lock is held — so no launchctl call that changes launchd may run
-    (:func:`_launchctl` refuses one).
-
-    Each launchctl call run while it is held runs under a keeper process that
-    holds it too (:func:`_launchctl`), so a launchctl that outlives a killed
-    holder keeps it held until it exits, and no other process settles the
-    switch under it (#2930)."""
+    holds it. The LaunchAgents directory is made when ``create``; otherwise,
+    without one nothing is made and no lock is held — so no launchctl call that
+    changes launchd may run (:func:`_launchctl` refuses one)."""
     agents = _agents_dir(home) if create else agent_plist(label, home).parent
     if not create:
         if not os.path.lexists(agents):
@@ -276,9 +233,7 @@ def agent_search_path(binary: Path) -> str:
 
 def prepare_log(log: Path) -> None:
     """Make the log's directory (0700 when kew creates it) and the log itself
-    (0600), and refuse either unless only the operator can change it: another
-    account's log, or one in a directory others can write, could be swapped
-    for a link the agent then writes through."""
+    (0600), and refuse either unless only the operator can change it."""
     log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     parent = Path(os.path.realpath(log.parent))
     _check_private(parent, "drive log directory", directory=True, root_ok=False)
@@ -332,8 +287,7 @@ def _foreign_identity(
     data: dict[str, Any], project: Path, *, marked: bool
 ) -> str | None:
     """Why a kew-shaped plist is not ``project``'s agent; None when it is.
-    ``marked`` also asks for kew's ownership mark, which plists written before
-    #2870 lack."""
+    ``marked`` also asks for kew's ownership mark."""
     env = data.get("EnvironmentVariables")
     env = env if isinstance(env, dict) else {}
     runs = (data.get("WorkingDirectory"), env.get("KEW_PROJECT"))
@@ -376,7 +330,7 @@ def foreign_plist(
 def _check_repo(repo: str | None) -> None:
     """Refuse a ``KEW_REPO`` that is not a credential-free identifier:
     ``owner/name``, or an ``https://`` or ``ssh://`` URL with no userinfo, no
-    query and no fragment (where a token could ride along)."""
+    query and no fragment."""
     if not repo or _REPO_NAME.fullmatch(repo):
         return
     url = urlsplit(repo)
@@ -397,10 +351,7 @@ def _check_repo(repo: str | None) -> None:
 def _check_printable(program: list[str]) -> None:
     """Refuse a program argument :func:`_loaded_job` cannot read back
     from ``launchctl print``, which lists one argument per line and ends the
-    list at a ``}`` line: one that spans lines, or is ``}``. "Spans lines"
-    means whatever :meth:`str.splitlines` splits on, ``\u2028`` and ``\x85``
-    included, since that is how the listing is read. Read back wrong, a
-    restore would look like another program and be booted out (#2955)."""
+    list at a ``}`` line: one that spans lines, or is ``}``."""
     for arg in program:
         if "".join(arg.splitlines()) != arg or arg.strip() == "}":
             raise AgentRefused(
@@ -504,7 +455,7 @@ class InstalledAgent:
     @classmethod
     def parse(cls, raw: str | None) -> InstalledAgent | None:
         """The recorded install; None when none is recorded. An unreadable
-        record raises: read as "not installed" it would hide the agent."""
+        record raises."""
         if not raw:
             return None
         try:
@@ -543,9 +494,7 @@ class LaunchctlTimeout(RuntimeError):
 
 # Runs launchctl as its child and waits for it, holding the agent lock it was
 # handed all the while, so the lock lives exactly as long as that launchctl
-# does, whatever launchctl does with the descriptors it inherits (#2930). It
-# enforces the timeout itself, and relays launchctl's output only once
-# launchctl has exited, so a kew that is gone cannot break launchctl's pipes.
+# does, whatever launchctl does with the descriptors it inherits.
 _KEEPER = (
     "import subprocess, sys\n"
     "child = subprocess.Popen(sys.argv[2:], stdout=-1, stderr=-1)\n"
@@ -569,7 +518,7 @@ _KEEPER = (
 # waiting for it.
 _KEEPER_GRACE_S = 10
 # The launchctl verbs that change what launchd holds: each runs only under the
-# agent lock's keeper, never without it (#2930).
+# agent lock's keeper, never without it.
 _MUTATING_VERBS = frozenset({"bootout", "bootstrap"})
 
 
@@ -577,13 +526,13 @@ class LaunchctlStillRunning(RuntimeError):
     """kew stopped waiting for a launchctl its keeper still runs: a second
     interrupt, or a keeper past its own timeout. The keeper holds the agent
     lock until launchctl exits, so nothing is rolled back under it; the next
-    kew process settles the switch once it has (#2930)."""
+    kew process settles the switch once it has."""
 
 
 def _launchctl(*args: str) -> Any:
     """Run launchctl; with the agent lock held in this context, under a keeper
     (:data:`_KEEPER`, :func:`_kept`) that holds it, so a launchctl that
-    outlives its kew still holds it until it exits (#2930)."""
+    outlives its kew still holds it until it exits."""
     import subprocess  # nosec B404 — only for TimeoutExpired
 
     from kew.subprocess_utils import run
@@ -691,8 +640,7 @@ class LaunchdUnanswered(RuntimeError):
 
 def _printed(label: str) -> str | None:
     """What ``launchctl print`` shows for ``label``; None only for launchd's
-    own not-found answer. Every other failure raises, so a launchd that did
-    not answer is never taken for one that holds nothing (#2955)."""
+    own not-found answer. Every other failure raises."""
     target = f"{_domain()}/{label}"
     done = _launchctl("print", target)
     if done.returncode == 0:
@@ -741,9 +689,8 @@ _KEEPALIVE_CONDITIONS = {"SuccessfulExit": "successful exit"}
 
 def _keepalive(value: object) -> tuple[bool, tuple[str, ...]]:
     """A plist's ``KeepAlive`` in the form ``launchctl print`` shows it:
-    whether the job is kept alive, and its conditions. ``true`` has none, so
-    it never equals ``{SuccessfulExit: false}``; a condition launchd has no
-    known name for keeps its plist spelling, which no print shows, so a job
+    whether the job is kept alive, and its conditions. A condition launchd has
+    no known name for keeps its plist spelling, which no print shows, so a job
     defined with one never matches (fail closed)."""
     if not isinstance(value, dict):
         return bool(value), ()
@@ -825,8 +772,6 @@ def _mismatch(label: str, plist: Path) -> str | None:
         return f"launchd shows no program for {label}"
     if loaded["program"] != wanted["program"]:
         return f"launchd runs another program for {label} than {plist} names"
-    # A plist kew stamped is the loaded job only when the job carries the
-    # stamp of the plist's whole definition.
     if DEFINITION_HASH in wanted["environment"] and loaded["environment"].get(
         DEFINITION_HASH
     ) != definition_hash(definition):
@@ -877,9 +822,7 @@ def _ours_to_replace(
                 "replace or stop it — move it aside first"
             )
         return True
-    # The plist was deleted under an agent kew recorded installing. Booting
-    # out a loaded one would leave nothing to put back if its replacement
-    # fails to load (#2955).
+    # The plist was deleted under an agent kew recorded installing.
     if recorded is None or recorded.label != spec.label:
         return False
     if _loaded(spec.label):
@@ -908,11 +851,9 @@ def _bootstrap(plist: Path) -> str | None:
 
 @dataclass(frozen=True)
 class AgentSwitch:
-    """A reinstall in flight (#2870), journalled beside the plist
+    """A reinstall in flight, journalled beside the plist
     (:attr:`journal`) before the plist is replaced: whether the previous job
-    was loaded, and whether it has been booted out for the new one. The
-    previous plist's bytes are kept beside it (:attr:`saved`), so a fresh
-    process can put them back."""
+    was loaded, and whether it has been booted out for the new one."""
 
     plist: Path
     loaded: bool
@@ -986,11 +927,8 @@ def end_switch(label: str, home: Path | None = None) -> None:
 
 def _roll_back(switch: AgentSwitch, previous: bytes) -> str:
     """Put the previous plist back, and its job when it was loaded; what
-    became of it. Once the previous job was booted out, whatever launchd
-    holds is the replacement (a refused or timed-out bootstrap can still
-    register it), so it is booted out before the previous bytes go back. The
-    switch is settled only once launchd holds the previous job's own
-    definition (or, when it was not loaded, none)."""
+    became of it. The switch is settled only once launchd holds the previous
+    job's own definition (or, when it was not loaded, none)."""
     label = switch.label
     if switch.booted_out:
         _bootout(label)
@@ -1005,8 +943,6 @@ def _roll_back(switch: AgentSwitch, previous: bytes) -> str:
     try:
         return _restore_job(switch)
     except (LaunchdUnanswered, LaunchctlTimeout) as exc:
-        # launchd took the restore but did not say what it holds: whatever
-        # it registered stays, and so do the journal and saved plist.
         return (
             f"the previous plist is restored, but kew could not confirm what "
             f"launchd holds ({exc}); the next `kew drive install` or `status` "
@@ -1022,8 +958,6 @@ def _restore_job(switch: AgentSwitch) -> str:
     if not _loaded(label):
         refused = _bootstrap(switch.plist)
         if refused is not None and _mismatch(label, switch.plist) is not None:
-            # Neither job runs: the journal and saved plist stay, so the
-            # next `kew drive install` or `status` retries the restore.
             _bootout(label)
             return (
                 f"the previous plist is restored but did not load either "
@@ -1060,7 +994,6 @@ def _switch(store: AgentStore, agent: InstalledAgent, data: bytes) -> InstalledA
     except BaseException:
         _roll_back(switch, previous)
         raise
-    # The switch is kept until launchd is seen holding the plist's own job.
     if refused is None:
         refused = _mismatch(agent.label, agent.plist)
     if refused is not None:
@@ -1078,12 +1011,7 @@ def write_and_load(
     """Write the plist, record it in ``store``, and (re)load it into this
     user's launchd domain.
 
-    The install is recorded before it is loaded, so a load launchd refuses
-    leaves an agent ``kew drive status`` reports as not loaded rather than one
-    nothing knows of; an install killed before it records is still found at
-    its plist (:func:`known_agent`). Replacing a plist kew wrote goes through
-    :func:`_switch`, so neither a refusal nor a kill loses the working agent
-    (#2870). Raises ``AgentRefused`` before touching anything it does not own,
+    Raises ``AgentRefused`` before touching anything it does not own,
     and ``RuntimeError`` naming launchctl's own words.
     """
     data = spec.render()
@@ -1113,8 +1041,8 @@ def pending_switch(label: str, home: Path | None = None) -> AgentSwitch | None:
 
 def _keep_loaded(switch: AgentSwitch) -> str:
     """Settle a switch whose plist launchd already runs: the new agent, or the
-    previous one when an earlier restore loaded it but could not confirm it
-    (#2955)."""
+    previous one when an earlier restore loaded it but could not confirm it.
+    """
     saved = switch.saved
     restored = saved.is_file() and saved.read_bytes() == switch.plist.read_bytes()
     _end_switch(switch)
@@ -1124,12 +1052,9 @@ def _keep_loaded(switch: AgentSwitch) -> str:
 
 
 def recover_switch(project: Path, home: Path | None = None) -> str | None:
-    """Settle a reinstall a killed ``kew drive install`` left in flight
-    (#2870); what became of it, or None when there was none. A new agent is
-    kept when launchd holds the job its plist defines; otherwise the previous
-    plist goes back, and its job when it was loaded. The caller holds
-    :func:`agent_lock`, so the install that journalled the switch is not
-    still running it."""
+    """Settle a reinstall a killed ``kew drive install`` left in flight;
+    what became of it, or None when there was none. The caller holds
+    :func:`agent_lock`."""
     label = agent_label(project)
     switch = pending_switch(label, home)
     if switch is None or not launchd_available():
@@ -1158,8 +1083,7 @@ def recover_switch(project: Path, home: Path | None = None) -> str | None:
 
 def discovered_agent(project: Path, home: Path | None = None) -> InstalledAgent | None:
     """The agent kew writes for ``project``, found at its plist path when the
-    ledger records none — an install killed between writing the plist and
-    recording it (#2870) — or None when no plist there is kew's, marked, for
+    ledger records none, or None when no plist there is kew's, marked, for
     this project (:func:`foreign_plist`)."""
     label = agent_label(project)
     plist = agent_plist(label, home)

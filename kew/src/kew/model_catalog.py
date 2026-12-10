@@ -4,7 +4,7 @@ Each row records a model's display name, provider, runner, list price and where
 that price comes from, lifecycle, whether the router may emit it, and the routing
 lanes that pick it by default.
 The path and the field names are a contract: the console reads the file as is
-(#2541) and ``/api/models`` serves these fields (#2542).
+and ``/api/models`` serves these fields.
 
 Parsing is strict and standard-library only (no ``jsonschema``). Every
 validation error names the row and the field, so a bad edit points at its line.

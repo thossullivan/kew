@@ -1,4 +1,4 @@
-"""The guard that names a process a test leaves in the worker's group (#2563)."""
+"""The guard that names a process a test leaves in the worker's group."""
 
 from __future__ import annotations
 

@@ -387,7 +387,7 @@ def test_audit_verify_refuses_foreign_v2_anchor(
     Stricter sibling of
     test_audit.py::test_verify_wrong_ledger_precedes_count_and_hash: id,
     entry hash and count all match the chain; only ledger_id differs, so
-    the refusal can only come from the identity comparison (#1157).
+    the refusal can only come from the identity comparison.
     """
     db_path = tmp_path / "dispatch.db"
     with open_managed_store(

@@ -1,27 +1,4 @@
-"""The review stop rule: accept late low/medium findings as residuals (#2112).
-
-Some PRs ran 10-14 governed rounds on low and medium findings. After round
-``[review].stop_rule_after_rounds`` a ``NEEDS_CHANGES`` verdict whose findings
-are all within ``[review].stop_rule_max_severity`` — ``low`` only, or ``low``
-and ``medium`` — is recorded as READY-with-residuals: the driver
-files the findings as one GitHub issue, comments on the PR with the link, and
-attests a ``review_residuals_accepted`` event. That event is what the overlay
-and the merge gate read as READY for the round it names. Any finding above the
-configured ceiling, a finding whose severity is missing or unknown, or a
-recorded acceptance criterion the reviewer judged ``fail`` (#2291) keeps the
-node in remediation (fail closed).
-
-Acceptance binds to a round, head and sidecar digest, so a push voids it and the
-next round is reviewed afresh. The ISSUE, though, is keyed on the findings
-themselves: a later round that re-reports the same unfixed findings reuses the
-OPEN issue already filed for them, and records itself on it, instead of filing a
-duplicate every round (#2152).
-
-The reviewer's own ``NEEDS_CHANGES`` round and verdict event are never
-rewritten: the acceptance is a separate, driver-attested fact bound to the
-round, head SHA and sidecar digest it accepted — including in the ledger, where
-it lands in its own column beside the verdict as returned.
-"""
+"""The review stop rule: accept late low/medium findings as residuals."""
 
 from __future__ import annotations
 
@@ -49,7 +26,7 @@ RESIDUALS_ACCEPTED_EVENT = "review_residuals_accepted"
 """Audit event binding an accepted round to its filed residual issue."""
 
 RESIDUAL_ISSUE_LABEL = "bug"
-"""The label residual issues carry: GitHub's default bug label."""
+"""The label residual issues carry."""
 
 _NEEDS_CHANGES = "NEEDS_CHANGES"
 _RESIDUAL_SEVERITIES: dict[str, frozenset[str]] = {
@@ -92,10 +69,8 @@ class RoundMarkRetryError(ResidualFilingError):
     """The chain acceptance stands but the round's ledger mark did not land.
 
     Raised only when the mark write itself failed (a locked or unwritable
-    ledger), never when no round matches the acceptance's binding: the round
-    the mark belongs to is on record, so the next tick re-reads the acceptance
-    and marks it. The caller therefore leaves the round standing — degrading or
-    holding would replace or freeze the very round the retry needs (#2151).
+    ledger), never when no round matches the acceptance's binding. The caller
+    leaves the round standing.
     """
 
 
@@ -115,27 +90,10 @@ def stop_rule_decision(
     after *after_rounds* (0 disables the rule), with at least one finding, every
     one of which is within *max_severity* — the ``[review]``
     ``stop_rule_max_severity`` ceiling: ``"low"`` accepts a round of lows only,
-    ``"medium"`` accepts lows and mediums. Severity matching ignores case and
-    surrounding whitespace; any other value, including a missing one, counts as
-    high. So does a finding the sidecar parser dropped (*dropped_findings*):
-    a finding with no severity never reaches *findings*, and its absence must
-    not let the rest of the round through. An unreadable ceiling accepts
-    nothing, the same way an unreadable severity does.
+    ``"medium"`` accepts lows and mediums.
 
     *failing_criteria* are the recorded acceptance criteria the reviewer judged
-    ``fail`` (#2291). ANY of them keeps the round in remediation, whatever the
-    severities and the ceiling. A residual is a defect in HOW the work was done,
-    which is what this rule exists to stop a PR circling on; a failed criterion
-    is the work not doing what it was FOR — the "ready except for what it was
-    asked to do" shape the verdict parser refuses for a direct READY, which must
-    not be accepted here by another door. Nor is it residual-shaped: filing it
-    as a low/medium tracker and merging ships an item that misses its own
-    contract.
-
-    A ``kind: "declaration"`` finding (#2872) is never residual either: it is
-    answered by a **Behavior changes** line in the PR body, which accepting
-    the round would never write — the merge's held-out gate would then fail
-    on the very tests the reviewer asked to have declared.
+    ``fail``.
     """
     if after_rounds <= 0 or round_num <= after_rounds:
         return verdict
@@ -212,9 +170,7 @@ def accepted_residuals(
 ) -> AuditEvent | None:
     """The driver's acceptance event for *latest*, or None.
 
-    Matches on round, head SHA and sidecar digest, and requires a filed issue
-    number, so an acceptance never carries over to a later round or head. A
-    store without an audit trail has no acceptance to read (fail closed).
+    A store without an audit trail has no acceptance to read (fail closed).
     """
     if latest is None or latest.verdict != _NEEDS_CHANGES:
         return None
@@ -227,18 +183,10 @@ def accepted_residuals(
 def acceptance_on_record(
     store: RunStore, item_id: str, latest: ReviewRound | None
 ) -> bool:
-    """Whether *latest*'s acceptance is on record for BOTH of its readers (#2151).
+    """Whether *latest*'s acceptance is on record for BOTH of its readers.
 
     The chain event is the attested acceptance; ``accepted_verdict`` is the mark
-    every ledger reader polls. A round carrying only one of the two is a
-    half-written acceptance — ``mark_round_accepted`` failed after the chain
-    event landed — and the merge gate must refuse it: merging there would squash
-    a PR whose ledger still reads NEEDS_CHANGES, with ``kew-review`` published as
-    failure and no merge-ready round on record. The review stage re-marks the
-    round on a later tick (or holds), and the merge goes then.
-
-    A pre-v59 acceptance has no mark either, and is marked by the same retry the
-    tick after this build starts driving it.
+    every ledger reader polls.
     """
     if latest is None or latest.accepted_verdict is None:
         return False
@@ -250,11 +198,9 @@ def unmarked_acceptance(
 ) -> int | None:
     """The residual issue of an acceptance attested for *latest* but NOT marked.
 
-    The half-written state ``acceptance_on_record`` refuses — a crash between the
-    chain event and the ledger mark, or any pre-v59 acceptance, which never had a
-    mark. Returns the issue number the chain already records for the round, which
-    is what the retry re-marks it with; None when there is nothing to repair (no
-    acceptance, or one both readers already carry).
+    Returns the issue number the chain already records for the round; None when
+    there is nothing to repair (no acceptance, or one both readers already
+    carry).
     """
     if latest is None or latest.accepted_verdict is not None:
         return None
@@ -265,16 +211,6 @@ def unmarked_acceptance(
 
 def finding_match_key(finding: _FindingLike) -> str:
     """A coarser id for one finding: the file its location names.
-
-    :func:`finding_id` binds the reviewer's exact prose and line, so the same
-    unfixed finding re-reported a round later — shifted by a merge, reworded by
-    a fresh reviewer run — hashes differently and reads as a new residual. That
-    is how one finding collected an issue per round (#2152). This key keeps only
-    the file, the part that does not drift, so the later round recognises the
-    residual it already has an issue for. Two distinct residuals in one file
-    therefore share an issue: the reusing round comments its own findings onto
-    it, so nothing is lost, and one over-shared tracker beats a duplicate a
-    human has to close every round.
 
     A location naming no file has no match key (empty string): it can only be
     matched exactly.
@@ -295,18 +231,10 @@ def matching_residual_issue(
 ) -> ResidualMatch | None:
     """The OPEN residual issue a prior acceptance on *item_id* already filed.
 
-    An acceptance binds to one round and head, so a push voids it, the node goes
-    back through review, and the next round re-reports the same unfixed
-    low/medium findings. Filing a second issue for them would orphan the first,
-    so the dedupe key is the round's CONTENT: the recorded ``finding_ids`` when
-    they match id-for-id, else an overlap on :func:`finding_match_key`, which
-    survives the line and prose drift an exact match does not.
-
     *is_open* decides whether a candidate issue is still a live tracker; without
     it every candidate counts as open (the pure content match). Candidates are
     probed newest-first, exact matches before coarse ones, and at most
-    ``_MATCH_PROBE_LIMIT`` of them — past that the round files a fresh issue
-    rather than walking the whole history over the network.
+    ``_MATCH_PROBE_LIMIT`` of them.
     """
     wanted_ids = {finding_id(f) for f in findings}
     if not wanted_ids:
@@ -359,11 +287,7 @@ def _first_open(
 def residual_issue_is_open(repo: str, issue: int) -> bool:
     """Whether residual issue *issue* is still an open tracker on GitHub.
 
-    A state the driver cannot read is NOT open. Reusing a closed issue would
-    park a live residual where nobody looks — the finding is then lost — while
-    filing a second issue is the duplicate this match exists to avoid, which a
-    human can close. The cheaper failure wins, and it is a loud one: the reason
-    is logged.
+    A state the driver cannot read is NOT open.
     """
     try:
         result = subprocess_utils.run(
@@ -492,12 +416,9 @@ def comment_residual_round(
     findings: Sequence[_FindingLike],
     exact: bool,
 ) -> None:
-    """Record a later accepted round on the residual issue it reuses (#2152).
+    """Record a later accepted round on the residual issue it reuses.
 
-    Without this the reused issue still reads as the one round that filed it,
-    which is what made a second issue look like the only way to record the
-    second round. Best-effort, like the PR comment: the acceptance is already on
-    the chain, so a failed comment costs a round reference, not the dedupe.
+    Best-effort.
     """
     body = "\n".join(
         [
@@ -575,13 +496,10 @@ def comment_residuals(
     round_num: int,
     reused: bool = False,
 ) -> None:
-    """Link the residual issue from the PR. Best-effort, like the verdict comment.
+    """Link the residual issue from the PR. Best-effort.
 
     ``reused`` names the case where this round's findings match an earlier
-    accepted round's, so the comment points at the issue already filed for them
-    rather than claiming a fresh filing. It does not claim they are identical:
-    a match survives drifted lines and prose (#2152), and the issue's own
-    comment carries this round's findings verbatim.
+    accepted round's.
     """
     if pr_number is None:
         return
@@ -627,15 +545,8 @@ def _post_comment(repo: str, number: int, body: str, *, surface: str) -> None:
 
 
 def _unrecorded_acceptance(issue: int, reused: bool, exc: Exception) -> str:
-    """Why the acceptance is not durable — and what the issue needs from the operator.
-
-    The two cases need opposite cleanups, so the message names the one that
-    applies. A freshly filed issue is NOT on the chain (its only acceptance is
-    the write that just failed), so the retry files a new one and this one must
-    be closed or it is orphaned. A REUSED issue is already on the chain from an
-    earlier accepted round, and the retry reuses it again: closing it would
-    close a live residual tracker the node merges pointing at.
-    """
+    """Why the acceptance is not durable — and what the issue needs from the
+    operator."""
     if reused:
         return (
             f"residual issue #{issue} is reused from an earlier accepted round and "
@@ -649,12 +560,7 @@ def _unrecorded_acceptance(issue: int, reused: bool, exc: Exception) -> str:
 
 
 def _unmarked_round(issue: int, detail: str) -> str:
-    """Why the acceptance is not visible to ledger readers — and the cleanup.
-
-    The chain event is already written when this fires, so the retry finds the
-    acceptance, reuses the issue and marks the round: closing the issue would
-    close the live residual tracker (the same direction as a reused filing).
-    """
+    """Why the acceptance is not visible to ledger readers — and the cleanup."""
     return (
         f"the accepted round could not be marked in the ledger: {detail} — the "
         f"chain acceptance stands, so leave #{issue} OPEN; the retry marks the "
@@ -665,19 +571,10 @@ def _unmarked_round(issue: int, detail: str) -> str:
 def mark_round_accepted(
     store: RunStore, item_id: str, latest: ReviewRound, *, issue: int
 ) -> None:
-    """Record the acceptance on the round itself, where every reader polls (#2151).
+    """Record the acceptance on the round itself, where every reader polls.
 
-    The chain event is the attested fact, but readers that poll recorded rounds
-    only see ``verdict`` — which stays the reviewer's ``NEEDS_CHANGES``. Without
-    this mark an accepted round reads as remediation to every one of them, which
-    is how an accepted PR sat unmerged for hours while its watcher waited.
-
-    Raises when the mark is not durable, so the node never merges on a state its
-    readers disagree about: ``acceptance_on_record`` — the merge gate's reading —
-    requires this mark as well as the chain event. A failed write raises
-    ``RoundMarkRetryError`` (the round stands, so the next tick retries the
-    mark); an acceptance no round matches raises ``ResidualFilingError``, which
-    no retry can fix, so it takes the loud hold/degrade path.
+    A failed write raises ``RoundMarkRetryError``; an acceptance no round
+    matches raises ``ResidualFilingError``.
     """
     try:
         marked = store.accept_review_round(
@@ -719,8 +616,7 @@ def record_acceptance(
     """Attest the acceptance; raises ResidualFilingError when it is not durable.
 
     ``reused`` says *issue* came from an earlier acceptance rather than this
-    round's filing, which is what decides the failure message's cleanup
-    direction (see ``_unrecorded_acceptance``).
+    round's filing.
     """
     try:
         emit(

@@ -224,7 +224,8 @@ to make room for a rise.
 
 `kew/tests/test_comment_ratchet.py` runs `kew/scripts/comment_scan.py` over
 `kew/src` and `kew/tests` and counts, per file, the comment and docstring lines
-that cite an issue or PR number or tell review or incident history. It compares
+that cite an issue or PR number or tell review or incident history, and the `#`
+comment blocks longer than 3 lines. It compares
 the counts with `kew/ratchets/comment_history.json`. A rise fails and names the
 file; a fall fails and asks you to bank it with
 `uv run python scripts/comment_scan.py --lower`. A file that moves or splits
@@ -258,9 +259,7 @@ on any that is neither marked nor listed in its `_EXEMPT` table with a reason.
 
 ## Reporting bugs and proposing features
 
-- **Bugs / features:** open a [GitHub issue](https://github.com/thossullivan/kew/issues).
-- **Questions / ideas:** start a
-  [GitHub Discussion](https://github.com/thossullivan/kew/discussions).
+- **Bugs, features, and questions:** open a [GitHub issue](https://github.com/thossullivan/kew/issues).
 - **Security vulnerabilities:** do **not** open a public issue — see
   [SECURITY.md](SECURITY.md).
 

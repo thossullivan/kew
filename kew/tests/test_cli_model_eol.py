@@ -1,6 +1,6 @@
 """CLI behavior for `kew model-eol check` over the curated lifecycle registry.
 
-The feed, its URL, and `kew model-eol sync` are gone (#1490): `check` reads the
+The feed, its URL, and `kew model-eol sync` are gone: `check` reads the
 committed registry that `load_config` already hydrated and never writes or
 fetches anything. Exit 1 is reserved for a configured or explicit model id with
 no curated row; every lifecycle status stays advisory at exit 0.

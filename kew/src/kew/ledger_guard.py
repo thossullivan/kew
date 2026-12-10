@@ -1,12 +1,10 @@
-"""Detect forked dispatch ledgers under one project root (#1156).
+"""Detect forked dispatch ledgers under one project root.
 
-A relative ``logging.dir`` used to resolve against the cwd, so ``cd``-ing into a
-subdirectory silently minted a second ``logs/dispatch/dispatch.db``: two live
-audit chains, a false ``COUNT-SHRINK`` whenever ``kew audit verify`` picked the
-wrong one, and a daily budget cap you could reset by changing directory. The
-path bug itself is fixed in :func:`kew.config.project_root`; this module reports
-the ledgers that fork already left behind, loudly, so an operator merges or
-archives them instead of one going on being silently ignored.
+A second ``logs/dispatch/dispatch.db``: two live audit chains, a false
+``COUNT-SHRINK`` whenever ``kew audit verify`` picked the wrong one, and a daily
+budget cap you could reset by changing directory. This module reports the
+ledgers, loudly, so an operator merges or archives them instead of one going on
+being silently ignored.
 """
 
 from collections.abc import Iterator

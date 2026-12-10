@@ -1,4 +1,4 @@
-"""The run page's no-artifact kinds are the kinds kew never publishes for (#3148).
+"""The run page's no-artifact kinds are the kinds kew never publishes for.
 
 The console's run page reads an unsealed run as blocked on its seal, except for
 a run kind that produces no artifact: there it says the run publishes nothing

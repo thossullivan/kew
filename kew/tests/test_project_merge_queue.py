@@ -1,4 +1,4 @@
-"""The project's merge queue, verified with ``kew verify`` (#2814).
+"""The project's merge queue, verified with ``kew verify``.
 
 Git is real — a bare ``origin`` carrying ``main`` and one ``refs/pull/<n>/head``
 per PR, and a clone the queue works in — so the fetch, the worktree and the
@@ -377,7 +377,7 @@ def _add_with_unchecked(
     accepted: bool = False,
 ) -> str:
     """Queue *pr*, reviewed READY — or an accepted NEEDS_CHANGES — with *kinds*
-    in ``not_checked`` (#3421)."""
+    in ``not_checked``."""
     head = gh.origin.heads[pr]
     record_reviewed(
         store,
@@ -1250,7 +1250,7 @@ def test_a_lone_landed_mismatch_clears_from_needs_you_once_repaired_main_runs(
     store: Any, tmp_path: Path, origin: _Origin
 ) -> None:
     """The only entry lands a tree nobody verified, so the queue is left with
-    no active entry — and `kew merge queue run` still resumes it (#2883)."""
+    no active entry — and `kew merge queue run` still resumes it."""
     origin.open_pr(11, "pr/11.py")
     gh = _Gh(origin)
     gh.extra[11] = "surprise.txt"
@@ -1410,7 +1410,7 @@ def test_a_red_mains_failure_survives_restart_in_the_row_and_the_list(
     tmp_path: Path, origin: _Origin, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The verify's failure is said once as an event; the durable row and
-    `kew merge queue list` keep it, so a person can see what to repair (#2883)."""
+    `kew merge queue list` keep it, so a person can see what to repair."""
     from typer.testing import CliRunner
 
     from kew.cli import app
@@ -1999,7 +1999,7 @@ def test_two_configs_sharing_one_ledger_share_its_queue_lock(
     assert merge_queue_lock_path(_config(other_config)) != ledger_lock
 
 
-# ── the post-merge mutation report (#2817) ──────────────────────────────────
+# ── the post-merge mutation report ──────────────────────────────────
 
 
 def _queued_reports(store: Any) -> list[tuple[int, str, str]]:
@@ -2201,7 +2201,7 @@ def test_admission_withdrawn_during_a_failing_train_drops_the_entry_in_bisection
     assert states[12][0] == "failed"
 
 
-# ── each attention says why, and only a person's move is attention (#2982) ──
+# ── each attention says why, and only a person's move is attention ──
 
 
 def _queue_events(store: Any) -> list[tuple[str, dict[str, Any]]]:
@@ -2317,7 +2317,7 @@ def test_a_review_withdrawn_at_the_last_contract_read_drops_the_entry(
     assert notice.severity == "info"
 
 
-# ── the advertised recovery and the promised re-review hold (#2982) ─────────
+# ── the advertised recovery and the promised re-review hold ─────────
 
 
 def test_queue_run_verifies_and_clears_a_suspect_without_active_entries(
@@ -2395,7 +2395,7 @@ def test_an_edited_declaration_re_reviewed_after_the_drop_is_queued_again(
 def test_a_head_whose_attested_verdict_needs_changes_is_dropped_unverified(
     store: Any, tmp_path: Path, origin: _Origin
 ) -> None:
-    """The one merge verdict rule (#3196): under a READY round, an attested
+    """The one merge verdict rule: under a READY round, an attested
     NEEDS_CHANGES for the queued head still stops its merge."""
     from kew.config import ReviewConfig
     from kew.review_audit import emit_review_verdict
@@ -2425,7 +2425,7 @@ def test_a_ready_naming_only_the_full_suite_is_verified_and_merged(
     store: Any, tmp_path: Path, origin: _Origin
 ) -> None:
     """The queue's gate is a `kew verify` of the train: it runs the full suite
-    the review sandbox could not, so no hold is added (#3421)."""
+    the review sandbox could not, so no hold is added."""
     head = origin.open_pr(11, "pr/11.py")
     gh = _Gh(origin)
     _add_with_unchecked(store, gh, 11, tmp_path, ["full_suite"])
@@ -2550,7 +2550,7 @@ def test_a_browser_check_no_verify_of_the_diff_runs_is_held_for_a_person(
 def test_an_accepted_needs_changes_naming_docker_is_held_until_released(
     store: Any, tmp_path: Path, origin: _Origin
 ) -> None:
-    """The queue admits the stop rule's accepted residuals (#2112) like a
+    """The queue admits the stop rule's accepted residuals like a
     READY, so what that round's reviewer could not run is held the same."""
     head = origin.open_pr(11, "pr/11.py")
     gh = _Gh(origin)

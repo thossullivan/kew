@@ -1,4 +1,4 @@
-"""Tests for the per-epic single-driver advisory lock (#861/F2)."""
+"""Tests for the per-epic single-driver advisory lock."""
 
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ def _write_stale_locked(lock: Path):  # noqa: ANN202 - returns the holding fd
 
 
 def test_stale_dead_pid_lock_auto_stolen_without_takeover(tmp_path: Path) -> None:
-    """A dead-PID stale lock is stolen AUTOMATICALLY, no takeover needed (#970).
+    """A dead-PID stale lock is stolen AUTOMATICALLY, no takeover needed.
 
     This is the core #970 fix: a TaskStop'd driver's orphaned lock must not
     demote every later plain `kew epic run` to a silent observer forever.
@@ -163,10 +163,10 @@ def test_stale_dead_pid_lock_auto_stolen_without_takeover(tmp_path: Path) -> Non
 def test_a_legacy_record_without_a_start_time_is_stolen_on_a_stale_heartbeat(
     tmp_path: Path,
 ) -> None:
-    """Pins the legacy rule for a record an older kew wrote, with no start time
-    (#970): a live pid with a stale heartbeat is auto-stolen, no takeover. A
+    """Pins the legacy rule for a record an older kew wrote, with no start time:
+    a live pid with a stale heartbeat is auto-stolen, no takeover. A
     record that names the holder's start time is never stolen from that live
-    process (#2227); see the start-time tests below."""
+    process; see the start-time tests below."""
     lock = tmp_path / "epic.lock"
     holdfd, _ = _write_stale_heartbeat_locked(lock)
     try:
@@ -207,7 +207,7 @@ def test_takeover_does_not_stomp_a_live_holder(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Guard (a): dead-PID lock → new driver acquires and logs the steal (#970)
+# Guard (a): dead-PID lock → new driver acquires and logs the steal
 # ---------------------------------------------------------------------------
 
 
@@ -281,7 +281,7 @@ def test_stale_heartbeat_takeover_logs_steal(
 
 
 # ---------------------------------------------------------------------------
-# Guard (b): fresh lock → observer mode with holder identity in the log (#970)
+# Guard (b): fresh lock → observer mode with holder identity in the log
 # ---------------------------------------------------------------------------
 
 
@@ -305,7 +305,7 @@ def test_fresh_lock_observer_logs_holder(
 
 
 # ---------------------------------------------------------------------------
-# Guard (c): heartbeat refresh on tick (#970)
+# Guard (c): heartbeat refresh on tick
 # ---------------------------------------------------------------------------
 
 
@@ -388,7 +388,7 @@ def test_refresh_does_not_clobber_a_foreign_holder(tmp_path: Path) -> None:
 def test_second_acquirer_after_steal_becomes_observer(tmp_path: Path) -> None:
     """Once a stale lock is auto-stolen, the thief is a live+fresh holder, so a
     further acquirer observes it — the steal is not itself re-stealable (guards
-    against a concurrent double-steal breaking the just-installed lock, #970)."""
+    against a concurrent double-steal breaking the just-installed lock)."""
     lock = tmp_path / "epic.lock"
     holdfd = _write_stale_locked(lock)
     try:
@@ -404,7 +404,7 @@ def test_second_acquirer_after_steal_becomes_observer(tmp_path: Path) -> None:
 
 def test_takeover_reclaims_indeterminate_legacy_lock(tmp_path: Path) -> None:
     """A legacy record with no heartbeat and a live-looking pid is NOT auto-stolen
-    (staleness unprovable) but IS reclaimable under explicit --takeover (#970/F7).
+    (staleness unprovable) but IS reclaimable under explicit --takeover.
     """
     import os
 
@@ -426,7 +426,7 @@ def test_takeover_reclaims_indeterminate_legacy_lock(tmp_path: Path) -> None:
         holdfd.close()
 
 
-# --- Per-tick config reload (#1694) -------------------------------------------
+# --- Per-tick config reload -------------------------------------------
 #
 # The reload lives beside the lock because it governs the same thing: what a
 # LIVE driver is allowed to change about itself between ticks. Retargeting the
@@ -677,7 +677,7 @@ def _hold_for(seconds: float) -> None:
 def test_live_holder_past_stale_threshold_is_not_stolen(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A holder busy past the stale line keeps its lock while its PID lives (#2650).
+    """A holder busy past the stale line keeps its lock while its PID lives.
 
     The background refresher beats the heartbeat during the hold, so a second
     acquirer (``kew epic retry`` during a long dispatching tick) is refused
@@ -750,7 +750,7 @@ def test_refresher_stops_on_release(
     )
 
 
-# --- A live holder is never stolen (#2227) ----------------------------------
+# --- A live holder is never stolen ----------------------------------
 
 # A kernel start token no live process on this host can have.
 _ANOTHER_START = "0.000001"

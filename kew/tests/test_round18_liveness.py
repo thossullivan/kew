@@ -30,7 +30,7 @@ _KILLPG = os.killpg
 # The owner only has to release its spawn gate and then reap the attempt it
 # owns. It writes nothing about the attempt's death: a stop proves that from
 # the kernel at the reap, so any marker the owner writes afterwards can arrive
-# after the stop has already signalled the owner (#2402).
+# after the stop has already signalled the owner.
 _OWNER = """
 import shutil, subprocess, sys, time
 from pathlib import Path
@@ -53,7 +53,7 @@ def _group_is_dead(pgid):
     """Witness a process group's death where a stop witnesses it: the kernel.
 
     This is the first proof ``process_groups.group_alive`` demands, so no
-    test witness built on it can lag the stop it observes (#2402).
+    test witness built on it can lag the stop it observes.
 
     ``PermissionError`` is the same answer as ``ProcessLookupError`` here. Every
     group this module probes is one it or its own owner child spawned under this
@@ -61,7 +61,7 @@ def _group_is_dead(pgid):
     the group's members are all gone and not yet reaped, which macOS answers
     EPERM and Linux answers ESRCH. Reaped or not, nothing in that group can run
     again — the only fact a stop reads off this probe — so the witness must not
-    depend on the platform's errno for a zombie (#2436). ``group_alive`` reaches
+    depend on the platform's errno for a zombie. ``group_alive`` reaches
     the same answer, resolving the refusal through its zombie-excluding member
     scan, so this witness neither leads nor lags the stop it observes.
     """
@@ -76,7 +76,7 @@ def _wait_for(proven, failure, timeout=_MARKER_TIMEOUT, abandoned=None):
     """Poll a fact against a deadline instead of betting on a fixed sleep.
 
     The processes under test reach each fact on the kernel's schedule, so a
-    loaded or freshly booted host can take seconds to get there (#2402).
+    loaded or freshly booted host can take seconds to get there.
     ``abandoned`` reports that nothing can produce the fact any more, which
     ends the wait at once rather than sitting out the deadline.
     """
@@ -97,7 +97,7 @@ def _wait_for_stop_proof(pgid, timeout=_MARKER_TIMEOUT):
     owner reaps the attempt it owns, which is work on another process's
     schedule: on a loaded host the reap can land after the bound, the stop
     then never reaches the owner, and a test asserting owner signals fails on
-    the host's load rather than on the stop (#2436).
+    the host's load rather than on the stop.
 
     So the test waits for that same proof under its own, generous deadline
     before letting the stop probe for it. This asserts nothing the stop does
@@ -116,7 +116,7 @@ def _wait_for_stop_proof(pgid, timeout=_MARKER_TIMEOUT):
 
 
 def _wait_for_marker(marker, owner, timeout=_MARKER_TIMEOUT):
-    """Wait for the owner to write one of its own markers (#2402)."""
+    """Wait for the owner to write one of its own markers."""
     _wait_for(
         marker.exists,
         lambda: (
@@ -149,7 +149,7 @@ class _ProcessFamily:
         A marker written by the owner cannot serve as this witness: the owner
         writes one only after reaping, while the stop proves death from the
         kernel at the reap itself, so a descheduled owner leaves the stop
-        looking unproven (#2402). The answer latches: a reaped group never
+        looking unproven. The answer latches: a reaped group never
         comes back, and a recycled PID must not make it look alive again.
         """
         self._attempt_dead = self._attempt_dead or _group_is_dead(self.attempt)
@@ -217,7 +217,7 @@ class _ProcessFamily:
         self.owner.stdin.write("go\n")
         self.owner.stdin.flush()
         # Signalling the attempt before its gate is released breaks the owner's
-        # permit pipe, and a dead owner never reaps anything (#2402).
+        # permit pipe, and a dead owner never reaps anything.
         _wait_for_marker(self.released, self.owner)
         return row
 
@@ -231,7 +231,7 @@ class _ProcessFamily:
     def close(self):
         for pid in (self.attempt, self.owner.pid):
             # A group that is already gone refuses the signal, and which errno
-            # it refuses with is the platform's business (#2436) — teardown has
+            # it refuses with is the platform's business — teardown has
             # nothing left to do either way.
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 _KILLPG(pid, signal.SIGKILL)
@@ -287,7 +287,7 @@ def _observe_signal(events, store, family, original, pid, sig):
         if sig and pid == family.attempt:
             # The stop that just signalled the attempt is about to probe it for
             # proven death, under a bound a loaded host can outlast. Hold the
-            # signal call open until that proof is in (#2436); a zero probe must
+            # signal call open until that proof is in; a zero probe must
             # not wait, since the probe itself arrives through here. The wait
             # runs even when the signal is refused — a group that has already
             # exited refuses it, which is exactly when the proof matters.
@@ -344,7 +344,7 @@ def test_round18_marker_wait_abandons_a_dead_owner_at_once(tmp_path):
 
 
 def test_round18_stop_proof_wait_outlasts_a_late_reap(monkeypatch):
-    """#2436: the reap that proves attempt death can land after the stop's bound.
+    """The reap that proves attempt death can land after the stop's bound.
 
     ``group_alive`` answers ``None`` — unknown — for a group whose members are
     all gone but not yet reaped, which is what macOS reports until the owner
@@ -364,7 +364,7 @@ def test_round18_stop_proof_wait_reports_a_group_that_never_proves_dead():
     """A never-proven group must name the missing proof, not an empty list.
 
     The macOS failure this replaces surfaced as ``assert ([])`` on the owner
-    signals, which says nothing about why the stop stopped short (#2436).
+    signals, which says nothing about why the stop stopped short.
     """
     with pytest.raises(AssertionError, match="not provably dead"):
         _wait_for_stop_proof(os.getpgid(0), timeout=0.2)
@@ -377,7 +377,7 @@ def test_round18_attempt_death_witness_needs_no_owner_bookkeeping(monkeypatch, f
     A stop proves attempt death from the kernel at the reap and then signals
     the owner, so a witness waiting on anything the owner writes afterwards
     reports an already-proven stop as unproven whenever the owner loses the
-    CPU in between (#2402). A group this test reaped itself pins that: no
+    CPU in between. A group this test reaped itself pins that: no
     owner ever knew about it, and the kernel still calls it dead.
     """
     reaped = subprocess.Popen(["sleep", "60"], start_new_session=True)
@@ -398,7 +398,7 @@ def test_round18_attempt_death_witness_needs_no_owner_bookkeeping(monkeypatch, f
 def test_round18_a_zombie_group_is_dead_whatever_errno_the_kernel_picks(
     monkeypatch,
 ):
-    """#2436: the witness must not read a zombie group as still alive.
+    """The witness must not read a zombie group as still alive.
 
     A group whose members are all gone but not yet reaped is refused a zero
     signal with EPERM on macOS and ESRCH on Linux. Catching only the Linux
@@ -518,7 +518,7 @@ def test_round18_authenticated_group_stop_prevents_retry(tmp_path, monkeypatch, 
         owner_signals = [event for event in events if event[0] == family.owner.pid]
         # Report the stop's own account of itself, not just the empty list: the
         # notification carries the note naming the branch the stop took, which
-        # is the one thing a bare `assert ([])` never said (#2436).
+        # is the one thing a bare `assert ([])` never said.
         assert owner_signals and all(event[3] for event in owner_signals), (
             f"owner signals require proven attempt death: observed {events}, "
             f"stop reported {app.notify.call_args}"

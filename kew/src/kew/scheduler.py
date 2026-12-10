@@ -88,14 +88,11 @@ class DispatchScheduler:
 
     # How long (seconds) a permanently-skippable issue — e.g. one whose remote
     # branch already exists — is held out of selection before being retried.
-    # Without this, the loop re-selects the same undispatchable issue every
-    # iteration with no sleep, hammering the gh API (#SFD-151, I9).
     _SKIP_BACKOFF_SECONDS: float = 300.0
     _STALE_PENDING_SWEEP_SECONDS: float = 60.0
     # Consecutive 60s durable-capacity waits before the loop gives up its
     # turn: other actors' runs hold every slot and this process cannot
-    # select, so it exits naming the holders instead of idling until the
-    # 24-hour stale-pending backstop.
+    # select, so it exits naming the holders.
     _CAPACITY_WAIT_CHECKS: int = 10
 
     def __init__(
@@ -218,7 +215,7 @@ class DispatchScheduler:
                 _error(f"Resolve worker for PR #{pr_number} raised: {exc}")
 
     def _cleanup_stale_pending(self) -> None:
-        """Reap PENDING rows left behind by a crashed dispatch (#SFD-152).
+        """Reap PENDING rows left behind by a crashed dispatch.
 
         Only the store's 24-hour age backstop changes pending rows.
         Store errors never abort the loop.
@@ -253,14 +250,10 @@ class DispatchScheduler:
         max_count: int,
         force_issue: int | None = None,
     ) -> list[GhIssue]:
-        """Select issues while excluding local children and pending run rows.
-
-        Each selected issue is added to the exclude set so subsequent
-        calls within the same batch don't re-select it.
-        """
+        """Select issues while excluding local children and pending run rows."""
         selected: list[GhIssue] = []
         # Remember why each number is hidden so an empty selection can say
-        # "held" instead of "empty" (one selector query per pass, no re-poll).
+        # "held" instead of "empty".
         # Insertion order is the precedence _excluded_reasons documents.
         self._last_exclusions = {
             "live child": set(self.in_flight),
@@ -350,8 +343,7 @@ class DispatchScheduler:
             _warn(f"Failed to read fleet worker capacity: {exc}")
             return 0
         # Log-only: a failure describing the holders must never discard the
-        # computed verdict (a 'fleet full' result falling back to local
-        # capacity would re-open the over-admission this PR closes).
+        # computed verdict.
         if not log_holders:
             return slots
         try:
@@ -385,11 +377,7 @@ class DispatchScheduler:
         }
 
     def _starting_child_holders(self, pending_items: set[str]) -> set[tuple[str, str]]:
-        """Local children that have not yet written their pending row.
-
-        A child that already owns a pending row is described by that row's
-        verdict, so only a child still starting is named here.
-        """
+        """Local children that have not yet written their pending row."""
         holders = {
             (str(number), "live")
             for number in self.in_flight
@@ -471,11 +459,7 @@ class DispatchScheduler:
         """Describe the ready candidates the last selection pass hid, or ''.
 
         An exclusion only counts as a hold when the hidden number is a real
-        selection candidate: a pending row for an issue that is not labeled
-        ready hides nothing, and naming it would relabel an empty queue as
-        held work. The candidate list is read once per no-selection pass
-        (never on a pass that selected work), so a streak costs at most
-        three extra tracker reads before the loop exits.
+        selection candidate.
         """
         reasons = self._excluded_reasons()
         if not reasons:
@@ -499,15 +483,7 @@ class DispatchScheduler:
         )
 
     def _log_empty_queue(self, consecutive_empty: int, held: str) -> None:
-        """Log the no-selection state during the loop.
-
-        A truly empty queue prints the teaching message showing how to label
-        an issue ready (CS-2, CS-6) once per streak, on the first check whose
-        candidates were not held. A pass whose ready candidates were hidden
-        by a live child, a pending run row, or a skip backoff names those
-        holds instead: the issues are already ready, so telling the operator
-        to label them would be false.
-        """
+        """Log the no-selection state during the loop."""
         if held:
             _log(
                 f"No selectable issue (held: {held}). "
@@ -551,9 +527,7 @@ class DispatchScheduler:
             _warn("Cache reorder failed, using original order")
             return issues
 
-    # ------------------------------------------------------------------
     # Main loop
-    # ------------------------------------------------------------------
 
     def _strip_stale_overlap_holds(self) -> None:
         """Clean up stale overlap-hold labels from previous runs."""
@@ -570,9 +544,6 @@ class DispatchScheduler:
         list[str], dict[str, set[str]], dict[str, set[str]]
     ]:
         """Build source file index for overlap prediction.
-
-        Uses ``git ls-files`` (tracked files only) so generated/gitignored
-        artifacts like ``.mypy_cache/`` never pollute the overlap index.
 
         Returns (source_files, module_index, identifier_index); partial
         results are returned when index building fails midway.
@@ -635,10 +606,8 @@ class DispatchScheduler:
     def _resolve_item_key(self, pr: dict[str, Any]) -> str:
         """The item key a resolve worker's run row will carry for *pr*.
 
-        Mirrors ``dispatch_resolve``: the PR resolves to its issue number
-        (store-first, then the PR body and branch), falling back to the PR
-        number itself. Used only to match the child against its own pending
-        row so it is never counted twice in the fleet capacity.
+        Mirrors ``dispatch_resolve``: the PR resolves to its issue number,
+        falling back to the PR number itself.
         """
         from kew.dispatch_core import resolve_issue_number
 
@@ -735,8 +704,7 @@ class DispatchScheduler:
             return
 
         # Guard against duplicate dispatch. The branch derives from the
-        # item-id slug (A5a) so it matches ``execute_dispatch``'s branch build;
-        # GitHub numbers slug to themselves, keeping the name unchanged.
+        # item-id slug so it matches ``execute_dispatch``'s branch build.
         branch_name = f"{self.config.branches.prefix}{branch_slug(str(num))}"
         if remote_branch_exists(branch_name):
             _warn(f"Skipping #{num} — remote branch '{branch_name}' already exists")
@@ -786,8 +754,6 @@ class DispatchScheduler:
         """Undo a claim whose pool.submit failed: restore ``ready`` + audit.
 
         Best-effort throughout — this runs on an error path and must not raise.
-        Without it the issue stays in-progress with no worker until
-        ``kew cleanup`` repairs it (#272).
         """
         try:
             rollback_claim(num, self.config)
@@ -856,8 +822,7 @@ class DispatchScheduler:
         """Check the fleet-stop latch and the breaker at the top of every pass.
 
         Runs before any capacity wait so a full fleet still honors ``kew stop``
-        and a breaker trip within one pass, exactly as the loop did before the
-        durable capacity gate existed.
+        and a breaker trip within one pass.
         """
         if self._fleet_latched():
             _warn(
@@ -865,7 +830,7 @@ class DispatchScheduler:
                 " and exiting. Run `kew resume` to re-enable dispatch."
             )
             return True
-        # A breaker trip must stop new claims in this same pass (#245).
+        # A breaker trip must stop new claims in this same pass.
         self._check_fleet_breaker()
         return self._fleet_latched()
 
@@ -881,15 +846,12 @@ class DispatchScheduler:
         Called only once local capacity exists. A full durable count waits the
         60s poll interval here so the caller can ``continue`` without touching
         the empty-queue streak; after ``_CAPACITY_WAIT_CHECKS`` consecutive
-        such waits the loop exits (``None``) naming the holders, so a fleet
-        held full by other actors never idles this process until the 24-hour
-        backstop. The exit fires only while this parent owns no running
-        child: its own children finish on their own timeouts and free slots,
-        and quitting mid-work would abandon them. A preview (``--dry-run`` or
+        such waits the loop exits (``None``) naming the holders. The exit
+        fires only while this parent owns no running child: its own children
+        finish on their own timeouts and free slots, and quitting mid-work would
+        abandon them. A preview (``--dry-run`` or
         ``--show-prompt``) claims no worker slot and must reach selection and
-        exit after showing the batch, so it never waits: it keeps the durable
-        count while slots remain and falls back to the local count only when
-        the durable fleet is full.
+        exit after showing the batch, so it never waits.
         """
         slots = self._fleet_available_slots(log_holders=not preview)
         if slots > 0:
@@ -942,9 +904,9 @@ class DispatchScheduler:
         self._pending_liveness = None
         over_cap = self._reap_loop_workers(futures, resolve_futures)
         # The age-gated sweep runs on the first pass even when the fleet is
-        # latched (the pre-loop sweep's contract) and then at most once per
-        # _STALE_PENDING_SWEEP_SECONDS, so a row that goes stale after the
-        # loop starts releases its slot without a restart.
+        # latched and then at most once per _STALE_PENDING_SWEEP_SECONDS, so a
+        # row that goes stale after the loop starts releases its slot without a
+        # restart.
         self._next_stale_pending_sweep = self._cleanup_stale_pending_if_due(
             self._next_stale_pending_sweep
         )
@@ -1027,7 +989,6 @@ class DispatchScheduler:
                     module_index=module_index,
                 )
 
-                # If in preview mode, exit after showing all issues
                 if show_prompt or dry_run:
                     break
 
@@ -1068,9 +1029,7 @@ class DispatchScheduler:
         for number, claim in self._claim_failures:
             _warn(f"Potentially stranded claim: issue #{number} ({claim.value}).")
 
-    # ------------------------------------------------------------------
     # Internal helpers
-    # ------------------------------------------------------------------
 
     def _reap_completed(self, futures: dict[Future[DispatchOutcome], int]) -> bool:
         """Remove completed children and report whether any refused capacity."""
@@ -1083,7 +1042,6 @@ class DispatchScheduler:
                 outcome = fut.result()
                 if self._record_outcome(issue_num, outcome):
                     requeued_over_cap = True
-                # Notify coordinator of completion
                 released = self.coordinator.on_complete(
                     issue_num, outcome.changed_files
                 )
@@ -1218,7 +1176,7 @@ class DispatchScheduler:
 
     def _check_fleet_breaker(self) -> None:
         """Engage the fleet stop when persisted daily/weekly spend breaches the
-        configured limit (#245). No-op when the breaker is disabled, the latch
+        configured limit. No-op when the breaker is disabled, the latch
         is already set, or spend is within budget. Best-effort: never raises."""
         if not self.config.breaker.enabled:
             return
@@ -1313,10 +1271,7 @@ def _worker_dispatch(
     tool_paths: dict[str, str],
     merge_context: str | None = None,
 ) -> DispatchOutcome:
-    """Worker function that runs in a subprocess pool.
-
-    Restores TOOL_PATHS then delegates to execute_dispatch().
-    """
+    """Worker function that runs in a subprocess pool."""
     from kew.subprocess_utils import TOOL_PATHS as _TOOL_PATHS
 
     _TOOL_PATHS.update(tool_paths)
@@ -1342,10 +1297,7 @@ def _worker_resolve(
     config: DispatchConfig,
     tool_paths: dict[str, str],
 ) -> CommandOutcome:
-    """Worker function for resolve tasks in the subprocess pool.
-
-    Restores TOOL_PATHS then delegates to dispatch_resolve().
-    """
+    """Worker function for resolve tasks in the subprocess pool."""
     from kew.subprocess_utils import TOOL_PATHS as _TOOL_PATHS
 
     _TOOL_PATHS.update(tool_paths)

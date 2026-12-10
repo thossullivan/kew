@@ -1,4 +1,4 @@
-"""End-to-end scripted-drain fixture: demo-capture source for Phase A (#454).
+"""End-to-end scripted-drain fixture: demo-capture source for Phase A.
 
 Drives `advance()` through a fixed 5-node scenario (dispatch -> PR opened ->
 approved-but-CI-blocked HELD -> CI-green merge -> dependents unblock, plus a

@@ -1,4 +1,4 @@
-"""A round that rejects only undeclared test edits asks for a declaration (#2872).
+"""A round that rejects only undeclared test edits asks for a declaration.
 
 On #2834 the reviewer agreed two edited tests were justified and rejected only
 that no **Behavior changes** line named them. Two remediations then ended with
@@ -598,7 +598,7 @@ def test_a_re_review_asking_again_for_a_test_excused_earlier_is_remediated_norma
     """Round-4 asked for both tests; the body declared CEILING, so its request
     named GCLOUD alone. Once GCLOUD is declared too, the re-review it earned
     asking for both again at the same head has spent that re-review: it is an
-    ordinary round, never re-reviewed a second time (#3516)."""
+    ordinary round, never re-reviewed a second time."""
     forge, patches = _forge(_DECLARED_BODY)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _round_excusing(store, tmp_path, (CEILING,))
@@ -620,7 +620,7 @@ def test_a_declaration_remediation_that_also_proposed_its_lines_is_remediated_ag
     """A declaration round's remediation pushes nothing by design, and its
     report's lines reach the proposed block as well as **Behavior changes**.
     The re-review its declaration earned is #2872's, not the one no-push
-    re-review a changed proposed block earns (#3475): when it rejects the
+    re-review a changed proposed block earns: when it rejects the
     declared tests again at the same head, the round is remediated normally,
     never held for no progress."""
     lines = [f"- {GCLOUD} — new env contract", f"- {CEILING} — ceiling kills the child"]
@@ -682,7 +682,7 @@ def test_declare_re_reject_unhold_and_the_node_makes_progress(
 def test_requested_lines_rejects_unrequested_id_on_same_line(tmp_path: Path) -> None:
     """A line naming a requested id AND another one would declare both: it is
     refused whole, and what is carried is rebuilt around the agent's reason,
-    escaped so its markup and mentions render as text (#3187)."""
+    escaped so its markup and mentions render as text."""
     request = load_declaration_request(str(_declaration_sidecar(tmp_path)))
     assert request is not None
     report = (
@@ -1287,7 +1287,7 @@ SERVE_TIMEOUT = (
 def test_the_dashboard_serves_every_id_the_held_node_must_declare(
     tmp_path: Path, inbox_client: Any
 ) -> None:
-    """The reason is capped and ends ``+N more``; the served row is not (#2884)."""
+    """The reason is capped and ends ``+N more``; the served row is not."""
     from kew.serve.app import create_app
 
     flagged = (GCLOUD, CEILING, SERVE_TIMEOUT)
@@ -1380,7 +1380,7 @@ def test_another_writer_s_hold_over_a_declaration_hold_drops_its_ids(
 
 def test_the_brief_says_only_the_reviewer_accepts_proposed_lines() -> None:
     """The implementer is told its lines are proposals the reviewer rules on,
-    and that kew writes only the ones the reviewer accepts (#3475) — never that
+    and that kew writes only the ones the reviewer accepts — never that
     kew copies them into the body on its own."""
     prompt = " ".join(
         build_prompt(
@@ -1465,7 +1465,7 @@ def test_a_declaration_only_brief_names_each_test_and_requires_a_line_for_it(
     """A round whose every finding asks only for a Behavior changes line, but
     that no flagged-test record makes a declaration round (a frontend test
     file has no node id the host flagged), used to get the ordinary brief: its
-    remediation ended with no Dispatch Report and proposed nothing (#3493).
+    remediation ended with no Dispatch Report and proposed nothing.
     The brief it receives now names each requested test and makes one
     proposed line per test, with a reason, the whole job."""
     sidecar = _sidecar(

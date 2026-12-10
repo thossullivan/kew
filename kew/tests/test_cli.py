@@ -147,7 +147,7 @@ def test_dispatch_pre_launch_holds_keep_zero(command, dispatch_boundary, tmp_pat
 def test_dispatch_preserves_every_claim_result(command, dispatch_boundary, tmp_path):
     (tmp_path / ".git").mkdir(exist_ok=True)
     # Refusing the one issue named on the command line is could-not-run (2);
-    # the same refusal on a queue-selected issue is an empty cycle (#2058).
+    # the same refusal on a queue-selected issue is an empty cycle.
     refused = 2 if command[0] == "dispatch" else 0
     cases = [
         (ClaimResult.FETCH_FAILED, 2, "fetch_failed"),
@@ -256,7 +256,7 @@ def test_dispatch_public_exit_scheme(command: list[str], tmp_path: Path) -> None
         select.return_value = None
         empty = runner.invoke(app, command)
         # An empty queue ran nothing and is not a failure; an undispatchable
-        # issue named on the command line is could-not-run (#2058).
+        # issue named on the command line is could-not-run.
         assert empty.exit_code == (2 if command[0] == "dispatch" else 0), empty.output
         execute.assert_not_called()
 
@@ -441,7 +441,7 @@ def _no_detect_repo(monkeypatch):
 
 
 class TestPublicationAttest:
-    """`kew publication attest` binds an operator-pushed head (#2124)."""
+    """`kew publication attest` binds an operator-pushed head."""
 
     @patch("kew.cli.publication.attest_published_head")
     @patch("kew.cli._open_run_store")
@@ -529,12 +529,7 @@ class TestPublicationAttest:
         mock_verb: MagicMock,
         tmp_path: Path,
     ):
-        """The publication family documents codes 0 and 2, never 1 (#2124).
-
-        An evidence refusal from the policy layer — a branch past the producer
-        guard's window, unreadable claims — must not reach the operator as a
-        traceback with exit code 1.
-        """
+        """The publication family documents codes 0 and 2, never 1."""
         from kew.publication_credentials import CredentialPublicationRefused
 
         cfg = DispatchConfig()
@@ -568,13 +563,7 @@ class TestPublicationAttest:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """An unset `branches.base` reads the base from git, and that read can fail.
-
-        With the base configured the name answers without a git call and the
-        command already exited 2 on an unreadable repository; with it unset the
-        eager read raised RuntimeError past every handler, so the family
-        documented as 0 or 2 exited 1 with a traceback and said nothing (#2177).
-        """
+        """An unset `branches.base` reads the base from git, and that read can fail."""
         cfg = DispatchConfig()
         cfg.logging.dir = str(tmp_path)
         cfg.branches.base = ""
@@ -623,7 +612,7 @@ class TestRunDryRun:
         assert mock_verb.call_args.args == (store,)
         assert mock_verb.call_args.kwargs["run_id"] == "run-publication"
         # The operator-origin read the verb names the published head from
-        # is injected here; the service layer may not import it (#2124).
+        # is injected here; the service layer may not import it.
         assert callable(mock_verb.call_args.kwargs["remote_head"])
         assert "Finalized run run-publication" in result.output
 
@@ -1011,7 +1000,7 @@ class TestSetupLabelFailure:
         stderr: str,
         gh_text: tuple[str, ...],
     ):
-        """F23: the auth advice and gh's own text both survive redaction."""
+        """The auth advice and gh's own text both survive redaction."""
         cfg = DispatchConfig()
         cfg.project.repo = "owner/name"
         mock_config.return_value = cfg
@@ -1040,7 +1029,7 @@ class TestSetupLabelFailure:
         mock_preflight: MagicMock,
         mock_detect: MagicMock,
     ):
-        """F23: the reordering must not let a secret in gh's stderr through."""
+        """The reordering must not let a secret in gh's stderr through."""
         cfg = DispatchConfig()
         cfg.project.repo = "owner/name"
         mock_config.return_value = cfg
@@ -1132,7 +1121,7 @@ class TestRunShowPrompt:
         }
         result = runner.invoke(app, ["run", "--dry-run", "--show-prompt"])
         assert result.exit_code == 0
-        # The title renders fenced inline as data (#3348).
+        # The title renders fenced inline as data.
         token = slot_sentinel("Test Issue")
         assert f"## Issue #42: {token} Test Issue {token}" in result.output
 
@@ -1173,7 +1162,7 @@ class TestRunWorkersFlag:
         mock_config.parallel.max_workers = 1
         # A bare mock here is not inert: MagicMock satisfies os.PathLike and
         # its __fspath__ returns a plausible RELATIVE path, so the run store
-        # created real directories under the process CWD (#1464).
+        # created real directories under the process CWD.
         mock_config.logging.dir = str(tmp_path / "logs")
         mock_load.return_value = mock_config
 
@@ -1189,7 +1178,6 @@ class TestRunWorkersFlag:
 
         result = runner.invoke(app, ["run", "--drain", "--workers", "3"])
         assert result.exit_code == 2
-        # Config should have been updated before scheduler creation
         assert mock_config.parallel.max_workers == 3
         assert mock_scheduler_cls.call_args.kwargs["config"] is mock_config
         mock_scheduler.run_loop.assert_called_once()
@@ -1208,7 +1196,7 @@ class TestRunWorkersFlag:
         (tmp_path / ".git").mkdir(exist_ok=True)
         mock_config = MagicMock()
         mock_config.parallel.max_workers = 1
-        mock_config.logging.dir = str(tmp_path / "logs")  # see #1464
+        mock_config.logging.dir = str(tmp_path / "logs")
         mock_load.return_value = mock_config
         mock_dispatch.return_value = DispatchCommandResult("executed")
 
@@ -1246,10 +1234,6 @@ class TestRunWorkersFlag:
         result = runner.invoke(app, ["run", "--drain"])
 
         assert result.exit_code == 2
-        # The cap-warning deferral itself is proven where the code runs:
-        # tests/test_dispatch_core.py (fleet workers skip the warning) and
-        # tests/test_scheduler.py (the parent warns once per selected issue).
-        # With the scheduler mocked, an output assertion here proves nothing.
         assert mock_scheduler_cls.call_args.kwargs["config"] is config
         mock_scheduler.run_loop.assert_called_once()
 
@@ -1283,7 +1267,6 @@ class TestStatusCostGrouping:
         mock_config.return_value = config
         mock_run.return_value = MagicMock(returncode=0, stdout="0")
 
-        # Seed the database
         db_path = tmp_path / "logs" / "dispatch.db"
         db_path.parent.mkdir(parents=True, exist_ok=True)
         now = datetime.now(UTC)
@@ -1486,12 +1469,7 @@ class TestStatus:
 
 
 class TestRetryEscalation:
-    """The retry loop should resume, then fresh, then fail.
-
-    Retry logic now lives in dispatch_core.execute_dispatch. These tests
-    verify that _dispatch_one delegates correctly; retry internals are
-    covered by test_dispatch_core.py.
-    """
+    """The retry loop should resume, then fresh, then fail."""
 
     @patch("kew.cli.execute_dispatch", return_value=DispatchOutcome(exit_code=0))
     @patch("kew.cli.remote_branch_exists", return_value=False)
@@ -1556,7 +1534,6 @@ class TestRetryEscalation:
         }
 
         invoke_result = runner.invoke(app, ["run"])
-        # execute_dispatch returned 1 → exit code should be non-zero
         assert invoke_result.exit_code != 0
         mock_execute_dispatch.assert_called_once()
 
@@ -1577,7 +1554,6 @@ class TestStatusEnhanced:
         config.logging.dir = str(tmp_path / "logs")
         mock_config.return_value = config
 
-        # Create store with sample data
         store_path = Path(config.logging.dir) / "dispatch.db"
         store_path.parent.mkdir(parents=True, exist_ok=True)
         with SqliteRunStore(str(store_path)) as store:
@@ -1844,7 +1820,6 @@ class TestStatusEnhanced:
         mock_config: MagicMock,
         tmp_path: Path,
     ):
-        # gh exiting 0 with a non-JSON body used to print "count": 0, exit 0.
         (tmp_path / ".git").mkdir(exist_ok=True)
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "logs")
@@ -1915,20 +1890,7 @@ class TestStatusEnhanced:
 
 
 class TestStatusRunWorkView:
-    """`kew status --run` renders the canonical I19/I20 work projection.
-
-    The run row alone knows its exit code and nothing about publication,
-    judgment, source synchronization, review capacity or how old the evidence
-    behind any of them is. These tests pin the CLI to the shared projection so
-    that a scripted caller reads the SAME truth the console and API read:
-
-    * an opaque tracker id survives (``SFD-12``, never ``#0``);
-    * an unreadable forge renders as unavailable/stale and non-healthy rather
-      than as a successful empty;
-    * preserved work is offered finalization and never a retry;
-    * ``view_revision``, the route claim, the age of each observation and the
-      one safest action are all present in machine output.
-    """
+    """`kew status --run` renders the canonical work projection."""
 
     @staticmethod
     def _config(tmp_path: Path) -> DispatchConfig:
@@ -2049,8 +2011,7 @@ class TestStatusRunWorkView:
         (tmp_path / ".git").mkdir(exist_ok=True)
         config = self._config(tmp_path)
         # Started minutes ago, against the wall clock `kew status` reads: a
-        # pending row is a run in flight only while it is YOUNG
-        # (``PENDING_RUN_MAX_AGE_S`` in kew/service/work.py), and the fixture's
+        # pending row is a run in flight only while it is YOUNG, and the fixture's
         # August default is read — rightly — as a row a dead host left behind.
         self._admit(
             config,
@@ -2067,8 +2028,6 @@ class TestStatusRunWorkView:
         lines = result.output.splitlines()
         (nxt,) = [line for line in lines if line.startswith("Next:")]
         assert "observation: wait" in nxt
-        # Nothing is offered while an attempt is running: the projection has
-        # no action for "wait", and inventing one would duplicate the run.
         assert not [line for line in lines if line.startswith("Actions:")]
 
     def test_opaque_linear_id_is_rendered_bare_and_never_as_issue_zero(
@@ -2141,7 +2100,6 @@ class TestStatusRunWorkView:
         result = self._invoke(config, "--run", "r1")
 
         assert "terminal" in result.output
-        # The source item could not be read, so a dispatch would be a guess.
         assert "observe_remote" in result.output or "dispatch" in result.output
 
     def test_unknown_run_still_exits_2_with_a_stderr_message(self, tmp_path: Path):
@@ -2232,7 +2190,6 @@ class TestStatusRunWorkView:
         assert cached["availability"] == "stale"
         assert cached["provenance"] == "cached"
         assert cached["age_seconds"] > 0
-        # Never read, never aged — an absent reading has no age to report.
         assert evidence["tracker_item"]["availability"] == "unavailable"
         assert evidence["tracker_item"]["age_seconds"] is None
 
@@ -2280,7 +2237,6 @@ class TestStatusRunWorkView:
         assert data["work"]["source"]["synchronization"] == "unknown"
         assert data["safest_action"]["action"] == "observe_remote"
         assert data["safest_action"]["blocked_by"] == "tracker_item"
-        # Fail closed: nothing is offered off a fact nobody could read.
         assert data["actions"] == []
 
     def test_preserved_work_never_offers_a_redispatch_in_machine_output(
@@ -2332,12 +2288,7 @@ class TestStatusRunWorkView:
 
 
 class TestWorkActionStages:
-    """The CLI keeps five kinds of next step visibly apart.
-
-    ``kew.service.work`` decides WHICH action is safe; this map only names the
-    kind of decision it is, so a scripted caller never confuses admitting new
-    work with releasing finished work.
-    """
+    """The CLI keeps five kinds of next step visibly apart."""
 
     @pytest.mark.parametrize(
         ("action", "stage"),
@@ -2379,12 +2330,7 @@ class TestWorkActionStages:
 
 
 class TestStatusRunDocsParity:
-    """`docs/cli/status.md` must describe the command that actually ships.
-
-    The published page is what an operator scripts against; a machine contract
-    documented but not implemented — or implemented but not documented — is the
-    same outage either way.
-    """
+    """`docs/cli/status.md` must describe the command that actually ships."""
 
     @staticmethod
     def _docs() -> str:
@@ -2536,11 +2482,7 @@ class TestRunStoreIntegration:
 
 
 class TestCheckPrExists:
-    """check_pr_exists queries gh for a PR on the branch.
-
-    check_pr_exists now lives in dispatch_core; these tests use the
-    kew.dispatch_core.run patch target accordingly.
-    """
+    """check_pr_exists queries gh for a PR on the branch."""
 
     @patch("kew.dispatch_core.run")
     def test_returns_pr_number_when_found(self, mock_run: MagicMock):
@@ -2598,12 +2540,7 @@ class TestCheckPrExists:
 
 
 class TestNoChangesCompletion:
-    """When agent exits 0 but no PR exists, use mark_completed_no_changes.
-
-    Label transition logic (check_pr_exists, mark_completed_no_changes) now
-    lives in dispatch_core.execute_dispatch. These tests verify that
-    _dispatch_one delegates correctly to execute_dispatch.
-    """
+    """When agent exits 0 but no PR exists, use mark_completed_no_changes."""
 
     @patch("kew.cli.execute_dispatch", return_value=DispatchOutcome(exit_code=0))
     @patch("kew.cli.remote_branch_exists", return_value=False)
@@ -2790,7 +2727,7 @@ class TestDuplicateDispatchGuard:
             "labels": [],
         }
         rc = _dispatch_one(config, force_issue=42, dry_run=False)
-        # Named on the command line and not dispatched: nothing ran (#2058).
+        # Named on the command line and not dispatched: nothing ran.
         assert rc == DispatchCommandResult("refused", 0)
         mock_execute_dispatch.assert_not_called()
 
@@ -2844,17 +2781,11 @@ class TestDuplicateDispatchGuard:
         captured = capsys.readouterr()
         assert "not labeled 'ready'" in captured.err
         assert "content-ops, enhancement" in captured.err
-        # --force never bypassed the ready label; no flag does, so none is hinted.
         assert "--force" not in captured.err
 
 
 class TestBudgetExceeded:
-    """Budget exhaustion is handled by execute_dispatch in dispatch_core.
-
-    _dispatch_one is a thin wrapper: these tests verify it delegates
-    correctly and returns the exit code from execute_dispatch.
-    Detailed budget logic tests live in test_dispatch_core.py.
-    """
+    """Budget exhaustion is handled by execute_dispatch in dispatch_core."""
 
     @patch("kew.cli.execute_dispatch", return_value=DispatchOutcome(exit_code=1))
     @patch("kew.cli.remote_branch_exists", return_value=False)
@@ -2998,9 +2929,7 @@ class TestBudgetExceeded:
         mock_execute_dispatch: MagicMock,
         tmp_path: Path,
     ):
-        """Store recording is done inside execute_dispatch (dispatch_core).
-        Verify _dispatch_one passes the store through.
-        """
+        """Verify _dispatch_one passes the store through."""
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "logs")
         mock_select.return_value = {
@@ -3021,11 +2950,7 @@ class TestBudgetExceeded:
 
 
 class TestNotifierIntegration:
-    """Notifier is wired into _dispatch_one and run_cmd.
-
-    Notification logic (event firing) now lives in dispatch_core.execute_dispatch.
-    These tests verify _dispatch_one passes the notifier through correctly.
-    """
+    """Notifier is wired into _dispatch_one and run_cmd."""
 
     @patch("kew.cli.execute_dispatch", return_value=DispatchOutcome(exit_code=0))
     @patch("kew.cli.remote_branch_exists", return_value=False)
@@ -3078,7 +3003,6 @@ class TestNotifierIntegration:
         notifier = MagicMock()
         rc = _dispatch_one(config, force_issue=42, dry_run=False, notifier=notifier)
         assert rc == DispatchCommandResult("executed", 0)
-        # notifier is passed through; dispatch_core respects notify_on_success
         call_kwargs = mock_execute_dispatch.call_args.kwargs
         assert call_kwargs["notifier"] is notifier
 
@@ -3133,7 +3057,6 @@ class TestNotifierIntegration:
         notifier = MagicMock()
         rc = _dispatch_one(config, force_issue=10, dry_run=False, notifier=notifier)
         assert rc == DispatchCommandResult("executed", 1)
-        # notifier is passed through; dispatch_core respects notify_on_failure
         call_kwargs = mock_execute_dispatch.call_args.kwargs
         assert call_kwargs["notifier"] is notifier
 
@@ -3159,7 +3082,6 @@ class TestNotifierIntegration:
             "labels": [],
         }
 
-        # No notifier passed — should not raise
         rc = _dispatch_one(config, force_issue=42, dry_run=False)
         assert rc == DispatchCommandResult("executed", 0)
 
@@ -3185,7 +3107,6 @@ class TestNotifierIntegration:
         result = runner.invoke(app, ["run"])
         assert result.exit_code == 0
         mock_build_notifier.assert_called_once_with(config)
-        # Verify notifier was passed to _dispatch_one
         call_args = mock_dispatch.call_args
         if "notifier" in call_args.kwargs:
             assert call_args.kwargs["notifier"] is mock_notifier
@@ -3294,7 +3215,6 @@ class TestAttachCommand:
 
         from kew.cli import app
 
-        # Create log file and event file
         log_file = tmp_path / "dispatch-42-test.log"
         log_file.touch()
         event_file = tmp_path / "dispatch-42-test.events.jsonl"
@@ -3406,7 +3326,6 @@ class TestAttachCommand:
             log_file=log_file,
         )
 
-        # Simulate time passing beyond 7200s
         call_count = 0
         start_time = 1000.0
 
@@ -3753,14 +3672,7 @@ class TestCleanupCommand:
         mock_preflight: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """F18: --dry-run changes nothing yet reports what the real run does.
-
-        A crashed run leaves a stale pending row while its issue still carries
-        the working labels. The real sweep marks the row failed, which makes
-        the issue orphaned. With no stop-label reset queued, the preview must
-        report the same orphan and exit code without writing the row or
-        retrying label resets.
-        """
+        """--dry-run changes nothing yet reports what the real run does."""
         (tmp_path / ".git").mkdir(exist_ok=True)
         from datetime import UTC, datetime, timedelta
 
@@ -3824,7 +3736,7 @@ class TestCleanupCommand:
             assert "#77" in result.output and "Crashed issue" in result.output
             assert "No orphaned" not in result.output
         # No stop-label reset is queued here (the outbox retry is patched),
-        # so the preview matches the real run. Queued resets are not previewed.
+        # so the preview matches the real run.
         assert preview.exit_code == real.exit_code == 1, (
             preview.output,
             real.output,
@@ -3939,7 +3851,6 @@ class TestStatusAnalytics:
         config.logging.dir = str(tmp_path / "logs")
         mock_config.return_value = config
 
-        # Populate real DB with test data
         log_dir = tmp_path / "logs"
         log_dir.mkdir(parents=True)
         db_path = str(log_dir / "dispatch.db")
@@ -4395,7 +4306,6 @@ class TestExportCommand:
         assert result.exit_code == 0
         assert "Purged 1 record" in result.output
 
-        # Verify old record is gone, new one remains
         with SqliteRunStore(str(store_path)) as store:
             assert store.get("old-purge") is None
             assert store.get("new-keep") is not None
@@ -4822,7 +4732,6 @@ class TestStatusHeldCount:
 
         assert result.exit_code == 0
         assert "needs-approval" in result.output
-        # The held label was actually queried via gh issue list --label
         queried_labels = []
         for call in mock_run.call_args_list:
             cmd = call.args[0]
@@ -5173,9 +5082,7 @@ def test_health_command_exit_2_when_window_invalid(tmp_path, monkeypatch):
     assert result.exit_code == 2
 
 
-# ---------------------------------------------------------------------------
 # kew canary tests
-# ---------------------------------------------------------------------------
 
 
 class _FakeProc:
@@ -5562,9 +5469,7 @@ def test_switchyard_canary_refuses_non_passthrough_route_before_launch(
     launch.assert_not_called()
 
 
-# ---------------------------------------------------------------------------
-# kew approve / kew deny / kew report --notify  (Task 4 — #236)
-# ---------------------------------------------------------------------------
+# kew approve / kew deny / kew report --notify
 
 
 def _approval_repo(tmp_path):
@@ -5669,7 +5574,7 @@ def test_report_notify_posts(monkeypatch, tmp_path):
 
 def test_sync_detects_repo_before_syncing(monkeypatch, tmp_path):
     """kew report sync must auto-detect the repo (parity with report/dispatch) — else
-    it silently syncs 0 when [project] repo is unset (#626)."""
+    it silently syncs 0 when [project] repo is unset."""
     (tmp_path / ".git").mkdir(exist_ok=True)
     (tmp_path / "kew.toml").write_text('[project]\nname = "kew"\n')  # no repo
     monkeypatch.chdir(tmp_path)
@@ -5722,7 +5627,7 @@ def test_report_notify_no_webhook_exits_2(monkeypatch, tmp_path):
 
 def test_report_notify_delivery_failure_exits_2(monkeypatch, tmp_path):
     # A configured webhook whose POST fails surfaces as an error, NOT a silent
-    # "delivered" success. The delivery could not run, so it exits 2 (#1943).
+    # "delivered" success.
     from kew.notifier import ReportDeliveryError
 
     (tmp_path / "kew.toml").write_text('[project]\nrepo = "o/r"\n')
@@ -5790,7 +5695,6 @@ def test_cli_backup_then_restore_roundtrip(tmp_path, monkeypatch):
     assert res.exit_code == 0, res.output
     archive = next(out.glob("*.tar.gz"))
 
-    # wipe and restore
     (log_dir / "dispatch.db").unlink()
     res2 = runner.invoke(app, ["--project", str(tmp_path), "restore", str(archive)])
     assert res2.exit_code == 0, res2.output
@@ -5832,7 +5736,7 @@ def test_cli_backup_no_db_exits_nonzero(tmp_path, monkeypatch):
 
 
 class TestFormatRouteLine:
-    """The dispatch-banner Route line surfaces route + provenance (#659)."""
+    """The dispatch-banner Route line surfaces route + provenance."""
 
     def _config(self, tmp_path, body: str):
         from kew.config import load_config
@@ -5929,7 +5833,6 @@ class TestEpicRetryDelegates:
     def test_retry_refuses_a_held_node_and_leaves_the_hold(
         self, load_cfg, _preflight, _repo, tmp_path
     ):
-        """#2154: retry printed success while the node stayed HELD."""
         from kew.run_store import SqliteRunStore
 
         cfg = DispatchConfig()
@@ -5983,13 +5886,10 @@ class TestEpicUnhold:
         result = runner.invoke(app, ["epic", "unhold", "epic:x", "42"])
 
         assert result.exit_code == 0, result.output
-        # Names the cleared reason in the output.
         assert "ci_pending" in result.output
         assert "#42" in result.output
-        # Label strip called for github, with the issue number.
         strip.assert_called_once()
         assert strip.call_args.args[0] == 42
-        # Hold row is gone.
         from kew.run_store import SqliteRunStore
 
         with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
@@ -6002,9 +5902,7 @@ class TestEpicUnhold:
     def test_releasing_a_gate_hold_records_the_head_the_human_read(
         self, load_cfg, _preflight, _repo, strip, tmp_path
     ):
-        """#2192: the merge queue re-derives `merge_gate_touched` from the PR's
-        unchanged diff every pass, so clearing the row releases nothing on its
-        own. The release writes the receipt the queue reads back — and the
+        """The release writes the receipt the queue reads back — and the
         queue's half of it reads the head out of exactly this string."""
         from kew.epic_holds import merge_gate_ack_key, merge_gate_reviewed_head
         from kew.run_store import SqliteRunStore
@@ -6089,12 +5987,7 @@ class TestEpicUnhold:
     def test_round_cap_release_restarts_the_review_cycle(
         self, load_cfg, _preflight, _repo, strip, tmp_path
     ):
-        """#2154: unhold is now the only way back from a round-cap hold.
-
-        `kew epic retry` writes the marker that restarts round numbering and
-        refuses a held node, so a release that left the count standing would be
-        re-HELD on it by the next review pass with no recovery left.
-        """
+        """Unhold is now the only way back from a round-cap hold."""
         from kew.run_store import SqliteRunStore
 
         (tmp_path / ".git").mkdir(exist_ok=True)
@@ -6158,7 +6051,7 @@ class TestEpicUnhold:
     def test_release_is_attested_on_the_audit_chain(
         self, load_cfg, _preflight, _repo, strip, tmp_path
     ):
-        """#2154: the round-cap release writes the `epic_retries` marker that
+        """The round-cap release writes the `epic_retries` marker that
         moves `review_cycle_start`, so it must leave the same kind of trace
         `kew epic retry` (the marker's only other writer) does."""
         from kew.audit_chain import verify_chain
@@ -6181,8 +6074,6 @@ class TestEpicUnhold:
             assert events[0].payload["epic_ref"] == "epic:x"
             assert events[0].payload["node"] == "42"
             assert events[0].payload["reason"] == "review_rounds_exhausted"
-            # The extra reviewer rounds this release granted are the fact the
-            # chain has to carry — a bare release grants none.
             assert events[0].payload["review_cycle_restarted"] is True
             assert events[0].issue_num == 42
             assert events[0].item_id == "42"
@@ -6320,8 +6211,6 @@ class TestSandboxSmoke:
     @patch("kew.sandbox.run_smoke")
     @patch("kew.cli.load_config")
     def test_smoke_runner_flag_threads_through(self, load_cfg, mock_smoke):
-        # #1144: an operator must be able to prove the image a NON-claude route
-        # will actually launch, before routing work at it.
         from kew.sandbox import SmokeResult
 
         load_cfg.return_value = DispatchConfig()
@@ -6380,8 +6269,6 @@ class TestSandboxBuild:
     def test_build_reports_open_egress_instead_of_a_fail_closed_claim(
         self, load_cfg, mock_build
     ):
-        # With network = "open", dispatch never consults kew-allowlist, so a
-        # "dispatch will refuse until it exists" line would be a false promise.
         from kew.sandbox import SandboxBuildResult
 
         load_cfg.return_value = DispatchConfig(sandbox={"network": "open"})
@@ -6457,7 +6344,6 @@ class TestSandboxBuild:
 
         assert result.exit_code == 0, result.output
         assert "not the packaged input pin" in result.output
-        # OpenCode is configured through images.opencode only.
         assert "[sandbox] images.opencode" in result.output
         assert "[sandbox] image (" not in result.output
         assert "kew-allowlist is absent" in result.output
@@ -6473,9 +6359,7 @@ class TestSandboxBuild:
     @patch("kew.sandbox.build_sandbox_image")
     @patch("kew.cli.load_config")
     def test_build_rejects_a_runner_with_no_packaged_image(self, load_cfg, mock_build):
-        """`hermes`, not `codex`: codex HAS a packaged image now (#2317).
-
-        A runner kew knows but ships no Dockerfile for is the case this refusal
+        """A runner kew knows but ships no Dockerfile for is the case this refusal
         exists for, so the name must be one of those or the test proves nothing.
         """
         load_cfg.return_value = DispatchConfig()
@@ -6610,7 +6494,6 @@ def test_dispatch_additional_pre_launch_categories(
     outcome = DispatchOutcome(
         exit_code=1, category=category, reason="refused before launch"
     )
-    # Assignment keeps the regression executable against the old dataclass.
     outcome.launched = False
     with (
         patch("kew.cli.try_claim_issue", return_value=ClaimResult.CLAIMED),
@@ -6752,7 +6635,7 @@ def test_loop_command_containment_refusal_exits_two(monkeypatch, tmp_path):
     assert raised.value.exit_code == 2
 
 
-# ── W4.3 (#2000): removed CLI spellings fail with Click's usage error ──────
+# ── Removed CLI spellings fail with Click's usage error ──────
 
 
 def _plain(output: str) -> str:
@@ -6766,7 +6649,7 @@ def _assert_no_such_option(result, option: str) -> None:
 
 
 def test_w43_report_export_out_is_removed(tmp_path):
-    """Row 1: ``--out`` is gone; ``--output``/``-o`` is the spelling."""
+    """``--out`` is gone; ``--output``/``-o`` is the spelling."""
     target = tmp_path / "pack.json"
     _assert_no_such_option(
         runner.invoke(app, ["report", "export", "--out", str(target)]), "--out"
@@ -6794,7 +6677,7 @@ def test_w43_report_export_output_writes_the_pack(flag, monkeypatch, tmp_path):
 
 
 def test_w43_run_force_is_removed():
-    """Row 2: the budget bypass is ``--force-budget``; ``--force`` is gone."""
+    """The budget bypass is ``--force-budget``; ``--force`` is gone."""
     with patch("kew.cli._run_dispatch_command") as dispatch:
         result = runner.invoke(app, ["run", "--force"])
     _assert_no_such_option(result, "--force")
@@ -6810,7 +6693,7 @@ def test_w43_run_force_budget_bypasses_the_budget():
 
 @pytest.mark.parametrize("flag", ["--force", "--no-force", "--no-force-probe"])
 def test_w43_route_live_confirm_old_force_flags_are_removed(flag):
-    """Row 3: only ``--force-probe`` exists, with no negative form."""
+    """Only ``--force-probe`` exists, with no negative form."""
     with patch("kew.cli.doctor.confirm_route_live") as spend:
         result = runner.invoke(app, ["doctor", "route-live-confirm", flag])
     _assert_no_such_option(result, flag)
@@ -6859,7 +6742,7 @@ def test_w43_route_live_confirm_force_probe_spends_despite_fresh_evidence(
 
 
 def test_w43_canary_comma_runner_list_is_refused():
-    """Row 4: ``--runner a,b`` is one (unknown) runner name, not a list."""
+    """``--runner a,b`` is one (unknown) runner name, not a list."""
     with patch("kew.cli._run_requested_canary") as run_one:
         result = runner.invoke(app, ["canary", "--runner", "claude-code,opencode"])
     assert result.exit_code == 2, result.output
@@ -6901,7 +6784,7 @@ def test_w43_canary_default_runs_both_runners(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("command", ["approve", "deny"])
 def test_w43_remote_decision_issue_option_is_removed(command):
-    """Rows 5-6: the issue is positional; ``--issue`` is gone."""
+    """The issue is positional; ``--issue`` is gone."""
     with patch("kew.cli._apply_remote_decision") as decide:
         result = runner.invoke(app, [command, "--issue", "42"])
     _assert_no_such_option(result, "--issue")
@@ -6925,7 +6808,7 @@ def test_w43_remote_decision_requires_the_issue(tmp_path):
 
 
 def test_w43_lone_dispatch_toml_refuses_before_any_ledger(monkeypatch, tmp_path):
-    """Row 19: exit 2 naming the file; no work, no ledger directory."""
+    """Exit 2 naming the file; no work, no ledger directory."""
     (tmp_path / ".git").mkdir(exist_ok=True)
     (tmp_path / "dispatch.toml").write_text("[budget]\nper_issue_usd = 3.0\n")
     monkeypatch.chdir(tmp_path)
@@ -6941,7 +6824,7 @@ def test_w43_lone_dispatch_toml_refuses_before_any_ledger(monkeypatch, tmp_path)
     assert not (tmp_path / "logs").exists()
 
 
-# ── W4.4 (#2001): one spelling per operation; removed spellings fail ────────
+# ── One spelling per operation; removed spellings fail ────────
 
 
 def _assert_no_such_command(result, command: str) -> None:
@@ -6950,7 +6833,7 @@ def _assert_no_such_command(result, command: str) -> None:
 
 
 def test_w44_run_finalize_is_removed():
-    """Q1: the repair verb is top-level ``kew finalize``; ``run`` takes no ACTION."""
+    """The repair verb is top-level ``kew finalize``; ``run`` takes no ACTION."""
     with patch("kew.cli.service_verbs.finalize_publication_run") as verb:
         result = runner.invoke(app, ["run", "finalize", "run-1"])
     assert result.exit_code == 2, result.output
@@ -6997,7 +6880,7 @@ def test_w44_finalize_requires_the_run_id():
     ],
 )
 def test_w44_run_queue_only_options_are_removed(argv, option):
-    """Q2/Q3: ``run`` drains the queue; a named issue is ``dispatch <n>``."""
+    """``run`` drains the queue; a named issue is ``dispatch <n>``."""
     with patch("kew.cli._run_dispatch_command") as dispatch:
         result = runner.invoke(app, argv)
     _assert_no_such_option(result, option)
@@ -7024,7 +6907,7 @@ def test_w44_run_help_names_the_configured_runner():
 
 
 def test_w44_dispatch_takes_the_single_dispatch_options(tmp_path):
-    """Q2: moved from ``run``, and passed to the same single-dispatch path."""
+    """Passed to the same single-dispatch path."""
     cfg = DispatchConfig()
     cfg.logging.dir = str(tmp_path / "logs")
     with (
@@ -7085,7 +6968,7 @@ def test_w44_dispatch_loop_refuses_single_dispatch_options(extra, flag):
 
 
 def test_w44_epic_resume_is_removed():
-    """Q4: ``epic continue`` adopts an orphaned worktree; ``epic resume`` is gone."""
+    """``epic continue`` adopts an orphaned worktree; ``epic resume`` is gone."""
     with patch("kew.cli.epic._prepare_resume_record") as prepare:
         result = runner.invoke(app, ["epic", "resume", "epic:x", "42"])
     _assert_no_such_command(result, "resume")
@@ -7095,7 +6978,7 @@ def test_w44_epic_resume_is_removed():
 
 
 def test_w44_top_level_sync_is_removed():
-    """Q5: outcome backfill is ``kew report sync``."""
+    """Outcome backfill is ``kew report sync``."""
     with patch("kew.cli.sync_outcomes") as sync:
         result = runner.invoke(app, ["sync"])
     _assert_no_such_command(result, "sync")
@@ -7104,7 +6987,7 @@ def test_w44_top_level_sync_is_removed():
 
 @pytest.mark.parametrize("flag", ["--help", "--version"])
 def test_python_dash_m_kew_runs_the_cli(flag: str, tmp_path: Path) -> None:
-    """#2003: ``python -m kew`` runs the same Typer app as the kew script."""
+    """``python -m kew`` runs the same Typer app as the kew script."""
     import os
     import subprocess
     import sys

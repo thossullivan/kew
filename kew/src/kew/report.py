@@ -68,18 +68,10 @@ def _parse_pr_states_payload(stdout: str) -> dict[str, str] | None:
 def resolve_pr_states(pr_urls: Sequence[str]) -> dict[str, str] | None:
     """Resolve merge state for a batch of PR URLs in one gh invocation.
 
-    Retired from the report path (outcomes now come from persisted pr_state via
-    set_outcome/sync_outcomes); retained here because its unit tests document the
-    format and it may be useful for ad-hoc callers.
-
-    Builds a single GraphQL query using aliased ``resource(url:)`` fields,
-    so the call count is constant regardless of PR count (spec: <=2).
-
     Returns:
         Mapping of pr_url -> state ("OPEN" / "CLOSED" / "MERGED").
         Empty dict when there is nothing to resolve (no gh call made).
-        None when GitHub is unreachable or gh is unavailable — callers
-        render a degraded Outcomes section instead of failing.
+        None when GitHub is unreachable or gh is unavailable.
     """
     if not pr_urls:
         return {}
@@ -110,7 +102,7 @@ class IssueCost:
     cost_usd: float
     status: str
     pr_url: str | None
-    # Durable work-item id (A3); ``None`` for legacy rows predating the column.
+    # Durable work-item id; ``None`` for legacy rows predating the column.
     item_id: str | None = None
 
 
@@ -128,15 +120,10 @@ def open_approval_holds(
 ) -> list[ApprovalHold]:
     """Issues whose latest approval event is `approval_hold` (still open).
 
-    Reads the audit log newest-first; the first `approval_*` event seen per
-    issue is its latest state. A later grant/confirm/decline means resolved.
+    A later grant/confirm/decline means resolved.
     Offline — no GitHub call.
 
-    ``issue_nums`` narrows the audit read to those issues. It is a scope, not a
-    second rule — inside it the latest-event rule above is unchanged — and it is
-    pushed into SQL rather than applied after, because filtering after the read
-    still parses every approval payload on the host. A caller on a poll budget
-    (the epic stream's needs-you join, every 1s) asks for its own nodes (#2129).
+    ``issue_nums`` narrows the audit read to those issues.
     """
     seen: set[int] = set()
     holds: list[ApprovalHold] = []
@@ -206,12 +193,7 @@ _PricingOverrides = dict[str, tuple[float, float]] | None
 
 @dataclass
 class GroupStats:
-    """Per-model or per-runner aggregation over completed window runs.
-
-    Window-scoped equivalent of run_store.analytics()'s by_model/by_runner
-    shape (runs, success rate, avg cost). analytics() itself aggregates the
-    whole store and cannot be reused for a windowed report.
-    """
+    """Per-model or per-runner aggregation over completed window runs."""
 
     runs: int = 0
     success: int = 0
@@ -300,17 +282,14 @@ class ReportStats:
     )
     interactive_total_usd: float = 0.0
     cache: CacheStats | None = None
-    # Planned half of the cost pair (#1092): summed token×pricing-bound spend
+    # Planned half of the cost pair: summed token×pricing-bound spend
     # over the ``planned_run_count`` runs that recorded a bound, plus those
-    # runs' actual spend. Rows predating the column are excluded from all three
-    # so the comparison stays apples-to-apples.
+    # runs' actual spend. Rows predating the column are excluded from all three.
     planned_spend: float = 0.0
     paired_spend: float = 0.0
     planned_run_count: int = 0
-    # Readiness-probe spend (I05A): real money, inside ``total_spend``, broken
-    # out here so it is visible rather than hidden. Every OTHER field on this
-    # dataclass is computed over the customer cohort with probes removed — see
-    # ``compute_stats``.
+    # Readiness-probe spend: real money, inside ``total_spend``. Every OTHER field
+    # on this dataclass is computed over the customer cohort with probes removed.
     probe_spend: float = 0.0
 
 
@@ -329,8 +308,7 @@ def _status_counts(records: Sequence[RunRecord]) -> dict[str, int]:
     "killed" counts two cases: runs whose status is literally "killed"
     (operator-terminated), and failure records whose error_category is
     "stale_pending" (crashed/killed dispatches marked by
-    cleanup_stale_pending); "failure" excludes both. Other statuses are
-    counted only in the run total.
+    cleanup_stale_pending); "failure" excludes both.
     """
     counts = dict.fromkeys(
         (
@@ -349,7 +327,7 @@ def _status_counts(records: Sequence[RunRecord]) -> dict[str, int]:
         ):
             counts["killed"] += 1
         elif r.status == "budget_stop":
-            # Graceful budget stop (#859) folds into the budget_stopped family
+            # Graceful budget stop folds into the budget_stopped family
             # for reporting — same terminal outcome, WIP committed.
             counts["budget_stopped"] += 1
         elif r.status in (
@@ -401,7 +379,7 @@ def _group_breakdowns(
 
 
 def _record_item_key(r: RunRecord) -> str:
-    """Aggregation key: durable ``item_id``, or legacy ``issue_num`` (pre-A3)."""
+    """Aggregation key: durable ``item_id``, or legacy ``issue_num``."""
     return r.item_id if r.item_id is not None else str(r.issue_num)
 
 
@@ -416,15 +394,7 @@ def _aggregate_issue_costs(
     status_filter: str | set[str] | None = None,
     latest_status_wins: bool = False,
 ) -> dict[str, IssueCost]:
-    """Accumulate per-issue cost over window runs (ordered by started_at).
-
-    With *status_filter* only matching records contribute (accepts a single
-    status string or a set of statuses). With *latest_status_wins* an
-    issue's status follows its most recent run. Keyed on the durable
-    ``item_id`` (falling back to the legacy ``issue_num`` for pre-A3 rows) so
-    non-numeric Linear items — which all share the ``0`` issue_num sentinel —
-    don't collapse into a single row.
-    """
+    """Accumulate per-issue cost over window runs (ordered by started_at)."""
     issues: dict[str, IssueCost] = {}
     for r in records:  # list_since() orders by started_at ascending
         if status_filter is not None:
@@ -448,7 +418,7 @@ def _aggregate_issue_costs(
         entry.cost_usd += r.estimated_cost_usd
         entry.title = r.title or entry.title
         if latest_status_wins:
-            entry.status = r.status  # latest run wins
+            entry.status = r.status
         entry.pr_url = r.pr_url or entry.pr_url
     return issues
 
@@ -544,39 +514,26 @@ def _compute_cache_stats(
 
 
 def _review_spend(records: Sequence[RunRecord]) -> float:
-    """Governed-review spend — a run_kind-filtered sub-bucket of total_spend
-    (#445 precedent): heavyweight reviewer/remediation runs stay visible
-    without inflating the per-issue implementation economics."""
+    """Governed-review spend — a run_kind-filtered sub-bucket of total_spend."""
     return sum(r.estimated_cost_usd for r in records if r.run_kind in REVIEW_RUN_KINDS)
 
 
 def _probe_spend(records: Sequence[RunRecord]) -> float:
     """Readiness-probe spend — the other run_kind-filtered sub-bucket of
-    ``total_spend`` (I05A). A probe is one bounded provider call kew made to
-    verify an exact execution boundary: real money with no work item, no PR and
-    no outcome, so it must be visible in the financial totals and absent from
-    every cohort that describes customer work."""
+    ``total_spend``."""
     return sum(
         r.estimated_cost_usd for r in records if r.run_kind == READINESS_PROBE_RUN_KIND
     )
 
 
 def _work_cohort(records: Sequence[RunRecord]) -> list[RunRecord]:
-    """The customer-work cohort: every run except readiness probes.
-
-    Excluding the kind here — once, at the top of ``compute_stats`` — is what
-    keeps a probe from improving or degrading run counts, success and failure
-    counts, per-model/runner success rates, the cost median, per-issue
-    economics and the held list. The alternative (copying probe cost into a
-    second total) would create exactly the second truth this slice exists to
-    avoid."""
+    """The customer-work cohort: every run except readiness probes."""
     return [r for r in records if r.run_kind != READINESS_PROBE_RUN_KIND]
 
 
 def _planned_pair(records: Sequence[RunRecord]) -> tuple[float, float, int]:
     """(planned bound, matching actual, run count) over the runs that recorded
-    a planned bound (#1092). Runs predating the column carry NULL and are
-    excluded from all three, so the ratio compares like with like."""
+    a planned bound."""
     paired = [r for r in records if r.planned_cost_usd is not None]
     return (
         sum(r.planned_cost_usd or 0.0 for r in paired),
@@ -595,16 +552,11 @@ def compute_stats(
 ) -> ReportStats:
     """Aggregate window run records into report statistics.
 
-    See _status_counts for the killed/failure split. pr_states=None means
-    GitHub was unreachable: outcome fields become None and the renderer
-    degrades the Outcomes section.
+    pr_states=None means GitHub was unreachable: outcome fields become None.
 
     Two populations, deliberately: ``total_spend`` and the token totals cover
-    EVERY run in the window, because money and tokens kew actually spent must
-    never go missing. Everything else is computed over ``_work_cohort`` — the
-    window minus readiness probes (I05A) — because a $0.02 capability check is
-    not a run anyone asked for, not a success anyone earned, and not an issue
-    anyone filed. ``probe_spend`` names the difference so the two reconcile.
+    EVERY run in the window. Everything else is computed over ``_work_cohort``
+    — the window minus readiness probes. ``probe_spend`` names the difference.
     """
     total_spend = sum(r.estimated_cost_usd for r in records)
     probe_spend = _probe_spend(records)
@@ -694,11 +646,8 @@ def _render_group_table(label: str, groups: dict[str, GroupStats]) -> list[str]:
 
 
 def _planned_bound_lines(stats: ReportStats) -> list[str]:
-    """The planned-bound half of the cost pair (#1092) — the third honest pair
-    alongside list-vs-subscription. Total spend is the *recorded actual*
-    (runner-native when reported); this names what dispatch planned against and
-    how far off the bound ran. Omitted entirely when no run in the window
-    recorded a bound, rather than printing a fabricated $0.00."""
+    """The planned-bound half of the cost pair. Omitted entirely when no run in
+    the window recorded a bound."""
     if stats.planned_run_count == 0 or stats.planned_spend <= 0:
         return []
     ratio = stats.paired_spend / stats.planned_spend
@@ -856,11 +805,7 @@ def _switchyard_records(records: Sequence[RunRecord]) -> list[RunRecord]:
 
 
 def _classifier_overhead_cell(record: RunRecord) -> str:
-    """Render classifier overhead, or an em dash when none was evidenced.
-
-    An unidentified classifier still shows its tokens and cost, so overhead
-    that was measured never reads as overhead that did not happen.
-    """
+    """Render classifier overhead, or an em dash when none was evidenced."""
     if not (
         record.classifier_overhead_model
         or record.classifier_overhead_input_tokens
@@ -1059,10 +1004,9 @@ def build_report_result(
 ) -> ReportResult:
     """Load window runs, read persisted PR outcomes, and render the report.
 
-    Outcomes are synced from GitHub into the store before reading, so the
-    report reflects the latest available state. A missing dispatch.db is an
-    empty store: the report renders with zero activity rather than erroring
-    (spec edge case).
+    Outcomes are synced from GitHub into the store before reading. A missing
+    dispatch.db is an empty store: the report renders with zero activity rather
+    than erroring.
     """
     if now is None:
         now = datetime.now(UTC)
@@ -1073,8 +1017,6 @@ def build_report_result(
     pr_urls = _distinct_pr_urls(records)
     # pr_states is always a dict (never None): persisted reads cannot produce None.
     # An empty dict means "no PRs with a stored state yet" → renders "PRs merged: 0".
-    # None is reserved for live GitHub unreachability, which this path never triggers.
-    # One rule for every reader (kew.pr_states): merged if any run says so.
     pr_states = pr_states_by_url(records)
     repo = config.project.repo or _repo_from_pr_urls(pr_urls) or "(unknown repo)"
     pricing_overrides = build_pricing_overrides(config.pricing.overrides)
@@ -1141,7 +1083,6 @@ def ingest_cap_alert(
             spend += sum(r.estimated_cost_usd for r in store.list_since(since))
     if spend < cap:
         return None
-    # Label the spend honestly: it includes dispatched cost only when combined.
     label = (
         "Combined interactive + dispatched spend"
         if combined

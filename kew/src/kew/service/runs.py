@@ -1,20 +1,11 @@
 """Run + flight-recording reads. The single surface for TUI and serve.
 
-The store is injected (a RunStore-shaped object) — never constructed here, and
-no orchestrator is imported, so the import-linter contract for kew.serve stays
-clean. Nothing here APPENDS to the ledger: the only thing taken from the audit
-side is ``kew.review_audit``'s event NAME, so the verdict read below names the
-attested fact instead of restating its string. The one thing taken from
-``kew.run_store`` is its ``run_kind`` vocabulary (the same import
-``kew.service.pipeline`` makes), so the stage projection below names the
-recorded kinds instead of restating them.
+The store is injected (a RunStore-shaped object) — never constructed here.
+Nothing here APPENDS to the ledger.
 
-Flight reads (I16) resolve against durable evidence only: the ``audit_events``
+Flight reads resolve against durable evidence only: the ``audit_events``
 host sequence, the artifact receipt that seals a prefix of it, and the
-preserved work package that receipt addresses by digest. No function here
-consults a repository — a working tree, an index, or an object database — so a
-checkout that has moved on since the run ended cannot change what a past run
-is reported to have done.
+preserved work package that receipt addresses by digest.
 """
 
 from __future__ import annotations
@@ -58,9 +49,7 @@ from kew.run_store import (
     REVIEW_REMEDIATION_RUN_KIND,
 )
 from kew.run_store import (
-    # Re-exported (the `as` form is the explicit re-export) for the serve
-    # layer, which must not import kew.run_store itself — import-linter
-    # contract "kew.serve reads runs only through kew.service".
+    # Re-exported for the serve layer, which must not import kew.run_store itself.
     MAX_RUN_PAGE as MAX_RUN_PAGE,
 )
 from kew.sensitive_prompt import (
@@ -95,26 +84,11 @@ _logger = logging.getLogger(__name__)
 _POSTURE_EVENT_LIMIT = 32
 _POSTURE_READ_PASSES = 3
 
-#: The stage vocabulary for :attr:`RunDTO.stage` (FUI-13), in pipeline order.
-#: ``unknown`` is an answer, not a fallback guess: the Monitor's Stage column
-#: would rather say nothing than name the wrong stage.
+#: The stage vocabulary for :attr:`RunDTO.stage`, in pipeline order.
 RUN_STAGES: tuple[str, ...] = ("implement", "publish", "review", "ci_fix", "unknown")
 
 #: Recorded ``run_kind`` -> the stage that kind executes.
-#:
-#: Governed review IS a row in the runs table — ``adversarial_review`` for the
-#: reviewer, ``review_remediation`` for the driver-invoked remediation pass — so
-#: the Monitor needs no second source for it and this projection reads no
-#: review-round rows to find one.
-#:
-#: A kind absent from this map is ``unknown``, deliberately: ``resolve`` (a
-#: conflict resolution on an open PR), ``readiness_probe`` (not customer work at
-#: all), the bare ``review`` kind (``kew review <PR>`` on a PR with no tracked
-#: item, which is UNgoverned, and labelling it ``review`` would let the Monitor
-#: caption it "governed review") and any kind from a newer host all have no word
-#: in kew's vocabulary. So does a row that predates the ``run_kind`` column,
-#: or a narrow read double that never had it: reading an absent column as
-#: ``implement`` would put a confident stage on a run nobody asked.
+#: A kind absent from this map is ``unknown``.
 _KIND_STAGE: dict[str, str] = {
     "dispatch": "implement",
     ADVERSARIAL_REVIEW_RUN_KIND: "review",
@@ -123,19 +97,16 @@ _KIND_STAGE: dict[str, str] = {
 }
 
 #: ``awaiting_publication`` is the compatibility encoding of an implementation
-#: run that DID succeed with only publication outstanding (the same reading
-#: ``kew.service.pipeline`` gives it), so the stage it has reached is publish.
+#: run that DID succeed with only publication outstanding, so the stage it has
+#: reached is publish.
 _PUBLISHING_STATUS = "awaiting_publication"
 
-#: The status that means this run is still executing. Only then does the payload
-#: carry a round number (see :func:`_round_in_flight`).
+#: The status that means this run is still executing.
 _LIVE_STATUS = "pending"
 
-#: Governed-review kind -> where its round number sits relative to the rounds
-#: already recorded in the cycle. A round row is written when the round ENDS, so
-#: the live reviewer's own round is one past the count; a remediation pass was
-#: dispatched to fix what the newest recorded round found, so it belongs to that
-#: round rather than to the next one.
+#: A round row is written when the round ENDS, so the live reviewer's own round
+#: is one past the count; a remediation pass was dispatched to fix what the
+#: newest recorded round found, so it belongs to that round.
 _ROUND_OFFSET: dict[str, int] = {
     ADVERSARIAL_REVIEW_RUN_KIND: 1,
     REVIEW_REMEDIATION_RUN_KIND: 0,
@@ -147,8 +118,7 @@ _PR_NUMBER_RE = re.compile(r"/pull/(\d+)/?$")
 class _Store(Protocol):
     """The read surface these functions compose over (structural, not imported).
 
-    Only ``list_all`` is required of every caller. Detail selection also uses
-    the work reads exposed by the committed cursor.
+    Only ``list_all`` is required of every caller.
     """
 
     def list_all(self) -> list[Any]: ...
@@ -183,7 +153,6 @@ def _find_records(store: _Store, run_ids: Iterable[str]) -> dict[str, Any]:
     get = getattr(store, "get", None)
     if callable(get):
         return {run_id: get(run_id) for run_id in requested}
-    # Compatibility for narrow read-only stores without a point accessor.
     records = {str(rec.run_id): rec for rec in store.list_all()}
     return {run_id: records.get(run_id) for run_id in requested}
 
@@ -193,8 +162,7 @@ def _find_record(store: _Store, run_id: str) -> Any | None:
 
 
 def event_file_for(store: _Store, run_id: str) -> Path | None:
-    """Derive the .events.jsonl path from a record's log_file (it is not a
-    stored field — see run_store / fleet)."""
+    """Derive the .events.jsonl path from a record's log_file."""
     rec = _find_record(store, run_id)
     if rec is None or not getattr(rec, "log_file", None):
         return None
@@ -205,8 +173,6 @@ def _iso(v: Any) -> str | None:
     return v.isoformat() if hasattr(v, "isoformat") else (str(v) if v else None)
 
 
-# Coercion helpers keep _record_to_run_dto branch-free (xenon rank A, #315):
-# each `getattr(...) or default` is a decision point, so we hoist them here.
 def _int(rec: Any, name: str, default: int = 0) -> int:
     return int(getattr(rec, name, default) or default)
 
@@ -220,22 +186,13 @@ def _str(rec: Any, name: str) -> str:
 
 
 def _opt_str(rec: Any, name: str) -> str | None:
-    """A recorded text column, or None when the row simply has no such column.
-
-    Unlike :func:`_str` this keeps the difference between "recorded as empty"
-    and "not recorded": the run page prints the second as unavailable rather
-    than as a blank value it would read as a fact.
-    """
+    """A recorded text column, or None when the row simply has no such column."""
     value = getattr(rec, name, None)
     return str(value) if isinstance(value, str) and value else None
 
 
 def _opt_float(rec: Any, name: str) -> float | None:
-    """A recorded figure, or None. ``0.0`` is a figure and survives.
-
-    ``bool`` is excluded deliberately — it passes ``isinstance(.., int)``, and
-    a column read as ``True`` would be projected as a cost of $1.00.
-    """
+    """A recorded figure, or None. ``0.0`` is a figure and survives."""
     value = getattr(rec, name, None)
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
@@ -250,16 +207,7 @@ def _stage_of(rec: Any) -> str:
 
 
 def _round_in_flight(store: _Store, rec: Any) -> int:
-    """The governed-review round this live run belongs to, or 0 for "unknown".
-
-    Only a run that is still executing gets a number. Which round a FINISHED
-    review run served cannot be recovered — ``review_rounds`` rows carry no run
-    id — and inventing one is exactly the guess this projection refuses.
-
-    0 is also the answer when the round store cannot be read at all: a store
-    predating the table, a narrow read double, or a failed read. The detail line
-    then omits the round rather than naming a number nobody counted.
-    """
+    """The governed-review round this live run belongs to, or 0 for "unknown"."""
     offset = _ROUND_OFFSET.get(_str(rec, "run_kind"))
     item_id = _work_item_id(rec)
     read = getattr(store, "review_round_count", None)
@@ -278,21 +226,7 @@ def _round_in_flight(store: _Store, rec: Any) -> int:
 
 
 def _subject_pr_url(store: _Store, rec: Any) -> str:
-    """The PR url of the run that OPENED this run's branch, or "".
-
-    A run in ``PR_SUBJECT_RUN_KINDS`` — the governed reviewer among them — works
-    on a pull request it did not open, so no writer ever puts a ``pr_url`` on
-    its row: ``dispatch_core._persist_pr_url`` stamps the authoring run, and the
-    only other writer (``outcomes.sync_outcomes``) sweeps terminal rows long
-    after the fact, so a LIVE reviewer's own row is empty by construction. The
-    PR it is reviewing is still a recorded fact, one join away: the store's own
-    PR->item join, ``find_run_by_branch``, returns the authoring run for a
-    branch and looks past the PR-subject kinds while doing it.
-
-    Read defensively, like every other optional store read here: a narrow read
-    double has no branch join, and a read that fails costs the detail line its
-    PR reference rather than raising out of a projection the Monitor polls.
-    """
+    """The PR url of the run that OPENED this run's branch, or ""."""
     branch = _str(rec, "branch")
     find = getattr(store, "find_run_by_branch", None)
     subject = _str(rec, "run_kind") in PR_SUBJECT_RUN_KINDS
@@ -311,24 +245,14 @@ def _subject_pr_url(store: _Store, rec: Any) -> str:
 
 
 def _pr_ref(store: _Store, rec: Any) -> str:
-    """``PR #2059`` for the pull request this run is working on, or "".
-
-    The run's own persisted url first — that is the authoring run's own fact —
-    then the branch join for the kinds that never author one.
-    """
+    """``PR #2059`` for the pull request this run is working on, or ""."""
     url = _str(rec, "pr_url").strip() or _subject_pr_url(store, rec)
     match = _PR_NUMBER_RE.search(url)
     return f"PR #{match.group(1)}" if match else ""
 
 
 def _stage_detail(store: _Store, rec: Any, stage: str, round_number: int) -> str:
-    """The Stage cell's second line: the recorded facts that qualify the stage.
-
-    Every part is read off the row (or counted in the round store, or joined to
-    the authoring run by branch); nothing here is composed from a status word.
-    An unmapped kind is NAMED rather than left blank, so ``unknown`` does not
-    leave an operator with nothing to look up.
-    """
+    """The Stage cell's second line: the recorded facts that qualify the stage."""
     attempt = _int(rec, "attempt_number", 1)
     retried = stage == "implement" and attempt > 1
     parts = (
@@ -356,25 +280,7 @@ def _record_to_run_dto(
 ) -> RunDTO:
     """One recorded run as the console reads it.
 
-    ``verdict`` is supplied by the DETAIL read only. A list page may run to
-    200 rows and the verdict costs an indexed audit read per work item, so
-    :func:`list_runs` leaves it None rather than turning one poll into 200
-    queries (the C3 rule: the cost of a poll is the page).
-
-    `motion` and `alive` are not passed: `MotionDTO` derives both from
-    `status`, which for a run means a `pending` row reads `executing`.
-
-    #2305's rule is stricter than that — a pending run whose owning process
-    group is PROVABLY dead is an orphan kew owes a reap rather than work in
-    flight (`run_motion(status, owner_alive=...)` in kew/motion.py) — and this
-    read path deliberately does not apply it. Establishing owner liveness means
-    reading the host process table, and a Flight read may never shell out:
-    `TestNoMutableRepositoryIsConsulted` in tests/test_flight_evidence.py pins
-    this module to that, and the same rule is why slow probes belong in the
-    serve sweep. Nothing is lost for long — the driver's own tick reaps a
-    provably dead owner and records `killed`, which this reads as settled on the
-    next poll. A caller that already HOLDS a liveness reading passes the refined
-    motion itself.
+    ``verdict`` is supplied by the DETAIL read only.
     """
     model = _str(rec, "model")
     posture = sandbox or SandboxPostureDTO()
@@ -470,9 +376,7 @@ def _newest_verdict_event(read: Any, subject: str, **narrow: Any) -> Any | None:
     except Exception as exc:
         # A store that cannot answer this filter (a narrow read double, an
         # older schema) leaves the verdict unread, and the page says so by
-        # showing no verdict. The reason is logged rather than swallowed: "no
-        # verdict recorded" and "the verdict could not be read" are different
-        # facts, and only the log can tell them apart afterwards.
+        # showing no verdict.
         _logger.warning("Could not read the review verdict for %s: %s", subject, exc)
         return None
     return events[0] if events else None
@@ -481,27 +385,13 @@ def _newest_verdict_event(read: Any, subject: str, **narrow: Any) -> Any | None:
 def _latest_verdict(store: _Store, rec: Any) -> RunVerdictDTO | None:
     """The governed-review verdict this run's page may show, and whose it is.
 
-    Read from the ``adversarial_review_verdict`` audit event rather than from
-    the ``review_rounds`` table: the audit row IS the attested fact (the table
-    is operational state and carries no reviewer model), and the event name is
-    served by the ``(event, timestamp)`` index with the subject narrowed in
-    SQL, so each arm below is one bounded read.
-
-    THIS RUN's verdict first. A governed review attests under its own run id,
-    so the round a review run judged is attested evidence about that run and is
-    returned as :data:`VERDICT_SCOPE_RUN`.
+    THIS RUN's verdict first, returned as :data:`VERDICT_SCOPE_RUN`.
 
     Only when no verdict names this run does the work item's latest stand in,
-    as :data:`VERDICT_SCOPE_ITEM`. An implementation run has no verdict of its
-    own and what its operator needs to know is which decision now stands over
-    the branch it pushed — but that decision may have been recorded for a LATER
-    attempt, so the scope travels with it and the page says whose it is instead
-    of printing another attempt's round and reviewed head as this run's. (The
-    same cross-attempt error the Gantt lane fixes by naming the attempt a bar
-    links to.) Two indexed reads at worst, on the detail path only.
+    as :data:`VERDICT_SCOPE_ITEM`.
 
     A row with no recorded verdict word, or a store with no audit surface at
-    all, is None — never a round number this projection invented.
+    all, is None.
     """
     read = getattr(store, "list_audit_events", None)
     if not callable(read):
@@ -653,11 +543,7 @@ def select_run_detail(
     """Select posture and compose work facts inside one committed snapshot.
 
     ``pending_max_age_s`` is the in-flight bound a caller holding a config
-    passes (:func:`kew.service.work.pending_run_max_age_s`), for the reason
-    every other composing surface passes it: a detail page that read a pending
-    row against the bare floor while the projection beside it read the
-    operator's own budget would print a different exception — and a
-    ``view_revision`` no action on that item could satisfy.
+    passes (:func:`kew.service.work.pending_run_max_age_s`).
     """
     read = getattr(store, "read_committed", None)
     with read() if callable(read) else nullcontext(store) as reader:
@@ -736,12 +622,7 @@ def _posture_for_attempt(attempt: int, events: list[Any]) -> SandboxPostureDTO:
 def _select_run_posture(
     store: _Store, run_id: str
 ) -> tuple[int, Any, SandboxPostureDTO]:
-    """Read rows and evidence only through the store's committed read surface.
-
-    Narrow injected test stores retain plain-read compatibility.
-    File snapshots cannot change between row and event reads, so use one pass.
-    Test-only memory stores retain three verification passes without BEGIN.
-    """
+    """Read rows and evidence only through the store's committed read surface."""
     read = getattr(store, "read_committed", None)
     with read() if callable(read) else nullcontext(store) as reader:
         return _verify_posture(reader, run_id)
@@ -826,16 +707,7 @@ def _run_page(
 ) -> list[Any]:
     """One page of rows, newest first — in SQL when the store can page.
 
-    The console re-reads this page every few seconds. A store with
-    ``list_run_page`` answers with one bounded query; the narrow read-only
-    fakes older callers inject have only ``list_all``, so they keep the
-    in-Python sort. The fallback applies the same filters, so a caller cannot
-    tell the two stores apart by their answer — only by their cost.
-
-    The cap is refused here, not clamped, and before either branch runs: a
-    caller asking for more than ``MAX_RUN_PAGE`` rows has a bug, and quietly
-    handing back a shorter page would hide it behind what looks like the end
-    of the ledger.
+    The cap is refused here, not clamped.
     """
     if limit < 1 or limit > MAX_RUN_PAGE:
         raise ValueError(f"run page limit must be between 1 and {MAX_RUN_PAGE}")
@@ -868,10 +740,9 @@ def list_runs(
     status: str | None = None,
     kind: str | None = None,
 ) -> list[RunDTO]:
-    """One bounded page of runs, newest first, filtered SQL-side (C3).
+    """One bounded page of runs, newest first, filtered SQL-side.
 
-    ``before`` is the previous page's last stored ``started_at`` text, so the
-    cursor compares the way SQLite ordered the rows in the first place.
+    ``before`` is the previous page's last stored ``started_at`` text.
     """
     page = _run_page(store, limit=limit, before=before, status=status, kind=kind)
     selections = select_run_postures(store, (str(record.run_id) for record in page))
@@ -895,15 +766,7 @@ def get_run(store: _Store, run_id: str) -> RunDTO | None:
 
 
 def run_exists(store: _Store, run_id: str) -> bool:
-    """Whether this store has a row for this run — one point read, no projection.
-
-    The 404 answer is all a route that then reads something else about the run
-    needs, and it is the cheapest question the store answers. :func:`get_run`
-    answers a much larger one: posture evidence, the stage detail and the two
-    indexed verdict reads it documents as detail-path-only. A live tail polling
-    a run's ledger page once a second paid for all of them per beat and threw
-    every one away (C3: the cost of a poll is the page).
-    """
+    """Whether this store has a row for this run — one point read, no projection."""
     return _find_record(store, run_id) is not None
 
 
@@ -920,16 +783,6 @@ def get_run_work_view(
 
     The selection pins posture and work facts to one committed snapshot.
     Later runs cannot replace the selected execution identity.
-
-    The run detail surface asks "what is happening with this work, and what
-    should I do about it?" of :mod:`kew.service.work` rather than answering it
-    from ``RunDTO.status``: a run row knows its own exit code and nothing about
-    publication, judgment, source synchronization or review capacity, so every
-    surface that read it was guessing the other five answers.
-
-    The run's persisted ``pr_url``/``pr_state`` ride along as the *cached*
-    forge observation they are — a real reading, marked stale — so a detail
-    page with no network still shows a truthful judgment instead of a blank.
     """
     return select_run_detail(
         store,
@@ -956,10 +809,7 @@ def _timeline_for(store: _Store, run_id: str) -> Timeline | None:
 def get_timeline(store: _Store, run_id: str) -> TimelineDTO | None:
     """The live activity stream for a run, from the host-written event file.
 
-    Activity markers only. What the run *produced* is the receipt-backed
-    projection (:func:`get_flight_timeline`) and the artifact-bound change set
-    (:func:`get_diff`); a step here is not a checkpoint anything is diffed
-    against, which is why every node reports ``has_diff`` False.
+    Activity markers only.
     """
     tl = _timeline_for(store, run_id)
     if tl is None:
@@ -984,9 +834,7 @@ def get_timeline(store: _Store, run_id: str) -> TimelineDTO | None:
     )
 
 
-# --------------------------------------------------------------------------- #
-# Receipt-backed Flight evidence (I16)
-# --------------------------------------------------------------------------- #
+# Receipt-backed Flight evidence
 
 _NO_LEDGER = "this store has no audit ledger surface to replay"
 _NO_PACKAGE_ROOT = "no preserved-package root exists for this project"
@@ -999,25 +847,13 @@ _EMPTY_REPLAY = ReplayResult(
 
 
 def _capability(store: _Store, name: str) -> Any:
-    """The store method *name*, or None when this store does not have one.
-
-    The service surface is handed anything RunStore-shaped, including the
-    narrow fakes older callers pass. A store without an evidence surface must
-    make the dimension unavailable, not raise into a read.
-    """
+    """The store method *name*, or None when this store does not have one."""
     method = getattr(store, name, None)
     return method if callable(method) else None
 
 
 def _replay_for(store: _Store, run_id: str) -> ReplayResult | None:
-    """This run's replayed evidence, or None when the store has no ledger.
-
-    The chain verdict comes from the memoized one every other audit reader
-    shares (``service.audit.chain_verdict``) rather than from a fresh O(N)
-    hash walk per call: Flight is preloaded on hover, so a per-call
-    verification made pointing at a run cost the whole audit history
-    (C3/#2296).
-    """
+    """This run's replayed evidence, or None when the store has no ledger."""
     if _capability(store, "list_audit_events") and _capability(
         store, "read_chain_rows"
     ):
@@ -1060,11 +896,7 @@ def _attestations_for(store: _Store, receipt: ArtifactReceipt | None) -> list[An
 
 
 def _packages_root(project_root: Path | str | None) -> Path | None:
-    """The host's private package root, only if one has ever been created.
-
-    Deliberately does not create it: a read must not bring evidence storage
-    into existence as a side effect of someone opening a page.
-    """
+    """The host's private package root, only if one has ever been created."""
     if project_root is None:
         return None
     root = default_root(Path(project_root))
@@ -1145,11 +977,8 @@ def get_flight_timeline(
     """Replay one run's evidence into the canonical Flight projection.
 
     Always returns a projection: a run with no evidence is a run whose
-    dimensions are all unavailable, which is a different statement from "no
-    such run" and must not be collapsed into one. ``project_root`` is optional
-    because the diff dimension is the only thing that needs the package root —
-    without it the timeline reports the diff as unavailable rather than
-    pretending nothing was sealed.
+    dimensions are all unavailable. ``project_root`` is optional — without it
+    the timeline reports the diff as unavailable.
     """
     replay = _replay_for(store, run_id)
     receipt = _receipt_for(store, run_id, attempt_number)
@@ -1210,15 +1039,10 @@ def get_diff(
     """The change set of this run's sealed artifact, or nothing.
 
     ``node_id`` must be the sealed artifact's own node — the ledger position
-    the receipt covers through. Any other node is refused rather than answered
-    with the nearest available diff: the guarantee this route makes is that a
-    diff it returns is the artifact, and a diff bound to something else would
-    quietly break it.
+    the receipt covers through. Any other node is refused.
 
     Nothing is returned when the receipt no longer verifies or the preserved
-    package no longer re-hashes to the digest it was sealed with. Evidence that
-    stopped standing is not evidence, and showing it anyway is the failure this
-    whole path exists to prevent.
+    package no longer re-hashes to the digest it was sealed with.
     """
     receipt = _receipt_for(store, run_id, None)
     if receipt is None or node_id != artifact_node_id(receipt):
@@ -1229,9 +1053,7 @@ def get_diff(
     return None if diff is None else _diff_dto(diff)
 
 
-# --------------------------------------------------------------------------- #
-# The journal tail (I17)
-# --------------------------------------------------------------------------- #
+# The journal tail
 
 
 def list_flight_events(
@@ -1244,21 +1066,13 @@ def list_flight_events(
     """One run's journal, strictly after ledger position *after_seq*.
 
     The cursor is the ``audit_events`` row id, not an offset into a list and
-    not a clock: it survives a server restart, a reconnect and a reordering of
-    anything else, so a client that stopped at ``n`` resumes at exactly the
-    next fact rather than replaying from the top or guessing.
-
-    The diff dimension is deliberately not resolved here — a tail is polled,
-    and re-opening the sealed package on every poll to answer a question the
-    caller did not ask would make the cheap read the expensive one.
+    not a clock.
     """
     timeline = get_flight_timeline(store, run_id, attempt_number=attempt_number)
     return [event for event in timeline.events if event.seq > after_seq]
 
 
-# --------------------------------------------------------------------------- #
-# The protected prompt read (I17)
-# --------------------------------------------------------------------------- #
+# The protected prompt read
 
 _PURGED = "retention removed the retained bytes"
 
@@ -1266,11 +1080,8 @@ _PURGED = "retention removed the retained bytes"
 def protected_prompt_root(config: Any, fallback: Path | str) -> Path:
     """Where this project's exact compiled prompts are retained.
 
-    Anchored on the configured log directory, which is the anchor
-    :func:`kew.dispatch_sandbox.protected_prompt_root` retains them under — so
-    a read resolves the bytes the dispatch that wrote them actually wrote, not
-    a same-named tree under whatever directory the server was started in.
-    *fallback* covers an embedded caller with no dispatch config wired.
+    Anchored on the configured log directory. *fallback* covers an embedded
+    caller with no dispatch config wired.
     """
     log_dir = getattr(getattr(config, "logging", None), "dir", None)
     return protected_root(Path(log_dir).resolve() if log_dir else Path(fallback))
@@ -1293,9 +1104,7 @@ def _reveal(row: Any, prompt_root: Path | str) -> tuple[str | None, str, str]:
     """``(text, availability, detail)`` — the bytes, or why they are not there.
 
     Every failure to read is an ``unavailable`` with a reason attached rather
-    than an exception into a page render or, worse, a partial answer: bytes
-    that no longer hash to the digest they were retained under are not the
-    prompt, and showing them anyway is the substitution this route refuses.
+    than an exception.
     """
     if not row.available:
         return None, UNAVAILABLE, row.purge_reason or _PURGED
@@ -1320,11 +1129,9 @@ def get_run_prompt(
 ) -> ProtectedPromptDTO | None:
     """The exact compiled prompt for one attempt — the only read that has it.
 
-    ``None`` means this run indexed no prompt at all, which the caller turns
-    into a 404. A run that indexed one and can no longer produce the bytes is
-    NOT None: it comes back with its digest, byte length and purge provenance
-    intact and ``text`` empty, because "retention removed it" and "there was
-    never one" are different answers.
+    ``None`` means this run indexed no prompt at all. A run that indexed one
+    and can no longer produce the bytes is NOT None: it comes back with its
+    digest, byte length and purge provenance intact and ``text`` empty.
     """
     row = _prompt_row(store, run_id, attempt_number)
     if row is None:

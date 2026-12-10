@@ -1,7 +1,7 @@
-"""Host-brokered PR path, extracted from ``dispatch_core`` (Task 5).
+"""Host-brokered PR path.
 
 This module owns the "kew finishes the git ceremony a weaker agent skipped"
-sub-surface (#518): the broker commit message, the commit+push+PR broker
+sub-surface: the broker commit message, the commit+push+PR broker
 (``_broker_agent_work``), and the label+complete step for a brokered PR
 (``_finalize_brokered_pr``).
 
@@ -46,7 +46,7 @@ def _broker_commit_message(
 ) -> str:
     """Commit message kew uses when it commits work the agent left uncommitted.
 
-    The subject describes the change (#2062) — the agent's own summary line when
+    The subject describes the change — the agent's own summary line when
     its report carries one, else the issue *title* — and the provenance lives in
     the body. With neither, it keeps the historical generic subject.
     """
@@ -72,7 +72,7 @@ def _broker_agent_work(
     log_file: Path | None = None,
     no_change: list[CanonicalNoChange] | None = None,
 ) -> bool:
-    """Broker the git ceremony a (weaker) agent may have skipped (#518).
+    """Broker the git ceremony a (weaker) agent may have skipped.
 
     Small local models often write correct code but never run
     ``git commit``/``push``/``gh pr create``. If the worktree has uncommitted
@@ -81,7 +81,7 @@ def _broker_agent_work(
     False when the worktree was genuinely clean (a true no-op).
 
     ``log_file`` is the run's log: its Dispatch Report is the first choice for
-    the commit subject (#2062).
+    the commit subject.
     """
     if store is not None and run_id:
         ensure_publication_credentials(store, run_id=run_id)

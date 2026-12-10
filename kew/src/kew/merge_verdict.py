@@ -1,8 +1,8 @@
-"""The one merge verdict rule every merge path applies (#3196).
+"""The one merge verdict rule every merge path applies.
 
 A merge refuses while the newest real ``adversarial_review_verdict`` attested
 for the exact head is NEEDS_CHANGES, or NEEDS_FULL (a review round that still
-owes an independent full round at that head, #2111, #3422). ``kew merge
+owes an independent full round at that head). ``kew merge
 check``, every merge the epic driver makes, ``kew epic merge`` and ``kew
 drive`` (through it) and the project merge queue all ask
 :func:`check_merge_verdict` or :func:`judge_head`, so no path carries its own
@@ -10,7 +10,7 @@ copy.
 
 * **Real verdicts only.** UNPARSEABLE and DEGRADED are kew faults, not verdicts
   on the code, and so is any row naming one of the review-fault classifications
-  in :data:`REVIEW_FAULT_CATEGORIES` (#3174): a crashed round after a
+  in :data:`REVIEW_FAULT_CATEGORIES`: a crashed round after a
   NEEDS_CHANGES does not hide it. Any other ``error_category`` is a note on a
   real verdict, and the verdict counts.
 * **The exact head.** A verdict attested for another head reviewed other code
@@ -70,7 +70,7 @@ KNOWN_VERDICTS = frozenset(
 FAULT_VERDICTS = frozenset({VERDICT_DEGRADED, VERDICT_UNPARSEABLE})
 #: The ``error_category`` values the review stage names a failed reviewer round
 #: with (its crash holds): a launch that never ran, a provider limit, a stream
-#: with no admissible verdict (#3174, #3186). A row naming one is a kew fault.
+#: with no admissible verdict. A row naming one is a kew fault.
 REVIEW_FAULT_CATEGORIES = frozenset(
     {
         "sandbox_refused",
@@ -209,7 +209,7 @@ def judge_head(store: RunStore, head: str, *, accepted: bool = False) -> Verdict
     The drive's merge paths call this with the head the forge reported; an
     operator's head goes through :func:`check_merge_verdict`. *accepted* says
     the caller's standing rule already holds an attested acceptance of this
-    head's NEEDS_CHANGES residuals (#2112), which reads as READY. It never
+    head's NEEDS_CHANGES residuals, which reads as READY. It never
     passes a NEEDS_FULL: that verdict accepts nothing.
     """
     try:

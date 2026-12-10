@@ -124,21 +124,7 @@ def _left_for_host_restart_tick(
 ) -> DeadPending | None:
     """The slot admission frees while leaving *record*'s reap to the tick.
 
-    The epic tick owns host-restart classification and its atomic retry, so
-    admission ignores this proven-dead generation (the run and the reservation
-    its pinned binding names) for capacity, but leaves both for that
-    reconciliation. A remote run's agent may outlive this machine's reboot,
-    and so may an OpenShell agent, which lives in its gateway, so only a local
-    placement's earlier boot proves its slot free. ``None`` leaves the run to
-    the ordinary orphan path.
-
-    A contained run is left to the tick too (#2971): the earlier boot already
-    proves its client gone, so neither the owner probe nor the startup grace
-    of :func:`_orphan_ready` has anything left to wait for. Its slot is freed
-    only once the runtime says the recorded container is absent
-    (:func:`_container_gone`); one that restarted with the daemon, one merely
-    stopped, or one the runtime cannot answer for, keeps the run counted until
-    the tick stops it.
+    ``None`` leaves the run to the ordinary orphan path.
     """
     if (
         stop_recovery.record_placed_remotely(record)
@@ -151,14 +137,7 @@ def _left_for_host_restart_tick(
 
 
 def _container_gone(store: SqliteRunStore, record: RunRecord) -> bool:
-    """Whether *record*'s container, if it had one, is proved absent.
-
-    A ``stopped`` container still exists, holding its name and its checkout,
-    so it frees no slot on its own (#3009 F2): only the runtime saying it is
-    gone does, or kew removing it itself (:func:`reap_never_started`,
-    :func:`stopped_container_remover`). The runtime saying so counts only
-    from the daemon the run's launch recorded.
-    """
+    """Whether *record*'s container, if it had one, is proved absent."""
     if not record.container_name and not record.container_runtime:
         return True
     runtime = record.cleanup_runtime or record.container_runtime
@@ -175,24 +154,14 @@ def recorded_daemon(store: RunStore, record: RunRecord) -> str | None:
     """The daemon *record*'s launch created its container on, if it said.
 
     ``None`` for a run launched before kew recorded it (or on a runtime with
-    no daemon to name); :func:`kew.stop_recovery.absence_refusal` then keeps
-    the behavior such a run always had.
+    no daemon to name).
     """
     key = stop_recovery.container_daemon_key(record.run_id)
     return _locked_read(store, lambda: store.get_meta(key))
 
 
 def _locked_read[T](store: RunStore, read: Callable[[], T]) -> T:
-    """Run one store read under the store's lock.
-
-    Admission runs these reads before its transaction, on a connection a TUI
-    or a server may share across threads (``check_same_thread=False``). The
-    store's plain readers (``get_meta``, ``read_ledger_id``,
-    ``list_audit_events``) take no lock of their own, and one used while
-    another thread is mid-statement on the same connection fails with
-    sqlite3's "bad parameter or other API misuse". A store with no lock (a
-    test double) is read as it is.
-    """
+    """Run one store read under the store's lock."""
     lock = getattr(store, "_txn_lock", None)
     with lock if lock is not None else nullcontext():
         return read()
@@ -256,10 +225,10 @@ def _contained_stop_ready(store: SqliteRunStore, record: RunRecord) -> bool:
     )
 
 
-#: The one event a never-started run's reap writes, on every path (#3124).
+#: The one event a never-started run's reap writes, on every path.
 NEVER_STARTED_REAPED = "never_started_run_reaped"
 #: Written BEFORE kew removes a dead run's container, naming it, so a removal
-#: whose later audit is lost is still on the chain (the #2973 pattern).
+#: whose later audit is lost is still on the chain.
 CONTAINER_REMOVAL_INTENDED = "dead_run_container_removal_intended"
 #: Written once the removal is done, when no reap event says so in its place.
 CONTAINER_REMOVED = "dead_run_container_removed"
@@ -289,12 +258,11 @@ class NeverStartedReap:
 def never_started_category(store: RunStore, record: RunRecord) -> str:
     """What a never-started run is finalized as.
 
-    A run already stopped keeps ``killed``: its container not starting is how
-    the stop landed. A stop is ``killed`` intent that ``kew kill`` or
-    ``kew stop`` recorded with its label reset, or that a stop latch recorded
-    alone. The driver's own orphan-cleanup intent also writes ``killed``, but
-    with a cleanup runtime and no label reset; that run is a container start
-    failure like any other.
+    A run already stopped keeps ``killed``. A stop is ``killed`` intent that
+    ``kew kill`` or ``kew stop`` recorded with its label reset, or that a stop latch
+    recorded alone. The driver's own orphan-cleanup intent also writes ``killed``, but
+    with a cleanup runtime and no label reset; that run is a container start failure
+    like any other.
     """
     if record.error_category != "killed":
         return stop_recovery.CONTAINER_START_FAILED
@@ -320,19 +288,14 @@ def reap_never_started(
     repo: str | None = None,
     guard: Callable[[], str | None] | None = None,
 ) -> NeverStartedReap:
-    """Free the slot of a dead run whose container never started (#3124).
+    """Free the slot of a dead run whose container never started.
 
-    The rule is :func:`kew.stop_recovery.never_started_verdict`. When it holds,
-    the intent to remove the container is recorded, the container is removed
-    by id, and *finalize* is called with the category; it finalizes the row
-    against the exact owner that was probed. Only then is the one
-    :data:`NEVER_STARTED_REAPED` event written. A container removed for a run
-    *finalize* then refused is recorded as removed, and the result says so.
-
-    The owner, grace and attempt checks come first and read no store, so a
-    live or unprovable row (most of them, on every admission) costs nothing
-    more. *guard*, the caller's own refusal, runs next. Every store read
-    after that holds the store's lock (:func:`_locked_read`).
+    The rule is :func:`kew.stop_recovery.never_started_verdict`. When it holds, the
+    intent to remove the container is recorded, the container is removed by id, and
+    *finalize* is called with the category; it finalizes the row against the exact
+    owner that was probed. Only then is the one :data:`NEVER_STARTED_REAPED` event
+    written. A container removed for a run *finalize* then refused is recorded as
+    removed, and the result says so.
     """
     refused = stop_recovery.never_started_refusal(record, now, snapshot)
     if refused is None and guard is not None:
@@ -459,14 +422,10 @@ def remove_audited(
 def stopped_container_remover(
     store: SqliteRunStore, actor: tuple[str, str] = LIVENESS_ACTOR
 ) -> stop_recovery.StoppedRemoval:
-    """Remove a dead run's stopped container, audited write-ahead (#3009 F2).
+    """Remove a dead run's stopped container, audited write-ahead.
 
-    Handed to :func:`kew.stop_recovery.pending_owner_is_dead`, which has
-    already proven the run's owner and its registered client dead past the
-    startup grace. The container is read by id again, with its state; the
-    intent naming it is recorded; it is removed without force; and the
-    removal is recorded. True only once the container is gone. A run that
-    owns a live continuation keeps its container (:func:`continuation_refusal`).
+    True only once the container is gone. A run that owns a live continuation keeps its
+    container.
     """
 
     def remove(runtime: str, record: RunRecord) -> bool:
@@ -507,8 +466,7 @@ def reap_dead_never_started(
 
     The row is finalized against the owner that was probed, and the
     reservation generation it held, if any, released. A run that owns a live
-    continuation is never reaped here: the epic tick owns that recovery, and
-    the operator moves it with ``kew epic continue`` or ``kew epic abandon``.
+    continuation is never reaped here.
     """
     record = proof.record
     now = datetime.now(UTC)
@@ -549,9 +507,7 @@ def reap_dead_never_started(
 def continuation_refusal(store: SqliteRunStore, record: RunRecord) -> str | None:
     """Why *record* may not be reaped here: the live continuation it owns.
 
-    The tick's own test (``_continuation_owned_by_run``) widened to every
-    epic: a continuation record that is not ``terminal`` and names this run as
-    its continuation run. ``None`` when it owns none.
+    ``None`` when it owns none.
     """
     with store._txn_lock:
         row = store._execute(
@@ -650,15 +606,10 @@ def _proof_json(proofs: list[DeadPending]) -> str:
 def stage_shadowed(row: str, siblings: str) -> str:
     """SQL true when *row* is a ``review_stage`` row whose child's run is in *siblings*.
 
-    A detached review (#2459) writes two pending rows for one piece of work:
-    the stage row, and the reviewer or remediation run its child starts under
-    the stage's held slot. The child claims the stage row's ownership before it
-    starts anything, so the run it starts carries the same owner pid and start
-    time; while such a run is pending the stage row is the same work and counts
-    no slot of its own (#2697). Only the owner identity links them: another
-    process's run of the same item never shadows the stage, and a row with no
-    recorded owner identity shadows nothing, so this can only ever drop a
-    double count, never a run. *row* and *siblings* are constant SQL names.
+    Only the owner identity links them: another process's run of the same item never
+    shadows the stage, and a row with no recorded owner identity shadows nothing, so
+    this can only ever drop a double count, never a run. *row* and *siblings* are
+    constant SQL names.
     """
     # Local import: run_store imports this module.
     from kew.run_store import REVIEW_STAGE_RUN_KIND
@@ -688,7 +639,7 @@ def count_admission_runs(
     """Recheck every captured generation using SQL alone under BEGIN IMMEDIATE.
 
     ``exclude_run`` is the held slot the admitting run was started under: its
-    pending row and its reservation do not count (#2459, #2628).
+    pending row and its reservation do not count.
     """
     matches = " AND ".join(
         f"runs.{column} IS json_extract(proof.value, '$.{column}')"
@@ -707,10 +658,9 @@ def count_admission_runs(
         " SELECT *, COALESCE(item_id, CAST(issue_num AS TEXT)) AS live_id FROM runs"
         " WHERE status = 'pending' AND run_id IS NOT ?"
         " AND run_id NOT IN (SELECT run_id FROM proven_dead)) "
-        # Every live pending run holds its own slot (#2628), but a review
-        # stage whose child's run is live is that run's slot (#2697); a
-        # reservation adds one only while its item has no live pending run,
-        # and the admitting item's own reservation never counts against it.
+        # Every live pending run holds its own slot, but a review
+        # stage whose child's run is live is that run's slot; a
+        # reservation adds one only while its item has no live pending run.
         "SELECT (SELECT COUNT(*) FROM live_pending AS pending"
         " WHERE NOT " + stage_shadowed("pending", "live_pending") + ")"
         " + (SELECT COUNT(DISTINCT reservation.item_id)"

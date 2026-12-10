@@ -1,12 +1,11 @@
-"""CLI wiring tests for Task 11: `kew epic advance|run|retry` + enriched
-`epic status`.
+"""CLI wiring tests: `kew epic advance|run|retry` + enriched `epic status`.
 
 `advance()`/`summarize()` themselves are exercised at the tick-orchestrator
-level (see `test_driver_tick.py`); these tests only verify the CLI wires the
-right config/store/deps/facts/sink into those seams and prints/exits
-correctly. Every seam that would otherwise shell out (`advance`, `summarize`,
-`preflight_tools`, `load_config`, the allowlisted `run`) is patched or given
-a config that makes it a no-op.
+level; these tests only verify the CLI wires the right
+config/store/deps/facts/sink into those seams and prints/exits correctly. Every
+seam that would otherwise shell out (`advance`, `summarize`, `preflight_tools`,
+`load_config`, the allowlisted `run`) is patched or given a config that makes
+it a no-op.
 """
 
 from __future__ import annotations
@@ -112,9 +111,7 @@ def _tick_result(**overrides: Any) -> TickResult:
     return TickResult(**base)
 
 
-# ---------------------------------------------------------------------------
 # `kew epic advance`
-# ---------------------------------------------------------------------------
 
 
 def test_advance_prints_summary_and_exits_zero(tmp_path: Path) -> None:
@@ -142,9 +139,7 @@ def test_advance_prints_summary_and_exits_zero(tmp_path: Path) -> None:
 def test_advance_progressing_prints_the_limiter_that_withheld_ready_work(
     tmp_path: Path,
 ) -> None:
-    """A PROGRESSING tick that withheld a READY node says which limiter did it
-    (#2094). The waiting lines used to print only on STALLED, so an epic pinned
-    to one dispatch per tick by its fair share trickled along in silence."""
+    """A PROGRESSING tick that withheld a READY node says which limiter did it."""
     cfg = _config(tmp_path)
     waiting = (
         StuckNode(
@@ -231,7 +226,7 @@ def test_run_progressing_tick_prints_the_withheld_limiter(tmp_path: Path) -> Non
 
 def test_advance_empty_graph_exits_2_with_diagnostic(tmp_path: Path) -> None:
     """`kew epic advance` on an epic whose graph resolves EMPTY must error
-    (exit 2) with the tracker-specific diagnostic, never `COMPLETE 0/0` (#819)."""
+    (exit 2) with the tracker-specific diagnostic, never `COMPLETE 0/0`."""
     cfg = _config(tmp_path)
     with (
         patch("kew.cli.load_config", return_value=cfg),
@@ -298,7 +293,7 @@ def test_advance_takeover_flag_is_passed_to_advance(tmp_path: Path) -> None:
 
     assert invoked.exit_code == 0, invoked.stdout
     assert advance_mock.call_args.kwargs["takeover"] is True
-    # Per-epic keyed lock path (#861/F2): the epic name is woven into the file.
+    # Per-epic keyed lock path: the epic name is woven into the file.
     lock_path = advance_mock.call_args.kwargs["lock_path"]
     assert EPIC in lock_path.name
 
@@ -314,9 +309,7 @@ def test_epic_lock_path_is_distinct_per_epic(tmp_path: Path) -> None:
     assert "alpha" in a.name and "beta" in b.name
 
 
-# ---------------------------------------------------------------------------
 # `kew epic run` (poll wrapper)
-# ---------------------------------------------------------------------------
 
 
 def test_run_exits_zero_on_complete(tmp_path: Path) -> None:
@@ -357,7 +350,7 @@ def test_run_stalled_prints_per_node_reasons_and_dominant_cause(
 ) -> None:
     """On STALLED each stuck/waiting node prints a reason line (with a copyable
     retry command for failed-terminal nodes) and a dominant-cause summary
-    replaces the bare 'needs an operator' line (#661)."""
+    replaces the bare 'needs an operator' line."""
     cfg = _config(tmp_path)
     stuck = (
         StuckNode(
@@ -394,7 +387,6 @@ def test_run_stalled_prints_per_node_reasons_and_dominant_cause(
     assert "failed-terminal (exit 143, circuit_breaker)" in out
     assert f"kew epic retry {EPIC} 5" in out
     assert "in_review — awaiting merge (PR #662)" in out
-    # Dominant-cause summary line names the count + a resume hint.
     assert "STALLED — 2 in_review awaiting merge — merge to resume" in out
 
 
@@ -413,7 +405,7 @@ def _run_single(tmp_path: Path, result: TickResult) -> Any:
 def test_run_stalled_all_in_review_exits_1(tmp_path: Path) -> None:
     """A STALLED tick whose only non-done nodes are IN_REVIEW awaiting merge
     ran and needs an operator: exit **1**. Code 2 means the driver could not
-    run (#757, #1943)."""
+    run."""
     waiting = (
         StuckNode(
             node_id="2", reason="in_review — awaiting merge (PR #10)", blast_radius=()
@@ -559,7 +551,7 @@ def test_run_reload_preserves_auto_detected_repo_identity(tmp_path: Path) -> Non
 
 def test_run_stalled_failed_terminal_exits_1(tmp_path: Path) -> None:
     """A STALLED tick with a failed-terminal node needs operator repair: exit
-    **1**, the conservative "needs repair" code (#757)."""
+    **1**, the conservative "needs repair" code."""
     stuck = (StuckNode(node_id="2", reason="failed-terminal", blast_radius=("3",)),)
     result = _tick_result(remaining=2, stuck=stuck, signal=TerminalSignal.STALLED)
     invoked = _run_single(tmp_path, result)
@@ -568,7 +560,7 @@ def test_run_stalled_failed_terminal_exits_1(tmp_path: Path) -> None:
 
 def test_run_stalled_in_review_plus_downstream_blocked_exits_1(tmp_path: Path) -> None:
     """IN_REVIEW awaiting merge with a downstream TODO blocked only on it is a
-    STALLED tick that ran — exit **1** (#757, #1943)."""
+    STALLED tick that ran — exit **1**."""
     waiting = (
         StuckNode(
             node_id="2",
@@ -584,7 +576,7 @@ def test_run_stalled_in_review_plus_downstream_blocked_exits_1(tmp_path: Path) -
 
 def test_run_stalled_held_node_exits_1(tmp_path: Path) -> None:
     """A held (budget/review-stalled) node needs an operator, not a merge — a
-    STALLED tick with one that has no IN_REVIEW node exits **1** (#757)."""
+    STALLED tick with one that has no IN_REVIEW node exits **1**."""
     waiting = (
         StuckNode(node_id="2", reason="budget_preflight (cap $5.00)", blast_radius=()),
     )
@@ -596,7 +588,7 @@ def test_run_stalled_held_node_exits_1(tmp_path: Path) -> None:
 def test_run_stalled_awaiting_no_change_names_the_decision_and_exits_1(
     tmp_path: Path,
 ) -> None:
-    """A recorded zero-change outcome needs a person, not a merge (I10B).
+    """A recorded zero-change outcome needs a person, not a merge.
 
     Nothing was published, so there is no PR to merge and no node to retry —
     the epic resumes only when somebody says what the empty diff meant.
@@ -689,7 +681,7 @@ def test_epic_resume_claims_once_and_dispatches_in_recorded_worktree(
 
     cfg = _config(tmp_path)
     # The escape hatch: canonical resume refuses a checkout with no bound
-    # base, and this mocked checkout has none (review round 16 of #1440).
+    # base, and this mocked checkout has none.
     cfg.publication.publish = "checkout"
     cfg.branches.worktree_base = str(tmp_path / "worktrees")
     cfg.sandbox = SandboxConfig(enabled=False, dangerously_skip_containment=True)
@@ -809,7 +801,7 @@ def test_epic_resume_lookup_failure_cancels_claim_before_retry_and_abandon(
             patch("kew.cli.execute_dispatch", side_effect=dispatch) as execute,
         ):
             failed = runner.invoke(epic_app, ["continue", EPIC, "42"])
-            # Main's two-axis exit scheme (#1943): a lookup failure before any
+            # Main's two-axis exit scheme: a lookup failure before any
             # launch is could-not-run (2), not an executed failure (1).
             assert failed.exit_code == 2
             assert "GitHub issue lookup failed" in failed.output
@@ -1202,7 +1194,7 @@ def _run_all(tmp_path: Path, results: dict[str, TickResult]) -> Any:
 
 def test_run_all_aggregate_is_worst_repair_beats_awaiting(tmp_path: Path) -> None:
     """`--all` aggregate exit code is the worst per-epic code: one repair epic
-    plus one awaiting-merge epic exits **1** (#757)."""
+    plus one awaiting-merge epic exits **1**."""
     invoked = _run_all(
         tmp_path,
         {
@@ -1231,7 +1223,7 @@ def test_run_all_aggregate_is_worst_repair_beats_awaiting(tmp_path: Path) -> Non
 
 def test_run_all_stalled_awaiting_merge_exits_1(tmp_path: Path) -> None:
     """`--all` with a STALLED epic whose nodes await merge exits **1**: the
-    driver ran and an operator must act (#757, #1943)."""
+    driver ran and an operator must act."""
     invoked = _run_all(
         tmp_path,
         {
@@ -1253,7 +1245,7 @@ def test_run_all_stalled_awaiting_merge_exits_1(tmp_path: Path) -> None:
 
 
 def test_run_all_all_complete_exits_0(tmp_path: Path) -> None:
-    """`--all` with every epic COMPLETE exits **0** (#757)."""
+    """`--all` with every epic COMPLETE exits **0**."""
     invoked = _run_all(
         tmp_path,
         {
@@ -1271,7 +1263,7 @@ def test_run_all_prints_combined_per_epic_classification_summary(
     under its exit classification (complete / locked-out / stalled), so a
     mixed-outcome fleet is legible even when the aggregate exit is a repair
     stall — the COMPLETE and awaiting epics are still named, not hidden behind
-    the worst-wins exit line (F3 / #863)."""
+    the worst-wins exit line."""
     invoked = _run_all(
         tmp_path,
         {
@@ -1310,7 +1302,7 @@ def test_run_all_prints_combined_per_epic_classification_summary(
 def test_run_all_fleet_summary_labels_locked_out_distinctly(tmp_path: Path) -> None:
     """An epic held by another live driver exits 0 like a complete one, as a
     single locked-out run does, but is labelled `locked-out` in the fleet
-    summary — the operator sees it is driven elsewhere (F3 / #863, #1943)."""
+    summary — the operator sees it is driven elsewhere."""
     invoked = _run_all(
         tmp_path,
         {
@@ -1330,7 +1322,7 @@ def test_run_all_fleet_summary_labels_locked_out_distinctly(tmp_path: Path) -> N
 
 def test_run_all_logs_discovered_epics_and_source(tmp_path: Path) -> None:
     """`--all` logs the discovered roster + discovery source so a missing epic
-    is diagnosable from output alone (#740)."""
+    is diagnosable from output alone."""
     invoked = _run_all(
         tmp_path,
         {
@@ -1346,7 +1338,7 @@ def test_run_all_logs_discovered_epics_and_source(tmp_path: Path) -> None:
 
 def test_run_all_empty_names_names_source(tmp_path: Path) -> None:
     """`--all` with no known epics names the local store as the source so an
-    operator knows where a planned epic should have registered (#740)."""
+    operator knows where a planned epic should have registered."""
     invoked = _run_all(tmp_path, {})
     assert "no known epics" in invoked.output
     assert "source: local" in invoked.output
@@ -1358,7 +1350,7 @@ def _run_all_scoped(
     trackers: dict[str, str | None],
 ) -> Any:
     """Invoke `kew epic run --all` with an explicit per-epic tracker mapping so
-    tracker-scoping (#882/B1) can be exercised without seeding item rows."""
+    tracker-scoping can be exercised without seeding item rows."""
     cfg = _config(tmp_path)
 
     def _advance(name: str, **_kw: Any) -> TickResult:
@@ -1384,7 +1376,7 @@ def _run_all_scoped(
 def test_run_all_skips_other_tracker_epics_with_note(tmp_path: Path) -> None:
     """`--all` on a GitHub project skips a Linear epic (different tracker) with
     a one-line note and never drives it — driving it would KeyError here since
-    only the GitHub epic has a tick result (#882/B1)."""
+    only the GitHub epic has a tick result."""
     invoked = _run_all_scoped(
         tmp_path,
         {
@@ -1416,7 +1408,7 @@ def _archive(tmp_path: Path, *refs: str) -> None:
 
 
 def test_run_all_skips_archived_epics_with_a_note(tmp_path: Path) -> None:
-    """#2206: `--all` never drives an epic an operator retired — driving it
+    """`--all` never drives an epic an operator retired — driving it
     would KeyError here, since only the live epic has a tick result — and it
     says so, so a missing epic stays diagnosable from the output alone."""
     _archive(tmp_path, "retired")
@@ -1473,7 +1465,7 @@ def test_run_all_drives_an_unarchived_epic(tmp_path: Path) -> None:
 def test_run_all_honest_exit_excludes_skipped_epics(tmp_path: Path) -> None:
     """A complete GitHub epic exits **0** even though undriven Linear epics
     remain in the store — skipped epics contribute to neither STALLED
-    classification nor the aggregate exit code (#882/B1)."""
+    classification nor the aggregate exit code."""
     invoked = _run_all_scoped(
         tmp_path,
         {
@@ -1493,9 +1485,7 @@ def _seed_pre_recording_linear_epic(
     store: SqliteRunStore, *, name: str, issue_num: int, key: str
 ) -> None:
     """Seed one Linear-era epic whose only work-item id lives in a pre-v25
-    reservation row (item_id NULL) + the run it points at (runs.item_id). This
-    is the shape the #887 heuristic missed: no item_id on any epic table, so it
-    resolved None and drove the epic under the active GitHub tracker (#877/R2)."""
+    reservation row (item_id NULL) + the run it points at (runs.item_id)."""
     store.register_epic(name)
     store.save(
         RunRecord(
@@ -1520,7 +1510,7 @@ def _seed_pre_recording_linear_epic(
 def test_run_all_skips_seven_pre_recording_linear_epics_and_exits_zero(
     tmp_path: Path,
 ) -> None:
-    """Acceptance (#877/R2): a GitHub project whose store holds the seven
+    """Acceptance: a GitHub project whose store holds the seven
     Linear-era epics — four of them with item ids ONLY in the pre-recording
     source — lists all seven as `(skipped: tracker=linear)` and exits **0**,
     driving nothing. Uses the REAL `epic_trackers()` over seeded data (no mock),
@@ -1538,8 +1528,8 @@ def test_run_all_skips_seven_pre_recording_linear_epics_and_exits_zero(
             _seed_pre_recording_linear_epic(
                 store, name=name, issue_num=issue_num, key=key
             )
-        # Three more that already carry a recorded Linear item id (#887 handled
-        # these) — the full roster is seven Linear-era epics.
+        # Three more that already carry a recorded Linear item id — the full
+        # roster is seven Linear-era epics.
         for name, key in (("lin-a", "SFD-1"), ("lin-b", "SFD-2"), ("lin-c", "SFD-3")):
             store.register_epic(name)
             store.reserve_epic_node_item(name, key, f"res-{key}")
@@ -1563,7 +1553,7 @@ def _seed_numeric_twin_linear_epic(
     store: SqliteRunStore, *, name: str, item_id: str
 ) -> None:
     """Seed a complete Linear epic whose only recorded work-item id is a NUMERIC
-    GitHub-twin (a pre-SFD recording era, #927/N3). Shape inference reads a
+    GitHub-twin (a pre-SFD recording era). Shape inference reads a
     numeric id as a GitHub issue number, so WITHOUT the durable tracker this
     epic classifies ``github``, gets probed against GitHub labels, and
     false-STALLS. The driver recorded the active tracker (``linear``) at drive
@@ -1576,13 +1566,11 @@ def _seed_numeric_twin_linear_epic(
 def test_run_all_skips_linear_epic_with_numeric_twin_item_ids_and_exits_zero(
     tmp_path: Path,
 ) -> None:
-    """Acceptance (#927/N3, third leak of #877): the REAL `epic run --all`
+    """Acceptance: the REAL `epic run --all`
     discovery path over a GitHub project whose store holds a complete Linear
     epic carrying NUMERIC GitHub-twin item ids lists it `(skipped:
     tracker=linear)` and exits **0**, driving nothing. Uses the real
-    `epic_trackers()` over seeded data (no mock) — the exact shape the two prior
-    closes (#887 synthetic rows, #904 currency inference) never exercised, which
-    is why the bug survived being closed twice."""
+    `epic_trackers()` over seeded data (no mock)."""
     cfg = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
         for name, item_id in (
@@ -1609,8 +1597,8 @@ def test_run_all_skips_linear_epic_with_numeric_twin_item_ids_and_exits_zero(
 
 def test_run_all_all_epics_other_tracker_exits_clean(tmp_path: Path) -> None:
     """`--all` where every discovered epic belongs to another tracker drives
-    nothing and exits **0** — an all-Linear roster is not a GitHub stall
-    (#882/B1)."""
+    nothing and exits **0** — an all-Linear roster is not a GitHub stall.
+    """
     invoked = _run_all_scoped(
         tmp_path,
         {},
@@ -1622,7 +1610,7 @@ def test_run_all_all_epics_other_tracker_exits_clean(tmp_path: Path) -> None:
 
 def test_status_lists_waiting_holds_with_reasons(tmp_path: Path) -> None:
     """`kew epic status` lists held/waiting nodes with their reason strings so
-    an operator can see why the epic isn't advancing (#661)."""
+    an operator can see why the epic isn't advancing."""
     cfg = _config(tmp_path)
     graph = Graph(
         [Node(id="1", title="t1", status=NodeStatus.TODO, epic_ref=EPIC)],
@@ -1703,7 +1691,7 @@ def test_run_locked_out_exits_zero_without_looping(tmp_path: Path) -> None:
 
 def test_run_single_empty_graph_exits_2_without_looping(tmp_path: Path) -> None:
     """`kew epic run NAME` on an EMPTY epic errors (exit 2) and never enters the
-    poll loop — an empty query is an operator problem, not `COMPLETE` (#819)."""
+    poll loop — an empty query is an operator problem, not `COMPLETE`."""
     cfg = _config(tmp_path)
     with (
         patch("kew.cli.load_config", return_value=cfg),
@@ -1809,7 +1797,7 @@ def test_run_all_hard_linear_error_surfaced_and_continues(tmp_path: Path) -> Non
 def test_run_all_empty_epic_surfaced_not_dropped(tmp_path: Path) -> None:
     """`--all` with one EMPTY epic must surface its diagnostic and mark it as
     needing an operator (worst exit), never silently drop it or hang the
-    round-robin waiting for it to become terminal (#819)."""
+    round-robin waiting for it to become terminal."""
     cfg = _config(tmp_path)
     good = _tick_result(done=("1",), remaining=0, signal=TerminalSignal.COMPLETE)
 
@@ -1837,12 +1825,8 @@ def test_run_all_empty_epic_surfaced_not_dropped(tmp_path: Path) -> None:
 
 
 def test_run_all_roster_never_grows_a_mistyped_epic_name(tmp_path: Path) -> None:
-    """Reviewer finding (PR #2438). The roster is read from the real ledger
-    here, not patched: a mistyped `kew epic advance typoo` leaves one
-    `empty_graph` attempt row, and admitting that row as an epic made the typo
-    a PERMANENT member of this roster — re-raising its empty graph as STALLED
-    and a non-zero exit on every later `--all` run, with no way to remove it
-    (nothing deletes an epic's attempt rows).
+    """The roster is read from the real ledger here, not patched: a mistyped
+    `kew epic advance typoo` leaves one `empty_graph` attempt row.
     """
     cfg = _config(tmp_path)
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
@@ -1876,15 +1860,13 @@ def test_run_all_roster_never_grows_a_mistyped_epic_name(tmp_path: Path) -> None
     assert "epic real-epic: COMPLETE" in invoked.output
 
 
-# ---------------------------------------------------------------------------
 # `kew epic retry`
-# ---------------------------------------------------------------------------
 
 
 def test_retry_clears_label_marks_retry_and_preserves_failure_rows(
     tmp_path: Path,
 ) -> None:
-    """Non-destructive retry (#427 Phase 2): the operator's retry marker
+    """Non-destructive retry: the operator's retry marker
     supersedes the stale FAILED overlay without deleting the failed run's
     cost/token history — `kew report` must still be able to read it."""
     cfg = _config(tmp_path)
@@ -1907,14 +1889,14 @@ def test_retry_clears_label_marks_retry_and_preserves_failure_rows(
     with (
         patch("kew.cli.load_config", return_value=cfg),
         patch("kew.cli.preflight_tools"),
-        # The label-clear effector now lives behind service.verbs (Group 3),
+        # The label-clear effector lives behind service.verbs,
         # which calls labels.clear_failed_label -> kew.labels.run.
         patch("kew.labels.run") as run_mock,
     ):
         run_mock.return_value = MagicMock(returncode=0, stdout="", stderr="")
         invoked = runner.invoke(epic_app, ["retry", EPIC, "42"])
 
-    # The retry was applied; relaunching the driver is operator repair (#1943).
+    # The retry was applied; relaunching the driver is operator repair.
     assert invoked.exit_code == 1, invoked.stdout
     assert f"no live driver — relaunch required: kew epic run {EPIC}" in invoked.output
     run_mock.assert_called_once()
@@ -2013,7 +1995,7 @@ def test_retry_under_a_live_drive_that_rotates_the_epic_names_no_relaunch(
 ) -> None:
     """A sleeping `kew drive` holds no per-epic lock between ticks; the retry
     must say the drive picks the item up, never send the operator to start a
-    second driver beside it (#2852)."""
+    second driver beside it."""
     invoked = _retry_under_drive(
         tmp_path, monkeypatch, rotation=("other", EPIC), age_s=5
     )
@@ -2067,7 +2049,7 @@ def _seed_failed_reservation(db_path: Path) -> None:
 def test_retry_refuses_an_excluded_actor_and_records_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2552: the CLI binds the console's approver gate. An actor outside
+    """The CLI binds the console's approver gate. An actor outside
     ``[approval].approvers`` gets the same refusal and no marker, event,
     reservation release or label edit."""
     monkeypatch.setenv("KEW_ACTOR", "mallory")
@@ -2098,7 +2080,7 @@ def test_retry_refuses_an_excluded_actor_and_records_nothing(
 def test_retry_by_an_approver_carries_the_bound_policy_hash(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#2552: the approver's retry event attests under the bound policy."""
+    """The approver's retry event attests under the bound policy."""
     monkeypatch.setenv("KEW_ACTOR", "ada")
     cfg = _config(tmp_path)
     cfg.approval.approvers = ["ada"]
@@ -2156,9 +2138,7 @@ def test_run_all_awaiting_merge_stays_on_roster_until_complete(
     sleep_mock.assert_called_once()
 
 
-# ---------------------------------------------------------------------------
 # enriched `kew epic status` — read-only
-# ---------------------------------------------------------------------------
 
 
 def _linkage_summary() -> TickSummary:
@@ -2261,7 +2241,7 @@ def _invoke_status(tmp_path: Path, *, native_fields: bool) -> Any:
 
 
 def test_status_names_the_native_linkage_key_it_read(tmp_path: Path) -> None:
-    """`epic status` says which key the epic was read from (W2.8a)."""
+    """`epic status` says which key the epic was read from."""
     invoked = _invoke_status(tmp_path, native_fields=True)
     assert invoked.exit_code == 0, invoked.output
     assert "[dispatch] Linkage: sub-issues of #7" in invoked.output
@@ -2350,7 +2330,7 @@ def test_status_stuck_nodes_and_blast_radius_shown(tmp_path: Path) -> None:
 
 def test_status_names_lock_holder_pid_epic_and_held_since(tmp_path: Path) -> None:
     """`kew epic status` names the driver lock's holder — pid, epic, held-since
-    — when the epic's per-epic lock is held (the #861 transparency contract)."""
+    — when the epic's per-epic lock is held."""
     import os
 
     from kew.cli import _epic_lock_path
@@ -2390,7 +2370,7 @@ def test_status_names_lock_holder_pid_epic_and_held_since(tmp_path: Path) -> Non
 
 def test_blast_radius_str_renders_ids_via_item_ref() -> None:
     """Status-printer blast radii route ids through item_ref: GitHub numbers get
-    ``#N``, Linear ids stay bare (#SFD-140)."""
+    ``#N``, Linear ids stay bare."""
     from kew.cli import _blast_radius_str
 
     assert _blast_radius_str(("1", "2")) == "[#1, #2]"
@@ -2409,13 +2389,9 @@ def _isolate_tool_paths(monkeypatch: pytest.MonkeyPatch) -> Any:
     subprocess_utils.TOOL_PATHS.update(saved)
 
 
-# --------------------------------------------------------------------------- #
-# #991: the CLI must construct a REAL reviewer launcher when the governed      #
-# adversarial-review stage is on. This guards against reverting the epic.py    #
-# wiring back to `reviewer_launcher=None` (the exact prior-review "built but    #
-# unwired" gap): the production-wiring tests inject their OWN launcher into     #
-# advance(), so ONLY this test fails if the CLI construction is removed.       #
-# --------------------------------------------------------------------------- #
+# The CLI must construct a REAL reviewer launcher when the governed
+# adversarial-review stage is on: the production-wiring tests inject their OWN
+# launcher into advance(), so ONLY this test fails if the CLI construction is removed.
 def _review_seams_passed_by_advance_epic(
     tmp_path: Path, *, adversarial: bool
 ) -> dict[str, Any]:
@@ -2471,7 +2447,7 @@ def test_advance_epic_passes_no_launcher_when_review_disabled(
 def test_advance_epic_wires_a_real_remediator_when_adversarial_enabled(
     tmp_path: Path,
 ) -> None:
-    """#1030: with the governed stage on, the CLI must pass a live remediator so a
+    """With the governed stage on, the CLI must pass a live remediator so a
     NEEDS_CHANGES node dispatches remediation instead of stalling in remediating
     forever. Guards against reverting the epic.py wiring back to ``None``."""
     remediator = _review_seams_passed_by_advance_epic(tmp_path, adversarial=True)[
@@ -2490,9 +2466,7 @@ def test_advance_epic_passes_no_remediator_when_review_disabled(
     )
 
 
-# ---------------------------------------------------------------------------
-# Regression: no shadow dispatch.db at CWD after an epic tick (#1037)
-# ---------------------------------------------------------------------------
+# No shadow dispatch.db at CWD after an epic tick
 
 
 def test_no_shadow_dispatch_db_after_epic_advance(
@@ -2502,7 +2476,7 @@ def test_no_shadow_dispatch_db_after_epic_advance(
     logging.dir subdirectory — no stray shadow file at the CWD.
 
     Guards against a default-path RunStore leaking a bare ./dispatch.db when
-    the CWD differs from the configured logging.dir (#1037)."""
+    the CWD differs from the configured logging.dir."""
     (tmp_path / ".git").mkdir(exist_ok=True)
     log_dir = tmp_path / "logs" / "dispatch"
     canonical_db = log_dir / "dispatch.db"
@@ -2537,16 +2511,14 @@ def test_no_shadow_dispatch_db_after_epic_advance(
     )
 
 
-# --- Linear zero-change outcomes (I10B / Task 45) ---------------------------
+# --- Linear zero-change outcomes ---------------------------
 
 
 @pytest.mark.policy
 def test_the_linear_dispatch_child_wires_no_no_change_callback() -> None:
     """The legacy hook commented "no code changes required" on the item and
-    closed it — a remote mutation decided by an empty diff, on a tracker where
-    a close also arms the dependents. It is gone: the zero-change outcome is a
-    durable local candidate, and nothing reaches Linear until a person (I11)
-    authorizes it.
+    closed it. It is gone: the zero-change outcome is a durable local
+    candidate, and nothing reaches Linear until a person authorizes it.
 
     Read off the syntax tree: the child must not name the hook in code, and the
     dispatch it calls must not accept one.
@@ -2569,7 +2541,7 @@ def test_status_prints_the_pr_linkage_source_for_each_prd_node(
     tmp_path: Path,
     has_closing_ref: bool,
 ) -> None:
-    """W2.6/#1741: an operator must be able to see when a node's PR is linked
+    """An operator must be able to see when a node's PR is linked
     by the ledger or its branch — i.e. when the body keyword is gone."""
     cfg = _config(tmp_path)
     graph = Graph(
@@ -3367,9 +3339,7 @@ def test_round20_status_reads_retained_claims_after_restart(tmp_path, legacy_rec
         assert store.list_audit_events(event="linear_claim_retained") == before
 
 
-# ---------------------------------------------------------------------------
-# `kew epic watch` — one operator-attention event stream (#2150)
-# ---------------------------------------------------------------------------
+# `kew epic watch` — one operator-attention event stream
 
 
 def _watch_summary(**overrides: Any) -> TickSummary:
@@ -3420,7 +3390,7 @@ def _invoke_watch(
 
 def test_watch_json_emits_one_event_per_waiting_item(tmp_path: Path) -> None:
     """The five scattered stalls become one stream: one JSON object per line,
-    each naming the item and the action (#2150)."""
+    each naming the item and the action."""
     summary = _watch_summary(
         held=("2", "3"),
         waiting=(
@@ -3441,7 +3411,7 @@ def test_watch_json_emits_one_event_per_waiting_item(tmp_path: Path) -> None:
 def test_watch_exits_zero_and_says_so_when_nobody_is_waited_on(
     tmp_path: Path,
 ) -> None:
-    """An empty stream must SAY it is empty, never print nothing (#2150)."""
+    """An empty stream must SAY it is empty, never print nothing."""
     summary = _watch_summary(signal=TerminalSignal.PROGRESSING)
     invoked = _invoke_watch(tmp_path, [summary])
 
@@ -3460,8 +3430,7 @@ def test_watch_reports_a_complete_epic_as_one_event(tmp_path: Path) -> None:
 
 
 def test_watch_follow_keeps_running_after_the_event_it_emits(tmp_path: Path) -> None:
-    """`--follow` exited on its first event, so it did not follow — an operator
-    had to restart it in a loop (#2183). It now polls on past the event."""
+    """`--follow` polls on past the event."""
     quiet = _watch_summary(signal=TerminalSignal.PROGRESSING)
     holding = _watch_summary(
         held=("1",),
@@ -3485,11 +3454,8 @@ def test_watch_follow_keeps_running_after_the_event_it_emits(tmp_path: Path) -> 
 def test_watch_follow_emits_each_state_once_and_a_new_head_again(
     tmp_path: Path,
 ) -> None:
-    """Restarting a one-shot `--follow` re-emitted every still-open state, and
-    de-duplicating on (item, kind, reason) in the wrapper then dropped a REAL
-    second event: #2177 went READY at one head, failed the merge verify, was
-    fixed and went READY again at another (#2183). One process now emits the
-    unchanged state once, and the new head as its own event."""
+    """One process emits the unchanged state once, and the new head as its own
+    event."""
     reason = "in_review — awaiting merge (PR #2177)"
 
     def ready_at(head: str) -> TickSummary:
@@ -3521,7 +3487,7 @@ def test_watch_follow_re_emits_a_state_that_cleared_and_came_back(
     """A recurrence is a second thing for a person. `sandbox_containment` carries
     no identity, so an accumulating memory of every state ever seen silenced the
     refusal that came back after the operator unheld the node — for the whole
-    life of the watch (#2183)."""
+    life of the watch."""
     refused = _watch_summary(
         held=("1",),
         waiting=(StuckNode("1", "sandbox_containment: no image mapped", ()),),
@@ -3573,7 +3539,7 @@ def test_watch_reports_an_aged_out_stall_instead_of_exiting_clean(
     """A stall clock that expires moves the row from `waiting` into `stuck`
     (`review-stalled`, `ci-stalled`, an aged hold). The epic is *more* stuck
     than before, so `watch` must not answer "nothing is waiting on a person"
-    with exit 0 — the exact silence #2150 exists to end.
+    with exit 0.
     """
     summary = _watch_summary(
         stuck=(
@@ -3599,9 +3565,7 @@ def test_watch_never_dispatches_or_merges(tmp_path: Path) -> None:
     assert "kew epic unhold" in invoked.output
 
 
-# ---------------------------------------------------------------------------
-# `kew epic watch --follow` — memory that survives a restart (#2202)
-# ---------------------------------------------------------------------------
+# `kew epic watch --follow` — memory that survives a restart
 
 WATCH_MERGE_REASON = "in_review — awaiting merge (PR #2177)"
 
@@ -3629,10 +3593,9 @@ def _watch_events(invoked: Any) -> list[dict[str, Any]]:
 def test_watch_follow_remembers_emitted_identities_across_restarts(
     tmp_path: Path, changed: str
 ) -> None:
-    """Every restart re-emitted every still-open state, so the operator wrapper
-    kept its own state file (#2202). `--follow` now records the identity it
-    emitted per item under the epic's state directory: the same state on the
-    next process is silent, a new head or round is a new event."""
+    """`--follow` records the identity it emitted per item under the epic's
+    state directory: the same state on the next process is silent, a new head
+    or round is a new event."""
     first = _follow_once(tmp_path, _ready_at("head:c0404f4d round:1"))
     again = _follow_once(tmp_path, _ready_at("head:c0404f4d round:1"))
     moved = _follow_once(tmp_path, _ready_at(changed))
@@ -3662,7 +3625,7 @@ def test_watch_follow_forgets_a_cleared_state_so_its_return_is_a_new_event(
 ) -> None:
     """The in-process rule holds across restarts: a state that CLEARS and later
     RECURS is a second thing for a person, and a `sandbox_containment` refusal
-    carries no identity to tell the two apart (#2183)."""
+    carries no identity to tell the two apart."""
     refused = _watch_summary(
         held=("1",),
         waiting=(StuckNode("1", "sandbox_containment: no image mapped", ()),),
@@ -3755,9 +3718,6 @@ def _write_memory(tmp_path: Path, document: Any) -> Path:
 def test_watch_follow_says_why_it_rejected_the_memory_it_replays(
     tmp_path: Path, document: Any, said: str
 ) -> None:
-    """Only corrupt JSON used to say so: a memory rejected for a foreign epic, a
-    different `MEMORY_VERSION` or a shape that is not a record table replayed in
-    silence, which reads as a watch that lost its memory for no reason."""
     _write_memory(tmp_path, document)
 
     invoked = _follow_once(tmp_path, _ready_at("head:c0404f4d round:1"))
@@ -3846,8 +3806,7 @@ def test_watch_follow_replays_an_event_whose_emit_never_made_it_out(
 
 
 def test_advance_records_the_configured_expected_cadence(tmp_path: Path) -> None:
-    """#2297: a one-shot advance recorded a NULL interval, so `driver_liveness`
-    could never say "gone". It now records the configured EXPECTATION, weakly —
+    """A one-shot advance records the configured EXPECTATION, weakly —
     `interval_s=None` keeps it from overwriting a poller's real cadence."""
     cfg = _config(tmp_path)
     cfg.epic.driver_expected_interval_seconds = 120
@@ -3866,7 +3825,7 @@ def test_advance_records_the_configured_expected_cadence(tmp_path: Path) -> None
 def test_tick_log_names_priority_and_blast_for_each_dispatched_node(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#2575: the dispatched line says why the frontier chose what it did."""
+    """The dispatched line says why the frontier chose what it did."""
     from kew.cli import epic as epic_cmds
 
     lines: list[str] = []

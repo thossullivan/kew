@@ -1,5 +1,4 @@
-"""`kew gc`: list, and with ``--apply`` remove, what closed work left on disk
-(#2417).
+"""`kew gc`: list, and with ``--apply`` remove, what closed work left on disk.
 
 The selection and removal live in :mod:`kew.gc`; this module reads the two
 inputs that need the CLI's surroundings — the run ledger, and doctor's agent

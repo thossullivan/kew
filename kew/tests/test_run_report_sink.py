@@ -1,4 +1,4 @@
-"""Run-report sink (#1578): export contract, sparse honesty, non-fatality.
+"""Run-report sink: export contract, sparse honesty, non-fatality.
 
 The frontmatter contract is pinned by parsing with a real YAML parser
 (PyYAML, available transitively via the docs toolchain) — the renderer is
@@ -659,7 +659,7 @@ def test_sync_outcomes_reexports_with_settled_outcome(
     assert after.st_ino == before.st_ino
 
 
-# --- test-integrity fields (#2494) -------------------------------------------
+# --- test-integrity fields -------------------------------------------
 
 _INTEGRITY_KEYS = (
     "tests_touched",
@@ -868,7 +868,7 @@ def test_integrity_reexport_refuses_forged_carried_fields(
     assert not set(_INTEGRITY_KEYS) & set(_frontmatter(path))
 
 
-# --- the published head's integrity reaches its run's report (#2494) ---------
+# --- the published head's integrity reaches its run's report ---------
 
 
 def _published(tmp_path: Path, store, *, run_kind: str = "dispatch") -> IntegrityDiff:

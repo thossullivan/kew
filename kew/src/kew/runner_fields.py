@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence, Set
 
 # Re-exported for callers that predate the split: the display-text
 # coercion needs no part of the runner layer, so it lives in the leaf
-# redaction module (governed review round 6 of PR #1941, 2026-09-22).
+# redaction module.
 from kew.credential_surface import (
     _authorization_value as _authorization_value,
 )
@@ -204,7 +204,7 @@ def protocol_int(value: object, field: str) -> int:
 
     A count past :data:`PROTOCOL_INT_LIMIT` is clamped to it, never refused:
     the line still counts, as the most it can, so a forged figure too large to
-    price trips the cost governor instead of crashing it (#1462)."""
+    price trips the cost governor instead of crashing it."""
     if value is None:
         return 0
     try:
@@ -263,7 +263,7 @@ def needs_human_reason(message: str) -> str | None:
     """The reason an agent message stops for a human, or None when it does not.
 
     An agent stops itself — a policy gate it could not make pass, say — by
-    beginning a message ``KEW_NEEDS_HUMAN: <reason>`` (#2601). The reason is
+    beginning a message ``KEW_NEEDS_HUMAN: <reason>``. The reason is
     sanitized and bounded; "" means the agent gave none.
     """
     text = message.strip()

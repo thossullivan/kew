@@ -120,7 +120,7 @@ def test_validate_prints_no_warning_for_single_comment_bodies():
 
 
 def test_empty_epic_errors(tmp_path):
-    # `epic status` builds the graph inside the run-store block now (W2/#894),
+    # `epic status` builds the graph inside the run-store block now,
     # so preflight + config resolve first; mirror the sibling status tests by
     # stubbing them, leaving the empty-epic SystemExit(2) as the exit under test.
     cfg = DispatchConfig()
@@ -166,8 +166,8 @@ def test_status_excludes_node_with_dangling_dependency(tmp_path):
 
 def test_status_names_the_epic_holding_the_poller_lock(tmp_path):
     """`kew epic status` surfaces who holds THIS epic's per-epic driver lock —
-    pid, epic and held-since — so a locked-out operator sees who's driving
-    (#861/F2)."""
+    pid, epic and held-since — so a locked-out operator sees who's driving.
+    """
     from kew.cli import _epic_lock_path
     from kew.graph.driver.lock import single_driver_lock
 
@@ -224,8 +224,8 @@ def test_load_epic_graph_registers_gh_in_allowlist():
 
 
 def test_status_reads_the_driver_liveness_from_the_lock_file(tmp_path):
-    """`kew epic status` reports a liveness READING, not just who holds the lock
-    (#2297): the lock file's live pid and fresh heartbeat are the signal when no
+    """`kew epic status` reports a liveness READING, not just who holds the lock:
+    the lock file's live pid and fresh heartbeat are the signal when no
     tick has finished yet."""
     from kew.cli import _epic_lock_path
     from kew.graph.driver.lock import single_driver_lock

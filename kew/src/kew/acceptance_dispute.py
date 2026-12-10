@@ -1,4 +1,4 @@
-"""Acceptance disputes and amendments: the implementer never edits (#2731).
+"""Acceptance disputes and amendments: the implementer never edits.
 
 A node's acceptance contract (:mod:`kew.run_store_acceptance`) is written by
 the ``acceptance_author`` before the implementer starts, and the implementer
@@ -8,7 +8,7 @@ so in its result instead: a final message
     KEW_NEEDS_HUMAN: acceptance-disputed {"criterion": "AC2", "test": "test_ac2",
     "problem": "...", "evidence": "...", "proposed_fix": "..."}
 
-rides the same stop channel every runner already reads (#2601). The dispute
+rides the same stop channel every runner already reads. The dispute
 puts the node on Needs-you under the ``acceptance-disputed`` hold. That is not a
 failure and it is not a review round: the node never reached review.
 

@@ -1,4 +1,4 @@
-"""Held-out runs before a reviewer launches (#3212).
+"""Held-out runs before a reviewer launches.
 
 Real git (a bare origin, a working clone, a pushed agent branch), a real run
 store and the real review stage. Two boundaries are faked: the forge, which

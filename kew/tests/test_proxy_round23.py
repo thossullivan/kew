@@ -76,7 +76,7 @@ def test_round23_contained_verification_uses_admitted_policy(
     for name in sandbox._PROXY_BUILD_NAMES:
         assert f"{name}=" in environment
         assert name not in environment
-    # HOME, TMPDIR (the exec tmpfs, #3595) and the blanked proxy names, and
+    # HOME, TMPDIR (the exec tmpfs) and the blanked proxy names, and
     # the inherited proxy value in none of them.
     assert "HOME=/tmp" in environment
     assert "TMPDIR=/var/tmp" in environment

@@ -5,10 +5,7 @@ A no-change judgment is only as good as the package it points at: attestation
 for the run* and a *complete work package* declaring ``workspace`` scope, and
 without them the candidate lands with no evidence and can never be confirmed.
 
-Both publishing paths used to leave that unsealed. The host broker publishes
-through the agent and the contained path publishes inside the sandbox, so
-nothing on either one sealed the receipt attestation reads (#1610). This module
-seals the one package a zero-diff exit can honestly produce — an EMPTY,
+This module seals the one package a zero-diff exit can honestly produce — an EMPTY,
 workspace-scoped package at the base — and only after the host has re-read the
 workspace itself and found it identical to that base. A workspace that still
 carries work refuses the seal, because an empty package would then be a false
@@ -136,7 +133,7 @@ def _refuse_omitted_nested_repositories(artifact: Artifact) -> None:
     """Refuse an empty package whose walk stepped over a nested checkout.
 
     Native extraction does not enter an untracked directory that is itself a
-    git worktree or clone (#2201), so a workspace whose only work sits inside
+    git worktree or clone, so a workspace whose only work sits inside
     one extracts EMPTY — and an empty package would then say "nothing was
     done" about a directory nobody looked in. The sibling path refuses exactly
     this workspace: ``git status --untracked-files=all`` reports the nested

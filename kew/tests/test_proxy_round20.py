@@ -313,7 +313,7 @@ def _container_launch(tmp_path, monkeypatch, emitted):
         separate_stderr=False,
         read_only_mounts=(),
     ):
-        # Main's admission (#1943) and bounded key (#1957) reach the launcher;
+        # Main's admission and bounded key reach the launcher;
         # a direct Anthropic route mints no key.
         from kew.dispatch_admission import PendingAdmission
 
@@ -345,7 +345,7 @@ def _container_launch(tmp_path, monkeypatch, emitted):
         log_file=tmp_path / "container.log",
         run_kind="dispatch",
         result=DispatchResult(exit_code=-1, issue_num=1933, log_file=None),
-        # Main's credential-route check (#1957) reads the transport mode.
+        # Main's credential-route check reads the transport mode.
         inference_transport=SimpleNamespace(
             sidecar=False, model="claude-sonnet-4-6", mode="direct"
         ),

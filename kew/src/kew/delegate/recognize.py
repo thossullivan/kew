@@ -1,4 +1,4 @@
-"""Pure delegation trigger recognition + one-time KEW_MEMBER_ID resolution (D2).
+"""Pure delegation trigger recognition + one-time KEW_MEMBER_ID resolution.
 
 Given a candidate Linear issue's live fields (assignee id, labels, state) plus
 the resolved kew member id and the configured trigger label, decide whether the

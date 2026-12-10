@@ -1,4 +1,4 @@
-"""ReconcilingSource: the W2 (#894) reconcile short-circuit over a
+"""ReconcilingSource: the W2 reconcile short-circuit over a
 DependencySource.
 
 Once Linear webhooks are delivering (rows in ``tracker_events``), a driver tick
