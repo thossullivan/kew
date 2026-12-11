@@ -1,16 +1,16 @@
-"""Each runner declares native loop style."""
+"""Each runner declares native loop style and transport capability."""
 
 from kew.inference_transport import RunnerTransportCapability
 from kew.runners.claude_code import ClaudeCodeRunner
-from kew.runners.opencode import OpenCodeRunner
-from kew.runners.pi import PiRunner
+from kew.runners.codex import CodexRunner
+from kew.runners.custom import CustomRunner
 from kew.runners.registry import KNOWN_RUNNER_NAMES, get_runner
 
 
 def test_all_runners_declare_native_loop_style():
     assert ClaudeCodeRunner().loop_style == "native"
-    assert OpenCodeRunner().loop_style == "native"
-    assert PiRunner().loop_style == "native"
+    assert CodexRunner().loop_style == "native"
+    assert CustomRunner().loop_style == "native"
 
 
 def test_registered_runners_publicly_declare_transport_capability():

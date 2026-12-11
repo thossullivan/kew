@@ -110,36 +110,6 @@ _EXEMPT: dict[str, str] = {
             " docker daemon",
         ),
         (
-            "test_docker_daemon_lock.py",
-            "test_multiple_waiters_all_acquire",
-            "walks a tmp lock directory, not the repository",
-        ),
-        (
-            "test_docker_daemon_lock.py",
-            "test_unsuccessful_release_waits_for_verified_drain",
-            "walks a tmp lock directory, not the repository",
-        ),
-        (
-            "test_docker_daemon_lock.py",
-            "test_release_coordination_inside_workspace_is_not_a_producer",
-            "walks a tmp lock directory, not the repository",
-        ),
-        (
-            "test_docker_daemon_lock.py",
-            "test_following_job_acquire_is_not_a_producer",
-            "walks a tmp lock directory, not the repository",
-        ),
-        (
-            "test_docker_daemon_lock.py",
-            "test_script_verb_recognizes_the_native_interpreter_in_real_ps",
-            "walks a tmp lock directory, not the repository",
-        ),
-        (
-            "test_docs_truthfulness.py",
-            "test_docs_build_renders_explicit_ids_and_fails_on_a_broken_anchor",
-            "runs a full mkdocs build; the docs workflow gate owns it",
-        ),
-        (
             "test_wheel_contents.py",
             "test_wheel_carries_license_and_notice",
             "builds a wheel; the release gate owns it",
@@ -157,11 +127,6 @@ _EXEMPT: dict[str, str] = {
         (
             "test_wheel_contents.py",
             "test_runtime_file_list_matches_source_tree",
-            "builds a wheel; the release gate owns it",
-        ),
-        (
-            "test_wheel_contents.py",
-            "test_wheel_contains_the_default_provisioning_recipe",
             "builds a wheel; the release gate owns it",
         ),
         (

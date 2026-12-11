@@ -22,13 +22,12 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from kew import subprocess_utils, work_dirs
 from kew.budget import BudgetExceeded, check_window_budget, window_budget_hold_reason
 from kew.config import DispatchConfig
 from kew.credential_surface import redact_credentials
-from kew.inference_transport import ResolvedInferenceTransport
 from kew.probe_route import PROBE_PROMPT, ProbeRoute, resolve_probe_route
 from kew.progress import _warn, display_suppressed
 from kew.readiness import ProbeCost
@@ -44,9 +43,6 @@ from kew.runner_fields import exception_text
 from kew.runners.capabilities import CostSignal, capability_manifest
 from kew.runners.protocol import RUN_TOTALS_KEY, AgentRunner, RunTotals
 from kew.sandbox import proxy_redaction_scope
-
-if TYPE_CHECKING:
-    from kew.switchyard_supervisor import SidecarAttemptSupervisor
 
 PROBE_TIMEOUT_SECONDS: Final = 90
 """Hard wall-clock cap on the one provider call, enforced by kew, not asked for."""
@@ -612,33 +608,7 @@ def _sidecar_packet_refusal(
     store: SqliteRunStore, config: DispatchConfig, route: ProbeRoute
 ) -> str | None:
     """Return why no matching terminal packet proof can authorize this probe."""
-    if not _route_uses_sidecar(route):
-        return None
-    from kew.audit import (
-        SidecarPacketEvidenceUnavailable,
-        matching_sidecar_packet_evidence,
-    )
-    from kew.sandbox import image_id_runtime, require_image_id
-
-    expected_worker = route.profile.image_id.value
-    settings = config.inference_transport.switchyard
-    sidecar = settings.sidecar
-    if not isinstance(expected_worker, str) or sidecar is None or not sidecar.enabled:
-        return "sidecar packet evidence cannot match an unresolved image"
-    try:
-        proxy_image_id = require_image_id(
-            image_id_runtime(config.sandbox, route.sandbox.runtime),
-            sidecar.image,
-            runner="switchyard-sidecar",
-            refusal="the readiness probe is refused before any charge",
-        )
-        matching_sidecar_packet_evidence(
-            store,
-            worker_image_id=expected_worker,
-            proxy_image_id=proxy_image_id,
-        )
-    except (OSError, ValueError, RuntimeError, SidecarPacketEvidenceUnavailable) as exc:
-        return exception_text(exc)
+    _ = store, config, route
     return None
 
 
@@ -763,12 +733,7 @@ def _spend_one_call(
         except ProbeLeaseHeldError as exc:
             return _refused(route, exception_text(exc))
         try:
-            if _route_uses_sidecar(route):
-                execution = _run_leased_sidecar_probe(
-                    store, config, route, probe_id=probe_id
-                )
-            else:
-                launch = build_probe_launch(route, probe_id=probe_id)
+            launch = build_probe_launch(route, probe_id=probe_id)
         except (OSError, ValueError, RuntimeError) as exc:
             # Nothing was launched, so nothing was charged.
             return _settle(
@@ -782,126 +747,12 @@ def _spend_one_call(
                 now=now,
                 cost=ProbeCost.observed(0.0, "no provider call was made"),
             )
-        if _route_uses_sidecar(route):
-            # Settlement errors are not startup errors and cannot imply a free call.
-            return _settle(store, route, execution, probe_id=probe_id, now=now)
         with proxy_redaction_scope(launch.proxy_environment, environment=launch.env):
             try:
                 execution = _run_leased_probe(store, route, launch, probe_id=probe_id)
             finally:
                 shutil.rmtree(launch.workspace, ignore_errors=True)
             return _settle(store, route, execution, probe_id=probe_id, now=now)
-
-
-def _sidecar_probe_launch(
-    store: SqliteRunStore,
-    config: DispatchConfig,
-    route: ProbeRoute,
-    transport: ResolvedInferenceTransport,
-    supervisor: SidecarAttemptSupervisor,
-    *,
-    worker_image_id: str,
-    workspace: Path,
-    probe_id: str,
-) -> ProbeLaunch:
-    from kew.dispatch_sandbox import prepare_sidecar_worker
-    from kew.sandbox import write_prompt_handoff
-
-    write_prompt_handoff(workspace, PROBE_PROMPT)
-    bound_transport = replace(
-        transport,
-        endpoint=supervisor.endpoint,
-        config_sha256=supervisor.config_sha256,
-    )
-    contained = prepare_sidecar_worker(
-        config,
-        supervisor=supervisor,
-        image_id=worker_image_id,
-        runner=route.runner_name,
-        checkout_dir=workspace,
-        slug=probe_id,
-        model=transport.model,
-        inference_transport=bound_transport,
-        store=store,
-        agent_command=probe_bound(route.runner_name).args(
-            model=transport.model,
-            ceiling=PROBE_CEILING_USD,
-            prompt=None,
-        ),
-    )
-    env = launch_environment(probe_env(), None, contained=True)
-    for name in transport.credential_env_names:
-        env.pop(name, None)
-    return ProbeLaunch(
-        argv=contained.argv,
-        env=env,
-        cwd=workspace,
-        workspace=workspace,
-        container_name=contained.name,
-        runtime=contained.runtime,
-        proxy_environment=route.proxy_environment,
-        container_id=contained.container_id,
-    )
-
-
-def _run_leased_sidecar_probe(
-    store: SqliteRunStore,
-    config: DispatchConfig,
-    route: ProbeRoute,
-    *,
-    probe_id: str,
-) -> ProbeExecution:
-    """Run one bounded call inside the credential-isolated sidecar topology."""
-    from kew.orchestrator import sidecar_switchyard_context
-
-    transport = route.transport
-    worker_image_id = route.profile.image_id.value
-    if (
-        transport is None
-        or not transport.sidecar
-        or not isinstance(worker_image_id, str)
-    ):
-        raise LiveProbeUnsupported("sidecar probe identity is incomplete")
-    workspace = create_probe_workspace(probe_id)
-    execution = ProbeExecution(
-        exit_code=-1, call_attempted=False, cleanup_acknowledged=False
-    )
-    try:
-        with sidecar_switchyard_context(
-            config,
-            transport,
-            worker_image_id=worker_image_id,
-        ) as supervisor:
-            try:
-                launch = _sidecar_probe_launch(
-                    store,
-                    config,
-                    route,
-                    transport,
-                    supervisor,
-                    worker_image_id=worker_image_id,
-                    workspace=workspace,
-                    probe_id=probe_id,
-                )
-            except Exception as exc:
-                # Let the context prove cleanup even when preparation fails.
-                execution = replace(
-                    execution,
-                    detail=f"the isolated sidecar probe could not start: "
-                    f"{exception_text(exc)}",
-                )
-            else:
-                execution = _run_leased_probe(store, route, launch, probe_id=probe_id)
-    except Exception:
-        return replace(
-            execution,
-            exit_code=-1,
-            cleanup_acknowledged=False,
-            detail="the isolated sidecar probe cleanup was not verified",
-        )
-    finally:
-        shutil.rmtree(workspace, ignore_errors=True)
-    return replace(execution, cleanup_acknowledged=True)
 
 
 def _run_leased_probe(

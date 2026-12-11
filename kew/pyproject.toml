@@ -1,6 +1,6 @@
 [project]
 name = "kew-cli"
-version = "1.1.1"
+version = "2.0.0"
 description = "The open-source control plane for autonomous coding agents"
 readme = "README.md"
 license = "Apache-2.0"
@@ -24,7 +24,7 @@ dependencies = [
     "typer>=0.15.0",
     "pydantic>=2.0.0",
     "jinja2>=3.1.0",
-    "textual>=1.0.0",
+    "rich>=13.0.0",
 ]
 
 [project.optional-dependencies]
@@ -46,7 +46,6 @@ Issues = "https://github.com/thossullivan/kew/issues"
 
 [project.scripts]
 kew = "kew.cli:app"
-kew-lemonade = "kew.runners.lemonade_agent:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -82,9 +81,7 @@ xfail_strict = true
 # tests/test_serial_phase.py pins both arrangements.
 markers = [
     "serial: timing sensitive; runs in one pytest process after the xdist phase",
-    "requires_switchyard_image: needs the kew-switchyard image; selected only when KEW_SWITCHYARD_IMAGE=1",
     "policy: repo-wide scan gate no targeted selection would pick; every governed remediation runs `-m policy` (#2174)",
-    "live_openshell: dials an operator OpenShell gateway; also gated on KEW_LIVE_OPENSHELL=1, so CI never runs it",
 ]
 
 [tool.ruff]
@@ -142,7 +139,6 @@ tests_dir = [
     "tests/test_sandbox_stream_parity.py",
     "tests/test_security.py",
     "tests/test_dispatch_core.py",
-    "tests/test_dispatch_core_characterization.py",
 ]
 # mutmut 3 copies only the mutated files into mutants/src/kew/; without the rest
 # of the package there, `import kew` resolves to the unmutated checkout and every
@@ -154,6 +150,7 @@ dev = [
     "bandit>=1.9.0",
     "fastapi>=0.115",
     "httpx>=0.27",
+    "hypothesis>=6.100",
     "import-linter>=2.0",
     "mutmut>=3.3.0",
     "mypy>=1.19.1",

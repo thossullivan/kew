@@ -33,7 +33,7 @@ pytestmark = pytest.mark.policy
 
 # A module that carries a marker by hand, pinned by name because the id-for-id
 # check below compares against ids pinned in tests/test_switchyard_image_skip.py.
-MARKED_MODULE = "tests/test_switchyard_sidecar.py"
+MARKED_MODULE = "tests/test_repo_inventory.py"
 
 
 def _a_module_carrying(mark: str) -> str:
@@ -83,7 +83,7 @@ def _child_selection(args: list[str]) -> set[str]:
     return {line for line in proc.stdout.splitlines() if "::" in line}
 
 
-@pytest.mark.parametrize("mark", ["serial", "requires_switchyard_image"])
+@pytest.mark.parametrize("mark", ["serial", "policy"])
 def test_the_inventory_is_what_a_real_collection_selects(mark: str) -> None:
     """The gates' question, asked of the real thing: what does -m select?"""
     module = _a_module_carrying(mark)
@@ -115,8 +115,8 @@ def test_the_one_pinned_module_still_carries_the_marker_it_is_pinned_for() -> No
     stale pin says so instead of reading as a disagreeing inventory.
     """
     assert repo_inventory.ids_in([MARKED_MODULE]) & repo_inventory.ids_with_mark(
-        "requires_switchyard_image"
-    ), f"{MARKED_MODULE} no longer carries requires_switchyard_image; repin it"
+        "policy"
+    ), f"{MARKED_MODULE} no longer carries policy; repin it"
 
 
 def test_the_inventory_names_every_test_module_in_the_suite() -> None:

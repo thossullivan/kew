@@ -10,10 +10,7 @@ ROOT_LICENSE_PATH = README_PATH.parents[1] / "LICENSE"
 SHIPPED_RUNNERS = {
     "claude-code",
     "codex",
-    "opencode",
-    "pi",
-    "hermes",
-    "lemonade",
+    "custom",
 }
 
 # Verbatim from the packaging spec — do not reword.

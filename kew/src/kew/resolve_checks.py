@@ -39,7 +39,7 @@ from kew.worktree import (
 
 if TYPE_CHECKING:
     from kew.config import DispatchConfig
-    from kew.loops.verification import ConditionResult
+    from kew.verification import ConditionResult
 
 _logger = logging.getLogger(__name__)
 
@@ -437,11 +437,11 @@ def run_resolution_checks(
     if not checks:
         return
     # Local imports: the verification stack pulls in the sandbox (heavy).
-    from kew.loops.verification import (
+    from kew.sandbox import DEFAULT_IMAGE_RUNNER, WORK_MOUNT_PATH
+    from kew.verification import (
         CommandCondition,
         resolve_check_image_admission,
     )
-    from kew.sandbox import DEFAULT_IMAGE_RUNNER, WORK_MOUNT_PATH
 
     admission = resolve_check_image_admission(
         config.sandbox, runner=config.agent.runner or DEFAULT_IMAGE_RUNNER

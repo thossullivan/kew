@@ -751,7 +751,7 @@ an agent PR until a human approves it (#2033).
 - The public repository's hosted path is unchanged.
 - A loop's `ci_green` gate never counts a skipped check as green. A head whose
   tests were skipped waits with `gate_waiting: awaiting ci-approved: tests did
-  not run` (see [`kew loop`](cli/loop.md)).
+  not run`.
 - The epic driver does not merge on GitHub's `CLEAN` alone, since GitHub
   counts a skipped required check as passing. It reads the head's check runs
   with the same rule and holds an unapproved agent PR with `awaiting

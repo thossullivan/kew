@@ -77,12 +77,6 @@ from kew.sandbox import (
 )
 from kew.session_ids import capture_session_id, require_session_id
 from kew.subprocess_utils import find_timeout_cmd, popen, release_spawn
-from kew.switchyard_metrics import SwitchyardSelectionEvidence
-from kew.switchyard_supervisor import (
-    ManagedSwitchyardSupervisor,
-    SidecarAttemptSupervisor,
-    SwitchyardSupervisorError,
-)
 from kew.tracking import DispatchResult, preserve_dispatch_result, startup_refused
 from kew.transcript_metrics import (
     StreamDerivation,
@@ -1604,314 +1598,12 @@ def _classify_transport_health(
     return ResultClassification(category="transport_unavailable", subtype="proxy_lost")
 
 
-def managed_switchyard_context(
-    config: DispatchConfig,
-    inference_transport: ResolvedInferenceTransport | None,
-) -> contextlib.AbstractContextManager[ManagedSwitchyardSupervisor | None]:
-    """Create one run-owned supervisor only for an exact managed identity."""
-    if inference_transport is None or inference_transport.mode != "switchyard":
-        return contextlib.nullcontext(None)
-    settings = config.inference_transport.switchyard
-    if not inference_transport.managed:
-        if settings.managed:
-            raise SwitchyardSupervisorError(
-                "managed Switchyard transport identity mismatch"
-            )
-        return contextlib.nullcontext(None)
-    if (
-        not settings.managed
-        or settings.endpoint != inference_transport.endpoint
-        or settings.route != inference_transport.route
-        or settings.expected_version != inference_transport.expected_version
-    ):
-        raise SwitchyardSupervisorError(
-            "managed Switchyard transport identity mismatch"
-        )
-    return ManagedSwitchyardSupervisor(
-        settings,
-        classifier_ingress_format=inference_transport.api_format,
-    )
-
-
-def sidecar_switchyard_context(
-    config: DispatchConfig,
-    inference_transport: ResolvedInferenceTransport,
-    *,
-    worker_image_id: str,
-) -> contextlib.AbstractContextManager[SidecarAttemptSupervisor]:
-    """Create one Docker-sidecar owner for exactly one contained attempt."""
-    settings = config.inference_transport.switchyard
-    sidecar = settings.sidecar
-    if (
-        inference_transport.mode != "switchyard"
-        or not inference_transport.sidecar
-        or inference_transport.managed
-        or sidecar is None
-        or not sidecar.enabled
-        or inference_transport.sidecar_image != sidecar.image
-        or inference_transport.sidecar_egress_network != sidecar.egress_network
-    ):
-        raise SwitchyardSupervisorError(
-            "sidecar Switchyard transport identity mismatch"
-        )
-    return SidecarAttemptSupervisor(
-        settings,
-        runtime=config.sandbox.runtime,
-        worker_image_id=worker_image_id,
-        proxy_environment=config.sandbox.proxy_environment,
-    )
-
-
-def _health_check_from_verdict(healthy: bool) -> Callable[[], bool]:
-    """Capture liveness before final release removes the managed endpoint."""
-
-    def health_check() -> bool:
-        return healthy
-
-    return health_check
-
-
 def _requested_service_tier(config: DispatchConfig, runner_name: str) -> str | None:
     """Return the governed Codex tier request, never a prompt-derived value."""
     if runner_name != "codex":
         return None
     tier = config.agent.codex.service_tier
     return tier or None
-
-
-def _apply_proxy_served_model(
-    result: DispatchResult,
-    evidence: SwitchyardSelectionEvidence,
-    *,
-    route: str,
-) -> None:
-    """Fill the served-model slot from proxy evidence, never over the runner.
-
-    A distinct structured model the runner reported wins outright.  Only the
-    empty slot, the admitted route alias, or another ``switchyard/`` alias is
-    open to proxy evidence.
-    """
-    current = result.resolved_model
-    if current and current != route and not current.startswith("switchyard/"):
-        return
-    if evidence.selected_model:
-        result.resolved_model = evidence.selected_model
-        result.resolved_model_source = "switchyard_proxy_metrics"
-    elif current and current.startswith("switchyard/"):
-        # Keep the admitted alias in transport metadata, never in the
-        # served-model slot when no trustworthy identity was observed.
-        result.resolved_model = ""
-        result.resolved_model_source = ""
-
-
-def _reconcile_switchyard_evidence(
-    result: DispatchResult,
-    evidence: SwitchyardSelectionEvidence,
-    *,
-    route: str | None,
-) -> None:
-    """Attach sanitized proxy identity evidence to an adaptive result.
-
-    The admitted route remains the transport identity held by the caller.  A
-    proxy-selected model is copied into ``resolved_model`` only for a
-    non-passthrough route and only when the runner did not provide a distinct
-    structured model.  Proxy observations never replace runner token usage.
-    """
-    result.switchyard_proxy_observation = evidence.observation.to_json()
-    if not route or route == "switchyard/passthrough":
-        return
-
-    _apply_proxy_served_model(result, evidence, route=route)
-    if evidence.selected_tier:
-        result.selected_tier = evidence.selected_tier
-    if evidence.classifier_model:
-        result.classifier_overhead_model = evidence.classifier_model
-        result.classifier_overhead_input_tokens = evidence.classifier_input_tokens
-        result.classifier_overhead_output_tokens = evidence.classifier_output_tokens
-
-
-def _attach_classifier_evidence(
-    result: DispatchResult,
-    records: tuple[object, ...],
-    *,
-    route: str | None,
-) -> None:
-    """Persist only the classifier contract's sanitized JSON projection."""
-    if not records:
-        return
-    serialized: list[dict[str, object]] = []
-    for record in records:
-        to_json = getattr(record, "to_json", None)
-        if not callable(to_json):
-            continue
-        value = to_json()
-        if isinstance(value, dict):
-            serialized.append(value)
-    if serialized:
-        result.classifier_evidence = serialized
-    if route and route != "switchyard/passthrough" and not result.selected_tier:
-        selected = getattr(records[-1], "selected_tier", None)
-        if isinstance(selected, str):
-            result.selected_tier = selected
-
-
-def _collect_managed_evidence(
-    managed: object,
-    result: DispatchResult,
-) -> SwitchyardSelectionEvidence | None:
-    """Snapshot proxy selection evidence while the managed endpoint is alive.
-
-    Best-effort by construction: a supervisor without the hook, a malformed
-    return, or any exception from the metrics path yields ``None`` rather than
-    propagating.
-    """
-    collect_evidence = getattr(managed, "accounting_evidence", None)
-    if not callable(collect_evidence):
-        return None
-    try:
-        candidate = collect_evidence(
-            served_model=result.resolved_model or None,
-            # The proxy counts the WHOLE prompt: switchyard.prompt_tokens is
-            # recorded as input + cached + cache_creation.
-            runner_input_tokens=(
-                result.input_tokens
-                + result.cache_read_tokens
-                + result.cache_creation_tokens
-            ),
-            runner_output_tokens=result.output_tokens,
-        )
-    except Exception:
-        return None
-    if isinstance(candidate, SwitchyardSelectionEvidence):
-        return candidate
-    return None
-
-
-def _capture_managed_state(
-    managed: ManagedSwitchyardSupervisor | None,
-    result: DispatchResult,
-    fallback_health_check: Callable[[], bool] | None,
-) -> tuple[
-    SwitchyardSelectionEvidence | None, object | None, Callable[[], bool] | None
-]:
-    """Read everything the supervisor can only answer before teardown.
-
-    Returns the proxy evidence, the supervisor itself (its classifier records
-    are drained later, after the context exits), and a health check that
-    captures the liveness verdict before final release removes the endpoint.
-    """
-    if managed is None:
-        return None, None, fallback_health_check
-    return (
-        _collect_managed_evidence(managed, result),
-        managed,
-        _health_check_from_verdict(managed.is_healthy()),
-    )
-
-
-def _managed_classifier_records(managed: object | None) -> tuple[object, ...]:
-    """Drain the supervisor's classifier records once teardown has completed.
-
-    The supervisor drains classifier stderr during context teardown, so reading
-    the records earlier would race the drainer.
-    """
-    if managed is None:
-        return ()
-    records = getattr(managed, "classifier_evidence", ())
-    return records if isinstance(records, tuple) else ()
-
-
-def _proxy_decision_count(
-    evidence: SwitchyardSelectionEvidence,
-    route: str,
-) -> int:
-    """Count routing decisions attributed to the adaptive route."""
-    return round(
-        sum(
-            sample.value
-            for sample in evidence.observation.samples
-            if sample.family == "model_selection"
-            and sample.labels.get("route") in {None, route}
-        )
-    )
-
-
-def _classifier_accounting_reason(
-    result: DispatchResult,
-    evidence: SwitchyardSelectionEvidence | None,
-    *,
-    route: str,
-) -> str | None:
-    """Return the classifier-record completeness failure, if any."""
-    if not result.classifier_evidence:
-        return "classifier_evidence_missing"
-    if evidence is None:
-        return None
-    decision_count = _proxy_decision_count(evidence, route)
-    if decision_count and len(result.classifier_evidence) != decision_count:
-        return "classifier_evidence_incomplete"
-    return None
-
-
-def _adaptive_accounting_reasons(
-    result: DispatchResult,
-    evidence: SwitchyardSelectionEvidence | None,
-    *,
-    route: str,
-) -> list[str]:
-    """Build stable bounded reasons for an incomplete adaptive result."""
-    reasons: list[str] = []
-    if evidence is None or evidence.observation.unavailable_reason is not None:
-        reasons.append("proxy_metrics_unavailable")
-    classifier_reason = _classifier_accounting_reason(
-        result,
-        evidence,
-        route=route,
-    )
-    if classifier_reason is not None:
-        reasons.append(classifier_reason)
-    if not result.resolved_model or result.resolved_model.startswith("switchyard/"):
-        reasons.append("served_model_missing")
-    elif result.classifier_evidence and not result.classifier_overhead_model:
-        reasons.append("classifier_overhead_missing")
-    return reasons
-
-
-def _mark_adaptive_accounting_status(
-    result: DispatchResult,
-    evidence: SwitchyardSelectionEvidence | None,
-    *,
-    route: str | None,
-) -> None:
-    """Make incomplete adaptive accounting an explicit terminal fact."""
-    if not route or route == "switchyard/passthrough":
-        return
-    reasons = _adaptive_accounting_reasons(result, evidence, route=route)
-    result.accounting_status = "unreconciled" if reasons else "reconciled"
-    result.accounting_unreconciled_reasons = reasons or None
-
-
-def reconcile_managed_switchyard_lifecycle(
-    managed: object,
-    result: DispatchResult,
-    *,
-    route: str | None,
-) -> None:
-    """Reconcile evidence only available after the managed owner tears down.
-
-    The retry layer owns the proxy across every attempt.  Its context exit is
-    therefore the first point at which stderr drainers and the final metrics
-    snapshot are both complete.
-    """
-    evidence = _collect_managed_evidence(managed, result)
-    if evidence is not None:
-        _reconcile_switchyard_evidence(result, evidence, route=route)
-    _attach_classifier_evidence(
-        result,
-        _managed_classifier_records(managed),
-        route=route,
-    )
-    _mark_adaptive_accounting_status(result, evidence, route=route)
 
 
 def _write_started_event(
@@ -1980,8 +1672,6 @@ def _finalize_agent_result(
     last_output: str | None,
     inference_transport: ResolvedInferenceTransport | None,
     health_check: Callable[[], bool] | None,
-    evidence: SwitchyardSelectionEvidence | None,
-    classifier_records: tuple[object, ...],
     timeout_override_minutes: int | None,
     needs_human: str | None = None,
     quota_rejection: QuotaRejection | None = None,
@@ -2009,12 +1699,6 @@ def _finalize_agent_result(
 
     runner.enrich_result(result, config)
     capture_session_id(result, result.session_id, runner.name)
-
-    route = inference_transport.route if inference_transport is not None else None
-    if evidence is not None:
-        _reconcile_switchyard_evidence(result, evidence, route=route)
-    _attach_classifier_evidence(result, classifier_records, route=route)
-    _mark_adaptive_accounting_status(result, evidence, route=route)
 
     eff_minutes = (
         timeout_override_minutes
@@ -2112,7 +1796,6 @@ def run_agent(
     contained: ContainedExecution | None = None,
     inference_transport: ResolvedInferenceTransport | None = None,
     transport_health_check: Callable[[], bool] | None = None,
-    managed_switchyard: ManagedSwitchyardSupervisor | None = None,
     admission: PendingAdmission | None = None,
     credential: BoundedRunKey | None = None,
 ) -> DispatchResult:
@@ -2168,9 +1851,6 @@ def run_agent(
             list(contained.argv), config, timeout_override_minutes
         )
     pricing_overrides = _get_pricing_overrides(config)
-    effective_health_check = transport_health_check
-    managed_evidence: SwitchyardSelectionEvidence | None = None
-    managed_for_classifier: object | None = None
 
     _ef_ctx = (
         open(event_file, "a")  # noqa: SIM115 — wrapped in explicit try/finally
@@ -2192,46 +1872,35 @@ def run_agent(
             )
 
             try:
-                managed_context = (
-                    contextlib.nullcontext(managed_switchyard)
-                    if managed_switchyard is not None
-                    else managed_switchyard_context(config, inference_transport)
+                require_credential_lifetime(credential, timeout_seconds)
+                last_meaningful_line, model, returncode = _run_process(
+                    cmd,
+                    worktree_dir,
+                    env,
+                    log_file,
+                    ef_typed,
+                    runner,
+                    result,
+                    model,
+                    pricing_overrides,
+                    timeout_cmd,
+                    timeout_seconds,
+                    derivation,
+                    on_spawn,
+                    should_pause=should_pause,
+                    budget_check=budget_check,
+                    anomaly_threshold_usd=anomaly_threshold_usd,
+                    anomaly_compaction_allowance_usd=anomaly_compaction_allowance_usd,
+                    budget_stop_grace_seconds=config.agent.budget_stop_grace_seconds,
+                    _now=_now,
+                    container_handle=container_handle,
+                    contained=contained,
+                    admission=admission,
+                    credential=credential,
                 )
-                with managed_context as managed:
-                    require_credential_lifetime(credential, timeout_seconds)
-                    last_meaningful_line, model, returncode = _run_process(
-                        cmd,
-                        worktree_dir,
-                        env,
-                        log_file,
-                        ef_typed,
-                        runner,
-                        result,
-                        model,
-                        pricing_overrides,
-                        timeout_cmd,
-                        timeout_seconds,
-                        derivation,
-                        on_spawn,
-                        should_pause=should_pause,
-                        budget_check=budget_check,
-                        anomaly_threshold_usd=anomaly_threshold_usd,
-                        anomaly_compaction_allowance_usd=anomaly_compaction_allowance_usd,
-                        budget_stop_grace_seconds=config.agent.budget_stop_grace_seconds,
-                        _now=_now,
-                        container_handle=container_handle,
-                        contained=contained,
-                        admission=admission,
-                        credential=credential,
-                    )
-                    if not _is_timeout_exit(result.exit_code):
-                        result.exit_code = returncode
-                    _write_finished_event(ef_typed, result, model, pricing_overrides)
-                    (
-                        managed_evidence,
-                        managed_for_classifier,
-                        effective_health_check,
-                    ) = _capture_managed_state(managed, result, effective_health_check)
+                if not _is_timeout_exit(result.exit_code):
+                    result.exit_code = returncode
+                _write_finished_event(ef_typed, result, model, pricing_overrides)
             except Exception as exc:
                 sanitize_exception_args(exc)
                 if ef_typed is not None:
@@ -2248,9 +1917,7 @@ def run_agent(
             config=config,
             last_output=last_meaningful_line,
             inference_transport=inference_transport,
-            health_check=effective_health_check,
-            evidence=managed_evidence,
-            classifier_records=_managed_classifier_records(managed_for_classifier),
+            health_check=transport_health_check,
             timeout_override_minutes=timeout_override_minutes,
             needs_human=derivation.needs_human,
             quota_rejection=derivation.quota_exhausted,

@@ -812,7 +812,7 @@ def test_only_a_positive_integer_worker_pool_size_is_exempt_from_name_only() -> 
     ]
 
 
-def test_contained_opencode_run_does_not_carry_claude_credentials(
+def test_contained_custom_run_does_not_carry_claude_credentials(
     tmp_path: Path,
 ) -> None:
     checkout_dir = tmp_path / "checkout"
@@ -820,16 +820,16 @@ def test_contained_opencode_run_does_not_carry_claude_credentials(
 
     argv = build_run_argv(
         runtime="docker",
-        image="kew-opencode:latest",
+        image="kew-agent-custom:latest",
         checkout_dir=checkout_dir,
         slug="1146",
         network="allowlist",
-        runner="opencode",
+        runner="custom",
     )
 
     names = _env_names(argv)
-    assert "OPENROUTER_API_KEY" in names, (
-        "an opencode container must carry its own provider credential"
+    assert "KEW_CUSTOM_API_KEY" in names, (
+        "a custom container must carry its own provider credential"
     )
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in names
     assert "ANTHROPIC_API_KEY" not in names
@@ -908,15 +908,15 @@ def test_open_egress_warning_names_the_injected_credential(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The #935 warning still fires and now names the credential at risk."""
-    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("KEW_CUSTOM_API_KEY", "sk-custom-test")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
 
-    warning = open_egress_warning("open", runner="opencode")
+    warning = open_egress_warning("open", runner="custom")
     assert warning is not None
-    assert "OPENROUTER_API_KEY" in warning
+    assert "KEW_CUSTOM_API_KEY" in warning
     # The VALUE never appears — only the name.
-    assert "sk-or-test" not in warning
+    assert "sk-custom-test" not in warning
 
     # claude's credential is absent, so claude's contained run has nothing to
     # exfiltrate: the warning is keyed on the runner's OWN credentials.

@@ -32,9 +32,8 @@ from support.agent_pr_gate import event_context as _context
 from support.agent_pr_gate import runs as _runs
 from support.workflow_runners import (
     REPO_ROOT,
-    SELF_HOSTED,
+    can_use_self_hosted,
     evaluate,
-    resolve_runner,
     workflow_paths,
 )
 
@@ -69,7 +68,7 @@ def _self_hosted_pr_jobs(workflows: dict[str, dict]) -> dict[tuple[str, str], di
         for name, data in workflows.items()
         if _pr_triggered(data)
         for job_name, job in data["jobs"].items()
-        if SELF_HOSTED in resolve_runner(job, "private")
+        if can_use_self_hosted(job)
     }
 
 

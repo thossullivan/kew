@@ -44,7 +44,6 @@ from kew.runners.codex import (
 from kew.runners.protocol import AgentRunner, StreamEvent
 from kew.subprocess_utils import RunnerReachability, inspect_runner, popen, run
 from kew.switchyard import probe_switchyard_endpoint
-from kew.switchyard_metrics import SwitchyardMetricsError, observe_switchyard_metrics
 
 _FRESH_PROMPT = "Run `sleep 30`, then reply exactly RESUME_STAGE_ONE."
 _RESUME_TIMEOUT_SECONDS = 120
@@ -460,17 +459,12 @@ def _proxy_observable(config: DispatchConfig) -> bool:
             route=settings.route,
             timeout_seconds=1.5,
         )
-        metrics = observe_switchyard_metrics(
-            endpoint=settings.endpoint,
-            timeout_seconds=1.5,
-        )
-    except (OSError, TimeoutError, ValueError, TypeError, SwitchyardMetricsError):
+    except (OSError, TimeoutError, ValueError, TypeError):
         return False
     return bool(
         probe.admitted
         and probe.endpoint == settings.endpoint
         and probe.route == settings.route
-        and metrics.scope == "process_wide_proxy"
     )
 
 
@@ -544,27 +538,6 @@ def _run_resumed_passthrough(
     return fields, lines, resumed
 
 
-def _start_managed_switchyard(config: DispatchConfig) -> _ManagedLifecycle | None:
-    settings = config.inference_transport.switchyard
-    if not settings.managed:
-        return None
-    from kew.switchyard_supervisor import ManagedSwitchyardSupervisor
-
-    supervisor = ManagedSwitchyardSupervisor(settings)
-    supervisor.start()
-    return supervisor
-
-
-def _close_managed_switchyard(supervisor: _ManagedLifecycle | None) -> bool:
-    if supervisor is None:
-        return True
-    try:
-        supervisor.close()
-    except (OSError, RuntimeError, ValueError):
-        return False
-    return True
-
-
 @dataclass(frozen=True)
 class _PassthroughRequest:
     record_dir: Path
@@ -580,7 +553,6 @@ class _PassthroughState:
     cancellation_observed: bool = False
     resume_completed: bool = False
     proxy_healthy: bool = False
-    managed_supervisor: _ManagedLifecycle | None = None
     failure: str | None = None
     cleanup_complete: bool = False
 
@@ -617,7 +589,6 @@ def _execute_passthrough(
     config: DispatchConfig,
     model: str,
 ) -> None:
-    state.managed_supervisor = _start_managed_switchyard(config)
     if not _proxy_observable(config):
         raise _CanaryLifecycleError("Switchyard proxy health unavailable")
     _initialize_resume_repo(state.temp_dir)
@@ -643,7 +614,6 @@ def _cleanup_passthrough(
         if runner.name == "codex"
         else CheckResult("session_deleted", "pass", "not required", {})
     )
-    proxy_clean = _close_managed_switchyard(state.managed_supervisor)
     shutil.rmtree(state.temp_dir, ignore_errors=True)
     try:
         if state.raw_lines:
@@ -654,10 +624,7 @@ def _cleanup_passthrough(
     except (OSError, ValueError):
         record_written = False
     state.cleanup_complete = (
-        deletion.status == "pass"
-        and proxy_clean
-        and not state.temp_dir.exists()
-        and record_written
+        deletion.status == "pass" and not state.temp_dir.exists() and record_written
     )
 
 

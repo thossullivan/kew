@@ -14,11 +14,10 @@ from typing import Any
 
 import pytest
 
+from kew.item_plan import AcceptanceCriterion, ItemPlan, canonical_plan_json, plan_sha
 from kew.review_contract import ParsedVerdict, parse_verdict_sidecar
 from kew.review_criteria import contract_test_ids, review_plan_section
 from kew.review_residuals import stop_rule_decision
-from kew.triage.plan import canonical_plan_json, plan_sha
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 PLAN_IDS = ("AC1", "AC2")
 CONTRACT_IDS = ("AC1",)

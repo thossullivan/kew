@@ -20,8 +20,6 @@ EXPECTED_SELF_HOSTED_JOBS = {
     "approval.yml": {"decide"},
     "audit-anchor.yml": {"anchor"},
     "canary.yml": {"canary"},
-    "ci.yml": {"test", "agent-image-scan"},
-    "release.yml": {"serial-tests"},
 }
 
 
@@ -79,20 +77,6 @@ def test_approval_requires_its_database_and_derives_the_log_directory() -> None:
     assert run.index(required) < run.index(derived) < run.index("uv run kew")
     assert _steps_using(job, "KEW_DISPATCH_DB") == [step]
     assert _steps_using(job, "KEW_LOG_DIR") == [step]
-
-
-def test_pricing_database_binding_is_optional_on_the_hosted_runner() -> None:
-    data = _load_workflows()["pricing-freshness.yml"]
-    job = data["jobs"]["pricing-drift"]
-    step = _named_step(job, "Audit the model catalog for drift")
-    run = step["run"]
-
-    assert job["runs-on"] == "ubuntu-latest"
-    assert step["env"] == {"KEW_DISPATCH_DB": "${{ vars.KEW_DISPATCH_DB }}"}
-    assert 'if [ -n "$KEW_DISPATCH_DB" ] && [ -f "$KEW_DISPATCH_DB" ]; then' in run
-    assert 'args+=(--run-store "$KEW_DISPATCH_DB")' in run
-    assert "${KEW_DISPATCH_DB:?" not in run
-    assert _steps_using(job, "KEW_DISPATCH_DB") == [step]
 
 
 def test_every_self_hosted_job_is_listed() -> None:

@@ -10,10 +10,7 @@ name: Scheduled Audits
 # paths, min 3). Over successive Mondays every file is eventually tested.
 
 on:
-  schedule:
-    # Weekly on Mondays at 06:00 UTC
-    - cron: "0 6 * * 1"
-  workflow_dispatch: # Allow manual trigger
+  workflow_dispatch: # Manual trigger only (no scheduled crons)
 
 jobs:
   # The audits run everywhere; filing their findings as issues runs only while

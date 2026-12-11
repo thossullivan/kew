@@ -1467,7 +1467,7 @@ def _refused_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
         failure_layer="image",
         error_category="sandbox_refused",
         reason=(
-            "image kew-agent:docker-23cc27b2277e is not present in the local "
+            "image kew-agent:docker-79a270695810 is not present in the local "
             "container runtime"
         ),
     )
@@ -2679,8 +2679,12 @@ def _criteria_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
 
 
 def _record_two_criteria(store, *, body: str = "body") -> str:
-    from kew.triage.plan import canonical_plan_json, plan_sha
-    from kew.triage.schema import AcceptanceCriterion, ItemPlan
+    from kew.item_plan import (
+        AcceptanceCriterion,
+        ItemPlan,
+        canonical_plan_json,
+        plan_sha,
+    )
 
     plan = ItemPlan(
         acceptance_criteria=[
@@ -3743,7 +3747,8 @@ def test_the_reviewer_usage_limit_hold_names_the_token(
 _EVERY_CREDENTIAL = {
     "ANTHROPIC_API_KEY": _REVIEW_TOKEN_A,
     "CLAUDE_CODE_OAUTH_TOKEN": _REVIEW_TOKEN_B,
-    "OPENROUTER_API_KEY": "fixture-review-credential-c-5555",
+    "OPENAI_API_KEY": "fixture-review-credential-d-6666",
+    "KEW_CUSTOM_API_KEY": "fixture-review-credential-c-5555",
 }
 
 

@@ -115,24 +115,6 @@ class TestEngageGate:
         assert decision.reason == "provider_no_cache_benefit"
         assert decision.applied is False
 
-    def test_provider_not_caching_skips(self):
-        """Unknown provider (caches=False) → passthrough."""
-        routing = _routing()
-        config = _config(routing)
-        # Use a model+runner combo that infers to an unknown provider
-        from kew.runners.opencode import OpenCodeRunner
-
-        proposed = ResolvedRoute(runner=OpenCodeRunner(), model="z-ai-model/v1")
-
-        route, decision = cache_governor(
-            proposed=proposed,
-            complexity="simple",
-            config=config,
-            ctx=_ctx(),
-            warm_prefixes_by_provider={},
-        )
-        assert decision.reason == "provider_no_cache_benefit"
-
     def test_provider_with_read_discount_engages(self):
         """Anthropic (read_mult=0.10) should engage the governor."""
         routing = _routing(

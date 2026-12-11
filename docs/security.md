@@ -1551,7 +1551,6 @@ A placed dispatch is checked against the instance's network, read on the instanc
 ### OpenShell egress certification
 
 `[sandbox] runtime = "openshell"` is a different container boundary, and kew does not claim it until it has watched it hold.
-The operator-facing setup for this runtime — install, gateway config, providers, certification and teardown — is the [OpenShell runtime runbook](openshell.md).
 
 `kew sandbox certify --runtime openshell --runner <r>` reads the runner's own policy once and, for each binary it governs, creates a throwaway sandbox from the runner's immutable image ID, runs one probe inside it, and deletes the sandbox on every path.
 The probe runs as `/usr/bin/node` under a policy granting node exactly that binary's clause, so the runner's native binary's rules are probed too, and every binary's matrix must pass. Each probe sandbox is created from a private copy of the bytes that were hashed.
@@ -1638,7 +1637,7 @@ declares, into that container's environment over the SSH session's stdin — so
 never onto the instance's disk and never onto a command line — and recorded by
 name, never by value, in the `dispatch_remote_launch` audit event. Every other
 credential-shaped name is refused, for every run kind
-([Hosts](hosts.md#the-credential-exception)).
+(local host execution).
 
 - **Code in as a bundle.** A host gets a git bundle, cloned into a checkout
   there. It does not get kew's configuration, its ledger, or its audit chain.
@@ -1670,7 +1669,7 @@ credential-shaped name is refused, for every run kind
 
 `gcloud` is an optional external CLI, like `docker` and `gh`: probed at use,
 reported by [`kew doctor`](cli/doctor.md), never a Python dependency. See
-[Hosts](hosts.md) for what a host holds, how to create one, its quota and idle
+Configuration for local host execution
 stop, and what it costs.
 
 Before the drive merges a pull request, [`kew verify`](cli/verify.md) runs on
@@ -1815,7 +1814,7 @@ It appends certification only after every packet control passes and exact cleanu
 Unavailable proof, cleanup, ledger access, or append confirmation fails the gate.
 Without the explicit environment variable, the test writes only its temporary test ledger.
 The printed certification names the exact immutable image IDs and filter-policy digest.
-The worker tag is `SandboxConfig().image`, currently `kew-agent:docker-23cc27b2277e`.
+The worker tag is `SandboxConfig().image`, currently `kew-agent:docker-79a270695810`.
 The proxy tag uses the same suffix with the `kew-switchyard` image name.
 This gate does not certify a different mapped worker image, including an OpenCode image.
 An unproved image pair refuses admission; this node adds no runner or authentication support.

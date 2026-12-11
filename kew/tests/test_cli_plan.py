@@ -10,8 +10,8 @@ from typer.testing import CliRunner
 
 from kew.cli import app
 from kew.config import DispatchConfig, LoggingConfig
+from kew.item_plan import record_extracted_plan
 from kew.ledger_identity import open_managed_store
-from kew.triage.record import record_extracted_plan
 
 runner = CliRunner()
 

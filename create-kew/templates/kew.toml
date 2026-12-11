@@ -8,16 +8,16 @@ name = {{PROJECT_NAME}}
 [agent]
 timeout_minutes = 120         # Kill agent after this long
 max_budget_usd = 10.0         # Per-run budget cap
-# runner = ""                 # Force a runner ("claude-code", "codex", "opencode", "pi", "hermes", "lemonade")
+# runner = ""                 # Force a runner ("claude-code", "codex", "custom")
 # model = ""                  # Override model (empty = default)
 
 [agent.claude_code]
 skip_permissions = true       # Pass --dangerously-skip-permissions
 autocompact_pct = 70          # CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
 
-[agent.lemonade]
-# base_url = "http://localhost:13305/v1"  # Any OpenAI-compatible endpoint
-# max_steps = 40
+[agent.custom]
+# command = ["my-agent-cli", "--prompt", "{prompt}", "--model", "{model}"]
+# base_url = "http://127.0.0.1:8080/v1"  # Any OpenAI-compatible or local router endpoint
 
 # Official Codex is explicit-only. It runs on the host inside its own native
 # sandbox, so it needs no container setup and no [sandbox] change:
@@ -99,7 +99,7 @@ weekly_usd = 200.0
 [routing]
 default = "claude-code"
 # Per-complexity overrides:
-# simple = { runner = "lemonade", model = "lemonade/Qwen3-Coder-30B" }
+# simple = { runner = "custom", model = "local/qwen3-coder-30b" }
 # medium = "claude-code"
 # complex = { runner = "claude-code", model = "claude-opus-4-6" }
 

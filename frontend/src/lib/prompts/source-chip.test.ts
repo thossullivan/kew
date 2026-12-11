@@ -55,7 +55,7 @@ describe('sourceChip', () => {
     const chips = Object.fromEntries((prompts as PromptRole[]).map((r) => [r.role, sourceChip(r)]));
     expect(chips.adversarial_review).toMatch(/^pinned v\d+ · [0-9a-f]{7}$/);
     expect(chips.dispatch).toBe('built-in template');
-    expect(chips.triage).toBe('built-in template');
+    expect(chips.planning).toBe('built-in template');
     expect(chips.readiness_probe).toBe('built-in code');
   });
 });

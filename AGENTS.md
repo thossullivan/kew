@@ -37,24 +37,13 @@ each trap has caused a red main; use the exact command when iterating on one gat
 | You added a test that scans the tree instead of one module (#2174) — mark it `@pytest.mark.policy` so every unsandboxed run and the merge verify run it | `uv run pytest -m policy` |
 | You need a semgrep suppression (#256) | `# nosemgrep: <rule-id>` inline ON the finding's call line — never the line above. Re-check (ruleset pinned to `.semgrep/pinned.yml`, not `--config auto` — see `.semgrep/README.md`; semgrep and setuptools at the versions `scripts/tool-pins.env` pins): `uvx --with setuptools==84.2.1 semgrep==1.182.1 scan --config .semgrep/pinned.yml --error --exclude-rule semgrep.python.jinja2.security.audit.autoescape-disabled-false.incorrect-autoescape-disabled src/` |
 
-## Writing tests
+## Writing tests (AI-Native 4-Layer Stack)
 
-- Test observable behavior: return values, files, store rows, HTTP responses,
-  CLI output and exit codes.
-- Do not assert only on internal calls (`assert_called*`, `call_args`) when an
-  outcome can be checked.
-- Do not patch functions defined in the module under test; patch at process,
-  network, clock or forge boundaries.
-- Do not assert on source text (`inspect.getsource`, regex over `src/`); write
-  an AST lint under `-m policy` when the rule is architectural.
-- Name tests and files for the behavior they pin, never for a review round or PR
-  number. Shared helpers go in `tests/support/`, never imported from another
-  `test_*.py`.
-- Never weaken a test to pass: no removed asserts, no skip or xfail, no changed
-  expected values, unless the issue declares the behavior change; then say so in
-  the PR body under **Behavior changes**.
-- Characterization tests that pin behavior before a refactor are deliberate; say
-  so in their docstring.
+1. **Layer 1 — Static & Types First (<30s):** Enforce formatting, lints, imports, types, and schema contracts with `ruff`, `mypy`, `lint-imports`, `svelte-check`, and `export_openapi.py --check` — never assert on source text (`inspect.getsource`, regex over `src/` or `readFileSync` over `frontend/`); write an AST lint under `-m policy` when a rule is architectural.
+2. **Layer 2 — Invariants Over Example Bloat (<60s):** Use `hypothesis` (Python) for system invariants (security redaction, pricing/budget monotonicity, Epic DAG topology, stateful SQLite `RunStore` + audit hash chain) instead of huge hand-enumerated `parametrize` matrices.
+3. **Layer 3 — Real Boundaries, Zero Internal Mocks:** Test observable behavior (return values, files, store rows, HTTP responses, CLI output, exit codes). Do not patch functions defined in the module under test; mock only process, network, clock, or forge boundaries. Do not assert only on internal calls (`assert_called*`, `call_args`) when an outcome can be checked.
+4. **Layer 4 — Lean Real-Stack Journeys:** Keep Playwright/CLI journeys focused on core user loops without rebuilding Docker images on every PR.
+5. **Prevent Bloat & Keep Tiers Clear:** Default for a feature/bugfix is 1–3 high-signal tests (extend an invariant, boundary test, or journey). Name tests and files for the behavior they pin, never for a review round or PR number. Shared helpers go in `tests/support/`, never imported from another `test_*.py`. Protect Tier A core (security, containment, budgets, audit chain, Epic DAG); prune obsolete Tier B tests freely when features or flags change. Never weaken a test to pass without an explicit behavior change.
 
 ## Comments
 

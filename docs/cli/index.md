@@ -28,7 +28,7 @@ Options:
 | Command | Description |
 |---------|-------------|
 | [`kew run`](run.md) | Take the next ready issue from the queue and dispatch the configured runner. |
-| [`kew dispatch`](dispatch.md) | Dispatch an issue. With --loop, supervise the runner as a first-class loop. |
+| [`kew dispatch`](dispatch.md) | Dispatch an issue. |
 | [`kew finalize`](finalize.md) | Repair a run left awaiting host publication after out-of-band publication. |
 | [`kew publication attest`](publication.md) | Name an operator-pushed head as the published output of its producer. |
 | [`kew no-change`](no-change.md) | Decide a no-change outcome: confirm, reject, or retry its sync. |
@@ -36,7 +36,6 @@ Options:
 | [`kew kill`](kill.md) | Stop one run through its authenticated process identity. |
 | [`kew settle`](settle.md) | Reap one dead run whose container never started, and free its slot. |
 | [`kew resume`](resume.md) | Clear the fleet-stop latch and re-enable dispatch. |
-| [`kew loop`](loop.md) | Manage first-class loops. |
 | [`kew attach`](attach.md) | Attach to a running agent's live event stream. |
 
 ## Review and merge
@@ -59,7 +58,6 @@ Options:
 | [`kew drive`](drive.md) | Drive every active epic of the project from one supervised process under an admission cap and load gate; pause, resume, hold, release or stop it from any shell. |
 | [`kew run-request`](run-request.md) | Queue a bounded kew command for the running drive to run as you: the console's Run button, from a terminal. |
 | [`kew plan show`](plan.md) | Print the acceptance criteria kew recorded for a work item. |
-| [`kew triage`](triage.md) | Classify a work item and record the proposal; a person decides. |
 | [`kew delegate`](delegate.md) | Watch for assign-to-kew delegation and dispatch it. |
 
 ## Setup
@@ -73,13 +71,9 @@ Options:
 | [`kew health`](health.md) | Attest the control plane is functioning: meter, budgets, audit, runner. |
 | [`kew skills`](skills.md) | Install and maintain kew's shipped agent skills and security-guard hook. |
 | [`kew schema`](schema.md) | Print every visible command, its options, and exit codes as JSON. |
-| [`kew sandbox`](sandbox.md) | Build packaged agent images, create the allowlist network, certify a runtime's closed egress, and smoke-test the contained dispatch path. |
-| [`kew hosts provision`](hosts.md) | Run kew's checked-in provisioning recipe on a host and record its versions. |
-| [`kew hosts release`](hosts.md#kew-hosts-release) | Drop a named holder's lease on a host, by hand. |
+| [`kew sandbox`](sandbox.md) | Build packaged agent images, create the allowlist network, and smoke-test the contained dispatch path. |
 | [`kew canary`](canary.md) | Attest kew still reads fresh vendor CLI output correctly. |
-| [`kew switchyard`](switchyard.md) | Human-gated Switchyard passthrough evidence tools. |
 | [`kew serve`](serve.md) | Serve the kew web UI + API + approval inbox on localhost. |
-| [`kew tui`](../tui/index.md) | Launch the terminal dashboard. |
 
 ## Data
 
@@ -90,7 +84,6 @@ Options:
 | [`kew audit`](audit.md) | Inspect the audit trail (audit_events in dispatch.db). |
 | [`kew backup`](backup.md) | Snapshot the dispatch.db record (+ config) into a portable archive. |
 | [`kew restore`](restore.md) | Restore a backup archive into the configured log directory. |
-| [`kew ingest`](ingest.md) | Ingest external runner usage. |
 | [`kew gc`](gc.md) | List, and with `--apply` remove, the checkouts and image tags closed work left on disk. |
 | [`kew cleanup`](cleanup.md) | Find and fix orphaned label states left after a crash. |
 | [`kew rename-repo`](rename-repo.md) | Move the ledger's rows from a renamed repository's old slug to `project.repo`. |

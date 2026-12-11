@@ -495,4 +495,3 @@ Full model — token storage, rotation, expose rules, actor honesty — in [Secu
 - [`kew serve`](../cli/serve.md) — command reference (flags, API routes, examples).
 - [`kew stop`](../cli/stop.md) / [`kew approve`](../cli/approve.md) — CLI equivalents for inbox actions.
 - [Security](../security.md) — security model for the inbox auth.
-- [TUI](../tui/index.md) — in-terminal equivalent.

@@ -1537,28 +1537,6 @@ class TestCliProjection:
         assert self._payload(golden)["healthy"] is expected
 
 
-class TestTuiProjection:
-    """The terminal row's view model — a rendering, never a second resolver."""
-
-    def _display(self, golden: Any) -> Any:
-        from kew.tui.state import work_display
-
-        return work_display(_view_of(golden))
-
-    def test_tui_row_says_the_same_thing_as_the_projection(self, golden: Any) -> None:
-        row, want = self._display(golden), golden["expected"]
-        assert row.read is True
-        assert row.ref == want["item_ref"]
-        assert row.exception == want["exception"]
-        assert row.action == want["safest_action"]
-        assert row.revision == want["view_revision"]
-
-    def test_tui_evidence_word_matches_the_worst_reading(self, golden: Any) -> None:
-        worst = golden["expected"]["worst_availability"]
-        expected = "current" if worst == "available" else worst
-        assert self._display(golden).evidence == expected
-
-
 class TestWebProjection:
     """The DTO the console receives — the same document, field for field."""
 
@@ -1575,19 +1553,17 @@ class TestWebProjection:
 
 
 class TestOneRevision:
-    """The whole point: three surfaces, one revision, one instant."""
+    """The whole point: CLI and web surfaces share one revision, one instant."""
 
     def test_every_surface_reports_the_same_revision(self, golden: Any) -> None:
         from kew.cli import _status_run_payload
-        from kew.tui.state import work_display
 
         view = _view_of(golden)
         record = BY_NAME[golden["name"]].facts.latest
         assert record is not None
         cli = _status_run_payload(record, view)["view_revision"]
-        tui = work_display(view).revision
         web = json.loads(view.model_dump_json())["view_revision"]
-        assert cli == tui == web == golden["expected"]["view_revision"]
+        assert cli == web == golden["expected"]["view_revision"]
 
     def test_the_revision_is_a_digest_of_facts_not_of_the_clock(
         self, golden: Any
@@ -1668,19 +1644,6 @@ class TestActionParity:
         view = _view_of(golden)
         for offer in view.actions:
             assert _offer_or_raise(view, offer.action).target_ref == offer.target_ref
-
-    def test_the_tui_cannot_press_a_button_the_projection_withholds(
-        self, golden: Any
-    ) -> None:
-        from kew.service.verbs import _WORK_EFFECTS
-        from kew.tui.actions import refuses_work_action
-
-        view = _view_of(golden)
-        item = view.identity.item_id or ""
-        offered = {a.action for a in view.actions}
-        for verb in sorted(_WORK_EFFECTS):
-            app = _FakeApp(view)
-            assert refuses_work_action(app, item, verb) is (verb not in offered)
 
     def test_no_surface_may_dispatch_over_a_preserved_artifact(
         self, golden: Any

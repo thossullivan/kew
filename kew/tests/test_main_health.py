@@ -31,7 +31,6 @@ from kew.cli import app
 from kew.config import DispatchConfig, load_config
 from kew.graph.driver.merge_queue import merge_queue_lock, merge_queue_lock_path
 from kew.hosts import Job, LocalProvider
-from kew.hosts.gcp import with_stderr
 from kew.main_health import (
     CLEARED_EVENT,
     CVE_EVENT,
@@ -60,7 +59,6 @@ from kew.merge_verify import (
     JOB_NAME,
     PREFLIGHT_PASSED_MARK,
     SUITE_JOB_NAME,
-    SWITCHYARD_IMAGE_ENV,
     UI_CHECK_COMMAND,
     VERIFY_EVENT,
     image_inputs_changed,
@@ -72,6 +70,16 @@ from kew.nightly import NightlyBusy, run_nightly
 from kew.nightly_agent import NIGHTLY_MARK, nightly_label
 from kew.nightly_scan import read_scan
 from kew.run_store import SqliteRunStore
+
+_STDERR_FOLLOWS = "KEW_HOST_STDERR follows (all of the job's stderr, after its stdout)"
+
+
+def with_stderr(stdout: str, stderr: str) -> str:
+    if not stderr:
+        return stdout
+    joint = "" if not stdout or stdout.endswith("\n") else "\n"
+    return f"{stdout}{joint}{_STDERR_FOLLOWS}\n{stderr}"
+
 
 runner = CliRunner()
 
@@ -497,22 +505,6 @@ class TestTheNightly:
         assert "scan-agent-image.sh" in host.named("image-scan")[0]["command"]
         # A CVE fails no test: main stays green.
         assert _health(store, main).state == "green"
-
-    def test_the_nightly_scan_carries_the_switchyard_opt_in_to_its_host(
-        self,
-        main: Main,
-        config: DispatchConfig,
-        host: FakeHost,
-        store: Any,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """PR verifies leave the scan to the nightly, so it must scan that layer."""
-        monkeypatch.setenv(SWITCHYARD_IMAGE_ENV, "1")
-
-        run_nightly(config, store=store, repo_root=main.root, gh=FakeGh())
-
-        (scan,) = host.named("image-scan")
-        assert scan["environment"][SWITCHYARD_IMAGE_ENV] == "1"
 
 
 class TestTheRedMainGate:

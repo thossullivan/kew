@@ -25,7 +25,7 @@ from kew.ci_fix import build_ci_fix_prompt
 from kew.config import DispatchConfig
 from kew.dispatch_core import dispatch_publication_style
 from kew.graph.plan import build_epic_plan_prompt
-from kew.loops.delegate import _build_continuation_prompt
+from kew.item_plan import AcceptanceCriterion, ItemPlan
 from kew.probe_route import PROBE_PROMPT
 from kew.prompt import build_prompt
 from kew.resolve import _build_resolve_prompt
@@ -49,9 +49,6 @@ from kew.service.prompts import (
     RenderedPrompt,
 )
 from kew.test_integrity import TestIntegrityReport
-from kew.triage.classify import render_triage_prompt
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
-from kew.triage.signals import IssueSignals, body_features
 from kew.worktree import ConflictInfo
 
 _SAMPLE_PR = 2
@@ -108,11 +105,10 @@ def _declared_containment(config: DispatchConfig, runner: str) -> dict[str, str 
     """
     sandbox = config.sandbox
     transport = config.inference_transport
-    sidecar = transport.switchyard.sidecar
     offered = declared_offered_runtime(
         sandbox,
         runner,
-        sidecar=bool(sidecar and sidecar.enabled),
+        sidecar=False,
         gateway_launch=True,
         direct=transport.mode == "direct",
     )
@@ -265,22 +261,6 @@ def _ci_fix(inputs: PreviewInputs) -> RenderedPrompt:
     return RenderedPrompt(text)
 
 
-def _triage(config: DispatchConfig) -> str:
-    signals = IssueSignals(
-        item_id=_SAMPLE_ITEM_ID,
-        body_digest=hashlib.sha256(SAMPLE_BODY.encode("utf-8")).hexdigest(),
-        features=body_features(SAMPLE_BODY),
-        issue_num=SAMPLE_ISSUE_NUM,
-    )
-    return render_triage_prompt(
-        item_id=_SAMPLE_ITEM_ID,
-        title=SAMPLE_TITLE,
-        body=SAMPLE_BODY,
-        signals=signals,
-        config=config,
-    )
-
-
 def _planning(config: DispatchConfig) -> str:
     return build_epic_plan_prompt(
         epic_name=_SAMPLE_EPIC, plan_path=_SAMPLE_PLAN_PATH, config=config
@@ -292,12 +272,6 @@ def _acceptance_author(_config: DispatchConfig) -> str:
         issue_num=SAMPLE_ISSUE_NUM,
         issue_body=f"# {SAMPLE_TITLE}\n\n{SAMPLE_BODY}",
         criteria=[SAMPLE_CRITERION],
-    )
-
-
-def _loop_continuation(_config: DispatchConfig) -> str:
-    return _build_continuation_prompt(
-        f"{SAMPLE_TITLE}\n\n{SAMPLE_BODY}", "sample stop reason", "Sample guidance."
     )
 
 
@@ -321,9 +295,7 @@ PREVIEW_RENDERERS: dict[str, PromptRenderer] = {
     "review_remediation": _review_remediation,
     "resolve": _resolve,
     "ci_fix": _ci_fix,
-    "triage": _one_shape(_triage),
     "planning": _one_shape(_planning),
     "acceptance_author": _one_shape(_acceptance_author),
-    "loop_continuation": _one_shape(_loop_continuation),
     "readiness_probe": _one_shape(_readiness_probe),
 }

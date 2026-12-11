@@ -2,7 +2,7 @@
 
 A criterion line may end in ``(kind: test)``, ``(kind: behavior)`` or
 ``(kind: static)``. The epic-plan prompt tells the planner when to use each,
-and :func:`kew.triage.plan.extract_criteria` records the kind it finds; a line
+and :func:`kew.item_plan.extract_criteria` records the kind it finds; a line
 without the marker stays ``behavior``.
 """
 
@@ -15,7 +15,7 @@ import pytest
 from kew.config import DispatchConfig
 from kew.criteria import criteria_problems, is_generic_criterion
 from kew.graph.plan import build_epic_plan_prompt
-from kew.triage.plan import extract_criteria
+from kew.item_plan import extract_criteria
 
 
 def _prompt() -> str:

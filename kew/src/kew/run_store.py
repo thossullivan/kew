@@ -186,12 +186,8 @@ KNOWN_RUN_KINDS = frozenset(
 #: machine.
 LOCAL_RUN_HOST = "local"
 
-#: The gcp host: a Compute Engine instance reached through the ``gcloud`` CLI
-#: (:mod:`kew.hosts.gcp`).
-GCP_RUN_HOST = "gcp"
-
 #: Every host a run may be placed on.
-KNOWN_RUN_HOSTS = frozenset({LOCAL_RUN_HOST, GCP_RUN_HOST})
+KNOWN_RUN_HOSTS = frozenset({LOCAL_RUN_HOST})
 
 #: The outcomes a ``triage_decisions`` row may carry.
 TRIAGE_OUTCOMES = frozenset(

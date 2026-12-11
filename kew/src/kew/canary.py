@@ -80,7 +80,6 @@ class Contract:
 CONTRACTS: dict[str, Contract] = {
     "claude-code": Contract(needs_session=True, needs_native_cost=False),
     "codex": Contract(needs_session=True, needs_native_cost=False),
-    "opencode": Contract(needs_session=True, needs_native_cost=True),
 }
 
 

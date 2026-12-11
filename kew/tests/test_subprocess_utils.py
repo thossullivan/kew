@@ -643,6 +643,8 @@ class TestRunnerBinariesAreAllowlisted:
         # values, never the binary (cmd[0]) this test asserts on.
         config.agent.model = "openrouter/deepseek/deepseek-v4-flash"
         for name, factory in _get_runner_factories().items():
+            if name == "custom":
+                continue
             cmd = factory().build_command(
                 prompt="x", config=config, env={}, model=config.agent.model
             )
@@ -778,21 +780,19 @@ def test_inspect_runners_covers_all_routing_tiers(monkeypatch):
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     config = DispatchConfig(
-        routing=RoutingConfig(
-            default="claude-code", complex=RouteEntry(runner="opencode")
-        )
+        routing=RoutingConfig(default="claude-code", complex=RouteEntry(runner="codex"))
     )
 
     def fake_which(binary):
-        return "/usr/bin/claude" if binary == "claude" else None  # opencode absent
+        return "/usr/bin/claude" if binary == "claude" else None
 
     with patch("kew.subprocess_utils.shutil.which", side_effect=fake_which):
         reaches = inspect_runners(config)
 
     names = {r.runner_name for r in reaches}
-    assert "claude-code" in names and "opencode" in names
-    opencode = next(r for r in reaches if r.runner_name == "opencode")
-    assert opencode.binary_present is False
+    assert "claude-code" in names and "codex" in names
+    codex = next(r for r in reaches if r.runner_name == "codex")
+    assert codex.binary_present is False
 
 
 def test_the_subscription_token_counts_as_a_credential(monkeypatch):

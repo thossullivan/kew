@@ -4,7 +4,7 @@ import types
 
 from kew import subprocess_utils
 from kew.ci_checks import CommitStatus
-from kew.loops.ci import CheckRun, CiResult, _aggregate, _gh_check_runs, wait_for_ci
+from kew.ci_failure import CheckRun, CiResult, _aggregate, _gh_check_runs, wait_for_ci
 
 
 class FakeClock:
@@ -275,7 +275,7 @@ def test_gh_check_runs_error_raises_runtime_error(monkeypatch):
 
 # --- Infra-dead classification (F5) ---------------------------------------
 
-from kew.loops.ci import (  # noqa: E402
+from kew.ci_failure import (  # noqa: E402
     JobRun,
     _executed_step_count,
     _gh_run_jobs,

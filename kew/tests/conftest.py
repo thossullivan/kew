@@ -658,45 +658,6 @@ def _default_no_sandbox_runtime(
             monkeypatch.setattr(
                 module, "resolve_effective_sandbox", _uncontained_by_default
             )
-    if request.module.__name__.endswith("test_loop_containment"):
-        # That module checks the real loop admission against default configs.
-        return
-    _declare_uncontained_loops(monkeypatch)
-
-
-def _declare_uncontained_loops(monkeypatch: pytest.MonkeyPatch) -> None:
-    """State the uncontained loop posture for configs nobody configured.
-
-    The same narrow default as dispatch above:
-    only the admission sees the flag, never the config the test built, so the
-    loop's verification admission still answers for the test's own setting.
-    """
-    import kew.loops.delegate as delegate
-    from kew.config import DispatchConfig
-
-    original = delegate.resolve_loop_agent_posture
-
-    def _loop_uncontained_by_default(config: DispatchConfig, *, runner: str) -> str:
-        sandbox_config = config.sandbox
-        if (
-            sandbox_config.enabled != "auto"
-            or sandbox_config.dangerously_skip_containment
-        ):
-            return original(config, runner=runner)
-        return original(
-            config.model_copy(
-                update={
-                    "sandbox": sandbox_config.model_copy(
-                        update={"dangerously_skip_containment": True}
-                    )
-                }
-            ),
-            runner=runner,
-        )
-
-    monkeypatch.setattr(
-        delegate, "resolve_loop_agent_posture", _loop_uncontained_by_default
-    )
 
 
 @pytest.fixture(autouse=True)
@@ -844,38 +805,6 @@ def pytest_collection_modifyitems(
     # Recorded after the marker above is applied and before the deselection
     # below, so it is what an opted-in, unfiltered run collects.
     repo_inventory.record_collection(items)
-    if _skips_switchyard_image():
-        needs_image = [
-            item for item in items if item.get_closest_marker(SWITCHYARD_IMAGE_MARKER)
-        ]
-        if needs_image:
-            config.hook.pytest_deselected(items=needs_image)
-            items[:] = [item for item in items if item not in needs_image]
-        config.stash[_SWITCHYARD_IMAGE_DESELECTED] = len(needs_image)
-
-
-# --- The Switchyard image is opt-in -------------------------------------------
-# The kew-switchyard image compiles upstream's public source at the commit
-# docker/switchyard.Dockerfile pins: slow, and it fetches that source over the
-# network. The tests marked @pytest.mark.requires_switchyard_image are
-# deselected by default. KEW_SWITCHYARD_IMAGE=1 opts in and runs them. Any
-# other value is a usage error, so a typo cannot opt in or out silently.
-SWITCHYARD_IMAGE_MARKER = "requires_switchyard_image"
-SWITCHYARD_IMAGE_ENV = "KEW_SWITCHYARD_IMAGE"
-SWITCHYARD_IMAGE_SKIP_REASON = (
-    "building the Switchyard image compiles the pinned upstream source, "
-    "which is slow and needs the network"
-)
-_SWITCHYARD_IMAGE_DESELECTED = pytest.StashKey[int]()
-
-
-def _skips_switchyard_image() -> bool:
-    value = os.environ.get(SWITCHYARD_IMAGE_ENV, "")
-    if value not in ("", "1"):
-        raise pytest.UsageError(
-            f"{SWITCHYARD_IMAGE_ENV} must be unset, empty or 1, got {value!r}"
-        )
-    return value != "1"
 
 
 # --- The shard option --------------------------------------------------------
@@ -913,7 +842,6 @@ REQUIRED_TOOLS_PLUGIN_NAME = "kew-required-tools"
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    _skips_switchyard_image()
     spec = config.getoption("shard", default=None)
     if spec:
         # Before collection, not during it: a malformed --shard should stop the
@@ -923,19 +851,6 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(shard, SHARD_PLUGIN_NAME)
     if not config.pluginmanager.hasplugin(REQUIRED_TOOLS_PLUGIN_NAME):
         config.pluginmanager.register(required_tools, REQUIRED_TOOLS_PLUGIN_NAME)
-
-
-@pytest.fixture(autouse=True)
-def _switchyard_image_skip_stays_out_of_tests(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The switch steers collection and the workflow steps, never a test.
-
-    Inside a test it would change the behaviour of scan-agent-image.sh or
-    a nested pytest that the test drives through a copy of os.environ, so every
-    test starts without it; a test of the switch sets it explicitly.
-    """
-    monkeypatch.delenv(SWITCHYARD_IMAGE_ENV, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -955,12 +870,6 @@ def pytest_report_header(config: pytest.Config) -> list[str] | None:
     scanned = tree_scan.override_header()
     if scanned:
         lines.append(scanned)
-    if _skips_switchyard_image():
-        lines.append(
-            f"{SWITCHYARD_IMAGE_ENV} is not 1: deselecting "
-            f"@pytest.mark.{SWITCHYARD_IMAGE_MARKER} tests: "
-            f"{SWITCHYARD_IMAGE_SKIP_REASON}"
-        )
     return lines or None
 
 
@@ -970,11 +879,3 @@ def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     scanned = tree_scan.override_header()
     if scanned:
         terminalreporter.write_line(scanned)
-    if not _skips_switchyard_image():
-        return
-    count = terminalreporter.config.stash.get(_SWITCHYARD_IMAGE_DESELECTED, None)
-    shown = "" if count is None else f"{count} "
-    terminalreporter.write_line(
-        f"deselected {shown}@pytest.mark.{SWITCHYARD_IMAGE_MARKER} tests: "
-        f"{SWITCHYARD_IMAGE_SKIP_REASON}"
-    )

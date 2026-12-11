@@ -32,7 +32,6 @@ from kew.credential_reconciliation import (
     reconcile_run_keys,
 )
 from kew.credential_surface import issued_secret_redaction
-from kew.openshell_broker import run_credential_provider
 
 if TYPE_CHECKING:
     from kew.config import DispatchConfig, RetryConfig
@@ -158,18 +157,6 @@ def launch_environment(
         result.pop(INFERENCE_ENV, None)
     if key is not None:
         result[INFERENCE_ENV] = key.secret
-    return result
-
-
-def openshell_launch_environment(
-    environment: Mapping[str, str], runner: str
-) -> dict[str, str]:
-    """The child environment for an OpenShell launch: names, never values."""
-    from kew.openshell import sandbox_exec_environment
-    from kew.openshell_broker import credential_placeholders
-
-    result = sandbox_exec_environment(environment)
-    result.update(credential_placeholders(runner))
     return result
 
 
@@ -315,13 +302,7 @@ def bounded_run_credentials(
         )
         require_credential_lifetime(key, duration)
         _record(store, run_id, key, phase="inherited")
-        # Revocation belongs to the driver that minted the key, so there is no
-        # `finally` to nest this inside: the provider is deleted when this
-        # child's dispatch ends, before the driver revokes.
-        with run_credential_provider(
-            config.sandbox, run_id, key.secret, contained=contained
-        ):
-            yield key
+        yield key
         return
     if supported and is_detached_credential_child():
         raise IssuedCredentialMismatch()
@@ -351,12 +332,7 @@ def bounded_run_credentials(
     try:
         _record(store, run_id, key, phase="issuance")
         settle_issued_intent(store, run_id)
-        with (
-            issued_secret_redaction(key.secret),
-            run_credential_provider(
-                config.sandbox, run_id, key.secret, contained=contained
-            ),
-        ):
+        with issued_secret_redaction(key.secret):
             yield key
     finally:
         _finalize_run_key(store, run_id, key)

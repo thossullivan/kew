@@ -31,11 +31,8 @@ guard.
 | Runner | Use it for | Models | Config section |
 |--------|-----------|--------|----------------|
 | **`claude-code`** *(default)* | Deep Claude integration with session resume and structured events | Claude | `[agent.claude_code]` |
-| **`opencode`** | Multi-provider and local models; GPT/o-series inference remains here | Gemini, GPT/o-series, Codex-branded models, Ollama, OpenRouter | `[agent.opencode]` |
-| **`codex`** | Official OpenAI Codex CLI, explicitly selected and host-brokered; supports Switchyard through OpenAI Responses *(experimental)* | Authenticated Codex models | `[agent.codex]` |
-| **`pi`** | The [pi](https://pi.dev) coding agent | Multi-provider | `[agent.pi]` |
-| **`hermes`** | Headless OpenRouter-only agent with a runner-produced usage-file cost estimate | OpenRouter | `[agent.hermes]` |
-| **`lemonade`** *(experimental)* | kew's local loop over an OpenAI-compatible endpoint | Local models | `[agent.lemonade]` |
+| **`codex`** | Official OpenAI Codex CLI, explicitly selected and host-brokered | Authenticated Codex models | `[agent.codex]` |
+| **`custom`** | Generic external harness adapter (`kew-events/v1` JSONL or plain stdout) and self-hosted endpoints | Operator-configured | `[agent.custom]` |
 
 ## Runner capability manifest
 
@@ -46,21 +43,13 @@ These are adapter declarations, not current route readiness.
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | `session` | `activity`, `tool_use`, `tokens`, `terminal` | `native_total` | `native` | `external` |
 | `codex` | `session` | `activity`, `tool_use`, `tokens`, `terminal` | `unavailable` | `native` | `native` |
-| `opencode` | `session` | `activity`, `tool_use`, `tokens`, `terminal` | `native_incremental` | `native` | `external` |
-| `pi` | `session` | `activity`, `tool_use`, `tokens`, `terminal` | `native_incremental` | `native` | `external` |
-| `hermes` | `session` | `activity`, `tokens`, `terminal` | `estimated_total` | `native` | `external` |
-| `lemonade` | `session` | `activity`, `tool_use`, `tokens`, `terminal` | `unpriced` | `native` | `unavailable` |
+| `custom` | `none` | `activity`, `tool_use`, `tokens`, `terminal` | `estimated_total` | `native` | `external` |
 
 `session` resume means the adapter retains a session identifier.
-Lemonade retains its session identifier but does not replay prior transcript state.
 
 These declarations exclude verification, review, publication, metering, tracker workflow, and exclusion evidence.
 Those controls belong to separate workflow owners.
-Native loop behavior does not certify every first-class Kew loop path.
 Native containment does not imply container execution.
-Official Codex stays on the host under its native sandbox on the `docker` and `podman` runtimes, and is contained by kew on `openshell` ([details](codex.md#posture-per-runtime)).
-Hermes reads a runner-produced cost estimate from its usage file.
-Lemonade cannot use the existing contained route.
 Unpriced local inference does not mean zero operating cost.
 An unavailable native dollar total does not mean absent token accounting.
 
@@ -72,10 +61,7 @@ This table is generated from each runner's security capability declarations.
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | yes | no | yes | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` | yes |
 | `codex` | no | yes | no | none | yes |
-| `opencode` | yes | no | no | `OPENROUTER_API_KEY` | yes |
-| `pi` | yes | no | no | `OPENROUTER_API_KEY` | yes |
-| `hermes` | yes | no | no | `OPENROUTER_API_KEY` | yes |
-| `lemonade` | no | no | no | none | no |
+| `custom` | yes | no | no | `KEW_CUSTOM_API_KEY` | yes |
 
 External network support means the container path accepts Kew's network boundary.
 Native network support means the runner enforces its own boundary.
@@ -89,11 +75,8 @@ The following table compares the available runners to help you choose the right 
 | Runner | Provider(s) | Cost | Best for |
 |--------|-------------|------|----------|
 | **Claude Code** | Anthropic | Metered | Hard work |
-| **OpenCode** | Multi-provider | Metered | Provider-flexible |
 | **Official Codex** | OpenAI direct | API-equivalent included-plan value | Explicit host dispatch |
-| **pi** | Multi-provider | Metered | Minimal terminal agent |
-| **Hermes** | OpenRouter only | Metered estimate | OpenRouter models, runner-produced usage-file cost estimate |
-| **Lemonade** *(experimental)* | Any local OpenAI-compatible endpoint | Unpriced | Supervised local evaluation |
+| **Custom** | Operator-configured | Reported or unpriced | Custom harnesses and self-hosted routers |
 
 Each runner is a thin adapter (in `kew/runners/`) that kew shells out to and supervises. Per-runner options — binary path, extra flags, provider knobs — live in that runner's `kew.toml` section; see [Configuration](../configuration.md).
 
@@ -212,7 +195,5 @@ For runners that emit OpenTelemetry usage (e.g. Claude Code interactive sessions
 
 ## Next
 
-- [OpenCode runner](opencode.md) — provider auth and setup for Gemini / GPT / Ollama / OpenRouter and 70+ others.
 - [Official Codex runner](codex.md) — official login, native sandbox, and host publication.
-- [OpenRouter models](openrouter.md) — hundreds of models behind one key via OpenCode, plus the data-policy settings to configure before dispatching real code.
 - [Configuration](../configuration.md) — routing and all `[agent.<runner>]` sections.

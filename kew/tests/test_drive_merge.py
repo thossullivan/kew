@@ -52,8 +52,6 @@ from kew.graph.driver.facts import GitHubFactsReader, NodeFacts
 from kew.graph.driver.operator_merge import OPERATOR_MERGE_EVENT
 from kew.graph.driver.overlay import DriverStatus, overlay_status
 from kew.graph.driver.review_stage import drive_review_stage
-from kew.hosts import HostError
-from kew.hosts.gcp import GcpProvider
 from kew.merge_verify import (
     MUTATION_EVENT,
     VERIFY_EVENT,
@@ -1297,26 +1295,6 @@ def test_no_verdict_from_a_host_that_still_answers_holds_until_main_moves(
         merger([EPIC])
 
     assert len(timed_out.refs) == 1 and run.merges == []
-
-
-def test_the_gcp_probe_names_the_fix(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config = _config(tmp_path)
-    config.verify.host = "gcp"
-    config.hosts.gcp.project, config.hosts.gcp.zone = "p", "z"
-    config.hosts.gcp.instance = "v"
-
-    def expired(_self: Any) -> str:
-        raise HostError("cannot read the status of instance v: reauth required")
-
-    monkeypatch.setattr(GcpProvider, "status", expired)
-    detail = probe_verify_host(config)
-    assert detail is not None
-    assert "reauth required" in detail and "gcloud auth login" in detail
-
-    monkeypatch.setattr(GcpProvider, "status", lambda _self: "TERMINATED")
-    assert probe_verify_host(config) is None, "a stopped instance is reachable"
 
 
 def test_the_local_host_is_always_reachable(tmp_path: Path) -> None:

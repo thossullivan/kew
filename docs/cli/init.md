@@ -21,13 +21,16 @@ Options:
                              Claude session in the repo.
   --agents-md                Write kew's AGENTS.md block; it tells every agent
                              in the repo never to approve, label or merge.
+  --acknowledge-open-egress  Record [sandbox] acknowledge_open_egress = true in
+                             kew.toml when running containers on a plain bridge
+                             network.
 ```
 
 **Example**
 
 ```bash
 kew init --yes --runner codex
-kew init --yes --runner claude-code --budget-per-issue 25
+kew init --yes --runner claude-code --acknowledge-open-egress --budget-per-issue 25
 kew init --yes --runner codex --guard-hook --agents-md
 kew init            # on a terminal: asks only what it could not detect
 ```
@@ -39,10 +42,10 @@ Every value comes from detection or a flag; a flag always wins.
 | Value | Detected from |
 |-------|---------------|
 | `[project] repo` | `gh repo view` in the project directory |
-| `[agent] runner` | The first runner CLI on `PATH`, in the order `claude-code`, `codex`, `opencode`, `pi`, `hermes`, `lemonade` |
+| `[agent] runner` | The first runner CLI on `PATH`, in the order `claude-code`, `codex` |
 | `[commands] ci` | A `ci` or `test` recipe in `justfile`, target in `Makefile`, or script in `package.json`; else `pytest` when `pyproject.toml` configures it |
 | `[commands] format` | A `fmt` or `format` recipe, target or script; else `ruff format .` when `pyproject.toml` configures ruff |
-| `[sandbox] runtime` | `docker`, then `podman`, on `PATH`. `openshell` is chosen with `--runtime` only |
+| `[sandbox] runtime` | `docker`, then `podman`, on `PATH` |
 
 `[agent] model` and `[budget] per_issue_usd` are never guessed: they are written only when you pass `--model` or `--budget-per-issue`.
 A `pyproject.toml` command is prefixed with `uv run` when the project has a `uv.lock`.
@@ -71,8 +74,9 @@ It always asks for the runner unless you pass `--runner`, with the detected runn
 runner       installed  posture    what it costs
 claude-code  no         container  an image to build, and ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN exported
 codex        yes        native     nothing to build; it keeps its own CLI login
-lemonade     no         host only  no boundary: it runs on this host with your access
 ```
+
+When `kew sandbox network` creates a plain Docker/Podman bridge (`kew-allowlist`) with no host firewall rules, interactive `kew init` explains the open-egress trade-off and offers to record `[sandbox] acknowledge_open_egress = true` in `kew.toml` (default: no) so local dispatches can pass `kew doctor`. Non-interactive runs can opt in explicitly with `--acknowledge-open-egress`.
 
 `[agent] model` and `[budget] per_issue_usd` are never asked; pass them as flags.
 Init then prints the file and asks before writing it.

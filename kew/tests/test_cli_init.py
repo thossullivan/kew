@@ -14,7 +14,9 @@ import re
 import shlex
 import subprocess
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -56,14 +58,24 @@ def setup_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def readiness_hook() -> list[Callable[[DispatchConfig], list[CheckResult]]]:
+    """Mutable single-slot readiness check hook used by ``project``."""
+    return [_credential_check_only]
+
+
+@pytest.fixture
+def project(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    readiness_hook: list[Callable[[DispatchConfig], list[CheckResult]]],
+) -> Path:
     """An empty fixture project with every machine-dependent probe pinned."""
     monkeypatch.setenv("KEW_PROJECT", str(tmp_path))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(onboarding, "detect_repo", lambda root: "acme/widgets")
     monkeypatch.setattr(onboarding, "detect_runtime", lambda: "docker")
     monkeypatch.setattr(onboarding, "detect_runners", lambda: ())
-    monkeypatch.setattr("kew.cli.init.run_checks", _credential_check_only)
+    monkeypatch.setattr("kew.cli.init.run_checks", lambda cfg: readiness_hook[0](cfg))
     return tmp_path
 
 
@@ -143,7 +155,7 @@ def test_detect_justfile_assignment_is_not_a_recipe(tmp_path: Path) -> None:
 def test_detect_installed_runner_is_chosen_without_a_flag(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(onboarding, "detect_runners", lambda: ("codex", "pi"))
+    monkeypatch.setattr(onboarding, "detect_runners", lambda: ("codex", "claude-code"))
 
     result = _init("--yes")
 
@@ -275,17 +287,17 @@ def test_posture_doctor_fixes_are_carried_into_the_output(
     image = CheckResult(
         "route-image",
         CheckStatus.FAIL,
-        "image kew-agent-pi:x is not built",
-        fix="kew sandbox build --runner pi",
+        "image kew-agent:x is not built",
+        fix="kew sandbox build",
     )
     monkeypatch.setattr("kew.cli.init.run_checks", lambda config: [image])
-    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "not-real")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-real")
 
-    result = _init("--yes", "--runner", "pi")
+    result = _init("--yes", "--runner", "claude-code")
 
     assert result.exit_code == 1
     assert (repo / "kew.toml").is_file()
-    assert "fix: kew sandbox build --runner pi" in result.output
+    assert "fix: kew sandbox build" in result.output
     assert "1 issue(s) to fix: route-image" in result.output
 
 
@@ -420,7 +432,7 @@ def test_interactive_minimal_asks_only_for_the_runner(
     for question in init_cmd._QUESTIONS.values():
         assert question not in result.output
     assert "what it costs" in result.output
-    assert "lemonade" in result.output  # every runner is in the posture table
+    assert "codex" in result.output  # every runner is in the posture table
     assert _written(repo) == {
         "project": {"repo": "acme/widgets"},
         "agent": {"runner": "codex"},
@@ -580,7 +592,7 @@ def test_interactive_replay_command_reproduces_the_same_file(
     result = runner.invoke(
         app,
         ["init", "--budget-per-issue", "12.5", "--model", "m 1"],
-        input="acme/gadgets\ntox -e py\n\npodman\npi\ny\n\n\n",
+        input="acme/gadgets\ntox -e py\n\npodman\ncodex\ny\n\n\n",
     )
     assert result.exit_code == 0, result.output
     match = re.search(r"^.*?(kew init --yes .*)$", result.output, re.MULTILINE)
@@ -710,3 +722,99 @@ def test_opt_in_interactive_default_answers_write_neither(
     assert match is not None, result.output
     assert "--guard-hook" not in match.group(1)
     assert "--agents-md" not in match.group(1)
+
+
+def test_acknowledge_open_egress_flag_writes_sandbox_setting(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-real")
+    result = _init(
+        "--yes",
+        "--runner",
+        "claude-code",
+        "--acknowledge-open-egress",
+    )
+
+    assert result.exit_code == 0, result.output
+    written = _written(repo)
+    assert written["sandbox"]["acknowledge_open_egress"] is True
+
+
+def test_interactive_offers_open_egress_acknowledgement_when_plain_bridge_blocks(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    readiness_hook: list[Callable[[DispatchConfig], list[CheckResult]]],
+    terminal: None,
+) -> None:
+    _fully_detectable(repo, monkeypatch)
+    network_calls: list[bool] = []
+    bridge = SimpleNamespace(
+        outcome="created", runtime="docker", driver="bridge", internal=False
+    )
+    monkeypatch.setattr(
+        "kew.sandbox.ensure_allowlist_network",
+        lambda _cfg, *, create=True: network_calls.append(create) or bridge,
+    )
+
+    def readiness(config: DispatchConfig) -> list[CheckResult]:
+        if config.sandbox.acknowledge_open_egress:
+            return []
+        return [
+            CheckResult(
+                "allowlist-network",
+                CheckStatus.FAIL,
+                "kew-allowlist is a plain bridge with open egress",
+                fix="set [sandbox] acknowledge_open_egress = true",
+            )
+        ]
+
+    readiness_hook[0] = readiness
+
+    # Runner (claude-code), write kew.toml (y), guard hook (n), AGENTS.md (n),
+    # run `kew sandbox network` (y), record acknowledge_open_egress (y).
+    result = runner.invoke(app, ["init"], input="claude-code\ny\nn\nn\ny\ny\n")
+
+    assert result.exit_code == 0, result.output
+    assert network_calls == [True]
+    assert _written(repo)["sandbox"]["acknowledge_open_egress"] is True
+    assert "Ready. First command to run: kew run --dry-run" in result.output
+    match = re.search(r"(kew init --yes .*)$", result.output, re.MULTILINE)
+    assert match is not None, result.output
+    assert "--acknowledge-open-egress" in shlex.split(match.group(1))
+
+
+def test_interactive_declining_open_egress_acknowledgement_leaves_toml_unmodified(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    readiness_hook: list[Callable[[DispatchConfig], list[CheckResult]]],
+    terminal: None,
+) -> None:
+    _fully_detectable(repo, monkeypatch)
+    bridge = SimpleNamespace(
+        outcome="created", runtime="docker", driver="bridge", internal=False
+    )
+    monkeypatch.setattr(
+        "kew.sandbox.ensure_allowlist_network",
+        lambda _cfg, *, create=True: bridge,
+    )
+
+    def readiness(config: DispatchConfig) -> list[CheckResult]:
+        if config.sandbox.acknowledge_open_egress:
+            return []
+        return [
+            CheckResult(
+                "allowlist-network",
+                CheckStatus.FAIL,
+                "kew-allowlist is a plain bridge with open egress",
+                fix="set [sandbox] acknowledge_open_egress = true",
+            )
+        ]
+
+    readiness_hook[0] = readiness
+
+    # Default (N) on open-egress acknowledgement leaves kew.toml unchanged.
+    result = runner.invoke(app, ["init"], input="claude-code\ny\nn\nn\ny\n\n")
+
+    assert result.exit_code == 1, result.output
+    assert "acknowledge_open_egress" not in _written(repo).get("sandbox", {})
+    assert "allowlist-network" in result.output

@@ -438,9 +438,8 @@ its own provider's credentials:
 | Runner | Forwarded names |
 |---|---|
 | `claude-code` | `-e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN` |
-| `opencode`, `pi`, `hermes` | `-e OPENROUTER_API_KEY` |
-| `codex` | *(none — the declaration is empty on every runtime. On the docker route that refuses containment; on `openshell` the dispatch IS contained and the gateway injects at the endpoint instead of forwarding a name)* |
-| `lemonade` | *(none — declares no in-container credential, so it is refused rather than contained)* |
+| `codex` | *(none on `docker`/`podman` — uses Codex-native `workspace-write` on the host with the official CLI login; no personal `.codex` directory is mounted into a container)* |
+| `custom` | `-e KEW_CUSTOM_API_KEY` |
 
 Contained direct OpenRouter runs require host `OPENROUTER_PROVISIONING_KEY` for bounded issuance.
 Missing provisioning refuses launch with `OpenRouter provisioning key required for direct routes` and exit 2.
@@ -467,43 +466,18 @@ inside the container exactly as they do on the host (#1691). It carries a
 value because a container never inherits the host child env; it is a path,
 not a secret.
 
-A claude container therefore never carries `OPENROUTER_API_KEY`, and an
-opencode container never carries `CLAUDE_CODE_OAUTH_TOKEN`. This is a
-**security surface**, not a convenience list: an opencode image that could read
-the claude token could spend the operator's Anthropic subscription. Widening a
-runner's declaration widens what a prompt-injected agent in that container can
+A claude container therefore never carries `KEW_CUSTOM_API_KEY`, and a custom
+container never carries `CLAUDE_CODE_OAUTH_TOKEN`. This is a **security
+surface**, not a convenience list: a custom image that could read the claude
+token could spend the operator's Anthropic subscription. Widening a runner's
+declaration widens what a prompt-injected agent in that container can
 exfiltrate — and it must never widen *how* credentials travel (still by name,
 still no mounted credential file, still no host path).
 
-The Codex image ships no entrypoint of its own. It is OpenShell-only, and
-`openshell sandbox exec` replaces the image `ENTRYPOINT`, so the prompt handoff
-and acknowledgement an entrypoint would perform live in
-`docker/kew-openshell-launch` instead — see "When the runtime replaces the
-entrypoint" below. That is a containment runtime, not a docker-route entrypoint:
-it does not enable external Codex containment on the docker route.
-
-Official Codex is deliberately outside this **docker-route** container contract
-in v1, which is a per-runtime statement and not a flat one. On
-`runtime = "docker"` or `"podman"` it uses Codex-native `workspace-write` on the
-host with the official CLI login, and mapping an image does not change that: the
-runner declares `native` on those two runtimes, so no container is launched for
-it there. `openshell` is the exception, and it is a real one.
-
-On `runtime = "openshell"` a mapped `codex` image **is** contained, and the
-empty credential declaration is not what would stop it — the by-name
-forwarding rule this section describes does not govern that lane at all. The
-gateway holds the
-credential in the provider named at `[sandbox.openshell] providers.codex` and
-injects it at the endpoint its policy governs; the sandbox sees placeholders,
-and the `$HOME/.codex/auth.json` the in-sandbox launcher writes is one of them
-(see "When the runtime replaces the entrypoint" below and
-[the Codex reference](runners/codex.md#posture-per-runtime) for the runs on that
-runtime which still stay on the host). What does gate it there is the same
-admission every other contained dispatch passes: a mapped image, a present
-gateway provider, and a fresh egress certification.
-
-No personal `.codex` directory or login cache is mounted into a container on
-either lane.
+Official Codex is outside this container contract on `runtime = "docker"` and
+`"podman"`: it uses Codex-native `workspace-write` on the host with the
+official CLI login, and mapping an image does not change that. No personal
+`.codex` directory or login cache is mounted into a container.
 
 Consequences an image **MUST** be built for:
 
@@ -564,86 +538,6 @@ elements.
 handoff without invoking the agent, by overriding the image `ENTRYPOINT` and
 `cat`-ing `/work/.kew-prompt.txt` back out. An image that passes smoke has
 elements 1–3 wired correctly.
-
-### When the runtime replaces the entrypoint: `kew-openshell-launch`
-
-Under `[sandbox] runtime = "openshell"` the `ENTRYPOINT` above never runs —
-`openshell sandbox exec` replaces it. The contract is unchanged; only the
-boundary moves. Every agent image therefore installs
-`docker/kew-openshell-launch`, and the host invokes it directly:
-
-```bash
-openshell sandbox exec --policy docker/openshell/policy-<runner>.yaml ... -- \
-    /usr/local/bin/kew-openshell-launch <startup-nonce> <program> [runner args...]
-```
-
-For `docker/agent.Dockerfile` and `docker/agent-opencode.Dockerfile` the
-launcher is an *additional* launch path, alongside the entrypoint each still
-ships for the docker route. For `docker/agent-codex.Dockerfile` it is the
-**only** one: that image is OpenShell-only and ships no entrypoint at all, so
-anything the codex run needs before dispatch exists only if the launcher does
-it.
-
-`<program>` is the **absolute governed path** of the runner (`/usr/bin/claude`,
-`/usr/bin/codex`, `/usr/bin/opencode` — the binaries each runner's OpenShell
-policy governs), never a bare name: the launcher refuses, without
-acknowledging, one that is not absolute or that resolves inside the checkout. The exec runs under a fixed `PATH`
-(`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`), never the
-host's, so no committed `bin/claude` or root `uv` can stand in for the governed
-binary; the review environment's install names `/usr/local/bin/uv` the same
-way.
-
-It does the same work in the same order, with three differences the runtime
-forces:
-
-- **The startup nonce is an argument, not an environment variable.**
-  `openshell sandbox exec` owns the child's environment, so an exported
-  `KEW_AGENT_START_NONCE` is not guaranteed to reach the launcher. A nonce that
-  is not one `[A-Za-z0-9_-]` token is refused before any acknowledgement is
-  printed, so no caller can forge extra lines onto the event stream.
-- **`HOME` is repointed out of the checkout.** OpenShell sets `HOME` to the
-  image workdir, which is the bind-mounted checkout — left alone, `~/.gitconfig`
-  and every runner config directory would be written into the tree kew
-  publishes. The launcher sets `HOME` (`KEW_AGENT_HOME`, default `/home/agent`)
-  and `XDG_CONFIG_HOME` beneath it, and refuses to launch — again without
-  acknowledging — if that still resolves inside the checkout.
-- **Per-runner pre-dispatch work is a branch, not a whole file.** Each image
-  entrypoint serves one runner and hard-codes its own; the single launcher
-  serves them all, keyed on the program name the host passes (a program with no
-  branch of its own gets its argv through untouched):
-    - `claude` — `--print` is injected ahead of `"$@"`, exactly as
-      `docker/agent-entrypoint.sh` does. The flag belongs to the prompt handoff
-      (element 2) and so is image-owned: `ClaudeCodeRunner.container_args()`
-      deliberately omits it, and without it `claude` would start an interactive
-      session, read nothing from the piped prompt file, and emit no
-      `stream-json` events for the host to parse.
-    - `opencode` — the catalog is probed before the prompt is handed over, as
-      `docker/agent-opencode-entrypoint.sh` does: a model absent from the
-      pinned image's catalog fails closed with an actionable, model-specific
-      diagnostic and no model call, rather than reaching OpenRouter and coming
-      back as a generic server error.
-    - `codex` — a **placeholder** `$HOME/.codex/auth.json` is written before the
-      prompt is handed over. Codex takes no credential from the environment: it
-      reads that file and exits before any model call if it is absent or
-      misshapen. There is no codex entrypoint to mirror, so this branch is the
-      only place the file is ever written. What it writes is the shape Codex
-      accepts and no more — `auth_mode: chatgptAuthTokens`, an unsigned
-      `id_token`, an **empty** `refresh_token` — at mode `0600` under the moved
-      `HOME`, so it never reaches the published checkout and is not world
-      readable inside the sandbox either. The placeholder values are the host
-      provider's to name (`KEW_CODEX_ACCOUNT_ID`, `KEW_CODEX_ACCESS_TOKEN`), a
-      forwarded value shaped like a real credential is refused without
-      acknowledging, and the access token is held to an **exact** contract —
-      the built-in placeholder or `kew-openshell-broker-placeholder`, nothing
-      else, since no list of credential shapes can prove an opaque value is not
-      one: the OpenShell pilot runs with **no token inside the
-      sandbox**, and that is a property of the launcher rather than of its
-      defaults.
-
-It also exports `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`: the per-runner
-OpenShell policies allow **inference endpoints only** — every endpoint is
-`enforcement: enforce`, with no telemetry host and no `github.com` — so
-non-essential traffic would otherwise spend the run retrying a blocked host.
 
 ---
 

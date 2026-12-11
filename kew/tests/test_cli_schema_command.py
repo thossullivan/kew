@@ -17,7 +17,7 @@ from kew.cli.schema import command_schema
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Commands documented on a page other than docs/cli/<top-level name>.md.
-PAGE_EXCEPTIONS = {"tui": "docs/tui/index.md", "deny": "docs/cli/approve.md"}
+PAGE_EXCEPTIONS = {"deny": "docs/cli/approve.md"}
 
 runner = CliRunner()
 

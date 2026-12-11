@@ -89,37 +89,13 @@ _MANIFESTS: Final[Mapping[str, RunnerCapabilities]] = MappingProxyType(
             loop="native",
             containment=ContainmentRequirement.NATIVE,
         ),
-        "opencode": RunnerCapabilities(
-            runner="opencode",
-            resume="session",
+        "custom": RunnerCapabilities(
+            runner="custom",
+            resume="none",
             telemetry=("activity", "tool_use", "tokens", "terminal"),
-            cost=CostSignal.NATIVE_INCREMENTAL,
-            loop="native",
-            containment=ContainmentRequirement.EXTERNAL,
-        ),
-        "pi": RunnerCapabilities(
-            runner="pi",
-            resume="session",
-            telemetry=("activity", "tool_use", "tokens", "terminal"),
-            cost=CostSignal.NATIVE_INCREMENTAL,
-            loop="native",
-            containment=ContainmentRequirement.EXTERNAL,
-        ),
-        "hermes": RunnerCapabilities(
-            runner="hermes",
-            resume="session",
-            telemetry=("activity", "tokens", "terminal"),
             cost=CostSignal.ESTIMATED_TOTAL,
             loop="native",
             containment=ContainmentRequirement.EXTERNAL,
-        ),
-        "lemonade": RunnerCapabilities(
-            runner="lemonade",
-            resume="session",
-            telemetry=("activity", "tool_use", "tokens", "terminal"),
-            cost=CostSignal.UNPRICED,
-            loop="native",
-            containment=ContainmentRequirement.UNAVAILABLE,
         ),
     }
 )

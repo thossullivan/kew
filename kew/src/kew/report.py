@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from kew.notifier import NotificationEvent
+    pass
 
 from kew.audit import DEFAULT_ANCHORS_PATH
 from kew.config import BudgetConfig, DispatchConfig, project_root
@@ -1059,41 +1059,3 @@ def build_model_scorecard_result(
         compute_model_scorecard(window.records), repo=repo, days=days, now=now
     )
     return ReportResult(_with_outcome_warning(content, window.sync), window.sync)
-
-
-def ingest_cap_alert(
-    config: DispatchConfig, *, days: int, now: datetime | None = None
-) -> NotificationEvent | None:
-    """Build a cap-breach NotificationEvent, or None. Alert, not enforcement."""
-    from kew.notifier import NotificationEvent
-
-    cap = config.ingest.cap_usd
-    if cap <= 0:
-        return None
-    if now is None:
-        now = datetime.now(UTC)
-    since = now - timedelta(days=days)
-    db_path = Path(config.logging.dir).resolve() / "dispatch.db"
-    if not db_path.exists():
-        return None
-    combined = config.ingest.combine_with_dispatch
-    with _open_report_store(db_path) as store:
-        spend = sum(r.cost_usd for r in store.list_interactive_usage_since(since))
-        if combined:
-            spend += sum(r.estimated_cost_usd for r in store.list_since(since))
-    if spend < cap:
-        return None
-    label = (
-        "Combined interactive + dispatched spend"
-        if combined
-        else "Interactive usage spend"
-    )
-    return NotificationEvent(
-        event_type="ingest_cap",
-        severity="warning",
-        message=(
-            f"{label} ${spend:.2f} reached the cap ${cap:.2f} "
-            f"over {days}d. This is an alert — kew does not enforce interactive "
-            f"limits."
-        ),
-    )

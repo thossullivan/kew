@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ValidationError
 
 if TYPE_CHECKING:
-    from kew.config import LemonadeConfig
+    from kew.config import CustomAgentConfig
 
 _logger = logging.getLogger(__name__)
 
@@ -362,6 +362,10 @@ def _post_json(
     return body
 
 
-def endpoint_for(lemonade: LemonadeConfig) -> tuple[str, str]:
-    """The ``(base_url, api_key)`` pair an operator already configured."""
-    return lemonade.base_url, lemonade.api_key
+def endpoint_for(custom: CustomAgentConfig) -> tuple[str, str]:
+    """The ``(base_url, api_key)`` pair for a local OpenAI-compatible endpoint."""
+    import os
+
+    base_url = custom.base_url or "http://localhost:13305/v1"
+    api_key = os.environ.get("KEW_CUSTOM_API_KEY", "")
+    return base_url, api_key

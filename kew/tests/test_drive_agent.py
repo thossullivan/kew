@@ -655,7 +655,7 @@ def _launchable_dir(tmp_path: Path) -> Path:
     mounted noexec, then one under HOME (removed when the test ends)."""
     import tempfile
 
-    from support.fake_gcloud import launchable
+    from support.launchable import launchable
 
     if launchable(tmp_path):
         return tmp_path

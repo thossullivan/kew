@@ -227,7 +227,7 @@ def ask_model(
         raise PaletteAskUnavailable(
             'no model configured; set [serve] palette_ask_model = "..."'
         )
-    base_url, api_key = endpoint_for(config.agent.lemonade)
+    base_url, api_key = endpoint_for(config.agent.custom)
     try:
         result = complete_json(
             _ModelRanking,

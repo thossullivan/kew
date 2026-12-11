@@ -61,13 +61,11 @@ nav:
     - Threat Model: threat-model.md
     - Audit log: audit.md
     - Authentication: authentication.md
-    - OpenShell runtime: openshell.md
     - Container entrypoint contract: sandbox-entrypoint-contract.md
   - Operate:
     - Operations: operations.md
     - Tuning the Governance Dials: tuning.md
     - Run reports: run-reports.md
-    - Hosts: hosts.md
     - Recipes: recipes.md
     - Troubleshooting: troubleshooting.md
   - Configure:
@@ -78,10 +76,6 @@ nav:
   - Runners:
     - Overview: runners/index.md
     - Official Codex: runners/codex.md
-    - OpenCode: runners/opencode.md
-    - OpenRouter: runners/openrouter.md
-    - Hermes: runners/hermes.md
-    - Lemonade: runners/lemonade.md
     - Choosing a Local Model: local-models.md
     - Runner troubleshooting: runners/troubleshooting.md
   # Agents comes first: www/scripts/llms-txt.mjs titles a page by the nearest
@@ -93,11 +87,6 @@ nav:
       - Epic DAG live view: web/epics.md
       - Keys and the palette: web/keys-and-palette.md
       - The demo console: web/demo.md
-    - TUI:
-      - Dashboard: tui/index.md
-      - Panels: tui/panels.md
-      - Analytics: tui/analytics.md
-      - Overlays: tui/overlays.md
   - CLI reference:
     - Overview: cli/index.md
     - Exit codes: cli/exit-codes.md
@@ -111,7 +100,6 @@ nav:
       - kill: cli/kill.md
       - settle: cli/settle.md
       - resume: cli/resume.md
-      - loop: cli/loop.md
       - attach: cli/attach.md
     - Review and merge:
       - review: cli/review.md
@@ -125,7 +113,6 @@ nav:
       - drive: cli/drive.md
       - run-request: cli/run-request.md
       - plan: cli/plan.md
-      - triage: cli/triage.md
       - delegate: cli/delegate.md
     - Setup:
       - init: cli/init.md
@@ -136,9 +123,7 @@ nav:
       - skills: cli/skills.md
       - schema: cli/schema.md
       - sandbox: cli/sandbox.md
-      - hosts: cli/hosts.md
       - canary: cli/canary.md
-      - switchyard: cli/switchyard.md
       - serve: cli/serve.md
     - Data:
       - report: cli/report.md
@@ -146,7 +131,6 @@ nav:
       - audit: cli/audit.md
       - backup: cli/backup.md
       - restore: cli/restore.md
-      - ingest: cli/ingest.md
       - gc: cli/gc.md
       - cleanup: cli/cleanup.md
       - rename-repo: cli/rename-repo.md

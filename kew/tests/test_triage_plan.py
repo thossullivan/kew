@@ -8,8 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from kew.triage.plan import body_digest, extract_criteria, extract_plan, plan_sha
-from kew.triage.schema import ItemPlan
+from kew.item_plan import (
+    ItemPlan,
+    body_digest,
+    extract_criteria,
+    extract_plan,
+    plan_sha,
+)
 
 _DESIGN_C2_BODY = """A node of the design-c2 epic.
 

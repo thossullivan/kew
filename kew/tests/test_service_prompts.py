@@ -99,9 +99,9 @@ def test_a_configured_template_is_the_source_of_the_roles_it_applies_to() -> Non
         "prompts/custom.md.j2",
     )
     # A role [prompt] never applies to keeps its own source.
-    assert (sources["triage"].kind, sources["triage"].name) == (
+    assert (sources["planning"].kind, sources["planning"].name) == (
         "packaged-template",
-        "triage.md.j2",
+        "epic-plan.md.j2",
     )
     preview = role_preview("dispatch", PREVIEW_RENDERERS, config)
     assert preview.source == sources["dispatch"]

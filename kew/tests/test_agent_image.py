@@ -588,7 +588,7 @@ def docker_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path
     an absolute path under that path, so the shim's entry is registered here
     and removed with the test rather than left in the process-wide allowlist.
     """
-    from support.fake_gcloud import launchable
+    from support.launchable import launchable
 
     from kew import subprocess_utils
 
@@ -855,6 +855,6 @@ def test_the_scan_gate_labels_every_agent_image_with_its_inputs_label(
         if build.strip()
     ]
     expected = f"{AGENT_IMAGE_INPUTS_LABEL}={agent_image_inputs_digest(checkout)}"
-    assert len(builds) == 3, builds
+    assert len(builds) == 2, builds
     for argv in builds:
         assert argv[argv.index("--label") + 1] == expected, argv

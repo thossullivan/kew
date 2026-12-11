@@ -25,18 +25,17 @@ from pydantic import ValidationError
 from support.container_runtime import runtime_present
 from support.image_resolution import inspect_config
 
-from kew import sandbox
+from kew import sandbox, verification
 from kew.config import DispatchConfig, ResolveConfig, SandboxConfig
 from kew.graph.driver.pre_review_gate import run_pre_review_gate
-from kew.loops import verification
-from kew.loops.verification import (
+from kew.resolve_checks import ResolutionChecksFailed, run_resolution_checks
+from kew.subprocess_utils import TOOL_PATHS
+from kew.verification import (
     CONTAINED_VERIFICATION_POSTURE,
     resolve_check_image_admission,
 )
-from kew.resolve_checks import ResolutionChecksFailed, run_resolution_checks
-from kew.subprocess_utils import TOOL_PATHS
 
-RUNNER_IMAGE = "kew-agent:docker-23cc27b2277e"
+RUNNER_IMAGE = "kew-agent:docker-79a270695810"
 CHECK_IMAGE = "kew-check:0123456789ab"
 RUNNER_ID = "sha256:" + "a" * 64
 CHECK_ID = "sha256:" + "c" * 64

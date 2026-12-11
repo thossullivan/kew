@@ -882,16 +882,12 @@ class GateFailure:
     tail: tuple[str, ...]
 
 
+_STDERR_FOLLOWS = "KEW_HOST_STDERR follows (all of the job's stderr, after its stdout)"
+
+
 def _streams(log: str) -> list[tuple[str, str]]:
-    """*log* as its streams, stdout first.
-
-    A host that returns stderr after all of stdout marks where it starts
-    (:data:`kew.hosts.gcp.STDERR_FOLLOWS`); a host that interleaves the two
-    returns one stream.
-    """
-    from kew.hosts.gcp import STDERR_FOLLOWS
-
-    stdout, found, stderr = log.rpartition(f"{STDERR_FOLLOWS}\n")
+    """Return *log* split into stdout/stderr streams when separated."""
+    stdout, found, stderr = log.rpartition(f"{_STDERR_FOLLOWS}\n")
     if not found:
         return [("the job's output", log)]
     return [("the job's stdout", stdout), ("the job's stderr", stderr)]

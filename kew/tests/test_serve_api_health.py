@@ -74,7 +74,7 @@ def fake_probes(
     env: set[str] | None = None,
 ) -> HealthProbes:
     """Probes that answer from committed dictionaries — no docker, no env read."""
-    runtime_map = {"docker": True, "podman": False, "openshell": None}
+    runtime_map = {"docker": True, "podman": None}
     runtime_map.update(runtimes or {})
     image_map = dict(images or {})
     env_set = set(env or ())
@@ -228,8 +228,8 @@ def test_runtimes_are_a_list_and_an_unknown_presence_is_not_a_failure(
         "backed": True,
         "present": True,
     }
-    assert by_name["openshell"]["backed"] is True
-    assert by_name["openshell"]["present"] is None
+    assert by_name["podman"]["backed"] is True
+    assert by_name["podman"]["present"] is None
 
 
 def test_a_routed_image_and_an_unrouted_one_are_both_listed_and_distinguished(
@@ -241,7 +241,7 @@ def test_a_routed_image_and_an_unrouted_one_are_both_listed_and_distinguished(
     not a factory fault; ``claude-code`` is the default route's runner, so its
     absence is.
     """
-    config = _config(images={"claude-code": "kew-agent:test", "opencode": "oc:test"})
+    config = _config(images={"claude-code": "kew-agent:test", "custom": "oc:test"})
     body = _read(
         tmp_path,
         inbox_client,
@@ -252,8 +252,8 @@ def test_a_routed_image_and_an_unrouted_one_are_both_listed_and_distinguished(
     assert by_runner["claude-code"]["routed"] is True
     assert by_runner["claude-code"]["present"] is False
     assert by_runner["claude-code"]["source"] == "images.claude-code"
-    assert by_runner["opencode"]["routed"] is False
-    assert by_runner["opencode"]["present"] is False
+    assert by_runner["custom"]["routed"] is False
+    assert by_runner["custom"]["present"] is False
 
 
 def test_an_unmapped_runner_image_reads_unmapped_rather_than_raising(

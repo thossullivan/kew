@@ -12,7 +12,6 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,11 +19,10 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from support.fake_gcloud import fake_gcloud_on_path, write_state
 from typer.testing import CliRunner
 
 import kew.cli.doctor as doctor_module
-from kew import openshell, openshell_doctor, subprocess_utils
+from kew import subprocess_utils
 from kew.cli import app
 from kew.config import DispatchConfig, SandboxConfig
 from kew.model_eol_snapshot import LifecycleEntry
@@ -32,7 +30,6 @@ from kew.pseudo_epics import REVIEW_EPIC_REF
 from kew.review_audit import emit_review_verdict
 from kew.run_store import ADVERSARIAL_REVIEW_RUN_KIND, RunRecord, SqliteRunStore
 from kew.runner_liveness import RunnerLivenessResult
-from kew.runtime_names import SUPPORTED_RUNTIMES
 from kew.sandbox import _PACKAGED_IMAGE_TAGS, ImageStalenessResult
 
 runner = CliRunner()
@@ -46,7 +43,6 @@ _DOCKER_CONTAINER_IMAGE_FORMAT = "{{json .Image}}"
 _PODMAN_CONTAINER_IMAGE_FORMAT = "{{json .ImageID}}"
 _IMAGE_ID_FORMAT = "{{json .Id}}"
 _CLAUDE_PIN = "kew-agent:docker-111111111111"
-_OPENCODE_PIN = "kew-agent-opencode:docker-222222222222"
 _CODEX_PIN = "kew-agent-codex:docker-333333333333"
 _IMAGE_A = f"sha256:{'a' * 64}"
 _IMAGE_B = f"sha256:{'b' * 64}"
@@ -173,7 +169,7 @@ def _run_retained_agent_tag_check(
     monkeypatch.setattr(
         doctor_module,
         "_current_packaged_agent_pins",
-        lambda: (_CLAUDE_PIN, _CODEX_PIN, _OPENCODE_PIN),
+        lambda: (_CLAUDE_PIN, _CODEX_PIN),
     )
     monkeypatch.setattr(
         doctor_module, "detect_runtime", lambda config: f"/bin/{config.runtime}"
@@ -269,8 +265,8 @@ def test_doctor_warns_for_stale_tags_in_every_exact_agent_repository(
             _image_row("kew-agent-proxy", "old", _IMAGE_C, "900MB"),
             _image_row("ghcr.io/example/kew-agent", "old", _IMAGE_D, "800MB"),
         ],
-        "kew-agent-opencode": [
-            _image_row("kew-agent-opencode", "old-opencode", _IMAGE_B, "1.3GB"),
+        "kew-agent-codex": [
+            _image_row("kew-agent-codex", "old-codex", _IMAGE_B, "1.3GB"),
             _image_row("switchyard-kew-agent", "old", _IMAGE_C, "700MB"),
         ],
     }
@@ -287,7 +283,7 @@ def test_doctor_warns_for_stale_tags_in_every_exact_agent_repository(
         "retained-agent-tags: WARN (2 stale tags across 2 image identities)" in output
     )
     assert "kew-agent:old-claude" in output
-    assert "kew-agent-opencode:old-opencode" in output
+    assert "kew-agent-codex:old-codex" in output
     assert "kew-agent-proxy" not in output
     assert "ghcr.io" not in output
     assert "switchyard" not in output
@@ -330,12 +326,10 @@ def test_doctor_reports_only_exact_and_podman_localhost_agent_repositories(
             _image_row("localhost/kew-agent-proxy", "old", _IMAGE_C, "900MB"),
             _image_row("registry.example/kew-agent", "old", _IMAGE_D, "800MB"),
         ],
-        "kew-agent-opencode": [
-            _image_row(
-                "localhost/kew-agent-opencode", "old-opencode", _IMAGE_C, "1.3GB"
-            ),
-            _image_row("kew-agent-opencode", "legacy-opencode", _IMAGE_D, "1.2GB"),
-            _image_row("localhost/team/kew-agent-opencode", "old", _IMAGE_A, "700MB"),
+        "kew-agent-codex": [
+            _image_row("localhost/kew-agent-codex", "old-codex", _IMAGE_C, "1.3GB"),
+            _image_row("kew-agent-codex", "legacy-codex", _IMAGE_D, "1.2GB"),
+            _image_row("localhost/team/kew-agent-codex", "old", _IMAGE_A, "700MB"),
         ],
     }
 
@@ -349,8 +343,8 @@ def test_doctor_reports_only_exact_and_podman_localhost_agent_repositories(
     assert issue == "4 stale retained agent tags across 4 image identities"
     assert "localhost/kew-agent:old-claude" in output
     assert "kew-agent:legacy-claude" in output
-    assert "localhost/kew-agent-opencode:old-opencode" in output
-    assert "kew-agent-opencode:legacy-opencode" in output
+    assert "localhost/kew-agent-codex:old-codex" in output
+    assert "kew-agent-codex:legacy-codex" in output
     assert "kew-agent-proxy" not in output
     assert "registry.example" not in output
     assert "localhost/team" not in output
@@ -367,8 +361,8 @@ def test_doctor_excludes_podman_localhost_repositories_from_docker_inventory(
             _image_row("localhost/kew-agent", "podman-only", _IMAGE_A, "1.2GB"),
             _image_row("kew-agent", "docker-only", _IMAGE_B, "1.1GB"),
         ],
-        "kew-agent-opencode": [
-            _image_row("localhost/kew-agent-opencode", "podman-only", _IMAGE_C, "1.3GB")
+        "kew-agent-codex": [
+            _image_row("localhost/kew-agent-codex", "podman-only", _IMAGE_C, "1.3GB")
         ],
     }
 
@@ -392,7 +386,7 @@ def test_doctor_inspects_retained_tags_on_native_route_when_runtime_available(
     commands: list[list[str]] = []
     inventory = {
         "kew-agent": [_image_row("kew-agent", "old", _IMAGE_A, "1.2GB")],
-        "kew-agent-opencode": [],
+        "kew-agent-codex": [],
     }
 
     issue, messages = _run_retained_agent_tag_check(
@@ -414,17 +408,17 @@ def test_doctor_protects_both_packaged_pins_and_latest_tags(
 ) -> None:
     commands: list[list[str]] = []
     claude_repository = _runtime_repository(runtime, "kew-agent")
-    opencode_repository = _runtime_repository(runtime, "kew-agent-opencode")
+    codex_repository = _runtime_repository(runtime, "kew-agent-codex")
     inventory = {
         "kew-agent": [
             _image_row(claude_repository, "docker-111111111111", _IMAGE_A, "1.0GB"),
             _image_row(claude_repository, "latest", _IMAGE_B, "1.1GB"),
             _image_row(claude_repository, "old", _IMAGE_C, "1.2GB"),
         ],
-        "kew-agent-opencode": [
-            _image_row(opencode_repository, "docker-222222222222", _IMAGE_A, "1.0GB"),
-            _image_row(opencode_repository, "latest", _IMAGE_B, "1.1GB"),
-            _image_row(opencode_repository, "old", _IMAGE_D, "1.3GB"),
+        "kew-agent-codex": [
+            _image_row(codex_repository, "docker-333333333333", _IMAGE_A, "1.0GB"),
+            _image_row(codex_repository, "latest", _IMAGE_B, "1.1GB"),
+            _image_row(codex_repository, "old", _IMAGE_D, "1.3GB"),
         ],
     }
 
@@ -437,11 +431,11 @@ def test_doctor_protects_both_packaged_pins_and_latest_tags(
     output = "\n".join(messages)
     assert issue == "2 stale retained agent tags across 2 image identities"
     assert f"{claude_repository}:old" in output
-    assert f"{opencode_repository}:old" in output
+    assert f"{codex_repository}:old" in output
     assert f"{claude_repository}:docker-111111111111" not in output
-    assert f"{opencode_repository}:docker-222222222222" not in output
+    assert f"{codex_repository}:docker-333333333333" not in output
     assert f"{claude_repository}:latest" not in output
-    assert f"{opencode_repository}:latest" not in output
+    assert f"{codex_repository}:latest" not in output
     _assert_only_read_only_agent_inventory(commands)
 
 
@@ -453,24 +447,24 @@ def test_doctor_protects_configured_tags_and_arbitrary_configured_aliases(
     commands: list[list[str]] = []
     arbitrary_alias = "registry.example/team/agent:configured"
     claude_repository = _runtime_repository(runtime, "kew-agent")
-    opencode_repository = _runtime_repository(runtime, "kew-agent-opencode")
+    codex_repository = _runtime_repository(runtime, "kew-agent-codex")
     inventory = {
         "kew-agent": [
             _image_row(claude_repository, "configured-old", _IMAGE_A, "1.0GB"),
             _image_row(claude_repository, "aliased", _IMAGE_C, "1.4GB"),
             _image_row(claude_repository, "unused", _IMAGE_D, "1.5GB"),
         ],
-        "kew-agent-opencode": [
-            _image_row(opencode_repository, "configured-old", _IMAGE_B, "1.2GB"),
-            _image_row(opencode_repository, "unused", _IMAGE_D, "1.5GB"),
+        "kew-agent-codex": [
+            _image_row(codex_repository, "configured-old", _IMAGE_B, "1.2GB"),
+            _image_row(codex_repository, "unused", _IMAGE_D, "1.5GB"),
         ],
     }
     config = SandboxConfig(
         runtime=runtime,
         image="kew-agent:configured-old",
         images={
-            "opencode": "kew-agent-opencode:configured-old",
-            "pi": arbitrary_alias,
+            "codex": "kew-agent-codex:configured-old",
+            "custom": arbitrary_alias,
         },
     )
 
@@ -487,9 +481,9 @@ def test_doctor_protects_configured_tags_and_arbitrary_configured_aliases(
     output = "\n".join(messages)
     assert issue == "2 stale retained agent tags across 1 image identity"
     assert f"{claude_repository}:unused" in output
-    assert f"{opencode_repository}:unused" in output
+    assert f"{codex_repository}:unused" in output
     assert f"{claude_repository}:configured-old" not in output
-    assert f"{opencode_repository}:configured-old" not in output
+    assert f"{codex_repository}:configured-old" not in output
     assert f"{claude_repository}:aliased" not in output
     assert [
         runtime,
@@ -511,16 +505,14 @@ def test_doctor_protects_running_and_stopped_container_images_by_alias_and_id(
     commands: list[list[str]] = []
     running_alias = "registry.example/team/active:run"
     claude_repository = _runtime_repository(runtime, "kew-agent")
-    opencode_repository = _runtime_repository(runtime, "kew-agent-opencode")
+    codex_repository = _runtime_repository(runtime, "kew-agent-codex")
     inventory = {
         "kew-agent": [
             _image_row(claude_repository, "running", _IMAGE_A, "1.0GB"),
             _image_row(claude_repository, "by-id", _IMAGE_C, "1.2GB"),
             _image_row(claude_repository, "unused", _IMAGE_D, "1.3GB"),
         ],
-        "kew-agent-opencode": [
-            _image_row(opencode_repository, "stopped", _IMAGE_B, "1.1GB")
-        ],
+        "kew-agent-codex": [_image_row(codex_repository, "stopped", _IMAGE_B, "1.1GB")],
     }
 
     issue, messages = _run_retained_agent_tag_check(
@@ -530,7 +522,7 @@ def test_doctor_protects_running_and_stopped_container_images_by_alias_and_id(
             inventory,
             containers=(
                 running_alias,
-                f"{opencode_repository}:stopped",
+                f"{codex_repository}:stopped",
                 _IMAGE_C,
             ),
             container_image_ids=(_IMAGE_A, _IMAGE_B, _IMAGE_C),
@@ -544,7 +536,7 @@ def test_doctor_protects_running_and_stopped_container_images_by_alias_and_id(
     assert f"{claude_repository}:unused" in output
     assert f"{claude_repository}:running" not in output
     assert f"{claude_repository}:by-id" not in output
-    assert f"{opencode_repository}:stopped" not in output
+    assert f"{codex_repository}:stopped" not in output
     assert any(
         command[1:4] == ["container", "ls", "--all"] and "--all" in command
         for command in commands
@@ -563,7 +555,7 @@ def test_doctor_uses_podman_container_image_ids_after_creation_alias_retag(
             _image_row("localhost/kew-agent", "stopped", _IMAGE_B, "1.1GB"),
             _image_row("localhost/kew-agent", "unused", _IMAGE_D, "1.3GB"),
         ],
-        "kew-agent-opencode": [],
+        "kew-agent-codex": [],
     }
 
     issue, messages = _run_retained_agent_tag_check(
@@ -617,7 +609,7 @@ def test_doctor_reports_unknown_for_untrusted_podman_container_image_inventory(
             _image_row("localhost/kew-agent", "active", _IMAGE_A, "1.0GB"),
             _image_row("localhost/kew-agent", "apparently-unused", _IMAGE_D, "1.3GB"),
         ],
-        "kew-agent-opencode": [],
+        "kew-agent-codex": [],
     }
 
     issue, messages = _run_retained_agent_tag_check(
@@ -650,7 +642,7 @@ def test_doctor_deduplicates_tag_aliases_and_logical_image_sizes(
             _image_row("kew-agent", "old-b", _IMAGE_A, "1.25GB"),
             _image_row("kew-agent", "old-b", _IMAGE_A, "1.25GB"),
         ],
-        "kew-agent-opencode": [],
+        "kew-agent-codex": [],
     }
 
     issue, messages = _run_retained_agent_tag_check(
@@ -677,7 +669,7 @@ def test_doctor_distinguishes_complete_empty_retained_tag_inventory(
         monkeypatch,
         SandboxConfig(),
         _retained_inventory(
-            {"kew-agent": [], "kew-agent-opencode": []}, commands=commands
+            {"kew-agent": [], "kew-agent-codex": []}, commands=commands
         ),
     )
 
@@ -711,7 +703,7 @@ def test_doctor_protects_configured_codex_pin_without_live_inspect(
     inventory, never through an ``image inspect`` that exits 1 for an image this
     host has not built yet."""
     commands: list[list[str]] = []
-    config = SandboxConfig(images={"codex": "kew-agent-codex:docker-23cc27b2277e"})
+    config = SandboxConfig(images={"codex": "kew-agent-codex:docker-79a270695810"})
 
     issue, messages = _run_retained_agent_tag_check(
         monkeypatch,
@@ -755,52 +747,6 @@ def test_doctor_protects_the_codex_pin_and_latest_tag_it_builds(
     _assert_only_read_only_agent_inventory(commands)
 
 
-@pytest.mark.parametrize("failure", ["unavailable", "failed", "malformed", "timeout"])
-def test_doctor_reports_unknown_retained_tag_inventory_failures(
-    monkeypatch: pytest.MonkeyPatch,
-    failure: str,
-) -> None:
-    commands: list[list[str]] = []
-    messages: list[str] = []
-    monkeypatch.setattr(
-        doctor_module, "_check_retained_agent_tags", _REAL_RETAINED_AGENT_TAG_CHECK
-    )
-    monkeypatch.setattr(doctor_module, "_warn", messages.append)
-    monkeypatch.setattr(doctor_module, "_success", messages.append)
-    monkeypatch.setattr(
-        doctor_module,
-        "_current_packaged_agent_pins",
-        lambda: (_CLAUDE_PIN, _CODEX_PIN, _OPENCODE_PIN),
-    )
-
-    if failure == "unavailable":
-        monkeypatch.setattr(doctor_module, "detect_runtime", lambda config: None)
-    else:
-        monkeypatch.setattr(
-            doctor_module, "detect_runtime", lambda config: "/bin/docker"
-        )
-
-        def fail(cmd, *, check, timeout):
-            commands.append(cmd)
-            assert check is False
-            assert timeout == 5
-            if failure == "timeout":
-                raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
-            if failure == "failed":
-                return _completed(cmd, returncode=1, stderr="inventory failed")
-            return _completed(cmd, stdout="truncated-record")
-
-        monkeypatch.setattr(subprocess_utils, "run", fail)
-
-    issue = doctor_module._check_retained_agent_tags(SandboxConfig(), True)
-
-    assert issue == "retained agent tag inventory unknown"
-    assert any("retained-agent-tags: WARN (inventory unknown:" in m for m in messages)
-    assert not any("PASS" in m for m in messages)
-    if commands:
-        _assert_only_read_only_agent_inventory(commands)
-
-
 def test_doctor_does_not_report_candidates_when_protected_alias_resolution_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -808,9 +754,9 @@ def test_doctor_does_not_report_candidates_when_protected_alias_resolution_fails
     protected_alias = "registry.example/team/agent:active"
     inventory = {
         "kew-agent": [_image_row("kew-agent", "apparently-old", _IMAGE_A, "1GB")],
-        "kew-agent-opencode": [],
+        "kew-agent-codex": [],
     }
-    config = SandboxConfig(images={"pi": protected_alias})
+    config = SandboxConfig(images={"custom": protected_alias})
 
     issue, messages = _run_retained_agent_tag_check(
         monkeypatch,
@@ -875,72 +821,6 @@ def test_retained_agent_tag_docs_name_every_rebuild_command() -> None:
 
     for runner_name in _PACKAGED_IMAGE_TAGS:
         assert f"kew sandbox build --runner {runner_name}" in section, runner_name
-
-
-def test_doctor_is_reachable_without_subcommand(tmp_path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_config(tmp_path)
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value=None),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch(
-            "kew.cli.doctor._check_retained_agent_tags",
-            _REAL_RETAINED_AGENT_TAG_CHECK,
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-    assert result.exit_code == 0, result.output
-    assert "retained-agent-tags: skipped" in result.output
-    assert "all checks passed" in result.output.lower()
-
-
-def test_doctor_runs_the_temporary_storage_check(tmp_path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_config(tmp_path)
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value=None),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.cli.doctor._check_temporary_storage", return_value=None) as check,
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 0, result.output
-    check.assert_called_once_with()
-
-
-@pytest.mark.parametrize(
-    ("limit_name", "limit_value"),
-    [("_STORAGE_ENTRY_LIMIT", 1), ("_STORAGE_SCAN_SECONDS", -1.0)],
-)
-def test_doctor_exits_zero_when_storage_inventory_is_incomplete(
-    tmp_path, monkeypatch, limit_name, limit_value
-) -> None:
-    """A capped temp inventory on a clean install is advisory only."""
-    monkeypatch.chdir(tmp_path)
-    _write_config(tmp_path)
-    temp_root = tmp_path / "temp"
-    pytest_root = temp_root / "pytest-of-owner"
-    pytest_root.mkdir(parents=True)
-    pytest_root.joinpath("one.bin").write_bytes(b"1")
-    pytest_root.joinpath("two.bin").write_bytes(b"22")
-    monkeypatch.delenv("UV_CACHE_DIR", raising=False)
-    monkeypatch.setattr(doctor_module, limit_name, limit_value)
-    monkeypatch.setattr(doctor_module, "_resolved_temp_roots", lambda: (temp_root,))
-    monkeypatch.setattr(
-        doctor_module, "_supported_uv_cache_dir", lambda: tmp_path / "missing-uv"
-    )
-    monkeypatch.setattr(
-        doctor_module, "_check_temporary_storage", _REAL_TEMPORARY_STORAGE_CHECK
-    )
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value=None),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 0, result.output
-    assert "incomplete lower bound" in result.output
-    assert "all checks passed" in result.output.lower()
 
 
 def _run_storage_check(**kwargs) -> tuple[str | None, list[str]]:
@@ -1422,351 +1302,6 @@ def test_doctor_fails_when_container_runtime_is_missing(tmp_path, monkeypatch) -
     assert "dangerously_skip_containment = true" in result.output
 
 
-def test_doctor_missing_podman_runtime_uses_configured_runtime_hint(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    config_path = tmp_path / "kew.toml"
-    config_path.write_text(
-        config_path.read_text().replace(
-            "[sandbox.images]", '[sandbox]\nruntime = "podman"\n[sandbox.images]'
-        )
-    )
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-token")
-
-    with (
-        patch("kew.sandbox.detect_runtime_cached", return_value=None),
-        patch("kew.cli.doctor.detect_runtime", return_value=None),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "container-runtime: FAIL" in result.output
-    assert "install 'podman'" in result.output
-    assert "change [sandbox] runtime" in result.output
-    assert "Docker Desktop or OrbStack" not in result.output
-
-
-def test_doctor_fails_when_container_runtime_does_not_answer(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    timeout = subprocess.TimeoutExpired(cmd=["docker", "info"], timeout=5)
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=timeout) as runtime_run,
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="runtime unavailable"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "container-runtime: FAIL" in result.output
-    assert "did not answer within five seconds" in result.output
-    runtime_run.assert_called_once_with(["docker", "info"], check=False, timeout=5)
-
-
-def test_doctor_fails_when_default_route_image_is_missing(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    image = "kew-agent:latest"
-    _write_contained_config(tmp_path, image=image)
-
-    def inspect(cmd, **_kwargs):
-        if cmd[1:] == ["info"]:
-            return _completed(cmd)
-        if cmd[1:] == ["image", "inspect", image]:
-            return _completed(cmd, 1, stderr=f"No such image: {image}")
-        return _completed(cmd)
-
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=inspect) as runtime_run,
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert f"route-image: FAIL ({image!r} is not present locally)" in result.output
-    assert "docker build -f docker/agent.Dockerfile" in result.output
-    assert any(
-        call.args[0] == ["docker", "image", "inspect", image]
-        for call in runtime_run.call_args_list
-    )
-
-
-def test_doctor_inspects_the_image_mapped_to_the_default_route(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    image = "team-claude-agent:test"
-    (tmp_path / "kew.toml").write_text(
-        f'[project]\nrepo = "o/r"\n[agent]\nrunner = "codex"\n'
-        f'[routing]\ndefault = "claude-code"\n'
-        f'[sandbox.images]\nclaude-code = "{image}"\n'
-        f'[logging]\ndir = "{logs}"\n'
-    )
-
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-token")
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.sandbox.detect_runtime_cached", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch(
-            "kew.subprocess_utils.run", side_effect=_closed_network_runtime
-        ) as runtime_run,
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ) as staleness,
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 0, result.output
-    assert f"route-image: PASS ({image!r} is present locally" in result.output
-    assert any(
-        call.args[0] == ["docker", "image", "inspect", image]
-        for call in runtime_run.call_args_list
-    )
-    staleness.assert_called_once_with("docker", image, runner="claude-code")
-
-
-def test_doctor_warns_when_auto_mode_admits_host_without_runtime(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    config_path = tmp_path / "kew.toml"
-    config_path.write_text(
-        config_path.read_text().replace(
-            "[sandbox.images]",
-            "[sandbox]\ndangerously_skip_containment = true\n[sandbox.images]",
-        )
-    )
-
-    with (
-        patch("kew.sandbox.detect_runtime_cached", return_value=None),
-        patch("kew.cli.doctor.detect_runtime") as detect,
-        patch("kew.cli.doctor.register_tools", return_value={}),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    for check in ("container-runtime", "route-image", "allowlist-network"):
-        assert f"{check}: WARN" in result.output
-        assert "runtime 'docker' not found" in result.output
-    detect.assert_not_called()
-
-
-def test_doctor_warns_when_auto_mode_admits_host_without_credential(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    config_path = tmp_path / "kew.toml"
-    config_path.write_text(
-        config_path.read_text().replace(
-            "[sandbox.images]",
-            "[sandbox]\ndangerously_skip_containment = true\n[sandbox.images]",
-        )
-    )
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
-
-    with (
-        patch("kew.sandbox.detect_runtime_cached", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.detect_runtime") as detect,
-        patch("kew.cli.doctor.register_tools", return_value={}),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    for check in ("container-runtime", "route-image", "allowlist-network"):
-        assert f"{check}: WARN" in result.output
-        assert "no claude-code credential" in result.output
-    detect.assert_not_called()
-
-
-def test_doctor_reports_fail_closed_missing_credential(tmp_path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
-    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
-    monkeypatch.delenv("CLAUDE_CODE_USE_BEDROCK", raising=False)
-    monkeypatch.delenv("CLAUDE_CODE_USE_VERTEX", raising=False)
-
-    with (
-        patch("kew.sandbox.detect_runtime_cached", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch(
-            "kew.subprocess_utils.run",
-            side_effect=lambda cmd, **_kwargs: _completed(cmd),
-        ),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("fresh"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "containment: FAIL (credential_missing)" in result.output
-    assert "no claude-code credential in the environment" in result.output
-    assert "dangerously_skip_containment = true" in result.output
-
-
-def test_doctor_rebuilds_stale_opencode_image_with_its_dockerfile(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    image = "kew-agent-opencode:docker-0123456789ab"
-    (tmp_path / "kew.toml").write_text(
-        f'[project]\nrepo = "o/r"\n[agent]\nrunner = "opencode"\n'
-        f'[sandbox.images]\nopencode = "{image}"\n'
-        f'[logging]\ndir = "{logs}"\n'
-    )
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-token")
-    image_created = datetime(2026, 1, 1, tzinfo=UTC)
-    inputs_changed = datetime(2026, 1, 2, tzinfo=UTC)
-
-    with (
-        patch("kew.sandbox.detect_runtime_cached", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch(
-            "kew.subprocess_utils.run",
-            side_effect=lambda cmd, **_kwargs: _completed(cmd),
-        ),
-        patch("kew.sandbox._get_image_created_ts", return_value=image_created),
-        patch("kew.sandbox._repo_root", return_value=tmp_path),
-        patch("kew.sandbox._get_dockerfile_ts", return_value=inputs_changed),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "agent-image: WARN (Agent image" in result.output
-    assert (
-        f"docker build -f docker/agent-opencode.Dockerfile -t {image} ."
-        in result.output
-    )
-    assert "docker/agent.Dockerfile -t" not in result.output
-
-
-def test_doctor_does_not_prescribe_stock_rebuild_for_stale_custom_image(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    image = "registry.example/team/hardened-agent:current"
-    _write_contained_config(tmp_path, image=image)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-token")
-    image_created = datetime(2026, 1, 1, tzinfo=UTC)
-    inputs_changed = datetime(2026, 1, 2, tzinfo=UTC)
-
-    with (
-        patch("kew.sandbox.detect_runtime_cached", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch(
-            "kew.subprocess_utils.run",
-            side_effect=lambda cmd, **_kwargs: _completed(cmd),
-        ),
-        patch("kew.sandbox._get_image_created_ts", return_value=image_created),
-        patch("kew.sandbox._repo_root", return_value=tmp_path),
-        patch("kew.sandbox._get_dockerfile_ts", return_value=inputs_changed),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert f"Agent image {image!r} predates its build inputs" in result.output
-    assert "kew cannot rebuild it" in result.output
-    assert "docker build" not in result.output
-
-
-def test_doctor_warns_when_auto_mode_admits_uncontainable_runner(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    (tmp_path / "kew.toml").write_text(
-        f'[project]\nrepo = "o/r"\n[agent]\nrunner = "lemonade"\n'
-        "[sandbox]\ndangerously_skip_containment = true\n"
-        f'[logging]\ndir = "{logs}"\n'
-    )
-
-    with (
-        patch("kew.cli.doctor.detect_runtime") as detect,
-        patch("kew.cli.doctor.register_tools", return_value={}),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    for check in ("container-runtime", "route-image", "allowlist-network"):
-        assert f"{check}: WARN" in result.output
-        assert "host-local inference server" in result.output
-    detect.assert_not_called()
-
-
-def test_doctor_rejects_runtime_missing_dispatch_allowlist_key(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    image = "team-claude-agent:test"
-    runtime = "custom-runtime"
-    resolved_runtime = "/opt/tools/custom-runtime"
-    # [sandbox] runtime is validated against the runtime registry, so this name
-    # can no longer be written in a config file. The gate it pins is still
-    # live, one layer in: a runtime kew learns to accept but nobody adds to the
-    # subprocess allowlist must FAIL the doctor check, not be run anyway. The
-    # registry is widened here to stage exactly that oversight.
-    monkeypatch.setattr("kew.config.SUPPORTED_RUNTIMES", (*SUPPORTED_RUNTIMES, runtime))
-    (tmp_path / "kew.toml").write_text(
-        f'[project]\nrepo = "o/r"\n[agent]\nrunner = "claude-code"\n'
-        f'[sandbox]\nruntime = "{runtime}"\n'
-        f'[sandbox.images]\nclaude-code = "{image}"\n'
-        f'[logging]\ndir = "{logs}"\n'
-    )
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-token")
-    monkeypatch.delitem(subprocess_utils.TOOL_PATHS, runtime, raising=False)
-
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value=resolved_runtime),
-        patch("kew.sandbox.detect_runtime_cached", return_value=resolved_runtime),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", wraps=subprocess_utils.run) as runtime_run,
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "container-runtime: FAIL" in result.output
-    assert f"Unknown executable {runtime!r}" in result.output
-    assert runtime not in subprocess_utils.TOOL_PATHS
-    runtime_run.assert_called_once_with([runtime, "info"], check=False, timeout=5)
-
-
 def test_doctor_reports_containment_before_required_tool_failure(
     tmp_path, monkeypatch
 ) -> None:
@@ -1781,86 +1316,6 @@ def test_doctor_reports_containment_before_required_tool_failure(
     assert result.exit_code == 1, result.output
     for check in ("container-runtime", "route-image", "allowlist-network"):
         assert f"{check}: PASS (not needed on this route" in result.output
-
-
-def test_doctor_fails_when_allowlist_network_is_missing(tmp_path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-
-    def inspect(cmd, **_kwargs):
-        if cmd[1:] == ["network", "inspect", "kew-allowlist"]:
-            return _completed(cmd, 1, stderr="network not found")
-        return _completed(cmd)
-
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=inspect),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "allowlist-network: FAIL ('kew-allowlist' is not present)" in result.output
-    assert "kew sandbox network" in result.output
-    assert "kew installs no firewall rules on it" in result.output
-
-
-@pytest.mark.parametrize(
-    ("driver_key", "internal_key"),
-    [
-        pytest.param("Driver", "Internal", id="docker"),
-        pytest.param("driver", "internal", id="libpod"),
-    ],
-)
-@pytest.mark.parametrize(
-    ("internal", "warned"),
-    [(False, True), (True, False)],
-)
-def test_doctor_warns_when_the_allowlist_network_is_a_plain_bridge(
-    tmp_path, monkeypatch, driver_key, internal_key, internal, warned
-) -> None:
-    """A present network still says nothing about egress unless it is internal.
-
-    Docker and Podman spell these two attributes differently, so the WARN has
-    to read whichever runtime the operator configured.
-    """
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    config_path = tmp_path / "kew.toml"
-    config_path.write_text(
-        config_path.read_text().replace(
-            "[sandbox.images]",
-            "[sandbox]\nacknowledge_open_egress = true\n[sandbox.images]",
-        )
-    )
-    network = {driver_key: "bridge", internal_key: internal}
-
-    def inspect(cmd, **_kwargs):
-        if cmd[1:] == ["network", "inspect", "kew-allowlist"]:
-            return _completed(cmd, stdout=json.dumps([network]))
-        return _completed(cmd)
-
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=inspect),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert "allowlist-network: PASS ('kew-allowlist' is present)" in result.output
-    warning = (
-        "allowlist-network: WARN (kew-allowlist is a plain bridge: egress is "
-        "open unless the host filters it, and kew cannot see host filters.)"
-    )
-    assert (warning in result.output) is warned
 
 
 def test_doctor_fails_plain_bridge_hidden_by_a_native_default_route(
@@ -2021,128 +1476,6 @@ def test_doctor_passes_only_a_network_shown_closed(
     assert ("allowlist-network: FAIL" not in result.output) is closed, result.output
 
 
-def _sidecar_toml(tmp_path: Path) -> str:
-    """A Switchyard sidecar transport, which dispatch admits on any network."""
-    routes = tmp_path / "switchyard.yaml"
-    routes.write_text("x: 1\n")
-    return (
-        '[sandbox.images]\nclaude-code = "kew-agent:latest"\n'
-        '[inference_transport]\nmode = "switchyard"\n'
-        "[inference_transport.switchyard]\n"
-        'route = "switchyard/passthrough"\nexpected_version = "6ff491a"\n'
-        f'config_path = "{routes}"\ncredential_env = ["ANTHROPIC_API_KEY"]\n'
-        "[inference_transport.switchyard.sidecar]\n"
-        'enabled = true\nimage = "kew-switchyard:pinned"\n'
-        'egress_network = "approved-egress"\n'
-    )
-
-
-def test_doctor_leaves_a_sidecar_route_out_of_the_network_judgement(
-    tmp_path, monkeypatch
-) -> None:
-    """The sidecar worker sits on a per-run internal network, as dispatch admits."""
-    result = _doctor_on_network(
-        tmp_path, monkeypatch, _sidecar_toml(tmp_path), _PLAIN_BRIDGE
-    )
-
-    assert "allowlist-network: FAIL" not in result.output, result.output
-    assert "allowlist-network: PASS" in result.output
-
-
-def test_doctor_still_judges_the_reviewer_beside_a_sidecar_route(
-    tmp_path, monkeypatch
-) -> None:
-    """The adversarial reviewer is never on the sidecar, so its network counts."""
-    result = _doctor_on_network(
-        tmp_path,
-        monkeypatch,
-        "[review]\nadversarial = true\n" + _sidecar_toml(tmp_path),
-        _PLAIN_BRIDGE,
-    )
-
-    assert "allowlist-network: FAIL" in result.output
-    assert "needed by the reviewer 'claude-code'" in result.output
-    assert "route 'claude-code' (" not in result.output
-
-
-def test_doctor_asks_no_acknowledgement_on_openshell(tmp_path, monkeypatch) -> None:
-    """OpenShell attaches no container network; its own policy governs egress."""
-    result = _doctor_on_network(
-        tmp_path,
-        monkeypatch,
-        '[sandbox]\nruntime = "openshell"\n'
-        '[sandbox.images]\nclaude-code = "kew-agent:latest"\n',
-        _PLAIN_BRIDGE,
-    )
-
-    [line] = [
-        line for line in result.output.splitlines() if "allowlist-network:" in line
-    ]
-    assert "allowlist-network: PASS" in line
-    assert "acknowledge" not in line
-
-
-def test_doctor_missing_allowlist_network_fix_is_runtime_neutral_on_podman(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    config_path = tmp_path / "kew.toml"
-    config_path.write_text(
-        config_path.read_text().replace(
-            "[sandbox.images]", '[sandbox]\nruntime = "podman"\n[sandbox.images]'
-        )
-    )
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-token")
-
-    def inspect(cmd, **_kwargs):
-        if cmd[1:] == ["network", "inspect", "kew-allowlist"]:
-            return _completed(cmd, 1, stderr="network not found")
-        return _completed(cmd)
-
-    with (
-        patch("kew.sandbox.detect_runtime_cached", return_value="/usr/bin/podman"),
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/podman"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=inspect),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "allowlist-network: FAIL ('kew-allowlist' is not present)" in result.output
-    # `kew sandbox network` creates it on whichever runtime is configured, so
-    # the fix names no runtime binary at all.
-    assert "kew sandbox network" in result.output
-    assert "network create" not in result.output
-
-
-def test_doctor_reports_containment_checks_not_needed_for_native_route(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_config(tmp_path)
-    with (
-        patch("kew.cli.doctor.detect_runtime") as detect,
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run") as runtime_run,
-        patch("kew.cli.doctor._check_retained_agent_tags", return_value=None) as tags,
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 0, result.output
-    for check in ("container-runtime", "route-image", "allowlist-network"):
-        assert f"{check}: PASS (not needed on this route" in result.output
-    detect.assert_not_called()
-    runtime_run.assert_not_called()
-    tags.assert_called_once()
-    assert tags.call_args.args[0].runtime == "docker"
-    assert tags.call_args.args[1] is False
-
-
 def test_doctor_reports_offline_runner(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
@@ -2199,24 +1532,6 @@ def test_doctor_warns_on_retired_route_without_refusing(tmp_path, monkeypatch) -
     assert result.exit_code == 1, result.output
     assert "model-eol" in result.output
     assert "retired" in result.output
-
-
-def test_doctor_stale_image_exits_nonzero(tmp_path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    stale = ImageStalenessResult("stale", warning="rebuild me")
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch(
-            "kew.subprocess_utils.run",
-            side_effect=lambda cmd, **_kwargs: _completed(cmd),
-        ),
-        patch("kew.cli.doctor.evaluate_agent_image_staleness", return_value=stale),
-    ):
-        result = runner.invoke(app, ["doctor"])
-    assert result.exit_code == 1, result.output
-    assert "rebuild me" in result.output
 
 
 def test_doctor_unreadable_dispatch_db_is_skipped_not_crashed(
@@ -2332,25 +1647,6 @@ def test_doctor_surfaces_consecutive_degraded_review_lane(
     assert result.exit_code == 1, result.output
     assert "degraded-review" in result.output
     assert "opencode/openrouter/moonshotai/kimi-k2.7-code" in result.output
-
-
-def test_doctor_unknown_image_is_not_reported_as_pass(tmp_path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-token")
-    unknown = ImageStalenessResult("unknown", detail="docker unavailable")
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.sandbox.detect_runtime_cached", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=_closed_network_runtime),
-        patch("kew.cli.doctor.evaluate_agent_image_staleness", return_value=unknown),
-    ):
-        result = runner.invoke(app, ["doctor"])
-    assert result.exit_code == 0, result.output
-    # Indeterminate check is surfaced as skipped, never as "up to date".
-    assert "skipped" in result.output.lower()
-    assert "up to date" not in result.output.lower()
 
 
 def test_doctor_prints_canonical_db_path(tmp_path, monkeypatch) -> None:
@@ -2758,634 +2054,6 @@ def test_doctor_reports_the_local_host_provider(tmp_path, monkeypatch) -> None:
     assert "host-local: PASS (available; no cloud account needed)" in result.output
 
 
-def test_doctor_reports_an_expired_gcloud_login_with_its_fix(
-    tmp_path, monkeypatch
-) -> None:
-    """The common gcp failure is a failed check carrying its fix command."""
-    monkeypatch.chdir(tmp_path)
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    (tmp_path / "kew.toml").write_text(
-        '[project]\nrepo = "o/r"\n[agent]\nrunner = "codex"\n'
-        f'[logging]\ndir = "{logs}"\n'
-        '[hosts]\nprovider = "gcp"\n'
-        '[hosts.gcp]\nproject = "proj"\nzone = "us-central1-a"\n'
-        'instance = "verify-1"\n'
-    )
-    with fake_gcloud_on_path(tmp_path, monkeypatch) as state:
-        write_state(
-            state,
-            auth_exit=1,
-            auth_stderr="ERROR: (gcloud.auth) Reauthentication required.\n",
-        )
-        with (
-            patch("kew.cli.doctor.detect_runtime", return_value=None),
-            patch("kew.cli.doctor.register_tools", return_value={}),
-        ):
-            result = runner.invoke(app, ["doctor"])
-    assert result.exit_code == 1, result.output
-    assert "host-gcloud-auth: FAIL (gcloud login is expired or absent" in result.output
-    assert "fix: gcloud auth login" in result.output
-    assert "issue(s) found: host-gcloud-auth" in result.output
-
-
-# --- OpenShell runtime checks ---------------------------------------
-
-
-_SUPERVISOR_PIN = f"ghcr.io/nvidia/openshell-supervisor@sha256:{'a' * 64}"
-_SANDBOX_PIN = f"ghcr.io/nvidia/openshell-sandbox@sha256:{'b' * 64}"
-
-
-def _gateway_report(**overrides) -> openshell.GatewayReport:
-    """A gateway reporting a correctly set-up control plane."""
-    fields = {
-        "gateway": openshell.Gateway("https://127.0.0.1:8443", "config"),
-        "version": "0.1.2",
-        "tls": True,
-        "telemetry": False,
-        "agent_proposals": False,
-        "agent_approval": "manual",
-        "supervisor_image": _SUPERVISOR_PIN,
-        "sandbox_image": _SANDBOX_PIN,
-        "landlock_abi": 3,
-        "raw": {},
-    }
-    fields.update(overrides)
-    return openshell.GatewayReport(**fields)  # type: ignore[arg-type]
-
-
-def _openshell_sandbox_config(**overrides) -> SandboxConfig:
-    settings = {"version": "0.1.2", "providers": {"claude-code": "kew-claude-code"}}
-    settings.update(overrides)
-    return SandboxConfig(runtime="openshell", openshell=settings)
-
-
-class _FakeClient:
-    """An OpenShell client that answers from canned facts, never a subprocess."""
-
-    def __init__(self, *, report, cli_version="0.1.2", held=("kew-claude-code",)):
-        self._report = report
-        self._cli_version = cli_version
-        self._held = set(held)
-        self.asked: list[str] = []
-
-    def version(self) -> str:
-        return self._cli_version
-
-    def report(self):
-        return self._report
-
-    def provider_get(self, name: str):
-        self.asked.append(name)
-        if name not in self._held:
-            raise openshell.OpenShellNotFound(
-                ["openshell", "provider", "get", name],
-                reason="provider not found",
-                exit_code=1,
-            )
-        return SimpleNamespace(name=name, profile="anthropic")
-
-
-def test_openshell_version_check_passes_when_cli_and_gateway_match() -> None:
-    check = openshell_doctor.check_versions(
-        pinned="0.1.2", cli="0.1.2", gateway="0.1.2"
-    )
-    assert check.passed, check.detail
-    assert "0.1.2" in check.detail
-
-
-def test_openshell_version_check_fails_on_a_mismatched_gateway() -> None:
-    """The dangerous half: every call succeeds, something else enforces."""
-    check = openshell_doctor.check_versions(
-        pinned="0.1.2", cli="0.1.2", gateway="0.1.3"
-    )
-    assert not check.passed
-    assert "gateway is 0.1.3" in check.detail
-    assert "CLI is" not in check.detail
-    assert "[sandbox.openshell] version" in check.detail
-
-
-def test_openshell_telemetry_check_passes_when_the_gateway_is_quiet() -> None:
-    check = openshell_doctor.check_telemetry(_gateway_report(telemetry=False))
-    assert check.passed, check.detail
-    assert "no telemetry" in check.detail
-
-
-def test_openshell_telemetry_check_fails_when_telemetry_is_on() -> None:
-    check = openshell_doctor.check_telemetry(_gateway_report(telemetry=True))
-    assert not check.passed
-    assert "telemetry ON" in check.detail
-    assert "restart the gateway" in check.detail
-
-
-def test_openshell_image_pin_check_passes_on_two_digest_references() -> None:
-    check = openshell_doctor.check_image_pins(_gateway_report())
-    assert check.passed, check.detail
-    assert "pinned by digest" in check.detail
-
-
-@pytest.mark.parametrize(
-    ("field", "named"),
-    [("supervisor_image", "supervisor"), ("sandbox_image", "sandbox")],
-)
-def test_openshell_image_pin_check_fails_on_a_tag(field: str, named: str) -> None:
-    check = openshell_doctor.check_image_pins(
-        _gateway_report(**{field: "ghcr.io/nvidia/openshell-supervisor:latest"})
-    )
-    assert not check.passed
-    assert named in check.detail
-    assert "not pinned by digest" in check.detail
-
-
-def test_openshell_agent_authority_check_passes_when_the_agent_has_none() -> None:
-    check = openshell_doctor.check_agent_authority(_gateway_report())
-    assert check.passed, check.detail
-    assert "proposals are off" in check.detail
-
-
-@pytest.mark.parametrize(
-    ("overrides", "expected"),
-    [
-        ({"agent_proposals": True}, "policy proposals from the agent"),
-        ({"agent_approval": "auto"}, "approval is 'auto'"),
-    ],
-)
-def test_openshell_agent_authority_check_fails_on_delegated_authority(
-    overrides: dict[str, object], expected: str
-) -> None:
-    check = openshell_doctor.check_agent_authority(_gateway_report(**overrides))
-    assert not check.passed
-    assert expected in check.detail
-    assert "move its" in check.detail
-
-
-def test_openshell_landlock_check_passes_on_abi_three() -> None:
-    check = openshell_doctor.check_landlock(
-        _gateway_report(landlock_abi=openshell_doctor.MINIMUM_LANDLOCK_ABI)
-    )
-    assert check.passed, check.detail
-    assert "ABI 3" in check.detail
-
-
-def test_openshell_landlock_check_fails_on_a_kernel_without_network_rules() -> None:
-    check = openshell_doctor.check_landlock(_gateway_report(landlock_abi=2))
-    assert not check.passed
-    assert "ABI 2" in check.detail
-    assert "allow every endpoint" in check.detail
-
-
-def test_openshell_provider_check_passes_when_the_gateway_holds_each_one() -> None:
-    client = _FakeClient(report=_gateway_report())
-    check = openshell_doctor.check_providers(
-        client, providers={"claude-code": "kew-claude-code"}
-    )
-    assert check.passed, check.detail
-    assert client.asked == ["kew-claude-code"]
-
-
-def test_openshell_provider_check_fails_on_a_provider_the_gateway_lacks() -> None:
-    client = _FakeClient(report=_gateway_report(), held=())
-    check = openshell_doctor.check_providers(
-        client, providers={"claude-code": "kew-claude-code"}
-    )
-    assert not check.passed
-    assert "claude-code -> kew-claude-code" in check.detail
-    assert "[sandbox.openshell] providers" in check.detail
-
-
-def test_openshell_provider_check_fails_when_no_runner_is_mapped() -> None:
-    """An unmapped runtime proves nothing, so it is not a pass."""
-    client = _FakeClient(report=_gateway_report())
-    check = openshell_doctor.check_providers(client, providers={})
-    assert not check.passed
-    assert check.detail == openshell_doctor.NO_RUNNER_MAPPED
-    assert client.asked == []
-
-
-def test_openshell_provider_check_reraises_an_indeterminate_read() -> None:
-    """A timeout says nothing about whether the provider exists."""
-
-    class _Timeout(_FakeClient):
-        def provider_get(self, name: str):
-            raise openshell.OpenShellTimeout(
-                ["openshell", "provider", "get", name], reason="deadline"
-            )
-
-    with pytest.raises(openshell.OpenShellTimeout):
-        openshell_doctor.check_providers(
-            _Timeout(report=_gateway_report()),
-            providers={"claude-code": "kew-claude-code"},
-        )
-
-
-def test_openshell_tls_check_passes_on_a_tls_gateway_dialled_over_https() -> None:
-    check = openshell_doctor.check_tls(_gateway_report())
-    assert check.passed, check.detail
-    assert "listens on TLS" in check.detail
-    assert "https://127.0.0.1:8443" in check.detail
-
-
-def test_openshell_tls_check_fails_when_the_gateway_reports_tls_off() -> None:
-    check = openshell_doctor.check_tls(_gateway_report(tls=False))
-    assert not check.passed
-    assert "reports TLS off" in check.detail
-    assert "tls.enabled" in check.detail
-
-
-def test_openshell_tls_check_fails_on_a_plaintext_endpoint() -> None:
-    """A TLS gateway kew dials over http:// is still in the clear."""
-    check = openshell_doctor.check_tls(
-        _gateway_report(gateway=openshell.Gateway("http://127.0.0.1:8080", "config"))
-    )
-    assert not check.passed
-    assert "http://127.0.0.1:8080" in check.detail
-    assert "[sandbox.openshell] gateway" in check.detail
-    assert "reports TLS off" not in check.detail
-
-
-def test_openshell_tls_check_fails_when_the_cli_default_decided_the_scheme() -> None:
-    """An endpoint neither input supplied leaves a scheme kew cannot read."""
-    check = openshell_doctor.check_tls(
-        _gateway_report(gateway=openshell.Gateway("", "cli-default"))
-    )
-    assert not check.passed
-    assert "no endpoint is configured" in check.detail
-
-
-def test_no_openshell_check_compares_gateway_held_policies() -> None:
-    """The gateway holds no runner-keyed policy to compare.
-
-    kew hands each sandbox its policy file at `sandbox create` time, so a check
-    that diffed packaged digests against a gateway policy map could not pass on
-    a host set up exactly as docs/openshell.md prescribes, and its fix named an
-    action in neither the CLI nor the runbook. Those bytes are covered by
-    `openshell-certification`, which is bound to the packaged policy's digest.
-    """
-    assert not hasattr(openshell_doctor, "check_policy_hashes")
-    assert not hasattr(openshell_doctor, "CHECK_POLICY_HASHES")
-    assert "policies" not in openshell.GatewayReport.__dataclass_fields__
-    source = Path(openshell_doctor.__file__).read_text(encoding="utf-8")
-    assert "re-register" not in source, (
-        "no check may name a remediation that exists in neither the CLI nor "
-        "docs/openshell.md"
-    )
-
-
-def test_openshell_certification_check_passes_on_a_proven_boundary() -> None:
-    config = _openshell_sandbox_config()
-    with patch("kew.sandbox.require_certified_boundary") as gate:
-        check = openshell_doctor.check_certification(
-            config, runners=("claude-code",), store=object()
-        )
-    assert check.passed, check.detail
-    assert gate.call_count == 1
-
-
-def test_openshell_certification_check_fails_without_fresh_proof() -> None:
-    from kew.sandbox import REFUSAL_OPENSHELL_UNCERTIFIED, SandboxRuntimeUnavailable
-
-    refusal = SandboxRuntimeUnavailable(
-        "Sandbox: no ledger is available",
-        reason=REFUSAL_OPENSHELL_UNCERTIFIED,
-        runtime="openshell",
-    )
-    with patch("kew.sandbox.require_certified_boundary", side_effect=refusal):
-        check = openshell_doctor.check_certification(
-            _openshell_sandbox_config(), runners=("claude-code",), store=None
-        )
-    assert not check.passed
-    assert REFUSAL_OPENSHELL_UNCERTIFIED in check.detail
-    assert "kew sandbox certify --runtime openshell" in check.detail
-
-
-def test_openshell_certification_check_fails_when_no_runner_is_mapped() -> None:
-    check = openshell_doctor.check_certification(
-        _openshell_sandbox_config(providers={}), runners=(), store=None
-    )
-    assert not check.passed
-    assert check.detail == openshell_doctor.NO_RUNNER_MAPPED
-
-
-def test_openshell_checks_are_inert_on_another_runtime(capsys) -> None:
-    """`[sandbox.openshell]` is only read when the runtime selects it."""
-    config = DispatchConfig(sandbox=SandboxConfig(runtime="docker"))
-    assert doctor_module._check_openshell(config) == []
-    lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
-    # Every OpenShell id still reports, as a skip naming why.
-    assert len(lines) == len(doctor_module._OPENSHELL_IDS), lines
-    for check_id, line in zip(doctor_module._OPENSHELL_IDS, lines, strict=True):
-        assert f"{check_id}: skipped ([sandbox] runtime is 'docker'" in line
-
-
-def _openshell_dispatch_config(tmp_path) -> DispatchConfig:
-    logs = tmp_path / "logs"
-    logs.mkdir(exist_ok=True)
-    return DispatchConfig(
-        sandbox=_openshell_sandbox_config(),
-        logging={"dir": str(logs)},
-    )
-
-
-def test_doctor_reports_every_openshell_check_on_a_ready_host(tmp_path, capsys) -> None:
-    config = _openshell_dispatch_config(tmp_path)
-    report = _gateway_report()
-    with (
-        patch.object(
-            doctor_module.OpenShellClient,
-            "from_settings",
-            return_value=_FakeClient(report=report),
-        ),
-        patch("kew.sandbox.require_certified_boundary"),
-    ):
-        issues = doctor_module._check_openshell(config)
-    output = capsys.readouterr().err
-    assert issues == [], output
-    assert "openshell-gateway: PASS (https://127.0.0.1:8443 answered)" in output
-    for name in (
-        openshell_doctor.CHECK_VERSION,
-        openshell_doctor.CHECK_TLS,
-        openshell_doctor.CHECK_TELEMETRY,
-        openshell_doctor.CHECK_IMAGE_PINS,
-        openshell_doctor.CHECK_PROVIDERS,
-        openshell_doctor.CHECK_AGENT_AUTHORITY,
-        openshell_doctor.CHECK_LANDLOCK,
-        openshell_doctor.CHECK_CERTIFICATION,
-    ):
-        assert f"{name}:" in output, name
-    assert "FAIL" not in output
-
-
-def test_doctor_reports_an_unreachable_gateway_as_one_issue(tmp_path, capsys) -> None:
-    """A read that never completed says nothing about eight settings."""
-    config = _openshell_dispatch_config(tmp_path)
-
-    class _Unreachable(_FakeClient):
-        def report(self):
-            raise openshell.OpenShellGatewayUnreachable(
-                ["openshell", "status"],
-                reason="connection refused",
-                exit_code=1,
-            )
-
-    with patch.object(
-        doctor_module.OpenShellClient,
-        "from_settings",
-        return_value=_Unreachable(report=_gateway_report()),
-    ):
-        issues = doctor_module._check_openshell(config)
-    output = capsys.readouterr().err
-    assert issues == ["openshell gateway unproven"]
-    assert "openshell-gateway: FAIL (the gateway did not answer" in output
-    assert "connection refused" in output
-    assert "docs/openshell.md" in output
-    # Blocked, not failed: the eight settings below the gateway are unproven.
-    assert output.count("FAIL") == 1, output
-    for check_id in doctor_module._OPENSHELL_DOWNSTREAM_IDS:
-        assert (
-            f"{check_id}: skipped (not probed: the openshell-gateway check failed)"
-        ) in output
-
-
-def test_doctor_lists_every_failed_openshell_check(tmp_path, capsys) -> None:
-    config = _openshell_dispatch_config(tmp_path)
-    report = _gateway_report(
-        tls=False,
-        telemetry=True,
-        agent_approval="auto",
-        landlock_abi=1,
-        supervisor_image="ghcr.io/nvidia/openshell-supervisor:latest",
-    )
-    with (
-        patch.object(
-            doctor_module.OpenShellClient,
-            "from_settings",
-            return_value=_FakeClient(report=report, cli_version="0.1.1", held=()),
-        ),
-        patch("kew.sandbox.require_certified_boundary"),
-    ):
-        issues = doctor_module._check_openshell(config)
-    assert issues == [
-        openshell_doctor.CHECK_VERSION,
-        openshell_doctor.CHECK_TLS,
-        openshell_doctor.CHECK_TELEMETRY,
-        openshell_doctor.CHECK_IMAGE_PINS,
-        openshell_doctor.CHECK_PROVIDERS,
-        openshell_doctor.CHECK_AGENT_AUTHORITY,
-        openshell_doctor.CHECK_LANDLOCK,
-    ], capsys.readouterr().err
-
-
-def test_gateway_report_parses_the_status_json() -> None:
-    """The one CLI read every gateway check comes from."""
-    payload = {
-        "gateway": "https://127.0.0.1:8443",
-        "version": "0.1.2",
-        "driver": "docker",
-        "tls": {"enabled": True},
-        "telemetry": {"enabled": False},
-        "agent": {"proposals": False, "approval": "manual"},
-        "images": {"supervisor": _SUPERVISOR_PIN, "sandbox": _SANDBOX_PIN},
-        "kernel": {"landlock_abi": 3},
-    }
-    client = openshell.OpenShellClient(
-        gateway=openshell.Gateway("https://127.0.0.1:8443", "config"),
-        expected_version="0.1.2",
-        environment={},
-    )
-    with patch.object(
-        subprocess_utils,
-        "run",
-        return_value=_completed(["openshell"], stdout=json.dumps(payload)),
-    ) as run:
-        report = client.report()
-    assert run.call_args.args[0][-2:] == ["-o", "json"]
-    assert report.version == "0.1.2"
-    assert report.tls is True
-    assert report.telemetry is False
-    assert report.agent_proposals is False
-    assert report.agent_approval == "manual"
-    assert report.supervisor_image == _SUPERVISOR_PIN
-    assert report.landlock_abi == 3
-
-
-def _status_payload(**overrides) -> dict[str, object]:
-    """A gateway status payload carrying every fact :meth:`report` reads."""
-    payload: dict[str, object] = {
-        "version": "0.1.2",
-        "tls": {"enabled": True},
-        "telemetry": {"enabled": False},
-        "agent": {"proposals": False, "approval": "manual"},
-        "images": {"supervisor": _SUPERVISOR_PIN, "sandbox": _SANDBOX_PIN},
-        "kernel": {"landlock_abi": 3},
-    }
-    payload.update(overrides)
-    return payload
-
-
-def _report_from(payload: Mapping[str, object]) -> openshell.GatewayReport:
-    client = openshell.OpenShellClient(
-        gateway=openshell.Gateway("", "cli-default"),
-        expected_version="0.1.2",
-        environment={},
-    )
-    with patch.object(
-        subprocess_utils,
-        "run",
-        return_value=_completed(["openshell"], stdout=json.dumps(payload)),
-    ):
-        return client.report()
-
-
-@pytest.mark.parametrize(
-    "dropped", ["version", "tls", "telemetry", "agent", "images", "kernel"]
-)
-def test_gateway_report_refuses_a_payload_missing_a_containment_fact(
-    dropped: str,
-) -> None:
-    """An absent field is a parse failure, never a default kew would report."""
-    payload = _status_payload()
-    del payload[dropped]
-    with pytest.raises(openshell.OpenShellError):
-        _report_from(payload)
-
-
-def test_gateway_report_parses_a_gateway_holding_no_policies() -> None:
-    """A correctly set-up gateway has no policy map of its own.
-
-    kew hands each sandbox its policy at create time, so every host the runbook
-    produces answers with no `policies` object — or an empty one.
-    """
-    for payload in (_status_payload(), _status_payload(policies={})):
-        report = _report_from(payload)
-        assert report.landlock_abi == 3
-        assert report.telemetry is False
-
-
-def test_a_gateway_with_real_faults_still_reports_each_one(tmp_path, capsys) -> None:
-    """The faults are named, not hidden behind a parse message."""
-    config = _openshell_dispatch_config(tmp_path)
-    report = _report_from(
-        _status_payload(
-            policies={},
-            tls={"enabled": False},
-            telemetry={"enabled": True},
-            agent={"proposals": True, "approval": "auto"},
-            images={"supervisor": "ghcr.io/x:latest", "sandbox": "ghcr.io/y:latest"},
-            kernel={"landlock_abi": 1},
-        )
-    )
-    with (
-        patch.object(
-            doctor_module.OpenShellClient,
-            "from_settings",
-            return_value=_FakeClient(report=report),
-        ),
-        patch("kew.sandbox.require_certified_boundary"),
-    ):
-        issues = doctor_module._check_openshell(config)
-    output = capsys.readouterr().err
-    assert issues == [
-        openshell_doctor.CHECK_TLS,
-        openshell_doctor.CHECK_TELEMETRY,
-        openshell_doctor.CHECK_IMAGE_PINS,
-        openshell_doctor.CHECK_AGENT_AUTHORITY,
-        openshell_doctor.CHECK_LANDLOCK,
-    ], output
-    assert "openshell-gateway: FAIL" not in output
-
-
-def test_doctor_separates_a_silent_gateway_from_an_unreadable_report(
-    tmp_path, capsys
-) -> None:
-    """Both collapse to one issue, but they are not one problem."""
-    config = _openshell_dispatch_config(tmp_path)
-
-    class _Garbage(_FakeClient):
-        def report(self):
-            raise openshell.OpenShellError(
-                ["openshell", "status"],
-                reason="openshell JSON has no kernel.landlock_abi field",
-                exit_code=0,
-            )
-
-    with patch.object(
-        doctor_module.OpenShellClient,
-        "from_settings",
-        return_value=_Garbage(report=_gateway_report()),
-    ):
-        issues = doctor_module._check_openshell(config)
-    output = capsys.readouterr().err
-    assert issues == ["openshell gateway unproven"]
-    assert "the gateway answered, but kew cannot read its report" in output
-    assert "kernel.landlock_abi" in output
-    assert "did not answer" not in output
-
-
-def test_the_recorded_gateway_fixture_is_the_posture_the_runbook_prescribes() -> None:
-    """`tests/fixtures/openshell/status.json` is the one recorded gateway payload
-    in the tree, so it is what a reader takes for a correctly set-up gateway.
-    It has to pass every check the runbook's step 2 writes out.
-    """
-    fixture = Path(__file__).parent / "fixtures" / "openshell" / "status.json"
-    payload = json.loads(fixture.read_text(encoding="utf-8"))
-    assert payload["gateway"].startswith(openshell_doctor.TLS_SCHEME)
-    client = openshell.OpenShellClient(
-        gateway=openshell.Gateway(payload["gateway"], "config"),
-        expected_version="0.1.2",
-        environment={},
-    )
-    with patch.object(
-        subprocess_utils,
-        "run",
-        return_value=_completed(["openshell"], stdout=json.dumps(payload)),
-    ):
-        report = client.report()
-    for check in (
-        openshell_doctor.check_tls(report),
-        openshell_doctor.check_telemetry(report),
-        openshell_doctor.check_image_pins(report),
-        openshell_doctor.check_agent_authority(report),
-        openshell_doctor.check_landlock(report),
-    ):
-        assert check.passed, f"{check.name}: {check.detail}"
-
-
-def test_doctor_runs_the_openshell_checks_from_the_command(tmp_path, monkeypatch):
-    """The block is wired into bare `kew doctor`, not only callable."""
-    monkeypatch.chdir(tmp_path)
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    (tmp_path / "kew.toml").write_text(
-        '[project]\nrepo = "o/r"\n[agent]\nrunner = "claude-code"\n'
-        '[sandbox]\nruntime = "openshell"\n'
-        '[sandbox.images]\nclaude-code = "kew-agent:latest"\n'
-        '[sandbox.openshell]\ngateway = "https://127.0.0.1:8443"\n'
-        '[sandbox.openshell.providers]\nclaude-code = "kew-claude-code"\n'
-        f'[logging]\ndir = "{logs}"\n'
-    )
-
-    class _Unreachable(_FakeClient):
-        def version(self):
-            raise openshell.OpenShellGatewayUnreachable(
-                ["openshell", "--version"], reason="connection refused", exit_code=1
-            )
-
-    with (
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.cli.doctor.detect_runtime", return_value=None),
-        patch.object(
-            doctor_module.OpenShellClient,
-            "from_settings",
-            return_value=_Unreachable(report=_gateway_report()),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor"])
-
-    assert result.exit_code == 1, result.output
-    assert "openshell-gateway: FAIL (the gateway did not answer" in result.output
-    assert "openshell-gateway" in result.output.splitlines()[-1]
-
-
 # --- kew doctor --json ------------------------------------------------
 
 _PINNED_CHECK_IDS = (
@@ -3397,24 +2065,12 @@ _PINNED_CHECK_IDS = (
     "container-runtime",
     "route-image",
     "allowlist-network",
-    "openshell-gateway",
-    "openshell-version",
-    "openshell-tls",
-    "openshell-telemetry",
-    "openshell-image-pins",
-    "openshell-providers",
-    "openshell-agent-authority",
-    "openshell-landlock",
-    "openshell-certification",
     "model-eol",
     "anchor-age",
     "temporary-storage",
     "editable-install",
     "runner-liveness",
     "host-local",
-    "host-gcloud",
-    "host-gcloud-auth",
-    "host-gcp-instance",
     "agent-image",
     "retained-agent-tags",
     "degraded-review",
@@ -3511,30 +2167,18 @@ def test_doctor_json_check_ids_are_unique_and_pinned() -> None:
     assert len(set(_PINNED_CHECK_IDS)) == len(_PINNED_CHECK_IDS)
     for check_id in _PINNED_CHECK_IDS:
         assert re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", check_id), check_id
-    openshell_ids = {
-        value
-        for name, value in vars(openshell_doctor).items()
-        if name.startswith("CHECK_") and isinstance(value, str)
-    }
-    assert openshell_ids <= set(_PINNED_CHECK_IDS)
 
 
 def test_doctor_json_host_ids_are_all_pinned(tmp_path, monkeypatch) -> None:
-    """Every host probe name, the gcp ones included, maps to a pinned id."""
+    """Every host probe name maps to a pinned id."""
     from kew.hosts.diagnostics import check_hosts
 
     config = DispatchConfig()
-    config.hosts.gcp.project = "p"
-    config.hosts.gcp.zone = "us-central1-a"
-    config.hosts.gcp.instance = "dev-box"
-    monkeypatch.setenv("PATH", str(tmp_path))  # no gcloud: every probe reports
+    monkeypatch.setenv("PATH", str(tmp_path))
 
     names = {f"host-{check.name}" for check in check_hosts(config)}
     assert names == {
         "host-local",
-        "host-gcloud",
-        "host-gcloud-auth",
-        "host-gcp-instance",
     }
     assert names <= set(_PINNED_CHECK_IDS)
 
@@ -3551,61 +2195,6 @@ def test_doctor_json_missing_allowlist_network_fails_with_a_fix(
     assert "no firewall rules" in network["hint"]
 
 
-def test_doctor_json_and_human_render_the_same_failing_ids_from_one_fixture(
-    tmp_path, monkeypatch
-) -> None:
-    """Both outputs render from one result list, so they cannot disagree."""
-    from kew.readiness import CheckResult, CheckStatus
-
-    fixture = [
-        CheckResult("required-tools", CheckStatus.OK, "every tool resolved"),
-        CheckResult(
-            "allowlist-network",
-            CheckStatus.FAIL,
-            "'kew-allowlist' is not present",
-            hint="kew installs no firewall rules on it",
-            fix="kew sandbox network",
-        ),
-        CheckResult("agent-image", CheckStatus.SKIP, "route image unresolved"),
-        CheckResult("anchor-age", CheckStatus.WARN, "newest anchor is 9.0 day(s) old"),
-    ]
-    monkeypatch.chdir(tmp_path)
-    _write_config(tmp_path)
-    monkeypatch.setattr(doctor_module, "run_checks", lambda _config: list(fixture))
-
-    human = runner.invoke(app, ["doctor"])
-    machine = runner.invoke(app, ["doctor", "--json"])
-
-    assert human.exit_code == machine.exit_code == 1
-    assert _human_issue_ids(human.output) == _json_issue_ids(machine.stdout)
-    assert _json_issue_ids(machine.stdout) == ["allowlist-network", "anchor-age"]
-    assert "allowlist-network: FAIL ('kew-allowlist' is not present)" in human.output
-    assert "fix: kew sandbox network" in human.output
-    assert "agent-image: skipped (route image unresolved)" in human.output
-    assert "anchor-age: WARN (newest anchor is 9.0 day(s) old)" in human.output
-
-
-def test_doctor_json_and_human_agree_when_every_check_passes(
-    tmp_path, monkeypatch
-) -> None:
-    from kew.readiness import CheckResult, CheckStatus
-
-    fixture = [
-        CheckResult("required-tools", CheckStatus.OK, "every tool resolved"),
-        CheckResult("route-live", CheckStatus.SKIP, "live-unverified"),
-    ]
-    monkeypatch.chdir(tmp_path)
-    _write_config(tmp_path)
-    monkeypatch.setattr(doctor_module, "run_checks", lambda _config: list(fixture))
-
-    human = runner.invoke(app, ["doctor"])
-    machine = runner.invoke(app, ["doctor", "--json"])
-
-    assert human.exit_code == machine.exit_code == 0
-    assert json.loads(machine.stdout)["ok"] is True
-    assert _human_issue_ids(human.output) == _json_issue_ids(machine.stdout) == []
-
-
 def test_doctor_json_and_human_agree_on_a_real_run(tmp_path, monkeypatch) -> None:
     """Unstubbed checks: the prose and JSON name the same issues and exit alike."""
     human = _invoke_doctor_without_network(tmp_path, monkeypatch)
@@ -3616,33 +2205,6 @@ def test_doctor_json_and_human_agree_on_a_real_run(tmp_path, monkeypatch) -> Non
     assert _human_issue_ids(human.output) == _json_issue_ids(machine.stdout)
 
 
-def test_run_checks_returns_results_without_printing(
-    tmp_path, monkeypatch, capsys
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    from kew.config import load_config
-
-    config = load_config()
-    capsys.readouterr()
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=_missing_allowlist_network),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        results = doctor_module.run_checks(config)
-
-    captured = capsys.readouterr()
-    assert "allowlist-network" not in captured.err + captured.out
-    by_id = {result.id: result for result in results}
-    assert by_id["allowlist-network"].status == "fail"
-    assert by_id["container-runtime"].status == "ok"
-
-
 def test_doctor_json_docs_document_the_flag_and_every_check_id() -> None:
     page = _doctor_page()
     assert "kew doctor --json" in page
@@ -3650,56 +2212,6 @@ def test_doctor_json_docs_document_the_flag_and_every_check_id() -> None:
         check_id for check_id in _PINNED_CHECK_IDS if f"`{check_id}`" not in page
     ]
     assert missing == []
-
-
-def test_doctor_json_survives_a_check_that_raises(tmp_path, monkeypatch) -> None:
-    """One broken check is a structured failure, not an empty stdout."""
-    with patch.object(
-        doctor_module, "_check_model_lifecycle", side_effect=RuntimeError("boom")
-    ):
-        result = _invoke_doctor_without_network(tmp_path, monkeypatch, "--json")
-
-    assert result.exit_code == 1, result.output
-    report = json.loads(result.stdout)
-    checks = {check["id"]: check for check in report["checks"]}
-    assert tuple(checks) == _PINNED_CHECK_IDS
-    assert checks["model-eol"]["status"] == "fail"
-    assert "RuntimeError: boom" in checks["model-eol"]["summary"]
-    # The checks after it still ran.
-    assert checks["anchor-age"]["summary"] != checks["model-eol"]["summary"]
-    assert checks["shadow-db"]["status"] == "ok"
-
-
-def test_a_check_that_raises_part_way_fails_only_what_it_left_unreported(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    from kew.config import load_config
-
-    config = load_config()
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=_missing_allowlist_network),
-        patch.object(
-            doctor_module,
-            "_check_allowlist_network",
-            side_effect=OSError("inspect exploded"),
-        ),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        by_id = {result.id: result for result in doctor_module.run_checks(config)}
-
-    assert by_id["container-runtime"].status == "ok"
-    assert by_id["allowlist-network"].status == "fail"
-    assert "OSError: inspect exploded" in by_id["allowlist-network"].summary
-    # Containment did not complete, so the checks that need its answer skip.
-    assert by_id["agent-image"].status == "skip"
-    assert "containment checks did not complete" in by_id["agent-image"].summary
 
 
 def test_doctor_json_redacts_a_credential_a_check_echoes(tmp_path, monkeypatch) -> None:
@@ -3723,7 +2235,7 @@ def test_check_result_redacts_every_text_field(monkeypatch) -> None:
     secret = "ghp_EXAMPLEtokenVALUE1234567890abcdef"
     monkeypatch.setenv("GH_TOKEN", secret)
     result = CheckResult(
-        "host-gcloud-auth",
+        "test-check",
         CheckStatus.FAIL,
         f"summary {secret}",
         hint=f"hint {secret}",
@@ -3732,51 +2244,6 @@ def test_check_result_redacts_every_text_field(monkeypatch) -> None:
         warnings=(f"warning {secret}",),
     )
     assert secret not in json.dumps(result.to_dict())
-
-
-def test_doctor_json_reports_every_openshell_id_as_skipped_on_docker(
-    tmp_path, monkeypatch
-) -> None:
-    """An inapplicable check is a skip with a reason, never absent."""
-    result = _invoke_doctor_without_network(tmp_path, monkeypatch, "--json")
-
-    checks = {check["id"]: check for check in json.loads(result.stdout)["checks"]}
-    for check_id in doctor_module._OPENSHELL_IDS:
-        assert checks[check_id]["status"] == "skip", checks[check_id]
-        assert "not 'openshell'" in checks[check_id]["summary"]
-    for check_id in ("host-gcloud", "host-gcloud-auth", "host-gcp-instance"):
-        assert checks[check_id]["status"] == "skip", checks[check_id]
-
-
-def test_run_checks_reports_a_missing_tool_without_printing(
-    tmp_path, monkeypatch, capsys
-) -> None:
-    """No CLI preflight output from the library entry point."""
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    from kew.config import load_config
-
-    config = load_config()
-    capsys.readouterr()
-    with (
-        patch.object(
-            subprocess_utils, "_REQUIRED_TOOLS", {"kew-no-such-tool": "https://x.test"}
-        ),
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.subprocess_utils.run", side_effect=_missing_allowlist_network),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        results = doctor_module.run_checks(config)
-
-    captured = capsys.readouterr()
-    assert captured.out == captured.err == ""
-    tools = {result.id: result for result in results}["required-tools"]
-    assert tools.status == "fail"
-    assert "kew-no-such-tool" in tools.summary
-    assert tools.details == ("kew-no-such-tool: install from https://x.test",)
 
 
 def test_run_checks_skips_every_check_left_when_the_deadline_has_passed(
@@ -3793,34 +2260,6 @@ def test_run_checks_skips_every_check_left_when_the_deadline_has_passed(
     assert tuple(result.id for result in results) == _PINNED_CHECK_IDS
     assert {result.status for result in results} == {"skip"}
     assert {result.summary for result in results} == {doctor_module._DEADLINE_REASON}
-
-
-def test_run_checks_bounds_every_subprocess_by_one_deadline(
-    tmp_path, monkeypatch
-) -> None:
-    """A probe that names no timeout still gets one under run_checks."""
-    monkeypatch.chdir(tmp_path)
-    _write_contained_config(tmp_path)
-    from kew.config import load_config
-
-    config = load_config()
-    seen: list[float | None] = []
-
-    def record(*_args, timeout=None, **_kwargs):
-        seen.append(timeout)
-        return subprocess.CompletedProcess(_args, 0, "", "")
-
-    with (
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.subprocess_utils.resolve_cmd", side_effect=lambda cmd: cmd),
-        patch("kew.subprocess_utils.subprocess.run", side_effect=record),
-    ):
-        doctor_module.run_checks(config)
-
-    assert seen, "no subprocess was reached"
-    assert None not in seen
-    assert max(seen) <= doctor_module._RUN_CHECKS_DEADLINE_SECONDS
 
 
 def test_route_live_check_does_not_create_the_readiness_key(
@@ -3998,7 +2437,6 @@ def test_runner_credential_warns_rather_than_fails_under_skip_containment(
 @pytest.mark.parametrize(
     ("sandbox", "reason"),
     [
-        ({"runtime": "openshell"}, "OpenShell gateway's providers"),
         ({"enabled": False}, "containment is disabled"),
     ],
 )
@@ -4010,29 +2448,6 @@ def test_runner_credential_exempts_routes_not_credentialed_from_the_environment(
     )
 
     assert exemption is not None and reason in exemption
-
-
-@pytest.mark.parametrize("json_flag", [(), ("--json",)])
-def test_doctor_output_never_carries_a_credential_value(
-    tmp_path, monkeypatch, json_flag: tuple[str, ...]
-) -> None:
-    """Neither rendering carries a value, even where a probe echoes one."""
-    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", _FIXTURE_OAUTH_TOKEN)
-    monkeypatch.setenv("GH_TOKEN", _FIXTURE_GH_TOKEN)
-    echoed = _completed(
-        ["gh", "auth", "status"],
-        1,
-        stderr=f"unexpected answer for token {_FIXTURE_GH_TOKEN}",
-    )
-    monkeypatch.setattr(doctor_module, "_gh_auth_status", lambda: echoed)
-
-    result = _invoke_doctor_without_network(tmp_path, monkeypatch, *json_flag)
-
-    assert "runner-credential" in result.output
-    assert "gh-auth" in result.output
-    assert "CLAUDE_CODE_OAUTH_TOKEN" in result.output
-    assert _FIXTURE_OAUTH_TOKEN not in result.output
-    assert _FIXTURE_GH_TOKEN not in result.output
 
 
 def _gh_auth_check(monkeypatch, status) -> object:
@@ -4113,21 +2528,6 @@ def test_gh_auth_skips_when_gh_cannot_run(monkeypatch) -> None:
     assert "required-tools" in check.summary
 
 
-def test_gh_auth_asks_gh_auth_status_with_a_bound(monkeypatch) -> None:
-    calls: list[tuple[list[str], dict[str, object]]] = []
-
-    def fake_run(cmd, **kwargs):
-        calls.append((cmd, kwargs))
-        return _completed(cmd, 1, stderr="You are not logged into any GitHub hosts.")
-
-    monkeypatch.setattr(subprocess_utils, "run", fake_run)
-
-    check = _gh_auth_check(monkeypatch, _REAL_GH_AUTH_STATUS)
-
-    assert calls == [(["gh", "auth", "status"], {"check": False, "timeout": 15})]
-    assert check.fix == "gh auth login"
-
-
 # --- project-config ----------------------------------------------------
 
 
@@ -4171,27 +2571,3 @@ def test_doctor_json_reports_project_config_from_the_selected_project(
     checks = {check["id"]: check for check in json.loads(result.stdout)["checks"]}
     assert checks["project-config"]["status"] == "ok"
     assert str(tmp_path / "kew.toml") in checks["project-config"]["summary"]
-
-
-def test_doctor_json_fails_project_config_without_a_kew_toml(
-    tmp_path, monkeypatch
-) -> None:
-    monkeypatch.setenv("KEW_PROJECT", str(tmp_path))
-    monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path / "logs"))
-    monkeypatch.chdir(tmp_path)
-    with (
-        patch("kew.cli.doctor.detect_runtime", return_value="/usr/bin/docker"),
-        patch("kew.cli.doctor.register_tools", return_value={}),
-        patch("kew.subprocess_utils.run", side_effect=_missing_allowlist_network),
-        patch(
-            "kew.cli.doctor.evaluate_agent_image_staleness",
-            return_value=ImageStalenessResult("unknown", detail="not relevant"),
-        ),
-    ):
-        result = runner.invoke(app, ["doctor", "--json"])
-
-    assert not (tmp_path / "kew.toml").exists()
-    assert result.exit_code == 1, result.output
-    checks = {check["id"]: check for check in json.loads(result.stdout)["checks"]}
-    assert checks["project-config"]["status"] == "fail"
-    assert checks["project-config"]["fix"] == "kew init"

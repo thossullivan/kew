@@ -23,13 +23,13 @@ from kew.acceptance_author import AuthorRequest
 from kew.audit import Actor
 from kew.budget import BudgetExceeded, BudgetStatus
 from kew.config import DispatchConfig
+from kew.item_plan import AcceptanceCriterion, ItemPlan
 from kew.prompt_addendum import ProfileAddendumNotRenderedError
 from kew.run_store import SqliteRunStore
 from kew.runners.registry import ResolvedRoute, resolve_runner
 from kew.service import prompt_profiles as profiles
 from kew.subprocess_utils import TOOL_PATHS
 from kew.tracking import DispatchResult
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 ISSUE = 7
 EPIC = "epic-1"

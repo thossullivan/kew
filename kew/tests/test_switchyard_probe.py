@@ -1,46 +1,13 @@
-"""Contract tests for the pinned Switchyard compatibility evidence."""
+"""Contract tests for external Switchyard HTTP compatibility probes."""
 
 from __future__ import annotations
 
-import hashlib
-import re
 import ssl
 from http.client import HTTPException
-from pathlib import Path
 
 import pytest
 
 from kew.switchyard import ProbeResponse, probe_switchyard
-
-UPSTREAM_REVISION = "46331725daebda02b83781f63bb9c94db9059a1e"
-FIXTURE_DIR = Path(__file__).parent / "fixtures" / "switchyard"
-# The provenance record sits beside the fixtures it binds to the pinned
-# upstream build: the revision and the SHA-256 of each captured file.
-REPORT = FIXTURE_DIR / "PROVENANCE.md"
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def test_fixture_contract_binds_captures_to_pinned_build() -> None:
-    report = REPORT.read_text(encoding="utf-8")
-    help_fixture = FIXTURE_DIR / "server-help.txt"
-    version_fixture = FIXTURE_DIR / "server-version.txt"
-
-    assert UPSTREAM_REVISION in report
-    assert version_fixture.read_text(encoding="utf-8") == "switchyard-server 0.3.0\n"
-
-    recorded_hashes = dict(
-        re.findall(
-            r"`(server-(?:help|version)\.txt)`\s*\|\s*`([0-9a-f]{64})`",
-            report,
-        )
-    )
-    assert recorded_hashes == {
-        help_fixture.name: _sha256(help_fixture),
-        version_fixture.name: _sha256(version_fixture),
-    }
 
 
 class FakeProbeTransport:

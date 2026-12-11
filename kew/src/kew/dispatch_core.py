@@ -106,9 +106,9 @@ from kew.inference_transport import (
     TransportPreflight,
     admit_inference_transport,
     direct_route,
-    require_adaptive_route_admission,
     resolve_inference_transport,
 )
+from kew.item_plan import ItemPlan, record_extracted_plan
 from kew.journal_replay import attempted_changes as _replayed_attempts
 from kew.journal_replay import replay_host_sequence
 from kew.labels import (
@@ -142,10 +142,7 @@ from kew.no_change_seal import NoChangeSealError, seal_no_change_package
 from kew.notifier import NotificationEvent, Notifier, notify_approval_hold
 from kew.orchestrator import (
     _requested_service_tier,
-    managed_switchyard_context,
-    reconcile_managed_switchyard_lifecycle,
     run_agent,
-    sidecar_switchyard_context,
 )
 from kew.outcomes import tracked_files
 from kew.overlap import CLAIM_ROLLBACK_FAILED, DispatchOutcome
@@ -312,8 +309,6 @@ from kew.transcript_metrics import (
     first_edit_metrics_for,
     read_derived_evidence,
 )
-from kew.triage.record import record_extracted_plan
-from kew.triage.schema import ItemPlan
 from kew.worktree import (
     claim_checkout,
     cleanup_worktree,
@@ -2225,40 +2220,8 @@ def _record_terminal_sidecar_evidence(
 def _sidecar_attempt_context(
     run: _TrackedRun, attempt_number: int = 1
 ) -> Iterator[Any]:
-    """Prepare one fresh topology and bind its verified endpoint to one attempt."""
-    if not run.transport.resolved.sidecar:
-        yield None
-        return
-    if run.contained_image is None:
-        raise RuntimeError("sidecar Switchyard requires a contained worker")
-    run.resolved_image_id = _require_contained_image_id(
-        run,
-        refusal="the sidecar attempt is refused before any charge",
-    )
-    pending = run.transport.resolved
-    supervisor = None
-    try:
-        with sidecar_switchyard_context(
-            run.config,
-            pending,
-            worker_image_id=run.resolved_image_id,
-        ) as supervisor:
-            run.transport = AdmittedInferenceTransport(
-                resolved=replace(
-                    pending,
-                    endpoint=supervisor.endpoint,
-                    config_sha256=supervisor.config_sha256,
-                ),
-                observed_version=supervisor.observed_version,
-                preflight_verdict="ready",
-            )
-            yield supervisor
-    finally:
-        try:
-            if supervisor is not None:
-                _record_terminal_sidecar_evidence(run, supervisor, attempt_number)
-        finally:
-            run.resolved_image_id = None
+    """External proxy mode runs no per-attempt sidecar."""
+    yield None
 
 
 def _record_attempt_start(run: _TrackedRun, attempt_number: int) -> None:
@@ -2358,7 +2321,6 @@ def _run_retry_attempt(
     budget_check: Callable[[float], bool] | None,
     anomaly_threshold_usd: float | None,
     anomaly_compaction_allowance_usd: float,
-    managed_switchyard: Any,
 ) -> tuple[DispatchResult, bool]:
     """Run one attempt after checking durable stop intent and launch evidence."""
     _refuse_stopped_attempt(run)
@@ -2418,7 +2380,6 @@ def _run_retry_attempt(
                 anomaly_compaction_allowance_usd=anomaly_compaction_allowance_usd,
                 inference_transport=run.transport.resolved,
                 transport_health_check=run.transport_health_check,
-                managed_switchyard=managed_switchyard,
                 credential=run.credential,
             )
             if prev_result is not None:
@@ -2462,27 +2423,6 @@ def _cleanup_failure_results(
     return current_result, current_result
 
 
-def _enter_managed_retry_context(
-    run: _TrackedRun,
-    store: RunStore | None,
-    managed_context: contextlib.AbstractContextManager[Any],
-) -> Any:
-    """Enter a retry-owned managed proxy and record its admission evidence."""
-    managed_switchyard = managed_context.__enter__()
-    try:
-        if managed_switchyard is not None:
-            _record_retry_managed_transport(
-                run,
-                store,
-                managed_switchyard.observed_version or "",
-                managed_switchyard.config_sha256 or "",
-            )
-    except BaseException:
-        managed_context.__exit__(*sys.exc_info())
-        raise
-    return managed_switchyard
-
-
 def _run_retry_loop(
     run: _TrackedRun,
     *,
@@ -2512,15 +2452,10 @@ def _run_retry_loop(
     total_attempts = 0
     prev_result: DispatchResult | None = None
     pr_confirmed = False
-    managed_context = managed_switchyard_context(config, run.transport.resolved)
-    managed_switchyard = None
-    managed_context_entered = False
 
     result: DispatchResult | None = None
     resume_session_id: str | None = None
     try:
-        managed_switchyard = _enter_managed_retry_context(run, store, managed_context)
-        managed_context_entered = True
         for attempt in range(config.retry.max_attempts):
             _refuse_stopped_attempt(run)
             hit, existing_result = _check_existing_pr(
@@ -2552,7 +2487,6 @@ def _run_retry_loop(
                 budget_check=budget_check,
                 anomaly_threshold_usd=anomaly_threshold_usd,
                 anomaly_compaction_allowance_usd=anomaly_compaction_allowance_usd,
-                managed_switchyard=managed_switchyard,
             )
             last_exit_code = result.exit_code
 
@@ -2580,14 +2514,6 @@ def _run_retry_loop(
         return _retry_exception_or_refusal(
             run, exc, total_attempts, completed_result=completed_result
         )
-    finally:
-        _close_managed_retry_context(
-            managed_context,
-            entered=managed_context_entered,
-            managed=managed_switchyard,
-            result=result,
-            route=run.transport.resolved.route,
-        )
 
     return _RetryOutcome(
         result=result,
@@ -2595,22 +2521,6 @@ def _run_retry_loop(
         total_attempts=total_attempts,
         pr_confirmed=pr_confirmed,
     )
-
-
-def _close_managed_retry_context(
-    managed_context: contextlib.AbstractContextManager[object | None],
-    *,
-    entered: bool,
-    managed: object | None,
-    result: DispatchResult | None,
-    route: str | None,
-) -> None:
-    """Close the retry-owned proxy, then consume its teardown-only evidence."""
-    if entered:
-        managed_context.__exit__(None, None, None)
-    if managed is None or result is None:
-        return
-    reconcile_managed_switchyard_lifecycle(managed, result, route=route)
 
 
 def _apply_completion_status(
@@ -3840,9 +3750,6 @@ def _cleanup_dispatch_dir(path: Path, *, sandboxed: bool, branch: str) -> None:
     """
     if sandboxed:
         worktree.remove_checkout_tree(path)
-        from kew.openshell_checkout import realized_checkout_dir
-
-        worktree.remove_checkout_tree(realized_checkout_dir(path))
     else:
         cleanup_worktree(path, branch)
 
@@ -7278,7 +7185,7 @@ def _resolve_sandbox_admission(
             inference_transport,
         ),
     )
-    from kew.hosts.remote_dispatch import DISPATCH_RUN_KIND
+    from kew.dispatch_placement import DISPATCH_RUN_KIND
 
     if not placed_here(ctx.config, DISPATCH_RUN_KIND):
         return decision, None
@@ -8249,10 +8156,9 @@ def _record_credential_route_admission(
 def _require_dispatch_transport_admission(
     config: DispatchConfig, runner: AgentRunner, model: str
 ) -> ResolvedInferenceTransport:
-    """Check adaptive transport admission before workspace setup."""
+    """Resolve transport and credential routing before workspace setup."""
     resolved = resolve_inference_transport(config, runner, model)
     require_credential_route(runner, resolved)
-    require_adaptive_route_admission(resolved, config)
     return resolved
 
 

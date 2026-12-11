@@ -378,20 +378,21 @@ def test_ask_model_uses_the_configured_model_and_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = _config(enabled=True)
-    config.serve.palette_ask_model = "lemonade/qwen3"
+    config.agent.custom.base_url = "http://127.0.0.1:8080/v1"
+    config.serve.palette_ask_model = "local/qwen3"
     seen: dict[str, Any] = {}
 
     def fake_complete(schema: Any, **kwargs: Any) -> CompletionResult[Any]:
         seen.update(kwargs)
         value = schema(results=[{"id": "x", "reason": "because"}])
         return CompletionResult(
-            value=value, model="lemonade/qwen3", input_tokens=7, output_tokens=3
+            value=value, model="local/qwen3", input_tokens=7, output_tokens=3
         )
 
     monkeypatch.setattr(palette_ask, "complete_json", fake_complete)
     answer = ask_model("which?", [PaletteEntryIn(id="x", label="Hello")], config)
-    assert seen["model"] == "lemonade/qwen3"
-    assert seen["base_url"] == config.agent.lemonade.base_url
+    assert seen["model"] == "local/qwen3"
+    assert seen["base_url"] == config.agent.custom.base_url
     assert [(r.id, r.reason) for r in answer.ranked] == [("x", "because")]
     assert (answer.input_tokens, answer.output_tokens) == (7, 3)
 

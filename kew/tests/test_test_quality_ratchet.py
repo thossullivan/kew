@@ -103,7 +103,6 @@ def test_the_ledger_lives_outside_tests() -> None:
     [
         "tests/test_liveness_owner.py",
         "tests/test_dispatch_core.py",  # already carries interaction-only debt
-        "tests/delegate/test_claim.py",
         "tests/test_merge_gate_paths.py",
     ],
 )

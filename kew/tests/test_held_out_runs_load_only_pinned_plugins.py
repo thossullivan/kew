@@ -37,9 +37,9 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
-from support.fake_gcloud import launchable
 from support.held_out_lock import pinned_lock
 from support.held_out_log import NONCE, opened, report_line
+from support.launchable import launchable
 
 from kew import merge_verify
 from kew.config import DispatchConfig, VerifyConfig

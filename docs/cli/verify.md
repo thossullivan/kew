@@ -64,14 +64,25 @@ Options:
 ```
 
 `kew verify` is the merge gate as one command: it bundles the candidate, runs
-kew's own verification job on a [host](../configuration.md#hosts), prints what
-the host returned, and records the verification on the audit ledger. `local` is
-the default and needs no cloud account; `gcp` ships the candidate to the
-configured Compute Engine instance through `gcloud`. A bare `kew verify <ref>`
-never touches GitHub. A verify bound to a PR (`--pr`, `--item`'s PR, or the
-drive's merge pass) may file [`flaky` issues](#report) once it is recorded,
-but a filing that cannot run is logged and recorded and never fails the
-verify. So it asks for `git` and a shell and not for the GitHub CLI.
+the repository's verification job on the local host (or kew's built-in monorepo
+gate when `[verify] commands` is empty), prints what the host returned, and
+records the verification on the audit ledger.
+
+### Custom commands for external repositories
+
+External repositories do not need kew's own monorepo layout. Set `[verify]` in
+`kew.toml` to run your own verification commands inside a fresh bundled checkout
+with stripped host credentials and a `verify_completed` audit receipt:
+
+```toml
+[verify]
+workdir = "."
+commands = [
+    "uv run ruff check .",
+    "uv run mypy src/",
+    "uv run pytest -q",
+]
+```
 
 **Example:**
 

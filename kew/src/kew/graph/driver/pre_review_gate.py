@@ -54,13 +54,6 @@ from kew.graph.driver.overlay import DriverStatus
 from kew.held_out_selection import FULL, SELECTED
 from kew.hosts import HostError, HostTimeout
 from kew.ids import item_ref
-from kew.loops.verification import (
-    CONTAINED_VERIFICATION_POSTURE,
-    CommandCondition,
-    ConditionResult,
-    HostVerificationAdmission,
-    resolve_check_image_admission,
-)
 from kew.merge_verify import (
     HELD_OUT_CHECK_LOCAL_REFUSAL,
     HELD_OUT_PROJECT,
@@ -79,6 +72,13 @@ from kew.run_store import RunStore
 from kew.sandbox import DEFAULT_IMAGE_RUNNER
 from kew.subprocess_utils import run
 from kew.ui_check_modules import UI_CHECKS_DIR, touched_modules, uncovered_surfaces
+from kew.verification import (
+    CONTAINED_VERIFICATION_POSTURE,
+    CommandCondition,
+    ConditionResult,
+    HostVerificationAdmission,
+    resolve_check_image_admission,
+)
 from kew.worktree import (
     checkout_object_env,
     claim_checkout,
@@ -284,12 +284,9 @@ def record_skips(
 
 
 def private_names(config: DispatchConfig) -> dict[str, str]:
-    """The ``[hosts.gcp]`` names a host error can print, each mapped to what
-    stands in for it in a public reason."""
-    gcp = config.hosts.gcp
-    names = {gcp.project: "<gcp-project>", gcp.zone: "<gcp-zone>"}
-    names.update((name, "<gcp-instance>") for name in (gcp.instance, *gcp.instances))
-    return {name: marker for name, marker in names.items() if name.strip()}
+    """Return host identifiers to redact from public gate skip reasons."""
+    del config
+    return {}
 
 
 def _public_reason(why: str, private: Mapping[str, str]) -> str:

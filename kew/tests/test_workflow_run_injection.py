@@ -27,8 +27,6 @@ _EXPRESSION = re.compile(r"\$\{\{.*?\}\}", re.DOTALL)
 # new goes through env:, not onto this list.
 _ALLOWED: dict[tuple[str, str], str] = {
     ("ci.yml", "${{ matrix.python-version }}"): "literal matrix value in ci.yml",
-    ("ci.yml", "${{ job.status }}"): "runner-set enum: success/failure/cancelled",
-    ("release.yml", "${{ job.status }}"): "runner-set enum: success/failure/cancelled",
 }
 
 

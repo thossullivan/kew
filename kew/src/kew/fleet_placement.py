@@ -13,12 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from kew.config import (
-    PLACEMENT_GCP,
-    PLACEMENT_LOCAL,
-    PLACEMENT_PREFER_GCP,
-    DispatchConfig,
-)
+from kew.config import PLACEMENT_LOCAL, DispatchConfig
 from kew.run_store import LOCAL_RUN_HOST, RunRecord
 
 #: Probes one pending run's owner, three-state: True alive, False *provably*
@@ -140,23 +135,6 @@ def read_occupancy(
     return FleetOccupancy(dict(Counter(run_site(run) for run in live)))
 
 
-def gcp_sites(config: DispatchConfig) -> tuple[RunSite, ...]:
-    """Every gcp instance a run may be placed on, in the pool's own order."""
-    gcp = config.hosts.gcp
-    if not gcp.configured():
-        return ()
-    return tuple(RunSite(PLACEMENT_GCP, name) for name in gcp.pool())
-
-
-def free_gcp_site(config: DispatchConfig, occupancy: FleetOccupancy) -> RunSite | None:
-    """The first gcp instance with room for another run, or None if all are full."""
-    cap = config.hosts.gcp.max_runs
-    for site in gcp_sites(config):
-        if occupancy.on(site) < cap:
-            return site
-    return None
-
-
 @dataclass(frozen=True)
 class Placement:
     """Where one run goes, and why — or that it has to wait.
@@ -204,36 +182,11 @@ def place_run(
     checked against the ledger by the admission path, and a placement is only
     asked for once a run has a slot.
     """
+    del occupancy
     policy = resolved_policy(config, run_kind)
     if policy == PLACEMENT_LOCAL:
         return Placement(LOCAL_SITE, policy, "placement is local")
-    if policy not in (PLACEMENT_GCP, PLACEMENT_PREFER_GCP):
-        # Unreachable through config, which refuses an unknown policy and an
-        # unknown per-kind host at load.
-        return Placement(None, policy, f"{policy!r} is not a placement kew makes")
-    site = free_gcp_site(config, occupancy)
-    if site is not None:
-        return Placement(site, policy, f"{site.label()} has room")
-    if policy == PLACEMENT_PREFER_GCP:
-        return Placement(
-            LOCAL_SITE,
-            policy,
-            f"every gcp instance is at max_runs = {config.hosts.gcp.max_runs}",
-        )
-    return Placement(None, policy, _gcp_unavailable(config))
-
-
-def _gcp_unavailable(config: DispatchConfig) -> str:
-    """Why a ``gcp`` placement found nowhere to go — unconfigured, or full."""
-    if not gcp_sites(config):
-        return (
-            "placement is gcp but no gcp instance is configured "
-            "([hosts.gcp] project, zone and instance)"
-        )
-    return (
-        f"placement is gcp and every instance is at "
-        f"max_runs = {config.hosts.gcp.max_runs}"
-    )
+    return Placement(None, policy, f"{policy!r} is not a placement kew makes")
 
 
 def record_placement(
@@ -262,7 +215,7 @@ def instance_is_occupied(
     store: Any,  # noqa: ANN401 — the RunStore protocol; kept loose for fakes
     *,
     instance: str,
-    host: str = PLACEMENT_GCP,
+    host: str = LOCAL_RUN_HOST,
     exclude_run_id: str | None = None,
     liveness: RunLiveness | None = None,
     abandoned_after: float | None = None,

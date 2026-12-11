@@ -16,8 +16,8 @@ import typer
 
 from kew import cli as _c
 from kew.cli._apps import plan_app
+from kew.item_plan import AcceptanceCriterion, ItemPlan
 from kew.progress import _error
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 if TYPE_CHECKING:
     from kew.run_store import ItemPlanRow

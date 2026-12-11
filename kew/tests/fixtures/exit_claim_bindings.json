@@ -16,13 +16,6 @@
     ]
   },
   {
-    "page": "authentication.md",
-    "claim": "Set `OPENROUTER_PROVISIONING_KEY` on the host to enable bounded keys for direct OpenRouter runs. Kew forwards only the issued `OPENROUTER_API_KEY` by name for that launch. Kew never forwards, logs, or stores the provisioning value. The key uses a finite no-reset dollar limit and a UTC expiry. Foreground runs revoke it at run end and record its identity and bounds only. The epic driver mints detached keys in the parent and revokes them on subsequent ticks. Children never receive provisioning authority. Expiry bounds revocation failures when no driver returns. See [sandbox credentials](cli/sandbox.md#bounded-openrouter-credentials) for the exact budget and timeout rules. Raw ambient `env:` credentials publish only a head the host scanned clean immediately before the push. Uncontained/native host runs routed directly through OpenRouter are refused without provisioning, like contained runs; the ambient `OPENROUTER_API_KEY` never enters a child process. Their host boundary is the operator's own machine. Contained direct OpenRouter runs require host `OPENROUTER_PROVISIONING_KEY` before launch. Missing provisioning causes `OpenRouter provisioning key required for direct routes` and exit <code>. See [OpenRouter setup](runners/openrouter.md#setup) to configure the provisioning key. Direct OpenRouter epic and delegation runs require a parent provisioning key. Native Claude, native Codex, and Switchyard routes require no bounded key or issued-key marker. The standalone delegation watcher reconciles keys each pass and on exit. Generic helpers never inherit an issued bounded key or its marker. The sandbox smoke command still requires an existing inference key.",
-    "bindings": [
-      "dispatch::pre-launch failure"
-    ]
-  },
-  {
     "page": "cli/approve.md",
     "claim": "Both are **idempotent** (keyed on the label) and **fail loudly** (exit <code>) if the run-store db is absent \u2014 a release that can't be audited must not silently succeed.",
     "bindings": [
@@ -165,20 +158,6 @@
   {
     "page": "cli/dispatch.md",
     "claim": "**`kew dispatch <issue> --loop` applies none of these three checks.** It reads the named issue directly and starts the loop whatever its labels say, so it will dispatch an issue that is not `ready` or one another run has already claimed, and it never reads the remote branch. It also takes no label claim, so it leaves no `in-progress` marker for a later dispatch to refuse on. A loop's only duplicate guard is the host-local checkout claim: a second loop over the same checkout **on this host** refuses with exit class <code>, while a loop started on another host is not guarded at all. Check the labels yourself before running `kew dispatch <issue> --loop`.",
-    "bindings": [
-      "dispatch::pre-launch failure"
-    ]
-  },
-  {
-    "page": "cli/dispatch.md",
-    "claim": "- **Agent containment:** a loop's agent runs on the host; kew has no contained loop launch. A runner that does not contain itself needs `[sandbox] dangerously_skip_containment = true`. Without it the loop refuses before any checkout or agent work and returns exit class <code>. See [`kew loop`](loop.md) for the refusal evidence (#1977).",
-    "bindings": [
-      "dispatch::pre-launch failure"
-    ]
-  },
-  {
-    "page": "cli/dispatch.md",
-    "claim": "- **Verification admission:** Command verification runs contained when a local runtime and approved runner image are available. New dispatches select the issue, resolve the route, and save the initial loop record first. The driver checks admission before worktree setup or subprocess execution against project files. Missing prerequisites require `[sandbox] dangerously_skip_containment = true` for host fallback. Refusal records `needs_human` under #1444 and returns exit class <code>. Checkout publication still requires dangerous admission for local Git operations. See [`kew loop`](loop.md) for the containment and resume rules.",
     "bindings": [
       "dispatch::pre-launch failure"
     ]
@@ -676,52 +655,11 @@
     ]
   },
   {
-    "page": "cli/ingest.md",
-    "claim": "| `<code>` | File ingested / receiver exited cleanly (Ctrl-C). |",
-    "bindings": [
-      "ingest::Metrics ingested"
-    ]
-  },
-  {
-    "page": "cli/ingest.md",
-    "claim": "| `<code>` | File missing, unreadable, or not valid JSON; ingestion failed; or `kew ingest serve` is disabled in config (`[ingest].enabled = false`). |",
-    "bindings": [
-      "ingest::Missing, unreadable, or invalid input"
-    ]
-  },
-  {
     "page": "cli/kill.md",
     "claim": "The result reports authenticated signalling, an exited attempt, or unverifiable identity. Unverifiable identity leaves stop intent recorded and returns exit code <code>. A missing run also returns exit code <code>.",
     "bindings": [
       "kill::Unverifiable process identity",
       "kill::missing run"
-    ]
-  },
-  {
-    "page": "cli/loop.md",
-    "claim": "!!! note \"Command verification containment\" Command verification runs contained when prerequisites are present. Prerequisites are a local runtime and an approved image for the loop's runner. Kew resolves `[sandbox] images.<runner>`, or `[sandbox] image` for `claude-code`, to an immutable local image ID. The host path requires `[sandbox] dangerously_skip_containment = true` and missing prerequisites. `[sandbox] enabled = true` refuses missing prerequisites with exit code <code>. Verification prefers containment even when agent containment is disabled.",
-    "bindings": [
-      "loop::Loop operation refusal"
-    ]
-  },
-  {
-    "page": "cli/loop.md",
-    "claim": "!!! warning \"Agent containment\" Kew has no contained loop launch, so a loop's agent runs on the host. A runner that contains itself, such as official `codex`, runs under its own boundary. Any other runner needs `[sandbox] dangerously_skip_containment = true`. Without it, `kew dispatch --loop` and `kew loop resume` refuse with exit code <code>. The refusal names the flag and comes before any checkout, agent work, or spend. It records a `refused` run, a `sandbox_resolved` event with `posture = \"refused\"`, and a `dispatch_completed` event. An admitted host loop prints the uncontained banner before checkout. Its `sandbox_resolved` event records `posture = \"uncontained\"` and `admission = \"dangerously_skip_containment\"`. The finding is #1977.",
-    "bindings": [
-      "loop::Loop operation refusal"
-    ]
-  },
-  {
-    "page": "cli/loop.md",
-    "claim": "Canonical loops materialize the published commit in a host-owned checkout. Its independent clone keeps trusted Git metadata inside the mount without shared object hardlinks. Every preparation Git command disables global and system configuration. Preparation uses an empty scratch `HOME` and an empty `core.hooksPath` directory. Template-free repositories prevent external filter definitions from entering the checkout. Published hooks and attributes cannot execute host programs during preparation. `kew.loops.verification.CommandCondition.check` runs `/bin/sh -c` inside the approved image. It shares `build_checkout_program_argv` with extraction. It uses `--network none`, host UID/GID, resource caps, and no credential forwarding. HTTP, HTTPS, ALL, FTP, and NO proxy variables are blanked in both cases. The root and checkout are read-only by default. `[commands] verify_loop_needs_writes = true` permits writes to the disposable checkout. Only operator configuration can declare this requirement. Writable verification uses the dispatch checkout quotas: 4 GiB total and 500,000 entries. The host must retain at least 1 GiB of free space. The shared guard polls every two seconds, including quiet execution and closed output pipes. Large directory walks can delay the next aggregate check by up to 20 seconds. The free-space check continues every two seconds. A breach removes the container, fails verification, and records a `checkout-quota refusal` reason. The root stays read-only; `/tmp` provides bounded writable space. Contained verification has a 600-second maximum timeout, including any CPU-cap retry. Exit <code> passes; any non-zero exit fails. Verification records redacted stdout and stderr tails. Publication evidence sanitization removes host path ancestry before truncation and persistence. This applies to normal output, overflow evidence, and preparation errors. Both `status_reason` and `verification_checked` retain sanitized evidence. Each output stream has a 262,144-byte budget. Capture keeps the head and tail, with an omission marker between them. Overflow stops and removes the container and records an `output-budget refusal`. Both `dispatch --loop` and `loop resume` return <code> for executed verification failures. They print the `gate_failed` reason. Success returns <code>; a containment prerequisite refusal returns <code>. Records name `contained_verification` or `host_verification` and the image identity. Refusal records `refused_verification` and its reason.",
-    "bindings": [
-      {
-        "non_public_value": 0,
-        "reason": "Operator verification shell command status."
-      },
-      "loop::Resume needs human or failed verification",
-      "loop::Resume completed",
-      "loop::Resume prerequisite or query failure"
     ]
   },
   {
@@ -975,13 +913,6 @@
   },
   {
     "page": "cli/sandbox.md",
-    "claim": "The route profile records the key hash and bounds, never the key value. The `sandbox_resolved` issuance and revocation events record the same identity. Revocation records `credential_issuer.revoked` and a safe failure reason when needed. The profile uses `issued:openrouter:<hash>` and requires matching attempt issuance evidence at launch. Publication requires recorded successful revocation; missing or failed revocation holds publication with `issued_key_unrevoked`. A later retry releases publication after successful revocation evidence arrives. Raw ambient `env:` credentials publish only a head the host scanned clean immediately before the push. See [Publication output scan](../security.md#publication-output-scan). Direct OpenRouter runs require host `OPENROUTER_PROVISIONING_KEY` before launch, contained or not. Missing provisioning causes `OpenRouter provisioning key required for direct routes` and exit <code>. The refusal records a `refused` run row and releases its reservation. See [OpenRouter setup](../runners/openrouter.md#setup) to configure the provisioning key. Every container environment removes ambient `OPENROUTER_API_KEY` before explicit bounded-key injection. Uncontained/native host launches also remove ambient OpenRouter credentials. The audit records `credential_issuer: null` with reason `no provisioning key`. Switchyard, Claude OAuth, and native Codex retain their existing credential handling.",
-    "bindings": [
-      "dispatch::pre-launch failure"
-    ]
-  },
-  {
-    "page": "cli/sandbox.md",
     "claim": "| `<code>` | Build ran and failed. |",
     "bindings": [
       "sandbox::Build ran and failed"
@@ -1110,58 +1041,6 @@
     "claim": "| `<code>` | Unknown run; GitHub query failure; configuration failure; invalid request. |",
     "bindings": [
       "status::invalid request"
-    ]
-  },
-  {
-    "page": "cli/switchyard.md",
-    "claim": "| `<code>` | A run/check failed or the proxy observation window was invalid. |",
-    "bindings": [
-      "switchyard::Execution, quality, or proxy evidence findings"
-    ]
-  },
-  {
-    "page": "cli/switchyard.md",
-    "claim": "| `<code>` | Every runner execution and quality check passed, and proxy evidence is valid. |",
-    "bindings": [
-      "switchyard::Execution, quality, and proxy checks passed"
-    ]
-  },
-  {
-    "page": "cli/switchyard.md",
-    "claim": "| `<code>` | The request was refused before a report (invalid corpus/config, unsupported runner, unavailable binary/auth, proxy lifecycle failure, or lock contention). |",
-    "bindings": [
-      "switchyard::Benchmark could not start"
-    ]
-  },
-  {
-    "page": "cli/triage.md",
-    "claim": "| `<code>` | Proposal recorded; decision recorded; item skipped as an epic node; nothing waiting in the queue. |",
-    "bindings": [
-      "triage::Proposal recorded"
-    ]
-  },
-  {
-    "page": "cli/triage.md",
-    "claim": "| `<code>` | Station disabled; non-numeric item; GitHub read failure; missing or unreadable ledger; no unresolved proposal for the item; ambiguous decision flags; unrecordable proposal; configuration failure. |",
-    "bindings": [
-      "triage::Station disabled"
-    ]
-  },
-  {
-    "page": "cli/triage.md",
-    "claim": "| `<code>` | Triage unavailable \u2014 recorded as a proposal for a person. |",
-    "bindings": [
-      "triage::Triage unavailable"
-    ]
-  },
-  {
-    "page": "configuration.md",
-    "claim": "**`commands.verify_loop`** \u2014 the command kew's **loop verification gate** runs to decide whether a `kew dispatch <issue> --loop` loop has genuinely met its goal. Unlike `commands.verify` (which is *prompt text the agent reads* before committing), `verify_loop` is **executed by kew itself**: exit <code> means the goal is met and the loop may close as `achieved`; any non-zero exit keeps the loop open or sends it for review. A loop never closes on the agent's word alone \u2014 the gate's verdict is the sole authority (the anti-proxy invariant). For safety, if the loop's diff edits any test file, any `conftest.py`, the verify command's script, or `.github/workflows/**`, the gate returns a **sabotage** verdict and refuses success (self-sabotage defense). The gate only *returns* this verdict; kew's loop driver is what acts on it (closing the loop as `achieved`, or routing a failed/sabotage verdict to `needs_human`). This command must be set by the **operator** in `kew.toml` only \u2014 it is executed as a shell command, so it must never come from an issue or agent. Empty (the default) falls back to `commands.ci`. Canonical command verification runs contained when a local runtime and approved runner image are available. The host fallback requires missing prerequisites and `[sandbox] dangerously_skip_containment = true`. See [loop containment](cli/loop.md) for admission and timeout rules.",
-    "bindings": [
-      {
-        "non_public_value": 0,
-        "reason": "Operator verification shell command status, not the kew CLI status."
-      }
     ]
   },
   {
@@ -1348,41 +1227,6 @@
     ]
   },
   {
-    "page": "runners/hermes.md",
-    "claim": "- **Success/failure.** hermes exits `<code>` even on a credential/config failure. kew trusts the usage file: `completed: true` \u2192 success, `failed: true` \u2192 a permanent failure (or transient on a rate-limit/network marker). A SIGTERM/timeout kill leaves no usage file and is classified transient.",
-    "bindings": [
-      {
-        "non_public_value": 0,
-        "reason": "Raw Hermes process status; the usage file determines the kew outcome."
-      }
-    ]
-  },
-  {
-    "page": "runners/openrouter.md",
-    "claim": "3. Create an OpenRouter management key at [Management Keys](https://openrouter.ai/settings/management-keys). Set it as `OPENROUTER_PROVISIONING_KEY` in the host environment. Every direct OpenRouter run requires it before launch, on the host or in a container. Kew uses it to issue [bounded per-run keys](../cli/sandbox.md#bounded-openrouter-credentials). A plain `OPENROUTER_API_KEY` or `opencode auth login` does not satisfy this requirement. Kew removes an ambient `OPENROUTER_API_KEY` from host and contained child environments. Their host boundary is the operator's own machine. Missing provisioning causes `OpenRouter provisioning key required for direct routes`, exit <code>, and reservation release. The run row records `refused`. Every container environment removes the ambient `OPENROUTER_API_KEY` by name before explicit bounded-key injection. Direct OpenRouter epic and delegation runs also require provisioning in their parent process. Switchyard routes, including OpenRouter behind a sidecar, retain their separate upstream credential owner. Children receive bounded inference keys without provisioning authority.",
-    "bindings": [
-      "dispatch::pre-launch failure"
-    ]
-  },
-  {
-    "page": "runners/openrouter.md",
-    "claim": "Native Codex keeps no inference credentials and uses its own login. Switchyard keeps its resolved upstream `credential_env_names`, which its supervisor validates against the route configuration. These names can include `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY`. Credential values are never part of the digest. A detached direct OpenRouter child requires a verified issued key. Missing or invalid issued credentials cause `issued credential mismatch` and exit <code>. There is no fallback to the operator's `OPENROUTER_API_KEY`. The child identifies detached execution from `--credential-route` or `--run-id`.",
-    "bindings": [
-      "epic::Child preflight, identity, or admission refusal"
-    ]
-  },
-  {
-    "page": "runners/openrouter.md",
-    "claim": "The parent passes `--credential-route <digest>` with `--run-id` to each detached child. The SHA-256 digest covers the resolved runner, model, transport, sidecar flag, and bounded-key decision. Transport distinguishes direct inference, native authentication, and sidecar inference. External Switchyard transport retains its separate transport name. The parent records `credential_route_digest` in the issuance or exclusion event. The child records the same digest in its admission evidence. The child checks the digest before runner preflight and at the actual launch resolution. Changed labels or routing overrides cause `credential route changed`, exit <code>, and reservation release before launch. An excluded handoff keeps only the resolved route's required credential names; the names are part of the route digest. Excluded handoffs remove all other inference names, the issued-key marker, and management credentials. Native Claude selects one authentication mode from the parent's environment. The route evidence records `claude_auth_mode`; its value and credential names enter the digest. A parent/child mode mismatch causes `credential route changed` before launch. Only `<code>` or `true` enables a cloud selector, ignoring case. Kew refuses conflicting Bedrock and Vertex selectors.",
-    "bindings": [
-      "epic::Child preflight, identity, or admission refusal",
-      {
-        "non_public_value": 1,
-        "reason": "Cloud selector environment value, not a kew exit status."
-      }
-    ]
-  },
-  {
     "page": "sandbox-entrypoint-contract.md",
     "claim": "2. Resolve `PROMPT_FILE=\"${KEW_PROMPT_FILE:-/work/.kew-prompt.txt}\"`; exit `<code>` with a stderr message if it is missing or empty.",
     "bindings": [
@@ -1562,22 +1406,6 @@
     "claim": "A job a **signal** killed \u2014 the host's OOM killer reaching the gate, say \u2014 never reported a status at all, so it is recorded as `incomplete` with a `null` exit code naming the signal, and exits `<code>`. It is not passed off as a gate that answered \"failed\".",
     "bindings": [
       "verify::No exit code from the job"
-    ]
-  },
-  {
-    "page": "cli/hosts.md",
-    "claim": "**Exit codes** ([scheme](exit-codes.md)): `<code>` the host is provisioned and its versions recorded; `<code>` it was not (unknown host, a recipe kew does not ship, an unreachable instance, or a recipe that failed its own self-check). There is no finding exit: a host kew could not reach and a recipe that failed its own self-check are both \"this host is not provisioned\".",
-    "bindings": [
-      "hosts::Host provisioned and its versions recorded",
-      "hosts::recipe self-check failure"
-    ]
-  },
-  {
-    "page": "cli/hosts.md",
-    "claim": "**Exit codes** ([scheme](exit-codes.md)): `<code>` the lease is dropped (or the instance is stopped, which clears it); `<code>` it was not (a live holder, a job not proved stopped without `--force`, an unknown host, an unreachable instance, or an instance that is neither running nor stopped \u2014 a suspended instance keeps its memory, and the lease with it, so resume or stop it first).",
-    "bindings": [
-      "hosts::Named lease dropped",
-      "hosts::Live lease holder on this machine"
     ]
   },
   {

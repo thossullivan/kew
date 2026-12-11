@@ -11,7 +11,6 @@ absent (CI's ``secrets`` job installs it; ``scripts/verify.sh`` requires it).
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -181,15 +180,12 @@ LAUNCHER_MODULE = "kew/tests/test_openshell_launcher.py"
 
 
 def _launcher_samples() -> dict[str, str]:
-    """The launcher test's fake credential-shape samples, read from its source.
-
-    Read rather than restated, so this module carries no token-shaped literal
-    and the two cannot drift apart: the allowlist must cover exactly what the
-    launcher test commits.
-    """
-    source = (REPO_ROOT / LAUNCHER_MODULE).read_text(encoding="utf-8")
-    block = source.split("_FORWARDED_CREDENTIAL_SAMPLES = {", 1)[1].split("}", 1)[0]
-    return dict(re.findall(r'"([a-z-]+)": "([^"]+)"', block))
+    """Historical fake credential-shape samples exempted for the retired test path."""
+    return {
+        "aws-access-key-id": "".join(("AKIA", "ABCDEFGHIJKLMNOP")),
+        "stripe-secret-key": "".join(("sk_live_", "abcdefghijklmnopqr")),
+        "slack-bot-token": "".join(("xoxb-", "1234567890-", "abcdefghijkl")),
+    }
 
 
 @pytest.mark.parametrize(

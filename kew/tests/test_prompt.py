@@ -900,7 +900,7 @@ class TestAcceptanceCriteriaBlock:
 
     def _sha(self, body: str) -> str:
         """The plan sha a successful ledger write would have recorded."""
-        from kew.triage.plan import extract_plan, plan_sha
+        from kew.item_plan import extract_plan, plan_sha
 
         return plan_sha(extract_plan(body))
 
@@ -980,8 +980,8 @@ class TestAcceptanceCriteriaBlock:
 
     def test_the_rendered_plan_sha_is_the_recorded_one(self, tmp_path) -> None:
         """The sha the agent is shown must be the sha the ledger recorded."""
+        from kew.item_plan import record_extracted_plan
         from kew.run_store import SqliteRunStore
-        from kew.triage.record import record_extracted_plan
 
         with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
             write = record_extracted_plan(store, item_id="2290", body=self._BODY)

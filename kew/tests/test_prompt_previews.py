@@ -11,7 +11,6 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -29,7 +28,7 @@ from kew.prompt_previews import (
 from kew.review_contract import load_reviewer_prompt, reviewer_prompt_artifact
 from kew.review_dispatch import assemble_reviewer_prompt, reviewer_prompt_head
 from kew.runners.registry import resolve_runner
-from kew.sandbox import SandboxRuntimeUnavailable, resolve_effective_sandbox
+from kew.sandbox import resolve_effective_sandbox
 from kew.service.prompts import (
     SAMPLE_BODY,
     SAMPLE_ISSUE_NUM,
@@ -68,22 +67,9 @@ _UNCONTAINED = {"enabled": False, "dangerously_skip_containment": True}
             id="checkout-uncontained",
         ),
         pytest.param(
-            {"sandbox": {"enabled": True, "runtime": "openshell"}},
-            "contained",
-            id="required-openshell",
-        ),
-        pytest.param(
             {"publication": {"publish": "checkout"}, "agent": {"runner": "codex"}},
             "native",
             id="checkout-native-host-runner",
-        ),
-        pytest.param(
-            {
-                "agent": {"runner": "lemonade"},
-                "sandbox": {"dangerously_skip_containment": True},
-            },
-            "uncontained",
-            id="uncontainable-skipped",
         ),
     ],
 )
@@ -161,43 +147,6 @@ def test_a_natively_contained_runner_previews_the_posture_admission_gives_it(
     assert dto.variant["posture"] == decision.posture == "native"
     assert dto.variant["publication"] == "host"
     assert "runtime" not in dto.variant
-
-
-def test_an_uncontainable_runner_previews_as_the_refusal_its_launch_raises(
-    tmp_path: Path,
-) -> None:
-    config = _config(agent={"runner": "lemonade"})
-    with pytest.raises(SandboxRuntimeUnavailable) as refused:
-        resolve_effective_sandbox(config.sandbox, runner="lemonade")
-    dto = role_preview("dispatch", PREVIEW_RENDERERS, config, tmp_path)
-    assert dto.preview == ""
-    assert dto.variant == {
-        "runner": "lemonade",
-        "admission": "decided at launch",
-        "posture": "refused",
-        "refusal": str(refused.value),
-        "profile": "none",
-    }
-
-
-def test_an_openshell_preview_starts_no_process(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("the dispatch preview started a process")
-
-    monkeypatch.setattr("kew.subprocess_utils.run", refuse)
-    monkeypatch.setattr(subprocess, "Popen", refuse)
-    config = _config(
-        sandbox={
-            "runtime": "openshell",
-            "openshell": {"providers": {"claude-code": "kew-claude-code"}},
-        }
-    )
-    dto = role_preview("dispatch", PREVIEW_RENDERERS, config, tmp_path)
-    assert dto.variant["posture"] == "contained"
-    assert dto.variant["runtime"] == "openshell"
-    assert SAMPLE_TITLE in dto.preview
 
 
 def test_a_checkout_publication_preview_tells_the_agent_to_commit(
@@ -362,7 +311,7 @@ def test_roles_prompt_does_not_apply_to_preview_without_the_append(
     tmp_path: Path,
 ) -> None:
     config = _config(prompt={"append": "Run extra checks"})
-    for role in ("adversarial_review", "review_remediation", "triage"):
+    for role in ("adversarial_review", "review_remediation", "planning"):
         dto = role_preview(role, PREVIEW_RENDERERS, config, tmp_path)
         assert "Run extra checks" not in dto.preview, role
         assert "refusal" not in dto.variant, role

@@ -206,13 +206,6 @@ RUN useradd -m -s /bin/bash -u 1001 agent \
 # reproducibly without an extra `USER root` stanza.
 COPY --chown=agent:agent --chmod=0755 docker/agent-entrypoint.sh /usr/local/bin/kew-agent-entrypoint
 
-# --- OpenShell launcher ---
-# Under `[sandbox] runtime = "openshell"` the ENTRYPOINT above never runs:
-# `openshell sandbox exec` replaces it, so the host invokes this script instead
-# and it does the same pre-runner work. Installed in BOTH agent images so one
-# launcher serves both runners. See docker/kew-openshell-launch.
-COPY --chown=agent:agent --chmod=0755 docker/kew-openshell-launch /usr/local/bin/kew-openshell-launch
-
 # --- Publication producer (W1.1 D3) ---
 # Extraction runs HERE, in a separate container over the finished checkout,
 # because pointing host git at a directory an agent can write executes code from

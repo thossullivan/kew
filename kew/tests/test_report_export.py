@@ -15,6 +15,7 @@ from test_liveness_owner import process_table as process_table
 
 from kew.config import DispatchConfig
 from kew.outcomes import SyncResult
+from kew.palette import LIGHT
 from kew.report_export import (
     build_evidence_pack,
     pack_to_dict,
@@ -22,7 +23,6 @@ from kew.report_export import (
     render_evidence_pack_json,
 )
 from kew.run_store import RunRecord, SqliteRunStore
-from kew.tui.palette import LIGHT
 
 _NOW = datetime(2026, 7, 20, 12, 0, tzinfo=UTC)
 

@@ -862,12 +862,8 @@ def configured_endpoint(runner_name: str, model: str) -> str:
     if runner_name == "codex":
         return "openai:via-codex"
     prefix = model.split("/", 1)[0] if model else "unknown"
-    if runner_name == "opencode":
-        return f"{prefix}:via-opencode"
-    if runner_name == "pi":
-        return f"{prefix}:via-pi"
-    if runner_name == "hermes":
-        return f"{prefix}:via-hermes"
+    if runner_name == "custom":
+        return f"{prefix}:via-custom"
     return ""
 
 

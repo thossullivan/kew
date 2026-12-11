@@ -42,7 +42,7 @@ SourceKind = Literal[
 ]
 
 #: Run kinds that start no agent of their own, so no prompt.
-NON_AGENT_RUN_KINDS = frozenset({"review_stage"})
+NON_AGENT_RUN_KINDS = frozenset({"review_stage", "triage"})
 
 
 @dataclass(frozen=True)
@@ -103,14 +103,6 @@ ROLES: tuple[PromptRole, ...] = (
         profile_applies=True,
     ),
     PromptRole(
-        "triage",
-        ("triage",),
-        "packaged-template",
-        "triage.md.j2",
-        prompt_config_applies=False,
-        profile_applies=False,
-    ),
-    PromptRole(
         "planning",
         ("planning",),
         "packaged-template",
@@ -123,14 +115,6 @@ ROLES: tuple[PromptRole, ...] = (
         ("acceptance_author",),
         "code",
         "acceptance_author.author_prompt",
-        prompt_config_applies=False,
-        profile_applies=False,
-    ),
-    PromptRole(
-        "loop_continuation",
-        ("loop",),
-        "code",
-        "loops.delegate._build_continuation_prompt",
         prompt_config_applies=False,
         profile_applies=False,
     ),

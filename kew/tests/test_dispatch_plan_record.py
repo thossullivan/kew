@@ -12,8 +12,8 @@ import pytest
 
 from kew import dispatch_core
 from kew.config import DispatchConfig
+from kew.item_plan import body_digest
 from kew.run_store import SqliteRunStore
-from kew.triage.plan import body_digest
 
 _BODY = """### Change
 

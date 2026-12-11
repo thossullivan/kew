@@ -35,8 +35,7 @@ from kew.publication_canonical import (
     republish_agent_head,
 )
 from kew.publication_extract import ExtractionFailed, extract_on_host
-from kew.run_store import LoopRecord, SqliteRunStore
-from kew.tracking import DispatchResult
+from kew.run_store import SqliteRunStore
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -756,283 +755,6 @@ def _never(*_a, **_k):
     raise AssertionError("must not be reached")
 
 
-def _canonical_loop_harness(
-    scene: dict[str, Path | str],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    from kew.config import DispatchConfig
-    from kew.loops.delegate import DelegateDriver, _Step
-    from kew.loops.verification import GateVerdict
-    from kew.runners.registry import ResolvedRoute
-
-    checkout = Path(scene["checkout"])
-    base = str(scene["base"])
-    origin = Path(scene["origin"])
-    config = DispatchConfig()
-    config.project.repo = str(origin)
-    config.branches.worktree_base = str(tmp_path)
-    store = SqliteRunStore(str(tmp_path / "loop-runs.db"))
-    loop = LoopRecord(
-        loop_id="L1",
-        source="issue",
-        goal_text="#7: canonical loop",
-        runner_name="claude-code",
-        model="claude-sonnet-4-6",
-        created_at=datetime(2026, 9, 13, tzinfo=UTC),
-        issue_num=7,
-        item_id="7",
-        repo=str(origin),
-        budget_usd=5.0,
-        wall_clock_secs=600,
-        max_steps=20,
-    )
-    store.save_loop(loop)
-
-    class _Runner:
-        name = "claude-code"
-        loop_style = "native"
-        publication_style = "agent"
-
-    route = ResolvedRoute(_Runner(), "claude-sonnet-4-6")
-    observed_paths: list[list[str]] = []
-
-    class _Gate:
-        def evaluate(self, **kwargs):
-            observed_paths.append(kwargs["changed_paths"])
-            return GateVerdict(passed=False, evidence="review", sabotage=False)
-
-    event_file = tmp_path / "loop.events.jsonl"
-    event_file.write_text("")
-
-    def _tracked(**kwargs):
-        return DispatchResult(
-            exit_code=0,
-            issue_num=7,
-            log_file=tmp_path / "loop.log",
-            event_file=event_file,
-            run_id=kwargs["run_id"],
-        )
-
-    def _prepare(*_a, **kwargs):
-        # The loop revalidates the generation recorded at setup at every paid
-        # boundary; the seam records it as production does.
-        binding = kwargs.get("binding")
-        if binding is not None:
-            binding.checkout_generation = worktree.read_checkout_generation(checkout)
-        return checkout
-
-    monkeypatch.setattr("kew.loops.delegate._prepare_worktree", _prepare)
-    monkeypatch.setattr(
-        "kew.loops.delegate.reuse_or_restore_worktree", lambda **_k: checkout
-    )
-    monkeypatch.setattr("kew.loops.delegate.build_repo_map", lambda *_a, **_k: "")
-    monkeypatch.setattr("kew.loops.delegate.build_prompt", lambda **_k: "prompt")
-    monkeypatch.setattr("kew.loops.delegate.run_tracked_agent", _tracked)
-    monkeypatch.setattr(
-        "kew.loops.delegate._read_steps",
-        lambda _path: [_Step(10, 5, 0.01, 1.0)],
-    )
-    monkeypatch.setattr(
-        "kew.loops.delegate._require_loop_transport_admission", lambda *_a: None
-    )
-    monkeypatch.setattr(
-        "kew.loops.delegate._resolved_runner_preflight_failure", lambda *_a: None
-    )
-    monkeypatch.setattr(dispatch_core, "_trusted_dispatch_base", lambda _c: base)
-    monkeypatch.setattr(
-        dispatch_core, "require_publication_credentials", lambda *_a, **_k: None
-    )
-    monkeypatch.setattr(dispatch_core, "_apply_created_pr_labels", lambda *_a: None)
-    opened: list[str] = []
-
-    def _create(*_args, **_kwargs):
-        opened.append("pr")
-        return "https://example.invalid/pr/7", 7
-
-    monkeypatch.setattr(dispatch_core, "_create_pull_request", _create)
-    driver = DelegateDriver(store, config=config, gate=_Gate())
-    return driver, loop, route, store, opened, observed_paths, checkout, origin
-
-
-def test_canonical_loop_publishes_with_base_intent_and_no_checkout_git(
-    scene: dict[str, Path | str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from support.host_git_boundary import record_git_calls
-
-    driver, loop, route, store, opened, paths, checkout, origin = (
-        _canonical_loop_harness(scene, tmp_path, monkeypatch)
-    )
-    (checkout / "edit.txt").write_text("loop work\n")
-
-    with record_git_calls() as calls:
-        result = driver.run(loop, route=route)
-
-    assert result.status == "needs_human"
-    assert opened == ["pr"]
-    assert paths == [["edit.txt"]]
-    assert len(store.list_audit_events(event="publication_base", limit=None)) == 1
-    assert len(store.list_audit_events(event="publication_intent", limit=None)) == 1
-    assert _remote_head(origin, "agent/issue-7")
-    assert not [call for call in calls if call.repository().resolves_inside(checkout)]
-    pushes = [call for call in calls if call.subcommand == "push"]
-    assert any("--force-with-lease=agent/issue-7:" in call.argv for call in pushes)
-    store.close()
-
-
-def test_canonical_loop_no_change_records_evidence_and_pushes_nothing(
-    scene: dict[str, Path | str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from support.host_git_boundary import record_git_calls
-
-    driver, loop, route, store, opened, paths, _checkout, origin = (
-        _canonical_loop_harness(scene, tmp_path, monkeypatch)
-    )
-
-    with record_git_calls() as calls:
-        result = driver.run(loop, route=route)
-
-    assert result.status == "needs_human"
-    assert "no changes" in (result.status_reason or "")
-    assert opened == []
-    assert paths == []
-    assert store.list_audit_events(event="publication_intent", limit=None) == []
-    assert (
-        len(store.list_audit_events(event="checkout_no_change_evidence", limit=None))
-        == 1
-    )
-    assert "agent/issue-7" not in _git(origin, "branch", "--list")
-    assert [call for call in calls if call.subcommand == "push"] == []
-    store.close()
-
-
-def test_canonical_loop_resume_guards_the_complete_published_diff(
-    scene: dict[str, Path | str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from kew.loops.verification import ConditionResult, GateEvaluator
-
-    driver, loop, route, store, opened, paths, checkout, _origin = (
-        _canonical_loop_harness(scene, tmp_path, monkeypatch)
-    )
-    monkeypatch.setattr(driver, "_loop_has_pr", lambda *_a: bool(opened))
-    monkeypatch.setattr(
-        "kew.loops.delegate._resolve_resume_route", lambda *_a, **_k: route
-    )
-
-    class _MetCondition:
-        def check(self, **_kwargs):
-            return ConditionResult(met=True, evidence="met")
-
-    evaluator = GateEvaluator([_MetCondition()], guarded_paths=[])
-
-    class _RecordingGate:
-        def evaluate(self, **kwargs):
-            paths.append(kwargs["changed_paths"])
-            return evaluator.evaluate(**kwargs)
-
-    driver._gate = _RecordingGate()
-    guarded = checkout / "tests" / "test_guarded.py"
-    guarded.parent.mkdir(exist_ok=True)
-    guarded.write_text("def test_guarded():\n    assert True\n")
-
-    first = driver.run(loop, route=route)
-    assert first.status == "needs_human"
-    (checkout / "edit.txt").write_text("second session work\n")
-    second = driver.resume(loop, "continue")
-
-    assert second.status == "needs_human"
-    assert "tests/test_guarded.py" in (second.status_reason or "")
-    assert paths[0] == ["tests/test_guarded.py"]
-    assert set(paths[1]) == {"edit.txt", "tests/test_guarded.py"}
-    store.close()
-
-
-def test_canonical_loop_resume_reuses_base_and_exact_published_head(
-    scene: dict[str, Path | str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from support.host_git_boundary import record_git_calls
-
-    driver, loop, route, store, opened, paths, checkout, origin = (
-        _canonical_loop_harness(scene, tmp_path, monkeypatch)
-    )
-    monkeypatch.setattr(driver, "_loop_has_pr", lambda *_a: bool(opened))
-    monkeypatch.setattr(
-        "kew.loops.delegate._resolve_resume_route", lambda *_a, **_k: route
-    )
-    (checkout / "edit.txt").write_text("first loop work\n")
-
-    with record_git_calls() as calls:
-        driver.run(loop, route=route)
-        first_head = _remote_head(origin, "agent/issue-7")
-        (checkout / "edit.txt").write_text("resumed loop work\n")
-        driver.resume(loop, "continue")
-
-    second_head = _remote_head(origin, "agent/issue-7")
-    assert second_head != first_head
-    assert opened == ["pr"]
-    assert paths == [["edit.txt"], ["edit.txt"]]
-    assert len(store.list_audit_events(event="publication_base", limit=None)) == 1
-    assert len(store.list_audit_events(event="publication_intent", limit=None)) == 2
-    assert any(
-        f"--force-with-lease=agent/issue-7:{first_head}" in call.argv
-        for call in calls
-        if call.subcommand == "push"
-    )
-    assert not [call for call in calls if call.repository().resolves_inside(checkout)]
-    store.close()
-
-
-def test_canonical_loop_resume_preserves_binding_when_restoration_changes_generation(
-    scene: dict[str, Path | str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    driver, loop, route, store, opened, paths, checkout, _origin = (
-        _canonical_loop_harness(scene, tmp_path, monkeypatch)
-    )
-    monkeypatch.setattr(driver, "_loop_has_pr", lambda *_a: bool(opened))
-    monkeypatch.setattr(
-        "kew.loops.delegate._resolve_resume_route", lambda *_a, **_k: route
-    )
-    (checkout / "edit.txt").write_text("first loop work\n")
-    driver.run(loop, route=route)
-    first_generation = worktree.read_checkout_generation(checkout)
-    before = store.list_audit_events(event="loop_checkout_bound", limit=None)
-    bases = store.list_audit_events(event="publication_base", limit=None)
-
-    def _restore(**kwargs):
-        worktree.revoke_checkout_generation(checkout)
-        restored_generation = worktree.write_checkout_generation(checkout)
-        assert restored_generation != first_generation
-        kwargs["on_restore"](checkout)
-        return checkout
-
-    monkeypatch.setattr("kew.loops.delegate.reuse_or_restore_worktree", _restore)
-    (checkout / "edit.txt").write_text("restored loop work\n")
-
-    # The restore now rebinds under the resuming run, so canonical mode
-    # refuses on the base it cannot prove rather than on the binding
-    # (governed review round 5, 2026-09-21).
-    with pytest.raises(
-        RuntimeError, match="start a fresh loop with kew dispatch <issue> --loop"
-    ):
-        driver.resume(loop, "continue")
-
-    assert paths == [["edit.txt"]], "restoration cannot launch under rewritten evidence"
-    # The resuming run records its own binding for the directory the restore
-    # produced, which is what makes a restore possible at all (governed review
-    # round 5, 2026-09-21). Canonical mode then refuses on the base it cannot
-    # prove, so no publication base moves and no session runs.
-    bound = store.list_audit_events(event="loop_checkout_bound", limit=None)
-    assert len(bound) == len(before) + 1
-    previous_ids = {event.id for event in before}
-    assert previous_ids < {event.id for event in bound}
-    added = next(event for event in bound if event.id not in previous_ids)
-    assert added.run_id not in {event.run_id for event in before}
-    assert added.payload["checkout"] == str(checkout.resolve())
-    assert store.list_audit_events(event="publication_base", limit=None) == bases
-    assert len(store.list_audit_events(event="publication_intent", limit=None)) == 1
-    store.close()
-
-
 def test_an_oversize_base_blob_is_never_read_back(
     scene: dict[str, Path | str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1092,7 +814,6 @@ def _ctx(config, store=None, **extra):
 
 def _save_terminal_implementation(store, run_id: str) -> None:
     """Record the failed implementation whose preserved bytes continue."""
-    from datetime import UTC, datetime
 
     from kew.run_store import RunRecord
 
@@ -1628,7 +1349,6 @@ def test_a_lease_ends_with_the_run_and_the_bytes_stay(tmp_path: Path) -> None:
 
 
 def test_epic_resume_refuses_a_checkout_another_run_holds(tmp_path: Path) -> None:
-    from datetime import UTC, datetime
 
     from kew.cli.epic import _validate_resume_worktree
     from kew.config import DispatchConfig
@@ -2093,7 +1813,6 @@ def test_a_checkout_identity_is_minted_retired_and_never_inherited(
 def test_a_contained_publication_failure_is_parked_before_the_sandbox_returns(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from datetime import UTC, datetime
 
     from kew import dispatch_sandbox, worktree
     from kew.config import DispatchConfig

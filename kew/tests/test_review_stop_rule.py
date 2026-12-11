@@ -2056,8 +2056,12 @@ def _plan_with_one_criterion(
     store: SqliteRunStore, kind: str = "behavior"
 ) -> tuple[str, str]:
     """Record a one-criterion plan for ITEM; its ``(plan_sha, criteria_json)``."""
-    from kew.triage.plan import canonical_plan_json, plan_sha
-    from kew.triage.schema import AcceptanceCriterion, ItemPlan
+    from kew.item_plan import (
+        AcceptanceCriterion,
+        ItemPlan,
+        canonical_plan_json,
+        plan_sha,
+    )
 
     plan = ItemPlan(
         acceptance_criteria=[

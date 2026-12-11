@@ -18,8 +18,8 @@ from conftest import (
     make_tool_use_event as _tool_use_event,
 )
 
-from kew.tui.log_formatter import fmt_duration, format_event, format_log_view
-from kew.tui.palette import ATTESTED, JUDGMENT, MACHINE, MONEY
+from kew.log_formatter import fmt_duration, format_event, format_log_view
+from kew.palette import ATTESTED, JUDGMENT, MACHINE, MONEY
 
 
 class TestFormatLogViewSummaryHeader:

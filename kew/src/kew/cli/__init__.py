@@ -9,7 +9,6 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Generator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -24,11 +23,10 @@ from kew.runner_fields import exception_text
 
 if TYPE_CHECKING:
     from kew.canary import GovernanceFields
-    from kew.loops.delegate import DelegateDriver
     from kew.merge_claim import BusyRun, HeldClaim
     from kew.merge_verify import VerifyCandidate, VerifyResult
     from kew.report_provenance import ProvenanceExport
-    from kew.run_store import LoopRecord, RunRecord, RunStore, SqliteRunStore
+    from kew.run_store import RunRecord, RunStore, SqliteRunStore
     from kew.runners.protocol import ResultClassification
     from kew.scheduler import DrainResult
     from kew.service.models import SandboxPostureDTO, WorkViewDTO
@@ -49,9 +47,6 @@ from kew.cli._apps import (
     doctor_app,
     drive_app,
     epic_app,
-    hosts_app,
-    ingest_app,
-    loop_app,
     merge_app,
     model_eol_app,
     models_app,
@@ -62,7 +57,6 @@ from kew.cli._apps import (
     quota_app,
     run_request_app,
     serve_app,
-    triage_app,
 )
 from kew.command_outcome import (
     COULD_NOT_RUN_EXIT_CODE,
@@ -73,7 +67,6 @@ from kew.command_outcome import (
 from kew.config import (
     ConfigError,
     DispatchConfig,
-    RouteEntry,
     project_root,
     resolved_config_path,
 )
@@ -84,7 +77,7 @@ from kew.continuation_recovery import checkout_refusal_categories
 from kew.dispatch_core import execute_dispatch
 from kew.fleet_placement import placement_lines
 from kew.fleet_placement import run_site as _run_site
-from kew.health import CheckResult, HealthReport, run_health_checks
+from kew.health import HealthReport, run_health_checks
 from kew.labels import (
     ClaimResult,
     classify_admission,
@@ -107,13 +100,13 @@ from kew.outcomes import (
     sync_outcomes,
 )
 from kew.overlap import DispatchOutcome
+from kew.palette import ATTESTED, JUDGMENT, WARN
 from kew.progress import _dim, _error, _log, _success, _warn
 from kew.prompt import build_prompt
 from kew.prompt_addendum import PROMPT_CONFIGURATION_REFUSAL, PromptConfigurationError
 from kew.report import (
     build_model_scorecard_result,
     build_report_result,
-    ingest_cap_alert,
 )
 from kew.review import dispatch_review
 from kew.run_store import SchemaTooNewError
@@ -122,7 +115,6 @@ from kew.runner_preflight import (
 )
 from kew.runner_preflight import runner_preflight_result
 from kew.runners.protocol import AgentRunner
-from kew.runners.registry import ResolvedRoute
 from kew.runners.registry import (
     resolve_runner as resolve_runner,  # noqa: F401  (re-export for the epic submodule)
 )
@@ -150,17 +142,6 @@ from kew.subprocess_utils import (
     run_with_backoff,
 )
 from kew.switchyard import SwitchyardProbeResult, probe_switchyard_endpoint
-from kew.switchyard_benchmark import (
-    BenchmarkError,
-    render_benchmark_json,
-    run_live_switchyard_benchmark,
-)
-from kew.switchyard_metrics import (
-    ProxyMetricsObservation,
-    SwitchyardMetricsError,
-    observe_switchyard_metrics,
-)
-from kew.tui.palette import ATTESTED, JUDGMENT, WARN
 from kew.worktree import (
     remote_branch_exists,
 )
@@ -313,18 +294,14 @@ def _dispatch_exit_code(result: DispatchCommandResult) -> int:
     }[result.kind]
 
 
-app.add_typer(loop_app, name="loop")
 app.add_typer(config_app, name="config")
-app.add_typer(ingest_app, name="ingest")
 app.add_typer(models_app, name="models")
 app.add_typer(model_eol_app, name="model-eol")
 app.add_typer(epic_app, name="epic")
 app.add_typer(drive_app, name="drive")
 app.add_typer(plan_app, name="plan")
-app.add_typer(triage_app, name="triage")
 app.add_typer(delegate_app, name="delegate")
 app.add_typer(doctor_app, name="doctor")
-app.add_typer(hosts_app, name="hosts")
 app.add_typer(publication_app, name="publication")
 app.add_typer(no_change_app, name="no-change")
 app.add_typer(prompts_app, name="prompts")
@@ -344,53 +321,6 @@ app.add_typer(sandbox_app, name="sandbox")
 
 app.add_typer(serve_app, name="serve")
 
-switchyard_app = typer.Typer(help="Human-gated Switchyard passthrough evidence tools.")
-app.add_typer(switchyard_app, name="switchyard")
-
-
-@switchyard_app.command("benchmark")
-def switchyard_benchmark(
-    corpus_path: Annotated[
-        Path,
-        typer.Option(
-            "--corpus",
-            exists=True,
-            file_okay=True,
-            dir_okay=False,
-            readable=True,
-            resolve_path=True,
-            help="Fixed benchmark corpus JSON file.",
-        ),
-    ],
-    runner_name: Annotated[
-        str,
-        typer.Option(
-            "--runner",
-            help="Passthrough-capable runner: claude-code or codex.",
-        ),
-    ],
-    model: Annotated[
-        str,
-        typer.Option(
-            "--model",
-            help="Exact model used by both direct and passthrough legs.",
-        ),
-    ],
-) -> None:
-    """Compare a fixed corpus through direct and managed passthrough modes."""
-    try:
-        report = run_live_switchyard_benchmark(
-            config=load_config(),
-            corpus_path=corpus_path,
-            runner_name=runner_name,
-            model=model,
-        )
-    except (BenchmarkError, OSError, ValueError) as exc:
-        _error(f"Switchyard benchmark refused: {exception_text(exc)}")
-        raise typer.Exit(2) from None
-    typer.echo(render_benchmark_json(report), nl=False)
-    raise typer.Exit(report.exit_code)
-
 
 @sandbox_app.command("build")
 def sandbox_build(
@@ -398,7 +328,7 @@ def sandbox_build(
         str,
         typer.Option(
             "--runner",
-            help="Packaged image runner: claude-code, codex or opencode.",
+            help="Packaged image runner: claude-code or codex.",
         ),
     ] = "claude-code",
     tag: Annotated[
@@ -419,7 +349,7 @@ def sandbox_build(
     """Build a runner image from the inputs installed with kew."""
     from kew.sandbox import SandboxBuildFailed, _image_config_field, build_sandbox_image
 
-    supported = ("claude-code", "codex", "opencode")
+    supported = ("claude-code", "codex")
     if runner not in supported:
         _error(f"sandbox build supports {', '.join(supported)}; got runner {runner!r}")
         raise typer.Exit(2)
@@ -566,145 +496,6 @@ def sandbox_smoke(
         return
     _error(f"sandbox smoke FAILED at [{result.layer}] layer: {detail}")
     raise typer.Exit(2 if result.layer == "runtime" else 1)
-
-
-@sandbox_app.command("certify")
-def sandbox_certify(
-    runtime: Annotated[
-        str,
-        typer.Option(
-            "--runtime",
-            help="Container runtime whose egress to certify: openshell.",
-        ),
-    ],
-    runner: Annotated[
-        str,
-        typer.Option(
-            "--runner",
-            help="Runner whose image and OpenShell policy are certified.",
-        ),
-    ] = "claude-code",
-    flow: Annotated[
-        str,
-        typer.Option(
-            "--flow",
-            help=(
-                "Which launch's boundary to certify: dispatch (the default) or "
-                "review, the adversarial reviewer's narrower policy."
-            ),
-        ),
-    ] = "dispatch",
-) -> None:
-    """Prove a runtime's egress is closed, and record the proof.
-
-    Creates a throwaway sandbox from the runner's immutable image ID and the
-    runner's own OpenShell policy, proves from inside it that the runner's
-    inference host is reachable (over IPv4 and over IPv6) and that the
-    sandbox's own resolver answers over UDP, proves that eight other
-    destination classes are not reachable, appends the result to the audit
-    chain only when every part passed, and deletes the sandbox. Admission on
-    that runtime requires a passing certification no older than 24 hours for
-    the exact boundary tuple.
-
-    One runtime has more than one boundary. ``--flow review`` certifies the
-    adversarial reviewer's own policy, which is bound to its own digest: a
-    reviewer refuses until that proof exists, and the dispatch proof does not
-    satisfy it (epic node N12). The provisioning boundary the reviewer's
-    environment is installed under cannot be certified at all — its policy
-    governs no interpreter the probe can run — and ``--flow review-provision``
-    says so instead of probing.
-
-    The probe runs once per binary the policy governs, each time under that
-    binary's own clause, and every one has to hold.
-
-    Exit 0 means a passing certification is on the chain. Exit 1 means the
-    probe ran and the boundary did not hold — the output names every target and
-    what it observed, and nothing is appended. Exit 2 means the probe could not
-    be run at all, or it passed and the proof could not be recorded, or a probe
-    sandbox could not be deleted: exit 1 is reserved for a boundary that
-    leaked, so neither a storage nor a cleanup failure is reported as one.
-    """
-    from kew.audit import SidecarEvidencePersistenceError
-    from kew.egress_certification import RUNTIME_PACKET_DENIALS
-    from kew.openshell import OpenShellError
-    from kew.openshell_egress import EgressProbeError, certify_openshell_egress
-    from kew.sandbox import ContainedImageUnresolvedError, SandboxImageUnmapped
-
-    if runtime not in RUNTIME_PACKET_DENIALS:
-        supported = ", ".join(sorted(RUNTIME_PACKET_DENIALS))
-        _error(
-            f"sandbox certify has no egress contract for runtime {runtime!r}; "
-            f"this build certifies {supported}"
-        )
-        raise typer.Exit(2)
-    config = load_config()
-    db_path = Path(config.logging.dir).resolve() / "dispatch.db"
-    try:
-        with _open_run_store(db_path) as store:
-            result = certify_openshell_egress(
-                config,
-                runner=runner,
-                store=store,
-                repo=config.project.repo or None,
-                flow=flow,
-            )
-    except SidecarEvidencePersistenceError as exc:
-        # The boundary held and the proof did not land. An operational failure
-        # (exit 2), never the exit-1 "certification failed" a leak gets.
-        _error(
-            f"sandbox certify proved the boundary but could not record it: "
-            f"{exception_text(exc)} — nothing was appended, so dispatch on "
-            f"{runtime} still refuses. Fix the ledger, then certify again."
-        )
-        raise typer.Exit(2) from None
-    except (
-        EgressProbeError,
-        OpenShellError,
-        SandboxImageUnmapped,
-        ContainedImageUnresolvedError,
-        OSError,
-        ValueError,
-    ) as exc:
-        _error(f"sandbox certify refused: {exception_text(exc)}")
-        raise typer.Exit(2) from None
-    for name, detail in sorted(result.details.items()):
-        typer.echo(f"  {name}: {detail}")
-    certification = result.certification
-    if certification.verdict != "passed":
-        _error(
-            f"sandbox certify FAILED — {runtime} {flow} egress verdict "
-            f"{certification.verdict}; nothing was recorded"
-        )
-        _report_surviving_probe(result.cleanup_error)
-        raise typer.Exit(1)
-    if result.cleanup_error is not None:
-        # The boundary held, but kew left a container it no longer owns. Not a
-        # leak (exit 1) and not a pass (exit 0): an operational failure, with
-        # nothing recorded.
-        _error(
-            f"sandbox certify FAILED — the {runtime} {flow} boundary held but "
-            "a probe sandbox survived its own cleanup; nothing was recorded"
-        )
-        _report_surviving_probe(result.cleanup_error)
-        raise typer.Exit(2)
-    _success(f"sandbox certify OK — {runtime} {flow} egress proven closed")
-    typer.echo(f"Audit event: {result.event_id}")
-    typer.echo(f"Image ID:    {certification.image_id}")
-    typer.echo(f"Policy:      sha256:{certification.policy_sha256}")
-    typer.echo(f"Binaries:    {', '.join(certification.binaries)}")
-    typer.echo(f"Gateway:     {certification.gateway_version}")
-    typer.echo(f"Gateway ID:  sha256:{certification.gateway_identity}")
-    typer.echo(f"Supervisor:  sha256:{certification.supervisor_digest}")
-
-
-def _report_surviving_probe(cleanup_error: str | None) -> None:
-    """Name every probe sandbox ``sandbox certify`` could not delete."""
-    if cleanup_error is not None:
-        typer.echo(
-            f"Probe sandbox not deleted ({cleanup_error}). Delete it before "
-            "the next dispatch.",
-            err=True,
-        )
 
 
 def _resolve_version() -> str:
@@ -1633,14 +1424,6 @@ def _refuse_options_with_json(options: dict[str, bool]) -> None:
         raise typer.Exit(2)
 
 
-def _refuse_single_options_with_loop(options: dict[str, bool]) -> None:
-    """--loop supervises one issue; the single-dispatch options do not apply."""
-    used = [flag for flag, present in options.items() if present]
-    if used:
-        _error(f"{', '.join(used)} cannot be used with --loop")
-        raise typer.Exit(2)
-
-
 def _dispatch_single_issue(
     config: DispatchConfig,
     issue: int,
@@ -1679,21 +1462,6 @@ def _dispatch_single_issue(
 @app.command()
 def dispatch(
     issue: Annotated[int, typer.Argument(help="Issue number to dispatch")],
-    loop: Annotated[
-        bool,
-        typer.Option(
-            "--loop",
-            help=(
-                "Pursue the issue as a first-class loop (native runners only). "
-                "The loop agent runs on the host: a runner that does not contain "
-                "itself needs \\[sandbox] dangerously_skip_containment = true, "
-                "else the loop is refused before checkout (exit 2)."
-            ),
-        ),
-    ] = False,
-    max_steps: int | None = typer.Option(
-        None, "--max-steps", help="Override the loop step cap (requires --loop)."
-    ),
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Preview without running")
     ] = False,
@@ -1718,14 +1486,12 @@ def dispatch(
         ),
     ] = False,
 ) -> None:
-    """Dispatch an issue. With --loop, supervise the runner as a first-class loop."""
+    """Dispatch an issue."""
     with json_result.json_result(json_output):
         if json_output:
-            _refuse_options_with_json({"--loop": loop, "--show-prompt": show_prompt})
+            _refuse_options_with_json({"--show-prompt": show_prompt})
         _dispatch_command(
             issue,
-            loop=loop,
-            max_steps=max_steps,
             dry_run=dry_run,
             show_prompt=show_prompt,
             model=model,
@@ -1737,8 +1503,6 @@ def dispatch(
 def _dispatch_command(
     issue: int,
     *,
-    loop: bool,
-    max_steps: int | None,
     dry_run: bool,
     show_prompt: bool,
     model: str | None,
@@ -1751,164 +1515,15 @@ def _dispatch_command(
     _preflight(config)
     _refuse_if_fleet_stopped(config)
     _warn_if_verify_running("dispatch")
-
-    if max_steps is not None and not loop:
-        _error("--max-steps requires --loop")
-        raise typer.Exit(2)
-
-    if not loop:
-        _dispatch_single_issue(
-            config,
-            issue,
-            dry_run=dry_run,
-            show_prompt=show_prompt,
-            force=force,
-            model=model,
-            approve=approve,
-        )
-        return
-
-    _refuse_single_options_with_loop(
-        {
-            "--dry-run": dry_run,
-            "--show-prompt": show_prompt,
-            "--model": model is not None,
-            "--approve": approve,
-            "--force-budget": force,
-        }
+    _dispatch_single_issue(
+        config,
+        issue,
+        dry_run=dry_run,
+        show_prompt=show_prompt,
+        force=force,
+        model=model,
+        approve=approve,
     )
-    _run_loop_dispatch(config, issue, max_steps_override=max_steps)
-
-
-def _resolve_loop_route(config: DispatchConfig, complexity: str) -> ResolvedRoute:
-    """Resolve the loop's route through ``[routing]``, same as ordinary dispatch.
-
-    The native-loop constraint still applies: a routed runner that cannot drive
-    its own loop fails closed here, before any loop record exists.
-    """
-    from kew.loops.delegate import loop_route_rejection
-
-    resolved = resolve_runner(config, complexity=complexity)
-    rejection = loop_route_rejection(resolved, publish=config.publication.publish)
-    if rejection is not None:
-        _error(
-            f"{rejection} — the [routing] entry for complexity {complexity!r} "
-            "cannot be used with --loop"
-        )
-        raise typer.Exit(2)
-    return resolved
-
-
-def _run_loop_dispatch(
-    config: DispatchConfig,
-    issue_num: int,
-    *,
-    max_steps_override: int | None = None,
-) -> None:
-    """Build a LoopRecord and run the DelegateDriver (native runners only)."""
-    from kew.loops.delegate import DelegateDriver, build_loop_from_issue
-
-    try:
-        issue = select_next_issue(config=config, force_issue=issue_num)
-    except GhQueryError as exc:
-        _error(f"GitHub query failed — cannot start loop for #{issue_num}: {exc}")
-        raise typer.Exit(GH_QUERY_FAILURE_EXIT_CODE) from exc
-    if issue is None:
-        _error(f"Issue #{issue_num} could not be loaded — aborting loop")
-        raise typer.Exit(2)
-
-    raw_labels = issue.get("labels", [])
-    issue_labels = (
-        [lbl for lbl in raw_labels if isinstance(lbl, dict)]
-        if isinstance(raw_labels, list)
-        else []
-    )
-    complexity = get_complexity(issue_labels)
-
-    log_dir = Path(config.logging.dir).resolve()
-    log_dir.mkdir(parents=True, exist_ok=True)
-    with _open_run_store(str(log_dir / "dispatch.db")) as store:
-        # Resolve the route from the EFFECTIVE config (file + DB overrides), so an
-        # `agent.model`/`routing.*` row raised on the /config surface governs the
-        # loop's route.
-        config = load_config(store=store)
-        _detect_repo(config)
-        resolved = _resolve_loop_route(config, complexity)
-        loop = build_loop_from_issue(
-            issue,
-            config,
-            runner_name=resolved.runner.name,
-            model=resolved.model,
-            complexity=complexity,
-            max_steps_override=max_steps_override,
-        )
-        _log_budget_banner(config, store=store, issue=issue_num)
-        loop.budget_usd = config.agent.max_budget_usd
-        store.save_loop(loop)
-        _log(
-            f"Loop {loop.loop_id} started for #{issue_num} "
-            f"({resolved.runner.name} / {resolved.model})"
-        )
-        # Hand the routed route to the driver — it must not re-resolve the
-        # agent default underneath the routing decision made above.
-        _finish_loop_dispatch(DelegateDriver(store, config=config), loop, resolved)
-
-
-def _finish_loop_dispatch(
-    driver: DelegateDriver, loop: LoopRecord, resolved: ResolvedRoute
-) -> None:
-    """Translate the loop's terminal state using its actual execution evidence."""
-    from kew.worktree import CheckoutAdmissionRefusal, CheckoutBusy
-
-    try:
-        finished = driver.run(loop, route=resolved)
-    except (CheckoutAdmissionRefusal, CheckoutBusy) as exc:
-        _error(str(exc))
-        raise typer.Exit(COULD_NOT_RUN_EXIT_CODE) from exc
-    except (GhQueryError, OSError, RuntimeError, ValueError) as exc:
-        _error(f"Loop failed: {exc}")
-        raise typer.Exit(
-            _loop_exception_exit_code(exc, launched=driver.launched)
-        ) from exc
-    _finish_loop_result(finished, launched=driver.launched)
-
-
-def _loop_exception_exit_code(exc: Exception, *, launched: bool) -> int:
-    """Required query failures override launch evidence at loop boundaries."""
-    from kew.loops.verification import VERIFICATION_REFUSAL_PREFIX
-
-    if (
-        isinstance(exc, GhQueryError)
-        or VERIFICATION_REFUSAL_PREFIX in str(exc)
-        or not launched
-    ):
-        return COULD_NOT_RUN_EXIT_CODE
-    return FINDINGS_EXIT_CODE
-
-
-def _finish_loop_result(finished: LoopRecord, *, launched: bool) -> None:
-    """Share terminal-state translation between dispatch and resume."""
-    _raise_loop_verification_failure(finished.status_reason)
-    message = f"Loop {finished.loop_id} finished: {finished.status}"
-    if finished.status == "achieved":
-        _success(message)
-        return
-    _error(f"{message}: {finished.status_reason}")
-    raise typer.Exit(FINDINGS_EXIT_CODE if launched else COULD_NOT_RUN_EXIT_CODE)
-
-
-def _raise_loop_verification_failure(reason: str | None) -> None:
-    from kew.loops.verification import VERIFICATION_REFUSAL_PREFIX
-
-    detail = reason or ""
-    if detail.startswith(
-        (VERIFICATION_REFUSAL_PREFIX, f"gate_failed: {VERIFICATION_REFUSAL_PREFIX}")
-    ):
-        _error(detail)
-        raise typer.Exit(2)
-    if detail.startswith("gate_failed:"):
-        _error(detail)
-        raise typer.Exit(1)
 
 
 def _setup_artifacts(config: DispatchConfig, *, guard_hook: bool) -> dict[str, str]:
@@ -2923,32 +2538,6 @@ def ci_fix_cmd(
 
 
 @app.command()
-def tui() -> None:
-    """Launch the terminal dashboard."""
-    config = load_config()
-    _preflight(config)
-
-    from kew.tui.app import KewApp
-
-    # Resolve so the dashboard opens the same store regardless of cwd.
-    log_dir = Path(config.logging.dir).resolve()
-    log_dir.mkdir(parents=True, exist_ok=True)
-    db_path = str(log_dir / "dispatch.db")
-    # Re-resolve with the store so DB overrides govern the action handlers'
-    # budget pre-checks — the file-only config above would let the
-    # TUI refuse on a stale cap.
-    with _open_run_store(db_path) as store:
-        config = load_config(store=store)
-        _detect_repo(config)
-    tui_app = KewApp(
-        config=config,
-        db_path=db_path,
-        project_root=canonical_project_root(project_root()),
-    )
-    tui_app.run()
-
-
-@app.command()
 def cleanup(
     reset_to: Annotated[
         str | None,
@@ -3164,7 +2753,7 @@ def _attach_resolve_run(store: SqliteRunStore, issue: int) -> RunRecord:
 
 def _attach_emit_events(events: list[dict[str, Any]]) -> None:
     """Format and echo each event line (skipping events that render to nothing)."""
-    from kew.tui.log_formatter import format_event as format_event_line
+    from kew.log_formatter import format_event as format_event_line
 
     for event in events:
         line = format_event_line(event)
@@ -3176,7 +2765,7 @@ def _attach_drain_if_ended(
     store: SqliteRunStore, active_run: RunRecord, event_path: Path, offset: int
 ) -> bool:
     """If the run left the pending set, drain its final events and report it ended."""
-    from kew.tui.state import tail_events
+    from kew.log_formatter import tail_events
 
     refreshed = store.list_pending()
     if any(r.run_id == active_run.run_id for r in refreshed):
@@ -3189,7 +2778,7 @@ def _attach_drain_if_ended(
 
 def _attach_emit_until_finished(new_events: list[dict[str, Any]]) -> bool:
     """Echo events up to and including a ``finished`` marker; True if one was seen."""
-    from kew.tui.log_formatter import format_event as format_event_line
+    from kew.log_formatter import format_event as format_event_line
 
     for event in new_events:
         line = format_event_line(event)
@@ -3204,7 +2793,7 @@ def _attach_poll_loop(
     store: SqliteRunStore, active_run: RunRecord, event_path: Path, offset: int
 ) -> None:
     """Tail the event file until the run ends, times out, or the user detaches."""
-    from kew.tui.state import tail_events
+    from kew.log_formatter import tail_events
 
     start = time.monotonic()
     max_seconds = 7200  # 2 hour safety limit
@@ -3246,8 +2835,8 @@ def attach(
     log_dir = Path(config.logging.dir).resolve()
     db_path = str(log_dir / "dispatch.db")
 
-    from kew.tui.log_formatter import format_event as format_event_line
-    from kew.tui.state import tail_events
+    from kew.log_formatter import format_event as format_event_line
+    from kew.log_formatter import tail_events
 
     with _open_run_store(db_path) as store:
         active_run = _attach_resolve_run(store, issue)
@@ -3488,10 +3077,6 @@ def report(
     result = build_report_result(config=config, days=days)
     content = result.content
 
-    cap_event = ingest_cap_alert(config, days=days)
-    if cap_event is not None:
-        build_notifier(config).notify(cap_event)
-
     try:
         if notify:
             _report_deliver(content, config)
@@ -3657,14 +3242,13 @@ def health(
     try:
         with _open_run_store(str(db_path)) as store:
             config = load_config(store=store)
-            switchyard_probe, proxy_observation = _switchyard_diagnostics(config)
+            switchyard_probe = _switchyard_diagnostics(config)
             report = run_health_checks(
                 store,
                 config,
                 window_days=window,
                 switchyard_probe=switchyard_probe,
             )
-            report = _with_proxy_observation(report, proxy_observation)
     except Exception as exc:
         _error(f"kew health: cannot read run store at {db_path}: {exception_text(exc)}")
         raise typer.Exit(2) from None
@@ -3674,49 +3258,16 @@ def health(
 
 def _switchyard_diagnostics(
     config: DispatchConfig,
-) -> tuple[SwitchyardProbeResult | None, ProxyMetricsObservation | None]:
-    """Collect bounded endpoint and metrics diagnostics only in proxy mode."""
+) -> SwitchyardProbeResult | None:
+    """Collect bounded external-endpoint diagnostics only in proxy mode."""
     if config.inference_transport.mode == "direct":
-        return None, None
+        return None
     settings = config.inference_transport.switchyard
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        probe_future = executor.submit(
-            probe_switchyard_endpoint,
-            endpoint=settings.endpoint,
-            route=settings.route,
-            timeout_seconds=5.0,
-        )
-        observation_future = executor.submit(
-            observe_switchyard_metrics,
-            endpoint=settings.endpoint,
-            timeout_seconds=5.0,
-        )
-        probe = probe_future.result()
-        try:
-            observation = observation_future.result()
-        except SwitchyardMetricsError as exc:
-            observation = ProxyMetricsObservation.unavailable(exc.reason)
-    return probe, observation
-
-
-def _with_proxy_observation(
-    report: HealthReport, observation: ProxyMetricsObservation | None
-) -> HealthReport:
-    """Attach the observation without changing direct-mode health JSON."""
-    if observation is None:
-        return report
-    checks = [
-        CheckResult(
-            name=check.name,
-            status=check.status,
-            summary=check.summary,
-            detail={**check.detail, "proxy_observation": observation.to_json()},
-        )
-        if check.name == "switchyard"
-        else check
-        for check in report.checks
-    ]
-    return HealthReport(checks=checks)
+    return probe_switchyard_endpoint(
+        endpoint=settings.endpoint,
+        route=settings.route,
+        timeout_seconds=5.0,
+    )
 
 
 def _render_health(report: HealthReport, *, window: int, json_output: bool) -> None:
@@ -3768,30 +3319,22 @@ _CANARY_TIMEOUT_SECS = 180  # hard wall-clock per attempt — a trivial prompt i
 # default); opencode REQUIRES a model to run, so give it a concrete default.
 _CANARY_DEFAULT_MODELS: dict[str, str] = {
     "claude-code": "",
-    "opencode": "openrouter/deepseek/deepseek-v4-flash",
+    "codex": "",
 }
 
 
 def _canary_model(name: str, config: DispatchConfig) -> str:
-    """Resolve model for a canary leg, preferring [routing] over global agent.model."""
-    if name == "opencode" and config.routing is not None:
-        simple = config.routing.simple
-        if isinstance(simple, RouteEntry) and simple.model:
-            return simple.model
-    if name == "opencode":
-        return _CANARY_DEFAULT_MODELS[name]
-    return config.agent.model or _CANARY_DEFAULT_MODELS[name]
+    """Resolve model for a canary leg."""
+    return config.agent.model or _CANARY_DEFAULT_MODELS.get(name, "")
 
 
 def _canary_runner(name: str) -> AgentRunner:
     from kew.runners.claude_code import ClaudeCodeRunner
     from kew.runners.codex import CodexRunner
-    from kew.runners.opencode import OpenCodeRunner
 
     factories: dict[str, type[AgentRunner]] = {
         "claude-code": ClaudeCodeRunner,
         "codex": CodexRunner,
-        "opencode": OpenCodeRunner,
     }
     return factories[name]()
 
@@ -3975,8 +3518,8 @@ def canary(
         typer.Option(
             "--runner",
             help=(
-                "Runner to check (repeatable): claude-code, codex, opencode."
-                " Default: claude-code and opencode."
+                "Runner to check (repeatable): claude-code, codex."
+                " Default: claude-code."
             ),
         ),
     ] = None,
@@ -3998,7 +3541,7 @@ def canary(
     """Attest kew still reads fresh vendor CLI output correctly."""
     from kew.canary import CONTRACTS
 
-    names = runners or ["claude-code", "opencode"]
+    names = runners or ["claude-code"]
     _validate_canary_request(names, model, exercise_resume, CONTRACTS)
     config = load_config()
     preflight_tools()  # register runner binaries in the subprocess allowlist
@@ -5008,10 +4551,7 @@ from kew.cli import doctor as _doctor_cmds  # noqa: E402,F401
 from kew.cli import drive as _drive_cmds  # noqa: E402,F401
 from kew.cli import epic as _epic_cmds  # noqa: E402
 from kew.cli import gc as _gc_cmds  # noqa: E402
-from kew.cli import hosts as _hosts_cmds  # noqa: E402,F401
-from kew.cli import ingest as _ingest_cmds  # noqa: E402,F401
 from kew.cli import init as _init_cmds  # noqa: E402
-from kew.cli import loop as _loop_cmds  # noqa: E402,F401
 from kew.cli import merge as _merge_cmds  # noqa: E402,F401
 from kew.cli import model_eol as _model_eol_cmds  # noqa: E402,F401
 from kew.cli import models as _models_cmds  # noqa: E402,F401
@@ -5024,7 +4564,6 @@ from kew.cli import rename_repo as _rename_repo_cmds  # noqa: E402
 from kew.cli import run_request as _run_request_cmds  # noqa: E402,F401
 from kew.cli import schema as _schema_cmds  # noqa: E402
 from kew.cli import serve as _serve_cmds  # noqa: E402,F401
-from kew.cli import triage as _triage_cmds  # noqa: E402,F401
 from kew.graph.adapters import make_github_source  # noqa: E402, F401
 from kew.graph.adapters.github_convention import (  # noqa: E402, F401
     GitHubConventionSource,

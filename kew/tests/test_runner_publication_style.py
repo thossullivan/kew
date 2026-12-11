@@ -3,21 +3,15 @@
 import pytest
 
 from kew.runners.claude_code import ClaudeCodeRunner
-from kew.runners.hermes import HermesRunner
-from kew.runners.lemonade import LemonadeRunner
-from kew.runners.opencode import OpenCodeRunner
-from kew.runners.pi import PiRunner
+from kew.runners.custom import CustomRunner
 
 
 @pytest.mark.parametrize(
-    "runner",
+    ("runner", "expected"),
     [
-        ClaudeCodeRunner(),
-        OpenCodeRunner(),
-        PiRunner(),
-        HermesRunner(),
-        LemonadeRunner(),
+        (ClaudeCodeRunner(), "agent"),
+        (CustomRunner(), "host"),
     ],
 )
-def test_existing_runners_publish_their_own_host_runs(runner):
-    assert runner.publication_style == "agent"
+def test_existing_runners_declare_their_publication_style(runner, expected):
+    assert runner.publication_style == expected

@@ -83,7 +83,7 @@ ENV_SURFACE: tuple[tuple[str, str, str], ...] = (
         "Claude subscription login, forwardable to a container",
         "claude-code, subscription billing",
     ),
-    ("OPENROUTER_API_KEY", "OpenRouter inference", "opencode, pi, hermes, lemonade"),
+    ("KEW_CUSTOM_API_KEY", "Custom harness inference credential", "custom runner"),
     ("KEW_PROJECT", "which project directory kew resolves against", "every command"),
     ("KEW_REPO", "the delivery repository override", "an operator override"),
     ("KEW_LOG_DIR", "where the ledger lives", "an operator override"),

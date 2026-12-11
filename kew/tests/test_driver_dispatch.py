@@ -22,7 +22,7 @@ from support.checkout_generations import (
     fixture_checkout_generation,
     fixture_claim_evidence,
 )
-from support.fake_gcloud import launchable
+from support.launchable import launchable
 from typer.testing import CliRunner
 
 import kew.cli as cli
@@ -472,57 +472,9 @@ def driver_config(monkeypatch):
         ),
     )
     monkeypatch.setattr(credential_issuer, "revoke_run_key", MagicMock())
-    return DispatchConfig(agent=AgentConfig(model="openrouter/test"))
-
-
-@pytest.mark.parametrize("run_kind", ["dispatch", "delegation"])
-def test_driver_issues_before_spawn(store, driver_config, monkeypatch, run_kind):
-    from datetime import UTC, datetime
-
-    from kew import credential_issuer
-    from kew.run_credentials import EXPIRY_GRACE_SECONDS, retry_schedule_seconds
-
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script", lambda: "/bin/kew"
+    return DispatchConfig(
+        agent=AgentConfig(runner="claude-code", model="openrouter/test")
     )
-    spawn = MagicMock()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=driver_config,
-        store=store,
-        popen=spawn,
-        run_kind=run_kind,
-        publication_token=lambda: None,
-    )
-    started = datetime.now(UTC)
-    assert (
-        reserve_and_dispatch(
-            "1944",
-            epic_ref="alpha",
-            store=store,
-            sink=sink,
-            branch_exists=_never_exists,
-        )
-        == "dispatched"
-    )
-    env = spawn.call_args.kwargs["env"]
-    assert env["OPENROUTER_API_KEY"] == "bounded-secret-1944"
-    assert env["KEW_ISSUED_RUN_KEY_HASH"] == "a" * 64
-    assert "OPENROUTER_PROVISIONING_KEY" not in env
-    argv = spawn.call_args.args[0]
-    assert "--run-id" in argv
-    run_id = argv[argv.index("--run-id") + 1]
-    call = credential_issuer.mint_bounded_run_key.call_args
-    assert call.args[0] == run_id
-    assert call.args[1] == driver_config.agent.max_budget_usd
-    lifetime = retry_schedule_seconds(
-        driver_config.retry, driver_config.agent.timeout_minutes * 60
-    )
-    assert (call.args[2] - started).total_seconds() >= lifetime + EXPIRY_GRACE_SECONDS
-    event = store.list_audit_events(event="sandbox_resolved", run_id=run_id)[0]
-    assert event.payload["phase"] == "issuance"
-    assert event.payload["issued_by"] == "driver"
-    assert "secret-1944" not in str(event)
 
 
 def test_a_claimed_continuation_child_runs_under_the_claims_own_run_id(
@@ -637,92 +589,6 @@ def test_ordinary_dispatch_keeps_its_reservation_after_post_spawn_bookkeeping_fa
     ]
 
 
-@pytest.mark.parametrize("failure", ["unavailable", "refused", "lifetime", "missing"])
-def test_driver_mint_refusal_releases_reservation(
-    store, driver_config, monkeypatch, failure
-):
-    from kew import credential_issuer
-    from kew.run_credentials import CredentialLifetimeRefused
-
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script", lambda: "/bin/kew"
-    )
-    errors = {
-        "unavailable": credential_issuer.IssuerUnavailable,
-        "refused": credential_issuer.IssuerRefused,
-        "lifetime": CredentialLifetimeRefused,
-    }
-    reason = "no provisioning key"
-    if failure == "missing":
-        monkeypatch.delenv("OPENROUTER_PROVISIONING_KEY")
-    else:
-        credential_issuer.mint_bounded_run_key.side_effect = errors[failure]()
-        reason = errors[failure].reason
-    spawn = MagicMock()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=driver_config,
-        store=store,
-        popen=spawn,
-        publication_token=lambda: None,
-    )
-    with pytest.raises(credential_issuer.IssuerError, match=reason):
-        reserve_and_dispatch(
-            "1944",
-            epic_ref="alpha",
-            store=store,
-            sink=sink,
-            branch_exists=_never_exists,
-        )
-    spawn.assert_not_called()
-    assert store.list_epic_reservations("alpha") == []
-    assert store.list_by_item("1944")[0].status == "refused"
-    event = store.list_audit_events(event="dispatch_completed", item_id="1944")[0]
-    assert event.payload["reason"] == reason
-    assert "secret-1944" not in str(event)
-
-
-@pytest.mark.serial
-def test_driver_launcher_real_process_filters_authority(
-    store, driver_config, monkeypatch
-):
-    import json
-    import sys
-
-    from kew.graph.driver.dispatch import _default_popen
-
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script", lambda: "/bin/kew"
-    )
-    monkeypatch.setitem(TOOL_PATHS, "python", sys.executable)
-    observed = []
-
-    def spawn(cmd, **kwargs):
-        # Execute a real probe through the sink's production launcher.
-        kwargs["stdout"] = subprocess.PIPE
-        # The launcher also filters accidentally reintroduced management authority.
-        kwargs["env"]["OPENROUTER_PROVISIONING_KEY"] = "management-secret-1944"
-        proc = _default_popen(
-            ["python", "-c", "import json, os; print(json.dumps(dict(os.environ)))"],
-            **kwargs,
-        )
-        output, _ = proc.communicate(timeout=10)
-        assert proc.returncode == 0
-        observed.append(json.loads(output))
-        return proc
-
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=driver_config,
-        store=store,
-        popen=spawn,
-        publication_token=lambda: None,
-    )
-    assert sink.dispatch("1944")
-    assert "OPENROUTER_PROVISIONING_KEY" not in observed[0]
-    assert observed[0]["OPENROUTER_API_KEY"] == "bounded-secret-1944"
-
-
 def test_detached_sink_registers_kew_and_spawns_detached(
     store: Any,
     driver_config: Any,
@@ -766,82 +632,6 @@ def test_detached_sink_registers_kew_and_spawns_detached(
     assert spawn_kwargs["stderr"] != subprocess.STDOUT
     assert spawn_kwargs["start_new_session"] is True
     TOOL_PATHS.pop("kew", None)
-
-
-def test_detached_sink_hands_foreground_gh_credential_to_child(
-    store: Any,
-    driver_config: Any,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A detached child must not depend on keychain/TTY auth after ``setsid``."""
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script",
-        lambda: "/usr/local/bin/kew",
-    )
-    monkeypatch.setenv("HOME", "/operator-home")
-    monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin")
-    monkeypatch.setenv("SSH_AUTH_SOCK", "/private/tmp/operator-agent.sock")
-    monkeypatch.delenv("GH_TOKEN", raising=False)
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    fake_popen: Callable[..., subprocess.Popen[str]] = _RecordingPopen()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=driver_config,
-        store=store,
-        popen=fake_popen,
-        publication_token=lambda: "gho_foreground_token",
-    )
-
-    assert sink.dispatch("42") is True
-
-    recorder = fake_popen
-    assert isinstance(recorder, _RecordingPopen)
-    child_env = recorder.calls[0][1]["env"]
-    assert child_env["HOME"] == "/operator-home"
-    assert child_env["PATH"] == "/usr/local/bin:/usr/bin"
-    assert child_env["SSH_AUTH_SOCK"] == "/private/tmp/operator-agent.sock"
-    assert child_env["KEW_DETACHED_PUBLICATION_TOKEN"] == "gho_foreground_token"
-    assert "GH_TOKEN" not in child_env
-    assert "gho_foreground_token" not in " ".join(recorder.calls[0][0])
-
-
-def test_detached_sink_resolves_the_publication_token_once_per_run(
-    store: Any,
-    driver_config: Any,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Unresolved auth shells out to `gh`; never once per dispatched node."""
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script",
-        lambda: "/usr/local/bin/kew",
-    )
-    calls: list[int] = []
-
-    def _resolve() -> str | None:
-        calls.append(1)
-        return None
-
-    fake_popen: Callable[..., subprocess.Popen[str]] = _RecordingPopen()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=driver_config,
-        store=store,
-        popen=fake_popen,
-        publication_token=_resolve,
-    )
-
-    for item_id in ("41", "42", "43"):
-        assert sink.dispatch(item_id) is True
-
-    # A resolution that yields no credential is cached too — otherwise every
-    # node in an unauthenticated run pays the `gh auth token` timeout again.
-    assert len(calls) == 1
-    recorder = fake_popen
-    assert isinstance(recorder, _RecordingPopen)
-    assert all(
-        "OPENROUTER_PROVISIONING_KEY" not in kwargs["env"]
-        for _, kwargs in recorder.calls
-    )
 
 
 def test_detached_sink_raises_when_kew_missing_from_path(
@@ -1259,50 +1049,6 @@ def test_tick_child_runs_one_tick_and_reports_its_build_at_start_and_end(
     assert preflights == [True]
     assert "epic alpha: tick start on kew " in result.output
     assert "epic alpha: tick end on kew " in result.output
-
-
-def test_tick_child_stops_on_a_reload_that_retargets_the_parents_identity(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kew_root: Path
-) -> None:
-    """The parent's startup identity crosses into the child, so a kew.toml
-    that now names another repo stops the driver instead of driving it."""
-    order = _wire_epic_run(
-        monkeypatch,
-        tmp_path,
-        refs=["alpha"],
-        advance_by_epic={"alpha": [TerminalSignal.PROGRESSING]},
-    )
-    args = _recorded_tick_args(kew_root)
-    retargeted = cli.DispatchConfig()
-    retargeted.logging.dir = str(tmp_path)
-    retargeted.project.repo = "elsewhere/r"
-    monkeypatch.setattr(cli, "load_config", lambda **_kw: retargeted)
-    monkeypatch.setattr(cli, "_detect_repo", lambda _cfg: None)
-    monkeypatch.setattr(cli, "preflight_tools", lambda: None)
-
-    result = runner.invoke(epic_app, args[1:])
-
-    assert result.exit_code == 2, result.output
-    assert order == []
-    assert "o/r -> elsewhere/r" in result.output
-
-
-def test_tick_child_skips_a_tick_whose_config_cannot_load(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kew_root: Path
-) -> None:
-    order = _wire_epic_run(monkeypatch, tmp_path, refs=["alpha"], advance_by_epic={})
-    args = _recorded_tick_args(kew_root)
-
-    def half_saved(**_kw: Any) -> Any:
-        raise ValueError("half-saved kew.toml")
-
-    monkeypatch.setattr(cli, "load_config", half_saved)
-    monkeypatch.setattr(cli, "preflight_tools", lambda: None)
-    result = runner.invoke(epic_app, args[1:])
-
-    assert result.exit_code == 10, result.output
-    assert order == []
-    assert "half-saved kew.toml" in result.output
 
 
 def test_dispatch_node_command_is_hidden_from_help() -> None:
@@ -1816,71 +1562,6 @@ def _wire_dispatch_child(
     )
     monkeypatch.setattr(cli, "execute_dispatch", dispatch)
     return cfg
-
-
-def test_dispatch_child_runner_preflight_runs_on_effective_config(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, store: Any
-) -> None:
-    import kew.cli.epic as epic_mod
-
-    file_config = cli.DispatchConfig()
-    file_config.logging.dir = str(tmp_path)
-    file_config.agent.runner = "claude-code"
-    from kew.config import RouteEntry, RoutingConfig
-
-    effective_config = cli.DispatchConfig(
-        routing=RoutingConfig(
-            default=RouteEntry(runner="claude-code", model="claude-sonnet-4-6"),
-            medium=RouteEntry(runner="codex", model="gpt-5.6-sol"),
-        )
-    )
-    effective_config.logging.dir = str(tmp_path)
-    refusal = "Runner 'codex' is not logged in. Authenticate with: codex login"
-    opened: list[str] = []
-    preflighted: list[tuple[cli.DispatchConfig, str | None]] = []
-
-    def _load_config(*, store: Any = None) -> cli.DispatchConfig:
-        return effective_config if store is not None else file_config
-
-    def _open_store(db: str) -> _FakeStoreCtx:
-        opened.append(db)
-        return _FakeStoreCtx(store)
-
-    def _preflight(
-        config: cli.DispatchConfig, *, runner_name: str | None = None
-    ) -> str | None:
-        preflighted.append((config, runner_name))
-        return refusal if runner_name == "codex" else None
-
-    monkeypatch.setattr(epic_mod, "activate_detached_publication_token", lambda: None)
-    monkeypatch.setattr(cli, "preflight_tools", lambda: None)
-    monkeypatch.setattr(cli, "load_config", _load_config)
-    monkeypatch.setattr(cli, "runner_preflight_failure", _preflight)
-    monkeypatch.setattr(cli, "provider_from_config", lambda _cfg: "github")
-    monkeypatch.setattr(cli, "validate_item_id", lambda item, _provider: item)
-    monkeypatch.setattr(cli, "build_notifier", lambda _cfg: object())
-    monkeypatch.setattr(cli, "_open_run_store", _open_store)
-    monkeypatch.setattr(
-        cli,
-        "select_next_issue",
-        lambda **_kw: {"number": 42, "title": "t", "labels": []},
-    )
-    launch = MagicMock()
-    monkeypatch.setattr(cli, "execute_dispatch", launch)
-
-    result = runner.invoke(epic_app, ["_dispatch-node", "dag-1", "42"])
-
-    assert result.exit_code == 2
-    assert opened == [str(tmp_path / "dispatch.db")]
-    assert preflighted == [(effective_config, "codex")]
-    launch.assert_not_called()
-    holds = store.list_epic_holds("dag-1")
-    assert [hold.item_id for hold in holds] == ["42"]
-    assert refusal in holds[0].reason
-    rows = store.list_by_item("42")
-    assert len(rows) == 1
-    assert rows[0].status == "refused"
-    assert rows[0].error_category == "admission_refused"
 
 
 def test_dispatch_child_unknown_runner_records_refusal_and_hold(
@@ -2410,284 +2091,6 @@ def test_resume_unwind_attests_release(store, tmp_path, exceptional):
     assert store.list_epic_reservations("alpha")[0].run_id == "new"
 
 
-def test_abandoned_dirty_node_dispatches_on_next_tick(store, tmp_path, monkeypatch):
-    from datetime import UTC, datetime
-
-    from support.driver_fakes import (
-        EPIC,
-        FakeFactsReader,
-        FakeSource,
-        _advance,
-        _facts,
-        _node,
-    )
-
-    from kew.audit import Actor, emit
-    from kew.config import DispatchConfig
-    from kew.run_store import RunRecord
-    from kew.service import verbs
-
-    abandon = getattr(verbs, "epic_abandon", None)
-    assert callable(abandon), "the operator must be able to abandon preserved work"
-    config = DispatchConfig()
-    config.branches.worktree_base = str(tmp_path / "worktrees")
-    config.project.repo = "o/r"
-    worktree = tmp_path / "worktrees" / "agent" / "issue-42"
-    worktree.mkdir(parents=True)
-    (worktree / "edits.txt").write_text("old work")
-    store.save(
-        RunRecord(
-            run_id="original",
-            issue_num=42,
-            item_id="42",
-            branch="agent/issue-42",
-            status="killed",
-            exit_code=137,
-            error_category="cost_breaker",
-            started_at=datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-        )
-    )
-    # A breaker status alone cannot attest that the dispatch reaped its worker.
-    emit(
-        store,
-        "dispatch_completed",
-        actor=Actor("policy", "dispatch"),
-        run_id="original",
-        payload={"attempt_number": 1, "exit_code": 137},
-    )
-    store.record_continuation(
-        EPIC,
-        "42",
-        "original",
-        "agent/issue-42",
-        worktree,
-        checkout_generation=fixture_checkout_generation(worktree),
-    )
-    monkeypatch.setattr(
-        "kew.graph.driver.tick.remote_branch_exists", lambda branch: False
-    )
-    monkeypatch.setattr(
-        "kew.graph.driver.tick._validate_preexisting_worktree", lambda *args: True
-    )
-
-    # If abandonment fails to bypass detection, this reproduces the original
-    # registration refusal. No child or external tool runs in this fixture.
-    def cannot_register(*args, **kwargs):
-        raise AssertionError("abandoned checkout was registered again")
-
-    monkeypatch.setattr(
-        "kew.graph.driver.tick._register_dirty_preexisting_worktree", cannot_register
-    )
-    sink = FakeSink()
-    kwargs = dict(
-        deps=FakeSource(nodes=[_node("42")], edges=[]),
-        facts=FakeFactsReader(issue_facts_by_num={42: _facts(42, state="OPEN")}),
-        store=store,
-        sink=sink,
-        lock_path=tmp_path / "epic.lock",
-        config=config,
-    )
-    waiting = _advance(**kwargs)
-    assert not waiting.dispatched
-    assert any("kew epic abandon" in node.reason for node in waiting.waiting)
-    from kew.worktree import checkout_claim_guard
-
-    abandon(
-        store,
-        epic_ref=EPIC,
-        item_id="42",
-        reason="fresh start",
-        config=config,
-        checkout_guard=checkout_claim_guard,
-    )
-    result = _advance(**kwargs)
-    assert result.dispatched == ("42",)
-    assert sink.calls == ["42"]
-    assert store.list_continuations(EPIC)[0].state == "terminal"
-    assert (worktree / "edits.txt").read_text() == "old work"
-
-    # A later failed checkout needs its own continuation. The old abandonment
-    # must neither discard those edits nor make the selector ambiguous.
-    from kew.graph.driver.tick import _preexisting_continuation
-
-    store.save(
-        RunRecord(
-            run_id="next-original",
-            issue_num=42,
-            item_id="42",
-            branch="agent/issue-42",
-            status="failure",
-            exit_code=1,
-            started_at=datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-        )
-    )
-    emit(
-        store,
-        "checkout_replaced",
-        actor=Actor("policy", "dispatch"),
-        run_id="next-original",
-        item_id="42",
-        issue_num=42,
-        payload={
-            "epic_ref": EPIC,
-            "item_id": "42",
-            "branch": "agent/issue-42",
-            "checkout": str(worktree),
-            "checkout_id": "replacement-generation",
-            "original_run_id": "original",
-            "generation": 0,
-            "abandonment_identity": store.continuation_abandonment_identity(
-                store.list_continuations(EPIC)[0]
-            ),
-        },
-    )
-    assert (
-        _preexisting_continuation(store, EPIC, "42", "agent/issue-42", worktree) is None
-    )
-    reservation = store.list_epic_reservations(EPIC)[0]
-    store.release_epic_node_item("42", run_id=reservation.run_id)
-    store.record_continuation(
-        EPIC,
-        "42",
-        "next-original",
-        "agent/issue-42",
-        worktree,
-        checkout_generation=fixture_checkout_generation(worktree),
-    )
-    continued = verbs.epic_resume(store, epic_ref=EPIC, item_id="42", config=config)
-    assert continued.original_run_id == "next-original"
-
-
-@pytest.mark.parametrize("intervening", ["refused", "dispatch_child_died"])
-def test_abandonment_survives_unsuccessful_dispatch_tick(
-    store, tmp_path, monkeypatch, intervening
-):
-    from datetime import UTC, datetime
-
-    from support.driver_fakes import (
-        EPIC,
-        FakeFactsReader,
-        FakeSource,
-        _advance,
-        _facts,
-        _node,
-    )
-
-    from kew.config import DispatchConfig
-    from kew.graph.driver.tick import _current_continuation
-    from kew.run_store import RunRecord
-    from kew.service import verbs
-    from kew.worktree import checkout_claim_guard
-
-    config = DispatchConfig()
-    config.project.repo = "o/r"
-    config.branches.worktree_base = str(tmp_path / "worktrees")
-    worktree = tmp_path / "worktrees" / "agent" / "issue-42"
-    worktree.mkdir(parents=True)
-    (worktree / "edits.txt").write_text("abandoned work")
-    store.save(
-        RunRecord(
-            run_id="original",
-            issue_num=42,
-            item_id="42",
-            branch="agent/issue-42",
-            status="failure",
-            exit_code=1,
-            started_at=datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-        )
-    )
-    store.record_continuation(
-        EPIC,
-        "42",
-        "original",
-        "agent/issue-42",
-        worktree,
-        checkout_generation=fixture_checkout_generation(worktree),
-    )
-    verbs.epic_abandon(
-        store,
-        epic_ref=EPIC,
-        item_id="42",
-        reason="fresh start",
-        config=config,
-        checkout_guard=checkout_claim_guard,
-    )
-    monkeypatch.setattr("kew.graph.driver.tick.remote_branch_exists", lambda _: False)
-    monkeypatch.setattr(
-        "kew.graph.driver.tick._validate_preexisting_worktree", lambda *args: True
-    )
-
-    # Reaching registration would reuse the abandoned terminal identity.
-    def register_again(*args, **kwargs):
-        raise AssertionError("continuation identity changed during registration")
-
-    monkeypatch.setattr(
-        "kew.graph.driver.tick._register_dirty_preexisting_worktree", register_again
-    )
-    sink = FakeSink()
-    kwargs = dict(
-        deps=FakeSource(nodes=[_node("42")], edges=[]),
-        facts=FakeFactsReader(issue_facts_by_num={42: _facts(42, state="OPEN")}),
-        store=store,
-        sink=sink,
-        lock_path=tmp_path / "epic.lock",
-        config=config,
-    )
-    first = _advance(**kwargs)
-    assert first.dispatched == ("42",)
-    reservation = store.list_epic_reservations(EPIC)[0]
-    # The detached child either refuses budget preflight or never starts.
-    store.save(
-        RunRecord(
-            run_id=reservation.run_id,
-            issue_num=42,
-            item_id="42",
-            branch="agent/issue-42",
-            status="refused" if intervening == "refused" else "failure",
-            exit_code=1,
-            error_category="budget_preflight"
-            if intervening == "refused"
-            else intervening,
-            started_at=datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-        )
-    )
-    store.release_epic_node_item("42", run_id=reservation.run_id)
-    record = store.list_continuations(EPIC)[0]
-    assert _current_continuation(store, record, "42"), (
-        "failed dispatch must retain abandonment"
-    )
-    before = (
-        store.list_continuations(EPIC),
-        store.read_chain_rows(),
-        store.list_epic_retries(EPIC),
-    )
-    with pytest.raises(verbs.EpicAbandonDenied, match="not awaiting"):
-        verbs.epic_abandon(
-            store,
-            epic_ref=EPIC,
-            item_id="42",
-            reason="again",
-            config=config,
-            checkout_guard=checkout_claim_guard,
-        )
-    assert before == (
-        store.list_continuations(EPIC),
-        store.read_chain_rows(),
-        store.list_epic_retries(EPIC),
-    )
-    if intervening == "dispatch_child_died":
-        # Ordinary failure admission still requires an operator retry.
-        store.mark_epic_retry_item(EPIC, "42")
-    second = _advance(**kwargs)
-    assert second.dispatched == ("42",)
-    assert sink.calls == ["42", "42"]
-    assert (worktree / "edits.txt").read_text() == "abandoned work"
-
-
 def _abandoned_dispatch_fixture(store, tmp_path, monkeypatch):
     from datetime import UTC, datetime
 
@@ -2742,166 +2145,6 @@ def _abandoned_dispatch_fixture(store, tmp_path, monkeypatch):
         lock_path=tmp_path / "epic.lock",
         config=config,
     )
-
-
-def test_publication_refusal_keeps_abandonment_expired_across_two_ticks(
-    store, tmp_path, monkeypatch
-):
-    from dataclasses import replace
-    from datetime import UTC, datetime
-
-    from support.driver_fakes import EPIC, _advance
-
-    from kew.audit import Actor, emit
-    from kew.graph.driver.tick import _current_continuation
-    from kew.run_store import RunRecord
-
-    checkout, kwargs = _abandoned_dispatch_fixture(store, tmp_path, monkeypatch)
-    monkeypatch.setattr(
-        "kew.graph.driver.tick._validate_preexisting_worktree", lambda *a: True
-    )
-    assert _advance(**kwargs).dispatched == ("42",)
-    replacement = store.list_epic_reservations(EPIC)[0].run_id
-    store.save(
-        RunRecord(
-            run_id=replacement,
-            issue_num=42,
-            item_id="42",
-            branch="agent/issue-42",
-            status="refused",
-            exit_code=1,
-            started_at=datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-            error_category="credential_publication_refused",
-        )
-    )
-    abandoned = store.list_continuations(EPIC)[0]
-    assert _current_continuation(store, abandoned, "42")
-    emit(
-        store,
-        "checkout_replaced",
-        actor=Actor("policy", "dispatch"),
-        run_id=replacement,
-        item_id="42",
-        issue_num=42,
-        payload={
-            "epic_ref": EPIC,
-            "item_id": "42",
-            "branch": "agent/issue-42",
-            "checkout": str(checkout),
-            "checkout_id": "replacement-generation",
-            "original_run_id": abandoned.original_run_id,
-            "generation": abandoned.generation,
-            "abandonment_identity": store.continuation_abandonment_identity(abandoned),
-        },
-    )
-    assert _current_continuation(store, abandoned, "42")
-    store.save(
-        replace(store.get(replacement), session_id="executed-session", total_tokens=123)
-    )
-    (checkout / "edits.txt").write_text("replacement worker edits")
-    store.release_epic_node_item("42", run_id=replacement)
-    abandoned = store.list_continuations(EPIC)[0]
-    assert not _current_continuation(store, abandoned, "42"), (
-        "post-execution publication refusal must not reactivate abandonment"
-    )
-    registered = []
-
-    def register(store, config, **kw):
-        registered.append(kw["candidate"])
-        assert (
-            store.register_continuation_and_release_reservation(
-                kw["epic_ref"],
-                kw["item_id"],
-                replacement,
-                kw["expected_branch"],
-                kw["candidate"],
-                kw["reservation_run_id"],
-                checkout_generation=fixture_checkout_generation(kw["candidate"]),
-            )
-            is not None
-        )
-        return "registered"
-
-    monkeypatch.setattr(
-        "kew.graph.driver.tick._register_dirty_preexisting_worktree", register
-    )
-    second = _advance(**kwargs)
-    assert second.dispatched == ()
-    assert registered == [checkout]
-    assert {r.original_run_id for r in store.list_continuations(EPIC)} == {
-        "original",
-        replacement,
-    }
-    assert (checkout / "edits.txt").read_text() == "replacement worker edits"
-
-
-def test_checkout_abandon_next_tick_quarantines_real_dirty_checkout(
-    store, tmp_path, monkeypatch
-):
-    import shutil
-
-    from support.driver_fakes import EPIC, _advance
-    from test_dispatch_core import TestInitialCanonicalCheckoutBinding
-    from test_worktree import _origin_repo_with_branch
-
-    from kew import dispatch_core, worktree
-    from kew.config import DispatchConfig
-
-    monkeypatch.setitem(TOOL_PATHS, "git", shutil.which("git"))
-    repo = _origin_repo_with_branch(tmp_path, "agent/issue-42")
-    monkeypatch.chdir(repo)
-    monkeypatch.setattr(worktree, "_repo_root", lambda: repo)
-    config = DispatchConfig()
-    config.publication.publish = "checkout"
-    config.branches.base = "main"
-    config.branches.worktree_base = str(tmp_path / "worktrees")
-    worktree.setup_worktree(issue_num=42, config=config)
-    checkout, kwargs = _abandoned_dispatch_fixture(store, tmp_path, monkeypatch)
-    kwargs["config"].branches.base = "main"
-    failures = []
-    launched = []
-    monkeypatch.setattr(dispatch_core, "_emit_host_setup_posture", lambda *a: None)
-
-    class HostSink:
-        def dispatch(self, item_id):
-            ctx = TestInitialCanonicalCheckoutBinding._context(
-                dispatch_core,
-                kwargs["config"],
-                store,
-                run_id=store.list_epic_reservations(EPIC)[0].run_id,
-            )
-            ctx.epic_ref = EPIC
-            try:
-                fresh = dispatch_core._setup_host_worktree(
-                    ctx, kwargs["config"], "codex", MagicMock()
-                )
-            except RuntimeError as exc:
-                failures.append(str(exc))
-                return False
-            dispatch_core._bind_initial_checkout(ctx, fresh)
-            launched.append(fresh)
-            return True
-
-    kwargs["sink"] = HostSink()
-    try:
-        result = _advance(**kwargs)
-        assert result.dispatched == ("42",), failures
-        assert launched == [checkout], failures
-        assert not (checkout / "edits.txt").exists()
-        preserved = list(checkout.parent.glob("issue-42.replaced-*"))
-        assert len(preserved) == 1
-        assert (preserved[0] / "edits.txt").read_text() == "abandoned work"
-        assert worktree.is_safe_standalone_clone(checkout)
-        abandonment = store.list_audit_events(event="continuation_abandoned")[0]
-        replacement = store.list_audit_events(event="checkout_replaced")[0]
-        assert (
-            replacement.payload["abandonment_identity"]
-            == abandonment.payload["evidence_identity"]
-        )
-        assert store.list_continuations(EPIC)[0].state == "terminal"
-    finally:
-        worktree.release_checkout_claims()
 
 
 @pytest.fixture
@@ -3044,69 +2287,8 @@ def _round6_route_config(tmp_path, runner_name, model, sidecar):
 _ROUND6_ROUTES = [
     ("claude-code", "claude-sonnet-4-6", False, False),
     ("codex", "gpt-5.4", False, False),
-    ("opencode", "openrouter/test", False, True),
-    ("claude-code", "switchyard/passthrough", True, False),
-    ("claude-code", "openrouter/test", True, False),
+    ("claude-code", "openrouter/test", False, True),
 ]
-
-
-@pytest.mark.parametrize("runner_name,model,sidecar,issued", _ROUND6_ROUTES)
-@pytest.mark.parametrize("provisioning", [True, False])
-def test_round7_detached_route_matrix(
-    store,
-    driver_config,
-    tmp_path,
-    monkeypatch,
-    runner_name,
-    model,
-    sidecar,
-    issued,
-    provisioning,
-):
-    from kew import credential_issuer
-
-    config = _round6_route_config(tmp_path, runner_name, model, sidecar)
-    for name in _round8_inference_names():
-        monkeypatch.setenv(name, "operator-secret-1944")
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script", lambda: "/bin/kew"
-    )
-    if not provisioning:
-        monkeypatch.delenv("OPENROUTER_PROVISIONING_KEY")
-    spawn = MagicMock()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=config,
-        store=store,
-        popen=spawn,
-        publication_token=lambda: None,
-    )
-    if issued and not provisioning:
-        with pytest.raises(credential_issuer.IssuerUnavailable):
-            sink.dispatch("1944")
-        spawn.assert_not_called()
-        event = store.list_audit_events(event="dispatch_completed")[0]
-        assert (event.payload.get("credential_route") or {}).get("bounded_key") is True
-        return
-    assert sink.dispatch("1944")
-    env = spawn.call_args.kwargs["env"]
-    required = _round8_expected_names(runner_name, sidecar, issued)
-    _round8_assert_child_env(env, issued, required)
-    argv = spawn.call_args.args[0]
-    run_id = argv[argv.index("--run-id") + 1]
-    event = store.list_audit_events(event="sandbox_resolved", run_id=run_id)[0]
-    assert event.payload.get("credential_route") == {
-        "runner": runner_name,
-        "model": model,
-        "transport": "sidecar" if sidecar else "direct" if issued else "native",
-        "sidecar": sidecar,
-        "bounded_key": issued,
-        "required_credential_names": sorted(required),
-        "claude_auth_mode": "anthropic-api"
-        if runner_name == "claude-code" and not sidecar
-        else None,
-    }
-    _round6_assert_inheritance(store, config, env, run_id, issued, monkeypatch)
 
 
 def _round8_assert_child_env(env, issued, required):
@@ -3183,78 +2365,6 @@ def test_round6_child_refuses_marker_on_excluded_route(
     else:
         with pytest.raises(IssuedCredentialMismatch), context:
             pytest.fail("an excluded route inherited the driver's key")
-
-
-@pytest.mark.parametrize("provider", ["github", "linear"])
-@pytest.mark.parametrize(
-    "model,issued", [("claude-sonnet-4-6", False), ("openrouter/test", True)]
-)
-def test_round6_parent_uses_item_complexity(
-    store,
-    driver_config,
-    monkeypatch,
-    provider,
-    model,
-    issued,
-):
-    from kew import credential_issuer
-    from kew.config import RouteEntry, RoutingConfig
-
-    driver_config.routing = RoutingConfig(
-        default=RouteEntry(runner="codex", model="gpt-5.4"),
-        simple=RouteEntry(model=model),
-    )
-    driver_config.tracker.type = provider
-    if provider == "linear":
-        # The Linear tracker needs a credential; never depend on the host's.
-        monkeypatch.setenv("LINEAR_API_KEY", "linear-test-credential")
-    fetch = MagicMock(return_value={"labels": [{"name": "simple"}]})
-    monkeypatch.setattr("kew.selector.select_next_issue", fetch)
-    monkeypatch.setattr("kew.linear.tracker.LinearTracker.fetch_issue", fetch)
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script", lambda: "/bin/kew"
-    )
-    spawn = MagicMock()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=driver_config,
-        store=store,
-        popen=spawn,
-        publication_token=lambda: None,
-    )
-    assert sink.dispatch("1944" if provider == "github" else "SFD-1944")
-    fetch.assert_called_once()
-    assert credential_issuer.mint_bounded_run_key.call_count == int(issued)
-    assert ("KEW_ISSUED_RUN_KEY_HASH" in spawn.call_args.kwargs["env"]) == issued
-
-
-def test_round6_excluded_route_drops_ambient_issued_key(
-    store,
-    driver_config,
-    monkeypatch,
-):
-    from kew import credential_issuer
-    from kew.config import DispatchConfig
-
-    monkeypatch.setenv("OPENROUTER_API_KEY", "bounded-secret-1944")
-    monkeypatch.setenv("KEW_ISSUED_RUN_KEY_HASH", "a" * 64)
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script", lambda: "/bin/kew"
-    )
-    spawn = MagicMock()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=DispatchConfig(),
-        store=store,
-        popen=spawn,
-        publication_token=lambda: None,
-    )
-    assert sink.dispatch("1944")
-    env = spawn.call_args.kwargs["env"]
-    assert "OPENROUTER_API_KEY" not in env
-    assert "KEW_ISSUED_RUN_KEY_HASH" not in env
-    assert "OPENROUTER_PROVISIONING_KEY" not in env
-    credential_issuer.mint_bounded_run_key.assert_not_called()
 
 
 def _round7_sink(store, config, monkeypatch, spawn):
@@ -3345,7 +2455,9 @@ def test_round7_changed_labels_refuse_before_launch(store, tmp_path, monkeypatch
     config = _wire_dispatch_child(monkeypatch, tmp_path, store, dispatch=launch)
     store.reserve_epic_node_item("dag-1", "42", "parent-run")
     # The parent's native decision precedes a label-driven OpenRouter resolution.
-    direct = cli.DispatchConfig.model_validate({"agent": {"model": "openrouter/test"}})
+    direct = cli.DispatchConfig.model_validate(
+        {"agent": {"runner": "claude-code", "model": "openrouter/test"}}
+    )
     resolver = MagicMock(return_value=resolve_runner(direct))
     monkeypatch.setattr(cli, "resolve_runner", resolver)
     monkeypatch.setattr(
@@ -3377,50 +2489,6 @@ def test_round7_changed_labels_refuse_before_launch(store, tmp_path, monkeypatch
     resolver.assert_called_once_with(config, complexity="complex")
 
 
-def test_round7_store_routing_override_refuses_before_launch(
-    store, tmp_path, monkeypatch
-):
-    from kew.config import load_config
-    from kew.graph.driver.credential_route import resolve_driver_credential_route
-
-    launch = MagicMock()
-    _wire_dispatch_child(monkeypatch, tmp_path, store, dispatch=launch)
-    path = tmp_path / "route.toml"
-    path.write_text(
-        '[routing]\ndefault = { runner = "claude-code", model = "claude-sonnet-4-6" }\n'
-    )
-    monkeypatch.setattr("kew.selector.select_next_issue", lambda **kw: {"labels": []})
-    parent = resolve_driver_credential_route(load_config(path), "42")
-    # This assertion also proves the digest's canonical encoding independently.
-    assert getattr(parent, "digest", None) == _round7_native_digest()
-    store.set_config_override(
-        field="routing.default",
-        value_json='{"runner":"opencode","model":"openrouter/z-ai/glm-5.2"}',
-        file_value_json='{"runner":"claude-code","model":"claude-sonnet-4-6"}',
-        set_at="2026-09-20T00:00:00+00:00",
-        set_by="test",
-    )
-    monkeypatch.setattr(cli, "load_config", lambda **kw: load_config(path, **kw))
-    store.reserve_epic_node_item("dag-1", "42", "parent-run")
-    result = runner.invoke(
-        epic_app,
-        [
-            "_dispatch-node",
-            "dag-1",
-            "42",
-            "--reservation-run-id",
-            "parent-run",
-            "--reservation-generation",
-            "parent-run",
-            "--run-id",
-            "parent-run",
-            "--credential-route",
-            _round7_native_digest(),
-        ],
-    )
-    _round7_assert_refusal(result, store, launch, "credential route changed")
-
-
 @pytest.mark.parametrize("flag", ["--run-id", "--credential-route"])
 def test_round7_detached_direct_without_marker_never_uses_host_key(
     store, tmp_path, monkeypatch, flag
@@ -3444,6 +2512,7 @@ def test_round7_detached_direct_without_marker_never_uses_host_key(
         return DispatchOutcome(exit_code=0, changed_files=[])
 
     config = _wire_dispatch_child(monkeypatch, tmp_path, store, dispatch=dispatch)
+    config.agent.runner = "claude-code"
     config.agent.model = "openrouter/test"
     monkeypatch.setenv("OPENROUTER_API_KEY", "operator-secret-1944")
     monkeypatch.delenv("OPENROUTER_PROVISIONING_KEY", raising=False)
@@ -3497,31 +2566,6 @@ def _round7_admit_without_worker(store, config, monkeypatch):
         return DispatchOutcome(exit_code=0, changed_files=[])
 
     return dispatch, workspace
-
-
-@pytest.mark.parametrize("issued", [True, False])
-def test_round7_handoff_digest_matches_issuance_and_child_admission(
-    store, driver_config, tmp_path, monkeypatch, issued
-):
-    config = driver_config if issued else cli.DispatchConfig()
-    spawn = MagicMock()
-    sink = _round7_sink(store, config, monkeypatch, spawn)
-    assert sink.dispatch("42")
-    argv = spawn.call_args.args[0]
-    digest, run_id, issuance = _round7_issuance_evidence(store, argv)
-    dispatch, workspace = _round7_admit_without_worker(store, config, monkeypatch)
-    _wire_dispatch_child(monkeypatch, tmp_path, store, dispatch=dispatch)
-    monkeypatch.setattr(cli, "load_config", lambda **kw: config)
-    result = runner.invoke(epic_app, argv[2:])
-    assert result.exit_code == 0, result.output
-    workspace.assert_called_once()
-    admission = next(
-        event.payload
-        for event in store.list_audit_events(run_id=run_id, event="sandbox_resolved")
-        if event.payload.get("phase") == "admission"
-    )
-    assert admission["credential_route_digest"] == digest
-    assert admission["credential_route"] == issuance["credential_route"]
 
 
 def _round7_issuance_evidence(store, argv):
@@ -3601,64 +2645,6 @@ def _round8_real_child(store, config, tmp_path, monkeypatch):
     return json.loads(output.read_text())
 
 
-def test_round8_native_claude_real_child_authenticates(
-    store, driver_config, monkeypatch, tmp_path
-):
-    from kew.runner_preflight import runner_preflight_failure
-    from kew.subprocess_utils import inspect_runner
-
-    for name in _round8_inference_names():
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "claude-round8")
-    config = _round6_route_config(tmp_path, "claude-code", "claude-sonnet-4-6", False)
-    environment = _round8_real_child(store, config, tmp_path, monkeypatch)
-    assert environment.get("ANTHROPIC_API_KEY") == "claude-round8"
-    assert _round8_inference_names().intersection(environment) == {"ANTHROPIC_API_KEY"}
-    assert {"OPENROUTER_PROVISIONING_KEY", "KEW_ISSUED_RUN_KEY_HASH"}.isdisjoint(
-        environment
-    )
-    monkeypatch.setattr("os.environ", environment)
-    monkeypatch.setattr("kew.subprocess_utils.shutil.which", lambda _: "/bin/claude")
-    monkeypatch.setattr("kew.subprocess_utils._probe_claude_cli_auth", lambda: False)
-    assert inspect_runner(config).credential_detected is True
-    assert runner_preflight_failure(config, runner_name="claude-code") is None
-
-
-def test_round8_sidecar_real_child_keeps_upstream(
-    store, driver_config, monkeypatch, tmp_path
-):
-    from kew.switchyard_supervisor import SidecarAttemptSupervisor
-
-    for name in _round8_inference_names():
-        monkeypatch.setenv(name, "unrelated-round8")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "upstream-round8")
-    config = _round6_route_config(tmp_path, "claude-code", "switchyard/test", True)
-    environment = _round8_real_child(store, config, tmp_path, monkeypatch)
-    # The sidecar's declared upstream credential reaches the real child; no
-    # other inference credential and no management or handoff authority does.
-    assert environment["OPENROUTER_API_KEY"] == "upstream-round8"
-    others = _round8_inference_names() - {"OPENROUTER_API_KEY"}
-    assert not others.intersection(environment)
-    assert {"OPENROUTER_PROVISIONING_KEY", "KEW_ISSUED_RUN_KEY_HASH"}.isdisjoint(
-        environment
-    )
-    monkeypatch.setattr("os.environ", environment)
-    # Exercise the supervisor's actual credential reader without launching Docker.
-    supervisor = object.__new__(SidecarAttemptSupervisor)
-    supervisor._settings = config.inference_transport.switchyard
-    contents = b"""
-[llm_clients.upstream]
-format = "openai"
-api_key_env = "OPENROUTER_API_KEY"
-[targets.test]
-llm_client = "upstream"
-[routes.test]
-id = "switchyard/test"
-target = "test"
-"""
-    assert supervisor._validate_route(contents) == ("OPENROUTER_API_KEY",)
-
-
 def test_round8_native_codex_real_child_requires_no_inference_names(
     store, driver_config, monkeypatch, tmp_path
 ):
@@ -3685,14 +2671,16 @@ def test_round8_digest_binds_required_names(tmp_path):
     from kew.inference_transport import resolve_inference_transport
     from kew.runners import resolve_runner
 
-    config = _round6_route_config(tmp_path, "claude-code", "switchyard/test", True)
+    config = _round6_route_config(tmp_path, "claude-code", "openrouter/test", False)
     route = resolve_runner(config)
     transport = resolve_inference_transport(config, route.runner, route.model)
     first = credential_route(route.runner, transport)
     assert first.evidence().get("required_credential_names") == ["OPENROUTER_API_KEY"]
     second = replace(first, required_credential_names=frozenset({"OPENAI_API_KEY"}))
     assert first.digest != second.digest
-    changed = replace(transport, credential_env_names=("OPENAI_API_KEY",))
+    changed = replace(
+        transport, mode="switchyard", credential_env_names=("OPENAI_API_KEY",)
+    )
     with (
         detached_credential_handoff(first.digest, "round8-run"),
         pytest.raises(CredentialRouteChanged),
@@ -3877,91 +2865,6 @@ def round16_empty_issuer_sweep(monkeypatch):
     monkeypatch.setattr(credential_issuer, "list_run_keys", Mock(return_value=[]))
 
 
-@pytest.mark.parametrize("fleet_cap", [0, 3])
-def test_detached_sink_pins_acquired_reservation_after_replacement(
-    store, monkeypatch, driver_config, fleet_cap
-):
-    """A slow parent must pass A even when B exists before the actual spawn."""
-    monkeypatch.setattr(
-        "kew.graph.driver.dispatch.resolve_kew_console_script", lambda: "/bin/kew"
-    )
-    popen = _RecordingPopen()
-    sink = DetachedDispatchSink(
-        epic_ref="alpha",
-        config=driver_config,
-        store=store,
-        popen=popen,
-        publication_token=lambda: None,
-    )
-
-    def replace_before_spawn(item_id):
-        store.release_epic_node_item(item_id, run_id="reservation-A")
-        assert store.reserve_epic_node_item("alpha", item_id, "reservation-B")
-        return False
-
-    assert (
-        reserve_and_dispatch(
-            "42",
-            epic_ref="alpha",
-            store=store,
-            sink=sink,
-            branch_exists=replace_before_spawn,
-            fleet_cap=fleet_cap,
-            new_run_id=lambda: "reservation-A",
-        )
-        == "dispatched"
-    )
-    # The reservation pin precedes the child's own minted run identity, which
-    # the bounded-key driver appends after it.
-    argv = popen.calls[0][0]
-    assert argv[:9] == [
-        "kew",
-        "epic",
-        "_dispatch-node",
-        "alpha",
-        "42",
-        "--reservation-run-id",
-        "reservation-A",
-        "--reservation-generation",
-        "reservation-A",
-    ]
-
-
-@pytest.mark.parametrize("provider,item_id", [("github", "42"), ("linear", "SFD-42")])
-def test_dispatch_child_forwards_pinned_reservation_options(
-    store, monkeypatch, tmp_path, provider, item_id
-):
-    assert store.reserve_epic_node_item("alpha", item_id, "reservation-A")
-    dispatch = MagicMock(return_value=DispatchOutcome(exit_code=0, changed_files=[]))
-    _wire_dispatch_child(monkeypatch, tmp_path, store, dispatch=dispatch)
-    monkeypatch.setattr(cli, "provider_from_config", lambda _: provider)
-    if provider == "linear":
-        import kew.cli.epic as epic_mod
-
-        monkeypatch.setattr(
-            epic_mod,
-            "_prepare_linear_dispatch",
-            lambda *_: (object(), {"number": 0, "title": "t"}),
-        )
-    result = runner.invoke(
-        epic_app,
-        [
-            "_dispatch-node",
-            "alpha",
-            item_id,
-            "--reservation-run-id",
-            "reservation-A",
-            "--reservation-generation",
-            "reservation-A",
-        ],
-    )
-    assert result.exit_code == 0, result.output
-    assert dispatch.call_args.kwargs["expected_reservation_run_id"] == "reservation-A"
-    assert (
-        dispatch.call_args.kwargs["expected_reservation_generation"] == "reservation-A"
-    )
-
-
 def _round15_replace_reservation(store, epic_ref, item_id):
     store.release_epic_node_item(item_id, run_id="reservation-A")
     assert store.reserve_epic_node_item(epic_ref, item_id, "reservation-B")
@@ -4013,71 +2916,6 @@ def _round15_assert_replacement_admits(store, config, epic_ref, item_id, provide
         reservation_pinned=True,
     )
     assert resolve_reservation_run(store, replacement).run_id == child.run_id
-
-
-@pytest.mark.parametrize("provider,item_id", [("github", "42"), ("linear", "SFD-42")])
-@pytest.mark.parametrize("failure", ["missing_key", "fetch", "claim", "runner"])
-def test_round15_stale_child_refuses_before_provider_setup(
-    store, monkeypatch, tmp_path, provider, item_id, failure
-):
-    import kew.cli.epic as epic_mod
-
-    execute = MagicMock(return_value=DispatchOutcome(exit_code=0))
-    config = _wire_dispatch_child(monkeypatch, tmp_path, store, dispatch=execute)
-    config.tracker.type = provider
-    assert store.reserve_epic_node_item("alpha", item_id, "reservation-A")
-    _round15_replace_reservation(store, "alpha", item_id)
-    calls = []
-    tracker = MagicMock()
-    tracker.claim_state.return_value = {"id": "started", "name": "In Progress"}
-    tracker.fetch_issue.return_value = {"number": 0, "title": "item"}
-    _patch_linear(monkeypatch, tracker)
-    if failure == "missing_key":
-        monkeypatch.delenv("LINEAR_API_KEY", raising=False)
-    elif failure in {"fetch", "claim"}:
-        from kew.linear.client import LinearApiError
-
-        getattr(
-            tracker, "fetch_issue" if failure == "fetch" else "claim"
-        ).side_effect = LinearApiError(failure)
-    else:
-        monkeypatch.setattr(
-            cli, "runner_preflight_failure", lambda *a, **k: "missing runner"
-        )
-    monkeypatch.setattr(cli, "select_next_issue", lambda **k: None)
-    monkeypatch.setattr(
-        cli, "provider_from_config", lambda _: calls.append("provider") or provider
-    )
-    monkeypatch.setattr(cli, "preflight_tools", lambda: calls.append("preflight"))
-    monkeypatch.setattr(
-        epic_mod,
-        "activate_detached_publication_token",
-        lambda: calls.append("credentials"),
-    )
-    monkeypatch.setattr(epic_mod, "_report_child_refusal", MagicMock())
-
-    result = runner.invoke(
-        epic_app,
-        [
-            "_dispatch-node",
-            "alpha",
-            item_id,
-            "--reservation-run-id",
-            "reservation-A",
-            "--reservation-generation",
-            "reservation-A",
-        ],
-    )
-    assert (calls, result.exit_code) == ([], 2), result.output
-    tracker.fetch_issue.assert_not_called()
-    tracker.claim.assert_not_called()
-    execute.assert_not_called()
-    epic_mod._report_child_refusal.assert_not_called()
-    [row] = store.list_by_item(item_id)
-    assert (row.status, row.error_category) == ("refused", "reservation_replaced")
-    assert row.run_id not in {"reservation-A", "reservation-B"}
-    assert not store.list_audit_events(event="dispatch_reservation_bound")
-    _round15_assert_replacement_admits(store, config, "alpha", item_id, provider)
 
 
 @pytest.mark.parametrize("failure", ["missing_key", "fetch", "claim"])

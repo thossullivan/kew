@@ -38,58 +38,6 @@ class TestDispatchSchedulerInit:
         assert scheduler.max_workers == 1
 
 
-def test_worker_dispatch_refuses_unavailable_final_runner(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
-) -> None:
-    (tmp_path / ".git").mkdir(exist_ok=True)
-    from pathlib import Path
-
-    from kew.config import SandboxConfig
-    from kew.run_store import SqliteRunStore
-    from kew.runners.codex import CodexRunner
-    from kew.runners.registry import ResolvedRoute
-    from kew.scheduler import _worker_dispatch
-
-    config = DispatchConfig(
-        sandbox=SandboxConfig(enabled=False, dangerously_skip_containment=True)
-    )
-    config.logging.dir = str(tmp_path / "logs")
-    config.project.repo = "owner/repo"
-    resolved = ResolvedRoute(CodexRunner(), "gpt-5.6-sol")
-    refusal = "Runner 'codex' is not logged in. Authenticate with: codex login"
-    launch = MagicMock()
-
-    monkeypatch.setattr(
-        "kew.dispatch_core._check_github_connectivity", lambda _config: True
-    )
-    monkeypatch.setattr("kew.dispatch_core.resolve_runner", lambda *a, **k: resolved)
-    monkeypatch.setattr(
-        "kew.dispatch_core.setup_worktree", lambda **_kwargs: Path(tmp_path / "wt")
-    )
-    monkeypatch.setattr("kew.dispatch_core.build_prompt", lambda **_kwargs: "prompt")
-    monkeypatch.setattr("kew.dispatch_core.generate_repo_map", lambda *a, **k: "")
-    monkeypatch.setattr("kew.dispatch_core.run_tracked_agent", launch)
-    monkeypatch.setattr("kew.dispatch_core.mark_failed", lambda *a, **k: None)
-    monkeypatch.setattr("kew.dispatch_core._cleanup_dispatch_dir", lambda *a, **k: None)
-    monkeypatch.setattr(
-        "kew.runner_preflight.runner_preflight_failure",
-        lambda _config, *, runner_name=None: refusal,
-    )
-
-    issue = {"number": 42, "title": "Test", "body": "", "labels": []}
-    outcome = _worker_dispatch(issue, config, {}, merge_context=None)
-
-    assert outcome.exit_code == 1
-    assert outcome.changed_files == []
-    assert outcome.category == "runner_preflight_refused"
-    assert outcome.reason == refusal
-    launch.assert_not_called()
-    with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
-        event = store.list_audit_events(event="dispatch_completed")[0]
-    assert event.payload["runner"] == "codex"
-    assert event.payload["transport_admission_reason"] == refusal
-
-
 class TestInFlightTracking:
     def test_has_capacity_when_empty(self) -> None:
         config = DispatchConfig(parallel=ParallelConfig(max_workers=2))
@@ -437,191 +385,6 @@ class TestSelectExcludesInFlight:
             {10, 20}
         ] * 3
 
-    @pytest.mark.parametrize("resolving", [False, True])
-    def test_local_children_fill_capacity_without_store_access(
-        self, tmp_path: Any, resolving: bool
-    ) -> None:
-        """Local capacity waits neither read pending rows nor probe them.
-
-        The fleet-stop latch and the breaker are still checked on every pass
-        (see ``test_local_capacity_waits_still_honor_fleet_stop_and_breaker``).
-        """
-        from datetime import UTC, datetime
-
-        from kew.run_store import RunRecord, SqliteRunStore
-
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        config.logging.dir = str(tmp_path)
-        config.overlap.strategy = "off"
-        with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
-            store.save(
-                RunRecord(
-                    run_id="run-10",
-                    issue_num=10,
-                    branch="agent/issue-10",
-                    status="pending",
-                    exit_code=-1,
-                    started_at=datetime.now(UTC),
-                )
-            )
-            scheduler = DispatchScheduler(config, store=store)
-            probe = MagicMock(return_value=None)
-            children = scheduler.resolve_in_flight if resolving else scheduler.in_flight
-            children.add(10)
-
-            def stop_after_three_waits(_seconds: float) -> None:
-                if sleep.call_count == 3:
-                    scheduler._shutdown = True
-
-            with (
-                patch("kew.scheduler.ProcessPoolExecutor"),
-                patch(
-                    "kew.scheduler.time.sleep", side_effect=stop_after_three_waits
-                ) as sleep,
-                patch(
-                    "kew.graph.driver.tick.default_run_liveness", return_value=probe
-                ) as probe_factory,
-                patch("kew.scheduler._open_scheduler_store") as open_store,
-                patch.object(
-                    store, "cleanup_stale_pending", wraps=store.cleanup_stale_pending
-                ) as cleanup,
-                patch.object(
-                    store, "list_pending", wraps=store.list_pending
-                ) as pending,
-                patch.object(
-                    store, "live_run_count", wraps=store.live_run_count
-                ) as count,
-                patch.object(scheduler, "select_available_issues") as select,
-            ):
-                open_store.return_value.__enter__.return_value = store
-                scheduler.run_loop()
-
-            assert [call.args[0] for call in sleep.call_args_list] == [2, 2, 2]
-            # The age-gated stale sweep runs once on the first pass (the
-            # pre-loop sweep's contract); the 2s waits add no store reads.
-            assert cleanup.call_count == 1
-            for operation in (
-                probe,
-                probe_factory,
-                open_store,
-                pending,
-                count,
-                select,
-            ):
-                operation.assert_not_called()
-
-    def test_local_capacity_waits_still_honor_fleet_stop_and_breaker(
-        self, tmp_path: Any
-    ) -> None:
-        """A fleet full of the parent's own children still obeys kew stop.
-
-        The latch and the breaker run at the top of every pass, before the
-        2s local-capacity wait; a latch engaged during the wait ends the loop
-        on the next pass instead of being ignored until a child exits.
-        """
-        from kew.run_store import SqliteRunStore
-
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        config.logging.dir = str(tmp_path)
-        config.overlap.strategy = "off"
-        with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
-            scheduler = DispatchScheduler(config, store=store)
-            scheduler.in_flight.add(10)
-
-            def stop_after_three_waits(_seconds: float) -> None:
-                if sleep.call_count == 3:
-                    scheduler._shutdown = True
-
-            with (
-                patch("kew.scheduler.ProcessPoolExecutor"),
-                patch(
-                    "kew.scheduler.time.sleep", side_effect=stop_after_three_waits
-                ) as sleep,
-                patch.object(
-                    scheduler, "_fleet_latched", side_effect=[False, False, True]
-                ) as latched,
-                patch.object(scheduler, "_check_fleet_breaker") as breaker,
-                patch.object(scheduler, "select_available_issues") as select,
-                patch("kew.scheduler._warn") as warn,
-            ):
-                scheduler.run_loop()
-
-            assert [call.args[0] for call in sleep.call_args_list] == [2]
-            assert latched.call_count == 3
-            assert breaker.call_count == 1
-            assert any(
-                "Fleet stopped" in str(call.args[0]) for call in warn.call_args_list
-            )
-            select.assert_not_called()
-
-    def test_preview_reaches_selection_when_durable_fleet_is_full(
-        self, tmp_path: Any
-    ) -> None:
-        """--dry-run and --show-prompt never wait on the durable fleet count."""
-        from datetime import UTC, datetime
-
-        from kew.run_store import RunRecord, SqliteRunStore
-
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        config.logging.dir = str(tmp_path)
-        config.overlap.strategy = "off"
-        ready_issue: dict[str, Any] = {
-            "number": 20,
-            "title": "Preview me",
-            "labels": [],
-            "body": "",
-        }
-        with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
-            store.save(
-                RunRecord(
-                    run_id="run-10",
-                    issue_num=10,
-                    branch="agent/issue-10",
-                    status="pending",
-                    exit_code=-1,
-                    started_at=datetime.now(UTC),
-                )
-            )
-            scheduler = DispatchScheduler(config, store=store)
-
-            def stop_after_three_waits(_seconds: float) -> None:
-                if sleep.call_count == 3:
-                    scheduler._shutdown = True
-
-            with (
-                patch("kew.scheduler.ProcessPoolExecutor"),
-                patch.object(scheduler, "_fleet_latched", return_value=False),
-                patch.object(scheduler, "_check_fleet_breaker"),
-                patch(
-                    "kew.graph.driver.tick.default_run_liveness",
-                    return_value=lambda _run: True,
-                ),
-                patch("kew.scheduler.select_next_issue", return_value=ready_issue),
-                patch.object(scheduler, "_dispatch_batch") as dispatch,
-                patch.object(
-                    scheduler,
-                    "_fleet_available_slots",
-                    wraps=scheduler._fleet_available_slots,
-                ) as durable,
-                patch("kew.scheduler._log") as log,
-                patch(
-                    "kew.scheduler.time.sleep", side_effect=stop_after_three_waits
-                ) as sleep,
-            ):
-                scheduler.run_loop(dry_run=True)
-
-            # The durable count still runs (a live run consumes its slot in the
-            # preview too), but a full fleet never waits: the batch is shown
-            # from the local count and the loop exits.
-            assert durable.call_count == 1
-            assert dispatch.call_count == 1
-            assert dispatch.call_args.kwargs["dry_run"] is True
-            sleep.assert_not_called()
-            assert not any(
-                "Fleet capacity full" in str(call.args[0])
-                for call in log.call_args_list
-            )
-
     def test_capacity_log_failure_keeps_fleet_full_verdict(self, tmp_path: Any) -> None:
         """A failure describing the holders never turns 'full' into local capacity."""
         from datetime import UTC, datetime
@@ -723,23 +486,6 @@ class TestSelectExcludesInFlight:
             assert messages[-1] == (
                 "No selectable issue after 3 checks (held: #20 (pending run)). Exiting."
             )
-
-    def test_over_cap_wait_follows_fleet_stop_check(self) -> None:
-        """An over-cap refusal never delays the fleet-stop latch check."""
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        config.overlap.strategy = "off"
-        scheduler = DispatchScheduler(config)
-        with (
-            patch("kew.scheduler.ProcessPoolExecutor"),
-            patch.object(scheduler, "_reap_completed", return_value=True),
-            patch.object(scheduler, "_fleet_latched", return_value=True),
-            patch("kew.scheduler._warn") as warn,
-            patch("kew.scheduler.time.sleep") as sleep,
-        ):
-            scheduler.run_loop()
-
-        sleep.assert_not_called()
-        assert any("Fleet stopped" in str(call.args[0]) for call in warn.call_args_list)
 
     def test_held_issue_named_once_when_child_also_owns_pending_row(self) -> None:
         """A running child that owns a live pending row is listed once."""
@@ -1213,67 +959,6 @@ class TestFleetWorkerOutcomes:
     def _issue() -> dict[str, Any]:
         return {"number": 20, "title": "second", "labels": [], "body": ""}
 
-    def test_child_over_cap_refusal_restores_ready_without_parent_reap(
-        self, tmp_path: Any
-    ) -> None:
-        (tmp_path / ".git").mkdir(exist_ok=True)
-        from kew.scheduler import _worker_dispatch
-
-        config = self._config(tmp_path)
-        self._save_pending(config)
-        with (
-            patch("kew.dispatch_core._capture_root_checkout_state", return_value=None),
-            patch("kew.dispatch_core.reset_issue_to_ready") as reset_ready,
-        ):
-            outcome = _worker_dispatch(self._issue(), config, {})
-
-        reset_ready.assert_called_once_with(20, config)
-        assert outcome.category == "requeued_over_cap"
-        assert "1/1 live" in outcome.reason
-
-    def test_child_over_cap_refusal_leaves_audit_evidence(self, tmp_path: Any) -> None:
-        (tmp_path / ".git").mkdir(exist_ok=True)
-        from kew.run_store import SqliteRunStore
-        from kew.scheduler import _worker_dispatch
-
-        config = self._config(tmp_path)
-        self._save_pending(config)
-        with (
-            patch("kew.dispatch_core._capture_root_checkout_state", return_value=None),
-            patch("kew.dispatch_core.reset_issue_to_ready"),
-        ):
-            _worker_dispatch(self._issue(), config, {})
-
-        with SqliteRunStore(str(Path(config.logging.dir) / "dispatch.db")) as store:
-            events = store.list_audit_events(event="dispatch_completed")
-            refused_runs = store.list_by_issue(20)
-        assert len(events) == 1
-        assert refused_runs == []
-        assert events[0].issue_num == 20
-        assert events[0].payload["error_category"] == "requeued_over_cap"
-        assert "1/1 live" in events[0].payload["reason"]
-
-    def test_two_child_cycles_suppress_parent_owned_cap_warning(
-        self, tmp_path: Any
-    ) -> None:
-        (tmp_path / ".git").mkdir(exist_ok=True)
-        from kew.scheduler import _worker_dispatch
-
-        config = self._config(tmp_path)
-        config.agent.max_budget_usd = 25.0
-        config.budget.per_issue_usd = 0.40
-        config.budget.model_fields_set.add("per_issue_usd")
-        self._save_pending(config)
-        with (
-            patch("kew.dispatch_core._capture_root_checkout_state", return_value=None),
-            patch("kew.dispatch_core.reset_issue_to_ready"),
-            patch("kew.dispatch_core._warn_if_cap_conflict") as cap_warning,
-        ):
-            _worker_dispatch(self._issue(), config, {})
-            _worker_dispatch(self._issue(), config, {})
-
-        cap_warning.assert_not_called()
-
     def test_parent_warning_uses_selected_issue_spend(self, tmp_path: Any) -> None:
         from concurrent.futures import Future
         from datetime import UTC, datetime
@@ -1321,34 +1006,6 @@ class TestFleetWorkerOutcomes:
         warnings = [str(call.args[0]) for call in warning.call_args_list]
         assert any("Runtime cap $0.30" in message for message in warnings)
         assert any("headroom $0.20" in message for message in warnings)
-
-    def test_parent_reports_exit_category_and_reason(self) -> None:
-        from concurrent.futures import Future
-        from types import SimpleNamespace
-
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        scheduler = DispatchScheduler(config)
-        future: Future[Any] = Future()
-        future.set_result(
-            SimpleNamespace(
-                exit_code=1,
-                changed_files=[],
-                category="runner_preflight_refused",
-                reason="runner authentication is missing",
-            )
-        )
-        scheduler.in_flight.add(20)
-
-        with (
-            patch("kew.scheduler._warn") as warning,
-            patch("kew.scheduler.mark_failed"),
-        ):
-            scheduler._reap_completed({future: 20})
-
-        warning.assert_called_once_with(
-            "Worker #20 exited with code 1: runner_preflight_refused "
-            "— runner authentication is missing"
-        )
 
     def test_parent_retries_over_cap_issue_without_skip_backoff(self) -> None:
         from concurrent.futures import Future
@@ -1439,67 +1096,6 @@ class TestFleetWorkerOutcomes:
         assert not any("Queue empty" in message for message in messages)
 
 
-class TestSchedulerDuplicateGuard:
-    """Scheduler skips issues that are already being dispatched elsewhere."""
-
-    @patch("kew.scheduler.time.sleep")
-    @patch("kew.scheduler.try_claim_issue", return_value=True)
-    @patch("kew.scheduler.remote_branch_exists", return_value=True)
-    @patch("kew.scheduler.select_next_issue")
-    def test_skips_issue_when_remote_branch_exists(
-        self,
-        mock_select: MagicMock,
-        mock_branch: MagicMock,
-        mock_claim: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        scheduler = DispatchScheduler(config)
-
-        issue: dict[str, Any] = {
-            "number": 42,
-            "title": "Test",
-            "labels": [],
-            "body": "",
-        }
-        mock_select.side_effect = [issue, None, issue]
-        mock_sleep.side_effect = lambda _seconds: setattr(scheduler, "_shutdown", True)
-
-        scheduler.run_loop(dry_run=False)
-
-        mock_claim.assert_not_called()
-
-    @patch("kew.scheduler.time.sleep")
-    @patch("kew.scheduler.remote_branch_exists", return_value=False)
-    @patch(
-        "kew.scheduler.try_claim_issue",
-        return_value=ClaimResult.ALREADY_CLAIMED,
-    )
-    @patch("kew.scheduler.select_next_issue")
-    def test_skips_issue_when_claim_fails(
-        self,
-        mock_select: MagicMock,
-        mock_claim: MagicMock,
-        mock_branch: MagicMock,
-        mock_sleep: MagicMock,
-    ) -> None:
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        scheduler = DispatchScheduler(config)
-
-        issue: dict[str, Any] = {
-            "number": 42,
-            "title": "Test",
-            "labels": [],
-            "body": "",
-        }
-        mock_select.side_effect = [issue, None, None, None]
-
-        scheduler.run_loop(dry_run=False)
-
-        # Verify claim was attempted but the issue was not dispatched
-        mock_claim.assert_called_once_with(42, config)
-
-
 class TestSchedulerSkipBackoff:
     """Permanently-skippable issues are held out of selection with backoff.
 
@@ -1531,20 +1127,6 @@ class TestSchedulerSkipBackoff:
         assert 42 in scheduler._skip_backoff
         assert 42 in scheduler._active_skips()
 
-    @patch("kew.scheduler.select_next_issue", return_value=None)
-    def test_active_skips_are_excluded_from_selection(
-        self, mock_select: MagicMock
-    ) -> None:
-        import time
-
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        scheduler = DispatchScheduler(config)
-        scheduler._skip_backoff[99] = time.monotonic() + 1000.0
-
-        scheduler.select_available_issues(max_count=1)
-
-        assert 99 in mock_select.call_args.kwargs["exclude"]
-
     def test_expired_skips_are_pruned_and_retried(self) -> None:
         import time
 
@@ -1554,37 +1136,6 @@ class TestSchedulerSkipBackoff:
 
         assert scheduler._active_skips() == set()
         assert 7 not in scheduler._skip_backoff
-
-    def test_skip_backoff_advances_empty_streak_and_exits(self) -> None:
-        """A hidden ready issue still advances the three-check exit streak."""
-        config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
-        config.overlap.strategy = "off"
-        scheduler = DispatchScheduler(config)
-        scheduler._skip_backoff[20] = time.monotonic() + 1000.0
-        ready_issue = self._issue(20)
-
-        def select_issue(**kwargs: Any) -> dict[str, Any] | None:
-            return None if kwargs.get("exclude") else ready_issue
-
-        def stop_loop(_seconds: float) -> None:
-            assert sleep.call_count <= 2, "Hidden candidates must not keep polling"
-
-        with (
-            patch("kew.scheduler.ProcessPoolExecutor"),
-            patch.object(scheduler, "_fleet_latched", return_value=False),
-            patch("kew.scheduler.select_next_issue", side_effect=select_issue) as pick,
-            patch("kew.scheduler.list_ready_issues", return_value=[ready_issue]),
-            patch.object(scheduler, "_log_empty_queue") as empty_log,
-            patch("kew.scheduler._log") as log,
-            patch("kew.scheduler.time.sleep", side_effect=stop_loop) as sleep,
-        ):
-            scheduler.run_loop()
-
-        assert [call.args[0] for call in empty_log.call_args_list] == [1, 2]
-        assert pick.call_count == 3
-        log.assert_called_with(
-            "No selectable issue after 3 checks (held: #20 (skip backoff)). Exiting."
-        )
 
 
 class TestSchedulerShowPrompt:
@@ -1768,25 +1319,6 @@ class TestSchedulerStalePendingCleanup:
         scheduler._cleanup_stale_pending()
         assert not (tmp_path / "no-such-dir" / "dispatch.db").exists()
 
-    @patch("kew.scheduler.ProcessPoolExecutor")
-    def test_run_loop_repeats_stale_pending_cleanup(self, mock_pool, tmp_path):
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-        config.overlap.strategy = "off"
-        scheduler = DispatchScheduler(config=config)
-
-        with (
-            patch.object(scheduler, "_cleanup_stale_pending") as cleanup,
-            patch.object(scheduler, "_fleet_latched", return_value=False),
-            patch.object(scheduler, "_check_fleet_breaker"),
-            patch.object(scheduler, "select_available_issues", return_value=[]),
-            patch("kew.scheduler.time.sleep"),
-            patch("kew.scheduler.time.monotonic", side_effect=[0.0, 60.0, 120.0]),
-        ):
-            scheduler.run_loop()
-
-        assert cleanup.call_count == 3
-
 
 class TestSchedulerFleetLatch:
     """The scheduler stops claiming issues when the fleet is latched."""
@@ -1820,61 +1352,6 @@ class TestSchedulerFleetLatch:
             pass
         scheduler = DispatchScheduler(config=config)
         assert scheduler._fleet_latched() is False
-
-    @patch("kew.scheduler.ProcessPoolExecutor")
-    def test_run_loop_exits_when_latched(self, mock_pool, tmp_path):
-        (tmp_path / ".git").mkdir(exist_ok=True)
-        from kew.run_store import SqliteRunStore
-
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-        config.overlap.strategy = "off"
-        (tmp_path / "logs").mkdir(parents=True)
-        with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
-            store.set_fleet_stopped("halt")
-
-        scheduler = DispatchScheduler(config=config)
-        with patch.object(scheduler, "select_available_issues") as mock_select:
-            scheduler.run_loop()  # must exit promptly without selecting
-
-        mock_select.assert_not_called()
-
-    @patch("kew.scheduler.ProcessPoolExecutor")
-    def test_run_loop_breaker_trip_stops_dispatch_same_iteration(
-        self, mock_pool, tmp_path
-    ):
-        """When _check_fleet_breaker latches mid-iteration, no new work is claimed
-        in that same pass — resolve/selection/dispatch are all skipped."""
-        (tmp_path / ".git").mkdir(exist_ok=True)
-        from kew.run_store import SqliteRunStore
-
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-        config.overlap.strategy = "off"
-        (tmp_path / "logs").mkdir(parents=True)
-        db = str(tmp_path / "logs" / "dispatch.db")
-        with SqliteRunStore(db):  # create the db so _fleet_latched can read it
-            pass
-
-        scheduler = DispatchScheduler(config=config)
-
-        def latch_the_fleet():
-            with SqliteRunStore(db) as store:
-                store.set_fleet_stopped("circuit breaker: daily spend exceeded")
-
-        with (
-            patch.object(
-                scheduler, "_check_fleet_breaker", side_effect=latch_the_fleet
-            ),
-            patch.object(scheduler, "_dispatch_conflicting_resolves") as mock_resolve,
-            patch.object(scheduler, "select_available_issues") as mock_select,
-            patch.object(scheduler, "_dispatch_batch") as mock_batch,
-        ):
-            scheduler.run_loop()
-
-        mock_resolve.assert_not_called()
-        mock_select.assert_not_called()
-        mock_batch.assert_not_called()
 
 
 class TestSchedulerFleetBreaker:
@@ -2159,47 +1636,6 @@ def test_round_five_hold_application_failure_is_retained():
         drain = scheduler.run_loop()
     assert _drain_exit_code(drain) == 2
     assert drain.required_failures == (("Apply overlap hold #43", "HTTP 403"),)
-
-
-@pytest.mark.parametrize("failure", ["exception", "returncode", "query"])
-def test_round_six_startup_hold_cleanup_retains_failures(failure):
-    from kew.cli import _drain_exit_code
-    from kew.selector import GhQueryError
-
-    for failing in (True, False):
-        config = DispatchConfig()
-        config.overlap.strategy = "serialize"
-        scheduler = DispatchScheduler(config)
-        with (
-            patch("kew.scheduler.ProcessPoolExecutor"),
-            patch.object(scheduler, "_slots_for_pass", return_value=1),
-            patch.object(scheduler, "select_available_issues", return_value=[]),
-            patch.object(
-                scheduler, "_build_overlap_indexes", return_value=([], {}, {})
-            ),
-            patch("kew.scheduler.time.sleep"),
-            patch("kew.overlap._run_gh_json", return_value=[{"number": 42}]) as query,
-            patch("kew.overlap.run", return_value=MagicMock(returncode=0)) as remove,
-        ):
-            if failing:
-                if failure == "query":
-                    query.side_effect = GhQueryError("HTTP 503")
-                elif failure == "exception":
-                    remove.side_effect = GhQueryError("HTTP 403")
-                else:
-                    remove.return_value = MagicMock(returncode=1, stderr="HTTP 403")
-            drain = scheduler.run_loop()
-        label = (
-            "List stale overlap holds"
-            if failure == "query"
-            else "Strip stale overlap hold #42"
-        )
-        assert tuple(name for name, _ in drain.required_failures) == (
-            (label,) if failing else ()
-        )
-        if failing:
-            assert "HTTP" in drain.required_failures[0][1]
-        assert _drain_exit_code(drain) == (2 if failing else 0)
 
 
 @pytest.mark.parametrize("failure", ["resolve", "dispatch", "rollback", "audit"])

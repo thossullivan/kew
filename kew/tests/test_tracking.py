@@ -372,16 +372,3 @@ def _startup_retry_sequence(
         prior if with_prior and terminal_refused else not terminal_refused
     )
     return result
-
-
-@pytest.mark.parametrize("prior", [True, None])
-def test_round_twelve_tracking_terminal_refusal_retains_execution(tmp_path, prior):
-    result = _startup_retry_sequence(tmp_path, prior)
-    import kew.tracking as tracking
-
-    derive = getattr(tracking, "command_outcome", lambda result: None)
-    outcome = derive(result)
-    assert getattr(outcome, "exit_code", None) == 1
-    assert outcome.kind == "executed"
-    assert outcome.reason == result.stop_reason
-    assert result.exit_code == 0

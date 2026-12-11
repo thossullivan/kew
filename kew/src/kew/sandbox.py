@@ -31,7 +31,7 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Final, Literal, Protocol
+from typing import IO, Final, Literal, Protocol
 
 from kew import credential_redaction, stop_recovery, subprocess_utils, work_dirs
 from kew.cancellation import DeferredSIGINT
@@ -290,10 +290,6 @@ from kew.sandbox_caps import (
     parse_memory_size,
 )
 from kew.tracking import MAX_RESOURCE_CAP_OBSERVATIONS, DispatchResult
-
-if TYPE_CHECKING:
-    from kew.openshell import OpenShellClient
-    from kew.openshell_broker import ProviderAdmission
 
 _PIDS_LIMIT: Final = 1024
 
@@ -682,13 +678,10 @@ def _sandboxed_credential_names(
     openshell_provider: str | None,
 ) -> list[str]:
     """The credential names ONE contained launch exposes, by boundary kind."""
-    from kew.openshell_broker import attested_credential_names
-
+    _ = openshell_provider
     declared = runner_credential_env_vars(runner)
     if synthetic_credential_name is not None:
         return [synthetic_credential_name]
-    if openshell_provider is not None:
-        return attested_credential_names(openshell_provider, declared)
     return list(_injected_credentials(declared))
 
 
@@ -930,17 +923,8 @@ def _attested_openshell_provider(
     direct: bool,
 ) -> str | None:
     """The gateway provider THIS posture record names, or ``None``."""
-    from kew.openshell_broker import attested_provider
-
-    if posture != POSTURE_SANDBOXED:
-        return None
-    return attested_provider(
-        config,
-        runner,
-        run_id=run_id,
-        direct=direct,
-        sidecar=egress_route == "sidecar",
-    )
+    _ = config, runner, posture, run_id, egress_route, direct
+    return None
 
 
 def _attested_caps(posture: str, config: SandboxConfig) -> dict[str, object]:
@@ -1568,12 +1552,10 @@ STOCK_AGENT_IMAGE = "kew-agent:latest"
 _PACKAGED_IMAGE_DOCKERFILES = {
     DEFAULT_IMAGE_RUNNER: "agent.Dockerfile",
     "codex": "agent-codex.Dockerfile",
-    "opencode": "agent-opencode.Dockerfile",
 }
 _PACKAGED_IMAGE_TAGS = {
     DEFAULT_IMAGE_RUNNER: STOCK_AGENT_IMAGE,
     "codex": "kew-agent-codex:latest",
-    "opencode": "kew-agent-opencode:latest",
 }
 
 
@@ -1776,34 +1758,13 @@ def _uncontained_decision(because: str) -> SandboxDecision:
     )
 
 
-def _broker_provider_missing_outcome(
-    config: SandboxConfig, runner: str, admission: ProviderAdmission, *, image: str
-) -> SandboxDecision:
-    """Refuse a brokered dispatch whose provider the gateway does not have."""
-    detail = admission.detail
-    if not config.dangerously_skip_containment:
-        raise SandboxRuntimeUnavailable(
-            f"Sandbox: {runner} cannot authenticate on the OpenShell runtime — "
-            f"{detail}. Create the provider on the gateway and map it under "
-            "[sandbox.openshell] providers to dispatch sandboxed, or set "
-            "[sandbox] dangerously_skip_containment = true to run this agent "
-            "on the host with no container boundary.",
-            reason=REFUSAL_BROKER_PROVIDER_MISSING,
-            runtime=config.runtime,
-            image=image,
-        )
-    return _uncontained_decision(
-        f"{runner} cannot authenticate on the OpenShell runtime ({detail})"
-    )
-
-
 def _credential_missing_outcome(
     config: SandboxConfig,
     runner: str,
     required: tuple[str, ...],
     *,
     image: str,
-    brokered: ProviderAdmission | None = None,
+    brokered: object = None,
 ) -> SandboxDecision:
     """Refuse — or, if explicitly opted out, go uncontained — when ``runner``'s
     own credential is absent.
@@ -1811,8 +1772,7 @@ def _credential_missing_outcome(
     Raises before any container is launched, so this is a preflight refusal —
     no dispatch is spent. Names only ever appear here; the value is never read.
     """
-    if brokered is not None:
-        return _broker_provider_missing_outcome(config, runner, brokered, image=image)
+    _ = brokered
     guidance = credential_missing_message(runner, required)
     if not config.dangerously_skip_containment:
         raise SandboxRuntimeUnavailable(
@@ -1908,133 +1868,18 @@ def require_certified_boundary(
     flow: str = OPENSHELL_DISPATCH_FLOW,
 ) -> None:
     """Gate the runtimes whose boundary kew can prove, and only those."""
-    if config.runtime == OPENSHELL_RUNTIME:
-        require_openshell_egress_certification(
-            config, runner=runner, store=store, flow=flow
-        )
-
-
-def _require_packaged_openshell_policy(
-    config: SandboxConfig, *, runner: str, flow: str = OPENSHELL_DISPATCH_FLOW
-) -> None:
-    """Refuse a runner this build ships no OpenShell policy for."""
-    from kew.openshell_egress import packaged_openshell_policy_runners
-
-    packaged = packaged_openshell_policy_runners(flow)
-    if runner in packaged:
-        return
-    raise SandboxRuntimeUnavailable(
-        f"Sandbox: no packaged OpenShell {flow} policy for runner {runner!r}, "
-        f"so kew has no {OPENSHELL_RUNTIME} boundary to certify for it and no "
-        f"command can prove one; this build ships {flow} policies for "
-        f'{", ".join(packaged)}. Set [sandbox] runtime = "docker" (or '
-        f'"podman") to dispatch {runner}, or dispatch a runner with a '
-        "packaged policy.",
-        reason=REFUSAL_OPENSHELL_POLICY_UNPACKAGED,
-        runtime=config.runtime,
-    )
-
-
-def require_openshell_egress_certification(
-    config: SandboxConfig,
-    *,
-    runner: str,
-    store: object | None,
-    flow: str = OPENSHELL_DISPATCH_FLOW,
-) -> None:
-    """Refuse an OpenShell dispatch whose boundary has no fresh passing proof.
-
-    Admission must not claim a boundary it has not seen hold.
-    """
-    from kew.audit import EgressCertificationUnavailable
-    from kew.egress_certification import file_digest
-    from kew.openshell import OpenShellClient
-    from kew.openshell_egress import IMAGE_DRIVER_RUNTIME, openshell_policy_path
-
-    _require_packaged_openshell_policy(config, runner=runner, flow=flow)
-    remedy = (
-        f"Run `kew sandbox certify --runtime {OPENSHELL_RUNTIME} "
-        f"--runner {runner} --flow {flow}` on this host, then dispatch again."
-    )
-    if store is None:
-        raise SandboxRuntimeUnavailable(
-            f"Sandbox: no ledger is available to read the {OPENSHELL_RUNTIME} "
-            "egress certification, so kew cannot prove this boundary is "
-            f"closed. {remedy}",
-            reason=REFUSAL_OPENSHELL_UNCERTIFIED,
-            runtime=config.runtime,
-        )
-    image = _require_containable_runner(config, runner, runtime=config.runtime)
-    try:
-        image_id = require_image_id(
-            IMAGE_DRIVER_RUNTIME,
-            image,
-            runner=runner,
-            refusal=(f"the {OPENSHELL_RUNTIME} egress certification cannot be matched"),
-        )
-        require_openshell_boundary_match(
-            store,
-            image_id=image_id,
-            policy_sha256=file_digest(openshell_policy_path(runner, flow=flow)),
-            client=OpenShellClient.from_settings(config.openshell),
-        )
-    except (
-        EgressCertificationUnavailable,
-        ContainedImageUnresolvedError,
-        OSError,
-        RuntimeError,
-        ValueError,
-    ) as exc:
-        raise SandboxRuntimeUnavailable(
-            f"Sandbox: {exception_text(exc)} — kew will not claim the "
-            f"{OPENSHELL_RUNTIME} container boundary it cannot prove is "
-            f"closed. {remedy}",
-            reason=REFUSAL_OPENSHELL_UNCERTIFIED,
-            runtime=config.runtime,
-            image=image,
-        ) from exc
-
-
-def require_openshell_boundary_match(
-    store: object,
-    *,
-    image_id: str,
-    policy_sha256: str,
-    client: OpenShellClient,
-) -> None:
-    """Require a passing certification for this boundary on ``client``'s gateway.
-
-    Raises
-    :class:`~kew.audit.EgressCertificationUnavailable` or the gateway's own
-    error; the caller decides which refusal it becomes.
-    """
-    from kew.audit import matching_runtime_egress_certification
-    from kew.openshell_egress import (
-        openshell_gateway_identity,
-        openshell_supervisor_digest,
-    )
-
-    matching_runtime_egress_certification(
-        store,  # type: ignore[arg-type]
-        runtime=OPENSHELL_RUNTIME,
-        image_id=image_id,
-        policy_sha256=policy_sha256,
-        gateway_version=client.check_version(),
-        gateway_identity=openshell_gateway_identity(client),
-        supervisor_digest=openshell_supervisor_digest(),
-    )
+    _ = config, runner, store, flow
 
 
 def _runner_credential_available(
     required: tuple[str, ...],
     synthetic_credential_env_name: str | None,
-    brokered: ProviderAdmission | None,
+    brokered: object = None,
 ) -> bool:
     """Report whether anything can authenticate the worker for this launch."""
     from kew.credential_issuer import has_provisioning_key
 
-    if brokered is not None:
-        return brokered.available
+    _ = brokered
     return (
         _any_env_set(required)
         or ("OPENROUTER_API_KEY" in required and has_provisioning_key())
@@ -2043,34 +1888,6 @@ def _runner_credential_available(
             and synthetic_credential_env_name in required
         )
     )
-
-
-def _refuse_unlaunchable_openshell(
-    runner: str, *, sidecar: bool, gateway_launch: bool, direct: bool
-) -> None:
-    """Refuse an OpenShell dispatch this build has no launch path for."""
-    from kew.openshell_launch import (
-        OpenShellLaunchRefused,
-        gateway_launch_refusal,
-        require_launchable_runner,
-    )
-
-    shape = gateway_launch_refusal(
-        sidecar=sidecar, gateway_launch=gateway_launch, direct=direct
-    )
-    if shape is not None:
-        raise SandboxRuntimeUnavailable(
-            f"Sandbox: {shape}", reason=REFUSAL_OPENSHELL_UNAVAILABLE
-        )
-    try:
-        require_launchable_runner(runner)
-    except OpenShellLaunchRefused as exc:
-        raise SandboxRuntimeUnavailable(
-            f"Sandbox: {exception_text(exc)} kew cannot contain this agent "
-            'with it. Set [sandbox] runtime = "docker" (or "podman") to '
-            "dispatch this runner now.",
-            reason=REFUSAL_OPENSHELL_UNAVAILABLE,
-        ) from exc
 
 
 def _require_launchable_boundary(
@@ -2082,6 +1899,7 @@ def _require_launchable_boundary(
     direct: bool = True,
 ) -> None:
     """Refuse a boundary this build cannot actually launch ``runner`` into."""
+    _ = runner, sidecar, gateway_launch, direct
     try:
         require_launchable_runtime(config.runtime)
     except RuntimeBackendUnavailable as exc:
@@ -2090,10 +1908,6 @@ def _require_launchable_boundary(
             '[sandbox] runtime = "docker" (or "podman") to dispatch now.',
             reason=REFUSAL_OPENSHELL_UNAVAILABLE,
         ) from exc
-    if config.runtime == OPENSHELL_RUNTIME:
-        _refuse_unlaunchable_openshell(
-            runner, sidecar=sidecar, gateway_launch=gateway_launch, direct=direct
-        )
 
 
 def uncontainable_refusal(uncontainable: str) -> str:
@@ -2142,21 +1956,10 @@ def declared_offered_runtime(
     host_only: bool = False,
 ) -> str | None:
     """:func:`_offered_runtime` from code and config alone, probing nothing."""
-    from kew.openshell_launch import (
-        gateway_launch_refusal,
-        launchable_runner_refusal,
-    )
-
+    _ = runner, sidecar, gateway_launch, direct
     if config.enabled is False or host_only:
         return None
     if config.runtime not in LAUNCHABLE_RUNTIMES:
-        return None
-    if config.runtime == OPENSHELL_RUNTIME and (
-        gateway_launch_refusal(
-            sidecar=sidecar, gateway_launch=gateway_launch, direct=direct
-        )
-        or launchable_runner_refusal(runner)
-    ):
         return None
     return config.runtime
 
@@ -2221,22 +2024,10 @@ def _resolve_effective_sandbox(
 
     resolved = detect_runtime_cached(config)
     if resolved is not None:
-        from kew.openshell_broker import brokered_admission
-
         image = _require_containable_runner(config, runner, runtime=config.runtime)
         required = runner_credential_env_vars(runner)
-        brokered = brokered_admission(
-            config,
-            runner,
-            direct=direct,
-            sidecar=sidecar,
-        )
-        if not _runner_credential_available(
-            required, synthetic_credential_env_name, brokered
-        ):
-            return _credential_missing_outcome(
-                config, runner, required, image=image, brokered=brokered
-            )
+        if not _runner_credential_available(required, synthetic_credential_env_name):
+            return _credential_missing_outcome(config, runner, required, image=image)
         _require_parseable_inherited_proxies(
             _proxy_variable_actions(config.proxy_environment)["inherited"],
             runtime=config.runtime,
@@ -2558,10 +2349,8 @@ def build_run_argv(
     ``openshell`` is refused here rather than argv-ified.
     """
     if runtime == OPENSHELL_RUNTIME:
-        from kew.openshell_launch import ARGV_LAUNCH_REFUSAL
-
         raise SandboxRuntimeUnavailable(
-            f"Sandbox: {ARGV_LAUNCH_REFUSAL}",
+            "Sandbox: openshell runtime is not supported in this build",
             reason=REFUSAL_OPENSHELL_UNAVAILABLE,
             runtime=runtime,
             image=image,
@@ -6808,22 +6597,8 @@ _PACKAGED_AGENT_IMAGE_MANIFEST = {
     "docker": None,
     "docker/agent.Dockerfile": False,
     "docker/agent-entrypoint.sh": True,
-    "docker/agent-opencode.Dockerfile": False,
-    "docker/agent-opencode-entrypoint.sh": False,
     "docker/agent-codex.Dockerfile": False,
-    # The OpenShell containment runtime replaces the image ENTRYPOINT, so this
-    # launcher does the pre-runner work the entrypoints do and EVERY image
-    # installs it.
-    "docker/kew-openshell-launch": True,
-    "docker/openshell": None,
-    "docker/openshell/policy-claude-code.yaml": False,
-    "docker/openshell/policy-codex.yaml": False,
-    "docker/openshell/policy-opencode.yaml": False,
-    "docker/openshell/policy-review-claude-code.yaml": False,
-    "docker/openshell/policy-review-provision-claude-code.yaml": False,
-    "docker/opencode.json": False,
     "docker/extract-artifact.sh": False,
-    "docker/switchyard.Dockerfile": False,
     "docker/verify-npm-overlay.js": False,
 }
 
@@ -6836,7 +6611,7 @@ _AGENT_IMAGE_BUILD_INPUTS = tuple(
 
 
 AGENT_IMAGE_PIN_TAG_RE = re.compile(
-    r"^(kew-agent|kew-agent-codex|kew-agent-opencode):docker-([0-9a-f]{12})$"
+    r"^(kew-agent|kew-agent-codex):docker-([0-9a-f]{12})$"
 )
 
 
@@ -6935,10 +6710,6 @@ def _stale_image_remediation(runtime: str, image: str, runner: str) -> str:
     known_builds = {
         DEFAULT_IMAGE_RUNNER: ("kew-agent", "docker/agent.Dockerfile"),
         "codex": ("kew-agent-codex", "docker/agent-codex.Dockerfile"),
-        "opencode": (
-            "kew-agent-opencode",
-            "docker/agent-opencode.Dockerfile",
-        ),
     }
     known_build = known_builds.get(runner)
     if known_build is not None:

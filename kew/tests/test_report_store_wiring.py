@@ -58,18 +58,9 @@ def test_report_opens_use_exact_canonical_managed_identity_arguments(
     monkeypatch.setattr(report, "sync_outcomes", lambda store, config: 0)
 
     config = _config(tmp_path)
-    config.ingest.cap_usd = 1.0
     report._load_window(config, datetime(2026, 7, 1, tzinfo=UTC))
-    report.ingest_cap_alert(config, days=7, now=datetime(2026, 7, 8, tzinfo=UTC))
 
     assert calls == [
-        {
-            "project_root": project.resolve(),
-            "db_path": db_path.resolve(),
-            "anchors_path": project.resolve() / "audit-anchors.jsonl",
-            "read_only": False,
-            "check_same_thread": True,
-        },
         {
             "project_root": project.resolve(),
             "db_path": db_path.resolve(),

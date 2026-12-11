@@ -94,8 +94,8 @@ def test_list_names_every_role_with_its_source_and_none_without_a_profile(
     review = next(line for line in lines if line.startswith("review_remediation "))
     assert "packaged-template:review.md.j2" in review
     assert "active=none" in review
-    triage = next(line for line in lines if line.startswith("triage "))
-    assert "profiles do not apply" in triage
+    planning = next(line for line in lines if line.startswith("planning "))
+    assert "profiles do not apply" in planning
 
 
 def test_approve_by_a_non_approver_is_refused_and_writes_nothing(

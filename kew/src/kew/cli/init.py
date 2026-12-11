@@ -39,11 +39,11 @@ _QUESTIONS: dict[Field, str] = {
     ("project", "repo"): "GitHub repository (owner/name)",
     ("commands", "ci"): "CI command agents must pass",
     ("commands", "format"): "Format command (empty for none)",
-    ("sandbox", "runtime"): "Container runtime (docker, podman or openshell)",
+    ("sandbox", "runtime"): "Container runtime (docker or podman)",
 }
 
 #: Runners ``kew sandbox build`` has a packaged image for.
-_BUILDABLE_RUNNERS = ("claude-code", "codex", "opencode")
+_BUILDABLE_RUNNERS = ("claude-code", "codex")
 _IMAGE_CHECKS = frozenset({"route-image", "agent-image"})
 _NETWORK_CHECK = "allowlist-network"
 
@@ -211,7 +211,48 @@ def _run_fix(command: str, fix: Callable[[], None]) -> None:
             _warn(f"`{command}` did not finish (exit {exc.code})")
 
 
-def _offer_fixes(results: list[CheckResult], runner: str) -> None:
+def _offer_open_egress_acknowledgement(
+    config: DispatchConfig,
+    path: Path,
+    chosen: dict[Field, object],
+) -> DispatchConfig:
+    """Offer to record ``acknowledge_open_egress`` when a plain bridge still blocks."""
+    if config.sandbox.acknowledge_open_egress:
+        return config
+    remaining = [
+        result
+        for result in _readiness(config)
+        if result.id == _NETWORK_CHECK and result.is_issue
+    ]
+    if not any(
+        "acknowledge_open_egress" in f"{r.summary} {r.hint} {r.fix}" for r in remaining
+    ):
+        return config
+    _log(
+        "kew-allowlist is a plain bridge with no host firewall rules, so "
+        "containers holding a provider key have open egress unless routed "
+        "through an external proxy or an internal network."
+    )
+    if not typer.confirm(
+        "Record [sandbox] acknowledge_open_egress = true in kew.toml so local "
+        "dispatches can run?",
+        default=False,
+    ):
+        return config
+    chosen[onboarding.OPEN_EGRESS_FIELD] = True
+    _write(path, _render(chosen), force=True)
+    _success(f"Updated {path} with [sandbox] acknowledge_open_egress = true")
+    return _c.load_config(path)
+
+
+def _offer_fixes(
+    results: list[CheckResult],
+    runner: str,
+    *,
+    config: DispatchConfig,
+    path: Path,
+    chosen: dict[Field, object],
+) -> DispatchConfig:
     """Offer to run the fixes init can run itself, before the closing checks."""
     issues = {result.id for result in results if result.is_issue}
     if issues & _IMAGE_CHECKS and runner in _BUILDABLE_RUNNERS:
@@ -221,6 +262,7 @@ def _offer_fixes(results: list[CheckResult], runner: str) -> None:
         )
     if _NETWORK_CHECK in issues:
         _run_fix("kew sandbox network", lambda: _c.sandbox_network(check=False))
+        config = _offer_open_egress_acknowledgement(config, path, chosen)
     credential_failed = any(
         result.id == onboarding.RUNNER_CREDENTIAL_CHECK
         and result.status is CheckStatus.FAIL
@@ -232,10 +274,12 @@ def _offer_fixes(results: list[CheckResult], runner: str) -> None:
             "terminal, then `export CLAUDE_CODE_OAUTH_TOKEN=<token>` in the shell "
             "you dispatch from"
         )
+    return config
 
 
 def _finish(
     config: DispatchConfig,
+    path: Path,
     chosen: dict[Field, object],
     opt_ins: list[str],
     *,
@@ -247,7 +291,13 @@ def _finish(
     if interactive:
         from kew.runners.registry import resolve_runner
 
-        _offer_fixes(_readiness(config), resolve_runner(config).runner.name)
+        config = _offer_fixes(
+            _readiness(config),
+            resolve_runner(config).runner.name,
+            config=config,
+            path=path,
+            chosen=chosen,
+        )
     issues = _report(_readiness(config))
     issues[:0] = (["setup"] if not setup_ok else []) + unwritten
     if interactive:
@@ -258,6 +308,22 @@ def _finish(
         _log("Then run: kew doctor")
         raise typer.Exit(FINDINGS_EXIT_CODE)
     _log("Ready. First command to run: kew run --dry-run")
+
+
+def _resolve_chosen(
+    root: Path,
+    flags: dict[Field, object | None],
+    *,
+    yes: bool,
+) -> tuple[dict[Field, object], bool]:
+    """Detect defaults, prompt when interactive, and return chosen values."""
+    detection = onboarding.detect(root)
+    interactive = not yes and _stdin_is_tty()
+    if not yes and not interactive:
+        _refuse_without_terminal(onboarding.fields_to_ask(detection, flags))
+    if interactive:
+        flags = _ask(detection, flags, onboarding.fields_to_ask(detection, flags))
+    return onboarding.choose(detection, flags), interactive
 
 
 def init(
@@ -317,6 +383,16 @@ def init(
             ),
         ),
     ] = False,
+    acknowledge_open_egress: Annotated[
+        bool,
+        typer.Option(
+            "--acknowledge-open-egress",
+            help=(
+                "Record [sandbox] acknowledge_open_egress = true in kew.toml "
+                "when running containers on a plain bridge network."
+            ),
+        ),
+    ] = False,
 ) -> None:
     """Write kew.toml from detection, flags and answers, then run setup and doctor."""
     _check_runner(runner)
@@ -333,15 +409,10 @@ def init(
         ("commands", "ci"): ci,
         ("commands", "format"): format_cmd,
         ("sandbox", "runtime"): runtime,
+        onboarding.OPEN_EGRESS_FIELD: acknowledge_open_egress or None,
         ("budget", "per_issue_usd"): budget_per_issue,
     }
-    detection = onboarding.detect(root)
-    interactive = not yes and _stdin_is_tty()
-    if not yes and not interactive:
-        _refuse_without_terminal(onboarding.fields_to_ask(detection, flags))
-    if interactive:
-        flags = _ask(detection, flags, onboarding.fields_to_ask(detection, flags))
-    chosen = onboarding.choose(detection, flags)
+    chosen, interactive = _resolve_chosen(root, flags, yes=yes)
     text = _render(chosen)
 
     typer.echo(text, nl=False)
@@ -358,4 +429,4 @@ def init(
         {"--guard-hook": guard_hook, "--agents-md": agents_md},
         interactive=interactive,
     )
-    _finish(_c.load_config(path), chosen, opt_ins, interactive=interactive)
+    _finish(_c.load_config(path), path, chosen, opt_ins, interactive=interactive)

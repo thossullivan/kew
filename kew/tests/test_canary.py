@@ -21,7 +21,6 @@ from kew.config import DispatchConfig, InferenceTransportConfig, SwitchyardConfi
 from kew.health import CheckResult
 from kew.runners.claude_code import ClaudeCodeRunner
 from kew.runners.codex import CodexRunner
-from kew.runners.opencode import OpenCodeRunner
 from kew.runners.protocol import ResultClassification, StreamEvent
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "canary"
@@ -46,14 +45,6 @@ def test_golden_claude_all_pass():
     checks = canary_checks(fields, CONTRACTS["claude-code"], model="")
     # Every check must be exactly "pass" — a skip/transient on the golden fixture
     # is itself a regression (the trivial prompt should fully attest).
-    assert all(c.status == "pass" for c in checks), checks
-
-
-def test_golden_opencode_all_pass():
-    fields = _replay(OpenCodeRunner(), "opencode.jsonl")
-    checks = canary_checks(
-        fields, CONTRACTS["opencode"], model="anthropic/claude-sonnet-4-6"
-    )
     assert all(c.status == "pass" for c in checks), checks
 
 
@@ -369,19 +360,6 @@ def test_session_fail_on_empty():
     assert checks["session_captured"].status == "fail"
 
 
-def test_opencode_cost_uses_native():
-    f = _fields(model=None, native_cost_usd=0.0012)
-    checks = _by_name(
-        canary_checks(f, CONTRACTS["opencode"], model="anthropic/claude-sonnet-4-6")
-    )
-    assert checks["cost_captured"].status == "pass"
-    f0 = _fields(model=None, native_cost_usd=0.0)
-    checks0 = _by_name(
-        canary_checks(f0, CONTRACTS["opencode"], model="anthropic/claude-sonnet-4-6")
-    )
-    assert checks0["cost_captured"].status == "fail"  # vendor dropped 'cost'
-
-
 def test_cost_skip_on_free_model():
     checks = _by_name(
         canary_checks(
@@ -477,20 +455,6 @@ def test_switchyard_passthrough_requires_tool_evidence():
     )
 
     assert _by_name(checks)["tools_exercised"].status == "fail"
-
-
-def test_switchyard_metrics_fixture_is_offline_proxy_evidence():
-    from kew.switchyard_metrics import parse_switchyard_metrics
-
-    fixture = Path(__file__).parent / "fixtures" / "switchyard" / "metrics.txt"
-    observation = parse_switchyard_metrics(fixture.read_text())
-
-    assert observation.scope == "process_wide_proxy"
-    assert {sample.family for sample in observation.samples} >= {
-        "requests",
-        "model_selection",
-        "tokens",
-    }
 
 
 def test_switchyard_record_directory_must_preexist_and_be_owner_only(tmp_path):
@@ -645,7 +609,7 @@ def test_switchyard_resumed_raw_evidence_parsing_is_silent(capsys, tmp_path):
     assert "private-result" not in output.out
 
 
-@pytest.mark.parametrize("runner", [ClaudeCodeRunner(), OpenCodeRunner()])
+@pytest.mark.parametrize("runner", [ClaudeCodeRunner(), CodexRunner()])
 def test_switchyard_process_env_filters_credentials_for_every_runner(
     monkeypatch, runner
 ):

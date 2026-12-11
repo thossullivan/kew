@@ -143,9 +143,6 @@ def test_cli_modules_using_shared_store_boundary_do_not_open_sqlite_directly() -
         "drive.py",
         "epic.py",
         "gc.py",
-        "hosts.py",
-        "ingest.py",
-        "loop.py",
         "merge.py",
         "no_change.py",
         "plan.py",
@@ -154,7 +151,6 @@ def test_cli_modules_using_shared_store_boundary_do_not_open_sqlite_directly() -
         "quota.py",
         "rename_repo.py",
         "run_request.py",
-        "triage.py",
         "verify_health.py",
     }
 

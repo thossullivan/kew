@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from kew import subprocess_utils
-from kew.loops.ci import CiResult
-from kew.loops.verification import (
+from kew.ci_failure import CiResult
+from kew.verification import (
     DEFAULT_GUARDED_PATHS,
     HOST_OWNED_VERIFICATION_POSTURE,
     UNCONTAINED_VERIFICATION_POSTURE,
@@ -372,7 +372,7 @@ def test_default_guarded_paths_value():
     ],
 )
 def test_default_guarded_paths_flag_tests_at_any_depth(path: str):
-    from kew.loops.verification import _matches_guarded
+    from kew.verification import _matches_guarded
 
     assert _matches_guarded([path], DEFAULT_GUARDED_PATHS) == [path]
 
@@ -387,7 +387,7 @@ def test_default_guarded_paths_flag_tests_at_any_depth(path: str):
     ],
 )
 def test_default_guarded_paths_leave_lookalikes_unflagged(path: str):
-    from kew.loops.verification import _matches_guarded
+    from kew.verification import _matches_guarded
 
     assert _matches_guarded([path], DEFAULT_GUARDED_PATHS) == []
 
@@ -511,7 +511,7 @@ def test_glob_star_does_not_cross_slash():
     # `tests/*` could not be observed in isolation through evaluate().
     # (Guards against fnmatch's over-broad `*`, which silently crosses `/`, AND
     # against PurePosixPath.match, whose `**` would not recurse on 3.12.)
-    from kew.loops.verification import _matches_guarded
+    from kew.verification import _matches_guarded
 
     # `*` does NOT cross `/`: a direct child matches, a nested file does not.
     assert _matches_guarded(["tests/x.py"], ["tests/*"]) == ["tests/x.py"]
@@ -777,9 +777,8 @@ def contained_command(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    from kew import sandbox
+    from kew import sandbox, verification
     from kew.config import SandboxConfig
-    from kew.loops import verification
 
     assert callable(getattr(GateEvaluator, "prepare_verification", None))
     monkeypatch.setattr(sandbox, "detect_runtime_cached", lambda _config: "/bin/docker")
@@ -858,13 +857,13 @@ def contained_command(monkeypatch, tmp_path):
     monkeypatch.setattr(condition, "check_directory", host)
     gate = GateEvaluator([condition], guarded_paths=[])
     gate.prepare_verification(
-        SandboxConfig(enabled=True, images={"opencode": "approved:tag"}),
-        runner="opencode",
+        SandboxConfig(enabled=True, images={"codex": "approved:tag"}),
+        runner="codex",
     )
     inspected.assert_called_once_with(
         "/bin/docker",
         "approved:tag",
-        runner="opencode",
+        runner="codex",
         refusal="command verification refused",
     )
     return condition, gate, calls, completed, host
@@ -933,8 +932,7 @@ def test_contained_verification_signalled_client_fails_safely(
 ):
     import sys
 
-    from kew import sandbox
-    from kew.loops import verification
+    from kew import sandbox, verification
 
     runtime = tmp_path / "fake-runtime"
     removal_log = tmp_path / "removed"
@@ -1011,8 +1009,7 @@ def test_contained_verification_project_stderr_does_not_set_runtime_health(
     import shlex
     import sys
 
-    from kew import sandbox
-    from kew.loops import verification
+    from kew import sandbox, verification
 
     runtime = tmp_path / "fake-runtime"
     statefile = tmp_path / "state.json"
@@ -1148,7 +1145,7 @@ def test_contained_launch_failure_never_falls_back(
     from unittest.mock import Mock
 
     monkeypatch.setattr(
-        "kew.loops.verification.run_container_with_cpu_cap_retry",
+        "kew.verification.run_container_with_cpu_cap_retry",
         Mock(side_effect=failure),
     )
     result = _check_contained_published(condition, tmp_path)
@@ -1178,9 +1175,8 @@ def test_contained_command_explicit_write_declaration(contained_command, tmp_pat
 def test_command_verification_admission_matrix(
     monkeypatch, enabled, dangerous, missing
 ):
-    from kew import sandbox
+    from kew import sandbox, verification
     from kew.config import SandboxConfig
-    from kew.loops import verification
 
     resolver = getattr(verification, "resolve_command_verification_admission", None)
     assert callable(resolver), "command verification needs containment-first admission"
@@ -1199,9 +1195,9 @@ def test_command_verification_admission_matrix(
     config = SandboxConfig(
         enabled=enabled,
         dangerously_skip_containment=dangerous,
-        images={} if missing == "mapping" else {"opencode": "approved:tag"},
+        images={} if missing == "mapping" else {"codex": "approved:tag"},
     )
-    admission = resolver(config, runner="opencode")
+    admission = resolver(config, runner="codex")
     if missing is None:
         assert admission.posture == "contained_verification"
         assert admission.image == "sha256:" + "d" * 64
@@ -1233,9 +1229,8 @@ def test_published_host_fallback_requires_missing_prerequisites_and_flag(
 ):
     from unittest.mock import Mock
 
-    from kew import sandbox
+    from kew import sandbox, verification
     from kew.config import SandboxConfig
-    from kew.loops import verification
 
     condition, gate, calls, _, host = contained_command
     monkeypatch.setattr(sandbox, "detect_runtime_cached", lambda _config: None)
@@ -1258,7 +1253,7 @@ def test_published_host_fallback_requires_missing_prerequisites_and_flag(
 def test_verification_preparation_disables_ambient_git(tmp_path, monkeypatch, attack):
     from support.host_git_boundary import record_git_calls
 
-    from kew.loops import verification
+    from kew import verification
 
     remote = tmp_path / "remote"
     remote.mkdir()
@@ -1366,7 +1361,7 @@ def test_contained_verification_stops_output_flood(tmp_path, monkeypatch, stream
     import sys
     import time
 
-    from kew.loops import verification
+    from kew import verification
 
     # The fake runtime logs removal without starting Docker.
     runtime = tmp_path / "fake-runtime"
@@ -1445,7 +1440,7 @@ def test_check_admitted_directory_contains_or_refuses_but_never_leaks_to_host(
     be able to run agent code on the host by calling the runner directly."""
     from unittest.mock import Mock
 
-    from kew.loops import verification
+    from kew import verification
 
     host = Mock(side_effect=AssertionError("must not run on the host"))
     monkeypatch.setattr(CommandCondition, "_run_in_directory", host)
@@ -1495,7 +1490,7 @@ def test_a_contained_launch_that_never_ran_says_so(
     """A container that timed out or could not start proves nothing about the
     project under test. The merge queue reads these flags to withhold a merge
     as an operator problem instead of recording a defect in someone's PR."""
-    from kew.loops import verification
+    from kew import verification
 
     def launch(argv, **kwargs):
         raise failure

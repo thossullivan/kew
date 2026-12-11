@@ -34,14 +34,6 @@ _logger = logging.getLogger(__name__)
 # Order matters: earlier patterns win.
 _MODEL_PATTERNS: list[tuple[str, str]] = [
     ("claude-", "claude-code"),
-    ("gemini-", "opencode"),
-    ("gpt-", "opencode"),
-    ("o1-", "opencode"),
-    ("o3-", "opencode"),
-    ("o4-", "opencode"),
-    ("ollama/", "opencode"),
-    ("openrouter/", "opencode"),
-    ("lemonade/", "lemonade"),
 ]
 
 _VALID_COMPLEXITY = {"simple", "medium", "complex"}
@@ -49,9 +41,7 @@ _VALID_COMPLEXITY = {"simple", "medium", "complex"}
 # Every runner name the registry can resolve. Declared as a plain frozenset so
 # config validation can check a runner-keyed key (``[sandbox] images.<runner>``)
 # without importing the runner CLASSES.
-KNOWN_RUNNER_NAMES = frozenset(
-    {"claude-code", "codex", "opencode", "pi", "hermes", "lemonade"}
-)
+KNOWN_RUNNER_NAMES = frozenset({"claude-code", "codex", "custom"})
 
 _TRANSPORT_CAPABILITIES = {
     name: RunnerTransportCapability() for name in KNOWN_RUNNER_NAMES
@@ -70,18 +60,12 @@ def _get_runner_factories() -> dict[str, Callable[[], AgentRunner]]:
     """Lazy import to avoid circular dependencies."""
     from kew.runners.claude_code import ClaudeCodeRunner
     from kew.runners.codex import CodexRunner
-    from kew.runners.hermes import HermesRunner
-    from kew.runners.lemonade import LemonadeRunner
-    from kew.runners.opencode import OpenCodeRunner
-    from kew.runners.pi import PiRunner
+    from kew.runners.custom import CustomRunner
 
     classes = {
         "claude-code": ClaudeCodeRunner,
         "codex": CodexRunner,
-        "opencode": OpenCodeRunner,
-        "pi": PiRunner,
-        "hermes": HermesRunner,
-        "lemonade": LemonadeRunner,
+        "custom": CustomRunner,
     }
     return {
         name: _factory_with_capability(name, factory)

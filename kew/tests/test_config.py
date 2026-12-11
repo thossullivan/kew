@@ -27,7 +27,6 @@ from kew.config import (
     HumanReviewConfig,
     LoggingConfig,
     ModelEolConfig,
-    OpenShellConfig,
     OverlapConfig,
     ParallelConfig,
     PricingConfig,
@@ -35,7 +34,6 @@ from kew.config import (
     RetryConfig,
     ReviewConfig,
     SandboxConfig,
-    SwitchyardSidecarConfig,
     TriggersConfig,
     load_config,
     project_root,
@@ -200,7 +198,6 @@ class TestInferenceTransportConfig:
         config = DispatchConfig.model_validate(
             {
                 "inference_transport": {
-                    "allow_adaptive": True,
                     "capability": {
                         "min_kew_version": __version__,
                         "min_schema_version": CURRENT_SCHEMA_VERSION,
@@ -219,7 +216,6 @@ class TestInferenceTransportConfig:
             DispatchConfig.model_validate(
                 {
                     "inference_transport": {
-                        "allow_adaptive": True,
                         "capability": {"min_kew_version": "999.0.0"},
                     }
                 }
@@ -232,7 +228,6 @@ class TestInferenceTransportConfig:
             DispatchConfig.model_validate(
                 {
                     "inference_transport": {
-                        "allow_adaptive": True,
                         "capability": {
                             "min_schema_version": CURRENT_SCHEMA_VERSION + 1
                         },
@@ -253,232 +248,9 @@ class TestInferenceTransportConfig:
                 }
             }
         )
-        assert config.inference_transport.switchyard.managed is False
-        assert config.inference_transport.switchyard.config_path is None
-
-    def test_inference_transport_accepts_managed_switchyard(self, tmp_path: Path):
-        route_config = tmp_path / "routes.toml"
-        route_config.write_text("[routes]\n")
-        binary = tmp_path / "switchyard-server"
-        binary.write_bytes(b"binary")
-        config = DispatchConfig.model_validate(
-            {
-                "inference_transport": {
-                    "mode": "switchyard",
-                    "switchyard": {
-                        "endpoint": "http://127.0.0.1:4000",
-                        "route": "switchyard/passthrough",
-                        "expected_version": "6ff491a",
-                        "managed": True,
-                        "config_path": str(route_config),
-                        "binary": str(binary),
-                        "binary_sha256": "a" * 64,
-                        "startup_timeout_seconds": 20,
-                    },
-                }
-            }
+        assert config.inference_transport.switchyard.endpoint == (
+            "https://switchyard.example.com:4000"
         )
-        assert config.inference_transport.switchyard.managed is True
-
-    def test_switchyard_sidecar_candidate_is_separate_and_inactive(self):
-        config = DispatchConfig.model_validate(
-            {
-                "inference_transport": {
-                    "mode": "switchyard",
-                    "switchyard": {
-                        "endpoint": "https://switchyard.example.com:4000",
-                        "route": "switchyard/passthrough",
-                        "expected_version": "6ff491a",
-                        "sidecar": {
-                            "image": "kew-switchyard:docker-4f6d5727b081",
-                            "egress_network": "approved-egress",
-                        },
-                    },
-                }
-            }
-        )
-
-        sidecar = config.inference_transport.switchyard.sidecar
-        assert sidecar is not None
-        assert sidecar.enabled is False
-        assert sidecar.image == "kew-switchyard:docker-4f6d5727b081"
-        assert sidecar.egress_network == "approved-egress"
-        assert config.inference_transport.switchyard.managed is False
-
-    def test_sidecar_transport_separates_upstream_and_worker_auth(
-        self, tmp_path: Path
-    ) -> None:
-        route_config = tmp_path / "routes.toml"
-        route_config.write_text("[routes]\n", encoding="utf-8")
-
-        config = DispatchConfig.model_validate(
-            {
-                "inference_transport": {
-                    "mode": "switchyard",
-                    "switchyard": {
-                        "route": "switchyard/passthrough",
-                        "expected_version": "0.1.0",
-                        "config_path": str(route_config),
-                        "credential_env": ["OPENAI_API_KEY"],
-                        "sidecar": {
-                            "enabled": True,
-                            "image": "kew-switchyard:pinned",
-                            "egress_network": "approved-egress",
-                        },
-                    },
-                }
-            }
-        )
-
-        switchyard = config.inference_transport.switchyard
-        assert switchyard.endpoint == ""
-        assert switchyard.managed is False
-        assert switchyard.credential_env == ("OPENAI_API_KEY",)
-        assert switchyard.sidecar == SwitchyardSidecarConfig(
-            enabled=True,
-            image="kew-switchyard:pinned",
-            egress_network="approved-egress",
-        )
-        from kew.inference_transport import resolve_inference_transport
-        from kew.runners import get_runner
-
-        resolved = resolve_inference_transport(
-            config,
-            get_runner("claude-code"),
-            "claude-sonnet-4-6",
-        )
-        assert resolved.endpoint is None
-        assert resolved.sidecar is True
-        assert resolved.credential_env_names == ("OPENAI_API_KEY",)
-        assert resolved.worker_credential_env_name == "ANTHROPIC_API_KEY"
-
-    def test_sidecar_config_preserves_host_supervisor_guards(
-        self, tmp_path: Path
-    ) -> None:
-        route_config = tmp_path / "routes.toml"
-        route_config.write_text("[routes]\n", encoding="utf-8")
-        binary = tmp_path / "switchyard-server"
-        binary.write_bytes(b"binary")
-        sidecar = {
-            "enabled": True,
-            "image": "kew-switchyard:pinned",
-            "egress_network": "approved-egress",
-        }
-
-        with pytest.raises(ValidationError, match="separate modes"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "endpoint": "http://127.0.0.1:4000",
-                            "route": "switchyard/passthrough",
-                            "expected_version": "0.1.0",
-                            "managed": True,
-                            "config_path": str(route_config),
-                            "binary": str(binary),
-                            "binary_sha256": "a" * 64,
-                            "sidecar": sidecar,
-                        },
-                    }
-                }
-            )
-
-        with pytest.raises(ValidationError, match="endpoint"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "route": "switchyard/passthrough",
-                            "expected_version": "0.1.0",
-                        },
-                    }
-                }
-            )
-
-    def test_sidecar_requires_exact_runtime_version(self, tmp_path: Path) -> None:
-        route_config = tmp_path / "routes.toml"
-        route_config.write_text("[routes]\n", encoding="utf-8")
-        compatibility = tmp_path / "compatibility.md"
-        compatibility.write_text("reviewed", encoding="utf-8")
-
-        with pytest.raises(ValidationError, match="expected_version"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "route": "switchyard/passthrough",
-                            "config_path": str(route_config),
-                            "compatibility_record_path": str(compatibility),
-                            "sidecar": {
-                                "enabled": True,
-                                "image": "kew-switchyard:pinned",
-                                "egress_network": "approved-egress",
-                            },
-                        },
-                    }
-                }
-            )
-
-    @pytest.mark.parametrize(
-        "sidecar",
-        [
-            {"enabled": True, "image": "proxy", "egress_network": "egress"},
-            {"enabled": 0, "image": "proxy", "egress_network": "egress"},
-            {"image": "", "egress_network": "egress"},
-            {"image": " proxy", "egress_network": "egress"},
-            {"image": "proxy", "egress_network": ""},
-            {"image": "proxy", "egress_network": "--internal"},
-            {"image": "proxy", "egress_network": "egress network"},
-        ],
-    )
-    def test_switchyard_sidecar_candidate_rejects_activation_or_partial_config(
-        self, sidecar: dict[str, object]
-    ) -> None:
-        with pytest.raises(ValidationError, match="sidecar|egress_network|image"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "endpoint": "https://switchyard.example.com:4000",
-                            "route": "switchyard/passthrough",
-                            "expected_version": "6ff491a",
-                            "sidecar": sidecar,
-                        },
-                    }
-                }
-            )
-
-    def test_host_managed_switchyard_rejects_sidecar_candidate(self, tmp_path: Path):
-        route_config = tmp_path / "routes.toml"
-        route_config.write_text("[routes]\n")
-        binary = tmp_path / "switchyard-server"
-        binary.write_bytes(b"binary")
-
-        with pytest.raises(ValidationError, match="sidecar"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "endpoint": "http://127.0.0.1:4000",
-                            "route": "switchyard/passthrough",
-                            "expected_version": "6ff491a",
-                            "managed": True,
-                            "config_path": str(route_config),
-                            "binary": str(binary),
-                            "binary_sha256": "a" * 64,
-                            "sidecar": {
-                                "image": "proxy",
-                                "egress_network": "egress",
-                            },
-                        },
-                    }
-                }
-            )
 
     @pytest.mark.parametrize(
         "endpoint",
@@ -565,96 +337,6 @@ class TestInferenceTransportConfig:
                     }
                 }
             )
-
-    def test_inference_transport_managed_requires_files_and_digest(self):
-        with pytest.raises(ValidationError, match="config_path"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "endpoint": "http://127.0.0.1:4000",
-                            "route": "switchyard/passthrough",
-                            "expected_version": "6ff491a",
-                            "managed": True,
-                        },
-                    }
-                }
-            )
-
-    @pytest.mark.parametrize(
-        "credential_env",
-        [
-            ["GITHUB_TOKEN"],
-            ["OPENAI_API_KEY", "OPENAI_API_KEY"],
-            [""],
-        ],
-    )
-    def test_managed_switchyard_rejects_unsafe_credential_declarations(
-        self, tmp_path: Path, credential_env: list[str]
-    ) -> None:
-        binary = tmp_path / "switchyard-server"
-        binary.write_text("binary")
-        config_path = tmp_path / "routes.toml"
-        config_path.write_text("schema_version = 1")
-
-        with pytest.raises(ValidationError, match="credential_env"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "endpoint": "http://127.0.0.1:4400",
-                            "route": "switchyard/passthrough",
-                            "expected_version": "0.1.0",
-                            "managed": True,
-                            "config_path": str(config_path),
-                            "binary": str(binary),
-                            "binary_sha256": "a" * 64,
-                            "credential_env": credential_env,
-                        },
-                    }
-                }
-            )
-
-    def test_inference_transport_managed_rejects_symlink_config(self, tmp_path: Path):
-        target = tmp_path / "routes.toml"
-        target.write_text("[routes]\n")
-        link = tmp_path / "routes-link.toml"
-        link.symlink_to(target)
-        binary = tmp_path / "switchyard-server"
-        binary.write_bytes(b"binary")
-        with pytest.raises(ValidationError, match="symlink"):
-            DispatchConfig.model_validate(
-                {
-                    "inference_transport": {
-                        "mode": "switchyard",
-                        "switchyard": {
-                            "endpoint": "http://127.0.0.1:4000",
-                            "route": "switchyard/passthrough",
-                            "expected_version": "6ff491a",
-                            "managed": True,
-                            "config_path": str(link),
-                            "binary": str(binary),
-                            "binary_sha256": "a" * 64,
-                        },
-                    }
-                }
-            )
-
-
-def test_sidecar_transport_separates_upstream_and_worker_auth(
-    tmp_path: Path,
-) -> None:
-    TestInferenceTransportConfig().test_sidecar_transport_separates_upstream_and_worker_auth(
-        tmp_path
-    )
-
-
-def test_sidecar_config_preserves_host_supervisor_guards(tmp_path: Path) -> None:
-    TestInferenceTransportConfig().test_sidecar_config_preserves_host_supervisor_guards(
-        tmp_path
-    )
 
 
 class TestDispatchConfigDefaults:
@@ -2280,41 +1962,6 @@ class TestOverlapConfigDefaults:
             load_config(config_path=toml_file)
 
 
-class TestOpenCodeConfig:
-    def test_defaults(self):
-        from kew.config import OpenCodeConfig
-
-        cfg = OpenCodeConfig()
-        assert cfg.extra_args == []
-        assert cfg.agent == ""
-
-    def test_parses_from_toml(self, tmp_path):
-        import tomllib
-
-        from kew.config import DispatchConfig
-
-        toml_path = tmp_path / "kew.toml"
-        toml_path.write_text(
-            """
-[agent.opencode]
-extra_args = ["--share"]
-agent = "build"
-"""
-        )
-        with toml_path.open("rb") as f:
-            data = tomllib.load(f)
-        cfg = DispatchConfig.model_validate(data)
-        assert cfg.agent.opencode.extra_args == ["--share"]
-        assert cfg.agent.opencode.agent == "build"
-
-    def test_default_when_section_absent(self):
-        from kew.config import DispatchConfig
-
-        cfg = DispatchConfig.model_validate({})
-        assert cfg.agent.opencode.extra_args == []
-        assert cfg.agent.opencode.agent == ""
-
-
 class TestDelegationConfig:
     """DelegationConfig defaults and interval validators."""
 
@@ -2623,59 +2270,6 @@ def test_resolved_config_path_explicit(tmp_path):
     p.write_text("")
     assert resolved_config_path(p) == p
     assert resolved_config_path(tmp_path / "missing.toml") is None
-
-
-def test_ingest_config_defaults():
-    from kew.config import DispatchConfig
-
-    cfg = DispatchConfig()
-    assert cfg.ingest.enabled is False
-    assert cfg.ingest.host == "127.0.0.1"
-    assert cfg.ingest.port == 4318
-    assert cfg.ingest.cap_usd == 0.0
-    assert cfg.ingest.combine_with_dispatch is False
-
-
-def test_ingest_config_accepts_loopback_hosts():
-    from kew.config import IngestConfig
-
-    for host in ("127.0.0.1", "127.5.6.7", "localhost", "::1"):
-        assert IngestConfig(host=host).host == host
-
-
-def test_ingest_config_rejects_non_loopback_host():
-    import pytest
-    from pydantic import ValidationError
-
-    from kew.config import IngestConfig
-
-    with pytest.raises(ValidationError):
-        IngestConfig(host="0.0.0.0")
-    with pytest.raises(ValidationError):
-        IngestConfig(host="192.168.1.10")
-
-
-def test_ingest_config_rejects_out_of_range_port():
-    import pytest
-    from pydantic import ValidationError
-
-    from kew.config import IngestConfig
-
-    with pytest.raises(ValidationError):
-        IngestConfig(port=0)
-    with pytest.raises(ValidationError):
-        IngestConfig(port=70000)
-
-
-def test_ingest_config_rejects_negative_cap_usd():
-    import pytest
-    from pydantic import ValidationError
-
-    from kew.config import IngestConfig
-
-    assert IngestConfig(cap_usd=0.0).cap_usd == 0.0  # 0 = no cap alert, allowed
-    with pytest.raises(ValidationError):
-        IngestConfig(cap_usd=-1.0)
 
 
 # FlightRecorderConfig — expose + loopback validator
@@ -3074,10 +2668,10 @@ class TestRoutingModelOverrideResolution:
             cfg = load_config(config_path=toml, store=store)
             assert cfg.agent.model == "claude-opus-4-8"
             # Env layer applies on top: KEW_RUNNER forces the runner regardless.
-            with patch.dict("os.environ", {"KEW_RUNNER": "opencode"}):
+            with patch.dict("os.environ", {"KEW_RUNNER": "codex"}):
                 cfg_env = load_config(config_path=toml, store=store)
-        assert cfg_env.agent.runner == "opencode"
-        assert resolve_runner(cfg_env).runner.name == "opencode"
+        assert cfg_env.agent.runner == "codex"
+        assert resolve_runner(cfg_env).runner.name == "codex"
 
 
 class TestEpicConfig:
@@ -3282,54 +2876,39 @@ class TestSandboxHostOverrides:
         VM and got this machine" failure the host half is checked for.
         """
         with pytest.raises(ValidationError, match="sandbox.hosts keys"):
-            SandboxConfig(host="local", hosts={"dispatc": "gcp"})
+            SandboxConfig(host="local", hosts={"dispatc": "local"})
 
     def test_the_refusal_names_the_run_kinds_kew_does_run(self) -> None:
         with pytest.raises(ValidationError, match="dispatch, loop"):
-            SandboxConfig(hosts={"disaptch": "gcp"})
+            SandboxConfig(hosts={"disaptch": "local"})
 
     def test_every_run_kind_kew_runs_is_accepted(self) -> None:
         from kew.run_store import KNOWN_RUN_KINDS
 
-        sandbox = SandboxConfig(hosts=dict.fromkeys(KNOWN_RUN_KINDS, "gcp"))
+        sandbox = SandboxConfig(hosts=dict.fromkeys(KNOWN_RUN_KINDS, "local"))
 
-        assert {sandbox.host_for(kind) for kind in KNOWN_RUN_KINDS} == {"gcp"}
+        assert {sandbox.host_for(kind) for kind in KNOWN_RUN_KINDS} == {"local"}
 
     def test_a_key_with_surrounding_space_still_names_its_kind(self) -> None:
-        assert SandboxConfig(hosts={" dispatch ": "gcp"}).host_for("dispatch") == "gcp"
+        assert (
+            SandboxConfig(hosts={" dispatch ": "local"}).host_for("dispatch") == "local"
+        )
 
     def test_a_misspelled_run_kind_in_kew_toml_is_a_load_error(
         self, tmp_path: Path
     ) -> None:
         path = tmp_path / "kew.toml"
-        path.write_text('[sandbox.hosts]\nadversarial-review = "gcp"\n')
+        path.write_text('[sandbox.hosts]\nadversarial-review = "local"\n')
 
         with pytest.raises(ConfigError) as refusal:
             load_config(path)
 
         assert "sandbox.hosts keys" in str(refusal.value)
 
-    @pytest.mark.parametrize(
-        ("toml", "kind", "host"),
-        [
-            ('[sandbox]\nplacement = "gcp"\n', "dispatch", "gcp"),
-            ('[sandbox]\nhost = "gcp"\n', "dispatch", "gcp"),
-            ('[sandbox.hosts]\ndispatch = "gcp"\n', "dispatch", "gcp"),
-        ],
-    )
-    def test_placement_off_this_machine_loads_once_the_boundary_holds(
-        self, tmp_path: Path, toml: str, kind: str, host: str
-    ) -> None:
-        """A config that places a run on a VM loads."""
-        path = tmp_path / "kew.toml"
-        path.write_text(toml)
-
-        assert load_config(path, env={}).sandbox.host_for(kind) == host
-
     def test_local_placement_still_loads(self, tmp_path: Path) -> None:
         path = tmp_path / "kew.toml"
         path.write_text(
-            '[sandbox]\nplacement = "local"\nhost = "gcp"\n'
+            '[sandbox]\nplacement = "local"\nhost = "local"\n'
             '[sandbox.hosts]\nreview = "local"\n'
         )
 
@@ -3367,7 +2946,7 @@ class TestSandboxConfig:
         ):
             SandboxConfig(proxy_environment=mode)
 
-    @pytest.mark.parametrize("runtime", ["docker", "podman", "openshell"])
+    @pytest.mark.parametrize("runtime", ["docker", "podman"])
     def test_sandbox_runtime_accepts_every_supported_runtime(
         self, tmp_path: Path, runtime: str
     ):
@@ -3383,40 +2962,9 @@ class TestSandboxConfig:
         """An unsupported runtime name is inert, so it must fail at load."""
         with pytest.raises(
             ValidationError,
-            match="sandbox.runtime must be one of 'docker', 'podman', 'openshell'",
+            match="sandbox.runtime must be one of 'docker', 'podman'",
         ):
             SandboxConfig(runtime=runtime)
-
-    def test_sandbox_openshell_providers_map_parses(self, tmp_path: Path):
-        """`[sandbox.openshell.providers]` maps a runner to its gateway provider.
-
-        On the OpenShell runtime this map, not the host environment, is what
-        admission checks: no credential VALUE reaches the agent, so an unmapped
-        runner cannot authenticate at all.
-        """
-        toml = tmp_path / "kew.toml"
-        toml.write_text(
-            "[project]\nrepo = 'owner/repo'\n"
-            "[sandbox]\nruntime = 'openshell'\n"
-            "[sandbox.openshell.providers]\n"
-            'claude-code = "kew-claude-code"\n'
-            'codex = " kew-codex "\n'
-        )
-        providers = load_config(toml).sandbox.openshell.providers
-        assert providers == {"claude-code": "kew-claude-code", "codex": "kew-codex"}
-
-    def test_sandbox_openshell_providers_rejects_a_key_no_runner_resolves_to(self):
-        """An unknown key is silently inert — it would read as set and never match."""
-        with pytest.raises(
-            ValidationError, match="providers key 'claude' is not a known runner"
-        ):
-            OpenShellConfig(providers={"claude": "kew-claude-code"})
-        with pytest.raises(
-            ValidationError, match="providers entries must be non-empty"
-        ):
-            OpenShellConfig(providers={"codex": "   "})
-        with pytest.raises(ValidationError, match="maps runner 'codex' more than once"):
-            OpenShellConfig(providers={"codex": "kew-codex", " codex": "kew-other"})
 
     def test_sandbox_images_map_parses(self, tmp_path: Path):
         """[sandbox.images] maps a runner name to the image that runs it.
@@ -3428,12 +2976,10 @@ class TestSandboxConfig:
         toml.write_text(
             "[project]\nrepo = 'owner/repo'\n"
             "[sandbox.images]\n"
-            'opencode = "ghcr.io/example/kew-agent-opencode:latest"\n'
+            'codex = "ghcr.io/example/kew-agent-codex:latest"\n'
         )
         cfg = load_config(toml)
-        assert cfg.sandbox.images == {
-            "opencode": "ghcr.io/example/kew-agent-opencode:latest"
-        }
+        assert cfg.sandbox.images == {"codex": "ghcr.io/example/kew-agent-codex:latest"}
         # The legacy single-image field is untouched by the map.
         assert cfg.sandbox.image != ""
 
@@ -3441,17 +2987,17 @@ class TestSandboxConfig:
         # An empty ref would fail closed later with a confusing message; catch
         # the typo where the fix is obvious.
         with pytest.raises(ValidationError):
-            SandboxConfig(images={"opencode": "  "})
+            SandboxConfig(images={"codex": "  "})
         with pytest.raises(ValidationError):
             SandboxConfig(images={"": "some/image:tag"})
 
     def test_sandbox_images_strips_surrounding_whitespace(self):
         # Lookup is by exact runner name, so a padded key would never match and
         # the mapping would sit there looking set while being inert.
-        cfg = SandboxConfig(images={" opencode ": "  example/img:tag  "})
-        assert cfg.images == {"opencode": "example/img:tag"}
+        cfg = SandboxConfig(images={" codex ": "  example/img:tag  "})
+        assert cfg.images == {"codex": "example/img:tag"}
 
-    @pytest.mark.parametrize("key", ["opencodee", "OpenCode", "claude", "cluade-code"])
+    @pytest.mark.parametrize("key", ["codexx", "Codex", "claude", "cluade-code"])
     def test_sandbox_images_rejects_unknown_runner_keys(self, key: str):
         # A misspelled or wrong-case key resolves to nothing at dispatch time:
         # the runner is looked up by its registry name, misses, and the dispatch
@@ -3461,13 +3007,13 @@ class TestSandboxConfig:
         message = str(excinfo.value)
         assert key in message
         # Actionable: the error lists what IS accepted.
-        assert "claude-code" in message and "opencode" in message
+        assert "claude-code" in message and "codex" in message
 
     def test_sandbox_images_rejects_keys_colliding_after_strip(self):
         # Two keys that normalize to the same runner: one silently wins in dict
         # order, so say so rather than picking.
         with pytest.raises(ValidationError, match="more than once"):
-            SandboxConfig(images={"opencode": "a/b:1", " opencode": "c/d:2"})
+            SandboxConfig(images={"codex": "a/b:1", " codex": "c/d:2"})
 
     def test_sandbox_images_accepts_every_registry_runner(self):
         from kew.runners.registry import KNOWN_RUNNER_NAMES
@@ -3939,89 +3485,6 @@ def test_command_verification_write_declaration_is_operator_opt_in():
     assert (
         CommandsConfig(verify_loop_needs_writes=True).verify_loop_needs_writes is True
     )
-
-
-class TestTriageConfig:
-    """``[triage]`` — the station is off until an operator says so.
-
-    Every knob is refused rather than coerced when it is nonsense: a classifier
-    pointed at a backend that does not exist, or gated on a confidence outside
-    [0, 1], is a station whose behaviour nobody can predict from its config.
-    """
-
-    def test_the_station_is_off_by_default(self):
-        from kew.config import TriageConfig
-
-        triage = TriageConfig()
-        assert triage.enabled is False
-        assert triage.intake_label == "kew:triage"
-        assert (triage.backend, triage.fallback_backend) == ("local", "runner")
-        assert triage.model == ""
-        assert triage.min_confidence == 0.8
-        assert triage.human_types == ["security", "question"]
-        assert triage.dedupe_candidates == 10
-        assert triage.max_body_chars == 20000
-        assert triage.max_usd_per_item == 0.50
-        assert triage.skip_epic_nodes is True
-
-    def test_it_is_reachable_from_the_root_config(self):
-        from kew.config import DispatchConfig
-
-        assert DispatchConfig().triage.enabled is False
-
-    def test_it_loads_from_kew_toml(self, tmp_path):
-        toml = tmp_path / "kew.toml"
-        toml.write_text(
-            '[triage]\nenabled = true\nmodel = "local-7b"\nmin_confidence = 0.5\n'
-        )
-        config = load_config(config_path=toml)
-        assert config.triage.enabled is True
-        assert config.triage.model == "local-7b"
-        assert config.triage.min_confidence == 0.5
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("backend", "openai"),
-            ("fallback_backend", "openai"),
-            ("min_confidence", 1.5),
-            ("min_confidence", -0.1),
-            ("human_types", ["bogus"]),
-            ("dedupe_candidates", -1),
-            ("max_body_chars", -1),
-            ("max_usd_per_item", -0.01),
-        ],
-    )
-    def test_nonsense_is_refused_not_coerced(self, field, value):
-        from pydantic import ValidationError
-
-        from kew.config import TriageConfig
-
-        with pytest.raises(ValidationError):
-            TriageConfig(**{field: value})
-
-    def test_an_unknown_key_is_refused(self):
-        from pydantic import ValidationError
-
-        from kew.config import TriageConfig
-
-        with pytest.raises(ValidationError) as error:
-            TriageConfig(propose_and_apply=True)
-        assert error.value.errors()[0]["type"] == "extra_forbidden"
-
-    def test_every_human_type_is_a_triage_type(self):
-        """The gate names classifications, so it is checked against the schema."""
-        from kew.config import TriageConfig
-        from kew.triage.schema import TRIAGE_TYPES
-
-        assert set(TriageConfig().human_types) <= TRIAGE_TYPES
-        assert TriageConfig(human_types=sorted(TRIAGE_TYPES)).human_types
-
-    def test_an_empty_human_types_list_is_legal(self):
-        """The loud end of the range, not a disabled check."""
-        from kew.config import TriageConfig
-
-        assert TriageConfig(human_types=[]).human_types == []
 
 
 def test_pr_title_style_defaults_to_a_sentence_and_reads_conventional(

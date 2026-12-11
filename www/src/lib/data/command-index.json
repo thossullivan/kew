@@ -414,7 +414,7 @@
       "path": [
         "dispatch"
       ],
-      "help": "Dispatch an issue. With --loop, supervise the runner as a first-class loop.",
+      "help": "Dispatch an issue.",
       "arguments": [
         {
           "name": "ISSUE",
@@ -423,20 +423,6 @@
         }
       ],
       "options": [
-        {
-          "flags": [
-            "--loop"
-          ],
-          "is_flag": true,
-          "required": false
-        },
-        {
-          "flags": [
-            "--max-steps"
-          ],
-          "is_flag": false,
-          "required": false
-        },
         {
           "flags": [
             "--dry-run"
@@ -1406,87 +1392,6 @@
       ]
     },
     {
-      "command": "kew hosts provision",
-      "path": [
-        "hosts",
-        "provision"
-      ],
-      "help": "Run kew's checked-in provisioning recipe on a host and record its versions.",
-      "arguments": [
-        {
-          "name": "NAME",
-          "required": true,
-          "multiple": false
-        }
-      ],
-      "options": [
-        {
-          "flags": [
-            "--recipe"
-          ],
-          "is_flag": false,
-          "required": false
-        }
-      ]
-    },
-    {
-      "command": "kew hosts release",
-      "path": [
-        "hosts",
-        "release"
-      ],
-      "help": "Drop a named holder's lease on a host, by hand.",
-      "arguments": [
-        {
-          "name": "NAME",
-          "required": true,
-          "multiple": false
-        }
-      ],
-      "options": [
-        {
-          "flags": [
-            "--holder"
-          ],
-          "is_flag": false,
-          "required": true
-        },
-        {
-          "flags": [
-            "--force"
-          ],
-          "is_flag": true,
-          "required": false
-        }
-      ]
-    },
-    {
-      "command": "kew ingest file",
-      "path": [
-        "ingest",
-        "file"
-      ],
-      "help": "Ingest a Claude Code OTLP/JSON metrics export into the run store.",
-      "arguments": [
-        {
-          "name": "PATH",
-          "required": true,
-          "multiple": false
-        }
-      ],
-      "options": []
-    },
-    {
-      "command": "kew ingest serve",
-      "path": [
-        "ingest",
-        "serve"
-      ],
-      "help": "Run a loopback OTLP/HTTP receiver for Claude Code metrics.",
-      "arguments": [],
-      "options": []
-    },
-    {
       "command": "kew init",
       "path": [
         "init"
@@ -1571,6 +1476,13 @@
           ],
           "is_flag": true,
           "required": false
+        },
+        {
+          "flags": [
+            "--acknowledge-open-egress"
+          ],
+          "is_flag": true,
+          "required": false
         }
       ]
     },
@@ -1588,81 +1500,6 @@
         }
       ],
       "options": []
-    },
-    {
-      "command": "kew loop pause",
-      "path": [
-        "loop",
-        "pause"
-      ],
-      "help": "Pause a running loop by stopping its current step.",
-      "arguments": [
-        {
-          "name": "LOOP_ID",
-          "required": true,
-          "multiple": false
-        }
-      ],
-      "options": []
-    },
-    {
-      "command": "kew loop resume",
-      "path": [
-        "loop",
-        "resume"
-      ],
-      "help": "Resume a needs_human / budget_limited loop with guidance.",
-      "arguments": [
-        {
-          "name": "LOOP_ID",
-          "required": true,
-          "multiple": false
-        }
-      ],
-      "options": [
-        {
-          "flags": [
-            "--guidance"
-          ],
-          "is_flag": false,
-          "required": true
-        },
-        {
-          "flags": [
-            "--budget"
-          ],
-          "is_flag": false,
-          "required": false
-        },
-        {
-          "flags": [
-            "--max-steps"
-          ],
-          "is_flag": false,
-          "required": false
-        },
-        {
-          "flags": [
-            "--timeout"
-          ],
-          "is_flag": false,
-          "required": false
-        },
-        {
-          "flags": [
-            "--runner"
-          ],
-          "is_flag": false,
-          "required": false
-        },
-        {
-          "flags": [
-            "--model"
-          ],
-          "is_flag": false,
-          "required": false
-        }
-      ]
     },
     {
       "command": "kew merge check",
@@ -2722,38 +2559,6 @@
       ]
     },
     {
-      "command": "kew sandbox certify",
-      "path": [
-        "sandbox",
-        "certify"
-      ],
-      "help": "Prove a runtime's egress is closed, and record the proof.",
-      "arguments": [],
-      "options": [
-        {
-          "flags": [
-            "--runtime"
-          ],
-          "is_flag": false,
-          "required": true
-        },
-        {
-          "flags": [
-            "--runner"
-          ],
-          "is_flag": false,
-          "required": false
-        },
-        {
-          "flags": [
-            "--flow"
-          ],
-          "is_flag": false,
-          "required": false
-        }
-      ]
-    },
-    {
       "command": "kew sandbox network",
       "path": [
         "sandbox",
@@ -3057,117 +2862,6 @@
           "required": false
         }
       ]
-    },
-    {
-      "command": "kew switchyard benchmark",
-      "path": [
-        "switchyard",
-        "benchmark"
-      ],
-      "help": "Compare a fixed corpus through direct and managed passthrough modes.",
-      "arguments": [],
-      "options": [
-        {
-          "flags": [
-            "--corpus"
-          ],
-          "is_flag": false,
-          "required": true
-        },
-        {
-          "flags": [
-            "--runner"
-          ],
-          "is_flag": false,
-          "required": true
-        },
-        {
-          "flags": [
-            "--model"
-          ],
-          "is_flag": false,
-          "required": true
-        }
-      ]
-    },
-    {
-      "command": "kew triage decide",
-      "path": [
-        "triage",
-        "decide"
-      ],
-      "help": "Record YOUR decision about an item's triage proposal.",
-      "arguments": [
-        {
-          "name": "ITEM",
-          "required": true,
-          "multiple": false
-        }
-      ],
-      "options": [
-        {
-          "flags": [
-            "--dispatch"
-          ],
-          "is_flag": true,
-          "required": false
-        },
-        {
-          "flags": [
-            "--ask"
-          ],
-          "is_flag": true,
-          "required": false
-        },
-        {
-          "flags": [
-            "--close-duplicate"
-          ],
-          "is_flag": false,
-          "required": false
-        },
-        {
-          "flags": [
-            "--decline"
-          ],
-          "is_flag": true,
-          "required": false
-        },
-        {
-          "flags": [
-            "--by"
-          ],
-          "is_flag": false,
-          "required": false
-        }
-      ]
-    },
-    {
-      "command": "kew triage queue",
-      "path": [
-        "triage",
-        "queue"
-      ],
-      "help": "Print every triage proposal no person has decided yet.",
-      "arguments": [],
-      "options": [
-        {
-          "flags": [
-            "--json"
-          ],
-          "is_flag": true,
-          "required": false
-        }
-      ]
-    },
-    {
-      "command": "kew tui",
-      "path": [
-        "tui"
-      ],
-      "help": "Launch the terminal dashboard.",
-      "arguments": [],
-      "options": []
     },
     {
       "command": "kew verify",

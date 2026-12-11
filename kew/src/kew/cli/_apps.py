@@ -9,33 +9,8 @@ these same objects and wires them onto the root `app` via `add_typer`.
 
 from __future__ import annotations
 
-from typing import Any
-
 import typer
-from typer.core import TyperGroup
 
-
-class _TriageGroup(TyperGroup):
-    """Route ``kew triage <item>`` to the hidden ``item`` command.
-
-    ``kew triage`` has to accept both a bare item (``kew triage 2293``) and
-    named subcommands (``queue``, ``decide``). Declaring the item as an
-    argument on the GROUP cannot do that: the group's own parameters are bound
-    before subcommand resolution, so ``kew triage queue`` would arrive as
-    ``item = "queue"``. Resolving it here instead keeps the subcommands real
-    and keeps the bare form working — a name the group does not have is an
-    item, and anything else is resolved as Click would.
-    """
-
-    def resolve_command(
-        self, ctx: Any, args: list[str]
-    ) -> tuple[str | None, Any, list[str]]:
-        if args and args[0] not in self.commands and not args[0].startswith("-"):
-            args = ["item", *args]
-        return super().resolve_command(ctx, args)
-
-
-loop_app = typer.Typer(help="Manage first-class loops.")
 config_app = typer.Typer(help="Inspect effective configuration and its sources.")
 models_app = typer.Typer(
     help="Model catalog: refresh prices and lifecycle from their sources."
@@ -43,7 +18,6 @@ models_app = typer.Typer(
 model_eol_app = typer.Typer(
     help="Model lifecycle: read-only check against the curated registry."
 )
-ingest_app = typer.Typer(help="Ingest external runner usage.")
 epic_app = typer.Typer(help="Build, validate, and visualize epic dependency graphs.")
 acceptance_app = typer.Typer(
     help="Amend an epic node's acceptance contract; the implementer never edits it."
@@ -52,14 +26,7 @@ epic_app.add_typer(acceptance_app, name="acceptance")
 plan_app = typer.Typer(
     help="Read the acceptance criteria kew recorded for a work item."
 )
-triage_app = typer.Typer(
-    cls=_TriageGroup,
-    help="Classify a work item and record the proposal; a person decides.",
-)
 delegate_app = typer.Typer(help="Watch for assign-to-kew delegation and dispatch it.")
-hosts_app = typer.Typer(
-    help="Build and inspect the machines kew ships verification jobs to."
-)
 doctor_app = typer.Typer(
     help="Run local environment diagnostics.", invoke_without_command=True
 )

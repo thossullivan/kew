@@ -13,8 +13,8 @@ import re
 import pytest
 
 from kew import report_style
+from kew.palette import LIGHT
 from kew.report_style import FONT_FACES, evidence_pack_css, font_face_css
-from kew.tui.palette import LIGHT
 
 _HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 

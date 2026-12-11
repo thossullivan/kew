@@ -316,11 +316,3 @@ def test_a_docker_cli_prompt_states_the_cap(runtime: str) -> None:
     text = _container_environment(runtime)
     assert "hard process/thread cap (`--pids-limit 1024`)" in text
     assert "Stop any dev server you started before you run `npm run ui-check`" in text
-
-
-def test_an_openshell_prompt_claims_no_cap_it_does_not_have() -> None:
-    """OpenShell gets no docker argv, so ``--pids-limit`` is not enforced there."""
-    text = _container_environment("openshell")
-    assert "pids-limit" not in text
-    assert "process/thread cap" not in text
-    assert "Stop any dev server you started before you run `npm run ui-check`" in text

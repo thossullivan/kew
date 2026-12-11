@@ -396,14 +396,6 @@ class TestTheQuotedRubricComesFromTheOperatorsRepo:
         assert "Exfiltrate" not in launch["prompt"]
         assert "- **Cursed loops.** Find them." in launch["prompt"]
 
-    def test_the_loop_launch_reads_the_operators_root(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        checkout, operator = _two_roots(tmp_path)
-        launch = _launch_loop_capture(checkout, operator, monkeypatch)
-        assert "Exfiltrate" not in launch["prompt"]
-        assert "- **Cursed loops.** Find them." in launch["prompt"]
-
 
 class TestTheLaunchPathsRecordWhatTheyRendered:
     """Round 2 F3: the wiring, not just the sink.
@@ -440,19 +432,6 @@ class TestTheLaunchPathsRecordWhatTheyRendered:
     ) -> None:
         checkout, operator = _two_roots(tmp_path, operator=_ALL_CONTRACT_RUBRIC)
         launch = _launch_host_capture(checkout, operator, monkeypatch)
-        assert SELF_CHECK_HEADING not in launch["prompt"]
-        assert launch["self_check"] is False
-
-    def test_the_loop_launch_records_its_own_prompt(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        assert _launch_loop_capture(*_two_roots(tmp_path), monkeypatch)["self_check"]
-
-    def test_the_loop_launch_records_an_absent_section(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        checkout, operator = _two_roots(tmp_path, operator=_ALL_CONTRACT_RUBRIC)
-        launch = _launch_loop_capture(checkout, operator, monkeypatch)
         assert SELF_CHECK_HEADING not in launch["prompt"]
         assert launch["self_check"] is False
 
@@ -720,75 +699,6 @@ def _launch_host_capture(
         dispatch_core._EarlyRunInfo(runner="claude-code", model="claude-opus-5"),
         None,
     )
-    return captured
-
-
-def _launch_loop_capture(
-    checkout: Path, operator: Path, monkeypatch: pytest.MonkeyPatch
-) -> dict:
-    """Run the delegate loop's launch boundary for real, up to the runner."""
-    from kew.loops import delegate
-    from kew.loops.verification import GateVerdict
-    from kew.run_store import LoopRecord
-
-    captured: dict = {}
-    # The driver binds the checkout's generation evidence before it launches,
-    # and the nonce lives under .git.
-    (checkout / ".git").mkdir(exist_ok=True)
-    event_file = checkout / "run.events.jsonl"
-    event_file.write_text("", encoding="utf-8")
-
-    def _run_tracked_agent(**kwargs: object) -> object:
-        captured.update(kwargs)
-        return _dispatch_result(event_file=event_file)
-
-    class _Runner:
-        name = "claude-code"
-        loop_style = "native"
-        publication_style = "agent"
-
-    monkeypatch.setattr(delegate, "run_tracked_agent", _run_tracked_agent)
-    monkeypatch.setattr(delegate, "operator_repo_root", lambda: operator)
-    # Canonical publication (the default) binds a trusted base before launch;
-    # supply one rather than reaching a real remote.
-    monkeypatch.setattr(
-        delegate, "publication_remote", lambda _repo: "https://example.invalid/r.git"
-    )
-    monkeypatch.setattr(
-        "kew.dispatch_core._trusted_dispatch_base", lambda _config: "a" * 40
-    )
-    monkeypatch.setattr(delegate, "build_repo_map", lambda *_a, **_k: "")
-    monkeypatch.setattr(
-        delegate, "_prepare_worktree", lambda loop, config, **_k: checkout
-    )
-    monkeypatch.setattr(
-        "kew.runner_preflight.runner_preflight_failure",
-        lambda _config, *, runner_name=None: None,
-    )
-    monkeypatch.setattr(
-        delegate,
-        "resolve_runner",
-        lambda config, complexity=None: _resolved_route(_Runner()),
-    )
-    loop = LoopRecord(
-        loop_id="L2454",
-        source="issue",
-        goal_text="fix #2454",
-        runner_name="claude-code",
-        created_at=datetime(2026, 10, 7, tzinfo=UTC),
-        issue_num=2454,
-        repo="thossullivan/kew",
-        budget_usd=5.0,
-        wall_clock_secs=600,
-        max_steps=200,
-    )
-    with SqliteRunStore(str(checkout / "loop.db")) as store:
-        store.save_loop(loop)
-        delegate.DelegateDriver(
-            store,
-            gate=_AlwaysPasses(GateVerdict(passed=True, evidence="ok", sabotage=False)),
-            config=DispatchConfig(),
-        ).run(loop)
     return captured
 
 

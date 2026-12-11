@@ -206,20 +206,6 @@ def test_check_reports_present_and_exits_zero(fake: FakeRuntime) -> None:
     assert len(fake.creates()) == 1
 
 
-def test_openshell_creates_nothing_and_says_why(tmp_path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
-    _write_config(tmp_path, runtime="openshell")
-    calls: list[list[str]] = []
-    monkeypatch.setattr(subprocess_utils, "run", lambda cmd, **_k: calls.append(cmd))
-
-    result = runner.invoke(app, ["sandbox", "network"])
-
-    assert result.exit_code == 0, result.output
-    assert calls == []
-    assert "OpenShell enforces its own egress policy" in result.output
-    assert "kew created nothing" in result.output
-
-
 def test_missing_runtime_exits_two_without_creating(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)

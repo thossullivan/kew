@@ -5,7 +5,7 @@
 kew takes well-scoped issues from your GitHub queue, runs a coding agent on
 each one in a standalone clone of your repository, and opens a pull request.
 The agent can be Claude Code (`claude-code`), official Codex (`codex`),
-`opencode`, `pi`, `hermes` or the experimental `lemonade` local-model loop.
+or any custom CLI/proxy harness (`custom`, configured under `[agent.custom]`).
 
 kew treats the agent as an untrusted author. Budgets, the audit log and the kill
 switch sit outside the runner, and a change never defines its own proof: kew
@@ -29,7 +29,7 @@ Install kew as a tool; do not add it to your application's dependencies.
 
 Requires Python 3.13, the `gh` and `git` CLIs, and an agent CLI such as
 `claude`. The default route also needs a container runtime: Docker Desktop,
-OrbStack, Podman or OpenShell.
+OrbStack, or Podman.
 
 ## Quickstart
 
@@ -52,8 +52,8 @@ A first contained dispatch needs the agent image and a network.
 `kew-allowlist` as a plain bridge. kew installs no firewall rules on it, so the
 container has unrestricted egress while it holds your provider key. Because kew
 cannot verify egress rules on a plain bridge, `kew doctor` fails and every
-credentialed container launch refuses until you route inference through the
-Switchyard sidecar, use an internal network, or set
+credentialed container launch refuses until you route inference through an
+external proxy, use an internal network, or set
 `[sandbox] acknowledge_open_egress = true` in `kew.toml` (which still warns on
 each launch). `kew init` offers to build the image and create the network.
 See [Getting Started](https://kew.dev/docs/getting-started/) and

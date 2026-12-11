@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 from support.agent_report import quoted
-from support.fake_gcloud import launchable
+from support.launchable import launchable
 
 import kew.dispatch_core as dispatch_core
 from kew import dispatch_sandbox, subprocess_utils, worktree

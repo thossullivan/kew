@@ -29,6 +29,7 @@ from kew.fence_vocabulary import (
     desentinel as desentinel,
 )
 from kew.ids import branch_slug, validate_item_id
+from kew.item_plan import AcceptanceCriterion, ItemPlan, extract_criteria, plan_sha
 from kew.prompt_addendum import (
     HostPublicationPromptError,
     ProfileAddendum,
@@ -41,8 +42,6 @@ from kew.runtime_names import DOCKER_COMPATIBLE_RUNTIMES
 from kew.sandbox_caps import enforced_memory_cap
 from kew.self_check import self_check_section
 from kew.sensitive_prompt import PROMPT_ARTIFACT_KIND, STORAGE_LOCAL, prompt_digest
-from kew.triage.plan import extract_criteria, plan_sha
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 from kew.worktree import detect_base_branch
 
 # Untrusted-content fencing

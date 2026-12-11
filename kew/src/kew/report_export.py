@@ -27,6 +27,7 @@ from kew.audit_chain import (
 from kew.config import DispatchConfig
 from kew.ids import item_id_sort_key, item_ref_or_num
 from kew.outcomes import SyncResult, sync_outcomes
+from kew.palette import LIGHT
 from kew.policy import repo_root
 from kew.pr_states import pr_states_by_url
 from kew.report import (
@@ -49,7 +50,6 @@ from kew.service.audit import load_anchors
 from kew.service.models import ModelScorecardDTO, SandboxPostureDTO
 from kew.service.report import model_scorecard, spend_windows
 from kew.service.runs import sandbox_posture_summary, select_run_postures
-from kew.tui.palette import LIGHT
 
 _UNASSIGNED = "(unassigned)"
 # Preferred run-kind ordering; unknown kinds sort after these, alphabetically.

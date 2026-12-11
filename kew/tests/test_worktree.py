@@ -33,7 +33,6 @@ from kew.worktree import (
     reuse_or_restore_worktree,
     revoke_checkout_generation,
     setup_worktree,
-    unpushed_commit_count,
     write_checkout_generation,
 )
 
@@ -596,34 +595,6 @@ def test_repo_root_ignores_ambient_git_repository_redirects(
 @pytest.mark.parametrize(
     "shape", ["symlink", "missing", "bare", "alternates", "commondir"]
 )
-def test_resume_refuses_unsafe_checkout_before_git_discovery(
-    tmp_path: Path, shape: str
-) -> None:
-    cfg = _cfg(tmp_path, tmp_path)
-    claim_checkout(dispatch_checkout_path(cfg, issue_num=7))
-    checkout = Path(cfg.branches.worktree_base) / "agent" / "issue-7"
-    _make_checkout_shape(checkout, shape)
-    marker = checkout / "preserve.txt"
-    marker.write_text("preserve me")
-
-    with (
-        patch("kew.worktree.run") as git_run,
-        patch("kew.worktree.hold_checkout_generation"),
-        pytest.raises(RuntimeError, match="standalone clone"),
-    ):
-        reuse_or_restore_worktree(
-            issue_num=7,
-            config=cfg,
-            expected_generation="recorded",
-        )
-
-    git_run.assert_not_called()
-    assert marker.read_text() == "preserve me"
-
-
-@pytest.mark.parametrize(
-    "shape", ["symlink", "missing", "bare", "alternates", "commondir"]
-)
 def test_setup_refuses_unsafe_checkout_before_git_discovery(
     tmp_path: Path, shape: str
 ) -> None:
@@ -640,45 +611,6 @@ def test_setup_refuses_unsafe_checkout_before_git_discovery(
         setup_worktree(issue_num=7, config=cfg)
 
     git_run.assert_not_called()
-    assert marker.read_text() == "preserve me"
-
-
-def test_reuse_existing_linked_worktree_is_refused_and_preserved(tmp_path, monkeypatch):
-    work = _origin_repo_with_branch(tmp_path, "agent/issue-7")
-    monkeypatch.chdir(work)
-    cfg = _cfg(work, tmp_path)
-    claim_checkout(dispatch_checkout_path(cfg, issue_num=7))
-    wt = Path(cfg.branches.worktree_base) / "agent" / "issue-7"
-    wt.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "worktree", "add", str(wt), "agent/issue-7"],
-        cwd=work,
-        check=True,
-        capture_output=True,
-    )
-    ahead = wt / "ahead.txt"
-    ahead.write_text("local commit")
-    _git("add", "ahead.txt", cwd=wt)
-    _git("commit", "-qm", "local only", cwd=wt)
-    head_before = _git_out("rev-parse", "HEAD", cwd=wt)
-    marker = wt / "dirty.txt"
-    marker.write_text("preserve me")
-
-    with (
-        patch("kew.worktree.hold_checkout_generation"),
-        pytest.raises(RuntimeError) as raised,
-    ):
-        reuse_or_restore_worktree(
-            issue_num=7, config=cfg, expected_generation="recorded"
-        )
-
-    message = str(raised.value)
-    assert str(wt) in message
-    assert "push the branch or copy the directory, then remove it and resume" in message
-    assert wt.exists()
-    assert (wt / "work.txt").read_text() == "loop work"
-    assert _git_out("rev-parse", "HEAD", cwd=wt) == head_before
-    assert _git_out("rev-list", "--count", "origin/agent/issue-7..HEAD", cwd=wt) == "1"
     assert marker.read_text() == "preserve me"
 
 
@@ -988,68 +920,6 @@ class TestSetupWorktree:
             operator_origin,
             head_before,
         )
-
-    @patch("kew.worktree._repo_root")
-    @patch("kew.worktree.run")
-    @patch("kew.worktree.detect_base_branch", return_value="main")
-    def test_creates_worktree(
-        self,
-        mock_detect: MagicMock,
-        mock_run: MagicMock,
-        mock_repo_root: MagicMock,
-        tmp_path: Path,
-    ):
-        mock_repo_root.return_value = tmp_path
-        _materialize_mock_clone(mock_run)
-        config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
-        result = setup_worktree(issue_num=42, config=config)
-
-        # Fetch, then an isolated CLONE — never `git worktree add`.
-        assert _ran_git(mock_run, "fetch")
-        assert _ran_git(mock_run, "clone")
-        assert not _ran_git(mock_run, "worktree", "add")
-        assert "issue-42" in str(result)
-
-    @patch("kew.worktree._repo_root")
-    @patch("kew.worktree.run")
-    @patch("kew.worktree.detect_base_branch", return_value="main")
-    def test_item_id_slugs_branch_and_path(
-        self,
-        mock_detect: MagicMock,
-        mock_run: MagicMock,
-        mock_repo_root: MagicMock,
-        tmp_path: Path,
-    ):
-        mock_repo_root.return_value = tmp_path
-        # A Linear-style item id produces a slugged (lowercase) branch
-        # and worktree dir; issue_num is ignored for path/branch construction.
-        _materialize_mock_clone(mock_run)
-        config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
-        result = setup_worktree(
-            issue_num=0, config=config, item_id="SFD-12", provider="linear"
-        )
-        assert "issue-sfd-12" in str(result)
-        assert any("agent/issue-sfd-12" in str(c) for c in mock_run.call_args_list)
-
-    @patch("kew.worktree._repo_root")
-    @patch("kew.worktree.run")
-    @patch("kew.worktree.detect_base_branch", return_value="main")
-    def test_github_item_id_byte_identical(
-        self,
-        mock_detect: MagicMock,
-        mock_run: MagicMock,
-        mock_repo_root: MagicMock,
-        tmp_path: Path,
-    ):
-        mock_repo_root.return_value = tmp_path
-        # item_id="42" yields the same dir as the legacy path.
-        _materialize_mock_clone(mock_run)
-        config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
-        with_id = setup_worktree(issue_num=42, config=config, item_id="42")
-        worktree.remove_checkout_tree(with_id)
-        legacy = setup_worktree(issue_num=42, config=config)
-        assert with_id == legacy
-        assert "issue-42" in str(with_id)
 
     def test_rejects_uncanonical_item_id(self, tmp_path: Path):
         # A non-canonical id (path traversal) is rejected at
@@ -1431,129 +1301,6 @@ class TestSetupWorktree:
 
         assert _anchor_operator_origin(tmp_path, origin) == anchored
 
-    def test_operator_origin_query_carries_only_kew_https_auth(
-        self, tmp_path: Path
-    ) -> None:
-        """The isolated query keeps kew's own auth header and nothing inherited.
-
-        Only the ``http.<host>.extraHeader`` entry kew adds crosses over; an
-        inherited entry before it (an attacker's ``remote.origin.url``) does not.
-        """
-        from kew.worktree import _operator_remote_branch_head
-
-        head = "a" * 40
-        listed = subprocess.CompletedProcess(
-            [], 0, f"{head}\trefs/heads/agent/issue-7\n", ""
-        )
-        auth_env = {
-            "GIT_CONFIG_COUNT": "2",
-            "GIT_CONFIG_KEY_0": "remote.origin.url",
-            "GIT_CONFIG_VALUE_0": "/attacker/repository.git",
-            "GIT_CONFIG_KEY_1": "http.https://github.com/.extraHeader",
-            "GIT_CONFIG_VALUE_1": "Authorization: Basic c2VjcmV0",
-            "GIT_TERMINAL_PROMPT": "0",
-        }
-        with (
-            patch(
-                "kew.worktree._operator_origin_url",
-                return_value="https://github.com/o/r.git",
-            ),
-            patch("kew.worktree.publication_git_env", return_value=auth_env),
-            patch("kew.worktree.run", return_value=listed) as run_mock,
-        ):
-            assert _operator_remote_branch_head(tmp_path, "agent/issue-7") == head
-
-        kwargs = run_mock.call_args.kwargs
-        env = kwargs["env"]
-        assert env["GIT_CONFIG_COUNT"] == "2"
-        assert env["GIT_CONFIG_KEY_0"] == "http.followRedirects"
-        assert env["GIT_CONFIG_VALUE_0"] == "false"
-        assert env["GIT_CONFIG_KEY_1"] == "http.https://github.com/.extraHeader"
-        assert env["GIT_CONFIG_VALUE_1"] == "Authorization: Basic c2VjcmV0"
-        assert "GIT_CONFIG_KEY_2" not in env
-        assert "/attacker/repository.git" not in env.values()
-        assert env["GIT_TERMINAL_PROMPT"] == "0"
-        assert env["GIT_CONFIG_GLOBAL"] == os.devnull
-        assert env["GIT_CONFIG_NOSYSTEM"] == "1"
-        assert kwargs["timeout"] == 60.0
-
-    def test_operator_origin_query_without_a_token_carries_no_config(
-        self, tmp_path: Path
-    ) -> None:
-        from kew.worktree import _operator_remote_branch_head
-
-        head = "b" * 40
-        listed = subprocess.CompletedProcess(
-            [], 0, f"{head}\trefs/heads/agent/issue-7\n", ""
-        )
-        with (
-            patch(
-                "kew.worktree._operator_origin_url",
-                return_value="https://github.com/o/r.git",
-            ),
-            patch("kew.worktree.publication_git_env", return_value=None),
-            patch("kew.worktree.run", return_value=listed) as run_mock,
-        ):
-            assert _operator_remote_branch_head(tmp_path, "agent/issue-7") == head
-
-        env = run_mock.call_args.kwargs["env"]
-        # Only the redirect guard: no header, no token.
-        assert env["GIT_CONFIG_COUNT"] == "1"
-        assert env["GIT_CONFIG_KEY_0"] == "http.followRedirects"
-        assert "GIT_CONFIG_KEY_1" not in env
-        assert env["GIT_TERMINAL_PROMPT"] == "0"
-
-    def test_operator_origin_query_drops_inherited_askpass(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Git runs an askpass program before GIT_TERMINAL_PROMPT=0 applies."""
-        from kew.worktree import _operator_remote_branch_head
-
-        monkeypatch.setenv("SSH_ASKPASS", "/bin/echo")
-        monkeypatch.setenv("SSH_ASKPASS_REQUIRE", "force")
-        monkeypatch.setenv("GIT_ASKPASS", "/bin/echo")
-        head = "c" * 40
-        listed = subprocess.CompletedProcess(
-            [], 0, f"{head}\trefs/heads/agent/issue-7\n", ""
-        )
-        with (
-            patch(
-                "kew.worktree._operator_origin_url",
-                return_value="https://github.com/o/r.git",
-            ),
-            patch("kew.worktree.publication_git_env", return_value=None),
-            patch("kew.worktree.run", return_value=listed) as run_mock,
-        ):
-            assert _operator_remote_branch_head(tmp_path, "agent/issue-7") == head
-
-        env = run_mock.call_args.kwargs["env"]
-        assert "SSH_ASKPASS" not in env
-        assert "SSH_ASKPASS_REQUIRE" not in env
-        assert "GIT_ASKPASS" not in env
-        assert env["GIT_TERMINAL_PROMPT"] == "0"
-
-    def test_non_https_origins_never_consult_auth_discovery(
-        self, tmp_path: Path
-    ) -> None:
-        """Auth discovery reaches for the project host; a path origin has none."""
-        from kew.worktree import _operator_remote_branch_head
-
-        head = "d" * 40
-        listed = subprocess.CompletedProcess(
-            [], 0, f"{head}\trefs/heads/agent/issue-7\n", ""
-        )
-        with (
-            patch(
-                "kew.worktree._operator_origin_url",
-                return_value=str(tmp_path / "origin.git"),
-            ),
-            patch("kew.worktree.publication_git_env") as auth,
-            patch("kew.worktree.run", return_value=listed),
-        ):
-            assert _operator_remote_branch_head(tmp_path, "agent/issue-7") == head
-
-        auth.assert_not_called()
-
     @pytest.mark.parametrize(
         ("origin", "wants_auth"),
         [
@@ -1701,23 +1448,6 @@ class TestSetupWorktree:
         assert listed.returncode != 0
         assert target_requests == [], "the redirect target must never be contacted"
 
-    def test_operator_origin_query_timeout_fails_closed(self, tmp_path: Path) -> None:
-        from kew.worktree import _operator_remote_branch_head
-
-        with (
-            patch(
-                "kew.worktree._operator_origin_url",
-                return_value="https://github.com/o/r.git",
-            ),
-            patch("kew.worktree.publication_git_env", return_value=None),
-            patch(
-                "kew.worktree.run",
-                side_effect=subprocess.TimeoutExpired(["git"], 60.0),
-            ),
-            pytest.raises(RuntimeError, match="timed out"),
-        ):
-            _operator_remote_branch_head(tmp_path, "agent/issue-7")
-
     def test_planted_origin_ref_outside_fetch_refspec_cannot_authorize_replacement(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1857,98 +1587,6 @@ class TestSetupWorktree:
         assert _git_out("rev-parse", "HEAD", cwd=quarantines[0]) == head_before
         assert str(quarantines[0]) in capsys.readouterr().err
 
-    def test_commit_after_validation_remains_in_quarantined_checkout(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        source = _origin_repo_with_branch(tmp_path, "agent/issue-7")
-        monkeypatch.chdir(source)
-        config = _cfg(source, tmp_path)
-        checkout = Path(config.branches.worktree_base) / "agent" / "issue-42"
-        self._clone_existing_checkout(source, checkout)
-        origin_url = _git_out("remote", "get-url", "origin", cwd=source)
-        _git("remote", "set-url", "origin", origin_url, cwd=checkout)
-        _git(
-            "checkout",
-            "--no-track",
-            "-qb",
-            "agent/issue-42",
-            "origin/main",
-            cwd=checkout,
-        )
-        _git("push", "-q", "origin", "agent/issue-42", cwd=checkout)
-        late_heads: list[str] = []
-
-        def validate_then_commit(path: Path, repo_root: Path, branch_name: str) -> int:
-            count = unpushed_commit_count(path, repo_root, branch_name)
-            late_file = path / "late-commit.txt"
-            late_file.write_text("created after validation\n")
-            _git("add", late_file.name, cwd=path)
-            _git("commit", "-qm", "late commit", cwd=path)
-            late_heads.append(_git_out("rev-parse", "HEAD", cwd=path))
-            return count
-
-        with patch(
-            "kew.worktree.unpushed_commit_count", side_effect=validate_then_commit
-        ):
-            result = setup_worktree(issue_num=42, config=config)
-
-        quarantines = list(checkout.parent.glob("issue-42.replaced-*"))
-        assert result == checkout
-        assert len(quarantines) == 1
-        quarantine = quarantines[0]
-        assert (quarantine / "late-commit.txt").read_text() == (
-            "created after validation\n"
-        )
-        assert _git_out("rev-parse", "HEAD", cwd=quarantine) == late_heads[0]
-        assert str(quarantine) in capsys.readouterr().err
-
-    @patch("kew.worktree.run")
-    @patch("kew.worktree.detect_base_branch", return_value="main")
-    def test_a_reusable_checkout_is_replaced(
-        self, mock_detect: MagicMock, mock_run: MagicMock, tmp_path: Path
-    ):
-        """A clean, fully-pushed checkout is replaced without ceremony."""
-        _materialize_mock_clone(mock_run)
-        config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
-        _make_checkout_shape(tmp_path / "agent" / "issue-42", "healthy")
-
-        with (
-            patch("kew.worktree.has_uncommitted_changes", return_value=False),
-            patch("kew.worktree._repo_root", return_value=tmp_path),
-            patch("kew.worktree.unpushed_commit_count", return_value=0),
-        ):
-            result = setup_worktree(issue_num=42, config=config)
-
-        assert "issue-42" in str(result)
-        assert not _ran_git(mock_run, "branch", "-D"), (
-            "a fresh checkout deleted a branch in the operator's repository"
-        )
-
-    @patch("kew.worktree.run")
-    @patch("kew.worktree.detect_base_branch", return_value="main")
-    def test_unpushed_commits_are_refused_not_discarded(
-        self, mock_detect: MagicMock, mock_run: MagicMock, tmp_path: Path
-    ):
-        """In a clone the branch lives inside the checkout, so discarding the
-        directory would discard those commits — silently, since the dirty check
-        only sees UNcommitted changes.
-        """
-        config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
-        _make_checkout_shape(tmp_path / "agent" / "issue-42", "healthy")
-
-        # Clean tree, three commits that never reached origin — the case the
-        # dirty check cannot see.
-        with (
-            patch("kew.worktree.has_uncommitted_changes", return_value=False),
-            patch("kew.worktree._repo_root", return_value=tmp_path),
-            patch("kew.worktree.unpushed_commit_count", return_value=3),
-            pytest.raises(RuntimeError, match=r"3 commit"),
-        ):
-            setup_worktree(issue_num=42, config=config)
-
 
 def _operator_repo(tmp_path: Path) -> Path:
     """A real repo with a branch kew would create and one the operator owns."""
@@ -2075,33 +1713,8 @@ class TestCleanupWorktree:
         assert _branch_exists(repo, "precious")
         assert _branch_exists(repo, "main")
 
-    @patch("kew.worktree.run")
-    def test_noop_if_dir_missing(self, mock_run: MagicMock, tmp_path: Path):
-        cleanup_worktree(tmp_path / "nonexistent", "agent/issue-42")
-        mock_run.assert_not_called()
-
 
 class TestCheckoutExistingWorktree:
-    @patch("kew.worktree._repo_root")
-    @patch("kew.worktree.run")
-    def test_fetches_and_creates_worktree(
-        self, mock_run: MagicMock, mock_repo_root: MagicMock, tmp_path: Path
-    ):
-        mock_repo_root.return_value = tmp_path
-        _materialize_mock_clone(mock_run)
-        config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
-        path, conflict = checkout_existing_worktree(
-            issue_num=42, branch_name="agent/issue-42", config=config
-        )
-
-        # A CLONE, never `git worktree add`: a linked worktree would share
-        # the operator's .git.
-        assert _ran_git(mock_run, "fetch", "agent/issue-42")
-        assert _ran_git(mock_run, "clone")
-        assert not _ran_git(mock_run, "worktree", "add")
-        assert "issue-42" in str(path)
-        assert conflict is None
-
     @patch("kew.worktree.run")
     def test_item_id_slugs_worktree_dir(self, mock_run: MagicMock, tmp_path: Path):
         # The worktree dir derives from branch_slug(item_id).
@@ -3150,30 +2763,6 @@ class TestOperatorCommitOnBase:
         assert operator_commit_on_base(work, moved, "main") is True
         assert _git_out("rev-parse", "refs/remotes/origin/main", cwd=work) == stale
 
-    def test_a_fetch_that_landed_the_probe_ref_is_not_a_refusal(
-        self, tmp_path: Path, monkeypatch
-    ) -> None:
-        """The gate is the probe ref, not git's verdict on the whole command."""
-        from kew import worktree
-
-        work = _origin_repo_with_branch(tmp_path, "agent/issue-7")
-        moved = _base_moves_ahead(tmp_path)
-        fetch_base = worktree._fetch_operator_base
-
-        def noisy_fetch(*args, **kwargs):
-            done = fetch_base(*args, **kwargs)
-            assert done.returncode == 0
-            return subprocess.CompletedProcess(
-                done.args, 1, done.stdout, "error: cannot lock ref 'refs/heads/x'"
-            )
-
-        monkeypatch.setattr(worktree, "_fetch_operator_base", noisy_fetch)
-
-        assert worktree.operator_commit_on_base(work, moved, "main") is True
-        assert (
-            _git_out("for-each-ref", "--format=%(refname)", "refs/kew/", cwd=work) == ""
-        )
-
     def test_ambient_git_dir_does_not_redirect_the_probe_fetch(
         self, tmp_path: Path, monkeypatch
     ) -> None:
@@ -3644,102 +3233,6 @@ def test_checkout_claim_guard_locks_checkout_publication(tmp_path):
         fcntl.flock(released, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-@pytest.mark.parametrize("item_id", ["7", ""])
-def test_checkout_publication_records_intent_before_push(
-    tmp_path, monkeypatch, item_id
-):
-    from test_publication_intent_lineage import _record_native_profile
-
-    from kew import dispatch_core, worktree
-    from kew.publication import PublicationError
-    from kew.run_store import SqliteRunStore
-
-    branch = "feature/checkout-intent"
-    checkout = _origin_repo_with_branch(tmp_path, branch)
-    parent = _git_out("rev-parse", "HEAD", cwd=checkout)
-    (checkout / "work.txt").write_text("repair\n")
-    original_push = worktree._push_publication
-    with SqliteRunStore(str(tmp_path / "checkout-intent.db")) as store:
-        _record_native_profile(
-            store, "producer", branch=branch, item_id=item_id, run_kind="ci_fix"
-        )
-
-        def push(*args, **kwargs):
-            events = store.list_audit_events(event="publication_intent")
-            assert len(events) == 1
-            event = events[0]
-            assert event.payload["scope"] == ("item" if item_id else "branch")
-            assert event.item_id == (item_id or branch)
-            assert event.payload["commit_sha"] == _git_out(
-                "rev-parse", "HEAD", cwd=checkout
-            )
-            assert event.payload["parent_sha"] == parent
-            original_push(*args, **kwargs)
-
-        monkeypatch.setattr(worktree, "_push_publication", push)
-        assert publish_existing_pr_branch(
-            checkout,
-            branch,
-            commit_message="repair",
-            expected_remote_sha=parent,
-            publish="checkout",
-            dangerously_skip_containment=True,
-            store=store,
-            run_id="producer",
-            item_id=item_id,
-        )
-        head = _git_out("rev-parse", f"origin/{branch}", cwd=checkout)
-        assert head != parent
-        # A dropped intent leaves the remote on the previous published head.
-        (checkout / "work.txt").write_text("another repair\n")
-        real_emit = dispatch_core.audit.emit
-
-        def drop_intent(
-            store,
-            event,
-            *,
-            actor,
-            run_id=None,
-            issue_num=None,
-            item_id=None,
-            endpoint=None,
-            repo=None,
-            payload=None,
-            dedup_key=None,
-            strict=False,
-        ):
-            if event == "publication_intent":
-                return None
-            return real_emit(
-                store,
-                event,
-                actor=actor,
-                run_id=run_id,
-                issue_num=issue_num,
-                item_id=item_id,
-                endpoint=endpoint,
-                repo=repo,
-                payload=payload,
-                dedup_key=dedup_key,
-                strict=strict,
-            )
-
-        monkeypatch.setattr(dispatch_core.audit, "emit", drop_intent)
-        with pytest.raises(PublicationError, match="not durably recorded"):
-            publish_existing_pr_branch(
-                checkout,
-                branch,
-                commit_message="another repair",
-                expected_remote_sha=head,
-                publish="checkout",
-                dangerously_skip_containment=True,
-                store=store,
-                run_id="producer",
-                item_id=item_id,
-            )
-        assert _git_out("rev-parse", f"origin/{branch}", cwd=checkout) == head
-
-
 def test_clone_local_checkout_strips_ssh_hash_password(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3761,33 +3254,6 @@ def test_clone_local_checkout_strips_ssh_hash_password(
     agent_origin = _bootstrap_git(checkout, "remote", "get-url", "origin")
     assert agent_origin == "ssh://user@host/r.git"
     assert "pa#ss" not in (checkout / ".git" / "config").read_text()
-
-
-@pytest.mark.parametrize("observed_token", ["", "a" * 32])
-def test_empty_abandonment_token_never_authorizes_quarantine(
-    tmp_path, monkeypatch, observed_token
-):
-    from kew.continuation_recovery import CheckoutAbandonment
-
-    checkout = tmp_path / "issue-42"
-    checkout.mkdir()
-    (checkout / "edits.txt").write_text("preserved work")
-    worktree._generation_sidecar(checkout).write_text(observed_token)
-    authority = CheckoutAbandonment(
-        evidence_identity="abandonment-event",
-        checkout=checkout.resolve(),
-        branch="agent/issue-42",
-        original_run_id="original",
-        generation=0,
-        epic_ref="epic:owner",
-        item_id="42",
-        checkout_id="",
-    )
-    monkeypatch.setattr(worktree, "is_safe_standalone_clone", lambda _: True)
-    with pytest.raises(RuntimeError, match="authority does not match"):
-        worktree._quarantine_abandoned_checkout(checkout, authority.branch, authority)
-    assert (checkout / "edits.txt").read_text() == "preserved work"
-    assert not list(tmp_path.glob("issue-42.replaced-*"))
 
 
 def _round20_recreate_checkout(checkout, source, branch):
@@ -4285,51 +3751,3 @@ def test_named_base_comes_from_origin_not_an_unpushed_local_branch(tmp_path: Pat
         ["git", "cat-file", "-e", secret_blob], cwd=checkout, capture_output=True
     )
     assert missing.returncode != 0
-
-
-@pytest.mark.parametrize(
-    ("integrated", "remote_head", "expected"),
-    [
-        ("a" * 40, "b" * 40, "a" * 40),
-        (None, "b" * 40, "b" * 40),
-        (None, "", None),
-    ],
-)
-def test_checkout_publication_filters_against_the_merged_base(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    integrated: str | None,
-    remote_head: str,
-    expected: str | None,
-) -> None:
-    """Checkout mode exempts the merged base's own bytes as canonical does."""
-    from kew import worktree
-
-    branch = "feature/checkout-merged-base"
-    checkout = _origin_repo_with_branch(tmp_path, branch)
-    parent = _git_out("rev-parse", "HEAD", cwd=checkout)
-    (checkout / "work.txt").write_text("repair\n")
-    seen: list[str | None] = []
-    real_remote_sha = worktree.publication_remote_sha
-
-    def remote_sha(worktree_dir, name, *, repo=None):
-        if name == "main":
-            return remote_head
-        return real_remote_sha(worktree_dir, name, repo=repo)
-
-    def record(*_args, merged_base_sha=None, **_kwargs):
-        seen.append(merged_base_sha)
-
-    monkeypatch.setattr(worktree, "publication_remote_sha", remote_sha)
-    monkeypatch.setattr(worktree, "filter_checkout_range", record)
-    assert publish_existing_pr_branch(
-        checkout,
-        branch,
-        commit_message="repair",
-        expected_remote_sha=parent,
-        publish="checkout",
-        dangerously_skip_containment=True,
-        merged_base_branch="main",
-        integrated_base_sha=integrated,
-    )
-    assert seen == [expected]

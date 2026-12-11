@@ -733,7 +733,7 @@ def test_cli_detach_starts_the_drive_on_the_pinned_kew_with_its_log(
     import shutil
     import tempfile
 
-    from support.fake_gcloud import launchable
+    from support.launchable import launchable
 
     _wire(monkeypatch, cfg)
     root = tmp_path if launchable(tmp_path) else Path(tempfile.mkdtemp(dir=Path.home()))

@@ -29,7 +29,7 @@ _SECTIONS = (
 # Records written before the move that quote the old path as history: a frozen
 # eval case (a past merge commit message) and a lesson file, which the memory
 # channel gate refuses to edit in the same change as work files.
-_HISTORICAL = (":!kew/evals/triage/cases.jsonl", ":!.kew/memory/")
+_HISTORICAL = (":!.kew/memory/",)
 
 
 def test_root_claude_md_only_imports_agents_md() -> None:
@@ -46,19 +46,19 @@ def test_agents_md_carries_every_section() -> None:
         assert any(h.startswith(section) for h in headings), section
 
 
-def test_writing_tests_section_states_the_seven_rules() -> None:
+def test_writing_tests_section_states_the_five_layer_rules() -> None:
     text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     section = text.split("## Writing tests", 1)[1].split("\n## ", 1)[0]
-    rules = re.findall(r"^- ", section, flags=re.MULTILINE)
-    assert len(rules) == 7
+    rules = re.findall(r"^\d+\. ", section, flags=re.MULTILINE)
+    assert len(rules) == 5
     for phrase in (
         "observable behavior",
         "assert_called",
         "module under test",
         "inspect.getsource",
         "tests/support/",
-        "Behavior changes",
-        "Characterization tests",
+        "hypothesis",
+        "Tier A",
     ):
         assert phrase in section, phrase
 

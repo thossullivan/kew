@@ -166,14 +166,12 @@ gate before declaring success.
 - **Agent containment:** a loop's agent runs on the host; kew has no contained loop launch.
   A runner that does not contain itself needs `[sandbox] dangerously_skip_containment = true`.
   Without it the loop refuses before any checkout or agent work and returns exit class 2.
-  See [`kew loop`](loop.md) for the refusal evidence (#1977).
 - **Verification admission:** Command verification runs contained when a local runtime and approved runner image are available.
   New dispatches select the issue, resolve the route, and save the initial loop record first.
   The driver checks admission before worktree setup or subprocess execution against project files.
   Missing prerequisites require `[sandbox] dangerously_skip_containment = true` for host fallback.
   Refusal records `needs_human` under #1444 and returns exit class 2.
   Checkout publication still requires dangerous admission for local Git operations.
-  See [`kew loop`](loop.md) for the containment and resume rules.
 - **Guardrails** come from config and are **load-bearing**: `agent.timeout_minutes`
   bounds the wall clock (threaded into the run timeout), and the loop is stamped
   `needs_human` if recorded steps exceed `max_steps` (scaled by issue complexity:

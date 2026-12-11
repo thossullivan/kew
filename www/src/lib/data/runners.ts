@@ -15,9 +15,6 @@ export type Runner = {
 
 export const RUNNERS: Runner[] = [
   { id: 'claude-code' },
-  { id: 'opencode' },
   { id: 'codex' },
-  { id: 'pi' },
-  { id: 'hermes' },
-  { id: 'lemonade', experimental: true }
+  { id: 'custom' }
 ];

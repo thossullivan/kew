@@ -23,8 +23,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from support.fake_gcloud import launchable
 from support.held_out_log import opened
+from support.launchable import launchable
 from support.verify_switches import SUITE_JOB_SWITCHES, environ_without_switches
 from typer.testing import CliRunner
 

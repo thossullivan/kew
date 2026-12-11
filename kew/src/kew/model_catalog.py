@@ -31,7 +31,7 @@ from kew.model_eol_snapshot import (
 CATALOG_SCHEMA = "kew/models@1"
 CATALOG_FILENAME = "models.json"
 PACKAGED_CATALOG_PATH = Path(__file__).parent / CATALOG_FILENAME
-RUNNERS = frozenset({"claude-code", "codex", "opencode"})
+RUNNERS = frozenset({"claude-code", "codex", "custom"})
 LANES = ("default", "simple", "medium", "complex")
 # ``first-party``: the price is the vendor's own list price, kept by hand;
 # ``kew models refresh`` only reports an OpenRouter value that disagrees.

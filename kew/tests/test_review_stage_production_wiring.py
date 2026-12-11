@@ -444,7 +444,7 @@ def _refused_launcher():
             failure_layer="image",
             error_category="sandbox_refused",
             reason=(
-                "image kew-agent:docker-23cc27b2277e is not present in the "
+                "image kew-agent:docker-79a270695810 is not present in the "
                 "local container runtime"
             ),
         )
@@ -1512,105 +1512,6 @@ def test_a_reviewer_whose_container_refused_startup_never_started(
     row = store.get("rev-startup-refused")
     assert row is not None
     assert row.error_category == "sandbox_startup_refused"
-
-
-def test_review_runner_without_a_verdict_channel_fails_closed_before_any_container(
-    tmp_path: Path,
-    store: SqliteRunStore,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """``review.runner`` pinned to a runner without a typed final result →
-    fail closed before the image map is even consulted: no container is
-    launched and the crash-path record is returned — NEVER a silent
-    review-with-claude under a config that pinned a different runner."""
-    config = _fx._config()
-    config.review.adversarial = True
-    config.review.runner = "opencode"  # deliberately unmapped
-    config.sandbox.images = {}
-    config.logging.dir = str(tmp_path / "logs")
-    worktree = tmp_path / "wt"
-    worktree.mkdir()
-    ctx = ReviewerLaunchContext(
-        item_id=ITEM,
-        run_id="rev-3",
-        prompt="p",
-        prompt_artifact_sha="sha256:p",
-        head_sha="a" * 40,
-        worktree=worktree,
-        log_dir=tmp_path,
-    )
-
-    def _boom(*_a, **_k) -> int:  # pragma: no cover - must never run
-        raise AssertionError("container must not launch for an unmapped runner")
-
-    import kew.dispatch_core as _dc
-    import kew.graph.driver.review_launcher as _rl
-
-    # Runtime IS available — the missing image mapping alone must fail closed.
-    monkeypatch_runtime(_rl, "docker")
-    try:
-        with (
-            caplog.at_level("ERROR", logger="kew.graph.driver.review_launcher"),
-            patch.object(_dc, "_launch_container", side_effect=_boom),
-        ):
-            collected = sandbox_reviewer_launcher(config, store)(ctx)
-    finally:
-        _rl.detect_runtime_cached = _rl_orig  # type: ignore[name-defined]
-
-    assert collected.parsed.unparseable  # no verdict written == crash path
-    # The refusal names the missing verdict channel (the real reason).
-    assert any(
-        "opencode" in r.getMessage() and "no typed final result" in r.getMessage()
-        for r in caplog.records
-    )
-    assert "no verdict channel" in (collected.parsed.unparseable_reason or "")
-    row = store.get("rev-3")
-    assert row is not None
-    assert row.error_category == "sandbox_refused"
-    assert row.status == "failure"
-
-
-def test_mapped_opencode_reviewer_is_refused_before_credentials_or_container(
-    tmp_path: Path, store: SqliteRunStore
-) -> None:
-    """A mapped opencode reviewer has no typed final result record kew
-    can bind a verdict to, so it is refused before any credential is
-    minted or container launched, even though its image is mapped."""
-    config = _fx._config()
-    config.review.adversarial = True
-    config.review.runner = "opencode"
-    config.review.model = "openrouter/moonshotai/kimi-k2.7-code"
-    config.sandbox.runtime = "docker"
-    config.sandbox.images = {"opencode": "ghcr.io/example/kew-opencode:1"}
-    config.logging.dir = str(tmp_path / "logs")
-    worktree = tmp_path / "wt"
-    worktree.mkdir()
-    ctx = ReviewerLaunchContext(
-        item_id=ITEM,
-        run_id="rev-kimi",
-        prompt="review this",
-        prompt_artifact_sha="sha256:prompt",
-        head_sha="a" * 40,
-        worktree=worktree,
-        log_dir=Path(config.logging.dir).resolve(),
-    )
-
-    with (
-        patch(
-            "kew.graph.driver.review_launcher.detect_runtime_cached"
-        ) as detect_runtime,
-        patch("kew.dispatch_sandbox.run_container_and_stream") as launch,
-    ):
-        collected = sandbox_reviewer_launcher(config, store)(ctx)
-
-    detect_runtime.assert_not_called()
-    launch.assert_not_called()
-    assert collected.parsed.unparseable
-    assert collected.failure_layer == "runner"
-    row = store.get("rev-kimi")
-    assert row is not None
-    assert row.runner_name == "opencode"
-    assert row.error_category == "sandbox_refused"
 
 
 def test_mapped_codex_reviewer_refuses_before_sidecar_or_container(

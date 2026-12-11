@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
+from kew.item_plan import AcceptanceCriterion, ItemPlan
 from kew.prompt import UNTRUSTED_BODY_MAX_CHARS, fence_untrusted, make_sentinel
 from kew.review_contract import contract_test_ids as contract_test_ids
 from kew.review_contract import contract_test_name
 from kew.review_contract import criterion_ids as criterion_ids
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 if TYPE_CHECKING:
     from kew.run_store import ItemPlanRow

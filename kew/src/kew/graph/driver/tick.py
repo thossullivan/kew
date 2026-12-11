@@ -193,7 +193,6 @@ from kew.runners.registry import (
     resolve_runner,
     runner_credential_fingerprint,
 )
-from kew.runtime_names import OPENSHELL_RUNTIME
 from kew.service.verbs import (
     ContinuationAlreadyClaimed,
     ContinuationFleetFull,
@@ -234,7 +233,6 @@ if TYPE_CHECKING:
     from kew.budget import BudgetExceeded
     from kew.config import DispatchConfig
     from kew.linear.tracker import LinearTracker
-    from kew.openshell_launch import CheckoutMerge
     from kew.prompt_refusals import PromptRefusal
     from kew.review_dispatch import ReviewerLauncher
     from kew.run_store import (
@@ -521,8 +519,6 @@ def _container_alive(
         inspected_container_state,
     )
 
-    if launch_runtime(record, config) == OPENSHELL_RUNTIME:
-        return _openshell_workload_alive(record, config, now=now)
     identity = container_target(record)
     if identity is None:
         return None
@@ -543,106 +539,6 @@ def _container_alive(
         return None
     state = inspected_container_state(result, identity, record.container_name or "")
     return {"running": True, "stopped": False, "absent": False}.get(state)
-
-
-def _openshell_sandbox_state(record: RunRecord, config: DispatchConfig) -> str:
-    """What the gateway says about this run's sandbox, by its recorded name."""
-    from kew.run_liveness import container_state_probe
-    from kew.stop_recovery import record_container_state
-
-    return record_container_state(
-        OPENSHELL_RUNTIME,
-        record,
-        probe=container_state_probe(OPENSHELL_RUNTIME, config),
-    )
-
-
-def _openshell_exec_ended_without_exit(record: RunRecord) -> bool:
-    """Did the exec stream end without ever producing an exit code?
-
-    A run with no registered client group at all has not reached its exec yet
-    and answers false.
-    """
-    from kew.stop_recovery import contained_client_is_dead
-
-    return record.status == "pending" and contained_client_is_dead(record)
-
-
-def _openshell_gateway_restarted(record: RunRecord, config: DispatchConfig) -> bool:
-    """Is this run's sandbox present while its exec stream is over?
-
-    A sandbox that is still up is asked about its agent too, and only an agent
-    proven ended reads as this death.
-    """
-    from kew.run_liveness import launch_runtime
-
-    if launch_runtime(record, config) != OPENSHELL_RUNTIME:
-        return False
-    if not _openshell_exec_ended_without_exit(record):
-        return False
-    state = _openshell_sandbox_state(record, config)
-    if state == "stopped":
-        return True
-    return state == "running" and _openshell_remote_agent(record, config) == "ended"
-
-
-def _openshell_remote_agent(record: RunRecord, config: DispatchConfig) -> str:
-    """Ask the sandbox itself whether the agent kew exec'd is still running.
-
-    ``running`` / ``ended`` / ``unknown``.
-    """
-    from kew.openshell import OpenShellClient, OpenShellError
-    from kew.openshell_launch import agent_exec_state
-
-    if not record.container_name:
-        return "unknown"
-    try:
-        client = OpenShellClient.from_settings(config.sandbox.openshell)
-    except (OpenShellError, OSError, ValueError) as exc:
-        _logger.warning(
-            "openshell sandbox %s cannot be asked about its agent: %s",
-            record.container_name,
-            exc,
-        )
-        return "unknown"
-    return agent_exec_state(client, record.container_name)
-
-
-def _openshell_exec_may_start(record: RunRecord, now: datetime | None) -> bool:
-    """Whether a sandbox whose exec stream is not over may still run an agent.
-
-    A registered exec may. A sandbox that never got one may only within the
-    startup grace.
-    """
-    from kew.process_groups import attempt_groups
-
-    if attempt_groups(record.attempt_pgid, record.log_file):
-        return True
-    started = record.started_at
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=UTC)
-    age = (now or datetime.now(UTC)) - started
-    return age <= timedelta(seconds=_RESERVATION_STARTUP_GRACE_SECONDS)
-
-
-def _openshell_workload_alive(
-    record: RunRecord, config: DispatchConfig, *, now: datetime | None = None
-) -> bool | None:
-    """Liveness on the gateway runtime: the exec, not the sandbox.
-
-    Anything the gateway could not state stays undeterminable, so nothing is
-    reaped on a failed probe.
-    """
-    state = _openshell_sandbox_state(record, config)
-    if state in {"absent", "stopped"}:
-        return False
-    if state != "running":
-        return None
-    if not _openshell_exec_ended_without_exit(record):
-        return _openshell_exec_may_start(record, now)
-    return {"running": True, "ended": False}.get(
-        _openshell_remote_agent(record, config)
-    )
 
 
 def default_run_liveness(config: DispatchConfig) -> RunLivenessProbe:
@@ -1005,18 +901,7 @@ def _orphaned_processes_stopped(
     if not stop_orphaned_attempt(run, store):
         return False
     return not run.container_name or (
-        (contained_client_is_dead(run) or _openshell_never_execd(run, config))
-        and _container_alive(run, config) is False
-    )
-
-
-def _openshell_never_execd(run: RunRecord, config: DispatchConfig) -> bool:
-    """An OpenShell run whose leader died before it registered an exec."""
-    from kew.process_groups import attempt_groups
-    from kew.run_liveness import launch_runtime
-
-    return launch_runtime(run, config) == OPENSHELL_RUNTIME and not attempt_groups(
-        run.attempt_pgid, run.log_file
+        contained_client_is_dead(run) and _container_alive(run, config) is False
     )
 
 
@@ -1859,125 +1744,6 @@ def _preserve_claimed_dirty_orphan(
     return True
 
 
-def _recover_openshell_gateway_restart(
-    store: RunStore,
-    config: DispatchConfig,
-    reservation: EpicReservation,
-    run: RunRecord,
-) -> bool:
-    """Bring a restarted sandbox's checkout home so it can be continued.
-
-    The sandbox is released only once its work is on the host.
-    """
-    if run.container_name is None or not _openshell_gateway_restarted(run, config):
-        return False
-    if not run.container_id:
-        # No recorded gateway id: nothing proves the sandbox answering to this
-        # name is the one this run created, and a download and delete of
-        # another run's sandbox is the outcome worse than none.
-        _logger.error(
-            "epic %s: openshell sandbox %s has no gateway id on run %s, so it "
-            "is not recovered; it is left on the gateway",
-            reservation.epic_ref,
-            run.container_name,
-            run.run_id,
-        )
-        return False
-    sandbox = run.container_name
-    merge, checkout = _download_openshell_checkout(
-        store, config, reservation, run, sandbox
-    )
-    if merge == "merged":
-        from kew.runtime_backend import backend_for
-
-        backend_for(OPENSHELL_RUNTIME, openshell=config.sandbox.openshell).cleanup(
-            sandbox
-        )
-    else:
-        _log_sandbox_left_holding_work(reservation, run, sandbox, merge)
-    _emit_audit(
-        store,
-        OPENSHELL_GATEWAY_RESTART,
-        actor=Actor("policy", "driver_reconcile"),
-        run_id=run.run_id,
-        issue_num=reservation.issue_num,
-        item_id=reservation.item_id,
-        repo=config.project.repo or None,
-        payload={
-            "epic_ref": reservation.epic_ref,
-            "reason": OPENSHELL_GATEWAY_RESTART,
-            "sandbox": sandbox,
-            "checkout": "" if checkout is None else str(checkout),
-            "checkout_recovered": merge == "merged",
-            "checkout_merge": merge,
-        },
-    )
-    _logger.warning(
-        "epic %s: run %s lost its agent to an openshell gateway restart; "
-        "checkout merge: %s into %s",
-        reservation.epic_ref,
-        run.run_id,
-        merge,
-        "no checkout this run recorded" if checkout is None else checkout,
-    )
-    return merge == "merged"
-
-
-def _log_sandbox_left_holding_work(
-    reservation: EpicReservation,
-    run: RunRecord,
-    sandbox: str,
-    merge: CheckoutMerge,
-) -> None:
-    """Name the tree the operator is left with, not just the failure."""
-    _logger.error(
-        "epic %s: openshell sandbox %s was restarted and its checkout %s; it is "
-        "left on the gateway with run %s's work",
-        reservation.epic_ref,
-        sandbox,
-        "did not reach the host, which is as it was"
-        if merge == "unmerged"
-        else "merged only part-way, so the host checkout holds some of the "
-        "sandbox's files and not the rest",
-        run.run_id,
-    )
-
-
-def _download_openshell_checkout(
-    store: RunStore,
-    config: DispatchConfig,
-    reservation: EpicReservation,
-    run: RunRecord,
-    sandbox: str,
-) -> tuple[CheckoutMerge, Path | None]:
-    """Merge the sandbox checkout into the HOST dispatch checkout for this item.
-
-    The destination is ``<worktree_base>/agent/issue-<slug>`` and nowhere else.
-    A present path refuses the merge, with the sandbox kept.
-    """
-    try:
-        configured, expected_branch = _configured_checkout_target(
-            config, reservation.item_id
-        )
-        base = _recovery_launch_evidence(
-            store, config, reservation, run, expected_branch
-        )
-    except (_PreexistingWorktreeRefusal, CheckoutAdmissionRefusal) as exc:
-        _logger.error(
-            "epic %s: run %s has no usable launch evidence, so the work in its "
-            "restarted sandbox stays there: %s",
-            reservation.epic_ref,
-            run.run_id,
-            exc,
-        )
-        return "unmerged", None
-    if base is None:
-        return "unmerged", None
-    return _merge_sandbox_under_claim(
-        store, config, reservation, run, sandbox=sandbox, checkout=configured, base=base
-    ), configured
-
-
 def _recovery_launch_evidence(
     store: RunStore,
     config: DispatchConfig,
@@ -2046,146 +1812,6 @@ def _recovered_canonical_base(
     return base
 
 
-def _merge_sandbox_under_claim(
-    store: RunStore,
-    config: DispatchConfig,
-    reservation: EpicReservation,
-    run: RunRecord,
-    *,
-    sandbox: str,
-    checkout: Path,
-    base: str,
-) -> CheckoutMerge:
-    """Hold the host checkout's lease for the whole recovery.
-
-    The claim covers the emptiness check, the download and the binding as one
-    boundary.
-    """
-    try:
-        claim_checkout(checkout)
-    except CheckoutBusy as exc:
-        _logger.error(
-            "epic %s: run %s host checkout %s is claimed elsewhere, so its "
-            "sandbox's work stays in the sandbox: %s",
-            reservation.epic_ref,
-            run.run_id,
-            checkout,
-            exc,
-        )
-        return "unmerged"
-    try:
-        return _merge_sandbox_into_host_checkout(
-            store,
-            config,
-            reservation,
-            run,
-            sandbox=sandbox,
-            checkout=checkout,
-            base=base,
-        )
-    finally:
-        release_checkout_claim(checkout)
-
-
-def _merge_sandbox_into_host_checkout(
-    store: RunStore,
-    config: DispatchConfig,
-    reservation: EpicReservation,
-    run: RunRecord,
-    *,
-    sandbox: str,
-    checkout: Path,
-    base: str,
-) -> CheckoutMerge:
-    """Download into a free host checkout path and bind what landed.
-
-    A download that brought nothing back takes its own half-made directory
-    with it.
-    """
-    if os.path.lexists(checkout):
-        _logger.error(
-            "epic %s: a tree already stands at host checkout %s, so run %s's "
-            "restarted sandbox %s keeps its work rather than merging into "
-            "another dispatch's checkout",
-            reservation.epic_ref,
-            checkout,
-            run.run_id,
-            sandbox,
-        )
-        return "unmerged"
-    merge = _download_into_free_checkout(config, sandbox, checkout)
-    if merge == "unmerged":
-        if os.path.lexists(checkout):
-            remove_checkout_tree(checkout)
-        return "unmerged"
-    if merge == "part_merged":
-        return "part_merged"
-    return _bind_readable_recovered_checkout(
-        store,
-        config,
-        reservation,
-        run,
-        sandbox=sandbox,
-        checkout=checkout,
-        base=base,
-    )
-
-
-def _bind_readable_recovered_checkout(
-    store: RunStore,
-    config: DispatchConfig,
-    reservation: EpicReservation,
-    run: RunRecord,
-    *,
-    sandbox: str,
-    checkout: Path,
-    base: str,
-) -> CheckoutMerge:
-    """Prove the orphan path can read the recovered tree before claiming it home.
-
-    ``"merged"`` is what deletes the sandbox and attests
-    ``checkout_recovered``, so it may only be said of a tree the continuation
-    machinery will actually accept.
-    """
-    if _validated_recorded_worktree(reservation, run, config) is not None:
-        return _bind_recovered_checkout(
-            store, config, reservation, run, checkout=checkout, base=base
-        )
-    _logger.error(
-        "epic %s: run %s's restarted sandbox %s handed back a tree at %s that "
-        "is not a checkout of branch %s (a detached HEAD or another branch), "
-        "so nothing downstream could read it as recovered work; the host "
-        "checkout is left as it was and the sandbox keeps the work",
-        reservation.epic_ref,
-        run.run_id,
-        sandbox,
-        checkout,
-        run.branch,
-    )
-    remove_checkout_tree(checkout)
-    return "unmerged"
-
-
-def _download_into_free_checkout(
-    config: DispatchConfig, sandbox: str, checkout: Path
-) -> CheckoutMerge:
-    """Ask the gateway for the sandbox's checkout, reporting what landed."""
-    from kew.openshell import OpenShellClient, OpenShellError
-    from kew.openshell_launch import download_checkout
-
-    try:
-        gateway = OpenShellClient.from_settings(config.sandbox.openshell)
-    except (OpenShellError, OSError, ValueError) as exc:
-        _logger.error(
-            "openshell sandbox %s cannot be reached to recover %s: %s",
-            sandbox,
-            checkout,
-            exc,
-        )
-        return "unmerged"
-    return download_checkout(gateway, sandbox, checkout)
-
-
 def _bind_recovered_checkout(
     store: RunStore,
     config: DispatchConfig,
@@ -2194,7 +1820,7 @@ def _bind_recovered_checkout(
     *,
     checkout: Path,
     base: str,
-) -> CheckoutMerge:
+) -> str:
     """Give the recovered tree the identity the orphan path reads it by.
 
     A binding that fails reports ``part_merged``.
@@ -2679,7 +2305,6 @@ def _reconcile_dead_pending(
     run = fresh
     if _cleanup_blocked_by_owner(run):
         return
-    _recover_openshell_gateway_restart(store, config, reservation, run)
     if _preserve_dirty_orphan(
         store, config, reservation, run, now=now, settle_clean=True
     ):

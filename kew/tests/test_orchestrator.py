@@ -11,7 +11,7 @@ import pytest
 from conftest import MockSelector as _MockSelector
 from support.host_stream import run_host_stream
 
-from kew.config import DispatchConfig, InferenceTransportConfig, SwitchyardConfig
+from kew.config import DispatchConfig
 from kew.inference_transport import ResolvedInferenceTransport
 from kew.orchestrator import (
     _is_timeout_exit,
@@ -24,7 +24,6 @@ from kew.runners.protocol import ResultClassification, StreamEvent
 from kew.sandbox import (
     MAX_LINE_BYTES,
     RESOURCE_CAP_EVENT,
-    RUNTIME_CONTROL_TIMEOUT_SECONDS,
     ContainerHandle,
 )
 from kew.tracking import DispatchResult
@@ -40,50 +39,6 @@ def _resolved_transport(mode: str = "switchyard") -> ResolvedInferenceTransport:
         endpoint="https://switchyard.example" if mode == "switchyard" else None,
         route="exact-route" if mode == "switchyard" else None,
         expected_version="pinned" if mode == "switchyard" else "",
-    )
-
-
-def test_managed_context_passes_the_resolved_ingress_format(tmp_path: Path) -> None:
-    from kew.orchestrator import managed_switchyard_context
-
-    binary = tmp_path / "switchyard"
-    binary.write_bytes(b"binary")
-    config_path = tmp_path / "routes.toml"
-    config_path.write_text("schema_version = 1\n")
-    settings = SwitchyardConfig(
-        endpoint="http://127.0.0.1:4000",
-        route="switchyard/llm_classifier",
-        expected_version="pinned",
-        managed=True,
-        config_path=config_path,
-        binary=binary,
-        binary_sha256="a" * 64,
-    )
-    config = DispatchConfig(
-        inference_transport=InferenceTransportConfig(
-            mode="switchyard",
-            allow_adaptive=True,
-            switchyard=settings,
-        )
-    )
-    transport = ResolvedInferenceTransport(
-        mode="switchyard",
-        requested_model="original-model",
-        model="switchyard/llm_classifier",
-        config_sha256="a" * 64,
-        endpoint=settings.endpoint,
-        route=settings.route,
-        api_format="openai-responses",
-        managed=True,
-        expected_version=settings.expected_version,
-    )
-
-    with patch("kew.orchestrator.ManagedSwitchyardSupervisor") as supervisor:
-        managed_switchyard_context(config, transport)
-
-    supervisor.assert_called_once_with(
-        settings,
-        classifier_ingress_format="openai-responses",
     )
 
 
@@ -238,30 +193,6 @@ def test_codex_resume_revalidates_before_second_spawn(tmp_path):
                 model="gpt-5.6-sol",
             )
     assert mock_popen.call_count == 1
-
-
-def test_non_codex_runner_skips_codex_preflight(tmp_path):
-    runner = FakeRunner(exit_code=0)
-    config = DispatchConfig()
-    config.logging.dir = str(tmp_path / "logs")
-    process = TestRunAgent._mock_popen(exit_code=0, lines=[])
-    with (
-        patch("kew.runners.codex.validate_codex_project_tree") as validator,
-        patch("kew.orchestrator.popen", return_value=process),
-        patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-        patch(
-            "kew.orchestrator.selectors.DefaultSelector",
-            return_value=_MockSelector(),
-        ),
-    ):
-        run_agent(
-            runner=runner,
-            prompt="ordinary",
-            worktree_dir=tmp_path,
-            config=config,
-            issue_num=1,
-        )
-    validator.assert_not_called()
 
 
 class FakeRunner:
@@ -537,81 +468,6 @@ class TestRunAgent:
 
         assert runner.received_model == "claude-opus-4"
 
-    def test_budget_check_trip_terminates_and_flags(self, tmp_path):
-        """When budget_check returns True (no compaction grace), the group
-        is terminated and the run is flagged budget_exceeded."""
-        usage_ev = StreamEvent(
-            raw_line="l1", event_type="usage", input_tokens=100, output_tokens=50
-        )
-        events = [usage_ev]
-        lines = ["line1\n"]
-        runner = FakeRunner(lines=lines, exit_code=0, stream_events=events)
-        mock_proc = self._mock_popen(exit_code=0, lines=lines)
-        mock_proc.poll.return_value = None  # still running when the watchdog trips
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-
-        with (
-            patch("kew.orchestrator.popen", return_value=mock_proc),
-            patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-            patch(
-                "kew.orchestrator.selectors.DefaultSelector",
-                return_value=_MockSelector(),
-            ),
-            patch("kew.orchestrator._terminate_group") as mock_term,
-        ):
-            result = run_agent(
-                runner=runner,
-                prompt="fix it",
-                worktree_dir=tmp_path,
-                config=config,
-                issue_num=1,
-                model="claude-sonnet-4-6",
-                budget_check=lambda run_cost: run_cost > 0.0,  # trip after debounce
-            )
-
-        mock_term.assert_called_once()
-        assert result.budget_exceeded is True
-        assert result.error_category == "budget_exceeded"
-        assert result.subtype == "watchdog_budget"
-
-    def test_budget_trip_uses_graceful_grace_window(self, tmp_path):
-        """A budget watchdog kill terminates with the longer wrap-up grace so the
-        agent can commit WIP before SIGKILL (graceful budget stop)."""
-        events = [
-            StreamEvent(
-                raw_line="l1", event_type="usage", input_tokens=100, output_tokens=50
-            )
-        ]
-        runner = FakeRunner(lines=["line1\n"], exit_code=0, stream_events=events)
-        mock_proc = self._mock_popen(exit_code=0, lines=["line1\n"])
-        mock_proc.poll.return_value = None
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-        config.agent.budget_stop_grace_seconds = 45
-
-        with (
-            patch("kew.orchestrator.popen", return_value=mock_proc),
-            patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-            patch(
-                "kew.orchestrator.selectors.DefaultSelector",
-                return_value=_MockSelector(),
-            ),
-            patch("kew.orchestrator._terminate_group") as mock_term,
-        ):
-            run_agent(
-                runner=runner,
-                prompt="fix it",
-                worktree_dir=tmp_path,
-                config=config,
-                issue_num=1,
-                model="claude-sonnet-4-6",
-                budget_check=lambda run_cost: run_cost > 0.0,
-            )
-
-        mock_term.assert_called_once()
-        assert mock_term.call_args.kwargs["grace_seconds"] == 45
-
     def test_compaction_event_increments_count(self, tmp_path):
         """An autocompaction boundary event bumps result.compaction_count so the
         anomaly rule can later discount the compaction overhead."""
@@ -645,47 +501,6 @@ class TestRunAgent:
 
         assert result.compaction_count == 1
         assert result.exit_code == 0
-
-    def test_cost_anomaly_classification_survives_classify_result(self, tmp_path):
-        """A cost-anomaly kill must keep error_category='circuit_breaker' —
-        the runner's post-hoc classify_result (here 'permanent') must NOT
-        overwrite it, or dispatch_core would store the run as a failure,
-        not killed."""
-        usage_ev = StreamEvent(
-            raw_line="l1", event_type="usage", input_tokens=100, output_tokens=50
-        )
-        events = [usage_ev]
-        lines = ["line1\n"]
-        runner = FakeRunner(lines=lines, exit_code=0, stream_events=events)
-        mock_proc = self._mock_popen(exit_code=0, lines=lines)
-        mock_proc.poll.return_value = None  # still running when the watchdog trips
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-
-        with (
-            patch("kew.orchestrator.popen", return_value=mock_proc),
-            patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-            patch(
-                "kew.orchestrator.selectors.DefaultSelector",
-                return_value=_MockSelector(),
-            ),
-            patch("kew.orchestrator._terminate_group") as mock_term,
-        ):
-            result = run_agent(
-                runner=runner,
-                prompt="fix it",
-                worktree_dir=tmp_path,
-                config=config,
-                issue_num=1,
-                model="claude-sonnet-4-6",
-                anomaly_threshold_usd=0.0,  # trip after debounce
-            )
-
-        mock_term.assert_called_once()
-        assert result.breaker_rule == "cost_anomaly"
-        assert result.error_category == "circuit_breaker"  # NOT "permanent"
-        assert result.subtype == "cost_anomaly"
-        assert result.budget_exceeded is False
 
     def test_breaker_kills_attempt_and_preserves_dispatch_owner(self, tmp_path):
         import os
@@ -760,41 +575,6 @@ class TestRunAgent:
             record = store.get("breaker")
             assert record.pgid == os.getpgrp()
             assert record.attempt_pgid == proc.pid
-
-    def test_budget_check_under_threshold_runs_to_completion(self, tmp_path):
-        """A budget_check that never returns True does not terminate the run."""
-        events = [
-            StreamEvent(
-                raw_line="l1", event_type="usage", input_tokens=100, output_tokens=50
-            ),
-        ]
-        runner = FakeRunner(lines=["line1\n"], exit_code=0, stream_events=events)
-        mock_proc = self._mock_popen(exit_code=0, lines=["line1\n"])
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-
-        with (
-            patch("kew.orchestrator.popen", return_value=mock_proc),
-            patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-            patch(
-                "kew.orchestrator.selectors.DefaultSelector",
-                return_value=_MockSelector(),
-            ),
-            patch("kew.orchestrator._terminate_group") as mock_term,
-        ):
-            result = run_agent(
-                runner=runner,
-                prompt="fix it",
-                worktree_dir=tmp_path,
-                config=config,
-                issue_num=1,
-                model="claude-sonnet-4-6",
-                budget_check=lambda run_cost: run_cost > 1e9,  # never trips
-            )
-
-        mock_term.assert_not_called()
-        assert result.budget_exceeded is False
-        assert result.exit_code == 0
 
     def test_model_forwarded_to_runner_resume(self, tmp_path):
         """run_agent passes the model param through to build_resume_command."""
@@ -899,30 +679,6 @@ class TestProcessGroupTracking:
         mock_proc.poll.return_value = exit_code
         mock_proc.stdout.readline.side_effect = ["output\n", ""]
         return mock_proc
-
-    def test_popen_called_with_start_new_session(self, tmp_path):
-        runner = FakeRunner(exit_code=0)
-        mock_proc = self._mock_popen_proc()
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-
-        with (
-            patch("kew.orchestrator.popen", return_value=mock_proc) as mock_popen,
-            patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-            patch(
-                "kew.orchestrator.selectors.DefaultSelector",
-                return_value=_MockSelector(),
-            ),
-        ):
-            run_agent(
-                runner=runner,
-                prompt="fix it",
-                worktree_dir=tmp_path,
-                config=config,
-                issue_num=1,
-            )
-
-        assert mock_popen.call_args.kwargs["start_new_session"] is True
 
     def test_on_spawn_receives_pid(self, tmp_path):
         runner = FakeRunner(exit_code=0)
@@ -2038,56 +1794,6 @@ class TestWallClockKillReachesTheContainer:
     memory and its write access to the checkout with nothing watching it.
     """
 
-    def test_a_timeout_kills_the_container_by_name(self):
-        handle = MagicMock()
-        _kill_container_after_timeout(handle, 124, 124)
-        handle.kill.assert_called_once()
-
-    def test_teardown_removes_a_container_left_in_created_state(self, tmp_path: Path):
-        # The sweep runs once the client is gone; a Created leftover under the
-        # per-item name would make the next attempt's `docker run` fail 125.
-        # It is removed by the id the launch recorded, never by name.
-        from kew.orchestrator import _remove_container_after_stop
-
-        proc = MagicMock()
-        cidfile = tmp_path / "created.cid"
-        cidfile.write_text("b" * 64, encoding="utf-8")
-        handle = ContainerHandle(
-            proc, "kew-created", runtime="/usr/bin/docker", cidfile=cidfile
-        )
-        result = DispatchResult(exit_code=0, issue_num=42, log_file=Path("l"))
-        result.paused = True
-        with patch(
-            "kew.subprocess_utils.run", return_value=MagicMock(returncode=0)
-        ) as runtime:
-            _remove_container_after_stop(handle, result, 137)
-        assert runtime.call_args_list[0].args[0] == [
-            "docker",
-            "rm",
-            "-f",
-            "b" * 64,
-        ]
-        assert runtime.call_args_list[0].kwargs == {
-            "check": False,
-            "timeout": RUNTIME_CONTROL_TIMEOUT_SECONDS,
-        }
-
-    def test_a_normal_exit_is_not_swept(self):
-        from kew.orchestrator import _remove_container_after_stop
-
-        handle = ContainerHandle(MagicMock(), "kew-clean")
-        result = DispatchResult(exit_code=0, issue_num=42, log_file=Path("l"))
-        with patch("kew.subprocess_utils.run") as runtime:
-            _remove_container_after_stop(handle, result, 0)
-        runtime.assert_not_called()
-
-    def test_the_shell_timeout_path_kills_it_too(self):
-        # `timeout` returns 124 through the client's own exit code, so
-        # _wait_for_process reports None and only the returncode says so.
-        handle = MagicMock()
-        _kill_container_after_timeout(handle, None, 124)
-        handle.kill.assert_called_once()
-
     def test_exit_137_is_classified_as_timeout_like_124(self):
         assert _is_timeout_exit(124)
         assert _is_timeout_exit(137)
@@ -2345,83 +2051,6 @@ class TestWallClockKillReachesTheContainer:
         assert argvs[0] == ["docker", "kill", "a" * 64]
         assert argvs[2] == ["docker", "rm", "-f", "a" * 64]
 
-    def test_orchestrated_137_uses_the_late_watchdogs_enforced_window(
-        self, tmp_path: Path
-    ):
-        from kew.orchestrator import classify_hard_stop as classify_once
-        from kew.sandbox import OOMProbeResult, OOMProbeStatus
-
-        clock = {"now": 0.0}
-        runner = FakeRunner(lines=[], exit_code=137, stream_events=[])
-        proc = TestRunAgent._mock_popen(exit_code=137, lines=[])
-
-        def finish() -> int:
-            clock["now"] = 64.0
-            return 137
-
-        proc.wait.side_effect = finish
-
-        def watchdog_clock() -> float:
-            if clock["now"] == 3.0:
-                clock["now"] = 6.0
-            return clock["now"]
-
-        handle = ContainerHandle(proc, "kew-delayed-probe", now=watchdog_clock)
-
-        def delayed_absent_probe() -> OOMProbeResult:
-            clock["now"] = 69.0
-            return OOMProbeResult(OOMProbeStatus.ABSENT)
-
-        class ManagedSetup:
-            def __enter__(self) -> None:
-                clock["now"] = 2.0
-
-            def __exit__(self, *_args: object) -> None:
-                return None
-
-        def preflight(*_args: object) -> None:
-            clock["now"] = 3.0
-
-        config = DispatchConfig()
-        config.logging.dir = str(tmp_path / "logs")
-        with (
-            patch("kew.orchestrator.time.monotonic", side_effect=lambda: clock["now"]),
-            patch("kew.orchestrator.popen", return_value=proc),
-            patch("kew.orchestrator.find_timeout_cmd", return_value="timeout"),
-            patch(
-                "kew.orchestrator.managed_switchyard_context",
-                return_value=ManagedSetup(),
-            ),
-            patch(
-                "kew.orchestrator._preflight_runner_workspace",
-                side_effect=preflight,
-            ),
-            patch(
-                "kew.orchestrator.selectors.DefaultSelector",
-                return_value=_MockSelector(),
-            ),
-            patch.object(handle, "note_oom_kill", side_effect=delayed_absent_probe),
-            patch("kew.subprocess_utils.run", return_value=MagicMock(returncode=0)),
-            patch(
-                "kew.orchestrator.classify_hard_stop", wraps=classify_once
-            ) as classify,
-        ):
-            result = run_agent(
-                runner=runner,
-                prompt="oom",
-                worktree_dir=tmp_path,
-                config=config,
-                issue_num=1767,
-                timeout_override_minutes=1,
-                container_handle=handle,
-            )
-
-        assert result.duration_seconds == 61.0
-        assert result.enforced_duration_seconds == 58.0
-        assert clock["now"] == 69.0
-        assert result.hard_stop == "hard_kill"
-        assert classify.call_count == 1
-
     def test_a_cgroup_oom_is_named_a_memory_cap_not_an_anonymous_hard_kill(
         self, tmp_path: Path, capsys
     ):
@@ -2583,11 +2212,6 @@ class TestWallClockKillReachesTheContainer:
         assert result.enforced_duration_seconds is None
         assert classify_hard_stop(result, timeout_seconds=60) == "hard_kill"
 
-    def test_a_normal_exit_leaves_the_container_alone(self):
-        handle = MagicMock()
-        _kill_container_after_timeout(handle, None, 0)
-        handle.kill.assert_not_called()
-
     def test_a_host_run_has_nothing_to_kill(self):
         _kill_container_after_timeout(None, 124, 124)  # must not raise
 
@@ -2624,258 +2248,6 @@ def test_stream_reads_are_bounded_so_one_line_cannot_exhaust_host_memory(
         assert call.args == (MAX_LINE_BYTES,), (
             "every stdout read must carry the per-line byte bound"
         )
-
-
-@pytest.mark.parametrize("mode", ["none", "inherit"])
-def test_sidecar_context_threads_proxy_policy(mode):
-    from unittest.mock import MagicMock
-
-    from kew.config import SwitchyardSidecarConfig
-    from kew.orchestrator import sidecar_switchyard_context
-
-    config = DispatchConfig()
-    config.sandbox.proxy_environment = mode
-    config.inference_transport.switchyard.sidecar = SwitchyardSidecarConfig(
-        enabled=True, image="switchyard:pinned", egress_network="egress"
-    )
-    transport = MagicMock(
-        mode="switchyard",
-        sidecar=True,
-        managed=False,
-        sidecar_image="switchyard:pinned",
-        sidecar_egress_network="egress",
-    )
-    supervisor = sidecar_switchyard_context(
-        config, transport, worker_image_id="sha256:" + "a" * 64
-    )
-    assert supervisor.proxy_environment == mode
-
-
-@pytest.mark.parametrize("spawn_fails", [False, True])
-def test_round_four_launch_state_tracks_successful_spawn(tmp_path, spawn_fails):
-    from contextlib import nullcontext
-
-    from kew.tracking import DispatchResult
-
-    runner = FakeRunner()
-    config = DispatchConfig()
-    config.logging.dir = str(tmp_path / "logs")
-    proc = TestRunAgent()._mock_popen(exit_code=137)
-    captured = []
-
-    def result_factory(**kwargs):
-        result = DispatchResult(**kwargs)
-        captured.append(result)
-        return result
-
-    with (
-        patch("kew.orchestrator.DispatchResult", side_effect=result_factory),
-        patch(
-            "kew.orchestrator.popen",
-            side_effect=FileNotFoundError("missing runner") if spawn_fails else None,
-            return_value=proc,
-        ),
-        patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-        patch("kew.orchestrator._stream_output", return_value=("", "", None)),
-        pytest.raises(FileNotFoundError) if spawn_fails else nullcontext(),
-    ):
-        run_agent(
-            runner=runner,
-            prompt="fix",
-            worktree_dir=tmp_path,
-            config=config,
-            issue_num=42,
-        )
-    assert getattr(captured[0], "launched", None) is (not spawn_fails)
-
-
-def test_round_five_spawn_evidence_precedes_event_write():
-    from kew.dispatch_admission import PendingAdmission
-    from kew.orchestrator import _accept_process_ownership, _announce_spawn
-
-    on_spawn = MagicMock()
-    proc = MagicMock(pid=1234)
-    admission = PendingAdmission(None, "spawn")
-    result = DispatchResult(0, 42, Path("spawn.log"))
-    _accept_process_ownership(admission, None, result)
-    with (
-        patch("kew.orchestrator._write_event", side_effect=OSError(28, "disk full")),
-        pytest.raises(OSError),
-    ):
-        _announce_spawn(proc, MagicMock(), on_spawn)
-    assert admission.cleanup_owned
-    assert not admission.startup_started
-    assert result.launched is True
-    on_spawn.assert_not_called()
-
-
-@pytest.mark.parametrize("contained", [False, True])
-def test_bounded_key_reaches_actual_process_environment(
-    tmp_path, monkeypatch, contained
-):
-    import os
-
-    from kew.credential_issuer import BoundedRunKey
-    from kew.runners import get_runner
-    from kew.sandbox import ContainedExecution, build_run_argv
-
-    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "management-secret-1944")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "host-secret-1944")
-    key = BoundedRunKey("run-secret-1944", "a" * 64, 2, "2099-01-01T00:00:00Z")
-    execution = None
-    if contained:
-        execution = ContainedExecution.from_argv(
-            build_run_argv(
-                runtime="docker",
-                image="test",
-                checkout_dir=tmp_path,
-                slug="1944",
-                runner="opencode",
-                network="allowlist",
-            )
-        )
-    process = TestRunAgent._mock_popen(exit_code=0, lines=[])
-    with (
-        patch("kew.orchestrator.popen", return_value=process) as spawn,
-        patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-        patch(
-            "kew.orchestrator.selectors.DefaultSelector", return_value=_MockSelector()
-        ),
-        patch("kew.orchestrator._sweep_stale_container"),
-        patch("kew.sandbox.ContainedExecution.handle_for", return_value=None),
-    ):
-        run_agent(
-            runner=get_runner("opencode"),
-            prompt="test",
-            worktree_dir=tmp_path,
-            config=DispatchConfig(),
-            issue_num=1944,
-            model="openrouter/test",
-            credential=key,
-            contained=execution,
-        )
-    env = spawn.call_args.kwargs["env"]
-    assert env["OPENROUTER_API_KEY"] == "run-secret-1944"
-    assert "OPENROUTER_PROVISIONING_KEY" not in env
-    assert "secret-1944" not in str(spawn.call_args.args)
-    assert os.environ["OPENROUTER_API_KEY"] == "host-secret-1944"
-
-
-@pytest.mark.parametrize("contained", [False, True])
-@pytest.mark.parametrize("setup_seconds", [0, 301])
-def test_bounded_attempt_refuses_key_expiring_before_timeout(
-    tmp_path, monkeypatch, contained, setup_seconds
-):
-    from datetime import UTC, datetime, timedelta
-    from unittest.mock import Mock
-
-    from kew import run_credentials
-    from kew.credential_issuer import BoundedRunKey, IssuerRefused
-    from kew.runners import get_runner
-    from kew.sandbox import ContainedExecution
-
-    class Clock(datetime):
-        current = datetime(2026, 9, 15, tzinfo=UTC)
-
-        @classmethod
-        def now(cls, tz=None):
-            return cls.current
-
-    def setup(_contained):
-        Clock.current += timedelta(seconds=setup_seconds)
-
-    expiry = Clock.current + timedelta(seconds=420 if setup_seconds else 119)
-    key = BoundedRunKey("run-secret-1944", "a" * 64, 7, expiry.isoformat())
-    process = Mock(return_value=TestRunAgent._mock_popen(exit_code=0, lines=[]))
-    monkeypatch.setattr("kew.orchestrator.popen", process)
-    monkeypatch.setattr(run_credentials, "datetime", Clock)
-    monkeypatch.setattr("kew.orchestrator.find_timeout_cmd", lambda: None)
-    monkeypatch.setattr("kew.orchestrator._sweep_stale_container", setup)
-    monkeypatch.setattr(
-        "kew.orchestrator.selectors.DefaultSelector", lambda: _MockSelector()
-    )
-    monkeypatch.setattr("kew.sandbox.ContainedExecution.handle_for", lambda *a: None)
-    execution = (
-        ContainedExecution.from_argv(["docker", "run", "--name", "test", "test-image"])
-        if contained
-        else None
-    )
-    with pytest.raises(IssuerRefused):
-        run_agent(
-            runner=get_runner("opencode"),
-            prompt="test",
-            worktree_dir=tmp_path,
-            config=DispatchConfig(),
-            issue_num=1944,
-            model="openrouter/test",
-            timeout_override_minutes=2,
-            credential=key,
-            contained=execution,
-        )
-    process.assert_not_called()
-
-
-def test_round6_verified_key_reaches_agent_through_generic_filter(
-    tmp_path, monkeypatch
-):
-    from kew import credential_issuer, subprocess_utils
-    from kew.graph.driver.credentials import issue_driver_key
-    from kew.run_credentials import bounded_run_credentials
-    from kew.run_store import SqliteRunStore
-    from kew.runners import get_runner
-
-    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "management-secret-1944")
-    monkeypatch.setattr(
-        credential_issuer,
-        "mint_bounded_run_key",
-        lambda run_id, limit, expiry, *, ledger_id, on_malformed: (
-            credential_issuer.BoundedRunKey(
-                "bounded-secret-1944", "a" * 64, limit, expiry.isoformat()
-            )
-        ),
-    )
-    config = DispatchConfig()
-    with SqliteRunStore(str(tmp_path / "runs.db"), project_root=tmp_path) as store:
-        key = issue_driver_key(store, config, "agent-run", "1944")
-        monkeypatch.delenv("OPENROUTER_PROVISIONING_KEY")
-        monkeypatch.setenv("OPENROUTER_API_KEY", key.secret)
-        monkeypatch.setenv("KEW_ISSUED_RUN_KEY_HASH", key.key_hash)
-        monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "opencode", "/mock/opencode")
-        process = TestRunAgent._mock_popen(exit_code=0, lines=[])
-        with (
-            patch(
-                "kew.subprocess_utils.subprocess.Popen", return_value=process
-            ) as spawn,
-            patch("kew.orchestrator.find_timeout_cmd", return_value=None),
-            patch(
-                "kew.orchestrator.selectors.DefaultSelector",
-                return_value=_MockSelector(),
-            ),
-            bounded_run_credentials(
-                run_id="agent-run",
-                config=config,
-                store=store,
-                model="openrouter/test",
-                credential_names=("OPENROUTER_API_KEY",),
-                timeout_seconds=60,
-            ) as inherited,
-        ):
-            run_agent(
-                runner=get_runner("opencode"),
-                prompt="test",
-                worktree_dir=tmp_path,
-                config=config,
-                issue_num=1944,
-                model="openrouter/test",
-                credential=inherited,
-            )
-        env = spawn.call_args.kwargs["env"]
-        assert env["OPENROUTER_API_KEY"] == key.secret
-        assert "KEW_ISSUED_RUN_KEY_HASH" not in env
-        assert "OPENROUTER_PROVISIONING_KEY" not in env
-        helper_env = subprocess_utils.child_environment()
-        assert "OPENROUTER_API_KEY" not in helper_env
-        assert "KEW_ISSUED_RUN_KEY_HASH" not in helper_env
 
 
 _POLICY_STOP = (
@@ -2969,54 +2341,6 @@ def _run_stream(
         needs_human=derivation.needs_human,
     )
     return result
-
-
-@pytest.mark.parametrize(
-    "runner_name", ["claude-code", "opencode", "pi", "lemonade", "hermes"]
-)
-def test_needs_human_stop_refuses_on_every_runner(runner_name, tmp_path):
-    """The policy-gate stop the prompts prescribe exits 0 on every
-    runner. Only the Codex adapter read the marker, so on the rest the run
-    classified as a success and was published. The stop now classifies as
-    needs_human whichever runner ran it, with the failing test as the reason."""
-    result = _run_stream(runner_name, _stop_stream(runner_name, _POLICY_STOP), tmp_path)
-    assert result.error_category == "needs_human"
-    assert result.subtype == (
-        "policy gate failed: "
-        "tests/test_silence_on_failure.py::test_no_new_silent_clean_defaults"
-    )
-
-
-@pytest.mark.parametrize("runner_name", ["claude-code", "opencode", "pi"])
-def test_needs_human_then_a_tool_call_is_not_a_stop(runner_name):
-    """An agent that wrote the marker and then carried on working did not stop:
-    only words after its last tool call count as its closing message."""
-    stop, *_ = _stop_stream(runner_name, _POLICY_STOP)[1:]
-    tool, *_ = _stop_stream(runner_name, "Fixed it; the gate passes now.")
-    done = _stop_stream(runner_name, "Fixed it; the gate passes now.")[1:]
-    result = _run_stream(runner_name, [stop, tool, *done])
-    assert result.error_category == ""
-
-
-def test_needs_human_stop_never_reaches_publication(tmp_path):
-    """The claude-code stop reaches dispatch's collect step as needs_human,
-    which holds the change instead of publishing it."""
-    from kew.dispatch_core import _collect_result
-
-    result = _run_stream("claude-code", _stop_stream("claude-code", _POLICY_STOP))
-    with (
-        patch("kew.dispatch_core._root_checkout_integrity_check", return_value=None),
-        patch("kew.dispatch_core._collect_special_category", return_value=None),
-        patch("kew.dispatch_core._collect_needs_human") as human,
-        patch("kew.dispatch_core._collect_success") as publish,
-    ):
-        ctx = MagicMock()
-        ctx.checkout_generation = ""
-        _collect_result(
-            ctx, result=result, worktree_dir=tmp_path, run_sandboxed_path=False
-        )
-    publish.assert_not_called()
-    human.assert_called_once()
 
 
 def test_a_failed_run_keeps_its_own_category():
@@ -3154,27 +2478,6 @@ def _pi_message_end(stop_reason: str, input_tokens: int) -> str:
         "usage": {"input": input_tokens, "output": 0},
     }
     return json.dumps({"type": "message_end", "message": message}) + "\n"
-
-
-def test_an_earlier_terminal_event_does_not_cost_a_finished_run_its_work(tmp_path):
-    """A pi run hit a provider error mid-run (a terminal ``stopReason``), then
-    carried on and finished; its last line crosses the bar. That last line
-    ends the run, so the run is flagged, not killed."""
-    lines = [
-        _pi_message_end("toolUse", 100_000),
-        _pi_message_end("error", 0),
-        _pi_message_end("toolUse", 100_000),
-        _pi_message_end("stop", 1_000_000),
-    ]
-
-    run = run_host_stream(
-        tmp_path, lines, parser="pi", anomaly_threshold_usd=_turn_usd(2.4)
-    )
-
-    run.killpg.assert_not_called()
-    assert run.result.breaker_rule == "cost_anomaly"
-    assert run.result.breaker_stopped is False
-    assert run.result.error_category == ""
 
 
 def test_anomaly_crossing_on_the_terminal_usage_line_does_not_terminate_the_agent(

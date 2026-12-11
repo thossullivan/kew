@@ -229,7 +229,7 @@ time. `openshell-certification` covers those bytes — the certification is boun
 to the packaged policy's digest.
 
 The setup these checks describe is written out in order in the
-[OpenShell runtime runbook](../openshell.md).
+[Security](../security.md).
 
 ## Exit codes
 

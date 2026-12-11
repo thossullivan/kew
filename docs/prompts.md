@@ -17,7 +17,6 @@ like any other code. `kew prompts list` and the console's **Prompts** page
 | `review_remediation` | `review_remediation`, `review` | packaged template `review.md.j2` | yes |
 | `resolve` | `resolve` | packaged template `resolve.md.j2` | yes |
 | `ci_fix` | `ci_fix` | packaged template `ci-fix.md.j2` | yes |
-| `triage` | `triage` | packaged template `triage.md.j2` | no |
 | `planning` | `planning` | packaged template `epic-plan.md.j2` | no |
 | `acceptance_author` | `acceptance_author` | built in code | no |
 | `loop_continuation` | `loop` | built in code | no |

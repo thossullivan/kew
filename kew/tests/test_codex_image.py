@@ -23,17 +23,11 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DOCKERFILE = _REPO_ROOT / "docker" / "agent-codex.Dockerfile"
 _PACKAGED_DOCKERFILE = (
     _REPO_ROOT / "kew/src/kew/_docker/docker" / "agent-codex.Dockerfile"
-)
-_POLICY = _REPO_ROOT / "docker" / "openshell" / "policy-codex.yaml"
-_LAUNCHER_INSTALL = (
-    "COPY --chown=agent:agent --chmod=0755 docker/kew-openshell-launch "
-    "/usr/local/bin/kew-openshell-launch"
 )
 
 
@@ -65,32 +59,6 @@ def test_the_codex_install_runs_no_package_scripts() -> None:
     assert "--ignore-scripts" in install
 
 
-def test_the_image_installs_the_openshell_launcher() -> None:
-    assert _LAUNCHER_INSTALL in _dockerfile()
-
-
-def test_the_image_has_no_agent_entrypoint_of_its_own() -> None:
-    """OpenShell-only, and the ENTRYPOINT says so by refusing.
-
-    ``openshell sandbox exec`` replaces the ENTRYPOINT, and the docker lane for
-    codex does not exist (CodexRunner declares native containment and no
-    in-container credential). The launcher is therefore the ENTRYPOINT too: a
-    ``docker run`` reads the first container arg as the startup nonce and
-    refuses before any model call. An image-owned entrypoint script here would
-    be a second, untested launch path — the deleted
-    ``docker/agent-codex-entrypoint.sh`` was exactly that, and it built the
-    impossible argv ``codex exec exec``.
-    """
-    dockerfile = _dockerfile()
-
-    assert 'ENTRYPOINT ["/usr/local/bin/kew-openshell-launch"]' in dockerfile
-    assert "kew-agent-entrypoint" not in dockerfile
-    assert not (_REPO_ROOT / "docker" / "agent-codex-entrypoint.sh").exists()
-    assert not (
-        _REPO_ROOT / "kew/src/kew/_docker/docker" / "agent-codex-entrypoint.sh"
-    ).exists()
-
-
 def test_the_image_ships_the_publication_producer() -> None:
     """Element 6 of docs/sandbox-entrypoint-contract.md, for every image.
 
@@ -100,29 +68,6 @@ def test_the_image_ships_the_publication_producer() -> None:
         "COPY --chown=agent:agent --chmod=0755 docker/extract-artifact.sh "
         "/usr/local/bin/kew-extract-artifact"
     ) in _dockerfile()
-
-
-def test_the_policy_governs_the_vendor_path_the_dockerfile_asserts() -> None:
-    """Both halves of the arch `case`, and nothing the policy does not govern."""
-    policy = yaml.safe_load(_POLICY.read_text(encoding="utf-8"))
-    governed = {binary["path"] for binary in policy["binaries"]}
-    assigned = set(re.findall(r"native_binary=(\S+)", _dockerfile()))
-
-    assert assigned, "the Codex Dockerfile resolves no native binary path"
-    assert assigned <= governed, (
-        f"the Dockerfile seals the layer around {sorted(assigned - governed)}, "
-        "which policy-codex.yaml does not govern — under `enforce` that is a "
-        "dispatch that fails closed on its first model call"
-    )
-    # The resolved path is where `@openai/codex` puts the platform binary: the
-    # package ships only bin/codex.js and resolves the executable out of the
-    # platform optionalDependency's vendor directory.
-    for path in assigned:
-        assert re.fullmatch(
-            r"/usr/lib/node_modules/@openai/codex/node_modules/@openai/"
-            r"codex-linux-(arm64|x64)/vendor/\S+/bin/codex",
-            path,
-        ), path
 
 
 @pytest.mark.parametrize("arch", ["arm64", "amd64"])

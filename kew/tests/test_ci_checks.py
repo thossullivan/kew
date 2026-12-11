@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from kew import ci_checks
+from kew import ci_failure as loops_ci
 from kew.ci_checks import CheckRun, classify_check_runs
 from kew.graph.driver import facts
-from kew.loops import ci as loops_ci
 
 
 def test_the_loop_gate_and_the_driver_share_one_decision() -> None:

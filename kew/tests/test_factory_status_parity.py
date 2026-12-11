@@ -13,7 +13,6 @@ import pytest
 from support.source_ast import calls, definition, dotted
 
 from kew.graph.driver.overlay import DriverStatus
-from kew.loops.delegate import _RESUMABLE
 from kew.run_store import LoopStatus, RunRecord, RunStatus
 from kew.service import work as work_service
 from kew.service.work import PENDING_RUN_MAX_AGE_S
@@ -305,46 +304,6 @@ def test_no_terminal_loop_status_reads_as_pending() -> None:
     assert not pending, (
         f"{_LOOPS_TS} reads terminal LoopStatus {pending} as a pending gate — the "
         "poll stops on these, so the reading can never be corrected."
-    )
-
-
-def test_loop_terminal_excludes_every_resumable_status() -> None:
-    """A loop an operator can restart must not stop the loops page's poll."""
-    terminal = _loop_terminal()
-    resumable = terminal & _RESUMABLE
-    assert not resumable, (
-        f"LOOP_TERMINAL in {_LOOPS_TS} calls {sorted(resumable)} terminal, but "
-        "_RESUMABLE in kew/loops/delegate.py lets an operator restart them — the "
-        "loops page stops its 4s poll on a terminal status, so the resume "
-        "transition back to 'pursuing' would never be painted. Remove each from "
-        "LOOP_TERMINAL and from its expected set in loops.test.ts."
-    )
-
-
-def test_every_unresumable_finished_loop_status_stops_the_poll() -> None:
-    """The other half: a genuinely finished loop must not poll forever."""
-    finished = _loop_statuses() - _RESUMABLE - {"pursuing"}
-    assert finished, "LoopStatus has no finished-and-unresumable state left to check"
-    missing = sorted(finished - _loop_terminal())
-    assert not missing, (
-        f"{_LOOPS_TS} keeps polling LoopStatus {missing} — they are finished and "
-        "not in _RESUMABLE, so the 4s poll would tick forever with no transition "
-        "left to catch. Add each to LOOP_TERMINAL and to loops.test.ts."
-    )
-
-
-def test_loop_test_transcribes_the_whole_resumable_frozenset() -> None:
-    """`RESUMABLE` in loops.test.ts cannot lag `_RESUMABLE` either."""
-    text = _frontend_file(_LOOPS_TEST_TS).read_text(encoding="utf-8")
-    _, sep, after = text.partition("const RESUMABLE = [")
-    assert sep, f"RESUMABLE not found in {_LOOPS_TEST_TS}"
-    body, sep, _ = after.partition("]")
-    assert sep, f"RESUMABLE array not terminated in {_LOOPS_TEST_TS}"
-    transcribed = set(_ARRAY_ITEM_RE.findall(body))
-    assert transcribed == set(_RESUMABLE), (
-        f"RESUMABLE in {_LOOPS_TEST_TS} has drifted from _RESUMABLE: "
-        f"missing {sorted(_RESUMABLE - transcribed)}, "
-        f"unknown {sorted(transcribed - _RESUMABLE)}"
     )
 
 

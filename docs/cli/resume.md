@@ -21,4 +21,4 @@ dispatch database, so it works even when `gh` auth is broken.
 
 > **Not to be confused with `kew loop resume`.** `kew loop resume` continues a
 > paused first-class loop (a single issue stopped at `needs_human` or
-> `budget_limited`) with new operator guidance. See [`kew loop resume`](loop.md).
+> `budget_limited`) with new operator guidance.

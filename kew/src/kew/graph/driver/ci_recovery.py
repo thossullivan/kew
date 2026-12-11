@@ -9,10 +9,10 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Literal
 
 from kew import subprocess_utils
+from kew.ci_failure import CiFailureClass, _gh_run_jobs, classify_ci_failure
 from kew.epic_holds import ADMISSION_REFUSED_HOLD_PREFIX
 from kew.graph.driver.overlay import admission_refused_hold_reason
 from kew.graph.driver.result import StuckNode
-from kew.loops.ci import CiFailureClass, _gh_run_jobs, classify_ci_failure
 from kew.prompt_addendum import PROMPT_CONFIGURATION_REFUSAL
 from kew.prompt_refusals import PromptRefusal
 from kew.runners import resolve_runner

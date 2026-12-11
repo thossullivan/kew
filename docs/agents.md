@@ -122,7 +122,6 @@ These commands take `--json` and print one JSON document on stdout:
 | `kew audit tail --json` | Recent audit events |
 | `kew epic status --json` | Epic progress |
 | `kew epic watch --json` | Epic events that need an operator |
-| `kew triage queue --json` | The triage queue |
 | `kew skills list --json` | Installed agent skills |
 
 `kew dispatch --json`, `kew run --json` and `kew review --json` print one

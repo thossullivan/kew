@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from support.fake_gcloud import launchable
+from support.launchable import launchable
 from typer.testing import CliRunner
 
 from kew.cli import app

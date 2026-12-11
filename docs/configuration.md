@@ -1048,35 +1048,15 @@ a failed/sabotage verdict to `needs_human`). This command must be set by the
 never come from an issue or agent. Empty (the default) falls back to
 `commands.ci`. Canonical command verification runs contained when a local runtime and approved runner image are available.
 The host fallback requires missing prerequisites and `[sandbox] dangerously_skip_containment = true`.
-See [loop containment](cli/loop.md) for admission and timeout rules.
 
 **`commands.verify_loop_needs_writes`** — defaults to `false`.
 Set it to `true` only when the command needs a writable disposable verification checkout.
 The container root stays read-only. Only operator configuration may set this declaration.
 
-## `[agent.opencode]`
-
-Settings for the [OpenCode](https://opencode.ai) multi-provider runner. OpenCode covers Gemini, GPT/o-series, Ollama, OpenRouter, and 70+ other providers through a single integration.
-
-**Routing:** Any model written as `provider/model` (e.g. `google/gemini-2.5-pro`, `openai/gpt-5.1-codex`, `ollama/llama3`) routes to OpenCode automatically. Bare prefixes `gemini-`, `gpt-`, `o1-`, `o3-`, `o4-`, and `ollama/` also route to OpenCode.
-
-**Credentials:** OpenCode manages its own provider credentials. Run `opencode auth login <provider>` once before dispatching jobs to a new provider. Kew does not store API keys for OpenCode-routed providers.
-
-```toml
-[agent.opencode]
-extra_args = []   # Pass-through CLI flags appended to every `opencode run`
-agent = ""        # Optional: select an OpenCode agent preset via `--agent <name>`
-```
-
-**Known limitations (v1):**
-- No native budget enforcement — kew's outer dispatch budget gates apply instead.
-- No attached-server mode — every dispatch spawns a fresh `opencode run` process.
-
 ## `[agent.codex]`
 
 Settings for the [official Codex CLI](runners/codex.md). Codex is selected only
-with an explicit `runner = "codex"` route and requires a nonempty priced model;
-GPT/o-series inference remains mapped to OpenCode.
+with an explicit `runner = "codex"` route and requires a nonempty priced model.
 
 ```toml
 [routing]
@@ -1108,47 +1088,28 @@ brokers commit, push, PR, and report, and needs no container runtime or image
 for it. Such a native Codex run can read any file the host user can read,
 including credential files such as `~/.codex/auth.json`, and writes only its
 checkout and a temp directory of its own under the work root, never the shared
-`$TMPDIR` or `/tmp`. On `runtime = "openshell"` kew contains the dispatch itself instead, so
-it needs `[sandbox.images].codex` and `[sandbox.openshell].providers.codex` —
-see [the Codex reference](runners/codex.md#posture-per-runtime) for the runs on
-that runtime that stay `native`. Its container credential declaration remains
-empty on every runtime (`required_credentials == ()`); do not mount a personal
-`.codex` directory or provide an API/access-token fallback.
+`$TMPDIR` or `/tmp`. Its container credential declaration remains empty
+(`required_credentials == ()`); do not mount a personal `.codex` directory or
+provide an API/access-token fallback.
 
-## `[agent.pi]`
+## `[agent.custom]`
 
-Settings for the [Pi](https://pi.dev) runner (`@earendil-works/pi-coding-agent`), a minimal, multi-provider terminal coding agent. Kew drives it via `pi --mode json -p <prompt>`, consuming pi's JSON event stream.
+Settings for any external CLI or proxy-backed coding harness (such as Herdr,
+OpenCode, vLLM, Ollama, LiteLLM, or a custom wrapper) speaking the
+`kew-events/v1` NDJSON event contract on stdout.
 
-**Routing:** Pi is selected explicitly only — set `runner = "pi"` in `[agent]` or a `[routing]` entry. Pi shares the `provider/model` naming convention with OpenCode, so kew does not auto-route models to it (that would collide with OpenCode). Models are written `provider/id`, e.g. `anthropic/claude-sonnet-4-6` or `openai/gpt-5.1`.
+**Routing:** Select explicitly with `runner = "custom"` in `[agent]` or a
+`[routing]` entry. Models prefixed with `local/`, `custom/`, or `ollama/`
+price at `$0.00` by default.
 
-**Credentials:** Pi manages its own provider credentials — set the relevant env var (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) or run `pi` then `/login` for OAuth once. Kew does not store API keys for pi-routed providers. A missing credential is reported as a permanent failure.
-
-```toml
-[agent.pi]
-extra_args = []   # Pass-through CLI flags appended to every `pi` run (e.g. ["--thinking", "high"])
-```
-
-**Known limitations (v1):**
-- No native budget enforcement — kew's outer dispatch budget gates apply instead.
-- Pi reports per-message token usage and native cost; kew accumulates tokens and prices them via its own pricing tables (same as other runners).
-
-## `[agent.lemonade]`
-
-Settings for kew's own tool-use loop over a local OpenAI-compatible endpoint. Supports
-AMD Lemonade, LM Studio, llama.cpp's `llama-server`, vLLM, Ollama, and any other
-server that speaks the OpenAI `/v1/chat/completions` API. Cost is $0 (local); nothing
-leaves the machine. See the [Lemonade runner guide](runners/lemonade.md) for
-prerequisites, model selection, and examples.
-
-**Routing:** Set `model = "lemonade/<model-id>"` in `[agent]`; the `lemonade/` prefix
-auto-routes to this runner — no explicit `runner` field needed.
+**Credentials:** Set `KEW_CUSTOM_API_KEY` in the host environment when your
+custom harness or upstream proxy requires an API key.
 
 ```toml
-[agent.lemonade]
-base_url = "http://localhost:13305/v1"  # Any OpenAI-compatible local endpoint
-# api_key = ""               # Usually unnecessary for a local server; leave blank
-max_steps = 40               # Max model turns per run (outer dispatch budget gate also applies)
-extra_args = []              # Pass-through CLI flags appended to every kew-lemonade run
+[agent.custom]
+command = "/usr/local/bin/my-agent"
+args = ["--model", "{model}"]
+base_url = "http://127.0.0.1:8080/v1"
 ```
 
 **Environment variable overrides** (useful in CI):
@@ -1220,7 +1181,7 @@ palette_ask_model = ""  # Model for palette ask; empty falls back to [agent] mod
   selecting it directly does, confirm step included. While `false` the route
   answers `404` and the palette offers no ask. The call is the same non-agent
   JSON call the [triage](#triage) `local` backend makes, to the endpoint in
-  [`[agent.lemonade]`](#agentlemonade); each one is recorded as an
+  [`[agent.custom]`](#agentcustom); each one is recorded as an
   `interactive_usage` row (`ingest_source = "palette_ask"`) priced like any
   other model use. The row totals every call the ask made — an answer the
   model had to be asked to repair counts both turns — and an ask that fails
@@ -1306,7 +1267,6 @@ combine_with_dispatch = false # cap against interactive only, or interactive + d
 
 Cap alerts fire once per `kew report` invocation — they are stateless. Re-running `kew report` while spend remains above cap will re-alert.
 
-See [`kew ingest`](cli/ingest.md) for the full guide, including the Claude Code environment variables for `kew ingest serve` and how interactive usage appears in `kew report`.
 
 ## `[billing]`
 
@@ -1382,7 +1342,7 @@ The `overlap_hold` label (default `"overlap-hold"`, configured under `[labels]`)
 The triage station: a classifier reads one work item and proposes what it is;
 a person decides. Off by default. **In this release every outcome is a
 proposal** — the station applies no label, writes no comment, never marks an
-item `ready` and never closes one. See [`kew triage`](cli/triage.md).
+item `ready` and never closes one.
 
 ```toml
 [triage]
@@ -1408,7 +1368,7 @@ skip_epic_nodes = true
   as one of the item's existing labels and nothing scans for it yet.
 - **`backend`** (default `"local"`) — `"local"` or `"runner"`. `"local"` sends
   one non-agent JSON call to the OpenAI-compatible endpoint configured in
-  [`[agent.lemonade]`](#agentlemonade). `"runner"` is reserved for a registered
+  [`[agent.custom]`](#agentcustom). `"runner"` is reserved for a registered
   runner and is not wired yet: selecting it records the `unavailable` outcome
   with that reason rather than failing quietly.
 - **`model`** (default `""`) — the model the classifier asks for. Empty falls
@@ -1641,7 +1601,7 @@ silently falling back to the host.
 [sandbox]
 enabled = "auto"                                   # "auto" (default) | true | false
 runtime = "docker"                                 # "docker" (default) | "podman" | "openshell"
-image = "kew-agent:docker-23cc27b2277e"            # pinned Claude Code image, built locally
+image = "kew-agent:docker-79a270695810"            # pinned Claude Code image, built locally
 network = "allowlist"                              # container network mode ("allowlist" default | "open" opt-out)
 acknowledge_open_egress = false                    # admit credentialed containers on observed open egress
 proxy_environment = "none"                         # "none" (default) | "inherit"
@@ -1657,8 +1617,7 @@ dangerously_skip_containment = false               # run agents on the host, no 
 
 [sandbox.images]                                   # runner name -> container image
 # Intentional runner-image mapping example.
-opencode = "kew-agent-opencode:docker-23cc27b2277e" # pinned OpenCode image, built locally
-codex = "kew-agent-codex:docker-23cc27b2277e"       # pinned Codex image, built locally
+codex = "kew-agent-codex:docker-79a270695810"       # pinned Codex image, built locally
 
 [sandbox.openshell]                                # only read when runtime = "openshell"
 gateway = ""                                       # "" (default) = the CLI's own default; OPENSHELL_GATEWAY wins
@@ -1727,7 +1686,7 @@ it builds it from the repository it was just shipped. The egress network
 `network` names (`kew-allowlist` by default) it cannot — kew creates that
 network on no machine — so an instance without it refuses the placement,
 naming the command that creates one there
-([Hosts](hosts.md#a-host-that-runs-agent-containers)), instead of leaving the
+(local container execution), instead of leaving the
 instance's own daemon to refuse the container and the run to read as an agent
 that failed with an empty event stream. A launch the daemon refuses for any
 other reason ends the placement the same way, carrying what the daemon said.
@@ -1742,7 +1701,6 @@ other reason ends the placement the same way, carrying what the daemon said.
     hand over cannot be placed at all — it runs here under `prefer-gcp` and
     waits under a `gcp` pin. `local`
     stays the default and the only setting that needs no cloud account; see
-    [Hosts](hosts.md#placing-agent-runs).
 
 With `enabled = true`, review remediation and conflict resolution fail closed when containment prerequisites are missing.
 Missing prerequisites include the runtime, runner image mapping, and declared credential in the environment.
@@ -1856,16 +1814,15 @@ extraction, merge-queue command verification) stay at the hard caps.
     - **The remediation flows run uncontained or not at all.** `kew review`, `kew resolve`, `kew ci-fix` and an epic's plan run swap one execution step for a container command line rather than handing the whole launch to the gateway, and a gateway sandbox has no command line to be the subject of. Where they would be contained, all four are refused at admission, before any sandboxed posture is recorded: as `openshell-egress-uncertified` without a matching certification, and as `openshell-runtime-unavailable` with one. `kew review` and `kew resolve` have a documented host fallback, so under `enabled = "auto"` (or with `allow_uncontained_flows = true`) they run on the host and record the gap, exactly as they do on a machine with no container runtime at all. `kew ci-fix` and an epic's plan run resolve through the dispatch admission, which has no such fallback: they refuse whatever `enabled` says, and `dangerously_skip_containment` does not excuse it — naming a runtime is asking for containment. Set `runtime = "docker"` to contain them.
     - **kew sets no resource cap on the sandbox.** `max_memory` and `max_cpus` are Docker `--memory` / `--cpus` flags, and `openshell sandbox create` (v0.1.2) takes an image, credential providers, an egress policy and labels — no resource flag at all. So the per-container caps kew enforces under Docker are the gateway's business here: kew warns at launch when either is configured, and the run's `sandbox_resolved` event attests `null` for both rather than a cap no cgroup held. The caps kew enforces in its own watchdog — the wall clock, the transcript byte cap and the host free-space floor — are unchanged. Keep a run that needs a memory ceiling on `runtime = "docker"`.
     - **The image ID is still read locally.** v0.1.2 of the CLI has no image surface, so kew resolves the tag to its immutable ID through the Docker/Podman driver the gateway runs images under. The dispatching host needs one even though it runs nothing in it.
-- **`image`** (default `"kew-agent:docker-23cc27b2277e"`) — the OCI image used for a `claude-code` dispatch container. **kew never pulls it.** Run `kew sandbox build` to build the digest pin from the inputs shipped with `kew-cli`. Launch passes `--pull=never`. The container is ephemeral (`--rm`) and mounts only the standalone checkout. It never mounts host `~/.claude`, `dispatch.db`, or GitHub credentials. The stock image ships only the `claude` CLI, so this field is the **`claude-code` image**. Every other non-native runner needs an entry in `[sandbox.images]`.
+- **`image`** (default `"kew-agent:docker-79a270695810"`) — the OCI image used for a `claude-code` dispatch container. **kew never pulls it.** Run `kew sandbox build` to build the digest pin from the inputs shipped with `kew-cli`. Launch passes `--pull=never`. The container is ephemeral (`--rm`) and mounts only the standalone checkout. It never mounts host `~/.claude`, `dispatch.db`, or GitHub credentials. The stock image ships only the `claude` CLI, so this field is the **`claude-code` image**. Every other non-native runner needs an entry in `[sandbox.images]`.
 - **`images`** (default `{}`) — a map of runner name (`claude-code`, `codex`, `opencode`, `pi`, `hermes`, `lemonade`) to the container image that runs it. The image kew launches is chosen by the **resolved runner** for that dispatch, not by the environment: routing picks the runner, the runner picks the image. An entry here wins over `image` for a container runner; `claude-code` falls back to `image` when unmapped, which is why existing configs keep working untouched. A runner-native declaration takes precedence over image lookup *on the runtime it is declared for*, which is why a `codex` mapping is launched on `openshell` and not on `docker` or `podman` (see [the Codex reference](runners/codex.md)). Keys must be runner names the registry knows — an unknown key is rejected at config load rather than sitting inert, since lookup is by exact name and a typo would never match anything.
 
     Intentional per-runner image override examples.
 
     ```toml
     [sandbox.images]
-    claude-code = "kew-agent:docker-23cc27b2277e"
-    opencode = "kew-agent-opencode:docker-23cc27b2277e"
-    codex = "kew-agent-codex:docker-23cc27b2277e"
+    claude-code = "kew-agent:docker-79a270695810"
+    codex = "kew-agent-codex:docker-79a270695810"
     ```
 
     Every image here must already exist in the local runtime.
@@ -2045,7 +2002,7 @@ The effective posture (`sandboxed`, `native`, or `uncontained`) is recorded on t
 A **host** is a machine kew ships a git bundle to and runs one job on — a
 verification run for a merge candidate, for example. `local` is the default and
 needs no cloud account at all; `gcp` runs the job on a Compute Engine instance
-through the `gcloud` CLI. [Hosts](hosts.md) is the operator page: what a host
+on the local host. See configuration for host settings
 holds, how to create and provision one, its quota and idle stop, and what it
 costs.
 
@@ -2097,7 +2054,7 @@ job_timeout_minutes = 240                          # deadline for a job's ssh se
 - **`idle_stop_minutes`** (default `30`) — the delay in the idle stop that
   `release()` arms on the instance, as a `systemd` timer rather than a
   `shutdown` (which would close logins before it fired — see
-  [Idle stop](hosts.md#idle-stop)). The host stops *itself*, so a crashed
+  local host execution). A crashed
   driver cannot leave a VM running and billing. Values below `1` are refused: a
   zero delay is an immediate stop, not an idle grace. An idle stop is **never
   armed while the ledger still shows another run on that instance**: a placement
@@ -2319,17 +2276,21 @@ says where that job runs by default and what it carries.
 
 ```toml
 [verify]
-host = "local"                                     # "local" (default) | "gcp"
+host = "local"
+workdir = "."                                      # relative directory for custom commands
+commands = []                                      # explicit shell commands for non-kew repos
 deselect = []                                      # pytest node ids the host run deselects
 timeout_seconds = 7200                             # wall-clock ceiling; 0 = unbounded
 ```
 
+- **`commands`** (default `[]`) — explicit shell commands run in order under
+  `set -eu` inside a fresh bundled checkout with stripped host credentials.
+  When non-empty, `kew verify` runs these commands instead of kew's built-in
+  monorepo pipeline and still writes the `verify_completed` audit receipt.
+- **`workdir`** (default `"."`) — repository-relative working directory where
+  `commands` execute (must be relative and stay inside the checkout).
 - **`host`** (default `"local"`) — where `kew verify` runs the job when
-  `--host` is not given. It is deliberately separate from `[hosts] provider`:
-  that is the host kew *has*, this is the host a verification *runs on*, so an
-  operator can keep a configured gcp instance and still default the gate to the
-  machine in front of them. Any value other than `local` or `gcp` fails at
-  load.
+  `--host` is not given.
 - **`deselect`** (default `[]`) — pytest node ids the host run deselects,
   reaching the job as `PYTEST_ADDOPTS`. It exists for tests that cannot pass on
   a verify host for environmental reasons alone, and it is empty by default: a

@@ -16,15 +16,32 @@ first and the host no longer says. All of them carry the pending row's
 
 from __future__ import annotations
 
+import os
+import socket
 import threading
+import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from kew.audit import emit, resolve_actor
 from kew.hosts.errors import HostError
-from kew.hosts.gcp import lease_token
 from kew.hosts.provider import HostProvider, PendingTakeover
+
+_LEASE_TOKENS: dict[int, str] = {}
+_LEASE_TOKENS_LOCK = threading.Lock()
+
+
+def _lease_token() -> str:
+    """Return a stable per-process host lease token."""
+    pid = os.getpid()
+    with _LEASE_TOKENS_LOCK:
+        token = _LEASE_TOKENS.get(pid)
+        if token is None:
+            token = f"{socket.gethostname()}-{pid}-{uuid.uuid4().hex[:12]}"
+            _LEASE_TOKENS[pid] = token
+    return token
+
 
 if TYPE_CHECKING:
     from kew.config import DispatchConfig
@@ -132,7 +149,7 @@ class AuditTakeoverLedger:
             LEASE_TAKEOVER_PENDING_EVENT,
             holder=holder,
             takeover=takeover,
-            taken_by=lease_token(),
+            taken_by=_lease_token(),
         )
 
     def settled(
@@ -156,7 +173,7 @@ class AuditTakeoverLedger:
             LEASE_TAKEOVER_REFUSED_EVENT,
             holder=holder,
             takeover=takeover,
-            taken_by=lease_token(),
+            taken_by=_lease_token(),
             lease_changed=lease_changed,
         )
 

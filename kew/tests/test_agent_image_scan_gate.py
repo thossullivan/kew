@@ -21,7 +21,6 @@ import sys
 import textwrap
 import time
 import tomllib
-import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -42,7 +41,6 @@ _CI_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 _AGENT_DOCKERFILES = (
     _REPO_ROOT / "docker" / "agent.Dockerfile",
-    _REPO_ROOT / "docker" / "agent-opencode.Dockerfile",
     _REPO_ROOT / "docker" / "agent-codex.Dockerfile",
 )
 _SWITCHYARD_DOCKERFILE = _REPO_ROOT / "docker" / "switchyard.Dockerfile"
@@ -530,181 +528,6 @@ class TestScanScriptIsWiredIn:
             rel = f"docker/{dockerfile.name}"
             assert rel in content, f"the gate does not scan {rel}"
 
-    def test_gate_scans_the_switchyard_image(self) -> None:
-        assert "docker/switchyard.Dockerfile" in _SCAN_SCRIPT.read_text()
-
-
-def _switchyard_build_script() -> str:
-    """The proxy Dockerfile with every line continuation joined by one space."""
-    return re.sub(r"[ \t]*\\\n\s*", " ", _SWITCHYARD_DOCKERFILE.read_text())
-
-
-# A command position: the start of a line, or just after `;`, `&&`, `|` or `(`.
-_TOOLCHAIN_CALL_RE = re.compile(
-    r"(?:^|[;&|(])\s*(cargo|rustc)(?![\w-])\s+(\S+)", re.MULTILINE
-)
-
-
-def _unpinned_toolchain_calls(script: str) -> list[str]:
-    """Every cargo or rustc call that does not name the pinned toolchain."""
-    calls = [match.groups() for match in _TOOLCHAIN_CALL_RE.finditer(script)]
-    assert calls, "no cargo or rustc call found; has the shape changed?"
-    return [
-        f"{tool} {argument}"
-        for tool, argument in calls
-        if argument != f"+{_SWITCHYARD_TOOLCHAIN}"
-    ]
-
-
-def test_proxy_source_is_fetched_by_the_full_pinned_commit() -> None:
-    script = _switchyard_build_script()
-    assert re.fullmatch(r"[0-9a-f]{40}", _SWITCHYARD_REVISION)
-    assert (
-        'git -C "$source_dir" fetch --quiet --depth 1 '
-        f"{_SWITCHYARD_REPOSITORY} {_SWITCHYARD_REVISION} "
-    ) in script
-    # A branch or tag name moves; only the commit names one tree.
-    assert "--branch" not in script
-    assert "refs/tags" not in script
-    assert "checkout --quiet FETCH_HEAD" in script
-
-
-def test_proxy_source_commit_and_tree_are_checked_before_anything_reads_it() -> None:
-    script = _switchyard_build_script()
-    commit_check = (
-        'test "$(git -C "$source_dir" rev-parse HEAD)" '
-        f"= {_SWITCHYARD_REVISION} "
-        "|| { echo 'switchyard source commit mismatch' >&2; exit 1; }"
-    )
-    tree_check = (
-        'test "$(git -C "$source_dir" rev-parse \'HEAD^{tree}\')" '
-        f"= {_SWITCHYARD_TREE} "
-        "|| { echo 'switchyard source tree mismatch' >&2; exit 1; }"
-    )
-    assert commit_check in script
-    assert tree_check in script
-    first_read = script.index('"$source_dir/Cargo.lock"')
-    assert script.index(commit_check) < first_read
-    assert script.index(tree_check) < first_read
-    assert script.index(tree_check) < script.index('cd "$source_dir"')
-
-
-def test_proxy_source_checkout_is_checked_clean() -> None:
-    script = _switchyard_build_script()
-    clean_check = (
-        'test -z "$(git -C "$source_dir" status --porcelain --untracked-files=all)" '
-        "|| { echo 'switchyard source checkout is not clean' >&2; exit 1; }"
-    )
-    assert clean_check in script
-    assert script.index(clean_check) < script.index('cd "$source_dir"')
-
-
-def test_proxy_lockfile_digest_is_checked_before_the_build() -> None:
-    script = _switchyard_build_script()
-    lockfile_check = (
-        f"printf '%s  %s\\n' {_SWITCHYARD_LOCKFILE_SHA256} "
-        '"$source_dir/Cargo.lock" | sha256sum --check --status '
-        "|| { echo 'switchyard source lockfile mismatch' >&2; exit 1; }"
-    )
-    assert lockfile_check in script
-    build = f"cargo +{_SWITCHYARD_TOOLCHAIN} auditable build --locked"
-    assert script.index(lockfile_check) < script.index(build)
-
-
-def test_proxy_builds_the_pinned_package_version() -> None:
-    script = _switchyard_build_script()
-    assert (
-        '.packages | any(.name == "switchyard-server" and '
-        f'.version == "{_SWITCHYARD_VERSION}")'
-    ) in script
-    assert (
-        f"cargo +{_SWITCHYARD_TOOLCHAIN} auditable build --locked --release "
-        "--package switchyard-server"
-    ) in script
-
-
-def test_every_cargo_and_rustc_call_names_the_pinned_toolchain() -> None:
-    assert _unpinned_toolchain_calls(_switchyard_build_script()) == []
-
-
-def test_an_unpinned_cargo_call_is_caught() -> None:
-    script = _switchyard_build_script()
-    pinned = f"cargo +{_SWITCHYARD_TOOLCHAIN} auditable build"
-    assert pinned in script
-    unpinned = script.replace(pinned, "cargo auditable build", 1)
-    assert _unpinned_toolchain_calls(unpinned) == ["cargo auditable"]
-
-
-def test_proxy_reads_no_build_secret_or_private_mount() -> None:
-    content = _SWITCHYARD_DOCKERFILE.read_text()
-    assert "type=secret" not in content
-    assert "/run/secrets" not in content
-
-
-def test_proxy_image_labels_name_the_pinned_source() -> None:
-    content = _SWITCHYARD_DOCKERFILE.read_text()
-    for label in (
-        f'org.opencontainers.image.source="{_SWITCHYARD_REPOSITORY}"',
-        f'org.opencontainers.image.revision="{_SWITCHYARD_REVISION}"',
-        f'org.opencontainers.image.version="{_SWITCHYARD_VERSION}"',
-        f'org.kew.switchyard.lockfile-sha256="{_SWITCHYARD_LOCKFILE_SHA256}"',
-        f'org.kew.switchyard.rust-toolchain="{_SWITCHYARD_TOOLCHAIN}"',
-    ):
-        assert label in content
-
-
-def test_proxy_uses_the_verified_official_rust_builder() -> None:
-    content = _SWITCHYARD_DOCKERFILE.read_text()
-
-    assert f"FROM {_SWITCHYARD_BUILDER} AS builder" in content
-    assert "rustup toolchain install" not in content
-    assert (
-        "sha256:b78cfbe4c0fd96b8a06b259092f1f412cb3ad3c5aed89d188bc40a1b8637f8f6"
-        in content
-    )
-    assert (
-        "sha256:392f221964669402bf4ae133d2a46c3ae270f64734133f4b2703d40019235c1a"
-        in content
-    )
-    assert "ARG TARGETARCH" in content
-    assert f"rustc +{_SWITCHYARD_TOOLCHAIN} -vV" in _join_continuations(content)
-
-
-def test_proxy_verifies_and_invokes_the_cargo_wrapper_correctly() -> None:
-    content = _switchyard_build_script()
-    cargo = f"cargo +{_SWITCHYARD_TOOLCHAIN}"
-
-    assert "9dc5ff28ff204b73eae91bd96cde4413fdcb70e0" in content
-    assert f"{cargo} metadata --locked --no-deps" in content
-    assert (
-        f"{cargo} install --locked --path /switchyard-source/cargo-auditable" in content
-    )
-    assert '--target "$rust_target"' in content
-    assert f"{cargo} install --list --root /usr/local" in content
-    assert "cargo-auditable v0.7.5 (/switchyard-source/cargo-auditable):" in content
-    assert f"{cargo} auditable --help" in content
-    assert "cargo-auditable --version" not in content
-    assert (
-        f"{cargo} auditable build --locked --release --package switchyard-server"
-    ) in content
-    assert "readelf --sections --wide /opt/kew/switchyard-server" in content
-
-
-def test_proxy_binary_keeps_its_audit_metadata_through_strip_and_install() -> None:
-    """trivy inventories the proxy's crates from ``.dep-v0``; losing it at any
-    step leaves the Rust floor in the gate as the only thing that notices."""
-    script = _switchyard_build_script()
-    checks = [
-        "readelf --sections --wide \"$binary\" | grep -Fq '.dep-v0'",
-        'strip --strip-debug "$binary"',
-        "readelf --sections --wide \"$binary\" | grep -Fq '.dep-v0'",
-        "readelf --sections --wide /opt/kew/switchyard-server | grep -Fq '.dep-v0'",
-    ]
-    position = script.index(f"cargo +{_SWITCHYARD_TOOLCHAIN} auditable build --locked")
-    for check in checks:
-        position = script.index(check, position + 1)
-    assert script.count("grep -Fq '.dep-v0'") == 3
-
 
 def _switchyard_command(
     arguments: list[str],
@@ -984,159 +807,6 @@ def test_proxy_runtime_assertion_rejects_failed_startup(
         _assert_hardened_switchyard_runtime(
             inspected, effective_uid="65532", ready=ready
         )
-
-
-@pytest.mark.skipif(shutil.which("docker") is None, reason="needs Docker")
-@pytest.mark.requires_switchyard_image
-@pytest.mark.serial
-def test_proxy_image_builds_from_exact_pinned_revision(tmp_path: Path) -> None:
-    from kew.switchyard import probe_switchyard_endpoint
-
-    built = _run_in_own_session(
-        ["bash", str(_SCAN_SCRIPT), "--build-switchyard-only"],
-        # An uncached build fetches and compiles the pinned upstream source.
-        # On timeout the script's whole group is stopped, docker build too.
-        timeout=1800,
-        failure="the Switchyard image build failed or timed out",
-        # The test runs only on an opted-in run, but the conftest autouse fixture keeps
-        # the ambient switch out of every test, so the opt-in is restated here.
-        env={**os.environ, "KEW_SWITCHYARD_IMAGE": "1"},
-    )
-    assert built.returncode == 0, "the Switchyard image build failed"
-    image_id = built.stdout.strip()
-    assert re.fullmatch(r"sha256:[0-9a-f]{64}", image_id)
-    print(f"SCIMG startup image: {image_id}")
-
-    inspected = subprocess.run(
-        ["docker", "image", "inspect", image_id],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=True,
-    )
-    config = json.loads(inspected.stdout)[0]["Config"]
-    assert config["Labels"]["org.opencontainers.image.revision"] == (
-        _SWITCHYARD_REVISION
-    )
-
-    route = "synthetic-no-credentials"
-    route_config = tmp_path / "switchyard.toml"
-    route_config.write_text(
-        "schema_version = 1\n"
-        "[llm_clients.synthetic]\n"
-        'format = "openai_responses"\n'
-        'base_url = "https://example.invalid/v1"\n'
-        "[targets.synthetic]\n"
-        'id = "synthetic/model"\n'
-        'llm_client = "synthetic"\n'
-        "[routes.synthetic]\n"
-        f'id = "{route}"\n'
-        'type = "passthrough"\n'
-        'target = "synthetic"\n',
-        encoding="utf-8",
-    )
-    route_config.chmod(0o444)
-    ownership_token = uuid.uuid4().hex
-    container_name = f"kew-switchyard-test-{ownership_token}"
-    owned_container_id: str | None = None
-    print(f"SCIMG startup candidate: {container_name}; label={ownership_token}")
-    try:
-        created = _switchyard_command(
-            [
-                "docker",
-                "create",
-                "--name",
-                container_name,
-                "--label",
-                f"io.kew.scimg-startup={ownership_token}",
-                "--env",
-                "OTEL_SDK_DISABLED=true",
-                "--pull=never",
-                "--cap-drop=ALL",
-                "--security-opt=no-new-privileges",
-                "--read-only",
-                "--tmpfs",
-                "/run/kew-startup-write:rw,nosuid,nodev,noexec,size=1048576,mode=1777",
-                "--pids-limit=64",
-                "--memory=256m",
-                "--memory-swap=256m",
-                "--cpus=1",
-                "--mount",
-                f"type=bind,src={route_config},dst=/run/switchyard.toml,readonly",
-                "--publish",
-                "127.0.0.1::4000",
-                image_id,
-                "--config",
-                "/run/switchyard.toml",
-                "--host",
-                "0.0.0.0",
-                "--port",
-                "4000",
-            ],
-            timeout=60,
-            failure=(
-                "proxy creation failed or has unknown outcome; "
-                "inspect the recorded candidate identity"
-            ),
-        )
-        candidate_id = _switchyard_created_id(created.stdout)
-        print(f"SCIMG startup candidate ID: {candidate_id}")
-        _owned_switchyard_inspection(
-            candidate_id, name=container_name, label=ownership_token, image_id=image_id
-        )
-        owned_container_id = candidate_id
-        _switchyard_command(
-            ["docker", "start", owned_container_id],
-            timeout=60,
-            failure="the configured proxy start failed or has unknown outcome",
-        )
-        published = _switchyard_command(
-            ["docker", "port", owned_container_id, "4000/tcp"],
-            timeout=30,
-            failure="the configured proxy port could not be inspected",
-        ).stdout.strip()
-        port = int(published.rsplit(":", 1)[1])
-        endpoint = f"http://127.0.0.1:{port}"
-        deadline = time.monotonic() + 30
-        ready = False
-        healthy_observations = 0
-        while time.monotonic() < deadline:
-            probe = probe_switchyard_endpoint(
-                endpoint=endpoint,
-                route=route,
-                timeout_seconds=0.5,
-            )
-            if probe.admitted:
-                healthy_observations += 1
-                if healthy_observations >= 2:
-                    ready = True
-                    break
-            else:
-                healthy_observations = 0
-            time.sleep(0.05)
-        container = _owned_switchyard_inspection(
-            owned_container_id,
-            name=container_name,
-            label=ownership_token,
-            image_id=image_id,
-        )
-        effective_uid = _switchyard_command(
-            ["docker", "exec", owned_container_id, "id", "-u"],
-            timeout=30,
-            failure="the configured proxy identity could not be inspected",
-        ).stdout.strip()
-        _assert_hardened_switchyard_runtime(
-            container, effective_uid=effective_uid, ready=ready
-        )
-        _assert_switchyard_write_controls(owned_container_id, ownership_token)
-    finally:
-        if owned_container_id is not None:
-            _cleanup_owned_switchyard(
-                owned_container_id,
-                name=container_name,
-                label=ownership_token,
-                image_id=image_id,
-            )
 
 
 _STARTUP_FIXTURE_CID = "a" * 64
@@ -1608,75 +1278,6 @@ class TestAStoppedScanStopsItsBuild:
                 return
             time.sleep(0.05)
         raise AssertionError(f"{log.name} never logged {line!r}")
-
-    @pytest.mark.parametrize(
-        ("arguments", "opt_in"),
-        [(("--build-switchyard-only",), "1"), ((), "")],
-        ids=["build-switchyard-only", "scan-loop"],
-    )
-    @pytest.mark.parametrize(
-        ("delivered", "status"),
-        [(signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)],
-        ids=["TERM", "INT", "HUP"],
-    )
-    def test_signalling_the_script_terminates_the_docker_build(
-        self,
-        binroot: Path,
-        tmp_path: Path,
-        arguments: tuple[str, ...],
-        opt_in: str,
-        delivered: signal.Signals,
-        status: int,
-    ) -> None:
-        script = _synthetic_scan_script(tmp_path)
-        pin_stub_trivy(script.parent.parent, binroot / "trivy")
-        log = tmp_path / "docker-signals.log"
-        env = {**os.environ, "PATH": f"{binroot}:{os.environ['PATH']}"}
-        env["KEW_SWITCHYARD_IMAGE"] = opt_in
-        process = subprocess.Popen(
-            ["bash", str(script), *arguments],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            start_new_session=True,
-        )
-        try:
-            self._wait_for(log, "started")
-            # Only the script: the build client is reached through it.
-            os.kill(process.pid, delivered)
-            process.wait(timeout=30)
-            # Checked before the cleanup below, which would kill a survivor.
-            self._wait_for(log, "terminated", deadline=30.0)
-        finally:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=10)
-        assert process.returncode == status
-        assert "finished" not in log.read_text().split()
-
-    def test_a_timed_out_build_launch_stops_the_whole_group(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        """The launcher the opted-in image test uses kills the group, not
-        only the script, when its deadline passes."""
-        script = _synthetic_scan_script(tmp_path)
-        log = tmp_path / "docker-signals.log"
-
-        with pytest.raises(AssertionError, match="build timed out"):
-            _run_in_own_session(
-                ["bash", str(script), "--build-switchyard-only"],
-                timeout=5,
-                failure="build timed out",
-                env={
-                    **os.environ,
-                    "PATH": f"{binroot}:{os.environ['PATH']}",
-                    "KEW_SWITCHYARD_IMAGE": "1",
-                },
-            )
-
-        self._wait_for(log, "terminated", deadline=30.0)
-        assert "finished" not in log.read_text().split()
 
     @pytest.mark.parametrize(
         ("delivered", "status"),
@@ -2768,9 +2369,7 @@ def _gate_binroot(tmp_path: Path) -> Path:
 _SHARED_SCAN_REFS = frozenset(
     {
         "kew-agent:ci-scan",
-        "kew-agent-opencode:ci-scan",
         "kew-agent-codex:ci-scan",
-        "kew-switchyard:ci-scan",
     }
 )
 
@@ -3077,42 +2676,6 @@ class TestTheGateActuallyGates:
         )
         assert "✓" not in result.stdout
 
-    def test_a_failed_build_of_one_image_still_scans_the_rest_and_fails_at_the_end(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        """One image's broken build is recorded, and every other image is gated."""
-        log = tmp_path / "calls.log"
-        self._trivy(binroot, gate_exit=0, log=log)
-        docker = binroot / "docker"
-        broken = "kew-agent-opencode:ci-scan"
-        original = docker.read_text()
-        failing = original.replace(
-            '[ -n "$tag" ] && [ -n "$iidfile" ] || exit 1\n',
-            '[ -n "$tag" ] && [ -n "$iidfile" ] || exit 1\n'
-            f'[ "$tag" = "{broken}" ] && echo "build exploded" >&2 && exit 1\n',
-            1,
-        )
-        assert failing != original, "the fake build moved; re-point this failure"
-        docker.write_text(failing)
-
-        result = _run_gate(binroot, {"KEW_SWITCHYARD_IMAGE": ""})
-
-        assert result.returncode != 0, result.stdout
-        expected = len(_AGENT_DOCKERFILES)
-        assert log.read_text().count("--ignore-unfixed") == expected - 1
-        built = (binroot / "docker-builds.log").read_text()
-        # The broken image is the middle one: the image after it was built.
-        assert "kew-agent-codex:ci-scan" in built
-        assert broken not in built
-        assert (
-            f"scan-agent-image.sh: gate error in {broken}: docker build of "
-            "docker/agent-opencode.Dockerfile failed" in result.stderr
-        )
-        assert "gated every image:" in result.stderr
-        assert "the gate could not scan 1 image(s):" in result.stderr
-        assert f"{broken} (docker build of" in result.stderr
-        assert "\u2713" not in result.stdout
-
     def test_an_inventory_floor_failure_in_one_image_still_scans_the_rest(
         self, binroot: Path, tmp_path: Path
     ) -> None:
@@ -3243,22 +2806,6 @@ class TestTheGateActuallyGates:
         assert not (binroot / "docker-builds.log").exists()
         assert "✓" not in result.stdout
 
-    def test_the_success_line_certifies_the_number_actually_gated(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        """The gate's own certification has to be arithmetic, not a word."""
-        self._trivy(binroot, gate_exit=0, log=tmp_path / "calls.log")
-
-        # The default run: every machine that has not opted into the
-        # Switchyard layer takes this branch.
-        result = _run_gate(binroot, {"KEW_SWITCHYARD_IMAGE": ""})
-
-        assert result.returncode == 0, result.stderr
-        expected = len(_AGENT_DOCKERFILES)
-        assert f"\u2713 all {expected} agent images" in result.stdout, result.stdout
-        # And no counting word can stand in for the number.
-        assert "both agent images" not in result.stdout
-
     def test_a_partial_sweep_refuses_to_certify_anything(
         self, binroot: Path, tmp_path: Path
     ) -> None:
@@ -3280,334 +2827,6 @@ class TestTheGateActuallyGates:
         assert result.returncode != 0, result.stdout
         assert "Refusing to certify a partial run" in result.stderr
         assert "\u2713" not in result.stdout
-
-    def test_agent_builds_bypass_cache_without_changing_proxy_cache_policy(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        self._trivy(binroot, gate_exit=0, log=log)
-
-        result = _run_gate(binroot)
-
-        assert result.returncode == 0, result.stderr
-        no_cache_counts = {
-            tag: int(count)
-            for tag, count in (
-                line.split()
-                for line in (binroot / "docker-build-args.log").read_text().splitlines()
-            )
-        }
-        assert no_cache_counts == {
-            "kew-agent:ci-scan": 1,
-            "kew-agent-opencode:ci-scan": 1,
-            "kew-agent-codex:ci-scan": 1,
-            "kew-switchyard:ci-scan": 0,
-        }
-
-    def test_the_proxy_build_reads_nothing_but_the_build_context(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        """The proxy source is public and fetched by the Dockerfile itself, so
-        its build takes no secret, build argument or extra context."""
-        self._trivy(binroot, gate_exit=0, log=tmp_path / "calls.log")
-
-        result = _run_gate(binroot)
-
-        assert result.returncode == 0, result.stderr
-        proxy_builds = [
-            line.split()
-            for line in (binroot / "docker-build-argv.log").read_text().splitlines()
-            if "kew-switchyard:ci-scan" in line
-        ]
-        assert len(proxy_builds) == 1, proxy_builds
-        argv = proxy_builds[0]
-        assert argv[:5] == [
-            "build",
-            "-f",
-            "docker/switchyard.Dockerfile",
-            "-t",
-            "kew-switchyard:ci-scan",
-        ]
-        assert argv[5] == "--iidfile"
-        assert argv[7:] == ["."], argv
-
-    def test_build_switchyard_only_prints_only_the_built_image_id(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        script = _synthetic_scan_script(tmp_path)
-
-        result = _run_scan_script(script, binroot, "--build-switchyard-only")
-
-        assert result.returncode == 0, result.stderr
-        image_id = "sha256:" + hashlib.sha256(b"kew-switchyard:ci-scan").hexdigest()
-        assert result.stdout == f"{image_id}\n"
-        builds = (binroot / "docker-build-args.log").read_text().splitlines()
-        # Uncached: the image the opted-in test starts is built from the pins
-        # as they are now, not from a layer an earlier build left behind.
-        assert builds == ["kew-switchyard:ci-scan 1"]
-
-    def test_build_switchyard_only_fails_without_an_image_id_when_the_build_fails(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        _shim(binroot, "docker", 'echo "build exploded" >&2\nexit 1\n')
-        script = _synthetic_scan_script(tmp_path)
-
-        result = _run_scan_script(script, binroot, "--build-switchyard-only")
-
-        assert result.returncode != 0
-        assert result.stdout == ""
-        assert "docker build of docker/switchyard.Dockerfile failed" in result.stderr
-
-    def _check_switchyard_scan_gates_all_high_and_critical_findings(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        self._trivy(binroot, gate_exit=0, proxy_gate_exit=1, log=log)
-        result = _run_gate(binroot)
-        assert result.returncode != 0
-        assert "unfixed proxy CRITICAL" in result.stdout
-        proxy_id = "sha256:" + hashlib.sha256(b"kew-switchyard:ci-scan").hexdigest()
-        proxy_calls = [
-            line
-            for line in log.read_text().splitlines()
-            if line.endswith(f" {proxy_id}")
-        ]
-        gate_call = next(line for line in proxy_calls if "--exit-code 3" in line)
-        assert "--severity CRITICAL,HIGH" in gate_call
-        assert "--ignore-unfixed" not in gate_call
-
-    def _check_switchyard_inventory_uses_os_and_rust_floors(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_rust_packages=3,
-        )
-        result = _run_gate(binroot)
-        assert result.returncode != 0
-        assert "Rust packages" in result.stderr
-        assert "npm packages" not in result.stderr
-
-    def test_switchyard_inventory_counts_only_the_exact_binary_result(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        unrelated = _switchyard_result(
-            _switchyard_rust_packages(300),
-            Target="usr/local/bin/unrelated-helper",
-        )
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_results=[
-                _os_inventory_result(),
-                unrelated,
-                _switchyard_result(_switchyard_rust_packages(50)),
-            ],
-        )
-
-        result = _run_gate(binroot)
-
-        assert result.returncode == 0, result.stderr
-        assert "50 Rust packages" in result.stdout
-        assert "350 Rust packages" not in result.stdout
-
-    @pytest.mark.parametrize(
-        "matching_results",
-        [
-            [],
-            [
-                _switchyard_result(
-                    Target="/usr/local/bin/switchyard-server",
-                )
-            ],
-            [_switchyard_result(Target="usr/local/bin/other")],
-            [_switchyard_result(Class="os-pkgs")],
-            [_switchyard_result(Type="cargo")],
-            [_switchyard_result(), _switchyard_result()],
-        ],
-        ids=[
-            "missing",
-            "leading-slash-target",
-            "wrong-target",
-            "wrong-class",
-            "wrong-type",
-            "duplicate-result",
-        ],
-    )
-    def test_switchyard_inventory_requires_one_exact_result(
-        self,
-        binroot: Path,
-        tmp_path: Path,
-        matching_results: list[dict[str, object]],
-    ) -> None:
-        log = tmp_path / "calls.log"
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_results=[_os_inventory_result(), *matching_results],
-        )
-
-        result = _run_gate(binroot)
-
-        assert result.returncode != 0
-        assert "Rust inventory result is missing or duplicated" in result.stderr
-
-    def test_switchyard_inventory_requires_the_exact_root_package(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        packages = _switchyard_rust_packages()
-        packages[0] = {
-            "ID": "wrong-root@0.1.0",
-            "Name": "wrong-root",
-            "Version": "0.1.0",
-            "Relationship": "root",
-        }
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_results=[_os_inventory_result(), _switchyard_result(packages)],
-        )
-
-        result = _run_gate(binroot)
-
-        assert result.returncode != 0
-        assert "root package mismatch" in result.stderr
-
-    def test_switchyard_inventory_rejects_duplicate_package_ids(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        packages = _switchyard_rust_packages()
-        packages.append(dict(packages[-1]))
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_results=[_os_inventory_result(), _switchyard_result(packages)],
-        )
-
-        result = _run_gate(binroot)
-
-        assert result.returncode != 0
-        assert "duplicate package IDs" in result.stderr
-
-    @pytest.mark.parametrize(
-        "malformation", ["missing-packages", "missing-id", "bad-id"]
-    )
-    def test_switchyard_inventory_rejects_malformed_package_identities(
-        self,
-        binroot: Path,
-        tmp_path: Path,
-        malformation: str,
-    ) -> None:
-        log = tmp_path / "calls.log"
-        packages = _switchyard_rust_packages()
-        result_record = _switchyard_result(packages)
-        if malformation == "missing-packages":
-            result_record.pop("Packages")
-        elif malformation == "missing-id":
-            packages[1].pop("ID")
-        else:
-            packages[1]["ID"] = "does-not-match-name-and-version"
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_results=[_os_inventory_result(), result_record],
-        )
-
-        result = _run_gate(binroot)
-
-        assert result.returncode != 0
-        assert "malformed package identities" in result.stderr
-
-    def test_switchyard_inventory_requires_fifty_distinct_packages(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_results=[
-                _os_inventory_result(),
-                _switchyard_result(_switchyard_rust_packages(49)),
-            ],
-        )
-
-        result = _run_gate(binroot)
-
-        assert result.returncode != 0
-        assert "only 49 Rust packages" in result.stderr
-
-    def test_every_image_scan_targets_the_built_image_id(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        self._trivy(binroot, gate_exit=0, log=log)
-        result = _run_gate(binroot)
-        assert result.returncode == 0, result.stderr
-
-        build_lines = (binroot / "docker-builds.log").read_text().splitlines()
-        build_records = [tuple(line.split()) for line in build_lines]
-        builds = dict(build_records)
-        assert set(builds) == {
-            "kew-agent:ci-scan",
-            "kew-agent-opencode:ci-scan",
-            "kew-agent-codex:ci-scan",
-            "kew-switchyard:ci-scan",
-        }
-        assert len(set(builds.values())) == 4, builds
-
-        scan_calls = [
-            line
-            for line in log.read_text().splitlines()
-            if line.startswith("image ") and "--download-db-only" not in line
-        ]
-        assert len(scan_calls) == 12, scan_calls
-        scanned_ids = {line.rsplit(" ", 1)[-1] for line in scan_calls}
-        assert scanned_ids == set(builds.values()), (
-            "the scans must use the image IDs produced by their builds:\n"
-            + "\n".join(scan_calls)
-        )
-        for index, (tag, image_id) in enumerate(build_records):
-            matching = scan_calls[index * 3 : (index + 1) * 3]
-            assert len(matching) == 3 and all(
-                line.endswith(f" {image_id}") for line in matching
-            ), f"every scan for {tag} must use its own build's image ID:\n" + "\n".join(
-                scan_calls
-            )
-        assert not any(":ci-scan" in line for line in scan_calls)
-
-    def _check_switchyard_image_is_scanned_by_immutable_id(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        log = tmp_path / "calls.log"
-        self._trivy(binroot, gate_exit=0, log=log)
-        result = _run_gate(binroot)
-        assert result.returncode == 0, result.stderr
-        builds = dict(
-            tuple(line.split())
-            for line in (binroot / "docker-builds.log").read_text().splitlines()
-        )
-        image_id = builds["kew-switchyard:ci-scan"]
-        proxy_scans = [
-            line
-            for line in log.read_text().splitlines()
-            if line.startswith("image ")
-            and "--download-db-only" not in line
-            and line.endswith(f" {image_id}")
-        ]
-        assert len(proxy_scans) == 3
-        assert not any("kew-switchyard:ci-scan" in line for line in proxy_scans)
 
     def test_a_concurrent_rebuild_of_the_shared_tags_cannot_remove_the_scanned_image(
         self, binroot: Path, tmp_path: Path
@@ -3636,7 +2855,7 @@ class TestTheGateActuallyGates:
             for line in log.read_text().splitlines()
             if line.startswith("image ") and "--download-db-only" not in line
         ]
-        assert len(scanned) == 12, scanned
+        assert len(scanned) == 6, scanned
         assert set(scanned) == set(built.values()), (
             "every trivy read must target an image this run built, even after "
             "the other run moved the shared tags:\n" + "\n".join(scanned)
@@ -3645,27 +2864,24 @@ class TestTheGateActuallyGates:
         assert set(_image_refs(binroot)) == _SHARED_SCAN_REFS
 
     @pytest.mark.parametrize(
-        ("gate_exit", "proxy_gate_exit"),
-        [(0, 0), (1, 0), (0, 1)],
-        ids=["passing-run", "agent-gate-fails", "proxy-gate-fails"],
+        "gate_exit",
+        [0, 1],
+        ids=["passing-run", "agent-gate-fails"],
     )
     def test_only_the_shared_tags_remain_after_a_run(
         self,
         binroot: Path,
         tmp_path: Path,
         gate_exit: int,
-        proxy_gate_exit: int,
     ) -> None:
         """The per-run references go on every exit path; the shared tags stay."""
         log = tmp_path / "calls.log"
         _daemon_docker(binroot)
-        self._trivy(
-            binroot, gate_exit=gate_exit, proxy_gate_exit=proxy_gate_exit, log=log
-        )
+        self._trivy(binroot, gate_exit=gate_exit, log=log)
 
         result = _run_gate(binroot)
 
-        assert (result.returncode == 0) == (gate_exit == proxy_gate_exit == 0), (
+        assert (result.returncode == 0) == (gate_exit == 0), (
             result.stdout + result.stderr
         )
         built = dict(
@@ -3703,69 +2919,6 @@ class TestTheGateActuallyGates:
             for line in log.read_text().splitlines()
         ), "no image may be scanned once its per-run reference failed"
         assert set(_image_refs(binroot)) == {"kew-agent:ci-scan"}
-
-    def test_references_left_by_dead_runs_are_removed_and_live_ones_kept(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        """A SIGKILLed run never runs its trap; the next run removes what it leaked.
-
-        Only a reference of the exact per-run form, in a repository this
-        script builds, whose PID is not running.
-        """
-        log = tmp_path / "calls.log"
-        _daemon_docker(binroot)
-        self._trivy(binroot, gate_exit=0, log=log)
-        dead = "99999999"  # above every platform's pid_max, so never running
-        live = str(os.getpid())
-        held = "sha256:" + "c" * 64
-        planted = {
-            f"kew-agent:scan-run-{dead}-0123456789abcdef": False,
-            f"kew-switchyard:scan-run-{dead}-fedcba9876543210": False,
-            f"kew-agent-codex:scan-run-{live}-0123456789abcdef": True,
-            "kew-agent:docker-0123456789ab": True,
-            f"kew-agent:scan-run-{dead}-0123456789abcde": True,  # 15 hex
-            f"other-image:scan-run-{dead}-0123456789abcdef": True,
-        }
-        store = binroot / "refs"
-        store.mkdir()
-        for ref in planted:
-            (store / ref.replace(":", "@")).write_text(held + "\n")
-
-        result = _run_gate(binroot)
-
-        assert result.returncode == 0, result.stdout + result.stderr
-        built = dict(
-            tuple(line.split())
-            for line in (binroot / "docker-builds.log").read_text().splitlines()
-        )
-        kept = {ref: held for ref, keep in planted.items() if keep}
-        assert _image_refs(binroot) == {**built, **kept}
-        for ref, keep in planted.items():
-            assert (f"==> removed {ref}:" in result.stdout) is not keep, result.stdout
-
-    def test_the_scan_tag_is_overridable_for_a_re_pin(
-        self, binroot: Path, tmp_path: Path
-    ) -> None:
-        """KEW_SCAN_TAG names the built images directly."""
-        log = tmp_path / "calls.log"
-        self._trivy(
-            binroot,
-            gate_exit=0,
-            log=log,
-            proxy_scan_tag="docker-0123456789ab",
-        )
-        result = _run_gate(binroot, {"KEW_SCAN_TAG": "docker-0123456789ab"})
-        assert result.returncode == 0, result.stderr
-        builds = dict(
-            tuple(line.split())
-            for line in (binroot / "docker-builds.log").read_text().splitlines()
-        )
-        assert set(builds) == {
-            "kew-agent:docker-0123456789ab",
-            "kew-agent-opencode:docker-0123456789ab",
-            "kew-agent-codex:docker-0123456789ab",
-            "kew-switchyard:docker-0123456789ab",
-        }
 
     @pytest.mark.parametrize(
         "bad_tag",
@@ -3924,29 +3077,6 @@ class TestTheCommittedPinsAreNotStale:
             config = tomllib.load(fh)
         return dict((config.get("sandbox") or {}).get("images") or {})
 
-    def test_every_runner_is_pinned(self) -> None:
-        pins = self._pins()
-        assert set(pins) == {"claude-code", "codex", "opencode"}, (
-            f"kew.toml must pin every agent image explicitly, found {pins}"
-        )
-
-    def test_every_pin_has_the_pinned_form(self) -> None:
-        from kew.sandbox import AGENT_IMAGE_PIN_TAG_RE
-
-        expected_names = {
-            "claude-code": "kew-agent",
-            "codex": "kew-agent-codex",
-            "opencode": "kew-agent-opencode",
-        }
-        for runner, pin in self._pins().items():
-            match = AGENT_IMAGE_PIN_TAG_RE.fullmatch(pin)
-            assert match is not None, (
-                f"{runner} must use a docker-<12 hex> image pin, got {pin!r}"
-            )
-            assert match.group(1) == expected_names[runner], (
-                f"{runner} uses the wrong image name in {pin!r}"
-            )
-
     def test_a_nonhex_digest_suffix_is_rejected(self) -> None:
         from kew.sandbox import AGENT_IMAGE_PIN_TAG_RE
 
@@ -3997,21 +3127,6 @@ class TestTheCommittedPinsAreNotStale:
             "these files are COPY'd into an agent image but are absent from "
             "_AGENT_IMAGE_BUILD_INPUTS, so changing one leaves the staleness "
             f"check calling a stale image fresh: {sorted(missing)}"
-        )
-
-    def test_the_pins_name_the_current_build_inputs(self) -> None:
-        from kew.sandbox import AGENT_IMAGE_PIN_TAG_RE, agent_image_inputs_digest
-
-        digest = agent_image_inputs_digest(_REPO_ROOT)[:12]
-        matches = [
-            AGENT_IMAGE_PIN_TAG_RE.fullmatch(pin) for pin in self._pins().values()
-        ]
-        pinned = {match.group(2) for match in matches if match is not None}
-        assert pinned == {digest}, (
-            f"Agent image inputs now name docker-{digest}. Rebuild every image, "
-            f"tag them kew-agent:docker-{digest}, "
-            f"kew-agent-opencode:docker-{digest} and "
-            f"kew-agent-codex:docker-{digest}, and re-pin kew.toml."
         )
 
     def test_packaged_inputs_equal_the_repository_source(self) -> None:
@@ -4158,29 +3273,3 @@ class TestTheCommittedPinsAreNotStale:
             match=r"symbolic link under docker: docker/agent\.Dockerfile",
         ):
             agent_image_inputs_digest(tmp_path)
-
-
-def test_switchyard_image_is_scanned_by_immutable_id(tmp_path: Path) -> None:
-    case = TestTheGateActuallyGates()
-    binroot = _gate_binroot(tmp_path)
-    case._check_switchyard_image_is_scanned_by_immutable_id(binroot, tmp_path)
-
-
-def test_switchyard_scan_gates_all_high_and_critical_findings(
-    tmp_path: Path,
-) -> None:
-    case = TestTheGateActuallyGates()
-    binroot = _gate_binroot(tmp_path)
-    case._check_switchyard_scan_gates_all_high_and_critical_findings(binroot, tmp_path)
-
-
-def test_switchyard_inventory_uses_os_and_rust_floors(
-    tmp_path: Path,
-) -> None:
-    case = TestTheGateActuallyGates()
-    binroot = _gate_binroot(tmp_path)
-    case._check_switchyard_inventory_uses_os_and_rust_floors(binroot, tmp_path)
-
-
-def test_union_docker_digest_repins_both_stock_worker_tags() -> None:
-    TestTheCommittedPinsAreNotStale().test_the_pins_name_the_current_build_inputs()

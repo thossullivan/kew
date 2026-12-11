@@ -26,7 +26,7 @@ pytestmark = pytest.mark.policy
 def _nav_files(node: Any) -> list[str]:
     """Every docs file a nav names, normalised, in order, duplicates kept.
 
-    ``./cli/loop.md`` and ``cli/loop.md`` are one file to MkDocs, so they are
+    ``./cli/approve.md`` and ``cli/approve.md`` are one file to MkDocs, so they are
     one file here.
     """
     if isinstance(node, str):
@@ -130,16 +130,16 @@ def _docs_tree(tmp_path: Path, *pages: str) -> Path:
 
 
 def test_a_page_listed_twice_is_reported(tmp_path: Path) -> None:
-    docs = _docs_tree(tmp_path, "index.md", "cli/loop.md")
+    docs = _docs_tree(tmp_path, "index.md", "cli/approve.md")
     config = (
         "nav:\n"
         "  - Intro: index.md\n"
         "  - CLI:\n"
-        "    - loop pause: cli/loop.md\n"
-        "    - loop resume: cli/loop.md\n"
+        "    - approve: cli/approve.md\n"
+        "    - deny: cli/approve.md\n"
     )
 
-    assert nav_problems(config, docs) == ["cli/loop.md appears 2 times in the nav"]
+    assert nav_problems(config, docs) == ["cli/approve.md appears 2 times in the nav"]
 
 
 def test_a_page_outside_the_nav_is_reported_unless_excluded(tmp_path: Path) -> None:
@@ -177,15 +177,15 @@ def test_a_star_in_exclude_docs_does_not_cross_a_slash(tmp_path: Path) -> None:
 
 
 def test_two_spellings_of_one_page_are_one_duplicate(tmp_path: Path) -> None:
-    docs = _docs_tree(tmp_path, "index.md", "cli/loop.md")
+    docs = _docs_tree(tmp_path, "index.md", "cli/approve.md")
     config = (
         "nav:\n"
         "  - Intro: index.md\n"
-        "  - loop pause: cli/loop.md\n"
-        "  - loop resume: ./cli/loop.md\n"
+        "  - approve: cli/approve.md\n"
+        "  - deny: ./cli/approve.md\n"
     )
 
-    assert nav_problems(config, docs) == ["cli/loop.md appears 2 times in the nav"]
+    assert nav_problems(config, docs) == ["cli/approve.md appears 2 times in the nav"]
 
 
 def test_a_nav_entry_without_a_file_is_reported(tmp_path: Path) -> None:

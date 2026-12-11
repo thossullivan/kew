@@ -168,7 +168,7 @@ def test_a_role_no_profile_applies_to_reads_no_profile(
 ) -> None:
     _activate(db, config, "dispatch")
 
-    served = _preview(client, "triage")
+    served = _preview(client, "planning")
 
     assert "profile" not in served["variant"]
     assert "Operator instructions" not in served["preview"]
@@ -368,4 +368,4 @@ def test_a_containment_refusal_says_the_prompt_config_is_not_rendered(
 def test_a_role_prompt_config_never_applies_to_says_it_is_not_rendered(
     client: Any,
 ) -> None:
-    assert _preview(client, "triage")["prompt_config_rendered"] is False
+    assert _preview(client, "planning")["prompt_config_rendered"] is False

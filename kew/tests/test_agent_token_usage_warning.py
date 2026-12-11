@@ -144,8 +144,6 @@ def _host_dispatch(lines: list[str]) -> DispatchResult:
         last_output=last_line,
         inference_transport=None,
         health_check=None,
-        evidence=None,
-        classifier_records=(),
         timeout_override_minutes=None,
         quota_rejection=derivation.quota_exhausted,
         quota_warning=derivation.quota_warning,

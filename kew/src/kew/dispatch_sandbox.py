@@ -56,11 +56,9 @@ from kew.fleet_placement import placed_here
 from kew.ids import branch_slug
 from kew.inference_transport import resolve_inference_transport
 from kew.model_wait import model_wait_for
-from kew.openshell_broker import broker_auth_path, launch_provider
 from kew.orchestrator import (
     _requested_service_tier,
     _should_trip_budget,
-    sidecar_switchyard_context,
 )
 from kew.pricing import build_pricing_overrides, infer_provider
 from kew.progress import _warn, display_suppressed
@@ -85,7 +83,6 @@ from kew.runner_quota import QUOTA_EXHAUSTED_CATEGORY, is_quota_exhausted
 from kew.runners import AgentRunner, StreamEvent, get_runner
 from kew.runners.protocol import RUN_TOTALS_KEY, RunTotals
 from kew.runners.registry import record_runner_launch, record_runner_token_warning
-from kew.runtime_names import OPENSHELL_RUNTIME
 from kew.sandbox import (
     CONTAINER_START_FAILED,
     KEW_LEDGER_LABEL,
@@ -138,7 +135,6 @@ from kew.sensitive_prompt import (
 from kew.stop_recovery import container_daemon_key
 from kew.subprocess_utils import run as _run
 from kew.subprocess_utils import run_bytes as _run_bytes
-from kew.switchyard_supervisor import SwitchyardSupervisorError
 from kew.tracking import (
     STREAM_SILENT_CATEGORY,
     DispatchResult,
@@ -167,7 +163,6 @@ if TYPE_CHECKING:
     from kew.dispatch_placement import HeldPlacement
     from kew.fleet_placement import Placement
     from kew.inference_transport import ResolvedInferenceTransport
-    from kew.openshell_checkout import CheckoutRealization
     from kew.readiness import RealizedRouteProfile, SidecarPacketEvidence
     from kew.run_store import EpicReservation, RunRecord, RunStatus, RunStore
     from kew.sandbox import ContainerHandle
@@ -2076,13 +2071,13 @@ def _require_sidecar_packet_evidence(
     store: RunStore | None, *, worker_image_id: str, proxy_image_id: str
 ) -> SidecarPacketEvidence:
     if store is None:
-        raise SwitchyardSupervisorError("sidecar packet evidence is unavailable")
+        raise RuntimeError("sidecar packet evidence is unavailable")
     try:
         return matching_sidecar_packet_evidence(
             store, worker_image_id=worker_image_id, proxy_image_id=proxy_image_id
         )
     except SidecarPacketEvidenceUnavailable as exc:
-        raise SwitchyardSupervisorError(exception_text(exc)) from exc
+        raise RuntimeError(exception_text(exc)) from exc
 
 
 def _create_registered_sidecar(
@@ -2245,87 +2240,6 @@ def prepare_sidecar_worker(
             container_id=worker_id,
             prepared=True,
         )
-
-
-def _run_sidecar_container_and_stream(
-    config: DispatchConfig,
-    store: RunStore | None,
-    *,
-    image: str,
-    runner: str,
-    checkout_dir: Path,
-    slug: str,
-    run_id: str,
-    model: str,
-    log_file: Path,
-    run_kind: str,
-    result: DispatchResult,
-    transport: ResolvedInferenceTransport,
-    sidecar_ready: Callable[[ResolvedInferenceTransport, Any], None] | None,
-    overrides: dict[str, tuple[float, float]] | None,
-    admission: PendingAdmission,
-    on_launch: Callable[[], None] | None = None,
-    read_only_mounts: tuple[tuple[Path, str], ...] = (),
-    cost_governor: ContainedCostGovernor | None = None,
-) -> int:
-    with (
-        execution_cancellation(admission),
-        preserve_dispatch_result(result),
-    ):
-        supervisor = None
-        try:
-            try:
-                with _owned_sidecar_context(
-                    sidecar_switchyard_context(config, transport, worker_image_id=image)
-                ) as supervisor:
-                    bound = replace(
-                        transport,
-                        endpoint=supervisor.endpoint,
-                        config_sha256=supervisor.config_sha256,
-                    )
-                    result_code = run_container_and_stream(
-                        config,
-                        store,
-                        image=image,
-                        runner=runner,
-                        checkout_dir=checkout_dir,
-                        slug=slug,
-                        run_id=run_id,
-                        model=model,
-                        log_file=log_file,
-                        run_kind=run_kind,
-                        result=result,
-                        inference_transport=bound,
-                        sidecar_ready=sidecar_ready,
-                        _sidecar_supervisor=supervisor,
-                        _admission=admission,
-                        on_launch=on_launch,
-                        read_only_mounts=read_only_mounts,
-                        cost_governor=cost_governor,
-                    )
-            except BaseException:
-                try:
-                    _record_terminal_sidecar(store, run_id, supervisor)
-                except BaseException:
-                    _logger.debug(
-                        "Sidecar terminal evidence deferred during launch unwind"
-                    )
-                raise
-            else:
-                _record_terminal_sidecar(store, run_id, supervisor)
-            return result_code
-        except (SwitchyardSupervisorError, WorkerNetnsFilterError) as exc:
-            if container_launch_failure(exc) is not None:
-                raise
-            _finalize_sandbox_run(
-                store,
-                run_id,
-                exit_code=-1,
-                error_category="sidecar_lifecycle_error",
-                model=model,
-                overrides=overrides,
-            )
-            raise
 
 
 def _record_terminal_sidecar(
@@ -2881,117 +2795,8 @@ def _prepare_owned_container(
     return execution
 
 
-def _launch_openshell_sandbox(
-    config: DispatchConfig,
-    store: RunStore | None,
-    *,
-    run_id: str,
-    log_file: Path,
-    image: str,
-    runner: str,
-    checkout_dir: Path,
-    slug: str,
-    model: str,
-    admission: PendingAdmission | None,
-    credential: BoundedRunKey | None,
-    transport: ResolvedInferenceTransport | None,
-    sidecar_supervisor: Any,
-    run_kind: str,
-) -> Any:
-    """Launch one attempt into an OpenShell sandbox.
-
-    ``separate_stderr`` is not threaded through: ``openshell sandbox exec``
-    gives one merged stream, so the second pipe a governed review wants
-    does not exist on this runtime. The adversarial reviewer does run here,
-    so this is a LIVE limitation: a review on this runtime reads its verdict
-    off the same pipe the container's stderr lands on, so a runtime warning
-    from the reviewed code can fail a genuine round under the contract's
-    "any line that is not a typed event" rule. It fails the round CLOSED — a
-    forged or stray line is never read as a verdict — and the remedy is the
-    gateway growing a second pipe, not anything this module can thread.
-    """
-    from kew.inference_transport import direct_route
-    from kew.openshell_launch import (
-        SIDECAR_LAUNCH_REFUSAL,
-        SWITCHYARD_LAUNCH_REFUSAL,
-        OpenShellLaunchRefused,
-        launch_openshell_container,
-        policy_flow_for_run_kind,
-    )
-
-    if sidecar_supervisor is not None:
-        raise OpenShellLaunchRefused(SIDECAR_LAUNCH_REFUSAL)
-    if not direct_route(transport):
-        raise OpenShellLaunchRefused(SWITCHYARD_LAUNCH_REFUSAL)
-    _permit_container_creation(store, run_id)
-    try:
-        return launch_openshell_container(
-            config,
-            store,
-            run_id=run_id,
-            image=image,
-            runner=runner,
-            checkout_dir=checkout_dir,
-            slug=slug,
-            model=model,
-            admission=admission,
-            credential=credential,
-            on_spawn=partial(_register_openshell_client, store, run_id, log_file),
-            permit=partial(_permit_container_creation, store, run_id),
-            policy_flow=policy_flow_for_run_kind(run_kind),
-        )
-    except BaseException as exc:
-        _record_unreleased_sandbox(exc)
-        raise
-
-
-def _record_unreleased_sandbox(exc: BaseException) -> None:
-    """Turn a launch unwind's unconfirmed sandbox delete into cleanup evidence."""
-    from kew.openshell_launch import UNRELEASED_SANDBOX_ATTR
-    from kew.runtime_names import OPENSHELL_RUNTIME
-
-    name = getattr(exc, UNRELEASED_SANDBOX_ATTR, None)
-    if isinstance(name, str) and name:
-        _record_container_cleanup(
-            exc, container_launch_failure(exc), (OPENSHELL_RUNTIME, name), False
-        )
-
-
 class OpenShellSandboxUnreleased(RuntimeError):
     """A finished OpenShell run whose sandbox delete could not be confirmed."""
-
-
-def _register_openshell_client(
-    store: RunStore | None,
-    run_id: str,
-    log_file: Path,
-    proc: subprocess.Popen[str],
-    name: str,
-    identity: str,
-) -> None:
-    """Persist the sandbox identity and the client pid before startup."""
-    from kew.dispatch_core import _record_retry_pgid
-    from kew.orchestrator import _announce_spawn
-
-    log_file.parent.mkdir(parents=True, exist_ok=True)
-    with log_file.with_suffix(".events.jsonl").open("a", encoding="utf-8") as events:
-        events.write(
-            json.dumps(
-                {
-                    "type": "container_identity",
-                    "pid": proc.pid,
-                    "runtime": OPENSHELL_RUNTIME,
-                    "sandbox_id": identity,
-                    "container_name": name,
-                }
-            )
-            + "\n"
-        )
-        events.flush()
-        register = (
-            partial(_record_retry_pgid, store, run_id) if store is not None else None
-        )
-        _announce_spawn(proc, events, register)
 
 
 def _launch_streaming_container(
@@ -3023,27 +2828,10 @@ def _launch_streaming_container(
     bound to, which is the one mismatch the flow split exists to prevent.
     """
     import kew.dispatch_core as dispatch_core
-    from kew.openshell_launch import is_openshell
     from kew.runners.registry import preflight_runner_workspace
 
+    _ = run_kind
     preflight_runner_workspace(runner, checkout_dir)
-    if is_openshell(config.sandbox):
-        return _launch_openshell_sandbox(
-            config,
-            store,
-            run_id=run_id,
-            log_file=log_file,
-            image=image,
-            runner=runner,
-            checkout_dir=checkout_dir,
-            slug=slug,
-            model=model,
-            admission=admission,
-            credential=credential,
-            transport=transport,
-            sidecar_supervisor=sidecar_supervisor,
-            run_kind=run_kind,
-        )
     if sidecar_supervisor is None:
         argv = build_agent_container_argv(
             config,
@@ -3435,71 +3223,15 @@ def _cleanup_container_identity(
 
 
 def _require_sandbox_released(handle: object) -> None:
-    """Refuse to let a run finish while its OpenShell sandbox may still exist."""
-    from kew.openshell_launch import OpenShellSandboxHandle
-    from kew.runtime_names import OPENSHELL_RUNTIME
-
-    if not isinstance(handle, OpenShellSandboxHandle) or handle.released:
-        return
-    exc = OpenShellSandboxUnreleased(
-        f"openshell sandbox {handle.sandbox_name} could not be confirmed deleted; "
-        "the run stays pending until a recovery releases it"
-    )
-    _record_container_cleanup(
-        exc, None, (OPENSHELL_RUNTIME, handle.sandbox_name), False
-    )
-    raise exc
+    """No-op for docker/podman runtimes."""
+    _ = handle
 
 
 def _capture_realized_checkout(
     handle: ContainerHandle | _CreatedContainerHandle, result: DispatchResult | None
 ) -> None:
-    """Carry an OpenShell handle's realized checkout onto the result."""
-    from kew.openshell_checkout import CheckoutRealization
-
-    realization = getattr(handle, "realization", None)
-    if result is None or not isinstance(realization, CheckoutRealization):
-        return
-    _write_realization_evidence(result.log_file, realization)
-    result.realized_checkout_refusal = realization.refusal
-    if realization.checkout is None:
-        return
-    try:
-        generation = _bind_realized_generation(realization.checkout.path)
-    except Exception as exc:  # noqa: BLE001 - any failure here is a refusal
-        # The refusal IS the record, and it is what refuses publication below:
-        # a tree kew could not bind an identity to is not one it will push.
-        result.realized_checkout_refusal = (
-            f"the realized checkout {realization.checkout.path} could not be "
-            f"bound to a checkout generation ({exception_text(exc)})"
-        )
-    else:
-        result.realized_checkout_generation = generation
-        result.realized_checkout = realization.checkout.path
-
-
-def _bind_realized_generation(realized: Path) -> str:
-    """Bind a checkout generation to the realized tree, and return it."""
-    from kew import worktree
-
-    return worktree.write_checkout_generation(realized)
-
-
-def _write_realization_evidence(
-    log_file: Path | None, realization: CheckoutRealization
-) -> None:
-    """Append the realization event beside the run's log, fail-soft."""
-    if log_file is None:
-        return
-    try:
-        with (
-            Path(log_file)
-            .with_suffix(".events.jsonl")
-            .open("a", encoding="utf-8") as events
-        ):
-            events.write(json.dumps(realization.as_event()) + "\n")
-    except OSError as exc:
-        _logger.warning("realized-checkout evidence could not be written: %s", exc)
+    """No-op for docker/podman runtimes."""
+    _ = handle, result
 
 
 def run_container_and_stream(
@@ -3565,28 +3297,6 @@ def run_container_and_stream(
                 read_only_mounts=read_only_mounts,
                 cost_governor=cost_governor,
             )
-        if transport.sidecar and _sidecar_supervisor is None:
-            return _run_sidecar_container_and_stream(
-                config,
-                store,
-                image=image,
-                runner=runner,
-                checkout_dir=checkout_dir,
-                slug=slug,
-                run_id=run_id,
-                model=model,
-                log_file=log_file,
-                run_kind=run_kind,
-                result=result,
-                transport=transport,
-                sidecar_ready=sidecar_ready,
-                overrides=overrides,
-                admission=admission,
-                on_launch=on_launch,
-                read_only_mounts=read_only_mounts,
-                cost_governor=cost_governor,
-            )
-
         model = transport.model
         handle = _launch_stream_handle(
             config,
@@ -3946,20 +3656,8 @@ def _container_stream_failed(
 def _release_sandbox_before_finalize(
     handle: Any, result: DispatchResult, exc: Exception
 ) -> None:
-    """Release an OpenShell sandbox BEFORE its failed run can be finalized."""
-    from kew.openshell_launch import OpenShellSandboxHandle
-    from kew.runtime_names import OPENSHELL_RUNTIME
-
-    if not isinstance(handle, OpenShellSandboxHandle):
-        return
-    previous = container_launch_failure(exc)
-    if previous is not None and not previous.cleanup_confirmed:
-        return
-    _cleanup_container_identity(handle, True, result)
-    if not handle.released:
-        _record_container_cleanup(
-            exc, previous, (OPENSHELL_RUNTIME, handle.sandbox_name), False
-        )
+    """No-op for docker/podman runtimes."""
+    _ = handle, result, exc
 
 
 def _attempt_auth_path(
@@ -3968,10 +3666,9 @@ def _attempt_auth_path(
     broker_provider: str | None,
 ) -> str | None:
     """WHICH credential path one contained attempt authenticated through."""
+    _ = broker_provider
     if transport is not None and transport.sidecar:
         return "synthetic:per-attempt"
-    if broker_provider:
-        return broker_auth_path(broker_provider)
     return _contained_auth_path(runner_name)
 
 
@@ -4304,19 +4001,9 @@ def _publication_checkout(
     checkout_dir: Path,
     checkout_generation: str | None,
 ) -> tuple[Path, str | None] | None:
-    """The checkout publication runs against, or None once it is refused."""
-    from kew.openshell_launch import is_openshell
-
-    if not is_openshell(config.sandbox):
-        return checkout_dir, checkout_generation
-    if result.realized_checkout is None:
-        refusal = result.realized_checkout_refusal or _NO_REALIZATION_REFUSAL
-        result.exit_code = 1
-        result.error_category = _REALIZED_CHECKOUT_CATEGORY
-        finalize(1, _REALIZED_CHECKOUT_CATEGORY, status="failure", reason=refusal)
-        _warn(f"OpenShell publication refused: {refusal}")
-        return None
-    return result.realized_checkout, result.realized_checkout_generation
+    """The checkout publication runs against."""
+    _ = config, result, finalize
+    return checkout_dir, checkout_generation
 
 
 def _finalize_sandbox_with_pricing(
@@ -4379,11 +4066,11 @@ def _run_sandboxed_container(
     """
     from kew.dispatch_core import _invoke_admitted, _project_repo_slug
     from kew.dispatch_placement import (
+        DISPATCH_RUN_KIND,
         RemoteInputs,
         placed_remotely,
         run_placed_dispatch,
     )
-    from kew.hosts.remote_dispatch import DISPATCH_RUN_KIND
     from kew.run_store_work import capture_dispatch_reservation
 
     reservation = capture_dispatch_reservation(
@@ -4435,13 +4122,7 @@ def _run_sandboxed_container(
             # the OpenShell runtime goes into this run's gateway provider.
             contained=True,
         ) as credential:
-            broker_provider = launch_provider(
-                config.sandbox,
-                runner,
-                run_id=run_id,
-                issued=credential is not None,
-                sidecar=resolved_transport.sidecar,
-            )
+            broker_provider = None
             run_id = _record_sandbox_start(
                 store,
                 run_id=run_id,
@@ -4860,13 +4541,7 @@ def _run_issued_container(
                 image_id=image,
                 transport=transport,
                 credential=credential,
-                broker_provider=launch_provider(
-                    config.sandbox,
-                    runner,
-                    run_id=run_id,
-                    issued=True,
-                    sidecar=transport.sidecar,
-                ),
+                broker_provider=None,
             )
             if profile is not None:
                 store.record_route_profile(profile)

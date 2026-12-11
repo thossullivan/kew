@@ -28,12 +28,11 @@ from kew.cli import app
 from kew.config import DispatchConfig
 from kew.graph.driver.facts import NodeFacts
 from kew.graph.driver.overlay import DriverStatus, settled_status
+from kew.item_plan import AcceptanceCriterion, ItemPlan, plan_sha
 from kew.run_store import SqliteRunStore
 from kew.service.attention import epic_hold_attention
 from kew.subprocess_utils import TOOL_PATHS
 from kew.tracking import DispatchResult
-from kew.triage.plan import plan_sha
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 EPIC = "epic:x"
 ISSUE = 7

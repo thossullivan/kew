@@ -23,15 +23,12 @@ from kew.config import DispatchConfig, RetryConfig
 from kew.dispatch_core import _apply_completion_status, run_tracked_agent
 from kew.dispatch_sandbox import (
     _cleanup_container_identity,
-    _create_registered_sidecar,
     _CreatedContainerHandle,
     _finalize_launch_marker_failure,
     _own_container_launch,
-    _owned_sidecar_context,
     _prepare_owned_container,
     _record_sandbox_start,
     container_launch_failure,
-    launch_error_category,
     prepare_registered_container,
 )
 from kew.graph.driver.review_launcher import sandbox_reviewer_launcher
@@ -43,7 +40,6 @@ from kew.sandbox import (
     capture_container_launch,
     launch_container,
 )
-from kew.switchyard_supervisor import SwitchyardSupervisorError
 from kew.tracking import DispatchResult, startup_refused
 
 STALE = "5" * 64
@@ -514,34 +510,6 @@ class _SidecarWhoseWorkerCannotStart:
 
     def __exit__(self, *_: object) -> None:
         self.torn_down = True
-
-    def create_worker(self, argv: list[str], *, on_identity: Any) -> str:
-        created = self.daemon.run(
-            [*argv, "--name", self.worker_name, "--cidfile", str(self.cidfile), "img"]
-        )
-        on_identity(created.stdout)
-        raise SwitchyardSupervisorError("sidecar worker bootstrap startup failed")
-
-
-def test_a_sidecar_worker_that_never_started_is_removed_with_its_topology(
-    tmp_path: Path, daemon: FakeDaemon
-) -> None:
-    """The worker's id reaches its cleanup before ``start``, so nothing stays."""
-    with _store(tmp_path / "project") as store:
-        run_id = _admit(store, tmp_path)
-        context = _SidecarWhoseWorkerCannotStart(daemon, tmp_path / "worker.cid")
-        with (
-            pytest.raises(SwitchyardSupervisorError) as raised,
-            _owned_sidecar_context(context) as supervisor,
-        ):
-            _create_registered_sidecar(store, run_id, supervisor, ["docker", "create"])
-        assert daemon.containers == {}
-        assert context.torn_down
-        assert launch_error_category(raised.value) == "container_start_failed"
-        _finalize_launch_marker_failure(raised.value, store, run_id, "test", None)
-        record = store.get(run_id)
-        assert record is not None
-        assert record.error_category == "container_start_failed"
 
 
 def _start_refused(failure: str, argv: list[str], **_: Any) -> subprocess.Popen[str]:

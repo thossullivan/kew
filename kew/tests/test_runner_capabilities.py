@@ -108,11 +108,9 @@ def _assert_manifest_qualifications(path: Path) -> None:
     for qualification in (
         "adapter declarations",
         "not current route readiness",
-        "does not certify every first-class kew loop path",
         "native containment does not imply container execution",
         "unpriced local inference does not mean zero operating cost",
         "unavailable native dollar total does not mean absent token accounting",
-        "does not replay prior transcript state",
     ):
         assert qualification in section
     for separate_owner in (
@@ -164,11 +162,14 @@ def test_capability_manifest_covers_every_registered_runner() -> None:
         get_runner(name).capabilities is manifest  # type: ignore[attr-defined]
         for name, manifest in manifests.items()
     )
-    assert all(manifest.resume == "session" for manifest in manifests.values())
+    assert all(
+        manifest.resume == ("none" if name == "custom" else "session")
+        for name, manifest in manifests.items()
+    )
     assert manifests["codex"].containment is ContainmentRequirement.NATIVE
-    assert manifests["lemonade"].containment is ContainmentRequirement.UNAVAILABLE
+    assert manifests["custom"].containment is ContainmentRequirement.EXTERNAL
     assert manifests["claude-code"].cost is CostSignal.NATIVE_TOTAL
-    assert manifests["hermes"].cost is CostSignal.ESTIMATED_TOTAL
+    assert manifests["custom"].cost is CostSignal.ESTIMATED_TOTAL
 
 
 def test_capability_manifest_is_immutable_and_unknown_runner_refuses() -> None:
@@ -218,10 +219,10 @@ def test_documented_manifest_rejects_runner_set_drift(
 ) -> None:
     runners_doc, _ = copied_docs
     original = runners_doc.read_text()
-    lemonade_row = next(
+    custom_row = next(
         line
         for line in original.splitlines(keepends=True)
-        if line.startswith("| `lemonade`")
+        if line.startswith("| `custom`")
     )
     claude_row = next(
         line
@@ -229,13 +230,13 @@ def test_documented_manifest_rejects_runner_set_drift(
         if line.startswith("| `claude-code`")
     )
     if mutation == "missing":
-        changed = original.replace(lemonade_row, "")
+        changed = original.replace(custom_row, "")
     elif mutation == "duplicate":
         changed = original.replace(claude_row, claude_row * 2)
     else:
         changed = original.replace(
-            lemonade_row,
-            lemonade_row.replace("`lemonade`", "`reference-runner`"),
+            custom_row,
+            custom_row.replace("`custom`", "`reference-runner`"),
         )
 
     try:

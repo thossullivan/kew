@@ -33,7 +33,7 @@
       "id": "openrouter/deepseek/deepseek-v4-flash-0731",
       "display_name": "DeepSeek V4 Flash (0731)",
       "provider": "openrouter",
-      "runner": "opencode",
+      "runner": "custom",
       "price": null,
       "price_source": "openrouter",
       "lifecycle": {
@@ -56,7 +56,7 @@
       "id": "openrouter/qwen/qwen3-coder-next",
       "display_name": "Qwen3 Coder Next",
       "provider": "openrouter",
-      "runner": "opencode",
+      "runner": "custom",
       "price": {
         "input_per_mtok": 0.3,
         "output_per_mtok": 1.5,

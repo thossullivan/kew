@@ -38,7 +38,6 @@ kew supports these:
 - **OrbStack** — provides the `docker` CLI, so kew uses it as `docker`.
 - **Podman** — `[sandbox] runtime = "podman"`.
 - **OpenShell** — `[sandbox] runtime = "openshell"`; chosen only with
-  `kew init --runtime openshell`. See [OpenShell](openshell.md).
 
 `kew init` detects `docker`, then `podman`, on `PATH`.
 
@@ -130,7 +129,6 @@ see [Configuration](configuration.md) for every key.
     has no contained loop launch, so a loop's agent runs on the host. On the
     default `claude-code` route a loop refuses before any checkout or agent
     work unless `[sandbox] dangerously_skip_containment = true` is set. See
-    [`kew loop`](cli/loop.md) for the refusal and its evidence.
 
     A `codex` route needs none of this on the `docker` and `podman` runtimes:
     the official Codex CLI sandboxes itself and kew launches no container. On

@@ -435,14 +435,13 @@ def test_registry_entries_preserve_advisory_lifecycle_semantics() -> None:
 
 def test_untracked_registry_row_is_unverified_not_a_lifecycle_claim() -> None:
     entries = {
-        row.id: LifecycleEntry(status=row.status, provider=row.provider)
-        for row in catalog_lifecycle_rows()
+        "vendor/untracked-model": LifecycleEntry(status="untracked", provider="vendor"),
     }
 
-    warnings = check_lifecycle(["openrouter/z-ai/glm-5.2"], entries)
+    warnings = check_lifecycle(["vendor/untracked-model"], entries)
 
     assert warnings == [
-        "openrouter/z-ai/glm-5.2: lifecycle unverified (untracked in the "
+        "vendor/untracked-model: lifecycle unverified (untracked in the "
         "curated registry)"
     ]
 

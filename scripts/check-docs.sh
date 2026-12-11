@@ -317,6 +317,9 @@ if [ -n "$diff_base" ]; then
     BASENAME_SCAN=(README.md mkdocs.yml docs kew/src kew/tests kew/scripts AGENTS.md CLAUDE.md .claude scripts .github www kew.toml create-kew)
     while IFS= read -r -d '' deleted_path; do
         basename=${deleted_path##*/}
+        if [ "$basename" = "index.md" ]; then
+            basename=${deleted_path#docs/}
+        fi
         # Search text files only. The deleted path itself is absent, so every
         # hit is a surviving citation, including on the published design
         # pages. Only the full-path pointer `<deleted path>@<sha>` is exempt

@@ -576,39 +576,6 @@ def test_a_forged_run_summary_cannot_suppress_the_stop(
     assert result.estimated_cost_usd == pytest.approx(_turn_cost() * 2)
 
 
-def test_a_negative_step_cost_cannot_buy_back_the_cap(tmp_path: Path) -> None:
-    """opencode bills per step; a negative step is refused, never subtracted."""
-
-    def step(cost: float) -> str:
-        return json.dumps(
-            {
-                "type": "step_finish",
-                "part": {"cost": cost, "tokens": {"input": 10, "output": 1}},
-            }
-        )
-
-    container = _FakeContainer([], 0)
-    result = DispatchResult(exit_code=0, issue_num=1, log_file=tmp_path / "x")
-    observe = ContainedCostGovernor(budget_check=lambda cost: cost > 5.0).watch(
-        result, container
-    )
-    with sandbox_log_fold(
-        tmp_path / "run.log",
-        None,
-        "run-1",
-        model="",
-        overrides=None,
-        runner="opencode",
-        on_cost=observe,
-    ) as fold:
-        for cost in (-100.0, 3.0, 3.0):
-            fold(step(cost))
-
-    assert container.kills == 1
-    assert result.budget_exceeded is True
-    assert result.estimated_cost_usd == pytest.approx(6.0)
-
-
 #: More tokens than any float can price: ``int * float`` overflows on it.
 _UNPRICEABLE = 10**400
 
@@ -645,34 +612,6 @@ def test_a_usage_line_too_large_to_price_stops_the_run(
     assert "kill accepted" in stopped.payload["reason"]
 
 
-def test_an_opencode_step_too_large_to_price_stops_the_run(tmp_path: Path) -> None:
-    """opencode's step tokens go through the same bound as claude's usage."""
-    line = json.dumps(
-        {
-            "type": "step_finish",
-            "part": {"tokens": {"input": _UNPRICEABLE, "output": 0}},
-        }
-    )
-    container = _FakeContainer([], 0)
-    result = DispatchResult(exit_code=0, issue_num=1, log_file=tmp_path / "x")
-    observe = ContainedCostGovernor(budget_check=lambda cost: cost > 25.0).watch(
-        result, container
-    )
-    with sandbox_log_fold(
-        tmp_path / "run.log",
-        None,
-        "run-1",
-        model=_MODEL,
-        overrides=None,
-        runner="opencode",
-        on_cost=observe,
-    ) as fold:
-        fold(line)
-
-    assert container.kills == 1
-    assert result.budget_exceeded is True
-
-
 def _step(cost: float) -> str:
     """An opencode step that bills *cost* natively."""
     return json.dumps(
@@ -693,54 +632,6 @@ _HUGE_USAGE = json.dumps(
         },
     }
 )
-
-
-@pytest.mark.parametrize(
-    ("runner", "lines", "overrides"),
-    [
-        # Two finite native step costs whose sum is infinite.
-        ("opencode", [_step(1e308), _step(1e308)], {}),
-        # A usage line whose price overflows to infinity at the configured rate.
-        ("claude-code", [_INIT, _HUGE_USAGE], {_MODEL: [1e300, 1e300]}),
-    ],
-    ids=["native-step-costs", "overflowing-token-price"],
-)
-def test_an_absurd_cost_stops_the_run_and_audits_as_strict_json(
-    tmp_path: Path, monkeypatch, runner: str, lines: list[str], overrides: dict
-) -> None:
-    """The run is still stopped, and the breaker fact, the stop reason and the
-    row carry a bounded, finite cost that strict JSON readers (the console,
-    jq) accept, never ``Infinity``."""
-    config = DispatchConfig()
-    config.pricing.overrides = overrides
-    with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-        _seed_bucket(store, _turn_cost() * 0.9)
-        # Anomaly rule only, so the circuit breaker is what stops the run.
-        governor = replace(
-            _without_backoff(_governor_for(store, config)), budget_check=None
-        )
-        container = _FakeContainer(lines, 1, kill_answers=(KillStatus.REFUSED,))
-        result, row, _, _ = _dispatch(
-            tmp_path,
-            store,
-            monkeypatch,
-            governor,
-            container=container,
-            config=config,
-            runner=runner,
-        )
-        [breaker] = store.list_audit_events(event="circuit_breaker")
-        [stopped] = store.list_audit_events(event="sandbox_execution_failed")
-
-    assert container.kills >= 1
-    assert result.breaker_rule == "cost_anomaly"
-    assert row.status == "killed"
-    payload = json.loads(json.dumps(breaker.payload, allow_nan=False))
-    assert 0 < payload["observed_usd"] <= MAX_RECORDED_COST_USD
-    assert 0 < row.estimated_cost_usd <= MAX_RECORDED_COST_USD
-    json.loads(json.dumps(stopped.payload, allow_nan=False))
-    assert "inf" not in stopped.payload["reason"]
-    assert f"${MAX_RECORDED_COST_USD:.2f}" in stopped.payload["reason"]
 
 
 def test_forged_compaction_lines_cannot_switch_off_the_anomaly_stop(

@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from support.fake_gcloud import launchable
 from support.held_out_log import opened, report_line
+from support.launchable import launchable
 from support.verify_switches import environ_without_switches
 
 from kew import merge_verify

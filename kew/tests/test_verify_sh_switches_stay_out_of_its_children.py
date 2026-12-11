@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from support.fake_gcloud import launchable
+from support.launchable import launchable
 from support.verify_switches import VERIFY_SWITCHES, environ_without_switches
 
 _KEW_DIR = Path(__file__).resolve().parent.parent

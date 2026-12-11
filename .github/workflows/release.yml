@@ -17,17 +17,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # The Switchyard image tooling is opt-in: "1" exactly when the repository is
-  # private, where serial-tests runs on the operator runner. This condition
-  # keeps public release checks from compiling upstream Rust and requiring
-  # GitHub and crates.io access. Every other path gets "" and skips that
-  # image's prerequisite and the tests marked
-  # requires_switchyard_image (tests/conftest.py), each printing why. Nothing
-  # else is skipped. Opting the hosted runner in is the switch in
-  # docs/operations.md ("Public repository runner rule").
-  KEW_SWITCHYARD_IMAGE: ${{ github.event.repository.visibility == 'private' && '1' || '' }}
-
 concurrency:
   group: release
   cancel-in-progress: false
@@ -49,11 +38,8 @@ jobs:
   # and the tests that need it are deselected. The prerequisite check itself
   # never builds anything.
   serial-tests:
-    runs-on: ${{ github.event.repository.visibility == 'private' && 'self-hosted' || 'ubuntu-latest' }}
-    # The runner lock serializes the shared Docker daemon across CI and Release (#1948).
-    # Waiting gets 90 minutes. The holder bounds work and draining at 45 minutes.
-    # Release can wait 15 minutes for draining. Job time includes both waits.
-    timeout-minutes: 150
+    runs-on: ${{ github.event.repository.visibility == 'private' && format('runs-on={0}/cpu=8/ram=16/family=c8a+c7a+c6a+c7i+c6i+m7i+m6i/image=ubuntu24-full-x64/extras=s3-cache', github.run_id) || 'ubuntu-latest' }}
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
@@ -71,6 +57,10 @@ jobs:
         run: |
           echo "::error::This job landed on a '$BOUNDARY_RUNNER' runner in a '$BOUNDARY_VISIBILITY' repository. Only a private repository may use the self-hosted runner. Unregister the runner from this repository."
           exit 1
+
+      - name: RunsOn bootstrap
+        if: github.event.repository.visibility == 'private'
+        uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -108,29 +98,10 @@ jobs:
         working-directory: kew
         run: uv sync
 
-      # A hosted VM has no host state. Build the kew-allowlist network and the
-      # pinned agent image; the private runner never runs this step.
-      - name: Preflight — provision Docker inputs on the hosted runner
-        if: runner.environment == 'github-hosted'
+      - name: Preflight — provision Docker inputs on ephemeral Linux runners
+        if: runner.os == 'Linux'
         timeout-minutes: 20
         run: bash .github/scripts/provision_hosted_docker_inputs.sh
-
-      # An opted-in job must actually run the sidecar certification. If the
-      # marker, the conftest deselection or this switch ever drifts, the marked
-      # tests would silently vanish from a job that believes it runs them, so
-      # assert the selection is non-empty before the suite starts. Collection
-      # touches no Docker state, so it runs before the daemon lock.
-      - name: Preflight — the opted-in run selects the Switchyard image tests
-        timeout-minutes: 5
-        run: bash .github/scripts/assert_switchyard_tests_selected.sh
-
-      # The lock serializes the operator host's shared Docker daemon. A
-      # GitHub-hosted VM runs one job and shares no daemon, so it skips both
-      # lock steps.
-      - name: Docker daemon lock — acquire
-        if: runner.environment == 'self-hosted'
-        timeout-minutes: 91
-        run: python3 .github/scripts/docker_daemon_lock.py acquire --timeout-seconds 5400 --hold-max-seconds 2700
 
       # The real packet tests consume existing host state. Check every required
       # object first. Never build substitutes or pull missing images here.
@@ -139,23 +110,12 @@ jobs:
         run: |
           docker network inspect kew-allowlist >/dev/null
           worker_image="$(uv run --project kew python -c 'import sys; from pathlib import Path; import tomllib; from kew.sandbox import agent_image_inputs_digest; root = Path.cwd(); sandbox = tomllib.loads((root / "kew.toml").read_text())["sandbox"]; sandbox.get("network", "allowlist") == "allowlist" or sys.exit("sandbox network is not the approved allowlist"); digest = agent_image_inputs_digest(root)[:12]; configured = sandbox["images"]["claude-code"]; expected = f"kew-agent:docker-{digest}"; configured == expected or sys.exit(f"claude-code image pin mismatch: configured={configured!r}, expected={expected!r}"); print(configured)')"
-          proxy_image="kew-switchyard:${worker_image#*:}"
           docker image inspect "$worker_image" >/dev/null
-          case "${KEW_SWITCHYARD_IMAGE:-}" in
-            1) docker image inspect "$proxy_image" >/dev/null ;;
-            "") echo "Skipping the $proxy_image prerequisite: building the Switchyard image compiles the pinned upstream source, which is slow and needs the network" ;;
-            *) echo "::error::KEW_SWITCHYARD_IMAGE must be unset, empty or 1."; exit 1 ;;
-          esac
 
       - name: Run serial tests
         timeout-minutes: 23
         working-directory: kew
         run: uv run pytest -m serial
-
-      - name: Docker daemon lock — release
-        if: always() && runner.environment == 'self-hosted'
-        timeout-minutes: 16
-        run: python3 .github/scripts/docker_daemon_lock.py release --job-status ${{ job.status }}
 
   # The release job runs only in the canonical repository: the one the site and
   # its install gate name (REPO_SLUG in www/src/lib/data/install.js, the one

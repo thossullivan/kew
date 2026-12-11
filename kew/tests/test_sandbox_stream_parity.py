@@ -253,135 +253,6 @@ def _stream_and_finalize(
 # --------------------------------------------------------------------------
 
 
-class TestNonClaudeStreamTelemetry:
-    def test_opencode_stream_records_native_cost_and_tokens(self, tmp_path):
-        """The #761 blindness class: an opencode image's spend must reach the
-        row. Before #1147 this recorded zeros — the stream was read as claude
-        stream-json, which opencode never emits."""
-        row = _stream_and_finalize(
-            tmp_path, _opencode_stream(), "opencode", "openrouter/deepseek-v4-flash"
-        )
-        # Native provider-billed cost = sum of the per-step figures.
-        assert row.estimated_cost_usd == pytest.approx(0.10)
-        # opencode reports uncached input separately from cache read/write;
-        # reasoning still folds into output.
-        assert row.input_tokens == 1000 + 2000
-        assert row.output_tokens == 200 + 300 + 50
-        assert row.cache_read_tokens == 500
-        assert row.cache_creation_tokens == 100
-        # The split is reconcilable: the same 4150 the folded parse produced.
-        assert row.total_tokens == 4150
-
-    def test_opencode_telemetry_is_live_before_completion(self, tmp_path):
-        """A contained non-claude run must stop showing false zeros WHILE it
-        runs — the same #SFD-155 guarantee the claude route already had."""
-        from kew.dispatch_core import _stream_sandbox_log
-
-        log_file = tmp_path / "sandbox-live.log"
-        handle = MagicMock()
-        handle.__iter__ = MagicMock(
-            return_value=iter(ln + "\n" for ln in _opencode_stream())
-        )
-        handle.wait.return_value = 0
-        with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-            _pending_row(store, "run-1", log_file)
-            clock = iter(range(0, 10_000, 100))
-            _stream_sandbox_log(
-                handle,
-                log_file,
-                store,
-                "run-1",
-                model="openrouter/deepseek-v4-flash",
-                overrides=None,
-                runner="opencode",
-                _now=lambda: float(next(clock)),
-            )
-            row = store.get("run-1")
-        assert row is not None
-        assert row.status == "pending"  # never finalized — this is mid-flight
-        assert row.total_tokens == 4150
-        assert row.estimated_cost_usd == pytest.approx(0.10)
-
-    def test_a_runner_with_no_native_cost_finalizes_on_the_token_estimate(
-        self, tmp_path
-    ):
-        """Half the runners never report a provider-billed figure (lemonade
-        always; pi/hermes when the provider omits one). Finalization must keep
-        the token-bound estimate the live path wrote, exactly as the host path's
-        ``DispatchResult.compute_cost`` does — taking the accumulator's $0.00
-        raw would record a run that spent real money as free and under-count
-        every budget that sums this column."""
-        overrides = {"openrouter/deepseek-v4-flash": (1.0, 5.0)}
-        expected = compute_cost_from_tokens(
-            model="openrouter/deepseek-v4-flash",
-            input_tokens=3000,
-            output_tokens=500,
-            overrides=overrides,
-        )
-        assert expected > 0  # the fixture must actually cost something
-        row = _stream_and_finalize_with_overrides(
-            tmp_path,
-            _pi_stream_without_native_cost(),
-            "pi",
-            "openrouter/deepseek-v4-flash",
-            overrides,
-        )
-        assert row.status == "success"  # the terminal result event WAS seen
-        assert row.input_tokens == 3000
-        assert row.output_tokens == 500
-        assert row.estimated_cost_usd == pytest.approx(expected)
-        # A rate existed, so nothing is unreconciled about this row's cost.
-        assert row.accounting_status != "unreconciled"
-
-    def test_an_unpriced_model_that_burned_tokens_is_marked_unreconciled(
-        self, tmp_path
-    ):
-        """$0.00 must not be readable as free when it only means "no rate".
-
-        Without a mark, a run that burned real tokens against a model kew
-        cannot price is summed as free by every consumer of the cost column —
-        cost_per_merged_pr, the cost_anomaly_factor baselines, and the
-        published evidence packs."""
-        row = _stream_and_finalize(
-            tmp_path,
-            _pi_stream_without_native_cost(),
-            "pi",
-            "some-vendor/model-with-no-rate-card",
-        )
-        assert row.input_tokens == 3000
-        assert row.estimated_cost_usd == 0.0  # nothing to price against
-        assert row.accounting_status == "unreconciled"
-
-    def test_a_free_provider_prefix_stays_genuinely_free(self, tmp_path):
-        """Local inference is $0 BY DESIGN and must not be flagged.
-
-        This is the distinction the mark exists to draw: lemonade/ and ollama/
-        runs also record $0.00 with real tokens, but there the zero is the
-        answer, not a missing one. ``is_priced_model`` counts a free provider
-        prefix as priced, which is what keeps these two cases apart."""
-        row = _stream_and_finalize(
-            tmp_path,
-            _pi_stream_without_native_cost(),
-            "pi",
-            "lemonade/Qwen3-Coder-30B-A3B-Instruct-GGUF",
-        )
-        assert row.input_tokens == 3000
-        assert row.estimated_cost_usd == 0.0
-        assert row.accounting_status != "unreconciled"
-
-    def test_a_model_kew_can_price_is_not_marked(self, tmp_path):
-        """The mark is about missing rates, not about missing native cost."""
-        row = _stream_and_finalize_with_overrides(
-            tmp_path,
-            _pi_stream_without_native_cost(),
-            "pi",
-            "openrouter/deepseek-v4-flash",
-            {"openrouter/deepseek-v4-flash": (1.0, 5.0)},
-        )
-        assert row.estimated_cost_usd > 0
-        assert row.accounting_status != "unreconciled"
-
-
 # --------------------------------------------------------------------------
 # The claude half — what must NOT change.
 # --------------------------------------------------------------------------
@@ -416,7 +287,6 @@ class TestClaudeRouteCharacterization:
     def test_planned_bound_is_priced_off_the_new_telemetry(self, tmp_path):
         """The planned half of the cost pair is repriced from the same
         authoritative totals the new parser produces."""
-        from kew.pricing import compute_cost_from_tokens
 
         overrides = {"claude-sonnet-4-6": (3.0, 15.0)}
         row = _stream_and_finalize_with_overrides(
@@ -570,14 +440,6 @@ class TestHonestRunnerName:
             )
         [row] = store.list_by_issue(11)
         return row
-
-    def test_row_records_the_runner_that_ran(self, tmp_path, monkeypatch):
-        with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-            row = self._dispatch(
-                tmp_path, store, "opencode", _opencode_stream(), monkeypatch
-            )
-        assert row.runner_name == "opencode"
-        assert row.estimated_cost_usd == pytest.approx(0.10)
 
     def test_claude_row_still_records_claude(self, tmp_path, monkeypatch):
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
@@ -771,40 +633,6 @@ class TestSanitizedStreamParity:
         assert host.tool_uses == contained.tool_uses
         assert host.steps == contained.steps
         assert host.terminal_type == contained.terminal_type == "result"
-
-    def test_opencode_error_facts_match_across_both_paths(self, tmp_path):
-        lines = [
-            json.dumps(
-                {
-                    "type": "error",
-                    "sessionID": "oc-1",
-                    "error": {
-                        "name": "APIError",
-                        "data": {
-                            "message": "credential-bearing provider prose",
-                            "statusCode": 429,
-                            "isRetryable": True,
-                            "responseBody": "raw provider response",
-                        },
-                    },
-                }
-            )
-        ]
-        host_log = self._derive_via_host(tmp_path, lines, runner="opencode")
-        contained_log = self._derive_via_sandbox(tmp_path, lines, runner="opencode")
-        host = read_derived_evidence(host_log)
-        contained = read_derived_evidence(contained_log)
-
-        assert host is not None and contained is not None
-        assert host.terminal_type == contained.terminal_type == "error"
-        assert host.error_name == contained.error_name == "APIError"
-        assert host.http_status == contained.http_status == 429
-        for log_file in (host_log, contained_log):
-            serialized = log_file.with_name(log_file.stem + ".evidence.json").read_text(
-                encoding="utf-8"
-            )
-            assert "credential-bearing provider prose" not in serialized
-            assert "raw provider response" not in serialized
 
     def test_neither_path_keeps_the_transcript(self, tmp_path):
         lines = _claude_stream()

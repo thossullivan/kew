@@ -64,12 +64,6 @@
     "src/kew/image_inputs.py": {
       "long_blocks": 2
     },
-    "src/kew/loops/ci.py": {
-      "long_blocks": 1
-    },
-    "src/kew/loops/verification.py": {
-      "long_blocks": 1
-    },
     "src/kew/merged_main.py": {
       "issue_refs": 1,
       "long_blocks": 2
@@ -77,13 +71,10 @@
     "src/kew/no_change_seal.py": {
       "long_blocks": 1
     },
-    "src/kew/openshell_egress.py": {
-      "long_blocks": 1
-    },
-    "src/kew/openshell_launch.py": {
-      "long_blocks": 1
-    },
     "src/kew/overlap.py": {
+      "long_blocks": 1
+    },
+    "src/kew/palette.py": {
       "long_blocks": 1
     },
     "src/kew/policy.py": {
@@ -113,14 +104,8 @@
     "src/kew/run_store_rename.py": {
       "long_blocks": 1
     },
-    "src/kew/runners/lemonade_agent.py": {
-      "issue_refs": 1
-    },
-    "src/kew/runners/opencode.py": {
-      "long_blocks": 1
-    },
     "src/kew/runtime_names.py": {
-      "long_blocks": 4
+      "long_blocks": 1
     },
     "src/kew/sandbox.py": {
       "long_blocks": 1
@@ -161,22 +146,10 @@
     "src/kew/subprocess_utils.py": {
       "long_blocks": 1
     },
-    "src/kew/switchyard_benchmark.py": {
-      "long_blocks": 1
-    },
     "src/kew/test_integrity.py": {
       "long_blocks": 1
     },
     "src/kew/tracking.py": {
-      "long_blocks": 1
-    },
-    "src/kew/triage/policy.py": {
-      "long_blocks": 1
-    },
-    "src/kew/triage/signals.py": {
-      "long_blocks": 1
-    },
-    "src/kew/tui/palette.py": {
       "long_blocks": 1
     },
     "tests/conformance/test_product_coherence.py": {
@@ -184,20 +157,7 @@
       "long_blocks": 2
     },
     "tests/conftest.py": {
-      "long_blocks": 7
-    },
-    "tests/delegate/test_claim.py": {
-      "issue_refs": 2
-    },
-    "tests/delegate/test_integration.py": {
-      "issue_refs": 1
-    },
-    "tests/delegate/test_lifecycle.py": {
-      "issue_refs": 1
-    },
-    "tests/delegate/test_resilience.py": {
-      "issue_refs": 1,
-      "long_blocks": 1
+      "long_blocks": 6
     },
     "tests/support/dashboard_fakes.py": {
       "issue_refs": 1,
@@ -280,9 +240,6 @@
     "tests/test_base_integration_failure.py": {
       "issue_refs": 1
     },
-    "tests/test_bounded_run_keys.py": {
-      "issue_refs": 4
-    },
     "tests/test_breaker.py": {
       "issue_refs": 19
     },
@@ -293,7 +250,7 @@
       "issue_refs": 1
     },
     "tests/test_ci_fix.py": {
-      "issue_refs": 3
+      "issue_refs": 1
     },
     "tests/test_claude_code_parse_characterization.py": {
       "issue_refs": 1
@@ -302,19 +259,8 @@
       "issue_refs": 1,
       "long_blocks": 1
     },
-    "tests/test_cli_characterization.py": {
-      "issue_refs": 1,
-      "long_blocks": 1
-    },
-    "tests/test_cli_dispatch_loop.py": {
-      "issue_refs": 3
-    },
     "tests/test_cli_init.py": {
       "issue_refs": 2
-    },
-    "tests/test_cli_loop.py": {
-      "issue_refs": 1,
-      "long_blocks": 1
     },
     "tests/test_cli_plan.py": {
       "issue_refs": 1
@@ -342,7 +288,7 @@
       "long_blocks": 1
     },
     "tests/test_container_run_primitive.py": {
-      "issue_refs": 8,
+      "issue_refs": 7,
       "long_blocks": 3
     },
     "tests/test_declaration_only_remediation.py": {
@@ -353,13 +299,6 @@
     },
     "tests/test_description_retry_parity.py": {
       "issue_refs": 1,
-      "long_blocks": 1
-    },
-    "tests/test_dispatch_core.py": {
-      "long_blocks": 1
-    },
-    "tests/test_dispatch_core_characterization.py": {
-      "issue_refs": 4,
       "long_blocks": 1
     },
     "tests/test_dispatch_plan_record.py": {
@@ -373,17 +312,14 @@
       "long_blocks": 1
     },
     "tests/test_dispatch_sandbox.py": {
-      "issue_refs": 2,
+      "issue_refs": 1,
       "long_blocks": 1
     },
     "tests/test_docs_nav_lists_every_page_once.py": {
       "long_blocks": 1
     },
-    "tests/test_docs_truthfulness.py": {
-      "long_blocks": 4
-    },
     "tests/test_doctor_cli.py": {
-      "long_blocks": 2
+      "long_blocks": 1
     },
     "tests/test_drive_agent.py": {
       "long_blocks": 2
@@ -439,9 +375,6 @@
       "issue_refs": 2,
       "long_blocks": 1
     },
-    "tests/test_entrypoint_contract.py": {
-      "long_blocks": 1
-    },
     "tests/test_epic_amend.py": {
       "issue_refs": 3
     },
@@ -480,25 +413,10 @@
     "tests/test_fleet.py": {
       "issue_refs": 1
     },
-    "tests/test_fleet_placement.py": {
-      "issue_refs": 2
-    },
     "tests/test_fleet_worker_cap.py": {
       "issue_refs": 4
     },
     "tests/test_github_native_source.py": {
-      "issue_refs": 1
-    },
-    "tests/test_governed_round2_credentials.py": {
-      "issue_refs": 1
-    },
-    "tests/test_governed_round2_loop_adoption.py": {
-      "issue_refs": 1
-    },
-    "tests/test_governed_round2_proxy_evidence.py": {
-      "issue_refs": 1
-    },
-    "tests/test_governed_round2_startup_evidence.py": {
       "issue_refs": 1
     },
     "tests/test_graph_cli.py": {
@@ -519,16 +437,7 @@
     "tests/test_host_git_boundary.py": {
       "long_blocks": 2
     },
-    "tests/test_hosts_provision.py": {
-      "long_blocks": 3
-    },
-    "tests/test_hosts_remote_dispatch.py": {
-      "long_blocks": 4
-    },
     "tests/test_id_sweep_gate.py": {
-      "long_blocks": 1
-    },
-    "tests/test_ingest_server.py": {
       "long_blocks": 1
     },
     "tests/test_ledger_identity.py": {
@@ -539,12 +448,6 @@
     },
     "tests/test_linear_tracker.py": {
       "long_blocks": 2
-    },
-    "tests/test_logs_screen.py": {
-      "long_blocks": 2
-    },
-    "tests/test_loop_containment.py": {
-      "issue_refs": 1
     },
     "tests/test_loops_ci.py": {
       "long_blocks": 1
@@ -610,21 +513,6 @@
       "issue_refs": 3,
       "long_blocks": 2
     },
-    "tests/test_opencode_image.py": {
-      "issue_refs": 1
-    },
-    "tests/test_openshell_certification.py": {
-      "long_blocks": 1
-    },
-    "tests/test_openshell_client.py": {
-      "long_blocks": 1
-    },
-    "tests/test_openshell_launcher.py": {
-      "long_blocks": 2
-    },
-    "tests/test_openshell_policy.py": {
-      "long_blocks": 4
-    },
     "tests/test_orchestrator.py": {
       "issue_refs": 1,
       "long_blocks": 1
@@ -641,6 +529,9 @@
       "issue_refs": 2,
       "long_blocks": 2
     },
+    "tests/test_palette.py": {
+      "long_blocks": 1
+    },
     "tests/test_planned_cost.py": {
       "issue_refs": 3
     },
@@ -651,11 +542,8 @@
     "tests/test_pricing.py": {
       "issue_refs": 1
     },
-    "tests/test_pricing_audit.py": {
-      "issue_refs": 1
-    },
     "tests/test_production_store_open_boundaries.py": {
-      "long_blocks": 2
+      "long_blocks": 1
     },
     "tests/test_progress.py": {
       "issue_refs": 1
@@ -666,21 +554,6 @@
     "tests/test_prompt_injection_posture.py": {
       "issue_refs": 3,
       "long_blocks": 2
-    },
-    "tests/test_proxy_round13.py": {
-      "long_blocks": 1
-    },
-    "tests/test_proxy_round22.py": {
-      "long_blocks": 1
-    },
-    "tests/test_proxy_round26.py": {
-      "issue_refs": 3
-    },
-    "tests/test_proxy_round6.py": {
-      "issue_refs": 1
-    },
-    "tests/test_proxy_round9.py": {
-      "issue_refs": 1
     },
     "tests/test_public_snapshot.py": {
       "long_blocks": 1
@@ -719,7 +592,7 @@
     },
     "tests/test_publication_round3.py": {
       "issue_refs": 2,
-      "long_blocks": 2
+      "long_blocks": 1
     },
     "tests/test_publication_shadow.py": {
       "long_blocks": 1
@@ -734,7 +607,6 @@
       "issue_refs": 1
     },
     "tests/test_remediation_containment.py": {
-      "issue_refs": 1,
       "long_blocks": 1
     },
     "tests/test_remediation_flow_gate.py": {
@@ -830,22 +702,6 @@
     "tests/test_reviewer_worktree_convergence.py": {
       "issue_refs": 1
     },
-    "tests/test_round13_liveness.py": {
-      "long_blocks": 1
-    },
-    "tests/test_round14_liveness.py": {
-      "issue_refs": 1,
-      "long_blocks": 1
-    },
-    "tests/test_round18_liveness.py": {
-      "long_blocks": 2
-    },
-    "tests/test_round24_lease_and_claim_events.py": {
-      "long_blocks": 1
-    },
-    "tests/test_round29_frontier_refusal_hold.py": {
-      "issue_refs": 1
-    },
     "tests/test_run_credentials.py": {
       "long_blocks": 1
     },
@@ -876,14 +732,14 @@
       "issue_refs": 2
     },
     "tests/test_sandbox.py": {
-      "long_blocks": 6
+      "long_blocks": 5
     },
     "tests/test_sandbox_containment.py": {
       "issue_refs": 10,
       "long_blocks": 4
     },
     "tests/test_sandbox_stream_parity.py": {
-      "issue_refs": 6,
+      "issue_refs": 4,
       "long_blocks": 3
     },
     "tests/test_schema_version_literal_gate.py": {
@@ -894,9 +750,6 @@
       "long_blocks": 1
     },
     "tests/test_security.py": {
-      "long_blocks": 3
-    },
-    "tests/test_serial_phase.py": {
       "long_blocks": 3
     },
     "tests/test_serve_api.py": {
@@ -977,9 +830,6 @@
     "tests/test_skills_catalog.py": {
       "long_blocks": 3
     },
-    "tests/test_sleep_patches_stay_local.py": {
-      "long_blocks": 1
-    },
     "tests/test_standalone_review.py": {
       "issue_refs": 1
     },
@@ -989,52 +839,14 @@
     "tests/test_surface_convergence.py": {
       "long_blocks": 4
     },
-    "tests/test_switchyard_accounting.py": {
-      "issue_refs": 1
-    },
-    "tests/test_switchyard_image_skip.py": {
-      "long_blocks": 2
-    },
-    "tests/test_switchyard_metrics.py": {
-      "issue_refs": 1,
-      "long_blocks": 2
-    },
-    "tests/test_test_value_report.py": {
-      "long_blocks": 1
-    },
     "tests/test_tracked_tree.py": {
       "issue_refs": 1
     },
     "tests/test_tracker_config_and_factory.py": {
       "issue_refs": 1
     },
-    "tests/test_triage_needs_you.py": {
-      "issue_refs": 1
-    },
     "tests/test_triage_plan.py": {
       "issue_refs": 1
-    },
-    "tests/test_triage_record.py": {
-      "issue_refs": 3
-    },
-    "tests/test_tui_actions.py": {
-      "long_blocks": 1
-    },
-    "tests/test_tui_app.py": {
-      "long_blocks": 2
-    },
-    "tests/test_tui_app_characterization.py": {
-      "issue_refs": 1
-    },
-    "tests/test_tui_holds_queue.py": {
-      "issue_refs": 4
-    },
-    "tests/test_tui_review.py": {
-      "issue_refs": 1,
-      "long_blocks": 1
-    },
-    "tests/test_tui_state.py": {
-      "long_blocks": 2
     },
     "tests/test_verify_command.py": {
       "long_blocks": 1
@@ -1046,37 +858,8 @@
     "tests/test_verify_lease_launches.py": {
       "issue_refs": 1
     },
-    "tests/test_verify_parity.py": {
-      "long_blocks": 3
-    },
     "tests/test_verify_selection.py": {
       "issue_refs": 7,
-      "long_blocks": 1
-    },
-    "tests/test_verify_shards.py": {
-      "issue_refs": 2
-    },
-    "tests/test_w42_round14.py": {
-      "long_blocks": 1
-    },
-    "tests/test_w42_round19.py": {
-      "issue_refs": 1
-    },
-    "tests/test_w42_round20.py": {
-      "issue_refs": 1,
-      "long_blocks": 2
-    },
-    "tests/test_w42_round21.py": {
-      "issue_refs": 3,
-      "long_blocks": 1
-    },
-    "tests/test_w42_round23.py": {
-      "issue_refs": 1
-    },
-    "tests/test_w42_round25.py": {
-      "issue_refs": 1
-    },
-    "tests/test_wheel_contents.py": {
       "long_blocks": 1
     },
     "tests/test_workflow_runner_visibility.py": {
@@ -1087,9 +870,6 @@
     },
     "tests/test_zero_change_close.py": {
       "issue_refs": 2
-    },
-    "tests/tui/test_palette.py": {
-      "long_blocks": 1
     }
   }
 }

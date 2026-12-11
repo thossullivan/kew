@@ -134,8 +134,6 @@ def _run_transcript(lines: list[str], *, exit_code: int = 1) -> DispatchResult:
         last_output=last_line,
         inference_transport=None,
         health_check=None,
-        evidence=None,
-        classifier_records=(),
         timeout_override_minutes=None,
         quota_rejection=derivation.quota_exhausted,
         quota_warning=derivation.quota_warning,
@@ -723,7 +721,8 @@ def test_doctor_runner_quota_names_the_token(
 _EVERY_CREDENTIAL = {
     "ANTHROPIC_API_KEY": "fixture-anthropic-credential-0123",
     "CLAUDE_CODE_OAUTH_TOKEN": "fixture-oauth-credential-4567",
-    "OPENROUTER_API_KEY": "fixture-openrouter-credential-89ab",
+    "OPENAI_API_KEY": "fixture-openai-credential-cdef",
+    "KEW_CUSTOM_API_KEY": "fixture-custom-credential-89ab",
 }
 _OBSERVED = datetime(2026, 10, 9, 18, 30, tzinfo=UTC)
 

@@ -63,15 +63,6 @@ permissions:
   contents: read
 
 env:
-  # The Switchyard image tooling is opt-in: "1" exactly when the repository is
-  # private, where the jobs run on the operator runner. This condition keeps
-  # public CI from compiling upstream Rust and requiring GitHub and crates.io
-  # access on every PR. Every other path gets "" and skips the Switchyard layer
-  # of the image scan and the tests marked
-  # requires_switchyard_image (tests/conftest.py), each printing why. Nothing
-  # else is skipped. Opting the hosted runner in is the switch in
-  # docs/operations.md ("Public repository runner rule").
-  KEW_SWITCHYARD_IMAGE: ${{ github.event.repository.visibility == 'private' && '1' || '' }}
   # No silent skips (#2480): in every job, a pytest skip the environment caused
   # (a missing docker, git, bash, gitleaks) fails and names what was missing,
   # so a misprovisioned runner cannot pass the publication, scan-gate or
@@ -158,21 +149,13 @@ jobs:
       (github.event.pull_request &&
       !contains(github.event.pull_request.labels.*.name, 'agent-pr') &&
       !startsWith(github.event.pull_request.head.ref, 'agent/issue-')))
-    runs-on: ${{ github.event.repository.visibility == 'private' && 'self-hosted' || 'ubuntu-latest' }}
-    # The runner lock serializes the shared Docker daemon across CI and Release (#1948).
-    # Waiting gets 90 minutes. The holder bounds work and draining at 45 minutes.
-    # Release can wait 15 minutes for draining. Job time includes both waits.
-    timeout-minutes: 150
+    runs-on: ${{ github.event.repository.visibility == 'private' && format('runs-on={0}/cpu=8/ram=16/family=c8a+c7a+c6a+c7i+c6i+m7i+m6i/image=ubuntu24-full-x64/extras=s3-cache', github.run_id) || 'ubuntu-latest' }}
+    timeout-minutes: 110
     strategy:
       matrix:
         python-version: ["3.13"]
     env:
       UV_PYTHON: ${{ matrix.python-version }}
-      # The single matrix leg can share its host with other runner work.
-      # Cap xdist at six workers to protect deadline tests from scheduler load.
-      # verify.sh defaults the same cap (the runners and local runs share this
-      # host); its pytest command text stays identical for parity.
-      PYTEST_XDIST_AUTO_NUM_WORKERS: "6"
     steps:
       # Runner boundary (F1). First step, before any checkout: it runs no
       # repository code. Refuses a runner that is not GitHub-hosted unless the
@@ -186,6 +169,10 @@ jobs:
         run: |
           echo "::error::This job landed on a '$BOUNDARY_RUNNER' runner in a '$BOUNDARY_VISIBILITY' repository. Only a private repository may use the self-hosted runner, because a fork PR would execute attacker-controlled code on that machine. Unregister the runner from this repository."
           exit 1
+
+      - name: RunsOn bootstrap
+        if: github.event.repository.visibility == 'private'
+        uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # PR code runs in this job on the self-hosted runner; it needs no
@@ -238,34 +225,15 @@ jobs:
         working-directory: kew
         run: uv sync
 
-      # An opted-in job must actually run the sidecar certification. If the
-      # marker, the conftest deselection or this switch ever drifts, the marked
-      # tests would silently vanish from a job that believes it runs them, so
-      # assert the selection is non-empty before the suite starts.
-      - name: Preflight — the opted-in run selects the Switchyard image tests
-        timeout-minutes: 5
-        run: bash .github/scripts/assert_switchyard_tests_selected.sh
-
-      # KEW_REQUIRE_TOOLS fails a test that skips for a missing tool, and the
-      # tools it requires are REQUIRED_TOOLS in kew/tests/support/required_tools.py.
-      # The private runner has them; a hosted VM installs every distribution
-      # package that list names (a no-op for one the image already ships), and
-      # gitleaks below. tests/test_verify_parity.py holds this step to the list.
-      - name: Preflight — install the tools KEW_REQUIRE_TOOLS needs on the hosted runner
-        if: runner.environment == 'github-hosted'
+      - name: Preflight — install the tools KEW_REQUIRE_TOOLS needs on ephemeral Linux runners
+        if: runner.os == 'Linux'
         timeout-minutes: 5
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends jq lsof openssh-client perl ripgrep ruby
 
-      # KEW_REQUIRE_TOOLS turns a missing gitleaks into a failure: the
-      # allowlist tests (tests/test_gitleaks_allowlist.py) run the real
-      # scanner. The private runner has it installed; a hosted VM starts
-      # without it, so it installs the `secrets` job's pinned, checksummed
-      # build. The run script is that job's, byte for byte, and
-      # tests/test_verify_parity.py keeps the copies equal.
       - name: Install gitleaks
-        if: runner.environment == 'github-hosted'
+        if: runner.os == 'Linux'
         timeout-minutes: 3
         env:
           GITLEAKS_VERSION: "8.30.0"
@@ -310,60 +278,17 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/gitleaks" version
 
-      # The serial phase reads the kew-allowlist network and the pinned agent
-      # image. The private runner holds them as host state and never runs this
-      # step; a hosted VM starts without them, so it builds them here.
-      - name: Preflight — provision Docker inputs on the hosted runner
-        if: runner.environment == 'github-hosted'
+      - name: Preflight — provision Docker inputs on ephemeral Linux runners
+        if: runner.os == 'Linux'
         timeout-minutes: 20
         run: bash .github/scripts/provision_hosted_docker_inputs.sh
 
-      # The lock serializes the operator host's shared Docker daemon. A
-      # GitHub-hosted VM runs one job and shares no daemon, so it skips both
-      # lock steps.
-      - name: Docker daemon lock — acquire
-        if: runner.environment == 'self-hosted'
-        timeout-minutes: 91
-        run: python3 .github/scripts/docker_daemon_lock.py acquire --timeout-seconds 5400 --hold-max-seconds 2700
-
-      # Coverage floor (#951): fail the PR gate if line coverage drops below the
-      # measured baseline. The floor is deliberately non-aspirational — set ~2pt
-      # under the baseline so an honest refactor never trips it, but a whole
-      # governance path losing its tests does. Mirrored exactly in
-      # scripts/verify.sh (parity: tests/test_verify_parity.py).
-      #
-      # -n auto (pytest-xdist): 8.9k tests ran serially in ~10 min per matrix
-      # leg and the two legs share one self-hosted host, so a PR held both
-      # runners for the better part of half an hour. Parallel is ~2 min with
-      # the same coverage total (measured 2026-09-02). No -v: 8.6k PASSED lines
-      # per leg cost log upload time and buried the failure summary.
-      #
-      # Two phases. Tests that drive a Textual App through its pilot are
-      # timing sensitive and flake under CPU contention (#1772; the first
-      # xdist run on this host raised ScreenStackError), and two tests hold
-      # a real wall-clock deadline. They run alone after the parallel phase.
-      # tests/conftest.py applies the `serial` marker from the module source,
-      # the deadline tests carry it by hand; tests/test_serial_phase.py pins
-      # both phases. --cov-append joins the two coverage files before the
-      # floor. A failing first command stops the block (bash -e), so the
-      # job stays red.
-      #
-      # The limit depends on visibility. Private (self-hosted): 40 minutes,
-      # the most the runner lock's work budget allows. Hosted: 60. A 4-vCPU
-      # hosted VM took 38m21s on one run and 21-22 minutes on others, and it
-      # holds no lock. tests/test_verify_parity.py holds the private value to
-      # the lock budget and the hosted one above it, inside the job limit.
       - name: Test (pytest)
-        timeout-minutes: ${{ github.event.repository.visibility == 'private' && 40 || 60 }}
+        timeout-minutes: ${{ github.event.repository.visibility == 'private' && 30 || 60 }}
         working-directory: kew
         run: |
           uv run pytest -n auto -m "not serial" --cov=src/kew
           uv run pytest -m serial --cov=src/kew --cov-append --cov-fail-under=85
-
-      - name: Docker daemon lock — release
-        if: always() && runner.environment == 'self-hosted'
-        timeout-minutes: 16
-        run: python3 .github/scripts/docker_daemon_lock.py release --job-status ${{ job.status }}
 
   frontend:
     # Guards the SvelteKit cockpit: PR #629 shipped a svelte-check type error
@@ -656,11 +581,8 @@ jobs:
       (github.event.pull_request &&
       !contains(github.event.pull_request.labels.*.name, 'agent-pr') &&
       !startsWith(github.event.pull_request.head.ref, 'agent/issue-')))
-    runs-on: ${{ github.event.repository.visibility == 'private' && 'self-hosted' || 'ubuntu-latest' }}
-    # The runner lock serializes the shared Docker daemon across CI and Release (#1948).
-    # Waiting gets 90 minutes. The holder bounds work and draining at 45 minutes.
-    # Release can wait 15 minutes for draining. Job time includes both waits.
-    timeout-minutes: 150
+    runs-on: ${{ github.event.repository.visibility == 'private' && format('runs-on={0}/cpu=4/ram=8/family=c8a+c7a+c6a+c7i+c6i+m7i+m6i/image=ubuntu24-full-x64/extras=s3-cache', github.run_id) || 'ubuntu-latest' }}
+    timeout-minutes: 45
     steps:
       # Runner boundary (F1). First step, before any checkout: it runs no
       # repository code. Refuses a runner that is not GitHub-hosted unless the
@@ -674,6 +596,10 @@ jobs:
         run: |
           echo "::error::This job landed on a '$BOUNDARY_RUNNER' runner in a '$BOUNDARY_VISIBILITY' repository. Only a private repository may use the self-hosted runner, because a fork PR would execute attacker-controlled code on that machine. Unregister the runner from this repository."
           exit 1
+
+      - name: RunsOn bootstrap
+        if: github.event.repository.visibility == 'private'
+        uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         # Builds PR-authored Dockerfiles on the self-hosted runner and needs no
@@ -770,22 +696,9 @@ jobs:
           tar xzf "$archive" -C "$HOME/.local/bin" trivy
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # The lock serializes the operator host's shared Docker daemon. A
-      # GitHub-hosted VM runs one job and shares no daemon, so it skips both
-      # lock steps.
-      - name: Docker daemon lock — acquire
-        if: runner.environment == 'self-hosted'
-        timeout-minutes: 91
-        run: python3 .github/scripts/docker_daemon_lock.py acquire --timeout-seconds 5400 --hold-max-seconds 2700
-
       - name: Agent image CVE gate
         timeout-minutes: 35
         run: bash scripts/scan-agent-image.sh
-
-      - name: Docker daemon lock — release
-        if: always() && runner.environment == 'self-hosted'
-        timeout-minutes: 16
-        run: python3 .github/scripts/docker_daemon_lock.py release --job-status ${{ job.status }}
 
   memory-channel:
     # Lesson-channel guard (spec D8, Task 8): a PR that touches `.kew/memory/`

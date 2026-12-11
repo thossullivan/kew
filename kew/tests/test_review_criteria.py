@@ -25,6 +25,7 @@ import pytest
 from support.reviewer_artifact import commit_reviewer_artifact
 
 from kew.config import DispatchConfig, LoggingConfig
+from kew.item_plan import AcceptanceCriterion, ItemPlan, canonical_plan_json, plan_sha
 from kew.review_contract import (
     CollectedSidecar,
     ParsedVerdict,
@@ -42,8 +43,6 @@ from kew.review_dispatch import (
 )
 from kew.run_store import SqliteRunStore
 from kew.subprocess_utils import run
-from kew.triage.plan import canonical_plan_json, plan_sha
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 ITEM = "42"
 

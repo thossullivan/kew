@@ -229,7 +229,6 @@ def test_refused_before_selection_still_prints_the_summary(
     [
         ["run", "--drain", "--json"],
         ["run", "--show-prompt", "--json"],
-        ["dispatch", "42", "--loop", "--json"],
         ["dispatch", "42", "--show-prompt", "--json"],
     ],
 )

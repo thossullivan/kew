@@ -150,19 +150,9 @@ def host_died_under(run: RunRecord) -> bool:
 def container_state_probe(
     runtime: str, config: DispatchConfig
 ) -> stop_recovery.ContainerStateProbe | None:
-    """The gateway state answer ``stop_recovery`` cannot reach for itself.
-
-    ``None`` for every runtime whose state ``stop_recovery`` reads directly —
-    it is only ``openshell`` that is a gateway call, and only a caller holding
-    the configuration can name the gateway to ask. Built here, above the
-    store, because the backend reaches the subprocess chokepoint (see
-    :data:`kew.stop_recovery.ContainerStateProbe`).
-    """
-    if runtime != OPENSHELL_RUNTIME:
-        return None
-    from kew.runtime_backend import backend_for
-
-    return backend_for(runtime, openshell=config.sandbox.openshell).state
+    """No gateway-only state probe is needed for local container runtimes."""
+    _ = runtime, config
+    return None
 
 
 def launch_runtime(run: RunRecord, config: DispatchConfig) -> str:

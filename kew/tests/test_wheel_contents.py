@@ -39,37 +39,16 @@ RUNTIME_FILES = {
     "kew/_templates/epic-plan.md.j2",
     "kew/_templates/resolve.md.j2",
     "kew/_templates/review.md.j2",
-    "kew/_templates/triage.md.j2",
     "kew/_templates/security-guard.sh",
     "kew/_docker/docker/agent-codex.Dockerfile",
     "kew/_docker/docker/agent-entrypoint.sh",
-    "kew/_docker/docker/agent-opencode-entrypoint.sh",
-    "kew/_docker/docker/agent-opencode.Dockerfile",
     "kew/_docker/docker/agent.Dockerfile",
     "kew/_docker/docker/extract-artifact.sh",
-    "kew/_docker/docker/kew-openshell-launch",
-    "kew/_docker/docker/opencode.json",
-    # Host-side inputs to `openshell sandbox exec` — an installed kew must
-    # carry the containment policies, not only a source checkout.
-    "kew/_docker/docker/openshell/policy-claude-code.yaml",
-    "kew/_docker/docker/openshell/policy-codex.yaml",
-    "kew/_docker/docker/openshell/policy-opencode.yaml",
-    "kew/_docker/docker/openshell/policy-review-claude-code.yaml",
-    "kew/_docker/docker/openshell/policy-review-provision-claude-code.yaml",
-    "kew/_docker/docker/switchyard.Dockerfile",
     "kew/_docker/docker/verify-npm-overlay.js",
     # The model catalog: the console and /api/models read it from the
     # installed package, and its lifecycle rows are the runtime lifecycle
     # default, so the wheel must carry it.
     "kew/models.json",
-    # The provisioning recipe `kew hosts provision` runs. recipe_path()
-    # resolves it inside the package, so an installed kew that lacks it cannot
-    # build a host at all.
-    "kew/hosts/provision/ubuntu-24.04.sh",
-    # The scanner pin that recipe reads instead of carrying a literal.
-    # `kew hosts provision` copies it to the host beside the recipe, and a
-    # recipe that cannot read it refuses to install an unpinned scanner — so an
-    # installed kew without this file cannot build a host either.
     "kew/hosts/provision/trivy.pin",
     "kew/py.typed",
 }
@@ -160,22 +139,6 @@ def test_wheel_contains_the_python_dash_m_entry_point(wheel_path: Path) -> None:
         assert "kew/__main__.py" in wheel.namelist()
 
 
-def test_wheel_contains_the_default_provisioning_recipe(wheel_path: Path) -> None:
-    """``kew hosts provision`` reads the recipe out of the package.
-
-    Asserted against ``RECIPE_DIR``/``DEFAULT_RECIPE`` rather than a literal:
-    the thing that must ship is whatever path :func:`recipe_path` resolves, so
-    renaming the recipe or its directory without repackaging fails here.
-    """
-    from kew.hosts.provisioning import DEFAULT_RECIPE, RECIPE_DIR
-
-    recipe = RECIPE_DIR / DEFAULT_RECIPE
-    archived = f"kew/{recipe.relative_to(PACKAGE_DIR / 'src' / 'kew').as_posix()}"
-    with zipfile.ZipFile(wheel_path) as wheel:
-        assert archived in wheel.namelist()
-        assert wheel.read(archived) == recipe.read_bytes()
-
-
 def test_wheel_contains_the_scanner_pin_the_recipe_reads(wheel_path: Path) -> None:
     """The recipe reads its trivy version out of the package, not itself.
 
@@ -184,27 +147,13 @@ def test_wheel_contains_the_scanner_pin_the_recipe_reads(wheel_path: Path) -> No
     is provisioned by copying both of them up and a recipe with no pin refuses
     to install a scanner nobody chose.
     """
-    from kew.hosts.provisioning import pin_path
+    from kew.hosts import pin_path
 
     pin = pin_path()
     archived = f"kew/{pin.relative_to(PACKAGE_DIR / 'src' / 'kew').as_posix()}"
     with zipfile.ZipFile(wheel_path) as wheel:
         assert archived in wheel.namelist()
         assert wheel.read(archived) == pin.read_bytes()
-
-
-def test_wheel_contains_switchyard_dockerfile(wheel_path: Path) -> None:
-    with zipfile.ZipFile(wheel_path) as wheel:
-        assert "kew/_docker/docker/switchyard.Dockerfile" in wheel.namelist()
-
-
-def test_packaged_switchyard_dockerfile_matches_the_build_input() -> None:
-    repository_copy = PACKAGE_DIR.parent / "docker" / "switchyard.Dockerfile"
-    packaged_copy = (
-        PACKAGE_DIR / "src" / "kew" / "_docker" / "docker" / repository_copy.name
-    )
-
-    assert packaged_copy.read_bytes() == repository_copy.read_bytes()
 
 
 def test_wheel_preserves_docker_input_executable_bits(wheel_path: Path) -> None:
@@ -377,17 +326,6 @@ def test_installed_builder_refuses_a_wheel_with_an_extra_input_before_runtime(
     assert "manifest mismatch" in refused.stderr
     assert "unexpected.txt" in refused.stderr
     assert not log.exists(), "mutated package reached the container runtime"
-
-
-def test_packaged_docker_manifest_rejects_switchyard_drift(tmp_path: Path) -> None:
-    from kew.sandbox import _validate_packaged_agent_image_manifest
-
-    packaged = tmp_path / "packaged"
-    shutil.copytree(PACKAGE_DIR / "src" / "kew" / "_docker", packaged)
-    (packaged / "docker" / "switchyard.Dockerfile").unlink()
-
-    with pytest.raises(ValueError, match="switchyard.Dockerfile"):
-        _validate_packaged_agent_image_manifest(packaged)
 
 
 def test_runtime_file_list_matches_source_tree() -> None:

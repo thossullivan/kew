@@ -1256,22 +1256,6 @@ def test_round8_staleness_has_no_subprocess_bypass() -> None:
     assert not list(_subprocess_bypasses(source))
 
 
-def test_round8_lemonade_shell_filters_management(tmp_path, monkeypatch) -> None:
-    import json
-    import shlex
-    import sys
-
-    from kew.runners.lemonade_agent import _tool_run_bash
-
-    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "management-round8")
-    code = "import json, os; print(json.dumps(dict(os.environ)))"
-    result = _tool_run_bash(
-        tmp_path, {"command": shlex.join([sys.executable, "-c", code])}
-    )
-    environment = json.loads(result.split("\n", 1)[1])
-    assert "OPENROUTER_PROVISIONING_KEY" not in environment
-
-
 def _hide_enclosing_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Model an isolated filesystem without hiding Git entries inside the test."""
     for method in ("is_dir", "is_file"):

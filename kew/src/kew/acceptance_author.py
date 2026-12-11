@@ -45,6 +45,7 @@ from kew.acceptance_dispute import (
 )
 from kew.audit import Actor
 from kew.ids import item_ref
+from kew.item_plan import AcceptanceCriterion, ItemPlan, plan_sha
 from kew.pinned_pytest_plugins import (
     AUTOLOAD_OFF,
     CHECKOUT_ENV,
@@ -58,8 +59,6 @@ from kew.pinned_pytest_plugins import (
     pins,
     unlocked,
 )
-from kew.triage.plan import plan_sha
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 if TYPE_CHECKING:
     from kew.run_store import AcceptanceContractRow, RunStore

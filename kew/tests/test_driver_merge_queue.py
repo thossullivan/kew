@@ -69,14 +69,14 @@ from kew.graph.driver.merge_queue import (
 )
 from kew.graph.driver.result import TerminalSignal
 from kew.graph.driver.tick import _is_awaiting_merge, _lock_keepalive
-from kew.loops.verification import (
+from kew.merge_verify import VERIFY_EVENT
+from kew.review_checkout import CHECKOUT_BUSY, CHECKOUT_DIRTY
+from kew.review_contract import parse_verdict_sidecar
+from kew.verification import (
     HOST_VERIFICATION_POSTURE,
     CommandCondition,
     ConditionResult,
 )
-from kew.merge_verify import VERIFY_EVENT
-from kew.review_checkout import CHECKOUT_BUSY, CHECKOUT_DIRTY
-from kew.review_contract import parse_verdict_sidecar
 
 store = _fx.store
 driver_env = _fx.driver_env
@@ -1783,8 +1783,7 @@ def test_the_verify_child_runs_contained_and_sees_no_host_environment(
     mounted checkout — never as a host child of the driver that holds the merge
     credentials. The launch carries no network and none of the host's environment: no
     HOME, no token."""
-    from kew import sandbox
-    from kew.loops import verification
+    from kew import sandbox, verification
 
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     # The ordinary contained posture: a mapped image the runtime can resolve,
@@ -1839,8 +1838,7 @@ def test_a_container_that_could_not_launch_is_not_a_pr_defect(
     """A runtime that refuses the launch proves nothing about the PR. It holds
     the merge as an operator problem — never a NEEDS_CHANGES round an agent
     would be dispatched to 'fix'."""
-    from kew import sandbox
-    from kew.loops import verification
+    from kew import sandbox, verification
 
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     config.sandbox.dangerously_skip_containment = False

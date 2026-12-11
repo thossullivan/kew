@@ -18,7 +18,6 @@ import shutil
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +36,6 @@ from kew.behavior_declarations import (
     with_declared_lines,
 )
 from kew.config import DispatchConfig
-from kew.loops.delegate import DelegateDriver, _PublicationBinding
 from kew.merge_verify import (
     behavior_change_lines,
     declared_behavior_changes,
@@ -60,7 +58,7 @@ from kew.review_integrity import (
     declared_tests,
     read_integrity_report,
 )
-from kew.run_store import LoopRecord, SqliteRunStore
+from kew.run_store import SqliteRunStore
 from kew.transcript_metrics import DerivedRunEvidence, write_derived_evidence
 from kew.worktree import write_checkout_generation
 
@@ -715,33 +713,6 @@ def test_a_conventional_loop_goal_naming_its_issue_closes_nothing(
     assert (
         created["title"] == f"fix: {ZERO_WIDTH_SPACE}#9: Widget crashes on empty input"
     )
-
-
-def test_a_loop_pr_keeps_its_goal_line_as_its_title(published: _Published) -> None:
-    loop = LoopRecord(
-        loop_id="L1",
-        source="issue",
-        goal_text="Make the widget render empty input\nand say why",
-        runner_name="claude-code",
-        created_at=datetime(2026, 10, 26, tzinfo=UTC),
-        issue_num=9,
-        repo="o/r",
-        budget_usd=5.0,
-        wall_clock_secs=600,
-        max_steps=200,
-    )
-    binding = _PublicationBinding(
-        run_id="run-9",
-        base_sha=published.base,
-        lineage_run_id="run-9",
-        checkout_generation=published.generation,
-    )
-    driver = DelegateDriver(published.store, config=published.config())
-
-    driver._publish_iteration(loop, published.checkout, binding)
-
-    (created,) = published.forge.created_prs()
-    assert created["title"] == "Make the widget render empty input"
 
 
 # --- requested declarations: the id verbatim, only the reason escaped -------

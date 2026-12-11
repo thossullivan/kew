@@ -20,8 +20,6 @@ from kew.config import DispatchConfig
 from kew.dispatch_core import _resource_retry_spent
 from kew.orchestrator import run_agent
 from kew.runners.claude_code import ClaudeCodeRunner
-from kew.runners.codex import CodexRunner
-from kew.runners.opencode import OpenCodeRunner
 from kew.runners.protocol import AgentRunner
 from kew.sandbox import ResourceCapCode
 from kew.tracking import DispatchResult
@@ -145,35 +143,6 @@ def _run_with(
             timeout_override_minutes=60,
             model=model,
         )
-
-
-@pytest.mark.parametrize(
-    ("runner", "model"),
-    [
-        (ClaudeCodeRunner, "claude-sonnet-4-6"),
-        (CodexRunner, "gpt-5-codex"),
-        (OpenCodeRunner, "anthropic/claude-sonnet-4-6"),
-    ],
-    ids=["claude-code", "codex", "opencode"],
-)
-@pytest.mark.parametrize(("exit_code", "signal"), [(134, "SIGABRT"), (137, "SIGKILL")])
-def test_every_runner_names_a_signal_exit_never_a_placeholder(
-    tmp_path: Path,
-    runner: type[AgentRunner],
-    model: str,
-    exit_code: int,
-    signal: str,
-) -> None:
-    # Codex reports a run that saw no turn complete as ``incomplete``:
-    # the signal and the runner's last stderr line say more, and replace it.
-    lines = ["<--- JS stacktrace --->\n", "Aborted\n"]
-    result = _run_with(tmp_path, runner(), exit_code, lines, model)
-
-    assert result.stop_reason == (
-        f"killed by {signal} (exit {exit_code}); "
-        "last output: <--- JS stacktrace ---> | Aborted"
-    )
-    assert result.error_category == "resource"
 
 
 def test_a_classified_oom_earns_its_one_retry_before_the_cap_stops_it(

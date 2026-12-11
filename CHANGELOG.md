@@ -4,6 +4,39 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
 
 <!-- version list -->
 
+## 2.0.0
+
+### Added
+
+- Repo-agnostic `kew verify` command that runs configured `[commands]`
+  verification gates in any target repository without hardcoded kew-only layout
+  assumptions.
+- `kew init --acknowledge-open-egress` flag and interactive first-run prompt so
+  new repositories can opt into `[sandbox] acknowledge_open_egress = true`
+  cleanly during setup.
+
+### Changed
+
+- Focused the control plane around two operator interfaces (agent-native CLI and
+  Web Console with the Epic DAG as primary visual engine) and two built-in
+  runners (`claude-code`, `codex`) plus a generic `[agent.custom]` CLI/proxy
+  harness adapter.
+- Externalized self-hosted model routing to external OpenAI/Anthropic-compatible
+  proxies (`[inference_transport]` probe + `base_url` forwarding), and moved
+  pricing to a lean first-party catalog plus zero-cost `local/` and `custom/`
+  prefixes with no scheduled maintenance crons.
+- Adopted ephemeral RunsOn AWS Spot CI runners on private runs (falling back to
+  `ubuntu-latest` on public/fork PRs) and a 4-layer AI-native verification stack
+  with zero-mock Hypothesis invariant suites.
+
+### Removed
+
+- Removed the Textual TUI (`kew tui`), OTLP `ingest/`, built-in `opencode` /
+  `hermes` / `pi` / `lemonade` runner implementations, embedded Switchyard
+  supervision/benchmarking, legacy `loops/` (`kew loop` / `--loop`), OpenShell
+  runtime support, standalone `triage/` classifier, and remote GCP `hosts/`
+  provisioning.
+
 ## 1.1.1
 
 ### Changed
@@ -21,11 +54,6 @@ kew follows [Semantic Versioning](https://semver.org/) from 1.0.0.
   across all credentialed container routes.
 - `CONTRIBUTING.md` removes the broken GitHub Discussions link and directs
   questions to GitHub Issues.
-- Upgraded `filelock` to `4.4.2` to resolve upstream dependency advisories,
-  bumped the agent-image `tar` overlay to `7.5.24` (default agent image tag
-  `kew-agent:docker-23cc27b2277e`, fixing `CVE-2026-140242`), and added a
-  time-bounded `.trivyignore` for the `node-tar` `<8.0.0`/`<8.0.2` advisories
-  that have no `npm@12`-compatible backport.
 
 ## 1.1.0
 

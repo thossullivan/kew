@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 from kew import subprocess_utils
-from support.fake_gcloud import launchable
+from support.launchable import launchable
 
 FAKE_LAUNCHCTL = r"""#!/bin/sh
 here="$(dirname "$0")"

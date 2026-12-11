@@ -52,15 +52,14 @@ So: your backlog has 30 issues, you have time for 3. Label the well-scoped ones 
 - **Enforces budgets** -- per-issue, daily, and weekly spend caps refuse a dispatch that would exceed them
 - **Notifies a webhook** -- `[alerting].webhook_url` posts run outcomes (success/failure) and approval holds
 - **Auto-fixes CI** -- `kew ci-fix` dispatches an agent to fix failed GitHub Actions runs
-- **Runs governed loops** -- `kew dispatch <issue> --loop` supervises a single agent session to a verified, observable close: a ci-green stop condition, step-level pause/resume/reassign, and a budget watchdog
-- **Supports multiple runners** -- Claude Code, OpenCode, official Codex, pi, Hermes, and Lemonade, with per-complexity routing
-- **Terminal dashboard** -- `kew tui` provides a live Textual-based view of queue, workers, costs, and agent output
+- **Drives Epic DAGs** -- `kew epic` and `kew drive` orchestrate multi-issue dependency graphs end to end with live visualization in the web console
+- **Supports built-in and custom runners** -- Claude Code (`claude-code`), official Codex (`codex`), and any CLI or self-hosted proxy harness via `[agent.custom]`, with per-complexity routing
 
 ### Governance
 
 kew's deeper job is to be the **governance layer** for autonomous agents — self-hosted, cross-runner, and aware of runs and outcomes rather than API calls:
 
-- **Approval gates** (opt-in, `[approval] threshold_usd`) -- holds any dispatch above an estimated-cost threshold for human sign-off (`needs-approval`); approve/deny from the terminal (`kew approve`), the TUI, or the web cockpit. GitHub-comment approval (`/approve`, `/deny`) needs a workflow like kew's own `.github/workflows/approval.yml`, which runs on a self-hosted runner next to the run store; neither `kew setup` nor `create-kew` installs it
+- **Approval gates** (opt-in, `[approval] threshold_usd`) -- holds any dispatch above an estimated-cost threshold for human sign-off (`needs-approval`); approve/deny from the terminal (`kew approve`) or the web console. GitHub-comment approval (`/approve`, `/deny`) needs a workflow like kew's own `.github/workflows/approval.yml`, which runs on a self-hosted runner next to the run store; neither `kew setup` nor `create-kew` installs it
 - **Fleet kill switch** -- `kew stop` signals every in-flight agent's process group and latches dispatch until `kew resume`; under `kew run`, a circuit breaker latches dispatch on a fleet budget breach and lets in-flight runs finish, and a single run far above its baseline is stopped and recorded
 - **Tamper-evident audit log** -- every recorded governance event is hash-chained (`kew audit verify`); audit writes are best-effort, and the chain proves integrity for what was recorded. You choose the anchor sink. It defaults to `audit-anchors.jsonl` at the project root. The `audit-anchor` workflow can commit it to the repository. Each event carries the hash of the policy in force when that hash could be computed, and `kew health` attests the control plane to itself
 - **Governed adversarial review** -- optional fresh-context reviewer between PR-open and approval on an epic (`[review].adversarial`): each round's verdict is chain-attested and bound to the exact commit reviewed, and in blocking mode the merge pass merges only the pull request head that was reviewed — the verdict is evidence for your approval, kew merges an epic's pull request after your GitHub approval, and without one only under a standing rule you sign for `kew drive`
@@ -73,29 +72,24 @@ kew is **runner-agnostic**. It owns the parts that make autonomous dispatch safe
 
 | Runner | Use it for | Models |
 |--------|-----------|--------|
-| **`claude-code`** *(default)* | The deepest integration — session resume, structured stream-json events, cost from the runner itself | Claude (Opus / Sonnet / Haiku) |
-| **`opencode`** | One integration that reaches many providers, including local models | Gemini, GPT / o-series, Codex, Ollama, OpenRouter, and 70+ others |
+| **`claude-code`** *(default)* | Deepest integration — session resume, structured stream-json events, cost from the runner itself | Claude (Opus / Sonnet / Haiku) or any Anthropic-compatible proxy endpoint |
 | **`codex`** | Official OpenAI Codex CLI with native host sandboxing and kew-brokered publication | Explicitly selected authenticated Codex models |
-| **`pi`** | The [pi](https://pi.dev) coding agent (`@earendil-works/pi-coding-agent`) | pi |
-| **`hermes`** | Headless OpenRouter-only runner with usage-file metering | OpenRouter |
-| **`lemonade`** *(experimental)* | kew's own agent loop for local models (AMD Lemonade, llama-server, LM Studio, vLLM, Ollama) | Any model at a local OpenAI-compatible endpoint (`lemonade/<name>`) |
+| **`custom`** | Any third-party coding CLI or self-hosted model harness configured under `[agent.custom]` | Any cloud or local model (`local/*`, `custom/*`, `ollama/*`) |
 
 ### Experimental
 
-[Switchyard](docs/cli/switchyard.md) is an experimental inference transport beside `[routing]`.
-
-The Linear source is also **experimental**. Its epic driver and delegation rail have run end to end against a live Linear workspace. [What works with Linear](docs/configuration.md#what-works-with-linear) lists the supported surfaces and the ones that are GitHub-only at launch.
+The Linear source is **experimental**. Its epic driver and delegation rail have run end to end against a live Linear workspace. [What works with Linear](docs/configuration.md#what-works-with-linear) lists the supported surfaces and the ones that are GitHub-only at launch.
 
 **Routing.** Set a `default` runner, then optionally route by issue **complexity** (`simple` / `medium` / `complex`) in `kew.toml` — each tier can pick its own runner and model:
 
 ```toml
 [routing]
-default = "claude-code"                                                            # default runner
-simple  = { runner = "opencode",    model = "openrouter/google/gemini-3.8-flash" } # cheap model for easy issues
-complex = { runner = "claude-code", model = "claude-opus-5-5" }                    # strongest for hard issues
+default = "claude-code"                                              # default runner
+simple  = { runner = "custom",      model = "local/qwen3-coder-30b" } # self-hosted or custom harness
+complex = { runner = "claude-code", model = "claude-opus-5-5" }       # strongest for hard issues
 ```
 
-kew also **infers the runner from the model name** when you only set a model — `claude-*` → `claude-code`; `gemini-*`, `gpt-*`, `o1/o3/o4-*`, `openrouter/*` and `ollama/*` → `opencode`; `lemonade/*` → `lemonade`. Official Codex and Hermes require explicit routes; GPT/o-series inference remains OpenCode. See the [runner docs](https://kew.dev/docs/runners/) and [Configuration](https://kew.dev/docs/configuration/) for all six `[agent.<runner>]` sections.
+kew also **infers the runner from the model name** when you only set a model — `claude-*` → `claude-code`; `local/*` and `custom/*` → `custom` (or explicit `[routing]` routes for `codex`). See the [runner docs](https://kew.dev/docs/runners/) and [Configuration](https://kew.dev/docs/configuration/) for `[agent.claude_code]`, `[agent.codex]`, and `[agent.custom]`.
 
 > **Why this matters:** governance that lives inside one vendor's console governs one vendor. kew keeps the budget caps, the audit log and the kill switch *outside* the runner, so they hold for every runner kew dispatches, cloud or local. The caps can only count the spend a runner reports, and stopping a run mid-way on cost needs a runner that reports cost as it goes.
 
@@ -128,14 +122,14 @@ kew run
 ```
 
 Install kew as a tool; do not add it to your application's dependency
-manifest. Docker, OrbStack, Podman and OpenShell are agent runtimes —
+manifest. Docker, OrbStack and Podman are agent runtimes —
 where kew runs the coding agent — not ways to install kew.
 
 ### Before the first dispatch
 
 Dispatch is contained by default: `[sandbox] enabled = "auto"` runs the agent in a container, and kew **refuses** to dispatch when no container runtime is found. So a first dispatch on the default `claude-code` route needs three more things, and `kew doctor` names the `fix:` command for each one that is missing:
 
-1. **A container runtime.** Docker Desktop, OrbStack or Podman, running — or OpenShell (`kew init --runtime openshell`).
+1. **A container runtime.** Docker Desktop, OrbStack or Podman, running.
 2. **The agent image.** kew launches the digest-pinned image named in your `kew.toml`. kew never pulls it. `kew sandbox build` builds it from the inputs shipped with the package.
 3. **The allowlist network.** `kew sandbox network` creates `kew-allowlist` as a plain bridge on your runtime.
    kew installs no firewall rules on it: a plain bridge has **unrestricted egress** while the container holds your provider key.
@@ -203,7 +197,6 @@ The full toolkit, grouped by what it's for. See the [CLI reference](https://kew.
 | `kew cleanup` | Find and fix orphaned label states after a crash |
 | `kew report sync` | Backfill PR outcomes (merged/closed, reviews, diff stats) for past runs |
 | `kew backup` / `kew restore` | Snapshot and restore `dispatch.db` (+ config) as a portable archive |
-| `kew ingest` | Ingest external runner usage (e.g. Claude Code OTel) into the record |
 | `kew skills` | Install, update, and diff kew's shipped agent skills and the security-guard hook |
 
 ## Requirements
@@ -214,7 +207,7 @@ The full toolkit, grouped by what it's for. See the [CLI reference](https://kew.
 | Node.js 18+ with npm | Install the `claude` CLI | `brew install node` |
 | [gh](https://cli.github.com), logged in | GitHub API | `brew install gh`, then `gh auth login` |
 | [git](https://git-scm.com) | Version control | `brew install git` |
-| Docker Desktop, [OrbStack](https://orbstack.dev), Podman or [OpenShell](https://kew.dev/docs/openshell/) | Agent runtime for contained dispatch (the default) | `brew install --cask docker` |
+| Docker Desktop, [OrbStack](https://orbstack.dev) or Podman | Agent runtime for contained dispatch (the default) | `brew install --cask docker` |
 | [claude](https://docs.anthropic.com/en/docs/claude-code) | AI coding agent | `npm i -g @anthropic-ai/claude-code` |
 | Python 3.13 | Runtime | `brew install python@3.13` |
 | `ANTHROPIC_API_KEY` | Anthropic API authentication | [docs](https://kew.dev/docs/authentication/) |
@@ -254,7 +247,7 @@ uv run mypy src/              # Type check
 kew's roadmap is organized as a governance ladder — the same control machinery (budgets, audit, policy, kill switch) extended to new actors, origins, and standards of proof. The full, continuously-updated version lives at **[kew.dev/docs/roadmap](https://kew.dev/docs/roadmap/)**.
 
 **Shipped:**
-- **Agent orchestration** — priority queue, standalone clone isolation, parallel workers, retry-with-resume, review/resolve/ci-fix dispatch, multi-runner routing (Claude Code, OpenCode, official Codex, pi, Hermes, and experimental Lemonade), and **first-class loops** (`kew dispatch --loop`: a governed session driven to a verified close).
+- **Agent orchestration** — priority queue, standalone clone isolation, parallel workers, retry-with-resume, review/resolve/ci-fix dispatch, multi-runner routing (Claude Code, official Codex, and any custom CLI/proxy via `[agent.custom]`), and Epic DAG driving (`kew epic`, `kew drive`).
 - **M1–M2 governance** — three-tier budgets with an automatic circuit breaker, the fleet kill switch, approval gates, outcome-linked spend (`kew report`), cache-aware pricing, `kew health`, and remote approve/deny.
 - **M3: tamper-evidence** -- a hash-chained audit log (`kew audit verify`) anchored to a sink you choose. The default is `audit-anchors.jsonl` at the project root. The `audit-anchor` workflow can commit it to the repository. Each event carries the hash of the policy in force when that hash could be computed, with durable backup/restore and cross-runner usage ingestion.
 - **M4 — the governor's surface** — the per-model scorecard (`kew report --models`), the in-TUI approve dialog, and approve, deny and stop in the web console (`kew serve`).

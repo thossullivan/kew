@@ -22,8 +22,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then
-    echo "provision_hosted_docker_inputs.sh: runs only on a GitHub-hosted runner; the private runner keeps these inputs as host state." >&2
+if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ] && [ -z "${RUNS_ON_INSTANCE_ID:-}" ]; then
+    echo "provision_hosted_docker_inputs.sh: runs only on an ephemeral GitHub-hosted or RunsOn runner." >&2
     exit 1
 fi
 

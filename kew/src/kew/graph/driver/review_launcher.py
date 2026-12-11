@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 
 from kew.budget import run_ceiling_usd, window_admission_gate
 from kew.command_outcome import PR_HEAD_MOVED
-from kew.credential_surface import exception_text
 from kew.epic_holds import safe_hold_reason
 from kew.graph.driver.base_integration import (
     BaseIntegrationContext,
@@ -28,7 +27,6 @@ from kew.graph.driver.base_integration import (
 from kew.graph.driver.overlay import admission_refused_hold_reason
 from kew.ids import branch_slug, provider_from_config
 from kew.model_eol_snapshot import check_lifecycle
-from kew.openshell_launch import is_openshell
 from kew.prompt_addendum import PROMPT_CONFIGURATION_REFUSAL
 from kew.review_contract import (
     RATE_LIMITED_CATEGORY,
@@ -69,7 +67,6 @@ from kew.sandbox import (
     detect_runtime_cached,
     emit_resolved_posture,
     remove_prompt_handoff,
-    require_certified_boundary,
     require_open_egress_acknowledgement,
     resolve_runner_image,
     write_prompt_handoff,
@@ -188,28 +185,6 @@ def _review_egress_refusal(
         )
     if warning:
         _logger.warning("review: %s (for %s)", warning, ctx.item_id)
-    return None
-
-
-def _openshell_review_refusal(
-    config: DispatchConfig, *, runner: str, store: RunStore
-) -> tuple[str, str] | None:
-    """Why this host cannot give the reviewer an OpenShell sandbox, or ``None``."""
-    from kew.openshell_egress import REVIEW_FLOW
-    from kew.openshell_launch import OpenShellLaunchRefused, require_launchable_runner
-
-    try:
-        require_launchable_runner(runner, flow=REVIEW_FLOW)
-    except OpenShellLaunchRefused as exc:
-        return exception_text(exc), REFUSAL_OPENSHELL_REVIEW_UNLAUNCHABLE
-    try:
-        require_certified_boundary(
-            config.sandbox, runner=runner, store=store, flow=REVIEW_FLOW
-        )
-    except SandboxRuntimeUnavailable as exc:
-        return exception_text(exc), exc.reason or (
-            REFUSAL_OPENSHELL_REVIEW_UNLAUNCHABLE
-        )
     return None
 
 
@@ -389,31 +364,6 @@ def _reviewer_launch(config: DispatchConfig, store: RunStore) -> ReviewerLaunche
                     f"supported: {', '.join(sorted(STREAM_VERDICT_RUNNERS))}"
                 ),
             )
-        if is_openshell(config.sandbox):
-            refused = _openshell_review_refusal(config, runner=runner, store=store)
-            if refused is not None:
-                reason, token = refused
-                _logger.error(
-                    "review: the openshell reviewer boundary is refused for %s — %s",
-                    ctx.item_id,
-                    reason,
-                )
-                _attest_review_refusal(store, ctx, config, runner=runner, reason=token)
-                _record_review_failure(
-                    store,
-                    ctx,
-                    config,
-                    model=model,
-                    runner=runner,
-                    error_category="sandbox_refused",
-                )
-                return infrastructure_failure_sidecar(
-                    ctx.log_dir,
-                    ctx.run_id,
-                    failure_layer="runtime",
-                    error_category="sandbox_refused",
-                    reason=reason,
-                )
         resolved = detect_runtime_cached(config.sandbox)
         if resolved is None:
             _logger.error(

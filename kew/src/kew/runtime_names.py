@@ -26,33 +26,13 @@ OPENSHELL_RUNTIME: Final[Literal["openshell"]] = "openshell"
 
 #: Every value ``[sandbox] runtime`` accepts. ``kew.config`` validates against
 #: this, so an unknown runtime fails at load rather than at the first probe.
-SUPPORTED_RUNTIMES: tuple[str, ...] = ("docker", "podman", OPENSHELL_RUNTIME)
+SUPPORTED_RUNTIMES: tuple[str, ...] = ("docker", "podman")
 
-#: The runtimes that are the ``docker`` CLI contract — one backend, one argv
-#: shape, ``inspect`` / ``kill`` / ``container rm``. A narrower question than
-#: "can this build drive it": the gateway runtime below is drivable and spells
-#: every one of those calls differently.
 DOCKER_COMPATIBLE_RUNTIMES: tuple[str, ...] = ("docker", "podman")
 
-#: The runtimes kew can ask about a container it did not just launch — state,
-#: kill, cleanup. A sandbox in ``openshell`` is reached through a gateway
-#: whose endpoint lives in
-#: ``[sandbox.openshell]``, and a caller holding only a run row asks the
-#: gateway named by ``OPENSHELL_GATEWAY`` or by the CLI's own default — which
-#: is the endpoint a default configuration launched through too. A caller that
-#: DOES hold the configuration passes it (``backend_for(..., openshell=…)``),
-#: so an operator-set endpoint is still the one asked.
-BACKED_RUNTIMES: tuple[str, ...] = (*DOCKER_COMPATIBLE_RUNTIMES, OPENSHELL_RUNTIME)
+BACKED_RUNTIMES: tuple[str, ...] = DOCKER_COMPATIBLE_RUNTIMES
 
-#: The runtimes kew can LAUNCH an agent into:
-#: :mod:`kew.openshell_launch` drives create / upload / exec / delete
-#: through the gateway named in ``[sandbox.openshell]``.
-#:
-#: Still a separate name from :data:`BACKED_RUNTIMES`, even though the two sets
-#: now hold the same members: they answer different questions — "can kew start
-#: an agent here" and "can kew state a fact about a container it did not start"
-#: — and a fourth runtime will land one of them before the other.
-LAUNCHABLE_RUNTIMES: tuple[str, ...] = (*DOCKER_COMPATIBLE_RUNTIMES, OPENSHELL_RUNTIME)
+LAUNCHABLE_RUNTIMES: tuple[str, ...] = DOCKER_COMPATIBLE_RUNTIMES
 
 
 class RuntimeBackendUnavailable(ValueError):

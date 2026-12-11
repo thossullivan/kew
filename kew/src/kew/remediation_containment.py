@@ -18,7 +18,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from kew.inference_transport import direct_route
-from kew.openshell_launch import is_openshell
 from kew.progress import _warn
 from kew.sandbox import (
     CONTAINED_POSTURES,
@@ -152,19 +151,6 @@ def _resolve_permitted_host_fallback(
     if config.sandbox.enabled is False:
         return RemediationContainment(
             posture="uncontained_flow", reason="[sandbox] enabled = false"
-        )
-
-    if is_openshell(config.sandbox):
-        try:
-            require_certified_boundary(config.sandbox, runner=runner, store=store)
-        except SandboxRuntimeUnavailable as exc:
-            return RemediationContainment(posture="uncontained_flow", reason=str(exc))
-        return RemediationContainment(
-            posture="uncontained_flow",
-            reason=(
-                f"sandbox runtime {config.sandbox.runtime!r} has no container "
-                "argv for remediation flows to launch"
-            ),
         )
 
     if detect_runtime_cached(config.sandbox) is None:

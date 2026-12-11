@@ -190,8 +190,6 @@ TRIVY_DB_MAX_AGE_DAYS=14
 # other's size, and a bare lang-pkgs count let pip packages stand in for npm.
 MIN_OS_PACKAGES=50
 MIN_NPM_PACKAGES=50
-MIN_SWITCHYARD_OS_PACKAGES=50
-MIN_SWITCHYARD_RUST_PACKAGES=50
 
 # Every agent image, not just the reference one: agent-opencode.Dockerfile is
 # what the `simple` routing tier dispatches into, so leaving it unscanned would
@@ -218,9 +216,7 @@ if [[ ! "$SCAN_TAG" =~ ^(ci-scan|docker-[0123456789abcdef]{12})$ ]]; then
 fi
 IMAGES=(
     "agent|docker/agent.Dockerfile|kew-agent:${SCAN_TAG}"
-    "agent|docker/agent-opencode.Dockerfile|kew-agent-opencode:${SCAN_TAG}"
     "agent|docker/agent-codex.Dockerfile|kew-agent-codex:${SCAN_TAG}"
-    "switchyard|docker/switchyard.Dockerfile|kew-switchyard:${SCAN_TAG}"
 )
 # Derived from the array, never written out. The success line below said "both
 # agent images" while the array held three, so the gate's own certification
@@ -281,51 +277,6 @@ image_failed() {
     fi
 }
 
-# Opt-in switch. The Switchyard layer runs only when KEW_SWITCHYARD_IMAGE is
-# "1". Its image compiles upstream's public source at the commit
-# docker/switchyard.Dockerfile pins, which takes far longer than every agent
-# image together and fetches that source over the network, so the default —
-# the verify VM, a hosted runner, a contributor's laptop — skips that layer,
-# and only that layer, with SWITCHYARD_IMAGE_SKIP_REASON. Every agent image is
-# still built and gated. ci.yml sets "1" exactly when the repository is
-# private.
-# Any other value refuses, so a typo cannot opt in or out silently.
-# docs/operations.md ("Public repository runner rule") records the switch.
-SWITCHYARD_IMAGE_SKIP_REASON="building the Switchyard image compiles the pinned upstream source, which is slow and needs the network"
-case "${KEW_SWITCHYARD_IMAGE:-}" in
-    "") run_switchyard_image=0 ;;
-    1) run_switchyard_image=1 ;;
-    *)
-        echo "scan-agent-image.sh: KEW_SWITCHYARD_IMAGE must be unset, empty or 1." >&2
-        exit 1
-        ;;
-esac
-if [ "$run_switchyard_image" = 0 ] && [ "$#" -ne 0 ]; then
-    echo "scan-agent-image.sh: the Switchyard image is skipped unless KEW_SWITCHYARD_IMAGE=1 ($SWITCHYARD_IMAGE_SKIP_REASON), so a Switchyard-only action cannot run." >&2
-    exit 1
-fi
-
-# Build the proxy image alone, without the cache, and print its full image ID
-# and nothing else on stdout; docker's own output goes to stderr. The opted-in
-# image test starts the proxy from exactly the image this built.
-if [ "$#" -eq 1 ] && [ "$1" = "--build-switchyard-only" ]; then
-    cd "$REPO_ROOT"
-    iidfile="$(mktemp)"
-    if ! docker_build --no-cache -f docker/switchyard.Dockerfile \
-        -t "kew-switchyard:${SCAN_TAG}" --iidfile "$iidfile" . >&2; then
-        rm -f "$iidfile"
-        echo "scan-agent-image.sh: docker build of docker/switchyard.Dockerfile failed." >&2
-        exit 1
-    fi
-    image_id="$(cat "$iidfile")"
-    rm -f "$iidfile"
-    if [[ ! "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-        echo "scan-agent-image.sh: the build of docker/switchyard.Dockerfile did not report a full image digest (--iidfile held ${image_id:-<empty>})." >&2
-        exit 1
-    fi
-    printf '%s\n' "$image_id"
-    exit 0
-fi
 if [ "$#" -ne 0 ]; then
     echo "scan-agent-image.sh: unsupported argument." >&2
     exit 1
@@ -507,28 +458,10 @@ for entry in "${IMAGES[@]}"; do
     dockerfile="${remainder%%|*}"
     tag="${remainder#*|}"
 
-    if [ "$policy" = "switchyard" ] && [ "$run_switchyard_image" = 0 ]; then
-        echo "==> skipping $dockerfile -> $tag: $SWITCHYARD_IMAGE_SKIP_REASON"
-        continue
-    fi
-
-    # --iidfile binds every step below to the image this build PRODUCED, not to
-    # whatever the tag happens to point at by the time trivy reads it. Scanning
-    # by tag let a concurrent retag substitute a clean image for a vulnerable
-    # one between build and scan (round-1 review, Major 4). The tag is still
-    # applied, for a human reading `docker images`.
-    #
-    # The proxy build keeps the cache: its Rust compile is the slow step, and
-    # the pinned commit, tree and lockfile digests are part of that RUN
-    # instruction, so a changed pin never reuses an old layer.
     echo "==> building $dockerfile -> $tag"
     iidfile="$(mktemp)"
-    if [ "$policy" = "switchyard" ]; then
-        build_args=(-f "$dockerfile" -t "$tag" --iidfile "$iidfile" .)
-    else
-        build_args=(--no-cache -f "$dockerfile" -t "$tag"
-            --label "$inputs_label" --iidfile "$iidfile" .)
-    fi
+    build_args=(--no-cache -f "$dockerfile" -t "$tag"
+        --label "$inputs_label" --iidfile "$iidfile" .)
     if ! docker_build "${build_args[@]}"; then
         image_failed "docker build of $dockerfile failed"
         continue
@@ -733,8 +666,4 @@ fi
 if [ "$gate_findings" -ne 0 ] || [ "$gate_errors" -ne 0 ]; then
     exit 1
 fi
-if [ "$run_switchyard_image" = 0 ]; then
-    echo "✓ all $AGENT_IMAGES_DECLARED agent images passed their CRITICAL/HIGH policies; the Switchyard proxy was skipped: $SWITCHYARD_IMAGE_SKIP_REASON"
-else
-    echo "✓ all $AGENT_IMAGES_DECLARED agent images and the Switchyard proxy passed their CRITICAL/HIGH policies"
-fi
+echo "✓ all $AGENT_IMAGES_DECLARED agent images passed their CRITICAL/HIGH policies"

@@ -19,10 +19,6 @@ model = "claude-opus-5"
 autocompact_pct = 70
 skip_permissions = true
 
-[agent.lemonade]
-base_url = "http://localhost:13305/v1"
-max_steps = 30
-
 [agent.codex]
 # `service_tier` stays unset so the official CLI keeps its default tier
 # (docs/runners/codex.md).
@@ -191,12 +187,11 @@ acknowledge_open_egress = true
 # `bash scripts/build-check-image.sh --print-tag` prints; it moves whenever the
 # Dockerfile, frontend/package.json, a lock or the base pin does, so rebuild
 # and re-pin together.
-check_image = "kew-check:e5cbc862b4dd"
+check_image = "kew-check:23e6671fa6de"
 
 [sandbox.images]
-claude-code = "kew-agent:docker-23cc27b2277e"
-codex = "kew-agent-codex:docker-23cc27b2277e"
-opencode = "kew-agent-opencode:docker-23cc27b2277e"
+claude-code = "kew-agent:docker-79a270695810"
+codex = "kew-agent-codex:docker-79a270695810"
 
 [security]
 # blocked_prefix_patterns = []

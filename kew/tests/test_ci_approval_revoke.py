@@ -19,7 +19,6 @@ import pytest
 
 from kew import dispatch_core, resolve, review
 from kew.config import DispatchConfig, LabelConfig, ProjectConfig
-from kew.loops.delegate import DelegateDriver
 from kew.publication import PublicationError
 from kew.publication_canonical import CanonicalNoChange, CanonicalPublication
 
@@ -260,49 +259,6 @@ def test_a_continuation_whose_approval_cannot_be_cleared_defers(
     )
     assert outcome == "deferred"
     assert "git push" not in github.methods()
-
-
-def _loop_iteration(github: _GitHub, publisher: _Publisher, tmp_path: Path) -> Any:
-    driver = SimpleNamespace(
-        _config=_config(),
-        _store=None,
-        _loop_has_pr=lambda loop, branch: True,
-        _record_publication_fact=lambda *args: None,
-    )
-    binding = SimpleNamespace(
-        require_generation=lambda *args, **kwargs: None,
-        lineage_run_id="run-1",
-        run_id="run-1",
-        base_sha=SHA,
-    )
-    with (
-        patch.object(dispatch_core, "run", github.run),
-        patch.object(dispatch_core, "_git_push_branch", publisher),
-    ):
-        return DelegateDriver._publish_iteration(
-            driver,  # type: ignore[arg-type]
-            SimpleNamespace(issue_num=5),  # type: ignore[arg-type]
-            tmp_path,
-            binding,  # type: ignore[arg-type]
-        )
-
-
-def test_a_loop_iteration_onto_its_pr_clears_approval_before_the_push(
-    tmp_path: Path,
-) -> None:
-    github = _GitHub([_pr(12, "agent-pr", "ci-approved")])
-    assert _loop_iteration(github, _Publisher(github, changed=True), tmp_path) == (
-        PUBLICATION
-    )
-    assert github.methods() == ["GET", "DELETE", "git push"]
-
-
-def test_a_no_change_loop_iteration_keeps_the_approval(tmp_path: Path) -> None:
-    github = _GitHub([_pr(12, "agent-pr", "ci-approved")])
-    assert _loop_iteration(github, _Publisher(github, changed=False), tmp_path) == (
-        NO_CHANGE
-    )
-    assert github.methods() == []
 
 
 # --- remediation flows -------------------------------------------------------

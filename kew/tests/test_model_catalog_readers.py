@@ -249,14 +249,3 @@ def test_pricing_override_prices_an_id_the_catalog_does_not_name() -> None:
     overrides = build_pricing_overrides({NEW_MODEL: [1.0, 2.0]})
     assert require_pricing_key(NEW_MODEL, effective_pricing(overrides)) == NEW_MODEL
     assert is_priced_model(NEW_MODEL, overrides)
-
-
-def test_openrouter_rows_are_priced_by_the_catalog_alone() -> None:
-    # The OpenRouter overlay is gone: `kew models refresh` writes these
-    # prices into the catalog, so no config layer is needed to price them.
-    rows = [r for r in load_catalog().rows if r.price_source == "openrouter"]
-    assert rows
-    priced = [r for r in rows if r.price is not None]
-    assert priced
-    for row in priced:
-        assert is_priced_model(row.id, None), row.id

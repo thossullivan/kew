@@ -1016,9 +1016,13 @@ def test_drive_review_stage_reports_a_plan_the_round_could_not_judge(
 
     from kew.graph.driver.overlay import DriverStatus
     from kew.graph.driver.review_stage import drive_review_stage
+    from kew.item_plan import (
+        AcceptanceCriterion,
+        ItemPlan,
+        canonical_plan_json,
+        plan_sha,
+    )
     from kew.run_store import SqliteRunStore
-    from kew.triage.plan import canonical_plan_json, plan_sha
-    from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
     repo, head = _make_repo(tmp_path)
     commit_reviewer_artifact(repo, "an older deployed reviewer prompt\n")

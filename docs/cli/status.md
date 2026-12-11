@@ -61,7 +61,7 @@ read retries with backoff for up to about three minutes before exiting 2.
 
 While the fleet is stopped (see [`kew stop`](stop.md)), `kew status`
 prints a prominent `FLEET STOPPED (reason, timestamp)` banner above the
-normal output, and the [TUI](../tui/index.md) shows the equivalent
+normal output, and the [Web Console](../web/index.md) shows the equivalent
 banner in its status bar. Run [`kew resume`](resume.md) to clear it.
 
 ## Single-run detail (`--run`)

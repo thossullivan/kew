@@ -25,8 +25,8 @@ from kew.run_store import (
     TRIAGE_OUTCOMES,
     SqliteRunStore,
 )
+from kew.run_store import TRIAGE_OUTCOMES as OUTCOMES
 from kew.run_store_triage import TRIAGE_RESOLUTIONS
-from kew.triage.policy import OUTCOMES
 
 
 def _record(store: Any, item_id: str, digest: str, **extra: Any) -> Any:

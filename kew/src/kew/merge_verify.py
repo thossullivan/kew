@@ -11,7 +11,6 @@ import contextlib
 import hashlib
 import json
 import logging
-import os
 import re
 import shlex
 import signal
@@ -109,7 +108,7 @@ MEMORY_GUARD_ENV = "MEMORY_GUARD_BASE"
 
 #: The runners ``kew sandbox build`` can build an image for. A ``[sandbox]
 #: images`` entry for any other runner is left alone rather than guessed at.
-BUILDABLE_RUNNERS = ("claude-code", "codex", "opencode")
+BUILDABLE_RUNNERS = ("claude-code", "codex")
 
 #: The ref name the candidate takes inside the bundle.
 _BUNDLE_REF = "refs/heads/kew-verify"
@@ -673,22 +672,6 @@ IMAGE_INPUTS = (
     "uv.lock",
 )
 
-#: Exact files that change the Switchyard image or its scan.
-SWITCHYARD_IMAGE_INPUTS = (
-    "docker/switchyard.Dockerfile",
-    "kew/src/kew/_docker/docker/switchyard.Dockerfile",
-    "scripts/scan-agent-image.sh",
-)
-
-#: Top-level modules beginning with this prefix are Switchyard image inputs.
-_SWITCHYARD_MODULE_PREFIX = "kew/src/kew/switchyard"
-
-#: The modules that contain every test needing the Switchyard image.
-SWITCHYARD_IMAGE_TEST_INPUTS = (
-    "kew/tests/test_agent_image_scan_gate.py",
-    "kew/tests/test_switchyard_sidecar.py",
-)
-
 #: How the job tells ``scripts/verify.sh`` to skip the image scan.
 IMAGE_SCAN_ENV = "KEW_VERIFY_IMAGE_SCAN"
 
@@ -700,20 +683,6 @@ def image_inputs_changed(paths: Iterable[str]) -> bool:
             return True
         if any(path.startswith(prefix) for prefix in IMAGE_INPUTS):
             return True
-    return False
-
-
-def switchyard_inputs_changed(paths: Iterable[str]) -> bool:
-    """Whether any path needs the Switchyard image verification layer."""
-    for path in paths:
-        if path in SWITCHYARD_IMAGE_INPUTS:
-            return True
-        if path in SWITCHYARD_IMAGE_TEST_INPUTS:
-            return True
-        if path.startswith(_SWITCHYARD_MODULE_PREFIX) and path.endswith(".py"):
-            suffix = path.removeprefix(_SWITCHYARD_MODULE_PREFIX)
-            if "/" not in suffix:
-                return True
     return False
 
 
@@ -731,29 +700,6 @@ def _image_lines(images: list[tuple[str, str]]) -> list[str]:
             f"uv run kew sandbox build --runner {shlex.quote(runner)}"
             for runner, tag in images
         ),
-        "fi",
-    ]
-
-
-def _switchyard_image_lines(switchyard_image: bool) -> list[str]:
-    """Build the proxy tag the selected tests resolve, when they are selected.
-
-    *switchyard_image* is whether the job's environment carries the opt-in
-    (:func:`switchyard_variables`), which is also what selects the
-    ``requires_switchyard_image`` tests, so the build and the selection
-    cannot disagree.
-    """
-    if not switchyard_image:
-        return []
-    return [
-        "if command -v docker >/dev/null 2>&1 && [ -f src/kew/image_inputs.py ]; then",
-        '    kew_switchyard_label="$(python3 -I -B src/kew/image_inputs.py ..)"',
-        "    kew_switchyard_tag=\"docker-$(printf '%s\\n' "
-        '"${kew_switchyard_label#*=}" | cut -c1-12)"',
-        '    docker image inspect "kew-switchyard:${kew_switchyard_tag}" '
-        ">/dev/null 2>&1 || "
-        'KEW_SWITCHYARD_IMAGE=1 KEW_SCAN_TAG="${kew_switchyard_tag}" '
-        "bash ../scripts/scan-agent-image.sh --build-switchyard-only",
         "fi",
     ]
 
@@ -961,7 +907,6 @@ def job_script(
     candidate: VerifyCandidate,
     *,
     images: list[tuple[str, str]],
-    switchyard_image: bool = False,
 ) -> str:
     """The shell the host runs first: the cheap gates, then held-out.
 
@@ -974,7 +919,6 @@ def job_script(
     lines += [*environment_probe_lines(), *environment_record_lines()]
     lines += main_python_lines()
     lines += _image_lines(images)
-    lines += _switchyard_image_lines(switchyard_image)
     lines.append(_phase(PHASE_GATES))
     lines += probed_suite_lines(f"{STAGE_ENV}={STAGE_GATES} bash scripts/verify.sh")
     lines.append(_phase(PHASE_HELD_OUT))
@@ -1068,45 +1012,53 @@ def ui_check_modules(candidate: VerifyCandidate) -> list[str] | None:
     return list(candidate.frontend.modules)
 
 
-def switchyard_variables(
-    source: Mapping[str, str],
-    *,
-    builds_private_images: bool,
-    changed_paths: Iterable[str] = (),
-) -> dict[str, str]:
-    """The Switchyard-layer opt-in, or nothing at all."""
-    opted_in = source.get(SWITCHYARD_IMAGE_ENV, "") == "1"
-    if not builds_private_images or not (
-        opted_in or switchyard_inputs_changed(changed_paths)
-    ):
-        return {}
-    return {SWITCHYARD_IMAGE_ENV: "1"}
-
-
 def job_environment(
     candidate: VerifyCandidate,
     *,
     config: DispatchConfig,
-    builds_private_images: bool,
+    builds_private_images: bool = False,
     ambient: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """The variables the job declares. No credential is among them."""
-    source = os.environ if ambient is None else ambient
+    _ = builds_private_images, ambient
     environment = {MEMORY_GUARD_ENV: candidate.base_sha}
     if not candidate.scans_images:
         environment[IMAGE_SCAN_ENV] = "skip"
-    environment.update(
-        switchyard_variables(
-            source,
-            builds_private_images=builds_private_images,
-            changed_paths=candidate.changed_paths,
-        )
-    )
     if config.verify.deselect:
         environment["PYTEST_ADDOPTS"] = " ".join(
             f"--deselect {shlex.quote(node_id)}" for node_id in config.verify.deselect
         )
     return environment
+
+
+def custom_verify_script(commands: Sequence[str], *, workdir: str = ".") -> str:
+    """Portable shell script for ``[verify] commands`` in any repository."""
+    lines = ["set -eu", "umask 022"]
+    if workdir and workdir != ".":
+        lines.append(f"cd {shlex.quote(workdir)}")
+    lines.append(_phase("custom"))
+    lines.append(phase_line("custom", "start"))
+    lines.extend(commands)
+    lines.append(phase_line("custom", "end"))
+    return "\n".join(lines) + "\n"
+
+
+def build_custom_job(
+    candidate: VerifyCandidate,
+    *,
+    config: DispatchConfig,
+) -> Job:
+    """Single-job custom verification built from ``[verify] commands``."""
+    _ = candidate
+    ceiling = config.verify.timeout_seconds
+    return Job(
+        name=JOB_NAME,
+        command=custom_verify_script(
+            config.verify.commands, workdir=config.verify.workdir
+        ),
+        environment={},
+        timeout_seconds=None if ceiling == 0 else float(ceiling),
+    )
 
 
 def build_job(
@@ -1127,7 +1079,6 @@ def build_job(
         command=job_script(
             candidate,
             images=pinned_images(config),
-            switchyard_image=environment.get(SWITCHYARD_IMAGE_ENV) == "1",
         ),
         environment=environment,
         timeout_seconds=None if ceiling == 0 else float(ceiling),
@@ -1799,6 +1750,12 @@ def _verify_on_hosts(
             pr=pr,
         )
         return result, True
+    if config.verify.commands:
+        with work_dirs.work_tempdir("kew-verify-") as workspace:
+            bundle = write_bundle(root, candidate, Path(workspace))
+            job = build_custom_job(candidate, config=config)
+            result = _run_on_host(providers[0], bundle, job)
+        return replace(result, mutation=DEFERRED), False
     judge = partial(
         apply_held_out,
         runs=HELD_OUT_RUNS,
@@ -1900,10 +1857,7 @@ def run_host_job(
     job = Job(
         name=name,
         command=script,
-        environment=switchyard_variables(
-            os.environ if ambient is None else ambient,
-            builds_private_images=provider.builds_private_images,
-        ),
+        environment={},
         timeout_seconds=timeout_seconds,
     )
     with work_dirs.work_tempdir(f"kew-{name}-") as workspace:
@@ -2307,14 +2261,8 @@ def shard_job_script(
     index: int,
     total: int,
     candidate: VerifyCandidate,
-    *,
-    switchyard_image: bool = False,
 ) -> str:
-    """The parallel phase for one shard, and the count it is checked against.
-
-    A shard runs before the single-run job on its host, so it builds the
-    Switchyard proxy itself when the opt-in selects the tests that need it.
-    """
+    """The parallel phase for one shard, and the count it is checked against."""
     spec = f"{index}/{total}"
     return (
         "\n".join(
@@ -2323,7 +2271,6 @@ def shard_job_script(
                 "umask 022",
                 phase_line(SETUP, "start"),
                 "cd kew",
-                *_switchyard_image_lines(switchyard_image),
                 _worker_cap(),
                 *collect_lines(spec),
                 phase_line("xdist", "start"),
@@ -2343,13 +2290,11 @@ def single_job_script(
     candidate: VerifyCandidate,
     *,
     images: list[tuple[str, str]],
-    switchyard_image: bool = False,
 ) -> str:
     """Everything a sharded verification runs exactly once, on the first host."""
     lines = ["set -eu", "umask 022", phase_line(SETUP, "start"), "cd kew"]
     lines += [PREFLIGHT_COMMAND, *collect_lines(None)]
     lines += _image_lines(images)
-    lines += _switchyard_image_lines(switchyard_image)
     lines += [
         _phase(PHASE_SUITE),
         f"{STAGE_ENV}={STAGE_SUITE} "
@@ -2382,15 +2327,12 @@ def shard_jobs(
         config=config,
         builds_private_images=provider.builds_private_images,
     )
-    switchyard_image = environment.get(SWITCHYARD_IMAGE_ENV) == "1"
     labelled = [
         (
             f"{index}/{shards}",
             Job(
                 name=f"{JOB_NAME}-shard-{index}-of-{shards}",
-                command=shard_job_script(
-                    index, shards, candidate, switchyard_image=switchyard_image
-                ),
+                command=shard_job_script(index, shards, candidate),
                 environment=environment,
                 timeout_seconds=timeout,
             ),
@@ -2405,7 +2347,6 @@ def shard_jobs(
                 command=single_job_script(
                     candidate,
                     images=pinned_images(config),
-                    switchyard_image=switchyard_image,
                 ),
                 environment=environment,
                 timeout_seconds=timeout,

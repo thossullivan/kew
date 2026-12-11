@@ -34,7 +34,6 @@ from kew.review_checkout import review_checkout_path
 from kew.review_occupancy import review_occupant
 from kew.review_outcome import list_review_outcomes
 from kew.run_store import (
-    REVIEW_REMEDIATION_RUN_KIND,
     REVIEW_STAGE_RUN_KIND,
     RunRecord,
     SqliteRunStore,
@@ -493,67 +492,6 @@ def test_a_live_owner_holds_past_the_in_flight_bound(
 
         assert held is not None
         assert "stage-ru" in held
-
-
-def test_a_live_run_under_a_dead_stage_owner_still_holds(
-    store: SqliteRunStore,
-    config: DispatchConfig,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A SIGKILLed ``_review-node`` leader leaves its remediation running.
-
-    On OpenShell no ``docker inspect`` stands behind the check, so the run the
-    child started is what has to hold the PR, for as long as the gateway says
-    its sandbox runs — past the reaper's startup grace and past the in-flight
-    bound alike (the reaper may use the grace only because it then kills the
-    workload; this check never kills). Once the sandbox is gone, nothing holds.
-    """
-    config.sandbox.runtime = "openshell"
-    sandbox = f"kew-{ITEM}"
-    boundary = _install(monkeypatch, running={sandbox})
-    with _owner_process() as child:
-        _hold_with_review_stage_child(store, "stage-run-lead")
-        _claim_stage_row(store, "stage-run-lead", child.pid)
-        stage = store.get("stage-run-lead")
-        assert stage is not None
-        store.save(
-            replace(
-                stage,
-                run_id="remediation-run",
-                run_kind=REVIEW_REMEDIATION_RUN_KIND,
-                container_name=sandbox,
-                container_runtime="openshell",
-            ),
-            update_ownership=True,
-        )
-        _kill(child)
-
-    # Asked of the check directly: the full review on this fake boundary stops
-    # earlier, at the OpenShell route's image preflight.
-    now = datetime.now(UTC)
-    for moment in (now, now + timedelta(minutes=11), now + timedelta(hours=5)):
-        held = review_occupant(
-            PR, items=(ITEM,), config=config, store=store, now=moment
-        )
-        assert held is not None, moment
-        assert "run remediat" in held  # the live child run is the holder named
-        assert "stage-ru" in held
-    # The answer came from the gateway, read-only: only ``sandbox get`` calls.
-    assert boundary.calls
-    assert all(argv[-5:-3] == ["sandbox", "get"] for argv in boundary.calls)
-
-    boundary.running.discard(sandbox)
-    # Gone within the startup grace still holds: the sandbox name is recorded
-    # before the create, so a create the dead leader started can still commit.
-    assert (
-        review_occupant(PR, items=(ITEM,), config=config, store=store, now=now)
-        is not None
-    )
-    later = now + timedelta(minutes=11)
-    assert (
-        review_occupant(PR, items=(ITEM,), config=config, store=store, now=later)
-        is None
-    )
 
 
 def test_the_occupancy_refusal_comes_after_admission_and_before_checkout(

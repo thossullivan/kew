@@ -9,7 +9,7 @@ from kew.model_catalog import load_catalog
 
 # Provider prefixes for models that are always free at the API layer (local
 # inference, etc.).
-_FREE_PROVIDER_PREFIXES: tuple[str, ...] = ("ollama/", "lemonade/")
+_FREE_PROVIDER_PREFIXES: tuple[str, ...] = ("ollama/", "local/", "custom/")
 
 # Anthropic prices prompt-cache tokens as fixed multiples of the model's base
 # input rate. Cache writes are 5-minute ephemeral (the Claude Code default).
@@ -223,8 +223,7 @@ def catalog_pricing() -> dict[str, tuple[float, float]]:
 def effective_pricing(
     overrides: Pricing | None = None,
 ) -> dict[str, tuple[float, float]]:
-    """Catalog prices with config ``[pricing]`` overrides (and the OpenRouter
-    overlay, merged into them by the loader) laid on top: an override wins."""
+    """Catalog prices with config ``[pricing]`` overrides laid on top."""
     return {**catalog_pricing(), **(overrides or {})}
 
 

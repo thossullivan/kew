@@ -507,31 +507,6 @@ _create_registered_sidecar(store, 'regression', supervisor, ['docker', 'create']
 """
 
 
-def test_round12_sidecar_identity_survives_process_death(tmp_path):
-    from test_liveness_owner import _record
-
-    db = str(tmp_path / "creation-crash.db")
-    log = tmp_path / "creation.log"
-    with SqliteRunStore(db) as store:
-        row = _record()
-        row.log_file = log
-        store.save(row)
-    result = subprocess.run(
-        [sys.executable, "-c", _ROUND12_CRASH_SIDECAR, db], check=False
-    )
-    assert result.returncode == 73
-    with SqliteRunStore(db) as store:
-        row = store.get("regression")
-        assert row.container_id == CID, "creation must commit before worker startup"
-        assert row.error_category == "killed"
-    events = [
-        json.loads(line)
-        for line in log.with_suffix(".events.jsonl").read_text().splitlines()
-    ]
-    assert events[-1]["container_id"] == CID
-    assert events[-1]["attempt_number"] == row.attempt_number
-
-
 @pytest.mark.parametrize("terminal", [False, True])
 @pytest.mark.parametrize("initial_owner", [None, 88881])
 @pytest.mark.parametrize("saved_status", ["pending", "success"])

@@ -165,10 +165,8 @@ import prompt_adversarial_reviewJson from "../../fixtures/factory/prompts-advers
 import prompt_review_remediationJson from "../../fixtures/factory/prompts-review_remediation.json";
 import prompt_resolveJson from "../../fixtures/factory/prompts-resolve.json";
 import prompt_ci_fixJson from "../../fixtures/factory/prompts-ci_fix.json";
-import prompt_triageJson from "../../fixtures/factory/prompts-triage.json";
 import prompt_planningJson from "../../fixtures/factory/prompts-planning.json";
 import prompt_acceptance_authorJson from "../../fixtures/factory/prompts-acceptance_author.json";
-import prompt_loop_continuationJson from "../../fixtures/factory/prompts-loop_continuation.json";
 import prompt_readiness_probeJson from "../../fixtures/factory/prompts-readiness_probe.json";
 import metaJson from "../../fixtures/factory/meta.json";
 import runsJson from "../../fixtures/factory/runs.json";
@@ -310,10 +308,8 @@ const promptPreviews: Record<string, PromptPreview> = {
   "review_remediation": withSourceKind(prompt_review_remediationJson),
   "resolve": withSourceKind(prompt_resolveJson),
   "ci_fix": withSourceKind(prompt_ci_fixJson),
-  "triage": withSourceKind(prompt_triageJson),
   "planning": withSourceKind(prompt_planningJson),
   "acceptance_author": withSourceKind(prompt_acceptance_authorJson),
-  "loop_continuation": withSourceKind(prompt_loop_continuationJson),
   "readiness_probe": withSourceKind(prompt_readiness_probeJson),
 };
 /**
@@ -643,10 +639,8 @@ const ROUTES: Record<string, string> = {
   "/api/prompts/review_remediation": "prompts-review_remediation.json",
   "/api/prompts/resolve": "prompts-resolve.json",
   "/api/prompts/ci_fix": "prompts-ci_fix.json",
-  "/api/prompts/triage": "prompts-triage.json",
   "/api/prompts/planning": "prompts-planning.json",
   "/api/prompts/acceptance_author": "prompts-acceptance_author.json",
-  "/api/prompts/loop_continuation": "prompts-loop_continuation.json",
   "/api/prompts/readiness_probe": "prompts-readiness_probe.json",
   "/api/prompts/dispatch/versions": "prompts-dispatch-versions.json",
   "/api/prompts/adversarial_review/versions": "prompts-adversarial_review-versions.json",

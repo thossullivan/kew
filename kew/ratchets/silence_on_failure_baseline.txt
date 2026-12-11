@@ -34,7 +34,6 @@ src/kew/audit.py::_continuation_records_for_epic 1
 src/kew/audit.py::_parse_anchor_timestamp 1
 src/kew/audit.py::_recovery_event_exists 1
 src/kew/canary_live.py::_cleanup_passthrough 1
-src/kew/canary_live.py::_close_managed_switchyard 1
 src/kew/canary_live.py::_consume_fresh_line 1
 src/kew/canary_live.py::_proxy_observable 1
 src/kew/canary_live.py::delete_codex_session 1
@@ -96,27 +95,13 @@ src/kew/graph/driver/tick.py::_persisted_pr_facts 1
 src/kew/graph/driver/tick.py::_recorded_worktree_candidate 1
 src/kew/graph/plan_run.py::_warn_if_plan_uncommitted 1
 # Legitimate by design (#2811): ProcessLookupError IS the answer "not running".
-src/kew/hosts/gcp.py::_pid_running 1
-src/kew/inference_transport.py::_is_immutable_file 1
-src/kew/inference_transport.py::_pinned_binary_digest_matches 1
-src/kew/inference_transport.py::_reviewed_credentials_match 1
-src/kew/ingest/claude_code.py::_iso_from_nanos 1
-src/kew/ingest/otlp.py::_point_value 2
-src/kew/ingest/server.py::_Handler::_handle_linear_webhook 1
-src/kew/ingest/server.py::_Handler::_handle_metrics 1
-src/kew/ingest/server.py::_Handler::_maybe_decompress 1
-src/kew/ingest/server.py::_Handler::_read_raw_body 3
 src/kew/labels.py::_fetch_issue_labels 1
 src/kew/ledger_guard.py::_child_dirs 1
 src/kew/linear/tracker.py::LinearTracker::apply_no_change_outcome 1
-src/kew/loops/delegate.py::DelegateDriver::_should_pause 1
-src/kew/loops/delegate.py::_parse_step_line 1
 src/kew/no_change.py::_evidence_age_s 1
 # Legitimate by design (#2322 review): an indexed path with nothing on disk is
 # an agent deleting a tracked file with `rm`, which happens on healthy runs and
 # is not a mode the download lost. A log line per deleted file would be noise.
-src/kew/openshell_checkout.py::_index_entry 1
-src/kew/orchestrator.py::_collect_managed_evidence 1
 src/kew/orchestrator.py::_terminate_group 1
 src/kew/outcomes.py::_github_adapter 1
 src/kew/outcomes.py::_latest_implementation_status_by_branch 1
@@ -165,14 +150,6 @@ src/kew/run_store.py::_run_duration_seconds 1
 src/kew/run_store_reservations.py::EpicReservationStoreMixin::reserve_epic_node_item::_do_reserve 1
 src/kew/runners/claude_code.py::ClaudeCodeRunner::_parse_result_json 1
 src/kew/runners/codex.py::CodexRunner::parse_line 1
-src/kew/runners/hermes.py::HermesRunner::_read_usage 2
-src/kew/runners/lemonade.py::LemonadeRunner::_parse_final_message 1
-src/kew/runners/lemonade.py::LemonadeRunner::parse_line 1
-src/kew/runners/lemonade_agent.py::_handle_tool_calls 1
-src/kew/runners/opencode.py::OpenCodeRunner::_parse_last_event 1
-src/kew/runners/opencode.py::OpenCodeRunner::parse_line 1
-src/kew/runners/pi.py::PiRunner::_parse_final_message 1
-src/kew/runners/pi.py::PiRunner::parse_line 1
 # Round 7: unavailable startup probes withhold launch evidence and yield refusal,
 # never success. Container state no longer serves as workload startup evidence.
 # _argv_cidfile: `.index("--cidfile")` raising ValueError/IndexError means the
@@ -219,27 +196,5 @@ src/kew/subprocess_utils.py::_probe_claude_cli_auth 1
 src/kew/subprocess_utils.py::_probe_codex 2
 src/kew/subprocess_utils.py::_probe_runner_version 1
 src/kew/subprocess_utils.py::observe_runner_executable 1
-src/kew/switchyard_supervisor.py::ManagedSwitchyardSupervisor::is_healthy 1
-src/kew/switchyard_supervisor.py::_terminate_process_group 1
 src/kew/transcript_metrics.py::_parse_event 1
 src/kew/transcript_metrics.py::read_derived_evidence 1
-src/kew/tui/app.py::KewApp::_fetch_pr_detail 1
-src/kew/tui/screens/expanded.py::ExpandedScreen::_get_panel_listview 1
-src/kew/tui/screens/logs.py::LogsScreen::_load_selected_run 1
-src/kew/tui/screens/logs.py::LogsScreen::_tail_events 2
-src/kew/tui/screens/logs.py::LogsScreen::_update_run_list 1
-src/kew/tui/selection.py::get_selected_epic_hold 1
-src/kew/tui/selection.py::get_selected_issue 1
-src/kew/tui/selection.py::get_selected_orphan 1
-src/kew/tui/selection.py::get_selected_pr 1
-src/kew/tui/selection.py::get_selected_ready_issue 1
-src/kew/tui/selection.py::get_selected_run 1
-src/kew/tui/selection.py::get_selected_work_ref 1
-src/kew/tui/selection.py::is_selected_failed 1
-src/kew/tui/selection.py::is_selected_held 1
-src/kew/tui/selection.py::is_selected_ready 1
-src/kew/tui/state.py::TuiState::refresh_remote 1
-src/kew/tui/state.py::TuiState::refresh_work 1
-src/kew/tui/widgets/detail_pane.py::DetailPane::update_issue 1
-src/kew/tui/widgets/queue_panel.py::_relative_age 1
-src/kew/tui/widgets/reviews_panel.py::_age_str 1

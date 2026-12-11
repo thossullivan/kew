@@ -30,7 +30,7 @@ from support.review_stream import stream_verdict
 from support.verify_lease_holder import lease_held
 from typer.testing import CliRunner
 
-from kew import sandbox
+from kew import sandbox, verification
 from kew.cli import app
 from kew.cli.epic import _print_tick_categories
 from kew.config import DispatchConfig, LoggingConfig, ReviewConfig, load_config
@@ -55,7 +55,6 @@ from kew.graph.driver.result import TerminalSignal, TickResult
 from kew.graph.driver.review_detach import DetachedReviewSpawner
 from kew.graph.driver.review_stage import RemediationContext, drive_review_stage
 from kew.graph.driver.tick import advance, summarize
-from kew.loops import verification
 from kew.review_contract import CollectedSidecar
 from kew.review_delta import REVIEW_MODE_PRE_REVIEW_GATE
 from kew.review_dispatch import ReviewerLaunchContext

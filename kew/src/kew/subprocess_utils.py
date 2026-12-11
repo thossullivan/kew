@@ -68,14 +68,10 @@ _REQUIRED_TOOLS = {
 _OPTIONAL_TOOLS = {
     "claude": "npm install -g @anthropic-ai/claude-code",
     "codex": "npm install -g @openai/codex",
-    "opencode": "https://opencode.ai",
-    "pi": "npm install -g @earendil-works/pi-coding-agent",
-    "hermes": "hermes install.sh (OpenRouter-only headless agent)",
     "docker": "https://docs.docker.com/get-docker/",
     "podman": "https://podman.io/docs/installation",
     "openshell": "https://github.com/NVIDIA/openshell",
     "gcloud": "https://cloud.google.com/sdk/docs/install",
-    "kew-lemonade": "pip install -e . (kew provides kew-lemonade)",
 }
 
 # Configured-runner preflight: the CLI each runner shells out to + how to install
@@ -83,10 +79,6 @@ _OPTIONAL_TOOLS = {
 RUNNER_REQUIREMENTS: dict[str, tuple[str, str]] = {
     "claude-code": ("claude", "npm install -g @anthropic-ai/claude-code"),
     "codex": ("codex", "npm install -g @openai/codex"),
-    "opencode": ("opencode", "https://opencode.ai"),
-    "pi": ("pi", "npm install -g @earendil-works/pi-coding-agent"),
-    "hermes": ("hermes", "hermes install.sh (OpenRouter-only headless agent)"),
-    "lemonade": ("kew-lemonade", "pip install -e . (kew provides kew-lemonade)"),
 }
 
 # Credentials that let a child ACT on the operator's tracker, forge, or

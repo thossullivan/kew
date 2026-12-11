@@ -30,15 +30,16 @@ from support.workflow_runners import (
     HOSTED_RUNNER,
     MISSING,
     NON_PRIVATE_VISIBILITIES,
-    ROUTED_RUNNERS,
     RUNNER_BY_EVENT_VISIBILITY,
     RUNNER_BY_RESOLVED_VISIBILITY,
     SELF_HOSTED,
     WORKFLOWS_DIR,
     UnsupportedExpression,
+    can_use_self_hosted,
     context_for,
     evaluate,
     resolve_runner,
+    routed_visibility_source,
     workflow_paths,
 )
 
@@ -118,7 +119,7 @@ def _private_self_hosted(workflows: dict[str, dict]) -> dict[str, set[str]]:
         jobs = {
             job_name
             for job_name, job in data["jobs"].items()
-            if SELF_HOSTED in resolve_runner(job, "private")
+            if can_use_self_hosted(job)
         }
         if jobs:
             found[workflow_name] = jobs
@@ -129,9 +130,12 @@ def _assert_runs_on_is_literal_or_routed(workflows: dict[str, dict]) -> None:
     for workflow_name, data in workflows.items():
         for job_name, job in data["jobs"].items():
             runs_on = job.get("runs-on")
-            assert runs_on == HOSTED_RUNNER or runs_on in ROUTED_RUNNERS, (
+            assert (
+                runs_on == HOSTED_RUNNER
+                or routed_visibility_source(runs_on) is not None
+            ), (
                 f"{workflow_name} job {job_name!r} has runs-on {runs_on!r}. A "
-                f"job names {HOSTED_RUNNER!r} literally or uses one of the two "
+                f"job names {HOSTED_RUNNER!r} literally or uses one of the "
                 "fixed visibility expressions, so the runner stays readable "
                 "in review and a repository variable can never route it."
             )
@@ -172,7 +176,7 @@ def _assert_resolved_visibility_is_read_safely(workflow_name: str, data: dict) -
 def _assert_routed_jobs_open_with_the_boundary(workflows: dict[str, dict]) -> None:
     for workflow_name, data in workflows.items():
         for job_name, job in data["jobs"].items():
-            source = ROUTED_RUNNERS.get(job.get("runs-on"))
+            source = routed_visibility_source(job.get("runs-on"))
             if source is None:
                 continue
             steps = job.get("steps") or []
@@ -196,7 +200,8 @@ def _assert_routed_jobs_open_with_the_boundary(workflows: dict[str, dict]) -> No
 def _assert_host_state_jobs_skip_outside_private(workflows: dict[str, dict]) -> None:
     for workflow_name, job_name in HOST_STATE_JOBS:
         job = workflows[workflow_name]["jobs"][job_name]
-        source = ROUTED_RUNNERS[job["runs-on"]]
+        source = routed_visibility_source(job["runs-on"])
+        assert source is not None
         condition = _condition(job.get("if"))
         gate = f"{source} == 'private'"
         assert condition == gate or condition.startswith(f"{gate} &&"), (
@@ -482,13 +487,8 @@ RUN_WORKFLOWS = ("ci.yml", "release.yml")
 # An opted-in job proves the marked tests are still selected before it runs
 # them; the script no-ops when the switch is off.
 ASSERT_STEP = "Preflight — the opted-in run selects the Switchyard image tests"
-ASSERT_RUN = "bash .github/scripts/assert_switchyard_tests_selected.sh"
-ASSERT_CONSUMERS = (
-    ("ci.yml", "test", "Test (pytest)"),
-    ("release.yml", "serial-tests", "Run serial tests"),
-)
-HOSTED_ONLY = "runner.environment == 'github-hosted'"
-PROVISION_STEP = "Preflight — provision Docker inputs on the hosted runner"
+LINUX_ONLY = "runner.os == 'Linux'"
+PROVISION_STEP = "Preflight — provision Docker inputs on ephemeral Linux runners"
 PROVISION_RUN = "bash .github/scripts/provision_hosted_docker_inputs.sh"
 PROVISION_SCRIPT = WORKFLOWS_DIR.parent / "scripts" / PROVISION_RUN.split("/")[-1]
 PROVISIONED_CONSUMERS = (
@@ -497,150 +497,18 @@ PROVISIONED_CONSUMERS = (
 )
 
 
-def _assert_switchyard_runs_only_in_private(workflows: dict[str, dict]) -> None:
-    for workflow_name, data in workflows.items():
-        top = data.get("env") or {}
-        if workflow_name not in RUN_WORKFLOWS:
-            assert RUN_ENV not in top, f"{workflow_name} sets {RUN_ENV}"
-        else:
-            expression = top.get(RUN_ENV)
-            assert expression == RUN_EXPRESSION, (
-                f"{workflow_name} sets {RUN_ENV} to {expression!r}, not the "
-                "fixed visibility expression."
-            )
-            assert evaluate(expression, context_for("private")) == "1", (
-                f"{workflow_name} skips the Switchyard image in a private "
-                "repository, where the self-hosted runner builds it."
-            )
-            for visibility in NON_PRIVATE_VISIBILITIES:
-                assert evaluate(expression, context_for(visibility)) == "", (
-                    f"{workflow_name} opts into the Switchyard image for "
-                    f"visibility {visibility!r}, where the job runs hosted."
-                )
-        # One switch per workflow: no job or step may set or override it.
-        for job_name, job in data["jobs"].items():
-            for scope in [job, *(job.get("steps") or [])]:
-                assert RUN_ENV not in (scope.get("env") or {}), (
-                    f"{workflow_name} job {job_name!r} overrides {RUN_ENV}"
-                )
-                assert RUN_ENV not in str(scope.get("if", ""))
-
-
-def test_the_switchyard_image_runs_only_in_a_private_repository() -> None:
-    _assert_switchyard_runs_only_in_private(_workflows())
-
-
-def test_the_switchyard_switch_assertions_fail_red_for_forbidden_mutations() -> None:
-    def always(workflows: dict[str, dict]) -> None:
-        workflows["ci.yml"]["env"][RUN_ENV] = "1"
-
-    def inverted(workflows: dict[str, dict]) -> None:
-        workflows["release.yml"]["env"][RUN_ENV] = (
-            "${{ github.event.repository.visibility != 'private' && '1' || '' }}"
-        )
-
-    def public_only(workflows: dict[str, dict]) -> None:
-        workflows["ci.yml"]["env"][RUN_ENV] = (
-            "${{ github.event.repository.visibility == 'public' && '1' || '' }}"
-        )
-
-    def removed(workflows: dict[str, dict]) -> None:
-        del workflows["release.yml"]["env"][RUN_ENV]
-
-    def job_override(workflows: dict[str, dict]) -> None:
-        workflows["ci.yml"]["jobs"]["agent-image-scan"]["env"] = {RUN_ENV: "1"}
-
-    def step_override(workflows: dict[str, dict]) -> None:
-        step = workflows["release.yml"]["jobs"]["serial-tests"]["steps"][-2]
-        step.setdefault("env", {})[RUN_ENV] = "1"
-
-    def elsewhere(workflows: dict[str, dict]) -> None:
-        workflows["canary.yml"].setdefault("env", {})[RUN_ENV] = RUN_EXPRESSION
-
-    for mutate in (
-        always,
-        inverted,
-        public_only,
-        removed,
-        job_override,
-        step_override,
-        elsewhere,
-    ):
-        with pytest.raises(AssertionError):
-            _assert_switchyard_runs_only_in_private(_mutated(mutate))
-
-
-def _assert_opted_in_selection_is_asserted(workflows: dict[str, dict]) -> None:
-    """A job that opts in proves the marked tests are still selected first.
-
-    The tooling is opt-in, so the marked tests are absent on every default
-    run. That makes an empty selection invisible: a drifting marker or a
-    broken deselection would silently stop the sidecar packet certification
-    in the one job that is supposed to run it. Each opted-in suite therefore
-    runs the assertion script before the suite itself.
-    """
-    for workflow_name, job_name, consumer_name in ASSERT_CONSUMERS:
-        steps = workflows[workflow_name]["jobs"][job_name]["steps"]
-        names = [step.get("name") for step in steps]
-        assert names.count(ASSERT_STEP) == 1, (
-            f"{workflow_name} job {job_name!r} does not assert that an "
-            "opted-in run selects the Switchyard image tests"
-        )
-        step = steps[names.index(ASSERT_STEP)]
-        assert step.get("run") == ASSERT_RUN
-        assert "continue-on-error" not in step, (
-            f"{workflow_name} job {job_name!r} cannot fail on an empty "
-            "Switchyard selection, so the assertion proves nothing"
-        )
-        assert names.index(ASSERT_STEP) < names.index(consumer_name)
-
-
-def test_an_opted_in_job_asserts_the_marked_tests_are_selected() -> None:
-    _assert_opted_in_selection_is_asserted(_workflows())
-    script = WORKFLOWS_DIR.parent / "scripts" / ASSERT_RUN.split("/")[-1]
-    text = script.read_text()
-    for proof in (
-        'if [ "${KEW_SWITCHYARD_IMAGE:-}" != "1" ]; then',
-        'uv run pytest -m "$marker" --collect-only -q tests',
-        'if [ "$selected" -lt 1 ]; then',
-        "exit 1",
-    ):
-        assert proof in text, f"the assertion script lacks {proof!r}"
-
-
-def test_the_opted_in_assertions_fail_red_for_forbidden_mutations() -> None:
-    def removed(workflows: dict[str, dict]) -> None:
-        steps = workflows["ci.yml"]["jobs"]["test"]["steps"]
-        names = [step.get("name") for step in steps]
-        steps.pop(names.index(ASSERT_STEP))
-
-    def after_the_suite(workflows: dict[str, dict]) -> None:
-        steps = workflows["release.yml"]["jobs"]["serial-tests"]["steps"]
-        names = [step.get("name") for step in steps]
-        steps.append(steps.pop(names.index(ASSERT_STEP)))
-
-    def soft(workflows: dict[str, dict]) -> None:
-        for step in workflows["ci.yml"]["jobs"]["test"]["steps"]:
-            if step.get("name") == ASSERT_STEP:
-                step["continue-on-error"] = True
-
-    for mutate in (removed, after_the_suite, soft):
-        with pytest.raises(AssertionError):
-            _assert_opted_in_selection_is_asserted(_mutated(mutate))
-
-
 def _assert_hosted_provisioning(workflows: dict[str, dict]) -> None:
     for workflow_name, job_name, consumer_name in PROVISIONED_CONSUMERS:
         steps = workflows[workflow_name]["jobs"][job_name]["steps"]
         names = [step.get("name") for step in steps]
         assert names.count(PROVISION_STEP) == 1, (
-            f"{workflow_name} job {job_name!r} does not provision the hosted "
-            "runner's Docker inputs"
+            f"{workflow_name} job {job_name!r} does not provision the ephemeral "
+            "Linux runner's Docker inputs"
         )
         provision = steps[names.index(PROVISION_STEP)]
-        assert _condition(provision.get("if")) == HOSTED_ONLY, (
-            f"{workflow_name} job {job_name!r} provisions outside the hosted "
-            "runner; the private runner keeps these inputs as host state"
+        assert _condition(provision.get("if")) == LINUX_ONLY, (
+            f"{workflow_name} job {job_name!r} must guard Docker input "
+            f"provisioning with {LINUX_ONLY!r}"
         )
         assert provision.get("run") == PROVISION_RUN
         assert "continue-on-error" not in provision
@@ -656,7 +524,10 @@ def test_hosted_runner_builds_the_allowlist_network_and_pinned_agent_image() -> 
         'configured == expected or sys.exit(f"claude-code image pin mismatch',
         "p.is_symlink()",
         'docker build --label "$label" -f docker/agent.Dockerfile -t "$image" .',
-        'if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then',
+        (
+            'if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ] '
+            '&& [ -z "${RUNS_ON_INSTANCE_ID:-}" ]; then'
+        ),
     ):
         assert proof in script, f"provisioning lacks {proof!r}"
     assert "switchyard.Dockerfile" not in script
@@ -701,7 +572,9 @@ def test_provisioning_refuses_to_run_off_the_hosted_runner(tmp_path: Path) -> No
             check=False,
         )
         assert result.returncode != 0
-        assert "runs only on a GitHub-hosted runner" in result.stderr
+        assert (
+            "runs only on an ephemeral GitHub-hosted or RunsOn runner" in result.stderr
+        )
         assert not calls.exists(), "provisioning touched Docker off the hosted runner"
 
 

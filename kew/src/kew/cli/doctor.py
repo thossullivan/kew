@@ -47,34 +47,6 @@ from kew.ledger_identity import (
     open_managed_store,
 )
 from kew.model_eol_snapshot import check_lifecycle
-from kew.openshell import (
-    GatewayReport,
-    OpenShellClient,
-    OpenShellError,
-    OpenShellGatewayUnreachable,
-    OpenShellMissing,
-    OpenShellTimeout,
-)
-from kew.openshell_doctor import (
-    CHECK_AGENT_AUTHORITY,
-    CHECK_CERTIFICATION,
-    CHECK_IMAGE_PINS,
-    CHECK_LANDLOCK,
-    CHECK_PROVIDERS,
-    CHECK_TELEMETRY,
-    CHECK_TLS,
-    CHECK_VERSION,
-    OpenShellCheck,
-    check_agent_authority,
-    check_certification,
-    check_image_pins,
-    check_landlock,
-    check_providers,
-    check_telemetry,
-    check_tls,
-    check_versions,
-    mapped_runners,
-)
 from kew.progress import _dim, _error, _log, _success, _warn
 from kew.readiness import CheckResult, CheckStatus, readiness_report
 from kew.readiness_probe import (
@@ -101,7 +73,6 @@ from kew.runners.registry import (
     resolve_runner,
     runner_credential_fingerprint,
 )
-from kew.runtime_names import OPENSHELL_RUNTIME
 from kew.sandbox import (
     _PACKAGED_IMAGE_TAGS,
     ALLOWLIST_NETWORK,
@@ -172,24 +143,12 @@ CHECK_IDS: tuple[str, ...] = (
     "container-runtime",
     "route-image",
     "allowlist-network",
-    "openshell-gateway",
-    "openshell-version",
-    "openshell-tls",
-    "openshell-telemetry",
-    "openshell-image-pins",
-    "openshell-providers",
-    "openshell-agent-authority",
-    "openshell-landlock",
-    "openshell-certification",
     "model-eol",
     "anchor-age",
     "temporary-storage",
     "editable-install",
     "runner-liveness",
     "host-local",
-    "host-gcloud",
-    "host-gcloud-auth",
-    "host-gcp-instance",
     "agent-image",
     "retained-agent-tags",
     "degraded-review",
@@ -205,21 +164,6 @@ _FAIL = CheckStatus.FAIL
 _SKIP = CheckStatus.SKIP
 
 _HUMAN_STATUS = {_OK: "PASS", _WARN: "WARN", _FAIL: "FAIL", _SKIP: "skipped"}
-
-#: The OpenShell checks below the gateway, in report order. Each needs the
-#: gateway's answer, so a gateway that gave none blocks all of them.
-_OPENSHELL_DOWNSTREAM_IDS = (
-    CHECK_VERSION,
-    CHECK_TLS,
-    CHECK_TELEMETRY,
-    CHECK_IMAGE_PINS,
-    CHECK_PROVIDERS,
-    CHECK_AGENT_AUTHORITY,
-    CHECK_LANDLOCK,
-    CHECK_CERTIFICATION,
-)
-_OPENSHELL_IDS = ("openshell-gateway", *_OPENSHELL_DOWNSTREAM_IDS)
-_GCP_HOST_IDS = ("host-gcloud", "host-gcloud-auth", "host-gcp-instance")
 
 #: The most one :func:`run_checks` may spend on subprocesses.
 _RUN_CHECKS_DEADLINE_SECONDS = 120.0
@@ -788,14 +732,6 @@ def _check_allowlist_network(
     ``needed_by`` names the configured routes that launch a credentialed
     container on this network.
     """
-    if config.runtime == OPENSHELL_RUNTIME:
-        _record(
-            "allowlist-network",
-            _OK,
-            "not needed: OpenShell attaches no container network, and its own "
-            "egress policy governs the sandbox",
-        )
-        return None
     network_name = effective_network_name(config.network) or config.network
     document = None
     if _network_is_inspected(config.network):
@@ -1923,104 +1859,9 @@ def _check_hosts(config: DispatchConfig) -> str | None:
         _report_host_check(check)
         if check.failed:
             failed.append(check.name)
-    _skip_unreported(_GCP_HOST_IDS, "no gcp host configured ([hosts.gcp] instance)")
     if not failed:
         return None
     return f"host provider check(s) failed: {', '.join(failed)}"
-
-
-#: Where an operator reads the whole setup, printed with every OpenShell
-#: failure.
-_OPENSHELL_RUNBOOK_HINT = "setup runbook: docs/openshell.md"
-
-
-def _report_openshell_checks(checks: list[OpenShellCheck]) -> list[str]:
-    """Print each verdict and return the names of the failures."""
-    issues = []
-    for check in checks:
-        if check.passed:
-            _record(check.name, _OK, check.detail)
-            continue
-        _record(check.name, _FAIL, check.detail, hint=_OPENSHELL_RUNBOOK_HINT)
-        issues.append(check.name)
-    return issues
-
-
-def _openshell_gateway_facts(
-    client: OpenShellClient, config: SandboxConfig
-) -> tuple[str, GatewayReport, OpenShellCheck]:
-    """Every read that talks to the gateway, so one failure reports once."""
-    return (
-        client.version(),
-        client.report(),
-        check_providers(client, providers=config.openshell.providers),
-    )
-
-
-#: The failures that mean no byte of a reply reached this host, so every
-#: setting below is unproven because nothing was read — as distinct from a
-#: gateway that answered with something kew cannot parse.
-_OPENSHELL_SILENT_GATEWAY = (
-    OpenShellMissing,
-    OpenShellGatewayUnreachable,
-    OpenShellTimeout,
-)
-
-
-def _openshell_gateway_fault(exc: OpenShellError) -> str:
-    """Why nothing about this gateway is proven, naming which of the two it is."""
-    if isinstance(exc, _OPENSHELL_SILENT_GATEWAY):
-        return f"the gateway did not answer: {exc}"
-    return f"the gateway answered, but kew cannot read its report: {exc}"
-
-
-def _check_openshell(config: DispatchConfig) -> list[str]:
-    """Report the OpenShell control plane, or say why none of it is proven.
-
-    Inert on every other runtime.
-    """
-    sandbox_cfg = config.sandbox
-    if sandbox_cfg.runtime != OPENSHELL_RUNTIME:
-        _skip_unreported(
-            _OPENSHELL_IDS,
-            f"[sandbox] runtime is {sandbox_cfg.runtime!r}, not {OPENSHELL_RUNTIME!r}",
-        )
-        return []
-    client = OpenShellClient.from_settings(sandbox_cfg.openshell)
-    try:
-        cli_version, report, providers = _openshell_gateway_facts(client, sandbox_cfg)
-    except OpenShellError as exc:
-        _record(
-            "openshell-gateway",
-            _FAIL,
-            _openshell_gateway_fault(exc),
-            hint=_OPENSHELL_RUNBOOK_HINT,
-        )
-        _skip_unreported(
-            _OPENSHELL_DOWNSTREAM_IDS, "not probed: the openshell-gateway check failed"
-        )
-        return ["openshell gateway unproven"]
-    endpoint = report.gateway.endpoint or f"the CLI default ({report.gateway.source})"
-    _record("openshell-gateway", _OK, f"{endpoint} answered")
-    runners = mapped_runners(sandbox_cfg)
-    with _open_certification_ledger(config, CHECK_CERTIFICATION) as ledger:
-        certification = check_certification(sandbox_cfg, runners=runners, store=ledger)
-    return _report_openshell_checks(
-        [
-            check_versions(
-                pinned=sandbox_cfg.openshell.version,
-                cli=cli_version,
-                gateway=report.version,
-            ),
-            check_tls(report),
-            check_telemetry(report),
-            check_image_pins(report),
-            providers,
-            check_agent_authority(report),
-            check_landlock(report),
-            certification,
-        ]
-    )
 
 
 def _check_required_tools() -> str | None:
@@ -2062,11 +1903,6 @@ def _runner_credential_exemption(config: SandboxConfig, runner: str) -> str | No
         return (
             f"{runner}: native posture — it runs in its own sandbox on the host "
             "CLI login, so no container credential is needed"
-        )
-    if config.runtime == OPENSHELL_RUNTIME:
-        return (
-            f"{runner}: the OpenShell gateway's providers authenticate it "
-            "(see openshell-providers), not the environment"
         )
     if config.enabled is False:
         return f"{runner}: containment is disabled, so it runs on the host CLI login"
@@ -2269,13 +2105,12 @@ def _check_groups(
         (("runner-credential",), lambda: _check_runner_credentials(config)),
         (("gh-auth",), _check_gh_auth),
         (("containment", *_CONTAINER_CHECKS), lambda: facts.resolve(config)),
-        (_OPENSHELL_IDS, lambda: _check_openshell(config)),
         (("model-eol",), lambda: _check_model_lifecycle(config)),
         (("anchor-age",), lambda: _check_anchor_age(config)),
         (("temporary-storage",), _check_temporary_storage),
         (("editable-install",), _check_editable_install),
         (("runner-liveness",), lambda: _check_runner_liveness(config)),
-        (("host-local", *_GCP_HOST_IDS), lambda: _check_hosts(config)),
+        (("host-local",), lambda: _check_hosts(config)),
         (
             ("agent-image",),
             lambda: _check_route_dependent(

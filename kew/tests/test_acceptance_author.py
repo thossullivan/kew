@@ -29,10 +29,9 @@ from kew.acceptance_author import (
     contract_checks,
     prepare_acceptance_contract,
 )
+from kew.item_plan import AcceptanceCriterion, ItemPlan, extract_plan, plan_sha
 from kew.run_store import SqliteRunStore
 from kew.subprocess_utils import TOOL_PATHS
-from kew.triage.plan import extract_plan, plan_sha
-from kew.triage.schema import AcceptanceCriterion, ItemPlan
 
 ISSUE = 7
 CONTRACT = f"kew/tests/acceptance/test_issue_{ISSUE}.py"

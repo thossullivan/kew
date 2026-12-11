@@ -11,16 +11,9 @@ if TYPE_CHECKING:
     from kew.tracking import DispatchResult
 
 _UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
-# Claude and Codex use UUID handles. Kew generates UUIDs for pi and lemonade.
-# OpenCode uses a ses_ prefix and an ASCII alphanumeric suffix.
-# Hermes uses YYYYMMDD_HHMMSS followed by six hexadecimal characters.
 _GRAMMARS = {
     "claude-code": _UUID,
     "codex": _UUID,
-    "pi": _UUID,
-    "lemonade": _UUID,
-    "opencode": r"ses_[A-Za-z0-9]{1,128}",
-    "hermes": r"[0-9]{8}_[0-9]{6}_[0-9a-fA-F]{6}",
 }
 # Custom adapters have a bounded opaque handle, without flags or delimiters.
 _OPAQUE = r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}"

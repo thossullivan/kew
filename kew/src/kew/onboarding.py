@@ -55,10 +55,12 @@ INIT_FIELDS: tuple[tuple[str, str], ...] = (
     ("commands", "ci"),
     ("commands", "format"),
     ("sandbox", "runtime"),
+    ("sandbox", "acknowledge_open_egress"),
     ("budget", "per_issue_usd"),
 )
 
 RUNNER_FIELD = ("agent", "runner")
+OPEN_EGRESS_FIELD = ("sandbox", "acknowledge_open_egress")
 
 #: The ``kew init`` flag that sets each field; the replay command uses these.
 INIT_FLAGS: dict[tuple[str, str], str] = {
@@ -68,6 +70,7 @@ INIT_FLAGS: dict[tuple[str, str], str] = {
     ("commands", "ci"): "--ci",
     ("commands", "format"): "--format",
     ("sandbox", "runtime"): "--runtime",
+    OPEN_EGRESS_FIELD: "--acknowledge-open-egress",
     ("budget", "per_issue_usd"): "--budget-per-issue",
 }
 
@@ -276,8 +279,14 @@ def replay_command(
     """
     argv = ["kew", "init", "--yes"]
     for key in INIT_FIELDS:
-        if key in values:
-            argv.extend([INIT_FLAGS[key], str(values[key])])
+        if key not in values:
+            continue
+        value = values[key]
+        if isinstance(value, bool):
+            if value:
+                argv.append(INIT_FLAGS[key])
+            continue
+        argv.extend([INIT_FLAGS[key], str(value)])
     argv.extend(switches)
     return shlex.join(argv)
 
@@ -334,7 +343,9 @@ def minimal_values(
 
 
 def _toml_value(value: object) -> str:
-    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if not isinstance(value, (str, int, float)):
         raise TypeError(f"kew init cannot write {type(value).__name__} values")
     # A JSON string is a valid TOML basic string, escapes included.
     return json.dumps(value) if isinstance(value, str) else repr(value)

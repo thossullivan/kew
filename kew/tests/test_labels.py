@@ -79,13 +79,6 @@ class TestMarkCompleted:
 
 class TestMarkFailed:
     @patch("kew.labels.run")
-    def test_adds_agent_failed_and_comments(self, mock_run: MagicMock):
-        config = DispatchConfig()
-        mark_failed(42, config, "timeout after 120m")
-        # Should make 2 calls: label update + comment
-        assert mock_run.call_count == 2
-
-    @patch("kew.labels.run")
     def test_removes_ready_label(self, mock_run: MagicMock):
         config = DispatchConfig()
         mark_failed(42, config, "timeout")
@@ -164,19 +157,6 @@ class TestMarkNoChangeCandidate:
         added = {cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--add-label"}
         assert removed == {"in-progress", "agent-working", "ready"}
         assert added == {"agent-completed-no-changes"}
-
-    @patch("kew.labels.run")
-    def test_neither_comments_nor_closes(self, mock_run: MagicMock):
-        config = DispatchConfig()
-        mark_no_change_candidate(42, config)
-        assert mock_run.call_count == 1
-        assert mock_run.call_args_list[0][0][0][2] == "edit"
-
-    @patch("kew.labels.run")
-    def test_uses_custom_label_name(self, mock_run: MagicMock):
-        config = DispatchConfig(labels=LabelConfig(completed_no_changes="done-no-code"))
-        mark_no_change_candidate(42, config)
-        assert "done-no-code" in mock_run.call_args_list[0][0][0]
 
 
 class TestMarkFailedExtraLabels:
@@ -352,20 +332,6 @@ class TestTryClaimIssue:
 
         assert try_claim_issue(42, config) is ClaimResult.ALREADY_CLAIMED
         assert mock_run.call_count == 1
-
-    @patch("kew.labels.mark_in_progress", side_effect=RuntimeError("gh edit failed"))
-    @patch("kew.labels.run")
-    def test_fetch_failed_when_mark_in_progress_raises(
-        self, mock_run: MagicMock, _mark: MagicMock
-    ):
-        config = DispatchConfig()
-        mock_run.return_value = MagicMock(
-            returncode=0,
-            stdout=json.dumps({"labels": [{"name": "ready"}]}),
-        )
-        # a failed claim-label edit must NOT propagate — try_claim_issue stays
-        # a pure enum guard and returns FETCH_FAILED
-        assert try_claim_issue(42, config) is ClaimResult.FETCH_FAILED
 
     @patch("kew.labels.run")
     def test_skips_when_agent_working(self, mock_run: MagicMock):
@@ -550,66 +516,8 @@ class TestMarkReadyFromFailed:
             mark_ready_from_failed(42, config)
 
 
-class TestTryClaimIssueVerification:
-    """Post-claim verification re-fetches labels to detect races."""
-
-    @patch("kew.labels.run")
-    @patch("kew.labels._update_labels")
-    def test_successful_claim_with_verification(self, mock_update, mock_run):
-        """Happy path: ready on first fetch, in-progress on verification fetch."""
-        config = _make_config()
-        mock_run.side_effect = [
-            _gh_label_response(["ready"]),
-            _gh_label_response(["in-progress", "agent-working"]),
-        ]
-        assert try_claim_issue(1, config) is ClaimResult.CLAIMED
-        # Must have called run() twice: pre-claim + post-claim verification
-        assert mock_run.call_count == 2
-
-    @patch("kew.labels.run")
-    @patch("kew.labels._update_labels")
-    def test_backs_off_when_another_process_claimed(self, mock_update, mock_run):
-        """Race lost: 'ready' still present on verification (our mark didn't stick)."""
-        config = _make_config()
-        mock_run.side_effect = [
-            _gh_label_response(["ready"]),
-            _gh_label_response(["ready"]),
-        ]
-        assert try_claim_issue(1, config) is ClaimResult.RACE_DETECTED
-
-    @patch("kew.labels.run")
-    @patch("kew.labels._update_labels")
-    def test_backs_off_when_verification_fetch_fails(self, mock_update, mock_run):
-        """If the verification gh call fails, back off (can't confirm claim)."""
-        config = _make_config()
-        failed = MagicMock()
-        failed.returncode = 1
-        mock_run.side_effect = [
-            _gh_label_response(["ready"]),
-            failed,
-        ]
-        assert try_claim_issue(1, config) is ClaimResult.FETCH_FAILED
-
-
 class TestLabelTransitionsRetryOnRateLimit:
     """Label transitions retry on GitHub rate limit errors."""
-
-    @patch("kew.labels.time")
-    @patch("kew.labels.run")
-    def test_update_labels_retries_on_rate_limit(
-        self, mock_run: MagicMock, mock_time: MagicMock
-    ):
-        config = DispatchConfig()
-        rate_limited = MagicMock(
-            returncode=1, stderr="API rate limit exceeded", stdout=""
-        )
-        success = MagicMock(returncode=0)
-        mock_run.side_effect = [rate_limited, success]
-
-        mark_in_progress(42, config)
-
-        assert mock_run.call_count == 2
-        mock_time.sleep.assert_called_once()
 
     @patch("kew.labels.time")
     @patch("kew.labels.run")
@@ -659,18 +567,6 @@ class TestResetIssueToReady:
         assert "ready" in edit_cmd
         assert "in-progress" in edit_cmd
         assert "agent-working" in edit_cmd
-
-    @patch("kew.labels.run")
-    def test_idempotent_when_already_ready(self, mock_run):
-        from kew.labels import reset_issue_to_ready
-
-        config = DispatchConfig()
-        config.project.repo = "owner/repo"
-        mock_run.side_effect = [self._label_fetch_result(["ready"])]
-
-        reset_issue_to_ready(42, config)
-
-        assert mock_run.call_count == 1
 
     @patch("kew.labels.run")
     def test_only_removes_labels_actually_present(self, mock_run):

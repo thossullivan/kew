@@ -12,7 +12,6 @@ not proof of its authenticity.
 
 from __future__ import annotations
 
-import contextlib
 import io
 import logging
 import os
@@ -21,22 +20,18 @@ import stat
 import subprocess
 import tempfile
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
 from kew import subprocess_utils
 from kew.config import DispatchConfig
-from kew.credential_surface import exception_text
-from kew.openshell_egress import PROVISION_FLOW
-from kew.openshell_launch import is_openshell
 from kew.progress import _warn
 from kew.review_dispatch import _HEAD_AUTOLOAD_DIRS, _HEAD_AUTOLOAD_FILES
 from kew.sandbox import (
     CHECKOUT_QUOTA_BYTES,
     CHECKOUT_QUOTA_ENTRIES,
     HOST_FREE_SPACE_FLOOR_BYTES,
-    TRANSCRIPT_BYTE_CAP,
     WORK_MOUNT_PATH,
     ContainerHandle,
     _argv_cidfile,
@@ -251,10 +246,6 @@ def _install(
     launch: _LaunchState,
 ) -> str | None:
     """Sync and check the environment in the copy; the refusal reason, else None."""
-    if is_openshell(config.sandbox):
-        return _install_openshell(
-            config, image, runner, scratch, slug, timeout_seconds, launch
-        )
     sync = _run_bounded(
         _argv(config, image, runner, scratch, f"{slug}-env", UV_SYNC_COMMAND),
         scratch,
@@ -304,200 +295,6 @@ def _check_refusal(check: Transcript) -> str | None:
             f"interpreter under {CONTAINER_ENVIRONMENT}"
         )
     return None
-
-
-# ── The OpenShell boundary ───────────────────────────────────
-
-#: Gateway name for one provisioning sandbox.
-PROVISION_SANDBOX_PREFIX = "kew-review-env-"
-
-
-def _provision_sandbox_name(slug: str) -> str:
-    return f"{PROVISION_SANDBOX_PREFIX}{slug}"
-
-
-def _provision_labels() -> dict[str, str]:
-    """The flow label on it, spelled from the same constants the launch uses."""
-    from kew.openshell_launch import FLOW_LABEL
-
-    return {FLOW_LABEL: PROVISION_FLOW}
-
-
-def _install_openshell(
-    config: DispatchConfig,
-    image: str,
-    runner: str,
-    scratch: Path,
-    slug: str,
-    timeout_seconds: float,
-    launch: _LaunchState,
-    client: object | None = None,
-) -> str | None:
-    """Sync and check the environment inside its own OpenShell sandbox.
-
-    ``launch.uncertain`` is the same contract as on docker: set before the
-    gateway is asked for anything and cleared only once the sandbox is CONFIRMED
-    deleted.
-    """
-    from kew.openshell import OpenShellClient
-    from kew.openshell_launch import CHECKOUT_PATH, runner_policy_path
-
-    gateway = client or OpenShellClient.from_settings(config.sandbox.openshell)
-    name = _provision_sandbox_name(slug)
-    policy = runner_policy_path(runner, flow=PROVISION_FLOW)
-    launch.uncertain = True
-    try:
-        gateway.sandbox_create(  # type: ignore[attr-defined]
-            name,
-            image=image,
-            providers=(),
-            policy_path=policy,
-            labels=_provision_labels(),
-        )
-        gateway.sandbox_upload(name, scratch, CHECKOUT_PATH)  # type: ignore[attr-defined]
-        refusal = _openshell_install(gateway, name, timeout_seconds)
-        if refusal is None:
-            refusal = _openshell_environment_back(gateway, name, scratch)
-    finally:
-        launch.uncertain = not _release_provision_sandbox(gateway, name)
-    return refusal
-
-
-def _openshell_install(
-    gateway: object, name: str, timeout_seconds: float
-) -> str | None:
-    """Run the locked install and the environment check in the sandbox."""
-    sync = _openshell_exec(gateway, name, UV_SYNC_COMMAND, timeout_seconds, "uv sync")
-    refusal = _sync_refusal(sync)
-    if refusal is not None:
-        return refusal
-    return _check_refusal(
-        _openshell_exec(
-            gateway,
-            name,
-            UV_CHECK_COMMAND,
-            CHECK_TIMEOUT_SECONDS,
-            "environment check",
-        )
-    )
-
-
-def provision_exec_environment(environment: Mapping[str, str]) -> dict[str, str]:
-    """What the provisioning exec's client is launched with: baseline + the pin."""
-    from kew.openshell import sandbox_exec_environment
-
-    return {**sandbox_exec_environment(environment), **PROVISION_ENVIRONMENT}
-
-
-class _ExecCap:
-    """How a provisioning exec is ended by a host cap, and whether it was."""
-
-    def __init__(self, gateway: object, name: str, handle: object) -> None:
-        self._gateway = gateway
-        self._name = name
-        self._handle = handle
-        self.reason = ""
-
-    def __call__(self, reason: str) -> None:
-        self.reason = reason
-        process = getattr(self._handle, "process", None)
-        if process is not None:
-            with contextlib.suppress(Exception):
-                process.kill()
-        _release_provision_sandbox(self._gateway, self._name)
-
-
-def _openshell_exec(
-    gateway: object,
-    name: str,
-    command: tuple[str, ...],
-    timeout_seconds: float,
-    label: str,
-) -> Transcript:
-    """One bounded ``uv`` exec in the provisioning sandbox.
-
-    ``retain`` carries the environment pin across the exec's name allowlist
-    (``kew.openshell.sandbox_exec_environment``).
-    """
-    from kew.openshell_launch import CHECKOUT_PATH
-    from kew.sandbox import bounded_pipe_lines
-
-    handle = gateway.sandbox_exec(  # type: ignore[attr-defined]
-        name,
-        workdir=CHECKOUT_PATH,
-        argv=[UV_PROGRAM, *command],
-        env=provision_exec_environment(os.environ),
-        retain=tuple(PROVISION_ENVIRONMENT),
-    )
-    cap = _ExecCap(gateway, name, handle)
-    interpreter, tail = _read_transcript(
-        bounded_pipe_lines(
-            handle.stdout,
-            wall_clock_seconds=timeout_seconds,
-            end_workload=cap,
-            transcript_cap=TRANSCRIPT_BYTE_CAP,
-        )
-    )
-    exit_code = handle.wait(CLIENT_EXIT_GRACE_SECONDS + timeout_seconds)
-    if exit_code != 0 or cap.reason:
-        _logger.warning(
-            "Review environment: %s exited %s; last output: %s",
-            label,
-            exit_code,
-            redact_credentials(" | ".join(tail))[-400:],
-        )
-    return Transcript(exit_code, interpreter, tail, cap.reason)
-
-
-def _openshell_environment_back(
-    gateway: object, name: str, scratch: Path
-) -> str | None:
-    """Download the built environment beside the copy; the refusal, else None."""
-    from kew.openshell_checkout import (
-        RealizedCheckoutRefused,
-        realize_sandbox_subtree,
-        realized_checkout_dir,
-    )
-    from kew.openshell_launch import CHECKOUT_PATH
-
-    destination = realized_checkout_dir(scratch)
-    try:
-        realized = realize_sandbox_subtree(
-            gateway,  # type: ignore[arg-type]
-            name,
-            source=f"{CHECKOUT_PATH}/{PROJECT_SUBDIR}/.venv",
-            destination=destination,
-            marker=ENVIRONMENT_MARKER,
-        )
-    except RealizedCheckoutRefused as exc:
-        return f"the built environment was not realized on this host ({exc})"
-    target = scratch / PROJECT_SUBDIR / ".venv"
-    if target.exists() or target.is_symlink():
-        return f"{target} already exists in the copy; the download is not moved"
-    os.replace(realized, target)
-    return None
-
-
-def _release_provision_sandbox(gateway: object, name: str) -> bool:
-    """Delete the provisioning sandbox; whether it is CONFIRMED gone.
-
-    An absent sandbox is the outcome being asked for, so ``not found`` is
-    confirmation. Everything else — a delete that errored, a delete whose reply
-    was cut off — answers False.
-    """
-    from kew.openshell import OpenShellError, OpenShellNotFound
-
-    try:
-        gateway.sandbox_delete(name)  # type: ignore[attr-defined]
-    except OpenShellNotFound:
-        return True
-    except OpenShellError as exc:
-        _warn(
-            "Review environment: the provisioning sandbox "
-            f"{name} was not confirmed deleted ({exception_text(exc)})"
-        )
-        return False
-    return True
 
 
 def _promote(scratch_root: Path | None, project: Path) -> str | None:

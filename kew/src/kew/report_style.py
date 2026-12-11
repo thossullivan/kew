@@ -1,8 +1,8 @@
 """The evidence pack's stylesheet — kew's light theme, self-contained.
 
 The pack is the one artifact that leaves the operator's machine and lands in a
-client's inbox, so it has to read as the same product as the TUI and the web
-cockpit. Everything here is derived from :data:`kew.tui.palette.LIGHT`, which is
+client's inbox, so it has to read as the same product as the CLI and the web
+cockpit. Everything here is derived from :data:`kew.palette.LIGHT`, which is
 the verbatim transcript of the light theme in ``frontend/src/app.css`` — the
 brand's system of record. **No hex literal may appear in this module**;
 ``tests/test_report_style.py`` fails the build if one does, and also fails if
@@ -29,7 +29,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Final
 
-from kew.tui.palette import LIGHT
+from kew.palette import LIGHT
 
 _SHIPPED_FONT_DIR: Final[Path] = Path(__file__).resolve().parent / "assets" / "fonts"
 

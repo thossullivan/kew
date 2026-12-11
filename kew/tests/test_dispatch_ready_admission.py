@@ -395,39 +395,6 @@ def test_dispatch_exit_row_never_promises_an_empty_queue() -> None:
 DISPATCH_DOC = Path(__file__).resolve().parents[2] / "docs" / "cli" / "dispatch.md"
 
 
-def test_loop_dispatch_applies_no_admission_check(monkeypatch, tmp_path) -> None:
-    """``--loop`` reads none of the three admission facts.
-
-    ``_run_loop_dispatch`` loads the named issue through
-    ``select_next_issue(force_issue=...)``, which is a bare ``gh issue view``:
-    no ``ready`` read, no claim label read, no remote branch read, and no claim
-    taken. The Admission section of ``docs/cli/dispatch.md`` is scoped to
-    single-shot dispatch for exactly that reason — if a guard is added here,
-    this test fails and the page's ``--loop`` carve-out has to go with it.
-    """
-    from unittest.mock import MagicMock
-
-    from test_cli_dispatch_loop import _common_patches
-
-    (tmp_path / ".git").mkdir()
-    monkeypatch.setenv("KEW_PROJECT", str(tmp_path))
-    captured: dict[str, Any] = {}
-    # Every admission fact points at a refusal: not ready, already claimed, and
-    # a surviving remote branch. Single-shot dispatch refuses all three.
-    _common_patches(monkeypatch, captured=captured, labels=[{"name": "in-progress"}])
-    branch = MagicMock(return_value=True)
-    claim = MagicMock(return_value=ClaimResult.ALREADY_CLAIMED)
-    monkeypatch.setattr("kew.cli.remote_branch_exists", branch)
-    monkeypatch.setattr("kew.cli.try_claim_issue", claim)
-
-    result = CliRunner().invoke(app, ["dispatch", "7", "--loop"])
-
-    assert result.exit_code == 0, result.output
-    assert captured["loop"].issue_num == 7, "the loop ran despite every refusal"
-    branch.assert_not_called()
-    claim.assert_not_called()
-
-
 def test_dispatch_page_scopes_admission_away_from_loop() -> None:
     """The Admission section must not promise ``--loop`` a guard it lacks."""
     text = " ".join(DISPATCH_DOC.read_text(encoding="utf-8").split())

@@ -38,10 +38,27 @@ RUNNER_BY_RESOLVED_VISIBILITY = (
     "${{ needs.visibility.outputs.visibility == 'private' "
     "&& 'self-hosted' || 'ubuntu-latest' }}"
 )
+_RUNS_ON_EVENT_RE = re.compile(
+    r"^\$\{\{\s*github\.event\.repository\.visibility == 'private'\s*&&\s*"
+    r"format\('runs-on=\{0\}/[A-Za-z0-9_=+./-]+',\s*github\.run_id\)\s*"
+    r"\|\|\s*'ubuntu-latest'\s*\}\}$"
+)
 ROUTED_RUNNERS = {
     RUNNER_BY_EVENT_VISIBILITY: "github.event.repository.visibility",
     RUNNER_BY_RESOLVED_VISIBILITY: "needs.visibility.outputs.visibility",
 }
+
+
+def routed_visibility_source(runs_on: object) -> str | None:
+    """Return the visibility expression source for a valid routed runner, or None."""
+    if not isinstance(runs_on, str):
+        return None
+    if runs_on in ROUTED_RUNNERS:
+        return ROUTED_RUNNERS[runs_on]
+    if _RUNS_ON_EVENT_RE.fullmatch(runs_on.strip()):
+        return "github.event.repository.visibility"
+    return None
+
 
 # Every visibility GitHub reports, plus the two degenerate cases: an empty
 # string and an event payload with no repository object at all.
@@ -130,7 +147,18 @@ def _starts_with(value: Any, prefix: Any) -> bool:
     return _as_text(value).lower().startswith(_as_text(prefix).lower())
 
 
-_FUNCTIONS = {"contains": _contains, "startswith": _starts_with}
+def _format_fn(template: Any, *args: Any) -> str:
+    text = _as_text(template)
+    for index, arg in enumerate(args):
+        text = text.replace(f"{{{index}}}", str(arg))
+    return text
+
+
+_FUNCTIONS = {
+    "contains": _contains,
+    "startswith": _starts_with,
+    "format": _format_fn,
+}
 
 
 class _Parser:
@@ -214,7 +242,7 @@ class _Parser:
             arguments.append(self._or())
         if self._take() != ("op", ")"):
             raise UnsupportedExpression(f"unbalanced call to {name}")
-        if len(arguments) != 2:
+        if name.lower() != "format" and len(arguments) != 2:
             raise UnsupportedExpression(f"{name} takes two arguments")
         return function(*arguments)
 
@@ -240,7 +268,10 @@ def context_for(visibility: object) -> dict[str, Any]:
         repository["visibility"] = visibility
     output = "" if visibility is MISSING else visibility
     return {
-        "github": {"event": {"repository": repository} if repository else {}},
+        "github": {
+            "run_id": "12345",
+            "event": {"repository": repository} if repository else {},
+        },
         "needs": {"visibility": {"outputs": {"visibility": output}}},
     }
 
@@ -289,9 +320,16 @@ def resolve_runner(job: dict, visibility: object) -> frozenset[str]:
     return _labels(job.get("runs-on"), context_for(visibility))
 
 
+def is_private_runner_label(label: str) -> bool:
+    """True when *label* targets a private self-hosted or RunsOn Spot runner."""
+    return label == SELF_HOSTED or label.startswith("runs-on=")
+
+
 def can_use_self_hosted(job: dict) -> bool:
-    """True when the job reaches the self-hosted runner in a private repository."""
-    return SELF_HOSTED in resolve_runner(job, "private")
+    """True when the job reaches a private self-hosted/RunsOn runner."""
+    return any(
+        is_private_runner_label(label) for label in resolve_runner(job, "private")
+    )
 
 
 def workflow_paths(directory: Path = WORKFLOWS_DIR) -> list[Path]:

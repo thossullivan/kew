@@ -195,12 +195,7 @@ RUN useradd -m -s /bin/bash -u 1001 agent \
     && mkdir -p /work \
     && chown agent:agent /work
 
-# --- OpenShell launcher ---
-# The only launch path this image has. It does the pre-runner work an
-# entrypoint would (HOME out of the published checkout, git bootstrap, startup
-# acknowledgement) plus Codex's own: writing the placeholder ChatGPT-mode
-# $HOME/.codex/auth.json. See docker/kew-openshell-launch.
-COPY --chown=agent:agent --chmod=0755 docker/kew-openshell-launch /usr/local/bin/kew-openshell-launch
+COPY --chown=agent:agent --chmod=0755 docker/agent-entrypoint.sh /usr/local/bin/kew-agent-entrypoint
 
 # --- Publication producer (W1.1 D3) ---
 # Every image a contained dispatch can run needs this, or publication silently
@@ -211,4 +206,4 @@ COPY --chown=agent:agent --chmod=0755 docker/extract-artifact.sh /usr/local/bin/
 USER agent
 WORKDIR /work
 
-ENTRYPOINT ["/usr/local/bin/kew-openshell-launch"]
+ENTRYPOINT ["/usr/local/bin/kew-agent-entrypoint"]

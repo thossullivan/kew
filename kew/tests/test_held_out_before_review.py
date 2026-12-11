@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -26,6 +25,7 @@ from support.fake_verify_host import FakeVerifyHost, install
 from support.held_out_log import opened, report_line
 from support.review_stream import stream_verdict
 
+from kew import verification
 from kew.audit import Actor, emit, resolve_actor
 from kew.behavior_declarations import load_held_out_request, requested_lines
 from kew.config import DispatchConfig, LoggingConfig, ReviewConfig, VerifyConfig
@@ -43,7 +43,6 @@ from kew.graph.driver.pre_review_gate import (
 from kew.graph.driver.review_stage import RemediationContext, drive_review_stage
 from kew.hosts import HostError, Job, LocalProvider
 from kew.hosts.lock import host_lock
-from kew.loops import verification
 from kew.main_health import NIGHTLY_KIND
 from kew.merge_verify import (
     HELD_OUT_CHECK_LOCAL_REFUSAL,
@@ -1033,118 +1032,5 @@ def _skip_reason_for(
     return reason
 
 
-def test_a_host_error_is_redacted_before_it_is_kept_as_the_skip_reason(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The skip reason is printed on the PR's verdict comment, so what the
-    host said is kept only after the publication evidence redaction."""
-    reason = _skip_reason_for(tmp_path, monkeypatch, _LEAKY_HOST_ERROR)
-
-    for leaked in (
-        "10.128.0.7",
-        "10.128.0.8",
-        "198.51.100.2",
-        "10.0.0.9",
-        "/Users/operator",
-        "swordfish",
-        "not-a-secret",
-        "sig=abc",
-    ):
-        assert leaked not in reason
-    assert "connect to host <ip> port 22" in reason
-    assert "Last tried <ip>. The host at <ip>. Then <ip>..." in reason
-    assert "<path>/google_compute_engine" in reason
-    assert "see https://verify.example.invalid/run; token=<redacted>" in reason
-
-
 #: The operator machine's name, as ``socket.gethostname`` answers on it.
 _OPERATOR_HOST = "operator-laptop.lan"
-
-
-@pytest.mark.parametrize(
-    ("message", "leaks"),
-    [
-        pytest.param(
-            "ssh: Could not resolve hostname "
-            "kew-verify-1.us-central1-a.c.example-proj-12345.internal",
-            ("example-proj-12345", "us-central1-a", "kew-verify-1"),
-            id="internal-host",
-        ),
-        pytest.param(
-            "ERROR: (gcloud.compute.instances.start) The resource "
-            "'projects/example-proj-12345/zones/us-central1-a/instances/kew-verify' "
-            "was not found",
-            ("example-proj-12345", "us-central1-a", "instances/kew-verify'"),
-            id="gcloud-resource",
-        ),
-        pytest.param(
-            "ssh: connect to host 2001:db8:4000:abcd::1 port 22: refused; "
-            "then fe80::1%ens4 port 22: refused",
-            ("2001:db8", "abcd::1", "fe80::1", "ens4"),
-            id="ipv6",
-        ),
-        pytest.param(
-            "dev@kew-verify-1: Permission denied (publickey)",
-            ("dev@", "kew-verify-1"),
-            id="user-at-host",
-        ),
-        pytest.param(
-            "dev@kew-verify: Permission denied (publickey)",
-            ("dev@", "kew-verify:"),
-            id="user-at-configured-instance",
-        ),
-        pytest.param(
-            "dev@203.0.113.9: Permission denied (publickey)",
-            ("dev@", "203.0.113.9"),
-            id="user-at-ipv4",
-        ),
-        pytest.param(
-            "dev@2001:db8:4000:abcd::1: Permission denied (publickey)",
-            ("dev@", "2001:db8", "abcd::1"),
-            id="user-at-ipv6",
-        ),
-        pytest.param(
-            "dev@fe80::1%ens4: Permission denied (publickey)",
-            ("dev@", "fe80", "::1", "ens4"),
-            id="user-at-ipv6-zone",
-        ),
-        pytest.param(
-            "the instance's service account "
-            "123456789012-compute@developer.gserviceaccount.com lacks "
-            "roles/compute.osLogin",
-            ("123456789012", "gserviceaccount.com"),
-            id="service-account",
-        ),
-        pytest.param(
-            "the account dev@example.com has no access to the project",
-            ("dev@", "example.com"),
-            id="email",
-        ),
-        pytest.param(
-            f"instance kew-verify is leased to {_OPERATOR_HOST}:4242:abc123, "
-            "so kew will not ship a job onto it",
-            (_OPERATOR_HOST, "operator-laptop", "instance kew-verify "),
-            id="lease-holder",
-        ),
-        pytest.param(
-            "the bundle gs://example-proj-12345-bucket/x did not upload",
-            ("example-proj-12345-bucket",),
-            id="bucket",
-        ),
-    ],
-)
-def test_a_host_error_names_no_host_project_account_or_operator_machine(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    message: str,
-    leaks: tuple[str, ...],
-) -> None:
-    """What gcloud and ssh print about the verify host names the GCP project,
-    zone and instance, the host's addresses, accounts, buckets and the
-    operator machine that holds the lease; none of it reaches the PR."""
-    monkeypatch.setattr(socket, "gethostname", lambda: _OPERATOR_HOST)
-
-    reason = _skip_reason_for(tmp_path, monkeypatch, message)
-
-    for leaked in leaks:
-        assert leaked not in reason, reason

@@ -588,27 +588,7 @@ class TestTheHandoffCannotBeRedirected:
         assert referencing == {
             "sandbox.py",
             "dispatch_core.py",
-            "hosts/remote_dispatch.py",
         }
-
-    def test_the_remote_prelude_carries_the_same_unlink_then_o_excl_rule(self):
-        """The remote flow's own write, held to the local primitive's rule.
-
-        A plain ``>`` follows a symlink, and the prompt is written into a
-        directory an agent can modify. So the prelude unlinks first (which
-        removes a link and never its target) and writes under ``set -C``,
-        whose ``O_EXCL`` refuses a link planted in the gap.
-        """
-        from kew.hosts.remote_dispatch import RemoteSite, prompt_prelude
-
-        prelude = prompt_prelude(
-            RemoteSite(checkout="/home/runner/kew-host/checkout", uid=1, gid=1)
-        )
-        target = f"/home/runner/kew-host/checkout/{PROMPT_FILENAME}"
-
-        assert f"rm -f {target} &&" in prelude
-        assert "set -C" in prelude
-        assert prelude.index("rm -f") < prelude.index(f"> {target}")
 
 
 class TestTheSharedLifecycleStillApplies:

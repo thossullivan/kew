@@ -284,9 +284,7 @@ def test_no_agent_dockerfile_pipes_a_download_into_a_shell(dockerfile: Path) -> 
 
 def test_both_copies_of_every_agent_dockerfile_are_checked() -> None:
     names = sorted(p.name for p in _AGENT_IMAGE_DOCKERFILES)
-    assert names == sorted(
-        ["agent.Dockerfile", "agent-codex.Dockerfile", "agent-opencode.Dockerfile"] * 2
-    )
+    assert names == sorted(["agent.Dockerfile", "agent-codex.Dockerfile"] * 2)
 
 
 @pytest.mark.parametrize("dockerfile", _AGENT_IMAGE_DOCKERFILES, ids=_ids)
@@ -549,7 +547,7 @@ def test_every_agent_dockerfile_checks_the_one_verified_nodesource_key(
         assert run.returncode == 0, run.stderr
         (install,) = run.ran("install")
         digests[_ids(dockerfile)] = _checked_files(run)[install[-2]]
-    assert len(digests) == 6
+    assert len(digests) == 4
     assert digests == dict.fromkeys(digests, NODESOURCE_KEY_SHA256)
 
 

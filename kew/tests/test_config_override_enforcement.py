@@ -178,7 +178,7 @@ class TestDispatchPathUsesOverrides:
 
         from kew.cli import dispatch
 
-        dispatch(issue=1, loop=False, max_steps=None)
+        dispatch(issue=1)
 
         assert captured_config["per_issue"] == 99.0
 

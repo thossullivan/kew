@@ -31,6 +31,7 @@ _MODEL = "openrouter/vendor/model-x"
 def _config(tmp_path: Path) -> DispatchConfig:
     config = DispatchConfig()
     config.logging.dir = str(tmp_path / "logs")
+    config.agent.custom.command = ["my-agent"]
     return config
 
 
@@ -45,7 +46,6 @@ def _is_subsequence(needle: list[str], haystack: list[str]) -> bool:
 #: is held to the refusal by
 #: :func:`test_a_runner_that_needs_a_model_refuses_rather_than_omitting_it`.
 _MODEL_IS_MANDATORY = {
-    "hermes": "OpenRouter-only, so there is no default to fall back to",
     "codex": "every Codex launch names a model, host or contained (N10)",
 }
 
@@ -175,41 +175,6 @@ def test_claude_switchyard_container_args_carry_exact_resolved_route(
     args = runner.container_args(config=config, model=resolved.model)
 
     assert args[args.index("--model") + 1] == "switchyard/passthrough"
-
-
-def test_opencode_container_args_differ_in_shape_from_claude(tmp_path: Path) -> None:
-    """The abstraction is real: opencode's slot is a subcommand plus its own
-    flags, not claude's."""
-    config = _config(tmp_path)
-    config.agent.opencode.agent = "build"
-    config.agent.opencode.extra_args = ["--no-color"]
-
-    assert get_runner("opencode").container_args(config=config, model=_MODEL) == [
-        "run",
-        "--format",
-        "json",
-        "-m",
-        _MODEL,
-        "--agent",
-        "build",
-        "--no-color",
-    ]
-
-
-def test_opencode_switchyard_refusal_does_not_change_direct_container_args(
-    tmp_path: Path,
-) -> None:
-    config = _config(tmp_path)
-    runner = get_runner("opencode")
-
-    assert runner.transport_capability.incoming_api_formats == ()
-    assert runner.container_args(config=config, model=_MODEL) == [
-        "run",
-        "--format",
-        "json",
-        "-m",
-        _MODEL,
-    ]
 
 
 def test_codex_container_args_carry_governed_fast_tier(tmp_path: Path) -> None:
@@ -488,14 +453,14 @@ def test_switchyard_unsupported_runner_is_refused_before_container_launch(
         patch("kew.dispatch_core._launch_container") as launch,
         pytest.raises(
             TransportResolutionError,
-            match="pi has no proven Switchyard incoming API capability",
+            match="custom has no proven Switchyard incoming API capability",
         ),
     ):
         run_container_and_stream(
             config,
             None,
-            image="kew-pi:latest",
-            runner="pi",
+            image="kew-custom:latest",
+            runner="custom",
             checkout_dir=tmp_path,
             slug="sfd-173",
             run_id="unsupported-container",

@@ -36,7 +36,6 @@ from kew.model_eol_snapshot import (
 from kew.pricing import is_free_model
 from kew.runtime_names import SUPPORTED_RUNTIMES
 from kew.sandbox_caps import validated_max_cpus, validated_max_memory
-from kew.triage.schema import TRIAGE_BACKENDS, TRIAGE_TYPES
 
 if TYPE_CHECKING:
     from kew.run_store import RunStore
@@ -318,15 +317,6 @@ class ClaudeCodeConfig(BaseModel):
     autocompact_pct: int = 70
 
 
-class OpenCodeConfig(BaseModel):
-    """OpenCode runner-specific settings."""
-
-    model_config = {"extra": "forbid"}
-
-    extra_args: list[str] = []
-    agent: str = ""
-
-
 class CodexConfig(BaseModel):
     """Official Codex CLI runner settings."""
 
@@ -338,44 +328,17 @@ class CodexConfig(BaseModel):
     service_tier: Literal["", "fast"] = ""
 
 
-class PiConfig(BaseModel):
-    """Pi runner-specific settings (pi.dev / @earendil-works/pi-coding-agent)."""
+class CustomAgentConfig(BaseModel):
+    """Generic external harness and self-hosted endpoint runner settings."""
 
     model_config = {"extra": "forbid"}
 
+    command: list[str] = []
     extra_args: list[str] = []
-
-
-class HermesConfig(BaseModel):
-    """Hermes runner-specific settings (OpenRouter-only headless agent)."""
-
-    model_config = {"extra": "forbid"}
-
-    extra_args: list[str] = []
-
-
-class LemonadeConfig(BaseModel):
-    """Lemonade runner settings — kew's native loop over a local endpoint.
-
-    Targets any OpenAI-compatible server: AMD Lemonade (default port 13305),
-    llama-server, LM Studio, vLLM, or Ollama's ``/v1``. ``api_key`` is usually
-    unnecessary for a local server; leave it blank. ``max_steps`` bounds the
-    agent loop and the outer dispatch budget gate still applies as a wall.
-    """
-
-    model_config = {"extra": "forbid"}
-
-    base_url: str = "http://localhost:13305/v1"
-    api_key: str = ""
-    max_steps: int = 40
-    extra_args: list[str] = []
-
-    @field_validator("max_steps")
-    @classmethod
-    def _validate_max_steps(cls, v: int) -> int:
-        if v < 1:
-            raise ValueError("max_steps must be at least 1")
-        return v
+    model_flag: str = "--model"
+    prompt_mode: Literal["stdin", "arg"] = "stdin"
+    base_url: str = ""
+    base_url_env: str = "OPENAI_BASE_URL"
 
 
 class AgentConfig(BaseModel):
@@ -394,11 +357,8 @@ class AgentConfig(BaseModel):
     budget_stop_grace_seconds: int = 30
     model: str = ""
     claude_code: ClaudeCodeConfig = ClaudeCodeConfig()
-    opencode: OpenCodeConfig = OpenCodeConfig()
     codex: CodexConfig = CodexConfig()
-    pi: PiConfig = PiConfig()
-    hermes: HermesConfig = HermesConfig()
-    lemonade: LemonadeConfig = LemonadeConfig()
+    custom: CustomAgentConfig = CustomAgentConfig()
 
     @field_validator("timeout_minutes")
     @classmethod
@@ -667,102 +627,10 @@ class SecurityConfig(BaseModel):
     blocked_exact_patterns: list[str] = []
 
 
-class OpenShellConfig(BaseModel):
-    """``[sandbox.openshell]`` — the gateway, the CLI, and the credential map.
-
-    Every key is inert unless ``[sandbox] runtime`` selects ``openshell``.
-    """
-
-    model_config = {"extra": "forbid"}
-
-    #: The gateway endpoint. Empty leaves the CLI's own default in place, and
-    #: ``OPENSHELL_GATEWAY`` — the CLI's own variable — wins over this value.
-    gateway: str = ""
-
-    #: The CLI version this build's client is written against. kew compares it
-    #: to the installed CLI and refuses a mismatch rather than driving an
-    #: unknown argv surface; raise it deliberately when a new one is verified.
-    version: str = "0.1.2"
-
-    #: ``<runner>`` = ``<provider name>``: which gateway credential provider
-    #: authenticates each runner.
-    providers: dict[str, str] = {}
-
-    @field_validator("gateway", "version")
-    @classmethod
-    def strip_value(cls, value: str) -> str:
-        """Trim surrounding whitespace; a padded endpoint resolves to nothing."""
-        return value.strip()
-
-    @field_validator("version")
-    @classmethod
-    def require_version(cls, value: str) -> str:
-        """A blank pin cannot be compared, so it would accept any CLI."""
-        if not value:
-            raise ValueError(
-                "sandbox.openshell.version cannot be blank — it is the CLI "
-                "version the client is written against"
-            )
-        return value
-
-    @field_validator("providers")
-    @classmethod
-    def validate_providers(cls, v: dict[str, str]) -> dict[str, str]:
-        """Reject a mapping that could never resolve, at load.
-
-        Imported inside the validator for the same reason
-        :meth:`SandboxConfig.validate_images` is: ``kew.runners.*`` imports
-        this module, so a top-level import is a cycle.
-        """
-        from kew.openshell_broker import PROVIDER_NAME_RE
-        from kew.runners.registry import KNOWN_RUNNER_NAMES
-
-        normalized: dict[str, str] = {}
-        for runner, provider in v.items():
-            key, name = runner.strip(), provider.strip()
-            if not key or not name:
-                raise ValueError(
-                    "sandbox.openshell.providers entries must be non-empty "
-                    f'"<runner>" = "<provider>" pairs, got '
-                    f"{runner!r} = {provider!r}"
-                )
-            if key not in KNOWN_RUNNER_NAMES:
-                known = ", ".join(sorted(KNOWN_RUNNER_NAMES))
-                raise ValueError(
-                    f"sandbox.openshell.providers key {runner!r} is not a known "
-                    f"runner, so nothing would ever resolve to it. Known "
-                    f"runners: {known}."
-                )
-            if not PROVIDER_NAME_RE.match(name):
-                raise ValueError(
-                    f"sandbox.openshell.providers[{key}] = {provider!r} is not a "
-                    "usable provider name: letters, digits, '.', '_' and '-' "
-                    "only, starting with a letter or digit, at most 64 "
-                    "characters. The name is attested in the run's auth path, "
-                    "which refuses anything else."
-                )
-            if key in normalized:
-                raise ValueError(
-                    f"sandbox.openshell.providers maps runner {key!r} more than "
-                    "once (keys differing only by surrounding whitespace)"
-                )
-            normalized[key] = name
-        return normalized
-
-
 #: Place every run on the operator machine.
 PLACEMENT_LOCAL = "local"
 
-#: Place every run on a gcp instance. A run arriving when every instance is at
-#: ``[hosts.gcp] max_runs`` WAITS: an explicit pin is not a preference, so
-#: falling back to the Mac here would quietly undo the operator's decision.
-PLACEMENT_GCP = "gcp"
-
-#: Place on gcp while an instance has room, and on the operator machine when
-#: none does.
-PLACEMENT_PREFER_GCP = "prefer-gcp"
-
-KNOWN_PLACEMENTS = frozenset({PLACEMENT_LOCAL, PLACEMENT_GCP, PLACEMENT_PREFER_GCP})
+KNOWN_PLACEMENTS = frozenset({PLACEMENT_LOCAL})
 
 
 def _known_sandbox_host(key: str, value: str) -> str:
@@ -818,7 +686,7 @@ class SandboxConfig(BaseModel):
     # Only enabled=True activates this exception for remediation flows.
     allow_uncontained_flows: bool | None = Field(default=None, strict=True)
     runtime: str = "docker"
-    image: str = "kew-agent:docker-23cc27b2277e"
+    image: str = "kew-agent:docker-79a270695810"
     images: dict[str, str] = {}
     #: The image the pre-review gate's static and ui-check halves and the
     #: resolver's checks run in. Empty runs them in the runner image. A tag the
@@ -845,7 +713,6 @@ class SandboxConfig(BaseModel):
     #: The fleet's placement POLICY, which :attr:`host` is the one-host case of.
     #: Empty (the default) means "whatever :attr:`host` says".
     placement: str = ""
-    openshell: OpenShellConfig = OpenShellConfig()
 
     #: Lower the per-container memory cap from the hard 8g ceiling, so the
     #: operator can fit ``max_workers`` containers inside a container VM that
@@ -1026,156 +893,22 @@ class SandboxConfig(BaseModel):
         raise ValueError(f'sandbox.enabled must be true, false, or "auto", got {v!r}')
 
 
-class GcpHostConfig(BaseModel):
-    """``[hosts.gcp]`` — which Compute Engine instance runs a verification job."""
-
-    model_config = {"extra": "forbid"}
-
-    #: The GCP project the instance lives in. Empty means no gcp host.
-    project: str = ""
-
-    #: The instance's zone, e.g. ``us-central1-a``.
-    zone: str = ""
-
-    #: The Compute Engine instance name. Defaults to the first entry of
-    #: :attr:`instances`, so a pool need not repeat its own first host.
-    instance: str = ""
-
-    #: The instances a sharded verification spreads across, in order
-    #: (``kew verify --shards N`` takes the first N). Empty means the pool is
-    #: :attr:`instance` alone, which is what an unsharded verify uses.
-    instances: list[str] = []
-
-    #: How many agent runs one instance may host at a time. Exactly 1 today,
-    #: and refused above it — see :meth:`runs_the_host_transport_honours`.
-    max_runs: int = 1
-
-    #: Minutes of idle time ``release()`` arms the host's own stop after, as a
-    #: ``systemd`` timer rather than a ``shutdown`` (which would close logins
-    #: before it fired).
-    idle_stop_minutes: int = 30
-
-    #: The deadline, in minutes, for one job's ssh session when the job names
-    #: no ceiling of its own (``[verify] timeout_seconds = 0``). It never cuts a
-    #: ceiling the caller did name.
-    job_timeout_minutes: int = 240
-
-    @field_validator("project", "zone", "instance")
-    @classmethod
-    def strip_identifier(cls, value: str) -> str:
-        """Trim surrounding whitespace; a padded name resolves to nothing."""
-        return value.strip()
-
-    @field_validator("max_runs")
-    @classmethod
-    def runs_the_host_transport_honours(cls, value: int) -> int:
-        """Exactly 1: capacity kew spends has to be capacity a host will honour."""
-        if value < 1:
-            raise ValueError(
-                "hosts.gcp.max_runs must be at least 1: a host with room for "
-                "zero runs would never be placed on, so it would only ever "
-                "bill for being up"
-            )
-        if value > 1:
-            raise ValueError(
-                "hosts.gcp.max_runs must be 1: a host runs one job at a time "
-                "(the per-host lock, and one checkout per instance for jobs to "
-                "share), so a second run placed on an instance is refused "
-                "rather than run beside the first. Raising this needs a "
-                "checkout per run on the host, not a config change"
-            )
-        return value
-
-    @field_validator("idle_stop_minutes")
-    @classmethod
-    def require_positive_idle(cls, value: int) -> int:
-        """A zero delay is an immediate stop, not an idle grace."""
-        if value < 1:
-            raise ValueError(
-                "hosts.gcp.idle_stop_minutes must be at least 1: +0 would stop "
-                "the host the moment a job released it"
-            )
-        return value
-
-    @field_validator("job_timeout_minutes")
-    @classmethod
-    def require_positive_deadline(cls, value: int) -> int:
-        """A deadline of zero is not "unbounded" here; it is already expired."""
-        if value < 1:
-            raise ValueError(
-                "hosts.gcp.job_timeout_minutes must be at least 1: a zero "
-                "deadline is already expired when the job starts"
-            )
-        return value
-
-    @field_validator("instances")
-    @classmethod
-    def usable_instance_pool(cls, value: list[str]) -> list[str]:
-        """Every pool entry names one instance, and no instance twice."""
-        names = [entry.strip() for entry in value]
-        for name, entry in zip(names, value, strict=True):
-            if not name or len(name.split()) != 1:
-                raise ValueError(
-                    f"hosts.gcp.instances entries must each name one instance, "
-                    f"got {entry!r}"
-                )
-        duplicates = sorted({name for name in names if names.count(name) > 1})
-        if duplicates:
-            raise ValueError(
-                "hosts.gcp.instances names the same instance twice "
-                f"({', '.join(duplicates)}); one host runs one job at a time, "
-                "so two shards on it would run one after the other"
-            )
-        return names
-
-    @model_validator(mode="after")
-    def instance_defaults_to_the_pools_first_host(self) -> "GcpHostConfig":
-        """A pool names its own first host; ``instance`` need not repeat it."""
-        if not self.instance and self.instances:
-            self.instance = self.instances[0]
-        return self
-
-    def configured(self) -> bool:
-        """True iff all three identifiers needed to address an instance are set."""
-        return bool(self.project and self.zone and self.instance)
-
-    def pool(self) -> tuple[str, ...]:
-        """The instances a verification may address, in the pool's order.
-
-        ``instance`` alone when no pool is configured.
-        """
-        return tuple(self.instances) if self.instances else (self.instance,)
-
-
 class HostsConfig(BaseModel):
     """``[hosts]`` — where a verification job runs."""
 
     model_config = {"extra": "forbid"}
 
-    #: ``"local"`` (default) runs the job on this machine; ``"gcp"`` ships it
-    #: to the configured Compute Engine instance.
+    #: ``"local"`` (default) runs the job on this machine.
     provider: str = "local"
-
-    gcp: GcpHostConfig = GcpHostConfig()
 
     @field_validator("provider")
     @classmethod
     def known_provider(cls, value: str) -> str:
         """A name with no provider behind it must fail at load, not at use."""
         name = value.strip().lower()
-        if name not in ("local", "gcp"):
-            raise ValueError(f'hosts.provider must be "local" or "gcp", got {value!r}')
+        if name != "local":
+            raise ValueError(f'hosts.provider must be "local", got {value!r}')
         return name
-
-    @model_validator(mode="after")
-    def gcp_provider_needs_an_instance(self) -> "HostsConfig":
-        """``provider = "gcp"`` with no instance addresses nothing."""
-        if self.provider == "gcp" and not self.gcp.configured():
-            raise ValueError(
-                'hosts.provider = "gcp" requires [hosts.gcp] project, zone and '
-                "instance: without all three there is no instance to start"
-            )
-        return self
 
 
 class VerifyConfig(BaseModel):
@@ -1214,13 +947,47 @@ class VerifyConfig(BaseModel):
     #: modules that own the change, and runs them whole whenever that is in doubt.
     frontend: Literal["full", "scoped"] = "full"
 
+    #: Explicit shell commands for repo-agnostic ``kew verify``. When non-empty,
+    #: ``kew verify`` runs these commands in order inside ``workdir`` instead of
+    #: kew's built-in monorepo verification pipeline.
+    commands: list[str] = []
+
+    #: Repository-relative working directory for ``verify.commands``.
+    workdir: str = "."
+
+    @field_validator("commands")
+    @classmethod
+    def usable_commands(cls, value: list[str]) -> list[str]:
+        """Every configured custom verify command must contain shell text."""
+        for command in value:
+            if not command.strip():
+                raise ValueError("verify.commands entries must be non-empty strings")
+        return value
+
+    @field_validator("workdir")
+    @classmethod
+    def relative_workdir(cls, value: str) -> str:
+        """Restrict custom verify workdir to a relative path inside the checkout."""
+        stripped = value.strip()
+        if (
+            not stripped
+            or any(ch in value for ch in ("\n", "\r", "\x00"))
+            or stripped.startswith("/")
+            or Path(stripped).is_absolute()
+            or ".." in Path(stripped).parts
+        ):
+            raise ValueError(
+                f"verify.workdir must be a relative path inside the repo, got {value!r}"
+            )
+        return stripped
+
     @field_validator("host")
     @classmethod
     def known_host(cls, value: str) -> str:
         """A host with no provider behind it must fail at load, not at use."""
         name = value.strip().lower()
-        if name not in ("local", "gcp"):
-            raise ValueError(f'verify.host must be "local" or "gcp", got {value!r}')
+        if name != "local":
+            raise ValueError(f'verify.host must be "local", got {value!r}')
         return name
 
     @field_validator("deselect")
@@ -1948,36 +1715,6 @@ class FlightRecorderConfig(BaseModel):
         )
 
 
-class IngestConfig(BaseModel):
-    """Cross-runner usage ingestion settings.
-
-    `kew ingest serve` exposes a loopback-only OTLP/HTTP receiver; the cap
-    is an alert threshold, never an enforced limit.
-    """
-
-    model_config = {"extra": "forbid"}
-
-    enabled: bool = False
-    host: str = "127.0.0.1"
-    port: int = Field(default=4318, ge=1, le=65535)
-    cap_usd: float = Field(default=0.0, ge=0.0)  # 0 = no cap alert
-    combine_with_dispatch: bool = False
-
-    @field_validator("host")
-    @classmethod
-    def _loopback_only(cls, v: str) -> str:
-        if v == "localhost":
-            return v
-        try:
-            if ipaddress.ip_address(v).is_loopback:
-                return v
-        except ValueError:
-            pass
-        raise ValueError(
-            "[ingest].host must be loopback (127.0.0.0/8, localhost, or ::1)"
-        )
-
-
 # Test-only override for the default log dir. It is a *default*, not an override:
 # a kew.toml value or an explicit ``logging.dir`` still wins.
 _DEFAULT_LOG_DIR_OVERRIDE: str | None = None
@@ -2129,50 +1866,15 @@ class DelegationConfig(BaseModel):
         return v
 
 
-class SwitchyardSidecarConfig(BaseModel):
-    """Explicit per-attempt Docker sidecar inputs."""
-
-    model_config = {"extra": "forbid"}
-
-    enabled: bool = False
-    image: str
-    egress_network: str
-
-    @field_validator("enabled", mode="before")
-    @classmethod
-    def _require_boolean(cls, value: Any) -> bool:
-        if not isinstance(value, bool):
-            raise ValueError("sidecar enabled must be a Boolean")
-        return value
-
-    @field_validator("image", "egress_network")
-    @classmethod
-    def _validate_resource(cls, value: str, info: Any) -> str:
-        if (
-            not value
-            or value != value.strip()
-            or value.startswith("-")
-            or any(character.isspace() or ord(character) < 32 for character in value)
-        ):
-            raise ValueError(f"sidecar {info.field_name} must be one Docker resource")
-        return value
-
-
 class SwitchyardConfig(BaseModel):
-    """Fail-closed configuration for a Switchyard transport endpoint."""
+    """Fail-closed configuration for an external Switchyard-compatible proxy."""
 
     model_config = {"extra": "forbid"}
 
     endpoint: str = ""
     route: str = ""
-    config_path: Path | None = None
     expected_version: str = ""
     compatibility_record_path: Path | None = None
-    managed: bool = False
-    binary: Path | None = None
-    binary_sha256: str = ""
-    credential_env: tuple[str, ...] = ()
-    sidecar: SwitchyardSidecarConfig | None = None
     startup_timeout_seconds: int = Field(default=20, gt=0)
     fallback: Literal["refuse"] = "refuse"
 
@@ -2180,22 +1882,6 @@ class SwitchyardConfig(BaseModel):
     @classmethod
     def _validate_endpoint(cls, value: str) -> str:
         return _validate_switchyard_endpoint(value)
-
-    @field_validator("credential_env")
-    @classmethod
-    def _validate_credential_env(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        allowed = {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"}
-        if len(value) != len(set(value)):
-            raise ValueError("switchyard credential_env must not contain duplicates")
-        if any(name not in allowed for name in value):
-            raise ValueError("switchyard credential_env contains an unsupported name")
-        return value
-
-    @model_validator(mode="after")
-    def _separate_sidecar_from_host_supervisor(self) -> "SwitchyardConfig":
-        if self.managed and self.sidecar is not None:
-            raise ValueError("managed switchyard and sidecar are separate modes")
-        return self
 
 
 class CapabilityPinConfig(BaseModel):
@@ -2220,10 +1906,6 @@ class InferenceTransportConfig(BaseModel):
     model_config = {"extra": "forbid"}
 
     mode: Literal["direct", "switchyard"] = "direct"
-    # Adaptive routing is a rollout-gated experiment.  It is intentionally
-    # separate from selecting Switchyard itself so a route edit cannot enable
-    # classifier traffic by accident.
-    allow_adaptive: bool = False
     capability: CapabilityPinConfig = Field(default_factory=CapabilityPinConfig)
     switchyard: SwitchyardConfig = Field(default_factory=SwitchyardConfig)
 
@@ -2271,32 +1953,10 @@ def _is_endpoint_origin(parts: Any, host: str | None) -> bool:
 def _validate_switchyard_mode(
     mode: Literal["direct", "switchyard"], switchyard: SwitchyardConfig
 ) -> None:
-    sidecar_enabled = bool(switchyard.sidecar and switchyard.sidecar.enabled)
     if mode == "direct":
-        if sidecar_enabled:
-            raise ValueError("sidecar switchyard requires switchyard transport mode")
         return
-    _validate_selected_switchyard(switchyard, sidecar_enabled=sidecar_enabled)
-
-
-def _validate_selected_switchyard(
-    switchyard: SwitchyardConfig, *, sidecar_enabled: bool
-) -> None:
-    _validate_selected_switchyard_endpoint(switchyard, sidecar_enabled)
-    _validate_selected_switchyard_identity(switchyard)
-    _validate_selected_switchyard_lifecycle(switchyard, sidecar_enabled)
-
-
-def _validate_selected_switchyard_endpoint(
-    switchyard: SwitchyardConfig, sidecar_enabled: bool
-) -> None:
-    if not sidecar_enabled and not switchyard.endpoint:
+    if not switchyard.endpoint:
         raise ValueError("switchyard endpoint is required")
-    if sidecar_enabled and switchyard.endpoint:
-        raise ValueError("sidecar switchyard endpoint must be derived per attempt")
-
-
-def _validate_selected_switchyard_identity(switchyard: SwitchyardConfig) -> None:
     if not switchyard.route.strip():
         raise ValueError("switchyard route must be non-empty")
     if not switchyard.expected_version.strip() and (
@@ -2309,34 +1969,6 @@ def _validate_selected_switchyard_identity(switchyard: SwitchyardConfig) -> None
         _validate_regular_file(
             switchyard.compatibility_record_path, "compatibility_record_path"
         )
-
-
-def _validate_selected_switchyard_lifecycle(
-    switchyard: SwitchyardConfig, sidecar_enabled: bool
-) -> None:
-    if switchyard.managed:
-        _validate_managed_switchyard(switchyard)
-    if sidecar_enabled:
-        _validate_sidecar_switchyard(switchyard)
-
-
-def _validate_sidecar_switchyard(switchyard: SwitchyardConfig) -> None:
-    if switchyard.config_path is None:
-        raise ValueError("sidecar switchyard config_path is required")
-    if not switchyard.expected_version.strip():
-        raise ValueError("sidecar switchyard expected_version is required")
-    _validate_regular_file(switchyard.config_path, "config_path")
-
-
-def _validate_managed_switchyard(switchyard: SwitchyardConfig) -> None:
-    if switchyard.config_path is None:
-        raise ValueError("managed switchyard config_path is required")
-    _validate_regular_file(switchyard.config_path, "config_path")
-    if switchyard.binary is None:
-        raise ValueError("managed switchyard binary is required")
-    _validate_regular_file(switchyard.binary, "binary")
-    if not re.fullmatch(r"[0-9a-fA-F]{64}", switchyard.binary_sha256):
-        raise ValueError("managed switchyard binary_sha256 must be a SHA-256 digest")
 
 
 def _is_literal_loopback(host: str) -> bool:
@@ -2407,83 +2039,6 @@ def validate_capability_pin(pin: CapabilityPinConfig) -> None:
                 f"{pin.min_schema_version}; this kew supports schema "
                 f"{CURRENT_SCHEMA_VERSION}"
             )
-
-
-class TriageConfig(BaseModel):
-    """Triage-station policy ([triage]) — shadow mode.
-
-    Every triage outcome is a **proposal**. The only thing that acts is
-    ``kew triage decide``, run by a person.
-
-    * ``enabled`` gates the station entirely.
-    * ``intake_label`` is the label an operator puts on an item to say "triage
-      this". kew only READS it.
-    * ``backend`` is where the classifier runs: ``local`` is the
-      OpenAI-compatible endpoint in ``[agent.lemonade]``; ``runner`` means a
-      registered runner. ``fallback_backend`` is tried when the first is
-      unreachable, and when it too is unreachable the outcome is
-      ``unavailable``.
-    * ``min_confidence`` is the floor under which a decision is a person's to
-      make. ``human_types`` are the classifications that are a person's to make
-      whatever the confidence.
-    * ``dedupe_candidates`` caps how many duplicate candidates the host looks
-      up; ``max_body_chars`` caps the body handed to the model;
-      ``max_usd_per_item`` caps one item's classification spend.
-    * ``skip_epic_nodes`` leaves items an epic already planned alone.
-    """
-
-    model_config = {"extra": "forbid"}
-
-    enabled: bool = False
-    intake_label: str = "kew:triage"
-    backend: str = "local"
-    model: str = ""
-    fallback_backend: str = "runner"
-    min_confidence: float = 0.8
-    human_types: list[str] = ["security", "question"]
-    dedupe_candidates: int = 10
-    max_body_chars: int = 20000
-    max_usd_per_item: float = 0.50
-    skip_epic_nodes: bool = True
-
-    @field_validator("backend", "fallback_backend")
-    @classmethod
-    def _validate_backend(cls, v: str) -> str:
-        if v not in TRIAGE_BACKENDS:
-            raise ValueError(f"must be one of {sorted(TRIAGE_BACKENDS)}, not {v!r}")
-        return v
-
-    @field_validator("min_confidence")
-    @classmethod
-    def _validate_min_confidence(cls, v: float) -> float:
-        if not 0.0 <= v <= 1.0:
-            raise ValueError("min_confidence must be between 0.0 and 1.0")
-        return v
-
-    @field_validator("human_types")
-    @classmethod
-    def _validate_human_types(cls, v: list[str]) -> list[str]:
-        unknown = sorted(set(v) - TRIAGE_TYPES)
-        if unknown:
-            raise ValueError(
-                f"human_types must name triage types {sorted(TRIAGE_TYPES)};"
-                f" unknown: {unknown}"
-            )
-        return v
-
-    @field_validator("dedupe_candidates", "max_body_chars")
-    @classmethod
-    def _validate_cap(cls, v: int, info: ValidationInfo) -> int:
-        if v < 0:
-            raise ValueError(f"{info.field_name} must be >= 0")
-        return v
-
-    @field_validator("max_usd_per_item")
-    @classmethod
-    def _validate_spend_cap(cls, v: float) -> float:
-        if v < 0:
-            raise ValueError("max_usd_per_item must be >= 0")
-        return v
 
 
 class DriveMergeConfig(BaseModel):
@@ -2684,13 +2239,11 @@ class DispatchConfig(BaseModel):
     # default_factory (not a shared instance) so each construction re-reads
     # KEW_LOG_DIR via LoggingConfig's own default_factory.
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
-    ingest: IngestConfig = IngestConfig()
     human_review: HumanReviewConfig = HumanReviewConfig()
     audit: AuditConfig = AuditConfig()
     alerting: AlertingConfig = AlertingConfig()
     routing: RoutingConfig | None = None
     overlap: OverlapConfig = OverlapConfig()
-    triage: TriageConfig = TriageConfig()
     flight_recorder: FlightRecorderConfig = FlightRecorderConfig()
     serve: ServeConfig = ServeConfig()
     paths: PathsConfig = Field(default_factory=PathsConfig)

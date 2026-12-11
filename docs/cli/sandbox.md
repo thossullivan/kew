@@ -435,7 +435,7 @@ See [Publication output scan](../security.md#publication-output-scan).
 Direct OpenRouter runs require host `OPENROUTER_PROVISIONING_KEY` before launch, contained or not.
 Missing provisioning causes `OpenRouter provisioning key required for direct routes` and exit 2.
 The refusal records a `refused` run row and releases its reservation.
-See [OpenRouter setup](../runners/openrouter.md#setup) to configure the provisioning key.
+See [Configuration](../configuration.md) to configure external proxy or runner credentials.
 Every container environment removes ambient `OPENROUTER_API_KEY` before explicit bounded-key injection.
 Uncontained/native host launches also remove ambient OpenRouter credentials.
 The audit records `credential_issuer: null` with reason `no provisioning key`.

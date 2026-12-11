@@ -78,21 +78,6 @@
     "profile_applies": true
   },
   {
-    "role": "triage",
-    "run_kinds": [
-      "triage"
-    ],
-    "source": {
-      "kind": "packaged-template",
-      "name": "triage.md.j2",
-      "version": null,
-      "sha256": null,
-      "pin_mismatch": false
-    },
-    "prompt_config_applies": false,
-    "profile_applies": false
-  },
-  {
     "role": "planning",
     "run_kinds": [
       "planning"
@@ -115,21 +100,6 @@
     "source": {
       "kind": "code",
       "name": "acceptance_author.author_prompt",
-      "version": null,
-      "sha256": null,
-      "pin_mismatch": false
-    },
-    "prompt_config_applies": false,
-    "profile_applies": false
-  },
-  {
-    "role": "loop_continuation",
-    "run_kinds": [
-      "loop"
-    ],
-    "source": {
-      "kind": "code",
-      "name": "loops.delegate._build_continuation_prompt",
       "version": null,
       "sha256": null,
       "pin_mismatch": false

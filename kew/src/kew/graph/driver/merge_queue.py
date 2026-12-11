@@ -38,12 +38,6 @@ from kew.epic_holds import (
 )
 from kew.graph.driver.base_integration import MAX_NAMED_PATHS
 from kew.ids import GITHUB_ID_RE, provider_from_config
-from kew.loops.verification import (
-    CommandCondition,
-    ConditionResult,
-    HostVerificationAdmission,
-    resolve_command_verification_admission,
-)
 from kew.merge_verify import VERIFY_EVENT, verify_answers_browser
 from kew.review_checkout import (
     CHECKOUT_BUSY,
@@ -64,6 +58,12 @@ from kew.run_store_acceptance import AcceptanceContractRow
 from kew.sandbox import DEFAULT_IMAGE_RUNNER
 from kew.subprocess_utils import run
 from kew.test_integrity import TestIntegrityReport
+from kew.verification import (
+    CommandCondition,
+    ConditionResult,
+    HostVerificationAdmission,
+    resolve_command_verification_admission,
+)
 from kew.worktree import (
     BaseIntegrationError,
     _fetched_base_sha,

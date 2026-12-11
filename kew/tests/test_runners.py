@@ -15,10 +15,6 @@ UUID = "12345678-1234-5678-9abc-123456789abc"
     [
         ("claude-code", UUID),
         ("codex", UUID),
-        ("pi", UUID),
-        ("lemonade", UUID),
-        ("opencode", "ses_0123456789abcdefghijklmnop"),
-        ("hermes", "20260725_153412_d9da19"),
     ],
 )
 @pytest.mark.parametrize(
@@ -49,9 +45,7 @@ def test_resume_rejects_credential_even_when_uuid_shaped(monkeypatch):
     runner.build_resume_command.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "name", ["claude-code", "codex", "opencode", "pi", "lemonade", "hermes"]
-)
+@pytest.mark.parametrize("name", ["claude-code", "codex", "custom"])
 def test_adapter_redacts_decoded_text_before_truncation(monkeypatch, name):
     import json
 
@@ -66,23 +60,9 @@ def test_adapter_redacts_decoded_text_before_truncation(monkeypatch, name):
             "type": "item.completed",
             "item": {"type": "agent_message", "text": secret},
         },
-        "opencode": {"type": "text", "part": {"text": secret}},
-        "pi": {
-            "type": "message_end",
-            "message": {
-                "role": "assistant",
-                "content": [{"type": "text", "text": secret}],
-            },
-        },
-        "lemonade": {
-            "type": "message_end",
-            "message": {
-                "role": "assistant",
-                "content": [{"type": "text", "text": secret}],
-            },
-        },
+        "custom": {"type": "activity", "message": secret},
     }
-    line = secret if name == "hermes" else json.dumps(payloads[name])
+    line = json.dumps(payloads[name])
     events = get_runner(name).parse_line(line)
     messages = [event.message for event in events if event.event_type == "activity"]
     assert messages

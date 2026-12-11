@@ -1142,36 +1142,11 @@ class TestConfiguredEndpoint:
             == "anthropic:default"
         )
 
-    def test_opencode_provider_prefix(self):
-        from kew.audit import configured_endpoint
-
-        assert (
-            configured_endpoint("opencode", "ollama/llama3.3") == "ollama:via-opencode"
-        )
-        assert (
-            configured_endpoint("opencode", "openrouter/qwen-2.5-coder")
-            == "openrouter:via-opencode"
-        )
-
-    def test_opencode_no_model(self):
-        from kew.audit import configured_endpoint
-
-        assert configured_endpoint("opencode", "") == "unknown:via-opencode"
-
     @pytest.mark.parametrize("model", ["gpt-5.4", ""])
     def test_codex_uses_fixed_official_endpoint_identity(self, model):
         from kew.audit import configured_endpoint
 
         assert configured_endpoint("codex", model) == "openai:via-codex"
-
-    def test_pi_provider_prefix(self):
-        from kew.audit import configured_endpoint
-
-        assert (
-            configured_endpoint("pi", "anthropic/claude-sonnet-4-6")
-            == "anthropic:via-pi"
-        )
-        assert configured_endpoint("pi", "") == "unknown:via-pi"
 
     def test_unknown_runner_returns_empty(self):
         from kew.audit import configured_endpoint

@@ -79,7 +79,7 @@ Uncontained/native host runs routed directly through OpenRouter are refused with
 Their host boundary is the operator's own machine.
 Contained direct OpenRouter runs require host `OPENROUTER_PROVISIONING_KEY` before launch.
 Missing provisioning causes `OpenRouter provisioning key required for direct routes` and exit 2.
-See [OpenRouter setup](runners/openrouter.md#setup) to configure the provisioning key.
+See [Configuration](configuration.md) to configure external proxy or runner credentials.
 Direct OpenRouter epic and delegation runs require a parent provisioning key.
 Native Claude, native Codex, and Switchyard routes require no bounded key or issued-key marker.
 The standalone delegation watcher reconciles keys each pass and on exit.

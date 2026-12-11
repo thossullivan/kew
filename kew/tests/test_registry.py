@@ -10,46 +10,17 @@ from kew.runners.registry import KNOWN_RUNNER_NAMES, resolve_runner
 
 
 class TestResolveRunner:
-    def test_explicit_codex_resolves_without_changing_gpt_inference(self):
-        from kew.runners.codex import CodexRunner
-        from kew.runners.opencode import OpenCodeRunner
-
-        explicit = DispatchConfig()
-        explicit.agent.runner = "codex"
-        explicit.agent.model = "gpt-5.6-sol"
-        assert isinstance(resolve_runner(explicit).runner, CodexRunner)
-
-        inferred = DispatchConfig()
-        inferred.agent.model = "gpt-5.6-sol"
-        assert isinstance(resolve_runner(inferred).runner, OpenCodeRunner)
-
     def test_explicit_claude_code(self):
         config = DispatchConfig()
         config.agent.runner = "claude-code"
         runner = resolve_runner(config).runner
         assert isinstance(runner, ClaudeCodeRunner)
 
-    def test_explicit_pi(self):
-        from kew.runners.pi import PiRunner
-
-        config = DispatchConfig()
-        config.agent.runner = "pi"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, PiRunner)
-
     def test_infer_from_claude_model(self):
         config = DispatchConfig()
         config.agent.model = "claude-sonnet-4"
         runner = resolve_runner(config).runner
         assert isinstance(runner, ClaudeCodeRunner)
-
-    def test_infer_from_ollama_model(self):
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.model = "ollama/deepseek-coder"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
 
     def test_default_to_claude_code(self):
         config = DispatchConfig()
@@ -62,74 +33,11 @@ class TestResolveRunner:
         with pytest.raises(ValueError, match="Unknown runner"):
             resolve_runner(config)
 
-    def test_infer_from_gpt_model(self):
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.model = "gpt-4o"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
-
     def test_unknown_model_no_runner_raises(self):
         config = DispatchConfig()
         config.agent.model = "some-unknown-model"
         with pytest.raises(ValueError, match="Can't infer runner"):
             resolve_runner(config)
-
-    def test_explicit_opencode(self):
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.runner = "opencode"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
-
-    def test_infer_from_gemini_model(self):
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.model = "gemini-2.5-pro"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
-
-    def test_infer_from_o3_model(self):
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.model = "o3-mini"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
-
-    def test_infer_provider_slash_model_form(self):
-        """Multi-segment provider/model strings without a known prefix -> opencode."""
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.model = "openrouter/anthropic/claude-sonnet-4-6"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
-
-    def test_infer_from_openrouter_model(self):
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.model = "openrouter/qwen/qwen3-coder"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
-
-    def test_openrouter_prefix_is_explicit(self):
-        """openrouter/ maps via an explicit pattern, not the generic "/" fallback."""
-        from kew.runners.registry import _MODEL_PATTERNS
-
-        assert ("openrouter/", "opencode") in _MODEL_PATTERNS
-
-    def test_infer_simple_provider_slash_model(self):
-        from kew.runners.opencode import OpenCodeRunner
-
-        config = DispatchConfig()
-        config.agent.model = "google/gemini-2.5-pro"
-        runner = resolve_runner(config).runner
-        assert isinstance(runner, OpenCodeRunner)
 
 
 class TestResolvedRoute:
@@ -153,19 +61,6 @@ class TestResolveRunnerWithRouting:
             agent=AgentConfig(runner=runner, model=model),
             routing=routing,
         )
-
-    def test_complexity_routes_to_correct_runner(self):
-        from kew.runners.registry import resolve_runner
-
-        config = self._make_config(
-            routing=RoutingConfig(
-                default=RouteEntry(runner="claude-code", model="claude-sonnet-4"),
-                simple=RouteEntry(runner="opencode", model="ollama/deepseek-coder"),
-            ),
-        )
-        route = resolve_runner(config, complexity="simple")
-        assert route.runner.name == "opencode"
-        assert route.model == "ollama/deepseek-coder"
 
     def test_default_fallback_when_level_absent(self):
         from kew.runners.registry import resolve_runner
@@ -210,37 +105,6 @@ class TestResolveRunnerWithRouting:
         assert route.runner.name == "claude-code"
         assert route.model == "claude-sonnet-4"
 
-    def test_all_three_levels_specified(self):
-        from kew.runners.registry import resolve_runner
-
-        config = self._make_config(
-            routing=RoutingConfig(
-                default=RouteEntry(runner="claude-code", model="claude-sonnet-4"),
-                simple=RouteEntry(runner="opencode", model="ollama/deepseek-coder"),
-                medium=RouteEntry(runner="claude-code", model="claude-sonnet-4"),
-                complex=RouteEntry(runner="claude-code", model="claude-opus-4"),
-            ),
-        )
-        simple = resolve_runner(config, complexity="simple")
-        medium = resolve_runner(config, complexity="medium")
-        cmplx = resolve_runner(config, complexity="complex")
-
-        assert simple.runner.name == "opencode"
-        assert medium.model == "claude-sonnet-4"
-        assert cmplx.model == "claude-opus-4"
-
-    def test_routing_with_no_complexity_uses_default(self):
-        from kew.runners.registry import resolve_runner
-
-        config = self._make_config(
-            routing=RoutingConfig(
-                default=RouteEntry(runner="opencode", model="ollama/deepseek-coder"),
-                complex=RouteEntry(runner="claude-code", model="claude-opus-4"),
-            ),
-        )
-        route = resolve_runner(config, complexity=None)
-        assert route.runner.name == "opencode"
-
     def test_invalid_runner_in_route_raises(self):
         from kew.runners.registry import resolve_runner
 
@@ -259,26 +123,6 @@ class TestRunnerAcceptsModel:
     Inference must name exactly ONE runner per model; compatibility is the wider
     question a route swap asks, so these are deliberately not the same function.
     """
-
-    @pytest.mark.parametrize(
-        ("runner_name", "model"),
-        [
-            ("claude-code", "claude-sonnet-4-6"),
-            ("opencode", "openrouter/deepseek/deepseek-v4-flash"),
-            ("opencode", "ollama/qwen3"),
-            ("opencode", "gpt-4o"),
-            ("opencode", "vendor/some-model"),  # bare provider/model fallback
-            ("lemonade", "lemonade/qwen3-30b"),
-            # Shared namespace: all three OpenRouter harnesses drive these, even
-            # though inference attributes the prefix to opencode alone.
-            ("pi", "openrouter/deepseek/deepseek-v4-flash"),
-            ("hermes", "openrouter/deepseek/deepseek-v4-flash"),
-        ],
-    )
-    def test_accepts_models_in_the_runners_namespace(self, runner_name, model):
-        from kew.runners.registry import runner_accepts_model
-
-        assert runner_accepts_model(runner_name, model)
 
     @pytest.mark.parametrize(
         ("runner_name", "model"),
@@ -353,18 +197,6 @@ class TestRequiredCredentials:
                 assert var == var.upper()
                 assert "=" not in var and "/" not in var
 
-    def test_no_runner_borrows_another_providers_credential(self):
-        from kew.runners.registry import runner_required_credentials
-
-        claude = set(runner_required_credentials("claude-code"))
-        assert claude == {"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}
-        for openrouter_runner in ("opencode", "pi", "hermes"):
-            declared = set(runner_required_credentials(openrouter_runner))
-            assert declared == {"OPENROUTER_API_KEY"}
-            assert not (declared & claude)
-        # lemonade's endpoint is host-local: nothing to forward, so nothing is.
-        assert runner_required_credentials("lemonade") == ()
-
     def test_unknown_runner_declares_nothing(self):
         from kew.runners.registry import runner_required_credentials
 
@@ -373,25 +205,6 @@ class TestRequiredCredentials:
 
 class TestContainmentPosture:
     """Native containment is an explicit runner-code capability."""
-
-    def test_only_codex_declares_native_containment(self):
-        from kew.runners.registry import (
-            KNOWN_RUNNER_NAMES,
-            runner_containment_posture,
-        )
-
-        declared = {
-            name: runner_containment_posture(name)
-            for name in sorted(KNOWN_RUNNER_NAMES)
-        }
-        assert declared == {
-            "claude-code": None,
-            "codex": "native",
-            "hermes": None,
-            "lemonade": None,
-            "opencode": None,
-            "pi": None,
-        }
 
     def test_the_runtime_reaches_the_runner_that_answers_per_runtime(self):
         """Codex declines its own posture on ``openshell`` (node N10).

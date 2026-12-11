@@ -3764,39 +3764,6 @@ def test_intent_row_without_a_payload_refuses() -> None:
     assert raised.value.reason == "publication_evidence_unavailable"
 
 
-def test_bounded_issuer_identity_never_clears_exposure_lineage(store):
-    from kew.credential_issuer import BoundedRunKey
-    from kew.readiness import RealizedRouteProfile
-
-    key = BoundedRunKey("run-secret-1944", "a" * 64, 1.0, "2099-01-01T00:00:00Z")
-    _run(store, "bounded-parent")
-    profile = compose_realized_profile(
-        run_id="bounded-parent",
-        attempt_number=1,
-        route=compose_route_profile(
-            runner="opencode", requested_model="openrouter/test"
-        ),
-        boundary=RealizedLaunchBoundary(
-            containment=Containment.CONTAINED,
-            image_id="sha256:" + "a" * 64,
-            auth_path="env:OPENROUTER_API_KEY",
-        ),
-        credential_issuer=key.identity,
-    )
-    store.record_route_profile(profile)
-    restored = RealizedRouteProfile.from_json(profile.to_json())
-    assert restored.credential_issuer.value == key.identity
-    assert restored.fingerprint == profile.fingerprint
-    with pytest.raises(CredentialPublicationRefused) as caught:
-        require_publication_credentials(
-            store,
-            run_id="new-run",
-            producer_run_id="bounded-parent",
-            published_head=_UNSCANNED_HEAD,
-        )
-    assert caught.value.reason == "credential_scan_missing"
-
-
 @pytest.mark.parametrize("run_kind", ["ci_fix", "review"])
 def test_branch_scope_requires_explicit_matching_evidence(store, monkeypatch, run_kind):
     from dataclasses import replace
@@ -4090,44 +4057,6 @@ def test_round10_revoked_issued_family_releases_and_ambient_family_still_refuses
             store, run_id="ambient", published_head=_UNSCANNED_HEAD
         )
     assert raised.value.reason == "credential_scan_missing"
-
-
-def test_round10_retry_admission_keeps_shared_key_live_until_run_publication(
-    store, monkeypatch
-):
-    from unittest.mock import Mock
-
-    from kew import dispatch_core
-    from kew.credential_issuer import BoundedRunKey
-    from kew.publication_canonical import PublicationHeld
-
-    _round10_issued_profile(store)
-    _round10_issuer_event(store)
-    _round10_issued_profile(store, attempt=2)
-    key = BoundedRunKey("secret", _ROUND10_HASH, 1.0, "2030-01-01T00:00:00Z")
-    run = SimpleNamespace(
-        store=store,
-        credential=key,
-        run_id="issued",
-        run_kind="dispatch",
-        transport=SimpleNamespace(
-            resolved=SimpleNamespace(sidecar=False, mode="direct")
-        ),
-    )
-    monkeypatch.setattr(
-        dispatch_core, "_attempt_route_profile", Mock(return_value=None)
-    )
-    monkeypatch.setattr(
-        dispatch_core, "_tracked_runner_name", Mock(return_value="opencode")
-    )
-    monkeypatch.setattr(dispatch_core, "_record_sidecar_admission_evidence", Mock())
-    dispatch_core._admit_attempt_route_profile(run, 2)
-    events = store.list_audit_events(event="sandbox_resolved", run_id="issued")
-    assert any(event.payload.get("attempt_number") == 2 for event in events)
-    with pytest.raises(PublicationHeld):
-        require_publication_credentials(store, run_id="issued")
-    _round10_issuer_event(store, phase="revocation", revoked=True)
-    require_publication_credentials(store, run_id="issued")
 
 
 def test_round11_publication_retry_reconciles_every_ancestor_key(

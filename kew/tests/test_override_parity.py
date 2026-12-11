@@ -383,8 +383,6 @@ DISPATCH_KIND_CASES = {
     "review": (["review", "1"], _patch_review),
     "resolve": (["resolve", "1"], _patch_resolve),
     "ci-fix": (["ci-fix", "run-123"], _patch_ci_fix),
-    "loop": (["dispatch", "1", "--loop"], _patch_loop),
-    "loop-resume": (["loop", "resume", "L1", "--guidance", "g"], _patch_loop_resume),
 }
 
 
@@ -425,43 +423,6 @@ def test_every_dispatch_kind_resolves_config_with_store(kind, monkeypatch, tmp_p
         f"kind {kind!r} handed the stale file weekly_usd to its dispatch boundary; "
         f"it must re-resolve load_config(store=store) so the DB override wins"
     )
-
-
-def test_tui_command_resolves_config_with_store(monkeypatch, tmp_path):
-    """`kew tui` hands the store-resolved config to the dashboard.
-
-    TUI action handlers pre-check budget via ``app.config.budget``; that config
-    is only correct if it already has DB overrides applied. The ``tui`` command
-    must re-resolve ``load_config(store=store)`` before constructing the app.
-    """
-    from kew.cli import app
-
-    monkeypatch.chdir(tmp_path)
-    calls: list[dict] = []
-    captured: dict = {}
-    monkeypatch.setattr("kew.cli.load_config", _override_tracking_load_config(calls))
-    monkeypatch.setattr("kew.cli._open_run_store", _fake_store_cm)
-    monkeypatch.setattr("kew.cli._preflight", lambda *a, **k: None)
-    monkeypatch.setattr("kew.cli._detect_repo", lambda *a, **k: None)
-
-    class _FakeApp:
-        def __init__(self, *, config, db_path, project_root):
-            captured["config"] = config
-
-        def run(self):
-            return None
-
-    monkeypatch.setattr("kew.tui.app.KewApp", _FakeApp)
-
-    result = runner.invoke(app, ["tui"])
-    assert result.exit_code == 0, result.output
-
-    assert any(c["store"] is not None for c in calls), (
-        "kew tui must resolve config with store= so DB overrides govern the "
-        "TUI's budget pre-checks"
-    )
-    assert captured.get("config") is not None, "KewApp was never constructed"
-    assert captured["config"].budget.weekly_usd == OVERRIDE_WEEKLY_USD
 
 
 # ---------------------------------------------------------------------------
@@ -529,38 +490,4 @@ def test_every_dispatch_kind_preserves_repo_after_store_resolve(
         f"kind {kind!r} handed an empty project.repo to its dispatch boundary; "
         f"_detect_repo must be called after load_config(store=store) so the "
         f"auto-detected slug survives the re-resolve"
-    )
-
-
-def test_tui_command_preserves_repo_after_store_resolve(monkeypatch, tmp_path):
-    """`kew tui` must re-detect the repo after the store re-resolve.
-
-    The TUI uses config.project.repo for gh API calls; an empty slug produces
-    ``gh api 'repos//...'`` errors.
-    """
-    from kew.cli import app
-
-    monkeypatch.chdir(tmp_path)
-    captured: dict = {}
-    monkeypatch.setattr("kew.cli.load_config", _repo_tracking_load_config([]))
-    monkeypatch.setattr("kew.cli._open_run_store", _fake_store_cm)
-    monkeypatch.setattr("kew.cli._preflight", lambda *a, **k: None)
-    monkeypatch.setattr("kew.cli._detect_repo", _fake_detect_repo)
-
-    class _FakeApp:
-        def __init__(self, *, config, db_path, project_root):
-            captured["config"] = config
-
-        def run(self):
-            return None
-
-    monkeypatch.setattr("kew.tui.app.KewApp", _FakeApp)
-
-    result = runner.invoke(app, ["tui"])
-    assert result.exit_code == 0, result.output
-
-    assert captured.get("config") is not None, "KewApp was never constructed"
-    assert captured["config"].project.repo == DETECTED_REPO, (
-        "kew tui handed an empty project.repo to KewApp; _detect_repo must be "
-        "called after load_config(store=store)"
     )

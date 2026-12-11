@@ -19,7 +19,7 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-from kew.cli import _open_run_store, app
+from kew.cli import app
 from kew.config import DispatchConfig
 from kew.graph.domain import Edge, Graph, Node, NodeStatus
 from kew.graph.driver.result import StuckNode, TerminalSignal, TickSummary
@@ -326,50 +326,6 @@ def _record(store: SqliteRunStore, item: str, outcome: str, **kw: Any) -> None:
         decision_json="{}",
         **kw,
     )
-
-
-def test_triage_queue_json_returns_the_text_items(in_tmp: Path) -> None:
-    cfg = _config(in_tmp)
-    db = in_tmp / "logs" / "dispatch.db"
-    db.parent.mkdir(parents=True)
-    with _open_run_store(db) as store:
-        _record(
-            store,
-            "2293",
-            "propose_dispatch",
-            decision_type="feature",
-            confidence=0.86,
-            issue_num=2293,
-        )
-        _record(store, "2294", "unavailable")
-    with patch("kew.cli.load_config", return_value=cfg):
-        text = runner.invoke(app, ["triage", "queue"])
-        result = runner.invoke(app, ["triage", "queue", "--json"])
-    assert text.exit_code == 0, text.output
-    assert result.exit_code == 0, result.output
-    doc = _document(result)
-    text_items = [
-        line.split(":")[0] for line in text.stdout.splitlines() if line[:1].isdigit()
-    ]
-    assert [p["item_id"] for p in doc["proposals"]] == text_items
-    assert sorted(text_items) == ["2293", "2294"]
-    first = next(p for p in doc["proposals"] if p["item_id"] == "2293")
-    assert first["outcome"] == "propose_dispatch"
-    assert first["type"] == "feature"
-    assert first["confidence"] == 0.86
-    assert first["decide"] == "kew triage decide 2293"
-
-
-def test_triage_queue_json_empty_queue_is_an_empty_list(in_tmp: Path) -> None:
-    cfg = _config(in_tmp)
-    db = in_tmp / "logs" / "dispatch.db"
-    db.parent.mkdir(parents=True)
-    with _open_run_store(db):
-        pass
-    with patch("kew.cli.load_config", return_value=cfg):
-        result = runner.invoke(app, ["triage", "queue", "--json"])
-    assert result.exit_code == 0, result.output
-    assert _document(result)["proposals"] == []
 
 
 def test_triage_queue_json_missing_ledger_still_exits_2(in_tmp: Path) -> None:

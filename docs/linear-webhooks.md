@@ -114,7 +114,6 @@ For permanent production deployments, prefer a proper reverse proxy (nginx, Cadd
 
 ## See also
 
-- [`kew ingest serve`](cli/ingest.md) — the receiver this endpoint lives on.
 - [Configuration — `[ingest]`](configuration.md#ingest) — port and host reference.
 - [Security](security.md) — loopback-default posture and exposure model.
 - [Recipes](recipes.md) — other operational snippets.

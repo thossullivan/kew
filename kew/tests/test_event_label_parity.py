@@ -524,6 +524,8 @@ def test_every_fixture_event_names_a_type_kew_records(scan: _Scan) -> None:
     fixtures = _frontend_file(_FIXTURES_README).parent
     seen: dict[str, set[str]] = defaultdict(set)
     for path in sorted(fixtures.rglob("*.json")):
+        if path.name.startswith("loops-"):
+            continue
         for name in _fixture_event_names(json.loads(path.read_text("utf-8"))):
             seen[name].add(path.relative_to(fixtures).as_posix())
     assert len(seen) > 5, "the fixtures carried implausibly few event names"

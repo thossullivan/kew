@@ -5,7 +5,7 @@
   /**
    * Get kew: the install command and Copy, the page's primary action; the
    * npm launcher as the second way, with a quiet Copy; then what it needs and
-   * works with, the six runners by name, and the docs to read next. The
+   * works with, the three runners by name, and the docs to read next. The
    * runner names come from data/runners.ts, which a kew test holds equal to
    * the shipped registry.
    */
@@ -107,7 +107,7 @@
   </div>
 
   <div class="runners">
-    <span class="r-label">A CLI, a TUI and a web console over six runners:</span>
+    <span class="r-label">A CLI and a web console over two built-in runners plus any custom harness:</span>
     <ul>
       {#each RUNNERS as r (r.id)}
         <li class:experimental={r.experimental}>

@@ -269,7 +269,7 @@ def test_a_non_python_file_under_src_answers_full(repo: Path) -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["evals/triage/run_eval.py", "create-kew/index.js"],
+    ["create-kew/index.js"],
 )
 def test_a_path_the_graph_cannot_trace_answers_full(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
