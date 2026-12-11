@@ -134,10 +134,12 @@ class TestFxCommandAndSettings:
         assert secret_value not in raw
         parsed = json.loads(raw)
         proxy = parsed["providers"]["kew-proxy"]
-        assert proxy["protocol"] == "openai-chat-completions"
-        assert proxy["base_url"] == "http://127.0.0.1:8000/v1"
-        assert proxy["auth"] == {"type": "bearer", "env": "KEW_FX_API_KEY"}
-        assert proxy["models"] == ["local/qwen3-coder"]
+        assert proxy == {
+            "protocol": "openai-chat-completions",
+            "base_url": "http://127.0.0.1:8000/v1",
+            "auth": {"type": "bearer", "env": "KEW_FX_API_KEY"},
+        }
+        assert "models" not in proxy
 
     def test_build_command_uses_none_auth_when_key_absent_on_local_proxy(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -309,6 +311,22 @@ class TestFxStreamParsing:
         assert totals.cache_read_tokens == 800
         assert totals.cache_creation_tokens == 100
         assert totals.model == "qwen3-coder-30b"
+
+        err_events = runner.parse_line(
+            json.dumps(
+                {
+                    "type": "result",
+                    "output": "",
+                    "final_output": "",
+                    "exit_code": 1,
+                    "error": "InsecureBaseUrl",
+                    "usage": {"input_tokens": None, "output_tokens": None},
+                }
+            )
+        )
+        assert len(err_events) == 1
+        assert err_events[0].event_type == "result"
+        assert err_events[0].message == "InsecureBaseUrl"
 
     def test_redacts_secrets_in_plain_and_tool_lines(self) -> None:
         runner = get_runner("fx")

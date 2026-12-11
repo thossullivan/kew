@@ -65,7 +65,6 @@ def build_fx_proxy_settings(
     *,
     base_url: str,
     api_format: str,
-    model: str,
     has_api_key: bool,
 ) -> dict[str, Any]:
     """Build an ephemeral ``FX_HOME/settings.json`` document for a proxy endpoint."""
@@ -77,8 +76,6 @@ def build_fx_proxy_settings(
         "base_url": base_url,
         "auth": auth,
     }
-    if model:
-        provider_def["models"] = [model]
     return {"providers": {FX_PROXY_PROVIDER: provider_def}}
 
 
@@ -175,7 +172,12 @@ def _parse_result(raw: str, payload: dict[str, Any]) -> StreamEvent:
             cache_read_tokens=cache_read,
             model=model,
         )
-    text = str(payload.get("final_output") or payload.get("output") or "")
+    text = str(
+        payload.get("final_output")
+        or payload.get("output")
+        or payload.get("error")
+        or ""
+    )
     return StreamEvent(
         raw_line=raw,
         event_type="result",
@@ -279,7 +281,6 @@ class FxRunner:
             settings = build_fx_proxy_settings(
                 base_url=endpoint,
                 api_format=fx_cfg.api_format,
-                model=model,
                 has_api_key=bool(env.get(FX_API_KEY_ENV)),
             )
             (fx_home / "settings.json").write_text(

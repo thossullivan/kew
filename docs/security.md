@@ -1553,7 +1553,7 @@ It appends certification only after every packet control passes and exact cleanu
 Unavailable proof, cleanup, ledger access, or append confirmation fails the gate.
 Without the explicit environment variable, the test writes only its temporary test ledger.
 The printed certification names the exact immutable image IDs and filter-policy digest.
-The worker tag is `SandboxConfig().image`, currently `kew-agent:docker-967801d2e1b9`.
+The worker tag is `SandboxConfig().image`, currently `kew-agent:docker-b7d86d541341`.
 The proxy tag uses the same suffix with the `kew-switchyard` image name.
 This gate does not certify a different mapped worker image.
 An unproved image pair refuses admission; this node adds no runner or authentication support.
