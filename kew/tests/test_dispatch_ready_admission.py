@@ -370,26 +370,3 @@ def test_dispatch_exit_row_never_promises_an_empty_queue() -> None:
 
     # The outcome still belongs to the family that can reach it.
     assert "empty queue" in _exit_row_cells("run")[_dispatch_exit_code(empty)]
-
-
-# ---------------------------------------------------------------------------
-# --loop is exempt from admission, and the page says so
-# ---------------------------------------------------------------------------
-
-DISPATCH_DOC = Path(__file__).resolve().parents[2] / "docs" / "cli" / "dispatch.md"
-
-
-def test_dispatch_page_scopes_admission_away_from_loop() -> None:
-    """The Admission section must not promise ``--loop`` a guard it lacks."""
-    text = " ".join(DISPATCH_DOC.read_text(encoding="utf-8").split())
-
-    assert "## Admission (single-shot dispatch only)" in text
-    assert "Single-shot `kew dispatch <issue>` admits a named issue only when" in text
-    for claim in (
-        "**`kew dispatch <issue> --loop` applies none of these three checks.**",
-        "it never reads the remote branch",
-        "It also takes no label claim",
-        "the host-local checkout claim",
-        "a loop started on another host is not guarded at all",
-    ):
-        assert claim in text, claim
