@@ -703,7 +703,7 @@ def test_doctor_protects_configured_codex_pin_without_live_inspect(
     inventory, never through an ``image inspect`` that exits 1 for an image this
     host has not built yet."""
     commands: list[list[str]] = []
-    config = SandboxConfig(images={"codex": "kew-agent-codex:docker-967801d2e1b9"})
+    config = SandboxConfig(images={"codex": "kew-agent-codex:docker-b7d86d541341"})
 
     issue, messages = _run_retained_agent_tag_check(
         monkeypatch,

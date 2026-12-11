@@ -664,7 +664,7 @@ class SandboxConfig(BaseModel):
     enabled: bool | Literal["auto"] = "auto"
     allow_uncontained_flows: bool | None = Field(default=None, strict=True)
     runtime: str = "docker"
-    image: str = "kew-agent:docker-967801d2e1b9"
+    image: str = "kew-agent:docker-b7d86d541341"
     images: dict[str, str] = {}
     check_image: str = ""
     check_image_inputs: list[str] = []

@@ -35,7 +35,7 @@ from kew.verification import (
     resolve_check_image_admission,
 )
 
-RUNNER_IMAGE = "kew-agent:docker-967801d2e1b9"
+RUNNER_IMAGE = "kew-agent:docker-b7d86d541341"
 CHECK_IMAGE = "kew-check:0123456789ab"
 RUNNER_ID = "sha256:" + "a" * 64
 CHECK_ID = "sha256:" + "c" * 64
