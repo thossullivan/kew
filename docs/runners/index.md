@@ -32,6 +32,7 @@ guard.
 |--------|-----------|--------|----------------|
 | **`claude-code`** *(default)* | Deep Claude integration with session resume and structured events | Claude | `[agent.claude_code]` |
 | **`codex`** | Official OpenAI Codex CLI, explicitly selected and host-brokered | Authenticated Codex models | `[agent.codex]` |
+| **`fx`** | Node-free native Zig runner (`vercel-labs/fx`) with ephemeral `FX_HOME` isolation for Switchyard, local proxies, and multi-provider models | Provider- or proxy-configured | `[agent.fx]` |
 | **`custom`** | Generic external harness adapter (`kew-events/v1` JSONL or plain stdout) and self-hosted endpoints | Operator-configured | `[agent.custom]` |
 
 ## Runner capability manifest
@@ -43,6 +44,7 @@ These are adapter declarations, not current route readiness.
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | `session` | `activity`, `tool_use`, `tokens`, `terminal` | `native_total` | `native` | `external` |
 | `codex` | `session` | `activity`, `tool_use`, `tokens`, `terminal` | `unavailable` | `native` | `native` |
+| `fx` | `none` | `activity`, `tool_use`, `tokens`, `terminal` | `estimated_total` | `native` | `external` |
 | `custom` | `none` | `activity`, `tool_use`, `tokens`, `terminal` | `estimated_total` | `native` | `external` |
 
 `session` resume means the adapter retains a session identifier.
@@ -61,6 +63,7 @@ This table is generated from each runner's security capability declarations.
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | yes | no | yes | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` | yes |
 | `codex` | no | yes | no | none | yes |
+| `fx` | yes | no | no | `KEW_FX_API_KEY` | yes |
 | `custom` | yes | no | no | `KEW_CUSTOM_API_KEY` | yes |
 
 External network support means the container path accepts Kew's network boundary.
@@ -76,6 +79,7 @@ The following table compares the available runners to help you choose the right 
 |--------|-------------|------|----------|
 | **Claude Code** | Anthropic | Metered | Hard work |
 | **Official Codex** | OpenAI direct | API-equivalent included-plan value | Explicit host dispatch |
+| **fx** | Multi-provider, Switchyard, or local proxy | Estimated from usage or unpriced | Node-free container runs, Switchyard, and local models |
 | **Custom** | Operator-configured | Reported or unpriced | Custom harnesses and self-hosted routers |
 
 Each runner is a thin adapter (in `kew/runners/`) that kew shells out to and supervises. Per-runner options - binary path, extra flags, provider knobs - live in that runner's `kew.toml` section; see [Configuration](../configuration.md).

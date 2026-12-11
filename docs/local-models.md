@@ -1,6 +1,6 @@
 # Choosing a Local Model
 
-This page helps you pick a local model behind kew's `[agent.custom]` harness adapter and an external OpenAI/Anthropic-compatible proxy (such as Ollama, vLLM, LiteLLM, or Lemonade Server). Local models change three things:
+This page helps you pick a local model behind kew's Node-free `[agent.fx]` runner (recommended) or `[agent.custom]` adapter and an external OpenAI/Anthropic-compatible proxy (such as Switchyard, Ollama, vLLM, LiteLLM, or Lemonade Server). Local models change three things:
 
 - **$0 per run** - no API bills
 - **Nothing leaves the machine** - full data locality

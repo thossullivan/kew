@@ -79,6 +79,7 @@ ENV_SURFACE: tuple[tuple[str, str, str], ...] = (
         "claude-code, subscription billing",
     ),
     ("KEW_CUSTOM_API_KEY", "Custom harness inference credential", "custom runner"),
+    ("KEW_FX_API_KEY", "fx runner inference credential", "fx runner"),
     ("KEW_PROJECT", "which project directory kew resolves against", "every command"),
     ("KEW_REPO", "the delivery repository override", "an operator override"),
     ("KEW_LOG_DIR", "where the ledger lives", "an operator override"),

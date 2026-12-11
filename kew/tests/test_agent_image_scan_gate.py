@@ -42,6 +42,7 @@ _CI_WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "ci.yml"
 _AGENT_DOCKERFILES = (
     _REPO_ROOT / "docker" / "agent.Dockerfile",
     _REPO_ROOT / "docker" / "agent-codex.Dockerfile",
+    _REPO_ROOT / "docker" / "agent-fx.Dockerfile",
 )
 _SWITCHYARD_DOCKERFILE = _REPO_ROOT / "docker" / "switchyard.Dockerfile"
 _SWITCHYARD_REPOSITORY = "https://github.com/NVIDIA-NeMo/Switchyard"
@@ -209,6 +210,8 @@ class TestEveryAgentDockerfile:
             )
 
     def test_npm_is_pinned_not_latest(self, dockerfile: Path) -> None:
+        if dockerfile.name == "agent-fx.Dockerfile":
+            return
         content = _join_continuations(dockerfile.read_text())
         globals_installed = re.findall(r"npm\s+install\s+-g\s+(\S+)", content)
         npm_pins = [p for p in globals_installed if p.startswith("npm@")]
@@ -224,15 +227,21 @@ class TestEveryAgentDockerfile:
             )
 
     def test_overlay_is_verified_at_build_time(self, dockerfile: Path) -> None:
+        if dockerfile.name == "agent-fx.Dockerfile":
+            return
         _assert_overlay_verifier_is_enforced(dockerfile)
 
     def test_overlay_packages_have_exact_versions(self, dockerfile: Path) -> None:
+        if dockerfile.name == "agent-fx.Dockerfile":
+            return
         installed, _ = _overlay_packages(dockerfile)
         assert installed, f"{dockerfile.name} stages no npm overlay packages"
 
     def test_overlay_install_copy_and_verifier_sets_match(
         self, dockerfile: Path
     ) -> None:
+        if dockerfile.name == "agent-fx.Dockerfile":
+            return
         installed, copied = _overlay_packages(dockerfile)
         expected = _expected_versions()
         assert installed == expected, (
@@ -2308,6 +2317,7 @@ _SHARED_SCAN_REFS = frozenset(
     {
         "kew-agent:ci-scan",
         "kew-agent-codex:ci-scan",
+        "kew-agent-fx:ci-scan",
     }
 )
 
@@ -2791,7 +2801,7 @@ class TestTheGateActuallyGates:
             for line in log.read_text().splitlines()
             if line.startswith("image ") and "--download-db-only" not in line
         ]
-        assert len(scanned) == 6, scanned
+        assert len(scanned) == len(_AGENT_DOCKERFILES) * 3, scanned
         assert set(scanned) == set(built.values()), (
             "every trivy read must target an image this run built, even after "
             "the other run moved the shared tags:\n" + "\n".join(scanned)

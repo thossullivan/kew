@@ -39,6 +39,7 @@ No source checkout is required.
 The default tag is the digest pin for the packaged inputs.
 Claude Code uses `kew-agent:docker-<digest12>`.
 Codex uses `kew-agent-codex:docker-<digest12>`.
+fx uses `kew-agent-fx:docker-<digest12>` (Node-free native binary image).
 Use `--tag` with `--unpinned` to select another output tag.
 
 ```text

@@ -37,7 +37,7 @@ _MODEL_PATTERNS: list[tuple[str, str]] = [
 
 _VALID_COMPLEXITY = {"simple", "medium", "complex"}
 
-KNOWN_RUNNER_NAMES = frozenset({"claude-code", "codex", "custom"})
+KNOWN_RUNNER_NAMES = frozenset({"claude-code", "codex", "custom", "fx"})
 
 _TRANSPORT_CAPABILITIES = {
     name: RunnerTransportCapability() for name in KNOWN_RUNNER_NAMES
@@ -57,11 +57,13 @@ def _get_runner_factories() -> dict[str, Callable[[], AgentRunner]]:
     from kew.runners.claude_code import ClaudeCodeRunner
     from kew.runners.codex import CodexRunner
     from kew.runners.custom import CustomRunner
+    from kew.runners.fx import FxRunner
 
     classes = {
         "claude-code": ClaudeCodeRunner,
         "codex": CodexRunner,
         "custom": CustomRunner,
+        "fx": FxRunner,
     }
     return {
         name: _factory_with_capability(name, factory)
@@ -219,11 +221,14 @@ def preflight_runner_workspace(runner_name: str, checkout_dir: Path) -> None:
     name never reaches a launch without going through
     :func:`resolve_effective_sandbox`'s fail-closed image admission first.
     """
-    if runner_name != "codex":
-        return
-    from kew.runners.codex import validate_codex_project_tree
+    if runner_name == "codex":
+        from kew.runners.codex import validate_codex_project_tree
 
-    validate_codex_project_tree(checkout_dir)
+        validate_codex_project_tree(checkout_dir)
+    elif runner_name == "fx":
+        from kew.runners.fx import validate_fx_project_tree
+
+        validate_fx_project_tree(checkout_dir)
 
 
 def runner_uncontainable_reason(runner_name: str) -> str | None:

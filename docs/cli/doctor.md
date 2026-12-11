@@ -98,8 +98,8 @@ Every check id, as it appears in `id` and at the start of each report line:
 | `container-runtime` | The configured `[sandbox] runtime` binary is on `PATH`. It also verifies that `<runtime> info` responds within five seconds. A failure exits `1` and explains how to install a runtime or admit host execution. |
 | `route-image` | The effective default-route image exists locally. The check applies `[sandbox.images]` before the stock `kew-agent:latest` fallback. It runs `<runtime> image inspect` and never pulls an image. A missing stock image prints the local build command. |
 | `allowlist-network` | The attachment network every configured container route uses exists and is shown closed. Container routes are the routing tiers whose runner resolves to a container, plus the adversarial reviewer when `[review] adversarial = true`. The check inspects the network's `Driver` and `Internal` values. It passes a network that reports `Internal` true or a `null`/`none` driver. Every other shape fails and names the routes that need the network: `network = "open"`, `host`, a non-internal bridge, macvlan, ipvlan, overlay, `container:<id>`, and a network kew cannot read. The hint names the fixes: an internal network only where inference does not need the direct route, or `[sandbox] acknowledge_open_egress = true`. A host firewall is invisible to kew and still needs the acknowledgement. An acknowledged network passes with an open-egress warning. |
-| `agent-image` | The local sandbox agent image is at least as new as its build inputs. A stale kew-owned tag prints the rebuild command for the packaged runner it belongs to - Claude Code or Codex. A stale custom tag states that kew cannot rebuild it. |
-| `retained-agent-tags` | The local runtime has no unprotected tags in the exact repositories of the packaged runner images - `kew-agent` and `kew-agent-codex`. This warning is separate from image freshness. |
+| `agent-image` | The local sandbox agent image is at least as new as its build inputs. A stale kew-owned tag prints the rebuild command for the packaged runner it belongs to - Claude Code, Codex, or fx. A stale custom tag states that kew cannot rebuild it. |
+| `retained-agent-tags` | The local runtime has no unprotected tags in the exact repositories of the packaged runner images - `kew-agent`, `kew-agent-codex`, and `kew-agent-fx`. This warning is separate from image freshness. |
 | `reservations` | No pseudo-epic reservation (delegation or review) is pinned - a reservation whose run has ended (or whose dispatch never started) still holds a fleet slot. A slot leaks when `kew delegate watch` dies after dispatching but before releasing; the leaked slot counts against the fleet cap forever. This warns (exit `1`) only once the reservation has sat unreleased past a grace, so the healthy window between a run finishing and the watcher's next sweep is not flagged. The hint points at `kew epic run <epic>` (any driver tick sweeps them) or restarting the watcher. Skipped when there's no dispatch database yet; the database is opened **read-only** so the check never migrates it, and is skipped (not crashed) when the database is a newer schema, an older schema that predates delegation reservations, or otherwise unreadable. |
 | `model-eol` | Checks every resolved route and pinned reviewer model against the [curated lifecycle registry](model-eol.md) - read-only and offline; no network call and no freshness claim. A model with no curated row is a `registry gap`; a model whose row is `untracked` is `lifecycle unverified` (covered, but no first-party lifecycle evidence has been reviewed yet); `watch`, `scheduled`, `retiring`, and `retired` are actionable states that warn with the shutdown date and replacement the registry records. All three are advisory and never block dispatch, though any of them counts as an issue for `kew doctor`'s own exit code - a `registry gap` or an actionable status is a prompt to update the registry or move the route in a reviewed PR. |
 | `anchor-age` | How old the newest anchor timestamp in `audit-anchors.jsonl` is (the maximum, whatever the line order), against `[audit] anchor_max_age_days` (default 7 days). Chain verification cannot raise this alarm: a chain nobody has anchored for a month still verifies perfectly, so a dead anchor workflow is invisible to `kew audit verify`. Warns (exit `1`) with the timestamp the chain has been unwitnessed since. Skipped - never passed - when there is no anchors file, the file cannot be parsed, no anchor carries a readable timestamp, or the threshold is `0`. |
@@ -120,7 +120,7 @@ The uv default cache is reusable storage, not disposable temporary storage.
 ### Retained agent tags
 
 This check inspects only local tags from the repositories of the packaged
-runner images: `kew-agent` and `kew-agent-codex`.
+runner images: `kew-agent`, `kew-agent-codex`, and `kew-agent-fx`.
 Doctor derives that list from the packaged runner images themselves, so the
 sweep widens with a new packaged runner rather than from a separate list.
 Podman prefixes unqualified local build tags with `localhost`.
@@ -158,6 +158,7 @@ If a current pin was removed, rebuild it with the matching command:
 ```bash
 kew sandbox build --runner claude-code
 kew sandbox build --runner codex
+kew sandbox build --runner fx
 ```
 
 Each check reports one of three outcomes:

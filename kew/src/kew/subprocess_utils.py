@@ -67,6 +67,7 @@ _REQUIRED_TOOLS = {
 _OPTIONAL_TOOLS = {
     "claude": "npm install -g @anthropic-ai/claude-code",
     "codex": "npm install -g @openai/codex",
+    "fx": "brew install fx-agent",
     "docker": "https://docs.docker.com/get-docker/",
     "podman": "https://podman.io/docs/installation",
     "openshell": "https://github.com/NVIDIA/openshell",
@@ -76,6 +77,7 @@ _OPTIONAL_TOOLS = {
 RUNNER_REQUIREMENTS: dict[str, tuple[str, str]] = {
     "claude-code": ("claude", "npm install -g @anthropic-ai/claude-code"),
     "codex": ("codex", "npm install -g @openai/codex"),
+    "fx": ("fx", "brew install fx-agent"),
 }
 
 PUBLICATION_CREDENTIAL_ENVS: tuple[str, ...] = (

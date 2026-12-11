@@ -998,6 +998,32 @@ checkout and a temp directory of its own under the work root, never the shared
 (`required_credentials == ()`); do not mount a personal `.codex` directory or
 provide an API/access-token fallback.
 
+## `[agent.fx]`
+
+Settings for the Node-free [`fx`](https://fx.sh/) coding agent runner
+(`vercel-labs/fx`). kew isolates every run with an ephemeral `FX_HOME`
+directory, disables saved sessions (`--no-save`), refuses untrusted project
+`.mcp.json` / `.fx.json` / `.fx` configs before launch, and synthesizes a
+run-local `settings.json` whenever `base_url` or `[inference_transport] mode =
+"switchyard"` is configured.
+
+**Routing:** Select with `runner = "fx"` in `[agent]` or `[routing]`. Build
+the Node-free container image with `kew sandbox build --runner fx` and pin it
+under `[sandbox.images] fx = "kew-agent-fx:docker-<digest12>"`.
+
+**Credentials:** Export `KEW_FX_API_KEY` in the host environment when your
+proxy or provider requires bearer auth (leave unset for unauthenticated local
+proxies). Never place secret values in `kew.toml`.
+
+```toml
+[agent.fx]
+binary = "fx"                                # Host binary name (default: "fx")
+provider = ""                                # Optional built-in fx provider (e.g. "gateway", "google")
+base_url = "http://127.0.0.1:8000/v1"        # Optional external proxy (Switchyard overrides this)
+api_format = "openai-chat-completions"       # openai-chat-completions | openai-responses | anthropic-messages
+reasoning_effort = ""                        # "", low, medium, high, or xhigh
+```
+
 ## `[agent.custom]`
 
 Settings for any external CLI or proxy-backed coding harness (such as vLLM,
@@ -1399,7 +1425,7 @@ silently falling back to the host.
 [sandbox]
 enabled = "auto"                                   # "auto" (default) | true | false
 runtime = "docker"                                 # "docker" (default) | "podman"
-image = "kew-agent:docker-79a270695810"            # pinned Claude Code image, built locally
+image = "kew-agent:docker-967801d2e1b9"            # pinned Claude Code image, built locally
 network = "allowlist"                              # container network mode ("allowlist" default | "open" opt-out)
 acknowledge_open_egress = false                    # admit credentialed containers on observed open egress
 proxy_environment = "none"                         # "none" (default) | "inherit"
@@ -1409,7 +1435,7 @@ dangerously_skip_containment = false               # run agents on the host, no 
 # allow_uncontained_flows = false                  # unset by default; exception only for enabled = true
 
 [sandbox.images]                                   # runner name -> container image
-claude-code = "kew-agent:docker-79a270695810"
+claude-code = "kew-agent:docker-967801d2e1b9"
 ```
 
 With `enabled = true`, review remediation and conflict resolution fail closed when containment prerequisites are missing.
@@ -1503,15 +1529,15 @@ extraction, merge-queue command verification) stay at the hard caps.
     that asked for a guarantee.
 
 - **`runtime`** (default `"docker"`) - which container boundary contains the agent. One of `"docker"` or `"podman"`; any other value fails at config load. kew resolves the CLI through the subprocess allowlist by bare name (not a path), so OrbStack and other Docker drop-ins work transparently.
-- **`image`** (default `"kew-agent:docker-79a270695810"`) - the OCI image used for a `claude-code` dispatch container. **kew never pulls it.** Run `kew sandbox build` to build the digest pin from the inputs shipped with `kew-cli`. Launch passes `--pull=never`. The container is ephemeral (`--rm`) and mounts only the standalone checkout. It never mounts host `~/.claude`, `dispatch.db`, or GitHub credentials. The stock image ships only the `claude` CLI, so this field is the **`claude-code` image**. Every other non-native runner needs an entry in `[sandbox.images]`.
+- **`image`** (default `"kew-agent:docker-967801d2e1b9"`) - the OCI image used for a `claude-code` dispatch container. **kew never pulls it.** Run `kew sandbox build` to build the digest pin from the inputs shipped with `kew-cli`. Launch passes `--pull=never`. The container is ephemeral (`--rm`) and mounts only the standalone checkout. It never mounts host `~/.claude`, `dispatch.db`, or GitHub credentials. The stock image ships only the `claude` CLI, so this field is the **`claude-code` image**. Every other non-native runner needs an entry in `[sandbox.images]`.
 - **`images`** (default `{}`) - a map of runner name (`claude-code`, `codex`, `custom`) to the container image that runs it. The image kew launches is chosen by the **resolved runner** for that dispatch, not by the environment: routing picks the runner, the runner picks the image. An entry here wins over `image` for a container runner; `claude-code` falls back to `image` when unmapped. A runner-native declaration takes precedence over image lookup (so `codex` runs under its own native sandbox on Docker and Podman). Keys must be runner names the registry knows - an unknown key is rejected at config load.
 
     Intentional per-runner image override examples.
 
     ```toml
     [sandbox.images]
-    claude-code = "kew-agent:docker-79a270695810"
-    codex = "kew-agent-codex:docker-79a270695810"
+    claude-code = "kew-agent:docker-967801d2e1b9"
+    codex = "kew-agent-codex:docker-967801d2e1b9"
     ```
 
     Every image here must already exist in the local runtime.
