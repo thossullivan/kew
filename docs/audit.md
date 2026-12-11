@@ -97,7 +97,7 @@ re-pointing a recorded plan at a different item is not detectable.
 the supersession key: re-dispatching an unchanged body adds nothing, so the
 chain records plan *changes* rather than every tick that re-read the same body.
 Each event is keyed to the row it describes, so a re-dispatch that finds the
-event already on the chain appends no duplicate -- and one that finds it
+event already on the chain appends no duplicate - and one that finds it
 missing, because an earlier append failed, lands it then. That recovery walks
 the item's whole recorded history, not just the row the dispatch wrote: a row
 superseded before its own append landed is never written again, so nothing
@@ -346,7 +346,7 @@ The payload carries:
 - `reviewer_model` and `prompt_artifact_sha` - which model, running which pinned
   prompt version, produced the verdict.
 - A `policy` block (`blocking`, `max_rounds`, `max_review_usd`) binding the
-  verdict to the policy in force (#250 precedent): the same `NEEDS_CHANGES` means different things under `blocking = true` vs
+  verdict to the policy in force: the same `NEEDS_CHANGES` means different things under `blocking = true` vs
   `false`, so the policy travels with the verdict.
 - `spend_source: run_records` and `spend_usd` - the review-pool spend is summed
   from kew's own RunRecords; the reviewer's self-reported cost is dropped.
@@ -370,12 +370,12 @@ written holds the node instead of running again.
 
 ### Payload-shape history
 
-**2026-10-25 - `refusal` added (#3186).** A crashed round's verdict now carries
+**2026-10-25 - `refusal` added.** A crashed round's verdict now carries
 the stream's refusal text, so the chain says what was wrong with the capture and
 not only that it was. Rows appended before this date carry no `refusal`, and they
 keep verifying: the field is additive through the hashed payload.
 
-**2026-09-25 - `review_mode` added (#2111).** Delta rounds review only the
+**2026-09-25 - `review_mode` added.** Delta rounds review only the
 change since the previous reviewed head, so a `READY` now needs to say which
 scope produced it: without `review_mode` in the payload, the chain cannot tell a
 delta `READY` from a full one and the rule that a `READY` always has a full pass
@@ -384,7 +384,7 @@ within the last two rounds is unverifiable from the chain. Verdict rows appended
 round before delta review existed was a full review. Additive through the hashed
 payload, so no `entry_hash` or anchor is affected.
 
-**2026-08-25 - `policy.effort` removed (#1649).** The policy block used to carry
+**2026-08-25 - `policy.effort` removed.** The policy block used to carry
 an `effort` field copied from `[review].effort`. That config key never reached
 the reviewer command, so the attested value described nothing that happened; the
 key and the payload field are both deleted. Verdict rows appended **before this
@@ -593,7 +593,7 @@ A command queued by the console's **Run** button or
 event with actor the operator who queued it and the item it names:
 `run_request_queued` (by the queueing surface), then - by the drive -
 `run_request_refused`, `run_request_superseded` (a dispatch whose item already
-ran, #2975), or `run_request_started` and `run_request_finished`.
+ran), or `run_request_started` and `run_request_finished`.
 
 | Payload key | What it records |
 | --- | --- |
@@ -643,12 +643,12 @@ full flag details and exit-code semantics.
 Tamper-evidence and durability are complementary: the chain proves integrity of what was written; backups protect against loss. See [Operations](operations.md) for backup/restore, retention, and migration safety.
 
 Each event also carries a `policy_hash` binding it to the governance policy in
-force when the event was recorded (#250) - dispatch runs and the governance
+force when the event was recorded - dispatch runs and the governance
 commands (`kew stop`/`approve`/`deny`) alike; because `policy_hash` is part of
 the hash-chain preimage, the policy binding is covered by `kew audit verify` at
 no extra cost.
 
-Since 2026-08-25 (#1582) the policy snapshot includes `run_reports.sink_path`.
+Since 2026-08-25 the policy snapshot includes `run_reports.sink_path`.
 This additive attested fact binds the configured report destination through
 the hashed payload. Events recorded before that date keep their original
 snapshots and hashes and do not carry the key; `POLICY_SNAPSHOT_VERSION`
@@ -670,9 +670,9 @@ stays 1 because the change is additive.
    the operator chooses the head that gets anchored. The honest claim is:
    **tamper-evident against an attacker who does not control the GitHub Actions
    logs, within the log-retention window.** kew is not an HSM.
-4. **Backfill boundary.** Events recorded before #249 are chained for
-   contiguity but are not retroactively attested - tamper-evidence begins at
-   the first anchor.
+4. **Backfill boundary.** Historical events recorded before hash chaining
+   enabled are chained for contiguity but are not retroactively attested -
+   tamper-evidence begins at the first anchor.
 
 ## Anchor-witness model
 
@@ -708,7 +708,7 @@ not contain a ledger identity.
   non-lagging anchor (id ≤ local head) is classified as tamper.
 - `count` - how many rows existed in the audit log when the anchor was taken.
   Two count checks fail the verification **closed** (non-zero exit), no longer
-  advisory (#912):
+  advisory:
     1. `count` must be monotonically non-decreasing across non-lagging anchors.
        A shrink (any anchor's `count` below the previously observed maximum)
        means audit rows that existed when a prior anchor was taken have since
@@ -720,14 +720,14 @@ not contain a ledger identity.
        trail the head), so a live count below the anchored high-water mark
        means rows were truncated after anchoring - or the anchor is
        stale/lagging beyond tolerance.
-- `prev` - the **anchor chain** (#912): a SHA-256 hash binding the *previous*
+- `prev` - the **anchor chain**: a SHA-256 hash binding the *previous*
   anchor record (`id, entry_hash, count, timestamp, prev`). The first anchor's
   `prev` is the genesis value (64 zeros); legacy anchors written before the
   anchor chain existed carry no `prev` and are skipped (their link is
   unverifiable, but they still form the preimage for the next anchor's `prev`).
   That tolerance covers only the **leading** run of legacy anchors: once any
   anchor carries a `prev`, a later anchor without one is a break, not a skip, so
-  history cannot be forged by simply deleting the field (#1122).
+  history cannot be forged by simply deleting the field.
   Because each new anchor binds the entire previous anchor, wholesale
   re-chaining of the audit log requires rewriting the anchor history too - and
   that history lives out-of-band in git (the daily workflow commits it), so a
@@ -786,11 +786,11 @@ days, not a slow cadence:
 
 | Window (UTC) | Length | Cause |
 | --- | --- | --- |
-| 2026-07-06 → 2026-07-24 | ~18 days | Anchor job not running (#1121). |
+| 2026-07-06 → 2026-07-24 | ~18 days | Anchor job not running. |
 | 2026-07-25 → 2026-07-30 | ~4 days | Same. |
-| 2026-07-30 → 2026-08-06 | ~7 days | Same; the 07-30 anchor is the last before the long outage (#1408). |
+| 2026-07-30 → 2026-08-06 | ~7 days | Same; the 07-30 anchor is the last before the long outage. |
 | 2026-08-06 → 2026-08-25 | ~19 days | Same, across the runner moves of 2026-08-10. |
-| 2026-08-25 → 2026-08-28 | ~3 days | Scheduled runs reached the anchor step, then failed the push non-fast-forward: the job waited hours in the shared runner queue and pushed from a stale checkout. Fixed by rebasing before the push (#1743); closed by the scheduled run of 2026-08-28T06:52Z (anchor #3570, `9885d4e0`). |
+| 2026-08-25 → 2026-08-28 | ~3 days | Scheduled runs reached the anchor step, then failed the push non-fast-forward: the job waited hours in the shared runner queue and pushed from a stale checkout. Fixed by rebasing before the push; closed by the scheduled run of 2026-08-28T06:52Z (anchor #3570, `9885d4e0`). |
 
 The 2026-08-25 anchor was written by a **manual** `workflow_dispatch` after the
 job was pinned to the self-hosted runner with ci.yml's shared-clone preflight.

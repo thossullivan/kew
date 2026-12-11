@@ -16,7 +16,7 @@ Usage: kew delegate COMMAND [ARGS]...
 > Running delegation as a durable unattended service is out of scope.
 > `--dry-run` previews candidates without claiming issues or spending money.
 
-## Refusal-episode comment semantics (#971)
+## Refusal-episode comment semantics
 
 When a budget/preflight pre-check refuses a delegated issue, kew writes a terminal
 refusal row and posts **one** Linear comment naming the cap that bound and the knob
@@ -166,7 +166,7 @@ See the shared [exit-code scheme](exit-codes.md).
 |------|---------|
 | `0` | Clean shutdown (Ctrl-C). |
 | `2` | Misconfiguration (`tracker.type` not `linear`, `delegation.assignee` not set). |
-| `2` | `LINEAR_API_KEY` not set at startup, or Linear authentication failed at runtime (expired/revoked key) - the watcher terminates loudly rather than retrying forever (#971). |
+| `2` | `LINEAR_API_KEY` not set at startup, or Linear authentication failed at runtime (expired/revoked key) - the watcher terminates loudly rather than retrying forever. |
 
 ## See also
 

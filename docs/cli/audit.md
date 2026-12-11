@@ -120,7 +120,7 @@ The recorded `endpoint` is what was *configured* at dispatch time
 the official Codex runner) - honest, but not proof
 of where traffic actually went. Credentials embedded in URL values (userinfo,
 query strings) are stripped before recording. Endpoint attestation from runner
-output is tracked separately (#251).
+output is tracked separately.
 
 ## Where did dispatch-log.jsonl go?
 
@@ -148,7 +148,7 @@ The anchor-chain verdict reports how many links it actually verified -
 `Anchor chain: intact (12 link(s) verified).` A legacy anchor file whose entries
 predate the anchor chain verifies zero links, so more than one anchor with
 `0 link(s) verified` prints a `WARNING`: the re-chain defence found nothing to
-check rather than checking and passing (#1122). `anchor_chain.checked` and
+check rather than checking and passing. `anchor_chain.checked` and
 `anchor_chain.total` carry the same numbers in `--json`.
 
 `kew audit verify` already follows the shared [exit-code scheme](exit-codes.md).
@@ -166,9 +166,7 @@ causes exit `2`.
 
 The verdict does not depend on which directory you stand in: the database and
 the default anchors file both resolve against the project root, so `kew audit
-verify` from a subdirectory reads the same ledger as from the root. (Before
-#1156 it did not, and reading the wrong ledger reported a false `COUNT-SHRINK`
-on a clean chain.)
+verify` from a subdirectory reads the same ledger as from the root.
 
 See [Audit log & tamper-evidence](../audit.md) for what the guarantee does and
 does not cover.

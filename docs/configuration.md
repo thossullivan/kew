@@ -55,7 +55,9 @@ kew does not read `dispatch.toml`. If the walk (or the `--project` directory) re
 
 A relative `branches.worktree_base` also resolves against the selected project root. This rule covers its default, TOML value, and `KEW_WORKTREE_BASE` override. Absolute checkout roots remain unchanged.
 
-That was not always true. Before #1156 a relative `logging.dir` resolved against the cwd, so each subdirectory you invoked kew from minted its own `logs/dispatch/dispatch.db`. The consequences were not cosmetic: `kew audit verify` reported a false `COUNT-SHRINK` when it read the ledger the anchors did not belong to, the daily budget cap could be reset by changing directory (spend is summed from the selected ledger), and the circuit breaker's cost-anomaly baseline was empty in a fresh directory. If a fork was left behind, kew now names it at preflight rather than silently ignoring it:
+If a forked `logs/dispatch/dispatch.db` exists inside a subdirectory from an
+older checkout or manual run, kew names it at preflight rather than silently
+ignoring it:
 
 ```text
 [dispatch] ⚠ Forked dispatch ledger(s) found under /home/me/work/svc: /home/me/work/svc/pkg/logs/dispatch/dispatch.db.
@@ -639,8 +641,7 @@ mutually exclusive and share the reservation/fleet-cap machinery.
 Authentication is environment-only. Export `LINEAR_API_KEY` in the process
 environment used by kew; never add its value to `kew.toml`, `.env` files,
 issue descriptions, commands, or logs. The firm-operated Linear member/API
-key is sufficient for this contract; an OAuth app or OAuth identity from #837
-is not required.
+key is sufficient for this contract; no OAuth app is required.
 
 ### What works with Linear
 
@@ -690,11 +691,9 @@ works for either.
 
 ## `[delegation]` {#delegation}
 
-> **NOTE:** `kew delegate watch` requires `tracker.type = "linear"`. Supervised use
-> is safe as of #966 (the reservation lifecycle no longer deadlocks the fleet) and
-> #971 (refusal-episode hardening: comment once per episode, a reconcile retry
-> surface for a failed unclaim, and a fatal exit on an expired/revoked key). Fully
-> unattended operation is pending the remainder of the `delegation-followups` epic.
+> **NOTE:** `kew delegate watch` requires `tracker.type = "linear"`. It
+> comments once per refusal episode, exits fatally on an expired/revoked key,
+> and shares the fleet reservation cap with `kew epic`.
 > See [`kew delegate`](cli/delegate.md) for details.
 
 Assign-to-kew delegation settings. A human assigns a Linear issue to the kew member
@@ -722,12 +721,12 @@ refusal_cooldown_seconds = 300  # Skip re-claiming a budget-refused item this lo
 - **`refusal_cooldown_seconds`** (default `300`) - after a budget/preflight refusal, the watcher
   skips re-claiming that item for this many seconds, damping the refuse→comment loop a
   surviving trigger label would otherwise drive every poll. kew also comments only once
-  per refusal episode (#971), so a persistently over-budget item is not re-commented on
+  per refusal episode, so a persistently over-budget item is not re-commented on
   every cooldown expiry. `0` disables the cooldown.
 
 ## Governance attestation
 
-> **Policy attestation (#250).** On every dispatch, kew records a `policy_hash`
+> **Policy attestation.** On every dispatch, kew records a `policy_hash`
 > over a redacted snapshot of the governance config - `[budget]`, `[approval]`
 > (threshold, label, approvers), `[routing]`, `[security]` patterns, the
 > per-run/limit caps, `[run_reports] sink_path` (since 2026-08-25), and the
@@ -735,7 +734,7 @@ refusal_cooldown_seconds = 300  # Skip re-claiming a budget-refused item this lo
 > Secrets (e.g. `[alerting] webhook_url`) are never hashed or retained. Resolve
 > a hash with `kew audit policy <hash>`.
 >
-> **Reported-model (#251).** The runner-reported resolved model is recorded per
+> **Reported-model.** The runner-reported resolved model is recorded per
 > run as `reported_model` alongside the configured `[agent] model`, and surfaced
 > in `kew report` as a "Reported model" breakdown. Runners that report nothing
 > (such as a custom runner that emits no model field) produce a null value.
@@ -748,7 +747,7 @@ Tamper-evidence policy for `kew audit verify --anchors` (see
 | Key | Default | Description |
 | --- | --- | --- |
 | `staleness_window` | `0` | How many events the live chain may trail the latest anchor's `count` before verification fails **closed**. In honest operation the live DB is at or ahead of the newest anchor (anchors trail the head), so any positive lag beyond this window signals truncation or a stale/lagging anchor. `0` demands the live chain be at least as long as the latest anchor. Raise it to the number of events a legitimately-behind clone may trail. Env override: `KEW_AUDIT_STALENESS_WINDOW`. |
-| `anchor_max_age_days` | `7` | How old the newest anchor may be before `kew doctor` warns that the chain is **unwitnessed**. `staleness_window` measures the chain against the anchors that exist; this measures whether anchors are still being *taken* - a silently dead anchor workflow leaves a chain that verifies perfectly and is witnessed by nobody (#1408). Raise it if your anchor cadence is slower than daily; `0` turns the alarm off. Advisory: it never changes a `kew audit verify` exit code. Env override: `KEW_AUDIT_ANCHOR_MAX_AGE_DAYS`. |
+| `anchor_max_age_days` | `7` | How old the newest anchor may be before `kew doctor` warns that the chain is **unwitnessed**. `staleness_window` measures the chain against the anchors that exist; this measures whether anchors are still being *taken* - a silently dead anchor workflow leaves a chain that verifies perfectly and is witnessed by nobody. Raise it if your anchor cadence is slower than daily; `0` turns the alarm off. Advisory: it never changes a `kew audit verify` exit code. Env override: `KEW_AUDIT_ANCHOR_MAX_AGE_DAYS`. |
 
 ```toml
 [audit]
@@ -780,7 +779,7 @@ approvers = ["alice", "bob"]
   approval to specific people. Prompt profiles do not share the empty-list
   rule: while the list is empty, every [prompt profile](prompts.md) decision is
   refused. See [`kew approve`](cli/approve.md) for the terminal-free
-  remote-approval flow (#236).
+  remote-approval flow.
 - **`[alerting] notify_on_hold`** (default `true`) - when a dispatch is held, kew
   comments a hold notice on the issue (and POSTs to `webhook_url` if set): it
   names `kew approve <issue>` and `kew deny <issue>` on the kew host, and says

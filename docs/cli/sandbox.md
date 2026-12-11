@@ -138,7 +138,7 @@ the LIVE sandbox path that unit tests can't: runtime resolution, image presence
 and the
 prompt-file handoff, plus a probe that the agent user's HOME is writable
 (the tmpfs mount that keeps Claude Code's Bash tool and git working under the
-read-only root, #742). The container only echoes the mounted prompt file and
+read-only root). The container only echoes the mounted prompt file and
 touches its own HOME, so **no API key is required** for those layers. A final
 env-only `auth` layer then
 checks that a real dispatch could authenticate: containers cannot inherit CLI

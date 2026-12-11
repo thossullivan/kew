@@ -35,8 +35,8 @@ or at runtime with the `KEW_LOG_DIR` environment variable.
 | `policy_snapshots` | Retained governance config snapshots bound to each dispatch |
 | `loops` | Active and closed loop records |
 | `interactive_usage` | Legacy off-chain interactive usage rows retained for historical `kew report` reads; not covered by `kew audit verify` |
-| `epic_graph_cache` | Off-chain per-epic cache of the last provider graph fetch (schema v28, #894); lets the Linear driver / `kew epic status` short-circuit the GraphQL fetch when tracker events show nothing changed. A disposable performance artifact, never covered by `kew audit verify` |
-| `review_rounds` | Off-chain per-node governed-review state (round counter + per-round `{head_sha, verdict, sidecar_digest, sidecar_path, accepted_verdict, plan_sha, criteria_json}`, schema v29 + v32 + v59 + v60, #977/#1030/#2151/#2291); lets the driver resume the round count across a restart, locate a NEEDS_CHANGES round's stored findings to remediate against, and read which recorded acceptance criteria the round was judged against (`plan_sha`/`criteria_json` null = judged against nothing stated, never "against the current plan"). Operational state - the attested per-round fact is the `adversarial_review_verdict` audit event - so it is never covered by `kew audit verify` |
+| `epic_graph_cache` | Off-chain per-epic cache of the last provider graph fetch (schema v28); lets the Linear driver / `kew epic status` short-circuit the GraphQL fetch when tracker events show nothing changed. A disposable performance artifact, never covered by `kew audit verify` |
+| `review_rounds` | Off-chain per-node governed-review state (round counter, verdict, sidecar digest/path, accepted verdict, and recorded acceptance criteria). Lets the driver resume round counts across restarts and locate findings to remediate; the attested fact is the `adversarial_review_verdict` audit event, so this table is never covered by `kew audit verify` |
 
 The WAL (`-wal`, `-shm`) sidecars exist only while kew is running. A clean shutdown checkpoints WAL into the main file. For backups, `kew backup` uses SQLite's online-backup API, so the WAL is always included consistently regardless of checkpoint state.
 
@@ -67,7 +67,7 @@ creates a standalone clone with `--no-hardlinks`. Its object store is independen
 from the operator repository. `kew epic continue` and resumed first-class loops
 can reuse existing checkouts. Resume refuses linked worktrees and unsafe
 standalone clones before reuse. Refusal preserves those checkouts without
-mutation (#1813). Outside Git,
+mutation. Outside Git,
 the registry is `.kew/ledger.json` under the project root. The registry binds the
 canonical project root, database path, and ledger UUID. It identifies which
 `dispatch.db` belongs to the project.
@@ -211,10 +211,10 @@ other (see [Public repository runner rule](#public-repository-runner-rule)).
 That workflow has no `pull_request` trigger, so it never runs PR-authored code;
 adding such a trigger means revisiting its runner in the same change.
 
-The failure mode this job has actually had is silence: it stopped anchoring and
-nothing said so for weeks (#1408 / #1121; the windows are recorded in
-[Audit log & tamper-evidence](audit.md#unwitnessed-windows-recorded-never-backfilled)).
-`kew audit verify` cannot catch that - an unwitnessed chain verifies perfectly -
+The failure mode this job has actually had is silence: if anchoring stops,
+`kew audit verify` still reports the local chain intact (unwitnessed windows
+are recorded in
+[Audit log & tamper-evidence](audit.md#unwitnessed-windows-recorded-never-backfilled)),
 so the alarm is anchor **age**:
 
 ```bash
@@ -697,7 +697,7 @@ SHA-256 values copied from their releases' checksum files.
 While the repository is private, `ci.yml` runs its `test` and
 `agent-image-scan` jobs on the self-hosted runner (a maintainer's machine). An
 agent-authored PR can add an ordinary test file, so those jobs do not run for
-an agent PR until a human approves it (#2033).
+an agent PR until a human approves it.
 
 - An agent PR is one labelled `agent-pr` (`labels.agent_pr`), or one whose
   head branch starts with `agent/issue-` (`branches.prefix`). kew opens the PR

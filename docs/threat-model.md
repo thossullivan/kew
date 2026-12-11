@@ -50,14 +50,14 @@ blast radius **small, bounded, and observable.**
 | **Claude Code command guard**, when the posture record says `loaded` - the checkout hook matches the trusted project copy; see [security.md](security.md) for the exact patterns | A Claude Code agent running known destructive or exfiltration command shapes. This is a **denylist**. Other runners do not load this guard. See non-goal #1. |
 | **Standalone clone isolation** | Every checkout an agent receives for dispatch, loops, planning, review, resolve, and ci-fix is a `--no-hardlinks` clone with its own `.git`. It is never Git-linked to your repository or main checkout. This removes the implicit Git linkage only. Through Git, an agent cannot write your `.git/config`, drop a hook into your `.git/hooks/`, or share your object store. Legacy linked checkouts are refused on resume and preserved for migration. An agent admitted to the uncontained host path can still write any path your user can. The container boundary bounds that access. The security hook bounds it for Claude Code only. Other runners on the host path have no equivalent. See [security.md](security.md#isolated-checkouts). This limits accidental damage during the run. |
 | **Canonical publication** | Kew reads the checkout as plain file data. It filters an artifact and rebuilds the tree in a fresh host-owned bare repository. Host Git never resolves the agent checkout. No Git process rooted in the agent checkout receives the publication credential. Host processes can inherit it: Git in the canonical repository, Git in the operator's own project checkout, and `gh` for PR creation. Before every push, the host scans the added and changed files for the credential values it holds and for known key shapes, and refuses on a match ([publication output scan](security.md#publication-output-scan)). See [security.md](security.md). |
-| **Verification gate + diff-guard** (anti-proxy) | An agent *claiming* success it didn't achieve, or editing its own tests / CI config to make a red task look green. `achieved` requires a real gate pass on a diff that did not touch the guarded paths. `kew.loops.verification.CommandCondition.check` runs the operator-configured command (`[commands] verify_loop`, else `[commands] ci`) as `/bin/sh -c` inside an approved image over a host-owned copy of the published commit. Missing containment prerequisites require explicit uncontained host admission (#1444). Canonical `ci_green` mode polls the recorded SHA without local project execution. |
+| **Verification gate + diff-guard** (anti-proxy) | An agent *claiming* success it didn't achieve, or editing its own tests / CI config to make a red task look green. `achieved` requires a real gate pass on a diff that did not touch the guarded paths. `kew.loops.verification.CommandCondition.check` runs the operator-configured command (`[commands] verify_loop`, else `[commands] ci`) as `/bin/sh -c` inside an approved image over a host-owned copy of the published commit. Missing containment prerequisites require explicit uncontained host admission. Canonical `ci_green` mode polls the recorded SHA without local project execution. |
 | **Bounded run keys** (direct OpenRouter routes) | A leaked or reused inference key. The host mints each run its own OpenRouter key with a finite, non-resetting spend limit and a UTC expiry, and revokes it at run end; publication waits for the recorded revocation. The provisioning key that mints them never reaches a child process, and a direct route without one refuses before launch. See [security.md](security.md#sandboxed-dispatch-credential-posture). |
 | **Proxy-environment control** (`[sandbox] proxy_environment`) | Host proxy URLs, and the credentials embedded in them, reaching an agent container. The default `"none"` assigns all ten proxy variables empty, overriding Docker and Podman proxy defaults; `"inherit"` forwards only the six present HTTP(S)/NO_PROXY names, by name, and refuses a proxy value it cannot parse for redaction. See [configuration.md](configuration.md#sandbox). |
-| **Per-run budgets + mid-flight watchdog** (#291) | Runaway spend - a loop is killed when cumulative cost crosses its cap |
+| **Per-run budgets + mid-flight watchdog** | Runaway spend - a loop is killed when cumulative cost crosses its cap |
 | **Wall-clock + step caps** | A loop that never terminates or thrashes - bounded regardless of cost signal |
 | **Container resource caps + host watchdog** | Resource exhaustion - cgroups bound memory, CPU, and processes; rlimits bound files; sized tmpfs mounts bound scratch memory; the host watchdog bounds checkout growth and elapsed time. `--init` forwards signals; a container that ignores TERM is stopped by the host watchdog's `docker kill` (`timeout -k` only ends the local client). These caps and this watchdog apply to container runs only. Host runs and runner-native runs, such as the official Codex runner, get no cgroup, rlimit, tmpfs, or checkout-growth cap. |
 | **Fleet kill switch** (`kew stop`) | A fleet of agents collectively going wrong - one command terminates the process groups |
-| **Audit envelope** (#246) | Unreviewable activity - dispatches, gate verdicts, budget events, and pause/kill are recorded to a local **hash-chained** log (`kew audit tail` / `export`), on a **best-effort** basis (a failed write is logged and dropped, never blocks the agent). Integrity is checkable with `kew audit verify`. The ledger host anchors the chain head and can push the anchor to a repository, so it is **tamper-evident within stated limits** (not tamper-proof - see non-goal #3) |
+| **Audit envelope** | Unreviewable activity - dispatches, gate verdicts, budget events, and pause/kill are recorded to a local **hash-chained** log (`kew audit tail` / `export`), on a **best-effort** basis (a failed write is logged and dropped, never blocks the agent). Integrity is checkable with `kew audit verify`. The ledger host anchors the chain head and can push the anchor to a repository, so it is **tamper-evident within stated limits** (not tamper-proof - see non-goal #3) |
 
 Each dispatch attempts to write one effective posture record.
 It names filesystem, network, credentials, command guard, admission, and refusal reason.
@@ -88,7 +88,7 @@ These are real limitations, stated plainly so they are footnotes rather than sur
    model provider and beyond*. Don't point an unsandboxed agent at secrets you can't
    rotate.
 
-   The direct route's egress policy is operator-asserted and unverifiable by kew (#1945).
+   The direct route's egress policy is operator-asserted and unverifiable by kew.
    Docker's network API exposes no destination rules.
    Docker Desktop keeps the host firewall inside its VM.
    Kew permanently records `operator-managed-unverified` for every direct contained route.
@@ -112,10 +112,10 @@ These are real limitations, stated plainly so they are footnotes rather than sur
    these fields breaks the chain and is caught by `kew audit verify`. Rows written
    before schema v77 still leave the `item_id` and `dedup_key` columns out of the hash:
    on those rows an edit to either column does not break the chain
-   (#2029). Their hashes are kept
+. Their hashes are kept
    as they were because the published anchors cover them. You choose the anchor sink. The default is a file at the
    project root. The `.github/workflows/audit-anchor.yml` workflow can commit and
-   push it (#249 and #250,
+   push it (
    shipped in M3). The workflow runs on the self-hosted runner that holds the ledger, so
    the anchor is computed on the ledger host. It is not an independent witness. A pushed
    anchor lets a third party detect a later edit to the events it covers. But a
@@ -161,14 +161,10 @@ Checkout hooks, filters, and `core.fsmonitor` cannot execute during publication.
 No Git process rooted in the agent checkout receives the publication credential.
 Host Git in the canonical repository and in the operator's project checkout can inherit it.
 
-These criteria cover post-run publication for dispatch and review remediation.
-They also cover resolve and CI fix flows.
-First-class loops are inside #1218's covered post-run publication case under canonical publication.
-The host publishes each completed iteration through the same publication seams as dispatch.
-Loops commit inside their own checkouts only under the admitted `publish = "checkout"` mode.
-That mode requires `[sandbox] dangerously_skip_containment = true`.
+These invariants cover post-run publication for dispatch, review remediation,
+conflict resolution, and CI fix flows.
 
-| #1218 criterion | Mechanism | Owning test |
+| Publication invariant | Mechanism | Owning test |
 |---|---|---|
 | Origin credentials never reach the agent checkout. | Userinfo is stripped from the remote URL kew writes into every agent-visible checkout. | `tests/test_worktree.py::test_agent_visible_origin_strips_credentials`; `tests/test_worktree.py::test_clone_local_checkout_strips_origin_credentials` |
 | Checkout `remote.origin.url` and `remote.origin.pushurl` cannot redirect publication. | Operator configuration selects the remote. A fresh host-owned repository performs the push. | `tests/test_publication_canonical.py::test_checkout_remote_metadata_cannot_redirect_canonical_push` |
@@ -182,7 +178,7 @@ The temporary `publish = "checkout"` escape hatch restores the former risk.
 It requires `[sandbox] dangerously_skip_containment = true` and records
 `uncontained-publication` posture. Its commit is built with hooks, fsmonitor,
 filters and signing off, and the publication filter runs over every pushed change
-(#2634). Other Git it runs in the checkout still reads the checkout's configuration.
+. Other Git it runs in the checkout still reads the checkout's configuration.
 This setting admits the same host risk as uncontained agent execution.
 `[sandbox] enabled = true` requires containment and rejects the dangerous flag.
 Therefore, required containment disables host-checkout publication by design.

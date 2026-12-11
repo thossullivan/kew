@@ -26,24 +26,19 @@ on the host side, and there will not be one.
 Why this matters: the sandbox path grew up claude-only, and that coupling
 proved expensive in a live run. A contained dispatch routed to a non-claude
 runner handed an OpenRouter model string to the `claude` CLI inside the
-kew-agent image and 404'd in 1.3s (#779). The fix is a contract, not a second code path.
+kew-agent image and 404'd in 1.3s. The fix is a contract, not a second code path.
 
-## What is built today
+## Current enforcement
 
-This page is normative for **image implementers now**: elements 1, 2 and 5 are
-fully enforced by the shipped host code, and an image that violates them fails
-today. The remaining host-side work is the containment epic, and until it lands
-the host half is still claude-shaped in one specific place:
+All six elements are enforced by the host today:
 
-| Gap | Today | Closed by |
-|---|---|---|
-| Image selection | `[sandbox] image` is a **single string** (`config.py`), so every contained dispatch gets the same image regardless of runner - routing a non-claude node into a sandbox hands it the claude image, which is the #1104 dead combo above. | N2 (`[sandbox] images.<runner>` map, fail-closed on an unmapped runner) |
-| ~~Extra args (element 3)~~ | **Closed by N3.** `run_container_and_stream` now fills the slot from `runner.container_args()` - the resolved runner's own flags, not a claude block. | — |
-| ~~Stdout parsing (element 4)~~ | **Closed by N4.** The sandbox tail loop and the terminal telemetry replay both go through `runner.parse_line()` - the same parser the host path uses - so a non-claude image's tokens and native cost reach the run row, and the row records the runner that actually ran. | — |
-
-Until N2 lands, **do not route a non-claude node through the sandbox** - the
-epic deliberately runs every one of its own nodes on the claude route for
-exactly this reason.
+- **Image selection:** `[sandbox] images.<runner>` maps each runner to its own
+  approved image (failing closed on an unmapped runner rather than handing a
+  non-Claude runner the Claude image).
+- **Extra args (element 3):** the host fills the slot from the resolved
+  runner's `container_args()`.
+- **Stdout parsing (element 4):** both the live tail loop and terminal
+  telemetry replay parse through the resolved runner's `parse_line()`.
 
 ---
 
@@ -85,14 +80,13 @@ and is **never** piped from the host process.
 3. The entrypoint **MUST** read that file and feed it to the agent binary on
    **stdin**.
 4. The host deletes the file on every exit path - success, failure, or kill
-   (#725) - so it can never land in a PR branch.
+ - so it can never land in a PR branch.
 
 The entrypoint **MUST** honour `KEW_PROMPT_FILE` as an override, defaulting to
 `/work/.kew-prompt.txt`, and **MUST** fail loudly (non-zero exit, message on
 stderr) when the file is missing or empty rather than starting the agent with
-no prompt. That failure mode is exactly #695: the container started, the agent
-exited on "Input must be provided either through stdin or as a prompt
-argument", and the dispatch burned for nothing.
+no prompt. Starting the agent with no prompt causes it to exit immediately
+without doing work and burns the dispatch for nothing.
 
 ### 3. `"$@"` - the extra-args slot
 
@@ -108,8 +102,8 @@ docker run [hardening flags] -v <checkout>:/work -w /work \
 
 - The entrypoint **MUST** forward `"$@"` to the agent binary unmodified, and
   **MUST NOT** hardcode flags that the host is responsible for.
-- This is the slot the routed **model** travels through. Routing that only
-  reaches the run row and not the container is the #761 bug class.
+- This is the slot the routed **model** travels through. Dropping `"$@"` leaves
+  routing recorded on the run row without ever reaching the container.
 - This slot is where per-runner difference shows up on the host side. The host
   fills it from the resolved runner's `container_args()` - `build_command()`
   minus the binary and minus the prompt handoff. For `claude-code` that is
@@ -154,7 +148,7 @@ authoritative totals. A runner that reports no end-of-run summary simply omits
 it and its per-step sums stand.
 
 An image whose vocabulary matches **no** kew runner still runs and still logs -
-it is cost-blind, not broken (the #761 failure class). The fix for such an image
+it is cost-blind, not broken. The fix for such an image
 is a runner implementing `parse_line()` for its shape, not a change here.
 
 #### Agent startup evidence
@@ -201,7 +195,7 @@ All other post-acknowledgement exits preserve execution.
 
 A reviewer dispatch runs through the same primitive
 (`run_container_and_stream`) but must return a **verdict**, not a branch. The
-verdict travels in the reviewer's **own final result event on stdout** (#2021),
+verdict travels in the reviewer's **own final result event on stdout**,
 never in a file:
 
 - The reviewer ends its run with one final message carrying its verdict JSON
@@ -343,7 +337,7 @@ must survive:
 |---|---|
 | `--read-only` | The root filesystem is **read-only**. Nothing may be written outside the mount and the tmpfs mounts below. |
 | `--tmpfs /tmp:size=1g` | Ephemeral scratch, mounted `noexec`, and **sized** - a tmpfs is host RAM. Sized `min(1g, max_memory / 4)`, so a lowered memory cap pulls it down. |
-| `--tmpfs /home/agent:exec,size=4g,uid=1001,gid=1001,mode=0700` | A writable, **ephemeral HOME**, pinned to the image's agent uid, sized, and deliberately `exec` (#762) so tooling the agent installs is runnable there instead of littering the bind-mounted checkout. Sized `min(4g, max_memory / 2)`. |
+| `--tmpfs /home/agent:exec,size=4g,uid=1001,gid=1001,mode=0700` | A writable, **ephemeral HOME**, pinned to the image's agent uid, sized, and deliberately `exec` so tooling the agent installs is runnable there instead of littering the bind-mounted checkout. Sized `min(4g, max_memory / 2)`. |
 | `--cap-drop ALL`, `--security-opt no-new-privileges` | No capabilities, no privilege escalation. |
 | `--pids-limit 1024` | Fork-bomb bound. A hard cap: no config key, environment variable or flag changes it. Docker counts **threads** toward it, so a browser-driven gate such as `npm run ui-check` uses a large share - stop any dev server you started before running it (`ui-check` starts its own). |
 | `--memory 8g`, `--memory-swap 8g` | Hard memory cap, with swap **off**: equal values are how Docker spells "no swap". A swap allowance lets a memory bomb survive the cgroup limit and starve the host on IO instead. `[sandbox] max_memory` may **lower** the cap (`1g`–`8g`), never raise or remove it; swap follows it. |
@@ -428,9 +422,9 @@ Credentials are forwarded **by name only** - `-e <NAME>`, never `-e
 NAME=value` — with values inherited from the host process env; an unset name
 stays unset inside. CLI login state can never reach a container, because
 `~/.claude` is deliberately not mounted, so an env credential is the only auth
-path in (#721). No GitHub token is ever passed.
+path in. No GitHub token is ever passed.
 
-**Which names are forwarded is keyed by the resolved runner** (#1146). Each
+**Which names are forwarded is keyed by the resolved runner**. Each
 runner declares its own `required_credentials`, and `build_run_argv` injects
 exactly that runner's set and nothing else, so a contained run only ever sees
 its own provider's credentials:
@@ -462,7 +456,7 @@ The existing checkout marker remains:
 `-e AGENT_ASSIGNED_WORKTREE=/work`. It is the security guard's dispatched-agent
 marker, given as the container path of the mount, so the guard's agent-only
 rules (the `.claude/` Write/Edit block and the cross-checkout ref rule) apply
-inside the container exactly as they do on the host (#1691). It carries a
+inside the container exactly as they do on the host. It carries a
 value because a container never inherits the host child env; it is a path,
 not a secret.
 
@@ -507,7 +501,7 @@ elements.
 - `/work` created and chowned to `agent` **before** `USER agent`, so the image
   is usable even when `/work` is not a bind mount.
 - Preinstalled tooling so agents do not re-download it into the bind-mounted
-  checkout every dispatch (#762): `git`, `curl`, `ca-certificates`, `procps`
+  checkout every dispatch: `git`, `curl`, `ca-certificates`, `procps`
   (`ps`), `jq` (the security-guard hook parses its payload with it and fails
   closed without it), Node.js 22 + `npm`, `uv` in `/usr/local/bin`, and the
   Claude Code CLI.
@@ -519,7 +513,7 @@ elements.
 1. `set -euo pipefail`.
 2. Resolve `PROMPT_FILE="${KEW_PROMPT_FILE:-/work/.kew-prompt.txt}"`; exit `64`
    with a stderr message if it is missing or empty.
-3. **Git bootstrap** (#742) - required by the read-only/tmpfs constraints
+3. **Git bootstrap** - required by the read-only/tmpfs constraints
    above, not optional polish:
    ```bash
    git config --global --add safe.directory /work
