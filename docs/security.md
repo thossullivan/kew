@@ -20,7 +20,7 @@ The security hook is opt-in: `kew setup --guard-hook` or `kew init --guard-hook`
 
 **Write/Edit protection (dispatched agents only):**
 
-- Blocks every Write/Edit under any `.claude/` directory (hooks, settings, permissions, installed [skills](skills.md), and the guard script itself) with path canonicalization to prevent symlink/relative-path bypasses. The rule is keyed on the `AGENT_ASSIGNED_WORKTREE` marker, which kew sets on the agent's process environment. `kew setup --guard-hook` installs the same hook at the project root, so in your own interactive session (no marker) Write/Edit of `.claude/settings.json` or the hook is **allowed** - otherwise you could not edit your own hooks. Contained dispatch sets the same marker inside the container as the mount path (`-e AGENT_ASSIGNED_WORKTREE=/work`, #1691), so this rule and the cross-checkout ref rule apply to contained agents too. The Bash-side `.claude` write rules below apply in every session.
+- Blocks every Write/Edit under any `.claude/` directory (hooks, settings, permissions, installed [skills](skills.md), and the guard script itself) with path canonicalization to prevent symlink/relative-path bypasses. The rule is keyed on the `AGENT_ASSIGNED_WORKTREE` marker, which kew sets on the agent's process environment. `kew setup --guard-hook` installs the same hook at the project root, so in your own interactive session (no marker) Write/Edit of `.claude/settings.json` or the hook is **allowed** - otherwise you could not edit your own hooks. Contained dispatch sets the same marker inside the container as the mount path (`-e AGENT_ASSIGNED_WORKTREE=/work`), so this rule and the cross-checkout ref rule apply to contained agents too. The Bash-side `.claude` write rules below apply in every session.
 
 **Bash command blocking:**
 
@@ -31,7 +31,7 @@ or by the regression corpus that suite replays
 denied). Every additional example input quoted in the rows is pinned too:
 `TestDocsSecurityExamplesArePinned` extracts every backticked span from the
 table below and fails unless that span is either executed against the shipped
-hook with its documented decision or declared a shape fragment (#1686).
+hook with its documented decision or declared a shape fragment.
 
 | Category | Shapes the guard denies |
 |----------|----------|
@@ -42,11 +42,11 @@ hook with its documented decision or declared a shape fragment (#1686).
 | Indirect invocation | `sh -c "..."`, `bash -c "..."`, `eval …` |
 | Base64 decode | `base64 -d`, `base64 --decode` |
 | Credential exfiltration | `env` as the literal first word of a segment - bare, carrying only assignments, or launching a program (`env FOO=bar make`, `env python3 script.py`); behind a path or a wrapper only the bare form is caught, so `/usr/bin/env python3 script.py` and `command env make` pass - and `printenv` - including `\printenv`, `command printenv`, and a `printenv` reached through a `&`, `&&`, `\|\|` or `;` split - `echo $ANTHROPIC…`, `echo $GITHUB_TOKEN`, `echo $GH_TOKEN` |
-| `/proc` environment reads | `/proc/self/environ`, `/proc/thread-self/environ`, `/proc/<pid>/environ` read by `cat less more head tail xxd strings cp dd od grep base64 tr`, by redirect - with a command word before it (`cat < /proc/self/environ`, `python3 < /proc/self/environ`) and with none at all (`< /proc/self/environ`, `exec < /proc/self/environ`, and the `0<` form, #1686; a two-digit fd prefix such as `10<` is not modelled), by `dd if=…`, or as a bare `environ` after `cd /proc/self` |
+| `/proc` environment reads | `/proc/self/environ`, `/proc/thread-self/environ`, `/proc/<pid>/environ` read by `cat less more head tail xxd strings cp dd od grep base64 tr`, by redirect - with a command word before it (`cat < /proc/self/environ`, `python3 < /proc/self/environ`) and with none at all (`< /proc/self/environ`, `exec < /proc/self/environ`, and the `0<` form; a two-digit fd prefix such as `10<` is not modelled), by `dd if=…`, or as a bare `environ` after `cd /proc/self` |
 | Pipe into an interpreter | a pipe into `bash sh zsh dash ksh python python3 perl ruby node` - by name or absolute path, quoted, or behind `command` / `exec` / `nohup` / `time` / `env` / `xargs` - when the interpreter carries no program argument or names stdin explicitly (`-`, `-s`, `/dev/stdin`, `--init-file`). An older substring rule runs first and denies the raw text `\| bash`, `\| sh` or `\| zsh` - a name *beginning* with one of those, regardless of arguments - so `curl x \| bash ./script.sh` is denied, and so, collaterally, are `cat x.sh \| shfmt -d`, `cat x.sh \| shellcheck -` and `echo a \| shasum`. Shells outside both lists are **not** covered: `curl x \| csh`, `\| tcsh`, `\| fish` pass |
-| `.claude` writes from Bash | any redirect whose target names `.claude`, and `cp` / `mv` / `tee` / `install` / `dd` / `rsync` / `ln` / `sed -i` naming `.claude` - matched on the wrapper-peeled command word - the same peel the pipe rule uses - so `/bin/cp`, `command cp`, `\cp`, `nohup cp` and `time mv` into `.claude/` are denied as well (#1692). Fail-closed on expansion: any `$` after a `>` in the segment, or a `$` anywhere in one of those commands, is denied unread (`echo x > $TMPDIR/y`, `cp a "$dst"`, `make > $LOGDIR/x`, and collaterally `awk '{ if (x > 1) print $2 }'`), because Bash expands the variable only after the guard runs. Applies in every session, not only to agents |
+| `.claude` writes from Bash | any redirect whose target names `.claude`, and `cp` / `mv` / `tee` / `install` / `dd` / `rsync` / `ln` / `sed -i` naming `.claude` - matched on the wrapper-peeled command word - the same peel the pipe rule uses - so `/bin/cp`, `command cp`, `\cp`, `nohup cp` and `time mv` into `.claude/` are denied as well. Fail-closed on expansion: any `$` after a `>` in the segment, or a `$` anywhere in one of those commands, is denied unread (`echo x > $TMPDIR/y`, `cp a "$dst"`, `make > $LOGDIR/x`, and collaterally `awk '{ if (x > 1) print $2 }'`), because Bash expands the variable only after the guard runs. Applies in every session, not only to agents |
 | File exfiltration | `curl -T`, `curl --upload-file`, `curl -d @file`, `--data-binary @file`, `--data-raw "@file"`, `--json @file`, `-F name=@file`, `wget --post-file`, `wget --body-file` |
-| Cross-checkout Git ref mutation | `git commit`, `git reset`, `git checkout -B`, `git update-ref`, `git branch -f/--force` run outside the assigned `agent/issue-*` checkout, or targeting a ref outside `agent/issue-*`. Dispatched agents only, host-subprocess and contained: the rule is keyed on the `AGENT_ASSIGNED_WORKTREE` marker, which kew sets on the agent process and, as `/work`, inside the container (#1691); your own interactive session is not its subject |
+| Cross-checkout Git ref mutation | `git commit`, `git reset`, `git checkout -B`, `git update-ref`, `git branch -f/--force` run outside the assigned `agent/issue-*` checkout, or targeting a ref outside `agent/issue-*`. Dispatched agents only, host-subprocess and contained: the rule is keyed on the `AGENT_ASSIGNED_WORKTREE` marker, which kew sets on the agent process and, as `/work`, inside the container; your own interactive session is not its subject |
 | Custom patterns | Via `[security]` config: `blocked_prefix_patterns`, `blocked_exact_patterns` |
 
 **Documented non-goals of the denylist.** The guard is a segment matcher, not a
@@ -73,7 +73,7 @@ cannot un-publish work that already reached the remote (see
 [Operations](operations.md#operator-checkout-integrity-incidents)).
 The marker is a path, not a credential. When it is absent the rule does not
 apply - an interactive session commits freely. Contained dispatch sets it to
-`/work`, the container path of the mount (#1691).
+`/work`, the container path of the mount.
 
 See [Audit log & tamper-evidence](audit.md) for the hash-chained audit log and its honest limits.
 
@@ -450,54 +450,14 @@ Sweeps and intent recovery act only within the current ledger’s namespace.
 Foreign, unqualified, and malformed names are skipped before ownership checks.
 Each sweep logs one skipped count at debug level without credential names.
 
-Generic children always lose both OpenRouter credentials, including before any bounded scope exists.
-This rule covers discovery, control, git, gh, container control, ps, and timeout calls.
-Host agent launches also remove ambient OpenRouter credentials.
-A timeout wrapper executing that agent belongs to the same launch boundary.
-Only explicit issued credentials enter these child environments.
-Contained agent and sidecar launchers inject only their explicitly issued inference credential.
-Management authority never enters a child environment.
-Retained image, smoke, and staleness diagnostics redact credential values before truncation.
-Recovery requires a terminal run row or explicit terminal evidence for an absent row.
-Absence of a run row is never treated as terminal by itself.
-The pre-launch window starts when the parent prepares a key and ends when the child writes its pending row.
-Before issuance evidence, `mint_run_credential` commits a durable `run_key_prelaunch` marker in the existing meta rows.
-The marker records run id, key hash, issuing process pid, issuance time, and `expires_at`.
-The pending row committed by `save` or `try_admit_run` supersedes the marker.
-A first terminal row also supersedes the marker and permits reconciliation.
-The retained marker protects the key if someone later removes its run row without terminal evidence.
-Driver cleanup closes prepared-but-unspawned keys, including Popen and environment-construction failures.
-Cleanup writes a pre-launch tombstone before DELETE and records the confirmed outcome.
-Successful Popen transfers key ownership to the child; driver exit preserves that key before admission.
-For absent rows, recovery requires a reaping tombstone, a pre-launch tombstone, or key expiry.
-A hard driver death before Popen leaves the marker protected until expiry.
-After five minutes, one operator warning lists the waiting run, key hash, issuing pid, and expiry.
-Skipped pre-launch keys also produce debug logs; reconciliation never probes process liveness.
-Recovery never revokes a pending run, even after key expiry.
-Each DELETE first persists a durable `revocation_pending` marker and a safe reason.
-The shared reconciler handles foreground keys and driver-issued keys.
-Driver ticks, driver exit, and delegation watcher passes run the same reconciler.
-Foreground credential finalization and publication retries also use this machinery.
-An `issued_key_unrevoked` publication retry first reconciles the issued key, then checks the evidence again.
-The check covers every producer attempt and ancestor run.
-Predecessor publication jobs use the same reconciliation path.
-Each pass attempts at most one DELETE per key hash.
-Retry delays start at 30 seconds, double, and stop increasing at 300 seconds.
-The durable retry counter saturates at 32; retries continue until the issuer confirms deletion.
-Repeated failures retain the pending reason without filling the publication evidence window.
-An HTTP 200 response must contain `deleted=true`; HTTP 204 also confirms deletion.
-HTTP 404 or an explicit key-absence response records `revoked=true` with reason `already absent`.
-Timeouts, network errors, HTTP 429, HTTP 5xx, and malformed responses remain pending.
-HTTP 401 or 403 records `invalid provisioning credential` and emits one operator warning per key.
-Replace `OPENROUTER_PROVISIONING_KEY` in the host process environment, then retry publication or restart the driver.
-Other refused responses remain pending with the safe issuer reason.
-Key expiry alone never releases publication.
-After expiry, confirmed absence uses the same `already absent` path and releases the hold.
+Bounded OpenRouter key isolation and revocation follow three rules:
+
+- **Child environment stripping:** generic children (discovery, git, gh, container control, timeout wrappers) and host agent launches strip ambient OpenRouter credentials and never receive management authority (`OPENROUTER_PROVISIONING_KEY`). Contained launchers receive only the single explicitly issued inference key, and retained diagnostics redact credential values before truncation.
+- **Pre-launch markers and crash recovery:** before spawning a child, `mint_run_credential` persists a durable `run_key_prelaunch` marker (`run_id`, key hash, pid, timestamps) superseded once the child writes its pending or terminal row. Recovery never revokes an active pending run or treats a missing run row as terminal on its own; absent rows require a reaping/pre-launch tombstone or key expiry (with an operator warning after five minutes if a driver died pre-spawn).
+- **Revocation reconciliation:** driver ticks, driver exit, delegation passes, and `issued_key_unrevoked` publication retries run the shared reconciler (backing off from 30s to 300s). Each DELETE first persists `revocation_pending`; HTTP `200` (`deleted=true`), `204`, or `404` confirms deletion, transient `429`/`5xx`/network errors stay pending, and `401`/`403` warns you to replace `OPENROUTER_PROVISIONING_KEY`. Key expiry alone never releases publication until confirmed absent.
 
 Raw ambient `env:` credentials publish only a head the host scanned clean immediately before the push.
-
 Detached key revocation runs on the next driver tick after terminal status or pending-row reaping.
-The reconciler reads at most 100 lifecycle events per page and uses indexed run lookups.
 Large backlogs can require additional ticks.
 Successful revocations are skipped; failures retry at most once per hash per tick.
 Driver exit also attempts reconciliation, including exceptional exits.
@@ -747,14 +707,10 @@ The run closes the descriptor when it releases its checkout lease, including fai
 The sidecar and `.git/kew-generation` provide consistency checks, never identity evidence.
 No agent-writable file authorizes checkout identity.
 
-The following criteria cover post-run publication for dispatch and review remediation.
-They also cover resolve and CI fix flows.
-First-class loops are inside #1218's covered post-run publication case under canonical publication.
-The host publishes each completed iteration through the same publication seams as dispatch.
-Loops commit inside their own checkouts only under the admitted `publish = "checkout"` mode.
-That mode requires `[sandbox] dangerously_skip_containment = true`.
+The following invariants cover post-run publication for dispatch, review
+remediation, conflict resolution, and CI fix flows.
 
-| #1218 criterion | Mechanism | Owning test |
+| Publication invariant | Mechanism | Owning test |
 |---|---|---|
 | Origin credentials never reach the agent checkout. | Userinfo is stripped from the remote URL kew writes into every agent-visible checkout. | `tests/test_worktree.py::test_agent_visible_origin_strips_credentials`; `tests/test_worktree.py::test_clone_local_checkout_strips_origin_credentials` |
 | Checkout `remote.origin.url` and `remote.origin.pushurl` cannot redirect publication. | Operator configuration selects the remote. A fresh host-owned repository performs the push. | `tests/test_publication_canonical.py::test_checkout_remote_metadata_cannot_redirect_canonical_push` |
@@ -773,9 +729,9 @@ a scrub, not a boundary: `HOME` stays, so credential helpers,
 agent that goes looking. That is the posture the flag admits, and the reason
 it is named dangerously. Read-only workflows that relied on `SSH_AUTH_SOCK`
 or `LINEAR_API_KEY` inside an uncontained agent run no longer see them under
-canonical publication. First-class loops publish canonically by default (#1844).
-Command verification still inherits the operator environment (#1727).
-It runs agent-authored project code in a host-owned checkout (#1946).
+canonical publication. First-class loops publish canonically by default.
+Command verification still inherits the operator environment.
+It runs agent-authored project code in a host-owned checkout.
 
 `[publication] publish = "checkout"` is a temporary escape hatch. It restores
 the prior checkout-rooted Git path. Selection fails unless `[sandbox]
@@ -893,7 +849,7 @@ It does not cover the verify script itself.
 
 ### The credential env allowlist is per-runner
 
-Each runner declares the env var names it can authenticate with in-container (`required_credentials`), and that declaration **is** the container env allowlist: `build_run_argv` injects exactly the resolved runner's names and no other credential. The one non-credential variable it sets is the guard marker `AGENT_ASSIGNED_WORKTREE=/work` (#1691), a path.
+Each runner declares the env var names it can authenticate with in-container (`required_credentials`), and that declaration **is** the container env allowlist: `build_run_argv` injects exactly the resolved runner's names and no other credential. The one non-credential variable it sets is the guard marker `AGENT_ASSIGNED_WORKTREE=/work`, a path.
 
 | Runner | Injected | Not injected |
 |---|---|---|
@@ -905,7 +861,7 @@ This is a **security boundary, not a config convenience**. A prompt-injected age
 
 - **By name only.** Widening a runner's declaration must never widen *how* credentials travel - no `-e NAME=value`, no mounted credential file, no host path. A credential value therefore never reaches an argv, a process list, a log line, the run row, or the audit ledger.
 - **Fail closed, never borrow.** A non-native runner that declares no container credential (or that kew does not recognise) is *refused*, not launched with a neighbour's key - an image mapping alone does not make that runner containable. Native Codex uses its host CLI login and never enters this injection path.
-- **Preflight, not post-mortem.** If the resolved runner's own credential is absent from the environment, the dispatch is refused *before* a container starts, with provider-specific guidance (`claude setup-token` for claude, `OPENROUTER_PROVISIONING_KEY` for a direct OpenRouter route). Containers cannot inherit CLI login, so launching anyway means a "Not logged in" container that burns the dispatch at $0 (#721).
+- **Preflight, not post-mortem.** If the resolved runner's own credential is absent from the environment, the dispatch is refused *before* a container starts, with provider-specific guidance (`claude setup-token` for claude, `OPENROUTER_PROVISIONING_KEY` for a direct OpenRouter route). Containers cannot inherit CLI login, so launching anyway means a "Not logged in" container that burns the dispatch at $0.
 
 ### Retained credential fields
 
@@ -1066,50 +1022,12 @@ Fixed internal vocabulary remains exempt at its existing structured identity bou
 These exemptions cover known runner, model, tier, and classification enumerations.
 Free-text display has no vocabulary exemption.
 
-Proxy matching covers complete URLs, normalized URLs, usernames, passwords, and complete userinfo.
-Username-only userinfo receives the same protection.
-Both `token@host` and `token:@host` contribute username forms.
-The `none` policy derives no path, query, or fragment forms from host proxies.
-Complete URL and userinfo forms remain a backstop under `none`.
-The `inherit` policy derives component forms from the values received by that launch.
-Host-only proxy values retain only complete URL and userinfo protection inside a launch scope.
-Outside a launch scope, credential-shaped host proxies contribute named components and the whole fragment.
-The parser splits path segments, query parameters, and fragment assignments before percent decoding.
-Encoded delimiters remain inside their component.
-Selected inherited components contribute matching forms before encoding expansion.
-Outside a launch scope, named components still require six decoded characters.
-Credential names use the shared stem rule.
-Named path and query components use `name=value`.
-Path segments also use the credential name immediately before them.
-Query parameters never borrow names from adjacent parameters.
-Every nonempty inherited component is selected, except short provenance-only ASCII numbers.
-This includes path segments, query values, noncredential query names, and the whole fragment.
-Fragment assignments follow query rules, including their values and noncredential names.
-The numeric exemption applies only below six decoded characters.
-For example, `?v=1` and `/2` contribute no standalone numeric forms.
-Opaque credential keys override this exemption, so `token=1234` contributes a redaction form.
-Complete proxy values, userinfo, usernames, and passwords retain their existing selection rules.
-Recognized query and fragment credential labels never become component patterns by themselves.
-Inherited ordinary words, including `gateway`, receive component protection.
-Non-inherited path words remain readable inside a `none` launch scope.
-Forms with six or more decoded characters match as substrings on every stage.
-Every stage also reads the text without ECMA-48 escape sequences (CSI, the DCS, SOS, OSC, PM and APC strings in their 7- and 8-bit spellings, `ESC (`-style character set selections and single-character escapes such as `ESC 7`), so a colour or cursor code printed inside a known secret does not hide it; the replaced span covers the escape codes inside the secret too.
-A form with twenty or more decoded non-whitespace characters also matches with whitespace, line breaks included, between its characters, so a long secret that output wrapped onto two lines is still replaced.
-Whitespace a decoding stage produced inside a form, such as a `+` read as a space, is any whitespace run or none in that match.
-Plain text is matched against known secrets before a credential field's value is replaced to its line end, so a secret wrapped after a label such as `token=` or `Authorization: Bearer` is replaced whole. One case runs the other way: when a configured secret itself contains a credential label (a value such as `password=…`), replacing it removes the label too, so text that continues that field's value past the end of the secret is not replaced.
-Shorter forms never match across whitespace: `ab cde` is not the secret `abcde`, and a secret under twenty characters is not joined across a line break.
-A continuation line that starts with a prefix is not joined: a prompt (`> `), a box border (`│ `), a log prefix, a line number or a diff marker sits between the two halves.
-A secret split across separate stream events or separate JSON strings is not joined, because each is redacted on its own.
-The last output lines a killed runner's reason quotes are redacted again as one text, but each line is first redacted as it arrives: when the first half of a wrapped secret followed a credential label, that line's field value is already replaced and the second half on the next line is not recognized.
-Short forms require ASCII alphanumeric boundaries on any stage, using the union of stage matches.
-Neither adjacent character may be an ASCII letter or digit on that stage.
-For example, `%3Aabcde` exposes a boundary after decoding the colon.
-`C:\Users\nabcde` is redacted because stage one decodes `\n` to a newline.
-`abcde%58` also permits replacement of `abcde` because stage zero supplies a boundary.
-This five-character over-redaction follows the provenance rule.
-Short forms embedded inside longer alphanumeric text remain visible when every stage lacks a boundary.
-All retained surfaces replace matching source spans in place, including ordinary structured string leaves.
-Explicit opaque credential fields retain their existing containment rule.
+Proxy redaction applies across all retained surfaces (text and structured string leaves):
+
+- **Proxy URL and component scope:** complete URLs, normalized URLs, userinfo, usernames (including `token@host` / `token:@host`), and passwords are always redacted. Username-only userinfo receives the same protection. Under `proxy_environment = "none"`, host proxies add no path/query/fragment forms; under `"inherit"`, every nonempty inherited path segment, query parameter, and fragment is selected except short provenance-only ASCII numbers under six characters (like `?v=1` or `/2`, unless keyed by an opaque credential name like `token=1234`).
+- **Length and boundary rules:** forms of 6+ decoded characters match as substrings across every decoding stage. Short forms require ASCII alphanumeric boundaries on any stage, using the union of stage matches. Tokens embedded inside ordinary words stay readable.
+- **Escape codes and wrapped secrets:** every stage strips ECMA-48 terminal escape sequences before matching so ANSI color/cursor codes inside a secret cannot hide it. Secrets of 20+ non-whitespace characters also match across line breaks and whitespace (unless separated by a prompt, box border, log prefix, or split across separate stream events, which are redacted independently).
+- **Order of precedence:** known-secret matching runs before generic credential-label replacement (`token=`, `Authorization: Bearer`) so wrapped secrets after a label are redacted whole, while explicit opaque credential fields keep their containment rule.
 
 <!-- proxy-encoding-grammar:start -->
 The accepted encoding grammar is this closed list:
@@ -1239,7 +1157,7 @@ These route profiles and audit events agree, but they use different labels. The 
 The governed adversarial reviewer runs the PR's own tests as acceptance evidence.
 Those tests run in the reviewer's container, as the same user, over the same `/work` mount.
 Any file in that checkout, at any depth, can therefore be written by the code under review.
-Kew reads no file in the checkout as a verdict (#2021).
+Kew reads no file in the checkout as a verdict.
 
 The verdict travels in the reviewer's own final result event.
 The host reads the runner's typed terminal record as it streams the container's stdout.
@@ -1430,7 +1348,7 @@ An operator can set `network = "open"` for full egress.
 Kew refuses a credentialed container on open egress unless `acknowledge_open_egress = true`.
 An acknowledged launch still warns that one request could exfiltrate each named credential.
 
-The direct route's egress policy is operator-asserted and unverifiable by kew (#1945).
+The direct route's egress policy is operator-asserted and unverifiable by kew.
 kew installs and verifies no destination rules there.
 Docker's network API exposes no destination rules.
 Docker Desktop keeps the host firewall inside its VM.
@@ -1688,7 +1606,7 @@ exception: it is the token→session exchange itself, so it is authenticated by
 the startup token rather than by a session it has not issued yet. Reads
 (`/api/*` GETs) go through `read_guard`.
 
-`POST /api/run-requests` is the console's **Run** button (#2537), and it moves
+`POST /api/run-requests` is the console's **Run** button, and it moves
 no trust boundary into the console: the route writes one ledger row and one
 `run_request_queued` audit fact, and the `kew serve` process launches nothing
 and holds no credential. The supervised `kew drive` - which already runs as the
@@ -1707,7 +1625,7 @@ compare-and-set before starting it, and a request whose drive exited mid-run is
 marked `unknown`, never run again.
 
 A Run that loses its answer on the way back is asked again, never pressed
-again (#2975). The console sends one random submission key (16–64 characters
+again. The console sends one random submission key (16–64 characters
 from `A-Za-z0-9_-`) with every attempt of one press. The key, the request row,
 the command's active pointer and the request's strict `run_request_queued`
 audit fact are written in one SQLite `BEGIN IMMEDIATE` transaction. A key never

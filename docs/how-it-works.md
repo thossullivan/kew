@@ -75,33 +75,34 @@ a preserved failure:
 
 In `kew run --drain` mode with multiple workers, the full cycle runs continuously:
 
-1. **Select** -- query GitHub for `ready`-labeled issues, ordered by priority (`p0` > `p1` > `p2` > `p3`), excluding any currently in-flight
-2. **Isolate** -- create an isolated checkout per issue on a dedicated branch (`agent/issue-{N}`). Every checkout an agent receives is a standalone **clone with its own `.git`**, never a linked Git worktree of your repository. Legacy linked checkouts are refused on resume. This difference is a [security boundary](security.md#isolated-checkouts), not an implementation detail
-3. **Record the plan** -- extract the issue body's acceptance criteria and write them to the ledger, keyed on a digest of that body and bound to this run (`plan_recorded`; an unchanged body records nothing new, an edited one supersedes). Extract-only: no model call, and no network read beyond the issue read that already happened. Read it back with [`kew plan show`](cli/plan.md)
-   - **Acceptance contract** -- on an epic driver's host dispatch, when the recorded plan has at least one criterion of `kind = "test"` and the node has no contract yet, a separate `acceptance_author` run goes first. It is a fresh session on the other model family from the implementer's route (a `gpt-` implementer gets `claude-opus-5-5`, a `claude-` implementer gets `gpt-5.6-sol`; the implementer's own model only when the routing names one family). It writes `kew/tests/acceptance/test_issue_<N>.py` with one `test_ac<k>` per such criterion and changes nothing else. Kew runs each test at the base and refuses the run unless pytest's junit report names that `test_ac<k>` and records it failing on an `AssertionError` (a failed `assert`): a test that passes, errors in setup or collection, writes no report, or fails on any other exception (`raise RuntimeError("not implemented")`, `pytest.fail`, or a `pytest.raises` that did not raise) is not red. The report is written by the same process that runs the author's test code, so a test written to overwrite it at exit could forge a red verdict; this check assumes an author that is not hostile. Kew also refuses the run if the author or a test run changed anything else in the checkout: another file, an ignored file, a file's mode, a staged blob or `skip-worktree`/`assume-unchanged` flag in the index, or a hook, config, attributes or `objects/info/alternates` file under `.git`. After a refusal, kew removes the files the run created, writes back the tracked files it changed, puts every index entry and flag back, and resets the branch to the base. An ignored file or git config the run edited cannot be written back and is only named in the refusal. Otherwise it commits the file's exact bytes, with no git filter or hook in between, as the first commit on `agent/issue-<N>` and records the path, sha256, author run and commit in the ledger. The `contract_checks` helper can map each criterion to `pytest kew/tests/acceptance/test_issue_<N>.py::test_ac<k>`. Production dispatch does not call that helper yet. A contract already in the ledger is restored onto the checkout, so a redispatch reuses it instead of authoring a new one
-   - **The implementer never edits the contract** -- it disputes a test instead, by ending `KEW_NEEDS_HUMAN: acceptance-disputed {json}` with the criterion, test, what is wrong, evidence and proposed fix. The node is held as `acceptance-disputed` on Needs-you; that is not a failure and spends no review round. A person amends the contract by hand or refers the dispute to the author step with [`kew epic acceptance amend`](cli/epic.md#kew-epic-acceptance-amend-amend-a-nodes-acceptance-contract). Every amendment records a new contract version and an attested `acceptance_amended` audit event with the old and new digests and the dispute it answered
-   - **Contained dispatches refuse instead of authoring** -- the author run and its red-at-base pytest both execute agent-written code, and the only launch for them is the host's. So a contained dispatch (the default [`enabled = "auto"`](configuration.md#sandbox) posture with a container runtime) of a node that needs a contract and has none in the ledger is refused before any run, rather than authoring on the host or dispatching without a contract. To proceed, dispatch that node once on the host -- a runner with a native boundary, or with `dangerously_skip_containment = true` -- so the contract is authored and recorded; later contained dispatches of the node restore it and run as usual. A continuation of a preserved checkout prepares the contract the same way before its implementer launches: a recorded contract is restored, and a missing one is authored only while the branch still sits at its base. Once the implementer has committed, a contract can no longer be the branch's first commit, so the continuation is refused with that reason instead; redispatch the node from a fresh base
-4. **Prompt** -- build a Jinja2 prompt from the issue body, its recorded acceptance criteria, complexity labels, and your config
-5. **Execute** -- spawn the resolved runner with its governed command, timeout, budget controls, and security posture. Before this, the [approval gate](configuration.md#approval) estimates cost and either confirms or holds the issue.
-6. **Stream** -- parse the runner's structured events in real time, showing tool use, token counts, and progress
-7. **Retry** -- if the agent exits with a retriable code, back off and retry (with `--resume` to reuse session context)
-8. **Complete** -- on success, push the branch, create a PR, label it `pr-pending-review`, and remove the checkout. On failure, label `agent-failed` and preserve the checkout for debugging. For managed adaptive Switchyard runs, Kew snapshots the owned proxy before teardown, drains classifier records during teardown, reconciles the served model/tier before pricing, and marks incomplete terminal accounting `unreconciled` in both audit evidence and spend reports.
+1. **Select** - query GitHub for `ready`-labeled issues, ordered by priority (`p0` > `p1` > `p2` > `p3`), excluding any currently in-flight
+2. **Isolate** - create an isolated checkout per issue on a dedicated branch (`agent/issue-{N}`). Every checkout an agent receives is a standalone **clone with its own `.git`**, never a linked Git worktree of your repository. Legacy linked checkouts are refused on resume. This difference is a [security boundary](security.md#isolated-checkouts), not an implementation detail
+3. **Record the plan** - extract the issue body's acceptance criteria and write them to the ledger, keyed on a digest of that body (`plan_recorded`; extract-only, no model call). Inspect it with [`kew plan show`](cli/plan.md).
+   - **Acceptance contract (optional)** - on a host-dispatched epic node with `kind = "test"` criteria and no contract yet, a separate `acceptance_author` session runs first (preferring the other model family when configured). It writes `kew/tests/acceptance/test_issue_<N>.py` with one `test_ac<k>` per criterion and nothing else. kew runs each test at the base commit and requires pytest's JUnit report to fail on an `AssertionError`; any other edit, error, or pass refuses and reverts the checkout. On success, kew commits the file as the branch's first commit and records its digest in the ledger (restored automatically on redispatch).
+   - **Disputing a contract** - the implementer never edits the contract; it exits with `KEW_NEEDS_HUMAN: acceptance-disputed {json}` to hold the node for a human or [`kew epic acceptance amend`](cli/epic.md#kew-epic-acceptance-amend-amend-a-nodes-acceptance-contract) (each amendment writes an attested `acceptance_amended` audit event).
+   - **Containment boundary** - because authoring and red-at-base pytest execute agent-written code on the host, a contained dispatch of a node that still needs an unauthored contract refuses up front; dispatch once on the host (or with `dangerously_skip_containment = true`) to record the contract, after which contained dispatches restore it.
+4. **Prompt** - build a Jinja2 prompt from the issue body, its recorded acceptance criteria, complexity labels, and your config
+5. **Execute** - spawn the resolved runner with its governed command, timeout, budget controls, and security posture. Before this, the [approval gate](configuration.md#approval) estimates cost and either confirms or holds the issue.
+6. **Stream** - parse the runner's structured events in real time, showing tool use, token counts, and progress
+7. **Retry** - if the agent exits with a retriable code, back off and retry (with `--resume` to reuse session context)
+8. **Complete** - on success, push the branch, create a PR, label it `pr-pending-review`, and remove the checkout. On failure, label `agent-failed` and preserve the checkout for debugging.
 
-Canonical publication excludes new regular files beneath five exact cache directory names: `.mypy_cache`, `__pycache__`, `.ruff_cache`, `.pytest_cache`, and `.import_linter_cache`. Tracked writes and deletions beneath these directories remain eligible. It also skips untracked dependency installs: a real `node_modules` or `.venv` directory that the base tracks nothing at or beneath, such as the output of `npm ci` or `uv sync`. Native (host) extraction does not enter that directory, so its symlinks do not refuse the publication, and the skipped directories are logged. A tracked `node_modules` or `.venv` directory is published and validated like any other content, and a symlink named `node_modules` is still refused. When an untracked install reaches the filter anyway -- from a contained checkout whose own ignore rules do not hide it -- its paths leave publication scope before the gates that hold or refuse the whole publication, so neither a package's own `package.json` nor two of its files whose names differ only by case stops the rest of the work from publishing; a symlink or other non-regular entry beneath the install is still refused.
+### What canonical publication excludes
 
-Native extraction also leaves out untracked paths that the base commit's `.gitignore` files ignore, such as a SvelteKit `.svelte-kit/` directory or a mkdocs `site/` build. Kew reads the rules from the base commit in the canonical repository: the root `.gitignore` and every nested one the base tree holds. It never reads them from the agent's checkout, so a `.gitignore` the agent adds or edits cannot change what is left out; the edit itself is published like any other change. `.git/info/exclude` and `core.excludesFile` are not read. Matching follows gitignore rules: negation, anchoring, directory-only patterns, `**`, deeper files taking precedence, and no re-including a file whose parent directory is excluded. A tracked path is never left out. An ignored directory is not entered, so a symlink inside it does not refuse the publication. A symlink or other non-regular entry that is not ignored is still refused. The ignored paths are logged. Contained extraction lists untracked files with `git ls-files --exclude-standard`, so it applies the checkout's own ignore rules in place of both host-side skips.
+Host-owned canonical publication filters agent-generated noise before building the commit:
 
-Native extraction also leaves out an untracked directory that is itself a git worktree or repository, such as a `.wt-main/` an agent created with `git worktree add` inside the workspace. That directory is another repository's checkout, not the run's work, and its symlinks and gitlinks would otherwise refuse the whole publication; it is skipped and logged instead. The test is the one git itself applies, not the name alone: a `.git` directory holding a `HEAD` and object and ref storage (or a `commondir` file naming where those live), or a `.git` file reading `gitdir: <path>`. A directory that merely holds a stray entry called `.git` -- a fixture, a note, an empty directory, a symlink -- is ordinary work and publishes as it always did. The checkout's own `.git` is unaffected, and a directory the base commit tracks anything at or beneath is walked and published as usual. A no-change is never sealed over a workspace whose work sits inside a skipped directory: an empty package would be a claim about a directory nothing read, so the run lands unattested instead.
-
-The two producers differ here, and the difference is the reason the agent prompts forbid the directory outright. Contained extraction has no such skip: `git ls-files --others` reports the nested checkout as one untracked directory, which is not a regular file, and the whole extraction is refused - so on a contained dispatch the correctly-done work elsewhere in the checkout is lost with it. Either way, nothing an agent puts in a nested worktree or clone reaches the branch.
+- **Tool caches:** new files under `.mypy_cache`, `__pycache__`, `.ruff_cache`, `.pytest_cache`, and `.import_linter_cache` (tracked writes/deletions stay eligible).
+- **Untracked dependency installs:** untracked `node_modules` or `.venv` directories (skips symlinks inside them while still refusing symlinks named `node_modules` or symlinks elsewhere).
+- **Base `.gitignore` rules (native extraction):** untracked paths ignored by the base commit's `.gitignore` files (read from the base commit, never the agent checkout, so an agent cannot hide files by editing `.gitignore`). Contained extraction applies checkout ignore rules via `git ls-files --exclude-standard`.
+- **Nested git checkouts (native extraction):** untracked directories containing a real `.git` repository (such as an agent-created `git worktree add`). Contained extraction refuses nested repositories outright, so agent prompts forbid creating them.
 
 ## Dispatch outcomes
 
 Each dispatch ends in one of the following outcomes. They are kept apart on
 purpose, so a run that did not finish never reads as one that did:
 
-- **Completed** -- the agent called `finish` and committed coherent work. kew pushes the branch, creates a PR labeled `pr-pending-review`, and removes the checkout.
-- **No changes** -- the agent ran but made no changes and called `finish`. kew
+- **Completed** - the agent called `finish` and committed coherent work. kew pushes the branch, creates a PR labeled `pr-pending-review`, and removes the checkout.
+- **No changes** - the agent ran but made no changes and called `finish`. kew
   records the outcome as a durable *no-change candidate* and decides nothing on
   the tracker: the issue stays open, nothing is commented, and no dependent is
   unblocked. The only thing that moves is the dispatch claim - the run is over,
@@ -118,12 +119,12 @@ purpose, so a run that did not finish never reads as one that did:
   confirmable. In the epic driver the node reads as
   `awaiting_no_change`, which never satisfies a dependency and is never
   redispatched.
-- **Failed** -- the agent crashed, hit a timeout, or exhausted its budget without finishing. kew labels the issue `agent-failed` and preserves the checkout for debugging.
-- **Credential publication refused** -- immutable attempt evidence shows that a
+- **Failed** - the agent crashed, hit a timeout, or exhausted its budget without finishing. kew labels the issue `agent-failed` and preserves the checkout for debugging.
+- **Credential publication refused** - immutable attempt evidence shows that a
   contained producer received a reusable provider credential. Kew records
   `credential_publication_refused` and preserves recoverable work. No retry,
   remediation, approval, or scan can release that lineage automatically.
-- **Awaiting publication** -- the agent completed, but the host could not publish
+- **Awaiting publication** - the agent completed, but the host could not publish
   its branch or PR. kew commits the work before remote publication, records the
   run as `awaiting_publication`, preserves the checkout, and records a
   continuation handle for `kew epic continue`. The epic driver does not dispatch
@@ -139,7 +140,7 @@ purpose, so a run that did not finish never reads as one that did:
   `publication_deferred` audit event and dispatch log identify the failed step
   (`commit`, `push`, or `pr_create`) and retain a bounded, secret-free error
   detail.
-- **Rescued (incomplete run)** -- the agent exhausted its step budget (`max_steps`) without calling `finish` but left real checkout changes. kew commits and pushes them, opens a **draft** PR labeled `incomplete-run`, flags the issue `agent-needs-help`, and preserves the checkout. The issue is **not** closed and dependents are **not** unblocked. A human reviews the draft, then marks it ready and merges, or re-labels `ready` to retry from scratch. Only max-steps exhaustion triggers this; crashes, timeouts, and budget stops remain hard failures.
+- **Rescued (incomplete run)** - the agent exhausted its step budget (`max_steps`) without calling `finish` but left real checkout changes. kew commits and pushes them, opens a **draft** PR labeled `incomplete-run`, flags the issue `agent-needs-help`, and preserves the checkout. The issue is **not** closed and dependents are **not** unblocked. A human reviews the draft, then marks it ready and merges, or re-labels `ready` to retry from scratch. Only max-steps exhaustion triggers this; crashes, timeouts, and budget stops remain hard failures.
 
 ### Troubleshooting deferred publication
 
@@ -1081,7 +1082,7 @@ refusal awaiting its retry, a crashed launch) cannot be merged unreviewed.
 **The GitHub-native gate (`kew-review` status check).** The merge-pass invariant
 enforces kew's *own* merge - it cannot reach the GitHub **merge button**. A human
 (or an autonomous flow) can click "Merge" on GitHub before the reviewer finishes,
-and the verdict then lands on an already-merged PR (incident #1013). To close that
+and the verdict then lands on an already-merged PR. To close that
 race, kew mirrors the same verdict onto the PR head SHA as a **`kew-review` commit
 status** (`[review].publish_status = true`, on by default): **pending** the moment
 a reviewer round is dispatched, **success** on a `READY` bound to the current head,
@@ -1152,69 +1153,12 @@ re-read after the verification, so a title corrected while it ran is the one
 that lands. When the facts carry no title, or a blank one, the squash
 keeps GitHub's default subject and the driver logs a warning naming the PR.
 
-The body opens with the closing reference, then a short **Cause** (the issue
-title), **Change** (the first "What was done" item) and **Proof** (the first
-"Testing" item), escaped: `<`, `>`, `&`, `@` and `*` become HTML entities
-GitHub renders as the characters themselves. The report's **Behavior changes**
-lines follow verbatim (control characters other than tab removed), in a code
-block under **Proposed behavior changes**. The
-merge's held-out gate reads only a **Behavior changes** section, so an agent's
-own line declares nothing and cannot excuse its own test edits. kew's reviewer
-is shown each proposal and rules on it in its verdict: accepted when its reason
-matches the issue and the base copy of the test fails only on the declared
-behaviour, rejected otherwise. Before kew records the verdict it writes each
-accepted line into **Behavior changes**, rebuilt as `- <node id> — <reason>`
-from the proposal itself, and re-reads the body to confirm it. A verdict whose
-only open items were proposals the reviewer accepted is READY; a READY whose
-lines cannot be confirmed in the body is not recorded, and the node is held
-(`declaration_record_failed`). A rejected proposal never reaches the body, and
-the reviewer gives each rejection a ground. `not_needed` means the test needs
-no declaration: its base copy passes against the head, or the file only adds
-cases. kew drops that line from the proposed block, leaving the heading and
-an empty fence, and it is no finding: it never turns a READY into
-NEEDS_CHANGES, so a READY whose only rejections are `not_needed` stays READY
-and needs no remediation. It is no finding for a NEEDS_CHANGES either: a
-NEEDS_CHANGES with no evidenced finding of its own is unparseable (`NEEDS_CHANGES
-with no evidenced findings`), the node is held, and nothing is dropped. kew
-drops nothing from a proposed block whose fence never closes, nor when the
-drop would change what **Behavior changes** declares. `wrong` means the change does need a declaration and this line is
-not it. That rejection is a finding naming the test and the reviewer's reason,
-and so is a rejection with no ground or any other ground. The node id,
-everything before the ` — `, is copied as written, never escaped, because the
-gate must match pytest's id exactly; only the reason is escaped. A review
-remediation's own report lines go into the proposed block the same way, for
-the next reviewer to rule on.
-The reviewer cannot read the PR, so its prompt also lists each test the body's
-**Behavior changes** section already declares, marked `declared:` and shown
-with the reason its line gives. A base copy of one failing against the head
-the way that reason explains is no finding. A declared test failing some other
-way is an ordinary finding, which kew never drops: the held-out gate excuses
-every failure of a declared test, so the reviewer is the one who catches it.
-A `kind: "declaration"` finding loses the tests that section declares, by the
-held-out gate's own rule (a line for a test covers each of its parametrized
-cases; a line for one case covers that case only), and is dropped when none
-are left; one tied to an acceptance criterion stands as written. A
-NEEDS_CHANGES left with no finding, and none dropped as malformed, is judged
-as a READY, under every READY rule, and the verdict comment names the tests
-it excused (`excused as declared:`). kew records the declared set beside the
-stored verdict, and every later read of that verdict uses it and the round's
-recorded acceptance criteria, so the remediation, the stop rule and the next
-delta review read the findings the round was judged on. When the round lacks
-something a READY needs, such as acceptance evidence or a coverage list, kew
-keeps it as the reviewer wrote it. If the tests it asks about are ones the host
-flagged as edited or removed, the head is re-reviewed once, since the body
-already carries their lines; a second round at the same head asking for no
-test beyond those an earlier one asked for, the ones excused as declared
-included, is remediated as an ordinary round. Any
-other test, a frontend test file say, has no host-flagged record, so the
-round is remediated as an ordinary round straight away.
-The body stays under 60,000 characters, below GitHub's 65,536 limit: the prose
-lines go first, whole, and a proposed line is never cut. When the proposed
-lines alone do not fit, the publication is held for a person before anything
-is pushed (`pr_body_too_long`). So is a title or body GitHub would still refuse,
-such as a title holding a control character or a line break
-(`pr_text_unsendable`): open the PR by hand from the preserved checkout, or
-discard it and dispatch again.
+- **PR body layout:** opens with the closing reference, then HTML-escaped **Cause** (issue title), **Change** (first "What was done" item), and **Proof** (first "Testing" item), followed by the agent's report lines verbatim in a fenced block under **Proposed behavior changes**. Bodies stay under 60,000 characters (dropping prose lines first; if proposed lines alone overflow or GitHub rejects the text, publication holds as `pr_body_too_long` or `pr_text_unsendable`).
+- **Reviewer ruling on proposed declarations:** the merge's held-out gate reads only **Behavior changes**, so agent-written lines under **Proposed behavior changes** never excuse their own test edits. kew's reviewer rules on each proposal in its verdict:
+  - *Accepted:* kew writes `- <node id> — <reason>` (exact node id, escaped reason) into **Behavior changes** and confirms the write before recording READY (failing to confirm holds the node as `declaration_record_failed`).
+  - *`not_needed`:* the base copy still passes or the PR only added tests. kew drops the line from the proposed block with no finding, so a READY stays READY.
+  - *`wrong` (or missing ground):* stays an ordinary finding naming the test and reviewer reason.
+- **Pre-declared tests:** the reviewer prompt lists any tests already declared in **Behavior changes** (`declared:`). Base failures matching that reason are excused (`excused as declared:` on READY); unrelated failures remain ordinary findings. If a declaration-only NEEDS_CHANGES names tests the host already sees declared, the head is re-reviewed once before falling back to ordinary remediation.
 
 Any change to an existing frontend test file (`*.test.ts`, `*.test.tsx`,
 `scripts/ui-checks/`) needs a Behavior changes line naming its path, added
@@ -1225,7 +1169,7 @@ base branch. A new frontend test file needs no line.
 
 The interface between kew and the image - mounted checkout, prompt-file→stdin handoff, `"$@"` extra args, one JSON event per line on stdout, the reviewer verdict channel, and the extraction artifact - is fixed and documented in the [container entrypoint contract](sandbox-entrypoint-contract.md). Per-runner variation lives inside the image; kew's host-side contract does not change.
 
-The security guard (`.claude/hooks/security-guard.sh`) is still active inside the container as **best-effort layer 2** defence-in-depth. It is known-bypassable in-process (#502); the mount boundary is the primary containment. See [Security](security.md#sandboxed-dispatch-credential-posture) and [Configuration](configuration.md#sandbox) for details.
+The security guard (`.claude/hooks/security-guard.sh`) is still active inside the container as **best-effort layer 2** defence-in-depth. It is known-bypassable in-process; the mount boundary is the primary containment. See [Security](security.md#sandboxed-dispatch-credential-posture) and [Configuration](configuration.md#sandbox) for details.
 
 Official Codex follows a native host path: Codex-native `workspace-write`
 governs the agent process, command network is off, and kew records posture
@@ -1238,27 +1182,27 @@ included-plan value, not a native bill.
 
 The dispatch prompt is built from a Jinja2 template with configurable sections:
 
-- **Safety rules** -- branch protection, no secrets
-- **Execution strategy** -- TDD workflow, subagent delegation for plans
-- **Token budget** -- complexity-aware guidance (simple/medium/complex)
-- **Verification** -- your CI and format commands
-- **CodeRabbit** -- opt-in pre-PR review (2 rounds; `prompt.include_coderabbit`, off by default)
-- **Acceptance criteria** -- the issue body's own acceptance section, extracted
+- **Safety rules** - branch protection, no secrets
+- **Execution strategy** - TDD workflow, subagent delegation for plans
+- **Token budget** - complexity-aware guidance (simple/medium/complex)
+- **Verification** - your CI and format commands
+- **CodeRabbit** - opt-in pre-PR review (2 rounds; `prompt.include_coderabbit`, off by default)
+- **Acceptance criteria** - the issue body's own acceptance section, extracted
   verbatim and named by the sha of the plan kew recorded in its ledger for this
   dispatch (see [`kew plan show`](cli/plan.md)). The statements are the issue
   author's words, so they render inside the same untrusted fence as the body.
   Absent when the body states no acceptance section; the sha and the claim that
   the ledger holds the plan are absent when that record could not be written
-- **Pre-publish self-check** -- one bounded pass, after the verification
+- **Pre-publish self-check** - one bounded pass, after the verification
   commands: read the `origin/<base>...HEAD` diff against the SAME pinned
   reviewer rubric the adversarial review loads (its review focus areas only --
   the implementer produces no judgement and no verdict) and against the
   criterion ids above. It does not replace a review round. The run report
   records `self_check` for the dispatches that carried it
-- **Dispatch report** -- structured PR summary template. If the agent
+- **Dispatch report** - structured PR summary template. If the agent
   finishes without posting one, kew posts a fail-soft fallback report
   (cost, tokens, duration, attempts) on the PR after dispatch, so the
-  review surface stays consistent (#664). When kew posts the agent's own
+  review surface stays consistent. When kew posts the agent's own
   report, it is agent text kew acts on none of: a kew line naming the run
   opens the comment, every line of the report is quoted below it, and a kew
   line naming the run again marks where the agent's text ends, so no report

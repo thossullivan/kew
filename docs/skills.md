@@ -66,9 +66,9 @@ Converts an implementation plan into sized, labeled GitHub issues for the dispat
 **What it does:**
 - Reads an implementation plan and groups tasks into issues (max 5 tasks per issue)
 - Assigns complexity labels based on task count (1-2 = simple, 3-4 = medium, 5 = complex)
-- Creates issues with plan file references -- the dispatch agent reads the plan at execution time
+- Creates issues with plan file references - the dispatch agent reads the plan at execution time
 - Declares dependencies between issue groups (wave ordering)
-- **Never adds the `ready` label** -- the human reviews and labels manually
+- **Never adds the `ready` label** - the human reviews and labels manually
 - **Epic mode:** when the issues will be driven by `kew epic run`, the skill applies `epic:<name>` to every issue and skips `blocked`-label bookkeeping (the driver computes the frontier from `kew:depends`; a manual `blocked` label would hold nodes back)
 
 ```bash

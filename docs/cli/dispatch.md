@@ -102,9 +102,7 @@ same words, so a preview never promises a dispatch the real run then refuses.
 `--dry-run` writes nothing. It reads the issue, applies the admission checks,
 resolves the route and prints the governor's reasoning - and records no audit
 row, no run row and no reservation, so the governance log holds only dispatches
-that really happened. It wrote a `routing_decision` audit row until #2302, so an
-older ledger can hold routes for dispatches that never ran; those rows are left
-exactly as recorded, because kew never rewrites a historical row.
+that really happened.
 
 Refusing the one issue named on the command line means nothing ran, so
 `kew dispatch <issue>` exits 2 - with or without `--dry-run`. An empty ready

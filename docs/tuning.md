@@ -35,14 +35,12 @@ and an epic's due review was refused every tick for ~10 minutes.
 epics split the pool: each is bounded to its fair share,
 `ceil(max_workers / contending epics)`, so no one epic can take every slot. An
 epic stops contending when it reaches a terminal signal (complete, stalled,
-awaiting merges) - and, since #2094, when a full day passes with no tick and no
+awaiting merges) - or when a full day passes with no tick and no
 live reservation, which retires an epic finished by hand or abandoned
 mid-drive. "Live" is probed, not assumed: a reservation left behind by a
 hard-killed run whose owner process is gone does not keep its epic contending,
-so the abandoned epic whose dispatch was killed with it still ages out.
-Before that age-out, four such epics made the fair share `ceil(6 / 6) = 1`, and
-the one epic still being driven dispatched a single node per tick. Any tick
-that withholds a ready node now names the limiter:
+so an abandoned epic still ages out. Any tick that withholds a ready node
+names the limiter:
 `waiting: <node> (admission-held: fair share 1 of 6 active epic(s) reached)`.
 
 **Tuning.** Size it as: expected concurrent epic nodes + 1–2 reviewer slots +
@@ -68,8 +66,7 @@ frontier model costs real money (observed: verdict rounds ~$2.50, governed
 remediations $3–5 each). Two rounds + remediations ran $11–13 per node -
 through a $10 default pool. The node HELDs with
 `review_budget: review pool exhausted` *after* the work that found the bugs
-is already paid for, stranding an almost-done node. (#993's original
-misdiagnosis was exactly this dial; drilled again live 2026-07-26.)
+is already paid for, stranding an almost-done node.
 
 **Tuning.** Budget for `max_rounds` full cycles: roughly
 `max_rounds × (verdict cost + remediation cost)` for your reviewer model.
@@ -89,15 +86,13 @@ profiles. Neither cap is cycle-scoped: `check_review_budget` can take a cycle
 lower bound, but no dispatch path passes one, so both gates always sum the
 node's whole review history. `kew epic retry` restarts round *numbering*, not
 the pool: while the `review_budget` hold is live retry refuses outright and
-names it (#2154), and clearing the hold with `kew epic unhold` without raising
+names it, and clearing the hold with `kew epic unhold` without raising
 the cap only re-HOLDs the node on its pre-retry total. Raise the cap the hold
 names first.
 
-**Failure mode: exhaustion mid-fix-cycle → HELD `review_budget`.** Observed: a
-node reached round 5 having spent $43.97 against the $40 default. Every later
-tick refused the remediation before launch and - until #2153 - said so only in
-the driver log: the node stayed `remediating`, the tick signal stayed
-`progressing`, and nothing surfaced it as needing a person. It now HOLDs with
+**Failure mode: exhaustion mid-fix-cycle → HELD `review_budget`.** When a node
+spends past the remediation pool (for example, $43.97 against a $40 default),
+the driver refuses further remediations and HOLDs the node with:
 
     review_budget: remediation pool $40.00 exhausted (spent $43.97)
     — raise [review].max_remediation_usd
@@ -135,7 +130,7 @@ and that's a human call, not another round. Granting another round is
 `kew epic unhold <epic> <item>`: releasing a `review_rounds_exhausted` hold
 restarts the node's round numbering in the same transaction, because the cap is
 read from that count and a bare release would be re-held on it by the next
-review pass (#2154).
+review pass.
 
 **Interaction warning.** `max_rounds × cost-per-cycle` must fit inside
 `max_review_usd` or the pool HELDs you before the round cap ever applies.
@@ -149,7 +144,7 @@ ceiling (which includes spend from killed/failed prior runs).
 
 **Failure mode: retry death-spiral.** If `per_issue_usd` doesn't cover sunk
 spend from killed runs *plus* one fresh run at the runtime cap, a retried node
-fails preflight forever (#445). Separately, a runtime cap larger than the
+fails preflight forever. Separately, a runtime cap larger than the
 remaining per-issue headroom means a run can spend past the per-issue budget
 before the preflight gate ever sees it - kew warns about this at dispatch.
 
@@ -160,8 +155,8 @@ retry fits. Heed the dispatch-banner warning when overrides skew the pair.
 
 ## `[breaker]` - cost-anomaly factor and floor
 
-**What it governs.** Runaway-spend kill. Since #1116 the floor is
-bucket-relative, and the threshold is the largest of three terms:
+**What it governs.** Runaway-spend kill. The floor is bucket-relative, and the
+threshold is the largest of three terms:
 
 | Term | Value | When it wins |
 |---|---|---|
@@ -176,38 +171,29 @@ An under-sampled bucket arms only when **both** conditions hold:
 
 1. It has at least **three** of its own samples. One or two observations are not
    a median - arming off them makes the threshold a coin flip on the first run's
-   size - so anything thinner stays dormant, as it did before #1116.
-2. That median has reached the *route reference*: the same baseline query with
-   the run-kind predicate **inverted**, i.e. the median over every other kind
-   the route has run. It carries the same exclusions, so the two can never
-   disagree about which rows count as normal.
+   size - so thinner buckets stay dormant.
+2. That median has reached the *route reference*: the median over every other
+   run kind on the same route, using the same exclusions.
 
-The reference gates arming and never sets the threshold. It measures other kinds
-of work, so a `review_remediation` bucket seen only *cheaper* than the rest of
-its route tells you nothing about what a normal remediation costs there, and 3×
-one cheap sample would SIGTERM a legitimate one - the #992 failure again.
-Excluding the bucket's own kind is what makes the comparison mean anything: read
-across all kinds, the reference is a superset of the bucket, and on a route that
-has only ever run one kind it equals the bucket median exactly, so the gate would
-pass for free.
+The reference gates arming and never sets the threshold. A `review_remediation`
+bucket seen only cheaper than the rest of its route tells you nothing about what
+a normal remediation costs there, so arming off a single cheap sample would
+SIGTERM a legitimate run. Excluding the bucket's own kind ensures a route that
+has only ever run one kind cannot pass the gate for free.
 
 Dormant, likewise, for a bucket with **no samples at all**, one on a route with
 **no other kinds** (no reference to clear), and one where
-`anomaly_floor_multiple = 0`. In each, the only thing left to arm on is the flat
-`min_anomaly_threshold_usd` - the "floor is the whole threshold on a fresh
-bucket" mode that killed #992. The absolute floor never arms a bucket on its
-own; it only raises a threshold some relative term already set.
+`anomaly_floor_multiple = 0`. The absolute floor (`min_anomaly_threshold_usd`)
+never arms a fresh bucket on its own; it only raises a threshold some relative
+term already set.
 
-**Why it's shaped this way (#1116).** A single absolute floor failed in both
-directions once routing spanned Opus and OpenRouter flash models in one fleet:
+**Why it's shaped this way.** A single absolute floor fails in both directions
+once routing spans frontier and budget models in one fleet:
 
-- *Floor too high → breaker decorative.* With cheap OpenRouter routes
-  (~$0.08 medians), a $50 floor is 69× the median - a runaway needs ~600×
-  overshoot before the breaker notices.
-- *Floor too low for fresh buckets → kills legitimate work.* A new run-kind
-  bucket has no median, so the floor IS the threshold; a legitimately large
-  run gets SIGTERM-killed at exactly the floor (the #992/#993 incident, 3×,
-  ~$20 lost).
+- *Floor too high → breaker decorative.* With cheap routes (~$0.08 medians), a
+  $50 floor requires a ~600× overshoot before tripping.
+- *Floor too low for fresh buckets → kills legitimate work.* On a new run-kind
+  bucket with no median, a low flat floor kills legitimate runs on contact.
 
 **Tuning.** Leave `min_anomaly_threshold_usd` small ($1–2): its only job is to
 absorb noise in near-zero buckets. Note that lowering it is *not*
@@ -220,7 +206,7 @@ Each dispatch logs the armed threshold and which term won
 (`Circuit-breaker cost-anomaly threshold $X … via median_factor (…)`), so a
 drill can verify arming without tripping it.
 
-**What happens when a run crosses the threshold (#1798).** It depends on
+**What happens when a run crosses the threshold.** It depends on
 which line of the agent's output the crossing happens on:
 
 - **On the line that ends the run**, the agent has already finished. That is
@@ -255,11 +241,11 @@ whether the run was stopped or only flagged.
 ## `max_budget_usd` enforcement - runner coverage
 
 Mid-run budget kills are enforced natively by the claude-code runner and by
-kew's own watchdog for other runners (#1108, fixed 2026-07-25). If you run a
+kew's own watchdog for other runners. If you run a
 kew older than that fix with non-claude runners, the per-run cap is
 preflight-only - verify with a low-cap drill run before trusting it.
 
-Contained (sandboxed) runs get the same cap (#1462). The claude container
+Contained (sandboxed) runs get the same cap. The claude container
 receives `--max-budget-usd` (for an adversarial reviewer,
 `[review].max_review_usd`; for a remediation, `max_remediation_usd`). A
 contained dispatch that stops on that flag is recorded as a budget stop and
@@ -306,17 +292,17 @@ sqlite3 logs/dispatch/dispatch.db "select * from config_overrides"
 
 - **Don't kill the terminal to pause work.** Killing the shell/driver can take
   in-flight governed runs down with it - inconsistently (SIGTERM to the
-  process vs the tree). Use `kew stop` / `kew resume`. (#1124)
+  process vs the tree). Use `kew stop` / `kew resume`.
 - **A dead fleet is currently silent.** A driver whose lock-holder PID is dead
   plus pending runs with dead process groups produces *no alarm* - check
-  `kew epic status` and the lock file when things go quiet. (#1124)
+  `kew epic status` and the lock file when things go quiet.
 - **`kew epic retry` diagnoses driver liveness.** Retry restores the admission
   labels and marker without spawning a background driver. If no process holds
   the epic lock it exits nonzero with the exact `kew epic run <name>` relaunch
   command; a live or indeterminate lock is left alone.
 - **Operator-invoked runs are invisible to the epic reaper.** A killed
   `kew review <PR>` or ad hoc dispatch leaves a `pending` corpse that holds a
-  fleet slot until cleaned by hand. (#1124)
+  fleet slot until cleaned by hand.
 - **Container authentication depends on the selected transport.** Direct
   container authentication needs the resolved runner's credential in the
   driver's environment. Selected sidecar authentication uses the sidecar's

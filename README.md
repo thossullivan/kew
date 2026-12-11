@@ -46,25 +46,25 @@ So: your backlog has 30 issues, you have time for 3. Label the well-scoped ones 
 - **Streams progress** to your terminal in real time
 - **Creates a PR** with a structured dispatch report when done
 - **Transitions labels** through the lifecycle: `ready` -> `in-progress` -> `pr-pending-review`
-- **Dispatches PR reviews** -- when reviewers leave comments, point the agent at the PR and it addresses them
-- **Runs in parallel** -- multiple workers, each in their own clone, processing the queue concurrently
-- **Retries with session resume** -- transient failures reuse runner-native sessions when supported
-- **Enforces budgets** -- per-issue, daily, and weekly spend caps refuse a dispatch that would exceed them
-- **Notifies a webhook** -- `[alerting].webhook_url` posts run outcomes (success/failure) and approval holds
-- **Auto-fixes CI** -- `kew ci-fix` dispatches an agent to fix failed GitHub Actions runs
-- **Drives Epic DAGs** -- `kew epic` and `kew drive` orchestrate multi-issue dependency graphs end to end with live visualization in the web console
-- **Supports built-in and custom runners** -- Claude Code (`claude-code`), official Codex (`codex`), and any CLI or self-hosted proxy harness via `[agent.custom]`, with per-complexity routing
+- **Dispatches PR reviews** - when reviewers leave comments, point the agent at the PR and it addresses them
+- **Runs in parallel** - multiple workers, each in their own clone, processing the queue concurrently
+- **Retries with session resume** - transient failures reuse runner-native sessions when supported
+- **Enforces budgets** - per-issue, daily, and weekly spend caps refuse a dispatch that would exceed them
+- **Notifies a webhook** - `[alerting].webhook_url` posts run outcomes (success/failure) and approval holds
+- **Auto-fixes CI** - `kew ci-fix` dispatches an agent to fix failed GitHub Actions runs
+- **Drives Epic DAGs** - `kew epic` and `kew drive` orchestrate multi-issue dependency graphs end to end with live visualization in the web console
+- **Supports built-in and custom runners** - Claude Code (`claude-code`), official Codex (`codex`), and any CLI or self-hosted proxy harness via `[agent.custom]`, with per-complexity routing
 
 ### Governance
 
 kew's deeper job is to be the **governance layer** for autonomous agents - self-hosted, cross-runner, and aware of runs and outcomes rather than API calls:
 
-- **Approval gates** (opt-in, `[approval] threshold_usd`) -- holds any dispatch above an estimated-cost threshold for human sign-off (`needs-approval`); approve/deny from the terminal (`kew approve`) or the web console. GitHub-comment approval (`/approve`, `/deny`) needs a workflow like kew's own `.github/workflows/approval.yml`, which runs on a self-hosted runner next to the run store; neither `kew setup` nor `create-kew` installs it
-- **Fleet kill switch** -- `kew stop` signals every in-flight agent's process group and latches dispatch until `kew resume`; under `kew run`, a circuit breaker latches dispatch on a fleet budget breach and lets in-flight runs finish, and a single run far above its baseline is stopped and recorded
-- **Tamper-evident audit log** -- every recorded governance event is hash-chained (`kew audit verify`); audit writes are best-effort, and the chain proves integrity for what was recorded. You choose the anchor sink. It defaults to `audit-anchors.jsonl` at the project root. The `audit-anchor` workflow can commit it to the repository. Each event carries the hash of the policy in force when that hash could be computed, and `kew health` attests the control plane to itself
-- **Governed adversarial review** -- optional fresh-context reviewer between PR-open and approval on an epic (`[review].adversarial`): each round's verdict is chain-attested and bound to the exact commit reviewed, and in blocking mode the merge pass merges only the pull request head that was reviewed - the verdict is evidence for your approval, kew merges an epic's pull request after your GitHub approval, and without one only under a standing rule you sign for `kew drive`
-- **Outcome-linked spend** -- `kew report` ties cost to *merged PRs* and review cycles, with a per-model scorecard (`kew report --models`) - measured from your own fleet, not a benchmark; governed-review runs are a separate attested budget pool
-- **Web console** -- `kew serve` shows what needs you, what is running and where each epic stands: approve/deny holds or stop the fleet from a browser, over a token→session-cookie surface (CSRF + Origin checks, loopback by default, explicit `--expose` opt-in)
+- **Approval gates** (opt-in, `[approval] threshold_usd`) - holds any dispatch above an estimated-cost threshold for human sign-off (`needs-approval`); approve/deny from the terminal (`kew approve`) or the web console. GitHub-comment approval (`/approve`, `/deny`) needs a workflow like kew's own `.github/workflows/approval.yml`, which runs on a self-hosted runner next to the run store; neither `kew setup` nor `create-kew` installs it
+- **Fleet kill switch** - `kew stop` signals every in-flight agent's process group and latches dispatch until `kew resume`; under `kew run`, a circuit breaker latches dispatch on a fleet budget breach and lets in-flight runs finish, and a single run far above its baseline is stopped and recorded
+- **Tamper-evident audit log** - every recorded governance event is hash-chained (`kew audit verify`); audit writes are best-effort, and the chain proves integrity for what was recorded. You choose the anchor sink. It defaults to `audit-anchors.jsonl` at the project root. The `audit-anchor` workflow can commit it to the repository. Each event carries the hash of the policy in force when that hash could be computed, and `kew health` attests the control plane to itself
+- **Governed adversarial review** - optional fresh-context reviewer between PR-open and approval on an epic (`[review].adversarial`): each round's verdict is chain-attested and bound to the exact commit reviewed, and in blocking mode the merge pass merges only the pull request head that was reviewed - the verdict is evidence for your approval, kew merges an epic's pull request after your GitHub approval, and without one only under a standing rule you sign for `kew drive`
+- **Outcome-linked spend** - `kew report` ties cost to *merged PRs* and review cycles, with a per-model scorecard (`kew report --models`) - measured from your own fleet, not a benchmark; governed-review runs are a separate attested budget pool
+- **Web console** - `kew serve` shows what needs you, what is running and where each epic stands: approve/deny holds or stop the fleet from a browser, over a token→session-cookie surface (CSRF + Origin checks, loopback by default, explicit `--expose` opt-in)
 
 ## Runners
 
@@ -246,9 +246,9 @@ kew's roadmap is organized as a governance ladder - the same control machinery (
 **Shipped:**
 - **Agent orchestration** - priority queue, standalone clone isolation, parallel workers, retry-with-resume, review/resolve/ci-fix dispatch, multi-runner routing (Claude Code, official Codex, and any custom CLI/proxy via `[agent.custom]`), and Epic DAG driving (`kew epic`, `kew drive`).
 - **M1–M2 governance** - three-tier budgets with an automatic circuit breaker, the fleet kill switch, approval gates, outcome-linked spend (`kew report`), cache-aware pricing, `kew health`, and remote approve/deny.
-- **M3: tamper-evidence** -- a hash-chained audit log (`kew audit verify`) anchored to a sink you choose. The default is `audit-anchors.jsonl` at the project root. The `audit-anchor` workflow can commit it to the repository. Each event carries the hash of the policy in force when that hash could be computed, with durable backup/restore and cross-runner usage ingestion.
+- **M3: tamper-evidence** - a hash-chained audit log (`kew audit verify`) anchored to a sink you choose. The default is `audit-anchors.jsonl` at the project root. The `audit-anchor` workflow can commit it to the repository. Each event carries the hash of the policy in force when that hash could be computed, with durable backup/restore and cross-runner usage ingestion.
 - **M4 - the governor's surface** - the per-model scorecard (`kew report --models`), the in-TUI approve dialog, and approve, deny and stop in the web console (`kew serve`).
-- **Since M4** -- the epic driver (`kew epic`) and the supervised `kew drive`; governed adversarial review (opt-in); host-owned publication, so a contained agent holds no credential that can push; a merge verify that runs the base branch's copy of each edited test against the pull request's code (wired to kew's own repository layout today); and the web console's Work, Monitor and Epics pages.
+- **Since M4** - the epic driver (`kew epic`) and the supervised `kew drive`; governed adversarial review (opt-in); host-owned publication, so a contained agent holds no credential that can push; a merge verify that runs the base branch's copy of each edited test against the pull request's code (wired to kew's own repository layout today); and the web console's Work, Monitor and Epics pages.
 
 See the [roadmap](https://kew.dev/docs/roadmap/) for what comes next.
 

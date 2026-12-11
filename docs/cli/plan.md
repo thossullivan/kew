@@ -52,7 +52,7 @@ Each plan prints its sha, where it came from (`extracted`, `model` or `human`),
 how many criteria it carries, when it was recorded, who accepted it, and the
 digest of the body it was read from. The dispatch prompt names the sha of the
 row kew wrote for that dispatch, so a prompt and a ledger row can always be
-matched up -- and when the write failed, the prompt names no sha at all rather
+matched up - and when the write failed, the prompt names no sha at all rather
 than one this command would report as unrecorded.
 
 Accepting a plan stays a human act: an extracted plan has no `approved_by`, and
