@@ -57,8 +57,7 @@ The CI-fix attempts a PR used under the old slug count against it under the new 
 - a stop-label reset is pending (its delivery reads the old slug from the hashed request);
 - a unique key would collide: `human_review_policy` or `merge_queue_suspects` holds a row for both slugs, or `run_launches` numbers a CI-fix slot the same for one PR under both.
 
-A paused loop, a stale pursuing one, and a loop of another repository or with no repo do not refuse.
-A paused loop's row is rewritten with the rest, so a later `kew loop resume` acts on the new slug.
+Historical loop rows are rewritten with the rest so past records match the new slug.
 
 It also refuses before it opens the ledger when the GitHub check above fails without `--from-name-reused`.
 It refuses when nothing holds the old slug (no ledger row, no run report, no earlier rename), so a mistyped `--from` records nothing.

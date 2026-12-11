@@ -34,10 +34,9 @@ same path without a terminal: `kew init --yes`, the `kew doctor --json` loop,
 The agent runtime is where kew runs the coding agent, not a way to install kew.
 kew supports these:
 
-- **Docker** (Docker Desktop) — `[sandbox] runtime = "docker"`.
-- **OrbStack** — provides the `docker` CLI, so kew uses it as `docker`.
-- **Podman** — `[sandbox] runtime = "podman"`.
-- **OpenShell** — `[sandbox] runtime = "openshell"`; chosen only with
+- **Docker** (Docker Desktop) - `[sandbox] runtime = "docker"`.
+- **OrbStack** - provides the `docker` CLI, so kew uses it as `docker`.
+- **Podman** - `[sandbox] runtime = "podman"`.
 
 `kew init` detects `docker`, then `podman`, on `PATH`.
 
@@ -117,33 +116,25 @@ see [Configuration](configuration.md) for every key.
     existing one untouched. kew installs no firewall rules on it: a plain
     bridge has **unrestricted egress** while the container holds your provider
     key. `kew doctor` fails, and every credentialed container launch refuses,
-    until you route inference through the Switchyard sidecar, attach an
-    internal network (only where inference does not need the direct route),
-    or set `acknowledge_open_egress = true`. A host firewall on the bridge is
-    invisible to kew and still needs the acknowledgement. See
+    until you attach an internal network (only where inference does not need
+    the direct route) or set `acknowledge_open_egress = true` (or pass
+    `--acknowledge-open-egress` to `kew init`). A host firewall on the bridge
+    is invisible to kew and still needs the acknowledgement. See
     [Security](security.md#sandboxed-dispatch-credential-posture) for the
     egress posture. Review, resolve, ci-fix and epic plan refuse the same way
     as dispatch, and every acknowledged launch still warns.
 
-    First-class loops (`kew dispatch <issue> --loop`) are not contained: kew
-    has no contained loop launch, so a loop's agent runs on the host. On the
-    default `claude-code` route a loop refuses before any checkout or agent
-    work unless `[sandbox] dangerously_skip_containment = true` is set. See
-
-    A `codex` route needs none of this on the `docker` and `podman` runtimes:
-    the official Codex CLI sandboxes itself and kew launches no container. On
-    `[sandbox] runtime = "openshell"` kew contains a codex *dispatch* itself
-    ([details](runners/codex.md#posture-per-runtime)); a codex *loop* still
-    runs under the CLI's own boundary, because no runtime has a contained loop
-    launch. To run an agent on the host with no boundary, set
-    `[sandbox] enabled = false` **and** `dangerously_skip_containment = true`
+    A `codex` route needs none of this: the official Codex CLI sandboxes itself
+    and kew launches no container ([details](runners/codex.md)). To run an agent
+    on the host with no boundary, set `[sandbox] enabled = false` **and**
+    `dangerously_skip_containment = true`
     (see [Security](security.md#sandboxed-dispatch-credential-posture)).
 
 ## What happens next
 
 1. kew picks the highest-priority `ready` issue from your GitHub queue.
 2. It creates a standalone clone with its own `.git` on a branch like `agent/issue-42`.
-3. If an [approval gate](configuration.md#approval) is configured and the estimated cost meets your threshold, the issue is parked under `needs-approval` before the agent runs. Release it with `kew approve N`, the TUI `A` key, or the web inbox (`kew serve`).
+3. If an [approval gate](configuration.md#approval) is configured and the estimated cost meets your threshold, the issue is parked under `needs-approval` before the agent runs. Release it with `kew approve N` or the web console (`kew serve`).
 4. Your configured runner works the issue inside your CI, budget and security guardrails.
 5. On success, kew opens a PR and labels it `pr-pending-review`.
 6. You review the PR like any other. The merge is your call.

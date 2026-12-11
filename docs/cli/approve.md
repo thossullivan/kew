@@ -29,7 +29,7 @@ actor (`KEW_ACTOR`, else the OS user), the reason, and the original estimate, th
 - **deny** → removes `needs-approval` only (parks the issue; never closes it).
 
 Both are **idempotent** (keyed on the label) and **fail loudly** (exit 2) if the
-run-store db is absent — a release that can't be audited must not silently succeed.
+run-store db is absent - a release that can't be audited must not silently succeed.
 
 ## Remote approval (no terminal)
 
@@ -54,7 +54,7 @@ issue:
 
 The workflow authorizes the commenter (must have repo write access; optionally an
 `[approval] approvers` allowlist) and runs `kew approve`/`kew deny` on the
-self-hosted runner. **Security:** there is no token, link, or public endpoint — the
+self-hosted runner. **Security:** there is no token, link, or public endpoint - the
 trust anchor is GitHub's own auth + write-access, gated at the workflow job level
 so an unauthorized comment never reaches the runner.
 

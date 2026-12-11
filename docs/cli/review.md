@@ -17,7 +17,7 @@ attached, uncontained checkout commits and pushes its own changes. Kew commits
 and pushes for host-publication runners, detached checkouts, and contained runs.
 A failed host publication preserves the checkout and returns non-zero. The
 checkout is a standalone clone. The governed adversarial-review path remains
-externally contained and uses OpenCode.
+externally contained (default `claude-code`).
 
 **Branch ownership.** A standalone `kew review <PR>` is given no work item, so
 it resolves the PR's owning item from the head branch before it records its run:
@@ -39,7 +39,7 @@ may carry the contained run's output. Kew already answers that way for every
 other contained run on a branch; before the review row named its branch, the
 same output was published anyway and the heuristic bound the head silently. Bind
 an unrecognised head on such a branch with `kew publication attest`. The heads
-kew pushes itself are claimed as they are pushed and need no attestation —
+kew pushes itself are claimed as they are pushed and need no attestation -
 removing that step for the review's own head is what the ownership fix buys.
 
 ```text
@@ -96,7 +96,7 @@ The brief also has the agent:
 - skip the full suite, `verify.sh`, semgrep and the docs checks.
 
 A contained brief names the memory cap kew enforces on that runtime:
-`[sandbox] max_memory`, or 8 GB. On OpenShell it says that kew enforces none.
+`[sandbox] max_memory`, or 8 GB.
 The full verification runs before any merge.
 
 **Before a governed review round.** When `[commands] static` or
@@ -115,7 +115,7 @@ checkout that already has the exact PR branch checked out. When it finds one, th
 runs **detached** at the PR head instead of creating a second local branch
 (which used to abort the review with a git exit 255). A dirty implementation
 checkout is never reset, cleaned, overwritten, or shared, and two concurrent
-reviews of the same PR do not share a tree — the second one refuses.
+reviews of the same PR do not share a tree - the second one refuses.
 
 **A PR the drive already holds is refused before checkout.** When a live
 review holder (an epic's `kew epic _review-node` child, or another review run)
@@ -148,11 +148,6 @@ review killed outright (`kill -9`) does not keep the item: once its recorded
 process is gone, and the agent container it started if it got that far, the
 drive's next tick gives the reservation back and reviews the item itself.
 
-An OpenShell sandbox that never got its agent started (the run's leader died
-between creating the sandbox and starting the agent in it) reads alive only for
-the drive's startup grace; after that it reads dead and the reservation it held
-is released.
-
 Publication is bound to the PR head the review was cut from: if the head moved
 while the runner worked, kew refuses to push rather than publishing over a state
 nobody reviewed, and preserves the checkout.
@@ -171,8 +166,8 @@ the head branch, so the review clone carries no ref for it. Kew fetches
 `origin/<head>` into the review clone (never into the operator's repository)
 before placing the checkout on the PR head.
 
-**Outcomes survive the process.** Completion and failure — including a failure
-*before* the runner ever launches — are persisted to the audit trail and pushed
+**Outcomes survive the process.** Completion and failure - including a failure
+*before* the runner ever launches - are persisted to the audit trail and pushed
 to the configured notifier, so a `kew review` run needs no attached watcher:
 
 ```bash
@@ -247,8 +242,8 @@ is not integrated: resolve it with `kew resolve <PR>` and run again.
 ## JSON result summary
 
 `kew review <PR> --json` prints one JSON document on stdout once the review
-ends — the run id, outcome, PR URL, cost and duration, plus `reason` for a
-refusal or failure — while progress, and the `--dry-run` comment listing, go to
+ends - the run id, outcome, PR URL, cost and duration, plus `reason` for a
+refusal or failure - while progress, and the `--dry-run` comment listing, go to
 stderr. The shape is the one
 [`kew dispatch --json`](dispatch.md#json-result-summary) prints, and the exit
 code is unchanged. A refusal before a run is minted carries `"run_id": null`.

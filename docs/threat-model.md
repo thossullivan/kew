@@ -18,28 +18,28 @@ command-blocking rules, see [the security page](security.md).
 
 ## Trust model
 
-- **The control-plane host is the trust boundary.** The machine running `kew` — its OS,
+- **The control-plane host is the trust boundary.** The machine running `kew` - its OS,
   its filesystem, its environment (where `ANTHROPIC_API_KEY`, `gh` credentials, etc.
-  live), and the user account `kew` runs as — is **trusted**. kew does not defend the
+  live), and the user account `kew` runs as - is **trusted**. kew does not defend the
   host against itself.
 - **The operator is trusted.** kew is a tool you run on your own machine to govern
-  *agents*, not to defend against *yourself*. (One consequence — see the audit section —
+  *agents*, not to defend against *yourself*. (One consequence - see the audit section -
   is that the governance log is hash-chained and its head can be anchored, so tampering is
   *detectable* (`kew audit verify`). The ledger host computes each anchor; a copy can be
   pushed off the host. But because the host and the GitHub Actions token are
   trusted, a host-level actor can still rewrite history and re-anchor it. So the log is
-  **tamper-evident within stated limits, not tamper-proof — kew is not an HSM.**)
-- **The runner CLIs are trusted components.** kew shells out to `claude`, `opencode`,
-  `codex`, and other registered runners. A malicious or compromised runner binary is outside kew's boundary —
+  **tamper-evident within stated limits, not tamper-proof - kew is not an HSM.**)
+- **The runner CLIs are trusted components.** kew shells out to `claude`, `codex`, or an operator-configured `[agent.custom]` harness.
+  `codex`, and other registered runners. A malicious or compromised runner binary is outside kew's boundary -
   kew governs what it *asks* the runner to do and what the runner's process is *allowed*
   to do, not the integrity of the runner itself.
 
 ## Primary adversary: the agent kew governs
 
-The main thing kew defends against is **the autonomous agent itself misbehaving** — not
+The main thing kew defends against is **the autonomous agent itself misbehaving** - not
 an external network attacker. A coding agent is *semi-trusted*: it does useful work, but
 it can be **prompt-injected** (via issue text, repository content, dependency READMEs, or
-web content it reads), **misaligned**, or simply **buggy and reckless** — especially when
+web content it reads), **misaligned**, or simply **buggy and reckless** - especially when
 run with `--dangerously-skip-permissions`. kew's job is to make a misbehaving agent's
 blast radius **small, bounded, and observable.**
 
@@ -47,17 +47,17 @@ blast radius **small, bounded, and observable.**
 
 | Mechanism | Threat it bounds |
 |---|---|
-| **Claude Code command guard**, when the posture record says `loaded` — the checkout hook matches the trusted project copy; see [security.md](security.md) for the exact patterns | A Claude Code agent running known destructive or exfiltration command shapes. This is a **denylist**. Other runners do not load this guard. See non-goal #1. |
+| **Claude Code command guard**, when the posture record says `loaded` - the checkout hook matches the trusted project copy; see [security.md](security.md) for the exact patterns | A Claude Code agent running known destructive or exfiltration command shapes. This is a **denylist**. Other runners do not load this guard. See non-goal #1. |
 | **Standalone clone isolation** | Every checkout an agent receives for dispatch, loops, planning, review, resolve, and ci-fix is a `--no-hardlinks` clone with its own `.git`. It is never Git-linked to your repository or main checkout. This removes the implicit Git linkage only. Through Git, an agent cannot write your `.git/config`, drop a hook into your `.git/hooks/`, or share your object store. Legacy linked checkouts are refused on resume and preserved for migration. An agent admitted to the uncontained host path can still write any path your user can. The container boundary bounds that access. The security hook bounds it for Claude Code only. Other runners on the host path have no equivalent. See [security.md](security.md#isolated-checkouts). This limits accidental damage during the run. |
 | **Canonical publication** | Kew reads the checkout as plain file data. It filters an artifact and rebuilds the tree in a fresh host-owned bare repository. Host Git never resolves the agent checkout. No Git process rooted in the agent checkout receives the publication credential. Host processes can inherit it: Git in the canonical repository, Git in the operator's own project checkout, and `gh` for PR creation. Before every push, the host scans the added and changed files for the credential values it holds and for known key shapes, and refuses on a match ([publication output scan](security.md#publication-output-scan)). See [security.md](security.md). |
 | **Verification gate + diff-guard** (anti-proxy) | An agent *claiming* success it didn't achieve, or editing its own tests / CI config to make a red task look green. `achieved` requires a real gate pass on a diff that did not touch the guarded paths. `kew.loops.verification.CommandCondition.check` runs the operator-configured command (`[commands] verify_loop`, else `[commands] ci`) as `/bin/sh -c` inside an approved image over a host-owned copy of the published commit. Missing containment prerequisites require explicit uncontained host admission (#1444). Canonical `ci_green` mode polls the recorded SHA without local project execution. |
 | **Bounded run keys** (direct OpenRouter routes) | A leaked or reused inference key. The host mints each run its own OpenRouter key with a finite, non-resetting spend limit and a UTC expiry, and revokes it at run end; publication waits for the recorded revocation. The provisioning key that mints them never reaches a child process, and a direct route without one refuses before launch. See [security.md](security.md#sandboxed-dispatch-credential-posture). |
 | **Proxy-environment control** (`[sandbox] proxy_environment`) | Host proxy URLs, and the credentials embedded in them, reaching an agent container. The default `"none"` assigns all ten proxy variables empty, overriding Docker and Podman proxy defaults; `"inherit"` forwards only the six present HTTP(S)/NO_PROXY names, by name, and refuses a proxy value it cannot parse for redaction. See [configuration.md](configuration.md#sandbox). |
-| **Per-run budgets + mid-flight watchdog** (#291) | Runaway spend — a loop is killed when cumulative cost crosses its cap |
-| **Wall-clock + step caps** | A loop that never terminates or thrashes — bounded regardless of cost signal |
-| **Container resource caps + host watchdog** | Resource exhaustion — cgroups bound memory, CPU, and processes; rlimits bound files; sized tmpfs mounts bound scratch memory; the host watchdog bounds checkout growth and elapsed time. `--init` forwards signals; a container that ignores TERM is stopped by the host watchdog's `docker kill` (`timeout -k` only ends the local client). These caps and this watchdog apply to container runs only. Host runs and runner-native runs, such as the official Codex runner, get no cgroup, rlimit, tmpfs, or checkout-growth cap. |
-| **Fleet kill switch** (`kew stop`) | A fleet of agents collectively going wrong — one command terminates the process groups |
-| **Audit envelope** (#246) | Unreviewable activity — dispatches, gate verdicts, budget events, and pause/kill are recorded to a local **hash-chained** log (`kew audit tail` / `export`), on a **best-effort** basis (a failed write is logged and dropped, never blocks the agent). Integrity is checkable with `kew audit verify`. The ledger host anchors the chain head and can push the anchor to a repository, so it is **tamper-evident within stated limits** (not tamper-proof — see non-goal #3) |
+| **Per-run budgets + mid-flight watchdog** (#291) | Runaway spend - a loop is killed when cumulative cost crosses its cap |
+| **Wall-clock + step caps** | A loop that never terminates or thrashes - bounded regardless of cost signal |
+| **Container resource caps + host watchdog** | Resource exhaustion - cgroups bound memory, CPU, and processes; rlimits bound files; sized tmpfs mounts bound scratch memory; the host watchdog bounds checkout growth and elapsed time. `--init` forwards signals; a container that ignores TERM is stopped by the host watchdog's `docker kill` (`timeout -k` only ends the local client). These caps and this watchdog apply to container runs only. Host runs and runner-native runs, such as the official Codex runner, get no cgroup, rlimit, tmpfs, or checkout-growth cap. |
+| **Fleet kill switch** (`kew stop`) | A fleet of agents collectively going wrong - one command terminates the process groups |
+| **Audit envelope** (#246) | Unreviewable activity - dispatches, gate verdicts, budget events, and pause/kill are recorded to a local **hash-chained** log (`kew audit tail` / `export`), on a **best-effort** basis (a failed write is logged and dropped, never blocks the agent). Integrity is checkable with `kew audit verify`. The ledger host anchors the chain head and can push the anchor to a repository, so it is **tamper-evident within stated limits** (not tamper-proof - see non-goal #3) |
 
 Each dispatch attempts to write one effective posture record.
 It names filesystem, network, credentials, command guard, admission, and refusal reason.
@@ -82,7 +82,7 @@ These are real limitations, stated plainly so they are footnotes rather than sur
    The direct container joins the operator-provisioned `kew-allowlist` network.
    Docker refuses the launch if that network is absent.
    Egress restriction depends on the operator's rules, and an
-   **unsandboxed** run — or one that opts into `network = "open"` — has no such control.
+   **unsandboxed** run - or one that opts into `network = "open"` - has no such control.
    Treat any data an unsandboxed agent can read (your repo, your local filesystem within
    reach, environment it can enumerate despite the hook) as *potentially reachable by the
    model provider and beyond*. Don't point an unsandboxed agent at secrets you can't
@@ -97,12 +97,12 @@ These are real limitations, stated plainly so they are footnotes rather than sur
    *What a sandboxed agent can reach in the first place is bounded by the per-runner
    credential env allowlist* (see [the security page](security.md#the-credential-env-allowlist-is-per-runner)):
    a contained run is handed only the credentials **its own runner** declares, by name,
-   so a compromised or prompt-injected opencode container has no Anthropic token to
+   so a compromised or prompt-injected `custom` container has no Anthropic token to
    exfiltrate and a claude container has no OpenRouter key. This narrows the blast radius
    of a successful injection inside the sandbox; it does not prevent the injection, and it
    does not protect the one credential the runner legitimately needs.
 
-3. **The operator is not an adversary kew defends against — and the audit log is
+3. **The operator is not an adversary kew defends against - and the audit log is
    tamper-evident, not tamper-proof.** The audit envelope is a **local, hash-chained
    SQLite log**: every event carries `prev_hash` (and a `policy_hash` of the governance
    policy in force). The entry hash covers the id, timestamp, event, run id, issue
@@ -120,7 +120,7 @@ These are real limitations, stated plainly so they are footnotes rather than sur
    the anchor is computed on the ledger host. It is not an independent witness. A pushed
    anchor lets a third party detect a later edit to the events it covers. But a
    **host-level actor who controls the GitHub Actions token can still rewrite the log and
-   re-anchor it** — kew is not an HSM — and a failed write is still dropped rather than
+   re-anchor it** - kew is not an HSM - and a failed write is still dropped rather than
    blocking work. So it is tamper-evident **within the limits stated in
    [docs/audit.md](audit.md)** (no MAC; the witness is the Actions run log within its
    retention window), not cryptographic proof against the host itself.
@@ -200,18 +200,14 @@ Review and resolve containment refusals return exit code 2 (could not run).
 
 ### Official Codex boundary
 
-On the `docker` and `podman` runtimes the official Codex runner uses
-Codex-native `workspace-write` on the trusted host rather than kew's external
-container; on `[sandbox] runtime = "openshell"` a Codex dispatch is contained
-like any other and `workspace-write` becomes the inner of two boundaries
-([per-runtime posture](runners/codex.md#posture-per-runtime)). On the host lane
+The official Codex runner uses Codex-native `workspace-write` on the trusted
+host rather than kew's external container ([Codex runner](runners/codex.md)).
 kew removes provider, GitHub, and AWS credentials from the process environment
 while retaining `HOME` for official CLI login, protects `.git`, and publishes
-through the canonical repository. The repo-supplied-config admission — project
-`.codex/config.toml`, unknown entries, symlinks and special files fail closed —
-is asked on both lanes, because the contained lane uploads the same tree. These
-controls reduce reach but do not turn the trusted runner CLI or host into an
-adversarial boundary.
+through the canonical repository. The repo-supplied-config admission - project
+`.codex/config.toml`, unknown entries, symlinks and special files fail closed -
+applies on every launch. These controls reduce reach but do not turn the
+trusted runner CLI or host into an adversarial boundary.
 
 `workspace-write` restricts writes and command network access, not reads.
 The agent can read any file the host user can read, including credential files such as `~/.codex/auth.json`.
@@ -229,7 +225,7 @@ Review a Codex pull request before you merge it.
   Provision it with rules for approved inference endpoints and GitHub.
   A plain bridge has unrestricted egress and is not an allowlist.
 - Use **scoped, rotatable credentials** (a fine-grained `gh` token, a project-scoped API
-  key) — never long-lived org-wide secrets in the agent's reach.
+  key) - never long-lived org-wide secrets in the agent's reach.
 - Keep `--dangerously-skip-permissions` for sandboxed contexts only; the security hook is
   a backstop, not a substitute for isolation.
 - Add project-specific denials via `[security] blocked_prefix_patterns` /
@@ -237,12 +233,12 @@ Review a Codex pull request before you merge it.
 - Review the governance record with `kew audit tail` / `kew audit export`, and check its
   integrity with `kew audit verify`. Anchor the chain head (`kew audit anchor` / the
   anchoring workflow) and push the anchor file off the host, so a later edit to anchored
-  events is detectable to a third party — within the limits in [docs/audit.md](audit.md) (kew is not an HSM; a host actor
+  events is detectable to a third party - within the limits in [docs/audit.md](audit.md) (kew is not an HSM; a host actor
   with the anchor token can still rewrite and re-anchor).
 
 ## Scope and evolution
 
-This threat model reflects kew's current posture. M3 (tamper-evidence) has shipped — the
+This threat model reflects kew's current posture. M3 (tamper-evidence) has shipped - the
 hash chain, `kew audit verify`, policy binding, and anchoring moved the audit row
 from "auditable" to "tamper-evident within stated limits." Verifiable egress control
 is a direction on the [roadmap](roadmap.md), not a current claim; it ships before it is

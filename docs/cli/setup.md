@@ -30,12 +30,12 @@ This creates:
 
 With `--guard-hook` it also writes:
 
-- **`.claude/hooks/security-guard.sh`** — blocks destructive commands even with `--dangerously-skip-permissions`
-- **`.claude/settings.json`** — creates or updates settings, merging the security hook into any existing `PreToolUse` handlers
+- **`.claude/hooks/security-guard.sh`** - blocks destructive commands even with `--dangerously-skip-permissions`
+- **`.claude/settings.json`** - creates or updates settings, merging the security hook into any existing `PreToolUse` handlers
 
 With `--agents-md` it also writes:
 
-- **`AGENTS.md`** — a short kew block telling agents in this repo what kew is and what to run first (see below)
+- **`AGENTS.md`** - a short kew block telling agents in this repo what kew is and what to run first (see below)
 
 Without either flag, setup touches neither `.claude/settings.json` nor
 `AGENTS.md` and prints a one-line tip naming the flags.
@@ -110,5 +110,5 @@ written; `guard_hook` is `installed`, or `not requested` without
 not pair up, or `not requested` without `--agents-md`. `ok` is `false` when a label failed, an artifact was skipped or
 `AGENTS.md` was skipped, and the document is still printed. A
 refusal before setup runs (no repo, label preflight unavailable) prints no
-document. The exit status is the same with or without `--json` — see
+document. The exit status is the same with or without `--json` - see
 [Exit codes](exit-codes.md).

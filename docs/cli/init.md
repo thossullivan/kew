@@ -96,7 +96,7 @@ Without a terminal and without `--yes`, init asks nothing: it refuses as a failu
 Init runs [`kew setup`](setup.md), writes the security-guard hook and the `AGENTS.md` block when `--guard-hook` and `--agents-md` asked for them, then runs the [`kew doctor`](doctor.md) checks, and prints each result with its `fix:` command.
 Among them is `runner-credential`: a contained runner cannot inherit a CLI login, so its credential has to be in the environment.
 When it is missing, init still writes the file and prints the fix, for example `fix: export ANTHROPIC_API_KEY=<key>` for `claude-code`.
-A runner that contains itself natively (`codex`), an OpenShell runtime, and a project with containment disabled skip this check; with `dangerously_skip_containment` it warns that dispatch runs the runner uncontained.
+A runner that contains itself natively (`codex`) and a project with containment disabled skip this check; with `dangerously_skip_containment` it warns that dispatch runs the runner uncontained.
 
 When nothing needs fixing, init prints the first command to run, `kew run --dry-run`.
 

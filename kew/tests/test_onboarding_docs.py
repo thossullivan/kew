@@ -138,7 +138,7 @@ def test_agent_page_covers_the_non_interactive_flow() -> None:
 
 def test_getting_started_names_runtimes_as_runtimes_not_installs() -> None:
     text = GETTING_STARTED.read_text()
-    for runtime in ("Docker", "OrbStack", "Podman", "OpenShell"):
+    for runtime in ("Docker", "OrbStack", "Podman"):
         assert f"**{runtime}**" in text, runtime
     # The launcher is an install path, not a runtime: it is named only inside
     # the install step.

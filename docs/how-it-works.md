@@ -93,7 +93,7 @@ Native extraction also leaves out untracked paths that the base commit's `.gitig
 
 Native extraction also leaves out an untracked directory that is itself a git worktree or repository, such as a `.wt-main/` an agent created with `git worktree add` inside the workspace. That directory is another repository's checkout, not the run's work, and its symlinks and gitlinks would otherwise refuse the whole publication; it is skipped and logged instead. The test is the one git itself applies, not the name alone: a `.git` directory holding a `HEAD` and object and ref storage (or a `commondir` file naming where those live), or a `.git` file reading `gitdir: <path>`. A directory that merely holds a stray entry called `.git` -- a fixture, a note, an empty directory, a symlink -- is ordinary work and publishes as it always did. The checkout's own `.git` is unaffected, and a directory the base commit tracks anything at or beneath is walked and published as usual. A no-change is never sealed over a workspace whose work sits inside a skipped directory: an empty package would be a claim about a directory nothing read, so the run lands unattested instead.
 
-The two producers differ here, and the difference is the reason the agent prompts forbid the directory outright. Contained extraction has no such skip: `git ls-files --others` reports the nested checkout as one untracked directory, which is not a regular file, and the whole extraction is refused — so on a contained dispatch the correctly-done work elsewhere in the checkout is lost with it. Either way, nothing an agent puts in a nested worktree or clone reaches the branch.
+The two producers differ here, and the difference is the reason the agent prompts forbid the directory outright. Contained extraction has no such skip: `git ls-files --others` reports the nested checkout as one untracked directory, which is not a regular file, and the whole extraction is refused - so on a contained dispatch the correctly-done work elsewhere in the checkout is lost with it. Either way, nothing an agent puts in a nested worktree or clone reaches the branch.
 
 ## Dispatch outcomes
 
@@ -104,7 +104,7 @@ purpose, so a run that did not finish never reads as one that did:
 - **No changes** -- the agent ran but made no changes and called `finish`. kew
   records the outcome as a durable *no-change candidate* and decides nothing on
   the tracker: the issue stays open, nothing is commented, and no dependent is
-  unblocked. The only thing that moves is the dispatch claim — the run is over,
+  unblocked. The only thing that moves is the dispatch claim - the run is over,
   so `in-progress`/`agent-working` are cleared and the item is labelled
   `agent-completed-no-changes`, which keeps a finished run from reading as
   in-flight to `kew dispatch` or as an orphan to `kew cleanup`. "There was
@@ -180,7 +180,7 @@ There are three recovery exits, in order of preference:
 |-------|--------|---------|
 | Queued | `ready` + priority | Waiting for dispatch |
 | Working | `in-progress` + `agent-working` | The configured runner is implementing |
-| Held | `needs-approval` | Approval gate fired — agent paused until a human approves |
+| Held | `needs-approval` | Approval gate fired - agent paused until a human approves |
 | Done | `pr-pending-review` | PR created, needs human review |
 | Failed | `agent-failed` | Something went wrong (comment explains why) |
 | Rescued | issue: `agent-needs-help` + `incomplete-run`; draft PR: `agent-pr` + `incomplete-run` | Max-steps exhausted; draft PR opened, awaiting human decision |
@@ -194,30 +194,28 @@ before it pushes new agent commits to the PR, whether the push comes from
 remediation, a CI fix, a conflict resolution or a republish. See
 [Agent PR CI approval](operations.md#agent-pr-ci-approval).
 
-## Loop guardrails
+## Mid-flight budget guardrails
 
-**Mid-flight budget watchdog.** A delegated loop is stopped as soon as its
-running cost — prior spend plus this session's *incremental, usage-derived* cost
-(a list-price estimate) — crosses `budget_usd`, transitioning to `budget_limited`
-(resume with a bumped budget via `kew loop resume <id> --budget <n> --guidance "…"`).
+**Mid-flight budget watchdog.** A running dispatch is stopped as soon as its
+running cost - prior spend plus this session's *incremental, usage-derived* cost
+(a list-price estimate) - crosses the configured budget cap.
 The check is on that live token-derived running cost, **not** the reported
-`spent_usd` aggregate — `spent_usd` is the persisted total and may lag the live
+`spent_usd` aggregate - `spent_usd` is the persisted total and may lag the live
 figure depending on the runner. Enforcement is one cost event late (post-hoc):
-the loop is killed *after* the event that reports the overshoot, so the figure is
-a near-cap, not an exact cap. Runners that emit no
-incremental usage cannot be enforced mid-flight and fall back to the wall-clock
-cap (the current native runners — claude-code, codex, opencode, pi — all emit
-per-turn usage).
+the run is killed *after* the event that reports the overshoot, so the figure is
+a near-cap, not an exact cap. Runners that emit no incremental usage cannot be
+enforced mid-flight and fall back to the wall-clock cap (`claude-code` and
+`codex` emit per-turn usage; `custom` runners emit it when their event stream
+includes usage fields).
 
 ## Governance layer
 
 The dispatch loop sits inside a control plane designed to keep autonomous runs observable and stoppable:
 
-- **Tamper-evident audit log** — every dispatch event is written to a hash-chained log; `kew audit verify` checks integrity and exits non-zero on any gap.
-- **Fleet kill switch** — `kew stop` kills all in-flight runs and halts dispatch immediately; `kew resume` re-enables it. Issues are reset to `ready` so no work is lost.
-- **Approval gates** — configure a cost threshold and kew holds issues under `needs-approval` before the agent runs. Approve via `kew approve`, the TUI `A` key, a `/approve` GitHub comment, or the web inbox (`kew serve`).
-- **Outcome-linked spend** — `kew report` correlates API spend to merged PRs, failed runs, and loop steps so you can see what each outcome actually cost.
-- **First-class loops** — `kew dispatch <issue> --loop` runs an issue as a supervised multi-step loop (distinct from `kew run`, which runs the whole queue). Pause or resume mid-flight with `kew loop pause` / `kew loop resume`.
+- **Tamper-evident audit log** - every dispatch event is written to a hash-chained log; `kew audit verify` checks integrity and exits non-zero on any gap.
+- **Fleet kill switch** - `kew stop` kills all in-flight runs and halts dispatch immediately; `kew resume` re-enables it. Issues are reset to `ready` so no work is lost.
+- **Approval gates** - configure a cost threshold and kew holds issues under `needs-approval` before the agent runs. Approve via `kew approve`, a `/approve` GitHub comment, or the web dashboard (`kew serve`).
+- **Outcome-linked spend** - `kew report` correlates API spend to merged PRs and failed runs so you can see what each outcome actually cost.
 
 ## The epic driver tick {#the-epic-driver-tick}
 
@@ -226,35 +224,35 @@ The dispatch loop sits inside a control plane designed to keep autonomous runs o
 queue. Because it dispatches *and* merges without a human driving each step,
 it owns a few primitives the flat fleet doesn't need:
 
-- **Single-driver lock + atomic reservation** — the whole tick runs under a
+- **Single-driver lock + atomic reservation** - the whole tick runs under a
   non-blocking advisory lock (a file under `logging.dir`); a second
   `advance`/`run` that can't acquire it exits cleanly instead of racing. Before
   spawning any subprocess, the driver also reserves the node with a run-store
   write guarded by a uniqueness constraint, so the in-flight count is
-  authoritative the instant a dispatch is decided — not moments later, once
+  authoritative the instant a dispatch is decided - not moments later, once
   the subprocess has started.
-- **Driver-owned status overlay** — the driver computes a richer status per
+- **Driver-owned status overlay** - the driver computes a richer status per
   node than the provider adapter alone can: `IN_PROGRESS`/`FAILED` are derived
   from the run-store (a live pending run, or the newest terminal run being a
   failure kind), `DONE` requires the issue closed *as* `COMPLETED` (a
   not-planned close reads as `CANCELLED`, a terminal state that does **not**
   satisfy dependents), and `HELD` is an overlay-only pseudo-status for a node
   that's approved but waiting on CI (see the merge gate below).
-- **Bounded GitHub PR reads for Linear** — one fresh `gh pr list` batch supplies
+- **Bounded GitHub PR reads for Linear** - one fresh `gh pr list` batch supplies
   the PR facts for every active Linear node in a tick and is reused by the
   merge pass. Completed Linear nodes skip GitHub entirely, and a failed batch
   does not fan out into one fallback query per node.
-- **Positive `epic:*` fleet exclusion** — the fleet's issue selector skips any
+- **Positive `epic:*` fleet exclusion** - the fleet's issue selector skips any
   issue carrying an epic label outright, regardless of `ready`, so the flat
   fleet can never grab a node the driver owns mid-flight; the fleet's
   conflict auto-resolver excludes epic PRs the same way.
-- **Approval-gated, CI-green merge** — the driver merges a node's PR only when
+- **Approval-gated, CI-green merge** - the driver merges a node's PR only when
   a verified, non-author human approval is on record, a fresh GitHub lookup
   confirms the reviewer still has write authority, *and* the PR's required
   checks are green. Bot identities, missing permission evidence, and lookup
   failures fail closed. See [the merge gate](cli/epic.md#the-merge-gate) for
   the exact rule and why there is deliberately no autonomous `--auto-merge`.
-- **Failure containment** — a `FAILED` node is terminal for the tick (never
+- **Failure containment** - a `FAILED` node is terminal for the tick (never
   auto-redispatched); its `transitive_dependents` are reported as its **blast
   radius** so an operator can see exactly what a failed, cancelled, or stuck
   node is holding up. `kew epic retry <name> <node>` is the way back in. The one
@@ -271,7 +269,7 @@ it owns a few primitives the flat fleet doesn't need:
   gets at most two of these retries in total, across commits: its next
   `resource` failure holds it the same way. To recover, find the cause, then
   run `kew epic unhold` and `kew epic retry`.
-- **Preserved dirty-work recovery** — retrying a failed node whose existing
+- **Preserved dirty-work recovery** - retrying a failed node whose existing
   checkout still contains uncommitted changes does not recreate or reset that
   checkout. The driver records the exact branch, checkout, and original run as
   an `awaiting_continuation` and leaves the bytes untouched. Continue that work
@@ -280,11 +278,11 @@ it owns a few primitives the flat fleet doesn't need:
   host restart under a node, the driver continues its dirty work automatically
   once, through normal admission. After the second restart, the node fails and
   the work stays preserved for `kew epic continue`.
-- **External merge reconciliation** — `awaiting_merges` remains in the poll
+- **External merge reconciliation** - `awaiting_merges` remains in the poll
   roster. A hand-merged PR runs through the same hold and configured-label
   cleanup as a driver merge, advances dependents on that tick, and is never
   attested as a kew-performed merge.
-- **Provider-aware node dispatch** — each node is dispatched by a detached child
+- **Provider-aware node dispatch** - each node is dispatched by a detached child
   (`kew _dispatch-node`) that adapts to the configured tracker. For GitHub the
   node id is the issue number and the classic issue → checkout → PR flow runs
   unchanged. For a non-GitHub tracker (Linear), the child instead *fetches* the
@@ -299,34 +297,34 @@ it owns a few primitives the flat fleet doesn't need:
   refusal *before* the agent spawns (fleet-stop, worker-cap, budget) rolls the
   Linear claim back so the item is never stranded In Progress with nothing
   running.
-- **Reliable child resolution + dead-spawn diagnostic** — the detached child is
+- **Reliable child resolution + dead-spawn diagnostic** - the detached child is
   spawned via the `kew` console script *next to the driver's own interpreter*
   (the active venv's `bin/`), preferred over an ambient `PATH` `kew` that could
   be a stale or mismatched install, and the resolved path is logged at spawn. A
   child that crashes before writing its first run row (a bad import, a config
   failure) fails silently under DEVNULL stdio; once its reservation ages past the
   startup grace with no run row, the driver fails the node with a terminal
-  `dispatch_child_died` diagnostic that names the spawned executable — instead of
+  `dispatch_child_died` diagnostic that names the spawned executable - instead of
   silently re-spawning the same broken child every grace window.
-- **Empty graph is an error, not success** — an epic whose tracker query
+- **Empty graph is an error, not success** - an epic whose tracker query
   resolves to **zero nodes** (a typo'd `epic:<name>`, or an `advance`/`run`
   fired from a cwd wired to the wrong tracker) raises before any tick is
   journaled and exits **2** with a diagnostic naming the empty query (the
-  GitHub label or the Linear project) — it no longer prints
+  GitHub label or the Linear project) - it no longer prints
   `COMPLETE done=0 remaining=0`. A driver never declares success for work that
   does not exist; `complete` stays reachable only for a non-empty graph whose
   nodes are all DONE. `kew epic run --all` surfaces the empty epic as needing
   an operator (contributing exit **1** to the aggregate) instead of silently
   dropping it or reading it as complete.
-- **Post-action tick summary** — the merge pass runs against the snapshot taken
+- **Post-action tick summary** - the merge pass runs against the snapshot taken
   at tick *start*, so a node the tick itself merges or closes still reads
-  `IN_REVIEW` in that snapshot. Before reporting, the tick folds its own actions
-  — dispatched, merged, and out-of-band-closed nodes — back onto the overlay and
+  `IN_REVIEW` in that snapshot. Before reporting, the tick folds its own actions -
+  dispatched, merged, and out-of-band-closed nodes - back onto the overlay and
   derives every printed field (waiting/done/remaining and the tri-state signal)
   from that **post-action** view. A close that unblocks the frontier this tick
   reads `progressing`, not `stalled`, and stdout agrees with the journal on what
-  the tick just did — the new state no longer only appears on the *next* tick.
-- **Tracker-aware id rendering** — every item id the driver prints (status
+  the tick just did - the new state no longer only appears on the *next* tick.
+- **Tracker-aware id rendering** - every item id the driver prints (status
   lines, waiting/`blocked on` reasons, a failed node's blast radius) routes
   through one `item_ref` rule: a GitHub numeric id renders `#123` (which GitHub
   turns into a live cross-link), while any other tracker's id renders **bare**
@@ -345,14 +343,14 @@ drives. It is supervised and project-scoped: the operator starts it, it ticks
 only the epics already planned in this project's ledger, and it stops when
 told to. It does not discover work, schedule itself, or run as a service.
 
-- **Supervision** — one drive per project, held by a lock row in the project
+- **Supervision** - one drive per project, held by a lock row in the project
   ledger with the holder's pid, host and heartbeat. A second `kew drive`
   refuses and names the holder. `kew drive pause`, `resume` and `stop` are
   ledger writes the drive reads before every tick, so a running tick always
   finishes. Each tick is its own `kew epic _tick` process on the pinned
   `--kew-binary`, exactly as `kew epic run` runs it, and an epic that ticks
   `complete` is archived and leaves the rotation.
-- **The standing merge rule** — merging is off unless the operator writes a
+- **The standing merge rule** - merging is off unless the operator writes a
   [`[drive.merge]`](configuration.md#drive-merge) rule naming its signer, their
   GitHub login. The drive fingerprints the rule each round and signs a new or
   changed rule onto the audit chain (`drive_merge_rule_signed`) only while
@@ -368,7 +366,7 @@ told to. It does not discover work, schedule itself, or run as a service.
   A contract amended during verification stops the merge. Each merge is
   recorded as an `epic_operator_merge` with `trigger: "drive"`. See [Standing merge rule
   attestation](audit.md#standing-merge-rule-attestation).
-- **Outage handling** — a failure is reported and costs a round. A
+- **Outage handling** - a failure is reported and costs a round. A
   tick that exits with an error (GitHub or the tracker unreachable, say) is
   reported and tried again next round; the other epics keep ticking. A merge
   pass that fails is reported and retried next round, and it never merges on a
@@ -427,7 +425,7 @@ PR" and the human approval surface. It is **opt-in**
 **How the stage works.** When enabled, a node that opens a PR enters
 `adversarial_review` instead of going straight to `in_review`. The driver
 records the PR head SHA and dispatches a fresh-context, sandboxed reviewer
-against *that recorded SHA* — never the implementing session, and with the
+against *that recorded SHA* - never the implementing session, and with the
 head-ref auto-load files (`CLAUDE.md`, `.claude/`, `.mcp.json`, …) masked to
 their base-ref copies so code under review can't rewrite the reviewer's own
 instructions. Kew resolves both commits inside the reviewer clone and pins them
@@ -445,7 +443,7 @@ exit, fails the round. A `READY` verdict carries executed acceptance evidence; a
 `NEEDS_CHANGES` verdict carries evidenced `file:line` findings, which feed an
 adapted `kew review` remediation pass (`remediating`) that loops back for
 round *N+1* against a new head SHA. Non-convergence within `[review].max_rounds`
-(default 2) HELDs the node for a human — never a silent loop.
+(default 2) HELDs the node for a human - never a silent loop.
 
 <!-- demo-step: refused-pr/1 -->
 **Sent back by review**
@@ -500,12 +498,12 @@ image, with no runner credential, caches the result under
 `~/.cache/kew/review-node-modules/<sha256 of that lockfile>`, and mounts it
 read-only at `/work/frontend/node_modules`; the prompt tells the reviewer to run
 `npx --offline vitest run …` and `svelte-check` there. A PR that changes
-`frontend/package-lock.json` gets no mount — the PR's own lockfile never chooses
-what is installed — and the prompt says so, so that review reads the frontend
+`frontend/package-lock.json` gets no mount - the PR's own lockfile never chooses
+what is installed - and the prompt says so, so that review reads the frontend
 instead of running it.
 
 **The reviewer judges intent, not only the diff.** The dispatch that opened the
-PR recorded what the issue asked for as an `item_plans` row — the acceptance
+PR recorded what the issue asked for as an `item_plans` row - the acceptance
 criteria kew read out of the body it fetched itself, before implementation, under
 a `plan_sha`. The reviewer prompt states those criteria, read from that ledger
 row and never from the head ref (the branch under review can rewrite any file in
@@ -513,7 +511,7 @@ its own checkout), inside the same untrusted-content fence the issue body gets.
 They are a floor, not a ceiling: a criterion never waives a defect, and every
 other lens still applies.
 
-The verdict then has to answer for each one — `pass`, `fail` or `unverifiable`,
+The verdict then has to answer for each one - `pass`, `fail` or `unverifiable`,
 with the command that settles it. A verdict that leaves a recorded criterion
 unjudged fails the round; a `pass` with no executed evidence is recorded as
 `unverifiable`; a `fail` needs an evidenced finding naming that criterion; and a
@@ -521,14 +519,14 @@ unjudged fails the round; a `pass` with no executed evidence is recorded as
 for what it was asked to do". A `kind = test` criterion is proven by its
 acceptance-contract test (`test_ac<k>`), so its result must also cite that
 test's executed outcome: a `pass` that cites no passing run is recorded as
-`unverifiable`, and a cited failing run makes the criterion `fail` — which,
+`unverifiable`, and a cited failing run makes the criterion `fail` - which,
 like any failed criterion, the review stop rule never accepts as a residual.
 The round records the `plan_sha` and the criteria
 text it was handed, the PR's verdict comment shows the per-criterion table, and a
 remediation brief lists the failing criterion ids above the findings. An item
 with no recorded criteria behaves exactly as before, and its verdict comment says
 "no acceptance criteria recorded for this item" rather than printing an empty
-table — an absent table and an ignored criterion must not look alike. For the
+table - an absent table and an ignored criterion must not look alike. For the
 same reason the comment also names every criterion the round did *not* judge: a
 plan whose last criteria did not fit the reviewer prompt gets them listed under
 the table, so a partial table is never read as a contract fully met.
@@ -540,7 +538,7 @@ default, lows only under `"low"`) as READY-with-residuals, but a round reporting
 a failed acceptance criterion keeps remediating whatever its severities: that is
 the work missing what it was for, not a residual defect to track and merge
 around. And the criteria rules are enforced only against the reviewer prompt
-artifact kew currently pins — a consumer repo whose base ref still deploys an
+artifact kew currently pins - a consumer repo whose base ref still deploys an
 older copy reviews as it did before, judged against no recorded criteria, rather
 than losing every round to a rule its reviewer was never told. That round records
 no `plan_sha`, because nothing was judged, but its verdict comment reports the
@@ -548,9 +546,9 @@ recorded plan it skipped and why: "kew holds criteria it could not show this
 reviewer" and "the issue stated none" are opposite facts before a merge, and
 syncing the pinned artifact restores the first one.
 
-A round the sandbox refuses **before launch** — the pinned reviewer runner has
+A round the sandbox refuses **before launch** - the pinned reviewer runner has
 no verdict channel, no `[sandbox.images]` mapping, or the local container
-runtime cannot resolve the mapped image — is infrastructure, not a verdict: no
+runtime cannot resolve the mapped image - is infrastructure, not a verdict: no
 reviewer ran and nothing was spent. kew retries the round on the next tick and
 reports the node's wait as `review_retrying — review_sandbox_refused: …`
 instead of crediting an unparseable verdict, so a momentarily absent image no
@@ -560,12 +558,12 @@ pre-launch refusals stop being treated as transient and HELD the node under that
 same `review_sandbox_refused` reason.
 
 A round a **provider usage limit** ended is infrastructure for the same reason:
-the reviewer's stream carries the provider *rejecting* a request — not merely
-warning that a usage window is filling up, which a long run reports routinely —
-and the run ends with no verdict block — on an error result, or on nothing at all when the limit kills
-the reviewer mid-stream — so no reviewer ever finished judging anything. kew
-records that round as `review_rate_limited` — no hold, and no round counted
-against `[review].max_rounds` — and re-reviews the node once the limit has had
+the reviewer's stream carries the provider *rejecting* a request - not merely
+warning that a usage window is filling up, which a long run reports routinely -
+and the run ends with no verdict block - on an error result, or on nothing at all when the limit kills
+the reviewer mid-stream - so no reviewer ever finished judging anything. kew
+records that round as `review_rate_limited` - no hold, and no round counted
+against `[review].max_rounds` - and re-reviews the node once the limit has had
 time to reset (the host cannot read the provider's exact reset instant, so it
 waits 15 minutes and tries again). The wait is reported on every tick and asks
 nothing of you: a provider window resetting is not anybody's job. Its reason
@@ -575,7 +573,7 @@ that token ends the wait: the next tick re-reviews under the new one.
 
 That retry is bounded too, just over a longer span than the pre-launch one: once
 a limit has ended every reviewer round for **six hours** it is not a window
-resetting on its own, and the node is HELD under `review_rate_limit_exhausted` —
+resetting on its own, and the node is HELD under `review_rate_limit_exhausted` -
 a hold whose action is to raise the provider usage limit, or to pin
 `[review] runner` to a runner on another provider. The bound is what makes the
 wait reachable at all: a node waiting in review carries no hold row, and every
@@ -585,41 +583,41 @@ relaunch a reviewer every 15 minutes forever while the epic reported
 
 Those six hours are six hours of kew *retrying*, not six hours on a wall clock.
 Nothing records a reviewer round while the driver is not running, so a gap
-longer than an hour between two limited rounds — a host that was stopped
-overnight, say — starts a fresh incident: the first limit you hit after the
+longer than an hour between two limited rounds - a host that was stopped
+overnight, say - starts a fresh incident: the first limit you hit after the
 restart is waited out like any other, not held on the spot under a limit nobody
 had asked to reset.
 
 That hour-wide gap is fixed and your driver's cadence is not: `kew epic advance`
 run from cron, or `kew epic run --interval` set above an hour, spaces every pair
 of limited rounds further apart than any live retry could, so on those hosts no
-six-hour span ever accumulates. There the retry is spent by *count* instead —
+six-hour span ever accumulates. There the retry is spent by *count* instead -
 **25** reviewer rounds in a row ended by a usage limit, with none in between
 that got past the provider, earns the same hold. Either bound reaches a person,
 and neither can be stretched out by how often you tick.
 
 A reviewer that survived a rejection and then finished cleanly *without* a
-verdict block is a different failure — that is a verdict defect, and it keeps the
+verdict block is a different failure - that is a verdict defect, and it keeps the
 `review_unparseable` hold. So is a round that only ever saw the provider's
 warnings and then failed for its own reasons: nothing rejected it, so nothing
 says a usage limit ended it.
 
-Every other failure that lands **before the reviewer starts** — no container
+Every other failure that lands **before the reviewer starts** - no container
 runtime, a runner kew cannot authenticate inside a container, a pre-launch step
-that raised, a reviewer container kew could not create or start — HOLDs the node
+that raised, a reviewer container kew could not create or start - HOLDs the node
 as `review_launch_failed`. A container that could not be started keeps the run's
 `container_start_failed` category, and the hold names the container; so does a
 container that refused its agent's startup (`sandbox_startup_refused`). Neither hold is
 `review_unparseable`: there was no reviewer and no verdict, so an operator sent
 looking for a verdict-channel defect is looking one layer too high. Both reasons
-say the reviewer never started and name the fix for the layer that refused — for
+say the reviewer never started and name the fix for the layer that refused - for
 an image that was never built on this host, `kew sandbox build --runner
 claude-code`. `kew epic unhold` releases them like any other honored hold. A
 reviewer that *did* start is a different failure and keeps its own reason. kew
 claims `review_launch_failed` only where its own records prove no reviewer run
-was ever admitted. A reviewer launch in which a runtime call timed out — every
+was ever admitted. A reviewer launch in which a runtime call timed out - every
 `create` of the reviewer's container (`runtime_timeout`, below), or the
-provisioning container's `rm -f` or the check that it is gone — never started
+provisioning container's `rm -f` or the check that it is gone - never started
 either, but a loaded host is not something a person must fix: the node waits as
 `review_retrying`, and a later tick launches the review again after a back-off
 of two minutes that doubles each time. Only the third such launch in a row
@@ -629,12 +627,12 @@ started and names the timeout.
 A reviewer that started names what went wrong. A run that finished cleanly but
 whose runner wrote more than one `result` event (it started a second turn) is a
 runner fault: kew takes no verdict from it and re-reviews once per node and
-head — a wait, not a hold, so it raises no attention — and only a second such
+head - a wait, not a hold, so it raises no attention - and only a second such
 round holds the node as `review_multiple_results`, with the stream's refusal
 (for example "2 result events") in the reason. A retry kew could not record
 holds at once instead, so an unrecorded retry never becomes a paid run every
-tick. A reviewer run that failed — its container exited non-zero, including one
-that died mid-run — and left no verdict holds as `review_failed_no_verdict`,
+tick. A reviewer run that failed - its container exited non-zero, including one
+that died mid-run - and left no verdict holds as `review_failed_no_verdict`,
 with its exit and what its stream lacked in the reason; it is not retried. Every
 other inadmissible verdict holds as `review_unparseable`, followed by what kew
 knows was wrong: results carrying two *different* verdict blocks (one of them
@@ -652,26 +650,26 @@ removes a PR's review checkouts once it sees the PR merged or closed.
 A remediation whose publication was deferred (`awaiting_publication`, or a
 publication held for review) keeps exactly one copy: the checkout its deferral
 recorded, for as long as its run is in a deferred state and that copy is on
-disk — whatever the PR head says, since kew's own merge-main step, GitHub's
+disk - whatever the PR head says, since kew's own merge-main step, GitHub's
 "Update branch", a rebase or a force-push all move the head without publishing
 the deferred work. When the next review moves that checkout aside, kew points
 the deferral at the preserved copy, keeps that copy, and prunes the rest as
 usual (the newest one kept). A copy that is gone was discarded, so the
 deferral then protects nothing, even though its run row stays
 `awaiting_publication`; a path kew cannot check counts as present. If kew
-cannot record where the deferred work moved — or cannot read its run ledger to
-tell whether the checkout holds deferred work at all — it leaves the checkout
+cannot record where the deferred work moved - or cannot read its run ledger to
+tell whether the checkout holds deferred work at all - it leaves the checkout
 where it is and refuses the launch as `deferred_checkout_unrecorded`, which the drive holds
 as `admission_refused` until a person publishes or discards that work. A PR
 that closed without merging keeps each deferral's copy; a merged PR keeps none.
 When a deferred run's recorded checkout is missing or unreadable (its hold
 says "preserved checkout unknown"), kew removes nothing.
 
-A container `create` the runtime does not answer within 10 seconds — a host
-too loaded to keep up — is retried before the run fails, up to three attempts
+A container `create` the runtime does not answer within 10 seconds - a host
+too loaded to keep up - is retried before the run fails, up to three attempts
 with a short backoff. The retries also stop at a ceiling per container
-attempt — the container's own four-hour wall-clock limit, counted from that
-attempt's launch, not the run's configured timeout — and no retry starts that
+attempt - the container's own four-hour wall-clock limit, counted from that
+attempt's launch, not the run's configured timeout - and no retry starts that
 could end after it. Before each retry kew removes the container the timed-out
 create may still have made (only a never-started one labelled with this run),
 so the retry neither collides with the name nor leaks a container; each retry is
@@ -745,7 +743,7 @@ that recovery, and `kew settle` names `kew epic continue` and
 A remediation kew refuses because the node's remediation pool
 (`[review].max_remediation_usd`) is exhausted HOLDs the node with a
 `review_budget` reason that names what the pool allows, what the node already
-spent, and the key to raise. It is not left `remediating` — a state the tick
+spent, and the key to raise. It is not left `remediating` - a state the tick
 signal reads as progressing while every later tick refuses the dispatch again.
 The driver re-checks the pool each tick, so raising the cap clears the hold and
 resumes the fix cycle on the next tick without a `kew epic unhold`.
@@ -783,14 +781,14 @@ already has a line for is left out of the brief, so the remediation never
 replaces that line. A run that ends with no
 Dispatch Report, or with no line for a test, proposes nothing and is held.
 
-A remediation whose own **publication** the host deferred for a human — its
-diff touched a protected path like `.github/workflows/` — records
+A remediation whose own **publication** the host deferred for a human - its
+diff touched a protected path like `.github/workflows/` - records
 `awaiting_publication`, never `success`, and its work stays in a preserved
 checkout. The PR head therefore never moves, which reads exactly like a round
 nobody has remediated yet, so the next tick HOLDs the node under
 `publication_held` (the reason names the checkout) instead of dispatching
 another remediation against the same findings. Publish that checkout or discard
-it, then `kew epic unhold` — publishing moves the head, and a discard deletes
+it, then `kew epic unhold` - publishing moves the head, and a discard deletes
 the path the reason names, which is how the driver tells that the release is
 not a bare one it should re-derive. Protected paths are judged on the
 remediation's *own* change: a workflow file whose bytes are already what the
@@ -799,7 +797,7 @@ asking anyone.
 
 The same deferral catches a base **sync made by copying files**. kew merges the
 base into the review checkout before the agent starts, so the base's content is
-expected there — but content that is the base branch's *current* head's own,
+expected there - but content that is the base branch's *current* head's own,
 which neither the PR branch nor the commit kew integrated holds, was fetched and
 copied in rather than merged. That inflates the PR's diff against its unmoved
 merge base with code the node never wrote, which the next review rounds then
@@ -807,14 +805,14 @@ review as if the node had written it, and a copy landing on a file the branch
 changed erases that work. Such a publication is held with every copied file
 named, and the fix is a real merge: `kew resolve` publishes the base branch's
 head as a second parent, and a merge carrying *that head* is never judged. A
-publication that names no base head — every dispatch publication — is not judged
+publication that names no base head - every dispatch publication - is not judged
 for a copy at all, and neither is one whose branch, base head or integrated base
 kew could not read: a tree that will not say what it holds is no evidence that it
 lacks the content, so the check stands down rather than hold finished work on a
 transient git failure.
 
-A node's **acceptance contract** — its acceptance test file, recorded in the
-ledger by path and sha256 before the implementer starts — is read-only to every
+A node's **acceptance contract** - its acceptance test file, recorded in the
+ledger by path and sha256 before the implementer starts - is read-only to every
 run that publishes for that item, dispatch and remediation alike. A publication
 whose tree would not hold the file byte-identical (edited, rewritten or
 deleted) is held as `publication_review_required` with reason
@@ -827,14 +825,14 @@ did merge a base commit in, so the published commit records that commit as a
 second parent: the PR's diff against its merge base stays the branch's own work
 rather than the base's newer files, and the next time the base moves the
 integration merges cleanly instead of conflicting on code the node never wrote.
-The parent is the commit the host integrated — never a value read back out of
-the agent's checkout — and it is recorded only when there is a merge to record:
+The parent is the commit the host integrated - never a value read back out of
+the agent's checkout - and it is recorded only when there is a merge to record:
 a branch that already contained that commit, a checkout that recorded none, or
 a commit the remote cannot answer for publishes with the single parent as
 before. So does a checkout that no longer holds the merge at all: an
 integration that conflicted is handed to the agent to resolve, and one the
 agent abandoned instead (`git merge --abort`) leaves a tree with none of the
-base's content — a merge the commit would claim and its own tree would
+base's content - a merge the commit would claim and its own tree would
 contradict, after which the next integration is told "Already up to date" and
 merging the PR reverts the base's own commit. Because that parent accounts for
 the integrated commit and nothing else, content the base branch has acquired
@@ -844,14 +842,14 @@ A publication the **remote** failed is neither of those. A 5xx answer, a
 `remote: Internal Server Error`, a rejection carrying no ref-protection or
 non-fast-forward cause: the push said nothing wrong, the server did not answer
 it, and the commit the host built is still exactly the one to send. Host
-publication sends it again — three tries over about a minute — and a remote that
+publication sends it again - three tries over about a minute - and a remote that
 recovers in that window publishes the finished work. One that keeps failing ends
 the run on the same path as the deferral above: `awaiting_publication`, the
 checkout preserved, the node HELD under `publication_held` with that checkout
 named, so an operator pushes the work that already exists instead of a fresh
 remediation redoing it from scratch. Rejections the remote decided from the push
-itself — a protected branch, a non-fast-forward or a stale force-with-lease, a
-push rule or a secret-scanning refusal — are reported on the first answer,
+itself - a protected branch, a non-fast-forward or a stale force-with-lease, a
+push rule or a secret-scanning refusal - are reported on the first answer,
 because waiting buys the same rejection.
 
 **Static checks and ui-checks before review.** When `[commands] static` or
@@ -905,7 +903,7 @@ fails the verification in minutes, with no pytest phase started. See
 [What runs on the host](cli/verify.md#what-runs-on-the-host).
 
 **Branches that stop merging.** With siblings landing in parallel, a branch in
-review falls behind the base and can stop merging into it — shared export
+review falls behind the base and can stop merging into it - shared export
 barrels and fixtures are the usual casualties. When GitHub reports the PR's
 merge state as `DIRTY`, the driver spends that node's one action for the tick
 on a **merge-main step** instead of a reviewer or a remediator: the governed
@@ -918,14 +916,14 @@ because the head it would have judged is already gone. Only `DIRTY` triggers
 it: `BEHIND` is stale but still merges cleanly, and `UNKNOWN` is GitHub still
 computing.
 
-The step reaches a node anywhere in the review stage — awaiting a reviewer,
-remediating, or carrying a standing `READY` verdict — and also one the merge
+The step reaches a node anywhere in the review stage - awaiting a reviewer,
+remediating, or carrying a standing `READY` verdict - and also one the merge
 pass has already parked on `ci_pending`, the hold a red or not-yet-mergeable PR
 earns. That last case matters because `ci_pending` is exactly what a `DIRTY`
 branch would otherwise sit under forever: the merge pass's only answer to
 `DIRTY` is to write that hold again. The step releases it, and the pass
 re-derives it on the next tick if the moved head is still not mergeable. A node
-held for any *other* reason is left alone until you `kew epic unhold` it —
+held for any *other* reason is left alone until you `kew epic unhold` it -
 those holds exist to stop exactly this kind of retry.
 
 The step never pushes onto a branch an operator owns. When the head's newest
@@ -960,13 +958,13 @@ resolution.
 
 Conflicts that are not resolved HOLD the node under `base_integration_conflict`
 with the conflicting paths named in the reason; a step that could not run at
-all HOLDs under `base_integration_failed` and leaves the branch untouched — a
+all HOLDs under `base_integration_failed` and leaves the branch untouched - a
 merge-main step that did not happen is never reported as a branch that is
 current. Success is bounded too: a step that keeps reporting that it integrated
 the base while leaving the head exactly where it was would otherwise spend an
 agent run every tick forever, with nothing held and no stall clock running
-against it. After three such steps in a row — three at the *same* head, with no
-reviewer or remediation run for the node in between — the driver stops and HOLDs
+against it. After three such steps in a row - three at the *same* head, with no
+reviewer or remediation run for the node in between - the driver stops and HOLDs
 under `base_integration_failed` rather than starting a fourth. A step that moved
 the head did work, so it starts the count over: a long-lived branch integrates
 a fast-moving base as often as the base moves.
@@ -1019,9 +1017,9 @@ selection to the agent: it reads the branch diff and names, in the brief, the
 test module matching each changed source module (`tests/test_<module>.py` and
 `tests/test_<module>_*.py`, when they exist). Each path is named relative to the
 package directory holding those tests, and the brief says to run the configured
-test command from there — a diff is repo-rooted, but a test runner is configured
+test command from there - a diff is repo-rooted, but a test runner is configured
 for its package, and a repo-rooted path fails collection outright when the two
-differ. That list is a floor — the agent may add to it, never drop from it — so
+differ. That list is a floor - the agent may add to it, never drop from it - so
 a remediation cannot skip the test module named after the file it just edited. It forbids the full test
 suite, `verify.sh`, and the frontend suite, except the frontend tests for
 changed frontend files. The full verification runs before any merge. A
@@ -1038,7 +1036,7 @@ because the branch moved.”
 **Advisory → blocking adoption path.** The stage has two modes, and the
 recommended path is to adopt it advisory-first:
 
-- **Advisory (`blocking = false`)** — the verdict (or a `DEGRADED` marker if the
+- **Advisory (`blocking = false`)** - the verdict (or a `DEGRADED` marker if the
   reviewer crashed) is attested and the node proceeds under the pre-existing
   approval + CI rules, plus the one merge verdict rule every merge path applies
   ([`kew merge check`](cli/merge.md#checking-a-hand-merge)): the driver does not
@@ -1049,7 +1047,7 @@ recommended path is to adopt it advisory-first:
   delivery. Unrelated failed checks remain blocking. This is the on-ramp: turn
   it on, watch the verdicts against your real PRs, and tune the pinned prompt
   artifact before you let it gate anything.
-- **Blocking (`blocking = true`, the default once `adversarial` is on)** — a
+- **Blocking (`blocking = true`, the default once `adversarial` is on)** - a
   non-`READY` outcome (reviewer crash after one retry, unparseable verdict,
   review-budget refusal, a post-verdict force-push) all land in the same place:
   **HELD: needs-human, with an attested reason**. There is no advisory-degrade
@@ -1057,7 +1055,7 @@ recommended path is to adopt it advisory-first:
   gate.
 
 **THE invariant (enforced at the merge pass, not the status label).** `HELD` is
-a live merge candidate — approval + green CI would merge it — so gating only the
+a live merge candidate - approval + green CI would merge it - so gating only the
 status transition would leave a hole. Instead the merge pass gains one
 invariant, checked at merge time for every **policy-covered** candidate of a
 review-enabled epic:
@@ -1070,18 +1068,18 @@ merges only the pull request head that was reviewed (a post-verdict
 force-push can no longer merge unreviewed code), and is the natural home of the
 approval-postdates-verdict rule (a stale, pre-existing approval surfaces as
 "re-approve" rather than auto-merging). A candidate that fails the invariant is
-skipped with a loud driver line and an attested reason — never a silent skip.
+skipped with a loud driver line and an attested reason - never a silent skip.
 Nodes already at/past `in_review` when the flag flips are grandfathered
 (`PRE_POLICY`) and merge under the pre-existing rules, plus the merge verdict
 rule that applies to every merge; flipping the flag never
 throws an approved PR back into review. The grandfather only covers nodes the
 review subsystem has never touched: one it has already held (a `review_*`
 reason) or already dispatched a reviewer for is never pre-policy, even with zero
-recorded rounds — so a round that ended without a verdict (a pre-launch sandbox
+recorded rounds - so a round that ended without a verdict (a pre-launch sandbox
 refusal awaiting its retry, a crashed launch) cannot be merged unreviewed.
 
 **The GitHub-native gate (`kew-review` status check).** The merge-pass invariant
-enforces kew's *own* merge — it cannot reach the GitHub **merge button**. A human
+enforces kew's *own* merge - it cannot reach the GitHub **merge button**. A human
 (or an autonomous flow) can click "Merge" on GitHub before the reviewer finishes,
 and the verdict then lands on an already-merged PR (incident #1013). To close that
 race, kew mirrors the same verdict onto the PR head SHA as a **`kew-review` commit
@@ -1089,8 +1087,8 @@ status** (`[review].publish_status = true`, on by default): **pending** the mome
 a reviewer round is dispatched, **success** on a `READY` bound to the current head,
 **failure** on `NEEDS_CHANGES` or any crash-path HELD, and back to **pending** when
 a post-verdict force-push moves the head (keyed to the exact reviewed SHA, mirroring
-the invariant's head-sha binding). Posting is best-effort — a `gh`/GitHub failure is
-logged and swallowed, never crashing the tick. Publishing the `kew-review` status alone does not block merges — the check only enforces the merge button once a branch-protection rule on `main` **requires** it. To make it *block* the merge button,
+the invariant's head-sha binding). Posting is best-effort - a `gh`/GitHub failure is
+logged and swallowed, never crashing the tick. Publishing the `kew-review` status alone does not block merges - the check only enforces the merge button once a branch-protection rule on `main` **requires** it. To make it *block* the merge button,
 enable a **branch-protection rule on `main` requiring the `kew-review` check**; that
 is the piece the code cannot enforce. Apply it once the check first publishes:
 
@@ -1102,19 +1100,19 @@ gh api -X PUT repos/OWNER/REPO/branches/main/protection/required_status_checks \
 This is an **additional** GitHub-native gate that mirrors the verdict; it does not
 change the verdict contract or the kew-driven merge-pass invariant.
 
-**The verdict is an input to human approval — never a replacement for it.**
+**The verdict is an input to human approval - never a replacement for it.**
 Human review has repeatedly caught what the full AI chain missed, and nothing
 here dilutes that gate: there is **no auto-merge on `READY`**. Approval stays
-human; the chain-attested verdict is *evidence* for that decision — which exact
-commit was reviewed, under which policy, at what spend — never a reason to
+human; the chain-attested verdict is *evidence* for that decision - which exact
+commit was reviewed, under which policy, at what spend - never a reason to
 rubber-stamp. A reviewer can still run tests and lazily approve; that residual
 is bounded by the human gate (and a v2 sampled second-reviewer audit), not
 hidden.
 
 **Scope (v1).** The stage proves itself on the **epic path**, where a human is
 already watching the approval surface. The unattended delegation surface
-(`kew delegate watch`) — the surface that arguably needs adversarial review
-*most* — is deliberately **out of scope until v1.1**: extending the stage there
+(`kew delegate watch`) - the surface that arguably needs adversarial review
+*most* - is deliberately **out of scope until v1.1**: extending the stage there
 is mechanical once the shared reservation reconciler is proven, but no
 unattended operation is advertised as review-gated until it actually is.
 
@@ -1122,11 +1120,11 @@ unattended operation is advertised as review-gated until it actually is.
 
 When `[sandbox] enabled = true`, kew replaces the host-subprocess agent launch with an ephemeral container per dispatch. The flow diverges from the standard dispatch loop at step 5 (Execute):
 
-1. **Standalone checkout** — kew clones the repository into a temporary directory at the base commit of the issue branch. This self-contained checkout is the container's only volume mount — host `~/.claude`, `dispatch.db`, and GitHub credentials are outside the mount and invisible to the container.
-2. **Container admission** — kew resolves the image, transport, model, and authentication path. It records that immutable profile before launch. Missing evidence fails closed. A publication-bearing run with `auth_path = "env:<name>"` is refused before the paid child starts. Current provider-key container routes therefore remain on hold. Read-only review, planning, readiness, and non-publication work stay unchanged.
-3. **Container run** — an admitted non-publication run uses the hardened `docker run` boundary. Kew uses `--read-only`, `--cap-drop ALL`, and `--security-opt no-new-privileges`. It also sets process, memory, CPU, filesystem, and wall-clock limits. The [container entrypoint contract](sandbox-entrypoint-contract.md#host-side-hardening-kew-applies) defines every limit. Kew forwards only the resolved runner's provider credential name. It never places the value in the command. No GitHub token enters the container. A future contained publication route must prove non-reusable authentication. This guard does not create that route.
-4. **Shadow comparison (optional, off by default)** — checkout publication can compare its tree with the host-owned broker tree. Canonical publication does not produce this comparison because the legacy input requires checkout-rooted Git. It emits `shadow.skipped` with reason `canonical_publication` and prints one notice. Shadow observation publishes nothing and cannot fail a dispatch. See [`[publication]`](configuration.md#publication).
-5. **Host-brokered push and PR** — before every publication effect, kew checks all attempt profiles and retained continuation generations again. Normalized jobs also check every predecessor producer. Review and resolve bind the observed remote head to retained publication evidence. Exposed, incomplete, or ambiguous protected lineages cannot create a commit, push, or pull request. The host preserves the checkout on refusal. An admitted route uses the host's GitHub credential. Epic children carry detached publication authentication as a host-only capability. The agent never receives that capability.
+1. **Standalone checkout** - kew clones the repository into a temporary directory at the base commit of the issue branch. This self-contained checkout is the container's only volume mount - host `~/.claude`, `dispatch.db`, and GitHub credentials are outside the mount and invisible to the container.
+2. **Container admission** - kew resolves the image, transport, model, and authentication path. It records that immutable profile before launch. Missing evidence fails closed. A publication-bearing run with `auth_path = "env:<name>"` is refused before the paid child starts. Current provider-key container routes therefore remain on hold. Read-only review, planning, readiness, and non-publication work stay unchanged.
+3. **Container run** - an admitted non-publication run uses the hardened `docker run` boundary. Kew uses `--read-only`, `--cap-drop ALL`, and `--security-opt no-new-privileges`. It also sets process, memory, CPU, filesystem, and wall-clock limits. The [container entrypoint contract](sandbox-entrypoint-contract.md#host-side-hardening-kew-applies) defines every limit. Kew forwards only the resolved runner's provider credential name. It never places the value in the command. No GitHub token enters the container. A future contained publication route must prove non-reusable authentication. This guard does not create that route.
+4. **Shadow comparison (optional, off by default)** - checkout publication can compare its tree with the host-owned broker tree. Canonical publication does not produce this comparison because the legacy input requires checkout-rooted Git. It emits `shadow.skipped` with reason `canonical_publication` and prints one notice. Shadow observation publishes nothing and cannot fail a dispatch. See [`[publication]`](configuration.md#publication).
+5. **Host-brokered push and PR** - before every publication effect, kew checks all attempt profiles and retained continuation generations again. Normalized jobs also check every predecessor producer. Review and resolve bind the observed remote head to retained publication evidence. Exposed, incomplete, or ambiguous protected lineages cannot create a commit, push, or pull request. The host preserves the checkout on refusal. An admitted route uses the host's GitHub credential. Epic children carry detached publication authentication as a host-only capability. The agent never receives that capability.
 
 When the host writes that commit itself, its subject describes the change, not
 the ceremony: `<commit_prefix><description>`, where the description is the first
@@ -1136,7 +1134,7 @@ single line and trimmed to a conventional subject width, and any closing
 reference in it (`Fixes #12`, `closes GH-3`, `resolves owner/repo#4`, or a
 keyword before a URL) is removed, so merging the commit closes nothing the
 agent or the issue title named. The provenance moves
-into the body — `complete work for #<n> (committed by kew)` and a
+into the body - `complete work for #<n> (committed by kew)` and a
 `Kew-Run-Id:` trailer naming the run. A run with neither a title nor a usable
 report keeps the older generic subject, because there is nothing to describe.
 
@@ -1225,19 +1223,16 @@ a `vi.mock` only adds lines and still changes what the file's cases check.
 Deleting one, or renaming it, is a change too, declared by its path on the
 base branch. A new frontend test file needs no line.
 
-The interface between kew and the image — mounted checkout, prompt-file→stdin handoff, `"$@"` extra args, one JSON event per line on stdout, the reviewer verdict channel, and the extraction artifact — is fixed and documented in the [container entrypoint contract](sandbox-entrypoint-contract.md). Per-runner variation lives inside the image; kew's host-side contract does not change.
+The interface between kew and the image - mounted checkout, prompt-file→stdin handoff, `"$@"` extra args, one JSON event per line on stdout, the reviewer verdict channel, and the extraction artifact - is fixed and documented in the [container entrypoint contract](sandbox-entrypoint-contract.md). Per-runner variation lives inside the image; kew's host-side contract does not change.
 
 The security guard (`.claude/hooks/security-guard.sh`) is still active inside the container as **best-effort layer 2** defence-in-depth. It is known-bypassable in-process (#502); the mount boundary is the primary containment. See [Security](security.md#sandboxed-dispatch-credential-posture) and [Configuration](configuration.md#sandbox) for details.
 
-On `[sandbox] runtime = "docker"` and `"podman"`, official Codex follows a
-separate host path: Codex-native `workspace-write` governs the agent process,
-command network is off, and kew records external container posture as disabled.
-On `runtime = "openshell"` kew contains the dispatch like any other and attests
-it `sandboxed`, with `workspace-write` nested inside that sandbox (see
-[the Codex reference](runners/codex.md#posture-per-runtime)). Either way, on
-exit 0 kew's host broker owns commit, push, PR creation, and the dispatch
-report. Failure of that ceremony remains a failed dispatch. Usage is reported as
-API-equivalent included-plan value, not a native bill.
+Official Codex follows a native host path: Codex-native `workspace-write`
+governs the agent process, command network is off, and kew records posture
+`native` ([the Codex reference](runners/codex.md)). On exit 0 kew's host broker
+owns commit, push, PR creation, and the dispatch report. Failure of that
+ceremony remains a failed dispatch. Usage is reported as API-equivalent
+included-plan value, not a native bill.
 
 ## Prompt system
 

@@ -11,8 +11,8 @@ terminal. The web console's **Judgment queue** offers the same three actions
 against the same service verb, with the same authority rules and the same audit
 event.
 
-Each command names the **work item** — the GitHub issue number or tracker id,
-the same spelling `kew dispatch` and `kew triage` take. kew resolves the
+Each command names the **work item** - the GitHub issue number or tracker id,
+the same spelling `kew dispatch` takes. kew resolves the
 judgment that currently owns that item's outcome, so a decision can never be
 pointed at a different one, and an item with nothing held on an absence is
 refused rather than silently doing nothing. The resolved judgment id is printed
@@ -32,7 +32,7 @@ Commands:
 
 Revalidates the base the judgment was made against, then closes the source item
 with a disposition note. A no-change is a claim about a commit, so a base that
-has moved refuses the confirmation — unless the current base descends from the
+has moved refuses the confirmation - unless the current base descends from the
 judged one and no commit since touches a **judged path**. The refusal names the
 paths that were touched and the command that moves the item forward,
 `kew no-change rejudge <item>`. An outcome that was already decided cannot be
@@ -114,7 +114,7 @@ Options:
 ## `kew no-change retry-sync`
 
 Re-runs the synchronization for an outcome a person already decided. Safe to
-press repeatedly — the reconciler looks for this judgment's own marker on the
+press repeatedly - the reconciler looks for this judgment's own marker on the
 item before writing anything.
 
 An outcome **nobody has decided yet** is refused rather than retried: the
@@ -162,7 +162,7 @@ Exactly one of two rules is ever in force.
   permission on `[project].repo`, read at the moment of the decision.
 
 Under the permission rule, the identity checked is the **forge login `gh` is
-authenticated as** — the same account kew publishes with — not the local OS
+authenticated as** - the same account kew publishes with - not the local OS
 username. The two differ on plenty of machines, and asking the forge about a
 name that is not an account answers `none`. Both names are recorded in the
 audit event: `forge_actor` is the login the permission was read for, and

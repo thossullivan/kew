@@ -55,6 +55,6 @@ See the shared [exit-code scheme](exit-codes.md).
 
 ## See also
 
-[Operations guide](../operations.md) — stop-before-restore requirement, non-destructive guarantees, migration safety, and suggested backup cadence.
+[Operations guide](../operations.md) - stop-before-restore requirement, non-destructive guarantees, migration safety, and suggested backup cadence.
 
-[`kew backup`](backup.md) — create a backup archive.
+[`kew backup`](backup.md) - create a backup archive.

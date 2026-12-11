@@ -5,11 +5,11 @@ dependency graph**: the flight-recorder model applied to `kew epic
 run`/`advance` instead of a single dispatch. Use it to watch an epic move and to
 follow its spend. Two pages:
 
-- **`/epics`** — a list of every epic the driver has journaled at least one
+- **`/epics`** - a list of every epic the driver has journaled at least one
   tick for: ref, tri-state signal, done/failed counts, drain spend, and how
-  long ago the last tick landed. This is navigation, not a dashboard — one
+  long ago the last tick landed. This is navigation, not a dashboard - one
   epic per page, no fleet-wide composite view.
-- **`/epics/<ref>`** — the graph for one epic, in **live** mode while a
+- **`/epics/<ref>`** - the graph for one epic, in **live** mode while a
   driver is running it, or **replay** mode over a completed drain's full
   journal history.
 
@@ -20,8 +20,8 @@ points to Monitor's holds column, where the approval is decided; a FAILED node's
 
 ## What feeds the page: the tick journal
 
-Everything rendered here — signal, node statuses, counts, frontier, drain
-spend — is read from the `epic_ticks`/`epic_driver_state` tables the driver
+Everything rendered here - signal, node statuses, counts, frontier, drain
+spend - is read from the `epic_ticks`/`epic_driver_state` tables the driver
 itself journals every tick (see [`kew epic`: Tick journal](../cli/epic.md#tick-journal)).
 The page never re-derives status from GitHub on its own; it shows the
 driver's own record, so there is no way for "what the driver did" and "what
@@ -34,7 +34,7 @@ The page draws two visually distinct layers on top of the same graph, and
 they are **not** on the same clock:
 
 - **Status colors** (a node's fill, the frontier ring, HELD/FAILED
-  treatment) change **only on journal frames** — i.e. only when the driver
+  treatment) change **only on journal frames** - i.e. only when the driver
   itself observed and recorded a transition. Every status-colored pixel
   traces to a journaled, audited record.
 - **The live-telemetry layer** (an activity dot on IN_PROGRESS nodes, the
@@ -44,16 +44,16 @@ they are **not** on the same clock:
   observation.
 
 Tick cadence moves the graph; run cadence moves the money. Between
-transitions you see proof of life — the telemetry layer, the "tick N ·
-change M · Xs ago" header — never fake motion invented to make the page look
+transitions you see proof of life - the telemetry layer, the "tick N ·
+change M · Xs ago" header - never fake motion invented to make the page look
 busier than the driver actually is.
 
 ## The tick strip
 
 `change M` in the header counts **journal rows**, and the journal is a change
 journal: a tick that observed nothing new is deduplicated away. In practice
-roughly nine ticks in ten leave no row at all — one drain ran 476 ticks and
-journaled 18 — and the ticks that never reach the journal (one that raised, one
+roughly nine ticks in ten leave no row at all - one drain ran 476 ticks and
+journaled 18 - and the ticks that never reach the journal (one that raised, one
 locked out by another driver of the same epic, one whose tracker query matched
 no work) reached nothing but the driver's stderr.
 
@@ -61,16 +61,16 @@ So the driver also records one row per tick **attempt**, in `epic_tick_log`:
 when it started, when it finished, what it did (`dispatched` / `merged` /
 `held` / `nothing`) or why it did not (`failed` with the exception's class,
 `locked_out`, `empty_graph`), and the per-tick counts. Only the exception's
-**class** is recorded — never its message, which can carry a checkout path or a
+**class** is recorded - never its message, which can carry a checkout path or a
 credential-bearing URL into a row the console shows.
 
 The table is capped per epic, so it is the recent past rather than a ledger;
 old rows are dropped, never rewritten. A row written by an older build keeps
-whatever it says — a reading the console has no mark for draws quiet.
+whatever it says - a reading the console has no mark for draws quiet.
 
 A tick with no finish stamp is a tick still running, and that is the only "live"
-state there is to go stale. A driver killed mid-tick — TaskStop, an OOM kill, a
-host reboot — closes nothing, so the next tick to hold that epic's driver lock
+state there is to go stale. A driver killed mid-tick - TaskStop, an OOM kill, a
+host reboot - closes nothing, so the next tick to hold that epic's driver lock
 closes the row it left behind as `abandoned` (nobody can say what that attempt
 did, so it draws quiet). An epic whose driver never comes back has no next tick:
 there the strip itself stops reading the row as live once it is older than the
@@ -80,21 +80,21 @@ steal the epic's lock.
 Both surfaces read it from `GET /api/epics/<ref>/tick-strip?limit=` (bounded in
 SQL, no GitHub call), never from `/ticks`. Neither polls it on a timer: a strip
 can only change when the driver attempts a tick, so both re-read it when the
-epic's attempt stamp moves — which it does for every attempt, including the
+epic's attempt stamp moves - which it does for every attempt, including the
 ones that never got past the lock, the preflight or an empty graph:
 
 - **A compact change strip per row** on the Epics list, in fixed slots so the
-  strips align down the column. It draws the epic's recent **changes** — the
+  strips align down the column. It draws the epic's recent **changes** - the
   attempts that journaled a change, which is what the Change column counts;
   one dot per change, though every unchanged attempt after it points at the
-  same journal row — as grey dots, plus a failed tick as the red cross and the one tick still
+  same journal row - as grey dots, plus a failed tick as the red cross and the one tick still
   running as the only cyan slot. Ticks that changed nothing are left out, so
   the strip moves when Change moves. It reads
   `GET /api/epics/<ref>/tick-strip?changes=true`, which filters in SQL, so a
   change is found however many no-op ticks follow it (as far back as the kept
   log). The Ticks heading's tooltip says what each mark is.
 - **A full strip** on the epic's own page, placed on the shared time axis under
-  the header and batched where attempts overlap — so a dense minute is one mark
+  the header and batched where attempts overlap - so a dense minute is one mark
   that says how many it stands for and wears its worst member's state, with the
   counts and the error class in its popover. A batch holding the running tick
   grows, but it is only cyan when there is nothing in it to act on: a failure
@@ -114,7 +114,7 @@ got there.
   reading `dispatch.db`, at most one poll per second per driven epic
   regardless of how many browser tabs are open. A reconnect (including the
   server's periodic stream cap) always re-sends the latest frames rather
-  than replaying history — the live view never backfills missed
+  than replaying history - the live view never backfills missed
   intermediate actions; only replay does that.
 - **Replay** fetches the full journal via `GET /api/epics/<ref>/ticks` and
   steps through it locally. Pacing is **frame-indexed, not wall-clock**:
@@ -122,7 +122,7 @@ got there.
   plateau, then a merge cascade), so linear time-compression would render
   most of a drain as dead air. The default preset dwells roughly
   `30s / frame_count` per frame (clamped to a sane per-frame range). The
-  **wall clock is mandatory UI** in replay — each frame shows its `tick_ts`
+  **wall clock is mandatory UI** in replay - each frame shows its `tick_ts`
   and elapsed time since the drain started, and the scrubber's tick marks
   are spaced by real elapsed time, not by frame index, so a clock jump
   between two adjacent frames is visible rather than hidden behind evenly
@@ -207,23 +207,23 @@ carries every round's runs and reads the most.
 The canvas carries a **Graph / Timeline** switch at its top left (`T` throws
 it). Both views read the same epic and share the same selected node, so a node
 picked on one is still picked on the other, and the URL carries the view
-(`/epics/<ref>?view=timeline&node=2219`) — a link lands on the view it was
+(`/epics/<ref>?view=timeline&node=2219`) - a link lands on the view it was
 copied from.
 
 - **Graph** is the dependency DAG described above.
 - **Timeline** answers "where did the time on this epic go?": one row per node,
   oldest first activity at the top, against a time axis. Behind each row is the
-  status the driver recorded — cyan while kew was working, magenta with a left
+  status the driver recorded - cyan while kew was working, magenta with a left
   edge wherever a person was the next move. On it are the runs (grey for the
   implementation, cyan for a review, amber for a remediation pass, outlined red
-  if the run failed or was killed), then a dot per review round — green for
-  READY, amber for anything else — and a green dot where the PR merged. A run
+  if the run failed or was killed), then a dot per review round - green for
+  READY, amber for anything else - and a green dot where the PR merged. A run
   or a status still open is drawn out to the now line, which the view re-reads
   every 15 seconds until the epic is `complete`.
 
 The wheel zooms the time axis about the pointer, a drag pans it, `F` fits the
 whole span, and hovering a bar names its kind, status, span, duration and cost.
-Everything it draws comes from `GET /api/epics/<ref>/timeline` — the same tick
+Everything it draws comes from `GET /api/epics/<ref>/timeline` - the same tick
 journal and run history the graph reads, not a second source.
 
 ## Drain-spend semantics
@@ -232,13 +232,13 @@ The header's spend figure and each node's cost badge are **drain-scoped**,
 not lifetime: they sum `runs` rows with `finished_at` on or after the epic's
 **first journal row**, so a node's cost badge doesn't inflate with unrelated
 manual dispatches from before the drain started. Replay frames apply the
-same window, upper-bounded at each frame's own `tick_ts` — so the first
+same window, upper-bounded at each frame's own `tick_ts` - so the first
 replay frame's spend reads near zero, as it honestly should, and the last
 frame matches the epic's true total drain spend.
 
 **Lifetime** issue spend (all runs ever recorded against that issue number,
 drain or not) is shown only in the node detail pane, explicitly labeled as
-lifetime — never conflated with the drain-window headline number.
+lifetime - never conflated with the drain-window headline number.
 
 ### Following the money from a run to its epic
 
@@ -290,9 +290,9 @@ direction:
 |---|---|
 | Driver alive, ticking normally | Advancing "tick N · change M · Xs ago" counter, no judgment |
 | Driver process gone mid-drain | "driver last seen …" staleness banner once the tick-age threshold is exceeded |
-| Epic `complete` | "COMPLETE · finished `<ts>`" — **never** a stale banner, even if the page hasn't been reloaded in hours |
-| Epic `stalled` | A stall banner plus the stuck nodes' reasons — distinct from "driver gone," since a stalled driver exited by design |
-| One-shot/cron driver (`interval_s` is null) | "last driven Xs ago (one-shot driver)" — no alive/gone claim is made, because none is possible |
+| Epic `complete` | "COMPLETE · finished `<ts>`" - **never** a stale banner, even if the page hasn't been reloaded in hours |
+| Epic `stalled` | A stall banner plus the stuck nodes' reasons - distinct from "driver gone," since a stalled driver exited by design |
+| One-shot/cron driver (`interval_s` is null) | "last driven Xs ago (one-shot driver)" - no alive/gone claim is made, because none is possible |
 | Replay mode | The live staleness header is replaced entirely by the frame's own wall clock |
 
 ## Auth under `--expose`
@@ -304,7 +304,7 @@ flow:
 - On loopback without `--expose`, reads work ungated, matching the rest of
   the read surface.
 - Under `--expose`, every `/api/epics*` route requires a valid session (the
-  router-level `read_guard` pattern — no endpoint on this router can be
+  router-level `read_guard` pattern - no endpoint on this router can be
   added without it).
 - Any 401 redirects the browser to `/inbox`, which handles both a fresh
   `#token=` fragment and an existing session, then returns.
@@ -318,7 +318,7 @@ model this page inherits.
 
 ## Recording a demo
 
-The page is its own capture pipeline — no export code, just a screen
+The page is its own capture pipeline - no export code, just a screen
 recorder over real infrastructure. Two scripts (run from the `kew/` package
 dir) reproduce the canonical scripted drain end-to-end:
 
@@ -348,15 +348,15 @@ Cmd-Shift-5); the 30-second pitch is the replay at default pacing.
 
 `epic_ref` is routed as a plain path segment (`/epics/<ref>`), validated
 against a conservative charset before use. GitHub label names can contain
-`/`, and such an epic ref is **unroutable in v1** — the driver still drives
+`/`, and such an epic ref is **unroutable in v1** - the driver still drives
 it fine; only the web page 404s on it. There is no slug-encoding scheme yet;
 this is a known, accepted gap rather than an oversight.
 
 ## Related
 
-- [`kew epic`](../cli/epic.md) — the driver commands and the tick journal
+- [`kew epic`](../cli/epic.md) - the driver commands and the tick journal
   this page reads.
-- [Web UI overview](index.md) — the cockpit shell this page sits alongside.
-- [Security: Approval inbox](../security.md#approval-inbox) — the auth model
+- [Web UI overview](index.md) - the cockpit shell this page sits alongside.
+- [Security: Approval inbox](../security.md#approval-inbox) - the auth model
   this page inherits under `--expose`.
-- [Epic DAG design](../design/2026-07-01-epic-dag-design.md) — the original phased design
+- [Epic DAG design](../design/2026-07-01-epic-dag-design.md) - the original phased design

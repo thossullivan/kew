@@ -87,19 +87,14 @@ commands = [
 **Example:**
 
 ```bash
-kew verify                      # HEAD, on the host [verify] host names
-kew verify --host gcp           # HEAD, on the configured gcp instance
-kew verify --host local v1.4.0  # a tag, on this machine
-kew verify --host gcp --shards 3  # the parallel phase across three instances
+kew verify                      # HEAD, on the local host
+kew verify --host local v2.0.0  # a tag, on this machine
 kew verify --item 42 pr-42-head # a fetched PR head, held to item 42's contract
 kew verify nightly              # a full verify of origin/main, bisected if red
 kew verify main-health          # main's health, read off the audit ledger
 kew verify report --since 30d   # what every red verify was, phase by phase
 kew verify --pr 3198 merged     # main with PR 3198 merged in; claims its head
 ```
-
-`kew verify --host gcp` is experimental, sharded with `--shards` or not: it
-runs on a host `kew hosts provision gcp` built, but may still change.
 
 ## The verify lease {#lease}
 
@@ -119,8 +114,7 @@ job, naming the running verify's pid, ref and start time, and records no
 verify event: a hand `kew verify` fails as a verification that could not run,
 and the drive's merge pass reads it as contention (`merge-verify-lease-busy`),
 like a busy merge-queue lock: no hold, nothing remembered as failed, no stall,
-and the same head is verified on the first round after the lease is free. A
-gcp verify takes no lease.
+and the same head is verified on the first round after the lease is free.
 
 ## Holding the PR head
 
@@ -128,7 +122,7 @@ A verify of a PR head takes minutes to hours. If the drive pushed a
 remediation onto that head meanwhile, the merge the verify was for would fail
 on a head mismatch. So `kew verify --pr P` claims PR `P` at the head it is
 testing for as long as it runs, and the drive pushes nothing onto a claimed
-head — no remediation, no merge of main into it, no ci-fix: the NEEDS_CHANGES
+head - no remediation, no merge of main into it, no ci-fix: the NEEDS_CHANGES
 findings stay recorded, the drive starts no review-stage child for the node,
 `kew epic status` reports it as `merge_claimed — … is verifying PR #P …`, and
 the first tick after the claim ends takes the step. A reviewer round pushes
@@ -138,7 +132,7 @@ links none.
 
 A remediation or conflict resolution that was already running when the claim
 was taken does not push under it either: its finished work waits, intact, and
-is published as soon as the claim ends — nothing is redone and nobody has to
+is published as soon as the claim ends - nothing is redone and nobody has to
 release it. A ci-fix runs inside the drive's tick, so it does not wait: it
 publishes nothing, its fix commit stays in its preserved worktree, and the
 drive fixes the node again once the claim ends. To keep any of that from
@@ -157,12 +151,12 @@ is one of them, and both parents of a merge it cannot place.
 
 A claim lives 15 minutes from its last renewal, and the running verify
 renews it every 5, so a verify of any length keeps it. It is released when the
-verify ends — passed, failed, timed out, or stopped by `SIGTERM` or Ctrl-C. A
+verify ends - passed, failed, timed out, or stopped by `SIGTERM` or Ctrl-C. A
 verify killed outright stops renewing, and its claim lapses within 15 minutes;
 the drive never waits out the verify's full ceiling. A second verify of a head
 already claimed is refused, naming who holds it and until when.
 
-A claim can lapse under a verify that is still running — a machine asleep
+A claim can lapse under a verify that is still running - a machine asleep
 past those 15 minutes, say. The verify still reports its verdict with its own
 exit code, but warns that the claim lapsed mid-verify and the drive may have
 pushed onto the head since, and its `verify_completed` event records the
@@ -179,7 +173,7 @@ before it starts the suite.
 The **gate job**:
 
 1. `umask 022`, so the files one job writes stay readable to the next.
-2. `bash ../scripts/scan-agent-image.sh --check-tools` — the pinned-tool
+2. `bash ../scripts/scan-agent-image.sh --check-tools` - the pinned-tool
    preflight. It is the image gate's own version check in a mode that builds
    nothing and downloads nothing, so a host whose `trivy` is not the pinned one
    (`kew/src/kew/hosts/provision/trivy.pin`) fails the verification in seconds
@@ -234,7 +228,7 @@ The **suite job**, in the same checkout, only behind a clean gate job:
    `[verify] suite = "tiered"`,
    its two pytest phases may run the change's selection instead of the whole
    suite: see [The tiered suite](#tiered).
-3. `npm run ui-check` — Playwright screenshots and console checks — when, and
+3. `npm run ui-check` - Playwright screenshots and console checks - when, and
    only when, `frontend/` differs between the base and the candidate. It is
    told where a provisioned host keeps its browser
    (`PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers`, unless the job's shell
@@ -252,8 +246,8 @@ reads `KEW_VERIFY_STAGE` and `KEW_VERIFY_SUITE` once and unsets them, so
 nothing it starts sees them: a test that runs `verify.sh` itself runs every
 gate, even inside the suite job.
 
-The jobs are kew's own gate for this repository's layout — `kew/scripts/verify.sh`
-and `frontend/` — not a project-defined command: a merge verify that ran
+The jobs are kew's own gate for this repository's layout - `kew/scripts/verify.sh`
+and `frontend/` - not a project-defined command: a merge verify that ran
 something other than the gate CI runs would attest nothing.
 
 ## A broken environment
@@ -263,7 +257,7 @@ fails. When it finds a module that does not import, a file missing from
 `site-packages`, or a `site-packages` that changed since `uv sync`, it prints
 one `KEW_VERIFY_ENV broken: …` line naming what it found, and the job stops
 there. The verification is recorded as `failed` with the error category
-`verify_host_environment_broken` and the probe's finding as its reason — one
+`verify_host_environment_broken` and the probe's finding as its reason - one
 environment error, not the hundreds of test failures a virtualenv losing files
 mid-suite would otherwise produce. A checkout with no `pyproject.toml` in
 `kew/` has no virtualenv to probe, so it syncs and probes nothing.
@@ -296,8 +290,8 @@ also runs **those** against the candidate's `src`:
   modified, renamed or deleted are run: a test file it left alone is the same
   on both sides, and the suite job runs it against the same `src`.
   The whole base tree runs instead when the candidate changed anything the
-  tests share — a `conftest.py`, `tests/support/`, any other file under
-  `kew/tests`, or the `[tool.pytest]` configuration in `kew/pyproject.toml` —
+  tests share - a `conftest.py`, `tests/support/`, any other file under
+  `kew/tests`, or the `[tool.pytest]` configuration in `kew/pyproject.toml` -
   and when another Python file under the base's `kew/tests` names a changed
   test file's module, since it may import helpers from it.
   A candidate that changed no test file records the phase as `skipped` with
@@ -377,7 +371,7 @@ also runs **those** against the candidate's `src`:
 
   A test named without a `[...]` part also covers every parametrization of
   it, so `tests/test_calc.py::test_add` excuses `tests/test_calc.py::test_add[a b]`
-  too — the way to declare an id with spaces or quotes in it. It never covers
+  too - the way to declare an id with spaces or quotes in it. It never covers
   another test (`test_add_all`), and a file name alone covers only a file that
   failed to collect, and its tests that never ran (above).
   Pass the body with `--pr-body FILE`. Without one, no failure is excused.
@@ -438,7 +432,7 @@ also runs **those** against the candidate's `src`:
   the static gates run it as the job's own user before that. A `src` written to
   rewrite the report from inside the run, a `.pth` file or import hook
   installed by a distribution the head locks, a module of the head's `src`
-  that a `.pth` file — an editable install's among them — puts on
+  that a `.pth` file - an editable install's among them - puts on
   `sys.path` at start-up and something imports before kew's plugin loads,
   the head's own build backend, which `uv` runs to build the project while
   it syncs the run's environment, a process the static gates leave running,
@@ -450,8 +444,8 @@ also runs **those** against the candidate's `src`:
   skips a base test from inside the test, after it was collected, is not
   caught by the collection check: a skip is not a failure. Everything in
   this list is code in the diff a human reviews before any merge.
-- A phase that did not report — fewer runs than expected, or a run that broke
-  instead of reaching a verdict — fails a verification the gate passed. A base
+- A phase that did not report - fewer runs than expected, or a run that broke
+  instead of reaching a verdict - fails a verification the gate passed. A base
   with no `kew/tests` has nothing to hold out and is recorded as `skipped`.
 - A node with an **acceptance contract** also gets its contract file in that tree, read from the commit the ledger recorded it
   at, never from the head. A head that weakened or deleted its own copy still
@@ -505,8 +499,8 @@ merge queue or the host is held.
 - The run is capped at 600 seconds. A run that reaches the cap is stopped,
   keeps every result it finished, and is recorded as `capped` with the cap
   named; the mutants it never reached count as `not_checked`.
-- A scoped test that fails mutmut's clean baseline run under `mutants/` — one
-  that runs kew in a child process, for example — is deselected and mutmut
+- A scoped test that fails mutmut's clean baseline run under `mutants/` - one
+  that runs kew in a child process, for example - is deselected and mutmut
   re-run inside the same cap, so that one test no longer leaves every mutant
   unchecked. The deselected tests are recorded as `deselected`; a mutant only
   they would have killed reads as a survivor.
@@ -522,65 +516,19 @@ PR, the merged commit and the base, and posted to the PR thread with each
 survivor's file, line and mutation. The report never changes anything: the
 merge has already happened.
 
-## Across several hosts
+## Verification isolation and sharding
 
-The parallel pytest phase is the verification's wall clock on one machine, and
-it is splittable: `--shard=K/N` runs the K-th of N groups balanced by the
-recorded test durations. `--shards N` is that split across machines.
+`kew verify` runs on the `local` host (`--shards 1`; passing `--shards` above
+`1` on `local` is refused before any job runs because a single host executes
+one job at a time).
 
-```bash
-kew verify --host gcp --shards 3
-```
-
-- The **parallel phase** runs as N jobs, `--shard=K/N` each, on the first N
-  instances of [`[hosts.gcp] instances`](../configuration.md#hosts). A pool
-  shorter than the shards asked for is refused *before* any job runs, rather
-  than two shards being doubled up on one instance — one host runs one job at a
-  time, so that would queue them instead of halving anything. `--shards` above
-  `1` on the `local` host is refused for the same reason.
-- The **gate job** (the static gates, the containment test and the held-out
-  phase) runs first, on the **first** host of the pool. Every host gets the
-  bundle at once, but none starts a shard until kew has judged the gate job
-  clean. A red gate job, or an undeclared held-out failure, starts no shard.
-- Everything else that runs **once** — the rest of `verify.sh`, the serial
-  phase and `ui-check` — runs on the first host too, beside its own shard.
-  One host runs one job at a time, so those two queue there by design; the
-  shard goes first, so every host starts its slice at the same moment.
-- The verification passes only when **every** shard and the single-run job
-  pass. Each shard's own exit code, selected and executed test counts and
-  seconds are printed, and recorded on the audit event.
-- A shard that does not report is a **failed** verification, never a skipped
-  one. A host kew could not reach, a job with no exit code, a count that never
-  came back: each is named, and none of them is read as a pass.
-- **The counts must add up.** kew compares the sum of the shards' selected
-  counts against one unsharded collection, measured by a `--collect-only` pass
-  on the first host, and fails the verification when they differ — the jobs
-  answered, and kew's own check did not. A split that
-  could drop a group of tests would otherwise report green having never run
-  them, which is worse than not sharding.
-- **Every collected test must have run.** A count of the collection says
-  nothing about the run: they are two pytest processes, and a `conftest.py`
-  hook can keep a test at `--collect-only` and deselect it at run time. So
-  each shard's run writes junit, and a check shipped in kew's own job script —
-  not read off the candidate's checkout — compares the node ids the shard
-  collected against the test cases its run reported. A collected test the run
-  never reported fails the shard and is named in its log; kew then holds the
-  executed count each shard reports to its selected count, and a shard that
-  reports none fails the verification. A skipped test counts as executed: it
-  reached the run, and its skip is in the run's output.
-
-One gate a sharded verification does **not** discharge: the **coverage floor**.
-It reads one machine's joined coverage data, and a sharded run has none — each
-shard's data stays on its own host. The serial phase therefore runs without the
-floor here, and the floor stays where it already is: on every PR, in CI, over
-the joined coverage of both phases. Everything else the gate runs, it runs.
-
-The candidate reaches the host as a **git bundle** whose `HEAD` is the ref being
-verified, with its full history. Nothing else crosses: the job's environment is
-an allowlist, a credential-shaped variable name is refused by name, and what
-comes back is an exit code, a duration and log text — never an instruction. The
-base commit is passed to the memory-channel guard as `MEMORY_GUARD_BASE`, so the
-guard classifies the same commits the attestation names.
+The candidate reaches the verification job as a **git bundle** whose `HEAD` is
+the ref being verified, with its full history. Nothing else crosses: the job's
+environment is an allowlist, a credential-shaped variable name is refused by
+name, and what comes back is an exit code, a duration and log text - never an
+instruction. The base commit is passed to the memory-channel guard as
+`MEMORY_GUARD_BASE`, so the guard classifies the same commits the attestation
+names.
 
 `[verify] deselect` node ids reach the job as `PYTEST_ADDOPTS`, for tests that
 cannot pass on a verify host for environmental reasons alone. It is empty by
@@ -588,16 +536,16 @@ default: a verification that quietly skips tests is not the gate CI runs.
 
 ## What is recorded
 
-Every verification — passed, failed, or incomplete — appends one
+Every verification - passed, failed, or incomplete - appends one
 `verify_completed` [audit](../audit.md) event naming the ref sha, the base sha
 and ref, the host, the exit code (`null` when the job produced none), the
 wall-clock seconds, whether `ui-check` ran, the acceptance contract it
 selected (`contract_selected`, `null` for none) and whether that contract's own
 run reported (`contract_executed`), and the outcome. A sharded
 verification adds the shard count, the unsharded collection it was checked
-against, and one row per job — its label, its instance, its exit code, its
+against, and one row per job - its label, its instance, its exit code, its
 seconds, the tests it selected and, for a shard, the tests its run
-executed — so the attestation can say which host
+executed - so the attestation can say which host
 failed, or which one went silent, and not merely that one did. A gate nobody
 recorded is a gate nobody can show afterwards, which is why a failure is
 recorded too.
@@ -1023,8 +971,8 @@ or `--frontend-report`, and neither takes a REF.
 ## The tiered suite {#tiered}
 
 With [`[verify] suite = "tiered"`](../configuration.md#verify), a PR's merge
-verify runs the two pytest phases on its change's selection — the test files
-`--explain-selection` prints for it — plus every test marked `policy`, and
+verify runs the two pytest phases on its change's selection - the test files
+`--explain-selection` prints for it - plus every test marked `policy`, and
 nothing else of the suite. Everything else runs unchanged: the static gates,
 gitleaks, the containment test, the image scan as the diff scopes it, the
 docs, frontend and www gates, the held-out phase with its own selection, the
@@ -1206,26 +1154,13 @@ Because the gate's own status is passed through, a non-zero result can be
 either the gate's verdict or kew's refusal to run it; the printed summary line
 and the recorded outcome (`passed`, `failed`, `incomplete`) say which.
 
-A job a **signal** killed — the host's OOM killer reaching the gate, say —
+A job a **signal** killed - the host's OOM killer reaching the gate, say -
 never reported a status at all, so it is recorded as `incomplete` with a `null`
 exit code naming the signal, and exits `2`. It is not passed off as a gate that
 answered "failed".
 
-That holds on either host, because what both of them run the gate under is a
-*shell*, and a kill reaches kew through one of two shapes: a negative status
-when the kernel reached the shell itself, and the signal number offset by `128`
-when it reached the gate underneath. kew reads both as the signal they name, so
-the status the `gcp` host's remote marker carries for an OOM-killed gate is not
-recorded as a verdict the gate never gave.
-
-Only what the job answered decides the outcome. If the host cannot be
-**released** afterwards — a Compute Engine instance whose idle stop could not
-be scheduled, which may keep running and billing — kew warns, records the
-reason beside the verification, and still reports the status the gate returned.
-A job that answered nothing at all records both reasons, so the instance is
-never lost behind the failure of the job that left it up.
-
-The release covers **bringing the host up** as well as the job. An instance kew
-started and then could not reach over SSH is released on the way out and the
-reason recorded, rather than being left running and billing with no idle stop
-armed because the verification ended before the job.
+Because the gate runs under a *shell*, a kill reaches kew through one of two
+shapes: a negative status when the kernel reached the shell itself, and the
+signal number offset by `128` when it reached the gate underneath. kew reads
+both as the signal they name, so an OOM-killed gate is never recorded as a
+verdict the gate never gave.

@@ -33,6 +33,6 @@ review pr:
     kew review {{pr}}
 ```
 
-## Linear webhooks + dev tunnel
+## Linear sync
 
-Receive Linear events locally during development. See the full recipe in [Linear webhooks — dev-tunnel recipe](linear-webhooks.md#dev-tunnel-recipe).
+Linear epics and delegation poll on their configured intervals with no inbound tunnel needed. See [Linear sync and webhooks](linear-webhooks.md).

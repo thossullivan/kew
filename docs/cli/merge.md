@@ -224,7 +224,7 @@ before it verifies any PR. While main is red the queue merges nothing and
 raises `merge_queue_attention` once; it verifies main again when main moves.
 
 A stopped queue is also a needs-you item in the console of the project it
-belongs to — the header count, Work and Monitor — with its reason and how long
+belongs to - the header count, Work and Monitor - with its reason and how long
 it has been stopped, until a pass verifies main green. The item and
 `kew merge queue list` say what is known about main: not yet verified, a merge
 that landed a tree nobody verified (with the mismatch), or verified red (with

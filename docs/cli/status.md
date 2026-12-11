@@ -67,7 +67,7 @@ banner in its status bar. Run [`kew resume`](resume.md) to clear it.
 ## Single-run detail (`--run`)
 
 `kew status --run <run-id>` shows one run, then the **canonical work
-projection** for the item that run belongs to — the same snapshot-bound view
+projection** for the item that run belongs to - the same snapshot-bound view
 the console and the API read, so all three agree about what is happening and
 what to do next:
 
@@ -94,7 +94,7 @@ Actions:   publication-finalization: finalize_publication -> run r1
 
 Reading the block:
 
-- **Item** is the tracker's own id — `#42` for GitHub, `SFD-12` for Linear.
+- **Item** is the tracker's own id - `#42` for GitHub, `SFD-12` for Linear.
   It is never degraded to `#0` for a tracker that does not number its items.
 - **Revision** (`view_revision`) digests the facts behind the view, never the
   clock. Two surfaces showing the same revision are showing the same world.
@@ -102,7 +102,7 @@ Reading the block:
   to check the declared model against, and `substituted` means the runner
   reported serving a different one.
 - **Evidence** ages every remote reading. `unavailable` means the read did not
-  happen or failed — which is **not** "there is nothing there".
+  happen or failed - which is **not** "there is nothing there".
 - **Next** is the one safest action, prefixed by the kind of decision it is:
   `admission` (start work), `independent-review` (a red build or a conflict),
   `human-release` (someone must decide), `publication-finalization` (publish
@@ -110,7 +110,7 @@ Reading the block:
   changes). `[blocked by <dimension>]` means the recommendation is to go and
   look, because the fact the decision rests on could not be read.
 - **Actions** lists only what kew itself can safely be asked to do. It is
-  empty when the next step belongs to a person — and preserved work is offered
+  empty when the next step belongs to a person - and preserved work is offered
   finalization, never a fresh dispatch that would re-do it.
 
 ### Machine-readable form

@@ -20,9 +20,8 @@ not fall back to `OPENAI_API_KEY` or `CODEX_ACCESS_TOKEN`.
 
 ## Configuration
 
-Codex is never inferred from a model name. GPT, o-series, and models with
-Codex in their names continue to infer the `opencode` runner. Select the
-official runner explicitly with a nonempty, governed-priced model:
+Codex is never inferred from a model name. Select the official runner
+explicitly with a nonempty, governed-priced model:
 
 ```toml
 [routing]
@@ -56,26 +55,21 @@ identity: kew reads those fields from the structured response envelope and
 never searches agent messages or command output for them. kew persists the
 governed `requested_service_tier` alongside the structured
 `reported_service_tier`; a missing reported value remains missing rather than
-being inferred. For adaptive Switchyard runs, the admitted route is retained
-separately from the served model and selected Switchyard tier. The run report
-also identifies classifier overhead as proxy observation evidence, while
-runner-reported usage remains authoritative for task accounting.
+being inferred. Runner-reported usage remains authoritative for task accounting.
 
 ## Execution and security
 
-Codex uses Codex-native `workspace-write` on the host; on a gateway-launched
-`openshell` dispatch it applies that same sandbox inside kew's container instead
-of on the host ([Posture per runtime](#posture-per-runtime)). Command network
+Codex uses Codex-native `workspace-write` on the host. Command network
 access is off, `.git` is protected, and extension, web-search,
-shell-environment, and secret inheritance controls are fixed by kew either way.
-On the host lane the Codex process keeps `HOME` so the official login can work,
+shell-environment, and secret inheritance controls are fixed by kew.
+The Codex process keeps `HOME` so the official login can work,
 while `OPENAI_API_KEY`, `CODEX_ACCESS_TOKEN`, unrelated provider credentials,
 GitHub tokens, and AWS credentials are removed from its process environment.
-A native Codex run (`runtime = "docker"` or `"podman"`) can read any file the
-host user can read, including credential files such as `~/.codex/auth.json`,
-and writes only its checkout and a temp directory of its own: kew makes that
-directory under the work root, sets it as `TMPDIR`, and tells Codex to leave
-the shared `$TMPDIR` and `/tmp` out of its writable roots.
+A native Codex run can read any file the host user can read, including
+credential files such as `~/.codex/auth.json`, and writes only its checkout and
+a temp directory of its own: kew makes that directory under the work root, sets
+it as `TMPDIR`, and tells Codex to leave the shared `$TMPDIR` and `/tmp` out of
+its writable roots.
 
 Project policy is deliberately narrow:
 
@@ -96,68 +90,16 @@ execution uses the official CLI login and never enters the container credential
 injection path. No CLI-login-cache mount is supported for Codex, and there is
 no Docker lane for an image of its own.
 
-### Posture per runtime
+### Posture
 
-The declaration is read per runtime, so the posture depends on which boundary
-kew is actually offering:
-
-| `[sandbox] runtime` | Posture | Who holds the boundary |
-| --- | --- | --- |
-| `docker`, `podman` | `native` | Codex's own `workspace-write` on the host |
-| `openshell`, with the gateway CLI installed | `sandboxed` | kew's OpenShell sandbox, with `workspace-write` nested inside it |
-| `openshell`, on a run the gateway cannot launch | `native` | Codex's own `workspace-write` on the host |
-| `openshell`, with no gateway CLI on this host and `dangerously_skip_containment = true` | `native` | Codex's own `workspace-write` on the host |
-| any runtime, continuing a preserved checkout | `native` | Codex's own `workspace-write` on the host |
-
-Without `dangerously_skip_containment`, a host with no gateway CLI refuses a
-Codex dispatch on `openshell` with `Sandbox runtime 'openshell' not found`,
-exactly as it refuses every other runner. Naming the runtime asked for its
-boundary, so kew does not quietly fall back to Codex's own sandbox instead.
-
-On `openshell` kew creates the sandbox from the image mapped at
-`[sandbox] images.codex`, governed by the packaged egress policy for this
-runner, and runs `codex exec --json` through the in-sandbox launcher. The
-gateway holds the credential in the provider named at
-`[sandbox.openshell] providers.codex` and injects it at the endpoint that
-policy permits, so the empty `required_credentials` is still the accurate
-declaration: no credential name is forwarded into the sandbox, and the
-ChatGPT-mode `auth.json` the launcher writes there is a placeholder. Admission
-needs a fresh egress certification like every other dispatch on that runtime,
-and this runner's own boundary does not waive it.
-
-Every Codex launch names a model — host, resumed or contained. A dispatch with
+Every Codex launch names a model - host or resumed. A dispatch with
 no routed model is refused rather than handed to the CLI's own default, which
 would be billed and attested as the routed one.
 
-On `docker` and `podman` the posture stays `native` and no container is
-launched: the packaged Codex agent image is built for the OpenShell lane, and
-its launcher refuses to serve as an entrypoint under the Docker runtime.
-
-The last three rows are the same rule read backwards: Codex only declines its
-own seatbelt where kew is really offering a boundary for *that* run, so it is
-never refused over one neither side was going to hold.
-
-Three kinds of run reach the gateway runtime with no launch path on it: the
-remediation flows (`kew review`, `kew resolve`, `kew ci-fix`, an epic's plan
-run), which swap one execution step for a container command line the gateway has
-nowhere to put; any sidecar Switchyard topology, whose worker container and
-network filter go through the Docker daemon; and a managed Switchyard transport
-with no sidecar, whose endpoint the gateway exec cannot carry and the packaged
-egress policy does not permit. kew holds no boundary for those on `openshell`,
-so Codex keeps its own and they run `native` exactly as they do on `docker`.
-
-A runtime **name** in the config file is a request, not a boundary. With no
-`openshell` CLI on the dispatching host there is nothing to defer to, so the
-posture is `native` there too — the same answer `runtime = "docker"` gives on a
-machine without Docker.
-
-Continuing a preserved checkout (`kew epic continue`) is host-only on every
-runtime: the existing worktree cannot be handed to a container without replacing
-the checkout you asked to keep. Codex therefore continues `native`. A runner
-that holds no boundary of its own is still refused there, with
-[`reason = "continuation_host_only"`](../audit.md).
-
-Setting `[sandbox] enabled = false` has the same effect for the same reason.
+On `docker` and `podman`, the posture stays `native` and no container is
+launched: Codex applies its own `workspace-write` sandbox directly on the host.
+Continuing a preserved checkout (`kew epic continue`) also runs `native`.
+Setting `[sandbox] enabled = false` has the same effect.
 
 ## Canary and resume
 
@@ -180,13 +122,6 @@ credential store.
 
 - **Supported:** standard issue dispatch, conflict resolution, and standalone `kew review`,
   all with host-brokered publication.
-- **Refused in v1:** first-class loops, which do not yet own a compatible host
-  publication broker.
-- **Production adversarial review:** remains externally contained OpenCode.
-  Selecting Codex there fails closed on every runtime, `openshell` included,
-  and for one runtime-independent reason: that reviewer refuses a `[review]
-  runner` whose `required_credentials` is empty before it touches a worktree
-  or a container, and Codex declares none on any lane. The gateway lane gives
-  dispatch a kew-held boundary; it does not give this reviewer a credential to
-  check. The dogfood reviewer remains pinned to OpenCode; other
-  credential-declared contained reviewers remain structurally eligible.
+- **Production adversarial review:** requires an externally contained runner
+  with declared container credentials (such as `claude-code`). Selecting Codex
+  fails closed because Codex declares empty `required_credentials`.

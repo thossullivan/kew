@@ -40,14 +40,10 @@ A review of a pull request by a fresh agent that did not write it. kew reads the
 
 The base branch's copy of the test files a pull request changed. The merge verify runs them against the pull request's code, so an edited test cannot hide a regression. The agent can read these tests; it cannot edit the copy that runs. See [`kew verify`](cli/verify.md).
 
-## loop
-
-A supervised agent session started with `kew dispatch <issue> --loop`. It runs until a stop condition holds, such as CI green, and can be paused, resumed or reassigned.
-
 ## rescue
 
 When a run hits its max-steps limit with coherent work, kew commits and pushes it and opens a flagged **draft** pull request instead of discarding it.
 
 ## runner
 
-The coding agent that kew launches and supervises: Claude Code, Codex, OpenCode, pi, Hermes or Lemonade. See [Runners](runners/index.md).
+The coding agent that kew launches and supervises: Claude Code, official Codex, or an operator-configured `[agent.custom]` harness. See [Runners](runners/index.md).

@@ -9,8 +9,8 @@ seven-day limit), kew does not mark the work as failed. The item goes back to
 ready and kew **holds that runner's lane**. While a lane is held, the epic tick
 dispatches nothing to it, and `kew doctor` reports `runner-quota: fail`.
 
-The hold's reason ends with the agent token the provider refused — its env
-vars and fingerprint, never its value — so you know which token to raise or
+The hold's reason ends with the agent token the provider refused - its env
+vars and fingerprint, never its value - so you know which token to raise or
 replace:
 
 ```text
