@@ -3421,13 +3421,20 @@ def test_the_reviewer_usage_limit_hold_names_the_token(
     assert _REVIEW_TOKEN_A not in hold.reason
 
 
-_EVERY_CREDENTIAL = {
-    "ANTHROPIC_API_KEY": _REVIEW_TOKEN_A,
-    "CLAUDE_CODE_OAUTH_TOKEN": _REVIEW_TOKEN_B,
-    "OPENAI_API_KEY": "fixture-review-credential-d-6666",
-    "KEW_CUSTOM_API_KEY": "fixture-review-credential-c-5555",
-    "KEW_FX_API_KEY": "fixture-review-credential-e-7777",
-}
+def _every_credential() -> dict[str, str]:
+    from kew.runners.registry import KNOWN_RUNNER_NAMES, runner_required_credentials
+
+    creds = {
+        cred: f"fixture-review-{cred.lower()}-9999"
+        for name in sorted(KNOWN_RUNNER_NAMES)
+        for cred in runner_required_credentials(name)
+    }
+    creds["ANTHROPIC_API_KEY"] = _REVIEW_TOKEN_A
+    creds["CLAUDE_CODE_OAUTH_TOKEN"] = _REVIEW_TOKEN_B
+    return creds
+
+
+_EVERY_CREDENTIAL = _every_credential()
 
 
 def _credentialed_runners() -> list[str]:

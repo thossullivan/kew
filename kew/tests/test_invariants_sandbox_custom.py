@@ -39,9 +39,11 @@ _ISSUED_SECRETS = st.text(alphabet=_ALNUM, min_size=16, max_size=40).map(
     lambda s: f"kew_tok_{s}"
 )
 _CRED_NAMES = st.lists(
-    st.sampled_from(["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "KEW_CUSTOM_API_KEY"]),
+    st.sampled_from(
+        ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "KEW_CUSTOM_API_KEY", "KEW_FX_API_KEY"]
+    ),
     min_size=1,
-    max_size=3,
+    max_size=4,
     unique=True,
 )
 
@@ -254,3 +256,27 @@ def test_closed_or_credential_free_routes_never_raise_egress_refusal(
         credentials=creds,
     )
     assert result is None
+
+
+def test_custom_runner_route_resolution_and_classification() -> None:
+    """Custom route resolves cleanly and classifies exits as permanent."""
+    from kew.runners.registry import resolve_runner
+
+    cfg = DispatchConfig(
+        agent=AgentConfig(
+            runner="custom",
+            model="local/qwen-coder",
+            custom=CustomAgentConfig(command=["my-harness", "run"]),
+        )
+    )
+    route = resolve_runner(cfg)
+    assert route.runner.name == "custom"
+    assert route.model == "local/qwen-coder"
+    assert route.runner.supports_resume() is False
+    assert route.runner.containment_posture() is None
+    assert (
+        route.runner.classify_result(
+            exit_code=1, last_output="boom", config=cfg
+        ).category
+        == "permanent"
+    )

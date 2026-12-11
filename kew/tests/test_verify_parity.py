@@ -31,6 +31,7 @@ _REQUIRED_CI_GATES: tuple[tuple[str, str], ...] = (
     ("check_memory_channel.py", "check_memory_channel.py"),
     ("export_openapi.py --check", "export_openapi.py --check"),
     ("scan-agent-image.sh", "scan-agent-image.sh"),
+    ("verify-fx-container-contract.py", "verify-fx-container-contract.py"),
     ("npm run gates", "npm run gates"),
 )
 

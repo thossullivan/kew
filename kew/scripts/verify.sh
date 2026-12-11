@@ -233,6 +233,7 @@ fi
 if [ "${KEW_VERIFY_IMAGE_SCAN:-run}" != "skip" ]; then
 echo "kew-phase: image_scan start $(date +%s)"
 bash ../scripts/scan-agent-image.sh
+uv run python ../scripts/verify-fx-container-contract.py
 echo "kew-phase: image_scan end $(date +%s)"
 fi
 
