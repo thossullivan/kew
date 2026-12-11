@@ -8,7 +8,7 @@ name = {{PROJECT_NAME}}
 [agent]
 timeout_minutes = 120         # Kill agent after this long
 max_budget_usd = 10.0         # Per-run budget cap
-# runner = ""                 # Force a runner ("claude-code", "codex", "custom")
+# runner = ""                 # Force a runner ("claude-code", "codex", "custom", "fx")
 # model = ""                  # Override model (empty = default)
 
 [agent.claude_code]

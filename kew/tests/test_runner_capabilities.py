@@ -163,13 +163,15 @@ def test_capability_manifest_covers_every_registered_runner() -> None:
         for name, manifest in manifests.items()
     )
     assert all(
-        manifest.resume == ("none" if name == "custom" else "session")
+        manifest.resume == ("none" if name in {"custom", "fx"} else "session")
         for name, manifest in manifests.items()
     )
     assert manifests["codex"].containment is ContainmentRequirement.NATIVE
     assert manifests["custom"].containment is ContainmentRequirement.EXTERNAL
+    assert manifests["fx"].containment is ContainmentRequirement.EXTERNAL
     assert manifests["claude-code"].cost is CostSignal.NATIVE_TOTAL
     assert manifests["custom"].cost is CostSignal.ESTIMATED_TOTAL
+    assert manifests["fx"].cost is CostSignal.ESTIMATED_TOTAL
 
 
 def test_capability_manifest_is_immutable_and_unknown_runner_refuses() -> None:

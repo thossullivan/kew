@@ -89,6 +89,14 @@ _MANIFESTS: Final[Mapping[str, RunnerCapabilities]] = MappingProxyType(
             loop="native",
             containment=ContainmentRequirement.NATIVE,
         ),
+        "fx": RunnerCapabilities(
+            runner="fx",
+            resume="none",
+            telemetry=("activity", "tool_use", "tokens", "terminal"),
+            cost=CostSignal.ESTIMATED_TOTAL,
+            loop="native",
+            containment=ContainmentRequirement.EXTERNAL,
+        ),
         "custom": RunnerCapabilities(
             runner="custom",
             resume="none",

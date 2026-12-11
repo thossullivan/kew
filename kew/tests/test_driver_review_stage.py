@@ -1235,7 +1235,7 @@ def _refused_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
         failure_layer="image",
         error_category="sandbox_refused",
         reason=(
-            "image kew-agent:docker-79a270695810 is not present in the local "
+            "image kew-agent:docker-967801d2e1b9 is not present in the local "
             "container runtime"
         ),
     )
@@ -3426,6 +3426,7 @@ _EVERY_CREDENTIAL = {
     "CLAUDE_CODE_OAUTH_TOKEN": _REVIEW_TOKEN_B,
     "OPENAI_API_KEY": "fixture-review-credential-d-6666",
     "KEW_CUSTOM_API_KEY": "fixture-review-credential-c-5555",
+    "KEW_FX_API_KEY": "fixture-review-credential-e-7777",
 }
 
 

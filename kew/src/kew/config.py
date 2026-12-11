@@ -320,6 +320,20 @@ class CodexConfig(BaseModel):
     service_tier: Literal["", "fast"] = ""
 
 
+class FxAgentConfig(BaseModel):
+    """Vercel Labs fx CLI runner settings."""
+
+    model_config = {"extra": "forbid"}
+
+    binary: str = "fx"
+    provider: str = ""
+    base_url: str = ""
+    api_format: Literal[
+        "openai-chat-completions", "openai-responses", "anthropic-messages"
+    ] = "openai-chat-completions"
+    reasoning_effort: Literal["", "low", "medium", "high", "xhigh"] = ""
+
+
 class CustomAgentConfig(BaseModel):
     """Generic external harness and self-hosted endpoint runner settings."""
 
@@ -346,6 +360,7 @@ class AgentConfig(BaseModel):
     model: str = ""
     claude_code: ClaudeCodeConfig = ClaudeCodeConfig()
     codex: CodexConfig = CodexConfig()
+    fx: FxAgentConfig = FxAgentConfig()
     custom: CustomAgentConfig = CustomAgentConfig()
 
     @field_validator("timeout_minutes")
@@ -649,7 +664,7 @@ class SandboxConfig(BaseModel):
     enabled: bool | Literal["auto"] = "auto"
     allow_uncontained_flows: bool | None = Field(default=None, strict=True)
     runtime: str = "docker"
-    image: str = "kew-agent:docker-79a270695810"
+    image: str = "kew-agent:docker-967801d2e1b9"
     images: dict[str, str] = {}
     check_image: str = ""
     check_image_inputs: list[str] = []

@@ -217,6 +217,7 @@ fi
 IMAGES=(
     "agent|docker/agent.Dockerfile|kew-agent:${SCAN_TAG}"
     "agent|docker/agent-codex.Dockerfile|kew-agent-codex:${SCAN_TAG}"
+    "native-agent|docker/agent-fx.Dockerfile|kew-agent-fx:${SCAN_TAG}"
 )
 # Derived from the array, never written out. The success line below said "both
 # agent images" while the array held three, so the gate's own certification
@@ -617,12 +618,16 @@ print(os_pkgs, npm_pkgs, rust_pkgs)
             image_failed "inventoried ${os_pkgs:-0} OS packages, below the floor of $MIN_OS_PACKAGES"
             continue
         fi
-        if [ "${npm_pkgs:-0}" -lt "$MIN_NPM_PACKAGES" ]; then
-            echo "scan-agent-image.sh: trivy inventoried only ${npm_pkgs:-0} npm packages in $image_id (floor $MIN_NPM_PACKAGES) — it did not analyse the npm tree, which is where every fixable CRITICAL/HIGH in this image has been. A gate blind to an ecosystem passes everything in it." >&2
-            image_failed "inventoried ${npm_pkgs:-0} npm packages, below the floor of $MIN_NPM_PACKAGES"
-            continue
+        if [ "$policy" = "native-agent" ]; then
+            echo "    scanner read $os_pkgs OS packages (Node-free native runner)"
+        else
+            if [ "${npm_pkgs:-0}" -lt "$MIN_NPM_PACKAGES" ]; then
+                echo "scan-agent-image.sh: trivy inventoried only ${npm_pkgs:-0} npm packages in $image_id (floor $MIN_NPM_PACKAGES) — it did not analyse the npm tree, which is where every fixable CRITICAL/HIGH in this image has been. A gate blind to an ecosystem passes everything in it." >&2
+                image_failed "inventoried ${npm_pkgs:-0} npm packages, below the floor of $MIN_NPM_PACKAGES"
+                continue
+            fi
+            echo "    scanner read $os_pkgs OS and $npm_pkgs npm packages"
         fi
-        echo "    scanner read $os_pkgs OS and $npm_pkgs npm packages"
         echo "==> gate: CRITICAL/HIGH with a fix available in $tag ($image_id)"
         gate_status=0
         run_step trivy image --skip-version-check --scanners vuln \

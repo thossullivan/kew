@@ -40,6 +40,8 @@ RUNTIME_FILES = {
     "kew/_templates/security-guard.sh",
     "kew/_docker/docker/agent-codex.Dockerfile",
     "kew/_docker/docker/agent-entrypoint.sh",
+    "kew/_docker/docker/agent-fx-entrypoint.sh",
+    "kew/_docker/docker/agent-fx.Dockerfile",
     "kew/_docker/docker/agent.Dockerfile",
     "kew/_docker/docker/extract-artifact.sh",
     "kew/_docker/docker/verify-npm-overlay.js",

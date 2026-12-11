@@ -410,6 +410,7 @@ _FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 _SWITCHYARD_ENDPOINT_ENV_VARS: tuple[tuple[str, str], ...] = (
     ("claude-code", "ANTHROPIC_BASE_URL"),
+    ("fx", "KEW_FX_BASE_URL"),
 )
 
 
@@ -1491,10 +1492,12 @@ STOCK_AGENT_IMAGE = "kew-agent:latest"
 _PACKAGED_IMAGE_DOCKERFILES = {
     DEFAULT_IMAGE_RUNNER: "agent.Dockerfile",
     "codex": "agent-codex.Dockerfile",
+    "fx": "agent-fx.Dockerfile",
 }
 _PACKAGED_IMAGE_TAGS = {
     DEFAULT_IMAGE_RUNNER: STOCK_AGENT_IMAGE,
     "codex": "kew-agent-codex:latest",
+    "fx": "kew-agent-fx:latest",
 }
 
 
@@ -6488,6 +6491,8 @@ _PACKAGED_AGENT_IMAGE_MANIFEST = {
     "docker/agent.Dockerfile": False,
     "docker/agent-entrypoint.sh": True,
     "docker/agent-codex.Dockerfile": False,
+    "docker/agent-fx.Dockerfile": False,
+    "docker/agent-fx-entrypoint.sh": True,
     "docker/extract-artifact.sh": False,
     "docker/verify-npm-overlay.js": False,
 }
@@ -6500,7 +6505,7 @@ _AGENT_IMAGE_BUILD_INPUTS = tuple(
 
 
 AGENT_IMAGE_PIN_TAG_RE = re.compile(
-    r"^(kew-agent|kew-agent-codex):docker-([0-9a-f]{12})$"
+    r"^(kew-agent|kew-agent-codex|kew-agent-fx):docker-([0-9a-f]{12})$"
 )
 
 
@@ -6598,6 +6603,7 @@ def _stale_image_remediation(runtime: str, image: str, runner: str) -> str:
     known_builds = {
         DEFAULT_IMAGE_RUNNER: ("kew-agent", "docker/agent.Dockerfile"),
         "codex": ("kew-agent-codex", "docker/agent-codex.Dockerfile"),
+        "fx": ("kew-agent-fx", "docker/agent-fx.Dockerfile"),
     }
     known_build = known_builds.get(runner)
     if known_build is not None:

@@ -340,7 +340,7 @@ def sandbox_build(
     """Build a runner image from the inputs installed with kew."""
     from kew.sandbox import SandboxBuildFailed, _image_config_field, build_sandbox_image
 
-    supported = ("claude-code", "codex")
+    supported = ("claude-code", "codex", "fx")
     if runner not in supported:
         _error(f"sandbox build supports {', '.join(supported)}; got runner {runner!r}")
         raise typer.Exit(2)

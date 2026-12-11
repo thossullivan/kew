@@ -1,0 +1,383 @@
+"""Vercel Labs fx coding agent runner with ephemeral FX_HOME isolation."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from kew.credential_surface import redact_credentials
+from kew.inference_transport import RunnerTransportCapability
+from kew.runners.protocol import (
+    RUN_TOTALS_KEY,
+    ContainmentPosture,
+    LoopStyle,
+    PublicationStyle,
+    ResultClassification,
+    RunTotals,
+    StreamEvent,
+)
+from kew.work_dirs import make_work_dir
+
+if TYPE_CHECKING:
+    from kew.config import DispatchConfig
+    from kew.tracking import DispatchResult
+
+FX_API_KEY_ENV = "KEW_FX_API_KEY"
+FX_PROXY_PROVIDER = "kew-proxy"
+_FORBIDDEN_PROJECT_ENTRIES = frozenset({".mcp.json", ".fx.json", ".fx"})
+_TRANSIENT_ERRORS = (
+    "rate limit",
+    "429",
+    "503",
+    "network",
+    "timeout",
+    "timed out",
+    "overloaded",
+    "temporarily unavailable",
+    "connection reset",
+)
+
+
+class FxProjectConfigError(ValueError):
+    """Project checkout contains untrusted fx or MCP configuration."""
+
+
+def validate_fx_project_tree(checkout_dir: Path) -> None:
+    """Refuse untrusted project-level ``.mcp.json``, ``.fx.json``, or ``.fx``."""
+    try:
+        with os.scandir(checkout_dir) as entries:
+            names = [entry.name for entry in entries]
+    except OSError as exc:
+        raise FxProjectConfigError(
+            f"fx preflight cannot inspect checkout {checkout_dir}: {exc}"
+        ) from exc
+    for name in sorted(names):
+        if name in _FORBIDDEN_PROJECT_ENTRIES:
+            raise FxProjectConfigError(
+                f"fx preflight refused untrusted project config {name!r} in checkout"
+            )
+
+
+def build_fx_proxy_settings(
+    *,
+    base_url: str,
+    api_format: str,
+    model: str,
+    has_api_key: bool,
+) -> dict[str, Any]:
+    """Build an ephemeral ``FX_HOME/settings.json`` document for a proxy endpoint."""
+    auth: dict[str, str] = (
+        {"type": "bearer", "env": FX_API_KEY_ENV} if has_api_key else {"type": "none"}
+    )
+    provider_def: dict[str, Any] = {
+        "protocol": api_format,
+        "base_url": base_url,
+        "auth": auth,
+    }
+    if model:
+        provider_def["models"] = [model]
+    return {"providers": {FX_PROXY_PROVIDER: provider_def}}
+
+
+def _non_negative_int(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    if not math.isfinite(value) or value < 0:
+        return 0
+    return int(value)
+
+
+def _extract_usage(payload: dict[str, Any]) -> tuple[int, int, int, int]:
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        return 0, 0, 0, 0
+    return (
+        _non_negative_int(usage.get("input_tokens")),
+        _non_negative_int(usage.get("output_tokens")),
+        _non_negative_int(usage.get("cache_write_tokens")),
+        _non_negative_int(usage.get("cache_read_tokens")),
+    )
+
+
+def _resolved_model_name(payload: dict[str, Any]) -> str | None:
+    for key in ("served_model", "model"):
+        raw = payload.get(key)
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return None
+
+
+def _parse_turn_start(raw: str, payload: dict[str, Any]) -> StreamEvent:
+    meta: dict[str, object] = {}
+    for key in ("session_id", "model", "provider"):
+        val = payload.get(key)
+        if isinstance(val, str) and val:
+            meta[key] = val
+    return StreamEvent(raw_line=raw, event_type="init", metadata=meta)
+
+
+def _parse_tool_start(raw: str, payload: dict[str, Any]) -> StreamEvent:
+    tool = str(payload.get("name") or "")
+    target = str(payload.get("target") or "")
+    summary = f"{tool}: {target}" if target else tool
+    meta: dict[str, object] = {}
+    if tool:
+        meta["tool"] = tool
+    call_id = payload.get("call_id")
+    if isinstance(call_id, str) and call_id:
+        meta["call_id"] = call_id
+    return StreamEvent(
+        raw_line=raw,
+        event_type="tool_use",
+        message=redact_credentials(summary),
+        tool_uses=1,
+        metadata=meta,
+    )
+
+
+def _parse_tool_end(raw: str, payload: dict[str, Any]) -> StreamEvent:
+    tool = str(payload.get("name") or "")
+    status = str(payload.get("status") or "")
+    err = str(payload.get("error") or "")
+    detail = f"{tool} ({status}): {err}" if err else f"{tool} ({status})"
+    meta: dict[str, object] = {}
+    if tool:
+        meta["tool"] = tool
+    if status:
+        meta["status"] = status
+    return StreamEvent(
+        raw_line=raw,
+        event_type="activity",
+        message=redact_credentials(detail.strip()),
+        metadata=meta,
+    )
+
+
+def _parse_result(raw: str, payload: dict[str, Any]) -> StreamEvent:
+    inp, out, cache_create, cache_read = _extract_usage(payload)
+    model = _resolved_model_name(payload)
+    meta: dict[str, object] = {}
+    sid = payload.get("session_id")
+    if isinstance(sid, str) and sid:
+        meta["session_id"] = sid
+    has_signal = (
+        inp > 0 or out > 0 or cache_create > 0 or cache_read > 0 or model is not None
+    )
+    if has_signal:
+        meta[RUN_TOTALS_KEY] = RunTotals(
+            cost_usd=None,
+            input_tokens=inp,
+            output_tokens=out,
+            cache_creation_tokens=cache_create,
+            cache_read_tokens=cache_read,
+            model=model,
+        )
+    text = str(payload.get("final_output") or payload.get("output") or "")
+    return StreamEvent(
+        raw_line=raw,
+        event_type="result",
+        message=redact_credentials(text),
+        input_tokens=inp,
+        output_tokens=out,
+        cache_creation_tokens=cache_create,
+        cache_read_tokens=cache_read,
+        metadata=meta,
+    )
+
+
+def _parse_json_event(raw: str, payload: dict[str, Any]) -> StreamEvent:
+    etype = str(payload.get("type") or "")
+    if etype == "turn_start":
+        return _parse_turn_start(raw, payload)
+    if etype == "tool_start":
+        return _parse_tool_start(raw, payload)
+    if etype == "tool_end":
+        return _parse_tool_end(raw, payload)
+    if etype == "result":
+        return _parse_result(raw, payload)
+    msg = redact_credentials(str(payload.get("message") or payload.get("error") or raw))
+    return StreamEvent(raw_line=raw, event_type="activity", message=msg)
+
+
+def _effective_endpoint(config: DispatchConfig) -> str:
+    if config.inference_transport.mode == "switchyard":
+        return config.inference_transport.switchyard.endpoint
+    return config.agent.fx.base_url
+
+
+def _append_fx_flags(
+    args: list[str],
+    *,
+    provider: str,
+    model: str,
+    reasoning_effort: str,
+) -> list[str]:
+    if provider:
+        args.extend(["--provider", provider])
+    if model:
+        args.extend(["--model", model])
+    if reasoning_effort:
+        args.extend(["--effort", reasoning_effort])
+    return args
+
+
+class FxRunner:
+    """Adapter for Vercel Labs ``fx`` running headless with ephemeral ``FX_HOME``."""
+
+    transport_capability = RunnerTransportCapability(
+        incoming_api_formats=(
+            "chat-completions",
+            "anthropic-messages",
+            "openai-responses",
+        ),
+        endpoint_override=True,
+        model_override=True,
+    )
+
+    @property
+    def name(self) -> str:
+        return "fx"
+
+    @property
+    def loop_style(self) -> LoopStyle:
+        return "native"
+
+    @property
+    def publication_style(self) -> PublicationStyle:
+        return "host"
+
+    def containment_posture(
+        self, *, runtime: str | None = None
+    ) -> ContainmentPosture | None:
+        return None
+
+    @property
+    def uncontainable_reason(self) -> str | None:
+        return None
+
+    @property
+    def required_credentials(self) -> tuple[str, ...]:
+        return (FX_API_KEY_ENV,)
+
+    def build_command(
+        self,
+        *,
+        prompt: str,
+        config: DispatchConfig,
+        env: dict[str, str],
+        model: str = "",
+    ) -> list[str]:
+        fx_cfg = config.agent.fx
+        fx_home = make_work_dir("fx-home")
+        env["FX_HOME"] = str(fx_home)
+        endpoint = _effective_endpoint(config)
+        provider = fx_cfg.provider
+        if endpoint:
+            settings = build_fx_proxy_settings(
+                base_url=endpoint,
+                api_format=fx_cfg.api_format,
+                model=model,
+                has_api_key=bool(env.get(FX_API_KEY_ENV)),
+            )
+            (fx_home / "settings.json").write_text(
+                json.dumps(settings, indent=2) + "\n", encoding="utf-8"
+            )
+            provider = FX_PROXY_PROVIDER
+        cmd = [
+            fx_cfg.binary,
+            "ask",
+            "--full-access",
+            "--stream-events",
+            "--no-save",
+        ]
+        return _append_fx_flags(
+            cmd,
+            provider=provider,
+            model=model,
+            reasoning_effort=fx_cfg.reasoning_effort,
+        )
+
+    def container_args(
+        self,
+        *,
+        config: DispatchConfig,
+        model: str = "",
+    ) -> list[str]:
+        fx_cfg = config.agent.fx
+        args: list[str] = []
+        if fx_cfg.base_url and config.inference_transport.mode != "switchyard":
+            args.extend(["--kew-base-url", fx_cfg.base_url])
+        if fx_cfg.base_url or config.inference_transport.mode == "switchyard":
+            args.extend(["--kew-api-format", fx_cfg.api_format])
+        args.extend(["--full-access", "--stream-events", "--no-save"])
+        provider = (
+            ""
+            if (fx_cfg.base_url or config.inference_transport.mode == "switchyard")
+            else fx_cfg.provider
+        )
+        return _append_fx_flags(
+            args,
+            provider=provider,
+            model=model,
+            reasoning_effort=fx_cfg.reasoning_effort,
+        )
+
+    def parse_line(self, line: str) -> list[StreamEvent]:
+        stripped = line.strip()
+        if not stripped:
+            return []
+        try:
+            payload = json.loads(stripped)
+        except json.JSONDecodeError:
+            return [
+                StreamEvent(
+                    raw_line=line,
+                    event_type="activity",
+                    message=redact_credentials(stripped),
+                )
+            ]
+        if isinstance(payload, dict):
+            return [_parse_json_event(line, payload)]
+        return [
+            StreamEvent(
+                raw_line=line,
+                event_type="activity",
+                message=redact_credentials(stripped),
+            )
+        ]
+
+    def classify_result(
+        self,
+        *,
+        exit_code: int,
+        last_output: str | None,
+        config: DispatchConfig,
+    ) -> ResultClassification:
+        lower = (last_output or "").lower()
+        if any(token in lower for token in _TRANSIENT_ERRORS):
+            return ResultClassification(category="transient")
+        return ResultClassification(category="permanent")
+
+    def supports_resume(self) -> bool:
+        return False
+
+    def build_resume_command(
+        self,
+        *,
+        session_id: str,
+        prompt: str,
+        config: DispatchConfig,
+        env: dict[str, str],
+        model: str = "",
+    ) -> list[str]:
+        raise NotImplementedError("fx runner disables saved sessions (--no-save)")
+
+    def enrich_result(
+        self,
+        result: DispatchResult,
+        config: DispatchConfig,
+    ) -> None:
+        return None
