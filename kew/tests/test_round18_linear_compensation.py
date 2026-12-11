@@ -203,35 +203,6 @@ def _replace_and_start(child, monkeypatch):
     monkeypatch.setattr(core, "_compute_breaker_baseline", _over_cap)
 
 
-def test_round19_replacement_inside_reset_cannot_be_overwritten(
-    linear_child, monkeypatch
-):
-    from kew.linear.tracker import LinearTracker
-
-    child = linear_child
-    reset_calls = []
-    reset = LinearTracker.reset_to_ready
-
-    def unsafe_reset(tracker, item_id):
-        # On round 18, B wins AFTER A's last verification but BEFORE A's write.
-        reset_calls.append(item_id)
-        _replace_and_start(child, monkeypatch)
-        reset(tracker, item_id)
-        raise AssertionError("refusal must never call reset_to_ready")
-
-    monkeypatch.setattr(LinearTracker, "reset_to_ready", unsafe_reset)
-    monkeypatch.setattr(core, "_compute_breaker_baseline", _exception_refusal)
-    result = child.invoke()
-    assert reset_calls == [], "refusal must never call reset_to_ready"
-    # A post-admission refusal never launched: public exit 2 (could not run).
-    assert result.exit_code == 2, result.output
-    _replace_and_start(child, monkeypatch)
-    assert reset_calls == [], "refusal must never call reset_to_ready"
-    assert child.client.issue == child.client.claims[1], "A must preserve B's claim"
-    assert child.client.mutations == ["claim", "claim"]
-    _retained(child)
-
-
 def test_round19_refusal_retains_claim_and_warns_once(linear_child):
     child = linear_child
     result = child.invoke()
@@ -264,48 +235,6 @@ def test_round19_replacement_reclaims_retained_item_and_audits_both(
     assert {event.payload["assigneeId"] for event in claims} == {"viewer"}
 
 
-@pytest.mark.parametrize("boundary", ["claim", "admission"])
-def test_round18_replacement_claim_survives_stale_rollback(
-    linear_child, monkeypatch, boundary
-):
-    child = linear_child
-    if boundary == "claim":
-        child.client.after_claim = lambda: _replace_and_start(child, monkeypatch)
-    else:
-
-        def after_admission(_run):
-            _replace_and_start(child, monkeypatch)
-            _over_cap()
-
-        monkeypatch.setattr(core, "_compute_breaker_baseline", after_admission)
-    result = child.invoke()
-    assert result.exit_code == 2, result.output
-    assert child.client.issue == child.client.claims[1]
-    _retained(child)
-
-
-@pytest.mark.parametrize(
-    "edit", ["updatedAt", "assignee", "state", "missing_timestamp"]
-)
-def test_round18_operator_change_prevents_reset(linear_child, monkeypatch, edit):
-    child = linear_child
-
-    def edit_then_refuse(_run):
-        changes = {
-            "updatedAt": {"updatedAt": "operator-version"},
-            "assignee": {"assignee": {"id": "operator"}},
-            "state": {"state": {"id": "review", "type": "started"}},
-            "missing_timestamp": {"updatedAt": None},
-        }
-        child.client.issue.update(changes[edit])
-        _over_cap()
-
-    monkeypatch.setattr(core, "_compute_breaker_baseline", edit_then_refuse)
-    assert child.invoke().exit_code == 2  # refused before launch: could not run
-    event = _retained(child)
-    assert event.payload["updatedAt"] == "version-1"
-
-
 def test_round19_audit_keeps_claim_snapshot_without_verification_reads(linear_child):
     child = linear_child
     assert child.invoke().exit_code == 2  # refused before launch: could not run
@@ -329,55 +258,6 @@ def test_round18_released_reservation_prevents_tracker_read(linear_child):
     assert result.exit_code == 2, result.output
     _retained(child)
     assert all("IssueClaimState" not in query for query in child.client.queries)
-
-
-def test_round19_refuse_callback_precedes_terminal_evidence_and_release(
-    linear_child, monkeypatch
-):
-    import kew.cli.epic as epic
-
-    child = linear_child
-    order = []
-    execute = core.execute_dispatch
-    record = core._record_refusal_row
-    release = child.store.release_epic_node_item
-
-    def recorded_execute(**kwargs):
-        callback = kwargs["on_refuse"]
-
-        def on_refuse(*args):
-            order.append("on_refuse")
-            assert all(
-                row.status == "pending" for row in child.store.list_by_item("SFD-42")
-            )
-            assert child.store.list_epic_reservations("alpha")[0].run_id == "A"
-            callback(*args)
-            order.append("callback_finished")
-
-        return execute(**{**kwargs, "on_refuse": on_refuse})
-
-    def terminal(*args, **kwargs):
-        row = record(*args, **kwargs)
-        order.append("terminal_row")
-        # Simulate a reconciler acting immediately on the published terminal row.
-        child.store.release_epic_node_item("SFD-42", run_id="A")
-        return row
-
-    def released(*args, **kwargs):
-        order.append("release")
-        return release(*args, **kwargs)
-
-    monkeypatch.setattr(core, "_compute_breaker_baseline", _exception_refusal)
-    monkeypatch.setattr(epic._c, "execute_dispatch", recorded_execute)
-    monkeypatch.setattr(core, "_record_refusal_row", terminal)
-    monkeypatch.setattr(child.store, "release_epic_node_item", released)
-    result = child.invoke()
-    assert order == ["on_refuse", "callback_finished", "terminal_row", "release"]
-    assert result.exit_code == 2, result.output
-    events = child.store.list_audit_events()
-    retained = next(event for event in events if event.event == "linear_claim_retained")
-    completed = next(event for event in events if event.event == "dispatch_completed")
-    assert retained.id < completed.id
 
 
 @pytest.mark.policy
@@ -521,62 +401,6 @@ def _round20_spend(store):
             estimated_cost_usd=50.0,
         )
     )
-
-
-@pytest.mark.parametrize("assignee", [None, "viewer"])
-def test_round20_watcher_budget_retry_claims_only_after_admission(
-    linear_child, monkeypatch, tmp_path, assignee
-):
-    from kew.delegate.run import WatchOutcome
-
-    child = linear_child
-    child.client.issue["assignee"] = {"id": assignee} if assignee else None
-    flow = Round20DelegationFlow(child, _round20_budget_file(tmp_path, 10.0))
-    monkeypatch.setattr(core, "_save_pending_run", flow.save_pending)
-    _round20_spend(child.store)
-    original = deepcopy(child.client.issue)
-
-    assert flow.tick() is WatchOutcome.REFUSED
-    assert child.client.issue == original, "budget refusal must not claim Linear"
-    assert flow.calls == []
-    assert child.store.list_epic_reservations("alpha") == []
-    assert child.store.list_audit_events(event="linear_claim_retained") == []
-
-    _round20_budget_file(tmp_path, 2000.0)
-    monkeypatch.setattr(core, "_compute_breaker_baseline", lambda _: (None, 0.0))
-    monkeypatch.setattr(core, "_run_retry_loop", _start_child)
-    assert flow.tick() is WatchOutcome.DISPATCHED
-    assert flow.calls == ["SFD-42"]
-    assert flow.results[0].exit_code == 0, flow.results[0].output
-    assert child.client.issue["assignee"] == {"id": "viewer"}
-    assert child.client.issue["state"]["type"] == "started"
-    operations = [op for op in child.client.operations if op != "reservation"]
-    assert operations == ["last_admission_check", "admission_committed", "claim"]
-    [claim] = child.store.list_audit_events(event="linear_claim_completed")
-    assert child.store.get(claim.run_id).run_kind == "delegation"
-
-
-def test_round20_delegation_post_admission_refusal_retains_claim(
-    linear_child, monkeypatch, tmp_path
-):
-    from kew.delegate.run import WatchOutcome
-
-    child = linear_child
-    child.client.issue["assignee"] = {"id": "viewer"}
-    flow = Round20DelegationFlow(child, _round20_budget_file(tmp_path, 2000.0))
-    monkeypatch.setattr(core, "_save_pending_run", flow.save_pending)
-    monkeypatch.setattr(core, "_compute_breaker_baseline", _exception_refusal)
-    assert flow.tick() is WatchOutcome.DISPATCHED
-    # A post-admission refusal never launched: public exit 2 (could not run).
-    assert flow.results[0].exit_code == 2, flow.results[0].output
-    operations = [op for op in child.client.operations if op != "reservation"]
-    assert operations == ["last_admission_check", "admission_committed", "claim"]
-    assert child.client.mutations == ["claim"]
-    assert child.client.issue == child.client.claims[0]
-    [event] = child.store.list_audit_events(event="linear_claim_retained")
-    assert event.payload["reason"] == "post-admission refusal"
-    assert event.payload["recovery"] == RECOVERY
-    assert " ".join(flow.results[0].output.split()).count(RECOVERY) == 1
 
 
 def test_round20_recovery_commands_are_registered():

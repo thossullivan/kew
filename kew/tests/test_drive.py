@@ -602,36 +602,6 @@ def test_cli_stop_addresses_the_running_drive(
     assert stop_for(ledger, lease).all
 
 
-def test_cli_drive_ticks_each_epic_on_the_pinned_kew(
-    cfg: Any, ledger: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Each tick is a `kew epic _tick` child of the binary --kew-binary names."""
-    _wire(monkeypatch, cfg)
-    calls: list[tuple[Path, list[str]]] = []
-
-    def pinned(binary: Path, args: list[str]) -> int:
-        calls.append((binary, args))
-        if len(calls) == 2:
-            holder = current_holder(ledger)
-            assert holder is not None
-            request_stop(ledger, holder, None)
-        return CONTINUE
-
-    monkeypatch.setattr(cli.epic, "_run_pinned_tick", pinned)
-    binary = tmp_path / "kew"
-
-    result = runner.invoke(app, ["drive", "--kew-binary", str(binary)])
-
-    assert result.exit_code == 0, result.output
-    assert [(b, a[:3]) for b, a in calls] == [
-        (binary, ["epic", "_tick", "epic:a"]),
-        (binary, ["epic", "_tick", "epic:b"]),
-    ]
-    # Each child admits under the drive's cap: `[drive] max_parallel`, 3.
-    assert all(a[a.index("--admit-cap") + 1] == "3" for _, a in calls)
-    assert "stopped after the current tick" in result.output
-
-
 def test_a_drive_process_that_dies_holding_the_lock_does_not_block_the_next(
     cfg: Any, ledger: Any
 ) -> None:

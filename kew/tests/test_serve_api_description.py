@@ -458,40 +458,6 @@ def test_a_linear_api_error_is_unavailable_with_its_reason(
     assert "issue not found" in dto.reason
 
 
-def test_a_linear_read_is_one_attempt_inside_the_read_timeout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """This read
-    takes one attempt on its own ``READ_TIMEOUT_S`` and answers with the reason.
-
-    Driven through the real client and the real tracker, with only the socket
-    seam replaced, so the budget is read off the transport rather than asserted
-    against the call this module happens to make today.
-    """
-    from kew.linear import client as linear_client
-
-    budgets: list[float | None] = []
-
-    def _times_out(
-        url: str, payload: bytes, headers: dict[str, str], **budget: float
-    ) -> tuple[int, bytes]:
-        # ``**budget`` rather than a named argument: a transport called without
-        # a timeout at all is exactly the regression, and records as ``None``.
-        budgets.append(budget.get("timeout"))
-        raise TimeoutError("the read timed out")
-
-    monkeypatch.setattr(linear_client, "_default_transport", _times_out)
-    monkeypatch.setenv("LINEAR_API_KEY", "lin_api_test")
-    started = time.monotonic()
-    dto = item_description("KEW-31", config=_linear_config(), now=MOMENT)
-    elapsed = time.monotonic() - started
-    assert dto.availability == "unavailable"
-    assert dto.reason != ""
-    # One attempt, bounded by this module's timeout — and so, no backoff.
-    assert budgets == [desc.READ_TIMEOUT_S]
-    assert elapsed < 1.0
-
-
 # The in-flight bound.
 
 

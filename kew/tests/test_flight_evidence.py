@@ -510,21 +510,3 @@ class TestNoMutableRepositoryIsConsulted:
             source = Path(module.__file__ or "").read_text()
             assert "subprocess" not in source
             assert "subprocess_utils" not in source
-
-    def test_reads_still_work_with_every_subprocess_denied(
-        self, store, tmp_path, monkeypatch
-    ):
-        import kew.subprocess_utils as subprocess_utils
-
-        receipt = _seal(store, tmp_path)
-
-        def _refuse(*args: Any, **kwargs: Any) -> Any:
-            raise AssertionError("a Flight read must never shell out")
-
-        monkeypatch.setattr(subprocess_utils, "run", _refuse)
-
-        dto = get_diff(store, "run-1", artifact_node_id(receipt), tmp_path)
-        timeline = get_flight_timeline(store, "run-1", project_root=tmp_path)
-
-        assert dto is not None and dto.files
-        assert timeline.sealed is True

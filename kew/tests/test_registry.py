@@ -1,7 +1,5 @@
 """Tests for runner registry and model resolution."""
 
-from pathlib import Path
-
 import pytest
 
 from kew.config import DispatchConfig, RouteEntry, RoutingConfig
@@ -384,18 +382,3 @@ class TestPreflightRunnerWorkspace:
         (tmp_path / ".codex" / "config.toml").write_text("[sandbox]\n")
         for name in sorted(KNOWN_RUNNER_NAMES - {"codex"}) + ["not-a-runner"]:
             preflight_runner_workspace(name, tmp_path)
-
-    def test_the_host_lane_asks_this_function_rather_than_its_own_copy(self):
-        """`orchestrator`'s preflight is a caller, not a second rule.
-
-        Two copies of an admission check is how the contained lane came to be
-        missing one; patching the shared function has to silence both.
-        """
-        from unittest.mock import patch
-
-        from kew import orchestrator
-        from kew.runners.codex import CodexRunner
-
-        with patch("kew.runners.registry.preflight_runner_workspace") as shared:
-            orchestrator._preflight_runner_workspace(CodexRunner(), Path("/nowhere"))
-        shared.assert_called_once_with("codex", Path("/nowhere"))

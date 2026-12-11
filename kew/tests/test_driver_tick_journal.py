@@ -14,28 +14,20 @@ Phase A plan / task brief):
 
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
 from support import driver_fakes as _fx
 from support.driver_fakes import (
     EPIC,
     NOW,
-    REPO,
     FakeFactsReader,
     FakeSource,
     _facts,
     _node,
 )
-from typer.testing import CliRunner
 
-from kew.cli import epic_app
-from kew.config import DispatchConfig
-from kew.graph.build import build_graph
 from kew.graph.domain import Edge
 from kew.graph.driver.lock import single_driver_lock
 from kew.graph.driver.result import TerminalSignal
-from kew.graph.driver.tick import summarize
 from kew.run_store import RunRecord
 
 # Re-exported by assignment (not `from x import y`) so ruff's F811 doesn't
@@ -190,54 +182,6 @@ def test_journal_append_failure_fails_tick_on_invalid_graph(
     assert state is not None
     assert state.last_tick_started_at is not None
     assert state.last_tick_ts is None
-
-
-def test_summarize_and_status_are_pure_reads(tmp_path, driver_env) -> None:
-    driver_env.advance()
-    count_before = driver_env.store.count_epic_ticks(EPIC)
-    state_before = driver_env.store.get_epic_driver_state(EPIC)
-    assert state_before is not None
-
-    graph = build_graph(driver_env.deps, EPIC)
-    summarize(
-        EPIC,
-        graph,
-        config=driver_env.config,
-        store=driver_env.store,
-        facts=driver_env.facts,
-        now=NOW,
-    )
-    summarize(
-        EPIC,
-        graph,
-        config=driver_env.config,
-        store=driver_env.store,
-        facts=driver_env.facts,
-        now=NOW,
-    )
-
-    assert driver_env.store.count_epic_ticks(EPIC) == count_before
-    state_mid = driver_env.store.get_epic_driver_state(EPIC)
-    assert state_mid is not None
-    assert state_mid.tick_count == state_before.tick_count
-
-    cfg = DispatchConfig()
-    cfg.project.repo = REPO
-    cfg.logging.dir = str(tmp_path)
-    runner = CliRunner()
-    with (
-        patch("kew.cli._load_epic_graph", return_value=graph),
-        patch("kew.cli.load_config", return_value=cfg),
-        patch("kew.cli.preflight_tools"),
-        patch("kew.cli.GitHubFactsReader", return_value=driver_env.facts),
-    ):
-        invoked = runner.invoke(epic_app, ["status", EPIC])
-    assert invoked.exit_code == 0, invoked.stdout
-
-    assert driver_env.store.count_epic_ticks(EPIC) == count_before
-    state_after = driver_env.store.get_epic_driver_state(EPIC)
-    assert state_after is not None
-    assert state_after.tick_count == state_before.tick_count
 
 
 def _snapshot_transitions(

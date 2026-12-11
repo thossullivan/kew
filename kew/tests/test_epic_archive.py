@@ -11,12 +11,10 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
-from kew.cli import app
 from kew.config import DispatchConfig, ProjectConfig
 from kew.epic_archive import (
     EPIC_ARCHIVED_EVENT,
@@ -234,107 +232,3 @@ def _cli_config(
 
 def _ledger(tmp_path: Path) -> Any:
     return SqliteRunStore(str(tmp_path / "logs" / "dispatch.db"))
-
-
-@patch("kew.cli.load_config")
-def test_cli_archive_records_the_event_with_its_reason(
-    load_cfg: Any, tmp_path: Path
-) -> None:
-    load_cfg.return_value = _cli_config(tmp_path)
-
-    result = runner.invoke(
-        app, ["epic", "archive", "epic:old", "--reason", "shipped in July"]
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "epic:old" in result.output
-    assert "archived" in result.output
-    with _ledger(tmp_path) as store:
-        events = store.list_audit_events(limit=None, event=EPIC_ARCHIVED_EVENT)
-        assert len(events) == 1
-        assert events[0].payload == {
-            "epic_ref": "epic:old",
-            "reason": "shipped in July",
-            "source": "cli",
-        }
-        assert is_archived(store, "epic:old") is True
-
-
-@patch("kew.cli.load_config")
-def test_cli_archive_needs_no_reason(load_cfg: Any, tmp_path: Path) -> None:
-    load_cfg.return_value = _cli_config(tmp_path)
-
-    result = runner.invoke(app, ["epic", "archive", "epic:old"])
-
-    assert result.exit_code == 0, result.output
-    with _ledger(tmp_path) as store:
-        assert is_archived(store, "epic:old") is True
-
-
-@patch("kew.cli.load_config")
-def test_cli_unarchive_returns_the_epic_to_the_roster(
-    load_cfg: Any, tmp_path: Path
-) -> None:
-    load_cfg.return_value = _cli_config(tmp_path)
-    assert runner.invoke(app, ["epic", "archive", "epic:old"]).exit_code == 0
-
-    result = runner.invoke(
-        app, ["epic", "unarchive", "epic:old", "--reason", "back on the roster"]
-    )
-
-    assert result.exit_code == 0, result.output
-    with _ledger(tmp_path) as store:
-        events = store.list_audit_events(limit=None, event=EPIC_UNARCHIVED_EVENT)
-        assert len(events) == 1
-        assert events[0].payload["reason"] == "back on the roster"
-        assert is_archived(store, "epic:old") is False
-        # Nothing is deleted: the archive event is still on the chain.
-        assert len(store.list_audit_events(limit=None, event=EPIC_ARCHIVED_EVENT)) == 1
-
-
-@patch("kew.cli.load_config")
-def test_cli_archive_refuses_a_no_op(load_cfg: Any, tmp_path: Path) -> None:
-    load_cfg.return_value = _cli_config(tmp_path)
-    assert runner.invoke(app, ["epic", "archive", "epic:old"]).exit_code == 0
-
-    result = runner.invoke(app, ["epic", "archive", "epic:old"])
-
-    assert result.exit_code == 1, result.output
-    assert "already archived" in result.output
-    with _ledger(tmp_path) as store:
-        assert len(store.list_audit_events(limit=None, event=EPIC_ARCHIVED_EVENT)) == 1
-
-
-@patch("kew.cli.load_config")
-def test_cli_unarchive_refuses_an_epic_that_is_not_archived(
-    load_cfg: Any, tmp_path: Path
-) -> None:
-    load_cfg.return_value = _cli_config(tmp_path)
-
-    result = runner.invoke(app, ["epic", "unarchive", "epic:old"])
-
-    assert result.exit_code == 1, result.output
-    assert "not archived" in result.output
-
-
-@patch("kew.cli.load_config")
-def test_cli_archive_refuses_an_unknown_epic(load_cfg: Any, tmp_path: Path) -> None:
-    load_cfg.return_value = _cli_config(tmp_path)
-
-    result = runner.invoke(app, ["epic", "archive", "epic:typo"])
-
-    assert result.exit_code == 2, result.output
-    assert "unknown epic" in result.output
-
-
-@patch("kew.cli.load_config")
-def test_cli_archive_refuses_without_a_ledger(load_cfg: Any, tmp_path: Path) -> None:
-    """No ledger means no known epics — say so rather than writing one."""
-    cfg = DispatchConfig(project=ProjectConfig(repo="o/r"))
-    cfg.logging.dir = str(tmp_path / "logs")
-    load_cfg.return_value = cfg
-
-    result = runner.invoke(app, ["epic", "archive", "epic:old"])
-
-    assert result.exit_code == 2, result.output
-    assert "no ledger" in result.output

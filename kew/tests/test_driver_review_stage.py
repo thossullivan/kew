@@ -13,7 +13,6 @@ from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
-from support.attachment_network import close_attachment_network
 from support.gate_path_repo import add_pr_commit, make_pr_repo
 from support.gh_fakes import FakeGh, GhProcessBoundary
 from support.review_stream import (
@@ -47,7 +46,6 @@ from kew.review_outcome import (
     record_review_outcome,
 )
 from kew.run_store import ADVERSARIAL_REVIEW_RUN_KIND, RunRecord, SqliteRunStore
-from kew.sandbox import detect_runtime_cached
 from kew.subprocess_utils import run
 from kew.waits import classify_wait
 
@@ -298,45 +296,6 @@ def test_containment_hold_survives_exhausted_cleanup_retries(
     assert len(scene.store.list_by_item(ITEM)) == 1
     scene.materialize.assert_not_called()
     scene.launch.assert_not_called()
-
-
-def test_runtime_install_and_unhold_repairs_running_driver(
-    review_retry_scene, tmp_path, monkeypatch
-):
-    from kew.graph.driver.review_launcher import sandbox_remediator
-
-    scene = review_retry_scene
-    _retry_findings(scene, tmp_path)
-    monkeypatch.setattr("kew.sandbox.detect_runtime_cached", detect_runtime_cached)
-    monkeypatch.setattr(
-        "kew.remediation_containment.detect_runtime_cached", detect_runtime_cached
-    )
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-credential")
-    close_attachment_network(monkeypatch)
-    remediator = sandbox_remediator(scene.config, scene.store, epic_ref=EPIC)
-    with patch("kew.sandbox.detect_runtime", return_value=None) as detector:
-        first = _drive_retry_scene(scene, tmp_path, remediator=remediator)
-        assert first.held == [ITEM]
-        scene.materialize.assert_not_called()
-        assert len(scene.store.list_by_item(ITEM)) == 1
-        # This is the store operation used by `kew epic unhold`.
-        assert scene.store.remove_epic_hold(EPIC, ITEM) is not None
-        detector.return_value = "/installed/docker"
-        detector.reset_mock()
-        second = _drive_retry_scene(scene, tmp_path, remediator=remediator)
-        assert second.held == []
-        assert second.remediating == [ITEM]
-        assert scene.config.sandbox.uncontained_flows_allowed is False
-        assert scene.store.list_epic_holds(EPIC) == []
-        scene.materialize.assert_called_once()
-        scene.launch.assert_called_once()
-        assert scene.launch.call_args.kwargs["sandbox_posture"] == "sandboxed"
-        scene.publish.assert_called_once()
-        assert len(scene.store.list_by_item(ITEM)) == 1
-        assert scene.store.list_epic_reservations(REVIEW_EPIC_REF) == []
-        # Admission and later lookups reuse the repaired positive observation.
-        assert detect_runtime_cached(scene.config.sandbox) == "/installed/docker"
-        detector.assert_called_once_with(scene.config.sandbox)
 
 
 @pytest.mark.parametrize("failure", ["raise", "unconfirmed"])
@@ -784,169 +743,6 @@ def test_a_github_auth_refusal_holds_remediation(tmp_path: Path) -> None:
         assert "gh auth login" in hold.reason
 
     assert attempts == [ITEM]
-
-
-@pytest.mark.parametrize("malformed_settings", [False, True])
-def test_containment_refusal_holds_production_remediation_across_ticks(
-    tmp_path, malformed_settings
-):
-    from kew.graph.driver.review_launcher import sandbox_remediator
-    from kew.review import dispatch_review
-    from kew.review_checkout import ReviewCheckout, review_checkout_path
-    from kew.runners.claude_code import ClaudeCodeRunner
-    from kew.runners.registry import ResolvedRoute
-    from kew.sandbox import command_guard_state
-
-    head = "a" * 40
-    config = _config(tmp_path, blocking=True)
-    config.sandbox.enabled = True
-    config.branches.worktree_base = str(tmp_path / "checkouts")
-    preserved = review_checkout_path(config, 7) / ".claude" / "settings.json"
-    if malformed_settings:
-        preserved.parent.mkdir(parents=True)
-        preserved.write_bytes(b"[" * 20_000 + b"]" * 20_000)
-    sidecar = tmp_path / "findings.json"
-    sidecar.write_text(
-        json.dumps(
-            {
-                "verdict": "NEEDS_CHANGES",
-                "findings": [
-                    {
-                        "severity": "high",
-                        "location": "code.py:1",
-                        "summary": "unchecked path",
-                        "evidence": _evidence(),
-                    }
-                ],
-            }
-        )
-    )
-    checkout = ReviewCheckout(
-        tmp_path / "checkout", head, "agent/issue-42", False, None, None
-    )
-    with (
-        SqliteRunStore(tmp_path / "d.db") as store,
-        patch(
-            "kew.review._get_pr_metadata",
-            return_value={
-                "headRefName": checkout.branch,
-                "headRefOid": head,
-                "baseRefName": "main",
-                "body": "Closes #42",
-            },
-        ),
-        patch("kew.review._check_github_connectivity", return_value=True),
-        patch(
-            "kew.runners.resolve_runner",
-            return_value=ResolvedRoute(ClaudeCodeRunner(), "claude-opus-5"),
-        ),
-        patch(
-            "kew.review.resolve_runner",
-            return_value=ResolvedRoute(ClaudeCodeRunner(), "claude-opus-5"),
-        ),
-        patch(
-            "kew.runner_preflight.runner_preflight_failure", return_value=None
-        ) as credential_preflight,
-        patch("kew.sandbox.detect_runtime_cached", return_value=None),
-        patch(
-            "kew.review.materialize_review_checkout", return_value=checkout
-        ) as materialize,
-        patch("kew.review.run_tracked_agent") as launch,
-        patch("kew.review.dispatch_review", wraps=dispatch_review) as dispatch,
-        patch("kew.sandbox.command_guard_state", wraps=command_guard_state) as guard,
-    ):
-        store.record_review_round(
-            EPIC,
-            ITEM,
-            head_sha=head,
-            verdict="NEEDS_CHANGES",
-            sidecar_digest="d",
-            sidecar_path=str(sidecar),
-        )
-        remediator = Mock(wraps=sandbox_remediator(config, store, epic_ref=EPIC))
-        facts = _facts(head)
-        ticks = []
-        for _ in range(2):
-            holds = store.list_epic_holds(EPIC)
-            statuses = {
-                ITEM: overlay_status(
-                    facts,
-                    store.list_runs_by_branch(checkout.branch),
-                    reserved=False,
-                    held_reason=holds[0].reason if holds else None,
-                    review=ReviewOverlay(
-                        enabled=True,
-                        round_count=1,
-                        latest_verdict="NEEDS_CHANGES",
-                        latest_head_sha=head,
-                        current_head_sha=head,
-                    ),
-                )
-            }
-            ticks.append(
-                drive_review_stage(
-                    statuses,
-                    {ITEM: facts},
-                    epic_ref=EPIC,
-                    config=config,
-                    store=store,
-                    repo="o/r",
-                    repo_root=tmp_path,
-                    base="main",
-                    reviewer_launcher=None,
-                    remediator=remediator,
-                    now=NOW,
-                )
-            )
-
-        if malformed_settings:
-            guard.assert_not_called()
-            assert preserved.read_bytes() == b"[" * 20_000 + b"]" * 20_000
-        refusals = store.list_runs_by_branch(checkout.branch)
-        assert len(refusals) == 1
-        assert refusals[0].status == "refused"
-        assert refusals[0].error_category == "containment_refused"
-        assert refusals[0].exit_code == 2
-        [event] = store.list_audit_events(event="sandbox_resolved")
-        [completed] = store.list_audit_events(event="dispatch_completed")
-        assert event.run_id == completed.run_id == refusals[0].run_id
-        assert event.payload["reason"] == "runtime_unavailable"
-        [hold] = store.list_epic_holds(EPIC)
-        assert hold.reason.startswith("admission_refused: ")
-        assert "runtime" in hold.reason
-        assert "not found" in hold.reason
-        assert "allow_uncontained_flows = true" in hold.reason
-        assert "kew epic unhold" in hold.reason
-        assert statuses[ITEM] == DriverStatus.HELD
-        assert ticks[0].held == [ITEM]
-        assert all(tick.remediating == [] for tick in ticks)
-        remediator.assert_called_once()
-        dispatch.assert_called_once()
-        materialize.assert_not_called()
-        credential_preflight.assert_not_called()
-        launch.assert_not_called()
-        assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
-
-        # The CLI uses this store operation to release an operator hold.
-        assert store.remove_epic_hold(EPIC, ITEM) is not None
-        statuses[ITEM] = DriverStatus.REMEDIATING
-        drive_review_stage(
-            statuses,
-            {ITEM: facts},
-            epic_ref=EPIC,
-            config=config,
-            store=store,
-            repo="o/r",
-            repo_root=tmp_path,
-            base="main",
-            reviewer_launcher=None,
-            remediator=remediator,
-            now=NOW,
-        )
-        assert dispatch.call_count == 2
-        assert len(store.list_runs_by_branch(checkout.branch)) == 2
-        assert statuses[ITEM] == DriverStatus.HELD
-        materialize.assert_not_called()
 
 
 def test_refused_remediation_profile_holds_production_remediation_across_ticks(

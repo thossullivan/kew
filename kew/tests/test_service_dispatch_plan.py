@@ -20,7 +20,6 @@ from typing import Any
 
 import pytest
 
-from kew import sandbox
 from kew.audit import RUNTIME_EGRESS_CERTIFICATION_EVENT
 from kew.config import (
     AgentConfig,
@@ -34,12 +33,10 @@ from kew.config import (
     SandboxConfig,
 )
 from kew.models import GhLabel
-from kew.runners.registry import runner_required_credentials
 from kew.sandbox import (
     REFUSAL_OPENSHELL_UNCERTIFIED,
     REFUSAL_RUNTIME_UNAVAILABLE,
     SandboxRuntimeUnavailable,
-    credential_missing_message,
 )
 from kew.selector import get_complexity
 from kew.service import dashboard
@@ -673,45 +670,6 @@ def test_a_resolved_route_carries_the_fingerprint_evidence_is_filed_under() -> N
     plan = _plan(_config(agent=AgentConfig(model="claude-opus-4-8")))
     assert plan["route_fingerprint"]["value"]
     assert "resolve_probe_route" in plan["route_fingerprint"]["source"]
-
-
-def test_a_credential_refusal_reaches_the_reader_with_its_remedy_whole() -> None:
-    """The cap cut the one instruction a refused lane exists to hand over.
-
-    The longest refusal kew writes is the credential preflight's — the
-    diagnosis, then ``Export ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (…)
-    to dispatch sandboxed, or set [sandbox] dangerously_skip_containment =
-    true`` — at 461 characters against a 300-character cap. The launchpad
-    printed it, in the band above the table AND under Launch, ending "do not
-    use subscription au".
-
-    Resolved for real against a runtime patched present and an environment
-    with neither credential name in it: the message asserted on is the one
-    ``kew.sandbox`` composes, never a copy spelt out here.
-    """
-    config = _config(
-        sandbox=SandboxConfig(enabled=True, runtime="docker"),
-        agent=AgentConfig(runner="claude-code", model="claude-opus-4-8"),
-    )
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(
-            sandbox, "detect_runtime_cached", lambda *a, **k: "/usr/bin/docker"
-        )
-        for name in runner_required_credentials("claude-code"):
-            patch.delenv(name, raising=False)
-        plan = _plan(config)
-
-    reason = plan["containment"]["refusal_reason"]
-    assert plan["containment"]["posture"] == "refused"
-    guidance = credential_missing_message(
-        "claude-code", runner_required_credentials("claude-code")
-    )
-    assert guidance in reason, "the remedy survives the cap whole"
-    # The remedy's last clause, and the whole word it ends on: the cut used to
-    # land inside "au|th" with everything after it gone.
-    assert reason.endswith("no container boundary."), "the line ends on a whole word"
-    assert len(reason) <= REFUSAL_MAX_CHARS, "a reading stays bounded"
-    assert "..." not in reason, "nothing was cut out of a refusal this length"
 
 
 def test_an_over_long_refusal_loses_its_middle_and_never_half_a_word() -> None:

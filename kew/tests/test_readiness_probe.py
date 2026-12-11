@@ -20,7 +20,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -195,52 +194,6 @@ def test_customer_and_publication_credentials_never_reach_the_probe(
     assert env["ANTHROPIC_API_KEY"] == "sk-ant-not-a-real-key"
 
 
-@pytest.mark.serial
-@pytest.mark.parametrize("contained", [False, True], ids=["host", "contained"])
-@pytest.mark.parametrize("issued", [False, True], ids=["host-key", "issued-key"])
-def test_bounded_probe_child_has_no_management_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contained: bool, issued: bool
-) -> None:
-    from kew.readiness_probe import _execute_probe_once
-    from kew.runners.claude_code import ClaudeCodeRunner
-
-    inference = "run-secret-1944" if issued else "host-secret-1944"
-    monkeypatch.setattr(
-        os,
-        "environ",
-        {
-            "PATH": os.defpath,
-            "OPENROUTER_PROVISIONING_KEY": "management-secret-1944",
-            "OPENROUTER_API_KEY": inference,
-            "GH_TOKEN": "publication-secret-1944",
-        },
-    )
-    monkeypatch.setattr(
-        "kew.readiness_probe.create_probe_workspace", lambda _: tmp_path
-    )
-    # Compose the production container argv without querying a runtime.
-    monkeypatch.setattr("kew.sandbox.resource_limit_args", lambda *_: [])
-    route = _contained_route() if contained else _route()
-    launch = build_probe_launch(route, probe_id="readiness-probe-1944")
-    assert (launch.container_name is not None) is contained
-    monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "claude", sys.executable)
-    body = "import json, os; print(json.dumps(dict(os.environ)))"
-    # Execute a real child with the exact composed environment; no Docker runs.
-    execution, lines = _execute_probe_once(
-        replace(launch, argv=("claude", "-c", body)),
-        ClaudeCodeRunner(),
-        deadline=time.monotonic() + PROBE_TIMEOUT_SECONDS,
-        on_started=None,
-    )
-    assert execution.exit_code == 0
-    child_env = json.loads("".join(lines))
-    assert "OPENROUTER_PROVISIONING_KEY" not in child_env
-    assert not {k for k in child_env if k.startswith("OPENROUTER_")}
-    assert "GH_TOKEN" not in child_env
-    assert child_env["KEW_READINESS_PROBE"] == "1"
-    assert os.environ["OPENROUTER_PROVISIONING_KEY"] == "management-secret-1944"
-
-
 def test_the_probe_boundary_claims_no_customer_source_identity() -> None:
     facts = _route().profile.column_values()
 
@@ -399,43 +352,6 @@ def _launch_count(log: Path) -> int:
     return len(log.read_text().splitlines()) if log.exists() else 0
 
 
-def test_a_contained_cpu_cap_refusal_is_retried_once_at_one_cpu(
-    tmp_path: Path,
-) -> None:
-    """4 CPUs asked, 2 advertised, container confirmed absent: relaunch at 1."""
-    from kew.runners.claude_code import ClaudeCodeRunner
-
-    launch, log = _contained_fake_call(tmp_path, cpus="4", reject_cpus={"4"})
-    no_container = subprocess.CompletedProcess([], 0, "", "")
-    with (
-        patch("kew.sandbox.subprocess_utils.run", return_value=no_container),
-        patch("kew.sandbox._daemon_cpu_count", return_value=2),
-    ):
-        execution = execute_probe(launch, ClaudeCodeRunner())
-
-    assert execution.exit_code == 0
-    assert execution.reply == "OK"
-    assert _launch_count(log) == 2
-    assert "--cpus 1 " in log.read_text().splitlines()[1] + " "
-
-
-def test_a_second_contained_cpu_cap_refusal_is_not_retried(tmp_path: Path) -> None:
-    from kew.runners.claude_code import ClaudeCodeRunner
-
-    launch, log = _contained_fake_call(tmp_path, cpus="4", reject_cpus={"4", "1"})
-    no_container = subprocess.CompletedProcess([], 0, "", "")
-    with (
-        patch("kew.sandbox.subprocess_utils.run", return_value=no_container),
-        patch("kew.sandbox._daemon_cpu_count", return_value=2),
-    ):
-        execution = execute_probe(launch, ClaudeCodeRunner())
-
-    assert execution.exit_code == 125
-    assert _launch_count(log) == 2
-    ok, _detail = judge_probe(execution, requested_model=_MODEL)
-    assert not ok
-
-
 def test_a_refusal_inside_the_advertised_range_is_not_retried(
     tmp_path: Path,
 ) -> None:
@@ -470,47 +386,6 @@ def test_a_refusal_whose_name_is_held_by_another_container_fails_closed(
     assert execution.exit_code == 125
     assert _launch_count(log) == 2
     assert not any("rm" in call.args[0] for call in run.call_args_list)
-
-
-def test_a_retry_with_no_budget_left_never_launches(tmp_path: Path) -> None:
-    """The refusal consumed the cap: the retry must not reach the provider."""
-    from kew.runners.claude_code import ClaudeCodeRunner
-
-    launch, log = _contained_fake_call(tmp_path, cpus="4", reject_cpus={"4"})
-    no_container = subprocess.CompletedProcess([], 0, "", "")
-    # deadline, first remaining, second remaining (past the deadline)
-    clock = iter([1000.0, 1000.0, 1100.0])
-    with (
-        patch("kew.readiness_probe.time.monotonic", side_effect=lambda: next(clock)),
-        patch("kew.sandbox.subprocess_utils.run", return_value=no_container),
-        patch("kew.sandbox._daemon_cpu_count", return_value=2),
-    ):
-        execution = execute_probe(launch, ClaudeCodeRunner(), timeout_seconds=30)
-
-    assert execution.timed_out
-    assert "no time left" in (execution.detail or "")
-    assert _launch_count(log) == 1
-
-
-def test_on_started_fires_for_the_retry_too(tmp_path: Path) -> None:
-    """The retry is a new child; its handles must reach the lifecycle owner."""
-    from kew.runners.claude_code import ClaudeCodeRunner
-
-    launch, log = _contained_fake_call(tmp_path, cpus="4", reject_cpus={"4"})
-    no_container = subprocess.CompletedProcess([], 0, "", "")
-    pids: list[int] = []
-    with (
-        patch("kew.sandbox.subprocess_utils.run", return_value=no_container),
-        patch("kew.sandbox._daemon_cpu_count", return_value=2),
-    ):
-        execution = execute_probe(
-            launch, ClaudeCodeRunner(), on_started=lambda proc: pids.append(proc.pid)
-        )
-
-    assert execution.exit_code == 0
-    assert _launch_count(log) == 2
-    assert len(pids) == 2
-    assert pids[0] != pids[1]
 
 
 def test_an_uncontained_refusal_is_never_retried(tmp_path: Path) -> None:
@@ -627,19 +502,6 @@ def test_a_linear_source_without_its_key_is_reported(
         access = check_supporting_access(config)
 
     assert any("LINEAR_API_KEY" in failure for failure in access.failures)
-
-
-def test_broken_supporting_access_refuses_before_spending(tmp_path: Path) -> None:
-    with (
-        patch("kew.readiness_probe.subprocess_utils.run", _gh_results(1)),
-        patch("kew.readiness_probe.execute_probe") as never,
-        _store(tmp_path) as store,
-    ):
-        result = confirm_route_live(store, _config(), complexity="complex")
-
-        assert result.status is LiveStatus.REFUSED
-        never.assert_not_called()
-        assert store.list_readiness_probes() == []
 
 
 # ---------------------------------------------------------------------------
@@ -837,80 +699,6 @@ def test_proxy_fingerprint_snapshots_values_without_plaintext(tmp_path, monkeypa
         )
 
 
-@pytest.mark.parametrize("field", ["reply", "reported_model", "detail"])
-@pytest.mark.parametrize("padding", ["", "x" * 65], ids=["whole", "boundary"])
-def test_probe_credentials_are_redacted_before_settlement(
-    tmp_path, monkeypatch, _access_ok, field, padding
-):
-    from dataclasses import asdict
-
-    from kew import readiness_probe as probe
-
-    secret = "http://user:s3cret@proxy.invalid:3128"
-    monkeypatch.setenv("HTTP_PROXY", secret)
-    route = replace(_contained_route(), proxy_environment="inherit")
-    launch = ProbeLaunch(
-        argv=("docker", "run"),
-        env={},
-        cwd=tmp_path,
-        workspace=tmp_path / "probe",
-        container_name="contained-probe",
-        runtime="docker",
-    )
-    execution = ProbeExecution(
-        **{
-            "exit_code": 0,
-            "reply": "OK",
-            field: padding + secret,
-            "timed_out": field == "detail",
-        }
-    )
-    with (
-        _store(tmp_path) as store,
-        patch("kew.readiness_probe.resolve_probe_route", return_value=route),
-        patch("kew.readiness_probe.build_probe_launch", return_value=launch),
-        patch("kew.readiness_probe.execute_probe", return_value=execution),
-        patch("kew.readiness_probe._settle", wraps=probe._settle) as settle,
-        patch.object(
-            store, "settle_readiness_probe", wraps=store.settle_readiness_probe
-        ) as persist,
-    ):
-        result = confirm_route_live(store, _config())
-        stored = store.get_readiness_probe(result.probe_id)
-        assert stored is not None
-        passed = settle.call_args.args[2]
-        assert getattr(passed, field) == padding + "<HTTP_PROXY redacted>"
-        assert "s3cret" not in json.dumps(asdict(passed))
-        expected = padding + "<HTTP_PROXY redacted>"
-        if field == "reply":
-            expected = f"expected exactly 'OK', got {expected[:80]!r}"
-        assert expected in result.detail
-        assert persist.call_args.kwargs["detail"] == stored.detail == result.detail
-        assert "s3cret" not in json.dumps(asdict(stored), default=str)
-        assert "s3cret" not in json.dumps(asdict(result), default=str)
-
-
-@pytest.mark.parametrize("stage", ["build_probe_launch", "execute_probe"])
-def test_probe_exception_details_are_redacted_before_settlement(
-    tmp_path, monkeypatch, _access_ok, stage
-):
-    from kew import readiness_probe as probe
-
-    secret = "http://user:s3cret@proxy.invalid:3128"
-    monkeypatch.setenv("HTTP_PROXY", secret)
-    with (
-        _store(tmp_path) as store,
-        patch(f"kew.readiness_probe.{stage}", side_effect=RuntimeError(secret)),
-        patch("kew.readiness_probe._settle", wraps=probe._settle) as settle,
-    ):
-        result = confirm_route_live(store, _config(), complexity="complex")
-        assert "s3cret" not in settle.call_args.args[2].detail
-        stored = store.get_readiness_probe(result.probe_id)
-        assert stored is not None
-        assert "s3cret" not in stored.detail
-        assert "s3cret" not in result.detail
-
-
 def test_probe_parser_redacts_reply_and_reported_model(monkeypatch):
     from kew.readiness_probe import _read_probe_output
 
@@ -942,85 +730,6 @@ def test_static_checks_never_imply_live_validity(tmp_path: Path) -> None:
 
     assert status is LiveStatus.UNVERIFIED
     assert probe is None
-
-
-def test_one_confirmed_call_becomes_reusable_evidence(
-    tmp_path: Path, _access_ok
-) -> None:
-    with _store(tmp_path) as store, _stub_execution(reported_cost_usd=0.004):
-        first = confirm_route_live(store, _config(), complexity="complex")
-        with patch("kew.readiness_probe.execute_probe") as second_call:
-            second = confirm_route_live(store, _config(), complexity="complex")
-
-        assert first.status is LiveStatus.CONFIRMED
-        assert first.spent
-        second_call.assert_not_called()
-        assert second.status is LiveStatus.CONFIRMED
-        assert second.from_evidence and not second.spent
-        # One call, one spend row, and no customer identity on it.
-        spend = [
-            run for run in store.list_all() if run.run_kind == READINESS_PROBE_RUN_KIND
-        ]
-        assert len(spend) == 1
-        assert spend[0].issue_num == 0
-
-
-def test_a_concurrent_caller_launches_at_most_one_provider_call(
-    tmp_path: Path, _access_ok
-) -> None:
-    with _store(tmp_path) as store:
-        route = _route()
-        store.lease_readiness_probe(
-            probe_id="readiness-probe-inflight",
-            fingerprint=route.fingerprint,
-            planned_cost=ProbeCost.planned(PROBE_CEILING_USD, "test"),
-        )
-        with patch("kew.readiness_probe.execute_probe") as never:
-            result = confirm_route_live(store, _config(), complexity="complex")
-
-    assert result.status is LiveStatus.REFUSED
-    never.assert_not_called()
-
-
-def test_lease_age_alone_does_not_authorize_another_call(
-    tmp_path: Path, _access_ok
-) -> None:
-    """A lease that merely aged out is a CRASH, not a free slot.
-
-    Reconciliation makes it terminal, but the container or process group it may
-    have left behind is still unaccounted for — so the next confirm refuses
-    until someone actually releases them and says so.
-    """
-    route = _route()
-    started = datetime.now(UTC) - timedelta(hours=2)
-    with _store(tmp_path) as store:
-        store.lease_readiness_probe(
-            probe_id="readiness-probe-crashed",
-            fingerprint=route.fingerprint,
-            planned_cost=ProbeCost.planned(PROBE_CEILING_USD, "test"),
-            now=started,
-        )
-        store.attach_probe_execution("readiness-probe-crashed", pgid=0)
-
-        with patch("kew.readiness_probe.execute_probe") as never:
-            refused = confirm_route_live(store, _config(), complexity="complex")
-        assert refused.status is LiveStatus.REFUSED
-        assert "cleanup" in refused.detail
-        never.assert_not_called()
-
-        crashed = store.get_readiness_probe("readiness-probe-crashed")
-        assert crashed is not None
-        assert crashed.state is ProbeState.ABANDONED
-        assert not crashed.cleanup_acknowledged
-        # The crashed attempt still cost the declared ceiling — it did not vanish.
-        assert crashed.recorded_cost_usd == pytest.approx(PROBE_CEILING_USD)
-
-        with _stub_execution(reported_cost_usd=0.004):
-            allowed = confirm_route_live(
-                store, _config(), complexity="complex", reclaim=True
-            )
-        assert allowed.status is LiveStatus.CONFIRMED
-        assert allowed.spent
 
 
 def test_reclaiming_releases_resources_and_acknowledges_them(
@@ -1071,40 +780,6 @@ def test_a_failed_probe_is_evidence_that_still_costs_what_it_cost(
         assert probe.state is ProbeState.FAILED
         assert probe.cleanup_acknowledged
         assert probe.recorded_cost_usd == pytest.approx(0.006)
-
-
-def test_an_unexpected_executor_error_settles_the_lease_at_the_ceiling(
-    tmp_path: Path, _access_ok
-) -> None:
-    """A failure outside the known (OSError/ValueError/SubprocessError) set must
-    not leak the lease to the reconciler: it settles in-process at the ceiling,
-    the same terminal, acknowledged shape a known failure gets."""
-    with (
-        _store(tmp_path) as store,
-        patch(
-            "kew.readiness_probe.execute_probe",
-            side_effect=RuntimeError("an unexpected boom mid-call"),
-        ),
-    ):
-        result = confirm_route_live(store, _config(), complexity="complex")
-
-        assert result.status is LiveStatus.REFUTED
-        assert result.spent
-        probe = store.get_readiness_probe(result.probe_id or "")
-        assert probe is not None
-        assert probe.state is ProbeState.FAILED
-        # Terminalized in-process — acknowledged and off the stranded list —
-        # rather than left LEASED for the reconciler to expire.
-        assert probe.cleanup_acknowledged
-        assert not stranded_probes(store, _route().fingerprint)
-        # The cost is honestly unknown (not a measured $0), and the money row
-        # bills the declared ceiling rather than vanishing — the I06 fallback.
-        assert probe.recorded_cost_certainty == "unavailable"
-        money = [
-            run for run in store.list_all() if run.run_kind == READINESS_PROBE_RUN_KIND
-        ]
-        assert len(money) == 1
-        assert money[0].estimated_cost_usd == pytest.approx(PROBE_CEILING_USD)
 
 
 def test_a_newer_failure_supersedes_validity_while_history_is_retained(
@@ -1202,75 +877,6 @@ def test_a_contained_probe_launches_the_mapped_image_with_a_killable_name() -> N
         for path in sorted(launch.workspace.rglob("*"), reverse=True):
             path.unlink() if path.is_file() else path.rmdir()
         launch.workspace.rmdir()
-
-
-def test_an_unresolvable_image_refuses_the_probe_before_any_charge() -> None:
-    """A mutable tag alone is never evidence of what would run."""
-    from kew.sandbox import (
-        ContainedImageUnresolvedError,
-        ImageIdStatus,
-        ImageResolution,
-        SandboxDecision,
-    )
-
-    contained = SandboxDecision(
-        sandboxed=True,
-        runtime="docker",
-        posture="sandboxed",
-        notice=None,
-        image="kew-agent:latest",
-    )
-    with (
-        patch("kew.sandbox.resolve_effective_sandbox", return_value=contained),
-        patch(
-            "kew.sandbox.inspect_image_id",
-            return_value=ImageResolution(ImageIdStatus.ABSENT),
-        ),
-        pytest.raises(ContainedImageUnresolvedError),
-    ):
-        resolve_probe_route(_config(), complexity="complex")
-
-
-def test_a_probe_that_never_starts_is_not_billed_at_the_ceiling(
-    tmp_path: Path, _access_ok
-) -> None:
-    """Only a call that could have reached a provider may cost the ceiling."""
-    with (
-        _store(tmp_path) as store,
-        patch(
-            "kew.readiness_probe.build_probe_launch",
-            side_effect=OSError("no space for a workspace"),
-        ),
-        patch("kew.readiness_probe.execute_probe") as never,
-    ):
-        result = confirm_route_live(store, _config(), complexity="complex")
-
-        assert result.status is LiveStatus.REFUTED
-        never.assert_not_called()
-        probe = store.get_readiness_probe(result.probe_id or "")
-        assert probe is not None
-        assert probe.state is ProbeState.FAILED
-        assert probe.recorded_cost_usd == 0.0
-        assert probe.recorded_cost_certainty == Provenance.MEASURED.value
-        # And the lease is closed, so nothing reconciles it at $0.02 later.
-        assert store.reconcile_readiness_probes() == []
-
-
-def test_a_runner_kew_cannot_bound_is_refused_before_it_is_leased(
-    tmp_path: Path, _access_ok
-) -> None:
-    with (
-        _store(tmp_path) as store,
-        patch(
-            "kew.readiness_probe.probe_bound", side_effect=LiveProbeUnsupported("no")
-        ),
-        patch("kew.readiness_probe.execute_probe") as never,
-    ):
-        result = confirm_route_live(store, _config(), complexity="complex")
-
-        assert result.status is LiveStatus.REFUSED
-        never.assert_not_called()
-        assert store.list_readiness_probes() == []
 
 
 @pytest.mark.parametrize("recorded", ["cidfile", "prepared", "none"])

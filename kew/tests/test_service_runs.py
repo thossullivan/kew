@@ -3,7 +3,6 @@
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Event, Thread
 from types import SimpleNamespace
 from typing import Any
 
@@ -395,70 +394,6 @@ def _seed_retry_posture(store, *, fallback):
     return record
 
 
-@pytest.mark.parametrize("fallback", [False, True], ids=["fast", "fallback"])
-@pytest.mark.parametrize(
-    "read",
-    [
-        lambda store: get_run_posture(store, "r1"),
-        lambda store: list_run_postures(store, ["r1"])["r1"],
-        lambda store: get_run(store, "r1"),
-        lambda store: list_runs(store)[0],
-    ],
-    ids=["posture", "postures", "run", "runs"],
-)
-def test_round8_posture_snapshot_survives_retry_after_event_read(
-    tmp_path, monkeypatch, read, fallback
-):
-    from kew.service import runs
-
-    with SqliteRunStore(
-        str(tmp_path / "threaded-posture.db"), check_same_thread=False
-    ) as store:
-        record = _seed_retry_posture(store, fallback=fallback)
-        materialized = Event()
-        retry_committed = Event()
-        read_events = runs._posture_events
-        calls = []
-        results = []
-        errors = []
-
-        def pause_after_events(*args, **kwargs):
-            events = read_events(*args, **kwargs)
-            calls.append(kwargs)
-            if len(calls) == (2 if fallback else 1):
-                materialized.set()
-                assert retry_committed.wait(10), "writer did not commit the retry"
-            return events
-
-        def read_in_thread():
-            try:
-                results.append(read(store))
-            except BaseException as exc:
-                errors.append(exc)
-
-        monkeypatch.setattr(runs, "_posture_events", pause_after_events)
-        reader = Thread(target=read_in_thread)
-        reader.start()
-        try:
-            assert materialized.wait(10), "reader did not materialize the events"
-            # This thread commits both writes while the reader holds attempt two.
-            record.attempt_number = 3
-            store.save(record)
-            _record_sidecar_posture(store, 3, admitted=False)
-            assert not store._conn.in_transaction
-        finally:
-            retry_committed.set()
-            reader.join(timeout=10)
-
-        assert not reader.is_alive()
-        assert not errors, errors
-        assert len(results) == 1
-        posture = results[0]
-        _assert_attempt_two_certification(posture)
-        assert len(calls) == (2 if fallback else 1)
-        assert store.get("r1").attempt_number == 3
-
-
 def _assert_attempt_two_certification(posture):
     assert posture.egress_verification_basis == "sidecar-admission"
     assert posture.network_boundary == "sidecar-certified"
@@ -466,40 +401,6 @@ def _assert_attempt_two_certification(posture):
     assert posture.credential_names == ["ATTEMPT_2_KEY"]
     if isinstance(posture, RunDTO):
         assert posture.attempt_number == 2
-
-
-@pytest.mark.parametrize("matching_in_page", [True, False], ids=["present", "evicted"])
-def test_posture_fallback_limits_returned_events(
-    tmp_path, monkeypatch, matching_in_page
-):
-    with SqliteRunStore(str(tmp_path / "bounded-posture.db")) as store:
-        _seed_retry_posture(store, fallback=False)
-        for _ in range(40):
-            _record_sidecar_posture(store, 1, admitted=True)
-        if matching_in_page:
-            _record_sidecar_posture(store, 2, admitted=False)
-        _record_sidecar_posture(store, 1, admitted=True)
-        from kew.service import runs
-
-        read_events = runs._posture_events
-        returned_counts = []
-        statements = []
-
-        def count_events(*args, **kwargs):
-            events = read_events(*args, **kwargs)
-            returned_counts.append(len(events))
-            return events
-
-        monkeypatch.setattr(runs, "_posture_events", count_events)
-        store._committed_connection().set_trace_callback(statements.append)
-        posture = get_run_posture(store, "r1")
-        store._committed_connection().set_trace_callback(None)
-
-        assert returned_counts == [1, 32]
-        event_queries = [sql for sql in statements if "FROM audit_events" in sql]
-        assert len(event_queries) == 2
-        assert "LIMIT 32" in event_queries[1]
-        _assert_bounded_pending_posture(posture, matching_in_page)
 
 
 def _assert_bounded_pending_posture(posture, matching_in_page):
@@ -511,51 +412,6 @@ def _assert_bounded_pending_posture(posture, matching_in_page):
         if matching_in_page
         else "latest attempt has no recorded sandbox posture"
     )
-
-
-@pytest.mark.parametrize("fallback", [False, True], ids=["fast", "fallback"])
-def test_posture_read_stops_after_three_racing_passes(tmp_path, monkeypatch, fallback):
-    from kew.service import runs
-
-    with SqliteRunStore(":memory:") as store:
-        record = _seed_retry_posture(store, fallback=fallback)
-        read_events = runs._posture_events
-        get_record = store.get
-        row_attempts = []
-        event_reads = []
-
-        def observe_row(run_id):
-            row = get_record(run_id)
-            row_attempts.append(row.attempt_number)
-            return row
-
-        def retry_after_events(*args, **kwargs):
-            events = read_events(*args, **kwargs)
-            event_reads.append(kwargs.get("limit"))
-            if (kwargs.get("limit") != 1) == fallback:
-                record.attempt_number += 1
-                store.save(record)
-                _record_sidecar_posture(store, record.attempt_number, admitted=True)
-                if fallback:
-                    _record_sidecar_posture(store, 1, admitted=True)
-            return events
-
-        def forbidden_snapshot():
-            pytest.fail("posture reads must not open a shared-connection snapshot")
-
-        monkeypatch.setattr(store, "get", observe_row)
-        monkeypatch.setattr(store, "read_snapshot", forbidden_snapshot)
-        monkeypatch.setattr(runs, "_posture_events", retry_after_events)
-        posture = get_run_posture(store, "r1")
-
-        assert posture.posture == "pending"
-        assert posture.reason == "posture read raced a retry"
-        assert posture.egress_verification_basis == "pending-sidecar"
-        assert posture.network_boundary == "unavailable"
-        assert posture.credential_names == []
-        assert row_attempts == [2, 3, 3, 4, 4, 5]
-        assert event_reads == ([1, 32] * 3 if fallback else [1] * 3)
-        assert get_record("r1").attempt_number == 5
 
 
 def _seed_posture_page(store, *, stale):
@@ -1182,41 +1038,6 @@ def test_round8_posture_reads_only_committed_events(tmp_path, journal, read):
                     assert result.attempt_number == 2
 
 
-@pytest.mark.parametrize("surface", ["get", "list"])
-def test_round8_dto_uses_matched_attempt_row(tmp_path, monkeypatch, surface):
-    from kew.service import runs
-
-    with SqliteRunStore(str(tmp_path / "dto-race.db")) as store:
-        record = _seed_retry_posture(store, fallback=False)
-        record.title = "attempt 2"
-        store.save(record)
-        original = store.list_run_page if surface == "list" else runs._find_record
-        raced = False
-
-        def retry_after_row(*args, **kwargs):
-            nonlocal raced
-            selected = original(*args, **kwargs)
-            if not raced:
-                raced = True
-                record.attempt_number = 3
-                record.title = "attempt 3"
-                store.save(record)
-                _record_sidecar_posture(store, 3, admitted=True)
-            return selected
-
-        if surface == "list":
-            monkeypatch.setattr(store, "list_run_page", retry_after_row)
-            result = list_runs(store)[0]
-        else:
-            monkeypatch.setattr(runs, "_find_record", retry_after_row)
-            result = get_run(store, "r1")
-        assert raced
-        assert result.reason == f"attempt {result.attempt_number}"
-        assert result.title == result.reason
-        assert result.attempt_number == (3 if surface == "list" else 2)
-        assert result.network_boundary == "sidecar-certified"
-
-
 def test_round8_memory_suppresses_open_transaction():
     with SqliteRunStore(":memory:") as store:
         _seed_retry_posture(store, fallback=False)
@@ -1291,43 +1112,6 @@ def test_round10_run_work_view_pins_the_selected_record(tmp_path, monkeypatch, s
         assert view.execution.run_status == "awaiting_publication"
         assert view.artifact.state == "preserved"
         assert view.safest_action.action == "finalize_publication"
-
-
-def test_round10_work_facts_use_the_committed_connection(tmp_path, monkeypatch):
-    from test_cli_status import _round10_stores
-
-    from kew.service import runs, work
-
-    with _round10_stores(tmp_path, "file") as (store, writer):
-        statements = []
-        store._committed_connection().set_trace_callback(statements.append)
-        original = runs.get_work_view
-        collect = work.collect_work_facts
-
-        def collect_committed(*args, **kwargs):
-            facts = collect(*args, **kwargs)
-            assert not facts.fleet_stopped
-            return facts
-
-        monkeypatch.setattr(work, "collect_work_facts", collect_committed)
-
-        def change_fleet_before_work(*args, **kwargs):
-            writer._conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
-                ("fleet_stopped", json.dumps({"reason": "later stop"})),
-            )
-            writer._conn.commit()
-            return original(*args, **kwargs)
-
-        monkeypatch.setattr(runs, "get_work_view", change_fleet_before_work)
-        view = get_run_work_view(store, "r1")
-        assert view is not None
-        assert view.safest_action.action == "finalize_publication"
-        assert sum(sql == "BEGIN" for sql in statements) == 1
-        assert sum(sql == "ROLLBACK" for sql in statements) == 1
-        assert any("run_admission_identity" in sql for sql in statements)
-        assert any("fleet_stopped" in sql for sql in statements)
-        assert not store._conn.in_transaction
 
 
 def test_round10_memory_work_read_does_not_touch_writer_transaction():

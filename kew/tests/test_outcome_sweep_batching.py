@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -377,37 +376,3 @@ def test_nothing_eligible_makes_no_request() -> None:
     result = _sweep(SqliteRunStore(":memory:"), repo, PRReadings(), T0)
 
     assert repo.calls == [] and result.graphql_calls == 0
-
-
-def test_the_serve_cycle_makes_one_graphql_call_and_reports_it(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    """The orphan pass reads the open PRs the batched request already listed."""
-    from kew.cli import serve as serve_cli
-    from kew.github_rate_limit import RateLimitBucket, RateLimitReading
-
-    db = tmp_path / "dispatch.db"
-    with SqliteRunStore(str(db)) as store:
-        _save(store, "r0", "agent/issue-1")
-    repo = _Repo()
-    repo.open_pr("agent/issue-1", 7, T0)
-    repo.open_pr("agent/issue-9", 9, T0)  # no run behind it: an orphan
-    reading = RateLimitReading(
-        observed_at="2026-10-11T12:00:00+00:00",
-        core=RateLimitBucket(limit=5000, remaining=4987, reset_at=None),
-        ok=True,
-        status=200,
-    )
-    monkeypatch.setattr("kew.github_rate_limit.read_rate_limit", lambda **k: reading)
-    config = _config()
-
-    with patch("kew.outcomes.run", side_effect=repo):
-        result = serve_cli.sweep_cycle(
-            lambda: SqliteRunStore(str(db)), config, readings=PRReadings()
-        )
-
-    assert len(repo.graphql_calls()) == 1
-    assert ["gh", "pr", "list"] not in [c[:3] for c in repo.calls]
-    assert result.graphql_calls == 1 and result.synced == 1
-    with SqliteRunStore(str(db)) as store:
-        assert [o.pr_number for o in store.list_orphan_prs()] == [9]

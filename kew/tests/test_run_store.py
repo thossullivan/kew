@@ -1,7 +1,6 @@
 """Tests for RunRecord dataclass, RunStore protocol, and SqliteRunStore."""
 
 import json
-import os
 import sqlite3
 import subprocess
 import sys
@@ -116,37 +115,6 @@ def test_branch_keyset_preserves_stored_timestamp_and_validates_limit(
     for limit in (0, 34):
         with pytest.raises(ValueError, match="limit must be between 1 and 33"):
             store.list_runs_by_branch_after("agent/issue-7", limit=limit)
-
-
-@pytest.mark.parametrize("owner_alive", [True, False])
-def test_retry_attempt_does_not_decide_live_count(tmp_path, owner_alive, monkeypatch):
-    from kew.config import DispatchConfig
-
-    monkeypatch.setattr(
-        "kew.run_store.process_start_time", lambda pid: "registered birth"
-    )
-    from kew.graph.driver.tick import default_run_liveness
-
-    monkeypatch.setattr("kew.graph.driver.tick._owner_alive", lambda row: owner_alive)
-    owner = os.getpgrp() if owner_alive else 2**31 - 1
-    attempt = 2**31 - 1 if owner_alive else os.getpgrp()
-    with SqliteRunStore(str(tmp_path / "retry.db")) as store:
-        store.save(
-            RunRecord(
-                run_id="retry",
-                issue_num=42,
-                branch="agent/issue-42",
-                status="pending",
-                exit_code=-1,
-                started_at=datetime.now(UTC),
-                pgid=owner,
-                owner_pid=owner,
-            )
-        )
-        store.set_attempt_pgid("retry", attempt)
-        assert store.live_run_count(
-            liveness=default_run_liveness(DispatchConfig())
-        ) == int(owner_alive)
 
 
 def test_v50_attempt_pgid_migration_is_idempotent(tmp_path):

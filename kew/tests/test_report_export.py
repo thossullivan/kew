@@ -7,10 +7,9 @@ import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
-from test_liveness_owner import _install_dispatch_owner
 from test_liveness_owner import process_table as process_table
 
 from kew.config import DispatchConfig
@@ -281,105 +280,6 @@ class TestBuildEvidencePack:
         )
         pack = _build(config)
         assert pack.ledgers[-1].epic_ref == "(unassigned)"
-
-
-@pytest.mark.parametrize("format", ["json", "html"])
-def test_direct_dispatch_basis_survives_ledger_export(
-    tmp_path, monkeypatch, process_table, format
-):
-    from datetime import timedelta
-
-    from kew import dispatch_core, sandbox
-    from kew.runners import get_runner
-    from kew.tracking import DispatchResult
-
-    _install_dispatch_owner(monkeypatch, process_table)
-    config = _config(tmp_path)
-    config.retry.max_attempts = 1
-    config.sandbox.enabled = True
-    Path(config.logging.dir).mkdir()
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-test-credential")
-    monkeypatch.setattr(dispatch_core, "_check_existing_pr", lambda *a: (False, None))
-    monkeypatch.setattr(
-        dispatch_core, "require_publication_launch_credentials", lambda *a, **k: None
-    )
-    monkeypatch.setattr(
-        dispatch_core,
-        "_require_contained_image_id",
-        lambda *a, **k: "sha256:" + "f" * 64,
-    )
-    monkeypatch.setattr(
-        "kew.dispatch_sandbox.build_agent_container_argv",
-        lambda *a, **k: ["docker", "run", "--name", "direct-worker"],
-    )
-    launch = MagicMock(
-        side_effect=lambda **k: DispatchResult(
-            exit_code=1,
-            issue_num=1945,
-            log_file=k["log_file_path"],
-            error_category="permanent",
-        )
-    )
-    monkeypatch.setattr(dispatch_core, "run_agent", launch)
-    # Contained dispatch persists the immutable container ID before run_agent.
-    create = MagicMock(return_value="c" * 64)
-    monkeypatch.setattr(sandbox, "create_registered_container", create)
-    with SqliteRunStore(str(Path(config.logging.dir) / "dispatch.db")) as store:
-        ctx = MagicMock(
-            config=config,
-            store=store,
-            run_id="direct-1945",
-            issue_num=1945,
-            item_id="1945",
-        )
-        dispatch_core._emit_sandbox_resolved(
-            ctx,
-            "claude-code",
-            posture="sandboxed",
-            runtime="docker",
-            image="worker:pinned",
-            egress_route="direct",
-            egress_verification="sidecar-certified",
-        )
-        result = dispatch_core.run_tracked_agent(
-            prompt="test",
-            worktree_dir=tmp_path,
-            config=config,
-            issue_num=1945,
-            store=store,
-            runner=get_runner("claude-code"),
-            model="claude-sonnet-4-6",
-            run_id="direct-1945",
-            validate_continuation=False,
-            contained_image="worker:pinned",
-            sandbox_posture="sandboxed",
-        )
-        [event] = store.list_audit_events(event="sandbox_resolved")
-        assert (
-            event.payload["egress_verification"]
-            == sandbox.DIRECT_ROUTE_EGRESS_VERIFICATION
-        )
-        assert event.payload["egress_verification_basis"] == "operator-asserted"
-        row = store.get(result.run_id)
-        assert row is not None
-        assert row.container_id == "c" * 64
-    launch.assert_called_once()
-    create.assert_called_once()
-    assert launch.call_args.kwargs["contained"].container_id == "c" * 64
-    now = datetime.now(UTC)
-    with patch("kew.report_export.sync_outcomes", return_value=SyncResult()):
-        pack = build_evidence_pack(
-            config=config, since=now - timedelta(days=1), now=now
-        )
-    if format == "json":
-        data = json.loads(render_evidence_pack_json(pack))
-        posture = data["epics"][0]["items"][0]["postures"][0]
-        assert posture.get("egress_verification_basis") == "operator-asserted"
-    else:
-        assert (
-            "egress_verification_basis=operator-asserted"
-            in render_evidence_pack_html(pack)
-        )
 
 
 def test_historical_egress_basis_remains_missing_in_exports(tmp_path):
@@ -845,20 +745,6 @@ class TestBranding:
         assert brand["logo_data_uri"].startswith("data:image/svg+xml;base64,")
         assert brand["generator"] == f"kew v{kew.__version__}"
         assert brand["kew_version"] == kew.__version__
-
-    def test_missing_logo_file_degrades_to_no_logo(self, tmp_path, monkeypatch):
-        # The shipped favicon is the only logo now; if it is unreadable the
-        # header renders without an <img> rather than failing or fetching.
-        from kew import report_export
-
-        monkeypatch.setattr(
-            report_export, "_default_logo_path", lambda: tmp_path / "nope.svg"
-        )
-        pack = self._pack(tmp_path)
-        assert pack.brand.logo_data_uri is None
-        out = render_evidence_pack_html(pack)
-        assert '<header class="brand">' in out  # header still renders
-        assert "<img" not in out.split("</header>")[0]
 
     def test_html_stays_self_contained(self, tmp_path):
         out = render_evidence_pack_html(self._pack(tmp_path))

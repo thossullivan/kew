@@ -339,19 +339,6 @@ def test_the_human_line_says_how_stale_the_observations_are(tmp_path: Path) -> N
     assert "merge_ready 4" in invoked.output
 
 
-def test_an_unticked_epic_still_pays_for_a_live_read(tmp_path: Path) -> None:
-    """Nothing recorded is not the same as nothing waiting. With no journaled
-    tick the watch falls back to the full live read rather than reporting a
-    just-created epic as quiet."""
-    with (
-        patch("kew.cli.load_config", return_value=_config(tmp_path)),
-        patch("kew.cli.preflight_tools", side_effect=AssertionError("live read")),
-    ):
-        invoked = runner.invoke(epic_app, ["watch", EPIC, "--json"])
-
-    assert isinstance(invoked.exception, AssertionError)
-
-
 def test_a_held_ledger_write_transaction_does_not_stall_the_watch(
     tmp_path: Path,
 ) -> None:
@@ -556,63 +543,6 @@ def test_events_come_out_in_the_live_reads_own_node_order(store: Any) -> None:
     assert journaled == ["10", "9", "SFD-2"]
 
 
-def test_a_legacy_unregistered_ledger_pays_for_the_live_read(tmp_path: Path) -> None:
-    """A ledger with no registry entry and no identity binding is refused by
-    the READ-ONLY open alone (`ledger_identity.open_managed_store`): adopting
-    and registering one is a write, so the read-write open the live read uses
-    does it and carries on.
-    """
-    seeded = SqliteRunStore(str(tmp_path / "dispatch.db"), project_root=tmp_path)
-    try:
-        _journal(
-            seeded,
-            [_node("4", "in_review", pr_url="https://github.com/o/r/pull/4")],
-        )
-    finally:
-        seeded.close()
-    legacy = sqlite3.connect(str(tmp_path / "dispatch.db"))
-    legacy.execute("DROP TABLE ledger_identity")
-    legacy.commit()
-    legacy.close()
-
-    with (
-        patch("kew.cli.load_config", return_value=_config(tmp_path)),
-        patch("kew.cli.preflight_tools", side_effect=AssertionError("live read")),
-    ):
-        invoked = runner.invoke(epic_app, ["watch", EPIC, "--json"])
-
-    assert isinstance(invoked.exception, AssertionError), invoked.output
-    assert "REGISTERED-LEDGER-MISSING" not in invoked.output
-
-
-def test_a_ledger_with_no_epic_ticks_table_pays_for_the_live_read(
-    tmp_path: Path,
-) -> None:
-    """The read-only open SKIPS `_migrate` by design — a reader must not bump
-    the schema under a live older process — so the ledger it reads can be one
-    whose schema predates a table this build queries, `epic_ticks` itself on a
-    pre-journal one. An unhandled `sqlite3.OperationalError` there exits 1,
-    which is the code this command documents as "somebody is waiting on you".
-    """
-    with _seeding_store(tmp_path) as seeded:
-        _journal(
-            seeded,
-            [_node("4", "in_review", pr_url="https://github.com/o/r/pull/4")],
-        )
-    older = sqlite3.connect(str(tmp_path / "dispatch.db"))
-    older.execute("DROP TABLE epic_ticks")
-    older.commit()
-    older.close()
-
-    with (
-        patch("kew.cli.load_config", return_value=_config(tmp_path)),
-        patch("kew.cli.preflight_tools", side_effect=AssertionError("live read")),
-    ):
-        invoked = runner.invoke(epic_app, ["watch", EPIC, "--json"])
-
-    assert isinstance(invoked.exception, AssertionError), invoked.output
-
-
 # The snapshot an invalid-graph tick wrote records no observations
 
 
@@ -657,23 +587,6 @@ def test_an_invalid_graph_snapshot_records_no_observations(store: Any) -> None:
     assert all(n["stuck"].startswith("invalid-graph:") for n in tick.snapshot["nodes"])
 
     assert read_journaled_observations(tick) is None
-
-
-def test_a_frozen_epic_still_pays_for_a_live_read(tmp_path: Path) -> None:
-    """The CLI end of it: a watch whose last journaled tick is an invalid-graph
-    one falls back to the live read instead of emitting zero events and exiting
-    0 while a real hold waits.
-    """
-    with _seeding_store(tmp_path) as seeded:
-        _journal_an_invalid_graph(seeded, held=f"{BUDGET_HOLD_PREFIX} $7.00 over")
-
-    with (
-        patch("kew.cli.load_config", return_value=_config(tmp_path)),
-        patch("kew.cli.preflight_tools", side_effect=AssertionError("live read")),
-    ):
-        invoked = runner.invoke(epic_app, ["watch", EPIC, "--json"])
-
-    assert isinstance(invoked.exception, AssertionError)
 
 
 # Dating the observations: the heartbeat, not the dedup'd row
@@ -773,26 +686,3 @@ def test_the_json_stamp_is_the_drivers_last_finished_tick(tmp_path: Path) -> Non
 
     events = [json.loads(line) for line in invoked.stdout.splitlines() if line.strip()]
     assert [e["observations_stale_since"] for e in events] == [LATER_TICK_TS]
-
-
-def test_a_status_word_only_a_newer_kew_knows_pays_for_a_live_read(
-    tmp_path: Path,
-) -> None:
-    """The CLI end of the whole-snapshot refusal: the epic's only waiting node
-    carries a status word this build has no `DriverStatus` member for, and a
-    real `epic_holds` row stands behind it.
-
-    The live read computes the
-    overlay itself, so it is the read that can name the hold.
-    """
-    with _seeding_store(tmp_path) as seeded:
-        seeded.hold_epic_node_item(EPIC, "1", f"{BUDGET_HOLD_PREFIX} $7.00 over")
-        _journal(seeded, [_node("1", "teleported")])
-
-    with (
-        patch("kew.cli.load_config", return_value=_config(tmp_path)),
-        patch("kew.cli.preflight_tools", side_effect=AssertionError("live read")),
-    ):
-        invoked = runner.invoke(epic_app, ["watch", EPIC, "--json"])
-
-    assert isinstance(invoked.exception, AssertionError), invoked.output

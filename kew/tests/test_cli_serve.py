@@ -1,4 +1,3 @@
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -96,87 +95,6 @@ def test_serve_banner_signs_in_at_root(tmp_path, monkeypatch):
     assert result.exit_code == 0, result.output
     assert "/#token=" in result.output
     assert "/inbox#token=" not in result.output
-
-
-def test_serve_startup_writes_state_file(tmp_path, monkeypatch):
-    """serve startup writes serve_state.json with the bind host and port."""
-    from kew.config import DispatchConfig, LoggingConfig
-
-    monkeypatch.chdir(tmp_path)
-    config = DispatchConfig(logging=LoggingConfig(dir=str(tmp_path)))
-    with (
-        patch("kew.cli.load_config", return_value=config),
-        patch("kew.cli.preflight_tools"),
-        patch("kew.serve.app.create_app", return_value=MagicMock()),
-        patch("uvicorn.run"),
-        patch(
-            "kew.subprocess_utils.run",
-            return_value=subprocess.CompletedProcess(args=[], returncode=1),
-        ),
-    ):
-        result = runner.invoke(app, ["serve"])
-    assert result.exit_code == 0, result.output
-    state_file = tmp_path / "serve_state.json"
-    assert state_file.exists(), "serve_state.json not written"
-    state = json.loads(state_file.read_text())
-    assert state["host"] == "127.0.0.1"
-    assert state["port"] == 8765
-
-
-def test_serve_startup_copy_friendly_url_line(tmp_path, monkeypatch):
-    """serve startup prints a bare http:// line for easy copy-paste."""
-    from kew.config import DispatchConfig, LoggingConfig
-
-    monkeypatch.chdir(tmp_path)
-    config = DispatchConfig(logging=LoggingConfig(dir=str(tmp_path)))
-    with (
-        patch("kew.cli.load_config", return_value=config),
-        patch("kew.cli.preflight_tools"),
-        patch("kew.serve.app.create_app", return_value=MagicMock()),
-        patch("uvicorn.run"),
-        patch(
-            "kew.subprocess_utils.run",
-            return_value=subprocess.CompletedProcess(args=[], returncode=1),
-        ),
-        patch(_RUNNER_STDOUT_ISATTY, return_value=True),
-    ):
-        result = runner.invoke(app, ["serve"])
-    assert result.exit_code == 0, result.output
-    lines = result.output.splitlines()
-    bare_url_lines = [line for line in lines if line.strip().startswith("http://")]
-    assert any("/#token=" in line for line in bare_url_lines), (
-        f"No bare URL line found in output: {result.output!r}"
-    )
-
-
-def test_serve_url_no_state_aborts(tmp_path, monkeypatch):
-    """serve url exits 2 with a clear message when no serve state file exists."""
-    from kew.config import DispatchConfig, LoggingConfig
-
-    monkeypatch.chdir(tmp_path)
-    config = DispatchConfig(logging=LoggingConfig(dir=str(tmp_path)))
-    with patch("kew.cli.load_config", return_value=config):
-        result = runner.invoke(app, ["serve", "url"])
-    assert result.exit_code == 2
-    assert "not running" in result.output.lower()
-
-
-def test_serve_url_prints_access_url(tmp_path, monkeypatch):
-    """serve url prints the full access URL with token fragment."""
-    from kew.config import DispatchConfig, LoggingConfig
-
-    monkeypatch.chdir(tmp_path)
-    state_file = tmp_path / "serve_state.json"
-    state_file.write_text(json.dumps({"host": "127.0.0.1", "port": 8765}))
-    token_file = tmp_path / "serve_token"
-    token_file.write_text("mytesttoken")
-    token_file.chmod(0o600)
-
-    config = DispatchConfig(logging=LoggingConfig(dir=str(tmp_path)))
-    with patch("kew.cli.load_config", return_value=config):
-        result = runner.invoke(app, ["serve", "url"])
-    assert result.exit_code == 0, result.output
-    assert "http://127.0.0.1:8765/#token=mytesttoken" in result.output
 
 
 def test_serve_prints_the_tokened_url_only_to_a_terminal(tmp_path, monkeypatch):

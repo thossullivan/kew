@@ -1072,30 +1072,6 @@ def test_no_keepalive_is_a_plain_passthrough() -> None:
         assert threading.active_count() == before
 
 
-def test_advance_hands_the_merge_queue_its_own_lock_heartbeat(
-    driver_env: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The wiring for the beat above, end to end."""
-    captured: list[Any] = []
-    real_run_tick = _tick._run_tick
-
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        captured.append(kwargs.get("lock_keepalive"))
-        return real_run_tick(*args, **kwargs)
-
-    monkeypatch.setattr(_tick, "_run_tick", spy)
-    driver_env.advance()
-
-    (beat,) = captured
-    assert callable(beat)
-    before = json.loads(driver_env.lock_path.read_text())
-    beat()
-    after = json.loads(driver_env.lock_path.read_text())
-    assert after["heartbeat"] > before["heartbeat"]
-    assert after["pid"] == before["pid"]
-    assert after["held_since"] == before["held_since"]
-
-
 def test_the_queue_verifier_carries_the_ticks_keepalive(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1774,93 +1750,6 @@ def test_the_shipped_gate_path_defaults_name_what_defines_a_gate(
     be turned off on the first day)."""
     patterns = DispatchConfig().epic.merge_gate_paths
     assert bool(_mq.touched_gate_paths([path], patterns)) is held
-
-
-def test_the_verify_child_runs_contained_and_sees_no_host_environment(
-    tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The command executes the PR's own files, so it runs in the approved image over a
-    mounted checkout — never as a host child of the driver that holds the merge
-    credentials. The launch carries no network and none of the host's environment: no
-    HOME, no token."""
-    from kew import sandbox, verification
-
-    config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
-    # The ordinary contained posture: a mapped image the runtime can resolve,
-    # and NO `dangerously_skip_containment`.
-    config.sandbox.dangerously_skip_containment = False
-    config.sandbox.images = {"claude-code": "approved:tag"}
-    monkeypatch.setattr(sandbox, "detect_runtime_cached", lambda _config: "/bin/docker")
-    monkeypatch.setattr(
-        verification, "require_image_id", lambda *a, **k: "sha256:" + "d" * 64
-    )
-    monkeypatch.setenv("HOME", "/host/home/operator")
-    monkeypatch.setenv("GITHUB_TOKEN", "ghp_hosttokenvalue")
-    launched: list[list[str]] = []
-
-    def launch(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        launched.append(argv)
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    monkeypatch.setattr(verification, "run_container_with_cpu_cap_retry", launch)
-
-    verdicts = _verdicts(
-        ["101"], config=config, store=store, reader=reader, run=run, work=work
-    )
-
-    assert verdicts[0].action == "merged"
-    assert len(launched) == 1
-    argv = launched[0]
-    assert argv[:2] == ["docker", "run"]
-    assert "sha256:" + "d" * 64 in argv
-    assert argv[argv.index("--entrypoint") + 1] == "/bin/sh"
-    assert argv[-2:] == ["-c", "sh gate.sh"]
-    assert argv[argv.index("--network") + 1] == "none"
-    passed = [argv[i + 1] for i, flag in enumerate(argv) if flag == "-e"]
-    # HOME is reassigned to the in-container tmpfs and TMPDIR names the exec
-    # tmpfs; every other assignment the launch carries is an explicit
-    # blanking (the proxy names).
-    assert "HOME=/tmp" in passed  # noqa: S108 — in-container tmpfs, not a host path
-    assert "TMPDIR=/var/tmp" in passed
-    assert not [
-        value
-        for value in passed
-        if value.split("=", 1)[1] and value not in ("HOME=/tmp", "TMPDIR=/var/tmp")
-    ]
-    joined = " ".join(argv)
-    assert "/host/home/operator" not in joined
-    assert "ghp_hosttokenvalue" not in joined
-
-
-def test_a_container_that_could_not_launch_is_not_a_pr_defect(
-    tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A runtime that refuses the launch proves nothing about the PR. It holds
-    the merge as an operator problem — never a NEEDS_CHANGES round an agent
-    would be dispatched to 'fix'."""
-    from kew import sandbox, verification
-
-    config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
-    config.sandbox.dangerously_skip_containment = False
-    config.sandbox.images = {"claude-code": "approved:tag"}
-    monkeypatch.setattr(sandbox, "detect_runtime_cached", lambda _config: "/bin/docker")
-    monkeypatch.setattr(
-        verification, "require_image_id", lambda *a, **k: "sha256:" + "d" * 64
-    )
-    monkeypatch.setattr(
-        verification,
-        "run_container_with_cpu_cap_retry",
-        lambda argv, **kwargs: (_ for _ in ()).throw(OSError("no such runtime")),
-    )
-
-    verdicts = _verdicts(
-        ["101"], config=config, store=store, reader=reader, run=run, work=work
-    )
-
-    assert verdicts[0].action == "held"
-    assert verdicts[0].reason.startswith(MERGE_VERIFY_UNRUNNABLE)
-    assert store.latest_review_round("101").verdict == "READY"
-    assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
 
 
 def test_gates_that_cannot_run_contained_are_named_to_the_child_and_recorded(

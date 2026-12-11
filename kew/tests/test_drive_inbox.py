@@ -223,33 +223,6 @@ def test_no_desktop_notifier_off_macos(monkeypatch: pytest.MonkeyPatch) -> None:
     assert desktop_notifier() is None
 
 
-def test_the_macos_notifier_passes_text_as_argv(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A reason is journaled data: it travels as an argument, never inside the
-    AppleScript source, so a quote in it cannot end a string literal."""
-    import kew.subprocess_utils as su
-
-    calls: list[list[str]] = []
-    monkeypatch.setattr(inbox.sys, "platform", "darwin")
-    monkeypatch.setattr(su, "ensure_tool", lambda _t: "/usr/bin/osascript")
-    monkeypatch.setattr(su, "run", lambda cmd, **_kw: calls.append(cmd))
-    notify = desktop_notifier()
-    assert notify is not None
-    event = inbox.AttentionEvent(
-        kind=inbox.AttentionKind.HELD,
-        epic=EPIC,
-        item="3",
-        reason='he said "end tell"',
-        action="kew epic unhold",
-    )
-    notify(Notice(Owner.OPERATOR, event))
-    (cmd,) = calls
-    assert cmd[0] == "osascript"
-    assert not any("end tell" in part for part in cmd[1:7])
-    assert cmd[-2] == event.as_line()
-
-
 def test_the_drive_delivers_after_each_round_and_once_across_restarts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

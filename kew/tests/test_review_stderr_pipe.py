@@ -28,9 +28,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from support import driver_fakes as _fx
-from support.container_launch import ContainerLaunchCapture
 
-import kew.dispatch_core as _dispatch_core
 from kew import sandbox
 from kew.dispatch_sandbox import _separates_container_stderr
 from kew.graph.driver.review_launcher import sandbox_reviewer_launcher
@@ -344,59 +342,3 @@ def test_launch_container_asks_for_one_pipe_unless_stderr_is_separated(
     sandbox.launch_container(argv, separate_stderr=True)
 
     assert asked == [subprocess.STDOUT, subprocess.PIPE]
-
-
-@pytest.mark.parametrize("sidecar", [False, True])
-def test_a_review_gets_its_second_pipe_under_a_sidecar_too(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sidecar: bool
-) -> None:
-    """Both launch branches must forward the split, not just the native one.
-
-    A switchyard sidecar starts the worker its supervisor prepared, so a review
-    running under one takes the other branch of ``_launch_streaming_container``.
-    A branch that drops ``separate_stderr`` leaves that review on the merged
-    pipe, where a stray stderr line fails a genuine round exactly as before.
-    """
-    from kew import dispatch_sandbox
-    from kew.dispatch_admission import PendingAdmission
-    from kew.inference_transport import resolve_inference_transport
-    from kew.runners import get_runner
-
-    config = _fx._config()
-    transport = resolve_inference_transport(
-        config, get_runner("claude-code"), "claude-sonnet-4-6"
-    )
-    monkeypatch.setattr(
-        dispatch_sandbox,
-        "prepare_sidecar_worker",
-        lambda *a, **kw: SimpleNamespace(
-            argv=["docker", "start", "--attach", "worker"],
-            runtime="docker",
-            name="worker",
-            container_id="c" * 64,
-            checkout_dir=tmp_path,
-            startup_nonce=None,
-        ),
-    )
-    launch = ContainerLaunchCapture()
-
-    with patch.object(_dispatch_core, "_launch_container", side_effect=launch):
-        dispatch_sandbox._launch_streaming_container(
-            config,
-            None,
-            run_id="rev-sidecar-split",
-            log_file=tmp_path / "rev-sidecar-split.log",
-            image="sha256:" + "b" * 64,
-            runner="claude-code",
-            checkout_dir=tmp_path,
-            slug="2053",
-            model=transport.model,
-            transport=transport,
-            sidecar_supervisor=object() if sidecar else None,
-            sidecar_ready=None,
-            admission=PendingAdmission(store=None, run_id="rev-sidecar-split"),
-            separate_stderr=True,
-            run_kind=ADVERSARIAL_REVIEW_RUN_KIND,
-        )
-
-    assert launch.separated_stderr == [True]

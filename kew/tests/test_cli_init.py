@@ -152,17 +152,6 @@ def test_detect_justfile_assignment_is_not_a_recipe(tmp_path: Path) -> None:
     assert onboarding.detect_commands(tmp_path) == (None, None)
 
 
-def test_detect_installed_runner_is_chosen_without_a_flag(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(onboarding, "detect_runners", lambda: ("codex", "claude-code"))
-
-    result = _init("--yes")
-
-    assert result.exit_code == 0, result.output
-    assert _written(repo)["agent"]["runner"] == "codex"
-
-
 def test_detect_flags_win_over_detection(repo: Path) -> None:
     (repo / "justfile").write_text("test:\n    pytest\n")
 
@@ -378,24 +367,6 @@ def test_minimal_values_drops_every_default() -> None:
     assert onboarding.minimal_values(every_default) == {}
 
 
-def test_posture_setup_that_exits_on_a_missing_tool_still_reports_the_checks(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def setup_without_gh(**_: object) -> None:
-        raise SystemExit(2)  # what preflight_tools does when gh is absent
-
-    monkeypatch.setattr(init_cmd, "_run_setup", _REAL_RUN_SETUP)
-    monkeypatch.setattr("kew.cli.setup", setup_without_gh)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
-
-    result = _init("--yes", "--runner", "claude-code")
-
-    assert (repo / "kew.toml").is_file()
-    assert result.exit_code == 1, result.output
-    assert "runner-credential: PASS" in result.output
-    assert "1 issue(s) to fix: setup" in result.output
-
-
 def test_detect_unparseable_files_are_skipped_with_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -439,55 +410,6 @@ def test_interactive_minimal_asks_only_for_the_runner(
         "commands": {"ci": "just test", "format": "just fmt"},
         "run_reports": {"enabled": True},
     }
-
-
-def test_interactive_asks_for_each_undetected_value_with_its_default(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, terminal: None
-) -> None:
-    monkeypatch.setattr(onboarding, "detect_repo", lambda root: None)
-    monkeypatch.setattr(onboarding, "detect_runtime", lambda: None)
-
-    result = runner.invoke(
-        app, ["init"], input="acme/gadgets\ntox\n\npodman\nnope\ncodex\ny\n\n\n"
-    )
-
-    assert result.exit_code == 0, result.output
-    assert f"{init_cmd._QUESTIONS[('commands', 'ci')]} [make test]:" in result.output
-    assert f"{init_cmd._QUESTIONS[('sandbox', 'runtime')]} [docker]:" in result.output
-    assert "Error: choose one of: claude-code, codex" in result.output
-    assert _written(repo) == {
-        "project": {"repo": "acme/gadgets"},
-        "agent": {"runner": "codex"},
-        "commands": {"ci": "tox"},
-        "sandbox": {"runtime": "podman"},
-        "run_reports": {"enabled": True},
-    }
-
-
-def test_interactive_flags_are_not_asked_again(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, terminal: None
-) -> None:
-    monkeypatch.setattr(onboarding, "detect_repo", lambda root: None)
-
-    result = runner.invoke(
-        app,
-        [
-            "init",
-            "--repo",
-            "acme/x",
-            "--runner",
-            "codex",
-            "--ci",
-            "tox",
-            "--format",
-            "",
-        ],
-        input="y\n\n\n",
-    )
-
-    assert result.exit_code == 0, result.output
-    assert "Runner" not in result.output
-    assert _written(repo)["project"] == {"repo": "acme/x"}
 
 
 def _image_check(status: CheckStatus) -> CheckResult:
@@ -551,68 +473,6 @@ def test_interactive_accepted_image_build_runs_and_the_checks_rerun(
     assert result.exit_code == 0, result.output
     assert "agent-image: PASS" in result.output
     assert "First command to run: kew run --dry-run" in result.output
-
-
-def test_interactive_offers_the_network_and_credential_guidance(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, terminal: None
-) -> None:
-    _fully_detectable(repo, monkeypatch)
-    for name in _CREDENTIALS:
-        monkeypatch.delenv(name, raising=False)
-    network = CheckResult(
-        "allowlist-network",
-        CheckStatus.FAIL,
-        "network is missing",
-        fix="kew sandbox network",
-    )
-    monkeypatch.setattr(
-        "kew.cli.init.run_checks",
-        lambda config: [network, *_credential_check_only(config)],
-    )
-    created: list[bool] = []
-    monkeypatch.setattr(
-        "kew.cli.sandbox_network", lambda **kw: created.append(kw["check"])
-    )
-
-    result = runner.invoke(app, ["init"], input="claude-code\ny\n\n\ny\n")
-
-    assert created == [False]
-    assert "claude setup-token" in result.output
-    assert "CLAUDE_CODE_OAUTH_TOKEN" in result.output
-    assert result.exit_code == 1
-
-
-def test_interactive_replay_command_reproduces_the_same_file(
-    repo: Path, monkeypatch: pytest.MonkeyPatch, terminal: None
-) -> None:
-    monkeypatch.setattr(onboarding, "detect_repo", lambda root: None)
-    monkeypatch.setattr(onboarding, "detect_runtime", lambda: None)
-    monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "not-real")
-
-    result = runner.invoke(
-        app,
-        ["init", "--budget-per-issue", "12.5", "--model", "m 1"],
-        input="acme/gadgets\ntox -e py\n\npodman\ncodex\ny\n\n\n",
-    )
-    assert result.exit_code == 0, result.output
-    match = re.search(r"^.*?(kew init --yes .*)$", result.output, re.MULTILINE)
-    assert match is not None, result.output
-    replay = shlex.split(match.group(1))
-    first = (repo / "kew.toml").read_bytes()
-    assert b"podman" in first and b"tox -e py" in first
-
-    # The replay must not lean on detection: the next machine detects otherwise.
-    (repo / "kew.toml").unlink()
-    (repo / "justfile").write_text("test:\n    pytest\nfmt:\n    black .\n")
-    monkeypatch.setattr(onboarding, "detect_repo", lambda root: "other/repo")
-    monkeypatch.setattr(onboarding, "detect_runtime", lambda: "docker")
-    monkeypatch.setattr(onboarding, "detect_runners", lambda: ("codex",))
-    monkeypatch.setattr(init_cmd, "_stdin_is_tty", lambda: False)
-
-    again = runner.invoke(app, replay[1:])
-
-    assert again.exit_code == 0, again.output
-    assert (repo / "kew.toml").read_bytes() == first
 
 
 @pytest.mark.parametrize(

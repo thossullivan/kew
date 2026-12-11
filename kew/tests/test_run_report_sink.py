@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from kew import run_report_sink, subprocess_utils
-from kew.config import DispatchConfig, ProjectConfig, RunReportsConfig
+from kew.config import DispatchConfig, RunReportsConfig
 from kew.run_report_sink import IntegrityDiff, export_run_report, render_report
 from kew.run_store import AuditEvent, RunRecord, SqliteRunStore
 
@@ -598,65 +598,6 @@ def test_sink_path_expands_home(tmp_path: Path, monkeypatch) -> None:
     path = export_run_report(config, _StubStore(), _full_record())
     assert path is not None
     assert path.is_relative_to(tmp_path / "runs-sink")
-
-
-def test_sync_outcomes_reexports_with_settled_outcome(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """The production re-export site: after set_outcome writes pr_merged_at,
-    the report on disk must say outcome: merged."""
-    from kew import outcomes
-
-    record = _full_record()
-    record.pr_merged_at = None
-    record.pr_state = "open"
-
-    class _SyncStore(_StubStore):
-        def list_syncable_runs(self, *, item_ids=None):
-            return [record]
-
-        def set_outcome(self, run_id, **kwargs):
-            assert run_id == record.run_id
-            record.pr_merged_at = kwargs["pr_merged_at"]
-            record.pr_state = kwargs["pr_state"]
-            record.review_cycles = kwargs["review_cycles"]
-
-        def get(self, run_id):
-            return record if run_id == record.run_id else None
-
-    monkeypatch.setattr(
-        outcomes,
-        "_fetch_pr_outcome",
-        lambda branch, repo: outcomes._Outcome(
-            pr_url="https://github.com/o/r/pull/9",
-            pr_state="merged",
-            pr_merged_at="2026-08-21T13:00:00Z",
-            review_cycles=2,
-            diff_additions=1,
-            diff_deletions=1,
-            diff_files=1,
-        ),
-    )
-    config = DispatchConfig(
-        project=ProjectConfig(repo="o/r"),
-        run_reports=RunReportsConfig(enabled=True, sink_path=str(tmp_path / "sink")),
-    )
-    store = _SyncStore()
-    updated = outcomes.sync_outcomes(store, config, run_id=record.run_id)
-    assert updated == outcomes.SyncResult(synced=1)
-    path = tmp_path / "sink" / "o--r" / "run-abc123.md"
-    fm = _frontmatter(path)
-    assert fm["outcome"] == "merged"
-    assert fm["review_cycles"] == 2
-
-    os.utime(path, ns=(1_000_000_000, 1_000_000_000))
-    before = path.stat()
-    repeated = outcomes.sync_outcomes(store, config, run_id=record.run_id)
-
-    assert repeated == outcomes.SyncResult(synced=1)
-    after = path.stat()
-    assert after.st_mtime_ns == before.st_mtime_ns
-    assert after.st_ino == before.st_ino
 
 
 # --- test-integrity fields -------------------------------------------

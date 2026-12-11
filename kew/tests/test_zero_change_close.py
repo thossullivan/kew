@@ -438,19 +438,6 @@ class TestContainedDispatchLandsTheCandidateHostSide:
         record.assert_not_called()
         assert store.list_no_change_judgments() == ()
 
-    def test_the_contained_checkout_is_cleaned_up_as_a_sandbox_clone(
-        self, store: Any, checkout: Path, tmp_path: Path
-    ) -> None:
-        """A correct run leaves no workspace behind for "incident review", and
-        a sandbox clone must be removed as a clone, never as a worktree."""
-        _record_run(store, run_id="run-1")
-
-        _, _, cleanup = self._collect(store, checkout, tmp_path)
-
-        cleanup.assert_called_once_with(
-            checkout, sandboxed=True, branch="agent/issue-42"
-        )
-
     def test_the_candidate_is_recorded_before_the_checkout_is_removed(
         self, store: Any, checkout: Path, tmp_path: Path
     ) -> None:

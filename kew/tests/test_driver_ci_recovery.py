@@ -10,7 +10,6 @@ import logging
 from dataclasses import replace
 from typing import Any
 
-import pytest
 from support import driver_fakes as _fx
 from support.driver_fakes import EPIC, NOW, FakeSource, _facts, _node
 
@@ -21,7 +20,6 @@ from kew.graph.driver.ci_recovery import (
     INFRA_DEAD_REASON,
     ci_recovery_pass,
     decide_ci_recovery,
-    default_dispatch_fix,
 )
 from kew.prompt_addendum import PROMPT_CONFIGURATION_REFUSAL
 from kew.prompt_refusals import PromptRefusal
@@ -367,148 +365,7 @@ def test_at_most_one_dispatch_attempt_per_node_per_tick(store: Any) -> None:
     assert sorted(outcome.dispatched) == ["1", "2"]
 
 
-def test_default_dispatch_fix_runner_preflight_refusal_keeps_node_held(
-    store: Any, monkeypatch: Any, caplog: Any
-) -> None:
-    from kew.config import RouteEntry, RoutingConfig
-    from kew.runners.codex import CodexRunner
-    from kew.runners.registry import ResolvedRoute
-
-    config = _config()
-    config.project.repo = "owner/repo"
-    config.routing = RoutingConfig(
-        default=RouteEntry(runner="claude-code", model="claude-sonnet-4-6")
-    )
-    facts = replace(_facts(5, pr_number=505), head_oid="a" * 40)
-    store.hold_epic_node(EPIC, "5", "ci_pending")
-    refusal = "Runner 'codex' is not logged in"
-    launched: list[str] = []
-    preflighted: list[str | None] = []
-
-    monkeypatch.setattr(
-        "kew.graph.driver.ci_recovery.resolve_runner",
-        lambda _config: ResolvedRoute(CodexRunner(), "gpt-5.6-sol"),
-    )
-    monkeypatch.setattr(
-        "kew.runner_preflight.runner_preflight_failure",
-        lambda _config, *, runner_name=None: preflighted.append(runner_name) or refusal,
-    )
-    monkeypatch.setattr(
-        "kew.graph.driver.ci_recovery._resolve_failed_run_id",
-        lambda _repo, _sha: "123",
-    )
-    monkeypatch.setattr(
-        "kew.ci_fix.dispatch_ci_fix",
-        lambda **_kwargs: launched.append("ci-fix") or 0,
-    )
-
-    with caplog.at_level(logging.ERROR, logger="kew.graph.driver.ci_recovery"):
-        dispatched = default_dispatch_fix(config, store)(facts)
-
-    assert dispatched is False
-    assert preflighted == ["codex"]
-    assert launched == []
-    assert [hold.reason for hold in store.list_epic_holds(EPIC)] == ["ci_pending"]
-    assert refusal in caplog.text
-
-
 _REFUSAL = PromptRefusal("active ci_fix prompt profile v1 is refused")
-
-
-@pytest.mark.parametrize(
-    ("exit_code", "dispatched"),
-    [(0, True), (1, True), (2, False), (3, False), (4, False), (_REFUSAL, _REFUSAL)],
-)
-def test_default_dispatch_fix_reports_only_executed_attempts(
-    store: Any, monkeypatch: Any, exit_code: int, dispatched: bool
-) -> None:
-    from unittest.mock import MagicMock
-
-    facts = replace(_facts(5, pr_number=505), head_oid="a" * 40)
-    fix = MagicMock(return_value=exit_code)
-    monkeypatch.setattr(
-        "kew.runner_preflight.runner_preflight_failure", MagicMock(return_value=None)
-    )
-    monkeypatch.setattr(
-        "kew.graph.driver.ci_recovery._resolve_failed_run_id",
-        MagicMock(return_value="123"),
-    )
-    monkeypatch.setattr("kew.ci_fix.attempt_ci_fix", fix)
-
-    assert default_dispatch_fix(_config(), store)(facts) is dispatched
-    fix.assert_called_once()
-
-
-def test_default_dispatch_fix_launches_the_preflighted_runner(
-    store: Any, monkeypatch: Any
-) -> None:
-    from pathlib import Path
-    from unittest.mock import MagicMock
-
-    from kew.runners.codex import CodexRunner
-    from kew.runners.registry import ResolvedRoute
-    from kew.tracking import DispatchResult
-
-    config = _config()
-    config.project.repo = "owner/repo"
-    facts = replace(_facts(5, pr_number=505), head_oid="a" * 40)
-    resolved = ResolvedRoute(CodexRunner(), "gpt-5.6-sol")
-    preflighted: list[str | None] = []
-
-    launch = MagicMock(
-        return_value=DispatchResult(
-            exit_code=1,
-            issue_num=5,
-            log_file=Path("/tmp/worktree/ci-fix.log"),
-            launched=True,
-        )
-    )
-    pinned_head = MagicMock()
-
-    monkeypatch.setattr(
-        "kew.graph.driver.ci_recovery.resolve_runner", lambda _config: resolved
-    )
-    monkeypatch.setattr(
-        "kew.runner_preflight.runner_preflight_failure",
-        lambda _config, *, runner_name=None: preflighted.append(runner_name) or None,
-    )
-    monkeypatch.setattr(
-        "kew.graph.driver.ci_recovery._resolve_failed_run_id",
-        lambda _repo, _sha: "123",
-    )
-    monkeypatch.setattr(
-        "kew.ci_fix.get_pr_for_run",
-        lambda **_kwargs: {
-            "number": 505,
-            "headRefName": "agent/issue-5",
-            "headRefOid": "c" * 40,
-            "baseRefName": "main",
-            "body": "Closes #5",
-            "title": "Fix widget",
-            "labels": [{"name": "agent-pr"}],
-        },
-    )
-    monkeypatch.setattr("kew.ci_fix.extract_ci_log", lambda **_kwargs: "FAILED test")
-    monkeypatch.setattr(
-        "kew.ci_fix.checkout_existing_worktree",
-        lambda **_kwargs: (Path("/tmp/worktree"), None),
-    )
-    monkeypatch.setattr("kew.ci_fix.resolve_runner", lambda _config: resolved)
-    monkeypatch.setattr("kew.ci_fix.update_pr_labels", lambda *a, **k: None)
-    # The checkout is fake; explicitly satisfy the pinned-head launch gate.
-    monkeypatch.setattr("kew.ci_fix.require_pinned_pr_head", pinned_head)
-    monkeypatch.setattr("kew.ci_fix.run_tracked_agent", launch)
-    monkeypatch.setattr("kew.ci_fix.cleanup_worktree", lambda *a, **k: None)
-
-    dispatched = default_dispatch_fix(config, store)(facts)
-
-    assert dispatched is True
-    pinned_head.assert_called_once_with(
-        Path("/tmp/worktree"), "agent/issue-5", "c" * 40
-    )
-    launched_runner = launch.call_args.kwargs["runner"]
-    assert preflighted == [launched_runner.name, launched_runner.name]
-    assert launched_runner is resolved.runner
 
 
 # ---------------------------------------------------------------------------

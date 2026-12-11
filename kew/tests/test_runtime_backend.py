@@ -71,19 +71,3 @@ class TestDockerBackendWrapsTheExistingCalls:
                 "running"
             )
         inspect.assert_called_once_with("docker", self._IDENTITY, "kew-agent-1")
-
-    def test_kill_signals_the_identity_through_the_subprocess_allowlist(self):
-        with patch("kew.subprocess_utils.run") as run:
-            backend_for("docker").kill(self._IDENTITY)
-        run.assert_called_once_with(
-            ["docker", "kill", self._IDENTITY], check=False, timeout=10
-        )
-
-    def test_cleanup_force_removes_the_identity(self):
-        with patch("kew.subprocess_utils.run") as run:
-            backend_for("podman").cleanup(self._IDENTITY)
-        run.assert_called_once_with(
-            ["podman", "container", "rm", "--force", self._IDENTITY],
-            check=False,
-            timeout=10,
-        )

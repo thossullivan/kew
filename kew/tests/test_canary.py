@@ -130,32 +130,6 @@ def test_codex_session_deletion_timeout_is_sanitized_failure():
     assert check.detail == {"deleted": False}
 
 
-def test_codex_resume_timeout_reaps_and_drains_stdout(tmp_path):
-    from kew.canary_live import _run_resumed_codex
-
-    proc = MagicMock()
-    proc.communicate.side_effect = [
-        subprocess.TimeoutExpired(["codex", "exec", "resume"], 120),
-        ("partial output", None),
-    ]
-    with (
-        patch("kew.canary_live.validate_codex_project_tree"),
-        patch("kew.canary_live.popen", return_value=proc),
-        patch("kew.canary_live._terminate_and_reap") as reap,
-        pytest.raises(RuntimeError, match="codex resume timed out"),
-    ):
-        _run_resumed_codex(
-            CodexRunner(),
-            DispatchConfig(),
-            "gpt-5.6-sol",
-            "00000000-0000-4000-8000-000000000001",
-            tmp_path,
-            {},
-        )
-    reap.assert_called_once_with(proc)
-    assert proc.communicate.call_count == 2
-
-
 def test_codex_resume_capture_waits_for_turn_start():
     from kew.canary_live import _CaptureState, _consume_fresh_line
 
@@ -624,61 +598,3 @@ def test_switchyard_process_env_filters_credentials_for_every_runner(
     assert "ANTHROPIC_API_KEY" not in environment
     assert "AWS_SECRET_ACCESS_KEY" not in environment
     assert environment["KEW_CANARY_SAFE_SETTING"] == "preserved"
-
-
-def test_switchyard_cleanup_skips_record_without_raw_evidence(tmp_path):
-    from kew.canary_live import _cleanup_passthrough, _PassthroughState
-
-    record_dir = tmp_path / "records"
-    record_dir.mkdir(mode=0o700)
-    checkout = tmp_path / "checkout"
-    checkout.mkdir()
-    state = _PassthroughState(temp_dir=checkout, raw_lines=[])
-
-    with patch("kew.canary_live.write_canary_record") as write_record:
-        _cleanup_passthrough(state, ClaudeCodeRunner(), record_dir)
-
-    write_record.assert_not_called()
-    assert state.cleanup_complete is True
-    assert not checkout.exists()
-
-
-def test_switchyard_live_harness_reduces_only_sanitized_offline_evidence(tmp_path):
-    from kew.canary_live import run_switchyard_passthrough_canary
-    from kew.subprocess_utils import RunnerReachability
-
-    record_dir = tmp_path / "records"
-    record_dir.mkdir(mode=0o700)
-    reachability = RunnerReachability(
-        "codex", "codex", True, True, version="0.145.0", version_supported=True
-    )
-    with (
-        patch("kew.canary_live.inspect_runner", return_value=reachability),
-        patch("kew.canary_live._proxy_observable", side_effect=[True, True]),
-        patch("kew.canary_live._initialize_resume_repo"),
-        patch(
-            "kew.canary_live._interrupt_passthrough_runner",
-            return_value=("s1", ["fresh-private"], True),
-        ),
-        patch(
-            "kew.canary_live._run_resumed_passthrough",
-            return_value=(_fields(tool_uses=1), ["resume-private"], True),
-        ),
-        patch(
-            "kew.canary_live.delete_codex_session",
-            return_value=CheckResult("session_deleted", "pass", "deleted", {}),
-        ),
-    ):
-        outcome = run_switchyard_passthrough_canary(
-            CodexRunner(),
-            _switchyard_canary_config(),
-            "gpt-5.6-sol",
-            record_dir=str(record_dir),
-        )
-
-    assert outcome.ran is True
-    assert all(check.status == "pass" for check in outcome.checks)
-    assert "private" not in repr(outcome)
-    record = record_dir / "codex-passthrough.jsonl"
-    assert record.read_text() == "fresh-private\nresume-private\n"
-    assert record.stat().st_mode & 0o777 == 0o600

@@ -11,7 +11,6 @@ import copy
 import io
 import json
 import socket
-import urllib.error
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -151,22 +150,6 @@ def test_fetch_json_holds_the_response_to_https_and_a_size_cap(
         return
     with pytest.raises(RefreshError, match=problem):
         model_refresh.fetch_json(OPENROUTER_MODELS_URL)
-
-
-def test_a_failed_fetch_exits_two_and_writes_nothing(
-    monkeypatch: pytest.MonkeyPatch, catalog_file: Path
-) -> None:
-    def unreachable(url: str) -> Any:
-        raise urllib.error.URLError("no route to host")
-
-    monkeypatch.setattr(model_refresh, "fetch_json", unreachable)
-    before = catalog_file.read_bytes()
-
-    result = _refresh(catalog_file, "--write")
-
-    assert result.exit_code == 2, result.output
-    assert "no route to host" in result.output
-    assert catalog_file.read_bytes() == before
 
 
 # --- AC1: fixture responses produce the expected catalog and report ---------

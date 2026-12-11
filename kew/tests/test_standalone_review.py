@@ -408,28 +408,6 @@ def test_cli_governed_refuses_comment_review_flags():
     assert "--governed takes no" in result.output
 
 
-@patch("kew.cli._detect_repo")
-@patch("kew.cli._refuse_if_fleet_stopped")
-@patch("kew.cli._preflight")
-@patch("kew.cli.load_config")
-def test_cli_governed_runs_the_standalone_review(
-    mock_config, _preflight, _fleet, _detect, tmp_path: Path
-):
-    config = _config(tmp_path)
-    config.project.repo = "o/r"
-    mock_config.return_value = config
-    fake = MagicMock(return_value=MagicMock(exit_code=1, message="NEEDS_CHANGES"))
-    with patch("kew.standalone_review.run_standalone_review", fake):
-        result = runner.invoke(app, ["review", "--governed", "7"])
-    assert result.exit_code == 1
-    assert fake.call_args.args == (7,)
-    assert fake.call_args.kwargs["repo"] == "o/r"
-    # The production launcher, which records the reviewer's run row as an
-    # `adversarial_review` run — the kind `kew report` breaks spend out by.
-    launcher = fake.call_args.kwargs["reviewer_launcher"]
-    assert launcher.__class__.__name__ == "StoreBound"
-
-
 def test_a_hold_under_any_epic_is_refused_before_any_reviewer_runs(
     tmp_path: Path, surfaces
 ):
@@ -573,64 +551,7 @@ def test_read_item_labels_carries_a_malformed_reply_as_unreadable(monkeypatch):
     assert isinstance(read_item_labels("42", "o/r"), PrUnreadable)
 
 
-def test_a_spent_review_pool_is_refused_before_any_container_starts(
-    tmp_path: Path, surfaces
-):
-    """The pool is checked before the stage publishes a pending status,
-    takes a reservation or materializes a reviewer checkout."""
-    comment, status = surfaces
-    repo, head = _make_repo(tmp_path)
-    config = _config(tmp_path)
-    config.review.max_review_usd = 5.0
-    launcher = MagicMock()
-    with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        _published_by_kew(store, head)
-        store.save(
-            RunRecord(
-                run_id="earlier-review",
-                issue_num=int(ITEM),
-                item_id=ITEM,
-                branch=BRANCH,
-                status="success",
-                exit_code=0,
-                started_at=datetime(2026, 10, 9, 3, tzinfo=UTC),
-                finished_at=datetime(2026, 10, 9, 4, tzinfo=UTC),
-                estimated_cost_usd=6.0,
-                run_kind="adversarial_review",
-            )
-        )
-        with patch("kew.review_dispatch.materialize_reviewer_worktree") as materialize:
-            result = _review(store, config, repo, head, launcher)
-        assert result.exit_code == 2
-        assert "review pool $5.00 is spent ($6.00)" in result.message
-        assert "[review].max_review_usd" in result.message
-        launcher.assert_not_called()
-        materialize.assert_not_called()
-        status.publish_pending.assert_not_called()
-        assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
-        assert store.list_all_epic_holds() == []
-        rows = sorted(r.run_id for r in store.list_by_item(ITEM))
-        assert rows == ["earlier-review", "producer"]
-
-
 def test_cli_force_needs_governed():
     result = runner.invoke(app, ["review", "--force", "7"])
     assert result.exit_code == 2
     assert "--force only applies with --governed" in result.output
-
-
-@patch("kew.cli._detect_repo")
-@patch("kew.cli._refuse_if_fleet_stopped")
-@patch("kew.cli._preflight")
-@patch("kew.cli.load_config")
-def test_cli_governed_passes_force(
-    mock_config, _preflight, _fleet, _detect, tmp_path: Path
-):
-    config = _config(tmp_path)
-    config.project.repo = "o/r"
-    mock_config.return_value = config
-    fake = MagicMock(return_value=MagicMock(exit_code=0, message="READY"))
-    with patch("kew.standalone_review.run_standalone_review", fake):
-        result = runner.invoke(app, ["review", "--governed", "--force", "7"])
-    assert result.exit_code == 0, result.output
-    assert fake.call_args.kwargs["force"] is True

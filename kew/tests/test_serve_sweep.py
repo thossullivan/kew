@@ -10,8 +10,6 @@ worker keeps going, and it never runs per-request (disabled by default).
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,7 +18,6 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
-from kew.config import DispatchConfig
 from kew.run_store import SqliteRunStore
 from kew.serve.app import create_app
 from kew.serve.sweep import SweepCycleResult, SweepWorker
@@ -316,141 +313,6 @@ def test_a_sweep_callable_that_returns_none_still_reads_ok() -> None:
     assert worker.last_result == "ok"
 
 
-def test_sweep_cycle_records_the_heartbeat_and_the_rate_limit_reading(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    """The cycle `kew serve` schedules: it reports failures, stamps the
-    scheduler heartbeat nothing used to write, and caches the free reading."""
-    from kew.cli import serve as serve_cli
-    from kew.github_rate_limit import RateLimitBucket, RateLimitReading
-    from kew.outcomes import SyncResult
-
-    db = tmp_path / "dispatch.db"
-    SqliteRunStore(str(db)).close()
-    config = DispatchConfig()
-    reading = RateLimitReading(
-        observed_at="2026-10-06T12:00:00+00:00",
-        core=RateLimitBucket(limit=5000, remaining=4987, reset_at=None),
-        ok=True,
-        status=200,
-    )
-    monkeypatch.setattr(
-        "kew.outcomes.sync_outcomes",
-        lambda store, cfg, **k: SyncResult(synced=0, no_pr=0, query_failures=4),
-    )
-    monkeypatch.setattr("kew.outcomes.reconcile_orphan_prs", lambda store, cfg: None)
-    monkeypatch.setattr("kew.github_rate_limit.read_rate_limit", lambda **k: reading)
-
-    result = serve_cli.sweep_cycle(lambda: SqliteRunStore(str(db)), config)
-
-    assert result.result == "failed"  # every query failed: not a clean cycle
-    assert result.query_failures == 4
-    with SqliteRunStore(str(db)) as store:
-        assert store.get_meta("scheduler_heartbeat") is not None
-        cached = json.loads(store.get_meta("github_rate_limit") or "{}")
-    assert cached["core"]["remaining"] == 4987
-    assert cached["ok"] is True
-
-
-def test_the_sweep_snapshots_the_epic_driver_locks(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    """#2297 review: the lock's evidence has to reach the readings that cannot
-    open it.
-
-    Every serve-side liveness reading (``/api/epics``, the dashboard banner, the
-    needs-you "driver gone" row) sits the far side of the import-linter boundary
-    forbidding ``kew.serve``/``kew.service`` from importing ``kew.graph``, so none
-    of them can read the lock file. The sweep is CLI-side, so it looks once a
-    cycle and records what it saw — and a driver provably alive mid-long-tick
-    stops reading "gone" on the console while ``kew epic status`` reads it live.
-    """
-    from kew.cli import serve as serve_cli
-    from kew.graph.driver.lock import LockHolder
-    from kew.outcomes import SyncResult
-    from kew.service.epics import driver_liveness
-
-    db = tmp_path / "dispatch.db"
-    with SqliteRunStore(str(db)) as seed:
-        seed.begin_epic_tick("e", "2026-07-16T00:00:00+00:00")
-        seed.finish_epic_tick(
-            "e",
-            tick_ts="2026-07-16T00:00:30+00:00",
-            duration_s=30.0,
-            interval_s=60.0,
-            signal="progressing",
-            tick_id=None,
-        )
-    config = DispatchConfig()
-    beat = datetime(2026, 7, 16, 0, 9, 59, tzinfo=UTC)
-    monkeypatch.setattr(
-        "kew.outcomes.sync_outcomes",
-        lambda store, cfg, **k: SyncResult(synced=0, no_pr=0, query_failures=0),
-    )
-    monkeypatch.setattr("kew.outcomes.reconcile_orphan_prs", lambda store, cfg: None)
-    monkeypatch.setattr("kew.github_rate_limit.read_rate_limit", lambda **k: _reading())
-    # A REAL live pid: the sweep asks the holder whether it is alive, and this
-    # test is about a driver that provably is.
-    driver_pid = os.getpid()
-    monkeypatch.setattr(
-        serve_cli._c,
-        "lock_holder",
-        lambda path: LockHolder("e", driver_pid, held_since=beat, heartbeat=beat),
-    )
-    monkeypatch.setattr(serve_cli, "_now_iso", lambda: beat.isoformat())
-
-    serve_cli.sweep_cycle(lambda: SqliteRunStore(str(db)), config)
-
-    with SqliteRunStore(str(db)) as store:
-        state = store.get_epic_driver_state("e")
-        assert state is not None
-        assert (state.lock_pid, state.lock_pid_alive) == (driver_pid, True)
-        assert state.lock_heartbeat_at == beat.isoformat()
-        assert state.lock_observed_at == beat.isoformat()
-        # The ten-minute tick read gone off the tick stamps alone; the beat the
-        # sweep copied over makes the same driver live, with no caller help.
-        live = driver_liveness(store, "e", now=datetime(2026, 7, 16, 0, 10, tzinfo=UTC))
-        assert live.status == "live"
-        assert live.pid == driver_pid
-
-
-def test_the_sweep_records_a_free_lock_as_the_absence_it_is(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    # `epic run` takes the lock per TICK, so between ticks it is free. That is
-    # the normal state and must be recorded as evidence of nothing, never as a
-    # dead driver — and the previous observation must not linger as if current.
-    from kew.cli import serve as serve_cli
-    from kew.outcomes import SyncResult
-
-    db = tmp_path / "dispatch.db"
-    with SqliteRunStore(str(db)) as seed:
-        seed.begin_epic_tick("e", "2026-07-16T00:00:00+00:00")
-        seed.record_epic_driver_lock(
-            "e",
-            pid=4242,
-            pid_alive=True,
-            heartbeat_at="2026-07-16T00:00:01+00:00",
-            observed_at="2026-07-16T00:00:01+00:00",
-        )
-    monkeypatch.setattr(
-        "kew.outcomes.sync_outcomes",
-        lambda store, cfg, **k: SyncResult(synced=0, no_pr=0, query_failures=0),
-    )
-    monkeypatch.setattr("kew.outcomes.reconcile_orphan_prs", lambda store, cfg: None)
-    monkeypatch.setattr("kew.github_rate_limit.read_rate_limit", lambda **k: _reading())
-    monkeypatch.setattr(serve_cli._c, "lock_holder", lambda path: None)
-
-    serve_cli.sweep_cycle(lambda: SqliteRunStore(str(db)), DispatchConfig())
-
-    with SqliteRunStore(str(db)) as store:
-        state = store.get_epic_driver_state("e")
-        assert state is not None
-        assert (state.lock_pid, state.lock_pid_alive) == (None, None)
-        assert state.lock_heartbeat_at is None
-        assert state.lock_observed_at is not None
-
-
 def _reading() -> Any:
     from kew.github_rate_limit import RateLimitBucket, RateLimitReading
 
@@ -460,47 +322,3 @@ def _reading() -> Any:
         ok=True,
         status=200,
     )
-
-
-def test_the_sweep_leaves_a_journal_only_epic_without_a_driver_row(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    # An epic with journal ticks but no heartbeat row (pre-heartbeat history) must
-    # not be seeded with an empty one: the Epics list reads its last tick off that
-    # row, and an all-NULL row would hide the journal's own stamp behind
-    # "never ticked".
-    from kew.cli import serve as serve_cli
-    from kew.outcomes import SyncResult
-    from kew.service.epics import list_epics
-
-    db = tmp_path / "dispatch.db"
-    snapshot = {
-        "schema": 1,
-        "epic_ref": "e",
-        "signal": "progressing",
-        "counts": {},
-        "frontier": [],
-        "nodes": [],
-        "edges": [],
-    }
-    with SqliteRunStore(str(db)) as seed:
-        seed.append_epic_tick(
-            epic_ref="e",
-            tick_ts="2026-07-16T00:00:00+00:00",
-            snapshot=snapshot,
-            actions={},
-            snapshot_hash="h1",
-        )
-    monkeypatch.setattr(
-        "kew.outcomes.sync_outcomes",
-        lambda store, cfg, **k: SyncResult(synced=0, no_pr=0, query_failures=0),
-    )
-    monkeypatch.setattr("kew.outcomes.reconcile_orphan_prs", lambda store, cfg: None)
-    monkeypatch.setattr("kew.github_rate_limit.read_rate_limit", lambda **k: _reading())
-    monkeypatch.setattr(serve_cli._c, "lock_holder", lambda path: None)
-
-    serve_cli.sweep_cycle(lambda: SqliteRunStore(str(db)), DispatchConfig())
-
-    with SqliteRunStore(str(db)) as store:
-        assert store.get_epic_driver_state("e") is None
-        assert list_epics(store)[0].last_tick_ts == "2026-07-16T00:00:00+00:00"

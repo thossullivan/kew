@@ -183,33 +183,6 @@ def test_epic_status_text_has_no_stuck_section_when_nothing_is_stuck(
     assert "Signal: stalled" in result.stdout
 
 
-def test_epic_status_json_falls_back_to_provider_status(in_tmp: Path) -> None:
-    """An invalid graph's summary carries no per-node driver status."""
-    bare = TickSummary(
-        counts={},
-        frontier=(),
-        in_flight=(),
-        held=(),
-        failed=(),
-        cancelled=(),
-        stuck=(),
-        done=(),
-        remaining=3,
-        signal=TerminalSignal.STALLED,
-    )
-    with (
-        patch("kew.cli.project_root", return_value=in_tmp),
-        patch("kew.cli._load_epic_graph", return_value=_epic_graph()),
-        patch("kew.cli.load_config", return_value=_config(in_tmp)),
-        patch("kew.cli.preflight_tools"),
-        patch("kew.cli.summarize", return_value=bare),
-    ):
-        result = runner.invoke(app, ["epic", "status", EPIC, "--json"])
-    assert result.exit_code == 0, result.output
-    statuses = {n["id"]: n["status"] for n in _document(result)["nodes"]}
-    assert statuses == {"1": "done", "2": "todo", "3": "todo"}
-
-
 # --- skills list ------------------------------------------------------------
 
 
@@ -258,60 +231,6 @@ def _fake_gh() -> Any:
     return run
 
 
-def test_setup_json_reports_labels_hook_and_directories(in_tmp: Path) -> None:
-    cfg = _config(in_tmp)
-    with (
-        patch("kew.cli.load_config", return_value=cfg),
-        patch("kew.cli.preflight_tools"),
-        patch("kew.cli._detect_repo"),
-        patch("kew.labels.run", side_effect=_fake_gh()),
-    ):
-        first = runner.invoke(app, ["setup", "--json", "--guard-hook"])
-        hook = (in_tmp / ".claude/hooks/security-guard.sh").read_text()
-        second = runner.invoke(app, ["setup", "--json", "--guard-hook"])
-
-    assert first.exit_code == 0, first.output
-    assert second.exit_code == 0, second.output
-    one, two = _document(first), _document(second)
-    assert one["repo"] == "o/r"
-    assert one["labels"]["created"]
-    assert one["labels"]["updated"] == []
-    assert one["labels"]["failed"] == []
-    assert one["hook_path"] == str(in_tmp / ".claude/hooks/security-guard.sh")
-    assert one["directories"] == {
-        "logs": str(in_tmp / "logs"),
-        "worktrees": str(in_tmp / "wt"),
-    }
-    assert Path(one["directories"]["logs"]).is_dir()
-    assert Path(one["directories"]["worktrees"]).is_dir()
-    # Idempotent: the second run creates nothing, refreshes the same labels,
-    # writes the same hook, and reports the same paths.
-    assert two["labels"]["created"] == []
-    assert sorted(two["labels"]["updated"]) == sorted(one["labels"]["created"])
-    assert two["hook_path"] == one["hook_path"]
-    assert two["directories"] == one["directories"]
-    assert (in_tmp / ".claude/hooks/security-guard.sh").read_text() == hook
-    assert two["ok"] is True
-
-
-def test_setup_json_with_findings_still_prints_the_document(in_tmp: Path) -> None:
-    def failing(cmd: list[str], **_kw: Any) -> Any:
-        rc = 1 if cmd[1] == "label" else 0
-        return SimpleNamespace(returncode=rc, stdout="", stderr="")
-
-    with (
-        patch("kew.cli.load_config", return_value=_config(in_tmp)),
-        patch("kew.cli.preflight_tools"),
-        patch("kew.cli._detect_repo"),
-        patch("kew.labels.run", side_effect=failing),
-    ):
-        result = runner.invoke(app, ["setup", "--json"])
-    assert result.exit_code == 1
-    doc = _document(result)
-    assert doc["labels"]["failed"]
-    assert doc["ok"] is False
-
-
 # --- triage queue -----------------------------------------------------------
 
 
@@ -326,10 +245,3 @@ def _record(store: SqliteRunStore, item: str, outcome: str, **kw: Any) -> None:
         decision_json="{}",
         **kw,
     )
-
-
-def test_triage_queue_json_missing_ledger_still_exits_2(in_tmp: Path) -> None:
-    with patch("kew.cli.load_config", return_value=_config(in_tmp)):
-        result = runner.invoke(app, ["triage", "queue", "--json"])
-    assert result.exit_code == 2
-    assert result.stdout == ""

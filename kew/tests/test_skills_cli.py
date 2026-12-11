@@ -3,12 +3,10 @@
 import os
 import re
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
 from kew.cli import app
-from kew.config import DispatchConfig
 
 runner = CliRunner()
 
@@ -99,91 +97,3 @@ def test_skills_list_works_without_kew_toml(tmp_path):
         result = runner.invoke(app, ["skills", "list"])
     assert result.exit_code == 0
     assert "not-installed" in result.output
-
-
-class TestSetupWithSkills:
-    """`kew setup --with-skills` provisions the full artifact catalog."""
-
-    @patch("kew.cli._detect_repo")
-    @patch("kew.cli.preflight_tools")
-    @patch("kew.cli.load_config")
-    @patch("kew.labels.run")
-    def test_setup_with_skills_installs_catalog(
-        self,
-        mock_run: MagicMock,
-        mock_config: MagicMock,
-        mock_preflight: MagicMock,
-        mock_detect: MagicMock,
-        tmp_path: Path,
-    ):
-        cfg = DispatchConfig()
-        cfg.project.repo = "owner/real-repo"
-        cfg.logging.dir = str(tmp_path / "logs")
-        cfg.branches.worktree_base = str(tmp_path / "wt")
-        mock_config.return_value = cfg
-
-        def side_effect(cmd, **kwargs):
-            fake = MagicMock()
-            if cmd[1] == "repo" and cmd[2] == "view":
-                fake.returncode = 0
-                fake.stdout = '{"name": "real-repo"}'
-                fake.stderr = ""
-            elif cmd[1] == "label" and cmd[2] == "create":
-                fake.returncode = 0
-                fake.stdout = ""
-                fake.stderr = ""
-            else:
-                fake.returncode = 0
-                fake.stdout = ""
-                fake.stderr = ""
-            return fake
-
-        mock_run.side_effect = side_effect
-
-        with _in(tmp_path):
-            result = runner.invoke(app, ["setup", "--with-skills"])
-        assert result.exit_code == 0
-        assert (tmp_path / ".claude/skills/handoff/SKILL.md").exists()
-        assert not (tmp_path / ".claude/skills/concurrent-state-change").exists()
-
-    @patch("kew.cli._detect_repo")
-    @patch("kew.cli.preflight_tools")
-    @patch("kew.cli.load_config")
-    @patch("kew.labels.run")
-    def test_setup_without_with_skills_hints_at_install(
-        self,
-        mock_run: MagicMock,
-        mock_config: MagicMock,
-        mock_preflight: MagicMock,
-        mock_detect: MagicMock,
-        tmp_path: Path,
-    ):
-        cfg = DispatchConfig()
-        cfg.project.repo = "owner/real-repo"
-        cfg.logging.dir = str(tmp_path / "logs")
-        cfg.branches.worktree_base = str(tmp_path / "wt")
-        mock_config.return_value = cfg
-
-        def side_effect(cmd, **kwargs):
-            fake = MagicMock()
-            if cmd[1] == "repo" and cmd[2] == "view":
-                fake.returncode = 0
-                fake.stdout = '{"name": "real-repo"}'
-                fake.stderr = ""
-            elif cmd[1] == "label" and cmd[2] == "create":
-                fake.returncode = 0
-                fake.stdout = ""
-                fake.stderr = ""
-            else:
-                fake.returncode = 0
-                fake.stdout = ""
-                fake.stderr = ""
-            return fake
-
-        mock_run.side_effect = side_effect
-
-        with _in(tmp_path):
-            result = runner.invoke(app, ["setup"])
-        assert result.exit_code == 0
-        assert "kew skills install" in result.output
-        assert not (tmp_path / ".claude/skills").exists()

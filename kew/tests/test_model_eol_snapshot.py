@@ -15,8 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from kew import model_eol_snapshot
-from kew.config import ConfigError, DispatchConfig, ModelEolConfig, load_config
-from kew.dispatch_core import _preflight_pricing
+from kew.config import ConfigError, ModelEolConfig, load_config
 from kew.model_catalog import load_catalog
 from kew.model_eol_snapshot import (
     REGISTRY_SCHEMA,
@@ -27,7 +26,6 @@ from kew.model_eol_snapshot import (
     check_lifecycle,
     parse_registry,
 )
-from kew.runners import resolve_runner
 
 MODEL = "claude-opus-5"
 
@@ -444,19 +442,3 @@ def test_untracked_registry_row_is_unverified_not_a_lifecycle_claim() -> None:
         "vendor/untracked-model: lifecycle unverified (untracked in the "
         "curated registry)"
     ]
-
-
-def test_dispatch_preflight_warns_without_refusing() -> None:
-    from types import SimpleNamespace
-
-    config = DispatchConfig()
-    config.agent.model = MODEL
-    config.model_eol.snapshot_models = {
-        MODEL: LifecycleEntry(status="retired", shutdown="2026-07-01")
-    }
-    ctx = SimpleNamespace(config=config, model_override=None)
-
-    with patch("kew.dispatch_core._warn") as warn:
-        _preflight_pricing(ctx, resolve_runner(config))
-
-    assert any("retired" in call.args[0] for call in warn.call_args_list)

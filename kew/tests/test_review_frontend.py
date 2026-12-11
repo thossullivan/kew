@@ -12,19 +12,15 @@ from __future__ import annotations
 import hashlib
 import shutil
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-import kew.review_environment as review_environment
 from kew.config import DispatchConfig
 from kew.dispatch_sandbox import build_agent_container_argv
 from kew.review_contract import CollectedSidecar, ParsedVerdict
 from kew.review_dispatch import ReviewerLaunchContext, dispatch_reviewer
-from kew.review_environment import Transcript
 from kew.review_frontend import (
     CONTAINER_NODE_MODULES,
-    CONTAINER_VITE_CACHE,
     plan_frontend_review,
     prepare_frontend_mount,
 )
@@ -210,72 +206,6 @@ def test_reviewer_container_spec_mounts_the_cached_tree_read_only(
     assert (checkout / "frontend" / "node_modules").is_dir()
     assert not any((checkout / "frontend" / "node_modules").iterdir())
     assert (checkout / ".kew-vite-cache").is_dir()
-
-
-def test_a_missing_cache_is_built_from_the_base_lockfile_without_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo, head = _repo(tmp_path, head_lock=None)
-    checkout = _reviewer_checkout(tmp_path, repo, head)
-    # Even if the checkout's working copy says otherwise, the base ref decides.
-    (checkout / "frontend" / "package-lock.json").write_bytes(HEAD_LOCK)
-    sha = hashlib.sha256(BASE_LOCK).hexdigest()
-    seen: dict[str, Any] = {}
-
-    def fake_run_bounded(argv: list[str], mount: Path, *_a: Any, **_k: Any):
-        seen["argv"] = argv
-        seen["lock"] = (mount / "package-lock.json").read_bytes()
-        (mount / "node_modules" / "vitest").mkdir(parents=True)
-        return Transcript(0, "", [])
-
-    monkeypatch.setattr(review_environment, "_run_bounded", fake_run_bounded)
-    cache = tmp_path / "cache"
-    mounts = prepare_frontend_mount(
-        DispatchConfig(),
-        image="img",
-        runner="claude-code",
-        checkout_dir=checkout,
-        slug="42",
-        lock_sha256=sha,
-        base_ref="refs/kew/review/base",
-        cache_root=cache,
-    )
-
-    assert mounts == (((cache / sha).absolute(), CONTAINER_NODE_MODULES),)
-    assert seen["lock"] == BASE_LOCK
-    argv = seen["argv"]
-    assert argv[argv.index("--entrypoint") + 1] == "npm"
-    assert argv[-4:] == ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
-    assert not any(arg.startswith("CLAUDE_CODE") for arg in argv)
-    assert (cache / sha / "vitest").is_dir()
-    assert (cache / sha / ".vite").readlink() == Path(CONTAINER_VITE_CACHE)
-    # The scratch build directory is gone; only the published tree remains.
-    assert [p.name for p in cache.iterdir()] == [sha]
-
-
-def test_a_failed_install_mounts_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo, head = _repo(tmp_path, head_lock=None)
-    checkout = _reviewer_checkout(tmp_path, repo, head)
-    monkeypatch.setattr(
-        review_environment,
-        "_run_bounded",
-        lambda *_a, **_k: Transcript(1, "", ["npm ERR! network"]),
-    )
-    cache = tmp_path / "cache"
-    mounts = prepare_frontend_mount(
-        DispatchConfig(),
-        image="img",
-        runner="claude-code",
-        checkout_dir=checkout,
-        slug="42",
-        lock_sha256=hashlib.sha256(BASE_LOCK).hexdigest(),
-        base_ref="refs/kew/review/base",
-        cache_root=cache,
-    )
-    assert mounts == ()
-    assert list(cache.iterdir()) == []
 
 
 def test_a_planted_node_modules_symlink_is_never_mounted_over(

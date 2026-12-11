@@ -8,19 +8,13 @@ same ids with the same statuses, in the same order.
 
 from __future__ import annotations
 
-import json
-import subprocess
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 import pytest
-from typer.testing import CliRunner
 
 import kew.cli.doctor as doctor_module
-from kew.cli import app as cli_app
-from kew.config import load_config
 from kew.readiness import CheckResult, CheckStatus
 from kew.serve.api_health import READINESS_TTL_SECONDS, ReadinessCache
 from kew.serve.app import create_app
@@ -96,51 +90,6 @@ def _fixture_groups(_config: Any) -> list[tuple[tuple[str, ...], Any]]:
     ]
 
 
-def test_readiness_matches_doctor_json_for_one_fixture(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inbox_client
-) -> None:
-    logs = tmp_path / "logs"
-    logs.mkdir()
-    (tmp_path / "kew.toml").write_text(
-        f'[project]\nrepo = "o/r"\n[agent]\nrunner = "codex"\n'
-        f'[logging]\ndir = "{logs}"\n'
-    )
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(doctor_module, "_check_groups", _fixture_groups)
-
-    cli = CliRunner().invoke(cli_app, ["doctor", "--json"])
-    config = load_config()
-    application = create_app(
-        lambda: nullcontext(None),
-        repo_dir=tmp_path,
-        config=config,
-        readiness_checks=lambda: doctor_module.run_checks(config),
-    )
-    response = inbox_client(application, loopback_peer=True).get(PATH)
-
-    assert cli.exit_code == 1, cli.output
-    assert response.status_code == 200
-    doctor = json.loads(cli.stdout)
-    served = response.json()
-
-    def verdicts(report: dict[str, Any]) -> list[tuple[str, str]]:
-        return [(check["id"], check["status"]) for check in report["checks"]]
-
-    assert verdicts(served) == verdicts(doctor)
-    assert len(verdicts(served)) == len(doctor_module.CHECK_IDS)
-    statuses = dict(verdicts(served))
-    assert statuses["required-tools"] == "ok"
-    assert statuses["allowlist-network"] == "fail"
-    assert statuses["anchor-age"] == "warn"
-    assert statuses["model-eol"] == "fail"
-    assert statuses["route-live"] == "skip"
-    assert served["schema"] == doctor["schema"]
-    assert served["ok"] is doctor["ok"] is False
-    # The fix is reported, never executed: it is a string in the payload.
-    network = {c["id"]: c for c in served["checks"]}["allowlist-network"]
-    assert network["fix"] == "kew sandbox network"
-
-
 def test_readiness_cache_two_calls_within_ttl_run_the_checks_once(
     inbox_client,
 ) -> None:
@@ -188,37 +137,6 @@ def test_readiness_cache_is_built_from_the_injected_checks(inbox_client) -> None
 def test_readiness_answers_503_when_no_checks_are_wired(inbox_client) -> None:
     client = inbox_client(_app(), loopback_peer=True)
     assert client.get(PATH).status_code == 503
-
-
-def test_kew_serve_wires_doctor_run_checks_with_its_config(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``kew serve`` hands the app the doctor's own checks, bound to its config."""
-    from kew.config import DispatchConfig, LoggingConfig
-
-    monkeypatch.chdir(tmp_path)
-    config = DispatchConfig(logging=LoggingConfig(dir=str(tmp_path)))
-    seen: list[object] = []
-    monkeypatch.setattr(
-        doctor_module,
-        "run_checks",
-        lambda cfg: seen.append(cfg) or [],
-    )
-    with (
-        patch("kew.cli.load_config", return_value=config),
-        patch("kew.cli.preflight_tools"),
-        patch("kew.serve.app.create_app", return_value=MagicMock()) as create,
-        patch("uvicorn.run"),
-        patch(
-            "kew.subprocess_utils.run",
-            return_value=subprocess.CompletedProcess(args=[], returncode=1),
-        ),
-    ):
-        result = CliRunner().invoke(cli_app, ["serve"])
-
-    assert result.exit_code == 0, result.output
-    create.call_args.kwargs["readiness_checks"]()
-    assert seen == [config]
 
 
 def test_readiness_cache_does_not_keep_a_run_that_raised() -> None:

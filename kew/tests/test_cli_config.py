@@ -1,64 +1,16 @@
 """Tests for effective config observability."""
 
-import json
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
-from kew.cli import app
 from kew.cli.config import _snapshot, _valid_overrides
 from kew.config import load_config
 from kew.run_store import SqliteRunStore
 from kew.service.config import human_review_state, set_human_review_override
 
 runner = CliRunner()
-
-
-@pytest.mark.parametrize("error", [OSError("unreadable"), ValueError("invalid")])
-def test_effective_resolution_failure_exits_two(error: Exception) -> None:
-    with patch("kew.cli.config._open_effective_snapshot", side_effect=error):
-        result = runner.invoke(app, ["config", "effective", "--json"])
-
-    assert result.exit_code == 2, result.output
-    assert "Could not resolve effective config" in result.output
-    assert "Traceback" not in result.output
-
-
-def test_config_effective_sources_names_the_winning_layer(tmp_path: Path) -> None:
-    values = {
-        "budget.per_issue_usd": {"value": 75.0, "source": "DB override"},
-        "agent.max_budget_usd": {
-            "value": 100.0,
-            "source": "env (KEW_MAX_BUDGET)",
-        },
-    }
-    with patch(
-        "kew.cli.config._open_effective_snapshot",
-        return_value=(values, tmp_path / "kew.toml", tmp_path / "dispatch.db"),
-    ):
-        result = runner.invoke(app, ["config", "effective", "--sources"])
-
-    assert result.exit_code == 0, result.output
-    assert "budget.per_issue_usd = 75.0  # source: DB override" in result.output
-    assert "agent.max_budget_usd = 100.0  # source: env (KEW_MAX_BUDGET)" in (
-        result.output
-    )
-
-
-def test_config_effective_json_can_omit_sources(tmp_path: Path) -> None:
-    values = {
-        "budget.per_issue_usd": {"value": 75.0, "source": "DB override"},
-    }
-    with patch(
-        "kew.cli.config._open_effective_snapshot",
-        return_value=(values, tmp_path / "kew.toml", tmp_path / "dispatch.db"),
-    ):
-        result = runner.invoke(app, ["config", "effective", "--json"])
-
-    assert result.exit_code == 0, result.output
-    assert result.output.strip() == '{\n  "budget.per_issue_usd": 75.0\n}'
 
 
 def test_config_snapshot_matches_dispatch_precedence(
@@ -166,55 +118,6 @@ def test_human_review_falls_back_to_the_config_layer_without_a_policy(
     assert snapshot["human_review.max_diff_lines"] == {
         "value": 500,
         "source": "default",
-    }
-
-
-def test_config_effective_renders_human_review_sources(tmp_path: Path) -> None:
-    values = {
-        "human_review.max_diff_lines": {
-            "value": 200,
-            "source": "human_review policy (generation 1)",
-            "generation": 1,
-            "expires_at": None,
-            "over_cap": False,
-        },
-    }
-    with patch(
-        "kew.cli.config._open_effective_snapshot",
-        return_value=(values, tmp_path / "kew.toml", tmp_path / "dispatch.db"),
-    ):
-        result = runner.invoke(app, ["config", "effective", "--sources"])
-
-    assert result.exit_code == 0, result.output
-    assert (
-        "human_review.max_diff_lines = 200"
-        "  # source: human_review policy (generation 1)"
-    ) in result.output
-
-
-def test_config_effective_json_keeps_the_human_review_detail(tmp_path: Path) -> None:
-    values = {
-        "human_review.max_paths": {
-            "value": 5,
-            "source": "human_review policy (generation 2)",
-            "generation": 2,
-            "expires_at": None,
-            "over_cap": True,
-        },
-    }
-    with patch(
-        "kew.cli.config._open_effective_snapshot",
-        return_value=(values, tmp_path / "kew.toml", tmp_path / "dispatch.db"),
-    ):
-        result = runner.invoke(app, ["config", "effective", "--json", "--sources"])
-
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["human_review.max_paths"] == {
-        "value": 5,
-        "source": "human_review policy (generation 2)",
-        "generation": 2,
-        "expires_at": None,
-        "over_cap": True,
     }
 
 

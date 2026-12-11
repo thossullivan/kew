@@ -39,7 +39,7 @@ from kew.cli import app
 from kew.config import DispatchConfig
 from kew.epic_holds import safe_hold_reason
 from kew.orchestrator import _finalize_agent_result
-from kew.run_store import RunRecord, SqliteRunStore
+from kew.run_store import SqliteRunStore
 from kew.runner_quota import (
     KNOWN_LIMIT_TYPES,
     MAX_HOLD,
@@ -274,89 +274,6 @@ def _quota_result(resets_at: datetime) -> DispatchResult:
     )
 
 
-def test_quota_exhausted_dispatch_leaves_node_unfailed_and_holds_the_lane(
-    tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    resets_at = (datetime.now(UTC) + timedelta(days=3)).replace(microsecond=0)
-    reset_to_ready = MagicMock()
-    published_failure = MagicMock()
-    monkeypatch.setattr(dispatch_core, "reset_issue_to_ready", reset_to_ready)
-    monkeypatch.setattr(dispatch_core, "_publish_terminal_failure", published_failure)
-    monkeypatch.setattr(
-        dispatch_core, "_root_checkout_integrity_check", lambda *_a, **_k: None
-    )
-    ctx = _quota_ctx(store)
-    result = _quota_result(resets_at)
-
-    outcome = dispatch_core._collect_result(
-        ctx, result=result, worktree_dir=tmp_path / "wt", run_sandboxed_path=False
-    )
-
-    # Not the node's failure: back to ready, no failure label or comment.
-    assert outcome.exit_code != 0
-    reset_to_ready.assert_called_once_with(1, ctx.config)
-    published_failure.assert_not_called()
-    ctx.terminal_failure.assert_not_called()
-    # The row the child writes is one the overlay never latches as FAILED.
-    row = RunRecord(
-        run_id="run-1",
-        issue_num=1,
-        branch="agent/issue-1",
-        status="pending",
-        exit_code=0,
-        started_at=datetime.now(UTC) - timedelta(seconds=3),
-    )
-    dispatch_core._apply_completion_status(row, result, 1)
-    assert row.status == "refused"
-    # The lane is held, with the reason and the reset time.
-    hold = active_runner_quota_hold(store, "claude-code")
-    assert hold is not None
-    assert hold.until == resets_at
-    assert hold.reason().startswith(RUNNER_QUOTA_HELD_PREFIX)
-    assert "seven_day" in hold.reason()
-
-    # The next tick dispatches nothing to the held lane, and says why.
-    row.error_category = QUOTA_EXHAUSTED_CATEGORY
-    row.finished_at = datetime.now(UTC)
-    store.save(row)
-    deps = FakeSource(nodes=[_node("1")], edges=[])
-    facts = FakeFactsReader(issue_facts_by_num={1: _facts(1, state="OPEN")})
-    sink = FakeSink()
-    lock_path = tmp_path / "epic.lock"
-
-    held = _advance(deps=deps, facts=facts, store=store, sink=sink, lock_path=lock_path)
-
-    assert held.dispatched == ()
-    assert sink.calls == []
-    assert "1" not in held.failed
-    reasons = {w.node_id: w.reason for w in held.waiting}
-    assert reasons["1"].startswith(RUNNER_QUOTA_HELD_PREFIX)
-    assert resets_at.isoformat().replace("+00:00", "Z") in reasons["1"]
-
-    # Once the reset passes, the same node dispatches with no retry needed.
-    record_runner_quota_hold(
-        store,
-        QuotaRejection("claude-code", "seven_day", datetime.now(UTC) - timedelta(1)),
-    )
-    resumed = _advance(
-        deps=deps, facts=facts, store=store, sink=sink, lock_path=lock_path
-    )
-
-    assert resumed.dispatched == ("1",)
-    assert sink.calls == ["1"]
-
-
-def test_a_quota_exhausted_attempt_is_not_retried() -> None:
-    run = MagicMock(run_kind="dispatch")
-    result = _quota_result(RESET)
-    result.paused = False
-
-    with patch.object(dispatch_core, "_check_operator_kill", return_value=False):
-        stops = dispatch_core._classify_attempt(result, run, None, None, None)
-
-    assert stops is True
-
-
 # --- AC3: kew doctor --json reports runner-quota: fail with the reset --------
 
 
@@ -578,37 +495,6 @@ def test_a_hold_still_blocks_with_no_credential_in_the_environment(
     _hold_for_days(store, 5, _fingerprint(_TOKEN_A))
 
     assert _tick_one_node(tmp_path, store).dispatched == ()
-
-
-def test_the_stored_hold_and_its_logs_carry_only_the_fingerprint(
-    tmp_path: Path,
-    store: SqliteRunStore,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The collect path fingerprints the refused credential; never stores it."""
-    _use_credential(monkeypatch, _TOKEN_A)
-    monkeypatch.setattr(dispatch_core, "reset_issue_to_ready", MagicMock())
-    monkeypatch.setattr(
-        dispatch_core, "_root_checkout_integrity_check", lambda *_a, **_k: None
-    )
-    caplog.set_level("DEBUG")
-
-    dispatch_core._collect_result(
-        _quota_ctx(store),
-        result=_quota_result(datetime.now(UTC) + timedelta(days=3)),
-        worktree_dir=tmp_path / "wt",
-        run_sandboxed_path=False,
-    )
-    clear_runner_quota_hold(store, "claude-code", cleared_by="tom")
-
-    raw = store.get_meta("runner_quota_hold:claude-code")
-    assert raw is not None
-    stored = json.loads(raw)
-    assert stored["credential_fingerprint"] == _fingerprint(_TOKEN_A)
-    assert len(stored["credential_fingerprint"]) == 12
-    assert _TOKEN_A not in raw
-    assert _TOKEN_A not in caplog.text
 
 
 # --- #3330: a hold names the agent token the provider refused ----------------

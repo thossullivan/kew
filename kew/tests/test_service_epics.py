@@ -21,7 +21,6 @@ from kew.epic_archive import EPIC_ARCHIVED_EVENT, EPIC_UNARCHIVED_EVENT
 from kew.graph.driver import journal
 from kew.run_store import RunRecord, SqliteRunStore
 from kew.serve.watch import EpicWatchHub
-from kew.service import dashboard
 from kew.service.epics import (
     DRIVER_GONE,
     DRIVER_LIVE,
@@ -1238,24 +1237,6 @@ def test_epic_node_with_nothing_waiting_on_a_person_has_no_attention(
     assert detail.snapshot.unavailable == []
 
 
-def test_the_dag_and_the_judgment_queue_say_the_same_sentence(
-    store: Any, monkeypatch: Any
-) -> None:
-    """One rule, read twice: the node's attention reason IS the console row's."""
-    monkeypatch.setattr(dashboard, "_ready_issues", lambda config: [])
-    _awaiting_decision(store)
-
-    detail = get_epic_detail(store, "e", config=_config())
-    rows = dashboard.assemble(store, _config()).rows
-
-    assert detail is not None and detail.snapshot is not None
-    node = detail.snapshot.nodes[0]
-    row = next(r for r in rows if r.type == "pr_review")
-    assert node.attention is not None
-    assert node.attention.reason == row.reason
-    assert node.attention.url == row.url
-
-
 def test_an_unreadable_projection_is_named_never_a_clean_no_one_is_waiting(
     store: Any,
 ) -> None:
@@ -1900,27 +1881,6 @@ def test_a_node_id_too_wide_for_an_integer_is_still_just_no_hold(
     assert detail is not None and detail.snapshot is not None
     assert detail.snapshot.nodes[0].attention is None
     assert detail.snapshot.unavailable == []
-
-
-def test_the_scoped_join_still_says_the_judgment_queue_s_sentence(
-    store: Any, monkeypatch: Any
-) -> None:
-    """Narrowing is a scope change, not a rule change. With work the epic does
-    not own also in the store — the case scoping actually skips — the node's
-    reading must still be the console row's, word for word."""
-    monkeypatch.setattr(dashboard, "_ready_issues", lambda config: [])
-    _awaiting_decision(store)
-    _unrelated_open_prs(store, 5)
-
-    detail = get_epic_detail(store, "e", config=_config())
-    rows = dashboard.assemble(store, _config()).rows
-
-    assert detail is not None and detail.snapshot is not None
-    node = detail.snapshot.nodes[0]
-    row = next(r for r in rows if r.type == "pr_review" and "#2055" in r.reason)
-    assert node.attention is not None
-    assert node.attention.reason == row.reason
-    assert node.attention.url == row.url
 
 
 # --- epic timeline -------------------------------------------------

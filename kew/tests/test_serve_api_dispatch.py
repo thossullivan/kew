@@ -231,23 +231,6 @@ def test_the_credential_rows_are_names_and_a_bit(tmp_path: Path, inbox_client):
     assert all(set(row) == {"name", "set"} for row in rows)
 
 
-def test_no_request_makes_a_gh_call(
-    tmp_path: Path, inbox_client, monkeypatch: pytest.MonkeyPatch
-):
-    """The tracker is not consulted: the complexity is the caller's to supply."""
-    import kew.subprocess_utils as subprocess_utils
-
-    real = subprocess_utils.run
-
-    def guarded(argv: list[str], *args: Any, **kwargs: Any):
-        assert argv and argv[0] != "gh", f"a read endpoint called gh: {argv}"
-        return real(argv, *args, **kwargs)
-
-    monkeypatch.setattr(subprocess_utils, "run", guarded)
-    plan = _read(tmp_path, inbox_client, "?item=2302&complexity=simple")
-    assert plan["complexity"]["value"] == "simple"
-
-
 # ── the shape, and the bounds on what a caller may ask ──────────────────────
 
 

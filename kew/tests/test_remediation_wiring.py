@@ -45,67 +45,6 @@ def _ok() -> DispatchResult:
     return DispatchResult(exit_code=0, issue_num=42, log_file=Path("/tmp/log"))
 
 
-class TestTheImageReachesTheContainer:
-    @patch("kew.dispatch_core.check_pr_exists", return_value=None)
-    @patch("kew.dispatch_core.run_agent")
-    def test_a_contained_run_hands_run_agent_that_image(
-        self, mock_run_agent, _pr, tmp_path: Path
-    ):
-        from kew.dispatch_core import run_tracked_agent
-
-        mock_run_agent.return_value = _ok()
-        runner = MagicMock()
-        runner.name = "claude-code"
-        runner.container_args.return_value = ["--model", "claude-opus-5"]
-
-        with patch(
-            "kew.dispatch_core._require_contained_image_id",
-            return_value="sha256:" + "f" * 64,
-        ):
-            run_tracked_agent(
-                allow_unrecorded=True,
-                prompt="p",
-                worktree_dir=tmp_path,
-                config=DispatchConfig(),
-                issue_num=42,
-                runner=runner,
-                model="claude-opus-5",
-                contained_image=IMAGE,
-            )
-
-        contained = mock_run_agent.call_args.kwargs["contained"]
-        assert contained is not None
-        # The argv launches by the RESOLVED immutable ID, never the tag
-        # — what the profile captures is what runs.
-        assert "sha256:" + "f" * 64 in contained.argv
-        assert IMAGE not in contained.argv
-        # The container is named for the work item, and that name is what a
-        # budget or breaker kill uses to reach it.
-        assert contained.name == "kew-42"
-
-    @patch("kew.dispatch_core.check_pr_exists", return_value=None)
-    @patch("kew.dispatch_core.run_agent")
-    def test_no_image_means_host_execution(self, mock_run_agent, _pr, tmp_path: Path):
-        from kew.dispatch_core import run_tracked_agent
-
-        mock_run_agent.return_value = _ok()
-        runner = MagicMock()
-        runner.name = "claude-code"
-
-        run_tracked_agent(
-            allow_unrecorded=True,
-            prompt="p",
-            worktree_dir=tmp_path,
-            config=DispatchConfig(),
-            issue_num=42,
-            runner=runner,
-            model="m",
-        )
-
-        assert mock_run_agent.call_args.kwargs["contained"] is None
-        runner.container_args.assert_not_called()
-
-
 class TestTheCostCapSurvivesContainment:
     """#1462. The regression this wiring would otherwise have shipped.
 

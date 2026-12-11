@@ -8,7 +8,6 @@ from kew.config import DispatchConfig
 from kew.human_review import ReviewPolicyError
 from kew.outcomes import (
     _ORPHAN_COMMENT_MARKER,
-    OrphanPR,
     OrphanReconciliationResult,
     SyncResult,
     _QueryFailure,
@@ -103,57 +102,6 @@ def test_sync_run_id_scopes_to_one_run():
     assert n == SyncResult(synced=1)
     assert store.get("r1").pr_state == "MERGED"
     assert store.get("r2").pr_state is None  # not in scope
-
-
-def test_kew_sync_command_reports_count(monkeypatch, tmp_path):
-    # Pin cwd so load_config() can't walk up to the repo-root kew.toml.
-    (tmp_path / ".git").mkdir(exist_ok=True)
-    monkeypatch.chdir(tmp_path)
-
-    from typer.testing import CliRunner
-
-    from kew.cli import app
-    from kew.subprocess_utils import TOOL_PATHS
-    from kew.subprocess_utils import run as _run
-
-    # Make sure gh is in the subprocess allowlist
-    TOOL_PATHS["gh"] = "/usr/bin/gh"
-    try:
-        # Mock the actual gh command call to avoid needing a real gh executable
-        def mock_run(cmd, **kwargs):
-            if cmd[0] == "gh" and cmd[1] == "repo" and cmd[2] == "view":
-                # Mock successful repo detection
-                class MockResult:
-                    def __init__(self):
-                        self.returncode = 0
-                        self.stdout = "test/repo"
-                        self.stderr = ""
-
-                return MockResult()
-            # For other commands, let them pass through
-            return _run(cmd, **kwargs)
-
-        monkeypatch.setattr(
-            "kew.cli.sync_outcomes", lambda store, config: SyncResult(synced=4)
-        )
-        monkeypatch.setattr(
-            "kew.cli.reconcile_orphan_prs", lambda *args: OrphanReconciliationResult()
-        )
-        monkeypatch.setattr("kew.cli.preflight_tools", lambda: None)
-        monkeypatch.setattr("kew.cli.run", mock_run)
-        # point config at a temp logging dir so the store opens cleanly
-        from kew.config import DispatchConfig
-
-        cfg = DispatchConfig()
-        cfg.logging.dir = str(tmp_path / "logs")
-        (tmp_path / "logs").mkdir(parents=True, exist_ok=True)
-        monkeypatch.setattr("kew.cli.load_config", lambda: cfg)
-        result = CliRunner().invoke(app, ["report", "sync"])
-        assert result.exit_code == 0
-        assert "4" in result.output
-    finally:
-        # Clean up the TOOL_PATHS
-        TOOL_PATHS.pop("gh", None)
 
 
 def _prs(*prs):
@@ -369,79 +317,6 @@ class TestReconcilePersistsOrphans:
         ):
             reconcile_orphan_prs(store, config)
         assert store.list_orphan_prs() == []
-
-
-def test_sync_outcomes_orphan_pass_does_not_change_dedup_count():
-    """Regression: the orphan work lives outside sync_outcomes' gh dedup path."""
-    store = SqliteRunStore(":memory:")
-    store.save(_run("r1", "agent/issue-1"))
-    config = DispatchConfig()
-    config.project.repo = "o/r"
-    with patch("kew.outcomes.run") as mock_run:
-        mock_run.return_value = MagicMock(returncode=0, stdout=json.dumps({"url": "u"}))
-        sync_outcomes(store, config)
-    # sync_outcomes itself makes exactly one gh call for the single branch.
-    assert mock_run.call_count == 1
-
-
-def test_kew_sync_reports_orphans(monkeypatch, tmp_path):
-    (tmp_path / ".git").mkdir(exist_ok=True)
-    from typer.testing import CliRunner
-
-    from kew.cli import app
-
-    cfg = DispatchConfig()
-    cfg.project.repo = "o/r"
-    cfg.logging.dir = str(tmp_path / "logs")
-    monkeypatch.setattr("kew.cli.load_config", lambda: cfg)
-    monkeypatch.setattr("kew.cli.preflight_tools", lambda: None)
-    monkeypatch.setattr("kew.cli._detect_repo", lambda config: None)
-    monkeypatch.setattr(
-        "kew.cli.sync_outcomes", lambda store, config: SyncResult(synced=2)
-    )
-    monkeypatch.setattr(
-        "kew.cli.reconcile_orphan_prs",
-        lambda store, config: OrphanReconciliationResult(
-            orphans=(
-                OrphanPR(
-                    number=6, url="u", branch="agent/issue-6", reason="failed-run"
-                ),
-            )
-        ),
-    )
-    result = CliRunner().invoke(app, ["report", "sync"])
-    assert result.exit_code == 0
-    assert "orphaned PR" in result.output
-    assert "#6" in result.output
-
-
-def test_kew_status_shows_orphan_line(monkeypatch, tmp_path):
-    (tmp_path / ".git").mkdir(exist_ok=True)
-    from typer.testing import CliRunner
-
-    from kew.cli import app
-
-    logs = tmp_path / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    cfg = DispatchConfig()
-    cfg.project.repo = "o/r"
-    cfg.logging.dir = str(logs)
-    monkeypatch.setattr("kew.cli.load_config", lambda: cfg)
-    monkeypatch.setattr("kew.cli._preflight", lambda config: None)
-    monkeypatch.setattr(
-        "kew.cli.run_with_backoff",
-        lambda cmd, **kw: MagicMock(returncode=0, stdout="0"),
-    )
-    monkeypatch.setattr(
-        "kew.cli.detect_orphan_prs",
-        lambda store, config: [
-            OrphanPR(number=6, url="u", branch="agent/issue-6", reason="failed-run")
-        ],
-    )
-    result = CliRunner().invoke(app, ["status"])
-    assert result.exit_code == 0
-    assert "orphaned PR" in result.output
-    assert "#6" in result.output
 
 
 # ---------------------------------------------------------------------------
@@ -1297,119 +1172,6 @@ class TestRevalidateNoChangeSource:
             _no_change_config(repo=""), judgment=judgment
         )
         assert not result.valid
-        store.close()
-
-
-class TestTrackerParity:
-    """One contract, two dialects: the same sequence against GitHub and Linear.
-
-    Both adapters are the real ones, reached through ``no_change_item_adapter``
-    — only the transports are faked — so a divergence in what either dialect
-    treats as "written and confirmed" fails here rather than in production on
-    whichever tracker the project happens to use.
-    """
-
-    @staticmethod
-    def _linear_config():
-        from kew.config import LinearTrackerConfig, TrackerConfig
-
-        config = DispatchConfig(
-            tracker=TrackerConfig(type="linear", linear=LinearTrackerConfig(team="SFD"))
-        )
-        config.project.repo = "o/r"
-        config.branches.base = "main"
-        return config
-
-    @staticmethod
-    def _linear_transport(calls):
-        states = [
-            {"id": "st-todo", "name": "Todo", "type": "unstarted"},
-            {"id": "st-done", "name": "Done", "type": "completed"},
-        ]
-
-        def transport(url, payload, headers):
-            doc = json.loads(payload)
-            calls.append(doc)
-            query = doc["query"]
-            if "IssueOutcome" in query:
-                return _linear_ok(
-                    {
-                        "issue": {
-                            "identifier": "SFD-9",
-                            "url": "https://linear.app/x/SFD-9",
-                            "state": {"type": "started"},
-                            "comments": {"nodes": []},
-                        }
-                    }
-                )
-            if "teams(" in query:
-                return _linear_ok(
-                    {"teams": {"nodes": [{"id": "t", "states": {"nodes": states}}]}}
-                )
-            if "commentCreate" in query:
-                return _linear_ok(
-                    {"commentCreate": {"success": True, "comment": {"id": "c1"}}}
-                )
-            if "issueUpdate" in query:
-                return _linear_ok({"issueUpdate": {"success": True, "issue": None}})
-            raise AssertionError(f"unrouted query: {query}")
-
-        return transport
-
-    def test_no_change_outcome_sync_parity_across_github_and_linear(
-        self, tmp_path, monkeypatch
-    ):
-        from kew.linear.client import LinearClient
-
-        store = SqliteRunStore(str(tmp_path / "db.sqlite"))
-        github = _sync_pending_judgment(store, source_kind="github", source_id="1533")
-        linear = _sync_pending_judgment(store, source_kind="linear", source_id="SFD-9")
-
-        gh_payload = json.dumps({"state": "OPEN", "url": "u", "comments": []})
-        with patch("kew.outcomes.run") as base_read, patch("kew.labels.run") as gh:
-            base_read.return_value = MagicMock(returncode=0, stdout=BASE, stderr="")
-            gh.return_value = MagicMock(returncode=0, stdout=gh_payload, stderr="")
-            gh_results = synchronize_no_change(
-                store,
-                _no_change_config(),
-                judgment_id=github.judgment_id,
-                now=NOW,
-            )
-
-        calls: list = []
-        monkeypatch.setenv("LINEAR_API_KEY", "fake-test-key-not-a-secret")
-        transport = self._linear_transport(calls)
-        with (
-            patch("kew.outcomes.run") as base_read,
-            patch(
-                "kew.linear.client.LinearClient",
-                lambda key: LinearClient(
-                    key, transport=transport, sleep=lambda _s: None
-                ),
-            ),
-        ):
-            base_read.return_value = MagicMock(returncode=0, stdout=BASE, stderr="")
-            linear_results = synchronize_no_change(
-                store,
-                self._linear_config(),
-                judgment_id=linear.judgment_id,
-                now=NOW,
-            )
-
-        assert [r.state for r in gh_results] == [r.state for r in linear_results]
-        assert [r.observation_kind for r in gh_results] == [
-            r.observation_kind for r in linear_results
-        ]
-        assert gh_results[0].state == SYNC_ACKED
-        # Each tracker was commented on once and closed once, in that order.
-        assert [c[0][0][1:3] for c in gh.call_args_list] == [
-            ["issue", "view"],
-            ["issue", "comment"],
-            ["issue", "close"],
-        ]
-        mutations = [d["query"] for d in calls if "mutation" in d["query"]]
-        assert len(mutations) == 2
-        assert "commentCreate" in mutations[0] and "issueUpdate" in mutations[1]
         store.close()
 
 

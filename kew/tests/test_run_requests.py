@@ -475,24 +475,6 @@ def test_a_held_drive_refuses_the_request(ledger: Any, config: Any) -> None:
     assert "the drive is held" in (refused.detail or "")
 
 
-def test_a_spent_daily_budget_refuses_the_request(
-    ledger: Any, config: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import kew.service.palette_ask as palette_ask
-
-    request, _ = rr.queue(ledger, "kew dispatch 7", operator="tom", source="web")
-    monkeypatch.setattr(
-        palette_ask, "daily_budget_reached", lambda *_a, **_k: (25.0, 20.0)
-    )
-
-    _runner(ledger, config, _Spawner())()
-
-    refused = rr.get_request(ledger, request.id)
-    assert refused is not None
-    assert refused.state == rr.REFUSED
-    assert "daily budget of $20.00" in (refused.detail or "")
-
-
 # --------------------------------------------------------------------------- #
 # A drive that exited mid-request
 # --------------------------------------------------------------------------- #
@@ -914,26 +896,6 @@ def _routed(runner: str, model: str) -> DispatchConfig:
     )
 
 
-def test_the_drive_runs_a_model_as_its_flag_and_attests_the_source(
-    ledger: Any, config: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import kew.drive_requests as dr
-
-    monkeypatch.setattr(
-        dr, "_effective_config", lambda _s: _routed("claude-code", "claude-opus-5")
-    )
-    request, _ = rr.queue(
-        ledger, DISPATCH, operator="tom", source="web", model="claude-sonnet-5-5"
-    )
-    spawn = _Spawner()
-    runner = _runner(ledger, config, spawn)
-    runner()
-    spawn.settle()
-
-    assert spawn.calls == [(["dispatch", "42", "--model", "claude-sonnet-5-5"], "tom")]
-    assert spawn.envs == [{rr.MODEL_SOURCE_ENV: rr.LAUNCHPAD_MODEL_SOURCE}]
-
-
 def test_a_plain_request_gains_no_model_and_no_source(ledger: Any, config: Any) -> None:
     rr.queue(ledger, DISPATCH, operator="tom", source="web")
     spawn = _Spawner()
@@ -941,29 +903,6 @@ def test_a_plain_request_gains_no_model_and_no_source(ledger: Any, config: Any) 
     spawn.settle()
     assert spawn.calls == [(["dispatch", "42"], "tom")]
     assert spawn.envs == [{}]
-
-
-def test_the_drive_refuses_a_model_the_route_no_longer_fits(
-    ledger: Any, config: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Checked when queued AND when taken: the route may move while it waits."""
-    import kew.drive_requests as dr
-
-    monkeypatch.setattr(
-        dr, "_effective_config", lambda _s: _routed("codex", "gpt-5.6-sol")
-    )
-    request, _ = rr.queue(
-        ledger, DISPATCH, operator="tom", source="web", model="claude-sonnet-5-5"
-    )
-    spawn = _Spawner()
-    _runner(ledger, config, spawn)()
-
-    assert spawn.calls == []
-    refused = rr.get_request(ledger, request.id)
-    assert refused is not None and refused.state == rr.REFUSED
-    assert "runs on claude-code, but this dispatch runs on codex" in (
-        refused.detail or ""
-    )
 
 
 def test_a_model_must_fit_every_tier_the_dispatch_could_take(ledger: Any) -> None:

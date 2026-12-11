@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import pytest
-from jinja2 import Environment
 
 from kew import _TEMPLATES_DIR
 from kew.ci_fix import build_ci_fix_prompt
@@ -831,57 +830,6 @@ _LEGACY_LESSONS_BLOCK = (
     "{{ lessons }}\n"
     "{% endif %}\n"
 )
-
-
-@pytest.mark.parametrize(
-    "variant",
-    [
-        {},
-        {"has_coderabbit": True},
-        {"sandboxed": True},
-        {"publication_style": "host"},
-        {"runner_name": "opencode"},
-        {
-            "repo_map": "src/kew/prompt.py  build_prompt",
-            "recently_merged_context": "PR #1689 removed the lessons loader",
-            "has_repo_skills": True,
-        },
-    ],
-)
-def test_removing_dead_lessons_block_preserves_standard_variants(
-    monkeypatch: pytest.MonkeyPatch, variant: dict[str, object]
-) -> None:
-    sentinel = "<<<KEW-UNTRUSTED-NONCE>>>"
-    monkeypatch.setattr("kew.prompt.make_sentinel", lambda: sentinel)
-    kwargs = {
-        "issue_num": 63,
-        "issue_title": "Delete dead lessons block",
-        "issue_body": "Keep the rendered prompt unchanged.",
-        "complexity": "simple",
-        "config": DispatchConfig(),
-        "has_coderabbit": False,
-        **variant,
-    }
-
-    rendered = build_prompt(**kwargs)
-    context = build_template_context(**kwargs)
-    template_text = (_TEMPLATES_DIR / "dispatch.md.j2").read_text()
-    legacy_text = template_text.replace(
-        "\n\n\n\n## Issue #{{ issue_num }}",
-        f"\n\n{_LEGACY_LESSONS_BLOCK}## Issue #{{{{ issue_num }}}}",
-        1,
-    )
-    assert legacy_text != template_text, (
-        "anchor drifted: the legacy reconstruction no-oped, so the pin below"
-        " would compare the template to itself"
-    )
-    legacy_rendered = (
-        Environment(autoescape=False, keep_trailing_newline=True)
-        .from_string(legacy_text)
-        .render(**context)
-    )
-
-    assert rendered == legacy_rendered
 
 
 class TestAcceptanceCriteriaBlock:

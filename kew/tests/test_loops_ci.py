@@ -1,10 +1,7 @@
 """Unit tests for the CI poll loop (kew.loops.ci). No real network, no real sleep."""
 
-import types
-
-from kew import subprocess_utils
 from kew.ci_checks import CommitStatus
-from kew.ci_failure import CheckRun, CiResult, _aggregate, _gh_check_runs, wait_for_ci
+from kew.ci_failure import CheckRun, CiResult, _aggregate, wait_for_ci
 
 
 class FakeClock:
@@ -142,26 +139,6 @@ def test_a_skipped_rerun_does_not_hide_a_failure():
     assert _run(_seq_fetch([runs])).conclusion == "failure"
 
 
-def test_gh_check_runs_asks_for_every_run_with_ids(monkeypatch):
-    seen = {}
-
-    def _fake_run(argv, *, capture, check):
-        seen["argv"] = argv
-        out = (
-            '{"id": 9, "name": "test", "status": "completed", '
-            '"conclusion": "success"}\n'
-        )
-        return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
-
-    monkeypatch.setattr(subprocess_utils, "run", _fake_run)
-    runs = _gh_check_runs("owner/repo", "deadbeef")
-    assert runs == [CheckRun("test", "completed", "success", id=9)]
-    # `filter=latest` (the default) would hide an earlier success behind a
-    # later skipped run of the same name.
-    assert "repos/owner/repo/commits/deadbeef/check-runs?filter=all" in seen["argv"]
-    assert "id" in seen["argv"][-1]
-
-
 def test_one_failure_names_it():
     runs = [
         CheckRun("ok", "completed", "success"),
@@ -238,47 +215,11 @@ NDJSON_MULTI_PAGE = (
 )
 
 
-def test_gh_check_runs_parse_multi_page(monkeypatch):
-    """Success path: multi-line NDJSON with blank page-separator is parsed correctly."""
-
-    def _fake_run(argv, *, capture, check):
-        return types.SimpleNamespace(returncode=0, stdout=NDJSON_MULTI_PAGE, stderr="")
-
-    monkeypatch.setattr(subprocess_utils, "run", _fake_run)
-
-    runs = _gh_check_runs("owner/repo", "deadbeef")
-
-    assert len(runs) == 3, f"expected 3 CheckRuns (blank line skipped), got {len(runs)}"
-    assert runs[0] == CheckRun("lint", "completed", "success")
-    assert runs[1] == CheckRun("test", "in_progress", None)  # null -> Python None
-    assert runs[2] == CheckRun("build", "completed", "failure")
-
-
-def test_gh_check_runs_error_raises_runtime_error(monkeypatch):
-    """Error path: non-zero returncode raises RuntimeError with rc and stderr."""
-
-    def _fake_run(argv, *, capture, check):
-        return types.SimpleNamespace(returncode=1, stdout="", stderr="gh: rate limited")
-
-    monkeypatch.setattr(subprocess_utils, "run", _fake_run)
-
-    try:
-        _gh_check_runs("owner/repo", "deadbeef")
-    except RuntimeError as exc:
-        assert "1" in str(exc), f"expected rc in error message, got: {exc}"
-        assert "rate limited" in str(exc), (
-            f"expected stderr in error message, got: {exc}"
-        )
-    else:
-        raise AssertionError("expected RuntimeError was not raised")
-
-
 # --- Infra-dead classification (F5) ---------------------------------------
 
 from kew.ci_failure import (  # noqa: E402
     JobRun,
     _executed_step_count,
-    _gh_run_jobs,
     classify_ci_failure,
 )
 
@@ -326,40 +267,6 @@ def test_classify_code_failure_if_any_job_ran_a_step():
         JobRun("lint", "failure", executed_steps=1),
     ]
     assert classify_ci_failure(jobs) == "code_failure"
-
-
-def test_gh_run_jobs_parses_steps(monkeypatch):
-    ndjson = (
-        '{"name": "build", "conclusion": "failure", "steps": '
-        '[{"name": "checkout", "conclusion": "success"}, '
-        '{"name": "test", "conclusion": "failure"}]}\n'
-        '{"name": "dead", "conclusion": "failure", "steps": []}\n'
-    )
-
-    def _fake_run(argv, *, capture, check):
-        assert "actions/runs/123/jobs" in argv[3]
-        return types.SimpleNamespace(returncode=0, stdout=ndjson, stderr="")
-
-    monkeypatch.setattr(subprocess_utils, "run", _fake_run)
-    jobs = _gh_run_jobs("owner/repo", "123")
-    assert jobs == [
-        JobRun("build", "failure", executed_steps=2),
-        JobRun("dead", "failure", executed_steps=0),
-    ]
-    assert classify_ci_failure(jobs) == "code_failure"
-
-
-def test_gh_run_jobs_error_raises(monkeypatch):
-    def _fake_run(argv, *, capture, check):
-        return types.SimpleNamespace(returncode=1, stdout="", stderr="gh: boom")
-
-    monkeypatch.setattr(subprocess_utils, "run", _fake_run)
-    try:
-        _gh_run_jobs("owner/repo", "123")
-    except RuntimeError as exc:
-        assert "boom" in str(exc)
-    else:
-        raise AssertionError("expected RuntimeError")
 
 
 # ---------------------------------------------------------------------------

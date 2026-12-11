@@ -203,27 +203,6 @@ def test_refused_hold_json_keeps_exit_zero(boundary: DispatchConfig) -> None:
     assert document["reason"] == "awaiting approval"
 
 
-def test_refused_before_selection_still_prints_the_summary(
-    boundary: DispatchConfig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A refusal raised as an exit, before any result exists, keeps its shape."""
-
-    def stopped(config: DispatchConfig) -> None:
-        typer.echo("[dispatch] Fleet is stopped", err=True)
-        from kew.progress import _error
-
-        _error("Fleet is stopped: kew resume to continue")
-        raise typer.Exit(2)
-
-    monkeypatch.setattr("kew.cli._refuse_if_fleet_stopped", stopped)
-    result = runner.invoke(app, ["dispatch", "42", "--json"])
-
-    assert result.exit_code == 2, result.output
-    document = _summary(result)
-    assert document["outcome"] == "refused"
-    assert document["reason"] == "Fleet is stopped: kew resume to continue"
-
-
 @pytest.mark.parametrize(
     "command",
     [

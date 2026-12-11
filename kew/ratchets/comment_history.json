@@ -269,7 +269,7 @@
       "issue_refs": 1
     },
     "tests/test_commit_message.py": {
-      "issue_refs": 3,
+      "issue_refs": 2,
       "long_blocks": 1
     },
     "tests/test_committed_routing.py": {
@@ -284,8 +284,7 @@
       "issue_refs": 2
     },
     "tests/test_contained_execution.py": {
-      "issue_refs": 4,
-      "long_blocks": 1
+      "issue_refs": 2
     },
     "tests/test_container_run_primitive.py": {
       "issue_refs": 7,
@@ -410,16 +409,10 @@
     "tests/test_factory_timeline_fixture.py": {
       "long_blocks": 1
     },
-    "tests/test_fleet.py": {
-      "issue_refs": 1
-    },
     "tests/test_fleet_worker_cap.py": {
       "issue_refs": 4
     },
     "tests/test_github_native_source.py": {
-      "issue_refs": 1
-    },
-    "tests/test_graph_cli.py": {
       "issue_refs": 1
     },
     "tests/test_health.py": {
@@ -610,7 +603,6 @@
       "long_blocks": 1
     },
     "tests/test_remediation_flow_gate.py": {
-      "issue_refs": 1,
       "long_blocks": 1
     },
     "tests/test_remediation_publication_deferral.py": {
@@ -643,10 +635,10 @@
     },
     "tests/test_review_checkout.py": {
       "issue_refs": 2,
-      "long_blocks": 3
+      "long_blocks": 2
     },
     "tests/test_review_comment.py": {
-      "issue_refs": 2
+      "issue_refs": 1
     },
     "tests/test_review_contract.py": {
       "issue_refs": 4,
@@ -789,8 +781,7 @@
       "issue_refs": 1
     },
     "tests/test_serve_sweep.py": {
-      "issue_refs": 2,
-      "long_blocks": 1
+      "issue_refs": 1
     },
     "tests/test_serve_watch.py": {
       "issue_refs": 1

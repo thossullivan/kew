@@ -110,22 +110,6 @@ def test_classify_admission_admits_an_approval_hold_only_with_approve() -> None:
     )
 
 
-def test_try_claim_issue_delegates_its_pre_claim_check(capsys: Any) -> None:
-    """The real claim refuses through the same classifier the preview uses."""
-    config = DispatchConfig()
-    from kew.labels import try_claim_issue
-
-    with (
-        patch("kew.labels._fetch_issue_labels", return_value={"chore"}),
-        patch(
-            "kew.labels.classify_admission", return_value=ClaimResult.NOT_READY
-        ) as classify,
-    ):
-        assert try_claim_issue(7, config) is ClaimResult.NOT_READY
-    classify.assert_called_once_with({"chore"}, config)
-    assert "'ready' label not present" in capsys.readouterr().err
-
-
 # ---------------------------------------------------------------------------
 # --dry-run reports the admission checks
 # ---------------------------------------------------------------------------

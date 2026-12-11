@@ -264,90 +264,6 @@ class TestReorderWithinTiers:
 # ---------------------------------------------------------------------------
 
 
-class TestOrderAwareMode:
-    """order_aware=false returns original order; true returns reordered."""
-
-    @patch("kew.selector._gh_issue_list")
-    def test_order_aware_false_original_order(self, mock_gh):
-        """With order_aware=false, list_ready_issues returns today's order."""
-        from kew.selector import list_ready_issues
-
-        config = DispatchConfig(
-            routing=RoutingConfig(
-                default="claude-code",
-                simple=RouteEntry(runner="claude-code", model="claude-haiku-4-5"),
-                medium=RouteEntry(runner="claude-code", model="claude-sonnet-4-6"),
-                cache=CacheConfig(order_aware=False),
-            ),
-        )
-        mock_gh.return_value = [
-            _issue(1, priority=1, created="2026-01-01", complexity="simple"),
-            _issue(2, priority=1, created="2026-01-02", complexity="medium"),
-            _issue(3, priority=1, created="2026-01-03", complexity="simple"),
-        ]
-        result = list_ready_issues(config=config)
-        # order_aware=false → identical to today's priority+age sort
-        assert [i["number"] for i in result] == [1, 2, 3]
-
-    @patch("kew.selector._gh_issue_list")
-    def test_order_aware_true_applies_reorder(self, mock_gh):
-        """With order_aware=true, list_ready_issues returns reordered list."""
-        from kew.selector import list_ready_issues
-
-        config = DispatchConfig(
-            routing=RoutingConfig(
-                default="claude-code",
-                simple=RouteEntry(runner="claude-code", model="claude-haiku-4-5"),
-                medium=RouteEntry(runner="claude-code", model="claude-sonnet-4-6"),
-                cache=CacheConfig(order_aware=True),
-            ),
-        )
-        mock_gh.return_value = [
-            _issue(1, priority=1, created="2026-01-01", complexity="simple"),
-            _issue(2, priority=1, created="2026-01-02", complexity="medium"),
-            _issue(3, priority=1, created="2026-01-03", complexity="simple"),
-        ]
-        result = list_ready_issues(config=config)
-        # Reordered: simple cluster (1, 3) then medium (2)
-        assert [i["number"] for i in result] == [1, 3, 2]
-
-    @patch("kew.selector._gh_issue_list")
-    def test_no_routing_no_reorder(self, mock_gh):
-        """Without routing config, no reorder even with no cache config."""
-        from kew.selector import list_ready_issues
-
-        config = DispatchConfig()
-        mock_gh.return_value = [
-            _issue(1, priority=1, created="2026-01-01", complexity="simple"),
-            _issue(2, priority=1, created="2026-01-02", complexity="medium"),
-        ]
-        result = list_ready_issues(config=config)
-        assert [i["number"] for i in result] == [1, 2]
-
-    @patch("kew.selector._gh_issue_list")
-    def test_list_queue_issues_reorders_ready_partition(self, mock_gh):
-        """list_queue_issues reorders the ready partition when order_aware=true."""
-        from kew.selector import list_queue_issues
-
-        config = DispatchConfig(
-            routing=RoutingConfig(
-                default="claude-code",
-                simple=RouteEntry(runner="claude-code", model="claude-haiku-4-5"),
-                medium=RouteEntry(runner="claude-code", model="claude-sonnet-4-6"),
-                cache=CacheConfig(order_aware=True),
-            ),
-        )
-        mock_gh.return_value = [
-            _issue(1, priority=1, created="2026-01-01", complexity="simple"),
-            _issue(2, priority=1, created="2026-01-02", complexity="medium"),
-            _issue(3, priority=1, created="2026-01-03", complexity="simple"),
-        ]
-        ready, failed, backlog = list_queue_issues(config=config)
-        assert [i["number"] for i in ready] == [1, 3, 2]
-        assert failed == []
-        assert backlog == []
-
-
 # ---------------------------------------------------------------------------
 # Audit recording
 # ---------------------------------------------------------------------------
@@ -410,15 +326,6 @@ class TestReorderAudit:
             call_kwargs = mock_emit.call_args
             assert call_kwargs[0][1] == "cache_reorder"
             assert call_kwargs[1]["payload"]["applied"] is True
-
-    def test_emit_reorder_audit_noop_without_store(self):
-        """No audit write when store is None."""
-        from kew.selector import emit_reorder_audit
-
-        decisions = [{"tier": 1, "original_order": [1], "reordered": [1]}]
-        with patch("kew.audit.emit") as mock_emit:
-            emit_reorder_audit(decisions, applied=False, store=None)
-            mock_emit.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

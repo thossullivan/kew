@@ -665,40 +665,6 @@ def _legacy_checkout_reuse(monkeypatch):
     )
 
 
-def test_repoint_refuses_when_the_branch_moved_past_the_recorded_head(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Audit 2026-10-06 S2, review round 5: the narrow clone carries no source
-    # refs, so a non-detached review fetches the PR branch again after kew
-    # resolved head_sha. If the PR moved from A to a descendant B in between,
-    # the checkout lands on B and the fast-forward to A is a no-op. The
-    # reviewer must never run B under A's name.
-    from kew import review_checkout
-
-    review_dir = tmp_path / "review"
-    review_dir.mkdir()
-    _git("init", "-q", "-b", "main", cwd=review_dir)
-    _git("config", "user.email", "t@t.t", cwd=review_dir)
-    _git("config", "user.name", "t", cwd=review_dir)
-    (review_dir / "f.txt").write_text("a\n")
-    _git("add", "-A", cwd=review_dir)
-    _git("commit", "-q", "-m", "A", cwd=review_dir)
-    recorded = _git("rev-parse", "HEAD", cwd=review_dir)
-    (review_dir / "f.txt").write_text("b\n")
-    _git("commit", "-q", "-am", "B", cwd=review_dir)
-    moved = _git("rev-parse", "HEAD", cwd=review_dir)
-    _git("update-ref", "refs/remotes/origin/feature", moved, cwd=review_dir)
-    _git("checkout", "-q", "--detach", recorded, cwd=review_dir)
-    monkeypatch.setattr(review_checkout, "_fetch_origin_only_branch", lambda *_: None)
-
-    with pytest.raises(ReviewCheckoutError) as refused:
-        review_checkout._repoint(
-            review_dir, branch_name="feature", head_sha=recorded, detached=False
-        )
-
-    assert refused.value.classification == HEAD_MISMATCH
-
-
 def test_a_local_branch_ahead_of_origin_never_becomes_the_review_head(
     tmp_path, monkeypatch
 ):

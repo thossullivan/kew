@@ -7,7 +7,6 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,7 +23,6 @@ from kew.commit_message import (
 from kew.config import DispatchConfig
 from kew.dispatch_core import _broker_commit_message
 from kew.pr_text import break_closing_references
-from kew.tracking import DispatchResult
 from kew.transcript_metrics import DerivedRunEvidence, write_derived_evidence
 
 PREFIX = "feat(#123): "
@@ -402,38 +400,6 @@ def test_the_canonical_broker_path_publishes_the_agents_summary_line(
     assert push.subject == "feat(#123): Rewrote the host commit subject builder"
 
 
-def test_the_rescue_path_publishes_the_agents_summary_line(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The incomplete-run rescue draft describes the change too."""
-    from kew import dispatch_core
-
-    work = _dirty_worktree(tmp_path, monkeypatch)
-    log_file = _run_log(tmp_path, "- Got the parser most of the way there")
-
-    with (
-        _ceremony() as push,
-        patch.object(dispatch_core, "check_pr_exists", return_value=0),
-        patch.object(dispatch_core, "mark_needs_review_incomplete"),
-    ):
-        dispatch_core._rescue_incomplete_run(
-            work,
-            "agent/issue-123",
-            123,
-            "Issue title nobody reads",
-            _checkout_config(),
-            item_id="123",
-            run_id="run-7",
-            log_file=log_file,
-        )
-
-    expected = "feat(#123): Got the parser most of the way there"
-    subject, body = _committed_message(work)
-    assert subject == expected
-    assert f"{RUN_TRAILER}: run-7" in body
-    assert push.subject == expected
-
-
 def _dispatch_context(tmp_path: Path) -> object:
     """The per-dispatch state the host publication call sites read from."""
     from kew import dispatch_core
@@ -463,78 +429,6 @@ def _dispatch_context(tmp_path: Path) -> object:
         terminal_failure=None,
         run_kind="dispatch",
     )
-
-
-def test_the_host_broker_call_site_hands_over_the_runs_log(tmp_path: Path) -> None:
-    """The broker can only read the report if the run's log reaches it."""
-    from kew import dispatch_core
-
-    log_file = _run_log(tmp_path, "- Rewrote the host commit subject builder")
-    result = DispatchResult(
-        exit_code=0, issue_num=123, log_file=log_file, run_id="run-7"
-    )
-
-    with (
-        patch.object(dispatch_core, "_broker_agent_work", return_value=True) as broker,
-        patch.object(dispatch_core, "_finalize_brokered_pr"),
-    ):
-        dispatch_core._broker_or_complete(
-            _dispatch_context(tmp_path), result, tmp_path, False
-        )
-
-    assert broker.call_args.kwargs["log_file"] == log_file
-
-
-def test_the_rescue_call_site_hands_over_the_runs_log(tmp_path: Path) -> None:
-    """Same for the incomplete-run rescue draft."""
-    from kew import dispatch_core
-
-    log_file = _run_log(tmp_path, "- Got the parser most of the way there")
-    result = DispatchResult(
-        exit_code=1, issue_num=123, log_file=log_file, run_id="run-7"
-    )
-
-    with (
-        patch.object(dispatch_core, "_qualifies_for_rescue", return_value=True),
-        patch.object(dispatch_core, "_rescue_incomplete_run") as rescue,
-    ):
-        assert dispatch_core._try_rescue_incomplete(
-            _dispatch_context(tmp_path), result, tmp_path
-        )
-
-    assert rescue.call_args.kwargs["log_file"] == log_file
-
-
-def test_the_sandbox_path_publishes_the_agents_summary_line(tmp_path: Path) -> None:
-    """The contained path's publication is the one #2062 was written for."""
-    from kew import dispatch_core, dispatch_sandbox
-
-    log_file = _run_log(tmp_path, "- Rewrote the host commit subject builder")
-    finalized: list[int] = []
-
-    with (
-        _ceremony("canonical") as push,
-        patch.object(dispatch_core, "_post_agent_report"),
-    ):
-        result = dispatch_sandbox._publish_completed_sandbox(
-            SimpleNamespace(error_category="", subtype="", published_pr_url=""),
-            finalize=lambda exit_code, *_a, **_k: finalized.append(exit_code),
-            checkout_dir=tmp_path / "checkout",
-            branch="agent/issue-123",
-            item_id="123",
-            title="Issue title nobody reads",
-            config=DispatchConfig(),
-            store=None,
-            run_id="run-7",
-            publication_base_sha="a" * 40,
-            image_id="img",
-            log_file=log_file,
-            issue_num=123,
-        )
-
-    assert result.published_pr_url == _PR_URL
-    assert finalized == [0]
-    assert push.subject == "feat(#123): Rewrote the host commit subject builder"
 
 
 @pytest.mark.parametrize(

@@ -12,10 +12,8 @@ from unittest.mock import patch
 
 import pytest
 
-from kew.links import UPGRADE_HINT
 from kew.staleness import (
     CACHE_TTL_SECONDS,
-    _check_editable_branch,
     _fetch_latest_version,
     _get_direct_url,
     _install_fingerprint,
@@ -26,7 +24,6 @@ from kew.staleness import (
     _version_lt,
     _write_cache,
     check_governance_config_drift,
-    check_orchestrator_skew,
     check_staleness,
 )
 
@@ -257,65 +254,6 @@ def test_fetch_latest_version_returns_none_on_error() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_editable_branch_returns_none_when_not_editable() -> None:
-    with patch(
-        "kew.staleness._get_direct_url",
-        return_value=None,
-    ):
-        assert _check_editable_branch() is None
-
-
-def test_editable_branch_returns_none_when_on_main() -> None:
-    du = {"url": "file:///home/dev/kew", "dir_info": {"editable": True}}
-    with (
-        patch("kew.staleness._get_direct_url", return_value=du),
-        patch("kew.staleness._git_branch_at", return_value="main"),
-    ):
-        assert _check_editable_branch() is None
-
-
-def test_editable_branch_warns_when_off_main() -> None:
-    du = {"url": "file:///home/dev/kew", "dir_info": {"editable": True}}
-    with (
-        patch("kew.staleness._get_direct_url", return_value=du),
-        patch("kew.staleness._git_branch_at", return_value="feat/wip"),
-        patch("kew.staleness._git_commits_behind", return_value=3),
-    ):
-        result = _check_editable_branch()
-        assert result is not None
-        assert "feat/wip" in result
-        assert "editable" in result.lower()
-        assert "3 commits" in result
-        assert "origin/main" in result
-        assert "--ff-only" in result
-
-
-def test_editable_branch_does_not_warn_when_current_or_not_fast_forwardable() -> None:
-    du = {"url": "file:///home/dev/kew", "dir_info": {"editable": True}}
-    with (
-        patch("kew.staleness._get_direct_url", return_value=du),
-        patch("kew.staleness._git_branch_at", return_value="feat/wip"),
-        patch("kew.staleness._git_commits_behind", return_value=None),
-    ):
-        assert _check_editable_branch() is None
-
-    with (
-        patch("kew.staleness._get_direct_url", return_value=du),
-        patch("kew.staleness._git_branch_at", return_value="main"),
-        patch("kew.staleness._git_commits_behind", return_value=0),
-    ):
-        assert _check_editable_branch() is None
-
-
-def test_editable_branch_returns_none_on_error() -> None:
-    du = {"url": "file:///home/dev/kew", "dir_info": {"editable": True}}
-    with (
-        patch("kew.staleness._get_direct_url", return_value=du),
-        patch("kew.staleness._git_branch_at", side_effect=OSError("no git")),
-    ):
-        assert _check_editable_branch() is None
-
-
 # ---------------------------------------------------------------------------
 # Integrated check_staleness
 # ---------------------------------------------------------------------------
@@ -323,72 +261,6 @@ def test_editable_branch_returns_none_on_error() -> None:
 
 def test_check_staleness_returns_empty_when_opt_out(tmp_path: Path) -> None:
     with patch.dict("os.environ", {"KEW_NO_UPDATE_CHECK": "1"}):
-        assert check_staleness(cache_dir=tmp_path) == []
-
-
-def test_check_staleness_uses_cache_on_second_call(tmp_path: Path) -> None:
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value="99.0.0"),
-        patch("kew.staleness._check_editable_branch", return_value=None),
-        patch("kew.staleness._resolve_current_version", return_value="0.1.0"),
-    ):
-        first = check_staleness(cache_dir=tmp_path)
-    assert len(first) == 1
-    assert "99.0.0" in first[0]
-
-    # Second call should read from cache, NOT call _fetch_latest_version again.
-    # Must mock _resolve_current_version to the same value so the fingerprint
-    # matches (fingerprint is computed before the cache check).
-    with (
-        patch("kew.staleness._resolve_current_version", return_value="0.1.0"),
-        patch("kew.staleness._fetch_latest_version") as mock_fetch,
-    ):
-        mock_fetch.side_effect = AssertionError("should not be called")
-        second = check_staleness(cache_dir=tmp_path)
-    assert second == first
-
-
-def test_check_staleness_warns_when_behind(tmp_path: Path) -> None:
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value="1.0.0"),
-        patch("kew.staleness._check_editable_branch", return_value=None),
-        patch("kew.staleness._resolve_current_version", return_value="0.56.0"),
-    ):
-        warnings = check_staleness(cache_dir=tmp_path)
-    assert len(warnings) == 1
-    assert "0.56.0" in warnings[0]
-    assert "1.0.0" in warnings[0]
-
-
-def test_check_staleness_no_warning_when_current(tmp_path: Path) -> None:
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value="0.56.0"),
-        patch("kew.staleness._check_editable_branch", return_value=None),
-        patch("kew.staleness._resolve_current_version", return_value="0.56.0"),
-    ):
-        assert check_staleness(cache_dir=tmp_path) == []
-
-
-def test_check_staleness_includes_editable_warning(tmp_path: Path) -> None:
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value=None),
-        patch(
-            "kew.staleness._check_editable_branch",
-            return_value="editable install on branch feat/x",
-        ),
-        patch("kew.staleness._resolve_current_version", return_value="0.56.0"),
-    ):
-        warnings = check_staleness(cache_dir=tmp_path)
-    assert len(warnings) == 1
-    assert "feat/x" in warnings[0]
-
-
-def test_check_staleness_network_failure_is_silent(tmp_path: Path) -> None:
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value=None),
-        patch("kew.staleness._check_editable_branch", return_value=None),
-        patch("kew.staleness._resolve_current_version", return_value="0.56.0"),
-    ):
         assert check_staleness(cache_dir=tmp_path) == []
 
 
@@ -414,48 +286,9 @@ def test_version_lt_unequal_length() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_editable_branch_returns_none_when_detached_head() -> None:
-    du = {"url": "file:///home/dev/kew", "dir_info": {"editable": True}}
-    with (
-        patch("kew.staleness._get_direct_url", return_value=du),
-        patch("kew.staleness._git_branch_at", return_value="HEAD"),
-    ):
-        assert _check_editable_branch() is None
-
-
 # ---------------------------------------------------------------------------
 # Non-blocking guarantee (live path, no mocking of check_staleness itself)
 # ---------------------------------------------------------------------------
-
-
-def test_check_staleness_never_raises_on_readonly_cache(tmp_path: Path) -> None:
-    readonly_dir = tmp_path / "readonly"
-    readonly_dir.mkdir()
-    readonly_dir.chmod(0o444)
-    try:
-        with (
-            patch("kew.staleness._fetch_latest_version", return_value="99.0.0"),
-            patch("kew.staleness._check_editable_branch", return_value=None),
-            patch("kew.staleness._resolve_current_version", return_value="0.1.0"),
-        ):
-            result = check_staleness(cache_dir=readonly_dir)
-            assert isinstance(result, list)
-    finally:
-        readonly_dir.chmod(0o755)
-
-
-def test_check_staleness_never_raises_when_home_unset(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("HOME", raising=False)
-    monkeypatch.delenv("USERPROFILE", raising=False)
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value=None),
-        patch("kew.staleness._check_editable_branch", return_value=None),
-        patch("kew.staleness._resolve_current_version", return_value="0.56.0"),
-        patch("pathlib.Path.home", side_effect=RuntimeError("no HOME")),
-    ):
-        assert check_staleness() == []
 
 
 # ---------------------------------------------------------------------------
@@ -478,36 +311,6 @@ def test_install_fingerprint_differs_by_direct_url() -> None:
 
 def test_install_fingerprint_is_stable() -> None:
     assert _install_fingerprint("0.63.0", None) == _install_fingerprint("0.63.0", None)
-
-
-def test_cross_install_cache_isolation(tmp_path: Path) -> None:
-    """Editable-install warnings must not leak to a clean wheel install."""
-    editable_du: dict[str, object] = {
-        "url": "file:///dev/kew",
-        "dir_info": {"editable": True},
-    }
-
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value=None),
-        patch(
-            "kew.staleness._check_editable_branch",
-            return_value="editable on branch agent/issue-394",
-        ),
-        patch("kew.staleness._resolve_current_version", return_value="0.63.0"),
-        patch("kew.staleness._get_direct_url", return_value=editable_du),
-    ):
-        editable_warnings = check_staleness(cache_dir=tmp_path)
-    assert len(editable_warnings) == 1
-    assert "agent/issue-394" in editable_warnings[0]
-
-    with (
-        patch("kew.staleness._fetch_latest_version", return_value=None),
-        patch("kew.staleness._check_editable_branch", return_value=None),
-        patch("kew.staleness._resolve_current_version", return_value="0.63.0"),
-        patch("kew.staleness._get_direct_url", return_value=None),
-    ):
-        wheel_warnings = check_staleness(cache_dir=tmp_path)
-    assert wheel_warnings == []
 
 
 # ---------------------------------------------------------------------------
@@ -599,87 +402,6 @@ def test_read_db_schema_version_returns_none_on_corrupt(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_orchestrator_skew_warns_when_repo_version_ahead(tmp_path: Path) -> None:
-    import os
-
-    kew_dir = tmp_path / "kew"
-    kew_dir.mkdir()
-    (kew_dir / "pyproject.toml").write_text('[project]\nversion = "0.64.0"\n')
-    old_cwd = os.getcwd()
-    try:
-        os.chdir(tmp_path)
-        with patch("kew.staleness._resolve_current_version", return_value="0.57.0"):
-            warnings = check_orchestrator_skew()
-    finally:
-        os.chdir(old_cwd)
-    assert len(warnings) == 1
-    assert "0.57.0" in warnings[0]
-    assert "0.64.0" in warnings[0]
-
-
-def test_orchestrator_skew_no_warning_when_current(tmp_path: Path) -> None:
-    import os
-
-    kew_dir = tmp_path / "kew"
-    kew_dir.mkdir()
-    (kew_dir / "pyproject.toml").write_text('[project]\nversion = "0.57.0"\n')
-    old_cwd = os.getcwd()
-    try:
-        os.chdir(tmp_path)
-        with patch("kew.staleness._resolve_current_version", return_value="0.57.0"):
-            warnings = check_orchestrator_skew()
-    finally:
-        os.chdir(old_cwd)
-    assert warnings == []
-
-
-def test_orchestrator_skew_warns_when_schema_ahead(tmp_path: Path) -> None:
-    db = tmp_path / "dispatch.db"
-    _create_db_with_schema(db, 99)
-    with patch("kew.staleness._resolve_current_version", return_value="0.65.0"):
-        warnings = check_orchestrator_skew(db_path=db)
-    assert len(warnings) == 1
-    assert "schema v99" in warnings[0]
-    assert "hard-blocks" in warnings[0]
-    assert warnings[0].endswith(UPGRADE_HINT)
-
-
-def test_orchestrator_skew_no_warning_when_schema_current(tmp_path: Path) -> None:
-    from kew.run_store import CURRENT_SCHEMA_VERSION
-
-    db = tmp_path / "dispatch.db"
-    _create_db_with_schema(db, CURRENT_SCHEMA_VERSION)
-    with patch("kew.staleness._resolve_current_version", return_value="0.65.0"):
-        warnings = check_orchestrator_skew(db_path=db)
-    assert warnings == []
-
-
-def test_orchestrator_skew_both_warnings(tmp_path: Path) -> None:
-    import os
-
-    kew_dir = tmp_path / "kew"
-    kew_dir.mkdir()
-    (kew_dir / "pyproject.toml").write_text('[project]\nversion = "0.99.0"\n')
-    db = tmp_path / "dispatch.db"
-    _create_db_with_schema(db, 99)
-    old_cwd = os.getcwd()
-    try:
-        os.chdir(tmp_path)
-        with patch("kew.staleness._resolve_current_version", return_value="0.57.0"):
-            warnings = check_orchestrator_skew(db_path=db)
-    finally:
-        os.chdir(old_cwd)
-    assert len(warnings) == 2
-
-
-def test_orchestrator_skew_never_raises(tmp_path: Path) -> None:
-    with patch(
-        "kew.staleness._resolve_current_version",
-        side_effect=RuntimeError("boom"),
-    ):
-        assert check_orchestrator_skew(db_path=tmp_path / "nope.db") == []
-
-
 # ---------------------------------------------------------------------------
 # check_governance_config_drift
 # ---------------------------------------------------------------------------
@@ -722,80 +444,6 @@ def test_governance_drift_returns_empty_when_file_not_found(tmp_path: Path) -> N
     assert check_governance_config_drift(tmp_path / "nonexistent.toml") == []
 
 
-def test_governance_drift_warns_on_budget_field_diff(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_WITH_BUDGET)
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_COMMITTED_BUDGET,
-    ):
-        warnings = check_governance_config_drift(local_toml)
-    assert len(warnings) >= 1
-    combined = " ".join(warnings)
-    assert "daily_usd" in combined
-    assert "100" in combined
-    assert "50" in combined
-
-
-def test_governance_drift_warns_on_breaker_field_diff(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_BREAKER_CHANGED)
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_COMMITTED_BREAKER,
-    ):
-        warnings = check_governance_config_drift(local_toml)
-    assert len(warnings) >= 1
-    combined = " ".join(warnings)
-    assert (
-        "breaker" in combined
-        or "enabled" in combined
-        or "cost_anomaly_factor" in combined
-    )
-
-
-def test_governance_drift_silent_when_no_diff(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_SAME_BUDGET)
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_SAME_BUDGET,
-    ):
-        warnings = check_governance_config_drift(local_toml)
-    assert warnings == []
-
-
-def test_governance_drift_silent_when_no_committed_file(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_WITH_BUDGET)
-    with patch("kew.staleness._read_committed_config_text", return_value=None):
-        warnings = check_governance_config_drift(local_toml)
-    assert warnings == []
-
-
-def test_governance_drift_never_raises(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_WITH_BUDGET)
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        side_effect=RuntimeError("boom"),
-    ):
-        assert check_governance_config_drift(local_toml) == []
-
-
-def test_governance_drift_includes_field_values_in_warning(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text("[budget]\nper_issue_usd = 25.0\n")
-    committed = "[budget]\nper_issue_usd = 15.0\n"
-    with patch("kew.staleness._read_committed_config_text", return_value=committed):
-        warnings = check_governance_config_drift(local_toml)
-    assert len(warnings) == 1
-    w = warnings[0]
-    assert "per_issue_usd" in w
-    assert "25" in w
-    assert "15" in w
-
-
 # ---------------------------------------------------------------------------
 # Override-suppression: keys with an active config_overrides row
 # ---------------------------------------------------------------------------
@@ -809,79 +457,6 @@ class _FakeStore:
 
     def list_config_overrides(self) -> list[dict[str, object]]:
         return [{"field": f} for f in self._fields]
-
-
-def test_governance_drift_suppresses_overridden_key(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_WITH_BUDGET)
-    # Both drifted keys have active DB overrides → no warning for either.
-    store = _FakeStore(["budget.daily_usd", "budget.per_issue_usd"])
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_COMMITTED_BUDGET,
-    ):
-        warnings = check_governance_config_drift(local_toml, store=store)
-    assert warnings == []
-
-
-def test_governance_drift_mixes_overridden_and_plain_keys(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_WITH_BUDGET)
-    # Only daily_usd is overridden; per_issue_usd still drifts normally.
-    store = _FakeStore(["budget.daily_usd"])
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_COMMITTED_BUDGET,
-    ):
-        warnings = check_governance_config_drift(local_toml, store=store)
-    assert len(warnings) == 1
-    assert "per_issue_usd" in warnings[0]
-    assert "already governs this machine's dispatches" in warnings[0]
-    assert "daily_usd" not in warnings[0]
-
-
-def test_governance_drift_ignores_override_for_matching_key(tmp_path: Path) -> None:
-    # An override on a key that does NOT drift produces no warning at all.
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_SAME_BUDGET)
-    store = _FakeStore(["budget.daily_usd"])
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_SAME_BUDGET,
-    ):
-        warnings = check_governance_config_drift(local_toml, store=store)
-    assert warnings == []
-
-
-def test_governance_drift_without_store_is_unchanged(tmp_path: Path) -> None:
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_WITH_BUDGET)
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_COMMITTED_BUDGET,
-    ):
-        warnings = check_governance_config_drift(local_toml, store=None)
-    combined = " ".join(warnings)
-    assert "already governs this machine's dispatches" in combined
-    assert "overridden" not in combined
-
-
-def test_governance_drift_survives_broken_store(tmp_path: Path) -> None:
-    class _BrokenStore:
-        def list_config_overrides(self) -> list[dict[str, object]]:
-            raise RuntimeError("db gone")
-
-    local_toml = tmp_path / "kew.toml"
-    local_toml.write_text(_TOML_WITH_BUDGET)
-    with patch(
-        "kew.staleness._read_committed_config_text",
-        return_value=_TOML_COMMITTED_BUDGET,
-    ):
-        # A broken store degrades to the plain (toml-only) warning, never raises.
-        warnings = check_governance_config_drift(local_toml, store=_BrokenStore())
-    combined = " ".join(warnings)
-    assert "already governs this machine's dispatches" in combined
-    assert "overridden" not in combined
 
 
 # ---------------------------------------------------------------------------

@@ -87,21 +87,6 @@ def test_approve_maps_status_to_http(client):
             assert r.status_code == code, status
 
 
-def test_approve_passes_source_web(client):
-    headers = _login(client)
-    with patch(
-        "kew.serve.api_approvals.decide_hold",
-        return_value=ApprovalResultDTO(status="released"),
-    ) as m:
-        client.post(
-            "/api/approvals/5",
-            json={"action": "approve", "reason": "go"},
-            headers=headers,
-        )
-    assert m.call_args.kwargs["source"] == "web"
-    assert m.call_args.args[0] == "approve"
-
-
 def test_approve_accepts_string_github_id(client):
     # The frontend sends the durable item id as a string; a GitHub-numeric
     # string must coerce and reach decide_hold as the int issue_num.

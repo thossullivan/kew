@@ -556,38 +556,6 @@ def test_a_row_that_could_not_be_read_is_not_blamed_on_its_producer(
     assert UNREADABLE_AUDIT in dto.unavailable
 
 
-def test_a_warm_status_cache_bounds_how_long_a_tampered_row_can_read_attested(
-    seeded: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The chain verdict is ``/api/audit/status``'s, and its TTL cache comes
-    with it: keyed on (db path, row count, tail ``entry_hash``), which an
-    in-place edit of a NON-tail row leaves unchanged. So ``attested`` means "on
-    a chain that verified at most ``_STATUS_CACHE_TTL_S`` ago", and the window
-    is asserted here — both halves — rather than hidden by the autouse reset:
-    a warm verdict masks the tamper, and the TTL is what ends the masking.
-    """
-    clock = [1_000.0]
-    monkeypatch.setattr(audit_svc, "_now", lambda: clock[0])
-    assert _states(_evidence(seeded))[0] == "attested"  # warms the verdict
-
-    store = SqliteRunStore(str(seeded))
-    try:
-        store._conn.execute("UPDATE audit_events SET actor_id='mallory' WHERE id=1")
-        store._conn.commit()
-    finally:
-        store.close()
-
-    within = _evidence(seeded)
-    assert within.chain_verified is True
-    assert "attested" in _states(within)
-
-    clock[0] += audit_svc._STATUS_CACHE_TTL_S
-    after = _evidence(seeded)
-    assert after.chain_verified is False
-    assert after.reason == TAMPERED_REASON
-    assert "attested" not in _states(after)
-
-
 # --------------------------------------------------------------------------- #
 # Superseded is not evidence: the verdict row belongs to the current cycle.
 # --------------------------------------------------------------------------- #

@@ -1302,7 +1302,9 @@ def test_an_openshell_cost_stop_keeps_the_realized_work(
     config.publication.publish = "checkout"
     config.sandbox.dangerously_skip_containment = True
     realized = tmp_path / "checkout.realized"
-    shutil.copytree(committed_checkout, realized)
+    shutil.copytree(
+        committed_checkout, realized, ignore=shutil.ignore_patterns("*.lock")
+    )
     (realized / "late.py").write_text("print('uncommitted work')\n", encoding="utf-8")
     snapshot_head = _git(committed_checkout, "rev-parse", "HEAD")
     realized_head = _git(realized, "rev-parse", "HEAD")

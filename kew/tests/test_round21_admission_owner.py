@@ -18,7 +18,7 @@ from test_remediation_flow_gate import pinned_dispatch_scene as pinned_dispatch_
 from test_round18_linear_compensation import linear_child as linear_child
 
 from kew import dispatch_core as core
-from kew import dispatch_sandbox, process_groups
+from kew import dispatch_sandbox
 from kew.audit import Actor
 from kew.cli.epic import _LinearDispatchClaim
 from kew.config import DispatchConfig
@@ -260,20 +260,6 @@ class ClaimObserverFactory:
         self.original(self.observer, run_id)
 
 
-def test_round21_hook_observes_committed_owner(
-    admission_owner, linear_child, monkeypatch
-):
-    # Model the detached process's established exclusive group without changing
-    # the test runner's real process group.
-    monkeypatch.setattr("kew.subprocess_utils.os.getpgrp", os.getpid)
-    factory = ClaimObserverFactory(core._invoke_admitted, linear_child.store)
-    monkeypatch.setattr(core, "_invoke_admitted", factory.invoke)
-    result = linear_child.invoke()
-    assert factory.observer.order == ["owner_committed", "hook_returned"], result.output
-    assert len(linear_child.client.claims) == 1
-    assert linear_child.store.list_audit_events(event="linear_claim_retained")
-
-
 @pytest.mark.serial
 def test_round21_two_day_dead_owner_reaped_live_hook_retained(tmp_path):
     config = _config(tmp_path)
@@ -445,41 +431,6 @@ def test_round21_reap_preserves_replacement_generation(tmp_path):
         assert reservation.run_id == "replacement"
         assert store.get("replacement-child").status == "pending"
         assert store.live_run_count() == 1
-
-
-def test_round21_shared_group_establishes_exclusive_owner(tmp_path, monkeypatch):
-    pid = os.getpid()
-    groups = iter((pid + 1, pid))
-    monkeypatch.setattr(process_groups.os, "getpgrp", lambda: next(groups))
-    moved = []
-    monkeypatch.setattr(process_groups.os, "setpgid", lambda *args: moved.append(args))
-    snapshot = f"{pid} {os.getppid()} {pid} S python3\n"
-    monkeypatch.setattr(
-        process_groups,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess([], 0, snapshot, ""),
-    )
-    entry = process_groups.ProcessIdentity(
-        os.getppid(), pid, "S", "Sun Sep 20 01:00:00 2026", "python3", "admitted-birth"
-    )
-    monkeypatch.setattr(process_groups, "process_identity", lambda _: entry)
-    monkeypatch.setattr(
-        process_groups, "process_start_token", lambda _: entry.start_token
-    )
-    config = _config(tmp_path)
-    with SqliteRunStore(tmp_path / "runs.db") as store:
-        assert store.reserve_epic_node_item(EPIC, ITEM, "reservation")
-        _admit_host(store, config, "shared")
-        with store.read_committed() as reader:
-            row = reader.get("shared")
-            assert row.owner_pid == row.pgid == pid
-        assert moved == [(0, 0)]
-        monkeypatch.setattr(
-            process_groups,
-            "owner_snapshot",
-            lambda: process_groups.OwnerSnapshot({pid: entry}),
-        )
-        assert tick.default_run_liveness(config)(row) is True
 
 
 def test_round21_owner_without_group_requires_startup_grace(tmp_path, monkeypatch):

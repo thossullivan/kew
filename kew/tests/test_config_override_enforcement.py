@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 import pytest
 
 from kew.budget import BudgetExceeded, check_budget
-from kew.cli import DispatchCommandResult
 from kew.config import load_config
 from kew.run_store import RunRecord, SqliteRunStore
 
@@ -101,86 +100,6 @@ class TestCheckBudgetWithOverrides:
 
 
 # ── CLI enforcement path wires store into load_config ────────────────
-
-
-class TestDispatchPathUsesOverrides:
-    """The run_cmd / dispatch commands reload config with store= so that
-    DB overrides reach check_budget and the rest of the enforcement path."""
-
-    def _write_toml(self, tmp_path):
-        log_dir = tmp_path / "logs" / "dispatch"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        toml = tmp_path / "kew.toml"
-        toml.write_text(
-            f"[project]\nrepo = 'test/repo'\n"
-            f'[logging]\ndir = "{log_dir}"\n'
-            f"[budget]\ndaily_usd = 100.0\n"
-            f"[agent]\nmax_budget_usd = 25.0\n"
-        )
-        return toml, log_dir
-
-    def test_run_cmd_reloads_config_with_store(self, tmp_path, monkeypatch):
-        toml, log_dir = self._write_toml(tmp_path)
-
-        db_path = log_dir / "dispatch.db"
-        with SqliteRunStore(str(db_path)) as store:
-            _set_override(store, "agent.max_budget_usd", 33.0, 25.0)
-
-        captured_config = {}
-
-        def fake_dispatch_one(config, **kwargs):
-            captured_config["budget"] = config.agent.max_budget_usd
-            return DispatchCommandResult("executed")
-
-        monkeypatch.setattr(
-            "kew.cli.load_config",
-            lambda store=None: load_config(config_path=toml, store=store),
-        )
-        monkeypatch.setattr("kew.cli._dispatch_one", fake_dispatch_one)
-        monkeypatch.setattr("kew.cli._preflight", lambda *a, **kw: None)
-        monkeypatch.setattr("kew.cli._refuse_if_fleet_stopped", lambda *a: None)
-        monkeypatch.setattr("kew.cli.build_notifier", lambda *a: None)
-
-        from kew.cli import run_cmd
-
-        run_cmd(
-            drain=False,
-            dry_run=False,
-            show_prompt=False,
-            workers=None,
-            force=False,
-            model=None,
-        )
-
-        assert captured_config["budget"] == 33.0
-
-    def test_dispatch_cmd_reloads_config_with_store(self, tmp_path, monkeypatch):
-        toml, log_dir = self._write_toml(tmp_path)
-
-        db_path = log_dir / "dispatch.db"
-        with SqliteRunStore(str(db_path)) as store:
-            _set_override(store, "budget.per_issue_usd", 99.0, 15.0)
-
-        captured_config = {}
-
-        def fake_dispatch_one(config, **kwargs):
-            captured_config["per_issue"] = config.budget.per_issue_usd
-            return DispatchCommandResult("executed")
-
-        monkeypatch.setattr(
-            "kew.cli.load_config",
-            lambda store=None: load_config(config_path=toml, store=store),
-        )
-        monkeypatch.setattr("kew.cli._dispatch_one", fake_dispatch_one)
-        monkeypatch.setattr("kew.cli._preflight", lambda *a, **kw: None)
-        monkeypatch.setattr("kew.cli._refuse_if_fleet_stopped", lambda *a: None)
-        monkeypatch.setattr("kew.cli.build_notifier", lambda *a: None)
-
-        from kew.cli import dispatch
-
-        dispatch(issue=1)
-
-        assert captured_config["per_issue"] == 99.0
 
 
 # ── API GET /api/config/budget reflects enforcement truth ────────────

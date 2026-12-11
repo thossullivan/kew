@@ -10,9 +10,6 @@
     "tests/conformance/test_dispatch_to_merge_scenarios.py": {
       "skip_xfail": 1
     },
-    "tests/serve/test_api_readiness.py": {
-      "self_patch": 2
-    },
     "tests/test_agent_image.py": {
       "skip_xfail": 2
     },
@@ -25,21 +22,8 @@
     "tests/test_audit_anchor_workflow.py": {
       "skip_xfail": 1
     },
-    "tests/test_breaker.py": {
-      "self_patch": 1
-    },
     "tests/test_budget.py": {
       "interaction_only": 1
-    },
-    "tests/test_c3_poll_bounds.py": {
-      "self_patch": 1
-    },
-    "tests/test_cache_ordering.py": {
-      "interaction_only": 1,
-      "self_patch": 4
-    },
-    "tests/test_canary.py": {
-      "self_patch": 3
     },
     "tests/test_certificate_ref.py": {
       "skip_xfail": 1
@@ -53,7 +37,7 @@
       "skip_xfail": 1
     },
     "tests/test_ci_approval_revoke.py": {
-      "self_patch": 6
+      "self_patch": 3
     },
     "tests/test_ci_fix.py": {
       "self_patch": 3,
@@ -62,20 +46,17 @@
     "tests/test_cli.py": {
       "self_patch": 3
     },
-    "tests/test_cli_config.py": {
-      "self_patch": 5
-    },
     "tests/test_cli_epic_heartbeat.py": {
       "self_patch": 2
     },
     "tests/test_cli_init.py": {
-      "self_patch": 12
-    },
-    "tests/test_cli_json_reads.py": {
       "self_patch": 6
     },
-    "tests/test_cli_json_results.py": {
+    "tests/test_cli_json_reads.py": {
       "self_patch": 2
+    },
+    "tests/test_cli_json_results.py": {
+      "self_patch": 1
     },
     "tests/test_cli_no_change.py": {
       "self_patch": 1
@@ -87,7 +68,7 @@
       "self_patch": 2
     },
     "tests/test_cli_serve.py": {
-      "self_patch": 5
+      "self_patch": 1
     },
     "tests/test_cli_status.py": {
       "self_patch": 3,
@@ -104,31 +85,21 @@
       "self_patch": 1
     },
     "tests/test_commit_message.py": {
-      "interaction_only": 1,
-      "self_patch": 4
-    },
-    "tests/test_config_override_enforcement.py": {
-      "self_patch": 2
+      "self_patch": 1
     },
     "tests/test_contained_execution.py": {
-      "interaction_only": 4,
-      "self_patch": 4,
       "source_text": 1
     },
     "tests/test_container_run_primitive.py": {
       "test_imports": 1
     },
     "tests/test_continuation_recovery.py": {
-      "self_patch": 13,
+      "self_patch": 3,
       "skip_xfail": 1,
-      "test_imports": 12
+      "test_imports": 6
     },
     "tests/test_credential_issuer.py": {
       "interaction_only": 2
-    },
-    "tests/test_dependencies.py": {
-      "interaction_only": 1,
-      "self_patch": 5
     },
     "tests/test_description_retry_parity.py": {
       "skip_xfail": 1
@@ -141,7 +112,7 @@
       "self_patch": 1
     },
     "tests/test_dispatch_ready_admission.py": {
-      "self_patch": 2
+      "self_patch": 1
     },
     "tests/test_dispatch_sandbox.py": {
       "self_patch": 7,
@@ -152,17 +123,11 @@
       "self_patch": 6
     },
     "tests/test_drive.py": {
-      "self_patch": 2
+      "self_patch": 1
     },
     "tests/test_drive_heartbeat.py": {
       "self_patch": 1,
       "test_imports": 1
-    },
-    "tests/test_drive_inbox.py": {
-      "self_patch": 1
-    },
-    "tests/test_driver_ci_recovery.py": {
-      "self_patch": 3
     },
     "tests/test_driver_closed_unmerged.py": {
       "self_patch": 1
@@ -171,12 +136,6 @@
       "self_patch": 9,
       "test_imports": 2
     },
-    "tests/test_driver_lock.py": {
-      "self_patch": 7
-    },
-    "tests/test_driver_merge_queue.py": {
-      "self_patch": 3
-    },
     "tests/test_driver_overlay.py": {
       "source_text": 1
     },
@@ -184,20 +143,13 @@
       "source_text": 1
     },
     "tests/test_driver_review_detach.py": {
-      "self_patch": 2
+      "self_patch": 1
     },
     "tests/test_driver_review_stage.py": {
-      "self_patch": 2,
       "test_imports": 1
-    },
-    "tests/test_driver_tick_journal.py": {
-      "self_patch": 1
     },
     "tests/test_epic_amend.py": {
       "self_patch": 1
-    },
-    "tests/test_epic_archive.py": {
-      "self_patch": 7
     },
     "tests/test_epic_driver_cli.py": {
       "self_patch": 7
@@ -205,14 +157,11 @@
     "tests/test_epic_driver_gh_smoke.py": {
       "self_patch": 1
     },
-    "tests/test_epic_node_states.py": {
-      "self_patch": 1
-    },
     "tests/test_epic_plan_run.py": {
-      "self_patch": 13
+      "self_patch": 2
     },
     "tests/test_epic_watch_journaled.py": {
-      "self_patch": 6
+      "self_patch": 1
     },
     "tests/test_event_label_parity.py": {
       "skip_xfail": 1
@@ -233,16 +182,9 @@
       "skip_xfail": 1
     },
     "tests/test_fleet.py": {
-      "interaction_only": 1,
-      "self_patch": 7,
       "skip_xfail": 2
     },
-    "tests/test_fleet_epic_isolation.py": {
-      "interaction_only": 2,
-      "self_patch": 3
-    },
     "tests/test_flight_evidence.py": {
-      "self_patch": 1,
       "source_text": 1
     },
     "tests/test_github_dryrun_smoke.py": {
@@ -254,9 +196,6 @@
     "tests/test_governance_store_wiring.py": {
       "self_patch": 2,
       "source_text": 1
-    },
-    "tests/test_graph_cli.py": {
-      "self_patch": 7
     },
     "tests/test_graph_plan.py": {
       "self_patch": 1
@@ -290,19 +229,16 @@
       "self_patch": 2
     },
     "tests/test_liveness_owner.py": {
-      "self_patch": 22,
+      "self_patch": 2,
       "source_text": 1,
-      "test_imports": 4
+      "test_imports": 2
     },
     "tests/test_liveness_sandbox_registration.py": {
       "self_patch": 9,
       "test_imports": 9
     },
-    "tests/test_loops_ci.py": {
-      "self_patch": 5
-    },
     "tests/test_loops_verification.py": {
-      "self_patch": 9
+      "self_patch": 1
     },
     "tests/test_merge_liveness_credentials.py": {
       "self_patch": 5
@@ -311,11 +247,10 @@
       "source_text": 1
     },
     "tests/test_model_eol_snapshot.py": {
-      "interaction_only": 1,
       "source_text": 1
     },
     "tests/test_model_refresh.py": {
-      "self_patch": 2
+      "self_patch": 1
     },
     "tests/test_motion_parity.py": {
       "skip_xfail": 1
@@ -347,23 +282,6 @@
       "self_patch": 1,
       "test_imports": 1
     },
-    "tests/test_notifier.py": {
-      "interaction_only": 4
-    },
-    "tests/test_orchestrator_cpu_retry.py": {
-      "interaction_only": 1
-    },
-    "tests/test_outcome_sweep_batching.py": {
-      "self_patch": 1
-    },
-    "tests/test_outcomes.py": {
-      "interaction_only": 1,
-      "self_patch": 4
-    },
-    "tests/test_overlap.py": {
-      "interaction_only": 2,
-      "self_patch": 2
-    },
     "tests/test_override_parity.py": {
       "self_patch": 5
     },
@@ -376,9 +294,6 @@
     },
     "tests/test_process_groups.py": {
       "test_imports": 2
-    },
-    "tests/test_prompt.py": {
-      "self_patch": 1
     },
     "tests/test_publication_apply.py": {
       "skip_xfail": 1
@@ -453,37 +368,27 @@
       "skip_xfail": 1
     },
     "tests/test_readiness_probe.py": {
-      "self_patch": 17,
+      "self_patch": 2,
       "source_text": 1
-    },
-    "tests/test_registry.py": {
-      "interaction_only": 1,
-      "self_patch": 1
     },
     "tests/test_remediation_containment.py": {
       "self_patch": 2
     },
     "tests/test_remediation_flow_gate.py": {
-      "self_patch": 11
+      "self_patch": 3
     },
     "tests/test_remediation_publication_deferral.py": {
       "self_patch": 1,
       "skip_xfail": 1
     },
     "tests/test_remediation_wiring.py": {
-      "interaction_only": 1,
-      "self_patch": 3
+      "self_patch": 1
     },
     "tests/test_repo_inventory.py": {
       "source_text": 1
     },
-    "tests/test_report.py": {
-      "interaction_only": 1,
-      "self_patch": 13
-    },
     "tests/test_report_export.py": {
-      "self_patch": 2,
-      "test_imports": 2
+      "test_imports": 1
     },
     "tests/test_report_store_wiring.py": {
       "source_text": 1
@@ -502,21 +407,10 @@
       "test_imports": 4
     },
     "tests/test_review_checkout.py": {
-      "self_patch": 2
-    },
-    "tests/test_review_comment.py": {
-      "interaction_only": 2,
-      "self_patch": 5
+      "self_patch": 1
     },
     "tests/test_review_dispatch.py": {
       "source_text": 2
-    },
-    "tests/test_review_environment.py": {
-      "self_patch": 24,
-      "skip_xfail": 1
-    },
-    "tests/test_review_frontend.py": {
-      "self_patch": 2
     },
     "tests/test_review_model_override.py": {
       "self_patch": 1
@@ -524,40 +418,36 @@
     "tests/test_review_monorepo_subdir_fixture.py": {
       "source_text": 1
     },
-    "tests/test_review_outcome.py": {
-      "self_patch": 6
-    },
     "tests/test_review_stage_held_cap.py": {
       "self_patch": 1,
       "test_imports": 1
     },
     "tests/test_review_stage_production_wiring.py": {
-      "self_patch": 7
+      "self_patch": 2
     },
     "tests/test_review_stderr_pipe.py": {
-      "self_patch": 3
+      "self_patch": 2
     },
     "tests/test_review_stop_rule.py": {
       "test_imports": 1
     },
     "tests/test_review_verdict_forgery.py": {
-      "self_patch": 2
+      "self_patch": 1
     },
     "tests/test_reviewer_worktree_convergence.py": {
       "self_patch": 1,
       "source_text": 2
     },
     "tests/test_round18_linear_compensation.py": {
-      "self_patch": 8,
+      "self_patch": 2,
       "source_text": 1,
       "test_imports": 1
     },
     "tests/test_round21_admission_owner.py": {
-      "self_patch": 2,
       "test_imports": 2
     },
     "tests/test_round22_dispatcher_liveness.py": {
-      "self_patch": 6,
+      "self_patch": 1,
       "test_imports": 1
     },
     "tests/test_run_credentials.py": {
@@ -565,14 +455,12 @@
       "self_patch": 11
     },
     "tests/test_run_report_sink.py": {
-      "self_patch": 1,
       "skip_xfail": 5
     },
     "tests/test_run_requests.py": {
-      "self_patch": 4
+      "self_patch": 1
     },
     "tests/test_run_store.py": {
-      "self_patch": 1,
       "test_imports": 2
     },
     "tests/test_run_store_reservations.py": {
@@ -583,12 +471,6 @@
     },
     "tests/test_runner_liveness.py": {
       "self_patch": 2
-    },
-    "tests/test_runner_quota.py": {
-      "self_patch": 3
-    },
-    "tests/test_runtime_backend.py": {
-      "interaction_only": 2
     },
     "tests/test_sandbox.py": {
       "self_patch": 3,
@@ -627,36 +509,13 @@
       "self_patch": 1
     },
     "tests/test_serve_api_description.py": {
-      "self_patch": 2
-    },
-    "tests/test_serve_api_dispatch.py": {
       "self_patch": 1
-    },
-    "tests/test_serve_api_evidence.py": {
-      "self_patch": 1
-    },
-    "tests/test_serve_inbox_api.py": {
-      "interaction_only": 1
-    },
-    "tests/test_serve_sweep.py": {
-      "self_patch": 4
     },
     "tests/test_service_dashboard.py": {
-      "self_patch": 7
-    },
-    "tests/test_service_dispatch_plan.py": {
       "self_patch": 1
     },
-    "tests/test_service_epics.py": {
-      "self_patch": 2
-    },
     "tests/test_service_runs.py": {
-      "self_patch": 5,
-      "test_imports": 2
-    },
-    "tests/test_service_verbs.py": {
-      "interaction_only": 1,
-      "self_patch": 5
+      "test_imports": 1
     },
     "tests/test_service_work.py": {
       "skip_xfail": 1
@@ -670,15 +529,8 @@
     "tests/test_silence_on_failure.py": {
       "source_text": 1
     },
-    "tests/test_skills_cli.py": {
-      "self_patch": 2
-    },
     "tests/test_staleness.py": {
-      "self_patch": 31,
       "skip_xfail": 2
-    },
-    "tests/test_standalone_review.py": {
-      "self_patch": 3
     },
     "tests/test_subprocess_utils.py": {
       "self_patch": 16
@@ -692,25 +544,15 @@
     "tests/test_test_integrity.py": {
       "test_imports": 1
     },
-    "tests/test_tracker_config_and_factory.py": {
-      "interaction_only": 1,
-      "self_patch": 4
-    },
     "tests/test_tracking.py": {
       "self_patch": 1,
       "test_imports": 1
-    },
-    "tests/test_verify_command.py": {
-      "self_patch": 15
     },
     "tests/test_verify_parity.py": {
       "source_text": 1
     },
     "tests/test_worktree.py": {
       "self_patch": 1
-    },
-    "tests/test_zero_change_close.py": {
-      "interaction_only": 1
     }
   }
 }

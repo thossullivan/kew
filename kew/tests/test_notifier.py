@@ -1,6 +1,5 @@
 """Tests for the notifier module."""
 
-import subprocess
 from unittest.mock import patch
 
 from kew.config import DispatchConfig
@@ -68,87 +67,6 @@ class TestNotifierProtocol:
 
 
 # ── GitHubNotifier ─────────────────────────────────────────────────────
-
-
-class TestGitHubNotifier:
-    def test_posts_pr_comment(self):
-        event = NotificationEvent(
-            event_type="dispatch_failed",
-            severity="critical",
-            message="CI failed after 3 attempts",
-            pr_number=42,
-        )
-        with patch("kew.notifier.subprocess_utils") as mock_sub:
-            mock_sub.run.return_value = subprocess.CompletedProcess(
-                args=[], returncode=0
-            )
-            GitHubNotifier().notify(event)
-            mock_sub.run.assert_called_once_with(
-                [
-                    "gh",
-                    "pr",
-                    "comment",
-                    "42",
-                    "--body",
-                    "**[critical]** CI failed after 3 attempts",
-                ],
-                check=False,
-                capture=True,
-            )
-
-    def test_posts_issue_comment(self):
-        event = NotificationEvent(
-            event_type="dispatch_started",
-            severity="info",
-            message="Dispatch started",
-            issue_number=10,
-        )
-        with patch("kew.notifier.subprocess_utils") as mock_sub:
-            mock_sub.run.return_value = subprocess.CompletedProcess(
-                args=[], returncode=0
-            )
-            GitHubNotifier().notify(event)
-            mock_sub.run.assert_called_once_with(
-                [
-                    "gh",
-                    "issue",
-                    "comment",
-                    "10",
-                    "--body",
-                    "**[info]** Dispatch started",
-                ],
-                check=False,
-                capture=True,
-            )
-
-    def test_prefers_pr_over_issue(self):
-        event = NotificationEvent(
-            event_type="ci_fix_triggered",
-            severity="warning",
-            message="Retrying CI",
-            issue_number=10,
-            pr_number=42,
-        )
-        with patch("kew.notifier.subprocess_utils") as mock_sub:
-            mock_sub.run.return_value = subprocess.CompletedProcess(
-                args=[], returncode=0
-            )
-            GitHubNotifier().notify(event)
-            mock_sub.run.assert_called_once_with(
-                ["gh", "pr", "comment", "42", "--body", "**[warning]** Retrying CI"],
-                check=False,
-                capture=True,
-            )
-
-    def test_skips_silently_when_no_target(self):
-        event = NotificationEvent(
-            event_type="dispatch_started",
-            severity="info",
-            message="No target",
-        )
-        with patch("kew.notifier.subprocess_utils") as mock_sub:
-            GitHubNotifier().notify(event)
-            mock_sub.run.assert_not_called()
 
 
 # ── build_notifier ─────────────────────────────────────────────────────

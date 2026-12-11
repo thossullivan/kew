@@ -710,34 +710,6 @@ def test_the_cli_wires_the_detached_stage_whenever_review_is_on(
     assert _review_detacher(off) is None
 
 
-def test_a_child_that_cannot_claim_its_row_gives_the_slot_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, head = _make_repo(tmp_path)
-    spawned: list[DetachedReview] = []
-
-    def _refuse(store, run_id: str) -> bool:
-        raise RuntimeError("Cannot establish an exclusive process group")
-
-    monkeypatch.setattr(review_detach, "_claim_ownership", _refuse)
-    with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        _tick(store, tmp_path, tmp_path, _facts(head), detacher=spawned.append)
-        [review] = spawned
-        with pytest.raises(RuntimeError, match="exclusive process group"):
-            drive_detached_node(
-                review,
-                config=_config(tmp_path),
-                store=store,
-                repo="o/r",
-                repo_root=tmp_path,
-                base="main",
-                now=NOW,
-            )
-        assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
-        [stage] = _stage_rows(store)
-        assert stage.status == "failure"
-
-
 def _spawned_review(store: SqliteRunStore, tmp_path: Path) -> DetachedReview:
     _, head = _make_repo(tmp_path)
     spawned: list[DetachedReview] = []

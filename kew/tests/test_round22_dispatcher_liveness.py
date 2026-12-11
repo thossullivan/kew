@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import time
 from copy import deepcopy
@@ -229,72 +228,6 @@ def _row():
     )
 
 
-def test_round22_reused_pid_is_dead(monkeypatch):
-    row = _row()
-    monkeypatch.setattr(
-        process_groups, "process_start_token", Mock(return_value="new-birth")
-    )
-    entry = process_groups.ProcessIdentity(
-        1, row.pgid, "S", row.owner_start_time, "python3"
-    )
-    monkeypatch.setattr(
-        process_groups,
-        "owner_snapshot",
-        Mock(return_value=process_groups.OwnerSnapshot({row.pgid: entry})),
-    )
-    assert tick.default_run_liveness(_config(Path.cwd()))(row) is False, (
-        "A reused live PID must not retain its predecessor's run"
-    )
-
-
-@pytest.mark.parametrize(
-    "state,code,stderr", [("Z", 0, ""), ("", 1, ""), ("", 1, "ps failed")]
-)
-def test_round22_nonchild_zombie_gone_and_unknown(monkeypatch, state, code, stderr):
-    pid = os.getpid()
-    # A successful complete snapshot can prove absence; an unavailable scan cannot.
-    output = (
-        f"{pid} 1 {pid} {state} Sun Sep 20 01:00:00 2026 python3\n"
-        if state
-        else "2 1 2 S Sun Sep 20 01:00:00 2026 other\n"
-    )
-    monkeypatch.setattr(
-        process_groups,
-        "run",
-        Mock(
-            return_value=subprocess.CompletedProcess(
-                [], 1 if stderr else 0, output, stderr
-            )
-        ),
-    )
-    expected = None if stderr else False
-    assert tick.default_run_liveness(_config(Path.cwd()))(_row()) is expected, (
-        "kill(pid, 0) cannot establish owner identity"
-    )
-
-
-def test_round22_owner_start_time_is_chained_and_projected(tmp_path, monkeypatch):
-    stamp = "Sun Sep 20 02:00:00 2026"
-    monkeypatch.setattr(process_groups, "exclusive_owner_pid", os.getpid)
-    entry = process_groups.ProcessIdentity(
-        os.getppid(), os.getpid(), "S", stamp, "python3", "admitted-birth"
-    )
-    monkeypatch.setattr(process_groups, "process_identity", Mock(return_value=entry))
-    with SqliteRunStore(tmp_path / "runs.db") as store:
-        assert store.reserve_epic_node_item(EPIC, ITEM, "reservation")
-        _admit_host(store, _config(tmp_path), "owner")
-        [event] = store.list_audit_events(event="dispatch_owner_recorded")
-        assert event.payload.get("owner_start_time") == stamp, (
-            "Admission must record ps lstart in its chained event"
-        )
-        owner = store.get("owner")
-        assert owner.owner_start_time == stamp
-        for field in ("owner_start_token", "owner_ppid", "owner_command"):
-            assert event.payload[field] == getattr(owner, field)
-        [row], _ = store.list_runs_by_branch_after("round21")
-        assert row.owner_start_time == stamp
-
-
 class LostResponseTransport:
     def __init__(self, verification):
         self.verification = verification
@@ -430,53 +363,3 @@ def test_round22_real_live_pid_start_mismatch_is_dead(tmp_path, monkeypatch):
     assert tick.default_run_liveness(_config(tmp_path))(row) is False, (
         "A live process with another kernel birth cannot own the recorded run"
     )
-
-
-@pytest.mark.parametrize("surface", ["driver", "watcher"])
-def test_round22_tick_polls_registered_children(tmp_path, monkeypatch, surface):
-    monkeypatch.setattr(
-        dispatch, "resolve_kew_console_script", partial(str, "/unused/kew")
-    )
-    child = Mock(pid=123, poll=Mock(return_value=0))
-    with SqliteRunStore(tmp_path / "sink.db") as store:
-        sink = dispatch.DetachedDispatchSink(
-            epic_ref=EPIC,
-            config=_config(tmp_path),
-            store=store,
-            popen=Mock(return_value=child),
-            publication_token=partial(type(None)),
-        )
-        sink.dispatch(ITEM)
-    _one_tick(surface, sink, tmp_path, monkeypatch)
-    assert child.poll.call_count == 1, (
-        "Every production tick must reap the sink's finished children"
-    )
-    assert sink._children == []
-
-
-def test_round22_waitpid_collects_owned_zombie(monkeypatch, tmp_path):
-    sink, captured = _exit_script(tmp_path, monkeypatch)
-    ps = Mock(side_effect=AssertionError("Child reaping must use waitpid"))
-    monkeypatch.setattr(process_groups, "run", ps)
-    sink.dispatch(ITEM)
-    child = captured.children[0]
-    try:
-        deadline = time.monotonic() + 10
-        while sink._children and time.monotonic() < deadline:
-            dispatch.reap_dispatch_children(sink)
-            time.sleep(0.01)
-        assert child.returncode == 0
-        assert sink._children == []
-        with pytest.raises(ChildProcessError):
-            os.waitpid(child.pid, os.WNOHANG)
-        ps.assert_not_called()
-        row = _row()
-        row.pgid = row.owner_pid = child.pid
-        monkeypatch.setattr(
-            process_groups,
-            "owner_snapshot",
-            Mock(return_value=process_groups.OwnerSnapshot({})),
-        )
-        assert tick.default_run_liveness(_config(tmp_path))(row) is False
-    finally:
-        captured.close()

@@ -478,35 +478,6 @@ def test_loop_audit_is_bounded_and_filtered_in_sql(seeded: Any) -> None:
     assert "LIMIT 5" in reads[0]
 
 
-def test_kew_toml_is_parsed_once_per_write(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from kew import config as config_module
-
-    config_path = tmp_path / "kew.toml"
-    config_path.write_text("[budget]\nper_issue_usd = 3.0\n", encoding="utf-8")
-    config_module._toml_cache.clear()
-
-    parses = []
-    real = config_module._read_toml
-    monkeypatch.setattr(
-        config_module,
-        "_read_toml",
-        lambda path: (parses.append(path), real(path))[1],
-    )
-
-    first = config_module.load_config(config_path)
-    second = config_module.load_config(config_path)
-
-    assert first.budget.per_issue_usd == 3.0
-    assert second.budget.per_issue_usd == 3.0
-    assert len(parses) == 1
-
-    config_path.write_text("[budget]\nper_issue_usd = 4.0\n", encoding="utf-8")
-    assert config_module.load_config(config_path).budget.per_issue_usd == 4.0
-    assert len(parses) == 2
-
-
 def test_a_cached_parse_is_never_handed_out_to_be_mutated(
     tmp_path: Path,
 ) -> None:

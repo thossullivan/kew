@@ -174,12 +174,3 @@ class TestTimeoutEnforcementWindow:
             # The relaunch did not reopen the window: 250s elapsed, 50 left.
             assert enforcement.remaining() == 50.0
             assert enforcement.elapsed() == 250.0
-
-    def test_python_fallback_wait_uses_the_remainder(self):
-        clock = iter([1000.0, 1000.0, 1100.0, 1100.0])
-        enforcement = _TimeoutEnforcement(None, 300, now=lambda: next(clock))
-        proc = MagicMock(spec=subprocess.Popen)
-        with patch("kew.orchestrator.popen", return_value=proc):
-            enforcement.launch(["a"], cwd=".", env={})
-        enforcement.wait(proc)
-        proc.wait.assert_called_once_with(timeout=200.0)

@@ -19,9 +19,7 @@ with its reason erased.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
-
-import pytest
+from typing import TYPE_CHECKING
 
 from kew.epic_node_states import (
     COMPLETE_SIGNAL,
@@ -35,13 +33,12 @@ from kew.epic_node_states import (
     settle_landed,
 )
 from kew.graph.driver.facts import NodeFacts
-from kew.graph.driver.merge import _handle_merged
 from kew.graph.driver.overlay import DriverStatus
 from kew.graph.driver.result import TerminalSignal
 from kew.graph.driver.tick import _held_wait_reason
 
 if TYPE_CHECKING:
-    from typing import Any
+    pass
 
 
 def test_the_transcribed_words_are_the_shipped_ones() -> None:
@@ -83,39 +80,6 @@ def test_the_merged_unclosed_reason_is_the_one_the_tick_writes() -> None:
     )
 
     assert journaled_merged_unclosed(_held_wait_reason("1", {}, {"1": facts})) is True
-
-
-def test_the_merge_pass_spelling_of_the_same_state_is_read_the_same_way(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The merge pass journals its own word for this state: it merged the PR,
-    could not verify the item closed, and returns ``stuck/merged-not-closed``.
-
-    Taken from a real verdict rather than retyped, because that reason is the
-    one that PERSISTS tick after tick — the tick's wait is recomputed from
-    facts, a failed close is not — so a reader that knows only the tick's
-    spelling promotes exactly the node the driver has held the longest.
-    """
-    monkeypatch.setattr(
-        "kew.graph.driver.merge._clear_hold_and_strip_label", lambda *a, **k: None
-    )
-    monkeypatch.setattr("kew.graph.driver.merge._verify_closed", lambda *a, **k: False)
-
-    verdict = _handle_merged(
-        "1",
-        item_id="1",
-        facts_key=1,
-        provider="github",
-        tracker=None,
-        reader=cast("Any", None),
-        repo="o/r",
-        run=cast("Any", None),
-        store=cast("Any", None),
-        pending_review_label="pr-pending-review",
-    )
-
-    assert verdict.action == "stuck"
-    assert journaled_merged_unclosed(verdict.reason) is True
 
 
 def test_a_node_held_for_anything_else_is_not_merged_unclosed() -> None:

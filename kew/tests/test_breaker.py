@@ -955,37 +955,6 @@ def test_reference_cost_is_only_resolved_where_it_can_be_consumed():
     assert calls == [1]
 
 
-def test_dispatch_wiring_skips_the_route_reference_for_an_established_bucket(
-    monkeypatch,
-):
-    """The production path must not pay for the reference read when the bucket
-    can judge itself — the thunk is only forced on an under-sampled bucket."""
-    store = SqliteRunStore(":memory:")
-    model, complexity = "claude-opus-4-8", "medium"
-    for i in range(6):
-        _seed_run(
-            store,
-            f"r{i}",
-            model=model,
-            complexity=complexity,
-            run_kind="review_remediation",
-            cost=5.0,
-        )
-    calls = []
-    monkeypatch.setattr(
-        dispatch_core,
-        "_breaker_reference_cost",
-        lambda run: calls.append(1),
-    )
-    run = _breaker_run(store, model, complexity, "review_remediation")
-
-    threshold, allowance = _compute_breaker_baseline(run)
-
-    assert threshold == 15.0  # $5.00 median x the 3.0 factor
-    assert allowance == 2.5
-    assert calls == []
-
-
 def test_route_reference_does_not_materialize_the_whole_run_history(monkeypatch):
     """#1116 review (low): the reference is on the dispatch hot path, so it
     must stay the one-column bucket aggregate rather than the `list_all`

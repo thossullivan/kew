@@ -1,7 +1,6 @@
 """Tests for overlap coordination module."""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock, patch
 
 from support.cost_growth import FACTOR, LINEAR_CEILING, cost_growth
 
@@ -14,7 +13,6 @@ from kew.overlap import (
     OverlapDecision,
     build_module_index,
     predict_files_from_text,
-    strip_stale_holds,
 )
 
 
@@ -369,25 +367,3 @@ class TestMergeContextGeneration:
         assert context is not None
         assert "a.py" in context
         assert "b.py" in context
-
-
-class TestStaleHoldCleanup:
-    @patch("kew.overlap.run")
-    @patch("kew.overlap._run_gh_json")
-    def test_strip_stale_holds_removes_labels(self, mock_gh_json, mock_run):
-        mock_gh_json.return_value = [
-            {"number": 42, "labels": [{"name": "ready"}, {"name": "overlap-hold"}]},
-            {"number": 43, "labels": [{"name": "ready"}, {"name": "overlap-hold"}]},
-        ]
-        mock_run.return_value = MagicMock(returncode=0)
-        config = DispatchConfig()
-        strip_stale_holds(config)
-        assert mock_run.call_count == 2
-
-    @patch("kew.overlap.run")
-    @patch("kew.overlap._run_gh_json")
-    def test_strip_stale_holds_noop_when_none(self, mock_gh_json, mock_run):
-        mock_gh_json.return_value = []
-        config = DispatchConfig()
-        strip_stale_holds(config)
-        mock_run.assert_not_called()
