@@ -15,21 +15,11 @@ import typer
 
 from kew.credential_surface import redact_credential_values, runner_text
 
-# Set while a finished transcript is being replayed for telemetry only — see
-# ``display_suppressed``.
 _display_muted: ContextVar[bool] = ContextVar("kew_display_muted", default=False)
 
 
-# Set while a driver worker thread runs one node's review or remediation, so
-# its lines stay attributable when several run at once.
 _line_scope: ContextVar[str | None] = ContextVar("kew_line_scope", default=None)
-# One console line at a time: concurrent workers never interleave mid-line.
-# Reentrant: a signal handler (SIGINT) runs on the main thread and prints
-# through _emit; if it fires while that thread is inside _emit, a plain Lock
-# would deadlock the process.
 _echo_lock = threading.RLock()
-# Set by a ``--json`` command: every warning and error line is also
-# kept here, so the result summary can name why a command refused or failed.
 _problem_lines: ContextVar[list[str] | None] = ContextVar(
     "kew_problem_lines", default=None
 )
@@ -181,7 +171,6 @@ def display_event(event: dict[str, Any]) -> None:
                         text = _line_text(raw)
                         if text:
                             _dim(f"  {text[:120]}")
-                    # thinking blocks are intentionally suppressed
     elif event_type == "tool_use":
         tool = runner_text(event.get("tool", ""))
         _log(f"[{tool}] {summarize_tool_input(event.get('input', ''))}")
@@ -234,7 +223,7 @@ def _display_system_event(event: dict[str, Any]) -> None:
         if model or version:
             _dim(f"[init] model={model} version={version}")
     elif subtype in ("hook_started", "hook_response"):
-        pass  # Suppress noisy hook events
+        pass
     else:
         msg = runner_text(event.get("message", "") or subtype)
         if msg:
@@ -278,7 +267,6 @@ def format_worker_status(workers: dict[int, dict[str, object]]) -> list[str]:
             bar = "\u2588\u2588\u2591\u2591\u2591\u2591"
             label = f"failed \u2014 {desc}" if desc else "failed"
         else:
-            # Running — fill proportional to time (cap at 20min = full)
             filled = min(6, int(elapsed / 20 * 6))
             bar = "\u2588" * filled + "\u2591" * (6 - filled)
             label = desc if desc else "running..."

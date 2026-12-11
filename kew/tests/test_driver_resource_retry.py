@@ -135,7 +135,6 @@ def test_a_resource_failure_retries_once_then_holds_at_the_same_head(
     assert retry.payload["reason"] == "resource"
     assert retry.payload["head"] == head
     assert retry.payload["run_id"] == "run-1"
-    # The retry clears the failure label exactly as `kew epic retry` does.
     assert _forge_labels.call_count == 1
 
     _resource_failure(store, "run-2", started_at=_relaunch_start(store), base=head)
@@ -143,7 +142,7 @@ def test_a_resource_failure_retries_once_then_holds_at_the_same_head(
     second = _tick(store, sink, tmp_path)
 
     assert second.dispatched == ()
-    assert sink.calls == ["1"]  # no second relaunch
+    assert sink.calls == ["1"]
     assert second.failed == ()
     reason = _held_reason(second)
     assert reason == _hold_reason(store)
@@ -181,11 +180,10 @@ def test_a_released_same_head_hold_leaves_the_node_failed_for_a_retry_by_hand(
     _tick(store, sink, tmp_path)
     _resource_failure(store, "run-2", started_at=_relaunch_start(store), base=head)
     _tick(store, sink, tmp_path)
-    assert store.remove_epic_hold(EPIC, "1") is not None  # `kew epic unhold`
+    assert store.remove_epic_hold(EPIC, "1") is not None
 
     released = _tick(store, sink, tmp_path)
 
-    # Not held again for the same run; its signal and output are the reason.
     assert released.failed == ("1",)
     assert _hold_reason(store) is None
     [stuck] = released.stuck
@@ -234,7 +232,6 @@ def test_a_crash_writing_the_hold_record_leaves_no_hold_behind(
     held = _tick(store, sink, tmp_path)
 
     assert _held_reason(held).startswith(RESOURCE_RETRIES_SPENT_HOLD_PREFIX)
-    # Its release is final: the record written with the hold stops a re-hold.
     store.remove_epic_hold(EPIC, "1")
     released = _tick(store, sink, tmp_path)
 
@@ -382,7 +379,6 @@ def test_a_node_gets_two_automatic_resource_retries_in_total_then_holds(
     assert "after 2 automatic retries" in reason
     assert "kew epic unhold" in reason and "kew epic retry" in reason
 
-    # Another tick, with main moved on again, changes nothing while it holds.
     again = _tick(store, sink, tmp_path)
 
     assert _held_reason(again).startswith(RESOURCE_RETRIES_SPENT_HOLD_PREFIX)
@@ -400,17 +396,14 @@ def test_a_released_cap_hold_leaves_the_node_failed_for_a_retry_by_hand(
     _tick(store, sink, tmp_path)
     _resource_failure(store, "run-c", started_at=_relaunch_start(store), base="c" * 40)
     _tick(store, sink, tmp_path)
-    assert store.remove_epic_hold(EPIC, "1") is not None  # `kew epic unhold`
+    assert store.remove_epic_hold(EPIC, "1") is not None
 
     released = _tick(store, sink, tmp_path)
 
-    # Not held again for the same run, and not relaunched either.
     assert released.failed == ("1",)
     assert _hold_reason(store) is None
     assert sink.calls == ["1", "1"]
 
-    # The person relaunches it by hand; its next resource failure, at a
-    # fourth head, holds it again without a third automatic retry.
     epic_retry(
         store,
         epic_ref=EPIC,
@@ -476,8 +469,6 @@ def test_a_refused_retry_is_logged_once_and_stays_open(
     assert caplog.text.count("not re-admitted") == 1
     assert sink.calls == []
 
-    # A refusal is not final: once the hold is released, this head's one
-    # retry is still the node's to take.
     store.remove_epic_hold(EPIC, "1")
     _tick(store, sink, tmp_path)
 

@@ -32,10 +32,8 @@ from kew.hosts.provider import HostProvider, Job
 _CHECKOUT_NAME = "checkout"
 _TMP_NAME = "tmp"
 
-#: Seconds a timed-out job's group has between TERM and KILL.
 KILL_GRACE_SECONDS = 5.0
 
-#: Seconds kew waits for a KILLed group to leave the process table.
 GROUP_EXIT_SECONDS = 30.0
 
 _GROUP_POLL_SECONDS = 0.05
@@ -46,8 +44,6 @@ class LocalProvider(HostProvider):
 
     name = "local"
 
-    #: This machine is the operator machine, so a job here runs the
-    #: Switchyard image layer when the operator opted in.
     builds_private_images = True
 
     def __init__(self, *, lock_dir: Path, root: Path | None = None) -> None:

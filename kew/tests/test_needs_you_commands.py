@@ -64,12 +64,8 @@ NOW = datetime(2026, 10, 2, 12, 0, 0, tzinfo=UTC)
 HELD_AT = datetime(2026, 10, 1, 9, 0, 0, tzinfo=UTC)
 EPIC = "go-live-2026-09"
 ITEM = "SFD-232"
-#: The cap key the server writes into a review-budget hold reason, which is the
-#: one thing that row's words have to keep: the operator's move is to raise it.
 CAP_KEY = "[review].max_review_usd"
 REVIEW_BUDGET_REASON = f"{REVIEW_BUDGET_HOLD_PREFIX}: $4.00 over — raise {CAP_KEY}"
-#: The run a publication wait names in the one command anybody wrote down for
-#: it: ``kew finalize <run_id>`` takes a run id, which no bucket template has.
 RUN_ID = "run-9f2a4c"
 
 
@@ -125,8 +121,6 @@ def _rows(
         driver_states={
             EPIC: FakeDriverState(
                 epic_ref=EPIC,
-                # A heartbeat from yesterday is a driver nobody is running; one
-                # from `now` is a driver mid-tick.
                 last_tick_started_at=(NOW if ticking else HELD_AT).isoformat(),
             )
         },
@@ -141,14 +135,11 @@ def _one(rows: list[Any], item: str) -> Any:
     return matching[0]
 
 
-# The rows from the screenshots
-
-
 def test_the_round_cap_row_names_its_kind_its_words_and_its_unhold() -> None:
     """``review_rounds_exhausted`` was the row with nothing readable on it."""
     row = _one(_rows(holds=[_hold(ROUNDS_EXHAUSTED_HOLD_REASON)]), ITEM)
 
-    assert row.type == "budget_hold"  # the historical wire type is unchanged
+    assert row.type == "budget_hold"
     assert row.attention_kind == "held"
     assert row.label == "the review round cap was reached"
     assert row.command == f"kew epic unhold {EPIC} {ITEM}"
@@ -203,7 +194,6 @@ def test_an_awaiting_continuation_wait_carries_the_filled_command() -> None:
     assert row.label == "awaiting preserved-work continuation"
     assert row.command == f"kew epic continue {EPIC} {ITEM}"
     assert "<" not in row.command and ">" not in row.command
-    # The console's verbs still read `primary_action`, placeholders and all.
     assert row.primary_action == "kew epic continue <name> <node>"
 
 
@@ -279,12 +269,6 @@ def test_a_reason_that_is_only_a_quoted_command_falls_back_to_the_label() -> Non
     assert row.command == f"kew epic continue {EPIC} {ITEM}"
 
 
-# A dropped command takes its clause with it, and is only dropped for a
-# computed one
-
-#: Where the driver writes a backticked ``kew`` command into a waiting reason
-#: TODAY, and what each must read as once the computed command replaces the
-#: quoted one. Taken from the producers themselves where they are reachable.
 TODAYS_QUOTED_COMMANDS = (
     pytest.param(
         _FIXED_WAITING_REASONS[DriverStatus.AWAITING_CONTINUATION],
@@ -324,7 +308,7 @@ def _wait_line(stored: str, status: str = "held", epic_ref: str = EPIC) -> str:
     wait = node_wait(status, stored)
     assert wait is not None, stored
     command = fill_command(wait.command, epic=epic_ref, item=ITEM)
-    assert command, stored  # all four are reasons a kew command does clear
+    assert command, stored
     return wait_reason(wait, status, stored, command)
 
 
@@ -430,7 +414,6 @@ def test_a_work_row_reads_its_kind_from_the_projection_s_own_join() -> None:
 
     assert row.type == "pr_review"
     assert row.attention_kind == "merge_decision"
-    # A merge decision is made on the host, and no kew command makes it.
     assert row.command == ""
 
 
@@ -456,7 +439,6 @@ def test_the_committed_console_fixture_serves_a_merge_row_no_command() -> None:
 
     rows = _console_dashboard_fixture()["rows"]
     mergers = [row for row in rows if row.get("attention_kind") == "merge_decision"]
-    # Not vacuous: that row IS the merge decision /work draws its block over.
     assert mergers, [row.get("attention_kind") for row in rows]
     for row in mergers:
         assert row.get("command", "") == served.command
@@ -495,22 +477,15 @@ def test_every_commanded_fixture_row_is_the_row_the_server_serves() -> None:
             "held",
             status_since=row["age"],
             url=row["url"],
-            # `_epic_wait_row` prefixes the item ref onto the driver's own
-            # reason, so the tail of the committed line is what it was built
-            # from.
             stuck=row["reason"].split(" — ", 1)[1],
             title=row.get("title", ""),
         )
         served = needs_you._epic_wait_row(row["epic_ref"], node, frozenset({item}))
 
         assert served is not None, row
-        # The set writes the sentence once its entries are collapsed.
         say_wait(served, served.attention_kind)
         for field, value in row.items():
             assert getattr(served, field) == value, (field, item)
-
-
-# Every command is a command
 
 
 def _cli_command_paths() -> set[str]:
@@ -525,8 +500,6 @@ def _cli_command_paths() -> set[str]:
         paths: list[str] = []
         for name, sub in sorted(getattr(group, "commands", {}).items()):
             path = f"{prefix} {name}".strip()
-            # A group contributes its leaves and not itself; a command has no
-            # children and is its own leaf.
             paths.extend(walk(sub, path) or [path])
         return paths
 
@@ -597,17 +570,10 @@ def test_every_command_a_row_serves_is_runnable_as_printed() -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        # `epic` is a real group and `resume` is not one of its commands, so a
-        # guard that matched the group alone passed the very string it exists
-        # to reject.
         f"kew epic resume {EPIC} {ITEM}",
-        # The same shape in any future template: a real group, an invented
-        # subcommand under it.
         "kew report resync-everything",
         "kew epic unhold-everything",
-        # A group on its own runs nothing.
         "kew epic",
-        # And the frame still has to be kew's.
         f"kew-ng epic unhold {EPIC} {ITEM}",
         "epic unhold",
         "",
@@ -633,26 +599,16 @@ def test_the_guard_accepts_the_commands_the_table_really_names(command: str) -> 
     assert _names_a_real_command(command, _cli_command_paths())
 
 
-# fill_command: a command is served only when it is runnable
-
-
 @pytest.mark.parametrize(
     ("template", "values"),
     [
-        # Nothing to fill.
         ("", {"epic": EPIC, "item": ITEM}),
-        # A token with no value: `kew epic unhold go-live` is not runnable.
         ("kew epic unhold {epic} {item}", {"epic": EPIC, "item": ""}),
         ("kew epic run {epic}", {"epic": ""}),
-        # A token nobody filled survives, which is the `<name> <node>` bug.
         ("kew epic unhold {epic} {item}", {"epic": EPIC}),
-        # An argument that is not a plain argument. An epic ref and a node id
-        # are tracker text, and the field exists to be pasted into a shell.
         ("kew epic run {epic}", {"epic": "go live"}),
         ("kew epic run {epic}", {"epic": "go-live; rm -rf /"}),
         ("kew epic unhold {epic} {item}", {"epic": EPIC, "item": "<node>"}),
-        # An argument slot that fills with an option stops being an argument:
-        # `kew epic run --all` runs every epic, not the one the row names.
         ("kew epic run {epic}", {"epic": "--all"}),
         ("kew epic unhold {epic} {item}", {"epic": EPIC, "item": "-f"}),
     ],
@@ -677,9 +633,6 @@ def test_a_dash_inside_a_ref_is_still_a_ref() -> None:
         fill_command("kew epic run {epic}", epic="go-live-2026-09")
         == "kew epic run go-live-2026-09"
     )
-
-
-# The epic DAG's node join carries the same command
 
 
 def _join(
@@ -711,7 +664,6 @@ def test_a_node_s_attention_carries_a_filled_command_not_its_own_prose() -> None
     attention = _join(holds=[_hold(ROUNDS_EXHAUSTED_HOLD_REASON)])[ITEM]
 
     assert attention.command == f"kew epic unhold {EPIC} {ITEM}"
-    # The prose is unchanged, and is still not a command.
     assert attention.action == "kew epic unhold, which also restarts the review cycle"
     assert attention.action.split(",")[0] == "kew epic unhold"
 
@@ -743,8 +695,6 @@ def test_a_join_that_names_no_epic_serves_no_command() -> None:
     ]
 
     assert attention.command == ""
-    # And the wait itself still reaches the diamond: the command is the only
-    # thing the missing epic ref costs.
     assert attention.kind == "held"
 
 
@@ -781,9 +731,6 @@ def test_the_row_and_the_diamond_over_one_wait_print_one_command() -> None:
     assert row.attention_kind == attention.kind
 
 
-# One sentence per wait
-
-
 def test_the_row_and_the_diamond_over_one_merge_say_one_sentence() -> None:
     """One merge decision read four ways in the console — "kew opens the pull
     request…", "PR open for #2055 — awaiting review", "round 2 READY" — because
@@ -806,7 +753,6 @@ def test_a_projection_merge_decision_says_the_same_sentence() -> None:
 
     assert row.sentence == "PR #9 is open — the merge decision is yours"
     assert row.link is not None and row.link.label == "Open PR #9 to merge"
-    # Its move is the link; no kew command makes a merge.
     assert row.command == ""
 
 
@@ -856,5 +802,4 @@ def test_an_issue_url_is_never_called_a_pull_request() -> None:
     )
     assert wait_link("merge_ready", issue) is None
     assert wait_sentence("merge_ready", "in_review", "", pr).startswith("PR #2059")
-    # And only a merge is a link at all.
     assert wait_link("held", pr) is None

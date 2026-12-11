@@ -32,7 +32,6 @@ _PLAN_NODE_RE = re.compile(
     r"\s+([^\s>]+)\s+([^\s>]+)\s+([0-9a-f]+)\s*-->"
 )
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-# An inline code span: a backtick run, content, then a run of the same length.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
 
@@ -46,8 +45,6 @@ class PlanNodeIdentity(NamedTuple):
 
     epic: str
     local_id: str
-    # A digest of the draft's title and author-written body: the same local id
-    # with a different digest names different work.
     digest: str
 
 
@@ -122,8 +119,6 @@ def _marker_candidate_lines(
             char = fence.group(1)[0]
             length = len(fence.group(1))
             continue
-        # expandtabs first: CommonMark counts a tab as up to four columns, so
-        # a tab-indented line is indented code even though it has no spaces.
         if not skip_indented or not line.expandtabs(4).startswith("    "):
             yield line
 
@@ -192,8 +187,6 @@ def _normalize_depends_token(tok: str) -> str:
     """
     digits = tok[1:] if tok.startswith("#") else tok
     if digits.isascii() and digits.isdigit():
-        # lstrip, not int(): a 5000-digit token must not raise on CPython's
-        # int-string conversion limit.
         return digits.lstrip("0") or "0"
     return tok
 

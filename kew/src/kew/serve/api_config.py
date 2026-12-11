@@ -230,8 +230,6 @@ def get_effective(request: Request) -> dict[str, Any]:
     return {
         "config_path": None if config_path is None else str(config_path),
         "fields": fields,
-        # "" when the policy was read. Non-empty names why it could not be, so
-        # the `human_review.*` rows showing config-layer values are explainable.
         "human_review_unavailable": review_unavailable,
     }
 

@@ -25,10 +25,7 @@ __all__ = [
     "pinned_inputs",
 ]
 
-#: What the remote image probe's ``--format`` names when it asks for the
-#: label bare, rather than for the ID alone.
 _LABEL_FORMAT = ".Config.Labels"
-#: What a probe format names when it reads the labels only where they exist.
 _GUARDED_FORMAT = '.Config "Labels"'
 
 
@@ -66,9 +63,6 @@ def instance_probe_answer(image: str, image_id: str, inputs: str | None = None) 
     return f"{image_id} inputs={label or ''}"
 
 
-#: Docker 29.8's error for ``{{index .Config.Labels "..."}}`` on an image whose
-#: ``Config`` has no ``Labels`` key at all (``postgres:16``, an image built
-#: before kew labelled its builds).
 _NO_LABELS_KEY = (
     'template parsing error: template: :1:30: executing "" at <.Config.Labels>: '
     'map has no entry for key "Labels"\n'

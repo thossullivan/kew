@@ -20,11 +20,8 @@ from __future__ import annotations
 
 import re
 
-#: The estimate is the per-issue cap: no matching run to estimate from.
 NO_HISTORY = "no history — assuming per-issue cap of ${cap:.2f}"
-#: The estimate is the per-issue cap: too few matching runs for a median.
 FEW_RUNS = "only {count} similar run(s) — assuming per-issue cap of ${cap:.2f}"
-#: The estimate is the median of the recent matching runs.
 MEDIAN = "based on {count} similar runs (median ${median:.2f})"
 
 _MONEY = r"\$(?P<usd>\d+(?:\.\d+)?)"

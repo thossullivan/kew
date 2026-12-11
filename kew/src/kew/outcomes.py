@@ -58,7 +58,6 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Stable marker so the orphan comment is posted at most once per PR.
 _ORPHAN_COMMENT_MARKER = "opened by a kew run that was killed before verification"
 _ORPHAN_COMMENT_BODY = (
     "⚠️ This PR was "
@@ -181,7 +180,7 @@ class OrphanPR:
     number: int
     url: str
     branch: str
-    reason: str  # "failed-run" | "no-record"
+    reason: str
 
 
 def _list_open_agent_prs(
@@ -461,7 +460,6 @@ def _recordable_outcome(
     return queried, "updated"
 
 
-#: How long a confirmed absence keeps being re-checked.
 ABSENT_RECHECK_WINDOW = timedelta(days=7)
 
 
@@ -520,7 +518,7 @@ def sync_outcomes(
     counts: Counter[str] = Counter()
     for run_rec in runs:
         if run_rec.branch not in cache:
-            continue  # backed off: nothing new was read for this branch
+            continue
         o, counted = _recordable_outcome(cache[run_rec.branch], run_rec)
         counts[counted] += 1
         if o is None:
@@ -540,12 +538,8 @@ def sync_outcomes(
     return SyncResult(counts["updated"], counts["absent"], failures, calls)
 
 
-# The serve sweep's batched, backed-off read.
-
-#: How long an unchanged PR's reading stands before the sweep reads it again.
 READING_TTL = timedelta(minutes=5)
 _GRAPHQL_BATCH = 50
-#: How many recently updated PRs each sweep request lists to see what moved.
 _RECENT_PRS = 50
 
 _PR_SELECTION = (
@@ -585,8 +579,6 @@ class PRReadings:
     def __init__(self) -> None:
         self._by_branch: dict[str, _Reading] = {}
         self._recent_top: str | None = None
-        #: The open PRs this cycle's request listed for the orphan pass;
-        #: None when no request ran.
         self.open_prs: list[dict[str, Any]] | _QueryFailure | None = None
 
     def touch(self, branch: str) -> None:
@@ -749,7 +741,6 @@ def _resting_answers(
 
 
 _OPEN_FIELD = (
-    # What `gh pr list --state open` lists by default: the newest 30.
     "open: pullRequests(states: OPEN, first: 30,"
     " orderBy: {field: CREATED_AT, direction: DESC})"
     " { nodes { number url headRefName } }"
@@ -762,9 +753,7 @@ _RECENT_FIELD = (
 
 
 def _branch_field(index: int) -> str:
-    # Branch names travel as GraphQL variables, never spliced into the query.
     return (
-        # 30, as `gh pr view <branch>` reads.
         f"b{index}: pullRequests(headRefName: $b{index}, first: 30,"
         " orderBy: {field: CREATED_AT, direction: DESC})"
         f" {{ nodes {{ {_PR_SELECTION} }} }}"
@@ -911,11 +900,8 @@ def _reexport_run_report(store: RunStore, config: DispatchConfig, run_id: str) -
         _logger.debug("run-report re-export skipped (non-fatal): %s", exc)
 
 
-# Reconciling the review obligations a delivery repository is carrying.
-
 _PR_FIELDS = "number,url,headRefName,body,state"
 
-#: The marker `publication_marker` writes into every pull request kew opens.
 _MARKER_RE = re.compile(r"<!--\s*kew-publication-job:\s*(pj-[0-9a-f]{6,64})\s*-->")
 
 
@@ -1010,9 +996,6 @@ def import_review_obligations(
     observation = observe_review_obligations(config, generation=generation, now=now)
     persisted: RemoteReviewObservation = store.record_review_observation(observation)
     return persisted
-
-
-# Synchronizing an authorized no-change outcome with the tracker.
 
 
 class _ItemAdapter(Protocol):
@@ -1174,14 +1157,10 @@ def observe_repository_authority(
     )
 
 
-#: A full commit id, the only thing a base comparison hands to git.
 _COMMIT_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
-#: The verb that moves a stale, still-pending no-change forward.
 REJUDGE_COMMAND = "kew no-change rejudge {item}"
-#: The verb left for a stale judgment somebody already decided.
 REJECT_COMMAND = 'kew no-change reject {item} --reason "…"'
-#: How many paths a refusal names before it counts the rest.
 _PATHS_NAMED = 10
 
 

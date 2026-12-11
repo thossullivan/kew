@@ -130,9 +130,6 @@ exists, emit READY only with `acceptance_executed: false` and a specific
 `acceptance_reason`; this is degraded-confidence, not an absent verdict.
 """
 
-# Runner-auto-loaded surfaces the head ref must never leak into the reviewer's
-# context: their content is written by the code under review, and a
-# runner injects them as instructions.
 _HEAD_AUTOLOAD_FILES = frozenset(
     {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"}
 )
@@ -455,7 +452,7 @@ def resolve_review_mode(
         _pin_reviewer_ref(
             checkout_dir, prev_head, REVIEW_PREV_HEAD_REF, repo_root=repo_root
         )
-    except Exception:  # any fetch/pin failure means a full review
+    except Exception:
         _logger.warning("review: previous head %s unavailable; full review", prev_head)
         return REVIEW_MODE_FULL, full_fallback_section(
             f"the previous reviewed head {prev_head} is not available "
@@ -921,8 +918,6 @@ def dispatch_reviewer(
         refuse(exc=exc)
         return ReviewerDispatch("budget_refused", run_id, item_id, head_sha)
 
-    # The base resolves ONCE, by the checkout's own rule (origin for a named ref), so
-    # the prompt is read off the very commit the reviewer is diffed against.
     base_commit = resolve_base_commit(repo_root, base_ref)
     build = _reviewer_prompt(
         store,
@@ -942,8 +937,6 @@ def dispatch_reviewer(
     sidecar: CollectedSidecar | None = None
     record_error: str | None = None
     try:
-        # Before the launch: the reviewer can write to this checkout.
-        # Before the mode too: a gate-path head is never reviewed as a delta.
         gate_paths = read_gate_paths(worktree, config)
         review_mode, mode_section = resolve_review_mode(
             worktree, full_on_gate_paths(mode_plan, gate_paths), repo_root=repo_root

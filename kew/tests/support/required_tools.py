@@ -27,9 +27,6 @@ import pytest
 
 ENV = "KEW_REQUIRE_TOOLS"
 
-#: ``(pattern, why)``: a skip whose reason matches ``pattern`` (``re.search``)
-#: is intended and still skips under ``KEW_REQUIRE_TOOLS=1``. Keep each pattern
-#: as narrow as the reason it admits, so it cannot cover a missing tool.
 INTENTIONAL_SKIPS: tuple[tuple[str, str], ...] = (
     (
         r"^every pilot module waits through support/tui_wait\.py",
@@ -86,9 +83,6 @@ INTENTIONAL_SKIPS: tuple[tuple[str, str], ...] = (
     ),
 )
 
-# Not here, because it never skips: ``requires_switchyard_image`` tests are
-# *deselected* in tests/conftest.py, with the reason printed in the header and
-# the summary, and deselection is not a skip this mode sees.
 
 _ENABLED = pytest.StashKey[bool]()
 
@@ -107,7 +101,6 @@ def intended(reason: str) -> bool:
 
 
 def _skip_reason(longrepr: object) -> str:
-    # A skip report's longrepr is (path, lineno, "Skipped: <reason>").
     if isinstance(longrepr, tuple) and len(longrepr) == 3:
         return str(longrepr[2]).removeprefix("Skipped: ")
     return str(longrepr)
@@ -148,7 +141,6 @@ def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
     report = yield
-    # An xfail is reported as a skip carrying ``wasxfail``; it is not one.
     if (
         report.skipped
         and not hasattr(report, "wasxfail")
@@ -162,53 +154,22 @@ def pytest_runtest_makereport(
 def pytest_make_collect_report(
     collector: pytest.Collector,
 ) -> Generator[None, pytest.CollectReport, pytest.CollectReport]:
-    # A module-level ``pytest.importorskip`` or ``pytest.skip`` skips here.
     report = yield
     if report.skipped and collector.config.stash.get(_ENABLED, False):
         _refuse(report)
     return report
 
 
-# --- the verify host's tools ----------------------------------------
-# A test that finds one of these absent skips; under KEW_REQUIRE_TOOLS=1 that
-# skip fails the run, so kew's own verify-host recipe
-# (kew/src/kew/hosts/provision/ubuntu-24.04.sh) must install every one.
-# tests/test_hosts_provision.py holds the recipe to this list, and holds every
-# ``shutil.which(...)`` in tests/ to this list or HOST_PROVIDED_TOOLS, so a new
-# tool lookup cannot leave the recipe behind unnoticed — a lookup whose name it
-# cannot read off the source (a literal, a literal loop, a parametrization or
-# a module constant) fails that test rather than escaping it.
-
-#: Executable a test looks up with ``shutil.which`` → the Ubuntu package that
-#: installs it, or ``None`` for one the recipe installs from a pinned release
-#: rather than the distribution. Each names a test that skips without it.
 REQUIRED_TOOLS: dict[str, str | None] = {
-    # tests/test_bounded_run_keys.py::
-    #   test_round16_fixture_values_fail_generic_api_key_grep
     "rg": "ripgrep",
-    # tests/test_security.py::TestHookExecutionBash::
-    #   test_program_flag_deny_set_is_derived_from_the_real_interpreter[ruby]
     "ruby": "ruby",
-    # tests/test_security.py::TestHookExecutionBash::
-    #   test_program_flag_deny_set_is_derived_from_the_real_interpreter[perl]
     "perl": "perl",
-    # tests/test_security.py (_REQUIRES_JQ), tests/test_sandbox.py
     "jq": "jq",
-    # tests/test_docker_daemon_lock.py::
-    #   test_lsof_host_warnings_do_not_block_the_drain
     "lsof": "lsof",
-    # tests/test_hosts_providers.py::
-    #   test_ssh_resolves_the_boundary_with_nothing_to_send
     "ssh": "openssh-client",
-    # tests/test_gitleaks_allowlist.py, tests/test_bounded_run_keys.py::
-    #   test_round16_metadata_allowlist_preserves_detection — and
-    #   scripts/verify.sh exits without it. Pinned: the version is the gate.
     "gitleaks": None,
 }
 
-#: Executable a test looks up that the recipe does not install from this list,
-#: with where a verify host gets it. Kept as narrow as REQUIRED_TOOLS: a name
-#: here is a claim about the host, not a way to silence the policy test.
 HOST_PROVIDED_TOOLS: dict[str, str] = {
     "git": "the recipe's base packages and its self-check",
     "docker": "the recipe's docker step and its self-check",
@@ -231,7 +192,6 @@ HOST_PROVIDED_TOOLS: dict[str, str] = {
     "env": "coreutils, in Ubuntu's base system",
     "id": "coreutils, in Ubuntu's base system",
     "uv": "the recipe's uv step and its self-check",
-    # Looked up to stand one in where a developer's machine (macOS) has none.
     "setsid": "util-linux, in Ubuntu's base system",
     "gtimeout": "macOS name for timeout; looked up only as its fallback",
     "gsha256sum": "macOS name for sha256sum; looked up only as its fallback",

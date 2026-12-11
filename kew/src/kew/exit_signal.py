@@ -22,26 +22,16 @@ from kew.credential_surface import redact_credentials
 if TYPE_CHECKING:
     from kew.tracking import DispatchResult
 
-#: Exit statuses that mean "killed by this signal" (128 + signal number).
 SIGNAL_EXITS: dict[int, str] = {134: "SIGABRT", 137: "SIGKILL"}
 
-#: Error category of a run that exhausted a resource: retried once, not twice.
 RESOURCE_CATEGORY = "resource"
 
-#: Categories a signal exit may replace. Anything else — a budget stop, a
-#: needs-human verdict, a quota refusal — already names the real cause.
 _REPLACEABLE = frozenset({"", "permanent", "transient", "watchdog_kill"})
 
-#: Hard stops that already explain a 137: the deadline or a host cap kill.
 _EXPLAINED_HARD_STOPS = frozenset({"wall_clock", "resource_cap"})
 
-#: ``ResourceCapCode.OOM``'s value: the cap a confirmed OOM kill records. A
-#: confirmed OOM is not explained by its cap — the memory ran out, which is
-#: exactly a ``resource`` exit.
 OOM_CAP_CODE = "oom"
 
-#: Reasons a runner records when it saw no result at all. They say less than
-#: the signal does, so a signal exit replaces them.
 PLACEHOLDER_REASONS = frozenset({"", "incomplete"})
 
 DIAGNOSTIC_TAIL_LINES = 5
@@ -100,8 +90,6 @@ def signal_exit_reason(
     reason = f"killed by {signal} (exit {exit_code}{cause})"
     tail = [line for line in last_lines if line]
     if tail:
-        # Each line was redacted alone; a secret stderr wrapped across two
-        # lines is only whole in the joined text, so redact that once more.
         joined = redact_credentials("\n".join(tail)).replace("\n", " | ")
         reason = f"{reason}; last output: {joined}"
     return reason

@@ -69,8 +69,6 @@ def _require_run(request: Request, run_id: str) -> None:
             raise _not_found()
 
 
-# Session-gated reads: loopback-only while not exposed;
-# under --expose every read — incl. SSE agent stdout and diffs — needs a session.
 router = APIRouter(prefix="/api", tags=["runs"], dependencies=[Depends(read_guard)])
 
 
@@ -224,8 +222,6 @@ def journal(run_id: str, request: Request, after_seq: int = 0) -> StreamingRespo
     state = request.app.state
 
     def _fetch(cursor: int) -> list[dict[str, Any]]:
-        # Runs in a worker thread per poll: opens, queries and closes its own
-        # store there rather than sharing a connection across threads.
         with state.store_factory() as store:
             return [
                 event.model_dump()
@@ -303,7 +299,5 @@ def loop_audit(
     request: Request,
     limit: int = Query(default=MAX_LOOP_AUDIT, ge=1, le=MAX_LOOP_AUDIT),
 ) -> list[LoopAuditDTO]:
-    # Read-only audit timeline, bounded in SQL. No 404 — a loop with no
-    # events returns [].
     with request.app.state.store_factory() as store:
         return list_loop_audit(store, loop_id, limit=limit)

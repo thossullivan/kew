@@ -33,10 +33,7 @@ class _SnapshotWorkReader:
     """Bind existing work reads to the connection owned by the outer scope."""
 
     def __init__(self, store: Any, connection: sqlite3.Connection) -> None:
-        # Reuse the store's SQL decoders without opening or migrating a database.
-        # Only the private copy receives this connection; the writer is untouched.
         self._store = copy(store)
-        # The copy must read the bound connection, not the original's snapshot.
         self._store._read_snapshot_local = threading.local()
         self._store._conn = connection
         self._store._read_only = True
@@ -106,8 +103,6 @@ class _MemoryReadCursor:
         if not self.evidence_available:
             return []
         events = self._store.list_audit_events(**filters)
-        # total_changes also counts rolled-back inserts. Refuse a page if a
-        # writer inserted and rolled back between the transaction-state checks.
         stable = self._store._conn.total_changes == changes
         return events if self.evidence_available and stable else []
 
@@ -202,7 +197,6 @@ class CommittedReadStoreMixin:
             return
         with self._read_lock:
             connection = self._committed_connection()
-            # Nested reads share the outer snapshot, never end its transaction.
             owned = not connection.in_transaction
             if owned:
                 connection.execute("BEGIN")

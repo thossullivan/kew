@@ -219,9 +219,6 @@ class TestVerificationRecomputesRatherThanBelieves:
     def test_a_forged_receipt_row_stops_verifying(self, tmp_path: Path):
         with _store(tmp_path) as store:
             _seal(store)
-            # Past the trigger, deliberately: the digest is the second line of
-            # defence, and it is the one that has to hold on a restored or
-            # hand-edited database where the trigger was never in the way.
             store._conn.execute("DROP TRIGGER artifact_receipt_no_update")
             store._conn.execute("UPDATE artifact_receipt SET tree_sha = 'ffff'")
             store._conn.commit()

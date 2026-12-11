@@ -804,9 +804,6 @@ def test_retained_agent_tag_docs_name_every_repository_doctor_sweeps() -> None:
         assert f"`{repository}`" in row, repository
         assert f"`{repository}`" in section, repository
 
-    # The counting words that made the old text false. "Both" was accurate of
-    # two repositories, two pins and two `latest` tags, and became a specific
-    # wrong number the moment a third packaged runner shipped.
     assert "both" not in section.lower()
     assert "both" not in row.lower()
 
@@ -1543,8 +1540,6 @@ def test_doctor_unreadable_dispatch_db_is_skipped_not_crashed(
     error rather than crash."""
     monkeypatch.chdir(tmp_path)
     _write_config(tmp_path)
-    # A foreign/corrupt file at the dispatch.db path: read-only open succeeds but
-    # the reservation query raises sqlite3.DatabaseError ("file is not a database").
     (tmp_path / "logs" / "dispatch.db").write_text("not a sqlite database at all")
     with (
         patch("kew.cli.doctor.detect_runtime", return_value=None),
@@ -1698,14 +1693,6 @@ def test_doctor_no_shadow_warning_when_cwd_is_canonical(tmp_path, monkeypatch) -
     assert "shadow dispatch.db" not in result.output
 
 
-# ── the one action that spends money to diagnose ────────────────────
-#
-# `kew doctor` is a read-only command; `kew doctor route-live-confirm` is the
-# single exception, and it is a separate, explicitly confirmed subcommand for
-# exactly that reason. Bare doctor never reaches a provider, and the subcommand
-# cannot spend without being told to.
-
-
 def _write_uncontained_config(tmp_path) -> None:
     """A config whose complex route resolves without a container runtime."""
     logs = tmp_path / "logs"
@@ -1753,7 +1740,6 @@ def test_bare_doctor_never_reaches_a_provider(tmp_path, monkeypatch) -> None:
     assert result.exit_code == 1, result.output
     for check in ("container-runtime", "route-image", "allowlist-network"):
         assert f"{check}: WARN (host path admitted" in result.output
-    # Static checks passing must never READ as live validity.
     assert "live-unverified" in result.output
 
 
@@ -1774,8 +1760,6 @@ def test_route_live_confirm_will_not_spend_without_being_told_to(
     ):
         result = runner.invoke(app, ["doctor", "route-live-confirm"], input="n\n")
 
-    # A refusal never crossed the boundary: the confirmation could not run (2),
-    # which is distinct from a completed probe that refuted the route (1).
     assert result.exit_code == 2, result.output
     spend.assert_not_called()
 
@@ -1894,9 +1878,6 @@ def test_doctor_flags_a_route_whose_last_live_probe_failed(tmp_path, monkeypatch
     assert "FAILED its last live probe" in result.output
 
 
-# Anchor staleness alarm
-
-
 def _write_anchor(tmp_path, *, days_old: float, timestamp: str | None = None) -> None:
     """Put one v2 anchor of the given age at the project root."""
     from kew.audit_chain import Anchor, format_anchor
@@ -1942,7 +1923,7 @@ def test_doctor_warns_when_the_newest_anchor_is_stale(tmp_path, monkeypatch) -> 
     assert result.exit_code == 1, result.output
     assert "anchor-age" in result.output
     assert "30.0 day(s) old" in result.output
-    assert "(threshold 7)" in result.output  # the default, named in the warning
+    assert "(threshold 7)" in result.output
 
 
 def test_doctor_passes_on_a_fresh_anchor(tmp_path, monkeypatch) -> None:
@@ -2054,8 +2035,6 @@ def test_doctor_reports_the_local_host_provider(tmp_path, monkeypatch) -> None:
     assert "host-local: PASS (available; no cloud account needed)" in result.output
 
 
-# --- kew doctor --json ------------------------------------------------
-
 _PINNED_CHECK_IDS = (
     "project-config",
     "required-tools",
@@ -2113,7 +2092,7 @@ def _json_issue_ids(stdout: str) -> list[str]:
 def _human_issue_ids(output: str) -> list[str]:
     """The ids the prose summary line names, read back off the rendered text."""
     summary = [line for line in output.splitlines() if _HUMAN_SUMMARY_PREFIX in line]
-    assert len(summary) == 2, output  # the opening line and the verdict line
+    assert len(summary) == 2, output
     verdict = summary[-1].split(_HUMAN_SUMMARY_PREFIX, 1)[1]
     if verdict == "all checks passed":
         return []
@@ -2131,7 +2110,6 @@ def test_doctor_json_prints_one_entry_per_check_with_every_field(
     assert report["ok"] is False
     checks = report["checks"]
     ids = [check["id"] for check in checks]
-    # Every id exactly once, in order — not a subset.
     assert tuple(ids) == _PINNED_CHECK_IDS
     for check in checks:
         assert set(check) == _RESULT_FIELDS, check
@@ -2139,7 +2117,6 @@ def test_doctor_json_prints_one_entry_per_check_with_every_field(
         assert isinstance(check["summary"], str) and check["summary"], check
         assert check["hint"] is None or isinstance(check["hint"], str), check
         assert check["fix"] is None or isinstance(check["fix"], str), check
-    # Every check that ran on this route reports, not only the failing one.
     for expected in (
         "required-tools",
         "container-runtime",
@@ -2316,10 +2293,6 @@ def test_doctor_names_the_database_just_before_the_store_checks(
     assert "degraded-review:" in lines[db_line + 1]
 
 
-# --- runner-credential and gh-auth -------------------------------------
-
-#: Credential-shaped fixtures, built at run time so no whole credential-shaped
-#: literal is ever committed.
 _FIXTURE_OAUTH_TOKEN = "sk-ant-oat01-" + "Q" * 40
 _FIXTURE_GH_TOKEN = "gh" + "p_" + "Z" * 36
 
@@ -2526,9 +2499,6 @@ def test_gh_auth_skips_when_gh_cannot_run(monkeypatch) -> None:
 
     assert check.status == "skip"
     assert "required-tools" in check.summary
-
-
-# --- project-config ----------------------------------------------------
 
 
 def _project_config_result(tmp_path, monkeypatch):

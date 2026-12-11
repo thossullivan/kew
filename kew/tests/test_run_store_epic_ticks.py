@@ -45,12 +45,8 @@ ACTIONS = {"schema": 1, "dispatched": [], "merged": [], "held": [], "stuck": []}
 
 
 def test_migration_reaches_v31(store: SqliteRunStore) -> None:
-    # No hard-coded version pin: the meaningful check is that a fresh store
-    # lands exactly on CURRENT_SCHEMA_VERSION, whatever that is. A pin here
-    # forces this file into the scope of every schema-bumping change.
     row = store._conn.execute("SELECT version FROM schema_version").fetchone()
     assert row["version"] == CURRENT_SCHEMA_VERSION
-    # V33: durable tracker column present on epic_driver_state
     driver_cols = {
         r["name"] for r in store._conn.execute("PRAGMA table_info(epic_driver_state)")
     }
@@ -62,19 +58,13 @@ def test_migration_reaches_v31(store: SqliteRunStore) -> None:
         )
     }
     assert {"epic_ticks", "epic_driver_state"}.issubset(tables)
-    # V28: epic_graph_cache table present
     assert "epic_graph_cache" in tables
-    # V29: review_rounds table present
     assert "review_rounds" in tables
-    # V22: container_name column present on runs table
     cols = {r["name"] for r in store._conn.execute("PRAGMA table_info(runs)")}
     assert "container_name" in cols
-    # V30: first-edit metric columns present on runs table
     assert "steps_to_first_edit" in cols
     assert "tokens_to_first_edit" in cols
-    # V24: item_id column present on runs table
     assert "item_id" in cols
-    # V25: item_id column present on the epic tables
     for tbl in ("epic_reservations", "epic_holds", "epic_retries"):
         epic_cols = {
             r["name"] for r in store._conn.execute(f"PRAGMA table_info({tbl})")
@@ -108,17 +98,17 @@ def test_append_and_dedup(store: SqliteRunStore) -> None:
         tick_ts="2026-07-02T00:01:00+00:00",
         snapshot=SNAP_A,
         actions=ACTIONS,
-        snapshot_hash="h1",  # same hash as latest → dedup
+        snapshot_hash="h1",
     )
     assert (tid2, appended2) == (tid1, False)
-    assert store.count_epic_ticks("e") == 1  # per-epic: count is 1, not 2
+    assert store.count_epic_ticks("e") == 1
 
     tid3, appended3 = store.append_epic_tick(
         epic_ref="e",
         tick_ts="2026-07-02T00:02:00+00:00",
         snapshot=SNAP_A,
         actions=ACTIONS,
-        snapshot_hash="h2",  # different hash → append
+        snapshot_hash="h2",
     )
     assert appended3 is True
     assert tid3 > tid1
@@ -129,10 +119,10 @@ def test_append_and_dedup(store: SqliteRunStore) -> None:
         tick_ts="2026-07-02T00:03:00+00:00",
         snapshot=SNAP_A,
         actions=ACTIONS,
-        snapshot_hash="h1",  # dedup is per-epic: appends on another epic_ref
+        snapshot_hash="h1",
     )
     assert appended4 is True
-    assert store.count_epic_ticks("e") == 2  # other epic's tick doesn't affect "e"
+    assert store.count_epic_ticks("e") == 2
 
 
 def test_dedup_only_against_latest_row(store: SqliteRunStore) -> None:
@@ -156,7 +146,7 @@ def test_dedup_only_against_latest_row(store: SqliteRunStore) -> None:
         tick_ts="2026-07-02T00:02:00+00:00",
         snapshot=SNAP_A,
         actions=ACTIONS,
-        snapshot_hash="hA",  # recurs, but latest row is hB → append
+        snapshot_hash="hA",
     )
     assert appended3 is True
     assert tid3 > tid2 > tid1
@@ -181,7 +171,7 @@ def test_latest_and_list_epic_tick(store: SqliteRunStore) -> None:
     latest = store.latest_epic_tick("e")
     assert latest is not None
     assert latest.tick_ts == "t2"
-    assert latest.snapshot == SNAP_A  # JSON round-trips dicts
+    assert latest.snapshot == SNAP_A
     assert latest.actions == ACTIONS
     ticks = store.list_epic_ticks("e")
     assert [t.tick_ts for t in ticks] == ["t1", "t2"]
@@ -197,7 +187,7 @@ def test_heartbeat_two_phase(store: SqliteRunStore) -> None:
     assert st is not None
     assert st.tick_count == 1
     assert st.last_tick_started_at == "2026-07-02T00:00:00+00:00"
-    assert st.last_tick_ts is None  # phase 2 not written yet
+    assert st.last_tick_ts is None
     store.finish_epic_tick(
         "e",
         tick_ts="2026-07-02T00:00:30+00:00",
@@ -214,7 +204,6 @@ def test_heartbeat_two_phase(store: SqliteRunStore) -> None:
     assert st.last_tick_id == 7
     store.begin_epic_tick("e", "2026-07-02T00:01:00+00:00")
     assert store.get_epic_driver_state("e").tick_count == 2
-    # one-shot NULL interval_s scenario
     store.begin_epic_tick("o", "2026-07-02T00:00:00+00:00")
     store.finish_epic_tick(
         "o",
@@ -240,8 +229,6 @@ def test_list_epic_refs(store: SqliteRunStore) -> None:
 
 
 def test_list_epic_refs_reaches_an_attempt_only_epic(store: SqliteRunStore) -> None:
-    # Every tick of this epic was refused before `begin_epic_tick` — failed preflight,
-    # locked out — so it has attempt rows and NOTHING else.
     row_id = store.begin_epic_tick_log("attempt-only", "2026-07-02T00:00:00+00:00")
     store.finish_epic_tick_log(
         row_id,
@@ -251,7 +238,6 @@ def test_list_epic_refs_reaches_an_attempt_only_epic(store: SqliteRunStore) -> N
     assert store.get_epic_driver_state("attempt-only") is None
     assert store.count_epic_ticks("attempt-only") == 0
     assert store.list_epic_refs() == ["attempt-only"]
-    # And the strip the ref now reaches is the attempt that was refused.
     assert [e.outcome for e in store.list_epic_tick_log_tail("attempt-only")] == [
         "locked_out"
     ]
@@ -271,7 +257,6 @@ def test_an_empty_graph_only_ref_never_becomes_an_epic(store: SqliteRunStore) ->
         error_class="EmptyEpicGraphError",
     )
     assert store.list_epic_refs() == ["real-epic"]
-    # A second mistyped attempt does not accumulate into one either.
     again = store.begin_epic_tick_log("typoo", "2026-07-02T00:01:00+00:00")
     store.finish_epic_tick_log(
         again,
@@ -280,12 +265,8 @@ def test_an_empty_graph_only_ref_never_becomes_an_epic(store: SqliteRunStore) ->
         error_class="EmptyEpicGraphError",
     )
     assert store.list_epic_refs() == ["real-epic"]
-    # The rows are still THERE — the exclusion is a reading of them, not a
-    # deletion, so the attempts remain readable by ref for forensics.
     assert len(store.list_epic_tick_log_tail("typoo")) == 2
 
-    # The exclusion is per-ROW, not per-ref: one attempt of any other kind is a
-    # real epic being refused, which is what the attempt arm exists to reach.
     refused = store.begin_epic_tick_log("typoo", "2026-07-02T00:02:00+00:00")
     store.finish_epic_tick_log(
         refused, ts_finished="2026-07-02T00:02:01+00:00", outcome="locked_out"
@@ -303,8 +284,6 @@ def test_an_open_attempt_row_is_an_epic_mid_tick(store: SqliteRunStore) -> None:
 
 
 def test_register_epic_makes_unstarted_epic_visible(store: SqliteRunStore) -> None:
-    # A planned-but-never-driven epic (zero ticks, zero driver history) is
-    # invisible to list_epic_refs until registered.
     assert store.list_epic_refs() == []
     store.register_epic("stitches")
     assert store.list_epic_refs() == ["stitches"]
@@ -315,8 +294,6 @@ def test_register_epic_makes_unstarted_epic_visible(store: SqliteRunStore) -> No
 
 
 def test_register_epic_never_clobbers_live_state(store: SqliteRunStore) -> None:
-    # Registering an already-driven epic is a no-op: it must not reset the
-    # heartbeat's tick_count or started_at.
     store.begin_epic_tick("stitches", "2026-07-02T00:00:00+00:00")
     store.register_epic("stitches")
     state = store.get_epic_driver_state("stitches")
@@ -327,9 +304,6 @@ def test_register_epic_never_clobbers_live_state(store: SqliteRunStore) -> None:
 def test_epic_trackers_infers_tracker_from_item_id_shape(
     store: SqliteRunStore,
 ) -> None:
-    # An epic's tracker is inferred from the shape of its recorded work-item ids: a
-    # numeric id ("882") is GitHub, an opaque key ("SFD-12") is Linear, and an epic with
-    # no items yet resolves to None (drive under the active tracker rather than guess).
     store.register_epic("gh-epic")
     store.register_epic("lin-epic")
     store.register_epic("fresh-epic")
@@ -375,8 +349,6 @@ def _insert_pre_recording_reservation(
 def test_epic_trackers_backfills_tracker_from_run_item_id(
     store: SqliteRunStore,
 ) -> None:
-    # The durable id still lives on the run the reservation points at (runs.item_id,
-    # recorded since v24), so inference must join through run_id to recover it.
     store.register_epic("lin-old")
     _save_run(store, "run-old", "SFD-7")
     _insert_pre_recording_reservation(
@@ -387,9 +359,6 @@ def test_epic_trackers_backfills_tracker_from_run_item_id(
 
 
 def test_epic_trackers_still_none_for_never_driven_epic(store: SqliteRunStore) -> None:
-    # The backfill must NOT resolve a tracker for a genuinely never-driven epic
-    # (no reservation, no run): empty set ⇒ None still means "drive under the
-    # active tracker rather than guess".
     store.register_epic("fresh-old")
 
     assert store.epic_trackers()["fresh-old"] is None
@@ -398,12 +367,9 @@ def test_epic_trackers_still_none_for_never_driven_epic(store: SqliteRunStore) -
 def test_epic_trackers_prefers_recorded_tracker_over_numeric_item_ids(
     store: SqliteRunStore,
 ) -> None:
-    # A complete Linear epic whose runs carry NUMERIC GitHub-twin item ids would infer
-    # "github" from shape alone. The durable tracker recorded at drive time is ground
-    # truth and must WIN over the misleading numeric shape.
     store.register_epic("lin-twin")
-    store.reserve_epic_node_item("lin-twin", "784", "run-twin")  # numeric twin
-    assert store.epic_trackers()["lin-twin"] == "github"  # shape-only: wrong
+    store.reserve_epic_node_item("lin-twin", "784", "run-twin")
+    assert store.epic_trackers()["lin-twin"] == "github"
 
     store.record_epic_tracker("lin-twin", "linear")
 
@@ -413,9 +379,6 @@ def test_epic_trackers_prefers_recorded_tracker_over_numeric_item_ids(
 def test_record_epic_tracker_is_authoritative_and_survives_ticks(
     store: SqliteRunStore,
 ) -> None:
-    # Recording is an upsert that never clobbers an in-flight heartbeat's
-    # tick_count, and re-recording the (ground-truth) active tracker is
-    # idempotent.
     store.begin_epic_tick("e", "2026-07-02T00:00:00+00:00")
     store.record_epic_tracker("e", "linear")
     store.record_epic_tracker("e", "linear")
@@ -430,8 +393,6 @@ def test_record_epic_tracker_is_authoritative_and_survives_ticks(
 def test_record_epic_tracker_seeds_row_for_unregistered_epic(
     store: SqliteRunStore,
 ) -> None:
-    # Recording before the first begin_epic_tick still creates a durable,
-    # visible row (upsert path), so classification never races the heartbeat.
     store.record_epic_tracker("pre-seed", "linear")
 
     assert "pre-seed" in store.list_epic_refs()
@@ -477,7 +438,6 @@ def test_a_one_shot_drive_retires_the_dead_pollers_recorded_cadence(
         duration_s=30.0,
         interval_s=60.0,
     )
-    # The poller is gone; a 5-minute cron now drives the epic.
     _drive(
         store,
         "e",
@@ -492,8 +452,6 @@ def test_a_one_shot_drive_retires_the_dead_pollers_recorded_cadence(
     assert state.interval_s is None
     assert state.expected_interval_s == 300.0
 
-    # ... and the liveness reading thresholds the cron's cadence, so a
-    # successful advance two minutes ago is live rather than two-intervals gone.
     reading = driver_liveness(
         store, "e", now=datetime(2026, 7, 2, 0, 7, 31, tzinfo=UTC)
     )
@@ -532,8 +490,6 @@ def test_a_one_shot_drive_in_a_live_pollers_gap_keeps_its_cadence(
     assert state is not None
     assert (state.interval_s, state.expected_interval_s) == (1800.0, 300.0)
 
-    # 15 minutes on, the poller is still asleep inside its own interval: the
-    # reading thresholds the cadence it kept, not the one-shot's expectation.
     reading = driver_liveness(
         store, "e", now=datetime(2026, 7, 2, 0, 25, 1, tzinfo=UTC)
     )
@@ -774,7 +730,6 @@ def test_v63_adds_the_lock_snapshot_columns_without_losing_the_row(
         assert state.last_tick_ts == "2026-07-02T00:00:30+00:00"
         assert (state.lock_pid, state.lock_pid_alive) == (None, None)
         assert (state.lock_heartbeat_at, state.lock_observed_at) == (None, None)
-        # The absence settles nothing, so the reading still comes off the beat.
         assert (
             driver_liveness(
                 store, "e", now=datetime(2026, 7, 2, 0, 1, 0, tzinfo=UTC)
@@ -786,8 +741,6 @@ def test_v63_adds_the_lock_snapshot_columns_without_losing_the_row(
 def test_an_observed_lock_can_be_recorded_before_the_first_tick(
     store: SqliteRunStore,
 ) -> None:
-    # The sweep can look at an epic the driver has never ticked (registered, or
-    # mid first tick): the snapshot upserts rather than silently dropping.
     store.register_epic("fresh")
     store.record_epic_driver_lock(
         "fresh",
@@ -841,7 +794,6 @@ def test_v64_adds_epic_tick_log_and_preserves_pre_v64_rows(tmp_path: Path) -> No
             "SELECT version FROM schema_version"
         ).fetchone()["version"]
         assert version == CURRENT_SCHEMA_VERSION
-        # The pre-migration journal row is preserved, never rewritten.
         assert migrated.count_epic_ticks("e") == 1
         assert migrated.latest_epic_tick("e").snapshot_hash == "deadbeef"
 
@@ -869,9 +821,6 @@ def test_v64_adds_epic_tick_log_and_preserves_pre_v64_rows(tmp_path: Path) -> No
             for r in migrated._conn.execute("PRAGMA index_list(epic_tick_log)")
         }
         assert "idx_epic_tick_log_ref_id" in indexes
-        # An empty log on a migrated DB, not a backfill: the ticks that ran
-        # before this table existed cannot be reconstructed, and inventing
-        # rows for them would be repairing history.
         assert migrated.list_epic_tick_log_tail("e") == []
 
         row_id = migrated.begin_epic_tick_log("e", "2026-10-07T00:00:00+00:00")
@@ -938,7 +887,6 @@ def test_v70_adds_merge_state_reads_and_preserves_pre_v70_rows(
             "merge_state",
             "merge_state_at",
         }
-        # Empty on a migrated DB: readers fall back to the snapshot's stamp.
         assert (
             migrated._conn.execute(
                 "SELECT COUNT(*) FROM epic_merge_state_reads"
@@ -973,17 +921,12 @@ def test_an_open_row_is_abandoned_only_by_a_later_row_of_its_own_epic(
         "abandoned",
         "2026-10-07T00:01:00+00:00",
     )
-    # The sweeper's OWN row is still open — it is the tick doing the sweeping.
     assert rows[mine].outcome is None
     assert rows[mine].ts_finished is None
-    # A row that closed itself keeps the outcome it reported.
     assert rows[done].outcome == "dispatched"
-    # Another epic's open row is another driver's business: this one holds only
-    # its own epic's lock, so it may say nothing about that row.
     other = store.list_epic_tick_log_tail("other", limit=10)
     assert [(r.id, r.outcome) for r in other] == [(elsewhere, None)]
 
-    # Idempotent: a second sweep finds nothing left to close.
     assert (
         store.abandon_open_epic_tick_logs(
             "e", before_id=mine, ts_finished="2026-10-07T00:02:00+00:00"
@@ -1064,21 +1007,16 @@ def test_attempt_stamp_moves_for_every_attempt_a_heartbeat_cannot_see(
     after_open = stamp("e")
     assert after_open != ""
 
-    # Closing the row moves it again: the slot the strip painted live now has
-    # an outcome, and nothing about the row's id changed.
     store.finish_epic_tick_log(
         first, ts_finished="2026-10-07T00:00:01+00:00", outcome="locked_out"
     )
     after_close = stamp("e")
     assert after_close != after_open
 
-    # A second attempt — and the whole point: NOTHING on epic_driver_state has
-    # moved through any of this, because no tick got past the lock.
     second = store.begin_epic_tick_log("e", "2026-10-07T00:00:30+00:00")
     assert stamp("e") not in (after_open, after_close)
     assert store.get_epic_driver_state("e") is None
 
-    # The abandoned sweep moves it too, and that one moves no row id at all.
     third = store.begin_epic_tick_log("e", "2026-10-07T00:01:00+00:00")
     before_sweep = stamp("e")
     assert (
@@ -1090,7 +1028,6 @@ def test_attempt_stamp_moves_for_every_attempt_a_heartbeat_cannot_see(
     assert stamp("e") != before_sweep
     assert second != third
 
-    # One epic's attempts never stamp another's.
     store.begin_epic_tick_log("other", "2026-10-07T00:02:00+00:00")
     batched = store.epic_tick_log_stamps(["e", "other"])
     assert batched["e"] == stamp("e")
@@ -1144,7 +1081,6 @@ def test_a_change_whose_tick_log_begin_failed_still_draws_one_mark(
     attempt row at all, yet CHANGE counts its journal row — so the change strip
     reads the journal, and draws that change as one closed mark."""
     tick_id = _append_change(store, "2026-07-02T00:00:10+00:00", "in_progress")
-    # The next tick changed nothing and carries the same journal id.
     _closed_attempt(store, "2026-07-02T00:01:00+00:00", journal_tick_id=tick_id)
 
     marks = store.list_epic_tick_log_marks("e")
@@ -1152,7 +1088,7 @@ def test_a_change_whose_tick_log_begin_failed_still_draws_one_mark(
     (mark,) = marks
     assert mark.ts_started == mark.ts_finished == "2026-07-02T00:00:10+00:00"
     assert mark.n_dispatched == 1
-    assert mark.id < 0  # never an attempt row's id
+    assert mark.id < 0
 
 
 def test_a_change_whose_tick_log_finish_failed_still_draws_one_mark(

@@ -95,11 +95,8 @@ def verify_lease(
 class ScanReport:
     """What the nightly's image scan found and filed."""
 
-    #: The advisories filed this run, each with its issue.
     advisories: dict[str, int] = field(default_factory=dict)
-    #: Why the scan failed other than by an advisory it could file.
     error: str | None = None
-    #: The issue that tracks that failure, and whether it was filed before.
     issue: int | None = None
     duplicate: bool = False
 

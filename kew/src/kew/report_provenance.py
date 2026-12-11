@@ -63,7 +63,6 @@ RUNS_SCHEMA = "kew/provenance-runs@1"
 PROVENANCE_FILENAME = "provenance.json"
 RUNS_FILENAME = "runs.json"
 
-#: The ONLY keys a ``runs.json`` row may carry.
 RUN_EXPORT_KEYS: tuple[str, ...] = (
     "run_id",
     "item_id",
@@ -84,14 +83,10 @@ RUN_EXPORT_KEYS: tuple[str, ...] = (
     "error_category",
 )
 
-#: What a model id outside the catalog is published as.
 OTHER_MODEL = "other"
 
-#: What an error category outside :data:`PUBLISHED_ERROR_CATEGORIES` is published as.
 OTHER_ERROR_CATEGORY = "other"
 
-#: The ONLY error categories ``runs.json`` names; any other code is published as
-#: :data:`OTHER_ERROR_CATEGORY`.
 PUBLISHED_ERROR_CATEGORIES: frozenset[str] = frozenset(
     {
         "admission_refused",
@@ -163,12 +158,10 @@ PUBLISHED_ERROR_CATEGORIES: frozenset[str] = frozenset(
     }
 )
 
-#: A run with no ``run_kind`` is a dispatch.
 _DEFAULT_RUN_KIND = "dispatch"
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _PR_URL = re.compile(r"^https://github\.com/([^/\s]+/[^/\s]+)/pull/([0-9]+)/?$")
-#: A run id as kew mints it (``str(uuid.uuid4())``): the only shape exported.
 _RUN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _FEATURE_KEYS = frozenset({"id", "title", "routes", "epics", "issues"})
 
@@ -195,11 +188,7 @@ class ProvenanceExport:
     provenance: dict[str, Any]
     runs: dict[str, Any]
     notes: list[str] = field(default_factory=list)
-    #: Whether any run in the ledger is recorded against the export's repo.
     repo_matched: bool = True
-
-
-# --- the features file -------------------------------------------------------
 
 
 def _strings(value: object, where: str, *, required: bool) -> tuple[str, ...]:
@@ -270,9 +259,6 @@ def load_features(path: Path) -> tuple[Feature, ...]:
     return features
 
 
-# --- the run-report corpus ---------------------------------------------------
-
-
 def _report_flags(text: str) -> tuple[str, list[str]] | None:
     """The run id and integrity flags one run report records, else ``None``.
 
@@ -317,9 +303,6 @@ def read_corpus_flags(corpus: Path) -> dict[str, list[str]]:
         if parsed is not None:
             flags[parsed[0]] = parsed[1]
     return flags
-
-
-# --- the ledger join ---------------------------------------------------------
 
 
 def _finite(value: float) -> float:
@@ -380,17 +363,12 @@ def _landed_shas(store: Any, pr_urls: Iterable[str]) -> dict[str, str | None]:
 class _Ledger:
     """What one export reads from the store, read once."""
 
-    #: The project repo every count is scoped to.
     repo: str
-    #: Which audit rows are *repo*'s, renames included (read once).
     repo_match: RepoMatch
     records: list[RunRecord]
-    #: Item to its first epic: the ``epic`` column of ``runs.json``.
     membership: dict[str, str]
     known_epics: frozenset[str]
-    #: Each epic a feature names, to the nodes its own latest snapshot holds.
     nodes: dict[str, frozenset[str]]
-    #: Every ``verify_completed`` row, or why the store would not give them.
     verify_history: Sequence[Any] | VerifyUnreadable = ()
 
     def verify_rows(self) -> Sequence[Any]:
@@ -416,7 +394,6 @@ class _Ledger:
         return [r for r in self.records if _record_item_key(r) in wanted]
 
 
-#: One attested review round: ``(item_id, round, head_sha, verdict)``.
 RoundKey = tuple[str, int, str, str]
 
 
@@ -692,7 +669,6 @@ def build_provenance(
     count is then 0 and the export says so in ``integrity_source``.
     """
     records, notes = _project_runs(store, repo)
-    # A run of *repo* is either exported or counted in a drop note.
     repo_matched = bool(records or notes)
     known_epics = frozenset(store.list_epic_refs())
     named = {ref for f in features for ref in f.epics if ref in known_epics}

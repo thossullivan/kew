@@ -274,18 +274,12 @@ _NON_FRONTIER_STATUSES = frozenset(
         DriverStatus.AWAITING_PUBLICATION,
         DriverStatus.AWAITING_CONTINUATION,
         DriverStatus.HELD,
-        # Governed-review lifecycle: a node under review or remediation
-        # has an open PR and a live review run — it must never re-enter the
-        # dispatch frontier.
         DriverStatus.ADVERSARIAL_REVIEW,
         DriverStatus.REMEDIATING,
         DriverStatus.AWAITING_NO_CHANGE,
     }
 )
 
-# DriverStatus -> the frontier-safe NodeStatus sentinel:
-# anything that is not a raw provider DONE/TODO reads as BLOCKED so it can
-# never satisfy a dependent (in particular: CANCELLED must not read as DONE).
 _FRONTIER_STATUS_MAP: dict[DriverStatus, NodeStatus] = {
     DriverStatus.DONE: NodeStatus.DONE,
     DriverStatus.TODO: NodeStatus.TODO,
@@ -311,7 +305,6 @@ def _empty_tick_result(
     )
 
 
-#: What every node's reason reads as while the graph itself is malformed.
 INVALID_GRAPH_REASON_PREFIX = "invalid-graph:"
 
 
@@ -355,9 +348,6 @@ def _newest_run(runs: list[RunRecord]) -> RunRecord | None:
 
 def _run_belongs_to_reservation(run: RunRecord, reserved_at: datetime) -> bool:
     """Return whether an item fallback can decide this reservation generation."""
-    # Refusals need explicit ownership, regardless of their category.
-    # Standalone PR flows and gone-item decisions do not acquire reservations.
-    # Their timestamps therefore cannot establish ownership of another run.
     if (
         run.status == "refused"
         or run.run_kind in {CI_FIX_RUN_KIND, RESOLVE_RUN_KIND, "review"}
@@ -433,9 +423,6 @@ def _reservation_binding_rank(
     )
 
 
-# A dispatch child writes its "pending" run row within seconds of being
-# spawned. A reservation with NO run row at all after this generous grace is
-# a dead spawn and must be reclaimed.
 _RESERVATION_STARTUP_GRACE_SECONDS = 600
 
 _DELEGATION_EPIC_REF = DELEGATION_EPIC_REF
@@ -479,9 +466,6 @@ def _record_dispatch_child_died(
     )
 
 
-# A liveness probe answers with a THREE-state verdict: True (provably alive),
-# False (provably dead), or None (undeterminable). The reconciler reaps ONLY on
-# a positive ``False``.
 RunLivenessProbe = Callable[["RunRecord"], "bool | None"]
 
 
@@ -503,7 +487,6 @@ def _owner_alive(run: RunRecord) -> bool | None:
     )
 
 
-#: Why an OpenShell run is finalized with no exit code of its own.
 OPENSHELL_GATEWAY_RESTART = "openshell_gateway_restart"
 
 
@@ -551,9 +534,6 @@ def default_run_liveness(config: DispatchConfig) -> RunLivenessProbe:
 
 def _run_owner_liveness(config: DispatchConfig, run: RunRecord) -> bool | None:
     if is_remote(run):
-        # A run placed on another machine is UNPROBEABLE from here, never dead.
-        # A remote death is proven by the placement's own outcome
-        # (``RemoteRunInterrupted``), which writes the terminal row.
         return None
     if run.container_name:
         return _contained_run_alive(run, config)
@@ -611,8 +591,6 @@ def _reap_dead_owner(
     precommit_check: Callable[[], None] | None,
 ) -> bool:
     """Finalize a pending run whose owner is dead and attest the reap."""
-    # Callers prove death before entering reconciliation. Recheck a recorded
-    # host owner before finalization; an exited attempt never proves owner death.
     if _orphan_finalization_is_blocked(run, store, config):
         return False
     category, reason = _reap_category(store, reservation, run)
@@ -647,7 +625,7 @@ def _reap_dead_owner(
 def _mark_reaped(run: RunRecord, category: str, now: datetime) -> None:
     run.status = "killed"
     run.error_category = category
-    run.exit_code = 137  # 128 + SIGKILL, matching a kill -9'd owner
+    run.exit_code = 137
     run.finished_at = now
 
 
@@ -895,8 +873,6 @@ def _orphaned_processes_stopped(
     from kew.stop_recovery import contained_client_is_dead
 
     if _host_died_under(run):
-        # Every host process of an earlier boot is gone, and the pids recorded
-        # for them may name strangers now: signal none of them.
         return not run.container_name or _container_alive(run, config) is False
     if not stop_orphaned_attempt(run, store):
         return False
@@ -1072,7 +1048,7 @@ def _recorded_head_branch(candidate: Path) -> str | None:
     elif stat.S_ISDIR(kind):
         git_dir = dot_git
     else:
-        return None  # a symlinked .git is indeterminate, not inspected
+        return None
     head = _read_small_regular(git_dir / "HEAD")
     if head is None:
         return None
@@ -1445,9 +1421,6 @@ def _settle_terminal_continuation(
     if run.status == "success":
         return False
     if run.error_category == HOST_RESTART_REPEATED:
-        # Only a clean checkout's reap writes this on a continuation run, and
-        # that reap died before it closed the continuation. Finish the close:
-        # reopening would offer a clean checkout as preserved.
         _finalize_repeated_host_restart_continuation(
             store,
             config,
@@ -1546,8 +1519,6 @@ def _finalize_dirty_orphan(
     Return ``None`` once the row is finalized, with *run* updated to the
     written terminal state; otherwise the preservation's own result.
     """
-    # The CAS is also the ownership re-check: host publication may outlive the
-    # container and persist success after the liveness probe but before this write.
     if (
         _owner_may_be_alive(run) and not run.cleanup_runtime
     ) or not _kill_orphaned_attempt(run, store, config):
@@ -1612,8 +1583,6 @@ def _preserve_claimed_dirty_orphan(
 ) -> bool:
     """Record dirty orphaned work and release only its old reservation."""
     if _finalized_as_preserved(run):
-        # An earlier tick proved this run dead and finalized it, then died
-        # before recording the continuation below.
         _record_dirty_host_restart(store, config, reservation, run, owned)
     else:
         outcome = _finalize_dirty_orphan(
@@ -1630,9 +1599,6 @@ def _preserve_claimed_dirty_orphan(
     )
 
     if owned is not None:
-        # A continuation can crash after its own pending row is written. Reopen
-        # the original recovery identity instead of inserting a second record
-        # keyed by the continuation run id.
         changed = store.mark_continuation_awaiting(
             owned.epic_ref,
             owned.item_id,
@@ -1960,8 +1926,6 @@ def _recorded_contained_clone(
     return clone.resolve(strict=False), generation
 
 
-#: The tail of an unprovable-clone hold's reason, and how its release is
-#: recognised: short enough that ``safe_hold_reason``'s capped tail keeps it.
 _CLONE_RECOVERY_GUIDANCE = "recover its work by hand; kew epic unhold re-dispatches it"
 
 _CLONELESS_RUN_KINDS = frozenset(
@@ -2490,8 +2454,6 @@ def _reconcile_missing_run(
             )
         )
         try:
-            # The missing-row decision predates this checkout claim. Preserve
-            # any child that arrived while the claimant was waiting.
             fresh = store.get(reservation.run_id)
             if fresh is not None:
                 _require_claimed_orphan_identity(
@@ -2674,16 +2636,11 @@ def _terminal_reservation_may_release(
 ) -> bool:
     """Settle what a terminal run left behind; may its reservation go?"""
     if _preserved_without_continuation(store, reservation.epic_ref, run):
-        # The driver died between finalizing this run and recording its
-        # continuation; finish the preservation before the release.
         _preserve_dirty_orphan(store, config, reservation, run, now=now)
     if continuation_owner is None:
-        # Never release over preserved work that still has no continuation.
         _restore_preserved_continuation(store, config, reservation, run)
         return True
     if run.status == "success":
-        # The tracked run reaches success before host publication and
-        # before resume_continuation can finalize its generation.
         return False
     return _settle_terminal_continuation(
         store,
@@ -2705,16 +2662,12 @@ def _reconcile_one_reservation(
     """Reconcile one reservation while preserving its generation boundary."""
     from kew.review_occupancy import hand_run_review_running
 
-    # A hand-run ``kew review`` finishes its run row before it publishes;
-    # while its process lives, it gives the reservation back itself.
     if hand_run_review_running(store, reservation):
         return
     continuation_owner = _continuation_owned_by_run(
         store, reservation.epic_ref, reservation.run_id
     )
     exact_run = store.get(reservation.run_id)
-    # A claimed continuation can have no child row while its original item row
-    # is still the newest row; ordinary dispatches use the generation fallback.
     run = (
         exact_run
         if continuation_owner is not None
@@ -2734,8 +2687,6 @@ def _reconcile_one_reservation(
     ):
         return
     if _pending_run_is_dead(run, probe, now=now):
-        # Re-read before reaping so a terminal row written in the probe window
-        # keeps its own outcome.
         _reconcile_dead_pending(store, config, reservation, run, now=now)
 
 
@@ -2934,11 +2885,8 @@ class _Overlays:
     node_facts: dict[str, NodeFacts]
     stuck: list[StuckNode]
     continuation_reason_by_item: dict[str, str] = field(default_factory=dict)
-    #: Each item's continuation history, as the continue selector reads it:
-    #: what a repeated host death's reason is normalized against.
     continuation_histories: dict[str, ContinuationHistory] = field(default_factory=dict)
     dependency_effects: dict[str, frozenset[str]] = field(default_factory=dict)
-    #: The runs each node's host-restart retry marker supersedes.
     superseded_runs_by_item: dict[str, frozenset[str]] = field(default_factory=dict)
 
 
@@ -3190,8 +3138,6 @@ def _review_overlay_for(
         latest_head_sha=latest.head_sha if latest is not None else None,
         current_head_sha=node_facts.head_oid,
         observed_status=observed_status,
-        # The SAME reading as the merge gate: both the chain event and
-        # the round's own mark.
         residuals_accepted=acceptance_on_record(store, item_id, latest),
         attempted=any(run.run_kind in REVIEW_RUN_KINDS for run in runs),
     )
@@ -3317,8 +3263,6 @@ def _overlay_one_node(
         return StuckNode(node_id=node.id, reason="non-int-id", blast_radius=())
     node_facts = prepared_node_facts[node.id]
     if item_id in reconciled_merged_items:
-        # The Linear close mutation is the authoritative action for this tick;
-        # the adapter may still be holding the pre-close GraphQL snapshot.
         node_facts = replace(
             node_facts,
             state="CLOSED",
@@ -3360,14 +3304,9 @@ def _continuation_marker_status(ds: DriverStatus, reason: str) -> DriverStatus:
     """Apply a continuation marker to the overlaid status *ds*."""
     if ds in (
         DriverStatus.IN_PROGRESS,
-        # The run's publication state is authoritative and
-        # must not be downgraded to the recovery verb.
         DriverStatus.AWAITING_PUBLICATION,
     ):
         return ds
-    # A continuation marker is an operator-owned recovery gate. It wins
-    # over a stale failure/TODO overlay but not over an actively reserved
-    # continuation or a same-tick authoritative merge.
     if reason.startswith(HOST_RESTART_REPEATED_CONTINUATION_REASON):
         return DriverStatus.FAILED
     return DriverStatus.HELD
@@ -3628,7 +3567,6 @@ def _forget_finished_review_checkouts(
         )
 
 
-#: The stuck reason for a node whose linked PR closed without merging.
 CLOSED_UNMERGED_REASON_PREFIX = "closed-unmerged"
 
 
@@ -3694,9 +3632,6 @@ def _build_overlays(
     prepare = getattr(facts, "prepare", None)
     if callable(prepare):
         prepare([node.id for node in graph.nodes.values() if not node.external])
-    # Materialize provider facts before reading continuation overlays: taking
-    # continuation snapshots first would retain the just-terminalized recovery
-    # handle for this tick and still mask an open/merged PR.
     prepared_node_facts = _materialize_node_facts(graph, provider, facts)
     if reconcile_links:
         _reconcile_github_links(
@@ -3903,9 +3838,6 @@ def _review_race_for_node(
     """
     fetch_issue = getattr(facts, "fetch_issue_or_none", None)
     if not callable(fetch_issue):
-        # LinearFactsReader has no GitHub issue endpoint. Its persisted-PR REST
-        # reconciliation runs before this race pass; without that batch, the
-        # current PR state is unknown and the reviewer must survive.
         return None
     issue = fetch_issue(_facts_key(item_id, provider))
     if issue is None:
@@ -3967,8 +3899,6 @@ def _handle_review_races(
     """
     from kew.review_occupancy import standalone_reservation
 
-    # A hand-run ``kew review`` is not the drive's reviewer to kill: it
-    # gives its reservation back itself, or the reconciler proves it dead.
     live_items = {
         res.item_id
         for res in store.list_epic_reservations(REVIEW_EPIC_REF)
@@ -4072,9 +4002,6 @@ def _run_merge_pass(
         ),
         key=item_id_sort_key,
     )
-    # The sort is what makes the merge queue serial *in a defined order*:
-    # `merge_pass` classifies — and so verifies and merges — in this order, one
-    # candidate at a time.
 
     return merge_pass(
         candidates,
@@ -4222,9 +4149,6 @@ def _compute_dispatch_budget(
             live_runs=0,
             cap_disabled=True,
         )
-    # Every read below takes the same probe so no one of them can
-    # re-admit a contender the others just retired; a row that is not provably
-    # dead still counts (prove dead, never infer).
     by_epic = store.live_reservation_counts_by_epic(liveness=liveness)
     live_runs = store.live_run_count(liveness=liveness)
     fleet_available = fleet_cap - live_runs
@@ -4232,7 +4156,7 @@ def _compute_dispatch_budget(
         store.contending_epic_refs(liveness=liveness) | set(by_epic) | {epic_ref}
     )
     active_epics = len(contenders)
-    fair_share = -(-fleet_cap // active_epics)  # ceil(fleet_cap / active_epics)
+    fair_share = -(-fleet_cap // active_epics)
     fair_remaining = fair_share - by_epic.get(epic_ref, 0)
     return _DispatchBudget(
         per_epic=per_epic_budget,
@@ -5126,8 +5050,6 @@ def _apply_frontier_outcome(
         )
         return 0, False
     if outcome == "fleet_full":
-        # The atomic reservation is the capacity authority: the fleet can
-        # fill between budget calculation and admission.
         admission_held.append(nid)
         return 0, True
     return 0, False
@@ -5196,16 +5118,11 @@ class _FrontierOutcome:
     stuck: list[StuckNode]
     admission_held: list[str]
     hold_reason: str | None
-    # Ready nodes human-review backpressure withheld this tick.
     review_withheld: list[str]
-    # Why each dispatched node went when it did, in dispatch order.
     dispatch_ranks: tuple[FrontierRank, ...] = ()
-    # Armed host-restart continuations admission kept waiting this tick.
-    # A later tick claims them, so they are progress, not a stall.
     continuations_deferred: tuple[str, ...] = ()
 
 
-#: No priority labels read: every node ranks as the default.
 _NO_PRIORITIES: Mapping[str, int] = MappingProxyType({})
 
 
@@ -5343,7 +5260,6 @@ def _dispatch_frontier(
             stuck.append(refusal)
             continue
         if outcome == REVIEW_SATURATED:
-            # The door refused what the split already withheld.
             review_withheld.append(nid)
             continue
         if outcome == "branch_exists":
@@ -5384,8 +5300,6 @@ def _dispatch_frontier(
     )
 
 
-#: The actor the driver's automatic continuation claims under, so its
-#: claims — and the attempts they spend — are told from an operator's.
 AUTO_CONTINUE_ACTOR = "driver_auto_continue"
 
 
@@ -5510,9 +5424,6 @@ def _auto_continuation_due(store: RunStore, record: Any) -> bool:
     return len(claims) == 1 and _claim_was_undone(store, claims[0].run_id)
 
 
-#: What a claim cancelled before its agent launched leaves, per event: the
-#: child's own cancellation, or missing-run reconciliation's verdict on a
-#: child that died before it could write its run row (or cancel anything).
 _UNLAUNCHED_CLAIM_EVIDENCE = (
     ("continuation_released", "claim_undone"),
     ("continuation_terminal", "crash_before_run_row"),
@@ -5553,8 +5464,6 @@ def _auto_continue(
     except ContinuationFleetFull:
         return "fleet_full"
     except ContinuationAlreadyClaimed as exc:
-        # A concurrent caller won the claim CAS: its child holds the node, so
-        # the node is in flight — not refused, and never STALLED.
         if exc.winner is None:
             _logger.warning(
                 "epic %s: %s not continued: %s", record.epic_ref, record.item_id, exc
@@ -5577,9 +5486,6 @@ def _auto_continue(
     try:
         launched = continue_claimed_child(sink, claimed.item_id, run_id)
     except ChildSpawnedError as exc:
-        # The child is running under this claim; rolling it back would let a
-        # second claim start beside it in the same checkout. Reconciliation
-        # settles the child's run like any other.
         _logger.warning(
             "epic %s: continuation of %s launched with failed bookkeeping: %s",
             record.epic_ref,
@@ -5721,7 +5627,6 @@ def _drive_held_waiting(
     )
 
 
-#: The statuses whose next action is a review-stage launch a verify defers.
 _REVIEW_STAGE_STATUSES = frozenset(
     {
         DriverStatus.ADVERSARIAL_REVIEW,
@@ -5778,7 +5683,6 @@ def _deferred_line(
     return None
 
 
-#: The complexity routes a config may send a node down, besides its default.
 _ROUTED_COMPLEXITIES = ("simple", "medium", "complex")
 
 
@@ -5829,14 +5733,8 @@ class _MergeOutcome:
     held: list[str]
     stuck_by_id: dict[str, StuckNode]
     held_live: bool
-    # Nodes closed by provider-specific reconciliation before overlays.
     closed: list[str]
-    # GitHub issues closed after overlays. They count as close actions now but
-    # reach DONE only through the next tick's provider CLOSED observation.
     deferred_closed: list[str] = field(default_factory=list)
-    # The subset of `held` this tick holds only until GitHub answers: they carry
-    # no hold row and no stall clock, and their PRs are still open awaiting a
-    # human's merge.
     held_transient: list[str] = field(default_factory=list)
 
 
@@ -5854,14 +5752,9 @@ def _classify_held_verdict(
     stall clock, and the PR under it is still open awaiting a merge.
     """
     if is_queue_contention(verdict.reason):
-        # The merge queue's repo-wide lock, or this PR's review checkout, is held
-        # by another live process: real work in flight elsewhere — PROGRESSING.
-        # No hold row, so no stall clock either.
         return verdict.node_id, None, True, False
     hold = holds_after.get(verdict.node_id)
     if hold is None and not is_ci_pending_hold(verdict.held_reason):
-        # Transient: no persisted hold row, so no stall clock — it simply
-        # re-polls fresh next tick.
         return (
             verdict.node_id,
             None,
@@ -5872,8 +5765,6 @@ def _classify_held_verdict(
         hold.held_at.isoformat(), now=now, stall_days=stall_days
     ):
         blast = tuple(sorted(graph.transitive_dependents(verdict.node_id)))
-        # The SAME word `_held_signal` gives `kew epic status` for this row
-        # (`_aged_hold_reason`).
         return (
             None,
             StuckNode(verdict.node_id, _aged_hold_reason(hold.reason), blast),
@@ -5896,8 +5787,6 @@ def _is_awaiting_merge(verdict: MergeVerdict) -> bool:
         or verdict.reason.startswith(MERGE_VERIFY_FAILED)
         or verdict.reason == MERGE_VERIFY_HEAD_MOVED
         or verdict.reason == MERGE_VERIFY_BASE_MOVED
-        # An approved CLEAN PR whose tests await `ci-approved`, or whose head
-        # carries no CI evidence, waits for a human too.
         or is_human_ci_gate(verdict.reason)
     )
 
@@ -6030,9 +5919,6 @@ def _failed_terminal_reason(
     return f"failed-terminal ({detail})" + _launch_failure_detail(store, newest)
 
 
-#: The categories whose run carries the runtime's own failure words,
-#: and ``resource``, whose run carries the signal and the runner's last output:
-#: a node released from its resource-retry hold still says why.
 _LAUNCH_DETAIL_CATEGORIES = frozenset(
     {"container_start_failed", "runtime_timeout", RESOURCE_CATEGORY}
 )
@@ -6233,8 +6119,6 @@ def _status_ci_gate_reasons(
     return reasons
 
 
-#: What a node whose PR merged while its issue stayed open is waiting on:
-#: nobody.
 MERGED_UNCLOSED_WAIT_REASON = (
     "merged_unclosed — the merge pass closes the issue on this tick"
 )
@@ -6321,8 +6205,6 @@ def _first_held_path(store: RunStore, run_id: str) -> str:
     _, dash, flags = error.partition(" — ")
     path, colon, _ = flags.split("; ", 1)[0].partition(": ")
     path = path.strip()
-    # A filter flag is ``<path>: <why>``; a hold about the PR text instead
-    # (``pr_body_too_long: ...``) has a token there, not a path.
     looks_like_path = ("/" in path or "." in path) and not any(
         c.isspace() for c in path
     )
@@ -6959,7 +6841,6 @@ def _post_action_report(
     patched = _released_to_review(patched, ci_gate_reasons)
     frontier_status = _frontier_status(graph, patched)
     stuck_by_id = _merge_stuck(
-        # Infra-dead parks first so their explicit diagnostic wins (first-wins).
         list(extra_stuck),
         list(merge_outcome.stuck_by_id.values()),
         overlays.stuck,
@@ -7181,24 +7062,14 @@ def _run_tick(
     _reconcile_reservations(
         _DELEGATION_EPIC_REF, store, config, now=now, liveness=liveness
     )
-    # The returned set is discarded: in reserved_item_ids it would corrupt node status.
     _reconcile_reservations(REVIEW_EPIC_REF, store, config, now=now, liveness=liveness)
     reconcile_driver_keys(store, now=now, seen=revoked_hashes)
     _attest_continuation_states(store, config, name)
-    # Un-hold budget-preflight nodes whose cap now admits them BEFORE overlays,
-    # so a raised cap re-admits the node to the frontier this very tick.
     _reconcile_budget_holds(name, store, config, now=now)
     _reconcile_review_budget_holds(name, store, config, now=now)
     _reconcile_window_budget_holds(name, store, config, now=now)
-    # A node whose run ran out of a resource is re-admitted once per head,
-    # BEFORE overlays so it re-enters this very tick's frontier.
     retry_resource_failures(graph, epic_ref=name, store=store, config=config)
-    # After the budget un-hold above, so a hold the raised cap just cleared is
-    # not reported as still-refused.
     _log_admission_refusals(store, name)
-    # Record and advance the per-dependent effects an authorized no-change
-    # owes, BEFORE the overlays — an effect acknowledged here is a fact this
-    # tick's own frontier may consume.
     _reconcile_no_change_effects(graph, store=store, provider=provider, now=now)
     merged_linear = _reconcile_merged_linear(
         graph,
@@ -7227,8 +7098,6 @@ def _run_tick(
     if provider == "github":
         _repair_closes_markers(overlays.node_facts, facts=facts, repo=repo)
 
-    # Resolve human actions taken while a reviewer is live BEFORE
-    # the merge pass.
     review_races = _handle_review_races(
         [n.id for n in graph.nodes.values() if not n.external],
         epic_ref=name,
@@ -7240,14 +7109,8 @@ def _run_tick(
         now=now,
     )
     _apply_review_race_overlays(overlays, review_races)
-    # The drive's merge pass never reaches an excluded epic, so its READY
-    # PR's base conflict is held here — before the review stage resolves it and
-    # before this tick journals — not one tick later, after the round.
     _hold_excluded_epic_conflicts(name, overlays, config=config, store=store)
 
-    # The review stage runs BEFORE the merge pass so a node it HELDs (round cap /
-    # unparseable in blocking mode) is caught by the merge-pass invariant rather
-    # than auto-merged.
     review_outcome = drive_review_stage(
         overlays.statuses,
         overlays.node_facts,
@@ -7255,9 +7118,6 @@ def _run_tick(
         config=config,
         store=store,
         repo=repo,
-        # The reviewer worktree is cloned from repo_root, so it MUST be the git
-        # toplevel — NOT Path.cwd(), which is the `kew/` package subdir when kew
-        # is run from there.
         repo_root=_git_repo_root(project_root()),
         base=base,
         reviewer_launcher=reviewer_launcher,
@@ -7295,9 +7155,6 @@ def _run_tick(
             base=base,
             keepalive=lock_keepalive,
         ),
-        # A node the merge-main step just integrated is NOT a merge candidate
-        # this tick: its head moved after `facts` was read. A step that
-        # conflicted or could not run leaves the branch as is: still a candidate.
         spent_facts=frozenset(review_outcome.integrated)
         | frozenset(review_outcome.detached),
         observed=overlays.node_facts,
@@ -7560,8 +7417,6 @@ class _TickLog:
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         if exc_type is None or self._row_id is None:
             return
-        # The class name only — never str(exc), which carries repo paths and
-        # occasionally a token-bearing URL into a row the console shows.
         self._close(
             outcome=(
                 EPIC_TICK_OUTCOME_EMPTY_GRAPH
@@ -7673,9 +7528,6 @@ def advance(
             tick_log.record(locked, journal_tick_id=None, journaled=False)
             return locked
         tick_log.sweep_abandoned()
-        # Credential reconciliation belongs to the driver that HOLDS this epic's
-        # lock; entered beside the lock it would also run in the locked-out
-        # process.
         revoked_hashes = driver_scope.enter_context(driver_key_cleanup(store))
 
         preflight_tools()
@@ -7683,9 +7535,6 @@ def advance(
         graph = build_graph(deps, name)
         prime_issue_snapshots_from(deps, facts)
         if not graph.nodes:
-            # Zero nodes = no work exists. Raise BEFORE `begin_epic_tick` so no
-            # tick is journaled: a `COMPLETE done=0 remaining=0` row here would
-            # falsely record success for an epic that never had any work.
             raise EmptyEpicGraphError(name)
 
         started = datetime.now(UTC)
@@ -7735,7 +7584,6 @@ def advance(
         )
         result = _with_graphql_points(name, result, deps, facts)
         if not refresh_lock_heartbeat(lock_path, holder):
-            # We no longer own the lock — a stealer reclaimed it mid-tick.
             _logger.warning(
                 "epic %s: lost driver lock during tick — another driver holds it",
                 name,
@@ -8063,8 +7911,6 @@ def summarize(
         overlays.node_facts,
         store,
     )
-    # No dispatch happens in a read-only snapshot, so stand `frontier` in for
-    # `_terminal_signal`'s `dispatched` argument.
     signal = _terminal_signal(
         remaining=remaining,
         dispatched=[*frontier, *_armed_continuations(store, overlays.statuses, name)],

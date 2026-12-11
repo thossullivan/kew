@@ -376,8 +376,6 @@ def test_a_ready_whose_accepted_lines_are_not_written_is_not_recorded(
     assert declared_behavior_changes(forge.body) == frozenset()
 
 
-# --- No second remediation at a head the last one did not move ---------------
-
 HEAD = "1703f0710218" + "a" * 28
 
 
@@ -464,7 +462,6 @@ def test_a_remediation_that_changed_the_proposals_earns_one_re_review_and_no_mor
         _standing_round(store, tmp_path)
         _tick(store, tmp_path, HEAD, remediations=launched)
         assert len(launched) == 1
-        # The remediation pushed nothing, but proposed a line in the body.
         assert propose_lines("o/r", PR, [f"- {WIDGET} — a better reason"])
         _remediation_ended(store, "rem-1")
 
@@ -473,7 +470,6 @@ def test_a_remediation_that_changed_the_proposals_earns_one_re_review_and_no_mor
         assert outcome.held == []
         assert store.list_epic_holds(EPIC) == []
 
-        # That one re-review of the same head still finds NEEDS_CHANGES.
         _standing_round(store, tmp_path)
         outcome = _tick(store, tmp_path, HEAD, remediations=launched)
         reasons = [h.reason for h in store.list_epic_holds(EPIC)]
@@ -569,9 +565,6 @@ def test_a_ruling_with_no_reason_declares_nothing_and_a_conflict_is_a_rejection(
     assert [f.summary for f in parsed.findings if GADGET in f.summary] == [
         f"Proposed Behavior changes line for {GADGET} rejected: not asked"
     ]
-
-
-# --- A person's proposal after a no-change hold earns one re-review ----------
 
 
 def _declaration_round(
@@ -735,7 +728,6 @@ def test_an_operator_proposal_after_a_no_change_hold_earns_one_re_review(
         assert tick().held == [ITEM]
         assert _held_reason(store).startswith(f"{REMEDIATION_NO_CHANGE_HOLD_PREFIX}: ")
 
-        # The person proposes the line the round asked for, then releases.
         assert propose_lines("o/r", PR, [WIDGET_LINE])
         _unhold(store, head)
         outcome = tick()
@@ -747,14 +739,12 @@ def test_an_operator_proposal_after_a_no_change_hold_earns_one_re_review(
         assert re_review.round == 2 and re_review.verdict == "NEEDS_CHANGES"
         assert outcome.held == []
 
-        # The reviewer rejected it: that ruling decides, the node is held.
         assert tick().held == [ITEM]
         reason = _held_reason(store)
         assert reason.startswith(f"{REMEDIATION_NO_PROGRESS_HOLD_PREFIX}: ")
         assert "round 2" in reason and "propose lines in the PR body" in reason
         assert len(launched) == 1
 
-        # A second release with the body unchanged: one more remediation.
         _unhold(store, head)
         tick()
         assert len(prompts) == 1, "no second re-review"
@@ -1402,8 +1392,6 @@ def test_with_no_approvers_listed_any_operators_release_earns_the_re_review(
     assert len(prompts) == 1
 
 
-# --- A proposal no declaration is needed for is dropped, not a finding -------
-
 _UNNEEDED_WIDGET = {
     "node_id": WIDGET,
     "answer": "rejected",
@@ -1560,9 +1548,6 @@ def test_dropping_the_last_proposal_never_widens_the_behavior_changes_above_it(
 def test_a_drop_that_would_change_the_declarations_is_refused(
     forge: _Forge,
 ) -> None:
-    # A hand-edited block whose own lines open a Behavior changes section and
-    # end it again with a bold title; ruling that title's line "not needed"
-    # would let the line after the fence join the section.
     ender = "**tests/test_z.py::t**"
     body = (
         "**Proposed behavior changes**\n\n```\n**Behaviour changes**\n"

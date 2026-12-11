@@ -81,11 +81,6 @@ def _remote_run(run_id: str = "remote-1") -> RunRecord:
     )
 
 
-# --------------------------------------------------------------------------- #
-# The cap
-# --------------------------------------------------------------------------- #
-
-
 @pytest.mark.parametrize(
     ("load", "cap"),
     [(0.5, 4), (14.0, 4), (14.1, 3), (25.0, 3), (25.1, 2), (99.0, 2)],
@@ -134,11 +129,6 @@ def test_drive_config_rejects_a_cap_below_one() -> None:
         DispatchConfig.model_validate({"drive": {"max_parallel": 0}})
 
 
-# --------------------------------------------------------------------------- #
-# The hold
-# --------------------------------------------------------------------------- #
-
-
 def test_hold_and_release_round_trip_and_keep_the_first_time(store: Any) -> None:
     first = hold(store, now=datetime(2026, 10, 1, tzinfo=UTC))
     again = hold(store, now=datetime(2026, 10, 2, tzinfo=UTC))
@@ -164,11 +154,6 @@ def test_an_unreadable_hold_row_is_an_error_not_a_release(store: Any) -> None:
 
     with pytest.raises(DriveStateError):
         admission(store, _gated(), 0.0)
-
-
-# --------------------------------------------------------------------------- #
-# Runs on every host count
-# --------------------------------------------------------------------------- #
 
 
 def test_the_drive_counts_a_run_placed_on_a_remote_host(store: Any) -> None:
@@ -224,11 +209,6 @@ def test_the_same_tick_dispatches_once_the_cap_has_room(
     assert result.dispatched == ("1",)
 
 
-# --------------------------------------------------------------------------- #
-# A held tick
-# --------------------------------------------------------------------------- #
-
-
 def test_a_held_tick_dispatches_nothing_and_says_why(
     tmp_path: Path, store: Any
 ) -> None:
@@ -272,7 +252,6 @@ def test_an_operator_stop_names_max_parallel_zero_not_the_drive(
         facts = FakeFactsReader(issue_facts_by_num={1: _facts(1, state="OPEN")})
         return FakeSource(nodes=[_node("1")], edges=[]), facts, None
 
-    # The tools on PATH and the tracker are the process and forge boundaries.
     monkeypatch.setattr(cli, "preflight_tools", lambda *_a, **_k: None)
     monkeypatch.setattr(cli, "_epic_driver_sources", tracker)
 

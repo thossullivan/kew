@@ -26,9 +26,7 @@ from kew.progress import capture_problems
 from kew.run_report_sink import RESULT_SUMMARY_KEYS, result_summary_fields
 from kew.run_store import RunStore
 
-#: The one key a summary carries beyond the run-report frontmatter's.
 REASON_KEY = "reason"
-#: Outcomes whose summary names a reason even when the command exits 0.
 _UNSUCCESSFUL = frozenset({"refused", "query_failed", "failure"})
 
 

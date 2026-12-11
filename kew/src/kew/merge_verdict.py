@@ -54,7 +54,6 @@ MERGE_VERDICT_OVERRIDE_EVENT = "merge_verdict_override"
 VERDICT_READY = "READY"
 VERDICT_NEEDS_CHANGES = "NEEDS_CHANGES"
 
-#: Every value kew attests as a review verdict; anything else refuses.
 KNOWN_VERDICTS = frozenset(
     {
         VERDICT_READY,
@@ -66,11 +65,7 @@ KNOWN_VERDICTS = frozenset(
         VERDICT_PRE_POLICY,
     }
 )
-#: Verdicts that record a kew fault rather than a judgment of the code.
 FAULT_VERDICTS = frozenset({VERDICT_DEGRADED, VERDICT_UNPARSEABLE})
-#: The ``error_category`` values the review stage names a failed reviewer round
-#: with (its crash holds): a launch that never ran, a provider limit, a stream
-#: with no admissible verdict. A row naming one is a kew fault.
 REVIEW_FAULT_CATEGORIES = frozenset(
     {
         "sandbox_refused",
@@ -87,9 +82,7 @@ REVIEW_FAULT_CATEGORIES = frozenset(
     }
 )
 
-#: The prefix of a merge path's refusal reason: ``merge-verdict-<code>``.
 MERGE_VERDICT_REFUSED = "merge-verdict"
-# Refusal codes, stable for scripts and attestations.
 REFUSED_MALFORMED_HEAD = "malformed-head"
 REFUSED_UNREADABLE_LEDGER = "unreadable-ledger"
 REFUSED_CORRUPT_VERDICT = "corrupt-verdict"
@@ -97,10 +90,8 @@ REFUSED_UNKNOWN_VERDICT = "unknown-verdict"
 REFUSED_NEEDS_CHANGES = "needs-changes"
 REFUSED_NEEDS_FULL = "needs-full"
 
-#: The refusals an operator's attested reason may merge over.
 OVERRIDABLE_REFUSALS = frozenset({REFUSED_NEEDS_CHANGES, REFUSED_NEEDS_FULL})
 
-#: The verdicts that stop a merge, each with its refusal code and why.
 _STANDING = {
     VERDICT_NEEDS_CHANGES: (REFUSED_NEEDS_CHANGES, ""),
     VERDICT_NEEDS_FULL: (

@@ -35,13 +35,10 @@ __all__ = [
     "tracked_path_keys",
 ]
 
-# The only two things a publication may contain: a regular file, executable or
-# not.
 MODE_FILE = "100644"
 MODE_EXECUTABLE = "100755"
 ALLOWED_MODES = frozenset({MODE_FILE, MODE_EXECUTABLE})
 
-# git's own name for a mode we recognise, used only to make the refusal legible.
 _MODE_NAMES = {
     "120000": "a symlink",
     "160000": "a gitlink (submodule)",
@@ -49,35 +46,29 @@ _MODE_NAMES = {
     "100664": "a file with a non-canonical mode",
 }
 
-# The 8.3 short-name alias for ``.git`` on Windows filesystems (``GIT~1``).
 _SHORT_NAME_GIT = re.compile(r"^git~[0-9]+$")
 
-# Code points HFS+ IGNORES when comparing filenames — so on macOS every one of
-# these spellings of ".git" opens the real .git directory. Taken from git's own
-# `next_hfs_char` (utf8.c), which backs `core.protectHFS`.
 _HFS_IGNORABLE = dict.fromkeys(
     [
-        0x200C,  # zero width non-joiner
-        0x200D,  # zero width joiner
-        0x200E,  # left-to-right mark
-        0x200F,  # right-to-left mark
-        0x202A,  # left-to-right embedding
-        0x202B,  # right-to-left embedding
-        0x202C,  # pop directional formatting
-        0x202D,  # left-to-right override
-        0x202E,  # right-to-left override
-        0x206A,  # inhibit symmetric swapping
-        0x206B,  # activate symmetric swapping
-        0x206C,  # inhibit arabic form shaping
-        0x206D,  # activate arabic form shaping
-        0x206E,  # national digit shapes
-        0x206F,  # nominal digit shapes
-        0xFEFF,  # zero width no-break space / BOM
+        0x200C,
+        0x200D,
+        0x200E,
+        0x200F,
+        0x202A,
+        0x202B,
+        0x202C,
+        0x202D,
+        0x202E,
+        0x206A,
+        0x206B,
+        0x206C,
+        0x206D,
+        0x206E,
+        0x206F,
+        0xFEFF,
     ]
 )
 
-# Paths that are not attacks but ARE code the repository executes later, with
-# the repository's own credentials. This list is POLICY, not a boundary.
 _REVIEW_PREFIXES = (
     ".github/workflows/",
     ".github/actions/",
@@ -85,24 +76,12 @@ _REVIEW_PREFIXES = (
     ".gitlab/",
     ".buildkite/",
 )
-# Editor and dev-container config, which the editor runs when the checkout is
-# opened. Matched as whole path components at ANY depth.
 _EDITOR_DIRS = frozenset({".vscode", ".idea", ".devcontainer"})
-# The single-file form of `.devcontainer/devcontainer.json`.
 _EDITOR_BASENAMES = frozenset({".devcontainer.json"})
 _EDITOR_SUFFIXES = (".code-workspace",)
-# Git hook directories, at any depth: husky's, and the `.githooks/` a
-# `core.hooksPath` commonly names. A subproject keeps its own.
 _HOOK_DIRS = frozenset({".husky", ".githooks"})
-# Cargo's config, which every build reads for runners, rustc wrappers and
-# linkers, in every ancestor of the build directory — so at any depth, under
-# the legacy name and the current one.
 _REVIEW_TOOL_TAILS = frozenset({(".cargo", "config.toml"), (".cargo", "config")})
-# Makefile fragments an `include` pulls into every make run.
 _REVIEW_SUFFIXES = (".mk",)
-# `Dockerfile.dev`, `Dockerfile-dev`, `Dockerfile_prod`, `api.Dockerfile`,
-# `Containerfile` — the same image recipe under the names docker and podman
-# both accept. A source module or document named for one is not a recipe.
 _IMAGE_RECIPE = re.compile(
     r"^(?:docker|container)file(?:[-_.].+)?$|\.(?:docker|container)file$"
 )
@@ -121,11 +100,8 @@ _REVIEW_BASENAMES = frozenset(
         "package.json",
         "setup.py",
         "setup.cfg",
-        # An in-tree build backend runs at install time.
         "pyproject.toml",
         ".envrc",
-        # Build scripts, task runners and image recipes. An `.npmrc`
-        # can name the registry and the scripts' shell for every install.
         "build.rs",
         "noxfile.py",
         "tox.ini",
@@ -136,27 +112,21 @@ _REVIEW_BASENAMES = frozenset(
         "bsdmakefile",
         "taskfile.yml",
         "taskfile.yaml",
-        # Package-manager config read on every install: yarn's can name a
-        # `yarnPath` binary or plugins, pnpm's runs hooks on resolution.
         ".yarnrc.yml",
         ".yarnrc",
         ".pnpmfile.cjs",
         "bunfig.toml",
-        # Git hook managers, whose config IS the hook commands.
         "lefthook.yml",
         "lefthook.yaml",
         ".lefthook.yml",
         ".lefthook.yaml",
         ".overcommit.yml",
-        # Toolchain pins and tasks an activated shell or a build resolves.
         ".mise.toml",
         "mise.toml",
         ".tool-versions",
         "rust-toolchain.toml",
         "rust-toolchain",
-        # pytest's `addopts` can load a plugin or a conftest from anywhere.
         "pytest.ini",
-        # Compose builds images and mounts the host into containers.
         "compose.yaml",
         "compose.yml",
         "docker-compose.yaml",
@@ -164,13 +134,8 @@ _REVIEW_BASENAMES = frozenset(
     }
 )
 
-# The verification hosts' provisioning: the recipe that installs the toolchain
-# on a fresh host, and the scanner pins that CI, the image gate and
-# that recipe all read from one file.
 _REVIEW_PROVISION_PREFIXES = ("kew/src/kew/hosts/provision/",)
 
-# Win32 resolves these stems to DEVICES, with or without an extension, so a
-# file named CON or NUL.txt is not a regular file there at all.
 _DOS_DEVICES = frozenset(
     {"con", "prn", "aux", "nul"}
     | {f"com{n}" for n in range(1, 10)}
@@ -179,10 +144,8 @@ _DOS_DEVICES = frozenset(
 
 _DRIVER_ATTRIBUTE = re.compile(r"(?:^|\s)(?:filter|diff|merge)\s*=", re.MULTILINE)
 
-# git ignores a line whose first non-blank character is '#'.
 _GITATTRIBUTES_COMMENT = re.compile(r"^\s*#.*$", re.MULTILINE)
 
-# These directories contain local analysis output, not source work.
 _GENERATED_CACHE_DIRECTORIES = frozenset(
     {
         ".mypy_cache",
@@ -193,7 +156,6 @@ _GENERATED_CACHE_DIRECTORIES = frozenset(
     }
 )
 
-# Directories a package manager fills from a lockfile (`npm ci`, `uv sync`).
 _DEPENDENCY_INSTALL_DIRECTORIES = frozenset({"node_modules", ".venv"})
 
 
@@ -308,8 +270,6 @@ def _normalize(component: str) -> str:
     """A path component reduced to what a filesystem will actually match."""
     folded = unicodedata.normalize("NFKC", component)
     stripped = folded.translate(_HFS_IGNORABLE)
-    # Normalize AGAIN: deleting an ignorable can leave characters adjacent that
-    # were not before, and those may now compose.
     recomposed = unicodedata.normalize("NFKC", stripped)
     return recomposed.casefold().rstrip(". ")
 
@@ -343,12 +303,8 @@ def _check_path_text(path: str) -> Rejection | None:
     if path.startswith("/"):
         return Rejection(path, "absolute_path", "path is absolute")
     if "\\" in path:
-        # A backslash is a legal character in a POSIX filename and a separator
-        # on Windows, so the same manifest would mean two different trees.
         return Rejection(path, "backslash", "path contains a backslash separator")
     if ":" in path:
-        # A colon is legal in a POSIX name, so refusing it outright is what
-        # keeps one manifest from meaning two different trees.
         return Rejection(path, "colon", "path contains a colon")
     return None
 
@@ -406,11 +362,8 @@ def _check_mode(
         return Rejection(
             entry.path, "mode_not_allowed", f"mode {entry.mode} is {named}"
         )
-    # Keyed the SAME way collisions are.
     was = existing_modes.get(_collision_key(entry.path))
     if was == MODE_FILE and entry.mode == MODE_EXECUTABLE:
-        # Making an existing tracked file executable is how a repo's own script
-        # becomes runnable without the diff showing any content change.
         return Rejection(
             entry.path,
             "mode_escalation",
@@ -501,9 +454,6 @@ def _check_collisions(
         if prior is not None:
             prior_path, prior_writes = prior
             if prior_writes != writes:
-                # One manifest both writing and removing a path: which lands
-                # depends on the order the applier happens to use, and the
-                # manifest does not say.
                 rejections.append(
                     Rejection(
                         path,
@@ -662,7 +612,6 @@ def _flag_for(path: str, *, writes: bool) -> Flag | None:
     normalized = _collision_key(path)
     basename = posixpath.basename(normalized)
     if not writes and basename == ".gitattributes":
-        # REMOVING one can activate a driver rather than introduce it.
         return Flag(path, "removing it can activate an inherited attribute driver")
     if _DOS_DEVICES & {basename, basename.split(".", 1)[0]}:
         return Flag(path, "a Windows reserved device name, not a file on Win32")
@@ -823,9 +772,6 @@ def filter_manifest(
     destination_keys = _destination_keys(modes, destination_paths)
     rejections.extend(_reject_untracked_worktree_state(approved, destination_keys))
 
-    # An untracked dependency install leaves scope HERE, before the flags and
-    # the set-level rules, because those hold or refuse the WHOLE publication
-    # and none of these paths reaches the destination anyway.
     approved = _remove_untracked_installs(approved, destination_keys)
 
     operations = [(e.path, True) for e in approved]
@@ -834,12 +780,7 @@ def filter_manifest(
         operations, {entry.path: entry for entry in approved}, merged_base_digest
     )
 
-    # Collisions and prefix conflicts are properties of the SET, so they run
-    # over every surviving operation — writes and removals alike.
     rejections.extend(_check_collisions(operations, destination_paths))
-    # A destination file this same artifact deletes is no longer a file for the
-    # writes beneath it (a file replaced by a directory), and a deletion beneath a
-    # path this artifact now writes as a file is the inverse replacement.
     deleted_keys = {_collision_key(p) for p in approved_deletions}
     base_file_keys = (
         {_collision_key(p) for p in destination_paths} | set(modes)
@@ -850,8 +791,6 @@ def filter_manifest(
     )
     rejections.extend(_check_prefix_conflicts(list(approved_deletions), base_file_keys))
 
-    # Cache exclusion comes last. Deletions are tracked by definition and are
-    # never excluded.
     scoped_approved = _remove_untracked_caches(approved, destination_keys)
 
     return FilterVerdict(

@@ -20,9 +20,6 @@ from support.finished_then_raises import FinishedThenRaisesLauncher
 from support.prompt_profiles import activate_unchecked
 from support.review_stream import stream_verdict
 
-# Imported at collection, before the suite's conftest replaces
-# ``kew.sandbox.detect_runtime_cached``: the launcher imports dispatch_sandbox
-# lazily, and a first import inside a test would bind that replacement.
 from kew import dispatch_sandbox, sandbox  # noqa: F401
 from kew.audit import Actor
 from kew.config import DispatchConfig, LoggingConfig, ReviewConfig
@@ -188,16 +185,11 @@ def test_the_reviewer_runs_addendum_then_base_and_attests_the_version(
     assert ctx.prompt.count(ADDENDUM) == 1
     assert ctx.prompt.count(HEADING) == 1
     assert ctx.prompt.count(base_text) == 1
-    # The rubric and the host sections render after it, below the host text
-    # that gives them precedence.
     addendum_at = ctx.prompt.index(ADDENDUM)
     assert addendum_at < ctx.prompt.index(PRECEDENCE) < ctx.prompt.index(base_text)
     assert ctx.prompt.index(base_text) < ctx.prompt.index(BOUNDARY)
-    # The criteria contract is keyed to the base artifact, not the addendum.
     assert criteria_contract_in_force(base_sha)
 
-    # The text the launcher hands the runner: the attested prompt plus the
-    # host-owned verdict channel naming the recorded head.
     received = reviewer_received_prompt(ctx.prompt, ctx.head_sha)
     assert received.count(ADDENDUM) == 1
     assert f'"head_sha" to exactly {head}' in received
@@ -248,7 +240,6 @@ def test_profile_files_in_the_checkout_under_review_change_nothing(
         },
     )
     plain_result, plain_ctx = _dispatch(store, config, repo, plain, "rev-plain")
-    # A second item, since the first still holds its review reservation.
     planted_result, planted_ctx = _dispatch(
         store, config, repo, planted, "rev-planted", item_id="43"
     )
@@ -259,7 +250,6 @@ def test_profile_files_in_the_checkout_under_review_change_nothing(
     assert planted_result.prompt_profile_version_id == (
         plain_result.prompt_profile_version_id
     )
-    # Only the recorded head the verdict channel names differs between the two.
     expected = reviewer_received_prompt(plain_ctx.prompt, planted)
     assert planted_result.effective_prompt_sha == (
         hashlib.sha256(expected.encode()).hexdigest()
@@ -322,7 +312,7 @@ def test_active_profile_keeps_prompt_artifact_sha_equal_to_base_sha(
     result, ctx = _dispatch(store, config, repo, head)
 
     base_text, base_sha = load_reviewer_prompt(base_ref_root=repo)
-    assert ctx.prompt != base_text  # the addendum and host sections are in it
+    assert ctx.prompt != base_text
     assert result.prompt_artifact_sha == base_sha
     assert ctx.prompt_artifact_sha == base_sha
     received = reviewer_received_prompt(ctx.prompt, head)
@@ -403,7 +393,6 @@ def test_unparseable_reviewer_attests_effective_prompt_and_profile(
         hashlib.sha256(received.encode()).hexdigest()
     )
     assert payload["prompt_profile_version_id"] == active.id
-    # Blocking: held, and no round guessed out of the crash.
     assert store.latest_review_round(ITEM) is None
 
 
@@ -531,8 +520,6 @@ def test_production_reviewer_run_records_active_profile_version(
 
     row = store.get(ctx.run_id)
     assert row is not None
-    # The refused create names itself by its class, not the generic
-    # lane failure: the container never started either way.
     assert row.error_category == "container_start_failed"
     assert store.run_prompt_profile_version_id(ctx.run_id) == (
         None if active is None else active.id
@@ -691,7 +678,7 @@ def test_a_rubric_contradicting_profile_renders_before_the_whole_rubric(
     precedence sentence between them."""
     config = _config(tmp_path)
     active = _approve(store, config, RUBRIC_OVERRIDE)
-    assert active.version == 1  # the validator accepted it
+    assert active.version == 1
     repo = _repo(tmp_path)
     head = _head(repo, "feature", {})
     result, ctx = _dispatch(store, config, repo, head)
@@ -707,12 +694,10 @@ def test_a_rubric_contradicting_profile_renders_before_the_whole_rubric(
     heading_at = ctx.prompt.index(first_heading, rubric_at)
     boundary_at = ctx.prompt.index(BOUNDARY)
     assert addendum_at < precedence_at < rubric_at < heading_at < boundary_at
-    # No line of the rubric renders before the addendum.
     head_text = ctx.prompt[:addendum_at]
     assert not any(
         line.strip() and line in head_text for line in base_text.splitlines()
     ), head_text
-    # The attested base sha stays the artifact's own.
     assert result.prompt_artifact_sha == base_sha
 
 
@@ -764,7 +749,6 @@ def test_a_review_launch_records_the_base_commit_its_artifact_hashes_to(
     repo = _repo(tmp_path)
     commit = _deploy_artifact(repo, "# Deployed reviewer\n\nJudge strictly.\n")
     head = _head(repo, "feature", {})
-    # An uncommitted edit in the operator's working tree governs nothing.
     (repo / ARTIFACT).write_text("# Uncommitted\n")
     result, ctx = _dispatch(store, config, repo, head)
 

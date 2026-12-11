@@ -67,11 +67,6 @@ def _change(store: Any, subject: str, disposition: AttemptedChange) -> int:
     )
 
 
-# ---------------------------------------------------------------------------
-# One sequence: audit_events.id, not the wall clock
-# ---------------------------------------------------------------------------
-
-
 def test_evidence_is_appended_to_the_existing_audit_chain(store) -> None:
     _receipt(store)
     rows = store.read_chain_rows()
@@ -115,11 +110,6 @@ def test_the_sequence_continues_across_a_restart(tmp_path) -> None:
         replayed = replay_host_sequence(second)
     assert [r.facts["value"] for r in replayed.records] == ["before", "after"]
     assert replayed.chain.ok
-
-
-# ---------------------------------------------------------------------------
-# Producer provenance
-# ---------------------------------------------------------------------------
 
 
 def test_every_row_names_its_producer_and_the_schema_it_was_written_under(
@@ -177,11 +167,6 @@ def test_a_row_from_a_newer_evidence_schema_is_a_gap_not_a_guess(store) -> None:
     )
     replayed = replay_host_sequence(store)
     assert [g.reason for g in replayed.gaps] == ["unsupported_schema"]
-
-
-# ---------------------------------------------------------------------------
-# Required versus best-effort
-# ---------------------------------------------------------------------------
 
 
 def test_a_required_fact_that_cannot_be_written_fails_closed(store) -> None:
@@ -261,8 +246,6 @@ class _RefusingDedup:
 
 
 def test_optional_telemetry_on_the_dedup_path_still_never_raises() -> None:
-    # Regression: the dedup branch once bypassed the error wrapper, so a raw
-    # store failure escaped emit_evidence's "never raises" contract.
     assert (
         emit_evidence(
             _RefusingDedup(),
@@ -278,8 +261,6 @@ def test_optional_telemetry_on_the_dedup_path_still_never_raises() -> None:
 
 
 def test_a_required_fact_on_the_dedup_path_fails_closed_as_evidence_error() -> None:
-    # It still fails closed (raises), but as the documented EvidenceWriteError,
-    # not the raw store exception a caller catching EvidenceWriteError would miss.
     with pytest.raises(EvidenceWriteError):
         _receipt(_RefusingDedup(), dedup_key="dk-2")
 
@@ -311,11 +292,6 @@ def test_missing_telemetry_is_explicit_and_never_reads_as_zero(store) -> None:
     assert status[EvidenceKind.RUNNER_PROGRESS.value] == "unavailable"
 
 
-# ---------------------------------------------------------------------------
-# Attempted-change checkpoints
-# ---------------------------------------------------------------------------
-
-
 def test_every_attempted_change_disposition_stays_distinguishable(store) -> None:
     for disposition in AttemptedChange:
         _change(store, f"file-{disposition.value}.py", disposition)
@@ -342,11 +318,6 @@ def test_an_unavailable_attempt_is_not_the_same_as_a_dropped_one(store) -> None:
     _change(store, "b.py", AttemptedChange.DROPPED)
     records = replay_host_sequence(store).records
     assert records[0].facts["disposition"] != records[1].facts["disposition"]
-
-
-# ---------------------------------------------------------------------------
-# Prompt bytes never enter an evidence payload
-# ---------------------------------------------------------------------------
 
 
 def test_an_unknown_fact_key_is_refused(store) -> None:
@@ -418,11 +389,6 @@ def test_a_digest_that_is_not_a_digest_is_refused(store) -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# Evidence never resolves the safest action
-# ---------------------------------------------------------------------------
-
-
 def test_no_evidence_row_may_carry_a_safest_action(store) -> None:
     with pytest.raises(EvidenceFactError):
         record_evidence(
@@ -451,11 +417,6 @@ def test_the_evidence_module_never_reaches_the_work_projection() -> None:
         elif isinstance(node, ast.Import):
             imported.update(alias.name for alias in node.names)
     assert not [m for m in imported if m.startswith(("kew.service", "kew.serve"))]
-
-
-# ---------------------------------------------------------------------------
-# Deterministic replay (Task 24)
-# ---------------------------------------------------------------------------
 
 
 def test_a_reopened_store_replays_the_same_verified_sequence(tmp_path) -> None:
@@ -502,11 +463,6 @@ def test_a_tampered_ledger_is_reported_by_replay(tmp_path) -> None:
         replayed = replay_host_sequence(reader)
     assert replayed.chain.ok is False
     assert replayed.ok is False
-
-
-# ---------------------------------------------------------------------------
-# Task 24: one host sequence, reopened, chain-verified, replayed
-# ---------------------------------------------------------------------------
 
 
 _DISPOSITIONS = (

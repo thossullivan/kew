@@ -46,34 +46,14 @@ _logger = logging.getLogger(__name__)
 
 PROVISION_TIMEOUT_SECONDS = 900.0
 CHECK_TIMEOUT_SECONDS = 120.0
-#: After the transcript ends, how long the runtime client may take to exit
-#: before it is killed and the run is treated as unconfirmed.
 CLIENT_EXIT_GRACE_SECONDS = 30.0
-#: The project directory inside the checkout that carries ``uv.lock``.
 PROJECT_SUBDIR = "kew"
-#: What the reviewer's environment runs against, on the container side.
 CONTAINER_PROJECT = f"{WORK_MOUNT_PATH}/{PROJECT_SUBDIR}"
-#: The one environment uv may install into or run from, on the container
-#: side: pinned so a workspace root or a uv setting in the PR cannot point
-#: the install or the check at another directory.
 CONTAINER_ENVIRONMENT = f"{CONTAINER_PROJECT}/.venv"
-#: The only environment variable the provisioning containers receive beyond the
-#: baseline their boundary gives every run of this kind.
 PROVISION_ENVIRONMENT = {"UV_PROJECT_ENVIRONMENT": CONTAINER_ENVIRONMENT}
-#: The file every environment uv builds carries, and the proof that what came
-#: back off the gateway IS that environment.
 ENVIRONMENT_MARKER = "pyvenv.cfg"
-#: The line the isolated interpreter prints before the project's own modules
-#: import; a CPU-cap retry's first attempt (a runtime diagnostic) never
-#: carries it.
 INTERPRETER_TAG = "kew-interpreter "
-#: The uv every provisioning container runs, by absolute path: where the agent
-#: image installs it (``UV_INSTALL_DIR=/usr/local/bin``) and the one binary the
-#: provisioning policy governs.
 UV_PROGRAM = "/usr/local/bin/uv"
-#: Locked install into ``kew/.venv``: no interpreter download (the image's
-#: Python or nothing), wheels copied so the venv does not point into the
-#: container's ephemeral HOME cache.
 UV_SYNC_COMMAND = (
     "sync",
     "--locked",
@@ -85,7 +65,6 @@ UV_SYNC_COMMAND = (
     "--project",
     CONTAINER_PROJECT,
 )
-#: The check the reviewer's own commands rely on.
 UV_CHECK_COMMAND = (
     "run",
     "--offline",
@@ -100,8 +79,6 @@ UV_CHECK_COMMAND = (
     f"import sys; print({INTERPRETER_TAG!r} + sys.executable, flush=True); "
     "import site; site.main(); import pytest, kew",
 )
-#: Never copied: the git store, any environment, the review's own files, and
-#: every runner-loaded surface the reviewer sees masked.
 _COPY_IGNORE = shutil.ignore_patterns(
     ".git",
     ".venv",
@@ -111,8 +88,6 @@ _COPY_IGNORE = shutil.ignore_patterns(
 )
 _COPY_SKIP_DIRS = frozenset({".git", ".venv"})
 _COPY_CHUNK_BYTES = 1024 * 1024
-#: Charged per copied file on top of its bytes: the allocation a small file
-#: occupies whatever its length.
 _FILE_ALLOCATION_OVERHEAD_BYTES = 4096
 _TRANSCRIPT_TAIL_LINES = 40
 _CONTAINER_PROBE_TIMEOUT_SECONDS = 10.0
@@ -159,10 +134,8 @@ class Transcript(NamedTuple):
     """What one provisioning container produced."""
 
     exit_code: int
-    #: The interpreter path from the first tagged line, empty when none.
     interpreter: str
     tail: list[str]
-    #: The host cap that ENDED this run, empty when none did.
     capped: str = ""
 
 
@@ -215,7 +188,6 @@ def provision_review_environment(
         if scratch_root is not None:
             _dispose_scratch(scratch_root, containers_gone=not launch.uncertain)
     if launch.uncertain:
-        # Whatever happened, a container may exist that nobody confirmed gone.
         raise ProvisioningUnconfirmed(
             "a provisioning container's launch was left uncertain"
             + (f" ({_describe(failure)})" if failure is not None else "")

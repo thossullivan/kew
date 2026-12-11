@@ -40,8 +40,6 @@ def test_an_added_test_file_selects_nothing() -> None:
 
 
 def test_a_modified_frontend_test_selects_nothing() -> None:
-    # A vitest file is not a base pytest file: the held-out phase never runs it,
-    # so editing one alongside its component holds nothing out.
     selection = _select(
         ("M", "frontend/src/lib/work/first-run.test.ts"),
         ("M", "frontend/src/lib/work/FirstRunCard.svelte"),

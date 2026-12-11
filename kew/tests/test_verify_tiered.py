@@ -51,8 +51,6 @@ VERIFY_SH = KEW_DIR / "scripts" / "verify.sh"
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
 _HELD_OUT_PASSED = opened("kew-held-out: exit 0 seconds 1\n" * 2)
 
-#: ``uv`` on the host, as a shell function: ``uv run X`` is ``python -m X``
-#: with this interpreter, which has pytest and pytest-xdist.
 _UV = f'uv() {{ shift; "{sys.executable}" -m "$@"; }}'
 
 _CORE_TESTS = {
@@ -157,7 +155,6 @@ def _run_selected_phases(checkout: Path, command: str) -> tuple[int, str]:
     end = next(i for i, line in enumerate(lines) if 'verify_status="$?"' in line)
     step = "\n".join(["kew_env_probed=0", *lines[start : end + 1]])
     done = subprocess.run(
-        # ``sh``, as both hosts run a job (``sh -c``).
         ["sh", "-c", f'set -eu\n{_UV}\n{step}\nexit "$verify_status"\n'],
         cwd=checkout / "kew",
         env={
@@ -306,8 +303,6 @@ class TestTieredSelection:
 
         assert result.outcome == "passed", result.log
         assert "KEW_VERIFY_SUITE=selected" in result.log, candidate.suite
-        # The parallel phase ran the two selected files' tests, the serial
-        # phase found none in them, and the policy run read the whole tree.
         assert "2 workers [2 items]" in result.log, result.log
         assert "collected 2 items / 2 deselected / 0 selected" in result.log
         assert "collected 8 items / 7 deselected / 1 selected" in result.log
@@ -441,10 +436,8 @@ class TestTieredSelection:
             now=start + timedelta(hours=27),
         )
 
-        # The landing still reads as main's health, two hours old ...
         health = read_main_health(store, project.root, base_ref="origin/main")
         assert (health.state, health.sha, health.via) == ("green", landed, "pr")
-        # ... but only a nightly keeps the selection running.
         assert not candidate.suite.selected
         assert candidate.suite.reason.startswith("the nightly is stale")
         assert project.main[:12] in candidate.suite.reason
@@ -576,7 +569,6 @@ class TestTieredSelection:
         project.squash_land(sha)
         health = read_main_health(store, project.root, base_ref="origin/main")
 
-        # Main still reads green from the nightly's commit, never the landing.
         assert health.sha == project.main
         assert health.via == NIGHTLY_KIND
 

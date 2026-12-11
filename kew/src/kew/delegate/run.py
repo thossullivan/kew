@@ -36,38 +36,23 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Non-zero exit code the watch loop terminates with on a fatal tracker error.
 _FATAL_TRACKER_EXIT_CODE = 2
 
 
 class WatchOutcome(enum.Enum):
     """The terminal decision for one candidate in a single tick."""
 
-    #: Recognized, under the cap, and handed to :func:`claim_and_dispatch`.
     DISPATCHED = "dispatched"
-    #: Live fields say it is not delegated-to-kew or not in a claimable state.
     SKIPPED_NOT_RECOGNIZED = "skipped_not_recognized"
     RETAINED_CLAIM = "retained_claim"
-    #: Recognized, but the shared fleet cap is full — retried next tick.
     QUEUED_FLEET_FULL = "queued_fleet_full"
-    #: ``--dry-run``: logged intent without reserving or spending.
     DRY_RUN = "dry_run"
-    #: Lost the reservation race to another surface (a clean no-op).
     SKIPPED_LOST_CLAIM = "skipped_lost_claim"
-    #: Won the claim but the live assignee was no longer the kew member.
     SKIPPED_REASSIGNED = "skipped_reassigned"
-    #: The item became admitted to an epic before claim-time re-verification.
     SKIPPED_EPIC_ADMITTED = "skipped_epic_admitted"
-    #: Budget/preflight refused: a refusal row + comment were written.
     REFUSED = "refused"
-    #: The item is permanently gone (deleted / not found): a terminal decision
-    #: was recorded so the cursor advances past it.
     SKIPPED_ITEM_GONE = "skipped_item_gone"
-    #: A transient tracker error (rate-limit / blip): backed off and deferred to
-    #: a later tick, leaving the candidate undecided so it retries.
     DEFERRED_TRANSIENT = "deferred_transient"
-    #: Recognized, but a budget refusal for this item is still inside the
-    #: ``refusal_cooldown_seconds`` window — skipped without re-claiming.
     SKIPPED_RECENT_REFUSAL = "skipped_recent_refusal"
 
 
@@ -152,7 +137,6 @@ def _recently_refused(
     rows = store.list_by_item(item_id)
     if not rows:
         return False
-    # list_by_item orders by started_at ASC, so the last row is the newest.
     newest = rows[-1]
     if newest.error_category != _BUDGET_REFUSAL_CATEGORY or newest.finished_at is None:
         return False
@@ -355,9 +339,6 @@ def run_watch_loop(
             except FatalTrackerError as exc:
                 _fatal_tracker_exit(exc)
             except Exception:
-                # Last-resort guard: the classified tracker errors are handled
-                # inside ``process_candidate``; this catches anything else so a
-                # single bad candidate can never crash-loop the foreground watch.
                 _logger.exception(
                     "delegation: unhandled error processing %s — skipping this "
                     "candidate, loop continues",

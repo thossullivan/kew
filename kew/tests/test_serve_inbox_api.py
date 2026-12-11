@@ -6,11 +6,9 @@ import pytest
 from kew.serve.app import create_app
 from kew.service.models import ApprovalResultDTO, FleetStopResultDTO
 
-# `inbox_client` is the conftest fixture (factory).
-
 
 class FakeStore:
-    def list_all(self):  # for the existing read routes
+    def list_all(self):
         return []
 
     def get_fleet_stopped(self):
@@ -35,7 +33,6 @@ def client(tmp_path, inbox_client):
         bind_port=8765,
         expose=False,
     )
-    # loopback_peer=True: reads open (local operator); writes still need a session.
     return inbox_client(app, loopback_peer=True)
 
 
@@ -50,7 +47,6 @@ def test_login_bad_token_401(client):
 
 
 def test_login_rejects_token_in_query_only(client):
-    # M2/C1: token must be body-only; a ?token= with empty body is not a login.
     r = client.post("/api/auth/login?token=TESTTOKEN", json={})
     assert r.status_code in (401, 422)
 
@@ -88,8 +84,6 @@ def test_approve_maps_status_to_http(client):
 
 
 def test_approve_accepts_string_github_id(client):
-    # The frontend sends the durable item id as a string; a GitHub-numeric
-    # string must coerce and reach decide_hold as the int issue_num.
     headers = _login(client)
     with patch(
         "kew.serve.api_approvals.decide_hold",
@@ -101,9 +95,6 @@ def test_approve_accepts_string_github_id(client):
 
 
 def test_approve_non_numeric_item_is_404_not_422(client):
-    # Non-GitHub approvals are the deferred wave: a tracker id like SFD-12 has
-    # no int-keyed hold to decide — 404 with a clear message, never a 422 from
-    # path-type coercion (the pre-fix behavior when the param was typed int).
     headers = _login(client)
     r = client.post(
         "/api/approvals/SFD-12", json={"action": "approve"}, headers=headers

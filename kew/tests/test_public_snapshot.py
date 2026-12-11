@@ -28,8 +28,6 @@ pytestmark = pytest.mark.policy
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ATTRIBUTES = REPO_ROOT / ".gitattributes"
 
-# Where a read of a dropped path would break the snapshot's CI: the tests, the
-# workflows and every script or package manifest a gate runs.
 _READER_GLOBS = (
     "kew/tests/**/*.py",
     "kew/tests/**/*.json",
@@ -64,7 +62,6 @@ def _attribute_lines(text: str | None = None) -> list[tuple[str, str]]:
         fields = line.split()
         if "export-ignore" in fields[1:]:
             entries.append(("\n".join(comment), fields[0]))
-        # A blank line or any other entry ends the comment that explains one.
         comment = []
     return entries
 
@@ -79,9 +76,6 @@ def _dropped(rel: str) -> bool:
     return any(rel == path or rel.startswith(path + "/") for path in _ignored_paths())
 
 
-#: The one file that runs in this checkout alone and names a dropped path on
-#: purpose: the snapshot script runs this checkout's private-name scans
-#: against the snapshot it exported.
 SNAPSHOT_SCRIPT = "scripts/make-public-snapshot.sh"
 PRIVATE_SCANS = "kew/tests/test_private_names.py"
 
@@ -107,8 +101,6 @@ def _reader_texts() -> dict[str, str]:
 
 
 def test_the_snapshot_leaves_something_out() -> None:
-    # An empty list would pass every check below while the snapshot carried
-    # everything this file exists to drop.
     assert _ignored_paths(), ".gitattributes marks nothing export-ignore"
 
 
@@ -140,7 +132,6 @@ def test_a_line_without_a_reason_or_naming_a_glob_is_refused(text: str) -> None:
 def test_every_export_ignore_path_exists_unless_this_is_the_snapshot() -> None:
     present = {path: (REPO_ROOT / path).exists() for path in _ignored_paths()}
     if not any(present.values()):
-        # The exported snapshot: `git archive` dropped every listed path.
         return
     missing = sorted(path for path, exists in present.items() if not exists)
     assert missing == [], (
@@ -151,7 +142,6 @@ def test_every_export_ignore_path_exists_unless_this_is_the_snapshot() -> None:
 
 def test_no_test_or_workflow_reads_a_path_the_snapshot_drops() -> None:
     texts = _reader_texts()
-    # The reader set must include the gates this rule protects.
     assert ".github/workflows/ci.yml" in texts
     assert "kew/tests/conftest.py" in texts
     readers = sorted(
@@ -173,13 +163,6 @@ def test_the_private_scans_leave_the_snapshot() -> None:
     """The file that lists what the snapshot must not carry is not in it."""
     assert PRIVATE_SCANS in _ignored_paths()
 
-
-# --- the snapshot script, run against a scratch repository ------------------
-#
-# A process boundary: the script runs `uv` (the scans) and `gitleaks`, so stubs
-# on PATH stand in for them and record what they were asked to run. `git`,
-# `bash` and the coreutils are real; a machine without them fails this test,
-# it does not skip it.
 
 _UV_STUB = """#!/bin/bash
 printf '%s\\t%s\\t%s\\t%s\\n' "${KEW_TREE_SCAN_ROOT:-}" \\
@@ -324,14 +307,10 @@ def test_the_script_runs_the_private_scans_against_the_snapshot(
     result, calls, out = _run_snapshot(tmp_path, repo)
     assert result.returncode == 0, result.stdout + result.stderr
     root, snapshot = str(repo.resolve()), str(out.resolve())
-    # The private scans: this repository's copy, the override on the snapshot,
-    # and the file count the archive wrote (six: every file but the private
-    # scans).
     private, tracked_tree = calls
     assert private[0] == snapshot and private[2] == f"{root}/kew"
     assert private[3].endswith(f" {root}/{PRIVATE_SCANS}"), private[3]
     assert private[1] == "6", private
-    # The snapshot's own public rules, against itself.
     assert tracked_tree[0] == "", "the snapshot's copy reads its own tree"
     assert tracked_tree[3].endswith(f" {snapshot}/kew/tests/test_tracked_tree.py")
     assert not (out / PRIVATE_SCANS).exists()
@@ -377,10 +356,7 @@ def test_the_script_scans_the_snapshot_for_secrets(tmp_path: Path) -> None:
     assert argv.startswith("detect ")
     assert f"--source {snapshot} " in argv
     assert f"--config {snapshot}/.gitleaks.toml" in argv
-    # A found secret is never printed in the script's output.
     assert "--redact" in argv.split()
-    # The scan ran on the snapshot's own commit, not on a bare directory that
-    # a repository above it would answer for.
     assert state == "commit"
 
 

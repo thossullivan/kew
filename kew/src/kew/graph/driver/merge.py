@@ -62,15 +62,10 @@ MergeAction = Literal["merged", "held", "stuck", "skip"]
 
 _VERDICT_READY = "READY"
 
-# Skip reasons the blocking-mode governed-review invariant returns when a
-# policy-covered candidate must NOT merge.
 REVIEW_SKIP_NOT_READY = "review-not-ready"
 REVIEW_SKIP_HEAD_MOVED = "review-head-moved"
 REVIEW_SKIP_STALE_APPROVAL = "review-stale-approval"
 
-#: The one merge verdict rule's standing-verdict skips: a NEEDS_CHANGES
-#: or NEEDS_FULL attested on the head awaits re-review, exactly like a
-#: non-READY round.
 MERGE_VERDICT_SKIPS = frozenset(
     f"{MERGE_VERDICT_REFUSED}-{code}" for code in OVERRIDABLE_REFUSALS
 )
@@ -82,27 +77,14 @@ REVIEW_BLOCK_REASONS = (
     | MERGE_VERDICT_SKIPS
 )
 
-# The issue label the dispatcher adds when a node's PR opens for review
-# (`config.labels.pr_pending_review`).
 _PENDING_REVIEW_LABEL = "pr-pending-review"
 
-# The verdict reason `_handle_merged` returns once it has done the terminal
-# bookkeeping for a PR that merged out-of-band.
 MERGED_OUT_OF_BAND_REASON = "already-merged-out-of-band"
 
-#: GitHub has not finished computing the PR's mergeability. A held verdict that
-#: clears itself: no hold row is written, so there is no stall clock, and the
-#: next pass re-polls a fresh answer.
 MERGEABILITY_UNKNOWN_REASON = "mergeability-unknown"
 
-#: The held verdict `_head_checks_hold` writes while the head's own check runs
-#: are still in progress — or while `gh` could not be read, which
-#: `GitHubFactsReader.head_checks` reports as ``pending`` too.
 CI_PENDING_VERDICT_PREFIX = "ci-pending: "
 
-#: The same still-pending read over a node an earlier red-CI pass already holds
-#: on a sticky ``ci_pending`` row. NOT self-healing — the row, and the stall
-#: clock that reads it, are live.
 STICKY_CI_PENDING_VERDICT_PREFIX = "ci-pending-held: "
 
 
@@ -338,9 +320,6 @@ def _verify_closed(
     tracker: LinearTracker | None,
 ) -> bool:
     """Ensure the work item is CLOSED after a successful merge."""
-    # The reader is provider-dispatched: the GitHub reader takes an int key,
-    # the Linear reader a str item id. facts_key is the matching type at
-    # runtime; the shared param is typed GitHubFactsReader (int) for both.
     if reader.issue_facts(facts_key).state == "CLOSED":  # type: ignore[arg-type]
         return True
     if tracker is not None:
@@ -728,9 +707,6 @@ def _review_gate(
             latest,
             head_oid=head_oid,
             decision=decision,
-            # Both the chain event and the round's own mark, never one alone: a
-            # half-written acceptance is a state this gate's readers disagree
-            # about, so it waits for the review stage to finish it.
             residuals_accepted=acceptance_on_record(store, item_id, latest),
         )
     if reason is None:
@@ -760,7 +736,6 @@ def _merge_if_still_ready(
     return refusal if refusal is not None else merge(**fresh)
 
 
-# Head-check states that wait on a human, not on CI.
 _HUMAN_CI_GATES = frozenset({"awaiting_approval", "no_evidence"})
 
 
@@ -958,9 +933,6 @@ def _classify_open(
     if decision is None:
         return MergeVerdict(node_id, "skip", "awaiting-approval")
 
-    # Governed-review invariant: in blocking mode a policy-covered candidate
-    # merges only against a current, evidenced READY verdict with a fresh
-    # approval. In every mode the one merge verdict rule applies too.
     gate_facts: dict[str, Any] = {
         "item_id": item_id,
         "head_oid": str(pr.get("headRefOid")),
@@ -1074,15 +1046,13 @@ def _classify_node(
 
     facts_key: int | str = int(item_id) if provider == "github" else item_id
 
-    # Provider-dispatched key (int for GitHub, str item id for Linear). The
-    # shared reader param is typed as the GitHub one.
     facts = (
         observed if observed is not None else reader.issue_facts(facts_key)  # type: ignore[arg-type]
     )
     if facts.pr_number is None:
         return MergeVerdict(node_id, "skip", "no-pr")
 
-    pr = reader.pr_facts(facts.pr_number)  # fetched exactly once per node
+    pr = reader.pr_facts(facts.pr_number)
     state = pr.get("state")
 
     if state == "MERGED":

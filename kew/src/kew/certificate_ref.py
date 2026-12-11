@@ -35,27 +35,20 @@ from kew.audit_chain import Anchor, verify_anchor_chain
 from kew.publication_apply import trusted_git_env
 from kew.subprocess_utils import run_bytes
 
-#: The one ref the resolver consumes. It is explicitly fetched, never inferred.
 CERTIFICATE_REF: Final = "refs/notes/kew-certificates"
 
 ENVELOPE_VERSION: Final = 1
 
-#: Deterministic build acceptance. Records that a candidate build passed its
-#: own gates — which is a release status, not a customer-journey claim.
 KIND_READY: Final = "certification_ready"
-#: A journey certificate bound to an exact lane and live trace.
 KIND_CERTIFICATE: Final = "journey_certificate"
-#: A later status append over an existing certificate.
 KIND_STATUS: Final = "certificate_status"
 
-#: Which statuses each kind may carry.
 _STATUS_BY_KIND: Final[dict[str, frozenset[str]]] = {
     KIND_READY: frozenset({"build_accepted", "build_rejected"}),
     KIND_CERTIFICATE: frozenset({"certified"}),
     KIND_STATUS: frozenset({"recertification_due", "suspended"}),
 }
 
-#: How old a reading of the carrier may be before it stops counting as current.
 DEFAULT_MAX_AGE: Final = timedelta(hours=24)
 
 _MANIFEST_VERSION: Final = 1
@@ -64,8 +57,6 @@ _AUDIT_EVENT: Final = "certificate_appended"
 _NEVER_FETCHED: Final = "the certificate evidence ref was never fetched"
 _UNREADABLE: Final = "the certificate evidence ref could not be read"
 
-#: Distinguishes "the caller said nothing" from "the caller said None", which
-#: for a ref head is the meaningful assertion *the ref must not exist yet*.
 _UNSET: Final = "\x00unset"
 
 
@@ -79,9 +70,6 @@ class CertificateConflict(CertificateRefError):
 
 class CertificateRefused(CertificateRefError):
     """The write (or the evidence read back) violates an append-only rule."""
-
-
-# Envelopes and manifests
 
 
 @dataclass(frozen=True)
@@ -224,9 +212,8 @@ class CertificateReading:
     uncertified.
     """
 
-    state: str  # "certified" | "recertification_due" | "suspended"
-    #                       | "uncertified" | "unknown"
-    availability: str  # "available" | "stale" | "unavailable"
+    state: str
+    availability: str
     detail: str
     subject: str | None = None
     lane: str | None = None
@@ -234,9 +221,6 @@ class CertificateReading:
     digest: str | None = None
     evidence_ref: str | None = None
     head: str | None = None
-
-
-# git plumbing
 
 
 def _run(
@@ -292,9 +276,6 @@ def _commit_env(now: datetime) -> dict[str, str]:
     )
 
 
-# Reading
-
-
 def _parse_manifest(subject: str, blob: bytes) -> Manifest:
     """Decode and *re-verify* a manifest. A manifest that fails here is not
     a weaker manifest — it is evidence the carrier was tampered with, and the
@@ -342,9 +323,6 @@ def read_manifest(
         return None
     blob = _read_blob(repo, head, subject)
     return None if blob is None else _parse_manifest(subject, blob)
-
-
-# Writing
 
 
 def _validate(envelope: CertificateEnvelope, subject: str) -> None:
@@ -546,9 +524,6 @@ def _bind_to_audit(
     )
 
 
-# Resolving — fail-closed in both directions
-
-
 def _unknown(
     detail: str, subject: str, *, availability: str, head: str | None = None
 ) -> CertificateReading:
@@ -628,8 +603,6 @@ def _verdict(
             subject=manifest.subject,
             head=head,
         )
-    # Re-validate the tail envelope's (version, kind, status) at RESOLVE time,
-    # not only at write time.
     if tail.envelope.version != ENVELOPE_VERSION:
         return _unknown(
             f"the certificate envelope version {tail.envelope.version!r} is not"
@@ -733,9 +706,6 @@ def _audit_binding(digest: str, rows: Sequence[Any]) -> int | None:
             continue
         if _payload_of(row).get("digest") == digest:
             row_id = int(_field(row, "id") or 0)
-            # A real ledger row always carries a positive id; a missing/zero id
-            # would make _anchored accept any anchor (id >= 0), so treat it as
-            # no binding rather than a degraded one.
             return row_id if row_id > 0 else None
     return None
 

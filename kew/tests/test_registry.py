@@ -79,7 +79,7 @@ class TestResolveRunnerWithRouting:
             routing=RoutingConfig(
                 default="claude-code",
             ),
-            model="claude-sonnet-4",  # model comes from [agent] config
+            model="claude-sonnet-4",
         )
         route = resolve_runner(config, complexity="simple")
         assert route.runner.name == "claude-code"
@@ -128,9 +128,9 @@ class TestRunnerAcceptsModel:
             ("claude-code", "openrouter/deepseek/deepseek-v4-flash"),
             ("claude-code", "ollama/qwen3"),
             ("opencode", "claude-sonnet-4-6"),
-            ("hermes", "claude-sonnet-4-6"),  # hermes is OpenRouter-only
+            ("hermes", "claude-sonnet-4-6"),
             ("lemonade", "openrouter/deepseek/deepseek-v4-flash"),
-            ("claude-code", ""),  # nothing to validate is not a valid pair
+            ("claude-code", ""),
             ("nonexistent", "claude-sonnet-4-6"),
         ],
     )
@@ -190,8 +190,6 @@ class TestRequiredCredentials:
             declared = runner_required_credentials(name)
             assert isinstance(declared, tuple)
             for var in declared:
-                # Env var NAMES only — a value, a path, or a `NAME=value` pair
-                # here would travel straight into the container argv.
                 assert var == var.upper()
                 assert "=" not in var and "/" not in var
 
@@ -261,7 +259,6 @@ class TestExplainRunnerRoute:
         explained = explain_runner_route(config, "simple")
         assert explained.runner_source == "kew.toml [routing].simple"
         assert explained.field == "routing.simple"
-        # A tier nobody configured falls to the default, and says which.
         fallback = explain_runner_route(config, "complex")
         assert fallback.runner_source == "kew.toml [routing].default"
         assert fallback.field == "routing.default"
@@ -304,7 +301,6 @@ class TestExplainRunnerRoute:
             "routing.medium",
             "agent.model",
         )
-        # And with no [routing] at all, both halves come off [agent].
         bare = DispatchConfig()
         bare.agent.model = "claude-opus-4-8"
         assert explain_runner_route(bare).model_field == "agent.model"
@@ -339,12 +335,10 @@ class TestExplainRunnerRoute:
 
         monkeypatch.setenv("KEW_RUNNER", "codex")
         env_only = DispatchConfig()
-        env_only.agent.runner = "codex"  # what load_config leaves behind
+        env_only.agent.runner = "codex"
         explained = explain_runner_route(env_only)
         assert explained.runner_source == "env (KEW_RUNNER)"
         assert explained.field == "agent.runner"
-        # Unset, the file pin is the answer again — the env layer is not
-        # claimed on a host that never set it.
         monkeypatch.delenv("KEW_RUNNER")
         assert explain_runner_route(env_only).runner_source == (
             "kew.toml [agent].runner"

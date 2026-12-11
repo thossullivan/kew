@@ -125,7 +125,6 @@ def test_an_archived_epic_s_open_hold_reaches_no_row() -> None:
 
     assert composed.unavailable == []
     assert _hold_rows(composed.entries) == []
-    # The served field is what the header counts, so it is the one asserted on.
     assert _hold_rows(payload.rows) == []
     assert needs_you.epic_entries(payload.rows, EPIC) == []
 
@@ -202,8 +201,6 @@ def test_the_archive_is_read_once_per_set() -> None:
     composed = needs_you.needs_you_set(store, _config(), now=NOW)
 
     assert composed.unavailable == []
-    # Two event-scoped queries make ONE archive decision; the approval
-    # read asks by prefix, so it is not one of these.
     assert reads.count(EPIC_ARCHIVED_EVENT) == 1
     assert reads.count(EPIC_UNARCHIVED_EVENT) == 1
 

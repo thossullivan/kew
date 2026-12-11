@@ -55,7 +55,6 @@ class TestStringMessage:
         assert events == []
 
     def test_whitespace_only_string_is_not_stripped(self):
-        # String path does NOT strip — whitespace-only strings produce activity events.
         line, events = _parse({"type": "assistant", "message": "   \n  "})
         assert events == [
             StreamEvent(
@@ -72,7 +71,6 @@ class TestStringMessage:
         ]
 
     def test_numeric_message_coerced_to_str(self):
-        # raw_msg is not a dict but also not a str — str() is called on it
         line, events = _parse({"type": "assistant", "message": 42})
         assert events == [
             StreamEvent(
@@ -367,8 +365,6 @@ class TestDictMessage:
         ]
 
     def test_content_list_thinking_only_suppressed_produces_no_events(self):
-        # thinking blocks in a content list are suppressed; the list fallback is
-        # skipped when content is a list, so no event is emitted.
         _, events = _parse(
             {
                 "type": "assistant",
@@ -445,8 +441,6 @@ class TestDictMessage:
         )
 
     def test_usage_all_null_fields_no_usage_event(self):
-        # The guard is `any(usage.get(k) is not None ...)`. When all are None,
-        # none are non-None → condition is False → no usage/step events emitted.
         _, events = _parse(
             {
                 "type": "assistant",
@@ -526,8 +520,6 @@ class TestDictMessage:
         assert events == []
 
     def test_content_list_non_dict_blocks_only_produces_no_events(self):
-        # Non-dict items are skipped by the content loop; the list fallback is
-        # not triggered when content is a list, so no event is emitted.
         _, events = _parse(
             {
                 "type": "assistant",

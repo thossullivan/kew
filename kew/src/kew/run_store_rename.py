@@ -32,7 +32,6 @@ from kew.run_store_merge_queue import ACTIVE_STATES
 
 _T = TypeVar("_T")
 
-#: Every column that holds a bare repository slug, as ``(table, column)``.
 SLUG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("runs", "repo"),
     ("run_launches", "repo"),
@@ -43,12 +42,10 @@ SLUG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("publication_job", "delivery_repo"),
     ("human_review_policy", "delivery_repo"),
 )
-#: Every column that holds a pull request link on the repository.
 PR_URL_COLUMNS: tuple[tuple[str, str], ...] = (
     ("runs", "pr_url"),
     ("orphan_prs", "url"),
 )
-#: What the rename never rewrites.
 UNTOUCHED_TABLES = (
     "audit_events",
     "epic_ticks",
@@ -56,16 +53,11 @@ UNTOUCHED_TABLES = (
     "outcome_sync_jobs",
 )
 
-#: Tables whose key is the slug alone: both slugs present would collide.
 _SLUG_KEYED = (
     ("human_review_policy", "delivery_repo"),
     ("merge_queue_suspects", "repo"),
 )
 
-#: A stop-label reset not yet delivered: its outbox row is open, or the audit
-#: request was never imported into the outbox and nothing completed it. Its
-#: delivery reads the repository from the request's hashed payload, which the
-#: rename cannot move.
 _PENDING_LABEL_RESETS = (
     "SELECT COUNT(*) FROM audit_events a"
     " WHERE a.event = 'stop_label_reset_requested'"
@@ -94,13 +86,9 @@ class RepoRenamePlan:
 
     from_repo: str
     to_repo: str
-    #: The forge host the pull request links name (``repo_host``).
     host: str
-    #: Rows holding the old slug (or an old PR link), by ``table.column``.
     counts: dict[str, int]
-    #: Why ``--apply`` would refuse now; empty when it would run.
     refusals: list[str] = field(default_factory=list)
-    #: Whether a ``repo_renamed`` event from *from_repo* to *to_repo* exists.
     renamed: bool = False
 
     @property
@@ -320,7 +308,7 @@ class RepoRenameStoreMixin:
             try:
                 live += _row_to_claim(row).live(now)
             except (TypeError, ValueError):
-                live += 1  # an unreadable claim is never proven lapsed
+                live += 1
         return live
 
     def _rename_collisions(self, from_repo: str, to_repo: str) -> list[str]:

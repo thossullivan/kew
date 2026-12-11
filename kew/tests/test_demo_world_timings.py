@@ -128,8 +128,6 @@ def test_no_group_is_pooled_with_another_to_reach_the_floor(tmp_path: Path) -> N
 def test_the_floor_counts_distinct_runs_not_reports(tmp_path: Path) -> None:
     corpus = tmp_path / "runs"
     _corpus(corpus, {"dispatch": MIN_RUNS - 1})
-    # The same run reported again (another repository slug), and a report
-    # naming no run at all: neither is a twentieth run.
     _report(corpus, "elsewhere--repo/run-dup.md", _run(0))
     _report(corpus, "elsewhere--repo/run-anon.md", {**_run(99), "run_id": ""})
     out = tmp_path / "timings.json"
@@ -149,7 +147,7 @@ def test_an_odd_count_of_small_token_figures_publishes_no_runs_own_value(
 ) -> None:
     corpus = tmp_path / "runs"
     n = 21
-    small = [41 + 2 * i for i in range(n)]  # 41..81: no run's value is a round ten
+    small = [41 + 2 * i for i in range(n)]
     for i, value in enumerate(small):
         _report(corpus, f"run-{i}.md", {**_run(i), "input_tokens": value})
     out = tmp_path / "timings.json"
@@ -158,8 +156,6 @@ def test_an_odd_count_of_small_token_figures_publishes_no_runs_own_value(
     spread = json.loads(out.read_text(encoding="utf-8"))["by_run_kind"]["dispatch"][
         "input_tokens"
     ]
-    # With n odd the median is one run's value, and at n=21 so is the p90:
-    # only the rounding keeps either from being published.
     assert spread == {"median": 60, "p90": 80}
     for value in spread.values():
         assert value not in small
@@ -168,7 +164,7 @@ def test_an_odd_count_of_small_token_figures_publishes_no_runs_own_value(
 def test_the_success_rate_is_published_in_steps_of_a_twentieth(
     tmp_path: Path,
 ) -> None:
-    timings = _timings(tmp_path, {"dispatch": 21}, failures=3)  # 18/21 = 0.857
+    timings = _timings(tmp_path, {"dispatch": 21}, failures=3)
 
     assert timings["by_run_kind"]["dispatch"]["success_rate"] == 0.85
 
@@ -224,8 +220,6 @@ def test_publishes_input_output_and_cache_reads_as_three_aggregates(
 ) -> None:
     dispatch = _timings(tmp_path, {"dispatch": MIN_RUNS})["by_run_kind"]["dispatch"]
 
-    # Fresh input is hundreds, output tens of thousands, cache reads millions:
-    # three figures, so no total that is mostly cache reads reads as fresh input.
     assert 100 <= dispatch["input_tokens"]["median"] < 1_000
     assert 10_000 <= dispatch["output_tokens"]["median"] < 100_000
     assert dispatch["cache_read_tokens"]["median"] >= 1_000_000
@@ -310,9 +304,6 @@ def test_reads_the_configured_sink_path_when_no_corpus_is_named(tmp_path: Path) 
     assert demo_world_timings.main(["--config", str(config), "--out", str(out)]) == 0
     timings = json.loads(out.read_text(encoding="utf-8"))
     assert set(timings["by_run_kind"]) == {"review_remediation"}
-
-
-# --- the allowlist ---------------------------------------------------------
 
 
 def _valid(tmp_path: Path) -> Any:
@@ -413,7 +404,6 @@ def test_the_fake_corpus_aggregates_clean_and_shows_the_floor(tmp_path: Path) ->
     assert first == second
     assert demo_world_timings.problems(timings) == []
     assert timings["source"] == "fake"
-    # ci_fix has fewer than MIN_RUNS fake runs: the floor drops it.
     assert "ci_fix" not in timings["by_run_kind"]
     assert {"dispatch", "adversarial_review", "review_remediation"} <= set(
         timings["by_run_kind"]

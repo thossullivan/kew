@@ -43,13 +43,9 @@ _logger = logging.getLogger(__name__)
 FRONTEND_DIR = "frontend"
 LOCKFILE = f"{FRONTEND_DIR}/package-lock.json"
 MANIFEST = f"{FRONTEND_DIR}/package.json"
-#: Where the reviewer sees the read-only tree.
 CONTAINER_NODE_MODULES = f"{WORK_MOUNT_PATH}/{FRONTEND_DIR}/node_modules"
-#: A writable directory in the checkout root that ``node_modules/.vite`` points
-#: at; ``.kew-*`` names are the host's own files in a review checkout.
 VITE_CACHE_DIRNAME = ".kew-vite-cache"
 CONTAINER_VITE_CACHE = f"{WORK_MOUNT_PATH}/{VITE_CACHE_DIRNAME}"
-#: The install: the lockfile exactly, and no package's lifecycle scripts.
 NPM_CI_COMMAND = ("ci", "--ignore-scripts", "--no-audit", "--no-fund")
 INSTALL_TIMEOUT_SECONDS = 900.0
 
@@ -257,7 +253,6 @@ def _build_cache(
             runner=runner,
             entrypoint="npm",
             command=list(NPM_CI_COMMAND),
-            # An explicit empty mapping: no runner credential reaches the install.
             credential_environment={},
             caps=resource_caps(config.sandbox),
         )

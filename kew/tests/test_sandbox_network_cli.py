@@ -27,7 +27,6 @@ class FakeRuntime:
         self.internal = internal
         self.networks: dict[str, dict[str, object]] = {}
         self.calls: list[list[str]] = []
-        #: Another creator wins the race between our inspect and our create.
         self.race_on_create = False
 
     def run(self, cmd: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:

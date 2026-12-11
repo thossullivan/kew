@@ -55,8 +55,6 @@ EVIDENCE_SCHEMA_VERSION = 1
 
 EVIDENCE_EVENT_PREFIX = "evidence."
 
-#: The receipt fact a contained launch records for the commit its container
-#: starts from, read on the host before the checkout is agent-writable.
 TRUSTED_BASE_FACT = "trusted_base_sha"
 
 
@@ -283,9 +281,6 @@ def record_evidence(
     if dedup_key is not None:
         once = getattr(store, "append_audit_event_once", None)
         if callable(once):
-            # Route the dedup write through _append too, so a raw store failure
-            # becomes an EvidenceWriteError here as well: otherwise emit_evidence
-            # ("never raises") leaks it and record_evidence raises the wrong type.
             return _require_id(
                 kind, _append(kind, once, {"dedup_key": dedup_key, **kwargs})
             )

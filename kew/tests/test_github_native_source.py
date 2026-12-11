@@ -183,7 +183,6 @@ class TestCapabilityProbe:
         probe = probe_native_linkage("o/r", 11, run=fake)
         assert not probe.available
         assert "blockedBy" in probe.reason and "subIssues" in probe.reason
-        # The fallback line says the key AND why, never just the key.
         assert "epic label + kew:depends marker" in probe.describe()
         assert probe.reason in probe.describe()
 
@@ -225,8 +224,6 @@ class TestCapabilityProbe:
             probe_native_linkage("o/r", 11, run=failing)
 
     def test_the_real_undefined_field_shape_selects_fallback(self) -> None:
-        # Verified live: GitHub returns no `type`; the signal is
-        # extensions.code == undefinedField with extensions.fieldName.
         def missing(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
             payload = json.dumps(
                 {
@@ -249,8 +246,6 @@ class TestCapabilityProbe:
         assert "subIssues" in probe.reason
 
     def test_a_fabricated_field_error_type_does_not_fall_back(self) -> None:
-        # A `type: FIELD_ERROR` with an unrelated message is not a missing
-        # linkage field; falling back on it would hide a real failure.
         def other(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
             payload = json.dumps(
                 {"errors": [{"type": "FIELD_ERROR", "message": "something else"}]}
@@ -261,8 +256,6 @@ class TestCapabilityProbe:
             probe_native_linkage("o/r", 11, run=other)
 
     def test_an_undefined_field_outside_the_linkage_pair_raises(self) -> None:
-        # The probe query also selects totalCount; an undefinedField on it is
-        # a real schema failure, not "this repo has no linkage fields".
         def other(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
             payload = json.dumps(
                 {
@@ -284,9 +277,6 @@ class TestCapabilityProbe:
             probe_native_linkage("o/r", 11, run=other)
 
     def test_a_relation_without_a_repository_field_is_local(self) -> None:
-        # repository.nameWithOwner is non-null in GitHub's schema and _graphql
-        # raises on errors[], so a missing field only happens in hand-built
-        # payloads; treating it as local is the documented choice.
         fake = FakeGh(sub_issues=[_issue(11), _issue(12, blocked_by=[11])])
         for issue in fake._sub_issues:
             issue["repository"] = None
@@ -298,8 +288,6 @@ class TestCapabilityProbe:
         assert [(e.src, e.dst) for e in source.list_edges(nodes)] == [("11", "12")]
 
     def test_repository_names_compare_case_insensitively(self) -> None:
-        # GitHub repository names are case-insensitive; a hand-typed
-        # project.repo must not turn every node into a cross-repo one.
         fake = FakeGh(
             sub_issues=[
                 _issue(11, repository="O/R"),
@@ -416,8 +404,6 @@ class TestCapabilityProbe:
 
 class TestMembership:
     def test_a_nested_container_is_not_a_sub_issue_node(self) -> None:
-        # A container can itself be someone's sub-issue. The label fallback is
-        # not the only read path, so the marker filter cannot live only there.
         fake = FakeGh(
             sub_issues=[
                 _issue(11),
@@ -431,8 +417,6 @@ class TestMembership:
     def test_a_container_marked_for_another_epic_is_not_this_epics_parent(
         self,
     ) -> None:
-        # #103 is `other`'s container. Carrying this epic's label and having
-        # children must not let it capture `demo`'s membership.
         fake = FakeGh(
             labelled=[
                 _issue(101, labels=["epic:demo"]),
@@ -487,7 +471,6 @@ class TestMembership:
         )
         source = _source(fake)
         nodes = source.list_epic_nodes("demo")
-        # The parent itself is not a node — membership is its sub-issues.
         assert [n.id for n in nodes] == ["11", "12"]
         assert source.membership_key == "sub-issues of #7"
 
@@ -585,9 +568,6 @@ class TestMembership:
             GitHubNativeSource(repo="o/r", run=always_more).list_epic_nodes("7")
 
     def test_two_pages_of_sub_issues_are_joined_not_truncated(self) -> None:
-        # 150 sub-issues over two pages: the second call carries the first
-        # page's cursor and the epic has all 150 nodes. A read that silently
-        # stopped at the 100-row page would still pass the truncation test.
         cursors: list[str | None] = []
 
         def two_pages(
@@ -650,9 +630,6 @@ class TestEdges:
         fake = FakeGh(sub_issues=[_issue(12, blocked_by=[900])])
         source = _source(fake)
 
-        # An out-of-epic blocker that cannot be resolved stays an edge, so the
-        # frontier refuses to dispatch the node rather than silently dropping
-        # the dependency and calling it ready.
         def unresolvable(node_id: str) -> None:
             return None
 
@@ -739,8 +716,6 @@ class TestSnapshotHandover:
         reader = GitHubFactsReader(repo="o/r", run=view, host="github.com")
         prime_issue_snapshots_from(source, reader)
         assert (reader.fetch_issue_or_none(11) or {})["state"] == "OPEN"
-        # The merge pass re-reads after `gh issue close`; that read must be
-        # live, never the snapshot taken before the close.
         assert (reader.fetch_issue_or_none(11) or {})["state"] == "CLOSED"
         assert len(seen) == 1
 

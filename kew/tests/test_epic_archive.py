@@ -72,7 +72,6 @@ def test_the_latest_event_wins_and_nothing_is_deleted(store: Any) -> None:
     assert archived_epic_refs(store) == frozenset()
     assert is_archived(store, "epic:a") is False
     assert archive_states(store)["epic:a"].archived is False
-    # Both events are still on the chain.
     assert len(store.list_audit_events(limit=None, event=EPIC_ARCHIVED_EVENT)) == 1
 
     _event(store, EPIC_ARCHIVED_EVENT, "epic:a", reason="abandoned after all")
@@ -109,11 +108,6 @@ def test_an_event_without_an_epic_ref_is_skipped_not_guessed(store: Any) -> None
         payload={"reason": "no ref recorded"},
     )
     assert archived_epic_refs(store) == frozenset()
-
-
-# --------------------------------------------------------------------------- #
-# The operator verb: attest, then the state follows
-# --------------------------------------------------------------------------- #
 
 
 def _known_epic(store: Any, ref: str) -> None:
@@ -209,10 +203,6 @@ def test_the_verb_refuses_a_no_op_rather_than_attesting_one(
         1 if archived else 0
     )
 
-
-# --------------------------------------------------------------------------- #
-# The CLI: `kew epic archive` / `kew epic unarchive`
-# --------------------------------------------------------------------------- #
 
 runner = CliRunner()
 

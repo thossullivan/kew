@@ -22,7 +22,6 @@ from support.verify_switches import VERIFY_SWITCHES, environ_without_switches
 _KEW_DIR = Path(__file__).resolve().parent.parent
 _VERIFY_SH = _KEW_DIR / "scripts" / "verify.sh"
 
-#: Exit status of the stubbed xdist phase, so a run that reached it says so.
 _XDIST_EXIT = 86
 
 _UV_STUB = """#!/bin/sh

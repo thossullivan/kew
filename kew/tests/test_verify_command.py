@@ -75,10 +75,6 @@ from kew.verify_ledger import (
 
 runner = CliRunner()
 
-#: What a host's log carries when the held-out phase ran both its runs clean.
-#: A stubbed gate that reported no held-out phase is a verification
-#: that never reported it, which fails. The phase's lines sit in its own
-#: section of the log, behind its opening line (``held_out_section``).
 _HELD_OUT_PASSED = opened("kew-held-out: exit 0 seconds 1\n" * 2)
 
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
@@ -93,7 +89,6 @@ _SWITCHYARD_INPUTS = (
     "scripts/scan-agent-image.sh",
 )
 
-#: The line that builds the digest-tagged proxy the marked tests resolve.
 _SWITCHYARD_BUILD = (
     'KEW_SWITCHYARD_IMAGE=1 KEW_SCAN_TAG="${kew_switchyard_tag}" '
     "bash ../scripts/scan-agent-image.sh --build-switchyard-only"
@@ -396,9 +391,6 @@ class TestJob:
             phase_line("held_out", "start"),
         ]
         assert script.splitlines()[: len(gate)] == gate
-        # Then the held-out phase, before any pytest phase, and
-        # nothing else but its closing ledger marker: the mutation
-        # report runs after the merge, as its own job.
         assert script.splitlines()[len(gate) :] == [
             *held_out_lines(
                 _candidate(), (HELD_OUT_PARALLEL, HELD_OUT_SERIAL), main_python=True
@@ -427,8 +419,6 @@ class TestJob:
             UI_CHECK_COMMAND,
             "cd ../kew",
         ]
-        # In the suite job, after its pytest phases; the held-out phase ran in
-        # the gate job before them.
         assert moved.index("KEW_VERIFY_STAGE=suite") < moved.index(UI_CHECK_COMMAND)
         assert "kew-held-out: begin" not in moved
         assert "ui-check" not in still
@@ -442,7 +432,6 @@ class TestJob:
             "docker image inspect kew-agent-codex:pin >/dev/null 2>&1 || "
             "uv run kew sandbox build --runner codex" in script
         )
-        # A host without docker builds nothing rather than failing the gate.
         assert "if command -v docker >/dev/null 2>&1; then" in script
 
     def test_only_buildable_pinned_runners_are_named(self) -> None:
@@ -511,7 +500,6 @@ class TestBundle:
         checkout = tmp_path / "checkout"
         _run([*_GIT, "clone", "--quiet", str(bundle), str(checkout)], tmp_path)
         assert _run([*_GIT, "rev-parse", "HEAD"], checkout) == candidate.ref_sha
-        # A bundle without a HEAD clones into an empty tree; this one does not.
         assert (checkout / "README.md").is_file()
 
     def test_the_bundle_is_written_from_a_linked_worktree(self, tmp_path: Path) -> None:
@@ -576,7 +564,6 @@ class TestLocalHost:
             assert store.list_audit_events(event=VERIFY_EVENT) == []
 
 
-#: The test the stand-in gate fails while it is red.
 _FLAKY_TEST = "tests/test_widget.py::test_spins"
 
 
@@ -599,8 +586,6 @@ class _FlakyGate:
             "  exit 1\nfi\n",
             encoding="utf-8",
         )
-        # The failing test's file, which a flaky issue may only name when it
-        # exists at the head.
         (repo / "kew" / "tests").mkdir(exist_ok=True)
         (repo / "kew" / "tests" / "test_widget.py").write_text(
             "def test_spins():\n    pass\n", encoding="utf-8"
@@ -699,8 +684,6 @@ class TestTheLedgerAfterAVerify:
             encoding="utf-8",
         )
         _enter(repo, monkeypatch)
-        # A `gh` that notes each call, first on PATH and in the allowlist, so a
-        # command that registers its tools again still finds this one.
         ran = tmp_path / "home" / "gh-ran"
         tools = tmp_path / "home" / "bin"
         tools.mkdir()
@@ -774,8 +757,6 @@ class TestTheGcpLeaseOutlivesNoOperator:
         assert [_payload(event)["holder"] for event in events] == ["gone-1-a"]
 
 
-#: A child that takes a lapsed lease over and is SIGKILLed by its own store
-#: the moment it would settle the takeover, i.e. right after the SSH returned.
 _KILLED_AT_SETTLE = """
 import os, signal, sys
 from kew import subprocess_utils
@@ -804,8 +785,6 @@ with KilledAtSettle(sys.argv[1]) as store:
 """
 
 
-#: A child that puts a takeover pending and is SIGKILLed by its own store the
-#: moment that row is written, i.e. before the instance is asked for it.
 _KILLED_AFTER_PENDING = _KILLED_AT_SETTLE.replace(
     """    def append_audit_event_once(self, *args, **kwargs):
         if kwargs.get("event") == LEASE_LAPSED_EVENT:
@@ -821,8 +800,6 @@ _KILLED_AFTER_PENDING = _KILLED_AT_SETTLE.replace(
 )
 
 
-#: A child whose takeover's settle fails, so it leaves the row pending, and
-#: which then stays alive with no claim on the host.
 _ALIVE_AFTER_A_FAILED_SETTLE = _KILLED_AT_SETTLE.replace(
     "            os.kill(os.getpid(), signal.SIGKILL)",
     "            raise OSError('disk full')",

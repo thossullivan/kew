@@ -29,12 +29,8 @@ _logger = logging.getLogger(__name__)
 _CAPABILITY_ORDER: dict[str, int] = {"simple": 0, "medium": 1, "complex": 2}
 _CAPABILITY_TIERS = ("simple", "medium", "complex")
 
-# Cheap char/token heuristic shared with repomap budgeting: ~4 chars/token.
 _CHARS_PER_TOKEN = 4
 
-# Fallback prompt size for callers without an assembled prompt (e.g. the
-# --dry-run preview). The real dispatch path derives the estimate from the
-# rendered prompt via ``estimate_prompt_tokens``.
 DEFAULT_EST_PROMPT_TOKENS = 50_000
 
 
@@ -77,11 +73,7 @@ class GovernorDecision:
     est_savings_usd: float = 0.0
     reason: str = "passthrough"
     applied: bool = False
-    # Set only when containment refused the governed route and the proposed
-    # route launched instead (reason ``containment_refused``).
     containment_refusal: str | None = None
-    # Set only when an operator named the model for this one dispatch
-    # (reason ``model_override``): the model, and where it was chosen.
     override: dict[str, str] | None = None
 
     def to_audit_payload(self) -> dict[str, object]:
@@ -294,9 +286,6 @@ def cache_governor(
     config: DispatchConfig,
     ctx: PrefixKeyContext,
     warm_prefixes_by_provider: dict[str, set[str]],
-    # Callers on the real dispatch path derive this from the rendered prompt via
-    # ``estimate_prompt_tokens``. The default is only a fallback
-    # for callers without an assembled prompt (e.g. dry-run advice).
     est_prompt_tokens: int = DEFAULT_EST_PROMPT_TOKENS,
     model_pinned: bool = False,
     cache_overrides: dict[str, ProviderCacheParams] | None = None,

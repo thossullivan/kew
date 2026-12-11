@@ -176,7 +176,6 @@ def test_two_test_criteria_get_an_author_run_and_a_contract_with_its_digest(
     assert row.path == CONTRACT
     assert row.sha256 == hashlib.sha256(RED_TESTS.encode()).hexdigest()
     assert row.author_run_id == "author-run-1"
-    # The contract is the branch's first commit, and carries only the file.
     assert row.commit == _git(checkout, "rev-parse", "HEAD")
     assert _git(checkout, "rev-parse", "HEAD^") == base
     assert _git(checkout, "show", "--name-only", "--format=", "HEAD") == CONTRACT
@@ -389,9 +388,6 @@ def test_a_contract_test_that_symlinks_a_git_directory_is_refused(
     assert store.current_acceptance_contract("epic-1", str(ISSUE)) is None
 
 
-#: Stages a planted file and points a replace ref for the base commit at a
-#: commit whose tree already holds it, so through the replacement the index
-#: matches HEAD and the staged file reads as clean.
 _REPLACE_BASE = (
     "echo planted > kew/planted.py && git add kew/planted.py && "
     'git replace HEAD "$(git commit-tree "$(git write-tree)" -m base)"'
@@ -547,8 +543,6 @@ def test_a_refused_red_at_base_run_leaves_the_checkout_as_it_was_found(
     assert store.current_acceptance_contract("epic-1", str(ISSUE)) is None
 
 
-#: Stages another blob for the skip-worktree ``kew/feature.py`` and puts the
-#: flag back, so the worktree file and its flag read as they were.
 _POISON_HIDDEN_INDEX = (
     "import subprocess as s; "
     "b = s.run(['git', 'hash-object', '-w', '--stdin'], input=b'VALUE = 2\\n', "
@@ -762,9 +756,6 @@ def test_no_test_criterion_means_no_author_run(
 
     assert author.requests == []
     assert store.current_acceptance_contract("epic-1", str(ISSUE)) is None
-
-
-# --- Contract preparation: author or restore before the implementer ---------
 
 
 def test_preparing_a_contract_runs_the_author_and_commits_before_returning(
@@ -1213,9 +1204,6 @@ def test_an_author_launch_refusal_records_nothing(store: Any, checkout: Path) ->
     assert not (checkout / CONTRACT).exists()
 
 
-# --- The real pytest runner: whatever the repository's layout -------------
-
-
 def _fake_uv_executable(tmp_path: Path) -> Path:
     """Write a uv boundary that delegates its ``python`` command.
 
@@ -1267,8 +1255,6 @@ def test_a_red_acceptance_test_fails_at_the_base_in_either_layout(
     assert run_pytest_node(repo, f"{CONTRACT}::test_ac1") == "failed"
 
 
-#: A committed lock pinning the runner at the versions this interpreter has:
-#: a run judged against a lock that pins no pytest is refused.
 _COMMITTED_LOCK = f"{pinned_lock()}# committed\n"
 
 
@@ -1450,7 +1436,6 @@ def test_a_red_at_base_run_through_the_real_runner_leaves_the_checkout_unchanged
             "error",
         ),
         ("def test_ac1():\n    assert True\n", "passed"),
-        # Dies before pytest writes its junit report, still exiting 1.
         ("import os\n\ndef test_ac1():\n    os._exit(1)\n", "error"),
     ],
     ids=[
@@ -1627,11 +1612,6 @@ def test_a_continuation_past_its_base_with_no_contract_is_refused(
     assert store.current_acceptance_contract("epic-1", str(ISSUE)) is None
 
 
-# A continuation through the real dispatch path: the store, its continuation
-# claim, the plan and the git checkout are real. Only two imported boundaries
-# are stubbed: containment resolves native, and the runner preflight -- the
-# last step before the implementer's paid launch -- records what the
-# implementer would have started on, then refuses so nothing is launched.
 TESTED_BODY = (
     "## Acceptance Criteria\n"
     "- [ ] the value is two (kind: test)\n"

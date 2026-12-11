@@ -215,7 +215,6 @@ def test_remediation_prompt_carries_no_credential(
     _, _, logs = _drive(tmp_path, monkeypatch, _needs_changes_sidecar())
     (stored,) = logs.rglob("review-sidecar-*.json")
 
-    # The remediator's own load path: host-stored sidecar -> findings -> prompt.
     findings = _load_sidecar_findings(str(stored))
     prompt = build_review_prompt(
         pr_number=7,
@@ -225,7 +224,6 @@ def test_remediation_prompt_carries_no_credential(
         config=DispatchConfig(),
     )
 
-    # The prompt splits the location into a file heading and a line number.
     _assert_clean(
         prompt, _SUMMARY_TEXT, "app.py", "(line 12)", _COMMAND_TEXT, _DIGEST_TEXT
     )
@@ -308,8 +306,6 @@ def test_remediation_prompt_says_findings_are_not_file_content() -> None:
     ) in prompt
 
 
-# Credential-free prose must survive byte-for-byte: reviewer text is prose
-# about code, so redaction is by value and key shape, never by field parsing.
 _PROSE_COMMAND = (
     "uv run pytest tests/test_serve_auth.py::test_session_cookie_is_httponly -q"
 )

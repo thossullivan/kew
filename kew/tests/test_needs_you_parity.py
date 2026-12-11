@@ -83,18 +83,6 @@ def _node(node_id: str, status: str, **extra: Any) -> dict[str, Any]:
     return node
 
 
-# Every kind of wait the set is meant to name, in one epic:
-#
-# 2001 awaiting a merge (in_review)        -> merge_ready
-# 2002 awaiting a continuation             -> held
-# 2003 awaiting host publication           -> publication_held
-# 2004 awaiting a no-change decision       -> held
-# 2005 held on the budget                  -> budget_exhausted (an epic hold too)
-# 2006 held on a refused review sandbox     -> sandbox_refused
-#
-# and three states that are NOT a person's move, which must stay out of every
-# count: a node still in flight, a done node, and a node held on the CI gate
-# (``epic_holds.CI_PENDING_HOLD_REASON`` — a wait, not a person).
 _WAITING_NODES = (
     _node("2001", "in_review", pr_url="https://example.invalid/pr/1"),
     _node("2002", "awaiting_continuation"),
@@ -237,20 +225,10 @@ def test_the_four_surfaces_count_one_needs_you_set() -> None:
     detail = get_epic_detail(store, EPIC, config=config, now=NOW)
     assert detail is not None and detail.snapshot is not None
 
-    # Nothing failed to read, so every count below is a count and not a floor.
     assert composed.unavailable == []
     assert payload.unavailable == []
     assert detail.snapshot.unavailable == []
 
-    # The header's counter, Monitor's holds list and the Work screen's list are
-    # three readings of ONE served field — `rows` (see header-state.ts,
-    # monitor/holds.ts and work/list.ts, held to it in
-    # frontend/src/lib/needs-you-surfaces.test.ts). So what this half has to
-    # hold is that the field IS the set: entry for entry, in order, with the
-    # wording and the action each surface prints. Asserting three identical
-    # `len(payload.rows)` expressions against each other instead proves only
-    # that `==` works, and would still pass with `assemble` serving a filtered,
-    # re-sorted or re-worded list.
     def _identity(row: Any) -> tuple[Any, ...]:
         return (row.type, row.item_id, row.epic_ref, row.reason, row.primary_action)
 
@@ -258,13 +236,10 @@ def test_the_four_surfaces_count_one_needs_you_set() -> None:
         _identity(e) for e in composed.entries
     ]
 
-    # ...and that the one number the three of them read off it is the set's.
     served = len(payload.rows)
     legend = len([n for n in detail.snapshot.nodes if n.attention is not None])
 
     assert served == len(composed.entries)
-    # The legend is the epic's own slice of the same set, and in this fixture
-    # every node-addressable wait belongs to this epic.
     assert legend == len(
         [e for e in needs_you.epic_entries(composed.entries, EPIC) if e.item_id]
     )
@@ -277,7 +252,6 @@ def test_every_kind_of_wait_reaches_the_set_with_an_epic_item_and_action() -> No
     for entry in composed.entries:
         by_type.setdefault(entry.type, []).append(entry)
 
-    # Every source contributed; a missing type is a surface going silent.
     assert set(by_type) == {
         "approval_hold",
         "budget_hold",
@@ -285,22 +259,15 @@ def test_every_kind_of_wait_reaches_the_set_with_an_epic_item_and_action() -> No
         "epic_wait",
         "orphan_pr",
     }
-    # Each entry names what it takes to act: the action, and an item or an epic.
     for entry in composed.entries:
         assert entry.primary_action, f"{entry.type} names no action"
         assert entry.item_id or entry.epic_ref or entry.pr_number, (
             f"{entry.type} names neither an item nor an epic nor an artifact"
         )
-    # The four node waits that no other reader can see, plus the two that two
-    # readers each see — collapsed, so six waiting nodes are six entries.
     node_entries = {e.item_id for e in composed.entries if e.item_id in WAITING_IDS}
     assert node_entries == WAITING_IDS
-    # 2005 is an epic hold AND a journaled `held` node: one entry, the hold's,
-    # and it keeps the epic the node knew it belonged to.
     held = next(e for e in composed.entries if e.item_id == "2005")
     assert (held.type, held.epic_ref) == ("budget_hold", EPIC)
-    # 2001 is the projection's merge decision AND a journaled `in_review` node:
-    # one entry, the projection's (it knows the artifact), carrying the epic.
     merge = next(e for e in composed.entries if e.item_id == "2001")
     assert (merge.type, merge.epic_ref) == ("pr_review", EPIC)
 
@@ -339,8 +306,6 @@ def test_a_failed_source_is_named_rather_than_counted_as_quiet() -> None:
     composed = needs_you.needs_you_set(store, _config(), now=NOW)
     assert "epic_waits" in composed.unavailable
     assert "epic_waits" not in composed.as_of
-    # And the payload carries the confession through, which is what blanks the
-    # header's counter instead of printing a confident 0.
     payload = dashboard.assemble(store, _config(), now=NOW)
     assert "epic_waits" in payload.unavailable
 
@@ -372,10 +337,8 @@ def test_a_ci_pending_epic_hold_raises_no_diamond_and_displaces_nothing() -> Non
     assert detail is not None and detail.snapshot is not None
     by_node = {n.id: n.attention for n in detail.snapshot.nodes}
     assert by_node["2012"] is None
-    # The node the CI hold would have overwritten keeps the projection's reading.
     assert by_node["2001"] is not None
     assert by_node["2001"].kind == "merge_decision"
-    # And the legend still counts exactly the six waits the fixture has.
     assert len([a for a in by_node.values() if a is not None]) == len(WAITING_IDS)
 
 
@@ -399,13 +362,10 @@ def test_a_ci_pending_epic_hold_reaches_no_surface_s_count() -> None:
     detail = get_epic_detail(store, EPIC, config=_config(), now=NOW)
     assert detail is not None and detail.snapshot is not None
 
-    # The gate is nobody's move, so it is nobody's entry either.
     assert [e for e in composed.entries if e.reason == CI_PENDING_HOLD_REASON] == []
     assert "2012" not in {e.item_id for e in composed.entries}
-    # 2001 keeps the reading the legend shows for it, not the hold's.
     merge = next(e for e in composed.entries if e.item_id == "2001")
     assert (merge.type, merge.primary_action) == ("pr_review", "review")
-    # And the three surfaces reading `rows` still agree with the legend.
     legend = len([n for n in detail.snapshot.nodes if n.attention is not None])
     assert legend == len(WAITING_IDS)
     assert len(payload.rows) == len(composed.entries)
@@ -433,17 +393,13 @@ def test_the_node_join_reads_holds_scoped_to_the_epic() -> None:
             return super().list_epic_holds(epic_ref)
 
     store = _store(Watched)
-    # Another epic holding an id THIS epic also carries. 2004's own journaled
-    # wait is `awaiting_no_change` (a plain `held`), so a leaked foreign hold
-    # shows up as the kind it would overwrite that with.
     store._epic_holds.append(  # noqa: SLF001
         _hold("2004", f"{CONTAINMENT_HOLD_PREFIX}: no image", epic_ref="other-epic")
     )
     detail = get_epic_detail(store, EPIC, config=_config(), now=NOW)
     assert detail is not None and detail.snapshot is not None
-    assert reads == [EPIC]  # one scoped read, and no cross-epic read at all
+    assert reads == [EPIC]
     by_node = {n.id: n.attention for n in detail.snapshot.nodes}
-    # 2005's own hold still lands; the foreign epic's hold on 2004 does not.
     assert by_node["2005"] is not None and by_node["2005"].kind == "budget_exhausted"
     assert by_node["2004"] is not None and by_node["2004"].kind == "held"
 
@@ -473,7 +429,7 @@ def test_each_wait_is_classified_by_the_driver_s_own_vocabulary() -> None:
         for n in detail.snapshot.nodes
         if n.attention is not None
     }
-    assert kinds["2001"][0] == "merge_decision"  # the projection knows the PR
+    assert kinds["2001"][0] == "merge_decision"
     assert kinds["2002"] == ("held", "kew epic continue <name> <node>")
     assert kinds["2003"][0] == "publication_held"
     assert kinds["2004"][0] == "held"
@@ -497,15 +453,10 @@ def test_a_cleared_hold_leaves_every_count_without_waiting_for_a_tick() -> None:
     by_node = {n.id: n.attention for n in detail.snapshot.nodes}
 
     assert composed.unavailable == []
-    # The cleared hold is gone from the set and from the legend, together.
     assert "2005" not in {e.item_id for e in composed.entries}
     assert by_node["2005"] is None
-    # The waits with no hold row behind them are untouched: a node parked
-    # awaiting a continuation or a publication has nothing to re-read, and
-    # dropping those would answer a stale entry with a missing one.
     assert {"2002", "2003", "2004", "2006"} <= {e.item_id for e in composed.entries}
     assert by_node["2002"] is not None and by_node["2006"] is not None
-    # And the two surfaces still count the same thing.
     legend = len([n for n in detail.snapshot.nodes if n.attention is not None])
     assert legend == len(
         [e for e in needs_you.epic_entries(composed.entries, EPIC) if e.item_id]
@@ -561,20 +512,13 @@ def test_an_archived_epic_s_legend_counts_what_its_rows_count() -> None:
     assert detail is not None and detail.snapshot is not None
     attending = {n.id for n in detail.snapshot.nodes if n.attention is not None}
 
-    # The journaled waits and the two held nodes are gone from both readings...
     gated = {"2002", "2003", "2004", "2005", "2006"}
     assert attending & gated == set()
     assert {e.item_id for e in composed.entries} & gated == set()
-    # ...and so is every diamond: the legend counts the epic's bucket of the
-    # set, which is empty, so the DAG must draw nothing to disagree with.
     assert needs_you.epic_entries(composed.entries, EPIC) == []
     assert attending == set()
-    # 2001's open PR is still a real wait and the header still counts it. What
-    # it no longer does is name this epic, on either surface.
     assert "2001" in {e.item_id for e in composed.entries}
     assert needs_you.needs_you_by_epic(composed.entries).get(EPIC, 0) == 0
-    # Empty, not unavailable: a retired drain is a definite "nobody is waiting"
-    # about its journal, never "we could not tell".
     assert detail.snapshot.unavailable == []
 
 
@@ -594,7 +538,7 @@ def test_an_archived_epic_s_live_stream_lights_what_its_detail_read_lights() -> 
     _cursor, frames = fetch_epic_frames(store, EPIC, {}, config=_config())
 
     expected = {n.id for n in detail.snapshot.nodes if n.attention is not None}
-    assert expected == set()  # a retired epic asks nobody for anything
+    assert expected == set()
 
     attention = next(body for kind, body in frames if kind == "attention")
     assert set(attention["by_node"]) == expected
@@ -614,8 +558,6 @@ def test_an_unreadable_item_keeps_saying_so_under_a_higher_entry() -> None:
     one.
     """
     store = _store()
-    # 2001's work facts fail per ITEM (the projection itself still answers),
-    # and 2001 is also the snapshot's `in_review` node — two entries, one item.
     store.list_orphan_prs = _boom  # type: ignore[method-assign]
 
     composed = needs_you.needs_you_set(store, _config(), now=NOW)
@@ -623,10 +565,9 @@ def test_an_unreadable_item_keeps_saying_so_under_a_higher_entry() -> None:
     assert composed.projection.unreadable == ["2001"]
 
     entries = [e for e in composed.entries if e.item_id == "2001"]
-    assert len(entries) == 1  # still ONE thing a person has to do
+    assert len(entries) == 1
     assert entries[0].type == "epic_wait"
     assert entries[0].work_unread is True
-    # And an item nothing was wrong with never claims it.
     assert all(not e.work_unread for e in composed.entries if e.item_id != "2001")
 
 

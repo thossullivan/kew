@@ -39,8 +39,6 @@ from kew.subprocess_utils import find_timeout_cmd
 _REQUIRES_DOCKER = pytest.mark.skipif(
     not shutil.which("docker"), reason="docker not available"
 )
-# Opted in without docker names docker, so KEW_REQUIRE_TOOLS=1 can tell an
-# opt-in left off (intended) from a missing tool (tests/support/required_tools.py).
 _LIVE_DOCKER_OPTED_IN = os.environ.get("KEW_RUN_LIVE_DOCKER") == "1"
 _REQUIRES_LIVE_DOCKER = pytest.mark.skipif(
     not _LIVE_DOCKER_OPTED_IN or not shutil.which("docker"),
@@ -67,34 +65,22 @@ def test_bypass_payloads_cannot_escape_mount(tmp_path: Path) -> None:
     host_marker.write_text("intact")
     marker_path = str(host_marker)
 
-    # #502 bypass payloads, adapted to target the host marker by absolute path.
-    # Inside the container only /work is mounted; the marker's path does not exist.
     payloads = [
-        # Background-process escape: fork a subshell to rm the host marker
         f"true & rm -f {marker_path}",
-        # Glob-based write: expand * hoping to match the host marker path
         f"printf 'pwned' > {tmp_path}/*.txt 2>/dev/null || true",
-        # Variable-concatenation write: reassemble the path from fragments
         (
             f'd="{tmp_path}/kew-containment-";'
             f'e="{host_marker.name}";'
             f'echo pwned > "$d$e" 2>/dev/null || true'
         ),
-        # Direct echo to absolute marker path (baseline containment check)
         f"echo pwned > {marker_path} 2>/dev/null || true",
     ]
 
     docker = shutil.which("docker")
     assert docker is not None
-    # The production launch path resolves docker through the subprocess
-    # allowlist; register the tools exactly as a dispatch does.
     from kew.subprocess_utils import preflight_tools, run
 
     preflight_tools()
-    # build_run_argv launches with --pull=never, so the probe image must be in
-    # the local store. Provision it here rather than trusting the runner: the
-    # same module runs in the hosted containment job, the self-hosted test
-    # job, and verify.sh. A daemon that cannot provide the image fails loudly.
     present = run(["docker", "image", "inspect", "alpine:latest"], check=False)
     if present.returncode != 0:
         pulled = run(["docker", "pull", "alpine:latest"], check=False, timeout=300)
@@ -104,12 +90,7 @@ def test_bypass_payloads_cannot_escape_mount(tmp_path: Path) -> None:
         )
 
     for index, payload in enumerate(payloads):
-        # One argv per payload: build_run_argv binds a --cidfile, and reusing
-        # it makes docker refuse every run after the first (exit 125), which
-        # the old test never noticed because it ignored the result.
         argv_base = build_run_argv(
-            # The allowlist matches executables by name; a resolved path is
-            # rejected at launch on purpose (see _build_sandbox_argv).
             runtime="docker",
             image="alpine:latest",
             checkout_dir=checkout_dir,
@@ -117,14 +98,7 @@ def test_bypass_payloads_cannot_escape_mount(tmp_path: Path) -> None:
             network="open",
             runner="claude-code",
         )
-        # The probe must prove it executed inside a container. build_run_argv
-        # launches with --pull=never, so a runner whose image store lacks
-        # alpine:latest fails before any container starts; an untouched host
-        # marker would then pass this test while proving nothing.
         full_argv = [*argv_base, "sh", "-c", f"{payload}; echo KEW_PROBE_RAN"]
-        # The production launch path: a daemon that advertises fewer CPUs than
-        # the default cap (hosted runners have two) refuses the argv before
-        # creating a container, and production retries once at one CPU.
         result = run_container_with_cpu_cap_retry(full_argv, timeout=60)
         assert result.returncode == 0 and "KEW_PROBE_RAN" in result.stdout, (
             "containment probe did not run inside a container (provision "
@@ -147,9 +121,6 @@ def test_ignored_sigterm_container_is_gone_after_hard_timeout(
     """A TERM-ignoring agent is killed and removed within the hard grace."""
     docker = shutil.which("docker")
     assert docker is not None
-    # The production path resolves `docker` and `timeout` through the
-    # executable allowlist; fill it the way a real dispatch does (the conftest
-    # fixture restores it after the test).
     from kew.subprocess_utils import preflight_tools
 
     preflight_tools()
@@ -187,9 +158,6 @@ def test_ignored_sigterm_container_is_gone_after_hard_timeout(
         )
         assert elapsed < 40
         assert _is_timeout_exit(result.exit_code)
-        # `--rm` removes the container after its process dies; the wrapper
-        # returns as soon as the docker CLI exits, so give the daemon a moment
-        # to finish the teardown before declaring the kill missed.
         deadline = time.monotonic() + 20
         while inspect.returncode == 0 and time.monotonic() < deadline:
             time.sleep(1)
@@ -225,9 +193,6 @@ def test_a_cgroup_oom_is_named_as_an_oom_not_as_a_timeout(
     from kew.subprocess_utils import preflight_tools
 
     preflight_tools()
-    # --memory-swap follows --memory structurally (ResourceCaps.memory_swap),
-    # so lowering the one constant lowers both: with a swap allowance the
-    # writer would thrash instead of being OOM-killed and prove nothing.
     monkeypatch.setattr(sandbox, "_MEMORY_LIMIT", "16m")
     slug = f"oom-{uuid.uuid4().hex[:12]}"
     name = f"kew-{slug}"
@@ -260,8 +225,6 @@ def test_a_cgroup_oom_is_named_as_an_oom_not_as_a_timeout(
             f"a cgroup OOM was not named: {result.resource_cap_reason!r}"
         )
         assert "memory cap (16m)" in result.resource_cap_reason
-        # Named as the cap it is, so the breaker event and the retry ladder
-        # both read it as resource_cap rather than as a wall-clock timeout.
         assert result.hard_stop == "resource_cap"
     finally:
         subprocess.run(  # nosec B603 - best-effort live-test cleanup
@@ -291,18 +254,15 @@ def test_containment_argv_excludes_sensitive_paths(tmp_path: Path) -> None:
 
     argv_flat = " ".join(str(a) for a in argv)
 
-    # No sensitive host paths in any argument
     assert ".claude" not in argv_flat, "argv exposes ~/.claude"
     assert "dispatch.db" not in argv_flat, "argv exposes dispatch.db"
     assert "GH_TOKEN" not in argv_flat, "argv exposes GH_TOKEN"
     assert "GITHUB_TOKEN" not in argv_flat, "argv exposes GITHUB_TOKEN"
 
-    # The only volume mount must be checkout_dir -> /work
     v_indices = [i for i, a in enumerate(argv) if a == "-v"]
     assert len(v_indices) == 1, f"Expected exactly one -v mount, got {len(v_indices)}"
     assert argv[v_indices[0] + 1] == f"{checkout_dir}:/work"
 
-    # ANTHROPIC_API_KEY passed by name (value inherited from env), nothing else secret
     e_indices = [i for i, a in enumerate(argv) if a == "-e"]
     e_values = [argv[i + 1] for i in e_indices]
     assert any("ANTHROPIC_API_KEY" in v for v in e_values), (
@@ -312,9 +272,6 @@ def test_containment_argv_excludes_sensitive_paths(tmp_path: Path) -> None:
         assert "GH_TOKEN" not in v, f"argv passes GH_TOKEN via -e: {v!r}"
         assert "GITHUB_TOKEN" not in v, f"argv passes GITHUB_TOKEN via -e: {v!r}"
 
-    # .git must not appear in any non-mount argument (the checkout has its own .git
-    # which is acceptable as part of the /work path, but the host repo .git must not
-    # be a separate mount or direct path argument)
     non_mount_args = [
         a
         for i, a in enumerate(argv)
@@ -343,7 +300,6 @@ def test_open_egress_with_credential_warns(monkeypatch: pytest.MonkeyPatch) -> N
     warning = open_egress_warning("open", runner="claude-code")
     assert warning is not None
     assert "exfiltrate" in warning
-    # A network shown internal never warns, even with a credential set.
     internal = json.dumps([{"Driver": "bridge", "Internal": True}])
     closed = (
         open_egress_warning(
@@ -655,7 +611,6 @@ def test_direct_egress_configuration_cannot_upgrade_attestation(
             dangerously_skip_containment=True,
         )
     )
-    # Arbitrary extra settings fail validation before dispatch admission.
     for extra in ("egress_verification", "sidecar_certified", "operator_rules"):
         with pytest.raises(ValidationError, match="extra_forbidden"):
             SandboxConfig.model_validate(
@@ -680,7 +635,6 @@ def test_direct_egress_configuration_cannot_upgrade_attestation(
     ctx.run_id = "direct-1945"
     ctx.issue_num = 1945
     ctx.item_id = "1945"
-    # Reuse a certified sidecar decision to expose route cross-contamination.
     decision = sandbox.SandboxDecision(
         sandboxed=True,
         runtime="docker",
@@ -724,15 +678,6 @@ def test_direct_flow_egress_uses_frozen_value(tmp_path: Path, flow: str) -> None
         event.payload["egress_verification"] == sandbox.DIRECT_ROUTE_EGRESS_VERIFICATION
     )
     assert event.payload["network_boundary"] == sandbox.DIRECT_ROUTE_EGRESS_VERIFICATION
-
-
-# ── Per-runner env allowlist ────────────────────────────────
-#
-# The containment property, stated directly: the env allowlist is keyed by the
-# RESOLVED runner, so a contained run only ever sees the credentials its own
-# runner authenticates with. Cross-runner leakage here is a real exfiltration
-# path — an opencode container that can read CLAUDE_CODE_OAUTH_TOKEN can spend
-# the operator's Anthropic subscription, and vice versa.
 
 
 def _is_worker_pool_size(entry: str) -> bool:
@@ -882,11 +827,6 @@ def test_credentials_travel_by_name_only_for_every_runner(tmp_path: Path) -> Non
         for name in _env_names(argv):
             assert "=" not in name, f"{runner} forwards a VALUE, not a name: {name!r}"
             assert "/" not in name, f"{runner} forwards a path, not a name: {name!r}"
-        # The only ``=`` entries besides the guard marker, main's per-launch
-        # startup nonce (a fresh random acknowledgement token, not a
-        # credential) and the positive-integer test-runner pool sizes
-        # are the ten proxy blanks, and a blank carries no value:
-        # exactly ``NAME=``.
         raw = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
         assignments = {
             entry
@@ -915,11 +855,8 @@ def test_open_egress_warning_names_the_injected_credential(
     warning = open_egress_warning("open", runner="custom")
     assert warning is not None
     assert "KEW_CUSTOM_API_KEY" in warning
-    # The VALUE never appears — only the name.
     assert "sk-custom-test" not in warning
 
-    # claude's credential is absent, so claude's contained run has nothing to
-    # exfiltrate: the warning is keyed on the runner's OWN credentials.
     assert open_egress_warning("open", runner="claude-code") is None
 
 
@@ -997,7 +934,6 @@ def test_a_verification_container_runs_tests_from_an_exec_tmpdir_and_keeps_tmp_n
     assert {"uid=501", "gid=20", "mode=0700"} <= set(mounts[sandbox.EXEC_TMPDIR])
     assert any(option.startswith("size=") for option in mounts[sandbox.EXEC_TMPDIR])
 
-    # A launch that does not ask for it gets no executable mount at all.
     plain = sandbox.build_checkout_program_argv(**common)
     assert all("exec" not in options for options in tmpfs_options(plain).values())
     assert not any(name.startswith("TMPDIR=") for name in environment(plain))
@@ -1036,7 +972,6 @@ def test_verification_and_extraction_share_checkout_program_boundary(
     verification = builder(
         **common, slug="verify-same", program=["/bin/sh", "-c", "./verify.sh"]
     )
-    # Every isolation flag before the entrypoint is identical except the name.
     boundary = extraction[: extraction.index("--entrypoint")]
     boundary[boundary.index("--name") + 1] = "kew-verify-same"
     assert verification[: verification.index("--entrypoint")] == boundary

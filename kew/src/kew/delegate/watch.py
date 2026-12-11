@@ -35,8 +35,6 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 _CURSOR_META_KEY = "delegation_watch_cursor"
 
-# Linear webhook ``updatedFrom`` keys that mark an assignee/label change — the
-# only field mutations that make an Issue update a delegation trigger.
 _ASSIGNEE_LABEL_KEYS = ("assigneeId", "labelIds")
 
 
@@ -153,8 +151,6 @@ class DelegationWatcher:
         self._cursor_store = cursor_store
         self._assignee_id = assignee_id
         self._label = label
-        # The trigger label's resolved UUID. None keeps the conservative
-        # assignee-only filter.
         self._label_id = label_id
         self._is_terminally_decided = is_terminally_decided
         self._poll_interval_seconds = poll_interval_seconds
@@ -171,8 +167,6 @@ class DelegationWatcher:
             for e in self._events.list_tracker_events_since(since)
             if touches_assignee_or_labels(e) and e.entity_id
         ]
-        # Emit only events that might concern kew: an event the payload alone
-        # proves is not-for-kew (a human-assignee change) is dropped here.
         local_ids = [
             item_id
             for e in relevant
@@ -230,12 +224,8 @@ class DelegationWatcher:
         try:
             return self._poll.list_delegated(self._assignee_id, self._label)
         except FatalTrackerError:
-            # An expired/revoked key is fatal, not a transient blip: it must
-            # propagate so the watch loop terminates loudly.
             raise
         except Exception:
-            # Cadence independence: a down tunnel / unavailable Linear must not
-            # starve the fast local read.
             _logger.warning(
                 "delegation poll failed for assignee=%s label=%s; "
                 "returning no poll candidates, will retry next interval",
@@ -273,9 +263,6 @@ class DelegationWatcher:
         item_id = _event_item_id(event)
         if not item_id:
             return False
-        # A locally-decidable not-for-kew event is decided the moment we
-        # read it — it must not pin the cursor waiting on a claim that will never
-        # come.
         if self._locally_not_ours(event):
             return False
         return not self._is_terminally_decided(item_id)

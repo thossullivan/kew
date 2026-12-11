@@ -37,20 +37,13 @@ from support.source_ast import calls, definition, dotted
 from kew.service import dashboard as dashboard_service
 from kew.service import needs_you as needs_you_service
 
-# Every check here reads the needs-you set and the glance off their syntax trees:
-# the two languages' lists are one rule, kept in sync.
 pytestmark = pytest.mark.policy
 
 _HEADER_TS = "frontend/src/lib/shell/header-state.ts"
 _ATTENTION_TS = "frontend/src/lib/epic/attention.ts"
 
-# A `'name'` element of a TypeScript string array.
 _TS_ITEM_RE = re.compile(r"'([a-z_]+)'")
 
-# The work projection: not a row source itself, but the reading `work_rows`
-# renders. When it fails, `_work_rows` succeeds over a `None` projection and
-# stays silent, so its name is the only one that reaches `unavailable` — which
-# is why the header watches it alongside the true row sources.
 _PROJECTION_SOURCE = "pr_reviews"
 
 
@@ -83,8 +76,6 @@ def _ts_array(relative: str, name: str) -> set[str]:
     text = _frontend_file(relative).read_text(encoding="utf-8")
     _, sep, after = text.partition(f"export const {name}")
     assert sep, f"{name} not found in {relative}"
-    # `= [`, not `[`: the declaration's `readonly string[]` annotation comes
-    # first and would otherwise be mistaken for the start of the array.
     _, sep, body = after.partition("= [")
     assert sep, f"{name} is not an array literal in {relative}"
     body, sep, _ = body.partition("]")

@@ -31,39 +31,19 @@ import pytest
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "kew"
 
-# The amended sweep pattern (plan §Group A9): the reference plan's
-# ``(issue_num|item_id|num)`` widened with ``nid`` and ``number``.
 _PATTERN = re.compile(r"int\((issue_num|item_id|num|nid|number)\b")
 
-# GitHub-native tracker-role modules — keep int internals (plan Conventions).
 _ALLOWED_NAMES = {"selector.py", "labels.py", "dependencies.py", "facts.py"}
 
-# Consumer surfaces deferred to the Task-8 sweep (plan "Deferred wave").
 _DEFERRED_PREFIXES = ("service/",)
 
-# Guarded coercions the broad regex still flags: each is reachable only for a
-# GitHub-numeric value. Pinned by exact stripped source line (tight — a new,
-# differently-shaped coercion in the same file still trips the gate; a moved
-# or deleted line trips ``test_guarded_exemptions_are_live`` below).
 _GUARDED_LINES = {
-    # run_store.py — inline GITHUB_ID_RE guard (0-sentinel for Linear rows).
     "return int(item_id) if GITHUB_ID_RE.fullmatch(item_id) else 0",
-    # review_audit.py — same GITHUB_ID_RE guard emitting the review-verdict
-    # audit envelope (0-sentinel for Linear rows), mirroring the driver sites.
     "issue_num=int(item_id) if GITHUB_ID_RE.fullmatch(item_id) else 0,",
-    # ids.py — numeric-only branch of the sort key (GITHUB_ID_RE guard above).
     "return (0, int(item_id))",
-    # cli/epic.py — inside the `if provider == "github":` block (epic unhold label
-    # strip). Routed through `_c.` so the moved command stays patchable via kew.cli.
     "_c.clear_pending_review_label(int(item_id), config)",
-    # cli/epic.py — reached only after the `provider != "github"` early-return
-    # (dispatch of a non-GitHub node is rejected before this line). Routed via `_c.`.
     "issue_dict = _c.select_next_issue(config=config, force_issue=int(item_id))",
-    # scheduler.py — GitHub single-dispatch show-prompt; `num` is the gh issue
-    # number (item_id == str(num) on the preceding line).
     "issue_num=int(num),",
-    # graph/adapters/linear_facts.py — a GitHub PR number (PRs are always
-    # GitHub-native ints even when the tracker is Linear).
     "pr_number = int(number)",
 }
 
@@ -76,7 +56,7 @@ def _swept_modules() -> list[pathlib.Path]:
         rel = p.relative_to(SRC).as_posix()
         if p.name in _ALLOWED_NAMES:
             continue
-        if "driver" in rel:  # L3's converted graph/driver/ subset
+        if "driver" in rel:
             continue
         if rel.startswith(_DEFERRED_PREFIXES):
             continue
@@ -118,6 +98,5 @@ def test_gate_has_teeth() -> None:
     assert _PATTERN.search("        issue_num=int(num),")
     assert _PATTERN.search("int(nid)")
     assert _PATTERN.search("int(number)")
-    # Coercions on unrelated names — must not match.
     assert not _PATTERN.search("int(total_cost)")
     assert not _PATTERN.search("str(item_id)")

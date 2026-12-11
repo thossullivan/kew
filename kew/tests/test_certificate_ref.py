@@ -59,7 +59,7 @@ def _git_on_the_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
     """The carrier goes through the subprocess chokepoint, whose allowlist
     preflight normally fills. ``setitem`` restores the global afterwards."""
     resolved = shutil.which("git")
-    assert resolved is not None  # the module-level skipif already guarantees it
+    assert resolved is not None
     monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "git", resolved)
 
 
@@ -126,7 +126,7 @@ def _anchors_for(ledger: FakeLedger) -> list[Anchor]:
         timestamp="2026-08-24T11:59:00+00:00",
         prev="0" * 64,
     )
-    assert anchor_hash(anchor)  # the chain helper accepts the record shape
+    assert anchor_hash(anchor)
     return [anchor]
 
 
@@ -143,11 +143,6 @@ def _resolve(repo: Path, ledger: FakeLedger, **kwargs: Any) -> Any:
     }
     params.update(kwargs)
     return resolve_certificate(repo, SUBJECT, **params)
-
-
-# --------------------------------------------------------------------------- #
-# Carrier: round-trip, CAS/fast-forward, and every refusal
-# --------------------------------------------------------------------------- #
 
 
 def test_append_then_read_round_trips_on_the_evidence_ref(repo: Path) -> None:
@@ -176,7 +171,6 @@ def test_each_entry_carries_its_canonical_digest_and_object_id(repo: Path) -> No
     assert manifest is not None
     assert [e.digest for e in manifest.entries] == [first.digest, second.digest]
     assert manifest.entries[1].predecessor == first.digest
-    # The OID is a real object in the repository, not a recomputed hash.
     for entry in manifest.entries:
         blob = subprocess.run(
             ["git", "-C", str(repo), "cat-file", "blob", entry.oid],
@@ -206,7 +200,6 @@ def test_a_divergent_write_conflicts_and_never_overwrites(repo: Path) -> None:
     _write(repo, _ready(), ledger)
     head = ref_head(repo)
 
-    # A second writer that still believes the ref is empty.
     with pytest.raises(CertificateConflict):
         append_certificate(
             repo, _certificate(), ledger=ledger, now=NOW, expected_head=None
@@ -306,11 +299,6 @@ def test_every_append_is_recorded_in_the_audit_chain(repo: Path) -> None:
     assert payload["ref_after"] == result.ref_after
     assert payload["actor"] == "release"
     assert row["timestamp"] == NOW.isoformat()
-
-
-# --------------------------------------------------------------------------- #
-# Resolver: fail-closed in both directions
-# --------------------------------------------------------------------------- #
 
 
 def test_a_readable_ref_with_no_entry_for_this_subject_is_truly_uncertified(
@@ -503,7 +491,6 @@ def test_a_tampered_manifest_chain_fails_closed(repo: Path) -> None:
     _write(repo, _certificate(), ledger)
     manifest = read_manifest(repo, SUBJECT)
     assert manifest is not None
-    # Drop the first entry: the survivor's predecessor now names nothing.
     forged = {
         "version": 1,
         "subject": SUBJECT,
@@ -588,7 +575,6 @@ def test_the_audit_chain_still_verifies_after_a_certificate_write(
         payload = json.loads(appended[0].payload or "{}")
         assert payload["digest"] == result.digest
         assert payload["ref_after"] == result.ref_after
-        # The resolver reads the SAME rows the verifier just walked.
         reading = resolve_certificate(
             repo,
             SUBJECT,
@@ -632,10 +618,8 @@ def test_the_resolver_fails_closed_on_an_unreadable_tail_before_the_binding() ->
         return Manifest(subject=SUBJECT, entries=(entry,))
 
     for envelope in (
-        _certificate(
-            version=ENVELOPE_VERSION + 1
-        ),  # a version this resolver cannot read
-        _certificate(status="totally-bogus"),  # a status not valid for a certificate
+        _certificate(version=ENVELOPE_VERSION + 1),
+        _certificate(status="totally-bogus"),
     ):
         reading = _verdict(_one(envelope), CERTIFICATE_REF, "head", [], [])
         assert reading.state == "unknown", envelope

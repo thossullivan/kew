@@ -64,7 +64,6 @@ def test_meter_warn_when_some_unmetered():
 
 
 def test_meter_includes_unknown_priced_models():
-    # a non-free model with no pricing entry is still checked (not skipped)
     metered = check_meter_running([_run("gpt-4o", tokens=900)])
     assert metered.status == "pass"
     assert metered.detail["unknown_priced"] == 1
@@ -84,15 +83,9 @@ def test_spend_within_limits_pass_warn_fail_skip():
 
     b = BudgetConfig(daily_usd=50.0, weekly_usd=200.0)
     assert check_spend_within_limits(10.0, 50.0, b, guard_fired=0).status == "pass"
-    assert (
-        check_spend_within_limits(45.0, 50.0, b, guard_fired=0).status == "warn"
-    )  # >=80% daily
-    assert (
-        check_spend_within_limits(60.0, 50.0, b, guard_fired=1).status == "fail"
-    )  # over daily
-    # worst-of-daily-weekly: weekly over even though daily fine
+    assert check_spend_within_limits(45.0, 50.0, b, guard_fired=0).status == "warn"
+    assert check_spend_within_limits(60.0, 50.0, b, guard_fired=1).status == "fail"
     assert check_spend_within_limits(1.0, 250.0, b, guard_fired=0).status == "fail"
-    # zero limits -> skip
     z = BudgetConfig(daily_usd=0.0, weekly_usd=0.0)
     assert check_spend_within_limits(5.0, 5.0, z, guard_fired=0).status == "skip"
 
@@ -108,7 +101,6 @@ def test_runner_reachable_pass_warn_fail_skip():
     assert res.status == "warn"
     assert "no credentials detected" in res.summary
     missing = RunnerReachability("opencode", "opencode", False, None)
-    # a missing tier runner fails even when the default is fine (the I1 case)
     assert check_runner_reachable([ok, missing]).status == "fail"
     assert check_runner_reachable([]).status == "skip"
 
@@ -157,7 +149,7 @@ def test_dispatch_state_enabled_and_halted():
     assert enabled.status == "pass"
     assert enabled.summary == "enabled"
     halted = check_dispatch_state({"reason": "daily spend $5.00 exceeds $0.01"}, None)
-    assert halted.status == "warn"  # visible but non-paging (exit stays 0)
+    assert halted.status == "warn"
     assert "HALTED" in halted.summary
     assert halted.detail["halted"] is True
 
@@ -191,8 +183,6 @@ def test_github_api_check_surfaces_the_cached_rate_limit_reading():
                 "observed_at": "2026-10-06T12:00:00+00:00",
             }
         ),
-        # Pinned: the verdict depends on the reading's AGE, so a wall-clock
-        # `now` would make this test pass or fail by the hour it ran.
         now=datetime(2026, 10, 6, 12, 0, 30, tzinfo=UTC),
     )
     assert healthy.status == "pass"
@@ -234,9 +224,8 @@ def test_an_aged_out_rate_limit_reading_is_history_not_health():
         ),
         now=now,
     )
-    assert stale_401.status == "warn"  # no longer pinning exit 1 forever
+    assert stale_401.status == "warn"
 
-    # A reading inside the window keeps its verdict, either way.
     fresh = (now - timedelta(seconds=90)).isoformat()
     assert (
         check_github_api(
@@ -275,13 +264,10 @@ def test_a_dead_serve_sweep_is_visible_in_dispatch_state():
     assert "stale" in dead.summary
     assert dead.detail["scheduler_stale"] is True
 
-    # No heartbeat at all stays a pass: a control plane that never ran
-    # `kew serve` is not unhealthy for it, and absence is not failure.
     never = check_dispatch_state(None, None, now=now)
     assert never.status == "pass"
     assert never.detail["scheduler_heartbeat_age_s"] is None
 
-    # A halted fleet still reads HALTED, and says the sweep is stale too.
     halted = check_dispatch_state(
         {"reason": "daily spend"}, "2019-01-01T00:00:00+00:00", now=now
     )
@@ -323,7 +309,7 @@ def test_run_health_checks_end_to_end(tmp_path, monkeypatch):
     from kew.subprocess_utils import RunnerReachability
 
     config = DispatchConfig()
-    config.budget.daily_usd = 0.01  # tiny limit so the seeded spend breaches it
+    config.budget.daily_usd = 0.01
     db = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db) as store:
         store.save(
@@ -358,7 +344,7 @@ def test_run_health_checks_end_to_end(tmp_path, monkeypatch):
         "switchyard",
     }
     spend = next(c for c in report.checks if c.name == "spend_within_limits")
-    assert spend.status == "fail"  # $5 spend over $0.01 daily limit
+    assert spend.status == "fail"
     switchyard = next(c for c in report.checks if c.name == "switchyard")
     assert switchyard.status == "skip"
     assert report.exit_code == 1

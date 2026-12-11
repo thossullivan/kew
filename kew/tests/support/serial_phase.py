@@ -27,19 +27,11 @@ import functools
 import re
 from pathlib import Path
 
-#: The helper whose waits earn a pilot module the parallel phase, in the one
-#: import form the suite uses. Any other form reads as "no bounded waits",
-#: which fails safe: the module stays in the serial phase.
 BOUNDED_WAITS_MODULE = "support.tui_wait"
-#: The waits themselves. The helper's autouse ``no_ambient_polls`` fixture is
-#: deliberately not one — it stops the app's own interval polls from landing
-#: mid-test and buys no deadline for the state an assertion is about.
 BOUNDED_WAITS = frozenset({"wait_for", "quiesce", "settle"})
 
 _PILOT_ENTRY = "run_" + "test"
 _PILOT_PUMP = "pause"
-#: The attribute form (a dot before the name), so prose that merely names the
-#: pilot entry point does not park a whole module in the serial phase.
 _PILOT_CALL = re.compile(r"\." + _PILOT_ENTRY + r"\b")
 
 

@@ -74,8 +74,6 @@ def test_list_edges_from_markers():
 
 
 def test_list_edges_without_prior_list_epic_nodes_fails_loud():
-    # list_edges depends on bodies cached by list_epic_nodes. Calling it out of
-    # order (or for a stale node) must fail loudly, not silently drop edges.
     import pytest
 
     from kew.graph.domain import Node
@@ -87,7 +85,6 @@ def test_list_edges_without_prior_list_epic_nodes_fails_loud():
 
 
 def test_list_epic_nodes_surfaces_gh_failure():
-    # A real gh failure must raise, not masquerade as an empty epic.
     import pytest
 
     with patch(
@@ -120,8 +117,6 @@ def test_status_of_closed_is_done():
 
 
 def test_status_of_closed_missing_state_reason_is_done_backward_compat():
-    # Older fetches lacked `stateReason` entirely; treat missing as COMPLETED
-    # rather than regressing every historical closed issue to BLOCKED.
     payload = json.dumps({"number": 100, "state": "CLOSED", "labels": []})
     with patch(
         "kew.graph.adapters.github_convention.run", return_value=_result(payload)
@@ -131,9 +126,6 @@ def test_status_of_closed_missing_state_reason_is_done_backward_compat():
 
 
 def test_status_of_closed_not_planned_is_blocked_not_done():
-    # An external dependency closed "not planned" must NOT read as DONE --
-    # a non-DONE status is required so it can never satisfy a dependent's
-    # frontier check (the external-boundary-node NOT_PLANNED bug).
     payload = json.dumps(
         {"number": 100, "state": "CLOSED", "stateReason": "NOT_PLANNED", "labels": []}
     )

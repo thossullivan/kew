@@ -90,7 +90,6 @@ class TestReviewWiring:
     ):
         from kew.review import dispatch_review
 
-        # Route resolution hashes the validated inference transport config.
         config = DispatchConfig()
         config.project.repo = "owner/repo"
         config.review.include_resolved = False
@@ -137,8 +136,6 @@ class TestReviewWiring:
             tracked.return_value = _ok()
 
             store = MagicMock()
-            # Explicit None: the default mock return gets compared numerically
-            # (record.issue_num > 0) and a mock is not inert.
             store.find_run_by_branch.return_value = None
             store.publication_jobs_for_head.return_value = []
             store.normalized_jobs_for_head.return_value = []
@@ -156,8 +153,6 @@ class TestReviewWiring:
         )
 
         assert kwargs["contained_image"] == IMAGE
-        # And the cap is now kew's to enforce, because the container command
-        # does not carry claude-code's own budget flag.
         assert kwargs["budget_check"] is not None
 
     def test_an_uncontained_decision_runs_on_the_host_unchanged(self, tmp_path: Path):
@@ -169,7 +164,6 @@ class TestReviewWiring:
         )
 
         assert kwargs["contained_image"] is None
-        # claude-code on the host self-caps; kew must not start double-killing.
         assert kwargs["budget_check"] is None
 
     def test_a_contained_governed_round_leaves_the_policy_gates_to_the_host(
@@ -277,8 +271,6 @@ class TestPublicationStaysOnTheHost:
             call for call in calls(dispatch) if dotted(call.func) == "review._complete"
         ]
         assert len(launch) == 1 and len(complete) == 1
-        # The stage loop that runs ``_launch`` returns on any refusal, so the one
-        # ``_complete()`` it falls through to is the only way past it.
         loop = next(
             node
             for node in ast.walk(dispatch)
@@ -296,10 +288,8 @@ class TestPublicationStaysOnTheHost:
         stages = review._ReviewDispatch
         launched = self._stage_calls(stages, "_launch")
         completed = self._stage_calls(stages, "_complete")
-        # The agent runs from the launch stage, and nothing it reaches publishes.
         assert "run_tracked_agent" in launched
         assert not launched & (self._PUBLISHERS | {"_publish"}), launched
-        # Publication is the completion stage's, after the agent returned.
         assert "_publish" in completed
         assert "publish_existing_pr_branch" in completed
         assert "run_tracked_agent" not in completed

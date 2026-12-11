@@ -35,18 +35,12 @@ __all__ = [
 MANIFEST_NAME = "manifest.json"
 BLOBS_DIR = "blobs"
 
-#: What a package digest COVERS. Bump it whenever the preimage changes shape,
-#: so a digest computed under the old rules can never be read as one computed
-#: under the new ones.
 PACKAGE_DIGEST_VERSION = 1
 _DIGEST_PREFIX = "sha256:"
 
-#: The scope a producer declares when the package spans the whole workspace —
-#: committed, staged, unstaged and untracked work as one state.
 WORKSPACE_SCOPE = "workspace"
 KNOWN_SCOPES = frozenset({WORKSPACE_SCOPE})
 
-# The only filename shape this module will open inside blobs/.
 _BLOB_NAME = re.compile(r"[0-9a-f]{64}")
 _SHA1_OR_SHA256 = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
@@ -68,24 +62,10 @@ class Artifact:
     base_sha: str
     entries: tuple[ManifestEntry, ...]
     blobs_dir: Path
-    #: Paths the agent REMOVED. These paths are still attacker-controlled and
-    #: get exactly the same path rules as an entry.
     deletions: tuple[str, ...] = ()
-    #: What the producer says the package covers, or ``None`` from a producer
-    #: that declares nothing. An EMPTY package must declare
-    #: :data:`WORKSPACE_SCOPE`.
     scope: str | None = None
-    #: Untracked dependency-install directories (``node_modules``, ``.venv``)
-    #: the host walker did not enter. Not part of the manifest: only the host
-    #: walker sets it.
     omitted_dependency_directories: tuple[str, ...] = ()
-    #: Untracked paths the BASE commit's ``.gitignore`` files ignore, which the
-    #: host walker left out: a directory it did not enter, or a single file.
-    #: Not part of the manifest: only the host walker sets it.
     omitted_ignored_paths: tuple[str, ...] = ()
-    #: Untracked directories that are themselves a git worktree or repository
-    #: — they hold a ``.git`` git would open as one — which the host walker did
-    #: not enter. Not part of the manifest: only the host walker sets it.
     omitted_nested_repositories: tuple[str, ...] = ()
 
     def content(self, entry: ManifestEntry) -> bytes:

@@ -39,10 +39,7 @@ _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _CREATE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 _READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
 
-#: The most of one blob held in memory at once, whether written or hashed.
 _CHUNK = 1 << 20
-#: A symlink target is held whole to create the link; no filesystem accepts one
-#: anywhere near this long, so a larger blob is refused rather than buffered.
 _MAX_SYMLINK_TARGET = 1 << 16
 
 
@@ -55,7 +52,6 @@ class _Change:
     """One path that differs between the base tree and the scanned one."""
 
     path: str
-    #: The scanned tree's mode and blob, or ``None`` for a removal.
     mode: str | None
     oid: str | None
 
@@ -211,8 +207,6 @@ def _disk_oid(root: int, path: str, mode: str, algorithm: str) -> str | None:
             with os.fdopen(fd, "rb") as handle:
                 return _stream_blob_id(algorithm, handle, os.fstat(fd).st_size)
     except (OSError, MaterializeRefused):
-        # Missing, or behind something that is not a plain directory: either
-        # way not the blob, and the rewrite is what refuses or repairs it.
         return None
     return None
 
@@ -258,8 +252,6 @@ def _write_blobs(checkout_dir: Path, root: int, writes: list[_Change]) -> None:
                 raise MaterializeRefused("git cat-file wrote past the last blob")
             returncode = process.wait()
         finally:
-            # Only an abandoned stream leaves git running; a finished one has
-            # reached EOF above and is waited for, never killed mid-exit.
             if process.poll() is None:
                 process.kill()
                 process.wait()
@@ -322,7 +314,6 @@ def _parents(root: int, path: str, *, create: bool) -> Iterator[int]:
                     "or a symlink in the checkout"
                 ) from exc
             except OSError as exc:
-                # ELOOP: O_NOFOLLOW met a symlink where a directory belongs.
                 raise MaterializeRefused(
                     f"{path!r} passes through {component!r}, which is not a "
                     "plain directory in the checkout"
@@ -375,8 +366,6 @@ def _write(root: int, path: str, mode: str, stream: IO[bytes], size: int) -> Non
         if mode == _MODE_SYMLINK:
             os.symlink(b"".join(_read_exact(stream, size)), name, dir_fd=parent)
             return
-        # 0o777/0o666 under the process umask: the executable bit is the only
-        # permission a tree records, which is what git itself writes.
         permissions = 0o777 if mode == _MODE_EXECUTABLE else 0o666
         fd = os.open(name, _CREATE_FLAGS, permissions, dir_fd=parent)
         with os.fdopen(fd, "wb") as handle:

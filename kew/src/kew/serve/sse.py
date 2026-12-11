@@ -19,9 +19,6 @@ def _always_authorized() -> bool:
 
 
 def _is_terminal(line: str) -> bool:
-    # Parse JSON so a nested or quoted "type":"failed" in a payload value
-    # cannot falsely trigger stream termination — only the top-level type field
-    # on the event object itself ends the stream.
     try:
         return json.loads(line).get("type") in ("finished", "failed")
     except (json.JSONDecodeError, AttributeError):
@@ -34,7 +31,7 @@ def _drain(path: Path, pos: int) -> tuple[list[str], int, bool]:
     terminal = False
     with path.open() as fh:
         fh.seek(pos)
-        lines = fh.readlines()  # read-to-EOF; tell() after a for-iter is illegal
+        lines = fh.readlines()
         new_pos = fh.tell()
     for raw in lines:
         line = raw.strip()
@@ -72,7 +69,7 @@ async def event_stream(
             else:
                 await asyncio.sleep(poll_s)
                 waited += poll_s
-    except asyncio.CancelledError:  # client disconnected
+    except asyncio.CancelledError:
         return
 
 
@@ -119,15 +116,10 @@ async def journal_stream(
                 yield _journal_frame(event)
                 if event.get("terminal"):
                     return
-            # Sleep unless the cursor actually MOVED, not merely because rows
-            # came back. A fetch that re-served what we already sent would
-            # otherwise reset the idle timer forever and poll the store in a
-            # loop, so advancement — the thing that makes progress — is what
-            # counts as activity.
             if reached > cursor:
                 cursor, waited = reached, 0.0
                 continue
             await asyncio.sleep(poll_s)
             waited += poll_s
-    except asyncio.CancelledError:  # client disconnected
+    except asyncio.CancelledError:
         return

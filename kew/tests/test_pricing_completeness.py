@@ -87,8 +87,6 @@ def test_dogfood_config_models_are_priced() -> None:
     assert DOGFOOD_KEW_TOML.is_file(), f"missing dogfood config: {DOGFOOD_KEW_TOML}"
     data = tomllib.loads(DOGFOOD_KEW_TOML.read_text(encoding="utf-8"))
 
-    # Honor the config's own [pricing] overrides — an operator-priced model is
-    # not "missing" — merged over the catalog exactly as dispatch meters.
     raw_overrides = data.get("pricing", {})
     overrides = {}
     if isinstance(raw_overrides, dict) and isinstance(

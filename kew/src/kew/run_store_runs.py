@@ -27,13 +27,9 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 
-# The two cost-baseline reads differ *only* in the sense of the run-kind
-# predicate, so they are composed from shared literal halves.
 _COST_ROWS_HEAD = (
     "SELECT estimated_cost_usd FROM runs WHERE model = ? AND complexity = ? "
 )
-# A run the breaker flagged as anomalous after it finished is a plain
-# success with an anomalous cost: it is kept out of the baseline it tripped.
 _COST_ROWS_TAIL = (
     "AND status IN ('success', 'failure') AND estimated_cost_usd >= 0.01 "
     "AND COALESCE(error_category, '') != ?"
@@ -41,8 +37,6 @@ _COST_ROWS_TAIL = (
 _BUCKET_COST_SQL = _COST_ROWS_HEAD + "AND run_kind = ? " + _COST_ROWS_TAIL
 _OTHER_KINDS_COST_SQL = _COST_ROWS_HEAD + "AND run_kind != ? " + _COST_ROWS_TAIL
 
-# Appended to ``_UPSERT_SQL``'s DO UPDATE: the conflict update applies only to
-# the row the epic driver writes for a child it judged dead.
 _ONLY_OVER_DEAD_CHILD = (
     " WHERE runs.status = 'failure' AND runs.error_category = 'dispatch_child_died'"
 )
@@ -134,7 +128,6 @@ def _record_orphaned_linear_claim(
             started["item_id"],
         )
     )
-    # Launched work keeps the existing continuation ownership/release path.
     return launched is None
 
 
@@ -166,8 +159,6 @@ def _finalize_orphaned_pending(
                 kew.run_store._rollback_for_outcome(store._conn)
                 return False
             orphaned_claim = _record_orphaned_linear_claim(store, run_id, finished_iso)
-            # Other orphan recovery can still require continuation ownership checks.
-            # Its caller releases the reservation after those checks succeed.
             if orphaned_claim and reservation is not None:
                 store._execute(
                     "DELETE FROM epic_reservations"
@@ -175,9 +166,6 @@ def _finalize_orphaned_pending(
                     (reservation.epic_ref, reservation.item_id, reservation.run_id),
                 )
             kew.run_store._invoke_precommit_check(precommit_check)
-            # The reap marker commits in the SAME transaction as the terminal
-            # row: credential reconciliation reads it to tell a reaped orphan
-            # from a run still holding an issued key.
             store._execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                 (f"orphaned_run_reaped:{run_id}", finished_iso),
@@ -246,8 +234,6 @@ class RunRecordStoreMixin:
     """A cohesive slice of the run-record CRUD surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore — declared here so the mixin
-        # body type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
         _txn_lock: Any
 
@@ -465,7 +451,6 @@ class RunRecordStoreMixin:
         guard, identity = ownership_guard(record)
 
         def write() -> bool:
-            # Guard columns are constants; every value uses a bound parameter.
             cursor = self._execute(
                 "UPDATE runs SET error_category = 'killed',"  # nosec B608
                 " cleanup_runtime = ?"

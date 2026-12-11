@@ -75,7 +75,6 @@ BODY = "Closes #42\n\nThe widget."
 
 
 def _git(cwd: Path, *args: str) -> str:
-    # A fixed identity: the verify host has no global git config.
     identity = ["-c", "user.name=Test", "-c", "user.email=test@example.test"]
     return subprocess.run(
         ["git", "-C", str(cwd), *identity, *args],
@@ -228,7 +227,6 @@ class _Verify:
         self.bodies: list[str | None] = []
         self.bases: list[str | None] = []
         self.prs: list[int | None] = []
-        #: Per verify: whether it was told to run the full suite.
         self.full: list[bool] = []
         self.code: int | None = outcome_code
         self.during = during
@@ -370,7 +368,6 @@ def test_a_ready_non_gate_pr_merges_after_a_passing_verify(
 
     _merger(store, tmp_path, forge, run, verify)([EPIC])
 
-    # The verified commit is main merged INTO the PR head, in a fresh worktree.
     assert len(verify.refs) == 1
     parents = _git(forge.clone, "rev-list", "--parents", "-n1", verify.refs[0]).split()
     main = _git(forge.origin, "rev-parse", "main")
@@ -383,7 +380,6 @@ def test_a_ready_non_gate_pr_merges_after_a_passing_verify(
     merged = _events(store, OPERATOR_MERGE_EVENT)
     assert [e.payload["trigger"] for e in merged] == ["drive"]
     assert merged[0].actor_id == "drive-merge-rule:tom"
-    # The worktree is gone again.
     assert "kew-drive-merge" not in _git(forge.clone, "worktree", "list")
 
 
@@ -457,7 +453,6 @@ def test_configured_gate_paths_only_add_to_what_is_declined() -> None:
         gate_paths=["**/README.md"],
     )
     assert reason is not None and "kew/README.md" in reason
-    # Emptying the configured list does not lift the built-in classes.
     assert decline_reason([".semgrepignore"], ui_paths=[], browser_checked=True)
 
 
@@ -639,22 +634,18 @@ def test_an_unusual_path_name_cannot_slip_past_a_gate(
 def test_a_rule_edited_by_anyone_but_the_signer_is_refused(store: Any) -> None:
     rule = DriveMergeConfig(enabled=True, signer="tom")
     assert isinstance(authorize_rule(store, rule, _tom), SignedRule)
-    # Unchanged: no new signature, whoever runs the drive.
     mallory = lambda: ForgeIdentity(login="mallory")  # noqa: E731
     assert isinstance(authorize_rule(store, rule, mallory), SignedRule)
 
     edited = DriveMergeConfig(enabled=True, signer="tom", ui_paths=["www/"])
     refused = authorize_rule(store, edited, mallory)
     assert isinstance(refused, RuleRefused) and "only tom" in refused.detail
-    # Nor can the editor sign by naming themselves.
     takeover = DriveMergeConfig(enabled=True, signer="mallory")
     assert isinstance(authorize_rule(store, takeover, mallory), RuleRefused)
-    # An unreadable login signs nothing.
     unread = lambda: ForgeIdentity(login="", available=False, detail="no gh")  # noqa: E731
     assert isinstance(authorize_rule(store, edited, unread), RuleRefused)
     assert len(_events(store, RULE_SIGNED_EVENT)) == 1
 
-    # The signer can edit, and hand over.
     assert isinstance(authorize_rule(store, takeover, _tom), SignedRule)
     assert isinstance(authorize_rule(store, edited, mallory), SignedRule)
     signed = [e.payload["signed_by"] for e in _events(store, RULE_SIGNED_EVENT)]
@@ -701,7 +692,6 @@ def test_two_ready_prs_never_verify_at_the_same_time(
     assert held == [False], "the queue lock is held for the whole verification"
     assert len(run.merges) == 1
 
-    # And while another verification holds the queue, this one never starts.
     forge2 = _Forge(tmp_path / "second", "kew/src/kew/gadget.py")
     store2_verify = _Verify()
     with _mq.merge_queue_lock(lock) as lease:
@@ -744,7 +734,7 @@ def test_a_verify_another_local_verify_holds_off_waits_without_a_hold_or_failure
     from kew.hosts import Job, LocalProvider
     from kew.merge_verify import run_verify
 
-    for tool in ("git", "sh"):  # the bundle is built with git, the host runs sh
+    for tool in ("git", "sh"):
         found = shutil.which(tool)
         assert found is not None, f"{tool} required"
         monkeypatch.setitem(subprocess_utils.TOOL_PATHS, tool, found)
@@ -786,8 +776,6 @@ def test_the_rule_needs_a_signer_to_be_enabled() -> None:
         DriveMergeConfig(enabled=True)
 
 
-# ── a verify host that cannot be reached ───────────────────────────
-
 FIX = "for gcloud: run `gcloud auth login`"
 
 
@@ -821,7 +809,6 @@ def test_an_unreachable_verify_host_pauses_merges_and_resumes_on_its_own(
 
     for _round in range(2):
         merger([EPIC])
-        # The review stage keeps running while merges are paused.
         store.record_review_round(
             EPIC, ITEM, head_sha=forge.head, verdict="READY", review_mode="full"
         )
@@ -860,7 +847,7 @@ def test_an_idle_pass_never_probes_the_host(store: Any, tmp_path: Path) -> None:
     merger = _merger(store, tmp_path, forge, _Run(), _Verify())
     merger.probe = host = _Host(down=5)
 
-    merger([EPIC])  # no READY node: nothing to verify, nothing to probe
+    merger([EPIC])
 
     assert host.probes == 0
 
@@ -886,7 +873,7 @@ def test_local_fallback_verifies_locally_only_when_configured(
 def test_an_excluded_epics_green_non_ui_pr_is_declined_naming_the_exclusion(
     store: Any, tmp_path: Path
 ) -> None:
-    forge = _Forge(tmp_path, "kew/src/kew/widget.py")  # non-UI, no gate class
+    forge = _Forge(tmp_path, "kew/src/kew/widget.py")
     _journal(store, forge.head)
     run, verify = _Run(), _Verify()
     probed: list[Any] = []
@@ -926,7 +913,7 @@ def test_an_earlier_ui_decline_of_the_head_does_not_hide_the_exclusion(
     forge = _Forge(tmp_path, "frontend/src/app.ts")
     _journal(store, forge.head)
     run, verify = _Run(), _Verify()
-    _merger(store, tmp_path, forge, run, verify)([EPIC])  # a UI decline first
+    _merger(store, tmp_path, forge, run, verify)([EPIC])
 
     _merger(store, tmp_path, forge, run, verify, exclude_epics=[EPIC])([EPIC])
 
@@ -960,10 +947,10 @@ def test_an_exclusion_unrecorded_by_a_failed_or_empty_lookup_is_retried(
     merger = _merger(store, tmp_path, forge, run, verify, exclude_epics=[EPIC])
     merger.reader = lambda: reader  # type: ignore[assignment,return-value]
 
-    merger([EPIC])  # the lookup raises: nothing recorded
-    merger([EPIC])  # no PR linked yet: nothing recorded, never pr 0
+    merger([EPIC])
+    merger([EPIC])
     assert _events(store, DECLINED_EVENT) == []
-    merger([EPIC])  # the PR answers: recorded once, with its number
+    merger([EPIC])
     merger([EPIC])
 
     declined = _events(store, DECLINED_EVENT)
@@ -1005,7 +992,6 @@ def test_a_done_node_with_a_ready_round_is_never_read_again(
     """A merged node keeps its last READY round; the merge pass must
     not read its PR, verify it or decline it, round after round."""
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
-    # The tick that saw it done ran after its last (READY) review round.
     _journal(store, forge.head, status="done", tick_ts="2999-01-01T00:00:00+00:00")
     run, verify = _Run(), _Verify()
     reader = _CountingReader(forge.head)
@@ -1025,7 +1011,6 @@ def test_a_ready_round_newer_than_the_done_tick_is_still_a_candidate(
     store: Any, tmp_path: Path
 ) -> None:
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
-    # The tick (2026-10-10) predates the READY round recorded now.
     _journal(store, forge.head, status="done")
     run, verify = _Run(), _Verify()
 
@@ -1175,7 +1160,7 @@ def test_gate_verify_pins_held_out_base_when_origin_main_is_stale(
     _git(forge.work, "checkout", "-q", "main")
     assert _git(forge.clone, "rev-parse", "origin/main") == stale != base_b
     _journal(store, forge.head)
-    subprocess_utils._register_optional_tool("git")  # the candidate's git reads
+    subprocess_utils._register_optional_tool("git")
     run, verify = _Run(), _ResolvingVerify()
 
     _red_merger(store, tmp_path, forge, run, verify, gate="verify")([EPIC])
@@ -1194,7 +1179,7 @@ def test_the_drives_verify_event_names_the_pr_head_as_first_parent(
     ``ref_sha`` is no head of the PR; its first recorded parent is."""
     forge = _Forge(tmp_path, "kew/src/kew/widget.py")
     _journal(store, forge.head)
-    subprocess_utils._register_optional_tool("git")  # the candidate's git reads
+    subprocess_utils._register_optional_tool("git")
     run, verify = _Run(), _ResolvingVerify()
 
     _merger(store, tmp_path, forge, run, verify)([EPIC])
@@ -1267,7 +1252,6 @@ def test_a_verify_the_host_dropped_is_retried_once_the_host_answers(
     _journal(store, forge.head)
     run, dropped = _Run(), _Verify(outcome_code=None)
     merger = _merger(store, tmp_path, forge, run, dropped)
-    # Up for the pass's probe, gone when re-asked after the verify, then up.
     answers = iter([None, "gone", None])
     merger.probe = lambda _config: next(answers)
     merger.notify = lambda _event: None
@@ -1301,9 +1285,6 @@ def test_the_local_host_is_always_reachable(tmp_path: Path) -> None:
     assert probe_verify_host(_config(tmp_path)) is None
 
 
-# ── the post-merge mutation report ──────────────────────────────────
-
-
 def test_a_merge_queues_its_mutation_report_and_posts_the_survivors(
     store: Any, tmp_path: Path
 ) -> None:
@@ -1316,8 +1297,6 @@ def test_a_merge_queues_its_mutation_report_and_posts_the_survivors(
     merger([EPIC])
 
     assert len(run.merges) == 1
-    # The report ran against the commit the merge was verified as, scoped to
-    # the diff from the main it was verified on.
     assert [(c["merged_sha"], c["base_sha"], c["pr_number"]) for c in report.calls] == [
         (verify.refs[0], main, PR)
     ]
@@ -1338,7 +1317,6 @@ def test_a_gating_verify_waiting_for_the_host_runs_before_a_queued_report(
     _journal(store, forge.head)
     run = _Run()
     verify = _Verify(during=lambda: timeline.append("verify"))
-    # The first ask finds the host held, so the report stays queued.
     report = _Report(yields=1, during=lambda: timeline.append("report"))
     merger = _merger(store, tmp_path, forge, run, verify, report)
     merger([EPIC])
@@ -1346,14 +1324,12 @@ def test_a_gating_verify_waiting_for_the_host_runs_before_a_queued_report(
     assert report.calls == [] and len(merger.reports) == 1
     first = verify.refs[0]
 
-    # A second READY PR arrives while the first report is still queued.
     forge2 = _Forge(tmp_path / "second", "kew/src/kew/gadget.py")
     _journal(store, forge2.head)
     merger.repo_root = forge2.clone
     merger.reader = lambda: _Reader(forge2.head)  # type: ignore[assignment,return-value]
     merger([EPIC])
 
-    # Its gating verify ran first; both reports ran only after it, in order.
     assert timeline == ["verify", "report", "verify", "report", "report"]
     assert len(run.merges) == 2
     assert [c["merged_sha"] for c in report.calls] == [first, verify.refs[1]]
@@ -1418,7 +1394,6 @@ def test_a_report_owed_before_a_restart_runs_in_the_next_drive(
     _merger(store, tmp_path, forge, run, verify, _Report(yields=1))([EPIC])
     assert len(run.merges) == 1 and run.comments == []
 
-    # A fresh drive — the first one's process is gone — still owes the report.
     report = _Report()
     restarted = _merger(store, tmp_path, forge, run, verify, report)
     restarted([])
@@ -1570,7 +1545,6 @@ def test_a_conflict_on_a_head_other_than_the_ready_one_is_not_held(
     assert _hold_reasons(store) == []
 
 
-#: The holds a detached resolver writes, which only ``kew epic unhold`` clears.
 _RESOLVER_HOLDS = [
     base_integration_hold_reason(
         BaseIntegrationOutcome("conflicted", conflicted_paths=("a.py",)), base="main"
@@ -1747,7 +1721,6 @@ def test_a_ready_naming_docker_is_declined_and_never_verified(
     merger = _merger(store, tmp_path, forge, run, verify)
 
     merger([EPIC])
-    # A browser check of the head lifts a UI decline, never this one.
     emit(
         store,
         VERIFY_EVENT,

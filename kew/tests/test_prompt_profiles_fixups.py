@@ -166,9 +166,6 @@ _BUILDERS: dict[str, Callable[[DispatchConfig, ProfileAddendum | None], str]] = 
 }
 
 
-# --------------------------------------------------------------- rendering
-
-
 @pytest.mark.parametrize("role", ROLES)
 def test_an_active_addendum_renders_once_under_its_heading_before_safety(
     store: SqliteRunStore, config: DispatchConfig, role: str
@@ -187,8 +184,6 @@ def test_an_active_addendum_renders_once_under_its_heading_before_safety(
         < prompt.index(_SAFETY)
         < prompt.index(_PUBLICATION)
     )
-    # The safety and publication sections each say they outrank the addendum,
-    # on the first line under their own heading.
     assert prompt.count(_PRECEDENCE) == 2
     for heading in (_SAFETY, _PUBLICATION):
         assert f"{heading}\n\n{_PRECEDENCE}\n" in prompt
@@ -297,9 +292,6 @@ def test_the_preview_places_the_addendum_where_the_launch_does(
     assert "Operator instructions" not in base
 
 
-# ------------------------------------------------------- launch boundaries
-
-
 class _Launched(Exception):
     """Stops a flow at the run writer, once its arguments are captured."""
 
@@ -360,7 +352,6 @@ def _launch_resolve(
     """Run the conflict-resolution launch for real, up to the run writer."""
     captured: dict[str, Any] = {}
     monkeypatch.setattr(resolve_module, "run_tracked_agent", _capture(captured))
-    # The pinned-head check reads the checkout's Git; there is none here.
     monkeypatch.setattr(resolve_module, "require_pinned_pr_head", lambda *_a: None)
     runner = MagicMock()
     runner.name = "claude-code"
@@ -384,7 +375,7 @@ def _launch_resolve(
         ),
         flow_run_id="run-resolve",
     )
-    assert outcome.exit_code == 1  # stopped at the run writer
+    assert outcome.exit_code == 1
     return captured
 
 
@@ -427,8 +418,6 @@ def _launch_ci_fix(
         "checkout_existing_worktree",
         lambda **_kw: (tmp_path / "worktree", None),
     )
-    # The route is the forge-free stand-in the CI-fix suite uses: no runner
-    # binary is probed, so the launch reaches the run writer on any host.
     monkeypatch.setattr(ci_fix_module, "resolve_runner", lambda *_a, **_k: MagicMock())
     config.project = ProjectConfig(repo="o/r")
     config.logging.dir = str(tmp_path / "logs")
@@ -474,7 +463,6 @@ def test_a_launch_under_no_profile_records_null(
     monkeypatch: pytest.MonkeyPatch,
     role: str,
 ) -> None:
-    # Another role's profile is active; this role's launch still runs bare.
     _activate(store, config, "dispatch")
 
     launched = _LAUNCHES[role](store, config, tmp_path, monkeypatch)
@@ -483,9 +471,6 @@ def test_a_launch_under_no_profile_records_null(
     assert launched.get("prompt_profile_version_id", "unset") is None
     run_id = save_launch_row(store, launched)
     assert store.run_prompt_profile_version_id(run_id) is None
-
-
-# ------------------------------------------------- refused active profiles
 
 
 def _refuse_review(
@@ -521,7 +506,6 @@ def _refuse_review(
     flow.resolved = MagicMock()
     flow.resolved.runner.name = "claude-code"
     flow.resolved.runner.publication_style = "host"
-    # A sandboxed route asks no host runner binary, so this runs on any host.
     flow.containment = SimpleNamespace(  # type: ignore[assignment]
         posture="sandboxed", image="kew-agent", contained=True, reason=None
     )
@@ -607,7 +591,6 @@ def _refuse_ci_fix(
     config.triggers.ci_failure_max_retries = 2
     exit_code = dispatch_ci_fix(run_id="123", config=config, store=store)
     assert exit_code == CI_FIX_CANNOT_RUN
-    # Refused before the checkout, so none is left behind.
     assert checkouts == []
     return {"captured": captured, "kind": "not_run"}
 
@@ -631,7 +614,7 @@ def test_a_refused_active_profile_starts_no_runner_and_records_the_category(
 
     refused = _REFUSALS[role](store, config, tmp_path, monkeypatch)
 
-    assert refused["captured"] == {}  # no runner was started
+    assert refused["captured"] == {}
     assert refused["kind"] == "not_run"
     [row] = store.list_runs_by_branch("agent/issue-3")
     assert row.status == "refused"
@@ -640,7 +623,6 @@ def test_a_refused_active_profile_starts_no_runner_and_records_the_category(
     if role == "review_remediation":
         assert refused["classification"] == PROMPT_CONFIGURATION_REFUSAL
     if role == "resolve":
-        # The raw exit the refused row records, and the typed category.
         assert refused["exit_code"] == row.exit_code == 2
         assert refused["category"] == PROMPT_CONFIGURATION_REFUSAL
     if "detail" in refused:
@@ -671,7 +653,6 @@ def test_refused_review_profile_records_no_failed_outcome_or_error_notification(
     assert event.severity != "error"
     assert "failed" not in event.message
     assert "refused before launch" in event.message
-    # The returned outcome, the run row and the review outcome agree on exit 2.
     [row] = store.list_runs_by_branch("agent/issue-3")
     assert refused["exit_code"] == row.exit_code == outcome.exit_code == 2
 

@@ -81,9 +81,6 @@ def make_narrow_checkout_source(
     _git(repo, "reflog", "expire", "--expire=now", "--all")
 
     if packed:
-        # Keep the otherwise unreachable commit referenced only while repacking.
-        # Deleting the ref afterwards leaves its objects unreachable inside the
-        # same bitmap pack as the unrelated branch.
         packed_ref = "refs/kew/tests/unreachable"
         _git(repo, "update-ref", packed_ref, dropped_sha)
         _git(repo, "repack", "-a", "-d", "-b")

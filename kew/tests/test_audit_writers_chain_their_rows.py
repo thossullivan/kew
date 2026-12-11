@@ -19,9 +19,6 @@ import re
 from pathlib import Path
 
 import pytest
-
-# The shared AST reader (tests/support/source_ast.py): this lint parses every
-# src module, and the read lives in one audited helper, not in the test.
 from support.source_ast import _parse as parse_file
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "kew"
@@ -31,7 +28,6 @@ _AUDIT_INSERT = re.compile(
     re.IGNORECASE,
 )
 
-#: ``(module path relative to src/kew, enclosing function)`` → why it may.
 EXCEPTIONS: dict[tuple[str, str], str] = {
     ("run_store_audit.py", "chained_insert_statement"): (
         "the one builder: it names chain_format whenever the column exists, "

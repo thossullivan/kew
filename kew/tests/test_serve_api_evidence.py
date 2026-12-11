@@ -63,12 +63,9 @@ IMPL_RUN = "f5dcb6a5"
 HEAD_SHA = "3670e43f9a1b2c3d4e5f60718293a4b5c6d7e8f9"
 PR_URL = "https://github.com/kew-dev/kew/pull/2059"
 
-#: The operating human the host records a posture as (``resolve_actor``).
 OPERATOR = Actor("human", "operator")
-#: An agent's self-report — never the host's own attestation.
 AGENT = Actor("agent", "claude")
 
-#: The four labels, in the order both artboards number them.
 LABELS = ["Sandboxed", "Canonical publication", "Scan clean", "Verdict"]
 EVENTS = [
     SANDBOX_EVENT,
@@ -111,11 +108,6 @@ def _review_run(**overrides: Any) -> RunRecord:
         "branch": "agent/issue-2059",
         "status": "pending",
         "exit_code": 0,
-        # An hour ago, not a fixed date in the past: a pending review row is
-        # read as a round still being read only while it is YOUNG
-        # (``PENDING_RUN_MAX_AGE_S`` in kew/src/kew/service/work.py), and
-        # these fixtures are composed against the wall clock. Still the newest
-        # row on the item, which is the shadowing the projection scopes past.
         "started_at": datetime.now(UTC) - timedelta(hours=1),
         "run_kind": ADVERSARIAL_REVIEW_RUN_KIND,
     }
@@ -232,11 +224,6 @@ def _states(dto: Any) -> list[str]:
     return [row.state for row in dto.rows]
 
 
-# --------------------------------------------------------------------------- #
-# The checklist itself.
-# --------------------------------------------------------------------------- #
-
-
 def test_the_fixture_item_is_three_of_four_attested_with_the_verdict_pending(
     seeded: Path,
 ) -> None:
@@ -256,13 +243,10 @@ def test_each_attested_row_carries_the_words_and_the_time_of_its_fact(
 ) -> None:
     rows = {row.label: row for row in _evidence(seeded).rows}
     assert rows["Sandboxed"].summary == "sandboxed"
-    # The artboard's word: the recorded posture is "canonical-publication".
     assert rows["Canonical publication"].summary == "canonical"
     assert rows["Scan clean"].summary == "clean · 3670e43f"
     for label in ("Sandboxed", "Canonical publication", "Scan clean"):
-        # The ISO timestamp of the row itself; the surface formats it.
         assert rows[label].ts.startswith("20"), label
-    # Nothing recorded yet, so no time to show — never a borrowed one.
     assert rows["Verdict"].ts == ""
 
 
@@ -331,14 +315,13 @@ def test_a_passed_stage_with_no_recorded_fact_is_missing_not_pending(
     db = tmp_path / "dispatch.db"
     store = SqliteRunStore(str(db))
     try:
-        store.save(_impl_run())  # published, nothing scanned it
+        store.save(_impl_run())
     finally:
         store.close()
     rows = {row.label: row for row in _evidence(db).rows}
     assert rows["Sandboxed"].state == "missing"
     assert rows["Canonical publication"].state == "missing"
     assert rows["Scan clean"].state == "missing"
-    # Review has not started, so its verdict is genuinely still ahead of us.
     assert rows["Verdict"].state == "pending"
 
 
@@ -431,17 +414,12 @@ def test_a_legacy_row_keyed_only_on_its_run_is_still_found(tmp_path: Path) -> No
     store = SqliteRunStore(str(db))
     try:
         store.save(_impl_run())
-        store.save(_review_run())  # the newest run, and not the one that ran
+        store.save(_review_run())
         _sandbox(store, item_id=None)
     finally:
         store.close()
     rows = {row.label: row for row in _evidence(db).rows}
     assert rows["Sandboxed"].state == "attested"
-
-
-# --------------------------------------------------------------------------- #
-# No green check over a chain that does not verify.
-# --------------------------------------------------------------------------- #
 
 
 def test_a_tampered_chain_turns_every_row_unverified(tmp_path: Path) -> None:
@@ -458,7 +436,6 @@ def test_a_tampered_chain_turns_every_row_unverified(tmp_path: Path) -> None:
     assert dto.attested_count == 0
     assert dto.chain_verified is False
     assert dto.reason == TAMPERED_REASON
-    # An unrecorded fact is still unrecorded: a broken chain does not invent one.
     assert dto.rows[3].state == "pending"
 
 
@@ -492,7 +469,6 @@ def test_a_fact_an_agent_recorded_is_never_attested(tmp_path: Path) -> None:
     dto = _evidence(db)
     rows = {row.label: row for row in dto.rows}
     assert rows["Sandboxed"].state == "unverified"
-    # Its words still show: an unverified row is readable, just not vouched for.
     assert rows["Sandboxed"].summary == "sandboxed"
     assert rows["Canonical publication"].state == "attested"
     assert dto.chain_verified is True
@@ -554,11 +530,6 @@ def test_a_row_that_could_not_be_read_is_not_blamed_on_its_producer(
     assert rows["Sandboxed"].summary == ""
     assert dto.reason == UNREADABLE_FACT_REASON
     assert UNREADABLE_AUDIT in dto.unavailable
-
-
-# --------------------------------------------------------------------------- #
-# Superseded is not evidence: the verdict row belongs to the current cycle.
-# --------------------------------------------------------------------------- #
 
 
 def _verdict_recorded(db: Path) -> None:
@@ -627,12 +598,10 @@ def test_a_retry_supersedes_the_previous_cycles_verdict(tmp_path: Path) -> None:
     dto = _evidence(db)
     rows = {row.label: row for row in dto.rows}
     assert rows["Verdict"].state == "pending"
-    # Worded from the stage, so the two surfaces tell one story.
     assert _review_stage(db).state == "pending"
     assert rows["Verdict"].summary == "not started"
     assert rows["Verdict"].ts == ""
     assert (dto.attested_count, dto.total) == (3, 4)
-    # Nothing is wrong with the chain, and nobody is accused of anything.
     assert dto.chain_verified is True
     assert dto.reason == ""
     assert dto.unavailable == []
@@ -676,11 +645,6 @@ def test_an_unreadable_review_cycle_never_vouches_for_a_recorded_verdict(
     assert dto.chain_verified is True
     assert UNREADABLE_CYCLE in dto.unavailable
     assert dto.reason == UNREADABLE_FACT_REASON
-
-
-# --------------------------------------------------------------------------- #
-# Degradation: a store that cannot answer must say so, not answer cleanly.
-# --------------------------------------------------------------------------- #
 
 
 class _DuckStore:
@@ -769,11 +733,6 @@ def test_an_unreadable_stage_does_not_become_a_missing_promise() -> None:
     assert "pipeline:review_rounds" in dto.unavailable
 
 
-# --------------------------------------------------------------------------- #
-# Composition properties.
-# --------------------------------------------------------------------------- #
-
-
 def test_the_guarantee_table_is_the_only_source_of_the_row_order() -> None:
     assert [g.label for g in GUARANTEES] == LABELS
     assert [g.event for g in GUARANTEES] == EVENTS
@@ -790,11 +749,6 @@ def test_recomposing_the_same_facts_gives_the_same_answer(seeded: Path) -> None:
     first = _evidence(seeded, now=moment)
     second = _evidence(seeded, now=moment)
     assert first.model_dump() == second.model_dump()
-
-
-# --------------------------------------------------------------------------- #
-# The serve route.
-# --------------------------------------------------------------------------- #
 
 
 def _mk_app(db: Path, tmp_path: Path, *, expose: bool = False) -> Any:

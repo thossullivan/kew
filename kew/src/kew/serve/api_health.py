@@ -34,7 +34,6 @@ readiness_router = APIRouter(
     prefix="/api/readiness", tags=["health"], dependencies=[Depends(read_guard)]
 )
 
-#: How long one run of the doctor checks answers ``/api/readiness``.
 READINESS_TTL_SECONDS = 60.0
 
 

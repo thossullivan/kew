@@ -7,19 +7,10 @@ from dataclasses import dataclass, replace
 
 from kew.model_catalog import load_catalog
 
-# Provider prefixes for models that are always free at the API layer (local
-# inference, etc.).
 _FREE_PROVIDER_PREFIXES: tuple[str, ...] = ("ollama/", "local/", "custom/")
 
-# Anthropic prices prompt-cache tokens as fixed multiples of the model's base
-# input rate. Cache writes are 5-minute ephemeral (the Claude Code default).
 CACHE_WRITE_MULTIPLIER = 1.25
 CACHE_READ_MULTIPLIER = 0.10
-
-
-# Per-provider cache parameter table
-# Multipliers are time-sensitive — verify against live provider docs when
-# updating.
 
 
 @dataclass(frozen=True)
@@ -31,7 +22,7 @@ class ProviderCacheParams:
     write_mult: float
     ttl_seconds: int
     min_tokens: int
-    style: str  # "explicit" | "implicit" | "implicit+explicit"
+    style: str
 
 
 PROVIDER_CACHE_DEFAULTS: dict[str, ProviderCacheParams] = {
@@ -111,8 +102,6 @@ def _or[T: (int, float)](value: T | None, default: T) -> T:
     return default if value is None else value
 
 
-# Provider inference from model name
-
 _MODEL_PROVIDER_PREFIXES: list[tuple[str, str]] = [
     ("claude-", "anthropic"),
     ("gpt-", "openai"),
@@ -140,8 +129,6 @@ def infer_provider(model: str, runner_name: str = "") -> str:
     return ""
 
 
-# prefix_key: stable-input hash for cache-warmth tracking
-
 PROMPT_TEMPLATE_VERSION = "1"
 
 
@@ -161,9 +148,6 @@ def compute_prefix_key(
     """
     parts = "|".join([repo, runner, model, provider, template_version, repo_map_hash])
     return hashlib.sha256(parts.encode()).hexdigest()
-
-
-# Route cost estimation (cold vs warm)
 
 
 def estimate_route_cost(

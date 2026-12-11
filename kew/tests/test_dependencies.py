@@ -90,7 +90,6 @@ Fix the widget
         assert parse_depends(body) == [42, 43]
 
     def test_every_comment_is_unioned(self):
-        # #2652 carried two comments; the second was silently dropped.
         body = "Text\n<!-- kew:depends 2502 -->\n<!-- kew:depends 2500 -->"
         assert parse_depends(body) == [2502, 2500]
         assert parse_depends_ids(body) == ["2502", "2500"]
@@ -123,7 +122,6 @@ Fix the widget
         assert parse_depends(body) == []
 
     def test_comment_after_an_unclosed_fence_still_counts(self):
-        # A stray fence must not swallow the marker `kew epic plan` appends.
         body = (
             "Notes\n```python\nx = 1\n\n## Dependencies\n\n<!-- kew:depends 2500 -->\n"
         )
@@ -136,16 +134,12 @@ Fix the widget
         assert parse_depends(body) == [5]
 
     def test_many_unclosed_fences_do_not_exhaust_the_stack(self):
-        # PR #2670 review: the rescan recursed once per unclosed fence, so a
-        # ~6KB body of info-string fences raised RecursionError for the epic.
         body = "```x\n" * 5000 + "<!-- kew:depends 2500 -->\n"
         assert parse_depends(body) == [2500]
         assert parse_depends_ids(body) == ["2500"]
         assert depends_marker_count(body) == 1
 
     def test_longer_unclosed_fence_does_not_unhide_a_closed_one(self):
-        # The four-backtick opener has no closer long enough; the three-backtick
-        # fence below it still closes and still hides its marker.
         body = "````\n```\n<!-- kew:depends 99 -->\n```\n<!-- kew:depends 5 -->"
         assert parse_depends(body) == [5]
 
@@ -177,7 +171,7 @@ class TestCheckDependenciesResolved:
     @patch("kew.dependencies.run")
     def test_one_open_returns_false(self, mock_run: MagicMock):
         def side_effect(cmd, **kwargs):
-            issue_num = cmd[3]  # "gh issue view <num> ..."
+            issue_num = cmd[3]
             if issue_num == "70":
                 return MagicMock(returncode=0, stdout=json.dumps({"state": "CLOSED"}))
             return MagicMock(returncode=0, stdout=json.dumps({"state": "OPEN"}))
@@ -239,6 +233,5 @@ class TestParseDependsIds:
         assert parse_depends_ids("no marker here") == []
 
     def test_legacy_parse_depends_unchanged(self):
-        # Guard: the int-returning legacy path must not change behavior.
         assert parse_depends("<!-- kew:depends 70 71 -->") == [70, 71]
         assert parse_depends("<!-- kew:depends ENG-123 144 -->") == [144]

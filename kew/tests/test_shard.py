@@ -34,15 +34,8 @@ refresh = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = refresh
 _spec.loader.exec_module(refresh)
 
-#: The Ns the verify host can plausibly use. N=1 is in the list because it is
-#: the degenerate case an operator reaches for first ("does --shard work?") and
-#: the one where an off-by-one in the index would be invisible.
 SHARD_COUNTS = (1, 2, 3, 4)
 
-#: AC2's bound: with three VMs the slowest shard must be within 15% of a third
-#: of the recorded total, or the third VM is paying for a split it does not get.
-#: Applied to the test COUNT as well, because recorded seconds alone are not the
-#: wall clock — see test_three_shards_also_divide_the_number_of_tests.
 BALANCE_TOLERANCE = 1.15
 
 
@@ -52,9 +45,6 @@ def forget_recorded_durations() -> Generator[None]:
     shard.recorded_durations.cache_clear()
     yield
     shard.recorded_durations.cache_clear()
-
-
-# --- The partition, on the real suite ----------------------------------------
 
 
 @pytest.mark.policy
@@ -71,8 +61,6 @@ def test_the_shards_of_the_real_suite_are_a_partition_of_it(total: int) -> None:
     groups = shard.shard_groups(collected, total)
     assert len(groups) == total
     assert set().union(*groups) == collected
-    # Disjoint: N sets whose union is the whole and whose sizes sum to the
-    # whole's cannot overlap.
     assert sum(len(group) for group in groups) == len(collected)
 
 
@@ -145,8 +133,6 @@ def test_the_recording_covers_the_suite_it_balances() -> None:
     )
 
 
-#: What a secret scanner reads as a provider's key: a known prefix, then a long
-#: token run. The prefix must start a word, so `task-...` is not `sk-...`.
 _KEY_SHAPED = re.compile(
     r"(?<![A-Za-z0-9])(?:"
     r"sk-[A-Za-z0-9_-]{16,}"
@@ -232,9 +218,6 @@ def test_the_key_shape_rule_names_keys_and_passes_words(case: str, named: bool) 
     assert _tests_with_a_key_shaped_id([node, "tests/test_x.py::test_z"]) == expected
 
 
-# --- The partition, as an algorithm ------------------------------------------
-
-
 def test_the_partition_ignores_the_order_the_ids_arrive_in() -> None:
     """Each VM computes the whole split and keeps its slice, so it must agree.
 
@@ -301,9 +284,6 @@ def test_more_shards_than_tests_leaves_empty_shards_not_missing_tests() -> None:
 def test_zero_shards_is_refused() -> None:
     with pytest.raises(ValueError, match="at least 1"):
         shard.shard_groups(["a"], 0)
-
-
-# --- The option --------------------------------------------------------------
 
 
 @pytest.mark.parametrize("spec", ["2/3", "1/1", "4/4"])
@@ -445,8 +425,6 @@ def test_the_hook_reports_the_shard_in_the_summary(
         {"config": config, "write_line": lambda _self, line: lines.append(line)},
     )()
     shard.pytest_terminal_summary(reporter)  # type: ignore[arg-type]
-    # Both ids land in group 1 — the recorded one by weight, the unrecorded one
-    # first in the round-robin — and only the recorded one adds to the seconds.
     assert lines == ["shard 1/2: selected 2 tests, 7s recorded"]
 
 
@@ -495,9 +473,6 @@ def test_the_header_says_so_when_there_is_nothing_recorded(
     monkeypatch.setattr(shard, "recorded_durations", lambda: {})
     header = shard.pytest_report_header(_Config("1/2"))  # type: ignore[arg-type]
     assert header is not None and "round-robin" in header
-
-
-# --- The recording file ------------------------------------------------------
 
 
 def test_the_docs_gate_exempts_the_recording_under_the_name_shard_py_reads() -> None:
@@ -552,8 +527,6 @@ def test_a_recording_is_read_as_node_id_to_seconds(
     monkeypatch.setattr(shard, "DURATIONS_PATH", path)
     assert shard.recorded_durations() == {"tests/t.py::a": 1.5, "tests/t.py::b": 0.0}
 
-
-# --- The refresh script ------------------------------------------------------
 
 _REPORT = """\
 ============================= test session starts ==============================

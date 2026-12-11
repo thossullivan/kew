@@ -36,8 +36,6 @@ KEW = Path(__file__).resolve().parents[1]
 SAMPLER = KEW / "scripts" / "mutmut-sampler.py"
 MODULE = "src/kew/shapes.py"
 
-# Lines 10-20 are `area`'s body; `perimeter` (above) and `scale` (below) are
-# full of mutants too, so a selection that ignored the lines would show.
 BASE_SOURCE = textwrap.dedent(
     """\
     def perimeter(width, height):
@@ -89,9 +87,6 @@ PYPROJECT = textwrap.dedent(
     """
 )
 
-# A stand-in for `mutmut`: `run` records its first mutant as survived — the
-# work a real run finishes before the cap — then hangs past any cap; `results`
-# prints what was recorded, as mutmut 3 does.
 FAKE_MUTMUT = textwrap.dedent(
     """\
     import sys, time
@@ -208,7 +203,6 @@ def test_a_run_over_the_cap_stops_and_reports_partial_results_naming_the_cap(
     assert parsed.selected is not None and parsed.selected > 1
     assert parsed.not_checked == parsed.selected - 1
     assert parsed.seconds is not None and parsed.seconds < 10
-    # The phase ran mutmut on the changed module and the change's own suite.
     config = _mutmut_table(root)
     assert config["paths_to_mutate"] == [MODULE]
     assert config["tests_dir"] == ["tests/test_shapes.py"]
@@ -242,7 +236,6 @@ def _candidate() -> VerifyCandidate:
 
 
 def test_a_mutation_phase_that_dies_never_fails_the_job() -> None:
-    # `uv` stands in for a sampler that dies: a shell function exiting 3.
     lines = ["set -eu", "uv() { return 3; }", *mutation_lines(_candidate())]
     out = subprocess.run(
         ["bash", "-c", "\n".join([*lines, "echo after"])],
@@ -261,7 +254,6 @@ def test_a_mutation_phase_that_dies_never_fails_the_job() -> None:
 def test_the_report_job_runs_the_phase_against_the_base_with_the_cap() -> None:
     script = mutation_job_script(_candidate())
     assert f"--diff-scope {'b' * 40} --cap {MUTATION_CAP_SECONDS}" in script
-    # Off the gate: the gating job runs no mutation phase at all.
     assert "mutmut-sampler" not in job_script(_candidate(), images=[])
 
 
@@ -293,8 +285,6 @@ def test_a_log_without_the_phase_reads_not_run() -> None:
 
 
 def test_a_mutmut_run_that_dies_reads_as_an_error_not_zero_survivors() -> None:
-    # mutmut 3 exits 1 ("failed to collect stats") when a scoped test fails
-    # under mutants/; every mutant is left unchecked.
     log = (
         "kew-mutation: done exit=1 capped=no cap=600s seconds=7 selected=4 "
         "killed=0 survived=0 not_checked=4 other=0"
@@ -309,8 +299,6 @@ def test_a_mutmut_run_that_dies_reads_as_an_error_not_zero_survivors() -> None:
     assert "survived=" not in line
 
 
-# A stand-in for a mutmut whose baseline run stops on something that is not a
-# test it can deselect: it prints its traceback and exits 1, checking nothing.
 STATS_CRASH_MUTMUT = textwrap.dedent(
     """\
     import sys
@@ -322,10 +310,6 @@ STATS_CRASH_MUTMUT = textwrap.dedent(
     """
 )
 
-# A stand-in for a mutmut whose baseline fails on one test until the phase
-# deselects it — a test that runs kew in a child process, which inherits
-# MUTANT_UNDER_TEST=stats but not mutmut's config. Deselected, every
-# mutant is checked and killed.
 CHILD_TEST = "tests/test_shapes.py::test_child_process"
 BASELINE_MUTMUT = textwrap.dedent(
     f"""\
@@ -417,7 +401,6 @@ def test_a_baseline_test_failing_under_mutants_is_deselected_and_the_mutants_che
 def test_a_baseline_failure_deselecting_does_not_fix_names_the_test(
     tmp_path: Path,
 ) -> None:
-    # The same test fails whatever is deselected: one re-run, then the reason.
     stubborn = BASELINE_MUTMUT.replace(
         f'"--deselect={CHILD_TEST}" not in', '"never" not in'
     )

@@ -18,10 +18,8 @@ import pytest
 
 from kew import subprocess_utils
 
-#: The shape the open-egress rule admits without the operator's consent.
 INTERNAL_BRIDGE: Mapping[str, object] = {"Driver": "bridge", "Internal": True}
 
-#: A plain bridge, as ``kew sandbox network`` creates it: open egress.
 PLAIN_BRIDGE: Mapping[str, object] = {"Driver": "bridge", "Internal": False}
 
 

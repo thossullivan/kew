@@ -257,7 +257,6 @@ def test_a_failed_attempt_does_not_take_the_credit_from_the_run_that_succeeded(
 
     assert (rows["model-ok"].opened, rows["model-ok"].merged) == (1, 1)
     assert (rows["model-fail"].opened, rows["model-fail"].merged) == (0, 0)
-    # Runs and spend stay with the run that incurred them.
     assert (rows["model-fail"].runs, rows["model-fail"].spend) == (1, 1.0)
 
 

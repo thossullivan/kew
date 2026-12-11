@@ -52,28 +52,14 @@ TESTS_DIR = Path(__file__).resolve().parents[1]
 KEW_DIR = TESTS_DIR.parent
 REPO_ROOT = KEW_DIR.parent
 
-#: Where a child pytest writes the collection it just made. Set by
-#: :func:`child_inventory` and obeyed by :func:`record_collection`, which runs
-#: in the child's ``conftest``.
 INVENTORY_SINK_ENV = "KEW_TEST_INVENTORY_SINK"
 
-#: Where a child pytest may READ a collection its parent already made, so a
-#: nested run of two ids does not collect the tree to answer one gate. Pointed
-#: at a file by :func:`share`, and taken only when it fits (see
-#: :func:`shared_inventory`).
 INVENTORY_SHARE_ENV = "KEW_TEST_INVENTORY"
 
-#: This session's own collection, as recorded by ``tests/conftest.py``.
 _LIVE: dict[str, frozenset[str]] = {}
 
-#: The environment :func:`share` hands a child, once it has written the file.
 _SHARED: dict[str, str] = {}
 
-#: The machine's temp root, read at import time. The suite points
-#: ``tempfile.tempdir`` at each test's own ``tmp_path`` (``_hermetic_temp_root``
-#: in ``tests/conftest.py``), which is gone by the time the NEXT test launches
-#: a child, so a record shared with every child of this session cannot live
-#: there. Same reason ``conftest`` takes its session directories at import.
 _TEMP_ROOT = tempfile.gettempdir()
 
 

@@ -34,13 +34,11 @@ from kew.service.models import MergeVerifyDTO, MergeVerifyHeldOutDTO
 
 _logger = logging.getLogger(__name__)
 
-#: How far back the verify events are read.
 VERIFY_EVENT_WINDOW = 500
 
 _OUTCOMES = frozenset({"passed", "failed", "incomplete"})
 _VERDICTS = frozenset({"passed", "failed"})
 
-#: The audit events whose ``head_sha`` names a head the pull request had.
 HEAD_EVENTS: tuple[str, ...] = (
     REVIEW_VERDICT_EVENT,
     OUTPUT_SCAN_EVENT,
@@ -191,8 +189,6 @@ def _current_recorded_head(round_heads: Sequence[str], events: Sequence[Any]) ->
     return reviewed[-1] if reviewed else _newest_event_head(events)
 
 
-#: How many ids of each held-out list cross into the DTO, and how long each may
-#: be. The rest is counted, not dropped.
 HELD_OUT_IDS_MAX = 50
 HELD_OUT_ID_CHARS_MAX = 300
 
@@ -269,8 +265,6 @@ def _dto(
     outcome = payload.get("outcome")
     category = payload.get("error_category")
     return MergeVerifyDTO(
-        # An outcome some newer host wrote is not one this reader can word: it
-        # reads incomplete, never passed.
         outcome=outcome
         if isinstance(outcome, str) and outcome in _OUTCOMES
         else "incomplete",
@@ -303,7 +297,6 @@ def read_verify_rows(
         raise VerifyUnreadable(str(exc)) from exc
 
 
-#: One joined row: its ``recorded_at``, the row, its payload and its head.
 _Match = tuple[str, Any, Mapping[str, Any], str]
 
 
@@ -388,9 +381,6 @@ def item_merge_verify(
     return latest_merge_verify(store, heads, window=window, repo=repo, rows=rows)
 
 
-#: Why a failed verify failed, read off ``held_out.outcome`` — the words the
-#: Work screen's MERGE VERIFY section prints (``FAILED_BECAUSE`` in
-#: frontend/src/lib/work/merge-verify.ts).
 _FAILED_BECAUSE = {
     "passed": "the PR's own checks failed; main's tests pass on it",
     "skipped": "the PR's own checks failed, and main's tests were skipped",

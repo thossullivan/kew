@@ -194,12 +194,10 @@ def test_the_named_recovery_reopens_a_restored_ledger(tmp_path: Path) -> None:
 def test_a_ledger_registered_inside_a_live_worktree_names_its_move(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The real project root, so the registry is the one in the git common dir.
     monkeypatch.setattr("kew.cli.project_root", kew_config.project_root)
     main = _repo(tmp_path / "main")
     linked = tmp_path / "linked"
     _git(main, "worktree", "add", "-q", "-b", "side", str(linked))
-    # Where an earlier release put the ledger: inside the linked worktree.
     registered = linked.resolve() / "logs" / "dispatch" / "dispatch.db"
     anchors = main / DEFAULT_ANCHORS_PATH
     with open_managed_store(

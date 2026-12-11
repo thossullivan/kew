@@ -126,11 +126,6 @@ def _attested(store: SqliteRunStore, commit_sha: str) -> list[Any]:
     ]
 
 
-# --------------------------------------------------------------------------- #
-# The refusal this issue reports, and the binding that clears it.
-# --------------------------------------------------------------------------- #
-
-
 def test_operator_published_head_is_refused_before_it_is_attested(
     store: SqliteRunStore,
 ) -> None:
@@ -306,11 +301,6 @@ def test_a_lost_append_is_reported_not_assumed(
     assert "was not durably recorded" in str(raised.value)
 
 
-# --------------------------------------------------------------------------- #
-# `kew publication attest`: the operator's later commits.
-# --------------------------------------------------------------------------- #
-
-
 def test_attest_binds_a_later_commit_through_its_bound_parent(
     store: SqliteRunStore,
 ) -> None:
@@ -334,11 +324,6 @@ def test_attest_binds_a_later_commit_through_its_bound_parent(
     assert publication_producer_for_head(store, branch=BRANCH, head_sha=HEAD) == (
         "producer"
     )
-
-
-# --------------------------------------------------------------------------- #
-# The operator's hand-resolved base merge.
-# --------------------------------------------------------------------------- #
 
 
 def _bound_head_on_branch(store: SqliteRunStore) -> None:
@@ -373,8 +358,6 @@ def test_attest_binds_a_hand_resolved_merge_of_the_base_into_the_bound_head(
     assert publication_producer_for_head(store, branch=BRANCH, head_sha=HEAD) == (
         "producer"
     )
-    # Both parents are recorded: the bound head it extends, and the base
-    # commit it merged in.
     [claim] = _attested(store, HEAD)
     assert claim.payload["parent_shas"] == [PARENT, ON_BASE]
     assert claim.payload["parent_sha"] == PARENT
@@ -459,10 +442,6 @@ def test_attest_reports_an_unreadable_base_reachability_read(
     assert not _attested(store, HEAD)
 
 
-# --------------------------------------------------------------------------- #
-# The operator's chain of commits.
-# --------------------------------------------------------------------------- #
-
 MERGE = "e" * 40
 
 
@@ -511,8 +490,6 @@ def test_attest_binds_a_two_commit_operator_chain(store: SqliteRunStore) -> None
     assert publication_producer_for_head(store, branch=BRANCH, head_sha=HEAD) == (
         "producer"
     )
-    # Every commit the claim binds through is recorded, head first, with the
-    # already-bound commit the chain reached.
     [claim] = _attested(store, HEAD)
     assert claim.payload["chain_shas"] == [HEAD, MERGE]
     assert claim.payload["bound_parent_sha"] == PARENT
@@ -620,10 +597,7 @@ def test_a_capped_walk_fetches_the_base_once_for_the_head_it_was_given(
             **_counting_readers(parents, reads),
         )
 
-    # One read, for the head's own merge — not one per merge up to the cap.
     assert reads == [ON_BASE]
-    # And the refusal names the head's own unbound first parent, which is the
-    # operator's mistake, not whichever ancestor the cap stopped the walk on.
     assert chain[1][:12] in str(raised.value)
     assert chain[_MAX_ATTEST_CHAIN][:12] not in str(raised.value)
     assert str(_MAX_ATTEST_CHAIN) in str(raised.value)
@@ -651,10 +625,6 @@ def test_a_bound_chain_still_checks_every_merge_it_binds_through(
     [claim] = _attested(store, HEAD)
     assert claim.payload["chain_shas"] == chain
 
-
-# --------------------------------------------------------------------------- #
-# A claimed commit on the path is never stepped over.
-# --------------------------------------------------------------------------- #
 
 MID = "f" * 40
 
@@ -969,11 +939,6 @@ def test_attest_validates_its_arguments_before_any_read(
         )
 
 
-# --------------------------------------------------------------------------- #
-# The one-claim-per-head rule, enforced where the claim is written.
-# --------------------------------------------------------------------------- #
-
-
 def _host_intent(store: SqliteRunStore, *, run_id: str, commit_sha: str) -> None:
     """The claim shape the host publisher writes for a head it pushed itself."""
     from kew.audit import emit
@@ -1013,7 +978,6 @@ def test_attest_refuses_a_head_another_run_already_claims(
         )
 
     assert "already claimed by second" in str(raised.value)
-    # The claim that was already working is still the one that binds.
     assert publication_producer_for_head(store, branch=BRANCH, head_sha=HEAD) == (
         "second"
     )
@@ -1144,18 +1108,12 @@ def test_two_writers_racing_for_one_head_cannot_both_claim_it(
     refused = [outcome for _run_id, outcome in results if outcome != "claimed"]
     assert len(refused) == 1, results
     assert "already claimed by" in refused[0]
-    # The head still binds — to the writer that won, never to nobody.
     assert publication_producer_for_head(store, branch=BRANCH, head_sha=HEAD) == (
         claims[0].run_id
     )
     assert verify_chain(store.read_chain_rows()).ok
 
 
-# --------------------------------------------------------------------------- #
-# A branch whose runs name the node and its own PR.
-# --------------------------------------------------------------------------- #
-
-#: The PR opened from ``agent/issue-7``.
 PR = 70
 
 
@@ -1206,11 +1164,9 @@ def test_attest_binds_an_operator_commit_on_a_branch_that_also_names_its_pr(
     )
 
     assert bound == "producer"
-    # What the next `kew review 70` asks before it launches.
     assert publication_producer_for_head(store, branch=BRANCH, head_sha=HEAD) == (
         "producer"
     )
-    # A writer reads every scope the lookup reads, so a second claim is seen.
     assert recorded_head_claims(store, branch=BRANCH, head_sha=HEAD) == {"producer"}
 
 
@@ -1327,7 +1283,6 @@ def test_attest_refuses_the_same_run_claiming_a_head_under_another_item(
     _producer_on_branch(store)
     _pr_subject_run(store, "ci-fix-70", run_kind="ci_fix")
     _contained_profile(store, "ci-fix-70")
-    # kew's host publisher pushed PARENT, then HEAD, for the ci-fix run.
     _pr_scoped_intent(store, run_id="ci-fix-70", commit_sha=PARENT)
     _pr_scoped_intent(store, run_id="ci-fix-70", commit_sha=HEAD)
 

@@ -101,9 +101,6 @@ class _Store(Protocol):
     ) -> list[Any]: ...
 
 
-# Cap on how many snapshot frames a single fetch_epic_frames call emits.
-# Snapshots are idempotent full-state, so skipping the older ones and jumping
-# the cursor straight to the newest is safe for a live view.
 _MAX_SNAPSHOT_FRAMES = 50
 
 
@@ -126,8 +123,6 @@ def _utc_stamp(raw: Any, *, subject: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
-# Statuses for which the driver-recorded reason IS a blocked reason. HELD does
-# not belong here: its reasons are waits the driver expects to clear itself.
 _BLOCKED_STATUSES = frozenset({"blocked", "failed", "cancelled"})
 
 
@@ -172,9 +167,6 @@ def _node_dto(
         attention=attention.by_node.get(node_id),
         blocked_reason=_blocked_reason(status, n.get("stuck")),
         recovery_command=_recovery_command(status, n.get("stuck"), epic_ref, node_id),
-        # `motion` and `alive` are not passed: `MotionDTO` derives both from
-        # `status`, and a node — unlike a run or a loop — needs no second fact
-        # to say whether it is moving.
     )
 
 
@@ -257,9 +249,6 @@ def _snapshot_dto(
         tick_id=int(tick.id),
         tick_ts=str(tick.tick_ts),
         signal=str(snap.get("signal") or ""),
-        # counts pass through untransformed — they include external boundary
-        # nodes at their graph status. Callers needing member-only counts should
-        # filter snapshot.nodes on external=False themselves.
         counts=dict(snap.get("counts") or {}),
         frontier=list(snap.get("frontier") or []),
         nodes=nodes,
@@ -311,12 +300,8 @@ class _AttestedMerge:
     attested_at: datetime | None
 
 
-#: Per item, the merge evidence :func:`_landed_from` weighs against the journal.
 _LandedEvidence = dict[str, _AttestedMerge]
 
-#: A pull request's number is the last path segment of its URL. Matched loosely
-#: on purpose: the comparison this feeds only ever REFUSES a landing, so a URL
-#: shape it cannot read must leave the attestation standing.
 _PR_NUMBER_IN_URL = re.compile(r"/(\d+)/?$")
 
 
@@ -693,17 +678,12 @@ def _heartbeat_from(
     drive: DriveHeartbeat | None = None,
 ) -> EpicHeartbeatDTO:
     """One heartbeat DTO, composed from an already-read driver row."""
-    # The reading travels with the heartbeat it was derived from, so a reader
-    # never has to re-threshold the age itself.
     liveness = liveness_from_state(state, epic_ref, now=now, drive=drive)
     return EpicHeartbeatDTO(
         last_tick_started_at=state.last_tick_started_at,
         last_tick_ts=state.last_tick_ts,
         last_tick_duration_s=state.last_tick_duration_s,
         tick_count=state.tick_count,
-        # The cadence the READING used, which for an externally-driven epic is
-        # the configured expectation — ``cadence_source`` says which it was. A
-        # client thresholds the same number the server did.
         interval_s=liveness.interval_s,
         last_signal=state.last_signal,
         change_count=change_count,
@@ -714,15 +694,9 @@ def _heartbeat_from(
     )
 
 
-#: The three readings ``driver_liveness`` can return. ``unknown`` is NOT
-#: "not gone": it is the honest answer when no cadence and no lock evidence
-#: exist to threshold against.
 DRIVER_LIVE = "live"
 DRIVER_GONE = "gone"
 DRIVER_UNKNOWN = "unknown"
-#: The heartbeat has lapsed but the lock's holder is provably alive: a driver
-#: streaming one long foreground stage cannot tick until it returns.
-#: Work in progress, so never ``gone`` and never a driver to restart.
 DRIVER_BUSY = "busy"
 
 
@@ -738,9 +712,6 @@ class DriverLockFacts:
     pid: int | None = None
     pid_alive: bool | None = None
     heartbeat_at: str | None = None
-    #: When the lock was READ. None means "just now" (a caller holding the file
-    #: open). A stored snapshot carries the instant the serve sweep looked, because
-    #: ``pid_alive`` is only conclusive while that observation is current.
     observed_at: str | None = None
 
     @classmethod
@@ -801,8 +772,6 @@ class DriverLiveness:
     pid: int | None = None
     pid_alive: bool | None = None
     tracker: str | None = None
-    #: The project drive's own reading (``live``/``gone``) when this epic is in
-    #: its rotation and the reading above is the drive's; else None.
     drive: str | None = None
 
 
@@ -860,9 +829,6 @@ def _cadence(
     return None, "none"
 
 
-#: How old a STORED lock observation may be and still settle the pid question.
-#: The serve sweep refreshes it once a cycle (``kew.serve.sweep``'s 60s default),
-#: so three cycles tolerate a slow or skipped sweep.
 _LOCK_OBSERVATION_FRESH_S = 180.0
 
 
@@ -923,11 +889,7 @@ def _driver_status(
     return DRIVER_GONE
 
 
-#: A loop that is alive and holding off ON PURPOSE — parked in the operator's
-#: shared slot gate, say — says so with ``kew epic heartbeat --waiting``.
-#: Without it a waiting loop and a dead one look the same: neither ticks.
 DRIVER_WAITING = "waiting"
-#: The meta key prefix one epic's last waiting heartbeat is stored under.
 DRIVER_WAITING_META_PREFIX = "epic_driver_waiting:"
 
 
@@ -974,7 +936,6 @@ def waiting_is_fresh(
     return age is not None and age <= 2 * interval_s
 
 
-#: ``driver_liveness``'s default: read the drive's heartbeat off the store.
 _READ_DRIVE: Any = object()
 
 
@@ -1156,20 +1117,10 @@ class _RosterFacts:
     ticks: dict[str, Any]
     states: dict[str, Any]
     spans: dict[str, tuple[int, str | None]]
-    # Per epic, the nodes the ledger says closed behind a merged PR while the
-    # journal still calls them live. Read for the whole roster at once.
     landed: dict[str, frozenset[str]]
-    #: epic_ref -> tick-ATTEMPT stamp (:data:`EpicSummaryDTO.tick_attempt_stamp`).
-    #: Absent for an epic with no attempt rows, which reads as ``""``.
     tick_stamps: dict[str, str]
-    # Keyed by (node id, window start), NOT by node id: two epics can share a
-    # DAG node and open their drain windows at different first ticks, so that
-    # node has one drain per window.
     node_drain_usd: dict[tuple[str, str], float]
-    #: The project drive's heartbeat, read once for the whole roster.
     drive: DriveHeartbeat | None = None
-    #: epic_ref -> its newest tick ATTEMPT. Absent for an epic with no attempt
-    #: rows.
     attempts: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -1413,9 +1364,6 @@ def _summary_dto(
         archived=archived,
         archived_at=archived_at,
         archive_reason=archive_reason,
-        # Off the attempt log, not the heartbeat: a row whose driver is locked
-        # out, failing preflight or finding an empty graph moves no heartbeat
-        # field at all.
         tick_attempt_stamp=tick_stamp,
     )
 
@@ -1433,21 +1381,11 @@ def _summary_beat(
         }
     else:
         beat = {
-            # No fallback to the journal's tick_ts here: a started-at the
-            # driver state does not hold is "we don't know when this tick
-            # began".
             "last_tick_started_at": heartbeat.last_tick_started_at,
-            # The cadence the server's OWN reading was thresholded against,
-            # never the raw recorded column: an externally-driven epic records
-            # no cadence of its own.
             "interval_s": heartbeat.interval_s,
             "last_tick_duration_s": heartbeat.last_tick_duration_s,
-            # The reading this row's heartbeat was already taken against,
-            # forwarded rather than re-derived.
             "driver_status": heartbeat.driver_status,
         }
-    # The newest tick ATTEMPT, which moves where no heartbeat field does — an
-    # attempt turned away before the tick began, or one that changed nothing.
     beat["last_attempt_started_at"] = getattr(attempt, "ts_started", None)
     beat["last_attempt_finished_at"] = getattr(attempt, "ts_finished", None)
     beat["last_attempt_outcome"] = getattr(attempt, "outcome", None)
@@ -1456,7 +1394,6 @@ def _summary_beat(
 
 
 def list_epics(store: _Store, *, now: datetime | None = None) -> list[EpicSummaryDTO]:
-    # Every fact this list needs is read ONCE for the whole roster.
     archive = archive_states(store)
     refs = sorted(store.list_epic_refs())
     facts = _roster_facts(store, refs, archive)
@@ -1479,9 +1416,6 @@ def get_epic_detail(
         return None
     tick = store.latest_epic_tick(epic_ref)
     journaled = tick.snapshot if tick is not None else None
-    # Reconciled BEFORE the needs-you join is composed, so a node the ledger
-    # has settled is not lit as waiting on a person by the very row that went
-    # stale on it.
     snapshot = _reconciled(
         journaled,
         _landed_ids(store, journaled),
@@ -1495,9 +1429,6 @@ def get_epic_detail(
         if tick is not None
         else None
     )
-    # The SAME ``now`` the attention join read: a request whose liveness reading
-    # is taken against a different instant than the rest of its own answer can
-    # contradict itself.
     heartbeat = _heartbeat_dto(store, epic_ref, now=now)
     economics = _economics(store, epic_ref, snapshot)
     return EpicDetailDTO(
@@ -1531,9 +1462,6 @@ def _detail_attention(
     )
 
 
-#: Default/maximum strip length. Two hundred ticks is about the width a strip
-#: of fixed slots can show without a slot narrower than a pixel, and the store
-#: refuses more than :data:`kew.run_store.EPIC_TICK_LOG_TAIL_MAX`.
 TICK_STRIP_LIMIT = 200
 TICK_STRIP_MAX = 500
 
@@ -1607,10 +1535,6 @@ def _node_run_dto(rec: Any) -> EpicNodeRunDTO:
 MAX_NODE_ID_LEN = 64
 """Upper bound on an epic node id — a tracker key, never a path or a sentence."""
 
-# Tracker keys are provider-defined, so punctuation is not shape validation.
-# Bounds exclude empty, non-printable, path, and traversal inputs; exact
-# snapshot membership is the authoritative existence gate.
-
 
 def valid_node_id(node_id: str) -> bool:
     """True when *node_id* is a bounded, non-path-shaped opaque id."""
@@ -1646,12 +1570,8 @@ def get_node_detail(
 ) -> EpicNodeDetailDTO | None:
     if epic_ref not in known_epic_refs(store):
         return None
-    # Two gates, in order: bounds (is this shaped like an id at all?) then
-    # exact membership (is it a node of THIS epic?). Neither one counts digits
-    # — a non-numeric tracker's ``SFD-12`` is as real a member as ``101``.
     if not is_epic_member(store, epic_ref, node_id):
         return None
-    # The node id IS the durable item id — key run history on it directly.
     item_id = str(node_id)
     records = sorted(
         store.list_by_item(item_id),
@@ -1811,15 +1731,11 @@ def get_epic_timeline(store: _Store, epic_ref: str) -> EpicTimelineDTO | None:
         (_first_activity(dto), dto)
         for dto in (_timeline_node_dto(n, bands, runs, rounds) for n in members)
     ]
-    # Stable sort on first activity, so the nodes with none keep snapshot
-    # order behind the ones that have some.
     lanes.sort(key=lambda lane: (lane[0] is None, lane[0] or ""))
     now = datetime.now(UTC).isoformat()
     return EpicTimelineDTO(
         epic_ref=epic_ref,
         now=now,
-        # The span opens at the earliest activity anywhere in the epic, which
-        # the ordering has already put first, and runs to now.
         span=EpicTimelineSpanDTO(start=lanes[0][0] if lanes else None, end=now),
         nodes=[dto for _, dto in lanes],
     )
@@ -2042,9 +1958,6 @@ def fetch_epic_frames(
     """
     last_tick_id = int(cursor.get("tick_id") or 0)
     new_ticks = _stream_ticks(store, epic_ref, last_tick_id)
-    # Capped to the newest _MAX_SNAPSHOT_FRAMES (snapshots are idempotent
-    # full-state, so skipping older ones is safe for a live view) but the
-    # cursor always advances past every new row, capped or not.
     emitted = new_ticks[-_MAX_SNAPSHOT_FRAMES:]
     journaled = _live_snapshot(store, epic_ref, emitted)
     landed = _landed_ids(store, journaled)
@@ -2068,8 +1981,6 @@ def fetch_epic_frames(
     if attn_hash != cursor.get("attn"):
         frames.append(("attention", attn_frame))
 
-    # After the snapshot frames, so the hub's replay settles on it too: a
-    # recovery command moves with the continuation history, not the journal.
     recovery_frame = _recovery_frame(live, epic_ref)
     recovery_hash = _attention_hash(recovery_frame)
     if recovery_hash != cursor.get("recovery"):

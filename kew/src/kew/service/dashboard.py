@@ -38,28 +38,18 @@ if TYPE_CHECKING:
 
 _RECENT_COMPLETIONS = 5
 
-# The dashboard polls every 5-10s, so a short module-level TTL collapses many
-# clients' polls into one gh call. Keyed by repo.
 _READY_CACHE_TTL_S = 30.0
 _ready_cache: dict[str, tuple[float, list[ReadyIssueDTO]]] = {}
 
-# The queue candidates are the other per-request gh read: every open issue
-# (`--limit 1000`, paged, so several GraphQL points a call). The list
-# changes when someone files or labels an issue, so a minute is fresh enough.
 _CANDIDATES_CACHE_TTL_S = 60.0
 _candidates_cache: dict[str, tuple[float, list[QueueCandidateDTO]]] = {}
 
-# The failure path. Every gh read has a timeout, a failed read is answered from
-# memory for _FAILURE_BACKOFF_S before gh is tried again, and one refill runs at a
-# time per read and repo (the others wait for it and take its answer).
 _GH_TIMEOUT_S = 20.0
 _FAILURE_BACKOFF_S = 30.0
 _read_failures: dict[tuple[str, str], tuple[float, Exception]] = {}
 _read_locks: dict[tuple[str, str], threading.Lock] = {}
 _read_locks_guard = threading.Lock()
 
-# Stale-while-revalidate. An expired entry is served as it stands while one
-# background thread refills it; a refill that fails is held like any failure.
 _REFRESH_THREAD_NAME = "kew-dashboard-refresh"
 
 
@@ -96,8 +86,6 @@ def _refresh_in_background[T](
         return
 
     def refresh() -> None:
-        # The failure is not lost: _refill records it in _read_failures, and the
-        # next request reads it from there.
         try:
             with contextlib.suppress(Exception):
                 _refill(key, repo, cache, read)
@@ -196,7 +184,6 @@ def assemble(
         recent_completions=source(
             "recent_completions", lambda: _recent_completions(store), []
         ),
-        # Read once, with the rows, from the same snapshot.
         pressure=needs.projection.pressure if needs.projection is not None else None,
     )
 
@@ -209,9 +196,6 @@ def assemble(
         needs_you_by_epic=needs_you_by_epic(needs.entries),
         needs_you_no_epic=needs_you_without_epic(needs.entries),
     )
-
-
-# Banner + glance sources
 
 
 def _banner(store: Any, now: datetime) -> DashboardBannerDTO:
@@ -364,8 +348,6 @@ def _complexity_of(labels: Any) -> str:
     names = {
         lbl.get("name") for lbl in labels if isinstance(lbl, dict) and lbl.get("name")
     }
-    # The dispatcher's precedence (``selector.get_complexity``): complex, then
-    # simple, then medium.
     for tier in ("complex", "simple", "medium"):
         if tier in names:
             return tier

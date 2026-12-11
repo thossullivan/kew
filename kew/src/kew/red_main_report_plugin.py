@@ -18,12 +18,8 @@ import json
 import os
 from typing import Any
 
-#: Taken out of the environment as the plugin loads, so a pytest a test
-#: starts of its own never writes over the report.
 _REPORT = os.environ.pop("KEW_RED_MAIN_REPORT", "")
 
-#: The worse of two outcomes for one id wins: a test whose call passed and
-#: whose teardown failed did not pass.
 _RANK = {"passed": 0, "skipped": 1, "xfailed": 2, "xpassed": 3, "failed": 4}
 
 _outcomes: dict[str, str] = {}

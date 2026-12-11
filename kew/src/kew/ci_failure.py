@@ -32,13 +32,8 @@ CiConclusion = Literal[
     "success", "failure", "timeout", "no_checks", "awaiting_approval"
 ]
 
-# Distinguish fixable step failures (code_failure) from runs where no job
-# executed a step (infra_dead: billing/offline runner) so the driver parks
-# the node instead of burning a doomed ci-fix run.
 CiFailureClass = Literal["code_failure", "infra_dead"]
 
-# gh step conclusions that mean the step actually executed. A step that never
-# ran (job died at setup: billing/runner-offline) is null or "skipped".
 _EXECUTED_STEP_CONCLUSIONS = frozenset({"success", "failure", "cancelled"})
 
 POLL_INTERVAL_SECS = 15
@@ -58,7 +53,7 @@ class JobRun:
     to run (billing failure, runner offline)."""
 
     name: str
-    conclusion: str | None  # success | failure | ... | None while running
+    conclusion: str | None
     executed_steps: int
 
 
@@ -222,7 +217,7 @@ def _terminal(
     state, evidence = _aggregate(runs, gated_checks)
     if state in ("success", "failure", "awaiting_approval", "no_checks"):
         return CiResult(cast(CiConclusion, state), evidence), evidence
-    return None, evidence  # pending
+    return None, evidence
 
 
 def _read_status(

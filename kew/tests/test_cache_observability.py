@@ -15,10 +15,6 @@ from kew.pricing import (
 )
 from kew.run_store import RunRecord, SqliteRunStore
 
-# ---------------------------------------------------------------------------
-# prefix_key stability and sensitivity
-# ---------------------------------------------------------------------------
-
 
 class TestPrefixKey:
     def test_same_inputs_same_key(self):
@@ -37,7 +33,7 @@ class TestPrefixKey:
             repo_map_hash="abc123",
         )
         assert a == b
-        assert len(a) == 64  # SHA-256 hex
+        assert len(a) == 64
 
     def test_different_repo_map_different_key(self):
         base = dict(
@@ -85,11 +81,6 @@ class TestPrefixKey:
         assert a != b
 
 
-# ---------------------------------------------------------------------------
-# infer_provider
-# ---------------------------------------------------------------------------
-
-
 class TestInferProvider:
     def test_claude_model(self):
         assert infer_provider("claude-sonnet-4-6") == "anthropic"
@@ -113,11 +104,6 @@ class TestInferProvider:
         assert infer_provider("custom-model", "openai-runner") == "openai"
 
 
-# ---------------------------------------------------------------------------
-# Per-provider cache parameters
-# ---------------------------------------------------------------------------
-
-
 class TestProviderCacheParams:
     def test_anthropic_defaults(self):
         p = get_provider_cache_params("anthropic")
@@ -130,7 +116,7 @@ class TestProviderCacheParams:
         p = get_provider_cache_params("openai")
         assert p.caches is True
         assert p.read_mult == 0.50
-        assert p.write_mult == 1.0  # implicit — no write premium
+        assert p.write_mult == 1.0
 
     def test_google_defaults(self):
         p = get_provider_cache_params("google")
@@ -158,11 +144,6 @@ class TestProviderCacheParams:
         assert p.read_mult == 0.05
 
 
-# ---------------------------------------------------------------------------
-# estimate_route_cost
-# ---------------------------------------------------------------------------
-
-
 class TestEstimateRouteCost:
     def test_cold_anthropic(self):
         cost = estimate_route_cost(
@@ -172,7 +153,6 @@ class TestEstimateRouteCost:
             est_prompt_tokens=100_000,
             est_output_tokens=10_000,
         )
-        # cold: 100k * $3/M * 1.25 write + 10k * $15/M output
         assert cost == pytest.approx(0.525)
 
     def test_warm_anthropic(self):
@@ -183,7 +163,6 @@ class TestEstimateRouteCost:
             est_prompt_tokens=100_000,
             est_output_tokens=10_000,
         )
-        # warm: 100k * $3/M * 0.10 read + 10k * $15/M output
         assert cost == pytest.approx(0.18)
 
     def test_implicit_provider_no_write_premium(self):
@@ -194,7 +173,6 @@ class TestEstimateRouteCost:
             est_prompt_tokens=100_000,
             overrides={"claude-sonnet-4": (3.0, 15.0)},
         )
-        # openai cold = write_mult 1.0, no premium
         assert cost_cold == pytest.approx(0.30)
 
     def test_unknown_provider_always_cold(self):
@@ -210,7 +188,6 @@ class TestEstimateRouteCost:
             warm=True,
             est_prompt_tokens=100_000,
         )
-        # unknown: caches=False, no multiplier applied
         assert cost_cold == cost_warm
         assert cost_cold == pytest.approx(0.30)
 
@@ -222,7 +199,6 @@ class TestEstimateRouteCost:
             est_prompt_tokens=500,
             est_output_tokens=0,
         )
-        # Below anthropic min_tokens=1024, no cache multiplier applied
         assert cost == pytest.approx(500 * 3.0 / 1_000_000)
 
     def test_free_model_zero(self):
@@ -233,11 +209,6 @@ class TestEstimateRouteCost:
             est_prompt_tokens=1_000_000,
         )
         assert cost == 0.0
-
-
-# ---------------------------------------------------------------------------
-# Schema v16 migration
-# ---------------------------------------------------------------------------
 
 
 class TestSchemaV16:
@@ -329,11 +300,6 @@ class TestSchemaV16:
             assert got is not None
             assert got.prefix_key is None
             assert got.provider is None
-
-
-# ---------------------------------------------------------------------------
-# warm_prefixes oracle
-# ---------------------------------------------------------------------------
 
 
 class TestWarmPrefixes:
@@ -444,11 +410,6 @@ class TestWarmPrefixes:
             assert len(result) == 0
 
 
-# ---------------------------------------------------------------------------
-# Report cache section
-# ---------------------------------------------------------------------------
-
-
 class TestReportCacheSection:
     def _make_record(self, **kw):
         defaults = dict(
@@ -484,7 +445,7 @@ class TestReportCacheSection:
                 input_tokens=2_000,
                 cache_read_tokens=80_000,
                 cache_creation_tokens=0,
-                estimated_cost_usd=0.174,  # warm price
+                estimated_cost_usd=0.174,
             ),
         ]
         stats = _compute_cache_stats(records)

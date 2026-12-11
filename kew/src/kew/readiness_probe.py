@@ -72,9 +72,6 @@ class LiveProbeUnsupported(RuntimeError):
     """kew cannot express a single-turn, tool-free call for this runner."""
 
 
-# The bounded call
-
-
 @dataclass(frozen=True)
 class ProbeBound:
     """How ONE runner's CLI expresses a single-turn, budget-capped call."""
@@ -129,8 +126,6 @@ class ProbeLaunch:
     container_name: str | None = None
     runtime: str | None = None
     proxy_environment: str = "inherit"
-    # A prepared worker's full id; a ``docker run`` launch records its own in
-    # the cidfile its argv names instead.
     container_id: str | None = None
 
 
@@ -142,8 +137,6 @@ def new_probe_id() -> str:
 def create_probe_workspace(probe_id: str) -> Path:
     """An EMPTY host-owned git repository for one probe, and nothing else."""
     workspace = work_dirs.make_work_dir("kew-readiness-probe-")
-    # `kew doctor` can run outside a dispatch preflight, so bind the resolved
-    # git path.
     found = shutil.which("git")
     if found is not None:
         subprocess_utils.TOOL_PATHS.setdefault("git", found)
@@ -200,8 +193,6 @@ def _contained_launch(
     assert route.image is not None  # nosec B101 — caller branched on it
     runtime = route.sandbox.runtime or "docker"
     write_prompt_handoff(workspace, PROBE_PROMPT)
-    # No open-egress gate: a fixed prompt in an empty workspace gives no
-    # untrusted input a way to steer the agent at the credential.
     argv = build_run_argv(
         runtime=runtime,
         image=route.image,
@@ -224,9 +215,6 @@ def _contained_launch(
     )
 
 
-# Executing it, once, under a hard cap
-
-
 @dataclass(frozen=True)
 class ProbeExecution:
     """What one bounded call actually did."""
@@ -237,8 +225,6 @@ class ProbeExecution:
     reported_cost_usd: float | None = None
     timed_out: bool = False
     detail: str = ""
-    # Sidecar lifecycle failures distinguish an unattempted call from an
-    # unverified resource release.
     call_attempted: bool = True
     cleanup_acknowledged: bool = True
 
@@ -255,7 +241,7 @@ def _terminate(launch: ProbeLaunch, proc: subprocess.Popen[str]) -> None:
         subprocess_utils.run([launch.runtime, "kill", target], check=False)
     try:
         os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except (OSError, ProcessLookupError):  # already gone — nothing to reap
+    except (OSError, ProcessLookupError):
         proc.kill()
 
 
@@ -360,8 +346,6 @@ def _execute_probe_once(
             timed_out.set()
             _terminate(launch, proc)
 
-        # Armed BEFORE on_started: the cap must hold from the moment the child
-        # exists, not from whenever the caller's bookkeeping returns.
         watchdog = threading.Timer(remaining, _cap)
         watchdog.start()
         try:
@@ -382,9 +366,6 @@ def _execute_probe_once(
             )
         return _read_probe_output(runner, lines, exit_code), lines
     finally:
-        # An unwind with the call still live — on_started raising, an unexpected
-        # error mid-read, or a BaseException like SIGINT — must not orphan the
-        # provider process.
         if proc.poll() is None:
             _terminate(launch, proc)
 
@@ -411,9 +392,6 @@ def _read_probe_output(
         else "",
         reported_cost_usd=totals.cost_usd if totals is not None else None,
     )
-
-
-# Judging it
 
 
 def models_agree(requested: str, reported: str) -> bool:
@@ -463,9 +441,6 @@ def interpret_probe_cost(runner_name: str, reported_usd: float | None) -> ProbeC
     )
 
 
-# Supporting access — rechecked on every confirm, never cached
-
-
 @dataclass(frozen=True)
 class SupportingAccess:
     """Whether the source and forge legs around the route are usable."""
@@ -496,16 +471,13 @@ def _github_source_failures(config: DispatchConfig, forge_rc: int) -> list[str]:
     if not repo:
         return ["source: no project.repo is configured"]
     if forge_rc != 0:
-        return []  # already reported as a forge failure; one cause, one message
+        return []
     reachable = subprocess_utils.run(
         ["gh", "repo", "view", repo, "--json", "name"], check=False
     )
     if reachable.returncode != 0:
         return [f"source: {repo} is not reachable through gh"]
     return []
-
-
-# Reading stored evidence — the ONLY thing a read-only surface may call
 
 
 @dataclass(frozen=True)
@@ -576,16 +548,10 @@ def reclaim_stranded_probes(
 
 def _release_probe_resources(probe: StoredReadinessProbe, runtime: str | None) -> None:
     if probe.container_name and runtime:
-        # By name: the probe row records no id, and the name is this probe's
-        # own (``kew-readiness-probe-<random>``, or its sidecar's owner-unique
-        # worker), so it cannot be another run's container.
         subprocess_utils.run([runtime, "kill", probe.container_name], check=False)
     if probe.pgid:
         with contextlib.suppress(OSError, ProcessLookupError):
             os.killpg(probe.pgid, signal.SIGKILL)
-
-
-# The one spending action
 
 
 def _refused(route: ProbeRoute, detail: str) -> LiveConfirmation:
@@ -643,9 +609,6 @@ def _pre_spend_refusal(
     now: datetime | None,
 ) -> LiveConfirmation | None:
     """Everything that must hold before a single cent may be spent."""
-    # Turn any lease that outlived its holder into an abandoned, UNacknowledged
-    # probe first, so the stranded check below sees the crash instead of a
-    # lease that merely looks free.
     store.reconcile_readiness_probes(now=now)
     if reclaim:
         reclaim_stranded_probes(
@@ -703,8 +666,6 @@ def confirm_route_live(
     if refusal is not None:
         return refusal
     try:
-        # A runner kew cannot bound is refused BEFORE the lease, so no row and
-        # no charge exist for a call it was never going to make.
         probe_bound(route.runner_name)
     except LiveProbeUnsupported as exc:
         return _refused(route, exception_text(exc))
@@ -735,7 +696,6 @@ def _spend_one_call(
         try:
             launch = build_probe_launch(route, probe_id=probe_id)
         except (OSError, ValueError, RuntimeError) as exc:
-            # Nothing was launched, so nothing was charged.
             return _settle(
                 store,
                 route,
@@ -773,8 +733,6 @@ def _run_leased_probe(
         try:
             return execute_probe(launch, route.runner, on_started=_attach)
         except Exception as exc:
-            # The call may or may not have reached the provider, so the cost is
-            # unknown.
             return ProbeExecution(
                 exit_code=-1, detail=f"the probe could not run: {exception_text(exc)}"
             )

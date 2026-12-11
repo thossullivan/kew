@@ -54,9 +54,6 @@ SUBJECT = "c" * 40
 OTHER_SUBJECT = "d" * 40
 NOW = "2026-08-24T12:00:00+00:00"
 
-#: A real but deliberately small slice of the pack, so the nested pytest run
-#: these tests make stays fast. It is NOT the whole pack, which is exactly what
-#: ``append-approved`` must refuse.
 PARTIAL_SCOPE = "tests/conformance/test_two_node_dependency.py"
 
 
@@ -75,7 +72,7 @@ cc = _load()
 @pytest.fixture(autouse=True)
 def _git_on_the_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
     resolved = shutil.which("git")
-    assert resolved is not None  # the module-level skipif already guarantees it
+    assert resolved is not None
     monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "git", resolved)
 
 

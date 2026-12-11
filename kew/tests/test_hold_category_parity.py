@@ -42,10 +42,7 @@ from kew.waits import UNBUCKETED_HELD_HINT
 
 _HOLD_REASONS_TS = "frontend/src/lib/monitor/hold-reasons.ts"
 
-# One `{ prefix: '…', category: '…', …}` entry of `HOLD_SPECS`, in the order the
-# table declares them (first match wins, as in `waits.bucket_for`).
 _SPEC_RE = re.compile(r"prefix: '([^']+)',\s*\n\s*category: '([^']+)'")
-# `export const UNKNOWN_HOLD_ACTION = '…';`
 _UNKNOWN_RE = re.compile(r"export const UNKNOWN_HOLD_ACTION\s*=\s*'([^']+)'")
 
 
@@ -96,8 +93,6 @@ def test_every_hold_reason_this_package_writes_has_a_category() -> None:
 
 
 def test_the_frontend_claims_no_reason_this_package_never_writes() -> None:
-    # The other direction: an entry for a prefix nothing writes is dead copy
-    # that reads as current, and the suite that covers it proves only itself.
     unknown = sorted(set(_categories()) - _vocabulary())
     assert not unknown, (
         f"{_HOLD_REASONS_TS} names {unknown}, which kew.epic_holds does not "
@@ -114,9 +109,6 @@ def test_every_categorised_reason_is_one_the_driver_honors() -> None:
 
 
 def test_the_round_cap_is_not_a_budget_hold() -> None:
-    # The row from the screenshots that named this issue. The cap it reached is
-    # a count of review rounds, not money, and the operator move it earns is a
-    # `kew epic unhold` (REVIEW_CYCLE_RESET_HOLD_REASONS), not a raised cap.
     categories = _categories()
     assert categories[ROUNDS_EXHAUSTED_HOLD_REASON] == "review"
     assert categories[BUDGET_HOLD_PREFIX] == "budget"
@@ -124,8 +116,6 @@ def test_the_round_cap_is_not_a_budget_hold() -> None:
 
 
 def test_the_ci_gate_is_its_own_category_nobody_can_clear() -> None:
-    # `classify_wait` answers None for it — an operator cannot make a check
-    # finish — so the column must not file it with the holds a person clears.
     assert _categories()[CI_PENDING_HOLD_REASON] == "ci"
 
 

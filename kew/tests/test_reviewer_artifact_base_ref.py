@@ -126,7 +126,7 @@ def test_a_base_ref_without_a_deployed_copy_ships_the_packaged_default(
 ) -> None:
     """A copy only the working tree and the head carry governs nothing."""
     repo, _base_commit, _head = _three_copies(tmp_path)
-    _git(repo, "update-ref", "refs/heads/main", "main~1")  # main before the deploy
+    _git(repo, "update-ref", "refs/heads/main", "main~1")
 
     dto = role_preview("adversarial_review", PREVIEW_RENDERERS, None, repo)
     assert dto.source.kind == "pinned-artifact"
@@ -243,7 +243,7 @@ def test_the_preview_reads_the_configured_base_branch(tmp_path: Path) -> None:
     """A project whose base is not ``main`` previews the ref its review reads."""
     repo, _base_commit, _head = _three_copies(tmp_path)
     _git(repo, "branch", "-q", "trunk", "main")
-    _git(repo, "update-ref", "refs/heads/main", "main~1")  # main deploys nothing
+    _git(repo, "update-ref", "refs/heads/main", "main~1")
     config = DispatchConfig(branches=BranchConfig(base="trunk"))
 
     dto = role_preview("adversarial_review", PREVIEW_RENDERERS, config, repo)
@@ -295,7 +295,7 @@ def test_a_committed_symlink_at_the_deployed_path_is_not_the_prompt(
     link_target = "../../code.py"
     repo = git_repo(tmp_path / "repo")
     main = commit_reviewer_artifact(repo, link_target, mode="120000")
-    default = resolve_reviewer_prompt()  # no repository: the packaged default
+    default = resolve_reviewer_prompt()
     packaged, packaged_sha = default.text, default.sha256
 
     prompt, attested = _launch(tmp_path, repo, main)

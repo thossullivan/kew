@@ -31,13 +31,6 @@ __all__ = [
     "seal_no_change_package",
 ]
 
-#: The verification an empty no-change package carries: the host read the
-#: workspace at judgment time and found HEAD naming the base's own tree with
-#: nothing staged, unstaged or untracked beside it. Deliberately NOT
-#: :data:`~kew.publication_repository.VERIFICATION_EXACT_TREE` — that one means
-#: a package was applied twice in the canonical repository, which never
-#: happened here, and sealing a receipt under a verification it did not earn is
-#: exactly the kind of borrowed credibility a receipt exists to prevent.
 VERIFICATION_EMPTY_WORKSPACE = "empty_workspace"
 
 _OID_LENGTHS = (40, 64)
@@ -143,8 +136,6 @@ def _refuse_omitted_nested_repositories(artifact: Artifact) -> None:
     """
     nested = artifact.omitted_nested_repositories
     if nested:
-        # A count, never the paths: they are agent-chosen names, and this
-        # string reaches an operator's log.
         raise NoChangeSealError(
             f"the extraction left {len(nested)} nested git worktree or repository"
             " director(ies) unread, so an empty package is not a complete"
@@ -169,8 +160,6 @@ def _preserve_empty_package(
     artifact = Artifact(
         base_sha=base_sha,
         entries=(),
-        # No entry, so no blob is ever opened through this directory; the field
-        # is what an artifact READS content from, and there is no content.
         blobs_dir=worktree_dir,
         deletions=(),
         scope=WORKSPACE_SCOPE,
@@ -215,8 +204,6 @@ def _refuse_dirty_workspace(worktree_dir: Path) -> None:
         )
     dirty = [line for line in (result.stdout or "").splitlines() if line.strip()]
     if dirty:
-        # A count, never the paths: they are agent-chosen names, and this
-        # string reaches an operator's log.
         raise NoChangeSealError(
             f"the workspace carries {len(dirty)} uncommitted path(s), so it is"
             " not a no-change"

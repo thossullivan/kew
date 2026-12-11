@@ -27,8 +27,6 @@ from kew.run_store import (
     RunRecord,
 )
 
-# Persisted verdict strings the overlay reasons about (kew.review_contract owns
-# the full parser).
 _VERDICT_READY = "READY"
 _VERDICT_NEEDS_CHANGES = "NEEDS_CHANGES"
 _VERDICT_NEEDS_FULL = "NEEDS_FULL"
@@ -80,13 +78,8 @@ class DriverStatus(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     HELD = "held"
-    # Governed adversarial-review stage. Overlay-only, like HELD/CANCELLED
-    # (no NodeStatus equivalent). Both are non-dispatchable and never satisfy a
-    # dependent (they map to the BLOCKED frontier sentinel in `tick.py`).
     ADVERSARIAL_REVIEW = "adversarial_review"
     REMEDIATING = "remediating"
-    # A zero-diff exit whose judgment has not settled. Overlay-only and
-    # non-dispatchable, like AWAITING_PUBLICATION.
     AWAITING_NO_CHANGE = "awaiting_no_change"
 
 
@@ -286,8 +279,6 @@ def _review_status(review: ReviewOverlay, facts: NodeFacts) -> DriverStatus | No
     if review.round_count == 0:
         if review.observed_status is NodeStatus.IN_REVIEW or review.attempted:
             return DriverStatus.ADVERSARIAL_REVIEW
-        # Enrolment vs PRE_POLICY grandfather: a node a human has already
-        # APPROVED when review first applies is grandfathered.
         if facts.review_decision == "APPROVED":
             return None
         return DriverStatus.ADVERSARIAL_REVIEW
@@ -298,33 +289,22 @@ def _persisted_verdict_status(review: ReviewOverlay) -> DriverStatus | None:
     """The lifecycle status the latest persisted verdict calls for."""
     head_current = review.latest_head_sha == review.current_head_sha
     if review.latest_verdict == _VERDICT_READY:
-        # READY is only live while bound to the current head.
         return None if head_current else DriverStatus.ADVERSARIAL_REVIEW
 
     if review.latest_verdict == _VERDICT_NEEDS_CHANGES:
-        # The stop rule accepted this round with its residuals filed:
-        # READY for the approval surface while the head has not moved.
         if review.residuals_accepted:
             return None if head_current else DriverStatus.ADVERSARIAL_REVIEW
         return DriverStatus.REMEDIATING
 
     if review.latest_verdict == _VERDICT_NEEDS_FULL:
-        # A review round that still owes an independent full round at this
-        # head (a delta READY, or a first full READY or residual-only round on
-        # a merge-gate-path head): that round is due.
         return DriverStatus.ADVERSARIAL_REVIEW
 
-    # Any other persisted verdict (crash/unparseable placeholder) is owned by a
-    # review hold; fall through until the driver writes it.
     return None
 
 
 def _open_status(facts: NodeFacts, review: ReviewOverlay | None) -> DriverStatus:
     if "blocked" in facts.labels:
         return DriverStatus.BLOCKED
-    # IN_REVIEW requires a PR that is actually open for the node.
-    # The negative set preserves third-party fixtures that link a PR without
-    # setting ``pr_state``. UNKNOWN is also linked and never dispatchable.
     pr_open = facts.pr_number is not None and facts.pr_state not in {"MERGED", "CLOSED"}
     if not pr_open:
         if facts.admission_status is NodeStatus.QUEUED:
@@ -364,12 +344,8 @@ def settled_status(
     """
     if _hold_stands(facts, held_reason):
         return DriverStatus.HELD
-    # Ahead of provider closure on purpose: the zero-change path emits
-    # zero remote writes, so a CLOSED seen next to a live judgment is not this
-    # outcome landing.
     if _no_change_pending(no_change_state):
         return DriverStatus.AWAITING_NO_CHANGE
-    # A provider-closed item is terminal ground truth.
     if facts.state == "CLOSED":
         return _closed_status(facts)
     if _merged_unclosed(facts):

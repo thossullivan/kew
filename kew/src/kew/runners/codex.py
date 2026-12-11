@@ -181,8 +181,6 @@ def _structured_response_metadata(payload: dict[str, object]) -> dict[str, objec
     candidates: list[dict[str, object]] = []
     response = payload.get("response")
     if isinstance(response, dict):
-        # The nested provider response is more specific than an event-level
-        # model echo, which may be the admitted transport alias.
         candidates.append(response)
     candidates.append(payload)
     metadata: dict[str, object] = {}
@@ -316,7 +314,6 @@ class CodexRunner:
 
     @property
     def required_credentials(self) -> tuple[str, ...]:
-        # Host auth stays in the official CLI keychain/cache. No file is mounted.
         return ()
 
     def _reset_attempt(self) -> None:
@@ -457,8 +454,6 @@ class CodexRunner:
         env: dict[str, str],
         model: str = "",
     ) -> list[str]:
-        # Built BEFORE the reset: an unroutable model refuses without having
-        # cleared the previous attempt's thread id and error state.
         self._require_model(model)
         root = self._root_args(config, model, self._own_temp_dir(env))
         self._reset_attempt()

@@ -228,7 +228,6 @@ class TestContentIsVerifiedWhenItIsREAD:
         artifact_dir = _build(tmp_path)
         artifact = read_artifact(artifact_dir)
 
-        # Whatever could swap it mid-flight, simulated directly.
         blob = next((artifact_dir / BLOBS_DIR).iterdir())
         blob.write_bytes(b"swapped after the check passed")
 
@@ -523,8 +522,6 @@ class TestVerificationCannotBeOutrunOrRerouted:
         artifact = _build(tmp_path, {"big.txt": b"x" * 4096})
 
         def _understated(blobs_dir, digest):
-            # Opened directly, bypassing the PRE-OPEN size check, so the only
-            # thing left that can refuse this is the bound inside the read loop.
             fd = module._open_regular(Path(digest), f"blob {digest}", dir_fd=blobs_dir)
             return fd, 0
 

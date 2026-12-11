@@ -210,7 +210,6 @@ class Disposition:
     name: str
     build: Callable[[], WorkFacts]
     releases_b: bool
-    #: The named release clauses this disposition must fail, exactly.
     unmet: tuple[str, ...]
 
 

@@ -52,7 +52,6 @@ from kew.service.report import model_scorecard, spend_windows
 from kew.service.runs import sandbox_posture_summary, select_run_postures
 
 _UNASSIGNED = "(unassigned)"
-# Preferred run-kind ordering; unknown kinds sort after these, alphabetically.
 _RUN_KIND_ORDER = ["dispatch", "review", "loop", "planning", "delegation"]
 
 
@@ -132,14 +131,9 @@ class Attestation:
     anchors_mismatched: list[int]
     anchors_absent: list[int]
     anchors_lagging: list[int]
-    # Count-shrink relative to the latest anchor / stale-lagging anchor.
     anchors_count_shrink: bool = False
-    # Anchor-chain continuity: each anchor binds the previous anchor's hash, so a
-    # wholesale re-chain must rewrite the git-tracked anchor history too.
     anchor_chain_ok: bool = True
     anchor_chain_broken_at: int | None = None
-    # How many anchor-to-anchor links were actually checked: 0 over a legacy
-    # (prev-less) anchor file means the re-chain defence ran vacuously.
     anchor_chain_checked: int = 0
 
     @property
@@ -277,13 +271,8 @@ class EvidencePack:
     run_kinds: list[RunKindStat]
     ledgers: list[EpicLedger]
     attestation: Attestation
-    # Per-model × complexity outcome scorecard, straight from the service layer;
-    # the pack does not re-derive these numbers, only renders them.
     scorecard: ModelScorecardDTO
     brand: Brand
-    # Runs whose model was not recorded at dispatch time — counted and costed
-    # explicitly so they appear in the economics section rather than silently
-    # contributing $0 to cold-cost figures.
     unattributed_runs: int = 0
     unattributed_spend: float = 0.0
     sync: SyncResult = field(default_factory=SyncResult)
@@ -351,7 +340,7 @@ def _ledger_rows(
     """Accumulate per work-item ledger rows over window runs (started_at order)."""
     states = pr_states_by_url(records)
     rows: dict[str, LedgerRow] = {}
-    for r in records:  # list_since() orders by started_at ascending
+    for r in records:
         key = _record_item_key(r)
         row = rows.get(key)
         if row is None:
@@ -371,7 +360,7 @@ def _ledger_rows(
         row.run_count += 1
         row.cost_usd += r.estimated_cost_usd
         row.title = r.title or row.title
-        row.status = r.status  # latest run wins
+        row.status = r.status
         row.pr_url = r.pr_url or row.pr_url
         row.pr_state = r.pr_state or row.pr_state
         row.postures.append((r.run_id, postures.get(r.run_id, SandboxPostureDTO())))
@@ -461,8 +450,6 @@ def _read_export_window(
         ),
         membership=_epic_membership(store),
         chain_rows=store.read_chain_rows(),
-        # It reads from the export's own ``since``, not ``now`` minus whole days,
-        # so it covers the same runs as the headline.
         scorecard=model_scorecard(
             store, days=_window_days(since, now), now=now, since=since
         ),
@@ -560,7 +547,6 @@ def _assemble_pack(
     from kew.pricing import build_pricing_overrides
 
     records = window.records
-    # One rule for every reader (kew.pr_states): merged if any run says so.
     pr_states = pr_states_by_url(records)
     stats = compute_stats(
         records,
@@ -608,9 +594,6 @@ def _repo_from_records(records: Sequence[RunRecord]) -> str:
     return _repo_from_pr_urls(_distinct_pr_urls(records))
 
 
-# JSON twin
-
-
 def _scorecard_metrics(o: Any) -> dict[str, Any]:
     """Numeric projection shared by a model row and its complexity cells.
 
@@ -626,9 +609,6 @@ def _scorecard_metrics(o: Any) -> dict[str, Any]:
         ),
         "spend": round(o.spend, 6),
         "cost_per_merged_pr": (None if o.merged == 0 else round(o.spend / o.merged, 6)),
-        # Planned/actual cost pair. ``planning_ratio`` is actual ÷
-        # planned bound over the runs carrying both; None when none did — a
-        # missing bound is never read as $0 planned.
         "planned_spend": round(o.planned_spend, 6),
         "paired_spend": round(o.paired_spend, 6),
         "planned_runs": o.planned_n,
@@ -779,9 +759,6 @@ def _attestation_to_dict(att: Attestation) -> dict[str, Any]:
 def render_evidence_pack_json(pack: EvidencePack) -> str:
     """Render the machine-readable JSON twin."""
     return json.dumps(pack_to_dict(pack), indent=2, ensure_ascii=False)
-
-
-# Self-contained HTML
 
 
 def _esc(value: Any) -> str:
@@ -1026,8 +1003,6 @@ def _generated_line(pack: EvidencePack) -> str:
 
 def render_evidence_pack_html(pack: EvidencePack) -> str:
     """Render the self-contained HTML evidence pack (inline CSS/JS, no CDN)."""
-    # Escape "<" so a title containing "</script>" cannot break out of the
-    # embedded data island; the result is still valid JSON (<).
     data_json = json.dumps(pack_to_dict(pack), ensure_ascii=False).replace(
         "<", "\\u003c"
     )

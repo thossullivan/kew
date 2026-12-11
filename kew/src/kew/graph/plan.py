@@ -48,8 +48,6 @@ if TYPE_CHECKING:
 
 MANIFEST_RELPATH = ".kew/epic-plan-manifest.json"
 
-# Dispatchability Gate: a plan node over this many target files must be
-# re-split into multiple issues before creation.
 TARGET_FILES_LIMIT = 10
 
 Priority = Literal["p0-critical", "p1-high", "p2-medium", "p3-low"]
@@ -66,7 +64,6 @@ class DraftIssue(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # An empty id could never be matched back to the issue made for it.
     local_id: str = Field(min_length=1)
     title: str
     body: str
@@ -125,9 +122,6 @@ def _issue_problems(
     if issue.local_id in seen:
         problems.append(f"duplicate local_id: {issue.local_id!r}")
     if issue.local_id in existing:
-        # A new node cannot reuse an existing epic node's identity: a
-        # depends_on pointing at it would be ambiguous between the new node
-        # and the live issue.
         problems.append(
             f"local_id {issue.local_id!r} collides with an existing epic "
             "node -- pick a fresh id"
@@ -152,16 +146,11 @@ def _marker_problems(issue: DraftIssue) -> list[str]:
     """Refuse a draft body that already carries one of kew's own markers."""
     problems: list[str] = []
     if "kew:depends" in issue.body:
-        # parse_depends_ids unions every marker in the body, so an
-        # agent-written marker would add edges beside the one kew appends and
-        # silently corrupt the DAG.
         problems.append(
             f"{issue.local_id!r}: body contains a kew:depends marker — "
             "declare dependencies in depends_on; kew writes the markers"
         )
     if PLAN_NODE_MARKER in issue.body:
-        # The plan-node marker is how a re-applied manifest finds the issue it
-        # already made; a hand-written one could claim another node's identity.
         problems.append(
             f"{issue.local_id!r}: body contains a {PLAN_NODE_MARKER} marker — "
             "kew writes it to recognise its own issues on a re-run"
@@ -225,10 +214,7 @@ class CreatedIssue:
     number: int
     title: str
     url: str
-    # The real issue numbers this node depends on, resolved at creation time.
     depends_on: tuple[int, ...] = ()
-    # An earlier run of the same manifest already made this issue: it was
-    # found by its plan-node marker, not created again.
     reused: bool = False
 
 
@@ -244,7 +230,6 @@ class PartialCreationError(Exception):
         super().__init__(f"issue creation failed at {failed_local_id!r}: {cause}")
 
 
-# Priority/complexity colors match labels.setup_labels.
 _LABEL_DEFS: dict[str, tuple[str, str]] = {
     "p0-critical": ("D93F0B", "Priority level 0"),
     "p1-high": ("E99695", "Priority level 1"),
@@ -384,8 +369,6 @@ def _create_node(
     )
 
 
-# The most `epic:<name>` issues one read returns. A listing that reaches it may
-# have dropped an older plan node, so it is refused rather than trusted.
 PLAN_NODE_LIST_LIMIT = 1000
 
 
@@ -694,10 +677,6 @@ def build_epic_plan_prompt(
     )
 
 
-# --- GitHub-native linkage ---------------------------------------------------
-
-# GitHub's sub-issue and issue-dependency REST endpoints, both GA under this
-# API version. Pinned so a default-version bump cannot silently change shape.
 _API_VERSION = "2026-03-10"
 _PROVIDER_ERROR_LIMIT = 200
 
@@ -822,7 +801,7 @@ def _add_sub_issue(
 ) -> list[str]:
     child = ids.get(number)
     if child is None:
-        return []  # its id read already produced a warning
+        return []
     result = _api(
         f"issues/{parent}/sub_issues",
         repo=repo,
@@ -932,8 +911,6 @@ def _link_native_relations(
         parent = _create_epic_parent(
             epic_name=epic_name, repo=repo, plan_path=plan_path
         )
-        # The epic lived on the label alone until now: its existing nodes join
-        # the new container too, ahead of the ones this run created.
         adopt = tuple(sorted(int(i) for i in existing_ids if i.isdigit()))
     if parent is None:
         return [

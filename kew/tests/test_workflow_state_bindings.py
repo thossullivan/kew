@@ -13,9 +13,6 @@ from support.workflow_runners import (
     workflow_paths,
 )
 
-# The jobs that use the self-hosted runner while the repository is private.
-# Outside a private repository every job resolves to a hosted runner
-# (tests/test_workflow_runner_visibility.py).
 EXPECTED_SELF_HOSTED_JOBS = {
     "approval.yml": {"decide"},
     "audit-anchor.yml": {"anchor"},

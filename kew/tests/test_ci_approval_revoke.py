@@ -72,9 +72,6 @@ def _pr(number: int, *labels: str) -> dict[str, Any]:
     return {"number": number, "labels": [{"name": label} for label in labels]}
 
 
-# --- the helper -------------------------------------------------------------
-
-
 def test_removes_the_approval_label_from_the_open_pr_on_the_branch() -> None:
     github = _GitHub([_pr(12, "agent-pr", "ci-approved")])
     with patch.object(dispatch_core, "run", github.run):
@@ -120,8 +117,6 @@ def test_a_malformed_lookup_fails_closed() -> None:
     with patch.object(dispatch_core, "run", run), pytest.raises(PublicationError):
         dispatch_core.revoke_ci_approval("b", _config())
 
-
-# --- dispatch publication ---------------------------------------------------
 
 NO_CHANGE = CanonicalNoChange(artifact=MagicMock(), base_sha=SHA, tree_sha="d" * 40)
 
@@ -261,9 +256,6 @@ def test_a_continuation_whose_approval_cannot_be_cleared_defers(
     assert "git push" not in github.methods()
 
 
-# --- remediation flows -------------------------------------------------------
-
-
 def _review_flow(tmp_path: Path, mode: str) -> Any:
     flow = object.__new__(review._ReviewDispatch)
     flow.config = _config()
@@ -273,15 +265,10 @@ def _review_flow(tmp_path: Path, mode: str) -> Any:
     flow.publication_mode = mode
     flow.worktree_dir = tmp_path
     flow.branch_name = "agent/issue-5"
-    # ``integrated_base_sha`` is the base commit kew's own checkout integration
-    # merged, which canonical publication reads to tell that merge's content
-    # from a copy of a base head it never merged.
     flow.checkout = SimpleNamespace(head_sha=SHA, integrated_base_sha="e" * 40)
     flow.pr_number = 12
     flow.host_publishes = True
     flow.item_id = None
-    # The PR's base, which canonical publication reads for the protected-path
-    # review flags.
     flow.base_branch = "main"
     return flow
 
@@ -321,9 +308,6 @@ def test_conflict_resolution_clears_approval_only_for_a_new_head(
         outcome = _conflict_resolution(_Publisher(github, changed=changed), tmp_path)
     assert outcome.exit_code == 0
     assert github.methods() == (["GET", "DELETE", "git push"] if changed else [])
-
-
-# --- the hook reaches the step that pushes -----------------------------------
 
 
 def _forwarded(call: Any, target: tuple[Any, str], **patches: Any) -> Any:

@@ -71,8 +71,6 @@ def test_a_malformed_latest_row_still_journals_and_heartbeats(
     after = store.get_epic_driver_state(EPIC)
     latest = store.latest_epic_tick(EPIC)
     assert latest is not None
-    # The broken row gave no predecessor, so the tick's own snapshot (every
-    # node read as new, nothing carried from the broken row) is the latest.
     assert latest.id > broken_id
     assert [n["id"] for n in latest.snapshot["nodes"]] == ["1"]
     assert after.tick_count == before.tick_count + 1

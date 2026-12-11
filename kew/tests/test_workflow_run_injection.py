@@ -22,9 +22,6 @@ WORKFLOWS = sorted((REPO_ROOT / ".github" / "workflows").glob("*.y*ml"))
 
 _EXPRESSION = re.compile(r"\$\{\{.*?\}\}", re.DOTALL)
 
-# Pre-existing run: expressions this guard tolerates. Each is an exact
-# (file name, expression) pair whose value no outsider can choose. Anything
-# new goes through env:, not onto this list.
 _ALLOWED: dict[tuple[str, str], str] = {
     ("ci.yml", "${{ matrix.python-version }}"): "literal matrix value in ci.yml",
 }
@@ -121,8 +118,6 @@ jobs:
 def test_the_guard_rejects_any_run_expression(
     tmp_path: Path, template: str, expr: str
 ) -> None:
-    # The allowlist is keyed on the real file name; a synthetic ci.yml or
-    # release.yml must still fail for expressions not on it.
     for name in ("bad.yml", "ci.yml", "release.yml"):
         path = tmp_path / name
         path.write_text(template.replace("{expr}", expr))

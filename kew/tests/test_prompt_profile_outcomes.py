@@ -136,15 +136,12 @@ def _seed_dispatch(store: SqliteRunStore, config: DispatchConfig) -> int:
     """Seed two dispatch versions and built-in items; v2's row id."""
     v1 = _approve(store, config, "dispatch")
     v2 = _approve(store, config, "dispatch")
-    # Built-in: two items, both merged, one READY at round 1. b1's remediation
-    # run does not end its dispatch's window: only another dispatch would.
     _run(store, "b1", None, cost=1.0, merged=True)
     _rounds(store, "b1", NC)
     _run(store, "b1", None, kind="review_remediation", cost=0.5)
     _rounds(store, "b1", "READY")
     _run(store, "b2", None, cost=3.0, merged=True)
     _rounds(store, "b2", "READY")
-    # v1: four items, two READY at round 1, one at round 3, one never.
     for item, verdicts in {
         "a1": ("READY",),
         "a2": ("READY",),
@@ -153,7 +150,6 @@ def _seed_dispatch(store: SqliteRunStore, config: DispatchConfig) -> int:
     }.items():
         _run(store, item, v1)
         _rounds(store, item, *verdicts)
-    # v2: three items, two READY at round 1, one at round 2; one never reviewed.
     for item, verdicts in {
         "c1": ("READY",),
         "c2": (NC, "READY"),
@@ -162,7 +158,6 @@ def _seed_dispatch(store: SqliteRunStore, config: DispatchConfig) -> int:
     }.items():
         _run(store, item, v2)
         _rounds(store, item, *verdicts)
-    # A run of another role's kind never puts an item in this table.
     _run(store, "r1", v2, kind="review_remediation")
     _rounds(store, "r1", NC)
     return v2
@@ -205,8 +200,6 @@ def test_the_null_version_is_reported_as_built_in(
     assert built_in["n"] == 2
     assert built_in["first_pass_rate"] == pytest.approx(1 / 2)
     assert built_in["mean_rounds_to_ready"] == pytest.approx((2 + 1) / 2)
-    # b1 cost 1.5 in all (its dispatch's 1.0 and its remediation run's 0.5),
-    # b2 3.0: the median of 1.5 and 3.0.
     assert built_in["merged_items"] == 2
     assert built_in["median_cost_usd"] == pytest.approx(2.25)
 
@@ -218,9 +211,6 @@ def test_another_implementer_role_reads_only_its_own_run_kinds(
 
     rows = _rows(profiles.outcomes(store, "review_remediation"))
 
-    # b1's remediation run is built-in; r1's names a dispatch row id, which
-    # the remediation history does not hold, so it is never folded into built-in.
-    # No remediation version is stored, so no row is tabled at zero.
     assert {label: row["n"] for label, row in rows.items()} == {
         f"profile #{dispatch_v2}": 1,
         "built-in": 1,
@@ -236,11 +226,9 @@ def test_each_version_is_charged_only_with_the_rounds_after_its_own_runs(
     v2 = _approve(store, config, role)
     if role != "dispatch":
         _run(store, "w1", None, kind="dispatch")
-    # Recorded before the role's first run on the item: no version's round.
     _rounds(store, "w1", NC)
     _run(store, "w1", v1, kind=kinds[0])
     _rounds(store, "w1", NC, NC)
-    # The role's next run on the item (any of its kinds) closes v1's window.
     _run(store, "w1", v2, kind=kinds[-1])
     _rounds(store, "w1", "READY")
 
@@ -295,7 +283,6 @@ def test_a_round_accepted_with_residuals_counts_as_ready(
     assert (row.round_one_items, row.ready_items) == (1, 1)
     assert row.first_pass_rate == pytest.approx(1.0)
     assert row.mean_rounds_to_ready == pytest.approx(1.0)
-    # The reviewer is still read by its own verdict, not the driver's acceptance.
     assert reviewer.verdicts == {NC: 1}
 
 
@@ -314,7 +301,6 @@ def test_an_approved_version_with_nothing_recorded_has_a_zero_row(
 
     dto = profiles.outcomes(store, role)
 
-    # The proposed and the declined addenda never ran: no row for either.
     assert [row.label for row in dto.versions] == ["v1", "built-in"]
     rows = _rows(dto)
     assert (rows["v1"]["state"], rows["v1"]["n"]) == ("active", 0)
@@ -331,7 +317,6 @@ def test_an_approved_version_with_nothing_recorded_has_a_zero_row(
 def _refuse_prompt_configuration(
     store: SqliteRunStore, config: DispatchConfig, item: str, version_id: int
 ) -> None:
-    # The fix-up flows' writer: it records no profile version.
     record_prompt_refusal(
         store,
         config,
@@ -347,8 +332,6 @@ def _refuse_prompt_configuration(
 def _refuse_before_admission(
     store: SqliteRunStore, config: DispatchConfig, item: str, version_id: int
 ) -> None:
-    # Dispatch's shared pre-admission writer, on a row naming the version.
-    # Imported where dispatch imports it: the module loads after dispatch_core.
     import kew.dispatch_core  # noqa: F401
     from kew.dispatch_preflight import record_owned_refusal
 
@@ -376,7 +359,6 @@ def _refuse_before_admission(
 def _never_launch(
     store: SqliteRunStore, config: DispatchConfig, item: str, version_id: int
 ) -> None:
-    # Unmarked, but no agent ever started: no handle, transcript, time or spend.
     store.save(
         RunRecord(
             run_id=f"unlaunched-{next(_runs)}",
@@ -409,13 +391,11 @@ def test_prelaunch_refusals_do_not_count_or_close_review_windows(
 
     rows = _rows(profiles.outcomes(store, "dispatch"))
 
-    # Neither p3, refused alone, nor p1's refusal is an item of any version.
     assert {label: row["n"] for label, row in rows.items()} == {
         "v2": 0,
         "v1": 2,
         "built-in": 0,
     }
-    # And p1's READY stays in v1's window: two rounds to ready, not one.
     assert (rows["v1"]["round_one_items"], rows["v1"]["ready_items"]) == (1, 1)
     assert rows["v1"]["first_pass_rate"] == pytest.approx(0.0)
     assert rows["v1"]["mean_rounds_to_ready"] == pytest.approx(2.0)
@@ -455,8 +435,6 @@ def _rolled_back_claim(
     )
 
 
-# "" is the same row with no category kew knows: the preallocated fields
-# alone still prove no launch.
 @pytest.mark.parametrize("category", ["dispatch_child_refused", ""])
 def test_unlaunched_pending_row_with_preallocated_pgid_and_log_does_not_count_or_close_window(  # noqa: E501
     store: SqliteRunStore, config: DispatchConfig, category: str
@@ -509,7 +487,6 @@ def test_started_zero_output_failure_counts_as_executed_and_closes_prior_window(
     _run(store, "z1", v1)
     _rounds(store, "z1", NC)
     crashed = _zero_output_failure(store, "z1", v2)
-    # The host's launch boundary writes the receipt, as dispatch admission does.
     store.record_launch(crashed)
     _rounds(store, "z1", "READY")
 
@@ -517,7 +494,6 @@ def test_started_zero_output_failure_counts_as_executed_and_closes_prior_window(
 
     assert (rows["v2"]["n"], rows["v2"]["round_one_items"]) == (1, 1)
     assert rows["v2"]["first_pass_rate"] == pytest.approx(1.0)
-    # v1's window closed at the crash: its NC is its only round.
     assert (rows["v1"]["n"], rows["v1"]["round_one_items"]) == (1, 1)
     assert (rows["v1"]["ready_items"], rows["v1"]["first_pass_rate"]) == (0, 0.0)
 
@@ -525,9 +501,6 @@ def test_started_zero_output_failure_counts_as_executed_and_closes_prior_window(
 def test_a_refused_launch_receipt_never_counts(
     store: SqliteRunStore, config: DispatchConfig
 ) -> None:
-    # The receipt outranks the fallback fields: a refused startup is no
-    # outcome even on a row that carries a session id. A CI fix's admission
-    # takes a repair slot (a pending receipt) that a refused startup settles.
     v1 = _approve(store, config, "ci_fix")
     v2 = _approve(store, config, "ci_fix")
     _run(store, "y1", v1, kind="ci_fix", repo="acme/app")
@@ -557,7 +530,6 @@ def test_every_pre_launch_hold_category_is_read_as_not_launched() -> None:
 def test_a_run_refused_after_its_agent_ran_still_counts(
     store: SqliteRunStore,
 ) -> None:
-    # Publication refused the push, but the agent ran: its status decides nothing.
     _run(store, "q1", None, status="refused", error_category="publication_refused")
     _rounds(store, "q1", "READY")
 
@@ -572,14 +544,10 @@ def test_one_item_two_versions_attributes_merge_and_cost_once(
 ) -> None:
     v1 = _approve(store, config, "dispatch")
     v2 = _approve(store, config, "dispatch")
-    # m1: v1 spends 100.0, v2 spends 1.0 and the item merges after v2 ran,
-    # known only by its PR state: the merge, and the item's 101.0, is v2's.
     _run(store, "m1", v1, cost=100.0)
     _rounds(store, "m1", NC)
     _run(store, "m1", v2, cost=1.0, merged=True)
     _rounds(store, "m1", "READY")
-    # m2: v2 spends 5.0 and merges at a dated moment; a v1 run started after
-    # the merge spends 7.0 and is credited no merge, but the item cost 12.0.
     t = datetime.now(UTC) - timedelta(hours=3)
     _run(store, "m2", v2, cost=5.0, at=t, merged_at=t + timedelta(hours=1))
     _run(store, "m2", v1, cost=7.0, at=t + timedelta(hours=2))
@@ -607,7 +575,6 @@ def test_a_merged_items_cost_sums_every_run_kind_once(
 
     assert dispatch["v1"]["merged_items"] == 1
     assert dispatch["v1"]["median_cost_usd"] == pytest.approx(10.5)
-    # Another role's table reads the same whole-item cost.
     assert remediation["built-in"]["median_cost_usd"] == pytest.approx(10.5)
 
 
@@ -617,9 +584,6 @@ def test_a_window_starts_at_launch_not_admission(
     v1 = _approve(store, config, "dispatch")
     v2 = _approve(store, config, "dispatch")
     t = datetime.now(UTC) - timedelta(hours=3)
-    # v1 ran (no receipt: its window starts at started_at); v2 is admitted
-    # an hour later but its agent launches only after v1's READY round and
-    # the item's merge, so neither is v2's.
     _run(store, "l1", v1, cost=1.0, at=t, merged_at=t + timedelta(hours=2))
     _rounds(store, "l1", NC)
     late = _run(store, "l1", v2, cost=9.0, at=t + timedelta(hours=1))
@@ -641,7 +605,6 @@ def test_a_window_starts_at_launch_not_admission(
 def test_a_retried_item_counts_its_superseded_rounds_to_ready(
     store: SqliteRunStore,
 ) -> None:
-    # A retry restarts ``round`` at 1; the rounds before it still cost the item.
     _run(store, "t1", None)
     _rounds(store, "t1", NC, NC, NC)
     store.mark_epic_retry_item(EPIC, "t1")
@@ -678,7 +641,6 @@ def test_reviewer_outcomes_group_rounds_by_the_version_on_the_round(
         ("x2", NC, v1),
         ("x3", "READY", v1),
     ]:
-        # The item's dispatch run names no version: the round's own does.
         _run(store, item, None)
         store.record_review_round(
             EPIC,
@@ -748,9 +710,6 @@ def test_outcomes_stays_generation_consistent_when_approval_and_launch_interleav
 
         dto = profiles.outcomes(store, "dispatch")
 
-        # The approval of v2 and its run landed between the names and the
-        # metrics: the read is the view after both, never v2 proposed with a
-        # run under it beside v1 still active.
         rows = _rows(dto)
         assert (rows["v2"]["state"], rows["v2"]["n"]) == ("active", 1)
         assert (rows["v1"]["state"], rows["v1"]["n"]) == ("retired", 0)
@@ -765,8 +724,6 @@ def test_outcomes_that_never_settle_name_no_generation(
 
         dto = profiles.outcomes(store, "dispatch")
 
-        # A decision landed inside every attempt: no generation the console
-        # could match the table to.
         assert dto.generation is None
 
 

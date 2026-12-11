@@ -19,10 +19,6 @@ from kew.runners.governor import (
 )
 from kew.runners.registry import ResolvedRoute
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _pk(model: str, runner: str = "claude-code", provider: str = "") -> str:
     """Shorthand prefix_key for test fixtures."""
@@ -83,11 +79,6 @@ def _warm_set(*models: str) -> dict[str, set[str]]:
     return result
 
 
-# ---------------------------------------------------------------------------
-# Engage gate
-# ---------------------------------------------------------------------------
-
-
 class TestEngageGate:
     def test_provider_no_cache_benefit_skips(self):
         """When read_mult >= 1.0, governor passes through."""
@@ -137,11 +128,6 @@ class TestEngageGate:
         assert decision.reason != "provider_no_cache_benefit"
 
 
-# ---------------------------------------------------------------------------
-# Model pin
-# ---------------------------------------------------------------------------
-
-
 class TestModelPin:
     def test_pinned_model_passthrough(self):
         """Explicit pin → governor never overrides."""
@@ -168,11 +154,6 @@ class TestModelPin:
         assert decision.applied is False
 
 
-# ---------------------------------------------------------------------------
-# No routing config
-# ---------------------------------------------------------------------------
-
-
 class TestNoRoutingConfig:
     def test_no_routing_passthrough(self):
         config = _config(routing=None)
@@ -187,11 +168,6 @@ class TestNoRoutingConfig:
         )
         assert decision.reason == "no_routing_config"
         assert route.model == "claude-sonnet-4-6"
-
-
-# ---------------------------------------------------------------------------
-# No warm alternatives
-# ---------------------------------------------------------------------------
 
 
 class TestNoWarm:
@@ -230,11 +206,6 @@ class TestNoWarm:
         assert decision.reason in ("no_warm_alternatives", "proposed_already_cheapest")
 
 
-# ---------------------------------------------------------------------------
-# Override-up-only (never selects a weaker warm model)
-# ---------------------------------------------------------------------------
-
-
 class TestOverrideUpOnly:
     def test_warm_weaker_model_never_selected(self):
         """A warm simple model should never override a proposed complex model."""
@@ -247,7 +218,6 @@ class TestOverrideUpOnly:
         config = _config(routing)
         proposed = _resolved("claude-opus-4-6")
 
-        # Haiku is warm but weaker — should NOT be a candidate
         warm = _warm_set("claude-haiku-4-5")
         route, decision = cache_governor(
             proposed=proposed,
@@ -304,13 +274,7 @@ class TestOverrideUpOnly:
             ctx=_ctx(),
             warm_prefixes_by_provider=warm,
         )
-        # Opus warm should be cheaper than Sonnet cold
         assert any(c.model == "claude-opus-4-6" for c in decision.candidates)
-
-
-# ---------------------------------------------------------------------------
-# Warm stronger beats cold cheaper
-# ---------------------------------------------------------------------------
 
 
 class TestWarmStrongerBeatsCold:
@@ -351,7 +315,6 @@ class TestWarmStrongerBeatsCold:
         config = _config(routing)
         proposed = _resolved("claude-sonnet-4-6")
 
-        # No warm alternatives — all tiers use the same model
         route, decision = cache_governor(
             proposed=proposed,
             complexity="simple",
@@ -359,13 +322,7 @@ class TestWarmStrongerBeatsCold:
             ctx=_ctx(),
             warm_prefixes_by_provider={},
         )
-        # No warm alternatives at all
         assert decision.reason == "no_warm_alternatives"
-
-
-# ---------------------------------------------------------------------------
-# Advise vs auto return values
-# ---------------------------------------------------------------------------
 
 
 class TestAdviseVsAuto:
@@ -404,11 +361,6 @@ class TestAdviseVsAuto:
         assert decision.reason == "warm_stronger_beats_cold"
 
 
-# ---------------------------------------------------------------------------
-# Threshold anti-churn boundary
-# ---------------------------------------------------------------------------
-
-
 class TestThresholdBoundary:
     def test_savings_at_threshold_no_override(self):
         """Savings exactly at threshold → no override (must be strictly greater)."""
@@ -428,7 +380,6 @@ class TestThresholdBoundary:
             ctx=_ctx(),
             warm_prefixes_by_provider=warm,
         )
-        # With default threshold=0.02, large savings should still override
         if decision.est_savings_usd > 0.02:
             assert decision.reason == "warm_stronger_beats_cold"
         else:
@@ -480,11 +431,6 @@ class TestThresholdBoundary:
         assert decision.applied is False
 
 
-# ---------------------------------------------------------------------------
-# Audit payload
-# ---------------------------------------------------------------------------
-
-
 class TestAuditPayload:
     def test_decision_to_audit_payload_is_well_formed(self):
         """GovernorDecision.to_audit_payload() produces a replayable dict."""
@@ -521,11 +467,6 @@ class TestAuditPayload:
         )
         assert isinstance(payload["warm_set"], list)
         assert isinstance(payload["est_savings_usd"], float)
-
-
-# ---------------------------------------------------------------------------
-# Reasoning format
-# ---------------------------------------------------------------------------
 
 
 class TestGovernorReasoning:
@@ -577,18 +518,13 @@ class TestGovernorReasoning:
         assert "recommend" in text
 
 
-# ---------------------------------------------------------------------------
-# Honest prompt estimate (Task 2, spec D2 / R1-8)
-# ---------------------------------------------------------------------------
-
-
 class TestHonestPromptEstimate:
     def test_estimate_prompt_tokens_scales_with_length(self):
         """The estimator tracks rendered-prompt length (char/4 heuristic)."""
         small = estimate_prompt_tokens("x" * 4_000)
         large = estimate_prompt_tokens("x" * 400_000)
         assert large > small
-        assert estimate_prompt_tokens("") >= 1  # never below the 1-token floor
+        assert estimate_prompt_tokens("") >= 1
 
     def test_est_prompt_tokens_tracks_rendered_prompt(self):
         """Governor savings scale with the rendered prompt size (D2 / R1-8):
@@ -604,11 +540,8 @@ class TestHonestPromptEstimate:
         proposed = _resolved("claude-haiku-4-5")
         warm = _warm_set("claude-opus-4-6")
 
-        # A small rendered prompt vs a large one (repo map + lesson corpus).
-        # Both are above the provider cache-eligibility floor (min_tokens), so
-        # only the injected-context *size* differs between the two decisions.
-        small_prompt = "x" * 40_000  # ~10k tokens
-        large_prompt = "x" * 400_000  # ~100k tokens
+        small_prompt = "x" * 40_000
+        large_prompt = "x" * 400_000
 
         _, small = cache_governor(
             proposed=proposed,
@@ -628,13 +561,7 @@ class TestHonestPromptEstimate:
         )
         assert small.reason == "warm_stronger_beats_cold"
         assert large.reason == "warm_stronger_beats_cold"
-        # Same decision direction, but the estimated savings track prompt size.
         assert large.est_savings_usd > small.est_savings_usd > 0
-
-
-# ---------------------------------------------------------------------------
-# Config validation
-# ---------------------------------------------------------------------------
 
 
 class TestCacheConfig:

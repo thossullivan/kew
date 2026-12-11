@@ -53,18 +53,10 @@ __all__ = [
     "provision_canonical",
 ]
 
-#: The trees agree. The broker would have published exactly this work.
 STATUS_MATCH = "match"
-#: Both trees were built and they differ — the finding shadow mode exists for.
 STATUS_DIVERGENT = "divergent"
-#: The filter refused an entry, so the broker would have published NOTHING while
-#: the legacy path published. Distinct from divergence: not a fidelity gap but a
-#: policy disagreement, and the two need different answers.
 STATUS_REFUSED = "refused"
-#: The filter flagged an entry for human review (CI code, hook config).
 STATUS_REVIEW_REQUIRED = "review_required"
-#: The comparison could not be made. Says nothing about the broker either way,
-#: and must never be read as a match.
 STATUS_FAILED = "failed"
 
 
@@ -80,9 +72,6 @@ class ShadowOutcome:
     deletions: int = 0
     rejections: tuple[str, ...] = field(default_factory=tuple)
     flags: tuple[str, ...] = field(default_factory=tuple)
-    #: Retained evidence, or ``None`` when there was nothing to look at. A
-    #: matching comparison is thrown away; anything else is kept, so the disk
-    #: only grows when someone has a reason to open it.
     evidence: Path | None = None
 
     @property
@@ -137,7 +126,7 @@ def compare_publication(
     """
     try:
         workspace.mkdir(mode=0o700, parents=True)
-        workspace.chmod(0o700)  # mkdir's mode is masked by the umask
+        workspace.chmod(0o700)
     except OSError as exc:
         return ShadowOutcome(status=STATUS_FAILED, detail=f"workspace: {exc}")
 
@@ -170,17 +159,8 @@ def compare_publication(
             evidence=workspace,
         )
     except (KeyboardInterrupt, SystemExit):
-        # The ONE thing that gets through. These are the operator and the
-        # process saying stop; they are not shadow failures. Swallowing a Ctrl-C
-        # would make kew unresponsive for the length of a container run and then
-        # publish anyway, having been told to stop — a worse outcome than the
-        # one the never-raises rule exists to prevent.
         raise
     except BaseException as exc:  # noqa: BLE001 — a shadow must never break a dispatch
-        # BaseException, not Exception: `except Exception` let a KeyboardInterrupt
-        # injected into a stage escape, and the test that was supposed to catch
-        # that passed for an unrelated reason. The guarantee is worth stating
-        # exactly — nothing escapes but deliberate interruption.
         return ShadowOutcome(
             status=STATUS_FAILED,
             detail=f"{type(exc).__name__}: {exc}",
@@ -230,7 +210,6 @@ def _compare(
     )
 
     if broker_tree == legacy_tree:
-        # Nothing to look at, so nothing is kept.
         shutil.rmtree(workspace, ignore_errors=True)
         return ShadowOutcome(
             status=STATUS_MATCH,

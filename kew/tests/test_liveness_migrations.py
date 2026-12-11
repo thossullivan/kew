@@ -30,7 +30,6 @@ def test_round11_upgrade_and_reopen_are_idempotent(tmp_path):
     snapshots = []
     for _ in range(2):
         with SqliteRunStore(path) as store:
-            # Replaying these exact branch migrations must also be harmless.
             cursor = store._conn.cursor()
             for version in range(50, CURRENT_SCHEMA_VERSION + 1):
                 getattr(store, f"_apply_v{version}")(cursor)

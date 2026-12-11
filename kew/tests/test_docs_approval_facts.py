@@ -20,8 +20,6 @@ from kew.service.prompt_profiles import (
 
 REPO_ROOT = Path(__file__).parent.parent.parent
 
-#: The console's old non-approver sentence; the write area now says once that
-#: only an approver can change a profile, or prints the server's fix.
 STALE_NON_APPROVER = "Only an approver can approve a profile."
 
 
@@ -30,20 +28,14 @@ def _flat(rel: str) -> str:
     return " ".join((REPO_ROOT / rel).read_text(encoding="utf-8").split())
 
 
-#: Words that tie a sentence to an empty or unset approver list.
 _EMPTY_LIST = re.compile(
     r"\bempty\b|\bunset\b|`\[\]`|\bno approvers\b|\bby default\b", re.I
 )
-#: Words that limit approval to people with repository write access.
 _WRITE_ACCESS = re.compile(
     r"write[- ]?(access|permission)|push access|repo writers|any collaborator",
     re.I,
 )
-#: The true host-side rule: `kew approve`/`kew deny` admit any actor.
 _HOST_SIDE = re.compile(r"any actor|on the kew host", re.I)
-#: Other approver lists whose empty-list rule really is write permission: the
-#: no-change and merge gates (`[human_review]`, `[epic]`) and the publication
-#: hold. A sentence naming one of them is not about `[approval].approvers`.
 _OTHER_GATE = re.compile(
     r"merge gate|no-change|human_review|\[epic\]|publication hold|unhold", re.I
 )

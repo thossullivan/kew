@@ -17,10 +17,8 @@ from typing import Any
 from kew.graph.driver.attention import AttentionEvent
 from kew.progress import _warn
 
-#: Bumped when the record shape changes.
 MEMORY_VERSION = 1
 
-#: kind, reason, identity — the state one item was last emitted in.
 ItemState = tuple[str, str, str]
 
 _FIELDS = ("kind", "reason", "identity")
@@ -42,8 +40,6 @@ def _state_from(raw: Any) -> ItemState | None:
     return (str(kind), str(reason), str(identity))
 
 
-#: There is no document to judge: the file is absent, or unreadable and
-#: already named on stderr.
 _NOTHING = object()
 
 
@@ -141,11 +137,9 @@ class AttentionStream:
     """
 
     epic: str = ""
-    #: Where the memory persists; None for a snapshot watch, which keeps none.
     path: Path | None = None
     seen: dict[str, ItemState] = field(default_factory=dict)
     emitted: bool = False
-    #: Open states this process suppressed on its first poll as already said.
     resumed: int = 0
     polls: int = 0
     warned: bool = False

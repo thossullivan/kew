@@ -24,8 +24,6 @@ def test_author_has_contact_email() -> None:
 def test_documentation_and_changelog_urls() -> None:
     urls = _project()["urls"]
     assert urls["Documentation"] == "https://kew.dev/docs/"
-    # The changelog lives at the REPO ROOT, where the Release workflow reads
-    # each version's notes from, not at kew/CHANGELOG.md.
     assert urls["Changelog"] == (
         "https://github.com/thossullivan/kew/blob/main/CHANGELOG.md"
     )
@@ -47,16 +45,12 @@ def test_generated_template_runner_catalog_and_codex_route() -> None:
     assert "[agent.codex]" in template
     assert 'reasoning_effort = "high"' in template
     assert 'service_tier = "fast"' in template
-    # Native Codex contains itself (sandbox.py checks that before `enabled`), so
-    # the template must not tell Codex users to turn the container sandbox off.
     assert "# [sandbox]\n# enabled = false" not in template
     assert 'default = "claude-code"' in template
 
 
 def test_docs_landing_page_is_runner_neutral() -> None:
     text = (REPO_ROOT / "docs/index.md").read_text(encoding="utf-8").lower()
-    # The landing page names the work generically ("a coding agent"), never one
-    # runner as the thing kew runs.
     assert "runs a coding agent" in text
     assert "claude code" not in text
 

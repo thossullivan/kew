@@ -470,7 +470,7 @@ def test_a_recorded_profile_is_immutable_for_its_attempt() -> None:
     store = _store()
     _admit(store, "run-d", _profile("run-d"))
 
-    store.record_route_profile(_profile("run-d"))  # byte-identical is a no-op
+    store.record_route_profile(_profile("run-d"))
 
     with pytest.raises(RouteProfileConflictError):
         store.record_route_profile(_profile("run-d", 1, runner_version="9.9.9"))
@@ -556,7 +556,6 @@ def test_v43_migration_preserves_a_pre_v43_database(tmp_path: Path) -> None:
             "SELECT run_id, branch FROM runs WHERE run_id = 'old-run'"
         ).fetchone()
         assert survivor["branch"] == "agent/issue-7"
-        # No backfill: a pre-v43 attempt has no profile, and says so.
         assert store.get_route_profile("old-run", 1) is None
         assert store.route_profile_json("old-run", 1) is None
         tables = {
@@ -609,7 +608,6 @@ def test_host_and_contained_attempts_record_the_same_owned_facts() -> None:
         assert getattr(host, name) == getattr(contained, name)
     assert host.containment.value == "host"
     assert contained.containment.value == "contained"
-    # Each records only the identity its boundary can own.
     assert host.image_id.provenance is Provenance.UNAVAILABLE
     assert contained.runner_digest.provenance is Provenance.UNAVAILABLE
     assert host.fingerprint != contained.fingerprint
@@ -630,7 +628,7 @@ def test_a_structurally_dishonest_profile_is_refused_before_it_is_written() -> N
             return "{}"
 
         def column_values(self) -> dict[str, str | None]:
-            return {"runner": "claude-code"}  # no requested_model
+            return {"runner": "claude-code"}
 
     with pytest.raises(RouteProfileError):
         _profile_row(_Bogus(run_id="", attempt_number=1))
@@ -662,11 +660,6 @@ def test_an_unreadable_payload_restores_as_unknown_not_as_a_reconstruction() -> 
     assert unknown.schema_version == 0
     assert unknown.attempt_number == 2
     assert RealizedRouteProfile.restore("[1, 2]", "run-g").schema_version == 0
-
-
-# --------------------------------------------------------------------------
-# I05A — readiness probe persistence and honest spend accounting (Tasks 16-18)
-# --------------------------------------------------------------------------
 
 
 def _lease(
@@ -712,7 +705,6 @@ def test_a_probe_cost_cannot_claim_certainty_it_does_not_have() -> None:
     with pytest.raises(ValueError):
         ProbeCost(amount_usd=0.02, source="x", certainty=Provenance.UNAVAILABLE)
     with pytest.raises(ValueError):
-        # OBSERVED/ENFORCED describe profile facts, not money.
         ProbeCost(amount_usd=0.02, source="x", certainty=Provenance.ENFORCED)
 
 
@@ -736,7 +728,7 @@ def test_a_lease_opens_exactly_one_spend_row_with_no_customer_identity() -> None
     (row,) = spend_rows
     assert row.run_id == probe.run_id
     assert row.issue_num == 0
-    assert row.item_id == probe.run_id  # its own fleet key, never a work item
+    assert row.item_id == probe.run_id
     assert row.status == "pending"
     assert row.complexity == ""
     assert row.planned_cost_usd == pytest.approx(0.02)
@@ -750,7 +742,6 @@ def test_one_fingerprint_can_only_pay_once_at_a_time() -> None:
     with pytest.raises(ProbeLeaseHeldError):
         _lease(store, probe_id="probe-2")
 
-    # A different exact boundary is a different lease and pays on its own.
     other = _lease(store, probe_id="probe-3", fingerprint="a" * 64)
     assert other.state == ProbeState.LEASED
     assert len(store.list_readiness_probes()) == 2
@@ -778,7 +769,6 @@ def test_settling_records_observed_cost_on_the_single_spend_row() -> None:
     assert row.estimated_cost_usd == pytest.approx(0.0134)
     assert row.finished_at is not None
     assert row.duration_seconds == pytest.approx(12.0)
-    # Exactly one spend row: settling never writes a second one.
     assert len([r for r in store.list_all() if r.run_id == probe.run_id]) == 1
 
 
@@ -804,7 +794,6 @@ def test_exact_fingerprint_hit_miss_and_24_hour_expiry() -> None:
     start = datetime(2026, 8, 20, 12, 0, tzinfo=UTC)
     probe = _lease(store, now=start)
 
-    # An in-flight lease is not yet evidence.
     assert (
         store.lookup_readiness_probe("f" * 64, now=start).verdict is ProbeVerdict.MISS
     )
@@ -826,9 +815,8 @@ def test_exact_fingerprint_hit_miss_and_24_hour_expiry() -> None:
         "f" * 64, now=start + timedelta(hours=24, seconds=1)
     )
     assert expired.verdict is ProbeVerdict.EXPIRED
-    assert expired.probe is not None  # the row is still there, it is just stale
+    assert expired.probe is not None
 
-    # One character of boundary drift is a different probe entirely.
     assert store.lookup_readiness_probe("f" * 63 + "e", now=start).verdict is (
         ProbeVerdict.MISS
     )
@@ -875,7 +863,6 @@ def test_a_crashed_probe_reconciles_without_losing_its_planned_spend() -> None:
 
     assert abandoned.probe_id == probe.probe_id
     assert abandoned.state == ProbeState.ABANDONED
-    # Spend does not disappear: the planned ceiling stands in, and says so.
     assert abandoned.recorded_cost_usd == pytest.approx(0.02)
     assert abandoned.recorded_cost_certainty == Provenance.DECLARED
     row = store.get(probe.run_id)
@@ -883,11 +870,9 @@ def test_a_crashed_probe_reconciles_without_losing_its_planned_spend() -> None:
     assert row.status == "failure"
     assert row.error_category == "readiness_probe_abandoned"
     assert row.estimated_cost_usd == pytest.approx(0.02)
-    # Cleanup was never acknowledged — that stays visible.
     assert [p.probe_id for p in store.list_probes_awaiting_cleanup()] == [
         probe.probe_id
     ]
-    # And the fingerprint is leasable again.
     assert _lease(store, probe_id="probe-2", now=later).state == ProbeState.LEASED
 
 
@@ -907,11 +892,8 @@ def test_settling_a_completed_probe_with_an_unknown_cost_keeps_the_ceiling() -> 
         now=start + timedelta(seconds=30),
     )
 
-    # The probe row is honest about not knowing.
     assert settled.recorded_cost_certainty == Provenance.UNAVAILABLE
     assert settled.recorded_cost_usd == 0.0
-    # But the summed money row does NOT read the unknown as $0 — the ceiling
-    # stands in, so spend cannot vanish at the budget/report layer.
     row = store.get(probe.run_id)
     assert row is not None
     assert row.estimated_cost_usd == pytest.approx(0.02)
@@ -1003,7 +985,7 @@ def test_racing_lease_writers_admit_exactly_one_payer(tmp_path: Path) -> None:
 
     db = str(tmp_path / "dispatch.db")
     with _open(db):
-        pass  # migrate once, up front
+        pass
 
     winners: list[str] = []
     refusals: list[BaseException] = []
@@ -1029,7 +1011,7 @@ def test_racing_lease_writers_admit_exactly_one_payer(tmp_path: Path) -> None:
         from kew.run_store import READINESS_PROBE_RUN_KIND
 
         rows = [r for r in store.list_all() if r.run_kind == READINESS_PROBE_RUN_KIND]
-        assert len(rows) == 1  # one lease, one spend row
+        assert len(rows) == 1
 
 
 def test_v44_migration_preserves_a_pre_v44_database(tmp_path: Path) -> None:

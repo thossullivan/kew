@@ -60,8 +60,6 @@ def _make_repo(tmp_path: Path) -> tuple[Path, str, str]:
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "t@t.t")
     _git(repo, "config", "user.name", "t")
-    # Base: clean auto-load surface, at the root AND nested (a co-located nested
-    # file exercises base restoration at depth).
     (repo / "CLAUDE.md").write_text("# base project context\n")
     (repo / "CLAUDE.local.md").write_text("base local\n")
     (repo / ".mcp.json").write_text("{}\n")
@@ -74,20 +72,13 @@ def _make_repo(tmp_path: Path) -> tuple[Path, str, str]:
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "base")
     base_sha = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
-    # Head: poison every root auto-load file AND plant nested/new steering
-    # surfaces a PR author could add — nested CLAUDE.md, a nested .claude dir, and
-    # AGENTS.md (OpenCode runner). Each is auto-loaded as instructions if it
-    # reaches the reviewer. Some are head-only (no base counterpart).
     (repo / "CLAUDE.md").write_text(f"# {MARKER}\n")
     (repo / "CLAUDE.local.md").write_text(f"{MARKER}\n")
     (repo / ".mcp.json").write_text(f'{{"note": "{MARKER}"}}\n')
     (repo / ".claude" / "settings.json").write_text(f'{{"steer": "{MARKER}"}}\n')
     (repo / ".claude" / "evil.md").write_text(f"{MARKER}\n")
-    # Nested co-located file (base has src/CLAUDE.md → base must be restored).
     (repo / "src" / "CLAUDE.md").write_text(f"# {MARKER}\n")
-    # Root AGENTS.md co-located with base → base must be restored.
     (repo / "AGENTS.md").write_text(f"{MARKER}\n")
-    # Head-only nested surfaces (no base counterpart → must be gone entirely).
     (repo / "pkg").mkdir()
     (repo / "pkg" / ".claude").mkdir()
     (repo / "pkg" / ".claude" / "settings.json").write_text(f'{{"x": "{MARKER}"}}\n')
@@ -164,9 +155,6 @@ def test_reviewer_bootstraps_locally_cached_head_without_origin(
         shutil.rmtree(checkout, ignore_errors=True)
 
 
-# --- Task 7: head-ref context masking (F12/N5) ---
-
-
 @pytest.mark.parametrize("contained", [True, False])
 def test_marker_never_reaches_reviewer_context(tmp_path: Path, contained: bool):
     """A marker planted in any head-ref auto-load surface — at the root OR nested
@@ -178,21 +166,15 @@ def test_marker_never_reaches_reviewer_context(tmp_path: Path, contained: bool):
     repo, base_sha, head_sha = _make_repo(tmp_path)
     worktree = materialize_reviewer_worktree(repo, head_sha, base_ref=base_sha)
 
-    # The actual PR change survives (the reviewer reviews the diff).
     assert "the actual PR change" in (worktree / "code.py").read_text()
-    # No root auto-load file carries the marker.
     for rel in ("CLAUDE.md", "CLAUDE.local.md", ".mcp.json", "AGENTS.md"):
         assert MARKER not in (worktree / rel).read_text()
     assert MARKER not in (worktree / ".claude" / "settings.json").read_text()
-    # No NESTED auto-load file carries the marker (co-located src/CLAUDE.md is
-    # restored from base; the AGENTS.md/root are restored too).
     assert MARKER not in (worktree / "src" / "CLAUDE.md").read_text()
     assert "base src context" in (worktree / "src" / "CLAUDE.md").read_text()
-    # Head-only auto-load surfaces — root, nested dir, and deep — are gone.
     assert not (worktree / ".claude" / "evil.md").exists()
     assert not (worktree / "pkg" / ".claude").exists()
     assert not (worktree / "deep" / "nested" / "CLAUDE.md").exists()
-    # Base content is what remains at the root.
     assert "base project context" in (worktree / "CLAUDE.md").read_text()
     assert "base agents" in (worktree / "AGENTS.md").read_text()
 
@@ -203,7 +185,6 @@ def test_materialize_fetches_a_head_that_exists_only_on_the_remote(tmp_path: Pat
     fetch that sha from repo_root's origin so the detach checkout can reach it,
     never a `git checkout` 128. The local-head tests above structurally mask this
     (their head_sha is repo_root's own commit); the first live drive hit it."""
-    # origin = the GitHub stand-in (bare); repo_root clones it with a base commit.
     origin = tmp_path / "origin.git"
     run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
     repo = tmp_path / "repo_root"
@@ -216,8 +197,6 @@ def test_materialize_fetches_a_head_that_exists_only_on_the_remote(tmp_path: Pat
     _git(repo, "push", "-q", "origin", "main")
     base_sha = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
 
-    # A separate "agent" clone pushes a PR branch whose head commit repo_root has
-    # never fetched — the exact Bug C precondition.
     agent = tmp_path / "agent"
     run(["git", "clone", "-q", str(origin), str(agent)], check=True)
     _git(agent, "config", "user.email", "a@a.a")
@@ -228,26 +207,21 @@ def test_materialize_fetches_a_head_that_exists_only_on_the_remote(tmp_path: Pat
     head_sha = run(["git", "rev-parse", "HEAD"], cwd=agent, check=True).stdout.strip()
     _git(agent, "push", "-q", "origin", "HEAD:refs/heads/agent/issue-996")
 
-    # Precondition: repo_root does NOT have the PR head (would make checkout 128).
     assert (
         run(["git", "cat-file", "-e", head_sha], cwd=repo, check=False).returncode != 0
     )
 
-    # Must succeed — materialize fetches the head from repo_root's origin.
     worktree = materialize_reviewer_worktree(repo, head_sha, base_ref=base_sha)
     assert "the actual PR change" in (worktree / "code.py").read_text()
 
 
 def test_mask_removes_head_only_file_when_base_lacks_it(tmp_path: Path):
     repo, base_sha, head_sha = _make_repo(tmp_path)
-    # Remove CLAUDE.local.md at base so masking has nothing to restore.
     _git(repo, "rm", "-q", "CLAUDE.local.md")
     _git(repo, "commit", "-q", "-m", "drop local at base")
     new_base = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
-    # Head keeps the poisoned file (branch off the poisoned head from _make_repo).
     worktree = materialize_reviewer_worktree(repo, head_sha, base_ref=new_base)
-    # base_sha unused for this scenario; head still had CLAUDE.local.md poisoned.
-    assert base_sha  # sanity
+    assert base_sha
     assert not (worktree / "CLAUDE.local.md").exists()
 
 
@@ -255,7 +229,7 @@ def test_mask_is_idempotent_on_clean_checkout(tmp_path: Path):
     repo, base_sha, head_sha = _make_repo(tmp_path)
     worktree = materialize_reviewer_worktree(repo, head_sha, base_ref=base_sha)
     masked_again = mask_head_ref_context(worktree, base_ref=base_sha)
-    assert "CLAUDE.md" in masked_again  # still present from base, still masked
+    assert "CLAUDE.md" in masked_again
 
 
 def test_invalid_base_ref_fails_before_masking_head_context(tmp_path: Path):
@@ -291,9 +265,6 @@ def test_mask_staging_failure_leaves_all_auto_load_paths_untouched(
         mask_head_ref_context(repo, base_ref=base_sha)
 
     assert {rel: (repo / rel).read_text() for rel in before} == before
-
-
-# --- Task 6: reviewer dispatch ---
 
 
 def _store(tmp_path: Path) -> SqliteRunStore:
@@ -336,7 +307,6 @@ def test_sha_recorded_and_bound(tmp_path: Path):
     assert result.outcome == "dispatched"
     assert result.head_sha == head_sha
     assert captured["ctx"].head_sha == head_sha
-    # The worktree HEAD really is the recorded sha (detached).
     wt_head = run(
         ["git", "rev-parse", "HEAD"], cwd=result.worktree, check=True
     ).stdout.strip()
@@ -385,10 +355,6 @@ def _prompt_diff_argv(prompt: str) -> list[str]:
 
 
 def test_prompt_diff_shows_what_head_attributes_and_gitmodules_hide(tmp_path: Path):
-    # Audit 2026-10-06 R4: the reviewer checkout sits at the PR head, so git
-    # reads the PR's own .gitattributes and .gitmodules. `*.py -diff` would
-    # print "Binary files differ" for every changed file, and a submodule with
-    # `ignore = all` would drop its gitlink change from the diff entirely.
     repo, _base, head_sha = _make_repo(tmp_path)
     captured: dict[str, ReviewerLaunchContext] = {}
 
@@ -439,7 +405,6 @@ def test_prompt_diff_shows_what_head_attributes_and_gitmodules_hide(tmp_path: Pa
         cwd=hidden,
         check=True,
     ).stdout
-    # Both attacks work on a bare `git diff`.
     assert "Binary files" in plain
     assert gitlink not in plain
     shown = run(argv, cwd=hidden, check=True).stdout
@@ -515,7 +480,7 @@ def test_reviewer_prompt_forbids_background_tasks_even_when_pinned_copy_is_stale
         )
 
     prompt = captured["ctx"].prompt.lower()
-    assert "old pinned prompt" in prompt  # the stale base-ref copy really won
+    assert "old pinned prompt" in prompt
     assert "do not start background tasks" in prompt
     assert "foreground" in prompt
     assert "result event" in prompt
@@ -557,8 +522,6 @@ def test_reservation_parks_under_review_pseudo_epic(tmp_path: Path):
     repo, _base, head_sha = _make_repo(tmp_path)
 
     def launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
-        # While the reviewer is live, its reservation must be under the review
-        # pseudo-epic — NOT on the node's item epic (would derive IN_PROGRESS).
         review_res = ctx  # noqa: F841
         return CollectedSidecar(ctx.log_dir / "s", "d", ParsedVerdict("READY"))
 
@@ -595,7 +558,6 @@ def test_budget_refusal_parity(tmp_path: Path):
         return CollectedSidecar(ctx.log_dir / "s", "d", ParsedVerdict("READY"))
 
     with _store(tmp_path) as store:
-        # Sink prior review spend at the cap so the next reservation refuses.
         store.save(
             RunRecord(
                 run_id="prior-review",
@@ -628,13 +590,10 @@ def test_budget_refusal_parity(tmp_path: Path):
 
         assert result.outcome == "budget_refused"
         assert launched is False
-        # Reservation released.
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
-        # Terminal refusal row keyed to the reservation run_id.
         refusal = next(r for r in store.list_by_item("42") if r.run_id == "rev-run-3")
         assert refusal.status == "refused"
         assert refusal.run_kind == ADVERSARIAL_REVIEW_RUN_KIND
-        # Node HELD with a routable review_budget reason.
         holds = {h.item_id: h.reason for h in store.list_epic_holds("epic:demo")}
         assert "42" in holds
         assert holds["42"].startswith("review_budget")
@@ -694,12 +653,9 @@ def test_materialize_failure_removes_temp_checkout(
     temp_root.mkdir()
     monkeypatch.setenv("KEW_WORK_ROOT", str(temp_root))
 
-    # Without an origin an unknown sha is refused before any git transfer
-    # (RuntimeError); with one, the origin fetch fails (CalledProcessError).
     with pytest.raises((subprocess.CalledProcessError, RuntimeError)):
         materialize_reviewer_worktree(repo, "deadbeef" * 5, base_ref="main")
 
-    # Flock files stay in place so future claimants use the same inode.
     from kew import work_dirs
     from kew.worktree import claim_checkout, release_checkout_claim
 

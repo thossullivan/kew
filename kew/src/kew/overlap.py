@@ -19,23 +19,18 @@ from kew.models import GhIssue
 from kew.progress import _log, _warn
 from kew.subprocess_utils import run
 
-# Regex for file paths: contains / or ends in a known extension
 _FILE_EXT_RE = re.compile(
     r"(?:[\w./\-]+\.(?:py|js|ts|tsx|jsx|go|rs|rb|java|toml|yaml|yml|json|md|j2|html|css|sql))\b"
 )
 
-# Backtick identifiers: `some_identifier`
 _BACKTICK_RE = re.compile(r"`(\w+)`")
 
-# Directory scopes must be explicit. A trailing slash, a multi-part path, or a
-# backticked path qualifies. Bare prose such as "update docs" does not.
 _PATH_SCOPE_RE = re.compile(
     r"(?<![\w./-])((?:[\w.-]++/)++(?:[\w.-]++)?)(?=$|[\s`'\"),.:;])"
 )
 _BACKTICK_SCOPE_RE = re.compile(r"`([^`\r\n]+)`")
 _DIRECTORY_KEY_PREFIX = "@directory:"
 
-# Module keyword boundary: standalone words
 _WORD_RE = re.compile(r"\b(\w+)\b")
 
 
@@ -151,7 +146,7 @@ def build_identifier_index(source_files: list[str]) -> dict[str, set[str]]:
 class OverlapDecision:
     """Result of an overlap check."""
 
-    action: str  # "dispatch" or "hold"
+    action: str
     blocking_issue: int | None = None
     reason: str = ""
     predicted_files: set[str] = field(default_factory=set)
@@ -175,8 +170,6 @@ class MergedContext:
     completed_at: datetime
 
 
-#: A refusal whose claim could not be handed back: the issue is still claimed
-#: with no run, so the outcome names it instead of reporting a clean refusal.
 CLAIM_ROLLBACK_FAILED = "claim_rollback_failed"
 
 
@@ -189,10 +182,6 @@ class DispatchOutcome:
     run_id: str | None = None
     category: str = ""
     reason: str = ""
-    #: False when the outcome was decided before any agent process started
-    #: (capacity, admission, approval, connectivity, launch failure, refusal).
-    #: The command boundary reports such outcomes as could-not-run (exit 2)
-    #: instead of "agent exited with code N".
     launched: bool = True
 
     def __post_init__(self) -> None:

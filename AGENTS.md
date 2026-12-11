@@ -47,16 +47,17 @@ each trap has caused a red main; use the exact command when iterating on one gat
 
 ## Comments
 
-- A comment states a current constraint or a non-obvious reason, in 3 lines or
-  fewer. If the code says it, leave it out.
-- No issue or PR numbers, review rounds, incident stories or "used to" text.
-  History goes in the commit message.
+- Do not add inline or standalone `#` comments in `kew/src/` or `kew/tests/`.
+  Use clear names and docstrings for module, class, and function contracts;
+  keep `#` comments strictly for tool directives (`# noqa`, `# type: ignore`,
+  `# nosec`, `# nosemgrep`, `# pragma: no cover`, `# fmt:`).
+- No issue or PR numbers, review rounds, incident stories or "used to" text in
+  docstrings or comments. History goes in the commit message.
 - A docstring says what the code does, what it returns or raises, and what a
   caller must know. It does not say how the code got there.
-- Keep the reason a security check exists when no test pins it.
-- `kew/tests/test_comment_ratchet.py` refuses a rise in issue references,
-  history lines or `#` blocks over 3 lines per file
-  (`kew/ratchets/comment_history.json`).
+- `kew/tests/test_comment_ratchet.py` enforces zero non-directive `#` comments
+  across `src/` and `tests/` and refuses any rise in docstring history or issue
+  references (`kew/ratchets/comment_history.json`).
 
 ## TUI (Textual) Patterns
 

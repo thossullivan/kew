@@ -79,7 +79,6 @@ def test_getting_started_is_one_numbered_path_from_install_to_dispatch() -> None
     firsts = [next(i for i, c in enumerate(commands) if c.startswith(o)) for o in order]
     assert firsts == sorted(firsts), commands
     assert "uv tool install" in path
-    # Only one setup path: the old Option A / Option B split is gone.
     assert "Option B" not in GETTING_STARTED.read_text()
 
 
@@ -122,7 +121,6 @@ def test_onboarding_pages_never_hand_write_config_or_networks(page: Path) -> Non
 
 def test_agent_page_is_in_the_nav_and_linked_from_getting_started() -> None:
     mkdocs = (REPO_ROOT / "mkdocs.yml").read_text()
-    # Nested under its nav section, so any indent counts; a comment does not.
     assert re.search(r"^ +- Agents: agents\.md$", mkdocs, flags=re.M)
     assert "](agents.md)" in GETTING_STARTED.read_text()
 
@@ -131,7 +129,6 @@ def test_agent_page_covers_the_non_interactive_flow() -> None:
     text = AGENTS.read_text()
     for token in ("kew init --yes", "kew doctor --json", "--json", "## Exit codes"):
         assert token in text, token
-    # Every `--json` command the page lists really takes `--json`.
     for command in re.findall(r"`(kew [^`]+ --json)`", text):
         assert _unknown(command) == [], command
 
@@ -140,8 +137,6 @@ def test_getting_started_names_runtimes_as_runtimes_not_installs() -> None:
     text = GETTING_STARTED.read_text()
     for runtime in ("Docker", "OrbStack", "Podman"):
         assert f"**{runtime}**" in text, runtime
-    # The launcher is an install path, not a runtime: it is named only inside
-    # the install step.
     path = _numbered_path(text)
     install_step = path.split("\n2. ", 1)[0]
     assert text.count("npx create-kew") == install_step.count("npx create-kew") == 1

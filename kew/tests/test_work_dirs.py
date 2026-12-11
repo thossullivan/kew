@@ -21,7 +21,6 @@ from kew.config import load_config
 from kew.ledger_identity import open_managed_store
 from kew.run_store import RunRecord, SqliteRunStore
 
-#: A pinned clock: the sweep reads "now" from its caller, never the wall.
 _NOW = 2_000_000_000.0
 _OLD = _NOW - work_dirs.RETENTION.total_seconds() - 3600
 _FRESH = _NOW - 3600
@@ -380,7 +379,6 @@ class TestScopes:
             _bind(a, "r1", held)
         with _ledger(project_b) as b:
             from_b = _sweep(b, root, project_b)
-        # Project A's ledger is replaced: a new ledger gets a new id.
         for ledger_file in project_a.glob("dispatch.db*"):
             ledger_file.unlink()
         (project_a / ".kew" / "ledger.json").unlink()

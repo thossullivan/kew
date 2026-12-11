@@ -204,7 +204,6 @@ def _fake_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         exe = bin_dir / tool
         exe.write_text("#!/bin/sh\nexit 97\n")
         exe.chmod(0o755)
-    # The system directories stay on PATH for the harness's own ``ps``.
     monkeypatch.setenv("PATH", os.pathsep.join((str(bin_dir), "/usr/bin", "/bin")))
 
 
@@ -223,7 +222,6 @@ def test_a_running_review_container_refuses_before_any_worktree(
     assert rc.exit_code != 0
     assert f"'kew-{PR}'" in rc.reason
     assert f"'kew-{PR}'" in capsys.readouterr().err
-    # No git (so no worktree) and no container start reached the boundary.
     assert boundary.launched() == []
     assert not review_checkout_path(config, PR).exists()
     [outcome] = list_review_outcomes(store, pr_number=PR)
@@ -269,8 +267,6 @@ def test_nothing_holds_a_pr_with_no_child_and_no_running_container(
     monkeypatch: pytest.MonkeyPatch,
     runtime: str,
 ) -> None:
-    # A container of that name on openshell is never asked after: it is a
-    # gateway sandbox, not a ``docker inspect`` target.
     _install(monkeypatch, running={f"kew-{PR}"} if runtime == "openshell" else set())
     config.sandbox.runtime = runtime
 
@@ -350,8 +346,6 @@ def test_kew_review_exits_2_with_the_refusal_naming_the_holder(
 ) -> None:
     _fake_tools(tmp_path, monkeypatch)
     boundary = _install(monkeypatch, running=set())
-    # A real project the CLI loads its configuration from, with the same
-    # repo, ledger and worktree base as the ``config`` fixture.
     project = tmp_path / "project"
     project.mkdir()
     (project / "kew.toml").write_text(
@@ -511,7 +505,7 @@ def test_the_occupancy_refusal_comes_after_admission_and_before_checkout(
     assert rc.kind == "not_run"
     [outcome] = list_review_outcomes(store, pr_number=PR)
     assert outcome.classification == "review_in_flight"
-    assert rc.run_id is not None  # the route ran
+    assert rc.run_id is not None
     assert not any(argv[0] == "git" for argv in boundary.calls)
     assert not review_checkout_path(config, PR).exists()
 
@@ -526,7 +520,6 @@ def test_a_pending_row_past_the_in_flight_bound_does_not_block(
     _hold_with_review_stage_child(store, "stage-run-old")
     row = store.get("stage-run-old")
     assert row is not None
-    # An owner whose identity was never captured: unprobeable, so not dead.
     store.save(replace(row, pgid=4242, owner_pid=4242), update_ownership=True)
     now = datetime.now(UTC)
 

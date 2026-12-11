@@ -28,7 +28,6 @@ class TestAutoResolveGate:
         config = DispatchConfig()
         scheduler = DispatchScheduler(config)
         assert config.resolve.auto is False
-        # resolve_in_flight should still be initialized
         assert scheduler.resolve_in_flight == set()
 
     @patch("kew.scheduler.subprocess_run")
@@ -124,7 +123,6 @@ class TestResolveDispatch:
             returncode=0,
         )
 
-        # Run one iteration then break
         scheduler._shutdown = False
 
         with (
@@ -148,7 +146,6 @@ class TestResolveDispatch:
 
             scheduler.run_loop()
 
-            # Verify submit was called with _worker_resolve
             assert mock_pool.submit.called
             call_args = mock_pool.submit.call_args
             assert call_args[0][0].__name__ == "_worker_resolve"
@@ -176,9 +173,7 @@ class TestResolveReaping:
 
         mock_future = MagicMock()
         mock_future.done.return_value = True
-        mock_future.result.return_value = SimpleNamespace(
-            kind="executed", exit_code=0
-        )  # exit code
+        mock_future.result.return_value = SimpleNamespace(kind="executed", exit_code=0)
 
         resolve_futures = {mock_future: 10}
         scheduler._reap_resolve_completed(resolve_futures)
@@ -214,7 +209,6 @@ class TestResolveCapacity:
         scheduler = DispatchScheduler(config)
         scheduler.in_flight.add(1)
         scheduler.resolve_in_flight.add(10)
-        # Both issue and resolve workers count toward capacity
         assert scheduler.has_capacity() is False
 
     def test_available_slots_accounts_for_resolve(self) -> None:

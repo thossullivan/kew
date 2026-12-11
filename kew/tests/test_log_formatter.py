@@ -56,21 +56,19 @@ class TestFormatLogViewSummaryHeader:
         ]
         lines = format_log_view(events)
         text = "\n".join(lines)
-        # Last cumulative: 2000 + 300 = 2,300
         assert "2,300" in text
 
     def test_summary_uses_last_cumulative_tokens_not_sum(self):
         """With cumulative token events, summary should use the last value, not sum."""
         events = [
             _started_event(),
-            _tokens_event(inp=1000, out=200),  # cumulative after turn 1
-            _tokens_event(inp=3000, out=500),  # cumulative after turn 2
-            _tokens_event(inp=5000, out=800),  # cumulative after turn 3
+            _tokens_event(inp=1000, out=200),
+            _tokens_event(inp=3000, out=500),
+            _tokens_event(inp=5000, out=800),
             _finished_event(),
         ]
         lines = format_log_view(events)
         text = "\n".join(lines)
-        # Should show 5,800 (last cumulative: 5000 + 800), NOT 9,000+1,500
         assert "5,800" in text
 
 
@@ -96,7 +94,7 @@ class TestFormatLogViewEvents:
         lines = format_log_view(events)
         text = "\n".join(lines)
         assert "+600" in text
-        assert "\u254c\u254c" in text  # delta separator chars
+        assert "\u254c\u254c" in text
 
     def test_finished_success_carries_the_attested_signal(self):
         events = [_started_event(), _finished_event(exit_code=0)]
@@ -158,11 +156,8 @@ class TestFormatLogViewEdgeCases:
             _finished_event(exit_code=0, cost=0.10),
         ]
         lines = format_log_view(events)
-        # Summary lines + one line per event (4 events)
         assert len(lines) > 4, "Expected summary + event lines"
-        # First line should be a dim separator
         assert "[dim]" in lines[0]
-        # Event lines should include format_event output
         event_lines = [ln for ln in lines if "Started:" in ln or "Working hard" in ln]
         assert len(event_lines) >= 1
 
@@ -180,9 +175,7 @@ class TestFormatLogViewTokenDeltas:
         ]
         lines = format_log_view(events)
         text = "\n".join(lines)
-        # First delta: 1200 (1000+200)
         assert "+1,200" in text
-        # Second delta: 2300 (3000+500 - 1000 - 200)
         assert "+2,300" in text
 
     def test_first_tokens_event_shows_full_count_as_delta(self):
@@ -251,7 +244,7 @@ class TestFormatEvent:
         ev = _tokens_event(inp=5000, out=1000, cost=0.25)
         result = format_event(ev)
         assert "tokens:" in result
-        assert "6,000" in result  # 5000 + 1000
+        assert "6,000" in result
         assert "$0.25" in result
         assert f"[{MONEY}]" in result
 
@@ -271,8 +264,7 @@ class TestFormatEvent:
         """Events with a timestamp should show a formatted time prefix."""
         ev = _started_event(ts=1711000000.0)
         result = format_event(ev)
-        # Should contain HH:MM:SS format
-        assert "[dim]" in result  # timestamp is wrapped in dim
+        assert "[dim]" in result
 
     def test_event_without_timestamp(self):
         """Events with ts=0 should not show a time prefix."""
@@ -332,4 +324,4 @@ class TestFmtDuration:
     def test_hours_minutes_truncates_seconds(self):
         """Seconds should be dropped when duration is >= 1 hour."""
         result = fmt_duration(3661)
-        assert result == "1h 1m"  # 1h 1m, seconds ignored
+        assert result == "1h 1m"

@@ -87,7 +87,6 @@ def test_gpt_5_6_luna_uses_conservative_long_context_price_and_cache():
 
 def test_codex_cache_rate_does_not_change_other_openai_models():
     assert get_model_cache_params("gpt-5.6-sol", "openai").read_mult == 0.10
-    # No prefix ride: an undeclared dated id reads the provider default.
     suffixed = get_model_cache_params("gpt-5.6-sol-20260721", "openai")
     assert suffixed.read_mult == 0.50
     assert get_model_cache_params("gpt-5.6-sol", "openai").write_mult == 1.25
@@ -95,8 +94,6 @@ def test_codex_cache_rate_does_not_change_other_openai_models():
 
 
 def test_catalog_cache_ttl_overrides_the_provider_default():
-    # Luna's catalog row keeps its 1800 s warmth window; Sol's row
-    # records no TTL, so it keeps the OpenAI provider default.
     assert get_model_cache_params("gpt-5.6-luna", "openai").ttl_seconds == 1800
     assert get_model_cache_params("gpt-5.6-sol", "openai").ttl_seconds == 600
 
@@ -178,14 +175,13 @@ def test_opus_4_point_releases_priced_at_5_25():
 
 def test_exact_cost_per_mtok_by_family():
     """1M input + 1M output resolves to the exact list $/MTok per family."""
-    # (model, expected input+output cost for 1M each)
     cases = {
-        "claude-opus-4": 90.0,  # 15 + 75
-        "claude-opus-4-8": 30.0,  # 5 + 25
-        "claude-sonnet-4": 18.0,  # 3 + 15
+        "claude-opus-4": 90.0,
+        "claude-opus-4-8": 30.0,
+        "claude-sonnet-4": 18.0,
         "claude-sonnet-4-6": 18.0,
-        "claude-haiku-4-5": 6.0,  # 1 + 5
-        "claude-fable-5": 60.0,  # 10 + 50
+        "claude-haiku-4-5": 6.0,
+        "claude-fable-5": 60.0,
     }
     for model, expected in cases.items():
         cost = estimate_cost(model, input_tokens=1_000_000, output_tokens=1_000_000)
@@ -222,7 +218,6 @@ def test_haiku_4_5_pricing():
 
 def test_estimate_cost_exact_match():
     """estimate_cost should work with exact model key matches."""
-    # claude-sonnet-4: $3/M input, $15/M output
     cost = estimate_cost("claude-sonnet-4", input_tokens=1_000_000, output_tokens=0)
     assert cost == 3.0
 
@@ -286,7 +281,7 @@ def test_estimate_cost_unknown_model_emits_warning():
 def test_estimate_cost_ollama_returns_zero_silently():
     """ollama/* models are always local/free — return $0 without warning."""
     with warnings.catch_warnings():
-        warnings.simplefilter("error")  # any UserWarning becomes an error
+        warnings.simplefilter("error")
         cost = estimate_cost(
             "ollama/qwen3-coder:30b", input_tokens=12_000, output_tokens=42
         )
@@ -313,7 +308,7 @@ def test_cache_multipliers_match_anthropic_economics():
 
 def test_cache_read_priced_at_tenth_of_input():
     """1M cache-read tokens cost 0.1x the input rate, not full input rate."""
-    in_rate, _ = PRICES["claude-sonnet-4"]  # (3.0, 15.0)
+    in_rate, _ = PRICES["claude-sonnet-4"]
     cost = estimate_cost(
         "claude-sonnet-4",
         input_tokens=0,
@@ -345,7 +340,6 @@ def test_cache_tokens_default_to_zero():
 def test_cache_heavy_run_far_cheaper_than_folded():
     """A cache-read-heavy run costs far less than pricing the sum at input rate."""
     in_rate, _ = PRICES["claude-sonnet-4"]
-    # 100k real input + 900k cache reads.
     split = estimate_cost(
         "claude-sonnet-4",
         input_tokens=100_000,
@@ -354,7 +348,7 @@ def test_cache_heavy_run_far_cheaper_than_folded():
     )
     folded = estimate_cost("claude-sonnet-4", input_tokens=1_000_000, output_tokens=0)
     assert split == pytest.approx((100_000 * in_rate + 900_000 * in_rate * 0.1) / 1e6)
-    assert split < folded / 3  # cache-read dominated → much cheaper
+    assert split < folded / 3
 
 
 def test_compute_cost_from_tokens_passes_cache_args():
@@ -395,7 +389,6 @@ def test_cache_math_is_provider_aware():
     Anthropic caches read at 0.10x; OpenAI reads at 0.50x. estimate_cost must
     key the cache math off the model's provider, not a flat Anthropic fraction.
     """
-    # Anthropic model: 0.10x read (matches the module default).
     anthropic_read = estimate_cost(
         "claude-sonnet-4",
         input_tokens=0,
@@ -404,7 +397,6 @@ def test_cache_math_is_provider_aware():
     )
     assert anthropic_read == pytest.approx(3.0 * 0.10)
 
-    # OpenAI model (priced via override): 0.50x read, 1.0x write.
     overrides = {"gpt-4o": (2.5, 10.0)}
     openai_read = estimate_cost(
         "gpt-4o",
@@ -427,7 +419,7 @@ def test_cache_math_is_provider_aware():
 def test_estimate_cost_custom_overrides():
     """Custom overrides take precedence over built-in pricing."""
     overrides = {
-        "claude-sonnet-4": (10.0, 50.0),  # Override with different prices
+        "claude-sonnet-4": (10.0, 50.0),
     }
     cost = estimate_cost(
         "claude-sonnet-4",
@@ -470,7 +462,6 @@ def test_estimate_cost_zero_tokens():
 
 def test_estimate_cost_small_token_count():
     """Should handle small token counts with proper per-token math."""
-    # claude-sonnet-4: $3/M input, $15/M output
     cost = estimate_cost("claude-sonnet-4", input_tokens=1000, output_tokens=500)
     expected = (1000 * 3.0 / 1_000_000) + (500 * 15.0 / 1_000_000)
     assert cost == pytest.approx(expected)

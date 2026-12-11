@@ -47,18 +47,11 @@ __all__ = [
     "read_commit",
 ]
 
-#: The verification a promoted tree carries: the package was applied twice, in
-#: the canonical repository, and both applications produced this exact tree.
 VERIFICATION_EXACT_TREE = "exact_tree"
 
-#: The verification a materialized commit carries: the commit object named by
-#: a persisted intent was created in the canonical repository, read back, and
-#: found to hold exactly that tree, parent, identity and message.
 VERIFICATION_EXACT_COMMIT = "exact_commit"
 
 _OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-# A source git resolves over a transport rather than by reading a directory
-# here.
 _URL = re.compile(r"[a-z][a-z0-9+.-]*://\S+")
 _SCP_LIKE = re.compile(r"[^/@:]+@[^/@:]+:\S+")
 _DIR_MODE = 0o700
@@ -84,8 +77,6 @@ class HostGitPreparation:
         check: bool = False,
         env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        # Explicit fetch auth, when supplied by _fetch_env, survives; ambient
-        # credential helpers do not.
         isolated = trusted_git_env() if env is None else env.copy()
         isolated.update(
             HOME=str(self.home),
@@ -354,9 +345,6 @@ def provision(
             "--depth",
             "1",
             "--no-tags",
-            # End-of-options: source and base_sha are already validated,
-            # but the separator makes an option-shaped value a hard fetch
-            # error rather than a flag even if that validation ever regresses.
             "--",
             source,
             base_sha,
@@ -644,7 +632,7 @@ def _parse_commit(sha: str, body: str) -> CommitFacts:
     parents: list[str] = []
     for line in body.splitlines():
         if not line:
-            break  # the blank line before the message ends the headers
+            break
         field, _, value = line.partition(" ")
         if field == "tree":
             tree = value.strip()

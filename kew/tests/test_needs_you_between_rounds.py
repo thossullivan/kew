@@ -95,11 +95,6 @@ def _between_rounds_store(verdict: str, status: str, **extra: Any) -> Any:
     )
 
 
-# --------------------------------------------------------------------------- #
-# Between rounds — kew owes the next move
-# --------------------------------------------------------------------------- #
-
-
 @pytest.mark.parametrize(
     ("verdict", "status", "exception", "detail"),
     [
@@ -223,13 +218,7 @@ def test_a_held_node_between_rounds_is_still_a_needs_you() -> None:
         ("budget_hold", f"kew epic unhold {EPIC} {ITEM}")
     ]
     assert held[0].label == "the review round cap was reached"
-    # The DAG draws the same one diamond, off the same hold.
     assert join.by_node[ITEM].command == f"kew epic unhold {EPIC} {ITEM}"
-
-
-# --------------------------------------------------------------------------- #
-# The live check (#2328's acceptance): one READY, one between rounds -> 1
-# --------------------------------------------------------------------------- #
 
 
 def test_the_header_counts_the_merge_decision_and_not_the_item_between_rounds() -> None:

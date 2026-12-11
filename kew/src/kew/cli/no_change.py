@@ -45,11 +45,6 @@ if TYPE_CHECKING:
     from kew.config import DispatchConfig
     from kew.run_store import RunStore
 
-#: Every refusal these verbs raise. They are one exit code on purpose: each one
-#: means the decision was NOT recorded, and a script branching on the outcome
-#: needs that distinction, not a taxonomy of why. The one exception to "not
-#: recorded" is :class:`RejudgeUnaudited`: the base moved and its audit row did
-#: not land, and its message says exactly that.
 _REFUSALS = (
     VerbDenied,
     NoChangeNotFound,

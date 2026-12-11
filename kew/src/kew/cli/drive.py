@@ -111,46 +111,31 @@ from kew.staleness import _read_db_schema_version
 from kew.verify_lease import VerifyProbe, verify_running
 from kew.waits import AttentionKind
 
-#: Whether a reservation's tracker item is closed (None: unread), and the
-#: factory that builds it once the ledger is open.
 IssueClosedFn = Callable[[Any], "bool | None"]
 IssueClosedFactory = Callable[[Any], IssueClosedFn]
 
-# How often a running drive refreshes its heartbeat, and the longest it sleeps
-# between looks at its stop row.
 _HEARTBEAT_EVERY_S = LOCK_HEARTBEAT_STALE_S / 10
 _SLEEP_STEP_S = 5
-# How many refused ledger opens in a row the heartbeat takes before it gives
-# up: the drive then restarts, or reports itself lost.
 _HEARTBEAT_REFUSALS = 3
 _RECLAIMED = "its heartbeat went stale and it was reclaimed"
 
-#: One epic tick: the epic and the admission cap it runs under; returns the
-#: tick child's exit code.
 Tick = Callable[[str, int], int]
 
 DRIVE_LOG = "drive.log"
 DRIVE_PID = "drive.pid"
 ARCHIVE_REASON = "complete — archived by kew drive"
 
-#: One merge pass over the due epics (``[drive.merge]``), and what builds
-#: it from the drive's open ledger — None when the rule is off.
 MergePass = Callable[[Sequence[str]], None]
 MergeFactory = Callable[[Any], MergePass | None]
 
-#: One pass over the queued run requests, and what builds it from the
-#: drive's open ledger and lease.
 RequestPass = Callable[[], None]
 RequestFactory = Callable[[Any, DriveLease], RequestPass]
 
-#: What a drive stopped by a schema refusal needs.
 _REFUSAL_FIX = (
     "upgrade the kew the drive runs, then `kew drive install`, "
     "or run `kew drive` by hand"
 )
 
-#: Replace this process (``os.execve``'s shape): the drive's restart on new
-#: code. It returns only by raising.
 Exec = Callable[[str, list[str], dict[str, str]], object]
 
 
@@ -234,7 +219,7 @@ class _Heartbeat(threading.Thread):
             self.beat(store)
         except sqlite3.Error as exc:
             _warn(f"kew drive: heartbeat write failed ({exc}); retrying.")
-        except Exception as exc:  # the same give-up as the thread's
+        except Exception as exc:
             _warn(f"kew drive: heartbeat refresh failed ({exc!r}); giving up.")
             self._give_up(f"its heartbeat failed: {type(exc).__name__}: {exc}")
 
@@ -252,11 +237,8 @@ class _Heartbeat(threading.Thread):
                     self.beat(store)
                 refused = 0
             except sqlite3.Error as exc:
-                # Not fatal on its own.
                 _warn(f"kew drive: heartbeat refresh failed ({exc}); retrying.")
             except typer.Exit as exc:
-                # The open refused the ledger (a newer schema, another
-                # ledger).
                 refused += 1
                 if refused >= _HEARTBEAT_REFUSALS:
                     cause = (
@@ -270,7 +252,7 @@ class _Heartbeat(threading.Thread):
                     f"kew drive: heartbeat could not open the ledger "
                     f"(exit {exc.exit_code}, {refused}/{_HEARTBEAT_REFUSALS})."
                 )
-            except Exception as exc:  # the thread must never end unseen
+            except Exception as exc:
                 _warn(f"kew drive: heartbeat refresh failed ({exc!r}); giving up.")
                 self._give_up(f"its heartbeat failed: {type(exc).__name__}: {exc}")
                 return
@@ -333,7 +315,6 @@ def _archive_finished(store: Any, name: str, config: DispatchConfig) -> None:
         _log(f"epic {name}: COMPLETE ({exc}).")
         return
     except (LookupError, RuntimeError, sqlite3.Error) as exc:
-        # Stays in the rotation: the next COMPLETE tick tries again.
         _warn(f"epic {name}: COMPLETE but could not be archived: {exc}.")
         return
     _success(f"epic {name}: COMPLETE — archived; it leaves the drive's rotation.")
@@ -369,7 +350,6 @@ class _Drive:
     verify: VerifyProbe = verify_running
     issue_closed: IssueClosedFn | None = None
     code: CodeWatch | None = None
-    #: Why the drive must restart on new code, once it must.
     restart: CodeMove | None = None
 
     def _restart_due(self) -> bool:
@@ -598,7 +578,7 @@ class _Drive:
         if self.requests is None:
             return
         if self._restart_due():
-            self._request_child_runs()  # collects one that ended; starts none
+            self._request_child_runs()
             return
         try:
             self.requests()
@@ -660,7 +640,7 @@ def _remove_pid(path: Path) -> None:
         if path.read_text().strip() == str(os.getpid()):
             path.unlink()
     except OSError:
-        pass  # a newer drive wrote it, or it is already gone
+        pass
 
 
 def _gate_requests(requests: RequestPass | None, gate: Callable[[], object]) -> None:
@@ -734,7 +714,6 @@ def _restart(
     heartbeat.stop()
     reason = moved.reason
     if moved.refusal is not None:
-        # Beside the ledger: the restart launchd makes refuses it at the open.
         write_refusal(heartbeat._db.parent, moved.refusal)
     if not moved.reexec:
         _error(f"kew drive: {reason}; exiting {DRIVE_RESTART_EXIT}.")
@@ -759,7 +738,6 @@ def _refuse_newer_ledger(db: Path, source: Path | None) -> None:
     that repeats a refusal recorded within ``REFUSAL_REPEAT_S`` on the same
     kew prints it and exits 0 instead. A start the ledger does not refuse
     clears the record."""
-    # Read without opening it as a store, whose open refuses a newer schema.
     schema = _read_db_schema_version(db)
     if schema is None or schema <= CURRENT_SCHEMA_VERSION:
         clear_refusal(db.parent)
@@ -857,14 +835,12 @@ def run_drive(
             _gate_requests(drive.requests, partial(drive._host_gate, tick=False))
             while drive.round() and drive.wait():
                 pass
-            # A stop the operator asked for wins over a restart.
             if drive.restart is not None and drive.settle():
                 _restart(store, lease, heartbeat, drive.restart, execv)
         finally:
             heartbeat.stop()
             heartbeat.note(store, STAGE_STOPPED)
             if not heartbeat.lost.is_set():
-                # A drive stolen from leaves the episode to its thief.
                 clear_host_load(store)
             if not release_drive(store, lease):
                 _warn("kew drive: the drive lock was no longer ours to release.")
@@ -912,7 +888,6 @@ def _merge_factory(config: DispatchConfig, repo: str, prefix: str) -> MergeFacto
         from kew.project_merge_queue import QueueRunner
 
         base = config.branches.base or "main"
-        # The project's repository, never the cwd's.
         root = repo_root(project_root())
         rule = _standing_rule(config, store, repo, prefix, root, base)
         queue = QueueRunner(
@@ -965,8 +940,6 @@ def _request_factory(config: DispatchConfig, binary: Path) -> RequestFactory:
         from kew.subprocess_utils import pin_current_executable, spawn_pinned_request
 
         def spawn(argv: list[str], log: Path, actor: str, env: dict[str, str]) -> Any:
-            # Resolved and pinned per request: a repointed kew reaches the
-            # next request, never one already starting.
             pinned = pin_current_executable(Path(os.path.realpath(binary)))
             return spawn_pinned_request(pinned, argv, log, actor, extra_env=env)
 
@@ -1613,7 +1586,6 @@ def drive_status(
     now = datetime.now(UTC)
     refusal = _standing_refusal(db)
     if refusal is not None and _refuses_this_kew(db):
-        # Before the ledger open, which refuses the same newer schema.
         _report_refused(refusal, now, json_output=json_output)
     try:
         with _c._open_run_store(str(db)) as store:
@@ -1625,8 +1597,6 @@ def drive_status(
         _error(f"kew drive status: ledger {db}: {exc}.")
         raise typer.Exit(2) from None
     if reading.state == DRIVE_RUNNING:
-        # A drive runs on this ledger: a refusal some other kew recorded did
-        # not stop it.
         refusal = None
     if json_output:
         document = _status_document(reading, now, agent, holders)

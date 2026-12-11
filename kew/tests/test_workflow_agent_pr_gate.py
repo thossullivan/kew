@@ -37,12 +37,10 @@ from support.workflow_runners import (
     workflow_paths,
 )
 
-# Every job that runs pull-request code on the self-hosted runner.
 EXPECTED_GATED_JOBS = {("ci.yml", "test"), ("ci.yml", "agent-image-scan")}
 
 
 def _triggers(data: dict) -> dict:
-    # PyYAML reads the bare key `on` as the boolean True.
     triggers = data.get("on", data.get(True))
     if isinstance(triggers, str):
         return {triggers: None}
@@ -99,7 +97,6 @@ def test_the_gate_keeps_human_approved_and_hosted_runs() -> None:
 def test_unapproved_agent_pr_events_are_skipped() -> None:
     for job in _self_hosted_pr_jobs(_workflows()).values():
         for action in ("opened", "synchronize", "reopened"):
-            # Labelled, and the `opened` race: the host labels after creation.
             assert not _runs(
                 job,
                 _context(action=action, labels=(AGENT_LABEL,), head_ref="feature/x"),
@@ -107,7 +104,6 @@ def test_unapproved_agent_pr_events_are_skipped() -> None:
             assert not _runs(
                 job, _context(action=action, head_ref=f"{AGENT_BRANCH_PREFIX}9")
             )
-        # A human push to an agent PR is still gated: the agent label stays.
         assert not _runs(
             job,
             _context(
@@ -132,7 +128,6 @@ def test_only_push_runs_self_hosted_jobs_without_the_agent_check() -> None:
                 job,
                 _context(event=event, labels=(AGENT_LABEL,), head_ref="feature/x"),
             ), f"an unapproved agent PR runs on a {event} event"
-        # An unknown event that carries no PR is not waved through either.
         assert not _runs(job, _context(event="workflow_run", action=None))
 
 
@@ -215,15 +210,12 @@ def test_gate_assertions_fail_red_for_weakened_gates() -> None:
     weakened = (
         None,
         "true",
-        # A deny-list of one PR event lets pull_request_target straight through.
         f"github.event_name != 'pull_request' || "
         f"contains(github.event.pull_request.labels.*.name, '{APPROVAL_LABEL}') || "
         f"(!contains(github.event.pull_request.labels.*.name, '{AGENT_LABEL}') && "
         f"!startsWith(github.event.pull_request.head.ref, '{AGENT_BRANCH_PREFIX}'))",
-        # Approval ignored for a branch-only agent PR (the `opened` race).
         f"!contains(github.event.pull_request.labels.*.name, '{AGENT_LABEL}') "
         f"|| contains(github.event.pull_request.labels.*.name, '{APPROVAL_LABEL}')",
-        # Any label event, not only approval, starts an unapproved agent PR.
         f"github.event.action == 'labeled' || "
         f"contains(github.event.pull_request.labels.*.name, '{APPROVAL_LABEL}')",
     )

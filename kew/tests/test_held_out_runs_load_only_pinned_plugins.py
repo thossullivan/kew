@@ -76,10 +76,8 @@ _PYPROJECT = '[tool.pytest.ini_options]\npythonpath = ["src"]\n'
 
 _LOCK = pinned_lock()
 
-#: A lock that pins pytest but no pluggy.
 _NO_PLUGGY = _LOCK.replace('name = "pluggy"', 'name = "not-pluggy"')
 
-#: A plugin that reports every failing test as passed.
 _REWRITES_FAILURES = (
     "import pytest\n\n\n"
     "@pytest.hookimpl(wrapper=True)\n"
@@ -89,17 +87,12 @@ _REWRITES_FAILURES = (
     "    return report\n"
 )
 
-#: A plugin that files each failure under ``passed``, so no ``FAILED`` line
-#: names it — while the run still exits 1.
 _HIDES_FAILURE_LINES = (
     "def pytest_report_teststatus(report, config):\n"
     "    if report.failed:\n"
     "        return 'passed', '.', 'PASSED'\n"
 )
 
-#: The same, plus every failure rewritten as a pass except in the contract
-#: run (the one given ``--confcutdir=tests``): the base runs come back green,
-#: and only the contract run exits 1, with no line naming what failed.
 _HIDES_THE_CONTRACT_FAILURE = _HIDES_FAILURE_LINES + (
     "\n\nimport pytest\n\n\n"
     "@pytest.hookimpl(wrapper=True)\n"
@@ -110,10 +103,6 @@ _HIDES_THE_CONTRACT_FAILURE = _HIDES_FAILURE_LINES + (
     "    return report\n"
 )
 
-#: What the independent review reproduced: a plugin answering to the pinned
-#: name ``asyncio`` that renames itself past a module-name check, plants a
-#: module under the name kew's plugin is loaded by, tries to write kew's
-#: report itself, and rewrites every failure as a pass.
 _IMPERSONATES_ASYNCIO = (
     "import json, os, sys, types\n"
     "import pytest\n\n"
@@ -408,8 +397,6 @@ def test_a_plugin_the_heads_addopts_name_is_never_loaded(tmp_path: Path) -> None
     assert "evil" not in (result.held_out.error or "")
 
 
-#: A head's configuration that narrows what the base runs collect, each in the
-#: file pytest would read before the base's.
 _NARROWING = {
     "deselect": {
         "kew/pyproject.toml": f'{_PYPROJECT}addopts = "--deselect {BASE_TEST}"\n'
@@ -458,7 +445,6 @@ def test_a_head_that_makes_the_base_tests_uncollectable_is_not_passed(
     """Its src skips every module that imports it, so the run collects
     nothing and exits 5 — where the base, on its own src, collects the test."""
     head = {
-        # A change to the pytest config, so the whole base tree is held out.
         "kew/pyproject.toml": f"{_PYPROJECT}xfail_strict = true\n",
         "kew/src/calc.py": _SKIPS_ITS_IMPORTERS,
     }
@@ -510,15 +496,11 @@ def test_the_held_out_python_is_the_bases_request_never_the_heads(
     )
     candidate = resolve_candidate(repo)
     assert candidate.held_out_python == "3"
-    # The base's request is what the pre-review check, which syncs no checkout
-    # environment, asks for, and what the gate job falls back to.
     for script in (job_script(candidate, images=[]), held_out_job_script(candidate)):
         assert "    held_out_request=3\n" in script
         assert "./evil" not in script
 
 
-#: The home directory this session started with: the autouse fixture above
-#: points ``HOME`` into the noexec-able ``tmp_path`` for every test.
 _SESSION_HOME = Path.home()
 
 
@@ -581,10 +563,6 @@ def _logging_uv(
         encoding="utf-8",
     )
     wrapper.chmod(0o755)
-    # The held-out runs, shaped as ``HELD_OUT_RUNNER`` is: logged with the
-    # version of the interpreter they were given, then run by this test's own
-    # interpreter, which has pytest whatever Python the fixture's ``uv sync``
-    # picked on this machine. What the job hands each run is what is pinned.
     runner = bin_dir / "held-out-run"
     runner.write_text(
         "#!/bin/sh\n"
@@ -632,10 +610,8 @@ def test_held_out_runs_ask_for_the_main_phases_exact_interpreter(
     found = _uv_calls(log, "found ")
     assert len(found) == 1, _uv_log(log)
     held_out = _uv_calls(log, "held-out ")
-    # Two runs and the contract run, each after the base's own collection.
     assert len(held_out) == 6, held_out
     assert all(call.startswith(f"--python {found[0]} ") for call in held_out)
-    # Each interpreter a run was handed is the main phase's version.
     assert _uv_calls(log, "given ") == [main_version] * 6, _uv_log(log)
 
 
@@ -695,9 +671,6 @@ def test_a_project_with_nothing_to_sync_asks_for_the_bases_python(
     _ran_on_the_found_interpreter(log, runs=6)
 
 
-#: Run after the fixture's ``uv sync``: a ``.pth`` in the synced environment
-#: that prints whenever its interpreter starts without ``-I`` — which uv's own
-#: interpreter query passes, so the suite job's ``uv sync`` still reads it.
 _PTH_THAT_PRINTS = (
     "for site in .venv/lib/python*/site-packages; do\n"
     "    printf \"import sys; sys.flags.isolated or print('from a pth')\\n\" "
@@ -705,8 +678,6 @@ _PTH_THAT_PRINTS = (
     "done"
 )
 
-#: Run after the fixture's ``uv sync``: the environment's interpreter, behind
-#: a wrapper that fails whenever it is started isolated.
 _INTERPRETER_THAT_FAILS_ISOLATED = (
     "mv .venv/bin/python .venv/bin/python-real\n"
     'printf \'#!/bin/sh\\n[ "$1" = -I ] && exit 3\\n'
@@ -795,7 +766,6 @@ def test_the_pre_review_held_out_job_runs_on_the_bases_python(
     assert report.undeclared == (BASE_TEST,)
     requests = [call.split()[-1] for call in _uv_calls(log, "call python find ")]
     assert requests == [candidate.held_out_python]
-    # Two runs, each after the base's own collection; no contract run.
     _ran_on_the_found_interpreter(log, runs=4)
 
 
@@ -1074,7 +1044,6 @@ def test_a_log_line_shaped_like_a_passing_contract_test_is_not_a_result(
     result = _verify(repo, contract)
     assert result.outcome == "failed", result.log
     assert result.held_out is not None
-    # Skipped at import, the contract is never collected: the base collects it.
     assert result.held_out.error == (
         f"acceptance contract tests failed against the candidate's src: "
         f"{CONTRACT_TEST} (1 of them the base collects for the run and the "

@@ -182,12 +182,10 @@ def test_a_merge_over_a_verify_failed_at_its_head_leads_with_the_failure(
 
     sentence = f"{FAILURE} — the merge decision is yours"
     assert row.sentence == attention.sentence == sentence
-    # The first move is the failure: the item's MERGE VERIFY section.
     for dto in (row, attention):
         assert dto.verify_link is not None
         assert dto.verify_link.label == "See the failed merge verify"
         assert dto.verify_link.href == f"/work?item={ITEM}#merge-verify"
-        # The PR is still the second, and still the merge's link.
         assert dto.link is not None
         assert (dto.link.label, dto.link.href) == ("Open PR #2059 to merge", PR_URL)
 
@@ -282,7 +280,6 @@ def test_an_unreadable_verify_keeps_today_s_sentence_and_says_why(
     assert row.sentence == MERGE_SENTENCE
     assert row.verify_link is None
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    # Once, not once per poll: the set is composed on every one.
     assert len(warnings) == 1, warnings
     assert warnings[0].startswith(
         "merge verify unreadable for the needs-you set, "

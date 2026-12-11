@@ -69,7 +69,7 @@ from kew.runner_quota import (
     record_runner_quota_hold,
 )
 
-CONTINUE = 10  # a PROGRESSING tick child (cli.epic)
+CONTINUE = 10
 
 CALM = HostReading(load=2.0, cpus=8, swap=10.0)
 BUSY = HostReading(load=98.0, cpus=8, swap=10.0)
@@ -145,11 +145,6 @@ def _drive(
     notify = None if notices is None else notices.append
     drive_cli.run_drive(cfg, tick, 1, load=lambda: 0.0, notify=notify, host=host)
     return caps
-
-
-# --------------------------------------------------------------------------- #
-# Held: nothing launches, and the load is named
-# --------------------------------------------------------------------------- #
 
 
 def test_load_above_the_threshold_admits_nothing_and_names_the_load(
@@ -264,7 +259,7 @@ def test_epic_status_names_the_host_load_on_a_ready_node_while_the_drive_runs(
         return [w.reason for w in summary.waiting if w.node_id == "1"]
 
     host_gate(ledger, _gated(cfg), _readings(BUSY))
-    assert status() == []  # no drive holds the lock: nothing claims the host
+    assert status() == []
 
     lease = acquire_drive(ledger)
     assert isinstance(lease, DriveLease)
@@ -318,11 +313,6 @@ def test_one_attention_event_per_episode(cfg: DispatchConfig, ledger: Any) -> No
     assert {n.owner.value for n in notices} == {"operator"}
 
 
-# --------------------------------------------------------------------------- #
-# Resume after two calm reads
-# --------------------------------------------------------------------------- #
-
-
 def test_admission_resumes_after_two_ticks_below_the_threshold(
     cfg: DispatchConfig, ledger: Any
 ) -> None:
@@ -368,11 +358,6 @@ def test_an_unreadable_episode_row_is_an_error_not_a_calm_host(
         host_gate(ledger, _gated(cfg), _readings(CALM))
 
 
-# --------------------------------------------------------------------------- #
-# Unset thresholds change nothing
-# --------------------------------------------------------------------------- #
-
-
 def test_unset_thresholds_never_read_the_host_and_admit_as_before(
     cfg: DispatchConfig, ledger: Any
 ) -> None:
@@ -411,11 +396,6 @@ def test_unsetting_the_thresholds_clears_an_episode_left_behind(
 def test_drive_config_rejects_thresholds_out_of_range(field: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         DriveConfig(**field)
-
-
-# --------------------------------------------------------------------------- #
-# A malformed reading or row holds; it never reads as a calm host
-# --------------------------------------------------------------------------- #
 
 
 @pytest.mark.parametrize(
@@ -538,10 +518,6 @@ def test_an_episode_row_with_a_calm_count_out_of_range_is_an_error(
     with pytest.raises(DriveStateError):
         host_load_episode(ledger)
 
-
-# --------------------------------------------------------------------------- #
-# A queued request waits, queued, while the host holds admission
-# --------------------------------------------------------------------------- #
 
 WAITING = "waiting: the drive is holding admission for host load"
 
@@ -696,7 +672,7 @@ def test_an_overload_that_begins_during_sleep_holds_a_request_queued_then(
         host=_readings(CALM, BUSY),
     )
 
-    assert caps == [3]  # the tick saw a calm host; the overload began after it
+    assert caps == [3]
     _assert_waiting_for_host_load(ledger, queued[0])
 
 
@@ -866,11 +842,6 @@ def test_an_overloaded_probe_resets_the_calm_count(
     probed = host_gate(ledger, gated, _readings(BUSY), tick=False)
 
     assert probed.hold is not None and probed.hold.calm == 0
-
-
-# --------------------------------------------------------------------------- #
-# Both holds at once: the operator's names the remedy
-# --------------------------------------------------------------------------- #
 
 
 def test_operator_hold_reason_wins_while_host_is_overloaded(

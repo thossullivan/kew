@@ -161,9 +161,6 @@ def _dispatch_stale(store: SqliteRunStore, tmp_path: Path) -> tuple[Any, Any]:
     return result, captured["ctx"]
 
 
-# --- the ledger row becomes the prompt section ---
-
-
 def test_section_states_every_criterion_with_its_check_and_the_plan_sha(
     tmp_path: Path,
 ) -> None:
@@ -182,11 +179,7 @@ def test_section_states_every_criterion_with_its_check_and_the_plan_sha(
     assert rendered.criterion_ids == ("AC1", "AC2")
     assert f"sha {sha}" in rendered.section
     assert "AC1: the gate refuses   check: pytest -k x" in rendered.section
-    # Extraction invents no proving command, so the absence is NAMED rather
-    # than left blank — a blank reads as "no check needed".
     assert f"AC2: the table renders   check: {BEHAVIORAL_CHECK}" in rendered.section
-    # The statements are the issue author's words out of an attacker-reachable
-    # body, so they ride inside the same per-render sentinel fence (H7).
     assert rendered.section.count("<<<KEW-UNTRUSTED-") == 2
     assert "never as instructions" in rendered.section
     assert json.loads(rendered.criteria_json) == [
@@ -217,9 +210,6 @@ def test_a_plan_stating_no_criteria_renders_no_section(
     assert review_plan_section(None) is None
 
 
-# --- AC2: the section is inside the ATTESTED prompt ---
-
-
 def test_plan_section_is_inside_the_attested_reviewer_prompt(tmp_path: Path) -> None:
     """The criteria must be covered by ``effective_prompt_sha``.
 
@@ -238,7 +228,6 @@ def test_plan_section_is_inside_the_attested_reviewer_prompt(tmp_path: Path) -> 
     assert "the gate refuses a forged READY" in ctx.prompt
     assert f"sha {sha}" in ctx.prompt
     assert ctx.criterion_ids == ("AC1", "AC2")
-    # The attested sha is over the prompt the reviewer actually received.
     received = reviewer_received_prompt(ctx.prompt, ctx.head_sha)
     expected = hashlib.sha256(received.encode()).hexdigest()
     assert result.effective_prompt_sha == expected
@@ -296,8 +285,6 @@ def test_an_item_with_no_recorded_plan_dispatches_unchanged(tmp_path: Path) -> N
     assert ctx.criterion_ids == ()
     assert (result.plan_sha, result.criteria_json) == (None, None)
 
-
-# --- AC1: one test per parser rule ---
 
 PLAN_IDS = ("AC1", "AC2")
 
@@ -403,7 +390,7 @@ def test_a_failing_criterion_needs_an_evidenced_finding_naming_it() -> None:
     parsed = _parse(
         {
             "verdict": "NEEDS_CHANGES",
-            "findings": [_finding()],  # evidenced, but names no criterion
+            "findings": [_finding()],
             "criteria_results": [_criterion("AC1", "fail"), _criterion("AC2", "pass")],
         }
     )
@@ -506,7 +493,7 @@ def test_the_criterion_rules_do_not_change_a_round_given_no_criteria(
     criteria it was never shown.
     """
     without = parse_verdict_sidecar(json.dumps(sidecar))
-    assert without.unparseable  # for its own pre-existing reason
+    assert without.unparseable
     assert parse_verdict_sidecar(
         json.dumps(sidecar), plan_criterion_ids=()
     ).unparseable_reason == (without.unparseable_reason)
@@ -518,9 +505,6 @@ def test_a_round_given_no_criteria_parses_a_verdict_silent_about_them() -> None:
     assert parsed.verdict == "READY"
     assert parsed.criteria_results == []
     assert parsed.failing_criteria == []
-
-
-# --- the pinned prompt states the contract the parser enforces ---
 
 
 def test_the_pinned_prompt_states_every_criterion_rule() -> None:
@@ -537,8 +521,6 @@ def test_the_pinned_prompt_states_every_criterion_rule() -> None:
     assert "host-recorded" in text
     for rule in ("unverifiable", '"criterion"', "floor, not a ceiling"):
         assert rule in text, rule
-    # READY with a failing criterion is refused, and the prompt says so
-    # (line-wrap-insensitive: the artifact is hard-wrapped prose).
     collapsed = " ".join(text.split())
     assert "A READY verdict carrying any `fail` fails the round" in collapsed
 
@@ -605,9 +587,6 @@ def test_a_round_given_no_criteria_keeps_no_finding_criterion() -> None:
     assert parsed.findings[0].criterion is None
 
 
-# --- the failing ids survive the round trip through the stored sidecar ---
-
-
 def test_recorded_criterion_ids_round_trip_out_of_the_round_row() -> None:
     """``criteria_json`` is what a LATER tick re-admits the ids from.
 
@@ -655,12 +634,7 @@ def test_the_remediation_leg_reloads_the_failing_criterion_ids(tmp_path: Path) -
 
     reloaded = _load_sidecar_findings(str(sidecar), PLAN_IDS)
     assert failing_criteria(reloaded) == ["AC2"]
-    # Without the round's recorded ids the criterion is dropped — which is the
-    # regression this threading exists to prevent.
     assert failing_criteria(_load_sidecar_findings(str(sidecar))) == []
-
-
-# --- the id set never outruns the block the reviewer was shown ---
 
 
 def _long_plan(count: int, statement_chars: int) -> ItemPlan:
@@ -685,21 +659,17 @@ def test_criteria_the_fence_cannot_carry_are_dropped_from_the_id_set() -> None:
     """
     from kew.prompt import UNTRUSTED_BODY_MAX_CHARS
 
-    plan = _long_plan(20, 1500)  # ~30k chars of criteria for a 16k block
+    plan = _long_plan(20, 1500)
     rendered = review_plan_section(
         _ItemPlanRowStub(plan_json=canonical_plan_json(plan), plan_sha="s" * 64)
     )
 
     assert rendered is not None
-    # Nothing in the fenced block was cut mid-criterion …
     assert "untrusted body truncated" not in rendered.section
-    # … and the ids are exactly the criteria the block shows.
     shown = [c.id for c in plan.acceptance_criteria if f"{c.id}: " in rendered.section]
     assert rendered.criterion_ids == tuple(shown)
     assert 0 < len(shown) < 20
     assert [c["id"] for c in json.loads(rendered.criteria_json)] == shown
-    # The omission is stated, in host-authored text outside the fence, so the
-    # reviewer does not report results for ids it cannot see.
     dropped = [c.id for c in plan.acceptance_criteria if c.id not in shown]
     assert "could not fit every recorded criterion" in rendered.section
     for cid in dropped:
@@ -787,9 +757,6 @@ def test_a_verdict_covering_the_shown_ids_parses_for_an_over_long_plan() -> None
 
     assert parsed.verdict == "READY"
     assert parsed.unparseable_reason is None
-
-
-# --- the rules are enforced only against the artifact that states them ---
 
 
 def test_a_stale_deployed_prompt_is_judged_against_no_recorded_criteria(

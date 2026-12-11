@@ -46,9 +46,6 @@ SUPERSEDED = "superseded"
 TERMINAL = frozenset({DONE, FAILED, REFUSED, UNKNOWN, SUPERSEDED})
 STATES = frozenset({QUEUED, RUNNING}) | TERMINAL
 
-#: The verbs a request may carry: verb path → positional argument count. A long-lived
-#: loop (``kew epic run``, which would fight the drive for the epic's lock) or anything
-#: taking options stays a command to copy.
 RUNNABLE: dict[tuple[str, ...], int] = {
     ("dispatch",): 1,
     ("epic", "continue"): 2,
@@ -56,28 +53,19 @@ RUNNABLE: dict[tuple[str, ...], int] = {
     ("epic", "unhold"): 2,
 }
 
-#: The verbs that authorize new agent spend, and so are refused while the fleet
-#: is stopped, the drive is held, or today's budget is spent.
 SPENDS: frozenset[tuple[str, ...]] = frozenset(RUNNABLE)
 
-#: The verbs a request may carry a model for: the one that launches an agent.
 MODEL_VERBS: frozenset[tuple[str, ...]] = frozenset({("dispatch",)})
 
-#: What a launchpad model override is attested as, on the dispatch's own
-#: ``routing_decision`` row.
 LAUNCHPAD_MODEL_SOURCE = "console launchpad"
 MODEL_SOURCE_ENV = "KEW_MODEL_OVERRIDE_SOURCE"
 
-#: Every tier a dispatch can resolve to: ``None`` is an item with no tier label.
 _TIERS: tuple[str | None, ...] = (None, "simple", "medium", "complex")
 
-#: How long a request may wait in the queue.
 QUEUE_TTL = timedelta(hours=1)
 
-#: How much of a child's output a finished request keeps for the block.
 DETAIL_LIMIT = 600
 
-# A compare-and-set that loses this many races in a row is reported.
 _CAS_ATTEMPTS = 8
 
 
@@ -249,11 +237,7 @@ class RunRequest:
     exit_code: int | None = None
     detail: str | None = None
     model: str | None = None
-    #: The run a ``superseded`` request was fenced by.
     superseded_by: str | None = None
-    #: Seconds the request has waited on a running local verify, which
-    #: its :data:`QUEUE_TTL` does not count, and the last time a drive pass saw
-    #: it waiting on one. Host-load waits are not credited.
     waited_seconds: float = 0.0
     waited_at: str | None = None
 
@@ -297,26 +281,21 @@ class RunRequest:
 
     def to_json(self) -> dict[str, Any]:
         data = asdict(self)
-        for name in _BOOKKEEPING:  # the drive's own clock, not the console's
+        for name in _BOOKKEEPING:
             del data[name]
         return data
 
 
-#: Fields a row carries only once they leave their default, with that default.
 _UNTIL_SET: dict[str, object] = {
     "superseded_by": None,
     "waited_seconds": 0.0,
     "waited_at": None,
 }
 
-#: The wait bookkeeping :meth:`RunRequest.to_json` leaves out.
 _BOOKKEEPING = ("waited_seconds", "waited_at")
 
-#: How often a waiting request's credit is written.
 WAIT_CREDIT_STEP = timedelta(minutes=1)
 
-#: The longest gap between two passes that saw a request waiting that still
-#: counts as one wait.
 WAIT_CREDIT_GAP = timedelta(minutes=5)
 
 
@@ -324,7 +303,6 @@ _ID_STAMP = "%Y%m%dT%H%M%S%f"
 
 
 def _new_id(at: datetime) -> str:
-    # Sortable by time first, so the ledger's key order is queue order.
     return f"{at.astimezone(UTC).strftime(_ID_STAMP)}-{secrets.token_hex(4)}"
 
 
@@ -367,9 +345,6 @@ def _transition(
     if not store.compare_set_meta(request.key, request.encode(), new.encode()):
         return None
     if new.terminal:
-        # Free the command for a new request; a pointer left behind by a crash
-        # here is replaced by the next queue, which sees it points at a
-        # terminal request.
         active = _active_key(new.command, new.model)
         store.compare_set_meta(active, request.id, "")
     return new
@@ -406,8 +381,6 @@ def queue(
         pointer = store.get_meta(active)
         existing = _live(store, pointer)
         if existing is not None:
-            # Read after the pointer: a same-key attempt that wrote both since
-            # this one's first look is seen here, and is this press's request.
             if key is not None and (mine := keyed_request(store, key, text, model)):
                 return mine, False
             return _join(existing, key), False
@@ -420,7 +393,6 @@ def queue(
             item_id=item_id,
             model=model,
         )
-        # The pointer, the row, the key and the fact land in one transaction.
         writes: list[tuple[str, str | None, str]] = [
             (active, pointer, request.id),
             (request.key, None, request.encode()),
@@ -487,7 +459,6 @@ def keyed_request(
     return request
 
 
-#: Why a queue whose fact could not be written queued nothing.
 UNAUDITED_DETAIL = (
     "its queued fact could not be written, so nothing was queued; press Run again"
 )
@@ -564,7 +535,6 @@ def claim(
         return None
     if run_id is None:
         return claimed
-    # Free the pair.
     store.compare_set_meta(_active_key(request.command, request.model), request.id, "")
     return _superseded(request, run_id, drive=drive, at=at)
 

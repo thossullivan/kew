@@ -53,12 +53,9 @@ __all__ = [
 ]
 
 
-#: What a finished epic asks of its operator.
 EPIC_COMPLETE_REASON = "complete — every node is DONE"
 EPIC_COMPLETE_HINT = "nothing is left to drive; close the epic out"
 
-#: The item a stalled driver-lock holder's event names: the lock, not
-#: a node — every node of the epic waits on it.
 DRIVER_LOCK_ITEM = "driver-lock"
 
 
@@ -72,9 +69,6 @@ class AttentionEvent:
     reason: str
     action: str
     blast_radius: tuple[str, ...] = ()
-    #: What changes when this item's state does — the review head and round, or
-    #: the run awaiting publication. Empty when the state carries no such
-    #: evidence.
     identity: str = ""
 
     def as_dict(self) -> dict[str, Any]:
@@ -123,8 +117,6 @@ def attention_events(epic: str, summary: TickSummary) -> tuple[AttentionEvent, .
         )
     held = frozenset(summary.held)
     events: dict[str, AttentionEvent] = {}
-    # `waiting` first: its reason is the richer one (it names the PR, the cap,
-    # the runner), so a stall relabel in `stuck` never overwrites it.
     for node in (*summary.waiting, *summary.stuck):
         classified = classify_wait(node.reason, held=_is_held(node, held))
         if classified is None or node.node_id in events:

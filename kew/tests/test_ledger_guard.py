@@ -136,7 +136,7 @@ def test_cli_stays_silent_and_never_raises_without_a_fork(tmp_path: Path, monkey
         patch("kew.ledger_guard.stray_ledger_warning", side_effect=RuntimeError("x")),
         patch("kew.cli._warn") as mock_warn,
     ):
-        _emit_stray_ledger_warnings(DispatchConfig())  # must not raise
+        _emit_stray_ledger_warnings(DispatchConfig())
     mock_warn.assert_not_called()
 
 

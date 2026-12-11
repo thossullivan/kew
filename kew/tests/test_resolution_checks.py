@@ -60,8 +60,6 @@ from kew.worktree import ConflictInfo
 BRANCH = "agent/issue-5"
 PR = 99
 
-#: ``svelte-check`` as far as these fixtures need it: every named import of a
-#: ``.ts`` module under ``frontend/src`` must be one that module exports.
 _SVELTE_CHECK = """\
 import pathlib, re, sys
 IMPORT = re.compile(r"import \\{([^}]*)\\} from '\\./(\\w+)'")
@@ -77,8 +75,6 @@ print("\\n".join(errors) or "svelte-check found 0 errors")
 sys.exit(1 if errors else 0)
 """
 
-#: ``vitest related --run <paths>``: runs the touched test files with node's
-#: own test runner.
 _VITEST = """\
 [ "$1" = related ] && shift
 [ "$1" = --run ] && shift
@@ -97,7 +93,6 @@ def _tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         found = shutil.which(tool)
         assert found is not None, f"{tool} required"
         monkeypatch.setitem(TOOL_PATHS, tool, found)
-    # The check's deadline wrapper, where the host has one (as preflight does).
     for tool in ("timeout", "gtimeout"):
         found = shutil.which(tool)
         if found is not None:
@@ -107,11 +102,8 @@ def _tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     svelte_check = bin_dir / "svelte-check"
     svelte_check.write_text(_SVELTE_CHECK)
     (bin_dir / "vitest").write_text(_VITEST)
-    # Run through their interpreters: a tmp mount may forbid exec.
     monkeypatch.setenv("STUBS", str(bin_dir))
     monkeypatch.setenv("PYTHON", sys.executable)
-    # No container runtime on this host: the operator's
-    # dangerously_skip_containment admits the host posture.
     monkeypatch.setattr("kew.sandbox.detect_runtime_cached", lambda _config: None)
     return bin_dir
 
@@ -356,14 +348,6 @@ def test_a_check_with_no_admitted_posture_pushes_nothing(tmp_path: Path) -> None
     assert push.published == []
 
 
-# --------------------------------------------------------------------------- #
-# Whole-tree checks: a semantic conflict breaks a file nobody touched.
-# --------------------------------------------------------------------------- #
-
-#: mypy over the whole package, as kew's own ``[resolve] python_checks`` runs
-#: it: no ``{paths}``, from the worktree root, writing no cache into the tree.
-#: The fixtures import nothing from outside ``pkg``, so a missing module is
-#: an error here, as it is in kew's own mypy configuration.
 _WHOLE_TREE_MYPY = (
     f"{sys.executable} -m mypy --no-incremental --cache-dir=/dev/null pkg"
 )
@@ -457,7 +441,6 @@ def test_a_semantic_conflict_in_an_untouched_file_holds_the_node(
     its first failing line."""
     worktree, pr_head = _helper_removed_on_main(tmp_path)
     assert touched_paths(worktree, since=pr_head) == ["pkg/util.py"]
-    # A check over the changed files alone passes the broken tree.
     run_resolution_checks(worktree, _config(python=_MYPY), since=pr_head)
 
     with (
@@ -587,9 +570,6 @@ def test_a_resolution_with_no_check_configured_warns_with_the_key_to_set(
     assert "set [resolve] python_checks" in warning.getMessage()
 
 
-#: ``npm run check`` as it failed on 2026-11-06: one ``Error:`` block
-#: between screens of ``state_referenced_locally`` warnings, then the summary.
-#: The error line carries a credential, which the hold must not.
 _NOISY_CHECK = """\
 import sys
 tree = "/tmp/kew-check/tree/frontend/src"
@@ -683,7 +663,6 @@ def test_a_failed_frontend_check_keeps_its_error_lines_in_the_hold(
     assert set(evidence) == {"version", "since", "check"}
 
 
-#: A red check naming a file beneath the checked root whose name is a token.
 _TOKEN_PATH_CHECK = """\
 import sys
 print("/tmp/kew-check/tree/frontend/ghp_" + "A1b2" * 9 + ".ts:1:1")

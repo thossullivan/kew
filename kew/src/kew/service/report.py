@@ -149,8 +149,6 @@ def spend_windows(
     if now is None:
         now = datetime.now(UTC)
 
-    # Enforcement window boundaries, byte-identical to budget.check_budget:
-    # daily is the current calendar day; weekly is that day plus the prior six.
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = day_start - timedelta(days=6)
 

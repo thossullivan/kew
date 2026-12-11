@@ -25,14 +25,14 @@ class TestValidateItemId:
     @pytest.mark.parametrize(
         "bad",
         [
-            "",  # empty
-            "../../etc",  # traversal
-            "123\nrogue",  # newline (log/audit injection)
-            "ENG 123",  # whitespace
-            "eng-123",  # Linear ids are canonical-uppercase
-            "issue-123/../..",  # path metachars
-            "123; rm -rf",  # shell metachars
-            "‮ENG-1",  # unicode direction override
+            "",
+            "../../etc",
+            "123\nrogue",
+            "ENG 123",
+            "eng-123",
+            "issue-123/../..",
+            "123; rm -rf",
+            "‮ENG-1",
         ],
     )
     def test_rejects_never_sanitizes(self, bad):
@@ -84,7 +84,6 @@ class TestItemRefOrNum:
         assert item_ref_or_num("42", 42) == "#42"
 
     def test_falls_back_to_issue_num_when_item_id_none(self):
-        # Legacy rows written before the item_id column carry only the int.
         assert item_ref_or_num(None, 42) == "#42"
 
 
@@ -93,8 +92,6 @@ class TestClosesMarker:
         assert closes_marker("42") == "Closes #42"
 
     def test_linear_id_bare_no_closes(self):
-        # Linear PRs carry the item id but never a `Closes` marker GitHub can't
-        # resolve — resolution comes from the branch lookup (A6).
         assert closes_marker("SFD-12") == "SFD-12"
 
 

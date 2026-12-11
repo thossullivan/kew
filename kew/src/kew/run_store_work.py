@@ -80,7 +80,6 @@ def capture_dispatch_reservation(
 def _require_expected_reservation(
     reservation: EpicReservation | None, run_id: str, generation: str | None
 ) -> None:
-    # Epic reservations use their unique run_id as the generation token.
     if reservation is None or reservation.run_id != run_id:
         raise DispatchReservationReplaced
     if generation is not None and reservation.run_id != generation:
@@ -253,15 +252,10 @@ run and its identity together.
 class AdmissionIdentityStoreMixin:
     """The *work* slice of ``SqliteRunStore``: admission identity + read snapshot."""
 
-    # Thread-LOCAL snapshot marker, not a shared owner id: a numeric thread-id
-    # comparison can alias when the OS reuses an id after a thread dies inside an
-    # unbalanced snapshot, letting the impostor reenter a stale transaction.
     _read_snapshot_local: threading.local
     """Thread owning this connection's open read snapshot, if any."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore — declared here so the mixin
-        # body type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
         _db_path: str
         _txn_lock: threading.Lock
@@ -315,8 +309,6 @@ class AdmissionIdentityStoreMixin:
             with self._writer_connection_snapshot(local):
                 yield
             return
-        # The snapshot owns a private read-only connection in every journal
-        # mode. This thread's store reads go through it.
         connection = self._open_pinned_snapshot()
         try:
             local.connection = connection

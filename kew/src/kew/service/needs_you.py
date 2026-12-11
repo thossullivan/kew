@@ -52,8 +52,6 @@ if TYPE_CHECKING:
 
     from kew.config import DispatchConfig
 
-# Urgency class per row type (money -> epic -> review -> wait -> hygiene). New
-# types are added here; a row whose type is absent falls to the lowest priority.
 CONSEQUENCE = {
     "approval_hold": "money",
     "budget_hold": "money",
@@ -135,8 +133,6 @@ def needs_you_set(
     projection: WorkProjectionDTO | None = source(
         "pr_reviews", lambda: work_projection(store, config, now=now), None
     )
-    # Memoized rather than hoisted so a failure still reaches each source's own
-    # `source()` and is named there.
     roster = _epic_roster_reader(store)
     epic_holds = _memoize(lambda: list(store.list_all_epic_holds()))
 
@@ -182,8 +178,6 @@ def needs_you_set(
     if not config.project.repo and any(
         entry.type == "merge_queue_suspect" for entry in entries
     ):
-        # Stops this console cannot place in a project are served, not
-        # hidden, and the source is named so no count reads as complete.
         unavailable.append("merge_queue")
         as_of.pop("merge_queue", None)
 
@@ -274,9 +268,6 @@ def _place_in_epics(entries: list[DashboardRowDTO], by_item: dict[str, str]) -> 
             entry.epic_ref = by_item.get(entry.item_id) or None
 
 
-# One entry per waiting thing
-
-
 def _collapse(entries: list[DashboardRowDTO]) -> list[DashboardRowDTO]:
     """One entry per item, in consequence order, with the others folded in.
 
@@ -303,8 +294,6 @@ def _collapse(entries: list[DashboardRowDTO]) -> list[DashboardRowDTO]:
     return out
 
 
-#: The fields a collapsed entry donates to the one that outranked it, each only
-#: when the winner has nothing of its own there.
 _FOLDED_FIELDS = ("epic_ref", "issue_num", "url", "pr_number", "age", "work_unread")
 
 
@@ -325,8 +314,6 @@ def _approval_rows(store: Any) -> list[DashboardRowDTO]:
             item_id=str(hold.issue_num) if hold.issue_num else "",
             estimate_usd=hold.estimate_usd,
             attention_kind="approval",
-            # `kew approve <issue>` exists, but the console decides a spend
-            # approval with its own button against `/api/approvals`.
             command="",
         )
         for hold in open_approval_holds(store)
@@ -349,8 +336,6 @@ def _budget_rows(
         attention = epic_hold_attention(hold)
         if attention is None or _hold_is_settled(hold, epics):
             continue
-        # EpicHold carries the durable id (backfilled str of issue_num for
-        # GitHub); a Linear node's real key rides here, not #0.
         item_id = getattr(hold, "item_id", "") or ""
         label, command = _hold_words(hold, item_id)
         rows.append(
@@ -359,9 +344,6 @@ def _budget_rows(
                 consequence=CONSEQUENCE["budget_hold"],
                 age=_iso(hold.held_at),
                 reason=attention.reason,
-                # The console's own verbs read it. It is not the move: an
-                # approve answers `not_held` on an `epic_holds` row, which is
-                # what `command` is for.
                 primary_action="approve",
                 issue_num=hold.issue_num,
                 item_id=item_id,
@@ -441,8 +423,6 @@ def _epic_roster(store: Any) -> _EpicRoster:
     decides the retirement.
     """
     archived = archived_epic_refs(store)
-    # Seeded with the archived refs rather than collected from the walk: a hold
-    # can name an epic that `list_epic_refs` no longer returns.
     retired = set(archived)
     refs = [ref for ref in store.list_epic_refs() if ref not in archived]
     snapshots = reconciled_epic_snapshots(
@@ -502,9 +482,6 @@ def _stalled_rows(
                 reason=f"driver gone — {epic_ref} — no tick in {_humanize_age(age_s)}",
                 primary_action="resume",
                 epic_ref=epic_ref,
-                # `primary_action` says "resume", which is the console's verb
-                # and not a command: `kew resume` clears the fleet-stop latch.
-                # What restarts a driver nobody is ticking is `kew epic run`.
                 command=fill_command(EPIC_RUN_COMMAND, epic=epic_ref),
             )
         )
@@ -587,8 +564,6 @@ def _epic_wait_row(
     )
 
 
-# One safest action -> one console verb. The action is derived ONCE, in
-# kew.service.work; this table only names it for a button.
 PRIMARY_ACTION = {
     "await_human_decision": "review",
     "address_review_feedback": "revise",
@@ -606,9 +581,6 @@ PRIMARY_ACTION = {
 }
 
 
-#: One safest action -> the command that performs it, as a template over the
-#: facts the row already carries. A command is here only when this projection
-#: holds every argument it needs. An action with no entry serves "".
 SAFEST_COMMAND = {
     "finalize_publication": "kew finalize {run}",
     "observe_remote": "kew report sync",
@@ -695,8 +667,6 @@ def _closes(view: WorkViewDTO, by_item: dict[str, Any], prefix: str) -> str:
 def _work_row(view: WorkViewDTO, rec: Any, item_id: str = "") -> DashboardRowDTO:
     own = view.identity.item_id or ""
     item_id = item_id or own
-    # A row re-keyed to the item its pull request closes names THAT issue, not
-    # the PR number the run was recorded under.
     issue_num = int(item_id) if item_id != own else getattr(rec, "issue_num", None)
     kind = (
         "pr_review"
@@ -729,8 +699,6 @@ def _unreadable_row(item_id: str) -> DashboardRowDTO:
         " not an item with nothing wrong",
         primary_action="inspect",
         item_id=item_id,
-        # Survives :func:`_collapse` even when a higher-consequence entry on the
-        # same item takes this one's place.
         work_unread=True,
     )
 
@@ -763,8 +731,6 @@ def _merge_queue_rows(store: Any, repo: str, now: datetime) -> list[DashboardRow
     """
     reader = getattr(store, "list_merge_queue_suspects", None)
     if reader is None:
-        # A fake store with no merge queue has no stopped queue to serve. A
-        # FAILED read raises and is named in ``unavailable``.
         return []
     stops = [s for s in reader() if not repo or s.repo == repo]
     rows = []
@@ -785,7 +751,6 @@ def _merge_queue_rows(store: Any, repo: str, now: datetime) -> list[DashboardRow
                 primary_action="resume",
                 command=MERGE_QUEUE_RUN_COMMAND,
                 attention_kind="merge_queue_suspect",
-                # The row's name on Work; ``repo`` is its identity (`rowKey`).
                 title=f"merge queue stopped — {suspect.repo}",
                 repo=suspect.repo,
             )
@@ -800,8 +765,6 @@ This is the ONLY thing that acts on a proposal: the station records what it
 proposed and stops.
 """
 
-#: What each outcome asks a person to do, in the words the row prints. Keyed on
-#: the ``triage_decisions.outcome`` vocabulary.
 _TRIAGE_WORDS = {
     "propose_dispatch": "dispatch",
     "ask": "ask",
@@ -816,8 +779,6 @@ def _triage_rows(store: Any) -> list[DashboardRowDTO]:
     """One row per unresolved triage proposal. Fail-soft via its own source."""
     reader = getattr(store, "list_unresolved_triage_decisions", None)
     if reader is None:
-        # A fake or legacy store predating the station has no proposals to
-        # serve. Distinguished from a FAILED read, which raises and is named.
         return []
     return [_triage_row(row) for row in reader()]
 
@@ -831,8 +792,6 @@ def _triage_row(row: Any) -> DashboardRowDTO:
         consequence=CONSEQUENCE["triage_proposal"],
         age=_iso(getattr(row, "recorded_at", None)),
         reason=_triage_reason(row),
-        # The exact command, not a verb: a proposal has no console button, so
-        # the one thing a surface can print is what to run.
         primary_action=command,
         command=command,
         attention_kind="triage_proposal",

@@ -1,9 +1,12 @@
-"""Count history and long comments, per file, against a ledger.
+"""Enforce the no-inline-comments gate and prose history ratchet.
 
-Three counts per file under ``src/`` and ``tests/``: prose lines that cite an
-issue or PR number, prose lines that tell review or incident history, and
-``#`` blocks longer than ``MAX_COMMENT_BLOCK`` lines. Each count may only fall.
-``ratchets/comment_history.json`` records the current counts.
+Four counts per file under ``src/`` and ``tests/``: non-directive ``#`` comments
+(docstrings and tool directives such as ``# noqa``, ``# type: ignore``,
+``# nosec``, ``# nosemgrep``, ``# pragma: no cover`` are exempt), prose lines
+that cite an issue or PR number, prose lines that tell review or incident
+history, and ``#`` blocks longer than ``MAX_COMMENT_BLOCK`` lines. Each count
+may only fall. ``ratchets/comment_history.json`` records any remaining legacy
+docstring counts; ``comments`` and ``long_blocks`` stay at zero.
 
 Usage: ``uv run python scripts/comment_scan.py [--check | --lower | --initial]``
 """
@@ -24,8 +27,22 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 SCAN_ROOTS = ("src", "tests")
 BASELINE_PATH = PACKAGE_ROOT / "ratchets" / "comment_history.json"
 
-# `#` then 3+ digits outside an HTML entity such as `&#128512;`, a prefixed
-# `PR#123`, `GH-123`, a pull or issue URL, or "PR 123" / "issue 123".
+DIRECTIVE_COMMENT = re.compile(
+    r"^#(?:"
+    r"!"
+    r"|\s*-\*-\s*coding[:=]"
+    r"|\s*coding[:=]"
+    r"|\s*type:\s*ignore\b"
+    r"|\s*noqa(?:\b|:)"
+    r"|\s*pragma:\s*no\s+cover\b"
+    r"|\s*nosec\b"
+    r"|\s*nosemgrep(?:\b|:)"
+    r"|\s*fmt:\s*(?:off|on|skip)\b"
+    r"|\s*(?:ruff|pyright|mypy|pylint|flake8|isort):\s"
+    r")",
+    re.IGNORECASE,
+)
+
 ISSUE_REF = re.compile(
     r"(?<![\w&])#\d{3,}\b"
     r"|\b(?:PR|PRs|issue|issues|kew|gh)#\d{2,}\b"
@@ -34,9 +51,7 @@ ISSUE_REF = re.compile(
     r"|\b(?:PR|PRs|issue|issues)\s+\d{3,}\b",
     re.IGNORECASE,
 )
-# Narrow on purpose: review rounds and incidents are also kew's own domain
-# terms, and remediation fixes "what the reviewer flagged", so only story
-# phrasing counts.
+
 HISTORY = re.compile(
     r"(?<!what )\bround\s+\d+\s+(?:found|caught|flagged|showed)\b"
     r"|\bR\d+\s+review\b"
@@ -54,6 +69,7 @@ class ScanCannotRunError(RuntimeError):
 
 @dataclass
 class FileCounts:
+    comments: int = 0
     issue_refs: int = 0
     history: int = 0
     long_blocks: int = 0
@@ -87,6 +103,15 @@ def _prose_lines(source: str) -> list[str]:
     return lines
 
 
+def _non_directive_comments(source: str) -> int:
+    """Count ``#`` comments that are not recognized tool directives."""
+    return sum(
+        1
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.COMMENT and not DIRECTIVE_COMMENT.match(token.string)
+    )
+
+
 def _long_comment_blocks(source: str) -> int:
     """Runs of more than ``MAX_COMMENT_BLOCK`` consecutive full-line comments."""
     rows = [
@@ -106,10 +131,12 @@ def _long_comment_blocks(source: str) -> int:
 def scan_source(source: str, key: str) -> FileCounts:
     try:
         lines = _prose_lines(source)
+        comments = _non_directive_comments(source)
         long_blocks = _long_comment_blocks(source)
     except (SyntaxError, tokenize.TokenError) as exc:
         raise ScanCannotRunError(f"{key}: cannot parse: {exc}") from exc
     return FileCounts(
+        comments=comments,
         issue_refs=sum(1 for line in lines if ISSUE_REF.search(line)),
         history=sum(1 for line in lines if HISTORY.search(line)),
         long_blocks=long_blocks,
@@ -165,10 +192,12 @@ def ratchet_problems(
     problems: list[str] = []
     if rises:
         problems.append(
-            "Comment history or length rose above the baseline. A comment "
-            "states a current constraint in 3 lines or fewer; issue numbers, "
-            "review rounds and incident stories go in the commit message "
-            "(AGENTS.md, Comments). The baseline in "
+            "Inline `#` comments, history, or comment length rose above the baseline. "
+            "Non-directive `#` comments are disallowed under src/ and tests/ "
+            "(use docstrings for contracts and keep only tool directives like "
+            "`# noqa`, `# type: ignore`, `# nosec`, `# nosemgrep`, "
+            "`# pragma: no cover`). Issue numbers, review rounds and incident "
+            "stories go in the commit message (AGENTS.md, Comments). The baseline in "
             "ratchets/comment_history.json is not raised to make room. A file "
             "that moves or splits carries its entry to the new path in the "
             "same PR:\n  " + "\n  ".join(rises)

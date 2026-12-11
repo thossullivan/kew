@@ -251,10 +251,6 @@ class TestAJobCannotOutrunItsSealedReceipt:
     def test_an_intent_claiming_a_foreign_source_kind_is_refused(
         self, tmp_path: Path
     ) -> None:
-        # The receipt is sealed for github:acme/widgets; an intent may not copy
-        # its digest/tree/base while binding a foreign source — the lineage_key
-        # is built from the intent's own source, so this would let a job claim a
-        # lineage the sealed evidence never attested.
         with _store(tmp_path) as store:
             digest = _seal(store)
             with pytest.raises(PublicationJobValueError) as err:
@@ -717,34 +713,12 @@ class TestNothingHereCanPublishYet:
             src / "publication_job.py",
             src / "run_store_publication_jobs.py",
             src / "run_store.py",
-            # I09A's worker acts on these jobs and is itself unreachable — its
-            # own suite asserts nothing in src names IT, which is what keeps
-            # this allowance from widening the door it is cut into.
             src / "publication_worker.py",
-            # I14's atomic capacity transaction and its two ends: the
-            # reconciliation that reads the forge, the audited verbs that
-            # reserve and release, and the dispatch writers that were cut over
-            # from the overloaded run status. None of them publishes.
             src / "outcomes.py",
             src / "service" / "verbs.py",
             src / "dispatch_core.py",
-            # I15's driver backpressure READS the capacity facts (the persisted
-            # observation, the effective policy, the occupancy count) so a
-            # supervised driver stops launching fresh work while people are the
-            # constraint. It reserves nothing, publishes nothing, and — like
-            # every entry above — never reaches the effect gate below.
             src / "graph" / "driver" / "facts.py",
-            # I19's canonical work projection READS the same capacity facts
-            # for a customer surface: whether a preserved artifact is held for
-            # a person, and whether the configured policy is enforcing yet (it
-            # is not, pre-broker, and the projection says so). Like the driver
-            # above it reserves nothing, publishes nothing, and never reaches
-            # the effect gate below.
             src / "service" / "work.py",
-            # kew rename-repo rewrites ``publication_job.delivery_repo``
-            # from a renamed repository's old slug to its new one, in the same
-            # transaction as the rest of the ledger. It changes no job's state,
-            # publishes nothing, and never reaches the effect gate below.
             src / "run_store_rename.py",
         }
         naming = {
@@ -753,8 +727,6 @@ class TestNothingHereCanPublishYet:
             if path not in allowed
             and ("publication_job" in path.read_text(encoding="utf-8"))
         }
-        # The gate itself, and the worker that is the only thing it would ever
-        # hand a job to — and which nothing in src names, per its own suite.
         gate_owners = {
             src / "run_store_publication_jobs.py",
             src / "publication_worker.py",

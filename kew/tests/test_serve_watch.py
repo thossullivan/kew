@@ -59,7 +59,6 @@ async def _wait_until(predicate: Callable[[], bool], *, timeout: float = 2.0) ->
     await asyncio.wait_for(_spin(), timeout=timeout)
 
 
-# Real wall clock (2 * POLL_S + 1 s). Serial phase: see tests/conftest.py.
 @pytest.mark.serial
 @pytest.mark.asyncio
 async def test_new_frame_fans_out_within_poll_s() -> None:
@@ -86,7 +85,6 @@ async def test_no_change_no_frame() -> None:
     hub = EpicWatchHub(lambda _ref: fetcher, poll_s=POLL_S)
     q, _latest = hub.subscribe("e1")
 
-    # Let several polls happen, then assert nothing landed in the queue.
     await _wait_until(lambda: fetcher.calls >= 5)
     assert q.empty()
 
@@ -106,14 +104,11 @@ async def test_one_poller_per_epic_and_stop_on_last_unsubscribe() -> None:
     calls_with_two_subs = fetcher.calls
 
     hub.unsubscribe("e1", q1)
-    assert hub.poller_count() == 1  # one subscriber remains
+    assert hub.poller_count() == 1
 
     hub.unsubscribe("e1", q2)
-    # Registry entry drops immediately on last unsubscribe.
     assert hub.poller_count() == 0
 
-    # The underlying poll loop should stop making new fetch calls shortly
-    # after (it exits on its next `while self.subscribers` check).
     await asyncio.sleep(3 * POLL_S)
     calls_after_stop = fetcher.calls
     await asyncio.sleep(3 * POLL_S)
@@ -139,7 +134,6 @@ async def test_reconnect_resends_latest_frames() -> None:
     hub = EpicWatchHub(lambda _ref: fetcher, poll_s=POLL_S)
     q1, _ = hub.subscribe("e1")
 
-    # Wait for all three frame types to have been seen by the poller.
     async def _got_all() -> bool:
         seen: set[str] = set()
         while not q1.empty():
@@ -148,14 +142,11 @@ async def test_reconnect_resends_latest_frames() -> None:
         return {"snapshot", "heartbeat", "economics"} <= seen
 
     await _wait_until(lambda: fetcher.calls >= 2)
-    # Drain q1's queue fully (may need a couple of polling iterations).
     for _ in range(50):
         if await _got_all():
             break
         await asyncio.sleep(0.005)
 
-    # A brand-new subscriber immediately gets the latest of each type back
-    # from subscribe()'s second return value, without waiting on a poll.
     q2, latest2 = hub.subscribe("e1")
     latest_by_type = dict(latest2)
     assert latest_by_type.get("snapshot") == {"tick_id": 1}
@@ -189,7 +180,6 @@ async def test_replay_follows_last_emission_order_not_first_seen() -> None:
     hub.unsubscribe("e1", q2)
 
 
-# Real wall clock. Serial phase: see tests/conftest.py.
 @pytest.mark.serial
 @pytest.mark.asyncio
 async def test_stream_terminates_on_deauth_within_poll_s() -> None:
@@ -214,7 +204,6 @@ async def test_stream_terminates_on_deauth_within_poll_s() -> None:
     authorized["value"] = False
 
     await asyncio.wait_for(task, timeout=2 * POLL_S + 1.0)
-    # Stream ended; the poller's subscriber was cleaned up.
     await _wait_until(lambda: hub.poller_count() == 0)
 
 
@@ -263,7 +252,7 @@ async def test_stream_frames_are_data_only_json() -> None:
 
 @pytest.mark.asyncio
 async def test_stream_ends_at_max_seconds_cap() -> None:
-    fetcher = _ScriptedFetcher([({}, [])])  # silent: never emits a frame
+    fetcher = _ScriptedFetcher([({}, [])])
     hub = EpicWatchHub(lambda _ref: fetcher, poll_s=POLL_S)
 
     frames = [
@@ -279,9 +268,6 @@ async def test_stream_ends_at_max_seconds_cap() -> None:
     assert frames == []
     assert hub.poller_count() == 0
 
-    # A fresh call (simulating EventSource auto-retry) immediately
-    # re-receives the latest frames — none in this silent-fetcher case, but
-    # the important thing is it doesn't error and starts a new poller.
     second_frames: list[str] = []
 
     async def _consume_second() -> None:
@@ -383,17 +369,11 @@ async def test_fetch_exception_ends_streams_and_self_heals() -> None:
         ]
 
     task = asyncio.create_task(_consume())
-    # The fetch raises on its second call (~poll_s in); the death sentinel
-    # must end the active stream promptly — well under the 30 min cap, which
-    # a stream that missed the sentinel would run to.
     frames = await asyncio.wait_for(task, timeout=60.0)
-    assert frames == []  # stream ended cleanly, no frames, no exception
+    assert frames == []
 
-    # The dead poller deregistered itself (stream's unsubscribe is a no-op).
     assert hub.poller_count() == 0
 
-    # A new subscribe (the EventSource auto-retry) builds a fresh, working
-    # poller from the factory — the self-heal path.
     q2, _latest = hub.subscribe("e1")
     assert hub.poller_count() == 1
     item = await asyncio.wait_for(q2.get(), timeout=60.0)
@@ -403,9 +383,6 @@ async def test_fetch_exception_ends_streams_and_self_heals() -> None:
 
 @pytest.mark.asyncio
 async def test_queue_bounded_latest_wins() -> None:
-    # Each poll emits well over QUEUE_MAX frames; the subscriber never
-    # drains. The queue must stay bounded and keep the NEWEST frames
-    # (latest-wins drop-oldest), ending with the newest of all.
     total = QUEUE_MAX + 50
     burst = [("snapshot", {"n": i}) for i in range(total)]
     fetcher = _ScriptedFetcher([({}, []), ({}, burst)])
@@ -420,6 +397,5 @@ async def test_queue_bounded_latest_wins() -> None:
     while not q.empty():
         items.append(q.get_nowait())
     assert len(items) == QUEUE_MAX
-    # Oldest frames were dropped; the last queued frame is the newest one.
     assert items[-1] == ("snapshot", {"n": total - 1})
     assert items[0] == ("snapshot", {"n": total - QUEUE_MAX})

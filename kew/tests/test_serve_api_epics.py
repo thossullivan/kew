@@ -75,8 +75,6 @@ def _seed(db: Path) -> None:
             signal="progressing",
             tick_id=tick_id,
         )
-        # Three tick ATTEMPTS, one of them still open: the strip reads
-        # these, never the snapshots above.
         for outcome, error_class in (("dispatched", None), ("failed", "HTTPError")):
             row = store.begin_epic_tick_log("e", "2026-07-02T00:00:00+00:00")
             store.finish_epic_tick_log(
@@ -185,9 +183,7 @@ def test_tick_strip_is_bounded_and_reads_attempts_not_snapshots(
     assert [r["outcome"] for r in rows] == ["dispatched", "failed", None]
     assert rows[1]["error_class"] == "HTTPError"
     assert rows[0]["n_dispatched"] == 1
-    # An open row is the live tick: no finish stamp, no outcome.
     assert rows[2]["ts_finished"] is None
-    # No snapshot on the wire — that is the whole point of the separate read.
     assert "snapshot" not in rows[0]
 
     assert client.get("/api/epics/e/tick-strip?limit=-1").status_code == 422
@@ -195,10 +191,8 @@ def test_tick_strip_is_bounded_and_reads_attempts_not_snapshots(
     assert client.get("/api/epics/e/tick-strip?limit=10000").status_code == 422
     bounded = client.get("/api/epics/e/tick-strip?limit=2")
     assert bounded.status_code == 200
-    # The newest attempts, not the oldest: a strip shows the recent past.
     assert [r["outcome"] for r in bounded.json()] == ["failed", None]
 
-    # A hostile or unknown ref is 404 here exactly as on every other route.
     assert client.get("/api/epics/..%2Fetc/tick-strip").status_code == 404
     assert client.get("/api/epics/nope/tick-strip").status_code == 404
 
@@ -237,12 +231,9 @@ def test_the_roster_and_the_heartbeat_both_carry_the_attempt_stamp(
 
     row = client.get("/api/epics").json()[0]
     beat = client.get("/api/epics/e").json()["heartbeat"]
-    # One reading, two surfaces: the roster's batched read and the epic page's
-    # point read must agree or they re-read on different signals.
     assert row["tick_attempt_stamp"] == beat["tick_attempt_stamp"]
     assert row["tick_attempt_stamp"] != ""
 
-    # One more attempt, of the kind no heartbeat column records.
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
         store.begin_epic_tick_log("e", "2026-07-02T00:01:00+00:00")
 
@@ -282,8 +273,6 @@ def test_an_attempt_only_epic_is_reachable(tmp_path: Path, inbox_client: Any) ->
 
     roster = {e["epic_ref"]: e for e in client.get("/api/epics").json()}
     assert "ghost" in roster
-    # Known, with nothing a refused tick could have recorded — the same shape a
-    # registered-but-never-driven epic serves.
     assert roster["ghost"]["signal"] is None
     assert roster["ghost"]["counts"] == {}
     assert roster["ghost"]["tick_attempt_stamp"] != ""
@@ -351,22 +340,16 @@ def _row_counts(db: Path) -> dict[str, int]:
 @pytest.mark.parametrize(
     "ref",
     [
-        # Brief-mandated hostile matrix. Percent-encoded forms are sent as-is
-        # (httpx preserves valid %XX sequences) so the server-side DECODED
-        # value is what hits the validator.
-        "../etc",  # dot-segment traversal shape
-        # encoded slash -> decodes to "../etc"; rejected at the routing
-        # layer or the validator, depending on how/where decoding happens
+        "../etc",
         "..%2Fetc",
-        "a%00b",  # encoded NUL -> decodes to "a\x00b"
-        "A" * 1001,  # far past the 100-char cap
-        "a b",  # space (httpx encodes to %20; decodes back to "a b")
-        "a/b",  # literal slash -> extra path segment, matches no epics route
-        "ref!",  # charset violation
-        # Extras kept from the original matrix:
+        "a%00b",
+        "A" * 1001,
+        "a b",
+        "a/b",
+        "ref!",
         "a" * 200,
         "bad ref!",
-        "unknown-epic",  # charset-valid but not a known ref (membership check)
+        "unknown-epic",
     ],
 )
 def test_hostile_and_unknown_epic_ref_404(
@@ -379,7 +362,6 @@ def test_hostile_and_unknown_epic_ref_404(
     assert client.get(f"/api/epics/{ref}").status_code == 404
     assert client.get(f"/api/epics/{ref}/ticks").status_code == 404
     assert client.get(f"/api/epics/{ref}/nodes/101").status_code == 404
-    # Read-only surface: hostile input must never create/mutate state rows.
     assert _row_counts(db) == before
 
 
@@ -405,7 +387,6 @@ def test_empty_epic_ref_never_matches_a_ref_route(
     detail = client.get("/api/epics/", follow_redirects=False)
     assert detail.status_code in (307, 404)
     if detail.status_code == 307:
-        # Trailing-slash redirect to the list endpoint, not a ref resource.
         assert detail.headers["location"].rstrip("/").endswith("/api/epics")
 
     assert _row_counts(db) == before
@@ -444,7 +425,6 @@ def test_loopback_reads_ungated_when_not_exposed(
         assert _stream_status(client, path) == 200
 
 
-# Real wall clock (the stream's deadline). Serial phase: see tests/conftest.py.
 @pytest.mark.serial
 @pytest.mark.asyncio
 async def test_a_proxied_epic_stream_closes_when_its_session_expires(
@@ -455,7 +435,6 @@ async def test_a_proxied_epic_stream_closes_when_its_session_expires(
     instead of after the 30-minute cap."""
     db = tmp_path / "dispatch.db"
     _seed(db)
-    # create + the opening gate see a live session; every poll after, expired.
     sessions = SessionStore(ttl_seconds=100.0, now=session_clock(2, expired_at=101.0))
     app = create_app(
         lambda: SqliteRunStore(str(db)),
@@ -480,8 +459,6 @@ def test_no_token_via_query_or_fragment(tmp_path: Path, inbox_client: Any) -> No
     for path in [*READ_PATHS, "/api/epics/e/stream"]:
         gated = path + ("&" if "?" in path else "?") + "token=realtoken123"
         assert _stream_status(client, gated) == 401
-    # The stream's 401 must be the guard's JSON rejection, never an opened
-    # event-stream body (the generator is never entered on auth failure).
     r = client.get("/api/epics/e/stream?token=realtoken123")
     assert r.status_code == 401
     assert "text/event-stream" not in r.headers.get("content-type", "")
@@ -501,13 +478,6 @@ def test_no_route_takes_a_write_session_or_a_greedy_path() -> None:
 def test_stream_emits_typed_data_frames(
     tmp_path: Path, inbox_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # TestClient's transport (both the sync test transport and httpx's async
-    # ASGITransport) fully drives the ASGI call to completion before handing
-    # anything back to the caller — a truly unbounded stream (the route's
-    # default MAX_STREAM_SECONDS of 1800s) can never be drained inside a
-    # test. Bound this one connection so the call completes fast, then
-    # assert on the fully-buffered body; the frame *content* this proves is
-    # identical to what a real (never-ending) connection would emit first.
     real_epic_stream = api_epics_module.epic_stream
 
     def _bounded_stream(hub: Any, ref: str, *, is_authorized: Any) -> Any:
@@ -537,9 +507,6 @@ def test_node_detail_and_hostile_node_id(tmp_path: Path, inbox_client: Any) -> N
     assert len(body["runs"]) == 1
 
     assert client.get("/api/epics/e/nodes/abc").status_code == 404
-
-
-# --- I02: opaque epic-node ids through the API boundary ---------------------
 
 
 def _sfd_node(node_id: str) -> dict[str, Any]:
@@ -575,7 +542,7 @@ def _seed_opaque(db: Path) -> None:
         store.save(
             RunRecord(
                 run_id="r-sfd",
-                issue_num=0,  # 0 sentinel: the real key is item_id
+                issue_num=0,
                 item_id="SFD-12",
                 branch="agent/issue-sfd-12",
                 status="success",
@@ -635,13 +602,13 @@ def test_exact_member_with_punctuation_is_served(
 @pytest.mark.parametrize(
     "node_id",
     [
-        "SFD-99",  # well-formed, but not a member of this epic
-        "SFD-12x",  # near-miss of a real member
-        ".hidden",  # leading dot: not an id shape
-        "%2e%2e",  # percent-encoded traversal, decoded to ".." before the handler
-        "%2e%2e%2f",  # percent-encoded traversal with a separator
-        "a%2Fb",  # percent-encoded separator: decodes to "a/b" after routing
-        "x" * 65,  # over the id bound
+        "SFD-99",
+        "SFD-12x",
+        ".hidden",
+        "%2e%2e",
+        "%2e%2e%2f",
+        "a%2Fb",
+        "x" * 65,
         "x" * 300,
     ],
 )
@@ -661,13 +628,7 @@ def test_nonmember_and_path_shaped_node_ids_404(
     before = _row_counts(db)
 
     assert client.get(f"/api/epics/e/nodes/{node_id}").status_code == 404
-    # Read-only surface: a rejected id must never create or mutate state.
     assert _row_counts(db) == before
-
-
-# --------------------------------------------------------------------------- #
-# FUI-10 — needs-you (attention) and blocked reason over the wire
-# --------------------------------------------------------------------------- #
 
 
 def _awaiting_node() -> dict[str, Any]:
@@ -753,22 +714,13 @@ def test_epic_detail_serves_attention_and_blocked_reason(
         "kind": "merge_decision",
         "reason": "PR open for #2055 — awaiting review",
         "url": "https://example.invalid/pr/2059",
-        # The projection's own kinds name no single next move: the artifact IS
-        # the move, and the rail's call to action is a link to it. Only the
-        # epic's journaled waits carry an action.
         "action": "",
-        # And no kew command makes a merge decision — it happens on the host.
-        # The popover prints THIS field and nothing read out of `action`,
-        # so an empty one here is an empty command line on screen.
         "command": "",
-        # Its move is the link instead, and the wait is said in the one
-        # sentence the needs-you row for #2055 carries too.
         "sentence": "PR #2059 is open — the merge decision is yours",
         "link": {
             "label": "Open PR #2059 to merge",
             "href": "https://example.invalid/pr/2059",
         },
-        # No merge verify failed at its head, so the PR is its only move.
         "verify_link": None,
     }
     assert nodes["2053"]["attention"] is None
@@ -986,11 +938,9 @@ def test_timeline_200_and_unknown_epic_404(tmp_path: Path, inbox_client: Any) ->
     body = r.json()
     assert body["epic_ref"] == "e"
     assert body["span"]["end"] == body["now"]
-    # The base seed's run starts the span; the timeline seed adds to it.
     assert body["span"]["start"] == "2026-07-02T00:00:00+00:00"
     (node,) = body["nodes"]
     assert node["id"] == "101"
-    # The wire name is `from`, not the Python-side `from_`.
     assert node["bands"] == [
         {"status": "in_progress", "from": "2026-07-02T01:00:00+00:00", "to": None}
     ]

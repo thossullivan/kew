@@ -161,7 +161,6 @@ class _ThreadDetacher:
         try:
             self.ran.append(
                 drive_detached_node(
-                    # Through the argv form the real spawner uses.
                     replace(review, facts=facts_from_json(facts_to_json(review.facts))),
                     config=self.config,
                     store=child_store,
@@ -244,21 +243,17 @@ def test_tick_returns_while_the_reviewer_is_still_running(
             outcome, statuses = _tick(
                 store, tmp_path, repo, _facts(head), detacher=detacher
             )
-            # The tick is back while the reviewer is provably mid-run.
             assert started.wait(WAIT_S)
             assert not gate.is_set()
             assert outcome.detached == {ITEM: review_detach.DETACHED_WAITING_REASON}
             assert outcome.verdicts == {} and outcome.dispatched == []
             assert statuses == {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
-            # The slot and the run row were written before the tick returned.
             [reservation] = store.list_epic_reservations(REVIEW_EPIC_REF)
             [stage] = _stage_rows(store)
             assert reservation.run_id == stage.run_id and stage.status == "pending"
             assert store.latest_review_round(ITEM) is None
 
-            # A tick while the child is live neither waits nor double-starts it.
             again, _ = _tick(store, tmp_path, repo, _facts(head), detacher=detacher)
-            # It still reports the node as worked on, so the tick is not stalled.
             assert len(detacher.spawned) == 1
             assert again.detached == {ITEM: review_detach.DETACHED_WAITING_REASON}
         finally:
@@ -273,8 +268,6 @@ def test_tick_returns_while_the_reviewer_is_still_running(
         [stage] = _stage_rows(store)
         assert stage.status == "success"
         assert stage.error_category == review_detach.STAGE_FINISHED
-        # The next tick's reconcile finds nothing pinned, and the node is due its
-        # remediation (NEEDS_CHANGES on this head) — the transition it reads.
         assert (
             _reconcile_reservations(REVIEW_EPIC_REF, store, _config(tmp_path), now=NOW)
             == set()
@@ -323,8 +316,6 @@ def test_detached_round_is_identical_to_the_synchronous_round(
     tmp_path: Path, no_setpgid: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC2: same fake reviewer output, same recorded round."""
-    # Both scenes commit the same tree at the same instant, so they review the
-    # same head sha and the sidecar (which names it) digests identically.
     for name in ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"):
         monkeypatch.setenv(name, "2026-10-07T12:00:00+00:00")
     synchronous = _round_scene(tmp_path / "sync", detached=False)
@@ -365,7 +356,6 @@ def test_a_child_that_dies_mid_review_is_reaped_killed_and_frees_its_slot(
             assert list(outcome.detached) == [ITEM]
             [review] = spawned
             stage = _owned_stage(store, tmp_path, child.pid, review.run_id)
-            # The reviewer the child started: its own row, owned by the child.
             store.save(
                 RunRecord(
                     run_id="reviewer-run",
@@ -499,7 +489,6 @@ def test_width_and_fleet_cap_bound_the_children_started(tmp_path: Path) -> None:
         )
         assert [r.item_id for r in spawned] == ["41", "42"]
         assert list(outcome.detached) == ["41", "42"]
-    # The fleet cap: one slot left for three due nodes.
     with SqliteRunStore(str(tmp_path / "capped.db")) as store:
         store.reserve_epic_node_item("epic:other", "99", "busy-1")
         store.reserve_epic_node_item("epic:other", "98", "busy-2")
@@ -550,7 +539,6 @@ def test_children_still_running_from_earlier_ticks_count_against_the_width(
             worker_cap=8,
             max_concurrent=1,
             now=NOW,
-            # Never runs the child: its reservation stays live across ticks.
             detacher=spawned.append,
         )
 
@@ -658,7 +646,6 @@ def test_held_reservation_skips_the_remediation_reserve(tmp_path: Path) -> None:
         )
         assert review._reserve() is None
         assert review.effective_run_kind == "review_remediation"
-        # Nothing taken, so nothing of ours to release: the holder's row stands.
         review._release_reservation()
         [held] = store.list_epic_reservations(REVIEW_EPIC_REF)
         assert held.run_id == "stage-run"
@@ -732,8 +719,6 @@ def test_a_raised_stage_leaves_its_exception_on_the_row_and_its_log(
         expected_log = (
             tmp_path / "logs" / f"review-stage-{ITEM}-{review.run_id[:8]}.log"
         ).resolve()
-        # The tick records the path before the child exists, so a child that
-        # dies before writing a line still names where its log would be.
         assert pending.log_file == expected_log
         with pytest.raises(ValueError, match="lost its worktree"):
             review_detach.run_detached_review(review, drive=_raising_stage, store=store)

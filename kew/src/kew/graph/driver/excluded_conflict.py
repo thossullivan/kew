@@ -25,7 +25,6 @@ from kew.run_store import RunStore
 
 _VERDICT_READY = "READY"
 
-#: The one reason these transitions write and release.
 CONFLICT_HOLD_REASON = ci_pending_hold_reason(DIRTY_MERGE_STATE)
 
 

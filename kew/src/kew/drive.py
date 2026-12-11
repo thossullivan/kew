@@ -67,15 +67,11 @@ DRIVE_STOP_KEY = "drive:stop"
 DRIVE_HOLD_KEY = "drive:hold"
 DRIVE_EXIT_KEY = "drive:exit"
 
-# A drive that starts over a reclaimed holder records ``drive_restarted``,
-# naming the previous pid and which of these ended it.
 DRIVE_RESTARTED_EVENT = "drive_restarted"
 DRIVE_ENDED_REBOOT = "gone after reboot"
 DRIVE_ENDED_EXITED = "exited"
 DRIVE_ENDED_STALLED = "stalled"
 
-# A compare-and-set that loses this many races in a row is reported, never
-# retried forever: something is rewriting the row faster than we can read it.
 _CAS_ATTEMPTS = 8
 
 
@@ -112,8 +108,6 @@ def _pid_alive(pid: int) -> bool:
     return LockHolder(epic="drive", pid=pid, held_since=None).is_alive()
 
 
-# The ``drive_restarted`` payload, in the order the console's excerpt shows it:
-# previous_pid and reason first.
 _RESTART_FIELDS = (
     "previous_pid",
     "reason",
@@ -164,7 +158,6 @@ class DriveHolder:
     token: str
     started_at: datetime
     heartbeat: datetime
-    # Takeovers this holder has not yet recorded, oldest first.
     restarts: tuple[PendingRestart, ...] = ()
 
     def encode(self) -> str:
@@ -265,7 +258,6 @@ class DriveLease:
     raw: str
     reclaimed: str | None = None
     previous: DriveHolder | None = None
-    # The lock row as the previous holder left it, to hand back.
     previous_raw: str | None = None
 
 
@@ -559,7 +551,6 @@ class DriveReading:
     holder: DriveHolder | None
     heartbeat: DriveHeartbeat | None
     reason: str | None = None
-    #: Why the drive that wrote ``heartbeat`` ended, when it said.
     ended: DriveExit | None = None
 
 
@@ -626,8 +617,6 @@ def read_drive(store: DriveStore, *, now: datetime | None = None) -> DriveReadin
     if holder is None:
         return DriveReading(DRIVE_NOT_RUNNING, None, beat, ended=_ended(store, beat))
     if beat is None or beat.token != holder.token:
-        # A drive that never wrote a heartbeat: its lock's
-        # own heartbeat is the only evidence.
         stale = holder.stale_reason(now=at)
         return DriveReading(
             DRIVE_RUNNING if stale is None else DRIVE_STALLED, holder, None, stale
@@ -641,9 +630,6 @@ def read_drive(store: DriveStore, *, now: datetime | None = None) -> DriveReadin
     if reason is None:
         return DriveReading(DRIVE_RUNNING, holder, beat)
     return DriveReading(DRIVE_STALLED, holder, beat, reason, _ended(store, beat))
-
-
-# Admission
 
 
 @dataclass(frozen=True)
@@ -771,7 +757,6 @@ def admission(
     return Admission(cap, live, reason)
 
 
-#: Reads the host; ``swap`` says whether to read its swap too.
 HostReader = Callable[..., HostReading | str]
 
 

@@ -29,7 +29,7 @@ class _FakeStore:
 
 
 class _NullStore:
-    def append_audit_event(self, **_):  # never reached on gh_error/not_held paths
+    def append_audit_event(self, **_):
         raise AssertionError("should not emit on gh_error/not_held")
 
 
@@ -42,8 +42,6 @@ def _config(approvers=None):
 
 
 def test_remote_approve_releases_when_held(monkeypatch):
-    # NOTE: open_approval_holds is imported lazily inside approval._hold_estimate,
-    # so it must be patched at its source module (kew.report), not kew.approval.
     monkeypatch.setenv("KEW_ACTOR", "alice")
     store = _FakeStore()
     with (
@@ -54,7 +52,7 @@ def test_remote_approve_releases_when_held(monkeypatch):
         result = remote_approve(store, issue_num=42, reason="ship it", config=_config())
     assert result == "released"
     rel.assert_called_once()
-    assert rel.call_args[0][0] == 42  # release_approval_hold(issue_num, config)
+    assert rel.call_args[0][0] == 42
     assert store.events[0]["event"] == "approval_granted"
     assert store.events[0]["actor_id"] == "alice"
     assert store.events[0]["payload"]["source"] == "remote-comment"
@@ -70,7 +68,7 @@ def test_remote_approve_idempotent_when_not_held():
         result = remote_approve(store, issue_num=42, reason="", config=_config())
     assert result == "not_held"
     rel.assert_not_called()
-    assert store.events == []  # no duplicate audit event
+    assert store.events == []
 
 
 def test_remote_approve_unauthorized_when_not_in_allowlist(monkeypatch):
@@ -96,7 +94,6 @@ def test_remote_deny_is_non_destructive(monkeypatch):
     assert result == "denied"
     assert store.events[0]["event"] == "approval_declined"
     assert store.events[0]["actor_id"] == "alice"
-    # removes needs-approval, never adds ready, never closes:
     _, kwargs = upd.call_args
     assert kwargs["remove"] == ["needs-approval"]
     assert "add" not in kwargs or not kwargs.get("add")
@@ -130,9 +127,7 @@ def test_remote_deny_idempotent_when_not_held():
 
 
 def test_remote_approve_gh_error_on_fetch_failure(monkeypatch):
-    monkeypatch.setenv(
-        "KEW_ACTOR", "alice"
-    )  # hermetic actor (resolve_actor runs first)
+    monkeypatch.setenv("KEW_ACTOR", "alice")
     store = _NullStore()
     with (
         patch("kew.approval._fetch_issue_labels", return_value=None),
@@ -144,9 +139,7 @@ def test_remote_approve_gh_error_on_fetch_failure(monkeypatch):
 
 
 def test_remote_deny_gh_error_on_fetch_failure(monkeypatch):
-    monkeypatch.setenv(
-        "KEW_ACTOR", "alice"
-    )  # hermetic actor (resolve_actor runs first)
+    monkeypatch.setenv("KEW_ACTOR", "alice")
     store = _NullStore()
     with (
         patch("kew.approval._fetch_issue_labels", return_value=None),
@@ -230,7 +223,6 @@ class TestEstimatorRichHistory:
         assert est.basis == "based on 5 similar runs (median $3.00)"
 
     def test_only_last_10_runs_used(self, store):
-        # Two old expensive runs, then ten cheap ones: median must ignore the old.
         _seed(store, [100.0, 100.0] + [1.0] * 10)
         est = estimate_dispatch_cost(
             store,
@@ -261,7 +253,6 @@ class TestEstimatorRichHistory:
 
     def test_non_matching_model_excluded(self, store):
         _seed(store, [2.0, 2.0, 2.0])
-        # Distinct run_ids — reusing _seed's r0..r2 would overwrite the sonnet runs
         for i, cost in enumerate([50.0, 50.0, 50.0]):
             store.save(
                 _make_run(
@@ -281,7 +272,6 @@ class TestEstimatorRichHistory:
 
     def test_non_matching_complexity_excluded(self, store):
         _seed(store, [2.0, 2.0, 2.0])
-        # Different run_ids needed — reseed with distinct ids
         for i, cost in enumerate([50.0, 50.0, 50.0]):
             store.save(
                 _make_run(
@@ -389,13 +379,12 @@ class TestLogApprovalEvent:
             ev = store.list_audit_events(event="approval_hold")[0]
             assert ev.issue_num == 42
             assert ev.actor_type == "human"
-            assert ev.actor_id == "approver-amy"  # actor-per-event
+            assert ev.actor_id == "approver-amy"
             assert ev.repo == "octo/widgets"
-            # Payload parity with the legacy JSONL entry
             assert ev.payload["estimate_usd"] == pytest.approx(4.2)
             assert ev.payload["basis"] == "based on 7 similar runs (median $4.20)"
             assert ev.payload["threshold_usd"] == pytest.approx(3.0)
-            assert ev.timestamp  # legacy "timestamp" field → column
+            assert ev.timestamp
 
     @pytest.mark.parametrize(
         "event",
@@ -521,8 +510,6 @@ def test_remote_approve_source_defaults_to_remote_comment(tmp_path):
 
 
 def test_apply_approval_decision_binds_policy(tmp_path, monkeypatch):
-    # the wrapper must emit a POLICY-BOUND approval event (the governance fix):
-    # a non-null policy_hash proves bind_policy_context ran, like the CLI.
     from unittest.mock import patch
 
     from kew.approval import apply_approval_decision
@@ -545,7 +532,6 @@ def test_apply_approval_decision_binds_policy(tmp_path, monkeypatch):
             "approve", issue_num=7, reason="", config=config, source="tui"
         )
     assert result == "released"
-    # re-open the wrapper's own db and inspect the bound event
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
         granted = next(
             e

@@ -56,8 +56,6 @@ def _report_text(text, surface, tmp_path):
             "https://github.com/example/repo/pull/1941", log, DispatchConfig()
         )
     argv = post.call_args.args[0]
-    # The posted report is quoted with zero-width breaks: read what
-    # a reader sees.
     return visible_text(argv[argv.index("--body") + 1])
 
 

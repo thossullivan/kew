@@ -126,7 +126,6 @@ def test_governed_refusal_recovers_after_repair_and_unhold(
     assert first.held == [ITEM]
     scene.materialize.assert_not_called()
     scene.config.sandbox.allow_uncontained_flows = True
-    # This is the store operation used by `kew epic unhold`.
     assert scene.store.remove_epic_hold(EPIC, ITEM) is not None
     second = _drive_retry_scene(scene, tmp_path)
     scene.publish.assert_called_once()
@@ -219,7 +218,6 @@ def test_drive_remediates_a_merge_main_head_on_a_branch_with_mixed_items(
     )
     _mixed_branch_run(scene, "marker", ITEM, "resolve", 5, profile=False)
     _retry_findings(scene, tmp_path)
-    # The scene has no container runtime; this test is about the producer.
     scene.config.sandbox.allow_uncontained_flows = True
 
     assert (
@@ -288,7 +286,6 @@ def test_containment_hold_survives_exhausted_cleanup_retries(
         == set()
     )
     assert scene.store.list_epic_reservations(REVIEW_EPIC_REF) == []
-    # Repaired admission must not bypass the operator's explicit unhold.
     scene.config.sandbox.allow_uncontained_flows = True
     second = _drive_retry_scene(scene, tmp_path)
     assert second.held == second.remediating == []
@@ -414,9 +411,6 @@ def _crash_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
     return stream_verdict(ctx, None)
 
 
-# --- THE guard: the full loop, chain green ---
-
-
 def test_advisory_full_loop_ready_verdict_chain_green(tmp_path: Path):
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path, blocking=False)
@@ -436,13 +430,11 @@ def test_advisory_full_loop_ready_verdict_chain_green(tmp_path: Path):
             reviewer_launcher=_ready_launcher,
             now=NOW,
         )
-        # Round recorded, bound to the reviewed sha.
         latest = store.latest_review_round(ITEM)
         assert latest is not None
         assert latest.verdict == "READY"
         assert latest.head_sha == head
         assert store.review_round_count(ITEM) == 1
-        # Verdict attested — and the chain verifies.
         events = [
             e
             for e in store.list_audit_events(item_id=ITEM)
@@ -452,11 +444,8 @@ def test_advisory_full_loop_ready_verdict_chain_green(tmp_path: Path):
         assert events[0].payload["verdict"] == "READY"
         assert events[0].payload["head_sha"] == head
         assert verify_chain(store.read_chain_rows()).ok
-        # Reservation released on the terminal path; worktree cleaned.
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
         assert out.verdicts == {ITEM: "READY"}
-        # Node transitions: the next overlay reads READY bound to the live head
-        # → IN_REVIEW (the approval surface).
         ds = overlay_status(
             facts,
             [],
@@ -495,7 +484,6 @@ def test_needs_changes_records_and_transitions_to_remediating(tmp_path: Path):
         latest = store.latest_review_round(ITEM)
         assert latest is not None and latest.verdict == "NEEDS_CHANGES"
         assert verify_chain(store.read_chain_rows()).ok
-        # Overlay reads NEEDS_CHANGES → REMEDIATING (findings stand).
         ds = overlay_status(
             facts,
             [],
@@ -520,7 +508,6 @@ def test_needs_changes_dispatches_remediator(tmp_path: Path):
     calls: list[RemediationContext] = []
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # A standing NEEDS_CHANGES round against the current head → remediate.
         store.record_review_round(
             EPIC, ITEM, head_sha=head, verdict="NEEDS_CHANGES", sidecar_digest="d"
         )
@@ -541,7 +528,6 @@ def test_needs_changes_dispatches_remediator(tmp_path: Path):
         assert calls[0].review_round == 1
         assert calls[0].head_sha == head
         assert out.remediating == [ITEM]
-        # No second reviewer round was dispatched (remediation must land first).
         assert store.review_round_count(ITEM) == 1
 
 
@@ -933,8 +919,6 @@ def test_needs_changes_records_sidecar_path_and_feeds_it_to_remediator(
     facts = _facts(head)
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # Round 1: a real reviewer round records the NEEDS_CHANGES verdict AND the
-        # host path of its collected sidecar.
         drive_review_stage(
             {ITEM: DriverStatus.ADVERSARIAL_REVIEW},
             {ITEM: facts},
@@ -955,7 +939,6 @@ def test_needs_changes_records_sidecar_path_and_feeds_it_to_remediator(
         parsed = parse_verdict_sidecar(sidecar_file.read_bytes())
         assert parsed.findings and parsed.findings[0].location == "code.py:1"
 
-        # The node is now REMEDIATING: the remediator receives the recorded path.
         calls: list[RemediationContext] = []
         drive_review_stage(
             {ITEM: DriverStatus.REMEDIATING},
@@ -983,7 +966,6 @@ def test_remediation_push_re_reviews_at_round_two_on_new_head(tmp_path: Path):
     config = _config(tmp_path, blocking=True, max_rounds=3)
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # Round 1 at the original head: NEEDS_CHANGES.
         drive_review_stage(
             {ITEM: DriverStatus.ADVERSARIAL_REVIEW},
             {ITEM: _facts(head)},
@@ -998,7 +980,6 @@ def test_remediation_push_re_reviews_at_round_two_on_new_head(tmp_path: Path):
         )
         assert store.review_round_count(ITEM) == 1
 
-        # Remediation lands a new commit → the PR head moves.
         (repo / "code.py").write_text("x = 2\n")
         run(["git", "add", "-A"], cwd=repo, check=True)
         run(["git", "commit", "-q", "-m", "remediate"], cwd=repo, check=True)
@@ -1007,8 +988,6 @@ def test_remediation_push_re_reviews_at_round_two_on_new_head(tmp_path: Path):
         ).stdout.strip()
         assert new_head != head
 
-        # At the moved head the standing NEEDS_CHANGES no longer binds the current
-        # head, so a fresh reviewer round is due — round 2, bound to the new head.
         drive_review_stage(
             {ITEM: DriverStatus.REMEDIATING},
             {ITEM: _facts(new_head)},
@@ -1067,14 +1046,12 @@ def test_a_merge_queue_round_does_not_spend_the_remediation_budget(tmp_path: Pat
             now=NOW,
         )
 
-        assert store.review_round_count(ITEM) == 2  # both rounds are on record
+        assert store.review_round_count(ITEM) == 2
         assert out.remediating == [ITEM]
         assert out.held == []
         assert len(calls) == 1
         assert store.list_epic_holds(EPIC) == []
 
-    # One real remediation cycle still exhausts the budget of 2 — the cap is
-    # narrowed, not removed.
     with SqliteRunStore(str(tmp_path / "e.db")) as store:
         for mode in ("full", "delta"):
             store.record_review_round(
@@ -1130,8 +1107,6 @@ def test_round_cap_holds_needs_human_in_blocking(tmp_path: Path):
             remediator=lambda ctx: None,
             now=NOW,
         )
-        # At the cap: HELD (never a silent remediation loop), and the merge pass
-        # sees it as HELD this very tick (statuses mutated in place).
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
 
@@ -1165,7 +1140,6 @@ def test_round_cap_release_gets_a_fresh_reviewer_not_the_same_hold(tmp_path: Pat
         )
         assert _drive(store).held == [ITEM]
 
-        # This is the store operation `kew epic unhold` performs.
         removed = store.remove_epic_hold(
             EPIC, ITEM, fresh_review_cycle_reasons=REVIEW_CYCLE_RESET_HOLD_REASONS
         )
@@ -1176,7 +1150,6 @@ def test_round_cap_release_gets_a_fresh_reviewer_not_the_same_hold(tmp_path: Pat
 
         assert out.held == [], "the release must not be re-held on the old count"
         assert store.list_epic_holds(EPIC) == []
-        # A real reviewer round ran on the fresh allowance, numbered from 1.
         latest = store.latest_review_round(ITEM)
         assert latest is not None
         assert (latest.round, latest.verdict) == (1, "READY")
@@ -1246,7 +1219,6 @@ def test_unparseable_blocking_holds_never_ready(tmp_path: Path):
         )
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
-        # No verdict was guessed into a round.
         assert store.latest_review_round(ITEM) is None
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
 
@@ -1296,21 +1268,15 @@ def test_pre_launch_sandbox_refusal_leaves_the_node_ready_for_re_review(
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         out = _drive_refused(statuses, store, config, repo, head)
 
-        # Not held, no verdict guessed, node still due a reviewer next tick.
         assert out.held == []
         assert store.list_epic_holds(EPIC) == []
         assert store.latest_review_round(ITEM) is None
         assert statuses[ITEM] == DriverStatus.ADVERSARIAL_REVIEW
-        # Its own waiting reason names the refusal — never "unparseable".
         assert ITEM in out.refused
-        # A wait that names the refusal and no person: the retry is
-        # kew's own, so it raises no attention until its bound is spent.
         assert out.refused[ITEM].startswith("review_retrying — review_sandbox_refused")
         assert classify_wait(out.refused[ITEM], held=False) is None
         assert "unparseable" not in out.refused[ITEM]
-        # The reservation is released, so the next tick can reserve the node.
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
-        # The refusal left a terminal review row — the bound's only evidence.
         refusals = [
             r for r in store.list_by_item(ITEM) if r.error_category == "sandbox_refused"
         ]
@@ -1341,8 +1307,6 @@ def test_a_rate_limited_reviewer_retries_instead_of_holding(tmp_path: Path) -> N
     config = _config(tmp_path, blocking=True)
     statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
     launched: list[str] = []
-    # The wait times from the run row's own ``finished_at``, which the store
-    # stamps with the real clock, so these ticks run on real-clock times.
     start = datetime.now(UTC)
 
     def _limited(ctx: ReviewerLaunchContext) -> CollectedSidecar:
@@ -1356,26 +1320,21 @@ def test_a_rate_limited_reviewer_retries_instead_of_holding(tmp_path: Path) -> N
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         out = _drive(statuses, store, config, repo, head, _limited, now=start)
 
-        # Not held, no verdict guessed, no round spent against the cycle.
         assert out.held == []
         assert store.list_epic_holds(EPIC) == []
         assert store.latest_review_round(ITEM) is None
         assert store.review_round_count(ITEM) == 0
         assert statuses[ITEM] == DriverStatus.ADVERSARIAL_REVIEW
-        # The wait names the limit — never "unparseable".
         assert out.refused[ITEM].startswith("review_rate_limited")
         assert "unparseable" not in out.refused[ITEM]
-        # The terminal row carries the category the wait times from.
         limited_runs = [
             r for r in store.list_by_item(ITEM) if r.error_category == "rate_limited"
         ]
         assert len(limited_runs) == 1
-        # The reservation is released, so a later tick can reserve the node.
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
         assert verify_chain(store.read_chain_rows()).ok
         assert len(launched) == 1
 
-        # Still inside the wait: no second container, still only the wait.
         out = _drive(
             {ITEM: DriverStatus.ADVERSARIAL_REVIEW},
             store,
@@ -1389,7 +1348,6 @@ def test_a_rate_limited_reviewer_retries_instead_of_holding(tmp_path: Path) -> N
         assert out.held == []
         assert out.refused[ITEM].startswith("review_rate_limited")
 
-        # The limit has reset: the node is re-reviewed and the round lands.
         statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
         out = _drive(
             statuses,
@@ -1438,7 +1396,6 @@ def test_a_clean_reviewer_finish_after_a_rate_limit_notice_still_holds(
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
         (hold,) = store.list_epic_holds(EPIC)
-        # The hold names what was wrong with the verdict.
         assert hold.reason == (
             "review_unparseable: the reviewer's final result carries no verdict block"
         )
@@ -1467,7 +1424,6 @@ def test_a_round_that_only_saw_a_benign_limit_notice_still_holds(
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
         (hold,) = store.list_epic_holds(EPIC)
-        # A failed run holds under its own name, with its exit.
         assert hold.reason.startswith("review_failed_no_verdict: reviewer exited")
         assert out.refused == {}
         assert [
@@ -1615,9 +1571,6 @@ def test_a_usage_limit_that_never_resets_is_held_for_a_person(
         )
         assert out.held == [], "the first limited round is still a plain wait"
 
-        # That round, and every retry kew has made since, has been ended by the
-        # limit at the retry cadence for longer than any provider window takes
-        # to reset — the history a limit that is NOT resetting leaves behind.
         aged = review_stage._MAX_RATE_LIMIT_WAIT + timedelta(hours=1)
         _backdate_rate_limited_runs(store, ITEM, by=aged)
         _seed_rate_limited_retries(
@@ -1631,13 +1584,10 @@ def test_a_usage_limit_that_never_resets_is_held_for_a_person(
         assert out.refused == {}
         assert statuses[ITEM] == DriverStatus.HELD
         (hold,) = store.list_epic_holds(EPIC)
-        # Its own reason, never review_unparseable, and an honored hold — which
-        # is what gives it a stall clock and keeps the node out of the frontier.
         assert hold.reason.startswith("review_rate_limit_exhausted")
         assert "unparseable" not in hold.reason
         assert holds_node_out_of_frontier(hold.reason)
         assert hold.reason == safe_hold_reason(hold.reason), "fits an echoed line"
-        # Still no verdict guessed and no round spent against the cycle.
         assert store.latest_review_round(ITEM) is None
         assert store.review_round_count(ITEM) == 0
         assert verify_chain(store.read_chain_rows()).ok
@@ -1655,9 +1605,6 @@ def test_a_review_that_ran_resets_the_rate_limit_bound(tmp_path: Path) -> None:
         return stream_rate_limited(ctx)
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # An incident that ran past the bound, at the retry cadence, and ended
-        # less than one streak gap ago — so the ONLY thing that can split it off
-        # the fresh limit below is the round that reached the provider.
         _seed_rate_limited_retries(
             store,
             since=start - review_stage._MAX_RATE_LIMIT_WAIT - timedelta(hours=1),
@@ -1677,7 +1624,6 @@ def test_a_review_that_ran_resets_the_rate_limit_bound(tmp_path: Path) -> None:
             )
         )
 
-        # A fresh limit incident, one round long: still a wait, never a hold.
         statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
         out = _drive(statuses, store, config, repo, head, _limited, now=start)
 
@@ -1713,15 +1659,12 @@ def test_driver_downtime_between_two_limits_does_not_hold_the_second(
         )
         assert out.refused[ITEM].startswith("review_rate_limited")
 
-        # The host was then off for longer than the bound: that one round is the
-        # whole history, with no round of any kind after it.
         _backdate_rate_limited_runs(
             store, ITEM, by=review_stage._MAX_RATE_LIMIT_WAIT + timedelta(hours=1)
         )
         statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
         out = _drive(statuses, store, config, repo, head, _limited, now=start)
 
-        # A fresh limit, one round old: waited out, never held.
         assert out.held == []
         assert store.list_epic_holds(EPIC) == []
         assert statuses[ITEM] == DriverStatus.ADVERSARIAL_REVIEW
@@ -1798,8 +1741,6 @@ def test_a_slow_driver_cadence_still_reaches_the_rate_limit_bound(
         statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
         out = _drive(statuses, store, config, repo, head, _limited, now=start)
 
-        # The round just run spends the count — while the span bound still sees
-        # only this round and the one before it.
         streak = review_stage._rate_limited_streak(store, ITEM)
         assert len(streak) <= 2, "a cadence this slow splits every pair of rounds"
         assert (
@@ -1812,7 +1753,6 @@ def test_a_slow_driver_cadence_still_reaches_the_rate_limit_bound(
         (hold,) = store.list_epic_holds(EPIC)
         assert hold.reason.startswith("review_rate_limit_exhausted")
         assert holds_node_out_of_frontier(hold.reason)
-        # Still no verdict guessed and no round spent against the cycle.
         assert store.latest_review_round(ITEM) is None
         assert store.review_round_count(ITEM) == 0
         assert verify_chain(store.read_chain_rows()).ok
@@ -1878,7 +1818,6 @@ def test_repeated_pre_launch_refusals_hold_under_their_own_reason(
         assert hold.reason.startswith("review_sandbox_refused")
         assert "unparseable" not in hold.reason
         assert out.refused == {}
-        # Still no guessed verdict, and the reservation is released.
         assert store.latest_review_round(ITEM) is None
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
         assert verify_chain(store.read_chain_rows()).ok
@@ -1898,7 +1837,6 @@ def test_a_review_that_ran_resets_the_pre_launch_refusal_budget(
             _drive_refused(
                 {ITEM: DriverStatus.ADVERSARIAL_REVIEW}, store, config, repo, head
             )
-        # A review round that actually launched ends the streak.
         store.save(
             RunRecord(
                 run_id="rev-ran",
@@ -1986,16 +1924,11 @@ def test_a_reviewer_that_never_started_is_not_held_as_unparseable(
         (hold,) = store.list_epic_holds(EPIC)
         assert hold.reason.startswith("review_launch_failed")
         assert "unparseable" not in hold.reason
-        # It says the reviewer never started, and names the fix for the layer
-        # that refused — not a verdict-channel repair.
         assert "the reviewer never started" in hold.reason
         assert names in hold.reason
-        # The hold still takes the node out of the frontier, and an operator
-        # surface echoes it WHOLE — a remedy truncated away is no remedy.
         assert holds_node_out_of_frontier(hold.reason)
         assert len(hold.reason) <= HOLD_REASON_MAX_CHARS
         assert safe_hold_reason(hold.reason) == hold.reason
-        # No verdict was guessed into a round, and the chain still verifies.
         assert store.latest_review_round(ITEM) is None
         assert verify_chain(store.read_chain_rows()).ok
 
@@ -2032,7 +1965,6 @@ def test_a_reviewer_that_died_after_starting_is_held_as_unparseable(
 
         assert out.held == [ITEM]
         (hold,) = store.list_epic_holds(EPIC)
-        # Unparseable, naming what the stream lacked.
         assert hold.reason == (
             "review_unparseable: the reviewer stream died after the container started"
         )
@@ -2051,7 +1983,7 @@ def test_the_pre_launch_refusal_hold_names_the_build_command(tmp_path: Path) -> 
     config = _config(tmp_path, blocking=True)
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        for _ in range(3):  # the bounded retry is spent, then it holds
+        for _ in range(3):
             out = _drive_refused(
                 {ITEM: DriverStatus.ADVERSARIAL_REVIEW}, store, config, repo, head
             )
@@ -2086,7 +2018,7 @@ def test_an_open_egress_hold_names_the_fix_that_keeps_the_reviewer_working(
     config = _config(tmp_path, blocking=True)
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        for _ in range(3):  # the bounded retry is spent, then it holds
+        for _ in range(3):
             out = drive_review_stage(
                 {ITEM: DriverStatus.ADVERSARIAL_REVIEW},
                 {ITEM: _facts(head)},
@@ -2129,7 +2061,7 @@ def test_a_deferred_refusal_keeps_the_node_due_for_re_review(tmp_path: Path) -> 
         overlay = _review_overlay_for(
             ITEM,
             facts,
-            observed_status=NodeStatus.READY,  # no `pr-pending-review` label
+            observed_status=NodeStatus.READY,
             config=config,
             store=store,
             review_res_kinds={},
@@ -2157,7 +2089,6 @@ def test_a_deferred_refusal_still_blocks_the_merge_gate(tmp_path: Path) -> None:
         out = _drive_refused(
             {ITEM: DriverStatus.ADVERSARIAL_REVIEW}, store, config, repo, head
         )
-        # The deferral's premise: nothing held, no round credited.
         assert out.held == []
         assert store.list_epic_holds(EPIC) == []
         assert store.review_round_count(ITEM) == 0
@@ -2210,7 +2141,7 @@ def test_unparseable_advisory_degrades_and_proceeds(tmp_path: Path):
 
 def test_disabled_stage_is_a_noop(tmp_path: Path):
     repo, head = _make_repo(tmp_path)
-    config = DispatchConfig()  # review.adversarial defaults False
+    config = DispatchConfig()
     facts = _facts(head)
     statuses = {ITEM: DriverStatus.IN_REVIEW}
 
@@ -2250,14 +2181,9 @@ def test_no_launcher_wired_is_loud_noop_never_silent_accept(tmp_path: Path):
             reviewer_launcher=None,
             now=NOW,
         )
-        # No verdict produced, no reservation leaked, node stays under review —
-        # the gate is unfed but NEVER silently cleared.
         assert out.unwired == [ITEM]
         assert store.latest_review_round(ITEM) is None
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
-
-
-# --- concurrent-state-change: reconcile false-positive ---
 
 
 def _seed_live_reviewer(store: SqliteRunStore, *, with_run_row: bool) -> str:
@@ -2330,9 +2256,6 @@ def test_terminated_ci_fix_cannot_release_live_review_reservation(tmp_path: Path
         ]
 
 
-# --- an exhausted remediation pool HOLDs the node, never drops it ------
-
-
 def _spend_the_remediation_pool(store, cost: float) -> None:
     """Record a prior remediation round that ate the node's review pool."""
     store.save(
@@ -2340,9 +2263,6 @@ def _spend_the_remediation_pool(store, cost: float) -> None:
             run_id=f"rem-{cost}",
             issue_num=int(ITEM),
             item_id=ITEM,
-            # NOT the PR's own head branch: a review row on that branch would be
-            # read as the head's publication producer and derail the dispatch
-            # this test is about.
             branch="agent/review-42",
             status="success",
             exit_code=0,
@@ -2371,10 +2291,8 @@ def test_exhausted_remediation_pool_holds_the_node_with_spend_and_key(
     scene.launch.assert_not_called()
     [hold] = scene.store.list_epic_holds(EPIC)
     assert hold.reason.startswith("review_budget: ")
-    # Names the pool, what it allows, what the node spent, and the key to raise.
     assert "remediation pool $40.00 exhausted (spent $43.97)" in hold.reason
     assert "raise [review].max_remediation_usd" in hold.reason
-    # No reservation is left pinned under the review pseudo-epic.
     assert scene.store.list_epic_reservations(REVIEW_EPIC_REF) == []
 
 
@@ -2412,7 +2330,6 @@ def test_raising_the_remediation_cap_resumes_the_held_node(
     _spend_the_remediation_pool(scene.store, 43.97)
     assert _drive_retry_scene(scene, tmp_path).held == [ITEM]
 
-    # Still exhausted: a tick that changes nothing leaves the hold in place.
     _reconcile_review_budget_holds(EPIC, scene.store, scene.config, now=NOW)
     assert [h.item_id for h in scene.store.list_epic_holds(EPIC)] == [ITEM]
 
@@ -2420,8 +2337,6 @@ def test_raising_the_remediation_cap_resumes_the_held_node(
     _reconcile_review_budget_holds(EPIC, scene.store, scene.config, now=NOW)
     assert scene.store.list_epic_holds(EPIC) == []
 
-    # The raised cap is the ONLY thing the operator changed about the budget;
-    # containment is this fixture's separate (already-covered) refusal.
     scene.config.sandbox.allow_uncontained_flows = True
     second = _drive_retry_scene(scene, tmp_path)
     assert second.remediating == [ITEM]
@@ -2455,9 +2370,6 @@ def test_a_reviewer_pool_hold_is_never_cleared_by_the_remediation_cap(
     scene.config.review.max_review_usd = 25.0
     _reconcile_review_budget_holds(EPIC, scene.store, scene.config, now=NOW)
     assert scene.store.list_epic_holds(EPIC) == []
-
-
-# --- the round records the plan it was judged against ---
 
 
 def _criteria_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
@@ -2572,7 +2484,6 @@ def test_a_reviewer_silent_about_a_recorded_criterion_fails_the_round(
         assert out.held == [ITEM]
         assert statuses[ITEM] == DriverStatus.HELD
         (hold,) = store.list_epic_holds(EPIC)
-        # The hold names the criteria the verdict left unjudged.
         assert hold.reason.startswith("review_unparseable: ")
         assert "AC1, AC2" in hold.reason
         assert store.latest_review_round(ITEM) is None
@@ -2655,7 +2566,6 @@ def test_repeated_credential_refusal_holds_remediation_with_attention(
         outcomes = [tick() for _ in range(5)]
 
         [hold] = store.list_epic_holds(EPIC)
-        # What `kew epic watch` reads: the read-only snapshot, then its events.
         summary = summarize(
             EPIC,
             build_graph(
@@ -2677,7 +2587,6 @@ def test_repeated_credential_refusal_holds_remediation_with_attention(
     assert [o.remediating for o in outcomes[:2]] == [[ITEM], [ITEM]]
     assert outcomes[2].held == [ITEM]
     assert len(attempts) == 3
-    # The hold names the refused head, so a moved head releases it.
     assert hold.reason.startswith(
         f"admission_refused@{head[:12]}: credential_publication_refused"
     )
@@ -2685,14 +2594,10 @@ def test_repeated_credential_refusal_holds_remediation_with_attention(
     assert outcomes[4].remediating == []
     assert [(e.kind, e.item) for e in events] == [(AttentionKind.HELD, ITEM)]
     assert "credential_publication_refused" in events[0].reason
-    # A head-scoped hold clears itself on a pushed fix; unhold is the other way.
     assert events[0].action == (
         f"push a fix over head {head[:12]} (the hold clears when the PR head "
         "moves), or kew epic unhold"
     )
-
-
-# --- holds say whether the reviewer ran, and what its stream lacked ---
 
 
 def _answered_twice(
@@ -2751,7 +2656,6 @@ def test_a_reviewer_that_answered_twice_is_retried_once_then_held(
         assert first.held == []
         assert store.list_epic_holds(EPIC) == []
         assert "2 result events" in first.refused[ITEM]
-        # The retry is a wait that names no person, not a hold.
         assert first.refused[ITEM].startswith("review_retrying — ")
         assert classify_wait(first.refused[ITEM], held=False) is None
         assert store.latest_review_round(ITEM) is None
@@ -2799,7 +2703,6 @@ def test_a_reviewer_whose_results_disagree_is_held_without_a_retry(
         assert out.refused == {}
         assert out.held == [ITEM]
         (hold,) = store.list_epic_holds(EPIC)
-        # The hold itself names the refusal, not only the audit.
         assert hold.reason.startswith("review_unparseable: ")
         assert "2 result events" in hold.reason
         assert holds_node_out_of_frontier(hold.reason)
@@ -2969,9 +2872,6 @@ def test_a_raised_review_whose_row_says_runtime_timeout_never_started(
         assert store.latest_review_round(ITEM) is None
 
 
-# --- the daily and weekly caps stop reviews and remediations too ------
-
-
 class _BudgetClock(datetime):
     """The budget module's clock, pinned to ``NOW`` (a clock-boundary fake)."""
 
@@ -3054,14 +2954,10 @@ def test_a_review_past_the_daily_cap_holds_once_and_never_calls_the_reviewer(
         assert attention is not None
         assert attention.kind is AttentionKind.BUDGET_EXHAUSTED
         assert holds_node_out_of_frontier(hold.reason)
-        # No verdict, no round, and the reservation is not left pinned.
         assert _verdict_events(store) == []
         assert store.review_round_count(ITEM) == 0
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
 
-        # Two more ticks: the reconcile keeps the hold (still past the cap),
-        # the overlay reads HELD, and the hold row — what the attention event
-        # is read off — is untouched, so no second event.
         for _ in range(2):
             _reconcile_window_budget_holds(EPIC, store, config, now=NOW)
             status = _held_status(head, hold.reason)
@@ -3079,7 +2975,6 @@ def test_a_review_past_the_weekly_cap_names_the_weekly_window(tmp_path: Path) ->
     config.budget.weekly_usd = 30.0
     reviewer = Mock(side_effect=_ready_launcher)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # Spent three days ago: out of today's window, inside the week's.
         _spend_in_window(store, 35.0, at=NOW - timedelta(days=3))
 
         out = _drive(
@@ -3103,8 +2998,6 @@ def test_reservations_plus_the_reviewers_ceiling_past_the_cap_refuse_the_launch(
     config.review.max_review_usd = 10.0
     reviewer = Mock(side_effect=_ready_launcher)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # $5 settled is under the $20 cap, but one run is still in flight:
-        # $5 + its $10 reservation + this reviewer's $10 ceiling passes it.
         _spend_in_window(store, 5.0)
         store.save(
             RunRecord(
@@ -3126,8 +3019,6 @@ def test_reservations_plus_the_reviewers_ceiling_past_the_cap_refuse_the_launch(
         reviewer.assert_not_called()
         assert out.held == [ITEM]
         [hold] = store.list_epic_holds(EPIC)
-        # Recorded spend and the other run's reservation, named apart; the
-        # refused reviewer's own $10 ceiling is in neither number.
         assert hold.reason == (
             "budget: daily cap $20.00 reached "
             "($5.00 spent, $10.00 reserved by running or starting runs)"
@@ -3205,13 +3096,10 @@ def test_a_daily_cap_hold_still_past_the_weekly_cap_after_midnight_names_the_wee
         assert attention is not None
         assert attention.kind is AttentionKind.BUDGET_EXHAUSTED
 
-        # More spend in the same window rewrites nothing: the reason, which an
-        # attention event is keyed on, changed once, for the change of window.
         _spend_in_window(store, 1.0, at=after_midnight)
         _reconcile_window_budget_holds(EPIC, store, config, now=after_midnight)
         assert store.list_epic_holds(EPIC) == [weekly]
 
-        # Neither window binds once the weekly cap is raised: the hold clears.
         config.budget.weekly_usd = 100.0
         _reconcile_window_budget_holds(EPIC, store, config, now=after_midnight)
         assert store.list_epic_holds(EPIC) == []
@@ -3227,7 +3115,6 @@ def test_a_reviewer_already_running_when_the_cap_passes_finishes_with_its_verdic
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
 
         def _cap_passes_mid_run(ctx: ReviewerLaunchContext) -> CollectedSidecar:
-            # Another run settles while this reviewer is running.
             _spend_in_window(store, 50.0)
             return _ready_launcher(ctx)
 
@@ -3267,7 +3154,6 @@ def test_a_remediation_past_the_daily_cap_holds_and_never_launches(
     assert result.remediating == []
     [hold] = scene.store.list_epic_holds(EPIC)
     assert hold.reason == "budget: daily cap $10.00 reached ($12.50 spent)"
-    # Not a remediation attempt and not a review round.
     assert _remediation_rows(scene.store) == []
     assert scene.store.review_round_count(ITEM) == rounds_before
     assert scene.store.list_epic_reservations(REVIEW_EPIC_REF) == []
@@ -3346,9 +3232,6 @@ def test_kew_review_force_budget_still_launches_past_the_cap(
         assert code != 0
 
 
-# --- the reviewer's usage-limit wait and hold name the agent token -----
-
-#: Stand-in reviewer credential values. Not real; only fingerprints may surface.
 _REVIEW_TOKEN_A = "fixture-review-credential-a-0123"
 _REVIEW_TOKEN_B = "fixture-review-credential-b-9876"
 
@@ -3538,8 +3421,6 @@ def test_the_reviewer_usage_limit_hold_names_the_token(
     assert _REVIEW_TOKEN_A not in hold.reason
 
 
-#: Every env var a registered runner authenticates with, each set: the longest
-#: token name kew can print (claude-code reads two).
 _EVERY_CREDENTIAL = {
     "ANTHROPIC_API_KEY": _REVIEW_TOKEN_A,
     "CLAUDE_CODE_OAUTH_TOKEN": _REVIEW_TOKEN_B,
@@ -3584,9 +3465,6 @@ def test_the_echo_cap_never_cuts_the_token_out_of_a_reviewer_usage_limit(
         f"(fingerprint {credential.fingerprint})"
     )
     assert not any(value in capped for value in _EVERY_CREDENTIAL.values())
-
-
-# --- a Docker call that times out at review launch is retried ---------
 
 
 def _provisioning_rm_timed_out(
@@ -3640,8 +3518,6 @@ def test_a_timed_out_docker_call_at_review_launch_waits_and_retries_before_holdi
         launched.append(ctx.run_id)
         return _ready_launcher(ctx)
 
-    # The back-off times from the run row's own ``finished_at``, stamped with
-    # the real clock, so these ticks run on real-clock times.
     start = datetime.now(UTC)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
@@ -3656,7 +3532,6 @@ def test_a_timed_out_docker_call_at_review_launch_waits_and_retries_before_holdi
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
         assert len(launched) == 1
 
-        # Inside the back-off: nothing is launched into the same slow daemon.
         out = _drive(
             {ITEM: DriverStatus.ADVERSARIAL_REVIEW},
             store,
@@ -3670,7 +3545,6 @@ def test_a_timed_out_docker_call_at_review_launch_waits_and_retries_before_holdi
         assert out.held == []
         assert out.refused[ITEM].startswith("review_retrying")
 
-        # After it, a later tick launches the review and the round lands.
         statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
         out = _drive(
             statuses,
@@ -3708,9 +3582,6 @@ def test_the_launch_hold_comes_only_after_the_retry_bound(tmp_path: Path) -> Non
     start = datetime.now(UTC)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         held: list[list[str]] = []
-        # Each row's finish is stamped on the real clock, moments after
-        # ``start``: the first back-off (2 min) is over at 3 min, the second
-        # (4 min) not yet at 3.5 min, so that tick launches nothing.
         for minutes in (0, 3, 3.5, 10):
             out = _drive(
                 {ITEM: DriverStatus.ADVERSARIAL_REVIEW},
@@ -3776,7 +3647,6 @@ def test_a_silent_reviewer_round_is_retried_and_not_counted(tmp_path: Path) -> N
         ]
         assert len(silent) == 1
 
-        # The next tick runs the round again, and this time it lands.
         statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
         out = _drive(statuses, store, config, repo, head, _ready_launcher)
 
@@ -3813,8 +3683,6 @@ def test_a_reviewer_silent_past_the_bound_is_held_naming_the_silence(
         assert "went silent" in holds[0].reason
         assert store.latest_review_round(ITEM) is None
 
-
-# --- a READY on a merge-gate-path head needs a second full READY ---
 
 _GATE_REASON = (
     "this PR changes merge gate paths, so kew runs an independent full review"
@@ -3855,19 +3723,14 @@ def test_a_gate_path_ready_runs_one_confirming_full_round(tmp_path: Path):
         assert (second.verdict, second.review_mode) == ("READY", "full")
         assert second.head_sha == head
         assert out.verdicts == {ITEM: "READY"}
-        # The confirming round spent no remediation round: max_rounds = 1 is
-        # still unspent by the two READYs.
         assert remediation_rounds_spent(store.review_rounds_in_cycle(ITEM)) == 1
         assert out.held == []
 
-        # The READY stands: no third round is dispatched.
         statuses = {ITEM: DriverStatus.IN_REVIEW}
         _drive(statuses, store, config, repo, head, reviewer)
         assert store.review_round_count(ITEM) == 2
         assert len(reviewer.prompts) == 2
 
-    # The confirming prompt is the first one plus the reason it runs, which
-    # names no earlier round and no verdict.
     section = full_fallback_section(_GATE_REASON)
     assert section in reviewer.prompts[1]
     assert reviewer.prompts[1].replace(section, "", 1) == reviewer.prompts[0]
@@ -3948,8 +3811,6 @@ def test_a_confirming_round_with_only_low_findings_stands_as_residuals(
         assert len(gh.creates()) == 1
 
 
-# --- the stop rule on a merge-gate-path head ---
-
 _OLD_HEAD = "a" * 40
 
 
@@ -4010,11 +3871,8 @@ def _rounds_before_the_lows(store: Any, head: str, round3_mode: str) -> None:
 
 
 _LOWS_CASES = [
-    # A delta round 3 never confirms: round 4 is the first full review of B.
     pytest.param(("scripts/verify.sh",), "delta", False, id="gate-head-unconfirmed"),
-    # The same history on a head that touches no gate path: the rule accepts.
     pytest.param(("src/app.py",), "delta", True, id="no-gate-head"),
-    # Round 4 is the full round confirming round 3's full READY on B.
     pytest.param(("scripts/verify.sh",), "full", True, id="gate-head-confirming"),
 ]
 
@@ -4058,8 +3916,6 @@ def test_the_stop_rule_accepts_a_gate_path_head_only_on_a_confirming_full_round(
             assert latest.accepted_verdict == READY_WITH_RESIDUALS
             assert len(gh.creates()) == 1
         else:
-            # Residual-only but unconfirmed: recorded like a first READY, so
-            # a confirming full round runs next instead of a remediation.
             assert latest.verdict == "NEEDS_FULL"
             assert out.verdicts == {ITEM: "NEEDS_FULL"}
             assert latest.accepted_verdict is None
@@ -4134,7 +3990,7 @@ def test_a_standing_round_whose_gate_paths_cannot_be_read_waits_a_tick(
     none). The round stands as it is and the next tick reads again."""
     gh = _gh_boundary(monkeypatch)
     repo, _ = make_pr_repo(tmp_path, "src/app.py")
-    unreadable = "b" * 40  # in no repository
+    unreadable = "b" * 40
     config = _stop_rule_config(tmp_path)
     data = json.dumps({"verdict": "NEEDS_CHANGES", "findings": [_low_finding()]})
     sidecar = tmp_path / "round4.json"
@@ -4170,9 +4026,6 @@ def test_a_standing_round_whose_gate_paths_cannot_be_read_waits_a_tick(
         assert gh.creates() == []
         assert remediations == []
         assert out.held == [] and store.list_epic_holds(EPIC) == []
-
-
-# --- kew's own [review] settings on a gate-path head ---
 
 
 def _kew_toml_review(tmp_path: Path) -> DispatchConfig:
@@ -4243,7 +4096,6 @@ def test_residuals_after_a_remediation_on_a_gate_path_head_are_confirmed_not_hel
         )
         r2 = store.latest_review_round(ITEM)
         assert r2 is not None and r2.round == 2 and r2.head_sha == second
-        # One review never accepts a gate-path head, residuals or not.
         assert (r2.verdict, r2.review_mode) == ("NEEDS_FULL", "full")
         assert r2.accepted_verdict is None
         assert out.verdicts == {ITEM: "NEEDS_FULL"}
@@ -4313,9 +4165,6 @@ def test_a_standing_round_decides_on_the_gate_paths_its_review_read(
         assert out.verdicts == {ITEM: READY_WITH_RESIDUALS}
         assert len(gh.creates()) == 1
         assert len(remediations) == remediated
-
-
-# --- the recorded gate paths answer only for their own head and patterns ---
 
 
 def _standing_lows(store: Any, tmp_path: Path, head: str) -> None:
@@ -4434,9 +4283,6 @@ def test_gate_paths_recorded_under_other_patterns_are_read_again(
         assert out.held == []
 
 
-# --- a head whose gate paths never read is held, not left waiting ---
-
-
 def _unread_ticks(store, config, repo, head, remediations, count: int) -> list[Any]:
     return [
         _tick(
@@ -4500,8 +4346,7 @@ def test_a_gate_path_read_that_succeeds_starts_the_unread_count_over(
             assert out.held == []
         away.rename(repo)
         [out] = _unread_ticks(store, config, repo, head, remediations, 1)
-        assert out.held == [] and len(remediations) == 1  # read: a gate head
-        # A changed pattern list voids the record, so the head is read again.
+        assert out.held == [] and len(remediations) == 1
         config.epic.merge_gate_paths = [*config.epic.merge_gate_paths, "**/extra/"]
         repo.rename(away)
         for out in _unread_ticks(store, config, repo, head, remediations, 4):

@@ -39,7 +39,6 @@ def test_linear_epic_ownership_requires_project_and_both_admission_markers():
 
 
 def _uuid(identifier):
-    # Shaped like a Linear UUID so the adapter's embed-validation accepts it.
     return f"00000000-0000-0000-0000-{abs(hash(identifier)) % 10**12:012d}"
 
 
@@ -137,13 +136,9 @@ class TestListEpicNodes:
         assert nodes["ENG-1"].status is NodeStatus.DONE
         assert nodes["ENG-2"].status is NodeStatus.TODO
         assert nodes["ENG-3"].status is NodeStatus.IN_REVIEW
-        # Started-but-not-review is known work but not a dispatchable Todo;
-        # IN_PROGRESS remains kew-run-derived in the driver overlay.
         assert nodes["ENG-4"].status is NodeStatus.QUEUED
         assert nodes["ENG-5"].status is NodeStatus.QUEUED
         assert nodes["ENG-6"].status is NodeStatus.QUEUED
-        # Canceled must NEVER satisfy dependents (adversarial graph-M6):
-        # mapped BLOCKED (fails closed) until a first-class CANCELLED exists.
         assert nodes["ENG-7"].status is NodeStatus.BLOCKED
         assert nodes["ENG-2"].epic_ref == "payments"
         assert nodes["ENG-2"].url.endswith("ENG-2")
@@ -219,8 +214,6 @@ class TestListEpicNodes:
             src.list_epic_nodes("payments")
 
     def test_adapter_never_emits_ready(self):
-        # READY is graph-derived; an adapter emitting it empties the driver
-        # frontier (adversarial graph-M8).
         issues = [_issue("ENG-2", "t", _state("Todo", "unstarted"))]
         src, _ = _source([_project_lookup(PROJ), _issues_page(issues), _rels(issues)])
         assert all(
@@ -228,10 +221,8 @@ class TestListEpicNodes:
         )
 
     def test_queries_include_archived(self):
-        # Linear auto-archives completed issues; without includeArchived a
-        # mature project's satisfied deps read as dangling (adversarial API-F3).
         src, t = _source([_project_lookup(PROJ), _issues_page([])])
-        assert src.list_epic_nodes("payments") == []  # empty guard is the CLI's
+        assert src.list_epic_nodes("payments") == []
         assert all("includeArchived: true" in r["query"] for r in t.requests)
 
     def test_pagination_follows_cursor(self):
@@ -337,9 +328,6 @@ class TestListEpicNodes:
         assert node.status is NodeStatus.IN_REVIEW
 
     def test_relations_fetched_by_uuid_not_identifier(self):
-        # The live API resolves relations ONLY on issue(id: <UUID>); the
-        # identifier shorthand and project-nested projections return empty
-        # (2026-07-01 dogfood). Guard: the batch query embeds UUIDs.
         issues = [_issue("ENG-1", "a", _state("Todo", "unstarted"))]
         src, t = _source([_project_lookup(PROJ), _issues_page(issues), _rels(issues)])
         src.list_epic_nodes("payments")
@@ -362,9 +350,6 @@ class TestListEdges:
             _issue("ENG-2", "b", _state("Todo", "unstarted")),
             _issue("ENG-3", "c", _state("Todo", "unstarted")),
         ]
-        # Realistic payload: the SAME "ENG-1 blocks ENG-2" relation appears on
-        # BOTH endpoints (forward on ENG-1, inverse on ENG-2), as the live API
-        # returns it; plus an inverse-only edge onto ENG-3.
         rels = {
             "ENG-1": (("ENG-2",), ()),
             "ENG-2": ((), ("ENG-1",)),
@@ -379,10 +364,8 @@ class TestListEdges:
         nodes = src.list_epic_nodes("payments")
         edges = src.list_edges(nodes)
         pairs = [(e.src, e.dst) for e in edges]
-        # Edge(src=dependency, dst=dependent): blocker is the dependency.
         assert ("ENG-1", "ENG-2") in pairs
         assert ("ENG-2", "ENG-3") in pairs
-        # The bidirectionally-reported pair must yield exactly ONE edge.
         assert len(pairs) == len(set(pairs)) == 2
 
     def test_non_blocks_relations_ignored(self):
@@ -396,7 +379,6 @@ class TestListEdges:
         assert src.list_edges(nodes) == []
 
     def test_list_edges_requires_prior_node_fetch(self):
-        # Mirror the GitHub adapter's loud ordering contract.
         src, _ = _source([])
         from kew.graph.domain import Node
 
@@ -428,7 +410,6 @@ class TestStatusOf:
         assert src.status_of("GHOST-1") is None
 
     def test_other_api_errors_propagate(self):
-        # An auth/network failure must NOT read as "dangling dependency".
         src, _ = _source([{"errors": [{"message": "internal server error"}]}])
         with pytest.raises(Exception, match="internal server error"):
             src.status_of("ENG-1")
@@ -446,7 +427,6 @@ def test_query_page_bounds_stay_under_complexity_cap():
     bounds = [int(n) for n in re.findall(r"first: (\d+)", text)]
     assert bounds, "expected explicit first: bounds on every connection"
     assert all(b <= 50 for b in bounds), bounds
-    # batch_size x per-issue relation bounds must stay well under the cap
     assert linear_native._RELATIONS_BATCH_SIZE * 30 <= 3000
 
 
@@ -458,7 +438,6 @@ def test_resolve_member_id_returns_the_member_uuid():
     member_id = "11111111-2222-3333-4444-555555555555"
     src, t = _source([_members([{"id": member_id, "name": "kew"}])])
     assert src.resolve_member_id("kew") == member_id
-    # The name is passed as a GraphQL variable, not string-interpolated.
     assert t.requests[0]["variables"] == {"name": "kew"}
 
 
@@ -484,7 +463,6 @@ def test_resolve_label_id_returns_the_label_uuid():
     label_id = "label-0000-1111-2222-3333"
     src, t = _source([_labels([{"id": label_id, "name": "kew:ready"}])])
     assert src.resolve_label_id("kew:ready") == label_id
-    # The name is a GraphQL variable, not string-interpolated.
     assert t.requests[0]["variables"] == {"name": "kew:ready"}
 
 
@@ -494,8 +472,6 @@ def test_resolve_label_id_returns_none_when_no_label_matches():
 
 
 def test_resolve_label_id_returns_none_on_ambiguous_match():
-    # Ambiguous -> None so the watcher falls back to the conservative filter
-    # rather than crashing at startup on a duplicated label name across teams.
     src, _ = _source(
         [_labels([{"id": "a", "name": "kew:ready"}, {"id": "b", "name": "kew:ready"}])]
     )
@@ -517,7 +493,6 @@ def test_list_delegated_returns_canonical_identifiers_with_variables():
     member_id = "11111111-2222-3333-4444-555555555555"
     src, t = _source([_delegated_page(["SFD-1", "SFD-2"])])
     assert src.list_delegated(member_id, "kew:ready") == ["SFD-1", "SFD-2"]
-    # assignee/label are GraphQL variables, never string-interpolated.
     assert t.requests[0]["variables"] == {
         "assigneeId": member_id,
         "label": "kew:ready",

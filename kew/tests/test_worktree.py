@@ -111,66 +111,43 @@ def test_agent_visible_origin_strips_credentials() -> None:
     assert callable(getattr(worktree, "_agent_visible_origin", None))
     cases = (
         ("https://user:token@github.com/o/r.git", "https://github.com/o/r.git"),
-        # Surrounding whitespace is dropped.
         (" https://user:password@host/o/r.git", "https://host/o/r.git"),
         ("\t https://u:p@host/r.git \n", "https://host/r.git"),
         (" ssh://user:pw@host/o/r.git", "ssh://user@host/o/r.git"),
-        # A remote-helper prefix wraps an address sanitized on its own; the
-        # inner whitespace that defeated the scheme match is dropped.
         ("https:: https://user:password@host/r.git", "https::https://host/r.git"),
         ("https:: file://user:pw@localhost/r.git", "https::file://localhost/r.git"),
         ("helper::https://user:pw@host/r.git", "helper::https://host/r.git"),
-        # An encoded password behind a literal "@" is still a password once
-        # Git decodes the authority.
         ("ssh://user%3Apw@host:2222/r.git", "ssh://user@host:2222/r.git"),
         ("https://user%3Apw@host/r.git", "https://host/r.git"),
-        # The rebuilt host keeps naming the destination Git would contact:
-        # encoded characters in the host are re-encoded, never decoded away.
         ("https://user:pw@h%2540st/r.git", "https://h%2540st/r.git"),
         ("https://user:pw@[::1]:8443/r.git", "https://[::1]:8443/r.git"),
         ("/abs/path/user@host/repo.git", "/abs/path/user@host/repo.git"),
-        # Git's SSH transports end the authority at the first slash: "#" and
-        # "?" inside a password are not delimiters, and the git+ssh/ssh+git
-        # aliases keep their username like ssh://.
         ("ssh://user:pa#ss@host/r.git", "ssh://user@host/r.git"),
         ("ssh://user:pa?ss@host/r.git", "ssh://user@host/r.git"),
         ("git+ssh://git@host/r.git", "git+ssh://git@host/r.git"),
         ("git+ssh://user:pw@host:2222/r.git", "git+ssh://user@host:2222/r.git"),
         ("ssh+git://user:pw@host/r.git", "ssh+git://user@host/r.git"),
         ("GIT+SSH://u:p@host/r.git", "GIT+SSH://u@host/r.git"),
-        # file and git are Git-native transports too: first-slash authority.
         ("file://user:pa#ss@localhost/repo.git", "file://localhost/repo.git"),
         ("file://user:pa?ss@localhost/repo.git", "file://localhost/repo.git"),
         ("git://u:p@host/r.git", "git://host/r.git"),
-        # file:/// is a local path: "@" there is a path character.
         ("file:///repos/user@host.git", "file:///repos/user@host.git"),
-        # Git decodes %2F before splitting: the authority ends there, so this
-        # URL has no userinfo and must NOT be rewritten toward newhost.
         (
             "ssh://oldhost:2222%2Fnamespace@newhost/repo.git",
             "ssh://oldhost:2222%2Fnamespace@newhost/repo.git",
         ),
-        # An encoded slash after a real authority stays in the path, encoded.
         (
             "ssh://user:pw@host/dir%2Fwith@at/r.git",
             "ssh://user@host/dir%2Fwith@at/r.git",
         ),
         ("~/repos/user@host.git", "~/repos/user@host.git"),
-        # Git percent-decodes the authority: encoded separators are the same
-        # credential.
         ("ssh://user%3Apassword%40host/r.git", "ssh://user@host/r.git"),
         ("https://user%3Apw%40host:8443/r.git", "https://host:8443/r.git"),
         ("https://u%40ser:p%3Ass@host/o/r.git", "https://host/o/r.git"),
-        # An encoded delimiter inside the userinfo is only a password
-        # character: curl splits the raw authority first and decodes the
-        # credential afterwards, so the host is unambiguous.
         ("https://user:pa%2Fss@host/o/r.git", "https://host/o/r.git"),
         ("https://user:pa%3Fss@host/o/r.git", "https://host/o/r.git"),
         ("https://user:pa%23ss@host/o/r.git", "https://host/o/r.git"),
         ("https://u%2Fser:pw@host:8443/r.git", "https://host:8443/r.git"),
-        # curl never decodes a bracketed IPv6 literal: an encoded "@" inside a
-        # zone identifier is host data, so the literal and its port survive
-        # exactly as written, with and without a credential.
         (
             "https://u:p@[fe80::1%25eth%400]:8443/r.git",
             "https://[fe80::1%25eth%400]:8443/r.git",
@@ -180,13 +157,10 @@ def test_agent_visible_origin_strips_credentials() -> None:
             "https://[fe80::1%25eth%400]:8443/r.git",
         ),
         ("https://user:pw@[fe80::1%25eth0]/r.git", "https://[fe80::1%25eth0]/r.git"),
-        # curl also accepts a raw zone identifier ("%en0"); it stays as
-        # written, with and without a credential.
         ("https://u:p@[fe80::1%en0]/repo.git", "https://[fe80::1%en0]/repo.git"),
         ("https://[fe80::1%en0]/repo.git", "https://[fe80::1%en0]/repo.git"),
         ("https://[fe80::1%3]:8443/repo.git", "https://[fe80::1%3]:8443/repo.git"),
         ("https://u%40ser:p%3Ass@[::1]/r.git", "https://[::1]/r.git"),
-        # The native transports decode the whole URL first, like Git does.
         (
             "ssh://user:pw@[fe80::1%25eth0]:22/r.git",
             "ssh://user@[fe80::1%25eth0]:22/r.git",
@@ -255,41 +229,28 @@ def test_agent_visible_origin_strips_credentials() -> None:
         "user:password@host/o/r.git \t\n",
         " user:password@host/o/r.git",
         "\n helper::user:password@host/o/r.git",
-        # A helper prefix wrapping a schemeless credential refuses like the
-        # bare form.
         "https:: user:password@host/r.git",
-        # Wrappers that break scheme detection refuse instead of passing the
-        # credential through.
         '"https://user:password@host/r.git"',
         "helper ::https://user:password@host/r.git",
         "relative/repo@host.git",
         "unparsed/path@data",
-        # A percent-escape that is not UTF-8 cannot be rebuilt faithfully.
         "ssh://user:pw@h%FFst/r.git",
-        # curl splits before decoding: an encoded delimiter inside an https
-        # authority is ambiguous and refuses.
         "https://user:pw@host%2Fx/r.git",
         "https://u:p@host%3Fq/r.git",
-        # An empty curl authority puts the credential after the third slash.
         "https:///user:pw@host/r.git",
         "http:///user:pw@host/r.git",
         "helper::https:///user:pw@host/r.git",
-        # An authority that is only userinfo would rebuild as a three-slash
-        # URL and move the credential behind it.
         "https://u:p@/user:password@host/r.git",
         "https://user:password@/r.git",
         "http://user:password@/user:password@host/r.git",
         "ssh://user:password@/r.git",
         "git://user:password@/r.git",
         "helper::https://u:p@/user:password@host/r.git",
-        # Brackets anywhere but as the whole curl host literal refuse.
         "https://u[x]:p@host/r.git",
         "https://u:p@[::1/r.git",
         "https://u:p@[::1]x/r.git",
         "https://u:p@x[::1]/r.git",
         "https://u:p@[::1]:8443@host/r.git",
-        # Raw userinfo inside the brackets: Git's credential parser reads
-        # "[user" as the username and "host]" as the host.
         "https://[user:password@host]/r.git",
         "http://[user:password@host]/r.git",
         "https://u:p@[fe80::1%25eth@0]/r.git",
@@ -304,7 +265,7 @@ def test_agent_visible_origin_refuses_unparseable_userinfo(url: str) -> None:
 
     message = str(error.value)
     assert message.startswith("cannot prepare checkout: unparseable origin userinfo")
-    assert "password" not in message  # never echo the credential
+    assert "password" not in message
     assert url not in str(error.value)
 
 
@@ -373,8 +334,6 @@ def test_clone_local_checkout_strips_origin_credentials(
     checkout = tmp_path / "agent"
     monkeypatch.chdir(source)
     if form != "plain":
-        # Git cannot fetch through a URL with a leading space, so exercise the
-        # seam that writes the origin on its own.
         worktree.clone_local_checkout(source, checkout, head)
     else:
         worktree._clone_checkout_on(checkout, "agent/test", start_point="main")
@@ -385,8 +344,6 @@ def test_clone_local_checkout_strips_origin_credentials(
     if form == "plain":
         assert _bootstrap_git(checkout, "rev-parse", "FETCH_HEAD") == head
     assert _bootstrap_git(checkout, "rev-parse", "HEAD") == head
-    # The operator origin is untouched (the helper strips Git's output, so a
-    # leading space in the configured value does not show here).
     assert _bootstrap_git(source, "remote", "get-url", "origin") == upstream.strip()
 
 
@@ -419,21 +376,18 @@ def _origin_repo_with_branch(tmp_path: Path, branch: str) -> Path:
     _git("commit", "-qm", "base", cwd=work)
     _git("branch", "-M", "main", cwd=work)
     _git("push", "-q", "origin", "main", cwd=work)
-    # the loop's work branch, pushed
     _git("checkout", "-qb", branch, cwd=work)
     (work / "work.txt").write_text("loop work")
     _git("add", ".", cwd=work)
     _git("commit", "-qm", "loop work", cwd=work)
     _git("push", "-q", "origin", branch, cwd=work)
-    # Detach HEAD so neither 'main' nor the loop branch is locked by the
-    # working tree — both must be addable as worktrees in the tests below.
     _git("checkout", "-q", "--detach", cwd=work)
     return work
 
 
 def _cfg(work: Path, tmp_path: Path) -> DispatchConfig:
     cfg = DispatchConfig()
-    cfg.branches.prefix = "agent/issue-"  # the real production default
+    cfg.branches.prefix = "agent/issue-"
     cfg.branches.worktree_base = str(tmp_path / "wt")
     return cfg
 
@@ -506,8 +460,6 @@ def test_a_lock_the_sweep_unlinks_between_open_and_flock_is_reclaimed(
     swept: list[bool] = []
 
     def flock_after_a_sweep(fd: int, operation: int) -> None:
-        # The first flock is the claimer's: the sweep runs just before it,
-        # with the real flock (its own call must not re-enter this one).
         if not swept:
             monkeypatch.setattr(fcntl, "flock", real_flock)
             swept.append(work_dirs._remove_lock(lock))
@@ -615,9 +567,6 @@ def test_setup_refuses_unsafe_checkout_before_git_discovery(
 
 
 def test_reuse_wrong_branch_restores(tmp_path, monkeypatch):
-    # Dir exists but is checked out to the WRONG branch (main) -> must NOT be
-    # blindly reused (would give the gate a stale tree); remove + restore from
-    # origin/agent/issue-7.
     work = _origin_repo_with_branch(tmp_path, "agent/issue-7")
     monkeypatch.chdir(work)
     cfg = _cfg(work, tmp_path)
@@ -649,7 +598,6 @@ def test_restore_from_pushed_branch_when_missing(tmp_path, monkeypatch):
     monkeypatch.chdir(work)
     cfg = _cfg(work, tmp_path)
     claim_checkout(dispatch_checkout_path(cfg, issue_num=7))
-    # No local worktree dir yet -> restore from origin/agent/issue-7.
     out = reuse_or_restore_worktree(
         issue_num=7, config=cfg, expected_generation="previous-generation"
     )
@@ -673,7 +621,6 @@ def test_governed_round2_legacy_token_sidecar_reads_unbound_and_is_adopted(
     with worktree.checkout_claim_guard(checkout):
         assert read_checkout_generation(checkout) == ""
         assert sidecar.read_text().strip() == token
-        # Replacement authority is unchanged: capture still refuses.
         with pytest.raises(
             worktree.CheckoutGenerationRefusal, match="directory binding mismatch"
         ):
@@ -702,7 +649,6 @@ def test_governed_round3_a_restore_drops_the_pin_on_the_replaced_checkout(
     checkout = dispatch_checkout_path(cfg, issue_num=7)
     claim_checkout(checkout)
 
-    # An existing checkout on another branch, pinned by this thread's lease.
     out = setup_worktree(issue_num=7, config=cfg)
     _git("checkout", "-b", "agent/other", cwd=out)
     generation = worktree.read_checkout_generation(out)
@@ -714,7 +660,6 @@ def test_governed_round3_a_restore_drops_the_pin_on_the_replaced_checkout(
     )
 
     assert worktree._checkout_claims[restored.absolute()].binding is None
-    # Every later identity boundary reads the restored checkout, not the old one.
     fresh = worktree.capture_checkout_generation(restored)
     worktree.require_checkout_generation(restored, fresh)
     assert worktree.read_checkout_generation(restored) == fresh
@@ -773,7 +718,7 @@ def test_fail_closed_when_unrestorable(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="restore"):
         reuse_or_restore_worktree(
             issue_num=999, config=cfg, expected_generation="previous-generation"
-        )  # no branch, no worktree
+        )
 
 
 class TestDetectBaseBranch:
@@ -922,8 +867,6 @@ class TestSetupWorktree:
         )
 
     def test_rejects_uncanonical_item_id(self, tmp_path: Path):
-        # A non-canonical id (path traversal) is rejected at
-        # the boundary, never sanitized into a worktree path.
         from kew.ids import InvalidItemIdError
 
         config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
@@ -1426,8 +1369,6 @@ class TestSetupWorktree:
             threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             env = _operator_origin_query_env(str(tmp_path), origin_url)
-            # Attach a header for this (http, local) origin the way the https
-            # path would, so the test proves the header stops at the redirect.
             count = int(env["GIT_CONFIG_COUNT"])
             env[f"GIT_CONFIG_KEY_{count}"] = f"http.{origin_url}/.extraHeader"
             env[f"GIT_CONFIG_VALUE_{count}"] = "Authorization: Basic c2VjcmV0"
@@ -1598,7 +1539,6 @@ def _operator_repo(tmp_path: Path) -> Path:
     (repo / "f.txt").write_text("base\n")
     subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
     subprocess.run(["git", "-C", str(repo), "commit", "-qm", "base"], check=True)
-    # An operator branch carrying work that is NOT merged into main.
     subprocess.run(
         ["git", "-C", str(repo), "checkout", "-q", "-b", "precious"], check=True
     )
@@ -1669,8 +1609,6 @@ class TestCleanupWorktree:
             ],
             check=True,
         )
-        # The agent moves its worktree onto the operator's branch. Nothing in
-        # git stops this: `precious` is not checked out anywhere else.
         subprocess.run(
             ["git", "-C", str(worktree_dir), "checkout", "-q", "precious"], check=True
         )
@@ -1717,10 +1655,8 @@ class TestCleanupWorktree:
 class TestCheckoutExistingWorktree:
     @patch("kew.worktree.run")
     def test_item_id_slugs_worktree_dir(self, mock_run: MagicMock, tmp_path: Path):
-        # The worktree dir derives from branch_slug(item_id).
         _materialize_mock_clone(mock_run)
         config = DispatchConfig(branches=BranchConfig(worktree_base=str(tmp_path)))
-        # stdout doubles as the clone source `_repo_root` reads.
         mock_run.return_value = MagicMock(returncode=0, stdout=str(tmp_path))
         path, _conflict = checkout_existing_worktree(
             issue_num=0,
@@ -1759,9 +1695,9 @@ class TestCheckoutExistingWorktree:
         worktree_dir.mkdir(parents=True)
 
         mock_run.side_effect = [
-            MagicMock(returncode=0),  # git fetch
-            MagicMock(returncode=0, stdout="agent/issue-42\n"),  # rev-parse
-            MagicMock(returncode=1),  # git pull --ff-only fails
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout="agent/issue-42\n"),
+            MagicMock(returncode=1),
         ]
 
         import pytest
@@ -1905,7 +1841,6 @@ class TestHasUncommittedChanges:
             text=True,
             check=True,
         )
-        # The config must hide the file from a plain status, or the test proves nothing.
         assert plain.stdout.strip() == ""
 
         assert has_uncommitted_changes(repo) is True
@@ -1922,19 +1857,16 @@ class TestHasUncommittedChanges:
         _git("add", "f.txt", cwd=repo)
         _git("commit", "-qm", "one", cwd=repo)
         hook = tmp_path / "silent-monitor.sh"
-        # Protocol v2: argv is `2 <last-token>`; output is the new token, NUL,
-        # then NUL-separated changed paths. No paths means "nothing changed".
         hook.write_text("#!/bin/sh\nprintf 'token\\0'\n")
         hook.chmod(0o755)
         _git("config", "core.fsmonitor", str(hook), cwd=repo)
-        # Two status runs prime the index with the monitor's token.
         for _ in range(2):
             subprocess.run(
                 ["git", "-C", str(repo), "status", "--porcelain"],
                 check=True,
                 capture_output=True,
             )
-        time.sleep(1)  # leave the racy-git window so mtime alone cannot save us
+        time.sleep(1)
         (repo / "f.txt").write_text("two, and much longer than before\n")
 
         plain = subprocess.run(
@@ -1943,7 +1875,6 @@ class TestHasUncommittedChanges:
             text=True,
             check=True,
         )
-        # The hook must hide the edit from a plain status, or the test proves nothing.
         assert plain.stdout.strip() == ""
 
         assert has_uncommitted_changes(repo) is True
@@ -1974,7 +1905,6 @@ class TestHasUncommittedChanges:
             text=True,
             check=True,
         )
-        # The flag must hide the edit from status, or the test proves nothing.
         assert plain.stdout.strip() == ""
 
         assert has_uncommitted_changes(repo) is True
@@ -2015,7 +1945,6 @@ class TestHasUncommittedChanges:
             text=True,
             check=True,
         )
-        # The superproject must look clean, or the test proves nothing.
         assert plain.stdout.strip() == ""
 
         assert has_uncommitted_changes(repo) is True
@@ -2065,7 +1994,6 @@ class TestHasUncommittedChanges:
             text=True,
             check=True,
         )
-        # The superproject must look clean, or the test proves nothing.
         assert plain.stdout.strip() == ""
 
         assert has_uncommitted_changes(repo) is True
@@ -2148,8 +2076,6 @@ class TestHasUncommittedChanges:
             text=True,
             check=True,
         )
-        # The nested commit moved outer's gitlink for inner; commit that so
-        # the superproject is clean and only the retained module remains.
         if plain.stdout.strip():
             _git("commit", "-qam", "record inner", cwd=repo / "outer")
             _git("commit", "-qam", "record outer", cwd=repo)
@@ -2191,7 +2117,6 @@ class TestHasUncommittedChanges:
         import shutil
 
         repo = _repo_with_submodule(tmp_path, unpublished_inner_commit=False)
-        # Add a second, modern submodule and deinitialize it (store retained).
         other_origin = _bare_source(tmp_path / "other-origin", "other.txt")
         _git(
             "-c",
@@ -2205,7 +2130,6 @@ class TestHasUncommittedChanges:
         )
         _git("commit", "-qm", "add other", cwd=repo)
         _git("submodule", "deinit", "-f", "other", cwd=repo)
-        # Turn `sub` into the old form: its repository embedded at sub/.git.
         modules = repo / ".git" / "modules"
         (repo / "sub" / ".git").unlink()
         shutil.move(str(modules / "sub"), str(repo / "sub" / ".git"))
@@ -2257,7 +2181,6 @@ class TestHasUncommittedChanges:
             text=True,
             check=True,
         )
-        # The setting must hide the file from plain status, or the test proves nothing.
         assert plain.stdout.strip() == ""
 
         assert has_uncommitted_changes(repo) is True
@@ -2267,7 +2190,6 @@ class TestHasUncommittedChanges:
 
         not_a_repo = tmp_path / "plain"
         not_a_repo.mkdir()
-        # Invalid metadata prevents discovery of the repository above the temp root.
         (not_a_repo / ".git").write_text("invalid gitfile\n")
         assert _retained_submodule_state(not_a_repo) is True
 
@@ -2329,11 +2251,11 @@ class TestCheckoutExistingWorktreeConflicts:
         config.branches.worktree_base = str(tmp_path / ".worktrees")
 
         mock_run.side_effect = [
-            MagicMock(returncode=0),  # git fetch origin branch
-            MagicMock(returncode=0),  # git fetch origin main
-            MagicMock(returncode=0, stdout="agent/issue-1\n"),  # rev-parse HEAD
-            MagicMock(returncode=0),  # git pull --ff-only
-            MagicMock(returncode=0),  # git merge origin/main (clean)
+            MagicMock(returncode=0),
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout="agent/issue-1\n"),
+            MagicMock(returncode=0),
+            MagicMock(returncode=0),
         ]
 
         path, conflict = checkout_existing_worktree(
@@ -2360,15 +2282,13 @@ class TestCheckoutExistingWorktreeConflicts:
         config.resolve.strategy = "merge"
 
         mock_run.side_effect = [
-            MagicMock(returncode=0),  # git fetch origin branch
-            MagicMock(returncode=0),  # git fetch origin main
-            MagicMock(returncode=0, stdout="agent/issue-1\n"),  # rev-parse HEAD
-            MagicMock(returncode=1),  # git pull --ff-only FAILS
-            MagicMock(returncode=1),  # git merge origin/main CONFLICTS
-            MagicMock(
-                returncode=0, stdout="src/a.py\nsrc/b.py\n"
-            ),  # git diff --name-only --diff-filter=U
-            MagicMock(returncode=0, stdout="b" * 40 + "\n"),  # base SHA
+            MagicMock(returncode=0),
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout="agent/issue-1\n"),
+            MagicMock(returncode=1),
+            MagicMock(returncode=1),
+            MagicMock(returncode=0, stdout="src/a.py\nsrc/b.py\n"),
+            MagicMock(returncode=0, stdout="b" * 40 + "\n"),
         ]
 
         path, conflict = checkout_existing_worktree(
@@ -2394,11 +2314,11 @@ class TestCheckoutExistingWorktreeConflicts:
         config.resolve.strategy = "merge"
 
         mock_run.side_effect = [
-            MagicMock(returncode=0),  # git fetch origin branch
-            MagicMock(returncode=0),  # git fetch origin main
-            MagicMock(returncode=0, stdout="agent/issue-1\n"),  # rev-parse HEAD
-            MagicMock(returncode=1),  # git pull --ff-only FAILS
-            MagicMock(returncode=0),  # git merge origin/main OK (clean)
+            MagicMock(returncode=0),
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout="agent/issue-1\n"),
+            MagicMock(returncode=1),
+            MagicMock(returncode=0),
         ]
 
         path, conflict = checkout_existing_worktree(
@@ -2421,11 +2341,11 @@ class TestCheckoutExistingWorktreeConflicts:
         config.resolve.strategy = "rebase"
 
         mock_run.side_effect = [
-            MagicMock(returncode=0),  # git fetch origin branch
-            MagicMock(returncode=0),  # git fetch origin main
-            MagicMock(returncode=0, stdout="agent/issue-1\n"),  # rev-parse HEAD
-            MagicMock(returncode=1),  # git pull --ff-only FAILS
-            MagicMock(returncode=0),  # git rebase origin/main OK
+            MagicMock(returncode=0),
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout="agent/issue-1\n"),
+            MagicMock(returncode=1),
+            MagicMock(returncode=0),
         ]
 
         path, conflict = checkout_existing_worktree(
@@ -2448,17 +2368,15 @@ class TestCheckoutExistingWorktreeConflicts:
         config.resolve.strategy = "rebase"
 
         mock_run.side_effect = [
-            MagicMock(returncode=0),  # git fetch origin branch
-            MagicMock(returncode=0),  # git fetch origin main
-            MagicMock(returncode=0, stdout="agent/issue-1\n"),  # rev-parse HEAD
-            MagicMock(returncode=1),  # git pull --ff-only FAILS
-            MagicMock(returncode=1),  # git rebase origin/main CONFLICTS
-            MagicMock(returncode=0),  # git rebase --abort
-            MagicMock(returncode=1),  # git merge origin/main CONFLICTS
-            MagicMock(
-                returncode=0, stdout="src/c.py\n"
-            ),  # git diff --name-only --diff-filter=U
-            MagicMock(returncode=0, stdout="b" * 40 + "\n"),  # base SHA
+            MagicMock(returncode=0),
+            MagicMock(returncode=0),
+            MagicMock(returncode=0, stdout="agent/issue-1\n"),
+            MagicMock(returncode=1),
+            MagicMock(returncode=1),
+            MagicMock(returncode=0),
+            MagicMock(returncode=1),
+            MagicMock(returncode=0, stdout="src/c.py\n"),
+            MagicMock(returncode=0, stdout="b" * 40 + "\n"),
         ]
 
         path, conflict = checkout_existing_worktree(
@@ -2491,18 +2409,16 @@ def _origin_with_moved_base(tmp_path: Path, branch: str, *, conflict: bool) -> P
     _git("commit", "-qm", "base", cwd=work)
     _git("branch", "-M", "main", cwd=work)
     _git("push", "-q", "origin", "main", cwd=work)
-    # Agent branch edits shared.py, pushed with upstream tracking.
     _git("checkout", "-qb", branch, cwd=work)
     (work / "shared.py").write_text("agent change\n")
     _git("add", ".", cwd=work)
     _git("commit", "-qm", "agent work", cwd=work)
     _git("push", "-qu", "origin", branch, cwd=work)
-    # main advances past where the branch forked.
     _git("checkout", "-q", "main", cwd=work)
     if conflict:
-        (work / "shared.py").write_text("main change\n")  # same file -> conflict
+        (work / "shared.py").write_text("main change\n")
     else:
-        (work / "other.py").write_text("main only\n")  # different file -> clean
+        (work / "other.py").write_text("main only\n")
     _git("add", ".", cwd=work)
     _git("commit", "-qm", "main advance", cwd=work)
     _git("push", "-q", "origin", "main", cwd=work)
@@ -2538,7 +2454,6 @@ class TestCheckoutIntegratesBaseRealGit:
         config = _cfg(work, tmp_path)
         wt = Path(config.branches.worktree_base) / "agent" / "issue-2"
         wt.parent.mkdir(parents=True, exist_ok=True)
-        # Materialize the worktree at the branch tip -> up to date with origin.
         subprocess.run(
             ["git", "worktree", "add", str(wt), "agent/issue-2"],
             cwd=work,
@@ -2713,8 +2628,6 @@ class TestOperatorCommitOnBase:
 
         work = _origin_repo_with_branch(tmp_path, "agent/issue-7")
         moved = _base_moves_ahead(tmp_path)
-        # The operator repository has never seen this commit; answering from
-        # its stale origin/main would call a commit that IS on the base absent.
         absent = subprocess.run(
             ["git", "cat-file", "-e", f"{moved}^{{commit}}"],
             cwd=work,
@@ -2773,8 +2686,6 @@ class TestOperatorCommitOnBase:
         decoy = _origin_repo_with_branch(tmp_path / "decoy", "agent/issue-7")
         moved = _base_moves_ahead(tmp_path / "operator")
         monkeypatch.chdir(decoy)
-        # GIT_DIR beats -C, so an inherited one would fetch "the base" from the
-        # decoy's origin and probe a ref the operator repository never got.
         monkeypatch.setenv("GIT_DIR", str(decoy / ".git"))
         monkeypatch.setenv("GIT_WORK_TREE", str(decoy))
 
@@ -2891,7 +2802,6 @@ class TestPublicationHeadBinding:
         _git("config", "user.name", "t", cwd=wt)
         (wt / "remediation.txt").write_text("addressed the review")
 
-        # The PR head the caller intends to update is NOT what origin holds.
         with pytest.raises(RuntimeError, match="PR head moved"):
             publish_existing_pr_branch(
                 wt,
@@ -3074,8 +2984,6 @@ class TestResolveAndCiFixCheckoutsAreIsolated:
         common = (common if common.is_absolute() else path / common).resolve()
         assert common == (path / ".git").resolve()
 
-        # Objects must not be shared by inode either — a local clone hardlinks
-        # them by default, and the agent can chmod and write through.
         operator_objects = {
             p.stat().st_ino
             for p in (work / ".git" / "objects").rglob("*")
@@ -3155,9 +3063,6 @@ class TestEveryAgentCheckoutIsIsolated:
         monkeypatch.chdir(work)
 
         def _base(name: str) -> DispatchConfig:
-            # A base per entry point: `reuse_or_restore_worktree` derives its
-            # branch from the issue number, so all three want issue 7 and would
-            # otherwise land on one directory and test each other's output.
             cfg = _cfg(work, tmp_path)
             cfg.branches.worktree_base = str(tmp_path / f"wt-{name}")
             return cfg
@@ -3541,7 +3446,6 @@ def test_round21_nonce_is_required(tmp_path, monkeypatch, damage):
     metadata.mkdir(parents=True)
     token = write_checkout_generation(checkout)
     nonce = metadata / "kew-generation"
-    # Seed the second factor on the old implementation to isolate reader validation.
     nonce.write_text(json.loads(token)["nonce"] + "\n")
     if damage == "missing":
         nonce.unlink()
@@ -3654,12 +3558,10 @@ def test_round22_darwin_birth_rejects_recreated_directory(tmp_path, monkeypatch)
     (checkout / ".git").mkdir(parents=True)
     _round21_patch_identity(monkeypatch, checkout, st_birthtime=10.0)
     token = write_checkout_generation(checkout)
-    # A platform without this field must still accept the unchanged checkout.
     with monkeypatch.context() as unavailable:
         _round21_patch_identity(unavailable, checkout, no_birth=True)
         assert read_checkout_generation(checkout) == token
     _round21_replace_reusing_identity(monkeypatch, checkout)
-    # Preserve the nonce to isolate the immutable birth identity check.
     (checkout / ".git" / "kew-generation").write_text(json.loads(token)["nonce"])
     with pytest.raises(worktree.CheckoutGenerationRefusal, match="birth identity"):
         read_checkout_generation(checkout)
@@ -3694,9 +3596,6 @@ def test_round22_unavailable_recorded_birth_uses_remaining_factors(
 
 
 def test_origin_fetch_never_reads_or_writes_the_shared_fetch_head(tmp_path: Path):
-    # The operator repository is shared by concurrent dispatches and reviewers.
-    # A fetch that resolved FETCH_HEAD could read another process's fetch and
-    # pin its commit, so the bootstrap fetch lands in a ref of its own.
     upstream = tmp_path / "upstream"
     upstream.mkdir()
     _git("init", "-q", "-b", "main", cwd=upstream)
@@ -3721,9 +3620,6 @@ def test_origin_fetch_never_reads_or_writes_the_shared_fetch_head(tmp_path: Path
 
 
 def test_named_base_comes_from_origin_not_an_unpushed_local_branch(tmp_path: Path):
-    # The operator's local main can carry a commit that was never pushed (a secret
-    # committed by mistake). A named ref resolves on origin whenever there is one, so
-    # that commit's objects never reach the agent's checkout.
     upstream = tmp_path / "upstream"
     upstream.mkdir()
     _git("init", "-q", "-b", "main", cwd=upstream)

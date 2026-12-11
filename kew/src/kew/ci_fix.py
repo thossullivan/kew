@@ -334,10 +334,6 @@ def build_ci_fix_prompt(
     )
 
 
-# PR metadata fetching
-
-
-#: ``dispatch_ci_fix`` result: the PR lookup query failed (not "no PR").
 CI_FIX_QUERY_FAILED = 3
 CI_FIX_CANNOT_RUN = 4
 
@@ -400,8 +396,6 @@ def get_pr_for_run(*, run_id: str, repo: str) -> dict[str, Any] | None:
         capture=True,
     )
     if result.returncode != 0:
-        # ``gh pr view <branch>`` answers "no pull requests found for branch"
-        # when the branch exists without a PR; anything else is a failed query.
         if is_missing_branch_pr(result.returncode, result.stderr, head_branch):
             return None
         raise GhQueryError(
@@ -420,9 +414,6 @@ def get_pr_for_run(*, run_id: str, repo: str) -> dict[str, Any] | None:
         raise GhQueryError(f"gh pr view {head_branch} returned a non-object reply")
 
     return pr_data
-
-
-# CI log extraction
 
 
 def extract_ci_log(*, run_id: str, repo: str) -> str:
@@ -536,9 +527,6 @@ def _ci_fix_referenced_producer(
     return producer_run_id
 
 
-# Orchestration
-
-
 def dispatch_ci_fix(
     *,
     run_id: str,
@@ -626,9 +614,6 @@ def _dispatch_ci_fix(
     next_attempt = current_attempt + 1
     max_retries = config.triggers.ci_failure_max_retries
 
-    # A refusal releases its launch slot so a transient one never spends the repair
-    # budget. One more refusal than that budget cannot be transient, so a container
-    # that refuses every time escalates instead of repairing on every tick forever.
     max_refusals = max_retries + 1
     if current_attempt >= max_retries or refused_attempts >= max_refusals:
 
@@ -740,8 +725,6 @@ def _dispatch_ci_fix(
 
         flow_run_id = str(uuid.uuid4())
         try:
-            # Off the host store, never the checkout being fixed, and
-            # before the checkout, so a refused profile leaves none behind.
             addendum = launch_addendum(store, "ci_fix")
         except PromptConfigurationError as exc:
             _error(f"CI fix for PR #{pr_number} refused: {exc}")

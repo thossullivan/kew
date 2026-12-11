@@ -16,7 +16,6 @@ from collections.abc import Callable
 from importlib.metadata import distribution
 from pathlib import Path
 
-#: Metadata files an installer writes, which no wheel carries.
 _INSTALLER_FILES = frozenset({"RECORD", "INSTALLER", "REQUESTED", "direct_url.json"})
 
 

@@ -59,8 +59,6 @@ class TestRetryCommand:
         return proc
 
     def test_retry_returns_the_prefix_unassembled_for_a_fresh_remainder(self, tmp_path):
-        # The caller rebuilds the prefix from the time left AFTER validation,
-        # so the helper must hand back the raw prefix, not a bounded command.
         argv = _agent_argv(tmp_path)
         contained = ContainedExecution.from_argv(argv)
         retry_argv = [*argv]
@@ -115,7 +113,6 @@ class TestLaunchPlan:
     def test_validation_that_spends_the_window_cancels_the_relaunch(self, tmp_path):
         from kew.orchestrator import _cpu_retry_launch_plan
 
-        # launch at 1000; validation took until 1301: the 300s window is spent.
         clock = iter([1000.0, 1301.0])
         enforcement = _TimeoutEnforcement(
             "/usr/bin/timeout", 300, now=lambda: next(clock)
@@ -128,7 +125,6 @@ class TestLaunchPlan:
     def test_relaunch_is_bounded_by_the_time_left_after_validation(self, tmp_path):
         from kew.orchestrator import _cpu_retry_launch_plan
 
-        # launch at 1000; validation ended at 1290: 10s remain, not 300.
         clock = iter([1000.0, 1290.0])
         enforcement = _TimeoutEnforcement(
             "/usr/bin/timeout", 300, now=lambda: next(clock)
@@ -161,7 +157,6 @@ class TestLaunchPlan:
 
 class TestTimeoutEnforcementWindow:
     def test_relaunch_keeps_the_first_launch_window(self):
-        # launch, remaining(), remaining() after relaunch, elapsed()
         clock = iter([1000.0, 1200.0, 1250.0, 1250.0])
         enforcement = _TimeoutEnforcement(
             "/usr/bin/timeout", 300, now=lambda: next(clock)
@@ -171,6 +166,5 @@ class TestTimeoutEnforcementWindow:
             enforcement.launch(["a"], cwd=".", env={})
             assert enforcement.remaining() == 100.0
             enforcement.relaunch(["b"], cwd=".", env={})
-            # The relaunch did not reopen the window: 250s elapsed, 50 left.
             assert enforcement.remaining() == 50.0
             assert enforcement.elapsed() == 250.0

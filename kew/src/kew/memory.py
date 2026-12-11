@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-# Directory (repo-relative) holding committed lesson files.
 LESSONS_DIR = ".kew/memory"
 
 

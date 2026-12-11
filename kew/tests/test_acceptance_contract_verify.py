@@ -32,14 +32,12 @@ from kew.run_store_acceptance import AcceptanceContractRow
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
 
 CONTRACT_PATH = "kew/tests/acceptance/test_issue_7.py"
-#: The contract's test as the held-out phase names it.
 CONTRACT_TEST = "tests/acceptance/test_issue_7.py::test_ac1"
 BASE_TEST = "tests/test_calc.py::test_add"
 
 _CALC = "def add(a, b):\n    return a + b\n"
 _BROKEN_CALC = "def add(a, b):\n    return a - b\n"
 _BASE_TEST = "from calc import add\n\n\ndef test_add():\n    assert add(2, 2) == 4\n"
-#: The base test with a comment added: a head that touches it, nothing more.
 _TOUCHED_BASE_TEST = f"# tidied\n{_BASE_TEST}"
 _CONTRACT = "from calc import add\n\n\ndef test_ac1():\n    assert add(2, 3) == 5\n"
 _WEAKENED_CONTRACT = (
@@ -123,7 +121,6 @@ def _local_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    # This interpreter, which runs kew's report plugin as the script.
     monkeypatch.setattr(merge_verify, "HELD_OUT_RUNNER", sys.executable)
     monkeypatch.setattr(merge_verify, "HELD_OUT_PARALLEL", '-m "not serial"')
 
@@ -359,7 +356,6 @@ class TestWithoutAContract:
             {
                 "kew/src/calc.py": _BROKEN_CALC,
                 CONTRACT_PATH: _WEAKENED_CONTRACT,
-                # The head touches the base test, so the held-out phase runs it.
                 "kew/tests/test_calc.py": _TOUCHED_BASE_TEST,
             },
         )
@@ -419,7 +415,6 @@ SECOND_CONTRACT_TEST = "tests/acceptance/test_issue_8.py::test_ac1"
 _SECOND_CONTRACT = (
     "from calc import add\n\n\ndef test_ac1():\n    assert add(10, 1) == 11\n"
 )
-#: Right for the first contract's sums, wrong for the second's.
 _CALC_WRONG_ABOVE_TEN = "def add(a, b):\n    return a + b if a < 10 else 0\n"
 
 
@@ -521,7 +516,6 @@ class TestTheVerifyCommandRunsTheBoundContract:
                         commit=contract.commit,
                     )
             for epic in members:
-                # The epic's newest tick lists item 7 as a node of its own.
                 store.append_epic_tick(
                     epic_ref=epic,
                     tick_ts=datetime.now(UTC).isoformat(),

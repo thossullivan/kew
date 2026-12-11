@@ -30,8 +30,6 @@ from kew.graph.driver.operator_merge import (
 from kew.no_change import CANDIDATE, CONFIRM, NoChangeIntent
 from kew.run_store_merge_queue import SUSPECT_LANDED_MISMATCH, SUSPECT_UNVERIFIED
 
-#: `driver_fakes.store` under a private name: the `store` fixture every test
-#: below takes is the one right under it, which journals the epic's membership.
 _bare_store = _fx.store
 
 EPIC = "epic/1"
@@ -46,7 +44,6 @@ LANDED_SHA = "e" * 40
 BRANCH = "kew/issue-42"
 PR = 7
 OPERATOR = Actor("human", "tom")
-#: What `GitHubFactsReader.head_checks` returns for a head whose own CI passed.
 GREEN_CHECKS = ("success", "CI green (3 checks)")
 
 
@@ -106,8 +103,6 @@ def _facts(
         merge_state_status="CLEAN",
         head_oid=HEAD,
         pr_pushed_at=None,
-        # The case the live-work gate exists for: the item is closed while its PR
-        # is still OPEN, so every forge gate below passes.
         pr_state="OPEN",
     )
 
@@ -273,9 +268,6 @@ def _merge(
 
 def _refusal(exc_info: Any) -> str:
     return exc_info.value.reason
-
-
-# Refusals
 
 
 def test_the_queue_switched_off_refuses(store: Any) -> None:
@@ -545,9 +537,6 @@ def test_the_attested_round_is_the_one_re_proven_inside_the_lease(store: Any) ->
     assert event.payload["review_round"] == reproven
 
 
-# The CI gates — the operator replaces the approval, not the tests
-
-
 @pytest.mark.parametrize(
     "merge_state", ["BLOCKED", "BEHIND", "DIRTY", "UNSTABLE", "UNKNOWN", None]
 )
@@ -570,7 +559,6 @@ def test_a_red_required_check_refuses(store: Any, merge_state: str | None) -> No
     assert _refusal(exc) == _om.REQUIRED_CHECKS_NOT_GREEN
     assert (merge_state or "unreadable") in exc.value.detail
     assert gh.calls == []
-    # Refused before the queue was even asked: no clone, no half-hour verify.
     assert verify.calls == []
 
 
@@ -657,9 +645,6 @@ def test_head_checks_that_go_red_during_the_verification_refuse(store: Any) -> N
     assert reader.check_reads == 2
     assert gh.calls == []
     assert store.list_audit_events(event=OPERATOR_MERGE_EVENT) == []
-
-
-# The node is still live work
 
 
 def _no_change_judgment(store: Any, *, item_id: str = ITEM) -> Any:
@@ -859,12 +844,7 @@ def test_the_live_work_gate_reads_the_overlay_precedence(store: Any) -> None:
     assert _om.DriverStatus.CANCELLED in _om._NOT_LIVE_STATUSES
     assert _om.DriverStatus.DONE in _om._NOT_LIVE_STATUSES
     assert _om.DriverStatus.AWAITING_NO_CHANGE in _om._NOT_LIVE_STATUSES
-    # HELD is settled too and deliberately NOT here: `_hold_gate` and the
-    # PR-open gate own those refusals, and both name a sharper reason.
     assert _om.DriverStatus.HELD not in _om._NOT_LIVE_STATUSES
-
-
-# Epic membership
 
 
 def test_a_mistyped_epic_name_refuses(_bare_store: Any) -> None:
@@ -929,7 +909,6 @@ def test_membership_is_the_shared_journaled_membership_reader(
     _ready(store)
 
     assert epic_member_ids(store, EPIC) == {ITEM}
-    # The member the shared reader names merges; the ids it drops refuse.
     assert _merge(store, run=_gh()).head == HEAD
     for missing in ("41", ""):
         with pytest.raises(OperatorMergeRefused) as exc:
@@ -1047,8 +1026,6 @@ def test_a_merge_that_lands_an_unverified_tree_is_flagged_and_not_attested(
 
     assert _refusal(exc) == _om.LANDED_TREE_MISMATCH
     assert len(gh.calls) == 1
-    # Held on the landed commit itself: the queue waits for main to move
-    # rather than verifying that unverified tree green and resuming.
     assert store.merge_queue_suspect(REPO) == (
         f"PR #{PR} landed outside its verified tree",
         LANDED_SHA,
@@ -1077,9 +1054,6 @@ def test_a_merge_whose_landed_tree_cannot_be_read_keeps_why(store: Any) -> None:
     assert store.list_audit_events(event=OPERATOR_MERGE_EVENT) == []
 
 
-# The merge
-
-
 def test_a_ready_node_merges_and_records_the_attested_event(store: Any) -> None:
     _ready(store)
     gh = _gh()
@@ -1088,14 +1062,11 @@ def test_a_ready_node_merges_and_records_the_attested_event(store: Any) -> None:
 
     outcome = _merge(store, run=gh, verify=verify, reader=reader)
 
-    # Every forge fact was read twice: once before the verification and once
-    # inside the lease, because a verification can run for half an hour.
     assert (reader.fresh_reads, reader.check_reads) == (2, 2)
     assert outcome.pr_number == PR
     assert outcome.head == HEAD
     assert outcome.base == BASE
     assert outcome.actor == "tom"
-    # The fixed argv: a squash bound to the head, never --admin or --force.
     assert gh.calls == [
         [
             "gh",
@@ -1171,7 +1142,6 @@ def test_an_accepted_needs_changes_round_merges(store: Any) -> None:
         findings=[],
     )
 
-    # Attested but not yet MARKED: a half-written acceptance is refused.
     with pytest.raises(OperatorMergeRefused) as exc:
         _merge(store)
     assert _refusal(exc) == REVIEW_SKIP_NOT_READY
@@ -1209,9 +1179,6 @@ def test_the_default_verifier_is_the_real_merge_queue() -> None:
 
     default = inspect.signature(operator_merge).parameters["verify"].default
     assert default is _mq.verify_combined_tree
-
-
-# CLI wiring
 
 
 class TestEpicMergeCli:
@@ -1262,7 +1229,6 @@ class TestEpicMergeCli:
         assert call["head"] == HEAD
         assert call["base"] == BASE
         assert call["repo"] == REPO
-        # The int issue number is the key the GitHub facts reader is keyed on.
         assert call["provider"] == "github"
         assert call["actor"] == Actor("human", "tom")
 
@@ -1298,9 +1264,6 @@ class TestEpicMergeCli:
         assert result.exit_code == 2, result.output
         assert "valid github item id" in result.output
         merge.assert_not_called()
-
-
-# The one merge verdict rule, applied by the drive's merge step
 
 
 def _attest_verdict(store: Any, verdict: str, **extra: Any) -> None:

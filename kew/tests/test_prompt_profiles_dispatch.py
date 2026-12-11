@@ -89,9 +89,6 @@ def _render(config: DispatchConfig, **kwargs: Any) -> str:
     )
 
 
-# --------------------------------------------------------------- rendering
-
-
 def test_an_active_addendum_renders_once_under_its_heading_before_safety(
     store: SqliteRunStore, config: DispatchConfig
 ) -> None:
@@ -104,8 +101,6 @@ def test_an_active_addendum_renders_once_under_its_heading_before_safety(
     assert prompt.count(_HEADING) == 1
     assert prompt.count(_BODY) == 1
     assert prompt.index(_HEADING) < prompt.index(_BODY) < prompt.index(_SAFETY)
-    # The safety and publication sections each say they outrank the addendum,
-    # on the first line under their own heading.
     assert prompt.count(_PRECEDENCE) == 2
     for heading in (_SAFETY, _PUBLICATION):
         assert f"{heading}\n\n{_PRECEDENCE}\n" in prompt
@@ -204,7 +199,6 @@ def test_a_custom_template_is_refused_while_a_profile_is_active(
         _render(config, profile_addendum=profiles.launch_addendum(store))
     assert "dispatch prompt profile v1" in str(refused.value)
     assert "retire the profile or remove [prompt] template" in str(refused.value)
-    # Without an approved profile the custom template still renders as before.
     assert _render(config) == "\nWork on #3022.\n"
 
 
@@ -225,9 +219,6 @@ def test_a_custom_template_sees_profile_addendum_undefined_without_a_profile(
 def test_a_store_that_is_not_the_host_ledger_carries_no_addendum() -> None:
     assert profiles.launch_addendum(None) is None
     assert profiles.launch_addendum(MagicMock()) is None
-
-
-# ------------------------------------------------------- launch boundaries
 
 
 def _dispatch_ctx(
@@ -277,8 +268,6 @@ def _launch_sandboxed(
         captured.update(kwargs)
         return _result()
 
-    # The container boundary (defined in ``kew.dispatch_sandbox``) and the
-    # operator-root lookup are the only stand-ins: the prompt is built for real.
     monkeypatch.setattr(dispatch_core, "operator_repo_root", lambda: checkout)
     monkeypatch.setattr(dispatch_core, "_run_sandboxed", _run_sandboxed)
     dispatch_core._launch_sandboxed(
@@ -409,7 +398,6 @@ def test_an_issue_body_echoing_the_addendum_cannot_pass_a_custom_template(
     template = tmp_path / "custom.md.j2"
     template.write_text("{{ issue_body_fenced }}\n")
     config.prompt.template = str(template)
-    # Checkout publication: the only style that admits a custom template at all.
     config.publication.publish = "checkout"
     ctx = _dispatch_ctx(store, config)
     ctx.issue_body = _BODY
@@ -571,9 +559,6 @@ def test_under_host_publication_the_refusal_still_names_the_profile(
     assert "remove [prompt] template" in message
 
 
-# ------------------------------------------- a refusal is not a failure
-
-
 def _ready_forge(tmp_path: Path, *numbers: int) -> FakeForge:
     forge = FakeForge(origin=tmp_path / "origin.git")
     for number in numbers:
@@ -631,7 +616,6 @@ def test_a_single_dispatch_refuses_the_template_without_failing_the_issue(
 
     assert result.kind == "not_launched"
     assert result == DispatchCommandResult("not_launched", 2)
-    # Refused before the claim: the issue is still ready and never failed.
     assert forge.labels(42) == {"ready"}
     assert forge.issues[42]["comments"] == []
     output = capsys.readouterr().err
@@ -650,7 +634,6 @@ class _InlinePool:
     def submit(self, fn: Any, *args: Any) -> Future[Any]:
         number = args[0]["number"]
         if number in self.submitted:
-            # A drain that re-selects a refused issue would spin forever.
             raise RuntimeError(f"#{number} was claimed again after its refusal")
         future: Future[Any] = Future()
         self.submitted.append(number)
@@ -685,8 +668,6 @@ def test_a_drain_refuses_the_template_without_failing_any_issue(
         pools.append(_InlinePool(*args, **kwargs))
         return pools[-1]
 
-    # The process pool, the remote-branch probe and the checkout are the
-    # stand-ins; claim, refusal and relabel run for real against the forge.
     monkeypatch.setattr(scheduler_mod, "ProcessPoolExecutor", _pool)
     monkeypatch.setattr(scheduler_mod, "remote_branch_exists", lambda _b: False)
     monkeypatch.setattr(
@@ -784,9 +765,6 @@ def test_a_dispatch_refuses_an_active_row_with_a_mismatched_digest(
     output = capsys.readouterr().err
     assert "dispatch prompt profile v1 is refused" in output
     assert "approved digest" in output
-
-
-# ------------------------------- a claim the refusal could not hand back
 
 
 class _ReadyRelabelFailsForge(FakeForge):
@@ -954,9 +932,6 @@ def test_an_over_cap_refusal_names_its_run_on_the_stranded_claim(
     assert forge.labels(42) == {"in-progress", "agent-working"}
 
 
-# ------------------------------ a launched run that ends not-failed
-
-
 def _claimed_forge(tmp_path: Path, number: int) -> _ReadyRelabelFailsForge:
     forge = _stranding_forge(tmp_path, number)
     forge.issues[number]["labels"] = [
@@ -1089,7 +1064,6 @@ def test_a_quota_refused_run_whose_claim_stayed_put_is_reported_stranded(
             False,
         )
         _assert_run_names_stranded_claim(store, QUOTA_EXHAUSTED_CATEGORY)
-        # The lane hold stands whether or not the claim went back.
         assert active_runner_quota_hold(store, "claude-code") is not None
 
     assert outcome is not None

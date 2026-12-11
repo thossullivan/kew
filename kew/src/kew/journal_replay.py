@@ -47,7 +47,7 @@ class EvidenceRecord:
     def __post_init__(self) -> None:
         object.__setattr__(self, "facts", dict(self.facts))
 
-    def __hash__(self) -> int:  # frozen + dict field: hash on identity keys
+    def __hash__(self) -> int:
         return hash((self.audit_id, self.kind, self.timestamp))
 
 

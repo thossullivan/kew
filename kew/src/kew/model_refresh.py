@@ -42,14 +42,9 @@ from kew.model_eol_snapshot import RegistryError, RegistryRow, _parse_row
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 OPENROUTER_PREFIX = "openrouter/"
 EOL_FEED_SPEC = "model-eol/0.1"
-# No list price kew routes to comes near this; a fetched value at or above it
-# is a unit slip or a hostile response, never a price.
 PRICE_CEILING_PER_MTOK = 1000.0
-# A fetched price more than double, or less than half, the committed one
-# refuses unless the operator passes --accept-large-change.
 LARGE_CHANGE_RATIO = 2.0
 _FETCH_TIMEOUT_SECONDS = 30
-# The OpenRouter models list is a few MB; anything far past that is not it.
 _MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 _PRICE_FIELDS = (("input_per_mtok", "prompt"), ("output_per_mtok", "completion"))
 _VERSION_DASH = re.compile(r"(?<=\d)-(?=\d)")
@@ -99,11 +94,6 @@ class RefreshResult:
     @property
     def changed(self) -> bool:
         return bool(self.price_changes or self.lifecycle_changes)
-
-
-# ---------------------------------------------------------------------------
-# OpenRouter prices
-# ---------------------------------------------------------------------------
 
 
 def _openrouter_slugs(row: Mapping[str, Any]) -> tuple[str, ...]:
@@ -246,11 +236,6 @@ def _merge_prices(
     return errors
 
 
-# ---------------------------------------------------------------------------
-# model-eol lifecycle
-# ---------------------------------------------------------------------------
-
-
 def _feed_rows(payload: Any, url: str) -> tuple[list[RegistryRow], list[str]]:
     if not isinstance(payload, Mapping) or payload.get("spec") != EOL_FEED_SPEC:
         return [], [f"{url}: not a {EOL_FEED_SPEC} feed"]
@@ -313,11 +298,6 @@ def _merge_lifecycle(
         row["lifecycle"] = new
 
 
-# ---------------------------------------------------------------------------
-# Refresh
-# ---------------------------------------------------------------------------
-
-# What a source may never touch: everything but price and lifecycle.
 _PROTECTED_KEYS = (
     "id",
     "display_name",
@@ -389,11 +369,6 @@ def write_catalog(path: Path, payload: Mapping[str, Any]) -> None:
     except BaseException:
         Path(temp).unlink(missing_ok=True)
         raise
-
-
-# ---------------------------------------------------------------------------
-# Report
-# ---------------------------------------------------------------------------
 
 
 def _num(value: float | None) -> str:

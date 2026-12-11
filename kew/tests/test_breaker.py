@@ -32,7 +32,7 @@ class _FakeStore:
 def test_run_baseline_dormant_below_min_samples():
     bl = run_baseline(_FakeStore((2.0, 3)), "m", "c", factor=3.0, min_samples=5)
     assert bl.sample_count == 3
-    assert bl.anomaly_threshold_usd is None  # dormant
+    assert bl.anomaly_threshold_usd is None
 
 
 def test_run_baseline_active_threshold():
@@ -53,7 +53,7 @@ def test_evaluate_run_live_dormant_never_trips():
 
 def test_evaluate_run_live_under_threshold_no_trip():
     bl = RunBaseline(median_usd=2.0, sample_count=5, anomaly_threshold_usd=6.0)
-    assert evaluate_run_live(6.0, bl) is None  # boundary: not strictly greater
+    assert evaluate_run_live(6.0, bl) is None
 
 
 def test_evaluate_run_live_trips_over_threshold():
@@ -66,15 +66,11 @@ def test_evaluate_run_live_trips_over_threshold():
     assert trip.threshold_usd == 6.0
 
 
-# -- anomaly-vs-compaction --------------------------------------------
-
-
 def test_compaction_adjusted_cost_no_compaction_is_identity():
     assert compaction_adjusted_cost(7.5, 0, 1.0) == 7.5
 
 
 def test_compaction_adjusted_cost_subtracts_allowance_per_compaction():
-    # 2 compactions * $1.00 allowance each = $2.00 discounted off $7.50.
     assert compaction_adjusted_cost(7.5, 2, 1.0) == 5.5
 
 
@@ -83,13 +79,10 @@ def test_compaction_adjusted_cost_never_negative():
 
 
 def test_compaction_adjusted_cost_discounts_every_compaction_by_default():
-    # The host anomaly rule discounts every compaction it counted.
     assert compaction_adjusted_cost(100.0, 50, 1.0) == 50.0
 
 
 def test_compaction_adjusted_cost_discounts_at_most_the_given_compactions():
-    # A contained stream can claim any number of compactions; only the first
-    # few count, so claimed compactions cannot discount a $100 run away.
     assert compaction_adjusted_cost(100.0, 50, 1.0, max_compactions=3) == 97.0
 
 
@@ -99,8 +92,6 @@ def test_compaction_adjusted_cost_ignores_negative_inputs():
 
 
 def test_evaluate_run_live_compaction_explains_apparent_anomaly():
-    # Live cost $7.50 is over the $6.00 threshold, but a single autocompaction
-    # (allowance $2.00) accounts for the overshoot — not a genuine anomaly.
     bl = RunBaseline(median_usd=2.0, sample_count=5, anomaly_threshold_usd=6.0)
     assert (
         evaluate_run_live(7.5, bl, compaction_count=1, compaction_allowance_usd=2.0)
@@ -109,12 +100,11 @@ def test_evaluate_run_live_compaction_explains_apparent_anomaly():
 
 
 def test_evaluate_run_live_genuine_anomaly_survives_compaction_discount():
-    # $20 is anomalous even after discounting one $2 compaction allowance.
     bl = RunBaseline(median_usd=2.0, sample_count=5, anomaly_threshold_usd=6.0)
     trip = evaluate_run_live(20.0, bl, compaction_count=1, compaction_allowance_usd=2.0)
     assert trip is not None
     assert trip.rule == "cost_anomaly"
-    assert trip.observed_usd == 18.0  # compaction-adjusted
+    assert trip.observed_usd == 18.0
 
 
 def test_evaluate_run_live_zero_allowance_leaves_check_unchanged():
@@ -131,7 +121,7 @@ def test_evaluate_fleet_no_breach():
 def test_evaluate_fleet_daily_before_weekly():
     trip = evaluate_fleet(60.0, 50.0, 250.0, 200.0)
     assert trip is not None
-    assert trip.rule == "daily_breach"  # daily checked first
+    assert trip.rule == "daily_breach"
     assert trip.scope == "fleet"
 
 
@@ -143,16 +133,13 @@ def test_evaluate_fleet_weekly_breach():
 
 
 def test_evaluate_fleet_zero_limit_is_dormant():
-    # An unset (zero) limit means "not configured" — never trips, even on spend.
     assert evaluate_fleet(5.0, 0.0, 5.0, 0.0) is None
-    # A zero daily limit must not mask a configured weekly breach.
     trip = evaluate_fleet(5.0, 0.0, 250.0, 200.0)
     assert trip is not None
     assert trip.rule == "weekly_breach"
 
 
 def test_floor_wins_when_median_low():
-    # median 1.0 x factor 3.0 = 3.0, but the floor is 15.0 — floor wins.
     bl = run_baseline(
         _FakeStore((1.0, 7)),
         "opus",
@@ -165,7 +152,6 @@ def test_floor_wins_when_median_low():
 
 
 def test_factor_wins_when_median_high():
-    # median 6.0 x factor 3.0 = 18.0 > floor 15.0 — factor wins.
     bl = run_baseline(
         _FakeStore((6.0, 7)),
         "opus",
@@ -178,7 +164,6 @@ def test_factor_wins_when_median_high():
 
 
 def test_floor_stays_dormant_below_min_samples():
-    # Even with a generous floor, an undersampled bucket never arms the rule.
     bl = run_baseline(
         _FakeStore((1.0, 3)),
         "opus",
@@ -191,7 +176,6 @@ def test_floor_stays_dormant_below_min_samples():
 
 
 def test_default_floor_is_no_op():
-    # Default floor (0.0) leaves the factor-only behaviour unchanged.
     bl = run_baseline(_FakeStore((2.0, 5)), "opus", "medium", factor=3.0, min_samples=5)
     assert bl.anomaly_threshold_usd == 6.0
 
@@ -218,7 +202,6 @@ def test_baseline_separates_run_kinds():
     first-dispatch medians that used to false-kill it."""
     store = SqliteRunStore(":memory:")
     model, complexity = "claude-opus-4-6", "medium"
-    # Cheap first-dispatch runs in the same (model, complexity) bucket.
     for i in range(6):
         _seed_run(
             store,
@@ -228,7 +211,6 @@ def test_baseline_separates_run_kinds():
             run_kind="dispatch",
             cost=0.50,
         )
-    # Heavyweight review runs in the same (model, complexity) bucket.
     for i in range(6):
         _seed_run(
             store,
@@ -242,14 +224,10 @@ def test_baseline_separates_run_kinds():
     review_bl = run_baseline(
         store, model, complexity, "review", factor=3.0, min_samples=5
     )
-    # Review baseline is built from the review-kind median (~$5.37), not the
-    # $0.50 dispatch median — so a $5.37 review run does NOT trip.
     assert review_bl.median_usd == 5.37
     assert review_bl.run_kind == "review"
     assert evaluate_run_live(5.37, review_bl) is None
 
-    # A first-dispatch run of the same bucket is still judged against the cheap
-    # dispatch median — a $5.37 dispatch run WOULD trip.
     dispatch_bl = run_baseline(
         store, model, complexity, "dispatch", factor=3.0, min_samples=5
     )
@@ -408,17 +386,12 @@ def test_trip_detail_names_bucket_and_context():
     trip = evaluate_run_live(20.0, bl)
     assert trip is not None
     detail = trip.detail
-    # Observed vs threshold.
     assert "$20.00" in detail
     assert "$17.07" in detail
-    # Median, factor, sample count, and bucket (model/complexity).
     assert "$5.69" in detail
     assert "3.0" in detail
     assert "7 samples" in detail
     assert "opus/medium" in detail
-
-
-# -- bucket-relative anomaly floor -----------------------------------
 
 
 def test_established_cheap_bucket_gets_a_proportionate_threshold():
@@ -509,7 +482,7 @@ def test_bucket_cheaper_than_its_route_stays_dormant_one_sample_in():
     `test_zero_sample_bucket_stays_dormant_even_with_a_reference_cost` pins.
     The reference gates arming; it never sets the threshold."""
     bl = run_baseline(
-        _FakeStore((0.50, 3)),  # three cheap remediations seen
+        _FakeStore((0.50, 3)),
         "opencode/deepseek-v4-flash",
         "simple",
         "review_remediation",
@@ -517,7 +490,7 @@ def test_bucket_cheaper_than_its_route_stays_dormant_one_sample_in():
         min_samples=5,
         min_anomaly_threshold_usd=2.0,
         floor_multiple=3.0,
-        reference_cost_usd=0.7245,  # run-kind-blind route median
+        reference_cost_usd=0.7245,
     )
     assert bl.anomaly_threshold_usd is None
     assert bl.threshold_source == "dormant"
@@ -671,8 +644,6 @@ def test_dispatch_wiring_arms_an_under_sampled_bucket_that_cleared_its_route(
             run_kind="dispatch",
             cost=5.0,
         )
-    # Three remediations seen, dearer than the rest of the route: enough to
-    # arm, nowhere near min_samples.
     for i in range(3):
         _seed_run(
             store,
@@ -687,11 +658,7 @@ def test_dispatch_wiring_arms_an_under_sampled_bucket_that_cleared_its_route(
     with caplog.at_level(logging.INFO, logger="kew.dispatch_core"):
         threshold, allowance = _compute_breaker_baseline(run)
 
-    # $9.00 bucket median x the 3.0 floor multiple, not the $2.00 backstop and
-    # not the $5.00 other-kind reference.
     assert threshold == 27.0
-    # The #859 compaction discount keys to the bucket median the threshold is
-    # proportionate to: $9.00 x the 0.5 allowance factor.
     assert allowance == 4.5
     assert "via relative_floor" in caplog.text
     assert "$27.00" in caplog.text
@@ -726,9 +693,7 @@ def test_dispatch_wiring_leaves_a_bucket_cheaper_than_its_route_dormant(caplog):
     with caplog.at_level(logging.INFO, logger="kew.dispatch_core"):
         threshold, allowance = _compute_breaker_baseline(run)
 
-    assert threshold is None  # would have been $15.00, killing a $20 remediation
-    # The allowance is only read against an armed threshold, so it is inert
-    # here; it stays keyed to the bucket median either way.
+    assert threshold is None
     assert allowance == 0.5
     assert "dormant" in caplog.text
 
@@ -753,7 +718,7 @@ def test_dispatch_wiring_leaves_a_never_run_bucket_dormant(caplog):
     with caplog.at_level(logging.INFO, logger="kew.dispatch_core"):
         threshold, allowance = _compute_breaker_baseline(run)
 
-    assert threshold is None  # would have been $2.17, killing a $2.50 run
+    assert threshold is None
     assert allowance == 0.0
     assert "dormant" in caplog.text
 
@@ -807,8 +772,6 @@ def test_route_reference_excludes_the_rows_the_bucket_median_excludes():
 
     threshold, _allowance = _compute_breaker_baseline(run)
 
-    # Reference = median of the two real $6.00 rows, which the $1.00 bucket has
-    # not cleared, so the rule stays dormant.
     assert dispatch_core._breaker_reference_cost(run) == 6.0
     assert threshold is None
 
@@ -820,7 +783,7 @@ def test_under_sampled_bucket_never_arms_below_its_own_median():
     runs at the bucket's own median — the exact #992 failure mode, on the
     buckets this change newly arms. The threshold is the bucket's own median."""
     bl = run_baseline(
-        _FakeStore((12.0, 3)),  # three $12 remediations seen; min_samples is 5
+        _FakeStore((12.0, 3)),
         "claude-opus-4-8",
         "medium",
         "review_remediation",
@@ -828,13 +791,11 @@ def test_under_sampled_bucket_never_arms_below_its_own_median():
         min_samples=5,
         min_anomaly_threshold_usd=2.0,
         floor_multiple=3.0,
-        reference_cost_usd=0.75,  # cheap other-kind route median
+        reference_cost_usd=0.75,
     )
     assert bl.anomaly_threshold_usd == 36.0
     assert bl.threshold_source == "relative_floor"
-    # A run at the bucket's own observed median survives.
     assert evaluate_run_live(12.0, bl) is None
-    # A genuine runaway is still caught.
     assert evaluate_run_live(36.01, bl) is not None
 
 
@@ -912,7 +873,6 @@ def test_zero_floor_multiple_does_not_arm_at_the_bare_absolute_floor():
     )
     assert bl.anomaly_threshold_usd is None
     assert bl.threshold_source == "dormant"
-    # The $12 bucket's own runs would have been killed at the $2 backstop.
     assert evaluate_run_live(12.0, bl) is None
 
 
@@ -1015,7 +975,6 @@ def test_route_reference_excludes_the_buckets_own_run_kind():
         )
 
     assert store.median_cost_for_bucket(model, complexity, "dispatch") == (5.0, 4)
-    # Only the two remediation rows, never the four dispatch ones.
     assert store.median_cost_for_bucket(
         model, complexity, "dispatch", other_kinds=True
     ) == (9.0, 2)
@@ -1070,5 +1029,5 @@ def test_sole_run_kind_on_a_route_does_not_arm_itself(caplog):
     with caplog.at_level(logging.INFO, logger="kew.dispatch_core"):
         threshold, _allowance = _compute_breaker_baseline(run)
 
-    assert threshold is None  # would have been $0.60 off four cheap samples
+    assert threshold is None
     assert "dormant" in caplog.text

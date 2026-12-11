@@ -21,7 +21,7 @@ from kew.linear.client import (
     LinearUnavailableError,
 )
 
-KEY = "fake-test-key-not-a-secret"  # deliberately low-entropy: gitleaks
+KEY = "fake-test-key-not-a-secret"
 
 
 def _ok_body(data):
@@ -58,7 +58,6 @@ def test_posts_to_hardcoded_endpoint_with_raw_key_auth():
     assert data == {"viewer": {"id": "u1"}}
     url, payload, headers = t.requests[0]
     assert url == LINEAR_GRAPHQL_URL == "https://api.linear.app/graphql"
-    # Personal API keys go in Authorization verbatim — no Bearer prefix.
     assert headers["Authorization"] == KEY
     assert payload["query"] == "query { viewer { id } }"
 
@@ -70,8 +69,6 @@ def test_variables_are_sent():
 
 
 def test_ratelimited_graphql_error_retries_then_succeeds():
-    # Linear signals throttling in the GraphQL error body (HTTP 400) — a
-    # 429-keyed backoff would never fire (adversarial API-F1).
     c, t = _client(
         [
             _error_body("rate limited", code="RATELIMITED", status=400),
@@ -99,7 +96,6 @@ def test_auth_error_names_env_var_and_redacts_key():
 
 
 def test_error_bodies_containing_key_are_redacted():
-    # F-L6: a forced server error echoing the key must not surface it.
     c, _ = _client([(500, f"boom {KEY} boom".encode())] * 3)
     with pytest.raises(LinearApiError) as exc:
         c.execute("query { viewer { id } }")
@@ -120,7 +116,6 @@ def test_error_bodies_containing_key_are_redacted():
     ],
 )
 def test_server_and_edge_failures_are_unavailable_and_retried(response):
-    # Every 5xx and an edge 429 page are outages, not client errors.
     sleeps = []
     t = FakeTransport([response] * 3)
     c = LinearClient(KEY, transport=t, sleep=sleeps.append)
@@ -147,8 +142,6 @@ def test_server_and_edge_failures_are_unavailable_and_retried(response):
     ],
 )
 def test_mutation_server_reply_is_an_unknown_outcome_and_not_retried(response):
-    # The write may have committed behind the error: retrying a comment or a
-    # claim could duplicate it, so the client stops and reports it unknown.
     sleeps = []
     t = FakeTransport([response] * 3)
     c = LinearClient(KEY, transport=t, sleep=sleeps.append)
@@ -225,14 +218,10 @@ def test_non_not_found_error_flagged():
 
 
 def test_linear_unavailable_is_a_linear_api_error():
-    # A tick catching LinearApiError still traps the transient case; callers
-    # that care can narrow to LinearUnavailableError for `linear-unavailable`.
     assert issubclass(LinearUnavailableError, LinearApiError)
 
 
 def test_transient_5xx_non_json_retries_then_succeeds():
-    # 502/503/504 gateway pages are HTML, not JSON — a transient blip in front
-    # of Linear, not a client error. Retry until it clears.
     c, t = _client(
         [
             (503, b"<html>503 Service Unavailable</html>"),
@@ -251,8 +240,6 @@ def test_transient_5xx_exhaustion_raises_unavailable_without_key():
 
 
 def test_transient_backoff_is_exponential_between_retries_only():
-    # Backoff fires only *between* attempts — no wait after the final failed
-    # attempt (3 attempts => 2 sleeps), so an outage doesn't cost a dead 4s wait.
     sleeps = []
     t = FakeTransport([(504, b"<html>gateway timeout</html>")] * 3)
     c = LinearClient(KEY, transport=t, sleep=sleeps.append)
@@ -262,8 +249,6 @@ def test_transient_backoff_is_exponential_between_retries_only():
 
 
 def test_connection_reset_retries_then_succeeds():
-    # A reset surfaces as LinearUnavailableError from the transport; the retry
-    # loop treats it exactly like a transient 5xx.
     calls = {"n": 0}
 
     def transport(url, payload, headers):
@@ -278,8 +263,6 @@ def test_connection_reset_retries_then_succeeds():
 
 
 def test_4xx_non_json_fails_fast_without_retry():
-    # A 4xx with a non-JSON body is a client-side error, not a transient blip:
-    # fail fast, no backoff (retrying a 400 just wastes time).
     c, t = _client([(400, b"<html>bad request</html>")])
     with pytest.raises(LinearApiError) as exc:
         c.execute("query { viewer { id } }")
@@ -324,8 +307,6 @@ def test_default_transport_classifies_connect_reset_as_unavailable(monkeypatch):
     ],
 )
 def test_connect_phase_network_errors_are_unavailable_and_retried(monkeypatch, failure):
-    # A DNS failure during the go-live drive surfaced as a hard
-    # LinearApiError and crashed the tick; it is an outage, not a client error.
     connection = Mock()
     connection.connect.side_effect = failure
     monkeypatch.setattr("http.client.HTTPSConnection", Mock(return_value=connection))
@@ -334,7 +315,6 @@ def test_connect_phase_network_errors_are_unavailable_and_retried(monkeypatch, f
     with pytest.raises(LinearUnavailableError) as exc:
         c.execute("query { viewer { id } }")
     assert "connection" in str(exc.value).lower()
-    # Nothing was sent, so even a mutation's outcome is definite.
     assert exc.value.ambiguous is False
     assert connection.request.call_count == 0
     assert sleeps == [1.0, 2.0]

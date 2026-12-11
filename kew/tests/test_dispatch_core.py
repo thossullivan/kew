@@ -45,9 +45,6 @@ from kew.switchyard import SwitchyardProbeResult
 from kew.tracking import DispatchResult
 from kew.transcript_metrics import read_derived_evidence, write_derived_evidence
 
-# The image the runner-derived sandbox decision resolves for the default
-# claude-code route and the runner it was resolved from, which rides down
-# with it so the container args match the image.
 SANDBOX_IMAGE = SandboxConfig().image
 SANDBOX_RUNNER = DEFAULT_IMAGE_RUNNER
 
@@ -182,11 +179,7 @@ def _mock_store() -> MagicMock:
     parallel.max_workers, and a bare MagicMock raises on `>=`."""
     store = MagicMock()
     store.live_run_count.return_value = 0
-    # The atomic worker-slot admission admits by default in mock-based
-    # dispatch tests; a bare MagicMock is truthy but this is explicit.
     store.try_admit_run.return_value = True
-    # An empty reservation list keeps the budget-refusal row's reservation
-    # lookup iterable — a bare MagicMock is not iterable.
     store.list_epic_reservations.return_value = []
     store.list_route_profiles.return_value = []
     store.continuation_origins.return_value = []
@@ -351,8 +344,6 @@ def test_integrity_violation_without_a_published_pr_still_fails_closed(
         "operator checkout HEAD/ref state moved during dispatch",
     )
     emit.assert_called_once()
-    # The terminal-failure publisher owns the comment on this branch; the
-    # incident reporter must not double-post.
     assert argv_calls == []
 
 
@@ -441,7 +432,6 @@ def test_integrity_incident_comment_never_sinks_a_published_run(
     ctx.terminal_failure.assert_not_called()
 
 
-# ---------- Patch target prefix for dispatch_core ----------
 _P = "kew.dispatch_core"
 
 
@@ -578,9 +568,7 @@ class TestWorkerCapPreflight:
             assert _worker_cap_reached(store, config, 5) == (False, 1, 2)
             self._pending(store, 2, "r-2")
             assert _worker_cap_reached(store, config, 5) == (True, 2, 2)
-            # another run of the issue being dispatched still holds a slot
             assert _worker_cap_reached(store, config, 1) == (True, 2, 2)
-            # but its own reservation never counts against it
             store.reserve_epic_node("epic-x", 5, "r-5")
             assert _worker_cap_reached(store, config, 6) == (True, 3, 2)
             assert _worker_cap_reached(store, config, 5) == (True, 2, 2)
@@ -622,7 +610,6 @@ class TestWorkerCapPreflight:
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             self._pending(store, 1, "r-1")
             self._pending_dead(store, 2, "r-2-dead")
-            # Two pending rows, but only one live agent: the cap is not reached.
             assert _worker_cap_reached(store, config, 5) == (False, 1, 2)
 
     def test_worker_cap_counts_undeterminable_runs(self, tmp_path):
@@ -634,7 +621,7 @@ class TestWorkerCapPreflight:
         config.parallel.max_workers = 2
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             self._pending(store, 1, "r-1")
-            self._pending(store, 2, "r-2")  # no pgid recorded
+            self._pending(store, 2, "r-2")
             assert _worker_cap_reached(store, config, 5) == (True, 2, 2)
 
     @patch(f"{_P}._check_github_connectivity", return_value=True)
@@ -663,7 +650,6 @@ class TestWorkerCapPreflight:
         mock_reset.assert_called_once_with(203, config)
         mock_run.assert_not_called()
         mock_worktree.assert_not_called()
-        # The preflight bails before the GitHub connectivity check even runs.
         mock_conn.assert_not_called()
 
     @patch(f"{_P}._check_github_connectivity", return_value=True)
@@ -694,16 +680,11 @@ class TestWorkerCapPreflight:
             reservations = store.list_epic_reservations("epic-x")
 
         assert outcome.exit_code == 1
-        # Driver-owned node: reservation released for re-admission, labels
-        # untouched (keyed on epic_ref not labels).
         assert reservations == []
         mock_reset.assert_not_called()
         mock_run.assert_not_called()
 
     def test_worker_cap_reached_excludes_self_by_item_id(self, tmp_path):
-        # Two Linear reservations both ride issue_num=0; excluding by issue_num
-        # would drop neither (self never excluded) and the item counts itself.
-        # Keyed on item_id, dispatching SFD-1 sees only SFD-2 live.
         from kew.dispatch_core import _worker_cap_reached
         from kew.run_store import SqliteRunStore
 
@@ -712,7 +693,6 @@ class TestWorkerCapPreflight:
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.reserve_epic_node_item("epic-x", "SFD-1", "r-1")
             store.reserve_epic_node_item("epic-x", "SFD-2", "r-2")
-            # SFD-1 excludes its own reservation -> 1 other live < cap 2.
             assert _worker_cap_reached(store, config, 0, "SFD-1") == (False, 1, 2)
 
 
@@ -763,24 +743,21 @@ class TestWorkerCapAtomicAdmission:
         from kew.dispatch_core import WorkerCapReached, execute_dispatch
         from kew.run_store import SqliteRunStore
 
-        # The atomic insert lost the race after preflight passed.
         mock_run.side_effect = WorkerCapReached(203)
         config = DispatchConfig()
-        config.parallel.max_workers = 5  # preflight sees 0 live < 5, proceeds
+        config.parallel.max_workers = 5
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             outcome = execute_dispatch(
                 allow_unrecorded=True,
                 issue=_make_issue(num=203),
                 config=config,
                 store=store,
-                model_override="claude-sonnet-4-6",  # skip the cache governor
+                model_override="claude-sonnet-4-6",
             )
 
         assert outcome.exit_code == 1
-        # Requeued (classic node → back to ready), NOT marked failed.
         mock_reset.assert_called_once_with(203, config)
         mock_failed.assert_not_called()
-        # The unused worktree is torn down (host path → sandboxed=False).
         mock_cleanup.assert_called_once()
         assert mock_cleanup.call_args.kwargs.get("sandboxed") is False
 
@@ -841,8 +818,6 @@ class TestWorkerCapAtomicAdmission:
         from kew.run_store import SqliteRunStore
 
         mock_run.return_value = _ok_result(issue_num=210)
-        # opencode runner (no native --max-budget-usd flag); the model string is
-        # orthogonal to the wiring — use a priced one to pass the preflight.
         mock_resolve.return_value.runner.name = "opencode"
         mock_resolve.return_value.model = "claude-sonnet-4-6"
         config = DispatchConfig()
@@ -853,12 +828,11 @@ class TestWorkerCapAtomicAdmission:
                 issue=_make_issue(num=210),
                 config=config,
                 store=store,
-                model_override="claude-sonnet-4-6",  # skip the cache governor
+                model_override="claude-sonnet-4-6",
             )
 
         bc = mock_run.call_args.kwargs["budget_check"]
         assert bc is not None
-        # Over the run cap → trip; at/under → allow.
         assert bc(0.0142) is True
         assert bc(0.01) is False
         assert bc(0.005) is False
@@ -871,7 +845,6 @@ class TestWorkerCapAtomicAdmission:
 
         config = DispatchConfig()
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-            # Another issue already holds the single slot.
             self._pending(store, 1, "r-1")
             with pytest.raises(WorkerCapReached):
                 run_tracked_agent(
@@ -885,7 +858,6 @@ class TestWorkerCapAtomicAdmission:
                     worker_cap=1,
                     cap_exclude_issue=2,
                 )
-            # Rejected admission wrote no row for issue 2.
             assert store.list_by_issue(2) == []
 
     @patch(f"{_P}.run_agent")
@@ -904,8 +876,6 @@ class TestWorkerCapAtomicAdmission:
         config.logging.dir = str(tmp_path / "logs")
         config.parallel.max_workers = 3
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-            # One unrelated GitHub run already live; the driver reserved both
-            # Linear fan-out nodes before spawning either child.
             self._pending(store, 999, "r-999")
             store.reserve_epic_node_item("epic-x", "SFD-1", "r-1")
             store.reserve_epic_node_item("epic-x", "SFD-2", "r-2")
@@ -944,15 +914,11 @@ def test_normalize_reported_model():
     assert _normalize_reported_model("") is None
     assert _normalize_reported_model("   ") is None
     assert _normalize_reported_model(None) is None
-    # control chars / newlines stripped
     assert _normalize_reported_model("a\nb\tc\x00") == "abc"
-    # truncated to 256 chars
     assert len(_normalize_reported_model("x" * 500)) == 256
 
 
 def test_early_exit_payload_carries_reported_model_none(tmp_path):
-    # Every dispatch_completed payload carries reported_model (None on the
-    # run-less early-exit path) so consumers never KeyError on the key.
     from kew.dispatch_core import _emit_early_exit
     from kew.run_store import SqliteRunStore
 
@@ -1073,7 +1039,6 @@ def _governed_dispatch(monkeypatch, tmp_path, initial, governor, model_override=
     [
         ("console launchpad", "console launchpad"),
         (None, "kew dispatch --model"),
-        # Only a source the ledger names is attested by name.
         ("anything else", "kew dispatch --model"),
     ],
 )
@@ -1194,8 +1159,6 @@ def test_the_routing_decision_names_the_run_it_routed(
 
     routing = [e for e in events if e.event == "routing_decision"]
     assert len(routing) == 1
-    # The same run the rest of this dispatch's events are attributed to, so a
-    # run page's one indexed read picks the route up with everything else.
     attributed = {e.run_id for e in events if e.run_id}
     assert attributed, [e.event for e in events]
     assert routing[0].run_id in attributed
@@ -1489,14 +1452,11 @@ class TestLinearProviderThreading:
                 store=store,
                 item_id="SFD-12",
                 provider="linear",
-                model_override="claude-sonnet-4-6",  # skip the cache governor
+                model_override="claude-sonnet-4-6",
             )
 
         assert outcome.exit_code == 0
-        # setup_worktree must receive the caller's provider so _item_slug
-        # validates "SFD-12" as a Linear id, not a GitHub one.
         assert mock_worktree.call_args.kwargs.get("provider") == "linear"
-        # Prompt built + agent reached (no InvalidItemIdError swallowed).
         mock_run.assert_called_once()
 
     @patch(f"{_P}._check_github_connectivity", return_value=True)
@@ -1517,9 +1477,6 @@ class TestLinearProviderThreading:
         mock_conn,
         tmp_path,
     ):
-        # An exception mid-dispatch equally strands the Linear item In
-        # Progress/assigned with no agent, and the early-exit row must be
-        # findable by item id.
         from kew.config import SandboxConfig
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
@@ -1548,17 +1505,12 @@ class TestLinearProviderThreading:
             events = store.list_audit_events(event="dispatch_completed")
 
         assert outcome.exit_code == 1
-        # (a) the early-exit row carries the item id so it is findable by item.
         assert len(events) == 1
         assert events[0].payload.get("item_id") == "SFD-12"
-        # (b) the claim-rollback hook fires on exception, exactly as on refusal.
         rollback.assert_called_once()
 
     @patch(f"{_P}._check_github_connectivity")
     def test_github_auth_failure_rolls_back_claim(self, mock_conn, tmp_path):
-        # A pre-spawn GitHub auth failure equally strands the claimed Linear
-        # item In Progress/assigned — the rollback hook must fire, exactly as on
-        # every other pre-spawn refusal.
         from kew.dispatch_core import GitHubAuthError, execute_dispatch
         from kew.run_store import SqliteRunStore
 
@@ -1580,13 +1532,12 @@ class TestLinearProviderThreading:
             events = store.list_audit_events(event="dispatch_completed")
 
         assert outcome.exit_code == 3
-        assert outcome.launched is False  # decided before any agent started
+        assert outcome.launched is False
         assert events[0].payload.get("item_id") == "SFD-12"
         rollback.assert_called_once()
 
     @patch(f"{_P}._check_github_connectivity", return_value=False)
     def test_github_unreachable_rolls_back_claim(self, mock_conn, tmp_path):
-        # An unreachable GitHub API pre-spawn strands the claim the same way.
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
 
@@ -1607,15 +1558,12 @@ class TestLinearProviderThreading:
             events = store.list_audit_events(event="dispatch_completed")
 
         assert outcome.exit_code == 3
-        assert outcome.launched is False  # decided before any agent started
+        assert outcome.launched is False
         assert events[0].payload.get("item_id") == "SFD-12"
         rollback.assert_called_once()
 
     @patch(f"{_P}._check_github_connectivity", return_value=True)
     def test_invalid_item_id_rolls_back_claim_and_reraises(self, mock_conn, tmp_path):
-        # validate_item_id runs before the dispatch try; a malformed Linear id
-        # must still release the out-of-band claim while preserving the raise
-        # so the caller still sees the failure.
         from kew.dispatch_core import execute_dispatch
         from kew.ids import InvalidItemIdError
         from kew.run_store import SqliteRunStore
@@ -1658,9 +1606,6 @@ class TestLinearProviderThreading:
         mock_conn,
         tmp_path,
     ):
-        # If failure bookkeeping (mark_failed relabelling) itself raises inside
-        # the exception handler, the guaranteed rollback must still release the
-        # out-of-band Linear claim instead of exiting early and stranding it.
         from kew.config import SandboxConfig
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
@@ -1694,9 +1639,6 @@ class TestLinearProviderThreading:
     def test_budget_refusal_records_item_id(
         self, mock_check_budget, mock_failed, mock_conn, tmp_path
     ):
-        # The budget refusal handler is shared by the cheap preflight and the
-        # atomic admit-time gate; both thread the validated item id into the
-        # early-exit row so a budget-refused Linear item stays findable by item.
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
 
@@ -1737,9 +1679,6 @@ class TestLinearProviderThreading:
     def test_epic_budget_refusal_writes_refusal_row_keyed_to_reservation(
         self, mock_check_budget, mock_failed, mock_conn, tmp_path
     ):
-        # An epic node the budget preflight refuses must leave a
-        # terminal *refusal* run row keyed to the driver's reservation — not a
-        # silent corpse — so the dead-child reconciler never misdiagnoses it.
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
 
@@ -1756,7 +1695,6 @@ class TestLinearProviderThreading:
         config.logging.dir = str(tmp_path / "logs")
 
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-            # The driver reserved this node before spawning the child.
             assert store.reserve_epic_node("epic/dag-1", 647, "run-647") is True
             outcome = execute_dispatch(
                 allow_unrecorded=True,
@@ -1770,15 +1708,12 @@ class TestLinearProviderThreading:
             rows = store.list_by_item("647")
 
         assert outcome.exit_code == 1
-        # A hold is non-destructive; a terminal refusal row records the refusal.
         mock_failed.assert_not_called()
         assert len(rows) == 1
         row = rows[0]
-        assert row.run_id == "run-647"  # keyed to the reservation, not a fresh id
-        assert row.status == "refused"  # distinct from "failure"
-        assert (
-            row.error_category == "budget_refused"
-        )  # distinct from dispatch_child_died
+        assert row.run_id == "run-647"
+        assert row.status == "refused"
+        assert row.error_category == "budget_refused"
 
 
 @pytest.mark.usefixtures("_canonical_existing_pr_published")
@@ -1832,7 +1767,7 @@ class TestRepoMapDeliveryParity:
     def test_sandbox_prompt_includes_repo_map(self, _mrm, tmp_path):
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "logs")
-        assert config.prompt.include_repo_map  # default on
+        assert config.prompt.include_repo_map
         prompt = self._dispatch_sandboxed(config, tmp_path)
         assert self._SENTINEL in prompt
         assert "## Repo Map" in prompt
@@ -1857,9 +1792,6 @@ class TestRepoMapDeliveryParity:
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
 
-        # Non-existent path so post-run worktree cleanup short-circuits before
-        # shelling out to git (not on the test allowlist); the map is built via
-        # the patched generate_repo_map, so the dir need not exist.
         mwt.return_value = tmp_path / "wt-missing"
         captured: dict = {}
 
@@ -1884,7 +1816,7 @@ class TestRepoMapDeliveryParity:
                 issue=_make_issue(num=7),
                 config=config,
                 store=store,
-                model_override="claude-sonnet-4-6",  # skip the cache governor
+                model_override="claude-sonnet-4-6",
             )
         assert outcome.exit_code == 0
         assert self._SENTINEL in captured["prompt"]
@@ -1928,11 +1860,9 @@ class TestPricingPreflight:
                 issue=_make_issue(num=0, title="Unpriced"),
                 config=config,
                 store=store,
-                # A model with no MODEL_PRICING entry and no override.
                 model_override="claude-nonexistent-9",
             )
 
-        # Fails closed: dispatch refuses and never launches the agent.
         assert outcome.exit_code == 1
         mock_run.assert_not_called()
 
@@ -1958,8 +1888,6 @@ class TestPricingPreflight:
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
 
-        # An operator-priced model is not "unpriced": the [pricing] override
-        # merges over the shipped table so the preflight lets it through.
         config = DispatchConfig(
             sandbox=SandboxConfig(enabled=False, dangerously_skip_containment=True),
             pricing=PricingConfig(overrides={"my-local-model": [1.0, 2.0]}),
@@ -2213,14 +2141,12 @@ class TestExecuteDispatchNoChanges:
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
 
         assert rc.exit_code == 0
-        # An absence never moves a dependent: no unblock, no issue close.
         mock_unblock.assert_not_called()
         mock_cleanup.assert_called_once()
-        # The broker is consulted exactly once, with the dispatch context.
         mock_broker.assert_called_once()
         broker_args = mock_broker.call_args.args
-        assert broker_args[0] == Path("/tmp/wt")  # worktree_dir from setup_worktree
-        assert broker_args[-1] is config  # config threaded through
+        assert broker_args[0] == Path("/tmp/wt")
+        assert broker_args[-1] is config
 
 
 class TestExecuteDispatchFailed:
@@ -2395,8 +2321,6 @@ class TestExecuteDispatchRescue:
             allow_unrecorded=True, issue=_make_issue(), config=config
         )
 
-        # A raise from qualification must not crash the dispatch; it degrades
-        # to the existing hard-fail without ever attempting the rescue.
         mock_rescue.assert_not_called()
         mock_failed.assert_called_once()
         assert outcome.exit_code != 0
@@ -2435,8 +2359,6 @@ class TestExecuteDispatchRescue:
             allow_unrecorded=True, issue=_make_issue(), config=config
         )
 
-        # A confirmed rescue is never downgraded to a hard-fail by a later
-        # bookkeeping error (the changed-files diff); the rescue outcome stands.
         mock_rescue.assert_called_once()
         mock_failed.assert_not_called()
         assert outcome.exit_code != 0
@@ -2502,8 +2424,6 @@ class TestBudgetExceededCleanWorktree:
         from kew.dispatch_core import execute_dispatch
 
         config = DispatchConfig()
-        # The escape hatch: under canonical publication a clean budget stop is
-        # a no-change candidate, not a completion.
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
         result = _ok_result(error_category="budget_exceeded")
@@ -2584,14 +2504,12 @@ class TestBudgetPreCheckFails:
 
         assert rc.exit_code == 1
         mock_failed.assert_called_once()
-        # The recorded failure reason names the numbers; the knob is warned.
         reason_arg = mock_failed.call_args[0][2]
         assert "17.08" in reason_arg and "15.00" in reason_arg
         warning = mock_warn.call_args.args[0]
         assert "raise budget.per_issue_usd in kew.toml" in warning
         assert "kew dispatch" not in warning
         assert "--force" not in warning
-        # Epic hold plumbing is NOT touched on the classic path.
         store.hold_epic_node.assert_not_called()
 
 
@@ -2631,18 +2549,14 @@ class TestBudgetPreCheckEpicHold:
         )
 
         assert rc.exit_code == 1
-        # Non-destructive: a HOLD is recorded and NO agent-failed relabel runs.
         mock_failed.assert_not_called()
         mock_run_agent.assert_not_called()
         store.hold_epic_node.assert_called_once()
         called = store.hold_epic_node.call_args[0]
         assert called[0] == "epic/dag-1"
-        # Held on the durable item id (a GitHub number rides as its str).
         assert called[1] == "647"
         reason = called[2]
-        # Overlay routes budget_preflight-prefixed holds to HELD.
         assert reason.startswith("budget_preflight")
-        # The reason carries observed/cap numbers + the real config knob.
         assert "17.08" in reason and "15.00" in reason
         assert "raise budget.per_issue_usd in kew.toml" in reason
         assert "kew dispatch" not in reason
@@ -2657,9 +2571,6 @@ class TestBudgetPreCheckEpicHold:
         mock_failed: MagicMock,
         mock_run_agent: MagicMock,
     ):
-        # A non-GitHub node rides ``issue_num=0`` but the hold must use
-        # the durable item id. The remedy must not invent a dispatch command
-        # that accepts neither Linear IDs nor the documented force flag.
         from kew.dispatch_core import execute_dispatch
 
         config = DispatchConfig()
@@ -2687,14 +2598,12 @@ class TestBudgetPreCheckEpicHold:
         assert rc.exit_code == 1
         store.hold_epic_node.assert_called_once()
         called = store.hold_epic_node.call_args[0]
-        # Held on the durable Linear id, not the ``0`` sentinel.
         assert called[1] == "SFD-138"
         reason = called[2]
         assert "raise budget.per_issue_usd in kew.toml" in reason
         assert "kew dispatch" not in reason
         assert "--force" not in reason
         assert "dispatch 0" not in reason
-        # check_budget was threaded the item id so the gate keyed per item.
         assert mock_check_budget.call_args.kwargs.get("item_id") == "SFD-138"
 
 
@@ -2735,8 +2644,6 @@ class TestRetryTransientThenSucceed:
             _fail_result(error_category="transient", session_id="sess-1"),
             _ok_result(),
         ]
-        # None: retry-loop guard (attempt=1) should not short-circuit
-        # 99: post-loop success path (PR exists -> mark_completed)
         mock_pr_exists.side_effect = [None, 99]
 
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
@@ -2784,8 +2691,6 @@ class TestResumeStrategyOnFirstRetry:
             _fail_result(error_category="transient", session_id="sess-abc"),
             _ok_result(),
         ]
-        # None: retry-loop guard (attempt=1) should not short-circuit
-        # 99: post-loop success path (PR exists -> mark_completed)
         mock_pr_exists.side_effect = [None, 99]
 
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
@@ -2851,8 +2756,6 @@ class TestCostAwareBudgetGuard:
 
         config = DispatchConfig(retry=RetryConfig(max_attempts=3))
         config.agent.max_budget_usd = 0.15
-        # Misclassified as transient (the escape): exit 1, cost over cap,
-        # no budget flag. Guard must catch it via cost alone.
         mock_run_agent.return_value = _fail_result(
             error_category="transient",
             reported_cost_usd=0.53,
@@ -2861,7 +2764,7 @@ class TestCostAwareBudgetGuard:
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
 
         assert rc.exit_code == 1
-        assert mock_run_agent.call_count == 1  # not retried
+        assert mock_run_agent.call_count == 1
         assert _backoff_sleeps(mock_sleep) == []
         label = mock_failed.call_args[1]["extra_labels"]
         assert config.labels.budget_stopped in label
@@ -2887,8 +2790,6 @@ class TestCostAwareBudgetGuard:
 
         config = DispatchConfig(retry=RetryConfig(max_attempts=3))
         config.agent.max_budget_usd = 0.15
-        # SIGTERM-143 shape: runner labelled it watchdog_kill (retryable), but
-        # the accumulated cost is over cap -> guard overrides and stops.
         mock_run_agent.return_value = _fail_result(
             exit_code=143,
             error_category="watchdog_kill",
@@ -2932,7 +2833,6 @@ class TestCostAwareBudgetGuard:
         )
         config.agent.max_budget_usd = 0.15
         mock_resolve_runner.return_value.supports_resume.return_value = True
-        # A cheap transient failure well under cap must still retry normally.
         mock_run_agent.side_effect = [
             _fail_result(error_category="transient", reported_cost_usd=0.01),
             _ok_result(),
@@ -2942,7 +2842,7 @@ class TestCostAwareBudgetGuard:
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
 
         assert rc.exit_code == 0
-        assert mock_run_agent.call_count == 2  # guard did not over-fire
+        assert mock_run_agent.call_count == 2
 
 
 class TestFailureSummaryHelpers:
@@ -2963,8 +2863,8 @@ class TestFailureSummaryHelpers:
         assert "#5" in line
         assert "budget cap hit ($0.15)" in line
         assert "1 attempt" in line
-        assert "1 attempts" not in line  # singular
-        assert "(exit 1)" not in line  # category known -> never bare exit
+        assert "1 attempts" not in line
+        assert "(exit 1)" not in line
 
     def test_summary_names_generic_reason_and_attempts(self):
         from kew.dispatch_core import _failure_summary_line
@@ -3015,7 +2915,7 @@ class TestFailureSummaryHelpers:
         )
         joined = "\n".join(lines)
         assert "kew dispatch 9" in joined
-        assert "agent.max_budget_usd" not in joined  # generic, not budget
+        assert "agent.max_budget_usd" not in joined
         assert "/tmp/d.log" in joined
 
 
@@ -3045,8 +2945,6 @@ class TestFailureSummaryOutput:
 
         config = DispatchConfig(retry=RetryConfig(max_attempts=3))
         config.agent.max_budget_usd = 0.15
-        # Misclassified transient over cap -> the guard routes it to
-        # budget_stopped on the first attempt.
         mock_run_agent.return_value = _fail_result(
             error_category="transient", reported_cost_usd=0.53
         )
@@ -3088,7 +2986,7 @@ class TestFailureSummaryOutput:
         assert "1 attempt" in err
         assert "Next:" in err
         assert "kew dispatch 8" in err
-        assert "agent.max_budget_usd" not in err  # generic, not budget
+        assert "agent.max_budget_usd" not in err
 
     @patch(f"{_P}._check_github_connectivity", return_value=True)
     @patch(f"{_P}.check_pr_exists", return_value=None)
@@ -3228,8 +3126,6 @@ class TestCostAccumulatedAcrossRetries:
 
         mock_resolve_runner.return_value.supports_resume.return_value = True
         mock_run_agent.side_effect = [fail_r, ok_r]
-        # None: retry-loop guard (attempt=1) should not short-circuit
-        # 99: post-loop success path (PR exists -> mark_completed)
         mock_pr_exists.side_effect = [None, 99]
 
         store = _mock_store()
@@ -3240,8 +3136,6 @@ class TestCostAccumulatedAcrossRetries:
         )
 
         assert rc.exit_code == 0
-        # After merge, ok_r should have accumulated tokens from fail_r
-        # 2000 + 1000 = 3000 input, 800 + 500 = 1300 output
         assert ok_r.input_tokens == 3000
         assert ok_r.output_tokens == 1300
         assert ok_r.total_tokens == 4300
@@ -3588,7 +3482,6 @@ class TestPRExistsGuardOnRetry:
         assert rc.exit_code == 0
         assert mock_run_agent.call_count == 1
         mock_completed.assert_called_once_with(42, config)
-        # update_pr_labels called in both the retry guard and the post-loop
         assert mock_pr_labels.call_count == 2
         mock_pr_labels.assert_called_with(
             99, config, add=[config.labels.pr_pending_review]
@@ -3696,14 +3589,11 @@ class TestRetryBackoffJitter:
             _fail_result(error_category="transient", session_id="sess-1"),
             _ok_result(),
         ]
-        # None: retry-loop guard (attempt=1) should not short-circuit
-        # 99: post-loop success path (PR exists -> mark_completed)
         mock_pr_exists.side_effect = [None, 99]
 
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
 
         assert rc.exit_code == 0
-        # attempt=0: wait = 10.0 * (2.0**0) * 1.1 = 10.0 * 1.0 * 1.1 = 11.0
         assert _backoff_sleeps(mock_sleep) == [11.0]
         mock_uniform.assert_called_once_with(0.75, 1.25)
 
@@ -3902,9 +3792,6 @@ class TestRoutingIntegration:
         )
 
         assert rc.exit_code == 0
-        # The initial pending row is the atomic worker slot AND the
-        # anchor for the immutable admission identity, so it lands
-        # through admit_run_with_identity rather than save/try_admit_run.
         admitted_record = store.admit_run_with_identity.call_args_list[0][0][0]
         assert admitted_record.model == "claude-opus-4"
 
@@ -4049,8 +3936,6 @@ class TestEmitEventsAndLogFilePath:
             _fail_result(error_category="transient", session_id="sess-1"),
             _ok_result(),
         ]
-        # None: retry-loop guard (attempt=1) should not short-circuit
-        # 99: post-loop success path (PR exists -> mark_completed)
         mock_pr_exists.side_effect = [None, 99]
 
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
@@ -4469,7 +4354,6 @@ class TestDispatchAuditEvents:
             assert ev.payload["orchestrator_version"] == "0.123.1"
             assert ev.payload["orchestrator_commit"] == "abc123"
             assert ev.payload["orchestrator_dirty"] is True
-            # run row carries the same envelope
             record = store.get(ev.run_id)
             assert record is not None
             assert record.actor_id == "alice"
@@ -4582,7 +4466,7 @@ class TestDispatchAuditEvents:
             ev = store.list_audit_events(event="dispatch_completed")[0]
             assert ev.payload["error_category"] == "budget_exceeded"
             assert ev.payload["attempt_number"] == 0
-            assert ev.run_id is None  # no run was created
+            assert ev.run_id is None
             assert ev.actor_type == "human"
             assert ev.repo == "octo/widgets"
         assert not (tmp_path / "logs" / "dispatch-log.jsonl").exists()
@@ -4696,7 +4580,7 @@ class TestDispatchAuditEvents:
             events = store.list_audit_events(event="dispatch_completed")
             assert len(events) == 1
             ev = events[0]
-            assert ev.run_id is not None  # a run row exists for this failure
+            assert ev.run_id is not None
             assert ev.payload["error_category"] == "exception"
             assert ev.payload["exit_code"] == 1
             record = store.get(ev.run_id)
@@ -4721,7 +4605,7 @@ class TestDispatchAuditEvents:
             ev = store.list_audit_events(event="dispatch_completed")[0]
             assert ev.payload["error_category"] == "github_auth"
             assert ev.payload["exit_code"] == 3
-            assert ev.run_id is None  # no run was created
+            assert ev.run_id is None
 
 
 class TestMergeContextPassthrough:
@@ -4784,7 +4668,7 @@ class TestGetComplexity:
         assert get_complexity(labels_simple) == "simple"
 
         labels_none = [{"name": "bug"}]
-        assert get_complexity(labels_none) == "medium"  # default
+        assert get_complexity(labels_none) == "medium"
 
 
 @pytest.mark.usefixtures("_canonical_existing_pr_published")
@@ -4904,7 +4788,6 @@ class TestAutoUnblockOnCompletion:
 
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
 
-        # Dispatch still succeeds even if unblock fails
         assert rc.exit_code == 0
         mock_completed.assert_called_once()
         mock_unblock.assert_called_once_with(72, config)
@@ -4952,9 +4835,6 @@ class TestPgidRecording:
         from kew.dispatch_core import run_tracked_agent
         from kew.run_store import SqliteRunStore
 
-        # Attempt registration authenticates the attempt leader's ancestry
-        # against the host snapshot, so the fake attempt pid
-        # must appear as a live descendant of this dispatch process.
         owner = os.getpid()
         process_table.members[owner] = (owner, "S", "python3", "python3 -m pytest")
         process_table.parents[owner] = 1
@@ -5118,10 +4998,10 @@ class TestWorkerKilledBehavior:
                 runner=self._runner(),
             )
 
-            assert mock_run_agent.call_count == 1  # no retries
+            assert mock_run_agent.call_count == 1
             assert result.error_category == "killed"
             records = store.list_by_issue(42)
-            assert records[0].status == "killed"  # not overwritten to failure
+            assert records[0].status == "killed"
             assert records[0].error_category == "killed"
             ev = store.list_audit_events(event="dispatch_completed")[0]
             assert ev.payload["error_category"] == "killed"
@@ -5169,8 +5049,6 @@ class TestWorkerKilledBehavior:
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
 
             def _kill_then_raise(**kwargs):
-                # `kew stop` marks the run killed, then the worker hits an
-                # exception during teardown — must NOT become a failure.
                 record = store.list_pending()[0]
                 record.status = "killed"
                 record.error_category = "killed"
@@ -5192,7 +5070,7 @@ class TestWorkerKilledBehavior:
 
             assert result.error_category == "killed"
             records = store.list_by_issue(42)
-            assert records[0].status == "killed"  # not overwritten to failure
+            assert records[0].status == "killed"
 
 
 @pytest.mark.usefixtures("_canonical_existing_pr_published")
@@ -5462,7 +5340,7 @@ class TestApprovalGateNonInteractive:
         """--approve without [approval] configured: accepted no-op."""
         from kew.dispatch_core import execute_dispatch
 
-        config = DispatchConfig()  # threshold None
+        config = DispatchConfig()
         mock_run_agent.return_value = _ok_result()
 
         rc = execute_dispatch(
@@ -5563,14 +5441,12 @@ class TestApprovalGateNonInteractive:
             assert rc.exit_code == 0
             mock_hold.assert_called_once_with(42, config)
             mock_run_agent.assert_not_called()
-            # No run record for the held dispatch — only the 3 seeded ones
             assert {r.run_id for r in store.list_all()} == {
                 "hist0",
                 "hist1",
                 "hist2",
             }
 
-            # approval_hold event is in audit_events, not dispatch-log.jsonl
             events = store.list_audit_events(event="approval_hold")
             assert len(events) == 1
             ev = events[0]
@@ -5766,7 +5642,7 @@ class TestRunRowEnvelope:
             assert record.actor_id == "dispatcher-dan"
             assert record.repo == "octo/widgets"
             assert record.endpoint == "anthropic:default"
-            assert record.policy_hash is None  # no policy bound → None
+            assert record.policy_hash is None
 
     def test_envelope_survives_completion_save(self, tmp_path, monkeypatch):
         from kew.run_store import SqliteRunStore
@@ -5777,8 +5653,8 @@ class TestRunRowEnvelope:
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             self._run(store, config, monkeypatch)
             record = store.list_all()[0]
-            assert record.status == "success"  # completion save happened
-            assert record.actor_id == "dispatcher-dan"  # envelope intact
+            assert record.status == "success"
+            assert record.actor_id == "dispatcher-dan"
             assert record.endpoint == "anthropic:default"
 
     def test_empty_repo_stored_as_null(self, tmp_path, monkeypatch):
@@ -5786,7 +5662,7 @@ class TestRunRowEnvelope:
 
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "logs")
-        config.project.repo = ""  # undetected repo, undetectable origin
+        config.project.repo = ""
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             self._run(store, config, monkeypatch, origin_slug=None)
             assert store.list_all()[0].repo is None
@@ -5801,7 +5677,7 @@ class TestRunRowEnvelope:
 
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "logs")
-        config.project.repo = ""  # "auto-detected from gh"
+        config.project.repo = ""
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             self._run(store, config, monkeypatch, origin_slug="octo/widgets")
             assert store.list_all()[0].repo == "octo/widgets"
@@ -5845,7 +5721,7 @@ def test_dispatch_populates_policy_hash_and_retains_snapshot(tmp_path, monkeypat
             row = store.get_policy_snapshot("pol-xyz")
             assert row is not None and row[0] == '{"v":1}'
     finally:
-        audit.set_audit_context(repo=None)  # never leak the binding to later tests
+        audit.set_audit_context(repo=None)
 
 
 class TestRunTrackedAgentPause:
@@ -5932,8 +5808,6 @@ class TestDispatchOutcomeRunIdThreaded:
         )
 
         assert outcome.exit_code == 0
-        # run_id must be a non-empty truthy string — this is what gates the
-        # post-dispatch capture hook in cli._dispatch_one.
         assert outcome.run_id is not None, "DispatchOutcome.run_id must not be None"
         assert outcome.run_id != "", "DispatchOutcome.run_id must not be empty"
 
@@ -5965,7 +5839,6 @@ class TestDispatchOutcomeRunIdThreaded:
 
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "logs")
-        # The escape hatch: canonical mode records a no-change candidate here.
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
         with patch.multiple(
@@ -6010,8 +5883,6 @@ class TestBudgetStopped:
         from kew.dispatch_core import execute_dispatch
 
         config = DispatchConfig()
-        # budget_exceeded=True is the live watchdog trip: run_tracked_agent
-        # relabels it "budget_stop" (graceful), not "budget_stopped".
         result = _ok_result(
             exit_code=143, error_category="budget_exceeded", budget_exceeded=True
         )
@@ -6060,14 +5931,11 @@ class TestBudgetStopped:
         git("add", "README.md")
         git("commit", "-m", "initial")
         base = git("rev-parse", "HEAD")
-        # The agent's leftover work: one edit, one untracked file.
         (worktree / "README.md").write_text("edited\n")
         (worktree / "wip.py").write_text("x = 1\n")
         mock_worktree.return_value = worktree
 
         config = DispatchConfig()
-        # Committing in the checkout is the checkout escape hatch; canonical
-        # mode leaves WIP where it is and says so.
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
         result = _ok_result(
@@ -6077,8 +5945,6 @@ class TestBudgetStopped:
 
         execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
 
-        # The WIP commit is the non-destructive guarantee: the branch tip moved
-        # one commit past base and that commit carries the leftover work.
         assert git("rev-parse", "HEAD~1") == base
         assert git("show", "HEAD:README.md") == "edited"
         assert git("show", "HEAD:wip.py") == "x = 1"
@@ -6220,8 +6086,6 @@ class TestMaterializeCheckoutFreshBase:
                     "5", "agent/issue-5", DispatchConfig()
                 )
 
-        # Neither the checkout nor its claim's lock file is left behind in the
-        # scope it was made in (no ledger is registered here, so unscoped).
         from kew import work_dirs
 
         scope = root / work_dirs.UNSCOPED
@@ -6248,8 +6112,6 @@ class TestMaterializeCheckoutFreshBase:
                 capture_output=True,
             )
 
-        # Upstream repo with commit A; operator clone taken at A; upstream
-        # then advances to B — the operator never pulls (the stale shape).
         upstream = tmp_path / "upstream"
         upstream.mkdir()
         g(upstream, "init", "-b", "main")
@@ -6266,8 +6128,6 @@ class TestMaterializeCheckoutFreshBase:
         config = DispatchConfig()
         checkout = _materialize_checkout("5", "agent/issue-5", config)
         try:
-            # The agent branch must carry upstream's tip (B), which the
-            # operator's local main has never seen.
             assert (checkout / "new.txt").exists()
         finally:
             import shutil as _rm
@@ -6309,14 +6169,10 @@ class TestMaterializeCheckoutFreshBase:
         monkeypatch.chdir(local)
         checkout = _materialize_checkout("6", "agent/issue-6", DispatchConfig())
         try:
-            # The exclude is worktree-local (.git/info/exclude), NOT the
-            # tracked .gitignore — so it also covers arbitrary user repos.
             exclude = (checkout / ".git" / "info" / "exclude").read_text()
             assert PROMPT_FILENAME in exclude
             assert not (checkout / ".gitignore").exists()
 
-            # git itself must treat the prompt file as ignored: create it,
-            # `git add -A`, and confirm it never enters the index.
             (checkout / PROMPT_FILENAME).write_text("secret prompt\n")
             g(checkout, "add", "-A")
             staged = g(checkout, "diff", "--cached", "--name-only")
@@ -6362,18 +6218,13 @@ class TestMaterializeCheckoutFreshBase:
         monkeypatch.chdir(local)
         checkout = _materialize_checkout("7", "agent/issue-7", DispatchConfig())
         try:
-            # Simulate the host writing the prompt file just before container launch.
             (checkout / PROMPT_FILENAME).write_text("top-secret prompt\n")
 
-            # git status --porcelain must NOT show '?? .kew-prompt.txt':
-            # an excluded/ignored file is invisible to git's tracking machinery.
             status = g(checkout, "status", "--porcelain")
             assert PROMPT_FILENAME not in status, (
                 f"{PROMPT_FILENAME!r} shown in git status (trackable); got: {status!r}"
             )
 
-            # ls-files --others --exclude-standard also must not list it:
-            # confirms the exclude is respected on all git enumeration paths.
             others = g(checkout, "ls-files", "--others", "--exclude-standard")
             assert PROMPT_FILENAME not in others, (
                 f"{PROMPT_FILENAME!r} listed as untracked candidate; got: {others!r}"
@@ -6408,15 +6259,13 @@ class TestMaterializeCheckoutFreshBase:
                 capture_output=True,
             )
 
-        # Upstream at A; a prior attempt pushed agent/issue-7 cut from A with
-        # NO commits of its own; upstream main then advanced to B.
         upstream = tmp_path / "upstream"
         upstream.mkdir()
         g(upstream, "init", "-b", "main")
         (upstream / "base.txt").write_text("a\n")
         g(upstream, "add", "-A")
         g(upstream, "commit", "-m", "A")
-        g(upstream, "branch", "agent/issue-7")  # zero-commit stale branch
+        g(upstream, "branch", "agent/issue-7")
         local = tmp_path / "local"
         g(tmp_path, "clone", str(upstream), str(local))
         (upstream / "new.txt").write_text("b\n")
@@ -6426,8 +6275,6 @@ class TestMaterializeCheckoutFreshBase:
         monkeypatch.chdir(local)
         checkout = _materialize_checkout("7", "agent/issue-7", DispatchConfig())
         try:
-            # Reset onto current base: upstream's tip (B) is present, and the
-            # branch is NOT wedged at the stale A.
             assert (checkout / "new.txt").exists()
         finally:
             import shutil as _rm
@@ -6456,8 +6303,6 @@ class TestMaterializeCheckoutFreshBase:
                 capture_output=True,
             )
 
-        # Upstream at A; a prior attempt pushed agent/issue-8 with its own
-        # commit W (work.txt); upstream main then advanced to B (new.txt).
         upstream = tmp_path / "upstream"
         upstream.mkdir()
         g(upstream, "init", "-b", "main")
@@ -6478,8 +6323,6 @@ class TestMaterializeCheckoutFreshBase:
         monkeypatch.chdir(local)
         checkout = _materialize_checkout("8", "agent/issue-8", DispatchConfig())
         try:
-            # Reused as-is: the prior attempt's work is present, and it was NOT
-            # reset onto base (so the base-only new.txt is absent).
             assert (checkout / "work.txt").exists()
             assert not (checkout / "new.txt").exists()
         finally:
@@ -6522,7 +6365,6 @@ class TestSandboxLiveTelemetry:
 
         live = _SandboxTelemetry()
         parser = self._claude_parser()
-        # The init event is where a claude run names its model.
         assert (
             _accumulate_stream_line(
                 live,
@@ -6558,7 +6400,6 @@ class TestSandboxLiveTelemetry:
         assert live.cache_read_tokens == 5
         assert live.reported_model == "claude-sonnet-4-6"
 
-        # A second assistant turn accumulates on top of the first.
         assert _accumulate_stream_line(live, line, parser) is True
         assert live.input_tokens == 200
         assert live.output_tokens == 80
@@ -6584,9 +6425,6 @@ class TestSandboxLiveTelemetry:
 
         log_file = tmp_path / "sandbox-7.log"
         lines = [
-            # A real claude init event names the run's model; that is where the
-            # live row learns it, rather than from a per-turn
-            # assistant message — which on a sub-agent turn names the SUB-agent.
             json.dumps(
                 {"type": "system", "subtype": "init", "model": "claude-sonnet-4-6"}
             )
@@ -6608,8 +6446,6 @@ class TestSandboxLiveTelemetry:
 
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             run_id = self._pending_row(store)
-            # Monotonic clock advances well past the flush interval each call so
-            # the first usage-bearing line flushes immediately.
             clock = iter([0.0, 100.0, 200.0, 300.0, 400.0])
             exit_code = _stream_sandbox_log(
                 handle,
@@ -6622,8 +6458,6 @@ class TestSandboxLiveTelemetry:
                 _now=lambda: next(clock),
             )
             assert exit_code == 0
-            # _stream_sandbox_log does NOT finalize — a non-zero row here proves
-            # the update landed mid-stream, not at completion.
             stored = store.get(run_id)
             assert stored.status == "pending"
             assert stored.input_tokens == 1000
@@ -6632,14 +6466,11 @@ class TestSandboxLiveTelemetry:
             assert stored.estimated_cost_usd > 0.0
             assert stored.reported_model == "claude-sonnet-4-6"
 
-        # The per-run log is SANITIZED — the streamed provider lines are
-        # derived and dropped, never written back out.
         written = log_file.read_text(encoding="utf-8")
         assert "input_tokens" not in written
         assert '"type"' not in written
         assert written.splitlines()[0].startswith("# kew sanitized dispatch log")
         assert "step 1 tokens=1250" in written
-        # The facts survive the bytes: the sidecar carries the same totals.
         evidence = read_derived_evidence(log_file)
         assert evidence is not None
         assert evidence.steps == 1
@@ -6729,8 +6560,6 @@ class TestSandboxedDispatch:
 
         assert result.exit_code == 0
         mock_launch.assert_called_once()
-        # argv[0] must be the BARE allowlisted runtime name even though the
-        # probe returned a path.
         assert mock_build.call_args.kwargs["runtime"] == "docker"
 
         assert publish.call_args.kwargs["publish"] == "canonical"
@@ -6782,7 +6611,7 @@ class TestSandboxedDispatch:
             sandboxed=True,
         )
         assert "deliberately absent" in rendered
-        assert "uv" in rendered  # preinstalled tooling is called out
+        assert "uv" in rendered
 
     def test_host_dispatch_template_omits_container_tooling_note(self):
         """The gh/tooling note is sandbox-only — a host run must not carry it."""
@@ -6872,7 +6701,6 @@ class TestSandboxedDispatch:
         from kew.dispatch_core import execute_dispatch
         from kew.run_store import SqliteRunStore
 
-        # autouse conftest fixture already forces detect_runtime_cached -> None
         config = DispatchConfig(
             sandbox=SandboxConfig(enabled="auto", dangerously_skip_containment=True)
         )
@@ -6948,7 +6776,6 @@ class TestSandboxedDispatch:
         from kew.config import SandboxConfig
         from kew.dispatch_core import execute_dispatch
 
-        # autouse conftest fixture forces detect_runtime_cached -> None
         config = DispatchConfig(sandbox=SandboxConfig(enabled=True))
 
         rc = execute_dispatch(allow_unrecorded=True, issue=_make_issue(), config=config)
@@ -6973,17 +6800,11 @@ class TestSandboxedDispatch:
 
         assert rc.exit_code == 0
         mock_sb.assert_called_once()
-        # The container runs the image the RUNNER resolved, not whatever
-        # config.sandbox.image happens to say.
         assert mock_sb.call_args.kwargs["image"] == SANDBOX_IMAGE
 
         assert len(events) == 1
         assert events[0].payload["posture"] == "sandboxed"
-        # Bare allowlisted name in the attested payload, never the which()
-        # path.
         assert events[0].payload["runtime"] == "docker"
-        # The ledger names the runner and the image it was contained in — the
-        # attested facts a mixed-runner epic needs to audit after the fact.
         assert events[0].payload["runner"] == "claude-code"
         assert events[0].payload["image"] == SANDBOX_IMAGE
         assert (
@@ -7318,19 +7139,14 @@ class TestContainmentRefusalReleasesTheSlot:
         assert getattr(rc, "launched", None) is False
         assert rc.exit_code == 1
         mock_run_agent.assert_not_called()
-        # Non-destructive, exactly like the budget hold: HELD, never relabelled.
         mock_failed.assert_not_called()
         store.hold_epic_node.assert_called_once()
         epic, item, reason = store.hold_epic_node.call_args[0]
         assert (epic, item) == ("epic/containment-1", "647")
-        # The prefix the overlay routes to HELD, and a reason that names both
-        # the knob to set and how to release the node afterwards.
         assert reason.startswith("sandbox_containment")
         assert "images.opencode" in reason
         assert "kew epic unhold" in reason
 
-        # The terminal refusal row keyed to the reservation is what frees the
-        # slot NOW instead of at grace expiry.
         store.save.assert_called_once()
         row = store.save.call_args[0][0]
         assert row.status == "refused"
@@ -7347,8 +7163,6 @@ class TestContainmentRefusalReleasesTheSlot:
         assert getattr(rc, "launched", None) is False
         assert rc.exit_code == 1
         mock_run_agent.assert_not_called()
-        # No epic reservation to reconcile off the classic queue — just a clean,
-        # named failure instead of "internal error during dispatch".
         store.hold_epic_node.assert_not_called()
         store.save.assert_not_called()
         assert "containment refused" in mock_failed.call_args[0][2]
@@ -7407,7 +7221,7 @@ class TestContainmentRefusalReleasesTheSlot:
             self._capacity_refusal(tmp_path, over_quota=False)
         )
         assert result.exit_code == 1
-        assert len(events) == 1  # attested exactly once
+        assert len(events) == 1
         assert events[0]["payload"]["posture"] == "refused"
         assert events[0]["payload"]["reason"] == "host_free_space"
         assert store.save.call_args.args[0].status == "refused"
@@ -7424,7 +7238,7 @@ class TestContainmentRefusalReleasesTheSlot:
             self._capacity_refusal(tmp_path, over_quota=True)
         )
         assert result.exit_code == 1
-        assert len(events) == 1  # attested exactly once
+        assert len(events) == 1
         assert events[0]["payload"]["posture"] == "refused"
         assert events[0]["payload"]["reason"] == "checkout_over_quota"
         assert store.save.call_args.args[0].status == "refused"
@@ -7550,7 +7364,6 @@ class TestBuildPromptSkillsPointer:
     ):
         from kew.dispatch_core import execute_dispatch
 
-        # No .claude/skills dir created under tmp_path.
         mock_resolve_runner.return_value.runner.name = "claude-code"
         mock_resolve_runner.return_value.model = "claude-sonnet-4-6"
         mock_run_agent.return_value = _ok_result()
@@ -7592,8 +7405,6 @@ class TestBuildPromptSkillsPointer:
         mock_resolve_runner.return_value.model = "gpt-5"
         mock_run_agent.return_value = _ok_result()
 
-        # gpt-5 is not in the shipped table; a non-Anthropic route is priced via
-        # a [pricing] override.
         config = DispatchConfig(
             pricing=PricingConfig(overrides={"gpt-5": [1.25, 10.0]})
         )
@@ -7796,8 +7607,6 @@ class TestSandboxAgentReport:
         assert body.endswith("<!-- kew-dispatch-report run= -->\n")
 
     def test_gh_failure_is_fail_soft(self, tmp_path):
-        # Nonzero gh exit must warn, never raise — reporting cannot derail a
-        # completed dispatch.
         import json as _json
 
         from kew.dispatch_core import _post_agent_report
@@ -7812,7 +7621,6 @@ class TestSandboxAgentReport:
             _post_agent_report("https://github.com/x/y/pull/9", log, config)
 
     def test_run_exception_is_fail_soft(self, tmp_path):
-        # run() raising (allowlist, timeout, OSError) must be swallowed too.
         import json as _json
 
         from kew.dispatch_core import _post_agent_report
@@ -7865,7 +7673,6 @@ class TestSandboxedRunRecord:
             credential,
             separate_stderr=False,
         ):
-            # Capture what the driver would see WHILE the container runs.
             self.argv_at_launch = list(argv)
             rows = store.list_by_issue(5)
             statuses_at_launch.extend(r.status for r in rows)
@@ -7922,7 +7729,6 @@ class TestSandboxedRunRecord:
 
         statuses = self._run(tmp_path, store, auth_path=f"env:{names[0]}")
 
-        # The launch proceeds; its push is scanned before publication.
         assert statuses == ["pending"]
         assert self.result.error_category != "credential_publication_refused"
 
@@ -7975,8 +7781,6 @@ class TestSandboxedRunRecord:
         assert row.error_category == "sandbox_launch_error"
 
     def _result_event_line(self):
-        # A real stream-json result event: modelUsage carries per-model tokens
-        # and costUSD; the busiest model names the run.
         return (
             json.dumps(
                 {
@@ -8005,8 +7809,6 @@ class TestSandboxedRunRecord:
         )
 
     def test_result_event_populates_cost_tokens_and_model(self, tmp_path):
-        # The terminal row carries cost/tokens/reported_model parsed from
-        # the streamed result event, not zeros.
         store = self._store(tmp_path)
         self._run(
             tmp_path,
@@ -8024,8 +7826,6 @@ class TestSandboxedRunRecord:
         assert row.reported_model == "claude-sonnet-4-6"
 
     def test_sums_cost_and_tokens_across_multiple_models(self, tmp_path):
-        # modelUsage may span models (e.g. a sonnet worker + a haiku sub-agent):
-        # cost/tokens sum; the higher-cost model names the run.
         store = self._store(tmp_path)
         line = (
             json.dumps(
@@ -8055,7 +7855,6 @@ class TestSandboxedRunRecord:
         assert row.reported_model == "claude-sonnet-4-6"
 
     def test_missing_result_event_records_zeros(self, tmp_path):
-        # No result event → today's behavior: zeros, no raise, no model.
         store = self._store(tmp_path)
         self._run(
             tmp_path,
@@ -8069,7 +7868,6 @@ class TestSandboxedRunRecord:
         assert row.status == "success"
 
     def test_malformed_result_event_does_not_raise(self, tmp_path):
-        # A truncated/garbage result line must not blow up finalization.
         store = self._store(tmp_path)
         self._run(
             tmp_path,
@@ -8081,8 +7879,6 @@ class TestSandboxedRunRecord:
         assert row.total_tokens == 0
 
     def test_routed_model_recorded_at_start(self, tmp_path):
-        # The pending row stamps the routed effective model, not the
-        # (empty) config default — captured WHILE the container runs.
         store = self._store(tmp_path)
         self._run(tmp_path, store, model="claude-sonnet-4-6")
         assert self.models_at_launch == ["claude-sonnet-4-6"]
@@ -8090,8 +7886,6 @@ class TestSandboxedRunRecord:
         assert row.model == "claude-sonnet-4-6"
 
     def test_routed_model_reaches_container_argv(self, tmp_path):
-        # Routing must actually reach the container — the built argv
-        # carries `--model <routed>`, not just the run row.
         store = self._store(tmp_path)
         self._run(tmp_path, store, model="claude-sonnet-4-6")
         assert "--model" in self.argv_at_launch
@@ -8103,8 +7897,6 @@ class TestPushAndOpenPrDraft:
     """_push_and_open_pr extends with draft mode for rescue incomplete-run path."""
 
     def test_linear_body_has_item_id_and_no_closes_marker(self):
-        # Linear PRs carry the bare item id; never a `Closes` marker GitHub
-        # can't resolve (resolution comes from the branch lookup).
         captured: list[list[str]] = []
 
         def fake_run(cmd, **kwargs):
@@ -8289,7 +8081,7 @@ class TestGitPushBranchRetry:
         assert isinstance(exc_info.value, PublicationError)
         assert exc_info.value.step == "push"
         assert "3 attempts" in msg
-        assert str(publication_checkout) in msg  # checkout path for manual salvage
+        assert str(publication_checkout) in msg
 
     def test_immediate_success_no_sleep(self, publication_checkout):
         """No backoff sleep when push succeeds on first attempt."""
@@ -8547,7 +8339,6 @@ class TestGitPushBranchRetry:
         )
         assert "https://github.com/o/r.git" in push_cmd
         assert push_kwargs["env"]["GH_TOKEN"] == "gho_secret"
-        # The push reads objects exactly as the pre-push scan did.
         assert push_kwargs["env"]["GIT_NO_REPLACE_OBJECTS"] == "1"
         assert push_kwargs["env"]["GIT_GRAFT_FILE"] == os.devnull
         pushed_config = {
@@ -8923,8 +8714,6 @@ class TestBrokerFailureHandling:
         config = DispatchConfig()
         config.project.repo = str(origin)
         no_changes: list[object] = []
-        # The retry may resume only on a head a durable publication intent of
-        # this item names, so the store is real.
         store = SqliteRunStore(str(tmp_path / "runs.db"))
         create = MagicMock(
             side_effect=[
@@ -9090,7 +8879,6 @@ class TestQualifiesForRescue:
         import kew.dispatch_core as dc
         from kew.config import DispatchConfig
 
-        # even with changes present, only "aborted" (max-steps) qualifies
         with patch(f"{_P}._get_changed_files", return_value=["docs/x.md"]):
             for reason in ("error", "", "timeout", "stop", "tool_use"):
                 assert not dc._qualifies_for_rescue(
@@ -9118,8 +8906,8 @@ class TestRescueIncompleteRun:
             )
 
         body = mock_push.call_args[1].get("body", "")
-        assert "max_steps" in body  # banner retained
-        assert "Closes" not in body  # no GitHub marker for a Linear item
+        assert "max_steps" in body
+        assert "Closes" not in body
         assert body.rstrip().endswith("SFD-12")
 
     def test_opens_draft_pr_flags_issue_and_never_completes(self):
@@ -9152,8 +8940,6 @@ class TestRescueIncompleteRun:
 
             mock_check_pr.assert_called_once_with("agent/issue-9", config)
 
-            # Labels re-applied (belt-and-suspenders) against the resolved
-            # PR number, NOT the issue number
             mock_pr_labels.assert_called_once_with(
                 77, config, add=[config.labels.incomplete_run]
             )
@@ -9237,8 +9023,6 @@ class TestRescueIncompleteRun:
                 side_effect=RuntimeError("gh hiccup"),
             ),
         ):
-            # Must NOT raise -- the draft PR is already open, so the
-            # labeling failure is logged and swallowed.
             dc._rescue_incomplete_run(
                 Path("/tmp/wt"), "agent/issue-9", 9, "Fix #9", config, item_id="9"
             )
@@ -9400,12 +9184,10 @@ class TestPrUrlCaptureAtCreation:
                 started_at=datetime.now(UTC),
             )
         )
-        # No-ops: missing store / run_id / url must not raise.
         _persist_pr_url(None, "r1", "https://x/pull/1")
         _persist_pr_url(store, None, "https://x/pull/1")
         _persist_pr_url(store, "r1", None)
         assert store.get("r1").pr_url is None
-        # Happy path still writes.
         _persist_pr_url(store, "r1", "https://github.com/o/r/pull/1")
         assert store.get("r1").pr_url == "https://github.com/o/r/pull/1"
 
@@ -9445,9 +9227,6 @@ class TestPrUrlCaptureAtCreation:
         assert rec.pr_url == "https://github.com/o/r/pull/99"
 
 
-# ── cap-conflict warning + per-issue over-cap completion note ─────
-
-
 class TestBudgetCapWarnings:
     """dispatch_core wiring of the effective-budget warnings."""
 
@@ -9475,7 +9254,7 @@ class TestBudgetCapWarnings:
         from kew.dispatch_core import _note_if_over_per_issue
 
         store = self._store(tmp_path)
-        store.save(self._record(42, 0.41))  # spend already over the cap
+        store.save(self._record(42, 0.41))
         config = DispatchConfig(budget={"per_issue_usd": 0.40})
         with patch(f"{_P}._warn") as mock_warn:
             _note_if_over_per_issue(config, store, issue_num=42)
@@ -9549,10 +9328,9 @@ class TestProjectBannerRender:
     def test_banner_never_raises(self, tmp_path):
         from kew.cli import _log_project_banner
 
-        # A config whose logging.dir cannot resolve must not break the command.
         config = DispatchConfig(tracker={"type": "linear", "linear": {"team": "T"}})
         with patch("kew.cli.resolved_config_path", side_effect=RuntimeError("boom")):
-            _log_project_banner(config)  # must not raise
+            _log_project_banner(config)
 
 
 class TestFallbackDispatchReport:
@@ -9565,7 +9343,6 @@ class TestFallbackDispatchReport:
 
         def fake_run(cmd, **kwargs):
             calls.append(list(cmd))
-            # gh pr view -> comment bodies (no report present)
             if "view" in cmd:
                 return MagicMock(
                     returncode=0, stdout="just a chat comment\n", stderr=""
@@ -9584,8 +9361,6 @@ class TestFallbackDispatchReport:
         body = comment_cmd[comment_cmd.index("--body") + 1]
         assert "## Dispatch Report" in body
         assert "#42" in body
-        # The success-logging branch runs inside the fail-soft except, so a
-        # broken logger there would be silently swallowed — assert it fired.
         assert any(
             "Posted fallback Dispatch Report" in str(c.args[0])
             for c in mock_log.call_args_list
@@ -9632,7 +9407,6 @@ class TestFallbackDispatchReport:
             raise RuntimeError("gh exploded")
 
         with patch(f"{_P}.run", side_effect=boom):
-            # Must not raise — reporting is best-effort, never fatal to the run.
             _post_dispatch_report_fallback(
                 7, "42", "medium", _ok_result(), DispatchConfig()
             )
@@ -9648,7 +9422,6 @@ class TestResolveIssueNumber:
         record = MagicMock()
         record.issue_num = 42
         store.find_run_by_branch.return_value = record
-        # Body names a different issue; the store is canonical.
         assert resolve_issue_number("Closes #99", "agent/issue-7", store=store) == 42
         store.find_run_by_branch.assert_called_once_with("agent/issue-7")
 
@@ -9667,7 +9440,6 @@ class TestResolveIssueNumber:
     def test_zero_sentinel_run_falls_back(self):
         from kew.dispatch_core import resolve_issue_number
 
-        # A Linear run carries issue_num=0 (sentinel) — not a GitHub number.
         store = MagicMock()
         record = MagicMock()
         record.issue_num = 0
@@ -9767,16 +9539,11 @@ class TestRepoMapStabilityGate:
         repo = self._repo(tmp_path)
         config = DispatchConfig()
         config.prompt.repo_map_mode = "stable"
-        # Tight budget so a forwarded hint WOULD reorder selection — only a
-        # truly-zeroed hint yields identical output for opposing hints, so the
-        # equality below proves the gate drops the hint.
         config.prompt.repo_map_tokens = 30
         a = build_repo_map(config, repo, hint="alpha alpha_fn")
         b = build_repo_map(config, repo, hint="zeta zeta_fn")
         assert a == b
         assert a != ""
-        # Pin the equality to hint-zeroing: at this budget the empty-hint
-        # generator matches, and a hinted generator diverges.
         assert a == generate_repo_map(repo, max_tokens=30, hint="")
         assert a != generate_repo_map(repo, max_tokens=30, hint="zeta zeta_fn")
 
@@ -9872,7 +9639,6 @@ class TestHostAdmissionIdentity:
 
         assert identity is not None
         assert identity.source_tracker == "github"
-        # The issue number IS the GitHub item id — a rename, not a shim.
         assert identity.item_id == "42"
         assert identity.delivery_repo == "acme/widgets"
         assert identity.attempt_number == 1
@@ -10065,9 +9831,6 @@ class TestHostAdmissionIdentity:
             assert store.find_admissions_for_item("github", "2") == []
 
 
-# Realized route-profile capture at admission (host path)
-
-
 class TestCapacityAnchors:
     def test_the_project_and_the_tempdir_devices_are_both_probed(
         self, tmp_path, monkeypatch
@@ -10114,8 +9877,6 @@ class TestBreakerEventForHardKills:
             assert [e.payload["rule"] for e in events] == [kind]
 
     def test_an_unclassified_137_emits_nothing(self, tmp_path):
-        # Only the orchestrator can tell an OOM from a timeout; a bare 137
-        # from another path must not be audited as a wall-clock breaker.
         from kew.run_store import SqliteRunStore
 
         store = SqliteRunStore(str(tmp_path / "runs.db"))
@@ -10189,8 +9950,6 @@ class TestHostCapKillStopsTheRetryLadder:
 
     @pytest.mark.parametrize("kind", ["wall_clock", "hard_kill", ""])
     def test_every_other_137_keeps_its_retry(self, tmp_path, kind):
-        # A timeout or an unattributed hard kill can genuinely differ next
-        # attempt; only a cap that the retry cannot change is terminal.
         from kew.run_store import SqliteRunStore
 
         store = SqliteRunStore(str(tmp_path / f"runs-{kind or 'bare'}.db"))
@@ -10293,7 +10052,6 @@ class TestRealizedRouteProfileCapture:
         assert row.inference_provider == "anthropic"
         assert row.endpoint == "https://api.anthropic.com"
         assert row.requested_model == "claude-opus-5"
-        # A host attempt never claims a container identity.
         assert row.image_id is None
         profile = RealizedRouteProfile.restore(row.profile_json, "run-profile", 1)
         assert profile.containment.provenance is Provenance.ENFORCED
@@ -10349,8 +10107,6 @@ class TestRealizedRouteProfileCapture:
         store = self._store(tmp_path)
         run = _profile_run(store, tmp_path)
 
-        # Attempt 1's profile is written by admission; this run never admitted,
-        # so the pre-launch gate must refuse rather than infer a boundary.
         with pytest.raises(RouteProfileMissingError):
             _admit_attempt_route_profile(run, 1)
 
@@ -10570,7 +10326,6 @@ class TestContainedLaunchEvidence:
 
         assert artifact["artifact_kind"] == "compiled_prompt"
         assert artifact["digest"].startswith("sha256:")
-        # The ledger names the bytes by digest and never carries them.
         assert "the exact compiled prompt" not in json.dumps(artifact)
         root = protected_prompt_root(self._config(tmp_path))
         [retained] = list(root.glob("*.prompt"))
@@ -10612,13 +10367,11 @@ class TestContainedLaunchEvidence:
         unavailable observation."""
         from kew.run_store import SqliteRunStore
 
-        # Git ignores an empty .git directory; explicitly bound upward discovery.
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
 
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             from kew.evidence import EvidenceKind
 
-            # An unborn repository has no base and cannot discover a parent HEAD.
             subprocess.run(
                 ["git", "init", str(tmp_path)], check=True, capture_output=True
             )
@@ -10687,7 +10440,6 @@ class TestRunnerEvidenceImport:
         kinds = {r.kind for r in replay.records}
         assert EvidenceKind.RUNNER_USAGE in kinds
         assert EvidenceKind.RUNNER_PROGRESS in kinds
-        # Imported facts are runner-derived forever.
         assert {r.producer.kind for r in replay.records} == {ProducerKind.RUNNER}
         metrics = {
             r.facts["metric"]: r.facts["value"]
@@ -10697,7 +10449,6 @@ class TestRunnerEvidenceImport:
         assert metrics["steps_to_first_edit"] == 1
         assert metrics["tokens_to_first_edit"] == 15
         assert metrics["tool_uses"] == 1
-        # No report body, no transcript, anywhere in the ledger.
         assert "Dispatch Report" not in json.dumps(
             [dict(r.facts) for r in replay.records]
         )
@@ -10759,9 +10510,6 @@ class TestRunnerEvidenceImport:
         [record] = replay.records
         assert record.kind == EvidenceKind.RUNNER_PROGRESS
         assert record.facts["phase"] == "evidence_unavailable"
-
-
-# ── human-review capacity at the dispatch boundary ────────────────────
 
 
 class TestTheDeferralWriterIsCutOverToTheNormalizedJob:
@@ -11804,7 +11552,6 @@ def test_proxy_session_never_reaches_attempt_storage_or_resume(
         assert result.session_id is None
         [rejection] = store.list_audit_events(event="session_id_rejected")
         assert rejection.payload["reason"] == "credential-bearing session identifier"
-        # The complete database includes the run, immutable attempt identity, and audit.
         assert "s3cret" not in "\n".join(store._conn.iterdump())
 
 
@@ -12005,10 +11752,9 @@ def test_breaker_event_records_threshold_median_samples_and_source(
 
     store = SqliteRunStore(str(tmp_path / "runs.db"))
     _seed_breaker_bucket(store, count=6, cost=2.25)
-    # Ten $0.75 turns: the tenth passes the 3 x $2.25 = $6.75 ceiling.
     _, launches = _tracked_stream_run(tmp_path, store, [_claude_turn()] * 12)
 
-    assert len(launches) == 1  # a breaker kill is never retried
+    assert len(launches) == 1
     assert launches[0]["anomaly_threshold_usd"] == pytest.approx(6.75)
     [event] = store.list_audit_events(event="circuit_breaker")
     payload = event.payload
@@ -12106,7 +11852,7 @@ def test_a_flagged_run_takes_the_publication_path(
     assert launches[0]["anomaly_threshold_usd"] == pytest.approx(6.75)
     assert len(launches) == 1
     assert outcome.exit_code == 0
-    assert broker.call_args.args[0] == checkout  # the work went to publication
+    assert broker.call_args.args[0] == checkout
     assert row.status == "success"
     assert row.error_category == "cost_anomaly_flagged"
 
@@ -12132,11 +11878,11 @@ def test_a_budget_stop_after_a_flag_names_no_breaker(tmp_path: Path) -> None:
     from kew.run_store import SqliteRunStore
 
     store = SqliteRunStore(str(tmp_path / "runs.db"))
-    _seed_breaker_bucket(store, count=6, cost=0.5)  # $1.50 ceiling
+    _seed_breaker_bucket(store, count=6, cost=0.5)
     result, _ = _tracked_stream_run(
         tmp_path,
         store,
-        [_codex_closing_line(1_000_000)] * 2,  # $3.00 a line
+        [_codex_closing_line(1_000_000)] * 2,
         parser="codex",
         budget_check=lambda cost: cost > 4.5,
     )

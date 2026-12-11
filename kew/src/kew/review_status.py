@@ -36,10 +36,8 @@ from kew import subprocess_utils
 
 _logger = logging.getLogger(__name__)
 
-# The commit-status context branch protection requires on ``main``.
 KEW_REVIEW_CONTEXT = "kew-review"
 
-# GitHub commit-status states (POST .../statuses/{sha}).
 _STATE_PENDING = "pending"
 _STATE_SUCCESS = "success"
 _STATE_FAILURE = "failure"

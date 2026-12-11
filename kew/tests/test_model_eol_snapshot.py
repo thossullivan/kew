@@ -29,12 +29,6 @@ from kew.model_eol_snapshot import (
 
 MODEL = "claude-opus-5"
 
-# The routed, reviewer, and priced ids the curated registry covers (eleven
-# since the 5.5 generation joined on 2026-10-08).
-# `claude-haiku-4-5` is the disabled classifier model and is deliberately out.
-# `gpt-5.6-sol` joined on 2026-09-01 when every delivery lane moved to it;
-# the site build refuses a selected model with no curated row.
-
 
 def _catalog_ids() -> tuple[str, ...]:
     """Every catalog id and declared alias: the packaged lifecycle rows."""
@@ -43,7 +37,6 @@ def _catalog_ids() -> tuple[str, ...]:
     )
 
 
-# Every fetch, digest, staleness, and write helper deleted with the feed.
 REMOVED_SYMBOLS = (
     "DEFAULT_FEED_URL",
     "DEFAULT_WARN_AGE_DAYS",
@@ -59,7 +52,6 @@ REMOVED_SYMBOLS = (
     "_feed_models",
 )
 
-# Tokens that would mean a network client, a writer, or a hasher came back.
 BANNED_TOKENS = (
     "urllib",
     "urlopen",
@@ -126,11 +118,6 @@ def _write_registry(directory: Path, payload: dict[str, Any]) -> Path:
     return path
 
 
-# ---------------------------------------------------------------------------
-# The removed feed surface
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("name", REMOVED_SYMBOLS)
 def test_feed_fetch_digest_and_staleness_helpers_are_gone(name: str) -> None:
     assert not hasattr(model_eol_snapshot, name)
@@ -168,11 +155,6 @@ def test_registry_loading_has_no_network_or_write_path(tmp_path: Path) -> None:
     assert rows
     assert config.model_eol.snapshot_models[MODEL].status == "ok"
     assert sorted(path.name for path in tmp_path.iterdir()) == before
-
-
-# ---------------------------------------------------------------------------
-# Default registry, explicit override
-# ---------------------------------------------------------------------------
 
 
 def test_packaged_registry_is_the_default(tmp_path: Path) -> None:
@@ -223,9 +205,6 @@ def test_explicit_registry_that_is_missing_fails_loudly(tmp_path: Path) -> None:
         '[model_eol]\nsnapshot_path = "nope.json"\n', encoding="utf-8"
     )
 
-    # The registry failure is now the config-error envelope (W2.3) with the
-    # RegistryError chained, so the CLI boundary renders it instead of a
-    # traceback; the loud failure is unchanged.
     with pytest.raises(ConfigError) as excinfo:
         load_config(config_path)
     assert excinfo.value.kind == "snapshot"
@@ -245,12 +224,7 @@ def test_explicit_registry_that_is_malformed_fails_loudly(tmp_path: Path) -> Non
     assert excinfo.value.kind == "snapshot"
     assert isinstance(excinfo.value.__cause__, RegistryError)
     assert "reviewedAt" in str(excinfo.value.__cause__)
-    assert "reviewedAt" in excinfo.value.fix  # the reason reaches the operator
-
-
-# ---------------------------------------------------------------------------
-# Strict registry parsing
-# ---------------------------------------------------------------------------
+    assert "reviewedAt" in excinfo.value.fix
 
 
 def test_lifecycle_rows_are_the_catalog_rows() -> None:
@@ -270,7 +244,6 @@ def test_lifecycle_rows_are_the_catalog_rows() -> None:
         assert all(isinstance(record, EvidenceRecord) for record in row.evidence)
         assert all(record.url.startswith("https://") for record in row.evidence)
         if row.status == "untracked":
-            # Router/catalog evidence proves availability, never lifecycle.
             assert row.shutdown is None and row.replacement is None
 
 
@@ -384,11 +357,6 @@ def test_registry_does_not_constrain_evidence_order_or_uniqueness() -> None:
         "2026-08-16",
         "2026-08-01",
     ]
-
-
-# ---------------------------------------------------------------------------
-# Advisory evaluation
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("status", ["scheduled", "watch", "retiring", "retired"])

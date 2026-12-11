@@ -253,11 +253,6 @@ def _runner_reachability_detail(reach: RunnerReachability) -> dict[str, Any]:
     return detail
 
 
-#: How old the serve sweep's writes may be before this build stops reading them
-#: as current. The sweep runs every ``kew.serve.sweep.DEFAULT_INTERVAL_S`` (60s)
-#: and is the ONLY writer of both the scheduler heartbeat and the cached
-#: rate-limit reading, so they stop refreshing the moment ``kew serve`` stops.
-#: Ten cycles absorb a slow sweep; past that the stamp is history, not health.
 STALE_SWEEP_SECONDS = 600.0
 
 
@@ -352,7 +347,6 @@ def check_github_api(cached: str | None, *, now: datetime | None = None) -> Chec
     try:
         reading = json.loads(cached)
     except ValueError as exc:
-        # Not a clean default: the warn verdict CARRIES why it could not be read.
         return CheckResult(
             "github_api",
             "warn",
@@ -381,9 +375,6 @@ def check_github_api(cached: str | None, *, now: datetime | None = None) -> Chec
         "scopes": reading.get("scopes"),
     }
     if stale:
-        # Neither verdict survives the age: a stale `ok` is not a working
-        # credential and a stale 401 is not a broken one. The warn is visible and
-        # non-paging, and says what to do about it.
         return CheckResult("github_api", "warn", f"cached reading{stale}", detail)
     if reading.get("ok"):
         remaining = (reading.get("core") or {}).get("remaining")
@@ -457,8 +448,6 @@ def run_health_checks(
     week_start = day_start - timedelta(days=6)
 
     window_runs = store.list_since(window_start)
-    # Only successful runs are held to the metering bar — a failed/killed run
-    # legitimately has 0 cost/0 tokens (it aborted before metering).
     successful = [r for r in window_runs if r.status == "success"]
 
     recent = store.list_since(week_start)

@@ -23,7 +23,7 @@ def _open(project: str, db: str, anchors: str, result: multiprocessing.Queue) ->
 
 
 def test_same_path_first_openers_converge_on_one_identity(tmp_path: Path) -> None:
-    (tmp_path / ".git").mkdir()  # Bound discovery in spawned processes too.
+    (tmp_path / ".git").mkdir()
     db = tmp_path / "dispatch.db"
     anchors = tmp_path / "anchors.jsonl"
     result: multiprocessing.Queue = multiprocessing.Queue()
@@ -56,7 +56,7 @@ def test_same_path_first_openers_converge_on_one_identity(tmp_path: Path) -> Non
 def test_different_path_first_openers_create_one_and_refuse_one(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / ".git").mkdir()  # Spawned processes do not inherit fixture patches.
+    (tmp_path / ".git").mkdir()
     anchors = tmp_path / "anchors.jsonl"
     result: multiprocessing.Queue = multiprocessing.Queue()
     processes = [

@@ -143,8 +143,6 @@ def test_dispatch_pre_launch_holds_keep_zero(command, dispatch_boundary, tmp_pat
 @pytest.mark.parametrize("command", [["run"], ["dispatch", "42"]])
 def test_dispatch_preserves_every_claim_result(command, dispatch_boundary, tmp_path):
     (tmp_path / ".git").mkdir(exist_ok=True)
-    # Refusing the one issue named on the command line is could-not-run (2);
-    # the same refusal on a queue-selected issue is an empty cycle.
     refused = 2 if command[0] == "dispatch" else 0
     cases = [
         (ClaimResult.FETCH_FAILED, 2, "fetch_failed"),
@@ -366,8 +364,6 @@ class TestPreflightRunner:
     ):
         config = DispatchConfig()
         config.agent.runner = "claude-code"
-        # No raise — a missing key is a warning, not a hard gate (Bedrock/Vertex
-        # and token auth are valid and not detectable as ANTHROPIC_API_KEY).
         _preflight_runner(config)
         assert "No API-key env var found" in capsys.readouterr().err
 
@@ -386,7 +382,6 @@ class TestPreflightRunner:
     def test_non_claude_runner_skips_credential_warning(
         self, _which: MagicMock, capsys: pytest.CaptureFixture[str]
     ):
-        # Custom runners manage their own credentials — kew must not warn about keys.
         config = DispatchConfig()
         config.agent.runner = "custom"
         config.agent.custom.command = ["my-agent", "{prompt}"]
@@ -525,8 +520,6 @@ class TestStatusRunWorkView:
         assert result.exit_code == 0, result.output
         return _json.loads(result.output)
 
-    # -- human render ------------------------------------------------------
-
     def test_run_without_posture_record_says_not_recorded(self, tmp_path: Path) -> None:
         (tmp_path / ".git").mkdir(exist_ok=True)
         config = self._config(tmp_path)
@@ -580,9 +573,6 @@ class TestStatusRunWorkView:
 
         (tmp_path / ".git").mkdir(exist_ok=True)
         config = self._config(tmp_path)
-        # Started minutes ago, against the wall clock `kew status` reads: a
-        # pending row is a run in flight only while it is YOUNG, and the fixture's
-        # August default is read — rightly — as a row a dead host left behind.
         self._admit(
             config,
             status="pending",
@@ -693,8 +683,6 @@ class TestStatusRunWorkView:
         assert result.exit_code == 2
         assert "not found" in result.output
 
-    # -- machine render ----------------------------------------------------
-
     def test_machine_output_pins_the_view_revision(self, tmp_path: Path):
         (tmp_path / ".git").mkdir(exist_ok=True)
         config = self._config(tmp_path)
@@ -704,7 +692,6 @@ class TestStatusRunWorkView:
 
         assert data["view_revision"].startswith("wv1:")
         assert data["work"]["view_revision"] == data["view_revision"]
-        # Same facts, same revision — a caller may compare two reads directly.
         assert self._json(config)["view_revision"] == data["view_revision"]
 
     def test_machine_output_pins_the_route_claim(self, tmp_path: Path):
@@ -1013,7 +1000,7 @@ class TestRunStoreIntegration:
         config = DispatchConfig()
         mock_select.return_value = None
         rc = _dispatch_one(config, force_issue=None, dry_run=False)
-        assert rc == DispatchCommandResult("empty", 0)  # empty queue
+        assert rc == DispatchCommandResult("empty", 0)
 
 
 class TestCheckPrExists:
@@ -1148,7 +1135,6 @@ class TestDuplicateDispatchGuard:
             "labels": [],
         }
         rc = _dispatch_one(config, force_issue=42, dry_run=False)
-        # Named on the command line and not dispatched: nothing ran.
         assert rc == DispatchCommandResult("refused", 0)
         mock_execute_dispatch.assert_not_called()
 
@@ -1670,8 +1656,6 @@ class TestVersionOption:
         assert result.output.strip() == f"kew {kew.__version__}"
 
     def test_version_is_eager_and_short_circuits_commands(self):
-        # Must exit before `run` executes (no mocks installed — `run`
-        # would fail or produce dispatch output if it actually ran).
         result = runner.invoke(app, ["--version", "run"])
         assert result.exit_code == 0
         assert result.output.startswith("kew ")
@@ -1888,8 +1872,6 @@ def test_health_command_uses_db_budget_overrides(tmp_path, monkeypatch):
 
 
 def test_health_command_exit_2_when_db_missing(tmp_path, monkeypatch):
-    # logging.dir points at a dir with no dispatch.db — the gate must alarm,
-    # not silently auto-create an empty db and report green.
     (tmp_path / "kew.toml").write_text(
         '[project]\nrepo = "o/r"\n[logging]\ndir = "./no-such-dir"\n'
     )
@@ -1899,16 +1881,12 @@ def test_health_command_exit_2_when_db_missing(tmp_path, monkeypatch):
 
 
 def test_health_command_exit_2_when_window_invalid(tmp_path, monkeypatch):
-    # --window < 1 has no well-defined retrospective semantics — fail fast.
     (tmp_path / "kew.toml").write_text(
         '[project]\nrepo = "o/r"\n[logging]\ndir = "./logs"\n'
     )
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["health", "--window", "0"])
     assert result.exit_code == 2
-
-
-# kew canary tests
 
 
 class _FakeProc:
@@ -1930,7 +1908,7 @@ _CLAUDE_OK = [
     '"cache_read_input_tokens":0}}}\n',
     '{"type":"result","subtype":"success","session_id":"sess_ok","stop_reason":"end_turn"}\n',
 ]
-_CLAUDE_DRIFT = [  # usage present but output_tokens dropped to 0 (vendor broke a key)
+_CLAUDE_DRIFT = [
     '{"type":"system","subtype":"init","model":"claude-sonnet-4-6"}\n',
     '{"type":"assistant","message":{"content":[{"type":"text","text":"OK"}],'
     '"usage":{"input_tokens":12,"output_tokens":0,"cache_creation_input_tokens":0,'
@@ -2213,11 +2191,7 @@ def test_switchyard_canary_refuses_non_passthrough_route_before_launch(
     launch.assert_not_called()
 
 
-# kew approve / kew deny / kew report --notify
-
-
 def _approval_repo(tmp_path):
-    # a real dispatch.db (with schema) so the missing-store guard passes
     (tmp_path / "kew.toml").write_text(
         '[project]\nrepo = "o/r"\n[logging]\ndir = "./logs"\n'
     )
@@ -2263,7 +2237,7 @@ def test_approve_command_not_held_exits_0(monkeypatch, tmp_path):
         patch("kew.approval.remote_approve", return_value="not_held"),
     ):
         result = runner.invoke(app, ["approve", "42"])
-    assert result.exit_code == 0  # idempotent no-op
+    assert result.exit_code == 0
 
 
 def test_deny_command_denied(monkeypatch, tmp_path):
@@ -2299,7 +2273,7 @@ def test_approve_command_missing_store_exits_2(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     with patch("kew.cli.preflight_tools"):
         result = runner.invoke(app, ["approve", "42"])
-    assert result.exit_code == 2  # no audit store -> fail loud, no silent no-op
+    assert result.exit_code == 2
 
 
 def test_cli_backup_then_restore_roundtrip(tmp_path, monkeypatch):
@@ -2439,7 +2413,6 @@ def test_remediation_cli_normalizes_executed_codes(
     ):
         result = runner.invoke(app, [command, "42"])
     assert result.exit_code == int(raw_code != 0), result.output
-    # Click must receive an integer, never the tagged result or raw runner code.
     assert result.exception is None or result.exception.code == 1
 
 
@@ -2580,9 +2553,6 @@ def test_round_four_fleet_retains_worker_failures(
         assert "Drain Conflict PR query: could not run" in result.output
 
 
-# ── Removed CLI spellings fail with Click's usage error ──────
-
-
 def _plain(output: str) -> str:
     """Rich renders usage errors with ANSI styling; compare the plain text."""
     return re.sub(r"\x1b\[[0-9;]*m", "", output)
@@ -2650,9 +2620,6 @@ def test_w43_route_live_confirm_force_probe_spends_despite_fresh_evidence(
     assert result.exit_code == 0, result.output
     assert "not spending" not in result.output
     assert spend.call_args.kwargs["force"] is True
-
-
-# ── One spelling per operation; removed spellings fail ────────
 
 
 def _assert_no_such_command(result, command: str) -> None:

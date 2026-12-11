@@ -63,11 +63,6 @@ FIXTURE = "tests/fixtures/sample.json"
 _IDENTITY = CanonicalIdentity(name="kew", email="kew@example.invalid")
 
 
-# ---------------------------------------------------------------------------
-# Defect 1: the protected-path check judges the remediation's own change
-# ---------------------------------------------------------------------------
-
-
 def _entry(path: str, digest: str) -> ManifestEntry:
     return ManifestEntry(path=path, mode="100644", sha256=digest)
 
@@ -130,11 +125,6 @@ def test_a_removal_is_flagged_even_where_the_merged_base_has_nothing() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# ...end to end, through a real canonical publication
-# ---------------------------------------------------------------------------
-
-
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
@@ -175,8 +165,6 @@ def merged_scene(tmp_path: Path) -> dict[str, Any]:
     head = _git(seed, "rev-parse", "HEAD")
     _git(seed, "push", "-q", "origin", f"HEAD:refs/heads/{_BRANCH}")
 
-    # main moves on: the workflow edit the remediation's publication must not
-    # be asked about (it is already merged upstream).
     merged_workflow = "name: ci\njobs: {}\n# hardened\n"
     (seed / WORKFLOW).write_text(merged_workflow)
     _git(seed, "commit", "-qam", "harden ci")
@@ -287,11 +275,6 @@ def test_an_unresolvable_merged_base_defers_rather_than_failing(
         _publish(merged_scene, tmp_path / "scratch", merged_base_sha="f" * 40)
 
 
-# ---------------------------------------------------------------------------
-# Defect 2: a deferred publication is not a success
-# ---------------------------------------------------------------------------
-
-
 def _remediation_row(run_id: str, *, status: str = "success") -> RunRecord:
     return RunRecord(
         run_id=run_id,
@@ -330,8 +313,6 @@ def test_a_deferred_remediation_publication_records_awaiting_publication(
     )
     held = PublicationHeld((f"{WORKFLOW}: CI workflow code",))
     deferral = PublicationError("push", held)
-    # The canonical path re-raises a deferral wrapped for its callers, exactly
-    # as `worktree._publish_existing_pr_branch_canonical` does.
     deferral.__cause__ = held
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
@@ -349,8 +330,6 @@ def test_a_deferred_remediation_publication_records_awaiting_publication(
                 },
             ),
             patch("kew.review.materialize_review_checkout", return_value=checkout),
-            # The credential gate is not what this test is about; the governed
-            # remediation already has its producer evidence in production.
             patch("kew.review.ensure_publication_credentials"),
             patch(
                 "kew.review.run_tracked_agent",
@@ -397,11 +376,6 @@ def test_a_deferred_remediation_publication_records_awaiting_publication(
 
     discarded.assert_not_called()
     assert checkout_dir.is_dir(), "the preserved work is the whole point of the hold"
-
-
-# ---------------------------------------------------------------------------
-# Defect 3: the next tick holds instead of dispatching
-# ---------------------------------------------------------------------------
 
 
 def _facts(*, head_oid: str = HEAD) -> NodeFacts:
@@ -627,8 +601,6 @@ def test_discarding_the_preserved_checkout_lets_the_unhold_stick(
             _held_reason(checkout)
         ]
 
-        # The operator discards the preserved work, then `kew epic unhold`
-        # (`remove_epic_hold` is the primitive that verb calls).
         shutil.rmtree(checkout)
         store.remove_epic_hold(EPIC, ITEM)
 

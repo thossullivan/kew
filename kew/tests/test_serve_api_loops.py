@@ -62,7 +62,6 @@ class FakeStore:
     def __init__(self, loops: list[FakeLoop]) -> None:
         self._loops = loops
 
-    # runs surface still required by create_app's run routes
     def list_all(self) -> list[object]:
         return []
 
@@ -93,7 +92,6 @@ class FakeStore:
         since: object | None = None,
         loop_id: str | None = None,
     ) -> list[FakeAudit]:
-        # Two L1 events (newest-first) + one for another loop that must be filtered out.
         return [
             FakeAudit(3, "verification_checked", "L1", "gate failed: 2 tests red"),
             FakeAudit(2, "loop_started", "L1"),
@@ -155,7 +153,6 @@ def test_loop_iterations_is_its_own_bounded_read(client: TestClient):
 
     assert client.get("/api/loops/L1/iterations?limit=0").status_code == 422
     assert client.get("/api/loops/L1/iterations?limit=10000").status_code == 422
-    # A loop with no iterations is 200 and empty, exactly like /audit.
     assert client.get("/api/loops/L-none/iterations").json() == []
 
 
@@ -163,14 +160,12 @@ def test_get_loop_audit_filters_by_loop_id(client: TestClient):
     r = client.get("/api/loops/L1/audit")
     assert r.status_code == 200
     body = r.json()
-    # Only the two L1 events, in store order (newest-first); L-other filtered out.
     assert [e["event"] for e in body] == ["verification_checked", "loop_started"]
     assert all(e["loop_id"] == "L1" for e in body)
     assert body[0]["summary"] == "gate failed: 2 tests red"
 
 
 def test_get_loop_audit_empty_for_unknown_loop_is_200(client: TestClient):
-    # A loop with no audit events is valid — empty list, not 404.
     r = client.get("/api/loops/L-none/audit")
     assert r.status_code == 200
     assert r.json() == []
@@ -184,7 +179,6 @@ def test_get_loop_detail_status_reason_passthrough(client: TestClient):
 
 
 def test_get_loop_detail_budget_line_fields_present(client: TestClient):
-    # The read card renders spent_usd vs budget_usd; both must serialize.
     body = client.get("/api/loops/L1").json()
     assert body["spent_usd"] == 1.25
     assert body["budget_usd"] == 5.0
@@ -192,8 +186,5 @@ def test_get_loop_detail_budget_line_fields_present(client: TestClient):
 
 
 def test_loops_endpoint_is_read_only(client: TestClient):
-    # No mutation verbs exist on the loop routes (read-only v1). The paths DO
-    # have GET routes, so a mutating verb on them is 405 Method Not Allowed
-    # (not 404 — that would only apply to an undefined path).
     assert client.post("/api/loops").status_code == 405
     assert client.delete("/api/loops/L1").status_code == 405

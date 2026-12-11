@@ -42,8 +42,6 @@ from kew.run_store_rename import (
 )
 from kew.service.loops import list_loops
 
-#: An ``OWNER/NAME`` slug: each segment starts with a letter or digit, so no
-#: segment is ``.`` or ``..`` and none reads as a path out of the sink.
 _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
@@ -66,8 +64,6 @@ def _target(config: DispatchConfig, from_repo: str) -> str:
         )
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
     if to_repo.casefold() == from_repo.casefold():
-        # GitHub names ignore case, and so may the file system: the two sink
-        # directories would be one, and moving each report would delete it.
         _error(
             f"kew rename-repo: project.repo {to_repo} differs from {from_repo} "
             "only in case; GitHub treats them as one name, so there is nothing "

@@ -19,7 +19,6 @@ class NodeStatus(StrEnum):
     """
 
     TODO = "todo"
-    # Known work that is not admitted to the dispatch frontier.
     QUEUED = "queued"
     READY = "ready"
     IN_PROGRESS = "in_progress"
@@ -38,13 +37,13 @@ class Node:
     url: str | None = None
     pr_url: str | None = None
     last_run_id: str | None = None
-    external: bool = False  # a resolved dependency that is not an epic member
+    external: bool = False
 
 
 @dataclass(frozen=True)
 class Edge:
-    src: str  # the dependency
-    dst: str  # the dependent; dst depends on src, src must be DONE first
+    src: str
+    dst: str
 
 
 class Graph:
@@ -70,8 +69,6 @@ class Graph:
             seen.add(key)
             deduped.append(e)
         self.edges: list[Edge] = deduped
-        # Nodes whose body carries more than one kew:depends comment. The
-        # comments are unioned; `kew epic validate` warns so they get merged.
         self.multi_depends: list[str] = []
 
     def dependencies_of(self, node_id: str) -> list[str]:

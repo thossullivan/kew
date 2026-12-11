@@ -31,8 +31,6 @@ CLI_DOCS = DOCS / "cli"
 SETUP_PAGE = CLI_DOCS / "setup.md"
 MANIFEST = files("kew") / "_skills" / "manifest.json"
 
-# Wording that once announced, as still to come, a feature that has shipped:
-# the epic abandon verb and the committed pricing snapshot.
 _STILL_COMING = (
     "an abandon verb is being added",
     "feature in progress",
@@ -79,8 +77,6 @@ def test_setup_page_names_every_shipped_skill() -> None:
     text = SETUP_PAGE.read_text()
     with_skills = text.split("## `--with-skills`", 1)[1].split("\n## ", 1)[0]
 
-    # Every single-word code span in the section is an artifact name; the
-    # commands it mentions (`kew skills install --all`) carry spaces.
     named = set(re.findall(r"`([a-z][a-z0-9-]*)`", with_skills))
     shipped = {artifact["name"] for artifact in artifacts}
 

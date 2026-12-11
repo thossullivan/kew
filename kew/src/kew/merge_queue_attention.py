@@ -12,27 +12,16 @@ named there too; an unknown code on the attention event still reads needs-you.
 
 from __future__ import annotations
 
-#: The event a person has to act on.
 ATTENTION_EVENT = "merge_queue_attention"
-#: The event the queue raised about something it is already handling.
 NOTICE_EVENT = "merge_queue_notice"
 
-#: Main verified red after a partial train; nothing merges until it is green.
 MAIN_RED = "main_red"
-#: A merge landed a tree no verify read (or its validation state is missing).
 MAIN_UNVERIFIED = "main_unverified"
-#: A queued PR's declaration changed after enqueue: dropped, re-review, re-add.
 DECLARATION_EDITED = "declaration_edited"
-#: The pre-verify gate held a head until a human releases it.
 HEAD_HELD = "head_held"
-#: An acceptance contract changed while verifying; the queue requeued itself.
 CONTRACT_AMENDED = "contract_amended"
-#: A review round withdrew a verified head's admission just before its merge:
-#: the entry is dropped and the train after it requeued. The round itself
-#: sends the node back to its fix loop, so no person is the next move.
 REVIEW_WITHDRAWN = "review_withdrawn"
 
-#: The codes whose next move is a person's.
 PERSON_NEXT: frozenset[str] = frozenset(
     {MAIN_RED, MAIN_UNVERIFIED, DECLARATION_EDITED, HEAD_HELD}
 )

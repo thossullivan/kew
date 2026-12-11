@@ -376,11 +376,11 @@ class TestDotGitIsUnreachable:
             "nested/deep/.git/config",
             ".GIT/config",
             ".Git/config",
-            ".git./config",  # Windows strips the trailing dot
-            ".git /config",  # ...and the trailing space
-            "GIT~1/config",  # 8.3 short name resolves to .git
+            ".git./config",
+            ".git /config",
+            "GIT~1/config",
             "git~2/config",
-            ".ｇit/config",  # NFKC fullwidth g
+            ".ｇit/config",
         ],
     )
     def test_it_is_rejected(self, path: str):
@@ -388,9 +388,6 @@ class TestDotGitIsUnreachable:
 
         assert _rules(verdict) == {"dot_git"}, path
 
-    # HFS+ omits these code points entirely when comparing filenames, so on
-    # macOS every one of these spellings opens the real .git directory. This is
-    # git's own `next_hfs_char` set, the one behind core.protectHFS.
     HFS_IGNORABLE = [
         0x200C, 0x200D, 0x200E, 0x200F,
         0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
@@ -498,22 +495,13 @@ class TestPathShape:
             ("./a", "traversal"),
             ("/etc/passwd", "absolute_path"),
             ("a\\b", "backslash"),
-            # A drive-absolute path.
             ("C:/Windows/x", "colon"),
-            # `C:file` is DRIVE-RELATIVE on Windows — no separator, so a
-            # `^[A-Za-z]:[\\/]` absolute-path pattern misses it entirely.
             ("C:file", "colon"),
-            # An NTFS alternate data stream: content that does not show up in
-            # an ordinary listing of notes.txt.
             ("notes.txt:hidden", "colon"),
             ("a/b:stream", "colon"),
-            # NFKC maps FULLWIDTH FULL STOP to '.', so these are not '..' to a
-            # raw string comparison but are to every other rule in the module.
             ("．．/secret", "traversal"),
             ("a/．．/b", "traversal"),
             ("．/a", "traversal"),
-            # ...and FULLWIDTH SOLIDUS to '/', so one component to split('/')
-            # becomes two to anything that normalizes first.
             ("a／b", "hidden_separator"),
             ("a＼b", "hidden_separator"),
             ("bad\nname", "control_characters"),
@@ -1259,14 +1247,10 @@ class TestTheBrokerWillNotInstallAGitHook:
     def test_a_hook_in_the_git_hooks_dir_is_refused_and_unreleasable(
         self, name: str, mode: str
     ):
-        # Both an inert (100644) and an executable (100755) hook: the path
-        # reaches ``.git`` either way, so mode never gets a chance to matter.
         verdict = _filter([_entry(f".git/hooks/{name}", mode=mode)])
 
         assert verdict.refused
         assert "dot_git" in _rules(verdict)
-        # A refusal, not a flag. `review_required` is the only thing a person may
-        # clear, and a hook is never offered as a decision anyone may take.
         assert not verdict.review_required
         assert verdict.refusal_reasons()
         with pytest.raises(PublicationRefused):

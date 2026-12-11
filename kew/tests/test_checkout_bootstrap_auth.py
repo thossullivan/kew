@@ -72,8 +72,6 @@ def test_bootstrap_fetch_uses_operator_authentication(
                 )
                 upstream_fetches.append(cmd)
             else:
-                # This gate models private access without a network server.
-                # An agent fetch must use the authenticated operator's objects.
                 assert str(operator) in args, "agent fetch must use the operator path"
                 assert all("password" not in arg and "@" not in arg for arg in args)
                 transfers.append(cmd)
@@ -95,7 +93,6 @@ def test_bootstrap_fetch_uses_operator_authentication(
         checkout = dispatch_core._materialize_checkout("1218", "feature", config)
         expected = head
     elif preparation == "reviewer":
-        # This caller receives an explicit source independent of the current directory.
         monkeypatch.chdir(tmp_path)
         checkout = review_dispatch.materialize_reviewer_worktree(operator, head, base)
         expected = head
@@ -109,8 +106,6 @@ def test_bootstrap_fetch_uses_operator_authentication(
     assert _bootstrap_git(checkout, "rev-parse", "HEAD") == expected
     fetch_head = checkout / ".git" / "FETCH_HEAD"
     if preparation == "reviewer":
-        # The reviewer transfers both pins during clone without writing the
-        # checkout's shared fetch pseudo-ref. HEAD still proves the exact pin.
         assert not fetch_head.exists()
     else:
         assert _bootstrap_git(checkout, "rev-parse", "FETCH_HEAD") == expected

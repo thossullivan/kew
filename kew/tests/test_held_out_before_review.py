@@ -63,26 +63,20 @@ ITEM = "42"
 BRANCH = "agent/issue-42"
 NOW = datetime(2026, 10, 27, 12, 0, tzinfo=UTC)
 
-#: The base test the agent's head changes the behaviour of.
 PINNED = "tests/test_pinned.py::test_the_greeting_is_pinned"
 
-#: What the verify host prints when the base's copy of *PINNED* fails.
 _HELD_OUT_RED = opened(
     f"{report_line(PINNED)}kew-held-out: exit 1 seconds 2\n"
     f"{report_line()}kew-held-out: exit 0 seconds 1\n"
 )
 
-#: What it prints when every base test it ran passed.
 _HELD_OUT_CLEAN = opened(
     f"{report_line(passed=[PINNED])}kew-held-out: exit 0 seconds 2\n"
     f"{report_line()}kew-held-out: exit 0 seconds 1\n"
 )
 
-#: The control run on the base names the one test it re-runs by node id; the
-#: run on the merge candidate names the changed test file only.
 _CONTROL = PINNED
 
-#: The host's answers when the base passes the test the head breaks.
 _HEADS_RED = ((_CONTROL, 0, _HELD_OUT_CLEAN), ("", 0, _HELD_OUT_RED))
 
 _DECLARED_BODY = (
@@ -271,14 +265,11 @@ def test_an_undeclared_held_out_failure_is_a_remediation_round_and_no_review(
 
     assert reviewer.launched == []
     assert outcome.remediating == [ITEM]
-    # The held-out phase ran on the verify host, alone, on the merge candidate,
-    # and once more on the base for the failing test alone: the base passed it.
     candidate_run, control_run = host.commands
     assert "kew-held-out: begin" in candidate_run
     assert "scripts/verify.sh" not in candidate_run
     assert PINNED not in candidate_run and PINNED in control_run
     assert all(job.timeout_seconds == 1200.0 for job in host.jobs)
-    # The round carries the failing id, the body's section and the rule.
     [ctx] = remediations
     assert ctx.head_sha == head
     assert ctx.declaration is not None and ctx.declaration.held_out
@@ -420,7 +411,6 @@ def test_a_declaration_the_remediation_landed_sends_the_head_on_to_review(
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _tick(store, config, work, head, reviewer, remediations)
         assert len(remediations) == 1 and reviewer.launched == []
-        # kew carried the remediation's line into the PR body.
         body["text"] = _DECLARED_BODY
         _tick(store, config, work, head, reviewer, remediations)
         latest = store.latest_review_round(ITEM)
@@ -429,8 +419,6 @@ def test_a_declaration_the_remediation_landed_sends_the_head_on_to_review(
 
     assert len(remediations) == 1
     assert reviewer.launched == [head]
-    # The first tick: the candidate and the control run on the base. The
-    # second: the candidate alone, whose failure the body now declares.
     assert len(host.jobs) == 3
 
 
@@ -621,17 +609,13 @@ def test_a_host_that_starts_too_slowly_skips_the_check_without_remembering_it(
     assert not _said(caplog, "ceiling")
 
 
-#: A case the head's src parametrizes into being: the base has no such case.
 _NEW_CASE = "tests/test_pinned.py::test_reg[new]"
 
-#: What the merge candidate's run prints: the new case and the pinned test fail.
 _TWO_RED = opened(
     f"{report_line(_NEW_CASE, PINNED)}kew-held-out: exit 1 seconds 2\n"
     f"{report_line()}kew-held-out: exit 5 seconds 1\n"
 )
 
-#: The control run on the base, given the test functions: the pinned test is
-#: red on main too, and the base has no ``[new]`` case to fail.
 _PINNED_RED_ON_BASE = opened(
     f"{report_line(PINNED)}kew-held-out: exit 1 seconds 2\n"
     f"{report_line()}kew-held-out: exit 5 seconds 1\n"
@@ -760,8 +744,6 @@ def _sidecar_findings(sidecar_path: str) -> list[dict[str, Any]]:
 PINNED_FILE = "tests/test_pinned.py"
 FORMAL = "tests/test_pinned.py::test_the_greeting_is_formal"
 
-#: The head's import breaks the pinned file's collection: the file fails, and
-#: both of its tests the base collects never run.
 _COLLECTION_RED = opened(
     f"{report_line(PINNED_FILE, uncollected=[PINNED, FORMAL])}"
     "kew-held-out: exit 1 seconds 2\n"
@@ -791,7 +773,6 @@ def test_a_collection_error_is_asked_for_once(
     ) in summary
     assert f"- {PINNED}" not in summary and f"- {FORMAL}" not in summary
 
-    # The one line the report proposes for the file is the one kew carries.
     report = (
         "## Dispatch Report\n\n### Behavior changes\n"
         f"- {PINNED_FILE} — the module now imports the formal greeting\n"
@@ -875,8 +856,6 @@ def _published_by_implementer(*proposals: str) -> Any:
 _PINNED_LINE = f"- {PINNED} — the greeting is now formal, as the issue asks"
 
 
-#: The static check the gate runs before review, played by the container
-#: runtime below: it fails on a tree whose greeting is the head's.
 _LINT = "lint src"
 _LINT_FINDING = "kew/src/app/__init__.py:1:1: G001 the greeting is not the pinned one"
 
@@ -985,9 +964,6 @@ def test_a_settled_static_skip_stands_when_the_held_out_retry_passes(
     assert second.gate_skipped == {ITEM: reason}
 
 
-#: What a verify host that cannot be reached says: addresses (one ending each
-#: sentence), a key path on the operator's machine, a URL with userinfo and a
-#: signed query, and a token.
 _LEAKY_HOST_ERROR = (
     "instance kew-verify cannot be reached over ssh: ssh: connect to host "
     "10.128.0.7 port 22: Connection refused. Last tried 10.128.0.8. The host "
@@ -1032,5 +1008,4 @@ def _skip_reason_for(
     return reason
 
 
-#: The operator machine's name, as ``socket.gethostname`` answers on it.
 _OPERATOR_HOST = "operator-laptop.lan"

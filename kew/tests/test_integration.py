@@ -33,8 +33,6 @@ timeout_minutes = 30
             patch("kew.cli.load_config") as mock_config,
             patch("kew.cli._preflight"),
             patch("kew.cli.select_next_issue") as mock_select,
-            # The preview reads the duplicate-dispatch guard the real run reads,
-            # so it needs a free branch name to promise a dispatch.
             patch("kew.cli.remote_branch_exists", return_value=False),
         ):
             from kew.config import load_config as real_load

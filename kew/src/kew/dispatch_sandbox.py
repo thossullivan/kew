@@ -155,7 +155,6 @@ from kew.usage import event_contributes_usage
 from kew.worktree import has_uncommitted_changes
 
 _SANDBOX_NO_CHANGE_CATEGORY = "sandbox_no_change_needed"
-#: A contained run whose host publication failed after a successful exit.
 SANDBOX_PUBLICATION_FAILED_CATEGORY = "sandbox_push_failed"
 
 if TYPE_CHECKING:
@@ -424,9 +423,6 @@ def _sandbox_route_profile(
         route=compose_route_profile(
             runner=runner_name, requested_model=model, transport=transport
         ),
-        # The broker wins over the issued key: on the OpenShell runtime the
-        # minted secret is handed to a gateway provider, never to the child, so
-        # `issued:openrouter:<hash>` would name a path this launch did not take.
         boundary=(
             boundary if broker_provider else credential_boundary(boundary, credential)
         ),
@@ -686,9 +682,7 @@ class ContainedCostGovernor:
     budget_check: Callable[[float], bool] | None = None
     anomaly_threshold_usd: float | None = None
     anomaly_compaction_allowance_usd: float = 0.0
-    #: The least time between two kill requests for one run.
     kill_retry_seconds: float = 1.0
-    #: The breaker baseline the anomaly ceiling came from, for its audit event.
     baseline: RunBaseline | None = None
 
     def watch(self, result: DispatchResult, handle: Any) -> CostObserver | None:
@@ -699,12 +693,9 @@ class ContainedCostGovernor:
         return _CostStop(self, result, handle).observe
 
 
-#: What a contained cost stop is recorded as.
 _CONTAINED_BUDGET_STOP = "budget_stop"
 _COST_STOP_CATEGORIES = frozenset({_CONTAINED_BUDGET_STOP, "circuit_breaker"})
 
-#: The governor's per-line observer: ``(cost, compactions)`` in, True once the
-#: run has tripped and its container is being stopped.
 CostObserver = Callable[[float, int], bool]
 
 
@@ -788,7 +779,6 @@ def _kill_container(handle: Any, *, reason: str) -> KillStatus:
     return status if isinstance(status, KillStatus) else KillStatus.UNKNOWN
 
 
-#: How often the silence watchdog compares the clock with the last line.
 _SILENCE_POLL_SECONDS = 5.0
 
 
@@ -1157,8 +1147,6 @@ def _runner_totals(live: _SandboxTelemetry) -> RunnerTotals:
     )
 
 
-#: The most a contained run's row, stop reason or breaker fact records as its
-#: cost.
 MAX_RECORDED_COST_USD = 1e12
 
 
@@ -1470,7 +1458,6 @@ class _DiagnosticTap:
 
     stream: Any
     diagnostic: DiagnosticTail
-    #: Reads every protocol line for the runner's own budget stop.
     budget: RunnerBudgetLatch | None = None
 
     @property
@@ -1513,8 +1500,6 @@ def _checkout_has_no_changes(
         )
         == "canonical"
     ):
-        # Canonical publication proves no-change through its verified artifact.
-        # This legacy preflight must never point Git at the checkout.
         return False
     if has_uncommitted_changes(checkout_dir):
         return False
@@ -1525,7 +1510,7 @@ def _checkout_has_no_changes(
         check=False,
     )
     if result.returncode != 0:
-        return False  # Can't determine — assume work exists (safe default)
+        return False
     count = (result.stdout or "").strip()
     return count in ("", "0")
 
@@ -1558,7 +1543,6 @@ def _finalize_sandbox_run(
     if stored is None:
         return
     if stored.status == "pending" and stored.error_category == "killed":
-        # Client exit alone cannot prove that the container stopped.
         store.reconcile_host_stops()
         return
     now = datetime.now(UTC)
@@ -1755,7 +1739,6 @@ def _held_placement(
         config, store, runner=runner, run_kind=run_kind, transport=transport
     ) as held:
         if not placed_remotely(held.placement) and not placed_here(config, run_kind):
-            # Admission skipped this machine's network while the site was open.
             _admit_local_egress(config, runner=runner, transport=transport)
         yield held, _placed_base_observation(checkout_dir, held.placement)
 
@@ -1981,9 +1964,6 @@ def _run_sandboxed(
     resolved = _detect_sandbox_runtime(config.sandbox)
     runtime = config.sandbox.runtime if resolved is not None else None
     if runtime is None:
-        # This path is only reached once a sandboxed launch was already decided
-        # on, so a runtime that has since vanished is a hard failure — there is
-        # no "downgrade to the host" here.
         _warn(
             f"Sandbox runtime '{config.sandbox.runtime}' not found "
             "— sandbox unavailable"
@@ -2549,14 +2529,9 @@ def run_deadline(seconds: float = WALL_CLOCK_LIMIT_SECONDS) -> float:
     return launch_clock() + seconds
 
 
-#: How many times one launch tries a ``create`` the runtime did not answer in
-#: time.
 CREATE_TIMEOUT_ATTEMPTS = 3
-#: The first wait before a timed-out create is tried again; it doubles each time.
 CREATE_TIMEOUT_BACKOFF_SECONDS = 2.0
 CREATE_RETRIED = "container_create_retried"
-#: The clock a container attempt's create-retry ceiling is read on, and the wait between
-#: create retries.
 launch_clock: Callable[[], float] = time.monotonic
 launch_wait: Callable[[float], None] = time.sleep
 
@@ -3079,8 +3054,6 @@ class _CreatedContainerHandle:
     container_id: str | None = None
     cidfile: Path | None = None
     owned: bool = True
-    # The id of a container a failed create committed under this run's
-    # labels.
     adopted_id: str | None = None
 
     def _recorded_target(self) -> str | None:
@@ -3425,8 +3398,6 @@ class RunnerBudgetLatch:
                 self.unreadable,
             )
         else:
-            # Outside the try: a fault here is kew's own, and must not pass as
-            # an unreadable line while a run past its cap goes on to publish.
             for event in events:
                 if event.event_type == "result":
                     self._observe_result(event.metadata)
@@ -3450,8 +3421,6 @@ def _reported_total_usd(total: float) -> float:
     return value if math.isfinite(value) else math.inf
 
 
-#: The categories a runner's own budget stop may replace: none, or the generic
-#: reading of an exit. A specific finding (``resource``, a hard stop) stands.
 _BUDGET_STOP_REPLACES = frozenset({"", "permanent", "transient"})
 
 
@@ -3768,7 +3737,6 @@ def _emit_sandbox_hard_stop(
             "oom_probe_diagnostic": redact_credentials(result.oom_probe_diagnostic)
             or None,
             "observed_usd": _breaker_observed_usd(result),
-            # How the runtime answered a cost kill; None for a hard stop.
             "kill_status": result.cost_stop_kill or None,
             "model": model,
             "complexity": "",
@@ -3982,11 +3950,8 @@ def _sandbox_needs_human(
     return True
 
 
-#: Why this run reached no publishable tree.
 _REALIZED_CHECKOUT_CATEGORY = "sandbox_realized_checkout_refused"
 
-#: What a run on the OpenShell runtime that produced no realization at all is
-#: refused with.
 _NO_REALIZATION_REFUSAL = (
     "the agent's work was never downloaded off its OpenShell sandbox, so the "
     "only tree on this host is the one the launch uploaded"
@@ -4118,8 +4083,6 @@ def _run_sandboxed_container(
             credential_names=agent_runner.required_credentials,
             timeout_seconds=WALL_CLOCK_LIMIT_SECONDS,
             direct=resolved_transport.mode == "direct",
-            # This path launches a container by definition, so a minted key on
-            # the OpenShell runtime goes into this run's gateway provider.
             contained=True,
         ) as credential:
             broker_provider = None

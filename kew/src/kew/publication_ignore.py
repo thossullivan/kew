@@ -24,7 +24,6 @@ _LOG = logging.getLogger(__name__)
 
 _GITIGNORE = ".gitignore"
 
-#: A UTF-8 byte order mark, in byte form.
 _UTF8_BOM = "\xef\xbb\xbf"
 
 
@@ -38,11 +37,8 @@ def _as_text(byte_form: str) -> str:
     return byte_form.encode("latin-1").decode("utf-8", "backslashreplace")
 
 
-#: The characters that end git's literal prefix (``simple_length``).
 _GLOB_SPECIAL = frozenset("*?[\\")
 
-#: ``[:name:]`` classes git's wildmatch accepts, as inclusive byte ranges
-#: (ASCII only: git's ctype puts no byte above 0x7f in any class).
 _CLASSES: Mapping[str, tuple[tuple[int, int], ...]] = {
     "alnum": ((0x30, 0x39), (0x41, 0x5A), (0x61, 0x7A)),
     "alpha": ((0x41, 0x5A), (0x61, 0x7A)),
@@ -58,13 +54,12 @@ _CLASSES: Mapping[str, tuple[tuple[int, int], ...]] = {
     "xdigit": ((0x30, 0x39), (0x41, 0x46), (0x61, 0x66)),
 }
 
-# Token kinds.
-_LITERAL = "literal"  # one given character
-_ONE = "one"  # `?`: one character other than `/`
-_SET = "set"  # `[...]`: one character other than `/` in (or not in) the set
-_STAR = "star"  # `*`: any run of characters other than `/`
-_ANYTHING = "anything"  # `**` (trailing, or before `\/`): any text, `/` included
-_DIRECTORIES = "directories"  # `**/`: zero or more leading directories
+_LITERAL = "literal"
+_ONE = "one"
+_SET = "set"
+_STAR = "star"
+_ANYTHING = "anything"
+_DIRECTORIES = "directories"
 
 
 class _InvalidPattern(ValueError):
@@ -103,7 +98,6 @@ class _Subject:
         self._masks = masks
         self.slashes = masks.get("/", 0)
         self.not_slash = ((1 << self.size) - 1) & ~self.slashes
-        # (k, bits i where name[i:i+k] holds no `/`), for k = 1, 2, 4, ...
         ladder: list[tuple[int, int]] = []
         runs, step = self.not_slash, 1
         while runs and step <= self.size:
@@ -154,7 +148,6 @@ def _advance(token: _Token, reach: int, subject: _Subject) -> int:
         return subject.star(reach)
     if token.kind == _ANYTHING:
         return subject.from_lowest(reach)
-    # _DIRECTORIES: skip it (zero directories), or anything then a `/`.
     return reach | ((subject.from_lowest(reach) & subject.slashes) << 1)
 
 
@@ -177,12 +170,8 @@ class IgnorePattern:
 
     negated: bool
     directory_only: bool
-    #: Matched against the basename when the pattern has no inner slash,
-    #: otherwise against the path relative to the ``.gitignore``'s directory.
     basename_only: bool
-    #: Compared as a plain string before the tokens run (anchored patterns).
     prefix: str
-    #: ``None`` for a pattern git cannot parse: it matches nothing.
     tokens: tuple[_Token, ...] | None
 
     def matches(self, relative: str, *, is_dir: bool) -> bool:
@@ -260,8 +249,6 @@ def _bracket_member(pattern: str, index: int, ranges: list[tuple[int, int]]) -> 
     after_dash = pattern[index + 1 : index + 2]
     if pattern[index : index + 1] == "-" and after_dash not in {"", "]"}:
         high, index = _bracket_char(pattern, index + 1)
-        # wildmatch compares the start character on its own before it sees
-        # the `-`, so a reversed range such as `[b-a]` still matches `b`.
         ranges.append((low, max(low, high)))
         return index
     ranges.append((low, low))
@@ -275,7 +262,6 @@ def _compile_bracket(pattern: str, index: int) -> tuple[_Token, int]:
     if negated:
         index += 1
     ranges: list[tuple[int, int]] = []
-    # A `]` straight after the opening (or its negation) is a member.
     index = _bracket_member(pattern, index, ranges)
     while pattern[index : index + 1] != "]":
         index = _bracket_member(pattern, index, ranges)
@@ -354,16 +340,11 @@ def _parse_line(line: str) -> IgnorePattern | None:
     basename_only = "/" not in line
     if line.startswith("/"):
         line = line[1:]
-    # Only an anchored pattern has its literal prefix split off. Its last
-    # character stays with the tokens (git's ``prefix--``), so a run of stars
-    # right after the prefix still sees what precedes it: ``foo**`` is one ``*``.
     prefix = "" if basename_only else _literal_prefix(line)[:-1]
     tokens: tuple[_Token, ...] | None
     try:
         tokens = _compile(line[len(prefix) :])
     except _InvalidPattern as exc:
-        # Git also skips a pattern it cannot parse; it then matches nothing,
-        # so the path stays in scope (fails toward publishing, not hiding).
         _LOG.warning(
             "invalid .gitignore pattern %r matches nothing: %s",
             _as_text(line),
@@ -394,13 +375,11 @@ class IgnoreRules:
     """Every base ``.gitignore``, keyed by the directory that holds it."""
 
     def __init__(self, files: Mapping[str, tuple[IgnorePattern, ...]]) -> None:
-        #: directory ("" for the root), in byte form -> its patterns.
         self._by_directory = {
             _as_bytes(directory): patterns
             for directory, patterns in files.items()
             if patterns
         }
-        #: Rule directories, deepest first: the order precedence runs in.
         self._deepest_first = sorted(
             self._by_directory,
             key=lambda directory: directory.count("/") + bool(directory),

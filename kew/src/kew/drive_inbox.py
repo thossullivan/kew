@@ -36,10 +36,8 @@ _logger = logging.getLogger(__name__)
 
 DRIVE_ATTENTION_KEY = "drive:attention"
 
-# A claim that keeps losing races is reported, never retried forever.
 _CAS_ATTEMPTS = 8
 
-# osascript is quick; a notification that hangs must not hold up a round.
 _NOTIFY_TIMEOUT_S = 10
 
 
@@ -50,7 +48,6 @@ class Owner(StrEnum):
     MAINTAINER = "maintainer"
 
 
-#: Every kind this build knows, and its owner; ``None`` is routine.
 OWNER_BY_KIND: dict[AttentionKind, Owner | None] = {
     AttentionKind.MERGE_READY: Owner.MAINTAINER,
     AttentionKind.HELD: Owner.OPERATOR,
@@ -100,8 +97,6 @@ def desktop_notifier() -> Notifier | None:
 def _osascript_notify(notice: Notice) -> None:
     from kew.subprocess_utils import run
 
-    # The text travels as argv, never spliced into the script: a reason is
-    # journaled data and must not be able to end a string literal.
     run(
         [
             "osascript",
@@ -123,8 +118,6 @@ def _digest(event: AttentionEvent) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
-#: An epic's attention the journal cannot carry, read live by the caller: a
-#: driver lock held by a stalled process.
 LiveAttention = Callable[[str], AttentionEvent | None]
 
 
@@ -205,7 +198,6 @@ def _advance(
     current: dict[str, list[AttentionEvent]],
 ) -> tuple[dict[str, list[str]], list[AttentionEvent]]:
     """The cursor after ``current``, and the events it had not seen."""
-    # Epics that left the rotation drop out; unreadable ones keep theirs.
     after = {e: before[e] for e in epics if e in before}
     fresh: list[AttentionEvent] = []
     for epic, events in current.items():
@@ -270,7 +262,6 @@ def deliver_attention(
 
 
 def _send(notify: Notifier, notice: Notice, warn: Callable[[str], None]) -> None:
-    # A notifier that fails costs that one ping, never the drive.
     try:
         notify(notice)
     except Exception as exc:  # noqa: BLE001 — any notifier failure is the same

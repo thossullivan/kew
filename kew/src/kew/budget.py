@@ -19,9 +19,6 @@ from kew.run_store import (
     RunStore,
 )
 
-# A delegation run tags its spend with this so per-(model, complexity, run_kind)
-# breaker baselines — and the report run-kind breakdown — never mix it with
-# cheap first-dispatch medians.
 DELEGATION_RUN_KIND = "delegation"
 
 
@@ -62,11 +59,7 @@ class BudgetExceeded(Exception):
         self.limit_usd = limit_usd
         self.spent_usd = spent_usd
         self.status = status
-        # The window's settled spend alone, where ``spent_usd`` also values
-        # in-flight runs at their reservation. None when not recorded.
         self.recorded_usd = recorded_usd
-        # What the OTHER in-flight runs hold on top of their recorded spend,
-        # never the refused launch's own ceiling.
         self.reserved_usd = reserved_usd
         super().__init__(
             f"Budget exceeded: {which_limit} limit ${limit_usd:.2f}, "
@@ -83,15 +76,12 @@ class BudgetView:
     """
 
     runtime_cap_usd: float
-    runtime_cap_source: str  # "default" | "kew.toml" | "override"
+    runtime_cap_source: str
     per_issue_cap_usd: float
     issue_spent_usd: float | None
     daily_cap_usd: float
     daily_spent_usd: float | None
     issue_num: int | None = None
-    # Durable work-item id. For a GitHub item this is the stringified
-    # ``issue_num``; for a non-numeric tracker (Linear) it carries the real key
-    # (``SFD-12``) so per-item spend never collapses onto the ``0`` sentinel.
     item_id: str | None = None
 
     @property
@@ -215,8 +205,6 @@ def per_issue_overspend_note(view: BudgetView) -> str | None:
     """
     if view.issue_spent_usd is None or view.issue_spent_usd <= view.per_issue_cap_usd:
         return None
-    # Render by the durable item id (``#5`` for GitHub, ``SFD-12`` bare for a
-    # non-numeric tracker) so a Linear item never surfaces as ``Issue #0``.
     ref = item_ref(view.item_id) if view.item_id is not None else f"#{view.issue_num}"
     return (
         f"Item {ref} spend ${view.issue_spent_usd:.2f} is over the "
@@ -298,7 +286,6 @@ def check_budget(
         if item_id is not None
         else store.list_by_issue(issue_num)
     )
-    # PR-subject work never consumes the implementation pool.
     per_item_runs = [r for r in raw_per_item if r.run_kind not in PR_SUBJECT_RUN_KINDS]
     issue_rec, issue_worst, issue_pending = _dimension_spend(per_item_runs, reservation)
     daily_rec, daily_worst, daily_pending = _dimension_spend(daily_records, reservation)
@@ -351,9 +338,6 @@ def check_window_budget(
         now = datetime.now(UTC)
     reservation = max(0.0, reservation_usd)
     extra = 1 if count_admitting_run else 0
-    # A detached review stage's own row is bookkeeping, never an agent: it
-    # pays nothing, and the reviewer or remediation it starts is counted here
-    # under its own row.
     daily_records, weekly_records = (
         [r for r in records if r.run_kind != REVIEW_STAGE_RUN_KIND]
         for records in _spend_windows(store, now)
@@ -466,11 +450,8 @@ def window_admission_gate(
     return _gate
 
 
-#: The review-outcome classification of a governed remediation a daily or
-#: weekly cap refused before launch. Its detail is the hold reason.
 WINDOW_BUDGET_REFUSAL = "budget_window"
 
-#: The ``BudgetExceeded.which_limit`` values :func:`check_window_budget` raises.
 WINDOW_LIMITS = frozenset({"daily", "weekly"})
 
 
@@ -545,11 +526,8 @@ def check_review_budget(
     return status
 
 
-# Epic-hold reason prefix a review-pool refusal writes.
 REVIEW_BUDGET_HOLD_PREFIX = "review_budget"
 
-# The two ``[review]`` caps that can write a ``review_budget`` hold: the
-# adversarial-reviewer pool and the remediation pool.
 REVIEW_POOL_KEY = "max_review_usd"
 REMEDIATION_POOL_KEY = "max_remediation_usd"
 

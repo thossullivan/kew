@@ -114,11 +114,6 @@ def _health(store: Any) -> dict[str, Any]:
     )
 
 
-# --------------------------------------------------------------------------- #
-# The reading rule
-# --------------------------------------------------------------------------- #
-
-
 def test_an_epic_waiting_its_turn_in_a_running_drive_reads_busy(store: Any) -> None:
     """Its own tick is ten minutes old — gone on its own stamps — but the drive
     that ticks it beat 10s ago: it is waiting its turn, not abandoned."""
@@ -170,9 +165,9 @@ def test_a_heartbeat_from_a_drive_that_no_longer_holds_the_lock_vouches_nothing(
     _seed_tick(store, "epic:a", at=NOW - timedelta(minutes=10))
     _beat(store, age_s=1, rotation=("epic:a",), token="old")
 
-    assert read_drive_heartbeat(store) is None  # no holder at all
+    assert read_drive_heartbeat(store) is None
     _hold(store, token="new")
-    assert read_drive_heartbeat(store) is None  # another drive holds it
+    assert read_drive_heartbeat(store) is None
     assert last_drive_heartbeat(store) is not None
     assert driver_liveness(store, "epic:a", now=NOW).status == "gone"
 
@@ -199,11 +194,6 @@ def test_an_unreadable_heartbeat_row_is_no_heartbeat(store: Any) -> None:
         ),
     )
     assert read_drive_heartbeat(store) is None
-
-
-# --------------------------------------------------------------------------- #
-# The console: /health, the header banner, the Epics list
-# --------------------------------------------------------------------------- #
 
 
 def test_health_reads_busy_for_a_running_drive_and_never_counts_archived(
@@ -271,11 +261,6 @@ def test_the_epics_list_reads_the_drive_too(store: Any) -> None:
     assert row.driver_status == "busy"
 
 
-# --------------------------------------------------------------------------- #
-# The drive writes it
-# --------------------------------------------------------------------------- #
-
-
 def _config(tmp_path: Path) -> Any:
     log_dir = tmp_path / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -309,7 +294,7 @@ def test_the_drive_writes_its_stage_rotation_and_each_tick(tmp_path: Path) -> No
 
         drive_cli.run_drive(cfg, tick, interval=1)
         final = last_drive_heartbeat(ledger)
-        assert read_drive_heartbeat(ledger) is None  # the lock is released
+        assert read_drive_heartbeat(ledger) is None
 
     first, second = seen
     assert first is not None and second is not None
@@ -343,11 +328,6 @@ def test_a_paused_epic_leaves_the_heartbeat_s_rotation(tmp_path: Path) -> None:
 
     (beat,) = seen
     assert beat is not None and beat.rotation == ("epic:a",)
-
-
-# --------------------------------------------------------------------------- #
-# kew drive status
-# --------------------------------------------------------------------------- #
 
 
 def _wire(monkeypatch: pytest.MonkeyPatch, cfg: Any) -> None:

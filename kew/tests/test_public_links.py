@@ -29,7 +29,7 @@ def _source_texts() -> list[tuple[Path, str]]:
         try:
             texts.append((path, path.read_text(encoding="utf-8")))
         except UnicodeDecodeError:
-            continue  # fonts and other binary assets carry no user text
+            continue
     return texts
 
 
@@ -54,9 +54,6 @@ def test_guard_scans_python_sources():
 
 
 def test_public_links_name_pypi_and_kew_dev():
-    # The upgrade names the `serve` extra (without it, `uv tool install
-    # --upgrade` removes the web console) and replaces the requirement (`uv
-    # tool upgrade` keeps a create-kew install's `<2` limit forever).
     assert UPGRADE_COMMAND == 'uv tool install --upgrade "kew-cli[serve]"'
     assert '"kew-cli[serve]"' in UPGRADE_COMMAND
     assert "uv tool upgrade" not in UPGRADE_COMMAND
@@ -65,8 +62,6 @@ def test_public_links_name_pypi_and_kew_dev():
 
 
 def test_upgrade_hint_names_pypi_and_a_source_reinstall_without_a_git_url():
-    # A source install must still get a true instruction, and the development
-    # repo's git URL 404s publicly.
     assert UPGRADE_HINT == (
         'uv tool install --upgrade "kew-cli[serve]" '
         "(if you installed kew from a source checkout, reinstall it from that checkout)"

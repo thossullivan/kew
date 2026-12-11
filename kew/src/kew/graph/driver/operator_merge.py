@@ -84,27 +84,18 @@ _logger = logging.getLogger(__name__)
 
 OPERATOR_MERGE_EVENT = "epic_operator_merge"
 
-#: ``[epic] merge_queue`` is off, so no combined tree is ever verified.
 QUEUE_DISABLED = "merge-queue-disabled"
 
-#: The node is not a member of the named epic — or the epic has no journaled
-#: membership at all.
 NOT_AN_EPIC_MEMBER = "not-an-epic-member"
 
-#: The node carries a driver hold; `kew epic unhold` owns releasing it.
 NODE_HELD = "node-held"
 
-#: The node is not live work: the tracker item is closed (DONE/CANCELLED) or a
-#: zero-diff judgment is still deciding what the absence of a diff meant.
 NODE_NOT_LIVE = "node-not-live"
 
-#: The tracker item's own state could not be read.
 NODE_STATE_UNREADABLE = "node-state-unreadable"
 
-#: The item states both providers' readers report for an item they READ.
 _READABLE_ITEM_STATES = frozenset({"OPEN", "CLOSED"})
 
-#: The settled provider statuses this gate refuses.
 _NOT_LIVE_STATUSES = frozenset(
     {
         DriverStatus.DONE,
@@ -113,48 +104,34 @@ _NOT_LIVE_STATUSES = frozenset(
     }
 )
 
-#: ``--head`` is not a full 40-character object name.
 HEAD_NOT_A_SHA = "head-not-a-sha"
 
-#: No PR is linked to the node, so there is nothing to merge.
 NO_PR = "no-pr"
 
-#: The linked PR is not open (already merged, or closed unmerged).
 PR_NOT_OPEN = "pr-not-open"
 
-#: The forge head could not be read at all.
 FORGE_HEAD_UNREADABLE = "forge-head-unreadable"
 
 FORGE_HEAD_MOVED = "forge-head-moved"
 
-#: The PR has no branch name, so there is no tree to verify.
 NO_BRANCH = "no-branch"
 
-#: The PR merges into another branch or repository than the one verified.
 PR_BASE_MISMATCH = "pr-base-mismatch"
 
-#: The PR's base could not be read where ``gate = "verify"`` needs it.
 PR_BASE_UNREADABLE = "pr-base-unreadable"
 
-#: A PR url's repository: ``<scheme>://<host>/<owner>/<repo>/pull/<n>``.
 _PR_URL_REPO_RE = re.compile(r"\Ahttps://[^/]+/([^/]+/[^/]+)/pull/\d+/?\Z")
 
-#: GitHub's own computed ``mergeStateStatus`` is not one of the green ones.
 REQUIRED_CHECKS_NOT_GREEN = "required-checks-not-green"
 
-#: The head's own check runs are not green — failed, still running, unreadable,
-#: or never run at all.
 HEAD_CHECKS_NOT_GREEN = "head-checks-not-green"
 
-#: The one ``head_checks`` state that clears the gate.
 _CHECKS_GREEN = "success"
 
-#: The merge queue withheld the merge; its own reason is carried as the detail.
 QUEUE_REFUSED = "merge-queue-refused"
 
 MERGE_FAILED = "merge-failed"
 
-#: GitHub accepted the merge, but main does not hold the verified candidate tree.
 LANDED_TREE_MISMATCH = "landed-tree-mismatch"
 
 _SHA_RE = re.compile(r"\A[0-9a-f]{40}\Z")
@@ -184,8 +161,6 @@ class OperatorMergeOutcome:
     actor: str
 
 
-#: The queue seam: :func:`kew.graph.driver.merge_queue.verify_combined_tree`.
-#: Keyword arguments only.
 Verifier = Callable[..., AbstractContextManager[MergeVerifyResult]]
 
 

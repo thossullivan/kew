@@ -180,7 +180,6 @@ def _resolve_remediation_credential(
             reason=f"runner {runner!r} declares no in-container credential",
         )
     if not _any_env_set(required):
-        # A missing direct credential cannot inherit the sidecar worker token.
         resolve_transport_sandbox(
             config.sandbox, runner=runner, store=store, gateway_launch=False
         )
@@ -238,8 +237,6 @@ def record_remediation_refusal(
             RunRecord(
                 run_id=run_id,
                 issue_num=issue_num,
-                # Preserve an explicit no-item marker. None keeps the legacy
-                # issue identity used by conflict resolution.
                 item_id=item_id if item_id is not None else str(issue_num),
                 branch=branch,
                 runner_name=runner,

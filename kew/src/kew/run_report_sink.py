@@ -65,12 +65,9 @@ _SLUG_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _FRONTMATTER_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):(?:\s|$)", re.MULTILINE)
 
 
-#: Run kinds whose branch is the run's own code change, so its test diff is
-#: the run's doing.
 INTEGRITY_RUN_KINDS = frozenset(
     {"dispatch", CI_FIX_RUN_KIND, RESOLVE_RUN_KIND, REVIEW_REMEDIATION_RUN_KIND}
 )
-#: The integer test-integrity fields, in frontmatter order.
 _INTEGRITY_COUNT_KEYS = (
     "tests_touched",
     "asserts_removed",
@@ -171,8 +168,6 @@ def _frontmatter_fields(record: RunRecord, repo: str | None) -> dict[str, Any]:
     return {k: v for k, v in fields.items() if v is not None}
 
 
-#: The keys a command's ``--json`` result summary carries: a subset of
-#: the report frontmatter under the SAME names.
 RESULT_SUMMARY_KEYS = (
     "run_id",
     "item_id",
@@ -218,9 +213,6 @@ def _evidence_ids(store: RunStore | None, record: RunRecord) -> list[str]:
         return []
 
 
-# The code points YAML forbids as non-printable that json.dumps(ensure_ascii=
-# False) passes through literally: DEL, the C1 block (which contains NEL
-# U+0085), and the Unicode line/paragraph separators.
 _YAML_FORBIDDEN = re.compile("[\x7f-\x9f\u2028\u2029]")
 
 
@@ -516,8 +508,6 @@ def repo_reports(config: DispatchConfig, repo: str) -> list[Path]:
     return sorted(source.glob("*.md"))
 
 
-#: The audit event a host publication binds its pushed commit to its run with,
-#: and the envelope only the host publisher writes it under.
 _PUBLICATION_INTENT_EVENT = "publication_intent"
 _HOST_PUBLISHER = ("policy", "host-publication")
 

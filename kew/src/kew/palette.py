@@ -58,8 +58,6 @@ from __future__ import annotations
 import re
 from typing import Final
 
-# --- app.css token set, verbatim -------------------------------------------
-
 DARK: Final[dict[str, str]] = {
     "bg": "#0d0221",
     "bg-glow": "#1a0b2e",
@@ -84,10 +82,6 @@ DARK: Final[dict[str, str]] = {
     "info": "#05d9e8",
     "status-blocked": "#b48ade",
     "status-cancelled": "#6c5b7b",
-    # Factory UI (direction D) — the web-only ink ground, hairlines and text
-    # ramp from frontend/design/factory-ui/. Transcribed here because the
-    # parity test requires the two token sets to match; the TUI paints on the
-    # terminal's own background and uses none of them.
     "ink": "#0a0714",
     "ink-raised": "#0d0a18",
     "ink-selected": "#151025",
@@ -100,7 +94,6 @@ DARK: Final[dict[str, str]] = {
     "text-1": "#ebe6f2",
     "text-2": "#b5acc8",
     "text-3": "#8d84a3",
-    # Non-text: 3.4:1 on "ink" fails AA. Rules, ticks and marks only.
     "text-4": "#6a6082",
     "text-5": "#5a5070",
     "edge-done": "#3a3052",
@@ -130,8 +123,6 @@ LIGHT: Final[dict[str, str]] = {
     "info": "#0892a5",
     "status-blocked": "#7a4fa3",
     "status-cancelled": "#9a8db5",
-    # Factory UI, provisional light: each token mapped onto the existing light
-    # token that carries the same job. A designed light theme is design round 3.
     "ink": "#f4f0fb",
     "ink-raised": "#fcfaff",
     "ink-selected": "#f1ebf9",
@@ -149,7 +140,6 @@ LIGHT: Final[dict[str, str]] = {
     "edge-done": "#c9b8e0",
 }
 
-# --- structural tokens (dark; the TUI is a dark surface) --------------------
 
 BG: Final = DARK["bg"]
 BG_GLOW: Final = DARK["bg-glow"]
@@ -175,19 +165,12 @@ INFO: Final = DARK["info"]
 STATUS_BLOCKED: Final = DARK["status-blocked"]
 STATUS_CANCELLED: Final = DARK["status-cancelled"]
 
-# --- the four-signal semantic contract --------------------------------------
 
-#: A human must decide — approvals, denials, kill switch, P0.
 JUDGMENT: Final = ACCENT
-#: An agent is working — live, streaming, focused.
 MACHINE: Final = ACCENT_2
-#: Spend, burn, caps. Dollars and nothing else.
 MONEY: Final = WARN
-#: Chain-verified — merged, anchored, hash-matched.
 ATTESTED: Final = SUCCESS
 
-#: One step below :data:`JUDGMENT` — P1, "urgent but not a stop-the-line".
-#: Replaces the retired off-palette ``#ff7a59``.
 ELEVATED: Final = ACCENT_BRIGHT
 
 _VAR_RE: Final = re.compile(r"\$([a-z0-9-]+)")

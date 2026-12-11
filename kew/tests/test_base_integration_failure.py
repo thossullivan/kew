@@ -69,7 +69,6 @@ def _repo_with_diverged_base(tmp_path: Path, *, conflicting: bool) -> Path:
     _git("branch", "-M", "main", cwd=seed)
     _git("push", "-q", "origin", "main", cwd=seed)
 
-    # The work branch, pushed, then base moves on underneath it.
     _git("checkout", "-qb", "agent/issue-1", cwd=seed)
     (seed / "shared.txt").write_text("agent's version\n")
     _git("commit", "-qam", "agent work", cwd=seed)
@@ -97,15 +96,12 @@ def test_a_merge_that_cannot_run_raises_instead_of_reporting_conflicts(
 ):
     """No committer identity: the merge never happens. That is not a conflict."""
     work = _repo_with_diverged_base(tmp_path, conflicting=False)
-    # The exact shape the defect was found through (#1454's identity bug).
     _break_committer_identity(work, tmp_path, monkeypatch)
 
     with pytest.raises(BaseIntegrationError) as caught:
         integrate_base_branch(worktree_dir=work, base_branch="main", strategy="merge")
 
     assert caught.value.base_branch == "main"
-    # git's own diagnosis is carried, not discarded — the first instance of this
-    # cost a CI round-trip because the symptom named the wrong subsystem.
     assert "ident" in str(caught.value).lower() or "email" in str(caught.value).lower()
 
 

@@ -261,7 +261,6 @@ def test_retire_after_the_role_moved_on_is_refused_and_keeps_the_new_profile(
     assert _propose(tmp_path).exit_code == 0
     assert _invoke("approve", "dispatch", "1", "--generation", "0").exit_code == 0
     seen = _listed("dispatch")["generation"]
-    # Another decision replaces v1 after the person looked.
     assert _propose(tmp_path, "Be terser.").exit_code == 0
     assert _invoke("approve", "dispatch", "2", "--generation", str(seen)).exit_code == 0
 
@@ -756,7 +755,6 @@ def test_show_of_a_launch_the_composer_refuses_prints_the_refusal_not_a_prompt(
     assert result.exit_code == 2, result.output
     assert _HOST_APPEND_REFUSAL in result.output
     assert "active=v1" in result.output
-    # No prompt is built, so none is printed as the one the launch renders.
     assert "## Safety Rules" not in result.output
     assert "Run extra checks" not in result.output
 
@@ -811,7 +809,6 @@ def test_decision_sqlite_failure_exits_two_and_emits_json_refusal(
     ledger: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _propose(tmp_path).exit_code == 0
-    # One attempt: the retry window is the 5s busy timeout, not six of them.
     monkeypatch.setattr(run_store, "_BUSY_MAX_RETRIES", 0)
     holder = sqlite3.connect(ledger)
     holder.execute("BEGIN EXCLUSIVE")

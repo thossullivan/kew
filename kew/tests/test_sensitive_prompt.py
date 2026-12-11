@@ -39,11 +39,6 @@ def _retain(root: Path, text: str = _TEXT):
     return retain_prompt(root, run_id="run-1", attempt_number=1, text=text, now=_NOW)
 
 
-# ---------------------------------------------------------------------------
-# Exact bytes and their digest
-# ---------------------------------------------------------------------------
-
-
 def test_the_exact_bytes_survive_the_round_trip(tmp_path: Path) -> None:
     root = default_root(tmp_path)
     ref = _retain(root)
@@ -79,11 +74,6 @@ def test_the_artifact_facts_carry_a_digest_and_never_the_bytes(
 def test_a_retained_reference_never_reprs_the_bytes(tmp_path: Path) -> None:
     ref = _retain(default_root(tmp_path))
     assert "hunter2" not in repr(ref)
-
-
-# ---------------------------------------------------------------------------
-# Owner-only, no-follow creation
-# ---------------------------------------------------------------------------
 
 
 def test_the_artifact_and_its_root_are_owner_only(tmp_path: Path) -> None:
@@ -162,11 +152,6 @@ def test_the_locator_is_an_opaque_key_not_a_run_derived_path(
     assert "escape" not in ref.locator
 
 
-# ---------------------------------------------------------------------------
-# Retention, purge, unavailability
-# ---------------------------------------------------------------------------
-
-
 def test_retention_runs_thirty_days_past_terminal() -> None:
     terminal = datetime(2026, 8, 18, tzinfo=UTC)
     assert retention_deadline(terminal) == terminal + timedelta(days=RETENTION_DAYS)
@@ -232,11 +217,6 @@ def test_a_prompt_already_gone_from_disk_is_still_acknowledged(
     store = _FakeRetentionStore([_Row("run-9", 1)])
     assert purge_expired_prompts(store, root, now=_NOW) == ["run-9"]
     assert store.acknowledged == [("run-9", 1, "retention")]
-
-
-# ---------------------------------------------------------------------------
-# Managed backup / export exclusion
-# ---------------------------------------------------------------------------
 
 
 def test_the_protected_root_never_reaches_a_managed_backup(tmp_path: Path) -> None:

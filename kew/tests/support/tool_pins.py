@@ -24,33 +24,17 @@ def _word(word: str) -> str:
     return rf"(?:\"{word}\"|'{word}'|{word})"
 
 
-# `uv` and any of its global options before the subcommand: `uv -q run`,
-# `uv --directory kew run`. An option may take one value word.
 _UV = r"(?<![\w./-])" + _word("uv") + r"(?:[ \t]+-\S+(?:[ \t]+[^\s-]\S*)?)*?[ \t]+"
-# `uvx` or `uv tool run` ANYWHERE outside a comment line, not only where a
-# command starts: behind `NO_COLOR=1`, `env`, `timeout 60` or `exec` it runs the
-# same tool. The words before it decide only whether it runs at all (see
-# _NOT_RUN). Whatever it runs without --from is a package it installs.
 _TOOL_RUN = re.compile(
     rf"(?<![\w./-])(?:{_word('uvx')}|{_UV}{_word('tool')}[ \t]+{_word('run')})(?=\s)"
 )
-# `uv run`: it installs only what --with adds to the project environment.
 _UV_RUN = re.compile(rf"{_UV}{_word('run')}(?=\s)")
-# `uv tool install`, how an image recipe installs a tool; read only where a
-# caller asks for it (a release step also installs the wheel it just built).
 _TOOL_INSTALL = re.compile(rf"{_UV}{_word('tool')}[ \t]+{_word('install')}(?=\s)")
-# Commands that name `uvx` without running it (`unset -f uv uvx`).
 _NOT_RUN = {"unset", "which", "type", "hash", "echo", "printf"}
-# Where the simple command holding a match starts.
 _COMMAND_START = re.compile(r"(?:^|[;&|(`]|\$\()\s*", re.M)
-# One shell word, quoted parts and all (`semgrep=="${V}"`); a word ends at
-# whitespace, a list operator, a closing paren or a Markdown backtick.
 _WORD = re.compile(r"(?:\"[^\"]*\"|'[^']*'|[^\s\"'|;&)`])+")
 _QUOTED = re.compile(r"\"([^\"]*)\"|'([^']*)'")
-# Options whose value installs a package (comma-separated lists allowed);
-# `-w` is uv's short --with.
 _OPTIONS_WITH_A_SPEC = {"--from", "--with", "-w"}
-# Options of uvx / uv run / uv tool install whose value is not a package.
 _OPTIONS_WITH_A_VALUE = {
     *_OPTIONS_WITH_A_SPEC,
     "--python",
@@ -95,10 +79,7 @@ _OPTIONS_WITH_A_VALUE = {
     "--no-build-package",
     "--no-binary-package",
 }
-# Short options above whose value may be attached: `-wpip-licenses`.
 _ATTACHABLE = {option for option in _OPTIONS_WITH_A_VALUE if len(option) == 2}
-# Options that take no value. Any option in neither set is refused: its value,
-# if it takes one, could be read as the command and hide a later --with.
 _FLAGS = {
     "-q",
     "--quiet",
@@ -149,8 +130,6 @@ _FLAGS = {
 _SPEC = re.compile(r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?==(.+)$")
 _VARIABLE = re.compile(r"^\$\{?([A-Z][A-Z0-9_]*)\}?$")
 _SOURCE = re.compile(r"^\s*(?:source|\.)\s+(\S*tool-pins\.env)\s*$", re.M)
-# The read a script that sources nothing uses, as scan-agent-image.sh reads
-# trivy.pin: NAME="$(awk -F= '$1 == "NAME" { print $2 }' path/tool-pins.env)".
 _AWK_READ = re.compile(
     r"^\s*(\w+)=\"\$\(awk -F= '\$1 == \"(\w+)\" \{ print \$2 \}' "
     r"(\S*tool-pins\.env)\)\"\s*$",
@@ -185,7 +164,6 @@ class UvxCall:
     where: str
     command: str
     specs: tuple[str, ...]
-    #: Options before the command the scan does not know, so cannot step over.
     unknown: tuple[str, ...] = ()
 
 
@@ -259,8 +237,6 @@ def uvx_calls(text: str, where: str, *, installs: bool = False) -> list[UvxCall]
     patterns = [(_TOOL_RUN, True), (_UV_RUN, False)]
     if installs:
         patterns.append((_TOOL_INSTALL, True))
-    # One call per `uv`: `uv -q tool run x` also reads as `uv run` with `tool`
-    # taken for the value of `-q`, so the tool-running reading wins.
     found = sorted(
         (match.start(), not runs_a_package, match.end(), runs_a_package)
         for pattern, runs_a_package in patterns
@@ -295,10 +271,7 @@ def pin_assignments(text: str, pins: dict[str, str], where: str) -> list[str]:
         for name in pins:
             if awk and awk.group(1) == awk.group(2) == name:
                 continue
-            # `NAME=`, `NAME+=`, and the `${NAME:=x}` / `${NAME=x}` defaults.
             for match in re.finditer(rf"(?<![\w$]){name}([+:]?)=", line):
-                # Exactly the pin's own reference, optionally quoted, ending
-                # the word (or the quoted word `"NAME=${NAME}"` it sits in).
                 passed_on = re.match(
                     rf"(?:\"\$(?:\{{{name}\}}|{name})\"|\$(?:\{{{name}\}}|{name})\"?)"
                     r"(?=[\s;&|)]|$)",

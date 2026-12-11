@@ -30,8 +30,6 @@ PATH = "/api/health"
 ENV_PATH = "/api/health/env"
 EFFECTIVE_PATH = "/api/config/effective"
 
-#: The value no response may contain. Deliberately unmistakable: if it appears
-#: anywhere in a payload, something serialised an environment variable's value.
 SENTINEL = "kew-sentinel-secret-6f2b9e"
 
 
@@ -114,9 +112,6 @@ def _read(tmp_path: Path, inbox_client, path: str = PATH, **kwargs) -> dict[str,
     return response.json()
 
 
-# ── the guard (no unguarded routes, ever) ───────────────────────────────────
-
-
 @pytest.mark.parametrize("path", [PATH, ENV_PATH, EFFECTIVE_PATH])
 def test_exposed_reads_require_a_session(tmp_path: Path, inbox_client, path: str):
     client = inbox_client(_mk_app(tmp_path, expose=True), loopback_peer=True)
@@ -127,9 +122,6 @@ def test_exposed_reads_require_a_session(tmp_path: Path, inbox_client, path: str
 def test_non_loopback_reads_require_a_session(tmp_path: Path, inbox_client, path: str):
     client = inbox_client(_mk_app(tmp_path, expose=False), loopback_peer=False)
     assert client.get(path).status_code == 401
-
-
-# ── no value of any environment variable, anywhere ──────────────────────────
 
 
 CREDENTIAL_ENVS = (
@@ -204,11 +196,7 @@ def test_env_report_lists_names_with_a_purpose_and_whether_they_are_set(
     assert by_name["LINEAR_API_KEY"]["set"] is False
     assert by_name["GITHUB_TOKEN"]["purpose"]
     assert by_name["GITHUB_TOKEN"]["required_by"]
-    # The shape is exactly four keys: a fifth would be the place a value lands.
     assert set(by_name["GITHUB_TOKEN"]) == {"name", "purpose", "required_by", "set"}
-
-
-# ── runtimes, images, posture ───────────────────────────────────────────────
 
 
 def test_runtimes_are_a_list_and_an_unknown_presence_is_not_a_failure(
@@ -278,8 +266,6 @@ def test_posture_covers_the_review_lane_and_names_the_credential_mode(
     lanes = {entry["lane"]: entry for entry in body["posture"]}
     assert "review" in lanes
     assert lanes["review"]["runner"] == "claude-code"
-    # No credential in this environment: a contained launch would authenticate
-    # as nothing, which is the `placeholder` reading.
     assert lanes["review"]["credential_mode"] == "placeholder"
     assert lanes["review"]["dangerously_skip_containment"] is False
 
@@ -346,9 +332,6 @@ def test_a_wedged_container_runtime_still_answers_200(
     assert response.status_code == 200, response.text
     images = {entry["ref"]: entry for entry in response.json()["images"]}
     assert images["kew-agent:test"]["present"] is None
-
-
-# ── trackers (gh is faked through the cached reading) ────────────────────────
 
 
 def _rate_limit(**fields: Any) -> str:
@@ -432,9 +415,6 @@ def test_a_github_project_reads_linear_as_not_configured_never_as_down(
     assert linear["reachable"] is None
 
 
-# ── daemons ─────────────────────────────────────────────────────────────────
-
-
 def test_a_serve_without_a_sweep_reports_absence_not_failure(
     tmp_path: Path, inbox_client
 ):
@@ -459,8 +439,6 @@ def test_a_stored_heartbeat_is_aged_even_with_no_sweep_in_this_process(
 def test_a_watcher_that_is_off_by_design_is_not_a_failure(tmp_path: Path, inbox_client):
     watchers = {w["name"]: w for w in _read(tmp_path, inbox_client)["watchers"]}
     assert watchers["delegation"]["enabled"] is False
-    # Never False: nothing proves the watcher is down, and a red × for a watcher
-    # nobody asked for is the two-state mistake this field exists to avoid.
     assert watchers["delegation"]["running"] is None
 
 
@@ -472,9 +450,6 @@ def test_the_reading_carries_the_fleet_latch_and_the_loop_counts(
     assert body["loops"] == {"pursuing": 0, "stale": 0}
     assert body["drivers"] == []
     assert body["checked_at"]
-
-
-# ── /api/config/effective ───────────────────────────────────────────────────
 
 
 def test_effective_config_names_the_winning_layer_for_every_field(

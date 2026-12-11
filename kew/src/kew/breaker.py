@@ -15,9 +15,6 @@ if TYPE_CHECKING:
 
     from kew.run_store import RunStore
 
-#: The ``error_category`` of a successful run the cost-anomaly rule flagged on
-#: the line that ended it. Its cost is anomalous, so the bucket median
-#: the next threshold is drawn from leaves it out.
 FLAGGED_ANOMALY_CATEGORY = "cost_anomaly_flagged"
 
 
@@ -25,10 +22,8 @@ FLAGGED_ANOMALY_CATEGORY = "cost_anomaly_flagged"
 class BreakerTrip:
     """A fired breaker rule, ready to log and audit."""
 
-    # cost_anomaly | wall_clock | resource_cap | hard_kill | daily_breach |
-    # weekly_breach
     rule: str
-    scope: str  # run | fleet
+    scope: str
     observed_usd: float | None
     threshold_usd: float | None
     detail: str
@@ -40,18 +35,14 @@ class RunBaseline:
 
     median_usd: float | None
     sample_count: int
-    anomaly_threshold_usd: float | None  # None => rule dormant
+    anomaly_threshold_usd: float | None
     factor: float = 0.0
     model: str = ""
     complexity: str = ""
     run_kind: str = "dispatch"
-    #: Which term produced ``anomaly_threshold_usd`` — ``median_factor``,
-    #: ``relative_floor``, ``abs_floor``, or ``dormant``.
     threshold_source: str = "dormant"
 
 
-#: Own-kind samples an under-sampled bucket needs before the relative floor may
-#: arm it.
 _MIN_UNDER_SAMPLED_SAMPLES = 3
 
 
@@ -100,8 +91,6 @@ def anomaly_threshold(
         if reference_cost_usd <= 0 or median_usd < reference_cost_usd:
             return None, "dormant"
         return _under_sampled_threshold(median_usd, abs_floor_usd, floor_multiple)
-    # Ties go to the earliest term, keeping median_factor the default
-    # explanation when a floor multiple equals the anomaly factor.
     med = median_usd or 0.0
     terms = (
         (med * factor, "median_factor"),
@@ -157,9 +146,6 @@ def run_baseline(
     )
 
 
-#: The most compactions a CONTAINED run's cost is discounted for. There the
-#: count comes from the agent's own stream, so a forged marker would otherwise
-#: buy back spend without limit and switch the anomaly rule off.
 MAX_DISCOUNTED_COMPACTIONS = 3
 
 

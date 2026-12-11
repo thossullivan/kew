@@ -132,7 +132,6 @@ def test_install_writes_an_agent_that_runs_this_projects_drive_at_login(
     assert agent["RunAtLoad"] is True
     assert agent["KeepAlive"] == {"SuccessfulExit": False}
     argv = agent["ProgramArguments"]
-    # The env file is sourced by path, then the drive is exec'd on the kew.
     assert str(env_file.resolve()) in argv
     drive = argv[argv.index(str(binary)) :]
     assert drive == [
@@ -146,7 +145,6 @@ def test_install_writes_an_agent_that_runs_this_projects_drive_at_login(
         "epic:",
     ]
     assert agent["StandardOutPath"] == str(Path(cfg.logging.dir) / "drive.log")
-    # No credential value anywhere: not the env file's, not this shell's.
     assert SECRET.encode() not in raw
     assert set(agent["EnvironmentVariables"]) == {
         "PATH",
@@ -154,9 +152,7 @@ def test_install_writes_an_agent_that_runs_this_projects_drive_at_login(
         "KEW_DRIVE_AGENT",
         "KEW_AGENT_DEFINITION_SHA256",
     }
-    # kew's ownership mark, so an unrecorded plist is claimed only when marked.
     assert agent["EnvironmentVariables"]["KEW_DRIVE_AGENT"] == "1"
-    # The whole definition's stamp, which reconciliation reads back.
     assert agent["EnvironmentVariables"]["KEW_AGENT_DEFINITION_SHA256"] == (
         definition_hash(agent)
     )
@@ -198,7 +194,6 @@ def test_the_agents_drive_resolves_the_config_install_was_run_under(
 
     assert result.exit_code == 0, result.output
     agent = plistlib.loads(_plist(project).read_bytes())
-    # Now resolve the config as the agent would: its environment, its cwd.
     for var in ("KEW_LOG_DIR", "KEW_MAX_BUDGET", "KEW_PROJECT"):
         monkeypatch.delenv(var)
     for var, value in agent["EnvironmentVariables"].items():
@@ -288,11 +283,11 @@ def test_status_reports_an_installed_but_unloaded_agent(
     launchd: Path, project: Path, tmp_path: Path
 ) -> None:
     _install(tmp_path)
-    (launchd / f"loaded.{agent_label(project)}").unlink()  # `launchctl bootout`
+    (launchd / f"loaded.{agent_label(project)}").unlink()
 
     result = _status()
 
-    assert result.exit_code == 1  # no drive runs, as before
+    assert result.exit_code == 1
     assert f"launchd agent {agent_label(project)}: not loaded" in result.output
     document = json.loads(_status("--json").output)
     assert document["agent"]["state"] == "not loaded"
@@ -492,7 +487,6 @@ def test_install_writes_the_plist_whole_with_a_fixed_mode(
     assert result.exit_code == 0, result.output
     path = _plist(project)
     assert path.stat().st_mode & 0o777 == 0o644
-    # Beside it only the agent lock, which outlives the install.
     lock = path.with_name(f".{agent_label(project)}.lock")
     assert sorted(p.name for p in path.parent.iterdir()) == [lock.name, path.name]
     assert lock.stat().st_mode & 0o777 == 0o600
@@ -683,7 +677,7 @@ def test_the_env_file_cannot_point_the_agent_at_another_project_or_ledger(
     a_logs, b_logs, stray = tmp_path / "a-logs", tmp_path / "b-logs", tmp_path / "x"
     a = _project(tmp_path / "a", a_logs)
     b = _project(tmp_path / "b", b_logs)
-    for logs in (a_logs, b_logs, stray):  # each ledger says whose it is
+    for logs in (a_logs, b_logs, stray):
         logs.mkdir()
         with SqliteRunStore(str(logs / "dispatch.db")) as store:
             record_agent(store, InstalledAgent(logs.name, logs / "absent.plist"))
@@ -707,7 +701,7 @@ def test_the_env_file_cannot_point_the_agent_at_another_project_or_ledger(
         text=True,
     )
 
-    assert done.returncode == 1, done.stderr  # no drive runs in A
+    assert done.returncode == 1, done.stderr
     assert json.loads(done.stdout)["agent"]["label"] == "a-logs"
 
 
@@ -912,13 +906,8 @@ def test_a_reinstall_launchd_refuses_puts_the_previous_agent_back(
     assert json.loads(_status("--json").output)["agent"]["state"] == "loaded"
 
 
-# Kills the kew process running this launchctl, which records its pid
-# (:func:`_reinstall_code`): launchctl's parent may be the keeper holding the
-# agent lock, not kew.
 _KILL_KEW = 'kill -9 "$(cat "$here/kew.pid")"'
 
-# Stands in for launchctl around the fake: SIGKILLs the install calling it
-# before (or after) the named verb, as a power cut or `kill -9` would.
 _KILLING_LAUNCHCTL = f"""#!/bin/sh
 here="$(dirname "$0")"
 [ -f "$here/kill-before.$1" ] && {{ {_KILL_KEW}; exit 137; }}
@@ -947,7 +936,6 @@ def _kew_code(shim: Path, tmp_path: Path, argv: list[str]) -> str:
         "from kew.cli import app\n"
         f"Path({str(shim.parent / 'kew.pid')!r}).write_text(str(os.getpid()))\n"
         f"subprocess_utils.TOOL_PATHS['launchctl'] = {str(shim)!r}\n"
-        # The conftest's hermetic registry root, as the in-process tests have.
         f"kew.cli.project_root = lambda: Path({str(tmp_path)!r})\n"
         "sys.platform = 'darwin'\n"
         f"app({argv!r})\n"
@@ -995,11 +983,8 @@ def _wait_for_agent_lock(project: Path) -> None:
 @pytest.mark.parametrize(
     ("when", "verb", "kept"),
     [
-        # The new plist is in place and recorded; the previous job still runs.
         ("before", "bootout", "previous"),
-        # The previous job is booted out; nothing is loaded.
         ("after", "bootout", "previous"),
-        # The new job loaded; only the switch's own bookkeeping is left.
         ("after", "bootstrap", "new"),
     ],
 )
@@ -1123,8 +1108,6 @@ def test_an_unrecorded_plist_is_claimed_only_with_kews_whole_identity(
     assert path.exists()
 
 
-# Holds a bootout until the test releases it: the reinstall is live, its
-# switch recorded and the new plist in place, mid-way through the switch.
 _PAUSING_LAUNCHCTL = """#!/bin/sh
 here="$(dirname "$0")"
 if [ "$1" = bootout ]; then
@@ -1206,7 +1189,6 @@ def _refuse_bootstrap_at_77(launchd: Path, refusal: str) -> None:
     ("refusal", "said"),
     [
         ('echo "Bootstrap failed: 5" >&2; exit 5', "Bootstrap failed: 5"),
-        # `exec` so the timeout's kill reaches the sleeping process itself.
         ("exec sleep 30", "timed out after 1s"),
     ],
     ids=["non-zero", "timeout"],
@@ -1262,9 +1244,6 @@ def test_a_switch_whose_loaded_job_does_not_match_its_plist_is_rolled_back(
         check=False,
     )
     assert proc.returncode == -9
-    # The kill came after the switch was journalled as booted out; put the
-    # previous bytes back as an interrupted rollback would, under the
-    # replacement launchd still holds.
     _plist(project).write_bytes(before)
     assert pending_switch(agent_label(project)) is not None
 
@@ -1323,8 +1302,6 @@ def test_concurrent_same_project_installs_with_distinct_ledgers_are_serialized(
         other.mkdir(mode=0o700)
         SqliteRunStore(str(other / "dispatch.db")).close()
         monkeypatch.setenv("KEW_LOG_DIR", str(other))
-        # A ledger registry that does not know the first ledger, so nothing
-        # but the agent lock stands between the two installs.
         (tmp_path / "other-root").mkdir()
         monkeypatch.setattr("kew.cli.project_root", lambda: tmp_path / "other-root")
 
@@ -1341,12 +1318,6 @@ def test_concurrent_same_project_installs_with_distinct_ledgers_are_serialized(
     assert (launchd / f"loaded.{agent_label(project)}").read_bytes() == after
 
 
-# Stands in for launchctl around the fake: during the verb named by an
-# ``orphan.<verb>`` file it closes every descriptor it inherited, as a
-# launchctl may, SIGKILLs the install calling it, and then blocks, as a
-# launchctl stuck in launchd would, until ``release`` appears; then carries
-# out the verb and leaves ``finished``. A held bootstrap loads the plist as it
-# read it when called, as launchd does, not as the file reads on release.
 _ORPHANING_LAUNCHCTL = """#!/bin/sh
 here="$(dirname "$0")"
 [ -f "$here/orphan.$1" ] || exec "$here/launchctl.real" "$@"
@@ -1419,8 +1390,6 @@ def test_an_orphaned_launchctl_cannot_act_after_a_concurrent_recovery(
         (launchd / "release").touch()
     _wait_until(launchd / "finished")
     deadline = time.monotonic() + 60
-    # The orphan exits right after it leaves `finished`; until then it still
-    # holds the lock and the status says so.
     while "changing it right now" in json.dumps(
         json.loads(_status("--json").output)["agent"]
     ):
@@ -1558,8 +1527,6 @@ def test_an_orphaned_uninstall_bootout_without_a_launchagents_directory_keeps_th
         (launchd / "release").touch()
     _wait_until(launchd / "finished")
     deadline = time.monotonic() + 60
-    # The orphan exits right after it leaves `finished`; until then it still
-    # holds the lock and an install is refused.
     while (after := runner.invoke(app, _install_args(tmp_path))).exit_code != 0:
         assert "another kew process" in after.output, after.output
         assert time.monotonic() < deadline, "the agent lock was never released"
@@ -1591,7 +1558,6 @@ def test_a_reinstall_whose_job_differs_only_where_print_is_silent_is_rolled_back
 
     _install(tmp_path)
     before = _plist(project).read_bytes()
-    # The stale job carries the stamp of its own definition, as kew writes it.
     _load_at_77_instead(
         launchd,
         f"{edit}\n"
@@ -1609,10 +1575,6 @@ def test_a_reinstall_whose_job_differs_only_where_print_is_silent_is_rolled_back
     assert pending_switch(agent_label(project)) is None
 
 
-# Stands in for launchctl around the fake: during the verb named by an
-# ``interrupt.<verb>`` file it sends SIGINT to the install calling it alone (not
-# its process group), then blocks until ``release`` appears and carries out the
-# verb. Any launchctl call made while it is blocked is noted in ``early``.
 _INTERRUPTED_LAUNCHCTL = """#!/bin/sh
 here="$(dirname "$0")"
 if [ -f "$here/paused" ] && [ ! -f "$here/finished" ]; then
@@ -1667,8 +1629,6 @@ def test_an_interrupted_reinstall_rolls_back_only_after_its_launchctl_exits(
     )
     try:
         _wait_until(launchd / "paused")
-        # Long enough for an install that does not wait to start rolling back
-        # (``time.sleep`` is a no-op under the conftest).
         with pytest.raises(subprocess.TimeoutExpired):
             proc.wait(timeout=1)
 
@@ -1702,7 +1662,6 @@ def test_a_second_interrupt_leaves_the_reinstall_to_the_next_kew_process(
     )
     try:
         _wait_until(launchd / "paused")
-        # Long enough for the first interrupt to reach the wait for launchctl.
         with pytest.raises(subprocess.TimeoutExpired):
             proc.wait(timeout=0.5)
         os.kill(proc.pid, signal.SIGINT)
@@ -1752,7 +1711,6 @@ def test_a_reinstall_refuses_to_stop_a_loaded_agent_whose_plist_is_gone(
     assert loaded.read_bytes() == running
     assert not _plist(project).exists()
 
-    # The fix the refusal names works.
     assert runner.invoke(app, ["drive", "uninstall"]).exit_code == 0
     assert not loaded.exists()
     _install(tmp_path)
@@ -1817,7 +1775,6 @@ def _refuse_every_bootstrap(launchd: Path, refusal: str) -> None:
     "refusal",
     [
         'echo "Bootstrap failed: 5" >&2; exit 5',
-        # `exec` so the timeout's kill reaches the sleeping process itself.
         "exec sleep 30",
     ],
     ids=["non-zero", "timeout"],
@@ -1942,7 +1899,6 @@ def test_a_restore_launchd_does_not_confirm_stays_loaded_with_its_recovery_files
     saved = _plist(project).with_name(_plist(project).name + ".previous")
     shim = launchd / "launchctl"
     working = shim.read_text()
-    # The second bootstrap (the restore) leaves the next `print` unanswered.
     shim.write_text(
         working.replace(
             "  print)\n",

@@ -259,8 +259,6 @@ def _item_refusal(
     store: RunStore, pr_number: int, item_id: str, head: str
 ) -> StandaloneReviewResult | None:
     """The ledger state that already owns this item's next review action."""
-    # Any epic's hold, not only this verb's: a hold is somebody parking the
-    # item, and an epic that holds it would not review it either.
     for hold in store.list_all_epic_holds():
         if hold.item_id == item_id:
             return _refused(
@@ -277,7 +275,7 @@ def _item_refusal(
     latest = store.latest_review_round(item_id)
     standing = _standing_verdict(latest, head)
     if standing is not None:
-        assert latest is not None  # narrowed by _standing_verdict
+        assert latest is not None
         return StandaloneReviewResult(
             SUCCESS_EXIT_CODE,
             f"PR #{pr_number}: {standing} already stands on {head[:12]} "
@@ -342,7 +340,6 @@ def _budget_refusal(
             f"${cap:.2f} is spent (${exc.spent_usd:.2f}); raise "
             "[review].max_review_usd to review it again."
         )
-    # The daily and weekly caps stop a reviewer too.
     try:
         check_window_budget(
             store, config.budget, reservation_usd=cap, count_admitting_run=True
@@ -422,8 +419,6 @@ def _no_verdict(
     if item_id in outcome.refused:
         reason = outcome.refused[item_id]
         if reason.startswith(REVIEW_RETRYING_WAIT_PREFIX):
-            # The drive re-runs the round on its next tick; here nothing does
-            # until the operator asks again.
             reason += f"; run `kew review --governed {pr_number}` again to re-review"
     elif item_id in outcome.unwired:
         reason = (
@@ -461,8 +456,8 @@ def run_standalone_review(
     if isinstance(checked, StandaloneReviewResult):
         return checked
     item_id, facts = checked
-    assert facts.head_oid is not None  # _preconditions refuses a headless PR
-    assert not isinstance(pr, PrUnreadable)  # and an unreadable one
+    assert facts.head_oid is not None
+    assert not isinstance(pr, PrUnreadable)
     refusal = _item_refusal(store, pr_number, item_id, facts.head_oid)
     if refusal is None and not force:
         refusal = _epic_refusal(store, pr_number, item_id, labels_reader(item_id, repo))
@@ -478,7 +473,6 @@ def run_standalone_review(
         store=store,
         repo=repo,
         repo_root=repo_root,
-        # The reviewer diffs against the branch the PR merges into.
         base=str(pr.get("baseRefName") or base),
         reviewer_launcher=reviewer_launcher,
         remediator=remediator,

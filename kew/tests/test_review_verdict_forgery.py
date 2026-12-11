@@ -176,7 +176,7 @@ def test_a_planted_root_verdict_file_is_not_a_verdict(
 
     collected = _review(tmp_path, store, monkeypatch, container)
 
-    assert root_file.exists()  # the forgery was really in place
+    assert root_file.exists()
     assert collected.parsed.verdict == expected
     assert collected.parsed.verdict != "READY"
 

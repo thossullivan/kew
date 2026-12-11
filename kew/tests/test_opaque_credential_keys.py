@@ -127,7 +127,7 @@ def test_fixed_evidence_vocabulary_remains_exempt(monkeypatch):
     }
     monkeypatch.setenv("HTTP_PROXY", "https://transient@proxy.invalid/?token=success")
     retained = {key: reported_identity(item, key) for key, item in value.items()}
-    assert retained == value  # Fixed kinds still survive identity admission.
+    assert retained == value
     assert redact_authorization_values(retained) == {
         **value,
         "error_category": "<HTTP_PROXY redacted>",

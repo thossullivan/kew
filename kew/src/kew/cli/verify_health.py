@@ -22,7 +22,6 @@ from kew.config import project_root
 from kew.progress import _error, _success, _warn
 from kew.runner_fields import exception_text
 
-#: The words ``kew verify`` reads as a subcommand rather than a ref.
 SUBCOMMANDS = ("nightly", "main-health", "report")
 
 
@@ -93,8 +92,6 @@ def _run_nightly() -> None:
     from kew.merge_verify import VerifyRefused, summary_line, terminate_unwinds
     from kew.nightly import NightlyBusy, nightly_summary, run_nightly
 
-    # The nightly files its issues with ``gh``: a missing one is refused here,
-    # before the lease and the hour-long verify, not as a traceback after it.
     _c.preflight_tools(required=("git", "gh"))
     with terminate_unwinds(), _c._open_run_store(str(_store_path())) as store:
         config = _c.load_config(store=store)
@@ -111,8 +108,6 @@ def _run_nightly() -> None:
     for text in nightly_summary(report):
         typer.echo(f"kew verify nightly: {text}")
     if report.verdict == "incomplete":
-        # No exit, a kill, a broken host environment or a refused preflight:
-        # the job never ran its gates, which says nothing about main's health.
         _error(
             "kew verify nightly: incomplete: the job never ran its gates, "
             "main's health unchanged"
@@ -133,8 +128,6 @@ def _base_ref() -> tuple[object, Path, str]:
 def _show_health() -> None:
     from kew.main_health import MainHealthError, read_main_health
 
-    # Health is read off main's history with ``git``: registered here, as
-    # every command that shells out registers what it runs.
     _c.preflight_tools(required=("git",))
     try:
         with _c._open_run_store(str(_store_path())) as store:

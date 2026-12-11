@@ -99,9 +99,6 @@ def _written(repo: Path) -> dict:
     return tomllib.loads((repo / "kew.toml").read_text())
 
 
-# --- AC1: detection -------------------------------------------------------
-
-
 def test_detect_justfile_test_recipe_becomes_the_ci_command(
     repo: Path, setup_calls: list[str]
 ) -> None:
@@ -208,9 +205,6 @@ def test_detect_declined_confirmation_writes_nothing(
     assert not (repo / "kew.toml").exists()
 
 
-# --- AC2: posture -----------------------------------------------------------
-
-
 def test_posture_claude_code_without_credential_still_writes_and_names_the_fix(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -290,9 +284,6 @@ def test_posture_doctor_fixes_are_carried_into_the_output(
     assert "1 issue(s) to fix: route-image" in result.output
 
 
-# --- AC3: overwrite ---------------------------------------------------------
-
-
 def test_overwrite_refused_leaves_existing_file_byte_identical(
     repo: Path, setup_calls: list[str]
 ) -> None:
@@ -314,9 +305,6 @@ def test_overwrite_with_force_replaces_the_file(repo: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert _written(repo)["agent"] == {"runner": "codex"}
-
-
-# --- AC4: minimal -----------------------------------------------------------
 
 
 def test_minimal_file_holds_only_values_that_differ_from_defaults(
@@ -380,9 +368,6 @@ def test_detect_unparseable_files_are_skipped_with_a_warning(
     assert "unparseable pyproject.toml" in caplog.text
 
 
-# --- #2503: interactive ----------------------------------------------------
-
-
 def _fully_detectable(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (repo / "justfile").write_text("test:\n    pytest\nfmt:\n    ruff format .\n")
     monkeypatch.setattr(onboarding, "detect_runners", lambda: ("codex",))
@@ -393,9 +378,6 @@ def test_interactive_minimal_asks_only_for_the_runner(
 ) -> None:
     _fully_detectable(repo, monkeypatch)
 
-    # Exactly four answers: the runner, the write confirmation, then the two
-    # opt-in writes. Any further question would read EOF and abort, so a zero
-    # exit proves none was asked.
     result = runner.invoke(app, ["init"], input="\ny\n\n\n")
 
     assert result.exit_code == 0, result.output
@@ -403,7 +385,7 @@ def test_interactive_minimal_asks_only_for_the_runner(
     for question in init_cmd._QUESTIONS.values():
         assert question not in result.output
     assert "what it costs" in result.output
-    assert "codex" in result.output  # every runner is in the posture table
+    assert "codex" in result.output
     assert _written(repo) == {
         "project": {"repo": "acme/widgets"},
         "agent": {"runner": "codex"},
@@ -501,9 +483,6 @@ def test_non_interactive_no_tty_without_yes_exits_2_naming_the_missing_flags(
     assert setup_calls == []
 
 
-# --- #3577: the guard hook and the AGENTS.md block are opt-in ---------------
-
-
 @pytest.fixture
 def real_setup(project: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """``kew setup`` runs for real, with only ``gh`` and the tool preflight pinned."""
@@ -553,7 +532,6 @@ def test_opt_in_interactive_asks_what_each_write_changes_and_replays_it(
 ) -> None:
     _fully_detectable(real_setup, monkeypatch)
 
-    # The runner, the write confirmation, then yes to the guard, no to AGENTS.md.
     result = runner.invoke(app, ["init"], input="\ny\ny\nn\n")
 
     assert result.exit_code == 0, result.output
@@ -630,8 +608,6 @@ def test_interactive_offers_open_egress_acknowledgement_when_plain_bridge_blocks
 
     readiness_hook[0] = readiness
 
-    # Runner (claude-code), write kew.toml (y), guard hook (n), AGENTS.md (n),
-    # run `kew sandbox network` (y), record acknowledge_open_egress (y).
     result = runner.invoke(app, ["init"], input="claude-code\ny\nn\nn\ny\ny\n")
 
     assert result.exit_code == 0, result.output
@@ -672,7 +648,6 @@ def test_interactive_declining_open_egress_acknowledgement_leaves_toml_unmodifie
 
     readiness_hook[0] = readiness
 
-    # Default (N) on open-egress acknowledgement leaves kew.toml unchanged.
     result = runner.invoke(app, ["init"], input="claude-code\ny\nn\nn\ny\n\n")
 
     assert result.exit_code == 1, result.output

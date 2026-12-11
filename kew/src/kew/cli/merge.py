@@ -68,8 +68,6 @@ def _setup() -> tuple[Any, str, Path]:
     return config, repo, db_path
 
 
-# A refusal about the verdict itself is a finding (exit 1); any other refusal
-# means the check could not run (exit 2), per the exit-code scheme.
 _VERDICT_REFUSALS = OVERRIDABLE_REFUSALS | {REFUSED_UNKNOWN_VERDICT}
 
 
@@ -225,7 +223,6 @@ def run_queue() -> None:
             config,
             store,
             repo=repo,
-            # The project's repository, as the drive's merge pass uses.
             repo_root=repo_root(project_root()),
             base=config.branches.base or "main",
             say=typer.echo,

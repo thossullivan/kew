@@ -51,15 +51,11 @@ from kew.test_integrity import (
 
 _logger = logging.getLogger(__name__)
 
-#: The test-change answers a **Behavior changes** line settles.
 DECLARATION_FLAGS: tuple[str, ...] = (FLAG_UNDECLARED_TEST_EDITS, FLAG_TESTS_REMOVED)
 _RECORD_SUFFIX = ".declarations"
 _BEHAVIOR_HEADING = "**Behavior changes**"
-#: A node id the brief may print outside the untrusted fence.
 _SAFE_NODE_ID = re.compile(r"^(?!.*\]\()[\w./\[\]:()+-]+$")
 _MAX_REASON_CHARS = 300
-#: What is left before the reason of a line with no separator once its node id
-#: is taken out: the list marker, an emptied code span and a stray dash.
 _LEADING_SEPARATOR = re.compile(r"^\s*(?:[-*+]\s+)?(?:``\s*)?(?:[—–:]|-{1,2})?\s*")
 
 
@@ -80,7 +76,6 @@ class DeclarationRequest:
     rendered fenced."""
 
 
-#: Beside a pre-review round's sidecar: the held-out ids it asks about.
 _HELD_OUT_SUFFIX = ".held-out"
 
 
@@ -115,8 +110,6 @@ def load_held_out_request(sidecar_path: str | None) -> DeclarationRequest | None
     except (OSError, ValueError, KeyError, TypeError) as exc:
         _logger.warning("review: held-out record %s unreadable: %r", record, exc)
         return None
-    # An id the brief cannot print safely is left to the round's findings,
-    # which carry it as data; the rest are asked for by name.
     safe = tuple(node for node in ids if _SAFE_NODE_ID.match(node))
     if not safe:
         return None

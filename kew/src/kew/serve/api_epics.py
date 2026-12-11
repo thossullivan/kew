@@ -80,9 +80,6 @@ def epics(request: Request) -> list[EpicSummaryDTO]:
 def epic_detail(epic_ref: str, request: Request) -> EpicDetailDTO:
     ref = _validated_ref(epic_ref, request)
     with request.app.state.store_factory() as store:
-        # The dispatch config is what lets the service join the judgment queue
-        # onto the DAG's nodes (FUI-10); without it the snapshot would honestly
-        # report the needs-you join as unavailable on every node.
         dto = get_epic_detail(store, ref, config=request.app.state.config)
     if dto is None:
         raise HTTPException(status_code=404, detail="epic not found")

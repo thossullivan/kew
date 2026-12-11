@@ -140,8 +140,6 @@ def _serve_resolve_bind(
             "pass --expose (or set [flight_recorder].expose = true) to bind it."
         )
         raise typer.Exit(2)
-    # B104: this REJECTS a wildcard bind (kew never binds to it); the literal
-    # "0.0.0.0" trips bandit, suppressed inline on the finding line.
     if effective_expose and bind_host in ("0.0.0.0", "::", ""):  # nosec B104
         _error(
             f"[flight_recorder].host={bind_host!r} is a wildcard; exposing needs the "
@@ -263,8 +261,6 @@ def serve(
         config, host, port, expose
     )
     _serve_check_transport(config, effective_expose)
-    # Forwarded headers are believed only from the declared proxies — uvicorn
-    # would otherwise trust 127.0.0.1's X-Forwarded-* by default.
     proxy_headers, forwarded_allow_ips = forwarded_header_trust(
         config.flight_recorder.trusted_proxies
     )
@@ -284,15 +280,10 @@ def serve(
         log_dir / "serve_token", os.environ.get("KEW_SERVE_TOKEN"), regenerate=new_token
     )
 
-    # The reviewer copy the console previews is found from the project, never
-    # from the cwd.
     served_project = _project_root()
     repo_dir = _policy_repo_root(served_project)
     project_root = canonical_project_root(served_project)
     static_dir = Path(__file__).parent.parent / "serve" / "web"
-    # Source tree used for the bundle-staleness check: exists only in a kew
-    # source checkout (parents[3] is the repo root); a wheel install has none,
-    # so staleness is silently skipped there.
     frontend_src = Path(__file__).parents[3] / "frontend" / "src"
 
     meta = build_meta(

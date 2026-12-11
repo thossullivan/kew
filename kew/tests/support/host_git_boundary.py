@@ -47,15 +47,8 @@ __all__ = [
     "resolve_repository",
 ]
 
-# git stops parsing its own options at the first non-option token (the
-# subcommand). These are the ones that relocate the repository.
 _RELOCATING_OPTIONS = frozenset({"-C", "--git-dir", "--work-tree", "--namespace"})
 
-# Global options that take a separate value. Their value must be *consumed*
-# even when it does not relocate anything, or parsing mistakes it for the
-# subcommand and stops early — so ``git -c a.b=c -C <agent path> status`` would
-# resolve to the process cwd and the agent path would go unseen. A false
-# negative in this detector is the failure mode that matters.
 _VALUE_OPTIONS = _RELOCATING_OPTIONS | frozenset(
     {"-c", "--config-env", "--exec-path", "--super-prefix"}
 )
@@ -188,7 +181,7 @@ def _split_global_options(
             value, index = inline, index + 1
         elif index + 1 < len(args):
             value, index = args[index + 1], index + 2
-        else:  # trailing option with no value — git errors; record nothing
+        else:
             index += 1
             continue
         if name in _RELOCATING_OPTIONS:
@@ -250,10 +243,6 @@ def resolve_repository(
     for name, value in options:
         if name == "-C":
             start = start / value if not Path(value).is_absolute() else Path(value)
-            # git chdir's on each -C, so each hop resolves through whatever
-            # symlinks it lands on. Canonicalize as we go: discovery walks
-            # ``.parents``, which is lexical, and would otherwise walk the
-            # symlink's *textual* ancestors and find the wrong repository.
             start = _canonical(start)
         elif name == "--git-dir":
             git_dir_opt = value
@@ -266,12 +255,10 @@ def resolve_repository(
         path = Path(value)
         return path if path.is_absolute() else start / path
 
-    # argv wins over the environment, as it does in git.
     git_dir = _anchor(git_dir_opt) or _anchor(env.get("GIT_DIR"))
     work_tree = _anchor(work_tree_opt) or _anchor(env.get("GIT_WORK_TREE"))
 
     if git_dir is not None or work_tree is not None:
-        # An explicit --git-dir with no --work-tree makes cwd the work tree.
         return ResolvedRepository(
             git_dir=git_dir,
             work_tree=work_tree if work_tree is not None else start,
@@ -306,7 +293,7 @@ class _RecordingSubprocess:
 
     def _record(self, args: Any, kwargs: dict[str, Any]) -> None:
         argv = args[0] if args else kwargs.get("args")
-        if isinstance(argv, str):  # shell=True — one string, not a vector
+        if isinstance(argv, str):
             argv = [argv]
         if not isinstance(argv, (list, tuple)):
             return
@@ -315,12 +302,9 @@ class _RecordingSubprocess:
         call = GitInvocation(
             argv=tuple(str(part) for part in argv),
             cwd=Path(cwd) if cwd is not None else Path.cwd(),
-            # None is meaningful: the child inherits this process's environment.
             env=dict(env) if env is not None else None,
         )
         if call.is_git:
-            # Snapshot before the process runs. Afterwards the repository may
-            # not exist to resolve.
             call = replace(call, resolved=call.repository())
         self._calls.append(call)
 

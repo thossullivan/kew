@@ -140,8 +140,6 @@ class ReviewerVerdictCount:
     rounds: int
 
 
-#: The ``error_category`` values kew writes only for a run whose agent never
-#: started.
 NOT_LAUNCHED_CATEGORIES = frozenset(
     {
         "containment_refused",
@@ -161,22 +159,15 @@ NOT_LAUNCHED_CATEGORIES = frozenset(
     }
 )
 
-#: The statuses a row reaches only after its agent ran.
 _RAN_STATUSES = ("success", "awaiting_publication")
 
 
 def _sql_strings(values: Iterable[str]) -> str:
-    # Code constants only, never input: quoted inline so the predicate needs
-    # no placeholders of its own.
     return ", ".join(f"'{v}'" for v in sorted(values))
 
 
-#: The launch receipt states that say the agent's process started
-#: (:mod:`kew.run_store_launches`).
 _LAUNCHED_RECEIPTS = ("started", "unknown")
 
-#: The predicate a ``runs`` row (joined to its ``run_launches`` receipt as
-#: ``launch``) must meet to be an outcome of its prompt.
 _EXECUTED_RUN_SQL = f"""
 NOT (
   (pre_admission_refusal = 1 AND status IN ('refused', 'failure', 'killed')
@@ -199,13 +190,6 @@ AND (
 )
 """
 
-# ``merges`` dates each merged item by its earliest ``pr_merged_at`` (NULL when
-# only ``pr_state`` says MERGED), read through ``julianday`` because it is
-# GitHub's ``mergedAt`` text (``...T12:00:00Z``), not the store's own ISO stamp,
-# and ``merge_owner`` finds the one window holding it (the open, last window for
-# an undated merge).
-# ``{executed}`` is :data:`_EXECUTED_RUN_SQL`; ``{kinds}`` and ``{ready}`` are
-# runs of ``?`` placeholders. ``IS`` matches a null (built-in) version to itself.
 _IMPLEMENTER_OUTCOMES_SQL = """
 WITH launched AS (
   SELECT item_id, prompt_profile_version_id AS version_id, runs.run_id,
@@ -285,8 +269,6 @@ class PromptProfileStoreMixin:
         def _chained_insert_in_transaction(
             self, values: tuple[Any, ...], *, dedup_key: str | None = None
         ) -> int | None: ...
-
-    # -- reads -------------------------------------------------------------
 
     @staticmethod
     def _profile_generation(conn: sqlite3.Connection, role: str) -> int:
@@ -407,8 +389,6 @@ class PromptProfileStoreMixin:
             ReviewerVerdictCount(row["version_id"], row["verdict"], int(row["rounds"]))
             for row in rows
         ]
-
-    # -- writes ------------------------------------------------------------
 
     def _profile_decision(
         self,

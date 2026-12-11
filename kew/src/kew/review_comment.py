@@ -351,8 +351,6 @@ def _build_body(
 
     _append_run_cap_warning(lines, branch_runs)
     _append_gate_paths_note(lines, verdict, gate_paths, residuals=bool(findings))
-    # Everything above is host-written and short; everything below carries
-    # reviewer text and is what ``_bounded`` may cut.
     head_end = len(lines)
 
     if gate_skipped:

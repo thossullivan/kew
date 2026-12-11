@@ -25,8 +25,6 @@ from kew.service import prompt_profiles as profiles
 
 ALICE = Actor("human", "alice")
 
-#: Each profile role and the fixed sections its launch renders after the
-#: addendum: the safety rules and publication, or the reviewer's host sections.
 _FIXED_SECTIONS = {
     "dispatch": ("## Safety Rules",),
     "adversarial_review": ("## Authoritative PR diff boundary",),
@@ -208,7 +206,6 @@ def test_a_dispatch_profile_under_a_custom_template_previews_the_refusal(
 
     served = _preview(client, "dispatch")
 
-    # The launch refuses this pair, so the preview shows the base, not v1.
     assert served["preview"] == base["preview"]
     assert _body("dispatch") not in served["preview"]
     assert served["variant"]["profile"] == (
@@ -238,9 +235,6 @@ def test_a_dispatch_profile_under_host_publication_and_an_append_previews_the_re
 
     served = _preview(client, "dispatch")
 
-    # The launch's composer refuses an append under host publication, so it
-    # builds no prompt: the preview is the base, says why, and still names the
-    # active version.
     assert served["variant"]["publication"] == "host"
     assert served["preview"] == base["preview"]
     assert "Run extra checks" not in served["preview"]
@@ -310,8 +304,6 @@ def test_a_refused_profile_beside_a_custom_template_says_prompt_config_is_not_re
 
     served = _preview(client, "dispatch")
 
-    # The profile is refused, so the preview falls back to the built-in base:
-    # the answer must not claim the served [prompt] produced this text.
     assert served["variant"]["profile"].startswith("refused: ")
     assert "refusal" not in served["variant"]
     assert "Custom prompt for 1" not in served["preview"]
@@ -351,8 +343,6 @@ def test_a_composer_refusal_says_the_prompt_config_is_not_rendered(
 def test_a_containment_refusal_says_the_prompt_config_is_not_rendered(
     tmp_path: Path, db: str, config: DispatchConfig, inbox_client
 ) -> None:
-    # The sandbox off without the skip flag: the launch refuses before it builds
-    # a prompt, and the renderer says so without raising.
     served_config = config.model_copy(deep=True)
     served_config.sandbox.enabled = False
     served_config.sandbox.dangerously_skip_containment = False

@@ -27,17 +27,11 @@ from kew.service.work import pending_run_max_age_s, review_in_flight
 if TYPE_CHECKING:
     from kew.config import DispatchConfig
 
-#: The default page size, and the ceiling a query string may not raise past.
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
-#: Verdicts after which kew — not a person — owes the next round. Mirrors
-#: ``kew.service.work._KEW_OWES_THE_ROUND``.
 _KEW_OWES_THE_ROUND = frozenset({"NEEDS_CHANGES", VERDICT_NEEDS_FULL})
 
-#: GitHub ``mergeStateStatus`` -> (``base.state``, the sentence a reader gets).
-#: ``UNSTABLE`` is about this head's own non-required checks, not about the base,
-#: so the BASE reads clean and the sentence says what is actually red.
 _BASE_BY_MERGE_STATE: dict[str, tuple[str, str]] = {
     "CLEAN": ("clean", "the head merges into its base"),
     "HAS_HOOKS": (
@@ -54,7 +48,6 @@ _BASE_BY_MERGE_STATE: dict[str, tuple[str, str]] = {
     "DRAFT": ("blocked", "the pull request is still a draft"),
 }
 
-#: The one ``base.state`` a person — not the factory — has to clear.
 NEEDS_A_PERSON_BASE_STATES = frozenset({"conflicted"})
 
 _PR_NUMBER = re.compile(r"/(?:pull|pulls|merge_requests)/(\d+)")
@@ -212,8 +205,6 @@ def _row(
         latest_head=latest,
         review_state=review_state(
             last=last,
-            # Only a head read off the snapshot can contradict a verdict's head:
-            # the round's own sha compared against itself is never "stale".
             latest_head=head,
             reviewing=reviewing,
         ),
@@ -221,8 +212,6 @@ def _row(
             state=state,
             reason=reason,
             since=facts.merge_state_since,
-            # When the state was last READ, which the row's ``observed_at``
-            # does not answer.
             at=getattr(facts, "merge_state_at", None),
             source="snapshot" if facts.merge_state else "unobserved",
         ),

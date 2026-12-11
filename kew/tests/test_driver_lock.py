@@ -55,7 +55,6 @@ def test_lock_holder_none_when_free(tmp_path: Path) -> None:
     assert lock_holder(lock) is None
     with single_driver_lock(lock, holder="dag-1"):
         pass
-    # Released: the file persists but nobody holds it -> None.
     assert lock_holder(lock) is None
 
 
@@ -109,7 +108,7 @@ def test_legacy_bare_string_holder_is_tolerated(tmp_path: Path) -> None:
             assert holder is not None
             assert holder.epic == "dag-legacy"
             assert holder.pid == 0
-            assert holder.is_alive() is True  # unknown pid fails toward "held"
+            assert holder.is_alive() is True
         finally:
             fcntl.flock(holdfd.fileno(), fcntl.LOCK_UN)
 
@@ -149,7 +148,7 @@ def test_stale_dead_pid_lock_auto_stolen_without_takeover(tmp_path: Path) -> Non
     holdfd = _write_stale_locked(lock)
     try:
         with single_driver_lock(lock, holder="dag-2") as got:
-            assert got is True  # auto-stolen, not refused
+            assert got is True
             holder = lock_holder(lock)
             assert holder is not None
             assert holder.epic == "dag-2"
@@ -171,7 +170,7 @@ def test_a_legacy_record_without_a_start_time_is_stolen_on_a_stale_heartbeat(
     holdfd, _ = _write_stale_heartbeat_locked(lock)
     try:
         with single_driver_lock(lock, holder="dag-new") as got:
-            assert got is True  # frozen driver's stale heartbeat → auto-steal
+            assert got is True
     finally:
         with contextlib.suppress(OSError):
             fcntl.flock(holdfd.fileno(), fcntl.LOCK_UN)
@@ -206,11 +205,6 @@ def test_takeover_does_not_stomp_a_live_holder(tmp_path: Path) -> None:
         assert got is False
 
 
-# ---------------------------------------------------------------------------
-# Guard (a): dead-PID lock → new driver acquires and logs the steal
-# ---------------------------------------------------------------------------
-
-
 def test_dead_pid_takeover_logs_steal(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -225,7 +219,6 @@ def test_dead_pid_takeover_logs_steal(
             assert got is True
         steal_records = [r for r in caplog.records if "steal" in r.message.lower()]
         assert steal_records, "expected a steal WARNING from the lock module"
-        # The log message must name the previous holder (dag-1)
         assert any("dag-1" in r.message for r in steal_records)
     finally:
         fcntl.flock(holdfd.fileno(), fcntl.LOCK_UN)
@@ -240,7 +233,7 @@ def _write_stale_heartbeat_locked(lock: Path) -> tuple:  # noqa: ANN202
     """
     import os
 
-    pid = os.getpid()  # live pid — this process
+    pid = os.getpid()
     stale_ts = (
         datetime.now(UTC) - timedelta(seconds=HEARTBEAT_STALE_SECONDS + 60)
     ).isoformat()
@@ -280,11 +273,6 @@ def test_stale_heartbeat_takeover_logs_steal(
         holdfd.close()
 
 
-# ---------------------------------------------------------------------------
-# Guard (b): fresh lock → observer mode with holder identity in the log
-# ---------------------------------------------------------------------------
-
-
 def test_fresh_lock_observer_logs_holder(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -296,17 +284,11 @@ def test_fresh_lock_observer_logs_holder(
         single_driver_lock(lock, holder="dag-observer") as got,
     ):
         assert got is False
-    # The observer-mode log must name the lock holder (dag-live)
     assert any(
         "dag-live" in r.message
         for r in caplog.records
         if r.name == "kew.graph.driver.lock"
     ), "observer-mode log must name the live holder"
-
-
-# ---------------------------------------------------------------------------
-# Guard (c): heartbeat refresh on tick
-# ---------------------------------------------------------------------------
 
 
 def _backdate_heartbeat(lock: Path, *, epic: str, seconds: int) -> datetime:
@@ -355,9 +337,7 @@ def test_refresh_lock_heartbeat_updates_timestamp(tmp_path: Path) -> None:
 
         refreshed = lock_holder(lock)
         assert refreshed is not None and refreshed.heartbeat is not None
-        # STRICTLY newer than the backdated value — a no-op cannot pass this.
         assert refreshed.heartbeat > backdated.heartbeat
-        # held_since must be preserved (not bumped by a heartbeat refresh).
         assert refreshed.held_since == initial.held_since
 
 
@@ -368,7 +348,7 @@ def test_refresh_does_not_clobber_a_foreign_holder(tmp_path: Path) -> None:
     Ownership is by pid: a record whose pid is not ours is refused, untouched.
     """
     lock = tmp_path / "epic.lock"
-    thief_pid = _dead_pid()  # any pid guaranteed != os.getpid()
+    thief_pid = _dead_pid()
     lock.write_text(
         json.dumps(
             {
@@ -382,7 +362,7 @@ def test_refresh_does_not_clobber_a_foreign_holder(tmp_path: Path) -> None:
     before = lock.read_text()
     refreshed_ok = refresh_lock_heartbeat(lock, "victim")
     assert refreshed_ok is False
-    assert lock.read_text() == before  # thief's record untouched
+    assert lock.read_text() == before
 
 
 def test_second_acquirer_after_steal_becomes_observer(tmp_path: Path) -> None:
@@ -393,9 +373,9 @@ def test_second_acquirer_after_steal_becomes_observer(tmp_path: Path) -> None:
     holdfd = _write_stale_locked(lock)
     try:
         with single_driver_lock(lock, holder="A") as got_a:
-            assert got_a is True  # A auto-stole the dead-pid lock
+            assert got_a is True
             with single_driver_lock(lock, holder="B", takeover=True) as got_b:
-                assert got_b is False  # A is now live+fresh; B observes
+                assert got_b is False
     finally:
         with contextlib.suppress(OSError):
             fcntl.flock(holdfd.fileno(), fcntl.LOCK_UN)
@@ -409,28 +389,18 @@ def test_takeover_reclaims_indeterminate_legacy_lock(tmp_path: Path) -> None:
     import os
 
     lock = tmp_path / "epic.lock"
-    # Live pid (ours), no heartbeat field — indeterminate staleness.
     lock.write_text(json.dumps({"epic": "legacy", "pid": os.getpid()}))
     holdfd = open(lock, "a+")  # noqa: SIM115
     fcntl.flock(holdfd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
-        # Without takeover: fail-toward-held, observer.
         with single_driver_lock(lock, holder="fresh") as got_plain:
             assert got_plain is False
-        # With takeover: operator reclaims the indeterminate lock.
         with single_driver_lock(lock, holder="fresh", takeover=True) as got_over:
             assert got_over is True
     finally:
         with contextlib.suppress(OSError):
             fcntl.flock(holdfd.fileno(), fcntl.LOCK_UN)
         holdfd.close()
-
-
-# --- Per-tick config reload -------------------------------------------
-#
-# The reload lives beside the lock because it governs the same thing: what a
-# LIVE driver is allowed to change about itself between ticks. Retargeting the
-# tracker, repo, DB or lock is a relaunch; everything else is a reload.
 
 
 def _pinned(tmp_path: Path, **overrides: object) -> object:
@@ -551,7 +521,6 @@ def test_holder_whose_refresher_stopped_is_still_stolen(
     from kew.graph.driver import lock as lock_mod
 
     monkeypatch.setattr(lock_mod, "HEARTBEAT_STALE_SECONDS", 1)
-    # The refresher never fires within the test: the simulated hang.
     monkeypatch.setattr(lock_mod, "HEARTBEAT_REFRESH_SECONDS", 3600.0)
     lock = tmp_path / "epic.lock"
     with single_driver_lock(lock, holder="dag-1") as got:
@@ -583,9 +552,6 @@ def test_refresher_stops_on_release(
     )
 
 
-# --- A live holder is never stolen ----------------------------------
-
-# A kernel start token no live process on this host can have.
 _ANOTHER_START = "0.000001"
 
 
@@ -810,7 +776,6 @@ def test_a_start_token_that_could_not_be_read_is_read_again(
     from kew.graph.driver import lock as lock_mod
 
     real = process_start_token
-    # A fresh process: nothing read yet (earlier tests in this one cached it).
     monkeypatch.setattr(lock_mod, "_own_start", {})
     monkeypatch.setattr(lock_mod, "process_start_token", lambda _pid: None)
     lock = tmp_path / "epic.lock"

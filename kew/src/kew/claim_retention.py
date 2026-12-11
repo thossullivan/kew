@@ -28,8 +28,6 @@ def retained_claim_lines(store: RunStore, item_ids: Iterable[str]) -> list[str]:
         )
         if events:
             reason = (events[0].payload or {}).get("reason", "unspecified")
-            # Older events advertised unavailable recovery commands. Preserve
-            # their recorded reason, but never repeat obsolete instructions.
             lines.append(
                 f"  retained claim: {item_id}: {reason}. {LINEAR_CLAIM_RECOVERY}"
             )
@@ -47,7 +45,6 @@ def orphaned_claim(store: RunStore, item_id: str, epic_ref: str) -> AuditEvent |
     payload = marker.payload or {}
     if payload.get("epic_ref") != epic_ref:
         return None
-    # A replacement may complete before reconciliation reaps the older owner.
     started_id = payload.get("started_event_id", marker.id)
     for event in ("linear_claim_completed", "linear_claim_retained"):
         settled = store.list_audit_events(limit=None, event=event, item_id=item_id)
@@ -110,7 +107,6 @@ class RefusalDelivery:
         self.handled = True
 
     def _deliver(self, reason: str) -> None:
-        # Share the store's bounded persistence backoff, including its final try.
         from kew.run_store import _BUSY_BASE_DELAY, _BUSY_MAX_RETRIES
 
         assert self.callback is not None

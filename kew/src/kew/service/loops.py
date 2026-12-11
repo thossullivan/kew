@@ -42,9 +42,6 @@ class _Store(Protocol):
         loop_id: str | None = None,
     ) -> list[Any]: ...
 
-    # ``last_iteration_at_by_loop`` and ``list_iterations_tail`` are
-    # deliberately NOT declared above: both are read through getattr.
-
 
 def _iso(value: Any) -> str | None:
     return (
@@ -80,14 +77,10 @@ def _drive_mode_for(runner_name: str) -> str:
     return loop_style_to_drive_mode(style)
 
 
-#: A `pursuing` loop is STALE once it has gone quiet for this many of its own
-#: cadences.
 LOOP_STALE_CADENCES = 2.0
 
-#: The cadence assumed for a loop that has no recorded one.
 LOOP_CADENCE_S = 1800.0
 
-#: Statuses a staleness reading applies to.
 _STALE_ELIGIBLE = ("pursuing",)
 
 
@@ -160,9 +153,6 @@ def _loop_to_dto(
     rec: Any, *, now: datetime | None = None, last_iteration_at: Any = None
 ) -> LoopDTO:
     status = _s(rec, "status")
-    # ONE reading behind both words: the same quiet stamp AND the same window
-    # (`_quiet_window_s`). `motion == "waiting_kew"` beside `stale=False`
-    # on one DTO is unreadable, so it is made unreachable here.
     quiet = _quiet_secs(rec, now or datetime.now(UTC), last_iteration_at)
     return LoopDTO(
         loop_id=str(rec.loop_id),
@@ -260,8 +250,6 @@ def _newest_iteration_at(iterations: list[IterationDTO]) -> str | None:
 def list_loops(
     store: _Store, *, status: str | None = None, now: datetime | None = None
 ) -> list[LoopDTO]:
-    # One clock for the whole page, so two rows cannot be aged (motion) or
-    # judged stale against two different readings of now.
     now = now or datetime.now(UTC)
     last_iteration = _last_iteration_at(store)
     return [
@@ -285,7 +273,6 @@ def get_loop(
     return LoopDetailDTO.model_validate({**base.model_dump(), "iterations": iterations})
 
 
-#: Default/maximum iteration-strip page.
 MAX_LOOP_ITERATIONS = 200
 
 

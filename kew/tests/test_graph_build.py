@@ -9,7 +9,7 @@ class FakeSource:
     def __init__(self, nodes, edges, statuses):
         self._nodes = nodes
         self._edges = edges
-        self._statuses = statuses  # id -> NodeStatus | None
+        self._statuses = statuses
 
     def list_epic_nodes(self, epic_ref):
         return list(self._nodes)
@@ -26,7 +26,6 @@ def _n(nid, status=NodeStatus.TODO):
 
 
 def test_out_of_epic_closed_dep_added_as_satisfied_boundary_node():
-    # epic node "1" depends on "100" which is NOT an epic member but is closed/DONE
     src = FakeSource(
         nodes=[_n("1")],
         edges=[Edge("100", "1")],
@@ -36,14 +35,14 @@ def test_out_of_epic_closed_dep_added_as_satisfied_boundary_node():
     assert "100" in g.nodes
     assert g.nodes["100"].external is True
     assert g.nodes["100"].status is NodeStatus.DONE
-    assert validate(g).dangling == []  # resolved, not dangling
+    assert validate(g).dangling == []
 
 
 def test_missing_dep_left_dangling():
     src = FakeSource(
         nodes=[_n("1")],
         edges=[Edge("999", "1")],
-        statuses={"999": None},  # 404
+        statuses={"999": None},
     )
     g = build_graph(src, "foo")
     assert "999" not in g.nodes
@@ -54,7 +53,7 @@ def test_epic_member_dep_not_double_resolved():
     src = FakeSource(
         nodes=[_n("1"), _n("2")],
         edges=[Edge("1", "2")],
-        statuses={},  # status_of must NOT be consulted for epic members
+        statuses={},
     )
     g = build_graph(src, "foo")
     assert set(g.nodes) == {"1", "2"}

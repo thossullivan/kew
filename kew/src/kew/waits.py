@@ -59,9 +59,7 @@ class AttentionKind(StrEnum):
     BUDGET_EXHAUSTED = "budget_exhausted"
     PUBLICATION_HELD = "publication_held"
     SANDBOX_REFUSED = "sandbox_refused"
-    #: A node the host restarted under twice.
     HOST_RESTART_REPEATED = "host_restart_repeated"
-    #: An agent token near a provider usage limit.
     USAGE_LIMIT_WARNING = "usage_limit_warning"
     EPIC_COMPLETE = "epic_complete"
 
@@ -72,42 +70,25 @@ USAGE_LIMIT_WARNING_HINT = (
 )
 
 
-#: The commands a bucket can name, as templates over the two tokens a row
-#: fills: ``{epic}`` (an ``epic_ref``) and ``{item}`` (a durable node id).
 EPIC_UNHOLD_COMMAND = "kew epic unhold {epic} {item}"
 EPIC_CONTINUE_COMMAND = "kew epic continue {epic} {item}"
 EPIC_ABANDON_COMMAND = "kew epic abandon {epic} {item}"
 EPIC_RETRY_COMMAND = "kew epic retry {epic} {item}"
 EPIC_RUN_COMMAND = "kew epic run {epic}"
 
-#: Why a run was reaped when the host restarted under it: the reason
-#: on its reap and on the retry marker that re-admits its node once.
 HOST_RESTART_REASON = "host_restart"
-#: The reaped run's category the first time the host dies under a node — the
-#: node is re-admitted, and the run never counts as its failure.
 HOST_RESTART_REAPED = "host_restart_reaped"
-#: The category the second time: the node fails, and a person is asked.
 HOST_RESTART_REPEATED = "host_restart_repeated"
-#: The failed-terminal reason that run leaves.
 HOST_RESTART_REPEATED_REASON = f"failed-terminal (exit 137, {HOST_RESTART_REPEATED})"
-#: The same failure when the node still keeps a preserved continuation that
-#: ``kew epic continue`` can resume.
 HOST_RESTART_REPEATED_PRESERVED_REASON = (
     f"failed-terminal (exit 137, {HOST_RESTART_REPEATED}, preserved work)"
 )
-#: The same failure when the node keeps more than one such continuation and
-#: the continue selector refuses the history as ambiguous.
 HOST_RESTART_REPEATED_AMBIGUOUS_REASON = (
     f"failed-terminal (exit 137, {HOST_RESTART_REPEATED}, ambiguous preserved work)"
 )
-#: The same failure once its preserved work was taken up after the tick that
-#: journaled it: a continuation owns it, or abandon re-admitted the node, or
-#: the continuation completed.
 HOST_RESTART_REPEATED_TAKEN_UP_REASON = (
     f"failed-terminal (exit 137, {HOST_RESTART_REPEATED}, preserved work taken up)"
 )
-#: Every reason a node the host died under twice can read, whichever history
-#: the tick that journaled it saw.
 HOST_RESTART_REPEATED_REASONS = frozenset(
     {
         HOST_RESTART_REPEATED_REASON,
@@ -117,30 +98,18 @@ HOST_RESTART_REPEATED_REASONS = frozenset(
     }
 )
 
-#: The waiting reason of a node whose continuation history the continue
-#: selector refuses as ambiguous. It does not start with
-#: ``awaiting_continuation``, whose bucket offers continue.
 CONTINUATION_AMBIGUOUS_REASON = (
     "ambiguous_continuation — more than one preserved continuation is recorded; "
     "continue and abandon refuse it until the history is resolved"
 )
-#: The audit event a host death under DIRTY work leaves. Its ``outcome`` says what
-#: the driver did with the preserved checkout: :data:`HOST_RESTART_CONTINUE` arms
-#: one automatic continuation, :data:`HOST_RESTART_REPEATED` leaves it for a person.
 HOST_RESTART_DIRTY_EVENT = "epic_node_host_restart"
 HOST_RESTART_CONTINUE = "continue"
-#: The waiting reason of preserved work the host restarted under twice: a
-#: person continues it.
 HOST_RESTART_REPEATED_CONTINUATION_REASON = (
     "awaiting_continuation — the host restarted under this node twice"
 )
 
-#: The driver's whole waiting reason for a node no person has armed
-#: (``DriverStatus.QUEUED``).
 ARM_WAIT_REASON = "waiting for human arm"
-#: The arm marker Linear admission requires.
 ARM_LABEL = "kew:ready"
-#: ``TerminalSignal.STALLED`` by value.
 STALLED_SIGNAL = "stalled"
 
 
@@ -162,7 +131,6 @@ class StallBucket:
     command: str = ""
 
 
-#: Order is significant: the first matching prefix wins.
 STALL_BUCKETS: tuple[StallBucket, ...] = (
     StallBucket(
         "in_review",
@@ -276,7 +244,6 @@ STALL_BUCKETS: tuple[StallBucket, ...] = (
         f"arm it: add the {ARM_LABEL} label to the item in its tracker",
         None,
     ),
-    # Before the plain ``failed-terminal`` bucket, which it is a case of.
     StallBucket(
         HOST_RESTART_REPEATED_REASON,
         "the host restarted under this node twice",
@@ -284,8 +251,6 @@ STALL_BUCKETS: tuple[StallBucket, ...] = (
         AttentionKind.HOST_RESTART_REPEATED,
         command=EPIC_RETRY_COMMAND,
     ),
-    # Its reason does not start with the one above, so order between
-    # the two does not matter; both precede plain ``failed-terminal``.
     StallBucket(
         HOST_RESTART_REPEATED_PRESERVED_REASON,
         "the host restarted under this node twice; its work is preserved",
@@ -327,7 +292,6 @@ STALL_BUCKETS: tuple[StallBucket, ...] = (
         "raise the [review] cap its reason names",
         AttentionKind.BUDGET_EXHAUSTED,
     ),
-    # Before the bare admission prefix, which it extends.
     StallBucket(
         ADMISSION_REFUSED_HEAD_HOLD_PREFIX,
         "held on a refused PR head",
@@ -441,8 +405,6 @@ STALL_BUCKETS: tuple[StallBucket, ...] = (
     StallBucket(
         "blocked", "blocked on an upstream node", "resolve the upstream node", None
     ),
-    # Both aged-out forms of "waiting on a PR" (`stall_days`): the node is
-    # still one open PR and one person, so neither may map to nobody.
     StallBucket(
         "review-stalled", "review-stalled", "check the PR", AttentionKind.MERGE_READY
     ),
@@ -450,9 +412,7 @@ STALL_BUCKETS: tuple[StallBucket, ...] = (
     StallBucket("cancelled", "cancelled", "reopen or drop the node", None),
 )
 
-#: The fallback for a HELD node whose reason no bucket names.
 UNBUCKETED_HELD_HINT = "fix the cause, then kew epic unhold"
-#: And the command that hint names, for a surface that prints one.
 UNBUCKETED_HELD_COMMAND = EPIC_UNHOLD_COMMAND
 
 
@@ -477,8 +437,6 @@ def bucket_for(reason: str) -> StallBucket | None:
     return next((b for b in STALL_BUCKETS if reason.startswith(b.prefix)), None)
 
 
-#: Operator words for the hold reasons no bucket claims. WORDS only: these
-#: reasons stay unbucketed (the generic HELD fallback classifies them).
 UNBUCKETED_HOLD_LABELS: tuple[tuple[str, str], ...] = (
     ("ci_pending", "CI checks are still running"),
     ("review_crash", "the reviewer crashed"),
@@ -493,8 +451,6 @@ UNBUCKETED_HOLD_LABELS: tuple[tuple[str, str], ...] = (
 )
 
 
-#: What each part of a ``merge_gate_touched`` reason holds the head for. A part
-#: neither prefix claims is gate paths.
 _MERGE_GATE_PART_LABELS: tuple[tuple[str, str], ...] = (
     (MERGE_GATE_INTEGRITY_PART, "its review left test-integrity flags unanswered"),
     (MERGE_GATE_UNCHECKED_PART, "its review could not run some checks"),
@@ -525,22 +481,13 @@ def wait_label(reason: str) -> str:
     return next((w for p, w in UNBUCKETED_HOLD_LABELS if reason.startswith(p)), "")
 
 
-#: The publication category a deferral records when the publication filter held
-#: the diff for a person, and the words the driver's waiting reason carries the
-#: first held path in.
 PUBLICATION_REVIEW_REQUIRED = "publication_review_required"
 PROTECTED_PATH_MARK = "protected path "
-#: How much of a recorded path a hint repeats: it is diff text, so bounded.
 _HINT_PATH_LEN = 160
 
 
-#: The resolver's cause token a containment hold leads with:
-#: ``sandbox_containment: [credential_missing] Sandbox: ...``.
 _CONTAINMENT_CAUSE = re.compile(re.escape(CONTAINMENT_HOLD_PREFIX) + r": \[([\w-]+)\]")
 
-#: What clears each containment refusal, keyed on the ledger-stable token the
-#: resolver raises it with (``kew.sandbox.REFUSAL_*``; a token missing here
-#: gets the generic hint, never the image one).
 _CONTAINMENT_HINTS: dict[str, str | None] = {
     "image_unmapped": None,
     "credential_missing": (
@@ -585,7 +532,6 @@ _CONTAINMENT_HINTS: dict[str, str | None] = {
         "[sandbox.openshell] providers, then kew epic unhold"
     ),
 }
-#: A token this build has no hint for: the reason itself names the remedy.
 _CONTAINMENT_UNKNOWN_HINT = "fix what the reason names, then kew epic unhold"
 
 
@@ -637,8 +583,6 @@ def _refused_head_hint(reason: str) -> str | None:
     )
 
 
-#: Each entry reads the recorded reason and answers its own cause, or None to
-#: leave the bucket's hint in force. First matching prefix wins, like the buckets.
 _CAUSE_HINTS = (
     (CONTAINMENT_HOLD_PREFIX, _containment_hint),
     ("awaiting_publication", _publication_hint),
@@ -676,7 +620,6 @@ def classify_wait(reason: str, *, held: bool) -> WaitClassification | None:
     return WaitClassification(bucket.kind, bucket.label, action, bucket.command)
 
 
-#: What may stand in a filled command's argument slot.
 _RUNNABLE_ARG = re.compile(r"[A-Za-z0-9._:/@][A-Za-z0-9._:/@-]*")
 
 
@@ -716,7 +659,6 @@ def failed_node_command(reason: str | None, *, epic: str, item: str) -> str:
     return fill_command(template, epic=epic, item=item)
 
 
-#: An arm wait on a STALLED epic: a person's move, and the command after it.
 STALLED_ARM_WAIT = WaitClassification(
     AttentionKind.HELD,
     "awaiting a human arm",

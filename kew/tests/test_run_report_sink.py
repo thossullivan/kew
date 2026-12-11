@@ -58,8 +58,6 @@ def _full_record() -> RunRecord:
 
 
 def _sparse_record() -> RunRecord:
-    # Only the constructor-required fields — the under-populated-RunRecord
-    # reality the exporter must render honestly (omit, never fabricate).
     return RunRecord(
         run_id="run-sparse",
         issue_num=0,
@@ -90,7 +88,6 @@ class _StubStore:
 
 
 def _events_for(run_id: str, issue_num: int = 1578) -> list[AuditEvent]:
-    # Real kew event names: dispatch_completed + the imported runner evidence.
     return [
         AuditEvent(
             id=7,
@@ -124,8 +121,6 @@ def _events_for(run_id: str, issue_num: int = 1578) -> list[AuditEvent]:
 
 
 def _split_fences(content: str) -> list[str]:
-    # Split on fence LINES only — a "---" inside a quoted scalar is legal
-    # YAML and must not terminate the frontmatter.
     import re
 
     return re.split(r"^---$", content, flags=re.MULTILINE)
@@ -192,11 +187,9 @@ def test_full_record_report_contract(tmp_path: Path) -> None:
     assert isinstance(fm["cost_usd"], float)
     assert fm["attempts"] == 2
     assert fm["review_cycles"] == 1
-    # merged beats the raw status in the retrieval-facing outcome
     assert fm["outcome"] == "merged"
     assert fm["status"] == "success"
     assert fm["schema"] == 1
-    # only this run's + this issue's chain-attested events, real event names
     assert fm["evidence"] == [
         "audit:7:dispatch_completed",
         "audit:9:evidence.runner_progress",
@@ -228,7 +221,7 @@ def test_indexer_rewritten_frontmatter_is_current(tmp_path: Path) -> None:
     frontmatter["permalink"] = "kew-runs/o-r/run-abc123"
     _indexer_rewrite(path, frontmatter)
     indexed = path.read_bytes()
-    assert not indexed.endswith(b"\n")  # the indexer drops the final newline
+    assert not indexed.endswith(b"\n")
     before = path.stat()
 
     assert export_run_report(config, store, _full_record()) == path
@@ -478,8 +471,6 @@ def test_sparse_record_omits_never_fabricates(tmp_path: Path) -> None:
     assert fm["status"] == "failure"
     for absent in ("issue", "model", "complexity", "pr_url", "evidence", "branch"):
         assert absent not in fm, f"sparse report fabricated {absent}"
-    # Non-optional numerics are always recorded — zero is a fact, not absence
-    # (the free-vs-unpriced lesson of #1565). Floats keep float type even at 0.
     assert fm["cost_usd"] == pytest.approx(0.0)
     assert isinstance(fm["cost_usd"], float)
     assert fm["total_tokens"] == 0
@@ -495,28 +486,21 @@ def test_zero_cost_run_reports_zero_not_missing(tmp_path: Path) -> None:
 
 def test_hostile_values_still_parse_as_yaml(tmp_path: Path) -> None:
     record = _full_record()
-    # DEL, C1, NEL, an embedded fence, AND a non-BMP emoji: ensure_ascii=True
-    # would render the emoji as an unpaired JSON surrogate pair that YAML
-    # decodes into a string that cannot be UTF-8 encoded at all.
     record.title = "\U0001f389 fix\x7fbug \x9b and \x85 tricks\n---\ninjected: true"
-    record.estimated_cost_usd = 0.00002  # repr() would emit "2e-05"
-    record.duration_seconds = float("nan")  # non-finite: dropped, not emitted
+    record.estimated_cost_usd = 0.00002
+    record.duration_seconds = float("nan")
     path = export_run_report(_config(tmp_path), _StubStore(), record)
     fm = _frontmatter(path)
     assert fm["cost_usd"] == pytest.approx(0.00002)
     assert isinstance(fm["cost_usd"], float), "exponent form parsed as string"
     assert "duration_seconds" not in fm
     assert fm["title"] == record.title, "hostile title must round-trip exactly"
-    fm["title"].encode("utf-8")  # raises on unpaired surrogates
+    fm["title"].encode("utf-8")
     assert "injected" not in fm or fm.get("injected") is not True
-    # the body must not let the title forge a second frontmatter fence:
-    # exactly one fence pair means exactly three segments
     assert len(_split_fences(path.read_text(encoding="utf-8"))) == 3
 
 
 def test_float_fields_have_invariant_yaml_type(tmp_path: Path) -> None:
-    # Whole-number floats must render as "1800.0", not "1800" — a field's
-    # YAML type may not depend on its value (strict-typed consumers break).
     record = _full_record()
     record.estimated_cost_usd = 2.0
     path = export_run_report(_config(tmp_path), _StubStore(), record)
@@ -553,8 +537,6 @@ def test_zero_issue_run_scopes_evidence_by_item_id(tmp_path: Path) -> None:
 
 
 def test_zero_issue_no_item_gets_no_global_window(tmp_path: Path) -> None:
-    # No issue and no item: an unscoped store-wide slice would mislead, so the
-    # exporter must emit no evidence at all rather than a truncated window.
     events = [
         AuditEvent(id=3, timestamp="t", event="dispatch_completed", run_id="run-sparse")
     ]
@@ -571,14 +553,11 @@ def test_audit_failure_still_exports(tmp_path: Path) -> None:
 
 def test_export_failure_is_non_fatal(tmp_path: Path) -> None:
     config = _config(tmp_path)
-    # Occupy the sink path with a file so mkdir fails inside the exporter.
     (tmp_path / "sink").write_text("not a directory", encoding="utf-8")
     assert export_run_report(config, _StubStore(), _full_record()) is None
 
 
 def test_config_without_run_reports_is_non_fatal() -> None:
-    # A duck-typed config with no run_reports attribute must not raise —
-    # the settings read is inside the exporter's try by contract.
     assert export_run_report(object(), _StubStore(), _full_record()) is None
 
 
@@ -599,8 +578,6 @@ def test_sink_path_expands_home(tmp_path: Path, monkeypatch) -> None:
     assert path is not None
     assert path.is_relative_to(tmp_path / "runs-sink")
 
-
-# --- test-integrity fields -------------------------------------------
 
 _INTEGRITY_KEYS = (
     "tests_touched",
@@ -767,7 +744,7 @@ def test_integrity_reexport_without_diff_keeps_measured_fields(
     diff = _branch_removing_two_asserts(tmp_path)
     record = _kind_record("dispatch")
     export_run_report(_config(tmp_path), None, record, integrity_diff=diff)
-    record.pr_merged_at = None  # the outcome moved; the diff is gone
+    record.pr_merged_at = None
 
     path = export_run_report(_config(tmp_path), None, record)
 
@@ -807,9 +784,6 @@ def test_integrity_reexport_refuses_forged_carried_fields(
     content = path.read_text()
     assert "IGNORE PREVIOUS" not in content
     assert not set(_INTEGRITY_KEYS) & set(_frontmatter(path))
-
-
-# --- the published head's integrity reaches its run's report ---------
 
 
 def _published(tmp_path: Path, store, *, run_kind: str = "dispatch") -> IntegrityDiff:

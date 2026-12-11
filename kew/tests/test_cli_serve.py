@@ -11,8 +11,6 @@ from kew.cli import app
 
 runner = CliRunner()
 
-# CliRunner swaps sys.stdout for this wrapper while a command runs, so the
-# wrapper's isatty is the terminal check `kew serve` sees.
 _RUNNER_STDOUT_ISATTY = "click.testing._NamedTextIOWrapper.isatty"
 
 
@@ -31,16 +29,12 @@ def test_serve_static_dir_resolves_to_the_built_bundle_location():
     cli_resolved = Path(cli_serve.__file__).parent.parent / "serve" / "web"
     pkg_serve_web = Path(kew.serve.__file__).parent / "web"
     assert cli_resolved == pkg_serve_web
-    # The immediate parent must be the `serve` package, never `cli`.
     assert cli_resolved.parent.name == "serve"
 
 
 def test_serve_without_the_web_extra_names_the_tool_install_and_pipx(
     tmp_path, monkeypatch
 ):
-    # A kew installed without `[serve]` cannot import uvicorn. The message
-    # names the uv tool install the docs give, and pipx, which the PyPI page
-    # also offers; never `pip install` into whatever environment is active.
     monkeypatch.chdir(tmp_path)
     monkeypatch.setitem(sys.modules, "uvicorn", None)
     with patch("kew.cli.preflight_tools"):
@@ -49,14 +43,12 @@ def test_serve_without_the_web_extra_names_the_tool_install_and_pipx(
     assert "kew serve needs the 'serve' extra" in result.output
     assert 'uv tool install "kew-cli[serve]"' in result.output
     assert 'pipx install --python python3.13 "kew-cli[serve]"' in result.output
-    # `pipx install --force` would rebuild the venv with pipx's own Python.
     assert "--force" not in result.output
     assert "pip install 'kew-cli" not in result.output
 
 
 def test_serve_nonloopback_without_expose_aborts(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    # minimal config; default loopback. Force a non-loopback bind via --host.
     with __import__("unittest.mock", fromlist=["patch"]).patch(
         "kew.cli.preflight_tools"
     ):
@@ -66,7 +58,6 @@ def test_serve_nonloopback_without_expose_aborts(tmp_path, monkeypatch):
 
 
 def test_serve_wildcard_with_expose_aborts(tmp_path, monkeypatch):
-    # Exposing a wildcard bind can't populate the Host/Origin allowlist -> abort.
     monkeypatch.chdir(tmp_path)
     with __import__("unittest.mock", fromlist=["patch"]).patch(
         "kew.cli.preflight_tools"
@@ -77,9 +68,6 @@ def test_serve_wildcard_with_expose_aborts(tmp_path, monkeypatch):
 
 
 def test_serve_banner_signs_in_at_root(tmp_path, monkeypatch):
-    # The sign-in link kew prints must sign in at the root (token pickup now
-    # runs in the root layout), not at /inbox — the redesign relocates the
-    # judgment surface off /inbox.
     monkeypatch.chdir(tmp_path)
     with (
         patch("kew.cli.preflight_tools"),
@@ -182,8 +170,6 @@ def test_serve_expose_without_a_trusted_proxy_is_refused(tmp_path, monkeypatch):
 
 
 def test_serve_expose_from_config_alone_is_refused_the_same_way(tmp_path, monkeypatch):
-    # The flag is not the trigger — the exposed mode is. `expose = true` in
-    # kew.toml on a loopback bind reaches the same refusal.
     monkeypatch.chdir(tmp_path)
     result, uvicorn_run = _run_serve(_serve_config(tmp_path, expose=True), ["serve"])
     assert result.exit_code == 2

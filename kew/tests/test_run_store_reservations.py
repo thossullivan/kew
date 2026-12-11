@@ -62,7 +62,6 @@ def test_unpinned_binding_never_displaces_pinned_child(
         for run_id, pinned in children if pinned_first else reversed(children):
             row = _admit_child(store, reservation, run_id, pinned=pinned)
             if not pinned:
-                # An unpinned terminal child must not release the pinned live child.
                 row.started_at = datetime.now(UTC) + timedelta(seconds=10)
                 row.status = "refused"
                 row.finished_at = datetime.now(UTC)

@@ -165,8 +165,6 @@ def _make_run(reader: _FakeReader | None = None):
 
     def fake_run(cmd: list[str], **kwargs: Any) -> _Result:
         calls.append(cmd)
-        # A squash merge auto-closes the linked issue via `Closes #N`; mirror
-        # that so `_verify_closed` sees CLOSED and the verdict reads "merged".
         if cmd[:3] == ["gh", "pr", "merge"] and reader is not None:
             reader.issue_state = "CLOSED"
         return _Result(returncode=0)
@@ -195,12 +193,7 @@ def _merge_attempted(calls: list[list[str]]) -> bool:
     return any(c[:3] == ["gh", "pr", "merge"] for c in calls)
 
 
-# --- the four N1 scenarios ------------------------------------------------
-
-
 def test_held_with_approval_and_green_ci_does_not_merge() -> None:
-    # NEEDS_CHANGES verdict (the HELD-rounds-exhausted case): even with a
-    # verified approval and green CI, the invariant blocks the merge.
     store = _ReviewStore(rounds=[_round("NEEDS_CHANGES", "head1")])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
@@ -211,8 +204,6 @@ def test_held_with_approval_and_green_ci_does_not_merge() -> None:
 
 
 def test_post_verdict_force_push_does_not_merge() -> None:
-    # READY verdict bound to head1, but the PR head is now head2 (force-push):
-    # verdict void → skip, no merge.
     store = _ReviewStore(rounds=[_round("READY", "head1")])
     reader = _FakeReader(pr=_pr(head_oid="head2"))
     calls, run = _make_run(reader)
@@ -223,7 +214,6 @@ def test_post_verdict_force_push_does_not_merge() -> None:
 
 
 def test_stale_approval_does_not_merge() -> None:
-    # READY verdict, current head, but the approval predates the verdict.
     store = _ReviewStore(rounds=[_round("READY", "head1")])
     reader = _FakeReader(pr=_pr(head_oid="head1", approved_at="2026-07-23T11:00:00Z"))
     calls, run = _make_run(reader)
@@ -243,7 +233,6 @@ def test_happy_path_ready_current_head_fresh_approval_merges() -> None:
 
 
 def test_pre_policy_no_rounds_merges_under_old_rules() -> None:
-    # No verdict recorded → PRE_POLICY grandfather → merges on approval+CI green.
     store = _ReviewStore(rounds=[])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
@@ -253,10 +242,6 @@ def test_pre_policy_no_rounds_merges_under_old_rules() -> None:
 
 
 def test_zero_rounds_with_review_hold_is_not_grandfathered() -> None:
-    # Finding 2 (defense-in-depth): a node the review subsystem has already HELD
-    # (a `review_*` reason) with ZERO recorded rounds is NOT pre-policy — e.g. a
-    # review-pool budget refusal that HELDs before writing round #1. It must be
-    # blocked, not grandfathered into an unreviewed merge.
     store = _ReviewStore(rounds=[], holds=[(EPIC_REF, ITEM, "review_pool_exhausted")])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
@@ -267,12 +252,6 @@ def test_zero_rounds_with_review_hold_is_not_grandfathered() -> None:
 
 
 def test_zero_rounds_with_a_recorded_review_run_is_not_grandfathered() -> None:
-    # #2147 regression: a review ATTEMPT that ended without a round (a sandbox
-    # refusal the review stage defers for retry, a launch failure, a reviewer
-    # still in flight) leaves a terminal review run row and no `review_*` hold.
-    # The review subsystem has demonstrably engaged this node, so it is NOT
-    # pre-policy: merging it on approval+CI green would close a blocking-review
-    # node with ZERO review verdicts.
     store = _ReviewStore(rounds=[], runs=[_review_run()])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
@@ -283,8 +262,6 @@ def test_zero_rounds_with_a_recorded_review_run_is_not_grandfathered() -> None:
 
 
 def test_zero_rounds_with_only_implementation_runs_still_grandfathers() -> None:
-    # The disqualifier is a REVIEW run, not any run: every node has dispatch
-    # runs, so keying on those would retire the PRE_POLICY grandfather entirely.
     store = _ReviewStore(rounds=[], runs=[_review_run(run_kind="dispatch")])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
@@ -294,17 +271,12 @@ def test_zero_rounds_with_only_implementation_runs_still_grandfathers() -> None:
 
 
 def test_zero_rounds_with_non_review_hold_still_grandfathers() -> None:
-    # A non-review hold (e.g. a sticky ci_pending) does NOT block the PRE_POLICY
-    # grandfather — only `review_*` holds signal review-subsystem involvement.
     store = _ReviewStore(rounds=[], holds=[(EPIC_REF, ITEM, "ci_pending")])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
     verdict = _run_one(reader, store, run)
     assert verdict.action == "merged"
     assert _merge_attempted(calls)
-
-
-# --- attestation ----------------------------------------------------------
 
 
 def test_blocked_merge_is_attested() -> None:
@@ -317,13 +289,7 @@ def test_blocked_merge_is_attested() -> None:
     assert events[0]["payload"]["reason"] == REVIEW_SKIP_NOT_READY
 
 
-# --- non-blocking / advisory: invariant NOT enforced ----------------------
-
-
 def test_advisory_mode_does_not_enforce_invariant() -> None:
-    # blocking_review=False (advisory or non-review epic): a NEEDS_CHANGES round
-    # does NOT block an approved+green merge. An attested NEEDS_CHANGES verdict
-    # on the head does (the merge verdict rule); this store holds none.
     store = _ReviewStore(rounds=[_round("NEEDS_CHANGES", "head1")])
     reader = _FakeReader(pr=_pr(head_oid="head1"))
     calls, run = _make_run(reader)
@@ -414,12 +380,7 @@ def test_blocking_degraded_never_merges() -> None:
     assert not _merge_attempted(calls)
 
 
-# --- signal classification: invariant skips read AWAITING_MERGES ----------
-
-
 def test_review_block_reasons_classify_as_awaiting_merge() -> None:
-    # Every invariant skip is a human-gate wait (re-review / re-approval), NOT a
-    # stall — so it must fold into the AWAITING_MERGES signal, not STALLED.
     from kew.graph.driver.merge import MergeVerdict
     from kew.graph.driver.tick import _is_awaiting_merge
 

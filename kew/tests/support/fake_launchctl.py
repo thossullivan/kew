@@ -54,7 +54,6 @@ esac
 exit 0
 """
 
-# ``launchctl print`` for one loaded definition, laid out as launchd lays it out.
 PRINT_JOB = r"""import plistlib, sys
 target, loaded = sys.argv[1:]
 with open(loaded, "rb") as f:

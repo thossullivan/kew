@@ -60,10 +60,6 @@ from kew.review_dispatch import ReviewerLaunchContext
 from kew.run_store import ADVERSARIAL_REVIEW_RUN_KIND, SqliteRunStore
 from kew.subprocess_utils import TOOL_PATHS, run
 
-# ``store`` is a real SqliteRunStore fixture; ``_isolate_tool_paths`` (autouse)
-# sandboxes the subprocess allowlist. We deliberately do NOT import
-# ``_no_real_git`` — the review stage materializes the reviewer's checkout with
-# a REAL ``git clone``, which these tests exercise end-to-end.
 _isolate_tool_paths = _fx._isolate_tool_paths
 
 NOW = datetime(2026, 7, 23, 12, 0, 0, tzinfo=UTC)
@@ -214,7 +210,6 @@ def _advance_one(
     )
 
 
-# A. Production-path E2E through advance()
 def test_advance_drives_the_full_review_loop_and_attests(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -222,7 +217,7 @@ def test_advance_drives_the_full_review_loop_and_attests(
     launcher, ingests its sidecar, records the round, and attests the verdict —
     the chain stays verifiable. Only the launcher (container) is faked."""
     repo, head = _make_repo(tmp_path)
-    monkeypatch.chdir(repo)  # cwd is the git root; advance() clones it at head
+    monkeypatch.chdir(repo)
     config = _review_config(tmp_path, blocking=False)
     facts = FakeFactsReader(
         issue_facts_by_num={int(ITEM): _pr_open_facts(head)},
@@ -290,7 +285,6 @@ def test_advance_needs_changes_is_recorded_through_the_production_tick(
     assert verify_chain(store.read_chain_rows()).ok
 
 
-# B. Blocking-mode happy path
 def test_blocking_mode_dispatches_reviewer_and_produces_a_bound_verdict(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -334,7 +328,7 @@ def test_advance_from_a_package_subdir_clones_the_reviewer_from_the_git_root(
     repo, head = _make_repo(tmp_path)
     subdir = repo / "pkg"
     subdir.mkdir()
-    monkeypatch.chdir(subdir)  # cwd is a package subdir, NOT the git root
+    monkeypatch.chdir(subdir)
     config = _review_config(tmp_path, blocking=False)
     facts = FakeFactsReader(
         issue_facts_by_num={int(ITEM): _pr_open_facts(head)},
@@ -404,8 +398,8 @@ def test_advance_never_collects_a_verdict_file_planted_in_a_monorepo_subdir(
     a verdict block, so the round is the crash path — HELD in blocking mode —
     never READY."""
     repo, head, code_subdir = _make_monorepo(tmp_path)
-    monkeypatch.chdir(repo / code_subdir)  # cwd is the code subdir, not the root
-    config = _review_config(tmp_path, blocking=True)  # blocking → false-HELD if lost
+    monkeypatch.chdir(repo / code_subdir)
+    config = _review_config(tmp_path, blocking=True)
     facts = FakeFactsReader(
         issue_facts_by_num={int(ITEM): _pr_open_facts(head)},
         pr_facts_by_num={7: _pr_facts(head, approved=False, ci_clean=False)},
@@ -477,16 +471,12 @@ def test_pre_launch_refusal_keeps_the_tick_progressing_and_names_the_refusal(
     )
 
     assert launcher.calls == [ITEM]
-    # Ready for re-review: no hold, no round, no guessed verdict.
     assert store.list_epic_holds(EPIC) == []
     assert store.latest_review_round(ITEM) is None
-    # The tick names the refusal on the node's own waiting line, and reads as
-    # progressing — the next tick re-reviews it.
     waiting = {w.node_id: w.reason for w in result.waiting}
     assert "review_sandbox_refused" in waiting.get(ITEM, "")
     assert "unparseable" not in waiting.get(ITEM, "")
     assert result.signal is TerminalSignal.PROGRESSING
-    # The refusal is durable on the run row, at $0 — the retry bound's evidence.
     refusals = [
         r
         for r in store.list_by_item(ITEM)
@@ -534,7 +524,7 @@ def test_a_refused_review_is_re_reviewed_on_the_next_tick(
     assert refuse.calls == [ITEM] and ready.calls == [ITEM]
     latest = store.latest_review_round(ITEM)
     assert latest is not None and latest.verdict == "READY"
-    assert latest.round == 1  # the refused round never consumed the allowance
+    assert latest.round == 1
     assert store.list_epic_holds(EPIC) == []
     assert verify_chain(store.read_chain_rows()).ok
 
@@ -547,7 +537,7 @@ def test_reviewer_infra_failure_degrades_and_never_crashes_the_tick(
     tick."""
     repo, head = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
-    config = _review_config(tmp_path, blocking=False)  # advisory → DEGRADED
+    config = _review_config(tmp_path, blocking=False)
     facts = FakeFactsReader(
         issue_facts_by_num={int(ITEM): _pr_open_facts(head)},
         pr_facts_by_num={7: _pr_facts(head, approved=False, ci_clean=False)},
@@ -556,7 +546,6 @@ def test_reviewer_infra_failure_degrades_and_never_crashes_the_tick(
     def _exploding_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
         raise RuntimeError("simulated reviewer infra failure (clone/container)")
 
-    # Must NOT raise — the tick survives an infra failure.
     _advance_one(
         config=config,
         store=store,
@@ -566,7 +555,6 @@ def test_reviewer_infra_failure_degrades_and_never_crashes_the_tick(
         tmp_path=tmp_path,
     )
 
-    # Advisory: the crash path attests DEGRADED and proceeds (never a READY).
     latest = store.latest_review_round(ITEM)
     assert latest is not None and latest.verdict == "DEGRADED"
     verdict = next(
@@ -582,7 +570,6 @@ def test_reviewer_infra_failure_degrades_and_never_crashes_the_tick(
     assert run.error_category == "launch_failed"
     assert run.status == "failure"
     assert verify_chain(store.read_chain_rows()).ok
-    # The review reservation was released (no leak on the failure path).
     from kew.pseudo_epics import REVIEW_EPIC_REF
 
     assert [r for r in store.list_epic_reservations(REVIEW_EPIC_REF)] == []
@@ -595,7 +582,7 @@ def test_blocking_infra_failure_attests_its_launch_evidence_while_holding(
     the crash."""
     repo, head = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
-    config = _review_config(tmp_path, blocking=True)  # blocking → HELD, not DEGRADED
+    config = _review_config(tmp_path, blocking=True)
     facts = FakeFactsReader(
         issue_facts_by_num={int(ITEM): _pr_open_facts(head)},
         pr_facts_by_num={7: _pr_facts(head, approved=False, ci_clean=False)},
@@ -613,8 +600,6 @@ def test_blocking_infra_failure_attests_its_launch_evidence_while_holding(
         tmp_path=tmp_path,
     )
 
-    # The reason is the launch failure's own: the reviewer never started,
-    # so there is no verdict — and no verdict channel — for a human to look at.
     (hold,) = store.list_epic_holds(EPIC)
     assert hold.reason.startswith("review_launch_failed")
     assert "unparseable" not in hold.reason
@@ -628,7 +613,6 @@ def test_blocking_infra_failure_attests_its_launch_evidence_while_holding(
     assert verdict.payload["failure_layer"] == "launch"
     assert verdict.payload["error_category"] == "launch_failed"
     assert verdict.payload["policy"]["blocking"] is True
-    # The verdict points at the terminal run row the failed launch left behind.
     run_row = store.get(verdict.run_id or "")
     assert run_row is not None
     assert run_row.status == "failure"
@@ -656,7 +640,6 @@ def test_a_reviewer_that_ran_is_not_published_as_one_that_never_started(
         pr_facts_by_num={7: _pr_facts(head, approved=False, ci_clean=False)},
     )
 
-    # Fail-closed as ever: the tick survives the raise.
     _advance_one(
         config=config,
         store=store,
@@ -666,8 +649,6 @@ def test_a_reviewer_that_ran_is_not_published_as_one_that_never_started(
         tmp_path=tmp_path,
     )
 
-    # The node is still held — no verdict was collected — but under the reason
-    # that is true, and the PR is never told the reviewer never started.
     (hold,) = store.list_epic_holds(EPIC)
     assert hold.reason.startswith("review_unparseable")
     assert "launch_failed" not in hold.reason
@@ -682,8 +663,6 @@ def test_a_reviewer_that_ran_is_not_published_as_one_that_never_started(
     assert verdict.payload["error_category"] == "review_host_failed"
     assert verdict.payload["failure_layer"] == "host"
 
-    # ...and the reviewer's own spend still bounds the review pool: the stage
-    # stamps the row it found, it does not replace it with a synthetic $0 one.
     row = store.get(verdict.run_id or "")
     assert row is not None
     assert row.estimated_cost_usd == 1.25
@@ -750,14 +729,10 @@ def test_create_retries_stop_at_the_container_attempts_ceiling(
 
     assert scene.docker.creates() == 2
     assert scene.slept == [WALL_CLOCK_LIMIT_SECONDS / 2]
-    # The run started at 0 on the pinned clock; its last create ended by its
-    # own timeout after the one wait, inside the bound.
     assert scene.now + _CREATE_TIMEOUT <= WALL_CLOCK_LIMIT_SECONDS
     _assert_held_as_runtime_timeout(store)
 
 
-#: The create ceiling the unanswered-create scenes run under: kew's own
-#: timeout, not a sleep, decides how long each attempt takes.
 _CREATE_TIMEOUT = 0.5
 
 
@@ -883,7 +858,6 @@ def test_a_dispatch_that_raised_before_any_run_row_still_reports_launch_failed(
     assert verify_chain(store.read_chain_rows()).ok
 
 
-# C. The concrete production launcher, container faked
 @pytest.mark.parametrize("runner", ["", "claude-code"])
 def test_sandbox_reviewer_launcher_runs_orchestration_with_faked_container(
     tmp_path: Path, store: SqliteRunStore, runner: str
@@ -911,9 +885,6 @@ def test_sandbox_reviewer_launcher_runs_orchestration_with_faked_container(
     def _fake_stream(handle, log_file, st, run_id, *, model, overrides, runner) -> int:
         pending = [r for r in st.list_by_item(ITEM) if r.run_id == run_id]
         seen["pending_kinds"] = [r.run_kind for r in pending]
-        # The pending reviewer row must carry the container liveness
-        # signal so the driver's orphan reconciler can reap a hard-killed
-        # reviewer that never runs its in-process ``finally``.
         seen["pending_container"] = [r.container_name for r in pending]
         return draining_stream()(
             handle,
@@ -950,9 +921,6 @@ def test_sandbox_reviewer_launcher_runs_orchestration_with_faked_container(
         _rl.detect_runtime_cached = _rl_orig  # type: ignore[name-defined]
 
     assert seen["pending_kinds"] == [ADVERSARIAL_REVIEW_RUN_KIND]
-    # The reviewer container is named ``kew-<slug>`` (sandbox.build_run_argv);
-    # the pending row records exactly that so ``default_run_liveness`` can prove
-    # a dead reviewer's container gone and reap the orphan.
     assert seen["pending_container"] == [f"kew-{branch_slug(ITEM)}"]
     finalized = [r for r in store.list_by_item(ITEM) if r.run_id == "rev-run-1"]
     assert finalized and finalized[0].status != "pending"
@@ -1071,8 +1039,6 @@ def test_reviewer_prompt_names_the_stream_verdict_channel(
     seen: dict[str, str] = {}
 
     def _fake_stream(handle, log_file, st, run_id, *, model, overrides, runner) -> int:
-        # The launcher writes the prompt file before launching and unlinks it
-        # after; capture it here, mid-run, while it still exists.
         seen["prompt"] = (worktree / PROMPT_FILENAME).read_text(encoding="utf-8")
         return 0
 
@@ -1139,7 +1105,7 @@ def test_sandbox_reviewer_launcher_fail_closed_when_no_runtime(
     finally:
         _rl.detect_runtime_cached = _rl_orig  # type: ignore[name-defined]
 
-    assert collected.parsed.unparseable  # no verdict written == crash path
+    assert collected.parsed.unparseable
     row = store.get("rev-2")
     assert row is not None
     assert row.status == "failure"
@@ -1158,7 +1124,7 @@ class _StartedReviewerContainer:
     def observe_workload_start(self) -> bool:
         return True
 
-    def __iter__(self) -> Any:  # a stream that dies before any line
+    def __iter__(self) -> Any:
         return iter(())
 
     def wait(self, *_a: Any, **_k: Any) -> int:
@@ -1214,9 +1180,7 @@ def test_a_reviewer_that_died_mid_stream_is_not_reported_as_never_started(
     finally:
         _rl.detect_runtime_cached = _rl_orig  # type: ignore[name-defined]
 
-    # Fail-closed as ever: a stream that died collected no verdict.
     assert collected.parsed.unparseable
-    # But the lane it names is the one that failed, not a launch that never was.
     assert collected.error_category != "launch_failed"
     assert collected.failure_layer == "stream"
     assert _crash_hold_reason(collected.error_category) == "review_unparseable"
@@ -1531,7 +1495,6 @@ def test_reviewer_argv0_is_the_bare_runtime_name_not_the_resolved_path(
     import kew.dispatch_core as _dc
     import kew.graph.driver.review_launcher as _rl
 
-    # Production reality: detect_runtime_cached returns the resolved path.
     monkeypatch_runtime(_rl, "/usr/local/bin/docker")
     try:
         with (
@@ -1544,9 +1507,6 @@ def test_reviewer_argv0_is_the_bare_runtime_name_not_the_resolved_path(
 
     assert launch.admissions[0].store is store
     argv = launch.argvs[0]
-    # The allowlist (subprocess_utils.resolve_cmd) matches bare names only, so
-    # the invariant it enforces — env-independently — is that argv[0] has no
-    # path separator. With the bug, argv[0] is "/usr/local/bin/docker".
     assert argv[0] == config.sandbox.runtime, (
         f"argv[0] must be the bare runtime name, got {argv[0]!r}"
     )
@@ -1555,7 +1515,6 @@ def test_reviewer_argv0_is_the_bare_runtime_name_not_the_resolved_path(
     )
 
 
-# D. The concrete production remediator — dispatch_review faked
 def _needs_changes_sidecar(path: Path) -> None:
     path.write_text(
         json.dumps(
@@ -1632,7 +1591,7 @@ def test_sandbox_remediator_feeds_host_stored_findings_to_dispatch_review(
 
     called = captured["called"]
     assert called is not None
-    assert called["item_id"] == ITEM  # governed mode: review pool + reservation
+    assert called["item_id"] == ITEM
     assert called["pr_number"] == 7
     assert [f.summary for f in called["findings"]] == ["unchecked path"]
 
@@ -1668,11 +1627,9 @@ def test_sandbox_remediator_no_ops_when_nothing_to_act_on(
     mutate(kwargs)
 
     captured = _run_remediator(config, store, kwargs)
-    assert captured["called"] is None  # dispatch_review was NOT invoked
+    assert captured["called"] is None
 
 
-# Minimal monkeypatch helper for detect_runtime_cached (module-global swap so
-# the launcher's ``config.sandbox`` lookup is bypassed deterministically).
 _rl_orig = None
 
 
@@ -1682,7 +1639,6 @@ def monkeypatch_runtime(mod: Any, value: Any) -> None:
     mod.detect_runtime_cached = lambda _cfg: value
 
 
-# D. `kew-review` GitHub status check — the human-merge-race gate
 def _record_review_status(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any]]:
     """Record the `kew-review` status posts the production tick emits.
 
@@ -1691,9 +1647,6 @@ def _record_review_status(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[Any
     """
     from kew import review_status
 
-    # gh is absent in this sandbox; the status posts are captured below, and the
-    # merge pass never shells gh for an unapproved PR — so the required-tool
-    # preflight (which would SystemExit on missing gh) is neutralized here.
     monkeypatch.setattr("kew.graph.driver.tick.preflight_tools", lambda: None)
     rec: dict[str, list[Any]] = {"pending": [], "verdict": [], "failure": []}
     monkeypatch.setattr(
@@ -1781,7 +1734,7 @@ def test_needs_changes_holds_the_check_at_failure(
     )
 
     assert rec["pending"] == [head]
-    assert rec["verdict"] == [(head, "NEEDS_CHANGES")]  # required check stays red
+    assert rec["verdict"] == [(head, "NEEDS_CHANGES")]
 
 
 def test_a_post_verdict_force_push_returns_the_check_to_pending(
@@ -1792,14 +1745,12 @@ def test_a_post_verdict_force_push_returns_the_check_to_pending(
     follows the code, never satisfied by a stale review of head1."""
     repo, head1 = _make_repo(tmp_path)
     monkeypatch.chdir(repo)
-    # Force-push: a new commit moves the head the verdict no longer attests.
     (repo / "code.py").write_text("x = 2\n")
     run(["git", "add", "-A"], cwd=repo, check=True)
     run(["git", "commit", "-q", "-m", "force-push"], cwd=repo, check=True)
     head2 = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
 
     config = _review_config(tmp_path, blocking=True)
-    # A READY verdict already recorded against the OLD head.
     store.record_review_round(
         EPIC, ITEM, head_sha=head1, verdict="READY", sidecar_digest="sha256:z"
     )
@@ -1819,5 +1770,4 @@ def test_a_post_verdict_force_push_returns_the_check_to_pending(
     )
 
     assert head2 in rec["pending"]
-    # The stale head1 READY never posts success on head2 without a fresh round.
     assert (head1, "READY") not in rec["verdict"]

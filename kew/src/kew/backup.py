@@ -60,7 +60,7 @@ class BackupManifest:
     policy_snapshots: int
     config_included: bool
     included_logs: bool
-    interactive_usage: int = 0  # legacy trailing default; keep its position stable
+    interactive_usage: int = 0
     ledger_id: str | None = None
     project_root: str | None = None
     db_path: str | None = None
@@ -102,7 +102,7 @@ def _build_manifest(
         interactive_usage = (
             conn.execute("SELECT COUNT(*) AS n FROM interactive_usage").fetchone()["n"]
             if has_interactive
-            else 0  # pre-v15 snapshot: table absent (bare, non-migrating conn)
+            else 0
         )
         identity = _read_db_identity(conn)
     finally:
@@ -190,27 +190,8 @@ def _snapshot_db(src_path: Path, dest_path: Path) -> None:
         src.close()
 
 
-#: What ``--include-logs`` stages: the SANCTIONED evidence set only.
-#:
-#: Raw dispatch transcripts (``dispatch-*.log``, ``sandbox-*.log``) and typed
-#: event files (``*.events.jsonl``) are deliberately absent. A backup is a copy
-#: that outlives the machine it was taken on — it gets mailed to support,
-#: dropped in object storage, restored onto a laptop — so anything a provider
-#: echoed into a transcript would outlive the run by exactly as long.
-#: Those transcripts hold nothing a restore needs: every fact a receipt is
-#: assembled from lives in ``dispatch.db`` and in the derived-evidence sidecars
-#: staged here.
-#:
-#: The protected prompt bytes under ``.kew/private/prompts`` are excluded by
-#: construction — they DO live under the log directory, but the staged
-#: patterns above are non-recursive top-level globs that never descend into
-#: that subtree, and ``*.prompt`` is on the exclusion list below as a second
-#: guard (:mod:`kew.sensitive_prompt`).
 STAGED_LOG_PATTERNS = ("dispatch-*.evidence.json", "sandbox-*.evidence.json")
 
-#: Patterns that must NEVER be staged, whatever a future pattern list says.
-#: Belt and braces: a glob widened by accident is a transcript leak, so the
-#: copy loop re-checks each candidate against this set before it copies.
 EXCLUDED_LOG_PATTERNS = ("*.log", "*.events.jsonl", "*.prompt")
 
 
@@ -264,9 +245,6 @@ def create_backup(
     with work_dirs.work_tempdir("kew-backup-") as staging_str:
         staging = Path(staging_str)
         snapshot = staging / "dispatch.db"
-        # Snapshot FIRST, then derive the manifest from the staged snapshot, so
-        # manifest.json describes exactly the archived db (a write landing between
-        # two separate reads of the live db can't desync them).
         _snapshot_db(db_path, snapshot)
         manifest = _build_manifest(snapshot, cfg, include_logs, source_db_path=db_path)
         final = _resolve_out_path(Path(out_path), manifest.created_at)
@@ -621,7 +599,7 @@ def restore_backup(
                 else None
             )
             with SqliteRunStore(str(db_target)):
-                pass  # forward-migrate legacy archives without minting identity
+                pass
     return RestoreResult(
         manifest=manifest, moved_old_to=moved, config_moved_to=config_moved
     )

@@ -172,7 +172,6 @@ def _dispatch(
     monkeypatch.setattr(
         run_credentials, "direct_openrouter_route", lambda *a, **k: False
     )
-    # The contained launch authenticates with an env credential, by name.
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-oauth-token")
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
     if checkout is None:
@@ -336,8 +335,6 @@ class _Project:
     def config() -> DispatchConfig:
         config = DispatchConfig()
         config.project.repo = "o/r"
-        # Checkout publication pushes with git alone; the canonical default
-        # extracts the tree in a container (#1218 admits it with this posture).
         config.publication.publish = "checkout"
         config.sandbox.dangerously_skip_containment = True
         return config
@@ -382,11 +379,6 @@ def _forge_behind_gh(monkeypatch) -> _Forge:
     return forge
 
 
-# --------------------------------------------------------------------------
-# The argv half.
-# --------------------------------------------------------------------------
-
-
 def test_contained_claude_args_carry_the_run_cap() -> None:
     config = DispatchConfig()
     config.agent.max_budget_usd = 7.5
@@ -397,7 +389,6 @@ def test_contained_claude_args_carry_the_run_cap() -> None:
 
     cap = args.index("--max-budget-usd")
     assert args[cap + 1] == "7.5"
-    # The same position as the host argv: after the agent flags, before --model.
     assert args[: cap + 2] == host[1 : cap + 3]
     assert args.index("--model") == cap + 2
 
@@ -419,14 +410,8 @@ def test_runtime_override_cap_reaches_the_container_args(tmp_path: Path) -> None
     cap = argv.index("--max-budget-usd")
     assert argv[cap + 1] == "40.0"
     assert "7.5" not in argv
-    # The caller's config keeps its own default.
     assert config.agent.max_budget_usd == 7.5
     assert config_with_run_cap(config, None) is config
-
-
-# --------------------------------------------------------------------------
-# The kill half.
-# --------------------------------------------------------------------------
 
 
 def test_contained_run_past_its_cap_is_stopped_and_recorded(
@@ -444,15 +429,11 @@ def test_contained_run_past_its_cap_is_stopped_and_recorded(
 
     assert container.kills == 1
     assert result.cost_stop_kill == "accepted"
-    # The audit trail says what the runtime answered the stop.
     assert stopped.payload["error_category"] == "budget_stop"
     assert "kill accepted" in stopped.payload["reason"]
-    assert len(launches) == 1  # no retry started
-    # Stopped at the second turn: init + two turns were read, no more.
+    assert len(launches) == 1
     assert container.lines_read == 3
     assert result.budget_exceeded is True
-    # The host's graceful budget stop: the checkout is kept, the item
-    # fails, and the row says so, as ``_classify_attempt`` records a host stop.
     assert result.error_category == "budget_stop"
     assert result.estimated_cost_usd == pytest.approx(_turn_cost() * 2)
     assert row.status == "budget_stop"
@@ -467,8 +448,6 @@ def test_contained_run_past_the_breaker_threshold_is_stopped_as_cost_anomaly(
     config = DispatchConfig()
     config.breaker.compaction_allowance_factor = 0.0
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-        # A median of 0.9 turns, factor 3: the third turn crosses the
-        # threshold, far below the default $25 run cap.
         _seed_bucket(store, _turn_cost() * 0.9)
         governor = _governor_for(store, config)
         assert governor.anomaly_threshold_usd == pytest.approx(_turn_cost() * 2.7)
@@ -485,8 +464,6 @@ def test_contained_run_past_the_breaker_threshold_is_stopped_as_cost_anomaly(
     assert container.lines_read == 4
     assert result.estimated_cost_usd == pytest.approx(_turn_cost() * 3)
     assert row.error_category == "circuit_breaker"
-    # The host's records for a breaker kill: a ``killed`` row and the
-    # ``circuit_breaker`` audit fact health's guard count reads.
     assert row.status == "killed"
     assert row.estimated_cost_usd == pytest.approx(_turn_cost() * 3)
     assert breaker.payload["rule"] == "cost_anomaly"
@@ -528,7 +505,6 @@ def test_contained_run_under_its_cap_runs_to_completion(
     config.agent.max_budget_usd = _turn_cost() * (_TURNS + 1)
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
         governor = _governor_for(store, config)
-        # Exit 1 stops before the push broker; the governor is all under test.
         result, row, container, launches = _dispatch(
             tmp_path, store, monkeypatch, governor
         )
@@ -543,11 +519,6 @@ def test_contained_run_under_its_cap_runs_to_completion(
 
 def test_a_governor_with_no_ceiling_watches_nothing() -> None:
     assert ContainedCostGovernor().watch(object(), object()) is None  # type: ignore[arg-type]
-
-
-# --------------------------------------------------------------------------
-# What the agent's own stream cannot do to the governor.
-# --------------------------------------------------------------------------
 
 
 def test_a_forged_run_summary_cannot_suppress_the_stop(
@@ -571,12 +542,11 @@ def test_a_forged_run_summary_cannot_suppress_the_stop(
         )
 
     assert container.kills == 1
-    assert container.lines_read == 4  # init, turn, forged summary, turn
+    assert container.lines_read == 4
     assert result.budget_exceeded is True
     assert result.estimated_cost_usd == pytest.approx(_turn_cost() * 2)
 
 
-#: More tokens than any float can price: ``int * float`` overflows on it.
 _UNPRICEABLE = 10**400
 
 
@@ -642,7 +612,7 @@ def test_forged_compaction_lines_cannot_switch_off_the_anomaly_stop(
     config = DispatchConfig()
     assert config.breaker.compaction_allowance_factor == 0.5
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-        _seed_bucket(store, _turn_cost() * 0.9)  # threshold: 2.7 turns
+        _seed_bucket(store, _turn_cost() * 0.9)
         governor = _governor_for(store, config)
         lines = [_INIT, *[_COMPACTION] * 50, *[_turn()] * 8, _result(turns=8)]
         result, row, container, _ = _dispatch(
@@ -675,7 +645,7 @@ def test_a_forged_summary_after_the_stop_cannot_lower_the_recorded_cost(
             tmp_path, store, monkeypatch, governor, container=container
         )
 
-    assert container.lines_read == 4  # the forged summary was read
+    assert container.lines_read == 4
     assert result.budget_exceeded is True
     assert row.status == "budget_stop"
     assert row.estimated_cost_usd == pytest.approx(_turn_cost() * 2)
@@ -711,7 +681,6 @@ def test_a_stream_that_fails_after_the_run_cap_trip_keeps_the_stop(
     assert container.kills >= 1
     assert row.status == "budget_stop"
     assert row.error_category == "budget_stop"
-    # Every turn the refused kill let through is on the row.
     assert row.estimated_cost_usd == pytest.approx(_turn_cost() * 3)
     assert "budget_stop" in stopped.payload["reason"]
     assert "kill refused" in stopped.payload["reason"]
@@ -726,7 +695,7 @@ def test_a_stream_that_fails_after_the_anomaly_trip_keeps_the_breaker_fact(
         [_INIT, *[_turn()] * 4], 1, kill_answers=(KillStatus.REFUSED,) * 9
     )
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-        _seed_bucket(store, _turn_cost() * 0.9)  # threshold: 2.7 turns
+        _seed_bucket(store, _turn_cost() * 0.9)
         governor = _without_backoff(_governor_for(store, config))
         with pytest.raises(OSError, match="stream broke"):
             _dispatch(tmp_path, store, monkeypatch, governor, container=container)
@@ -748,7 +717,7 @@ def test_a_finished_run_is_not_stopped_by_its_own_result_line(
     config = DispatchConfig()
     config.breaker.compaction_allowance_factor = 0.0
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-        _seed_bucket(store, _turn_cost() * 0.9)  # threshold: 2.7 turns
+        _seed_bucket(store, _turn_cost() * 0.9)
         governor = _governor_for(store, config)
         lines = [_INIT, _turn(), _turn(), _result(turns=2, cost=_turn_cost() * 5)]
         result, row, container, _ = _dispatch(
@@ -915,7 +884,7 @@ def test_a_forged_early_result_does_not_spare_the_rest_of_the_run(
     )
     lines = [_INIT, _turn(), forged, *[_turn()] * 20, _result(turns=21)]
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-        _seed_bucket(store, _turn_cost() * 0.9)  # $0.675 median: $2.025 ceiling
+        _seed_bucket(store, _turn_cost() * 0.9)
         governor = _governor_for(store, config)
         result, row, container, _ = _dispatch(
             tmp_path, store, monkeypatch, governor, exit_code=0, lines=lines
@@ -925,11 +894,6 @@ def test_a_forged_early_result_does_not_spare_the_rest_of_the_run(
     assert result.error_category == "circuit_breaker"
     assert row.status == "killed"
     assert row.estimated_cost_usd == pytest.approx(_turn_cost() * 3)
-
-
-# --------------------------------------------------------------------------
-# A kill the runtime did not take.
-# --------------------------------------------------------------------------
 
 
 def _without_backoff(governor: ContainedCostGovernor) -> ContainedCostGovernor:
@@ -950,7 +914,6 @@ def test_a_refused_kill_is_retried_until_the_runtime_accepts_it(
             tmp_path, store, monkeypatch, governor, container=container
         )
 
-    # Refused at turn two, unknown at turn three, accepted at turn four.
     assert container.kills == 3
     assert container.lines_read == 5
     assert result.cost_stop_kill == "accepted"
@@ -967,7 +930,6 @@ def test_a_kill_never_accepted_is_recorded_as_such(tmp_path: Path, monkeypatch) 
             tmp_path, store, monkeypatch, governor, container=container
         )
 
-    # One request per line from the trip to the stream's end.
     assert container.kills == len(_stream()) - 2
     assert result.cost_stop_kill == "refused"
     assert row.status == "budget_stop"
@@ -1008,11 +970,6 @@ def test_a_container_another_path_already_killed_counts_as_stopped(
 
     assert container.kills == 0
     assert result.cost_stop_kill == "accepted"
-
-
-# --------------------------------------------------------------------------
-# A cost stop never publishes; an under-cap run still does.
-# --------------------------------------------------------------------------
 
 
 def test_a_cost_stopped_run_that_exits_zero_is_not_published(
@@ -1099,7 +1056,6 @@ def test_a_stop_at_the_runners_own_cap_records_the_cost_it_reported(
     "budget_result",
     [
         _result(turns=2, subtype="error_max_budget_usd"),
-        # No budget subtype, but a total over the cap: the host reads it the same.
         _result(turns=2, cost=_turn_cost() * 9),
     ],
 )
@@ -1154,7 +1110,6 @@ def test_a_budget_stop_replaces_only_a_generic_failure(
     assert result.error_category == after
 
 
-#: A claude result whose reported total no float can hold.
 _UNREADABLE_TOTAL = (
     '{"type":"result","subtype":"success",'
     '"modelUsage":{"claude-sonnet-4-6":{"costUSD":1}},'
@@ -1246,11 +1201,6 @@ def test_an_under_cap_run_that_exits_zero_is_published(
     assert row.status == "success"
 
 
-# --------------------------------------------------------------------------
-# A contained cost stop keeps the work it stopped (checkout publication).
-# --------------------------------------------------------------------------
-
-
 def test_a_contained_cost_stop_keeps_committed_work_and_fails_the_item(
     tmp_path: Path, monkeypatch, committed_checkout: Path
 ) -> None:
@@ -1259,7 +1209,6 @@ def test_a_contained_cost_stop_keeps_committed_work_and_fails_the_item(
     and deleted the only clone holding the commits."""
     config = DispatchConfig()
     config.publication.publish = "checkout"
-    # Checkout publication is admitted only with this posture.
     config.sandbox.dangerously_skip_containment = True
     config.agent.max_budget_usd = _turn_cost() * 1.5
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
@@ -1283,7 +1232,6 @@ def test_a_contained_cost_stop_keeps_committed_work_and_fails_the_item(
     )
 
     assert outcome.exit_code != 0
-    # The item is failed with the budget-stop label, never completed.
     added = forge.labels_added(11)
     assert config.labels.agent_failed in added
     assert config.labels.budget_stop in added

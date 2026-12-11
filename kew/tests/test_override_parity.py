@@ -52,7 +52,6 @@ def test_db_override_governs_weekly_budget_preflight(tmp_path):
     (override-applied) value must admit.
     """
     toml = tmp_path / "kew.toml"
-    # Per-issue / daily headroom so weekly is the sole binding cap under test.
     toml.write_text(
         "[budget]\nper_issue_usd = 2000.0\ndaily_usd = 2000.0\nweekly_usd = 600.0\n"
     )
@@ -60,14 +59,12 @@ def test_db_override_governs_weekly_budget_preflight(tmp_path):
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _spend(store, 700.0, run_id="r-1", when=now)
 
-        # File-only config: $700 spend breaches the $600 file cap.
         file_cfg = load_config(config_path=toml)
         assert file_cfg.budget.weekly_usd == 600.0
         with pytest.raises(BudgetExceeded) as exc:
             check_budget(store, file_cfg.budget, 1, now=now)
         assert exc.value.which_limit == "weekly"
 
-        # Raise the cap to $1500 via a DB override (the /config surface path).
         store.set_config_override(
             field="budget.weekly_usd",
             value_json="1500.0",
@@ -76,7 +73,6 @@ def test_db_override_governs_weekly_budget_preflight(tmp_path):
             set_by="test",
         )
 
-        # The SHARED resolver applies the override; $700 now passes the preflight.
         eff_cfg = load_config(config_path=toml, store=store)
         assert eff_cfg.budget.weekly_usd == 1500.0
         status = check_budget(store, eff_cfg.budget, 1, now=now)
@@ -99,7 +95,6 @@ def test_delegation_dispatch_preflight_resolves_config_with_store(tmp_path):
     from kew.budget import delegation_budget_preflight
 
     toml = tmp_path / "kew.toml"
-    # Per-issue / daily headroom so weekly is the sole binding cap under test.
     toml.write_text(
         "[budget]\nper_issue_usd = 2000.0\ndaily_usd = 2000.0\nweekly_usd = 600.0\n"
     )
@@ -107,13 +102,11 @@ def test_delegation_dispatch_preflight_resolves_config_with_store(tmp_path):
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _spend(store, 700.0, run_id="r-1", when=now)
 
-        # Sanity: file-only config would refuse — $700 spend breaches the $600 cap.
         file_cfg = load_config(config_path=toml)
         with pytest.raises(BudgetExceeded) as exc:
             check_budget(store, file_cfg.budget, 1, now=now)
         assert exc.value.which_limit == "weekly"
 
-        # Raise the cap to $1500 via a DB override (the /config surface path).
         store.set_config_override(
             field="budget.weekly_usd",
             value_json="1500.0",
@@ -122,8 +115,6 @@ def test_delegation_dispatch_preflight_resolves_config_with_store(tmp_path):
             set_by="test",
         )
 
-        # The delegation preflight goes through load_config(store=store), so the
-        # override applies and $700 now passes the shared budget guard.
         status = delegation_budget_preflight(store, 1, config_path=toml, now=now)
         assert status.weekly_limit_usd == 1500.0
 
@@ -139,7 +130,6 @@ def test_delegation_registered_as_run_kind():
 
     assert DELEGATION_RUN_KIND == "delegation"
     assert "delegation" in _RUN_KIND_ORDER
-    # Ordering contract: delegation sits immediately after planning.
     planning_idx = _RUN_KIND_ORDER.index("planning")
     assert _RUN_KIND_ORDER.index("delegation") == planning_idx + 1
 
@@ -152,10 +142,7 @@ def _wiring_patches(monkeypatch):
 
     def _tracking_load_config(config_path=None, *, store=None):
         calls.append({"store": store})
-        # Return a plain default config; the resolver itself is unit-tested
-        # elsewhere. Here we only assert the store is threaded through.
         cfg = DispatchConfig()
-        # Loops run on the checkout escape hatch until #1844; canonical refuses.
         cfg.publication.publish = "checkout"
         cfg.sandbox.dangerously_skip_containment = True
         return cfg
@@ -189,8 +176,6 @@ def test_dispatch_node_child_resolves_config_with_store(monkeypatch, tmp_path):
         from kew.overlap import DispatchOutcome
 
         captured["config"] = kwargs["config"]
-        # The child reads the outcome's exit code and exits with it, so
-        # the double has to return a real outcome, not None.
         return DispatchOutcome(exit_code=0, changed_files=[])
 
     monkeypatch.setattr("kew.cli.select_next_issue", _fake_select)
@@ -242,19 +227,6 @@ def test_epic_driver_resolves_config_with_store(monkeypatch, tmp_path):
     )
 
 
-# ---------------------------------------------------------------------------
-# R1: every dispatch kind resolves effective config = file + DB override
-# ---------------------------------------------------------------------------
-#
-# The enumeration guard below parametrizes over every budget/enforcement
-# dispatch kind. Each kind, once it opens the run store, MUST re-resolve config
-# through ``load_config(store=store)`` so a ``config_overrides`` row governs the
-# preflight — not the stale kew.toml value. ``load_config`` is doubled with a
-# resolver-faithful stub: it raises ``weekly_usd`` ONLY when handed a store,
-# mimicking the DB override. A call site that drops the store hands the file
-# value straight to its dispatch boundary, and the boundary-capture assertion
-# fails — so a future call site can't silently slip back to the file value.
-
 FILE_WEEKLY_USD = 600.0
 OVERRIDE_WEEKLY_USD = 1500.0
 
@@ -266,7 +238,7 @@ def _override_tracking_load_config(calls):
     def _tracking(config_path=None, *, store=None):
         calls.append({"store": store})
         cfg = DispatchConfig()
-        cfg.publication.publish = "checkout"  # loops refuse canonical
+        cfg.publication.publish = "checkout"
         cfg.sandbox.dangerously_skip_containment = True
         cfg.budget.weekly_usd = (
             OVERRIDE_WEEKLY_USD if store is not None else FILE_WEEKLY_USD
@@ -306,7 +278,6 @@ def _patch_review(monkeypatch, captured):
 
 
 def _patch_resolve(monkeypatch, captured):
-    # cli.resolve calls ``_resolve_module.dispatch_resolve``; patch the module attr.
     monkeypatch.setattr(
         "kew.resolve.dispatch_resolve",
         _capture_boundary(captured, ret=SimpleNamespace(kind="executed", exit_code=0)),
@@ -375,7 +346,6 @@ def _patch_loop_resume(monkeypatch, captured):
     monkeypatch.setattr("kew.loops.delegate.DelegateDriver", _FakeDriver)
 
 
-# argv + boundary-patcher for every enforcement dispatch kind.
 DISPATCH_KIND_CASES = {
     "dispatch": (["dispatch", "1"], _patch_dispatch_one),
     "run": (["run"], _patch_dispatch_one),
@@ -425,15 +395,6 @@ def test_every_dispatch_kind_resolves_config_with_store(kind, monkeypatch, tmp_p
     )
 
 
-# ---------------------------------------------------------------------------
-# Repo auto-detect must survive the store re-resolve
-# ---------------------------------------------------------------------------
-#
-# After #905 every dispatch kind re-resolves config via load_config(store=store).
-# That creates a fresh DispatchConfig with empty project.repo, losing what
-# _detect_repo set on the first load.  The fix re-calls _detect_repo after
-# every store re-resolve so the dispatch boundary receives the detected slug.
-
 DETECTED_REPO = "owner/detected-repo"
 
 
@@ -443,7 +404,7 @@ def _repo_tracking_load_config(calls):
     def _tracking(config_path=None, *, store=None):
         calls.append({"store": store})
         cfg = DispatchConfig()
-        cfg.publication.publish = "checkout"  # loops refuse canonical
+        cfg.publication.publish = "checkout"
         cfg.sandbox.dangerously_skip_containment = True
         return cfg
 

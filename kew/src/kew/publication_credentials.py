@@ -42,9 +42,6 @@ CREDENTIAL_PUBLICATION_REFUSAL = "credential_publication_refused"
 _MAX_LINEAGE_DEPTH = 32
 _MAX_PREDECESSOR_DEPTH = 32
 _MAX_BRANCH_RUNS = 32
-#: The producer guard reads at most ``_MAX_BRANCH_RUNS`` runs on a branch, a hard
-#: cap because it bounds a security check. From this many on, the
-#: verdict comment warns that the branch is nearing it.
 BRANCH_RUNS_CAP = _MAX_BRANCH_RUNS
 BRANCH_RUNS_WARNING = 24
 _MAX_REVIEW_EVIDENCE = 32
@@ -54,8 +51,6 @@ _EMPTY_REVIEW_DIGEST = hashlib.sha256(b"").hexdigest()
 _REVIEW_VERDICT_EVENT = "adversarial_review_verdict"
 _PUBLICATION_INTENT_EVENT = "publication_intent"
 HEAD_ATTESTATION_EVENT = "publication_head_attested"
-#: The evidence shapes that may claim a remote head for a run. Each entry
-#: is ``(event, actor_type, actor_id)``; ``None`` accepts any actor id.
 _HEAD_CLAIM_SOURCES: tuple[tuple[str, str, str | None], ...] = (
     (_PUBLICATION_INTENT_EVENT, "policy", "host-publication"),
     (HEAD_ATTESTATION_EVENT, "human", None),
@@ -155,8 +150,6 @@ class CredentialPublicationRefused(PublicationError):
         super().__init__("commit", f"{message}: {diagnosis}" if diagnosis else message)
 
 
-#: The diagnosis that sets the branch-run cap apart from every other bounded
-#: walk refused as ``publication_lineage_too_deep``.
 _BRANCH_RUN_CAP_DIAGNOSIS = (
     f"the branch reached the {BRANCH_RUNS_CAP} runs the producer guard reads"
 )
@@ -662,7 +655,6 @@ def _unexpired(expires_at: object) -> bool:
         expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
         return expiry.tzinfo is not None and expiry > datetime.now(UTC)
     except ValueError:
-        # Fail closed: an unreadable expiry never extends the driver exemption.
         logging.getLogger(__name__).warning(
             "driver key expiry %r is unparseable; publication holds on that key",
             expires_at,
@@ -713,8 +705,6 @@ def _require_complete_attempt_profiles(
     by_attempt = {profile.attempt_number: profile for profile in profiles}
     if any(attempt not in by_attempt for attempt in range(1, highest_attempt + 1)):
         _refuse("contained_profile_missing")
-    # Retries share a live issued key until the run context unwinds.
-    # Earlier sidecar attempts still require their own terminal evidence.
     for attempt in range(1, highest_attempt + 1):
         _require_attempt_evidence(
             store,
@@ -1347,7 +1337,6 @@ def _intent_claims(
     except CredentialPublicationRefused:
         raise
     except Exception:
-        # Unreadable or malformed intent evidence is not "no claim".
         _refuse("publication_evidence_unavailable")
 
 
@@ -1721,8 +1710,6 @@ def _reviewer_retains_no_lineage(store: RunStore, record: Any) -> bool:
         return False
     if list(store.continuation_origins(record.run_id, limit=2)):
         return False
-    # Stricter than the gate's own key set: any issuer record, whatever its
-    # phase or actor, keeps the run a candidate.
     return not any(
         isinstance(payload := getattr(event, "payload", None), Mapping)
         and "credential_issuer" in payload
@@ -1776,8 +1763,6 @@ def _matching_empty_review_round(store: RunStore, item_id: str, payload: Any) ->
     )
 
 
-# NEEDS_FULL is a reviewer's delta READY recorded as still owing a
-# full round: a real reviewer run with a real sidecar, like the other two.
 _GOVERNED_REVIEW_VERDICTS = frozenset({"READY", "NEEDS_CHANGES", "NEEDS_FULL"})
 
 

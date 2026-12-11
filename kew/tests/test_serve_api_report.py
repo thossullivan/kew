@@ -59,15 +59,11 @@ def test_report_models_default_days(tmp_path: Path, inbox_client) -> None:
 def test_report_spend_endpoint(
     tmp_path: Path, inbox_client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The spend endpoint loads effective config via load_config(store=...),
-    # which searches for kew.toml from cwd upward — run from tmp_path so the
-    # test asserts BudgetConfig DEFAULTS, not whatever caps the developer's
-    # repo kew.toml happens to set (broke when #632 raised daily to 100).
-    (tmp_path / ".git").mkdir()  # Bound upward configuration discovery.
+    (tmp_path / ".git").mkdir()
     monkeypatch.chdir(tmp_path)
     store = MagicMock()
     store.list_since.return_value = [SimpleNamespace(estimated_cost_usd=4.0)]
-    store.list_config_overrides.return_value = []  # no DB overrides -> toml defaults
+    store.list_config_overrides.return_value = []
 
     @contextmanager
     def factory():
@@ -80,7 +76,6 @@ def test_report_spend_endpoint(
     assert body["daily"]["window_days"] == 1
     assert body["weekly"]["window_days"] == 7
     assert body["daily"]["spent"] == 4.0
-    # Caps come from effective config (BudgetConfig defaults: 50 daily / 200 weekly).
     assert body["daily"]["cap"] == 50.0
     assert body["weekly"]["cap"] == 200.0
 
@@ -97,14 +92,11 @@ def test_enforced_daily_figure_matches_budget_enforcement() -> None:
     now = datetime(2026, 7, 15, 6, 0, tzinfo=UTC)
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     records = [
-        # Inside today's calendar day — enforced.
         SimpleNamespace(
             estimated_cost_usd=3.0,
             started_at=day_start + timedelta(hours=1),
             status="success",
         ),
-        # Yesterday evening: within a rolling 24h window but NOT today's
-        # calendar day — the governor excludes it, so the web bar must too.
         SimpleNamespace(
             estimated_cost_usd=5.0,
             started_at=day_start - timedelta(hours=2),
@@ -119,7 +111,6 @@ def test_enforced_daily_figure_matches_budget_enforcement() -> None:
         def list_interactive_usage_since(
             self, since: datetime
         ) -> list[SimpleNamespace]:
-            # Observed interactive spend — must never enter the enforced figure.
             return [SimpleNamespace(cost_usd=99.0)]
 
         def list_by_issue(self, issue: int) -> list[SimpleNamespace]:
@@ -139,10 +130,7 @@ def test_enforced_daily_figure_matches_budget_enforcement() -> None:
     )
 
     assert status.daily_spent_usd == 3.0
-    # The enforced (agentic) figure is byte-identical to the governor's.
     assert dto.daily.agentic == status.daily_spent_usd
-    # Interactive is observed-only; it inflates the total but never the enforced
-    # figure the bar gates against the cap.
     assert dto.daily.interactive == 99.0
     assert dto.daily.spent == dto.daily.agentic + dto.daily.interactive
     assert dto.daily.agentic != dto.daily.spent

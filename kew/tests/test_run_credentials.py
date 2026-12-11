@@ -131,7 +131,6 @@ def test_bounded_lifecycle_preserves_recorded_posture(tmp_path, monkeypatch):
 def test_bounded_terminal_revocation_rejects_issued_secret(monkeypatch, caplog):
     from kew import credential_issuer, run_credentials
 
-    # Even a credential matching the hash grammar must never enter a URL.
     secret = "d" * 64
     key = credential_issuer.BoundedRunKey(secret, secret, 1, "2099-01-01T00:00:00Z")
     request = Mock(return_value=b"")
@@ -292,7 +291,6 @@ def test_issued_run_key_is_redacted_while_it_lives(tmp_path, monkeypatch):
     ) as key:
         assert key is not None and key.secret == secret
         assert secret not in redact_credentials(f"agent said: my key is {secret}")
-    # Unregistered on exit; the key-shape backstop still covers OpenRouter keys.
     assert secret in redact_credentials(secret)
     shaped = "sk-or-v1-" + "0123456789abcdef" * 4
     assert shaped not in redact_credentials(f"curl -H 'x: {shaped}'")
@@ -340,23 +338,6 @@ def test_failed_issuance_record_revokes_the_minted_key(tmp_path, monkeypatch):
     assert revoke.call_args.args == ("a" * 64,)
     assert revoke.call_args.kwargs == {"issued_key": "run-secret-1978"}
 
-
-# --- the OpenShell credential broker (epic openshell-runtime, node N5) -------
-#
-# On `[sandbox] runtime = "openshell"` the minted key never reaches the agent:
-# it goes into a per-run gateway PROVIDER and the gateway injects it at the
-# endpoint. Two orderings make that safe, and both are asserted here rather
-# than described:
-#
-#   * the provider is deleted BEFORE the key it holds is revoked — the reverse
-#     leaves the gateway injecting a dead credential, which surfaces as an
-#     inference error with no cause attached;
-#   * the provider is deleted on EVERY exit, including the one where the
-#     dispatch raised.
-#
-# The seam is `kew.subprocess_utils.run`, the same chokepoint the docker calls
-# go through, so these tests see the exact argv kew would launch — which is how
-# the "no credential value in argv" rule is checked here too.
 
 _BROKER_SECRET = "run-secret-openshell-2318"
 

@@ -212,8 +212,6 @@ _HOLD_RATE_LIMIT_EXHAUSTED = REVIEW_RATE_LIMIT_EXHAUSTED_HOLD_PREFIX
 _HOLD_MULTIPLE_RESULTS = REVIEW_MULTIPLE_RESULTS_HOLD_PREFIX
 _HOLD_FAILED_NO_VERDICT = REVIEW_FAILED_NO_VERDICT_HOLD_PREFIX
 
-# The review-outcome classifications a remediation dispatch reports when it
-# refused BEFORE launching an agent.
 _BUDGET_EXHAUSTED = "budget_exhausted"
 _CONTAINMENT_REFUSED = "containment_refused"
 _GITHUB_AUTH = "github_auth"
@@ -229,14 +227,9 @@ _REMEDIATION_REFUSALS = frozenset(
     }
 )
 
-# Pre-launch remediation refusals that may be transient — an unreadable ledger
-# read refuses the same way as evidence that is really missing — so the first
-# ones are retried.
 _REPEATABLE_REFUSALS = frozenset({CREDENTIAL_PUBLICATION_REFUSAL})
 _MAX_REPEATED_REFUSALS = 3
 
-# The reviewer sidecar's error category for a refusal the sandbox layer made
-# BEFORE any container ran.
 _REFUSED_BEFORE_LAUNCH = "sandbox_refused"
 _MAX_REFUSED_ATTEMPTS = 3
 
@@ -253,14 +246,10 @@ _RATE_LIMITED = RATE_LIMITED_CATEGORY
 _RATE_LIMIT_RETRY_WAIT = timedelta(minutes=15)
 _MAX_RATE_LIMIT_WAIT = timedelta(hours=6)
 
-# How far apart two limited rounds can be and still be ONE limit incident.
 _RATE_LIMIT_STREAK_GAP = 4 * _RATE_LIMIT_RETRY_WAIT
 
-# The same bound counted in consecutive limited rounds, whatever their gaps.
 _MAX_RATE_LIMIT_ROUNDS = int(_MAX_RATE_LIMIT_WAIT / _RATE_LIMIT_RETRY_WAIT) + 1
 
-# Every hold here publishes "the reviewer never started" to the PR, so a category only
-# belongs in this table while EVERY producer of it can PROVE the container did not run.
 _LAUNCH_FAILED = "launch_failed"
 _CREDENTIAL_MISSING = "credential_missing"
 _CONTAINER_START_FAILED = "container_start_failed"
@@ -276,8 +265,6 @@ _PRE_LAUNCH_HOLDS = {
     PROMPT_CONFIGURATION_REFUSAL: _HOLD_LAUNCH_FAILED,
 }
 
-# Every crash-path category that earns a hold of its own rather than the bare
-# ``review_unparseable``.
 _CRASH_HOLDS = {
     **_PRE_LAUNCH_HOLDS,
     _RATE_LIMITED: _HOLD_RATE_LIMIT_EXHAUSTED,
@@ -286,22 +273,14 @@ _CRASH_HOLDS = {
     STREAM_SILENT_CATEGORY: _HOLD_FAILED_NO_VERDICT,
 }
 
-# The refusal text a crash category names in its hold, over the stream's own.
 _CATEGORY_REFUSALS = {STREAM_SILENT_CATEGORY: _STREAM_SILENT_REFUSAL}
 
-# The crash holds of a reviewer that RAN and whose stream says what was wrong.
 _STREAM_REFUSAL_HOLDS = frozenset({_HOLD_MULTIPLE_RESULTS, _HOLD_FAILED_NO_VERDICT})
 
-# A runner that answered more than once on a clean exit is retried this many
-# times per node and head before the node holds.
 _MAX_MULTIPLE_RESULTS_RETRIES = 1
 
-# The category for a raise that escaped ``dispatch_reviewer`` AFTER the reviewer
-# run was admitted.
 _REVIEW_HOST_FAILED = "review_host_failed"
 
-# The fix for each layer that can refuse before the reviewer starts, named IN
-# the hold reason.
 _PRE_LAUNCH_REMEDY = {
     "image": (
         "run kew sandbox build --runner {runner}, or map [sandbox] images.{runner}"
@@ -331,7 +310,6 @@ _PRE_LAUNCH_REMEDY_FALLBACK = (
     "read this tick's reviewer log and the review run's error_category"
 )
 
-# Human text for the GitHub-native review status a crashed round publishes.
 _CRASH_STATUS_TEXT = {
     _HOLD_UNPARSEABLE: "unparseable verdict",
     _HOLD_SANDBOX_REFUSED: "sandbox refused the reviewer before launch",
@@ -729,7 +707,6 @@ def _record_infra_failure_run(
     )
 
 
-#: The waiting reason a node under a reviewer usage limit reports.
 _RATE_LIMIT_WAIT_REASON = (
     f"{REVIEW_RATE_LIMITED_WAIT_PREFIX} — a usage limit ended the {{reviewer}}; "
     "re-reviewing once it resets: {token}"
@@ -1154,8 +1131,6 @@ def _live_review_items(store: RunStore) -> set[str]:
     return {res.item_id for res in store.list_epic_reservations(REVIEW_EPIC_REF)}
 
 
-#: The event a tick records once per hand-run ``kew review`` it found holding a
-#: review node's item, and so launched nothing for.
 REVIEW_DEFERRED_TO_HAND_RUN = "review_deferred_to_hand_run"
 
 
@@ -1274,7 +1249,6 @@ def drive_review_stage(
         )
         return outcome
     if max_concurrent <= 0:
-        # Admission closed by `kew drive`: nothing new starts.
         return outcome
     drive = partial(
         _drive_one_node,
@@ -1409,11 +1383,8 @@ class _DueNode:
     :func:`_due_nodes`."""
 
 
-#: The two statuses that owe a review ACTION — a reviewer round or a remediation.
 _REVIEW_LIFECYCLE = (DriverStatus.ADVERSARIAL_REVIEW, DriverStatus.REMEDIATING)
 
-#: Statuses that owe ONLY the merge-main step, never a review action.
-#: HELD is admitted for one reason and one only — see :func:`_integration_only_due`.
 _INTEGRATION_ONLY = (DriverStatus.IN_REVIEW, DriverStatus.HELD)
 
 
@@ -2394,8 +2365,6 @@ def _re_review_earned(
     )
 
 
-#: Passes in a row a declaration round's PR body may go unread after its
-#: remediation before the node is held for a person.
 _MAX_BODY_UNREAD_PASSES = 5
 _BODY_UNREAD_META_PREFIX = "review_body_unread:"
 
@@ -3567,7 +3536,6 @@ def _remediation_budget_hold(
     )
 
 
-#: The hold a send-back at the branch run cap earns.
 _RUN_CAP_DETAIL = (
     f"branch_run_cap: the branch reached the {BRANCH_RUNS_CAP} runs the "
     "publication guard reads"
@@ -3612,7 +3580,6 @@ def _refusal_hold_reason(
     return admission_refused_hold_reason(detail, item_id, head=refused_head)
 
 
-#: What the hold says when a deferral left no evidence of its checkout.
 _CHECKOUT_UNKNOWN = "preserved checkout unknown"
 
 
@@ -3874,9 +3841,6 @@ def _dispatch_and_collect(
     run_id = str(uuid.uuid4())
     blocking = config.review.adversarial and config.review.blocking
     issue_num = facts.issue_num
-    # A reviewer round is due on this head: surface the GitHub-native gate as
-    # `pending` NOW, before the (minutes-long) reviewer runs, so a human can't
-    # race the merge button while the verdict is still outstanding.
     if config.review.publish_status:
         review_status.publish_pending(repo, head)
     mode_plan = plan_review_mode(store.latest_review_round(item_id), current_head=head)
@@ -4022,7 +3986,6 @@ def _process_and_release(
                 remove_checkout_tree(result.worktree)
 
 
-# The crash categories that are infrastructure, not a verdict.
 _INFRA_RETRIES = {
     _RATE_LIMITED: _defer_rate_limited_review,
     _REFUSED_BEFORE_LAUNCH: _defer_refused_review,

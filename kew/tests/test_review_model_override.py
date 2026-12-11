@@ -89,7 +89,6 @@ def test_a_catalog_id_is_accepted_audited_and_in_force(app_db: Any) -> None:
     assert payload["source"] == "web"
     assert override is not None
     assert override["audit_event_id"] == events[0].id
-    # The override is what the reviewer resolves from now on.
     with _store_factory(db) as store:
         assert load_config(store=store).review.model == ROUTABLE
 
@@ -110,9 +109,7 @@ def _retire(monkeypatch: pytest.MonkeyPatch, model_id: str) -> None:
     [
         ("claude-nonesuch-9", "not a model id in the catalog"),
         (RETIRED, "retired"),
-        # In the catalog, but the router may not emit it.
         ("claude-opus-4-7", "not routable"),
-        # Routable, but on a runner the reviewer does not run.
         ("gpt-5.6-sol", "runs on codex"),
     ],
 )
@@ -172,12 +169,10 @@ def _review_row(store: SqliteRunStore, run_id: str, model: str) -> None:
 def test_the_verdict_names_the_model_the_reviewer_ran_on(tmp_path: Path) -> None:
     """The override can change while a review runs; the run row is the record."""
     config = DispatchConfig()
-    config.review.model = "claude-opus-5-5"  # set after the reviewer launched
+    config.review.model = "claude-opus-5-5"
     with SqliteRunStore(str(tmp_path / "kew.db")) as store:
         _review_row(store, "rv-1", "claude-sonnet-5-5")
         assert _reviewer_model_used(store, "rv-1", config) == "claude-sonnet-5-5"
-        # No row (the raise landed before launch): the launcher's resolution,
-        # which falls back to the agent model rather than reading as unset.
         config.review.model = ""
         config.agent.model = "claude-opus-5"
         assert _reviewer_model_used(store, "rv-missing", config) == "claude-opus-5"

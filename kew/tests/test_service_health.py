@@ -146,8 +146,6 @@ def test_a_wedged_container_runtime_reads_unknown_rather_than_raising(
             runtime="docker", images={"claude-code": "kew-agent:test"}
         )
     )
-    # Production probes — only the image probe's runtime is faked, by wedging
-    # the subprocess chokepoint underneath it.
     reading = assemble_health(_Store(), config, cache=ProbeCache(HealthProbes()))
     by_ref = {entry["ref"]: entry for entry in reading["images"]}
     assert by_ref["kew-agent:test"]["present"] is None
@@ -169,9 +167,6 @@ def test_an_unreadable_heartbeat_ages_to_unknown_never_to_zero() -> None:
     )
     assert reading["sweep"]["heartbeat_at"] == "yesterday-ish"
     assert reading["sweep"]["heartbeat_age_s"] is None
-
-
-# ── the shared 4-layer provenance ───────────────────────────────────────────
 
 
 def test_the_caps_the_console_omits_are_tracked_fields() -> None:
@@ -196,7 +191,6 @@ def test_the_file_layer_is_the_file_and_not_the_environment(
     snapshot = config_snapshot(effective, config_path=toml, overrides={})
     entry = snapshot["parallel.max_workers"]
     assert entry == {"value": 7, "source": "env (KEW_MAX_WORKERS)"}
-    # And the file layer, asked for itself, answers 2 rather than 7.
     assert load_config(toml, env={}).parallel.max_workers == 2
 
 
@@ -208,9 +202,6 @@ def test_the_env_seam_leaves_discovery_alone(
     toml.write_text("[review]\nmax_rounds = 4\n")
     monkeypatch.setenv("KEW_PROJECT", str(tmp_path))
     assert load_config(toml, env={}).review.max_rounds == 4
-
-
-# ── #2534: "down" counts only what is required AND down ─────────────────────
 
 
 def _seed_driver(store: Any, ref: str, *, signal: str) -> None:
@@ -299,7 +290,6 @@ def test_the_console_s_own_missing_credential_is_not_a_lane_refusal(
         assert lane["console_refusal"] == REFUSAL_CREDENTIAL_MISSING
         assert lane["posture"] == "unknown"
 
-    # Any other refusal is about the lane itself, and still refuses it.
     monkeypatch.setattr(
         "kew.service.health.resolve_effective_sandbox",
         refuse(REFUSAL_IMAGE_UNMAPPED),
@@ -308,9 +298,6 @@ def test_the_console_s_own_missing_credential_is_not_a_lane_refusal(
     for lane in reading["posture"]:
         assert lane["refusal"] == REFUSAL_IMAGE_UNMAPPED
         assert lane["console_refusal"] is None
-
-
-# ── #2566: a serve-only credential and a slot-waiting loop are not "down" ────
 
 
 def _claude_runs(store: Any, *, status: str, days_ago: float) -> None:

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 
-#: Every switch verify.sh reads to run only part of its gate.
 VERIFY_SWITCHES = (
     "KEW_VERIFY_STAGE",
     "KEW_VERIFY_SUITE",
@@ -19,7 +18,6 @@ VERIFY_SWITCHES = (
     "KEW_VERIFY_IMAGE_SCAN",
 )
 
-#: What the suite job of a tiered merge verify sets around verify.sh.
 SUITE_JOB_SWITCHES = {
     "KEW_VERIFY_STAGE": "suite",
     "KEW_VERIFY_SUITE": "selected",

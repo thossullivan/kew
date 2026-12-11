@@ -54,11 +54,8 @@ def test_a_state_nobody_read_adds_no_detail(merge_state: str | None) -> None:
 )
 def test_the_gate_is_recognised_with_or_without_its_detail(reason: str) -> None:
     assert is_ci_pending_hold(reason)
-    # The three readings that would break if a reader compared to the bare word.
     assert holds_node_out_of_frontier(reason)
     assert not is_dispatch_refusal_hold(reason)
-    # The CI gate is a WAIT, never a person's move — an operator cannot make a
-    # check finish, and the detail must not turn it into a needs-you.
     assert classify_wait(reason, held=True) is None
 
 

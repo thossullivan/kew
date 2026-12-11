@@ -64,8 +64,6 @@ class _FakeReader:
         self.pr_facts_calls: list[int] = []
         self.permission = "write"
         self.permission_calls: list[str] = []
-        # What the head's own check runs say; the real reader decides
-        # this with kew.ci_checks, tested in test_driver_facts.py.
         self.checks: tuple[str, str] = ("success", "CI green (2 checks)")
         self.checked_heads: list[str] = []
         self.gated_seen: list[list[str]] = []
@@ -206,11 +204,6 @@ def _run_one(node_id: str, reader: _FakeReader, store: _FakeStore, run: Any):
     return verdicts[0]
 
 
-# ---------------------------------------------------------------------------
-# is_verified_approval — unit tests
-# ---------------------------------------------------------------------------
-
-
 def _permission(login: str, permission: str = "write") -> RepositoryPermission | None:
     return RepositoryPermission(login, "User", permission)
 
@@ -321,15 +314,10 @@ def test_permission_is_fresh_for_each_decision() -> None:
     assert calls == ["alice", "alice"]
 
 
-# ---------------------------------------------------------------------------
-# 1. MERGE SAFETY
-# ---------------------------------------------------------------------------
-
-
 def test_merge_safety_argv_has_squash_and_match_head_commit_no_admin_no_force() -> None:
     reader = _FakeReader(
         pr=_pr(state="OPEN", merge_state_status="CLEAN", head_oid="cafef00d"),
-        issue_state="CLOSED",  # auto-closed by GitHub on squash-merge
+        issue_state="CLOSED",
     )
     calls, run = _make_run(reader=reader)
     store = _FakeStore()
@@ -412,11 +400,6 @@ def test_has_hooks_is_clean_equivalent_and_merges() -> None:
     assert verdict.action == "merged"
 
 
-# ---------------------------------------------------------------------------
-# GitHub reports a skipped required check as passing, so CLEAN alone
-# cannot merge an agent PR whose tests never ran.
-# ---------------------------------------------------------------------------
-
 AWAITING = "awaiting ci-approved: tests did not run (agent-image-scan, test skipped)"
 
 
@@ -428,7 +411,6 @@ def test_clean_pr_whose_tests_were_skipped_is_held_not_merged() -> None:
 
     verdict = _run_one("7", reader, store, run)
 
-    # A human gate, like a missing approval: AWAITING_MERGES, never a hold.
     assert verdict.action == "skip"
     assert verdict.reason == AWAITING
     assert "awaiting ci-approved: tests did not run" in verdict.reason
@@ -472,7 +454,6 @@ def test_no_ci_evidence_on_a_clean_pr_waits_for_a_human_merge() -> None:
     reader.checks = ("no_evidence", "no CI evidence on head: merge by hand")
     calls, run = _make_run(reader=reader)
     store = _FakeStore()
-    # A hold an earlier tick left behind is released: never `kew epic unhold`.
     store.hold_epic_node(EPIC_REF, "7", "ci_pending")
 
     verdict = _run_one("7", reader, store, run)
@@ -562,7 +543,6 @@ def test_pending_checks_over_a_red_ci_hold_keep_the_row_and_its_clock() -> None:
         reader = _FakeReader(pr=_pr(state="OPEN", merge_state_status="CLEAN"))
         reader.checks = checks
         calls, run = _make_run(reader=reader)
-        # What an earlier red-CI pass left behind.
         store = _FakeStore(holds=[(EPIC_REF, "7", "ci_pending")])
 
         verdict = _run_one("7", reader, store, run)
@@ -571,8 +551,6 @@ def test_pending_checks_over_a_red_ci_hold_keep_the_row_and_its_clock() -> None:
         assert verdict.held_reason == "ci_pending"
         assert not is_self_healing_hold(verdict.reason)
         assert verdict.reason == f"ci-pending-held: {checks[1]}"
-        # The row (and the held_at the stall clock reads) is untouched: no
-        # re-hold that would restart the clock, and no release.
         assert store.holds == [(EPIC_REF, "7", "ci_pending")]
         assert store.clears == []
         assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
@@ -593,11 +571,6 @@ def test_a_human_ci_gate_still_releases_the_red_ci_hold() -> None:
     assert store.clears == ["7"]
 
 
-# ---------------------------------------------------------------------------
-# 2. UNKNOWN mergeability -> transient held, no sticky hold
-# ---------------------------------------------------------------------------
-
-
 def test_unknown_merge_state_is_transient_held_with_no_hold_call() -> None:
     reader = _FakeReader(pr=_pr(state="OPEN", merge_state_status="UNKNOWN"))
     calls, run = _make_run(reader=reader)
@@ -612,11 +585,6 @@ def test_unknown_merge_state_is_transient_held_with_no_hold_call() -> None:
     assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
 
 
-# ---------------------------------------------------------------------------
-# 3. BLOCKED -> sticky held via hold_epic_node
-# ---------------------------------------------------------------------------
-
-
 def test_blocked_merge_state_is_sticky_held() -> None:
     reader = _FakeReader(pr=_pr(state="OPEN", merge_state_status="BLOCKED"))
     calls, run = _make_run(reader=reader)
@@ -625,23 +593,12 @@ def test_blocked_merge_state_is_sticky_held() -> None:
     verdict = _run_one("7", reader, store, run)
 
     assert verdict.action == "held"
-    # The merge state rides on the hold reason so a surface can tell a
-    # conflict a person must rebase from a base the factory catches up to.
     assert verdict.held_reason == "ci_pending:blocked"
     assert verdict.reason == "ci-blocked"
     assert store.holds == [(EPIC_REF, "7", "ci_pending:blocked")]
     assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
 
 
-# ---------------------------------------------------------------------------
-# 3b. ...but `ci_pending` is the only reason this pass may write (#2176 rd 2)
-# ---------------------------------------------------------------------------
-
-
-# One honored hold reason per other writer of `epic_holds`. Each says something
-# `ci_pending` cannot and clears only on `kew epic unhold`, so the merge pass
-# upserting its own reason over one both destroyed the detail an operator needs
-# and made a stuck node look like it would clear itself.
 _OTHER_WRITERS_HOLDS = [
     "base_integration_conflict: main no longer merges into this PR branch and "
     "the conflicts in src/pkg/__init__.py were not resolved. Resolve them on "
@@ -713,9 +670,6 @@ def test_a_non_green_merge_state_overwrites_a_hold_nothing_honors() -> None:
 
     _run_one("7", reader, store, run)
 
-    # `_FakeStore` appends rather than upserting, so the write log is what says
-    # whether the pass wrote at all (the real upsert is pinned end-to-end in
-    # test_driver_base_integration.py against a live run store).
     assert store.holds[-1] == (EPIC_REF, "7", "ci_pending:dirty")
 
 
@@ -736,11 +690,6 @@ def test_a_red_head_check_never_downgrades_another_writers_hold(
     assert [h.reason for h in store.list_epic_holds(EPIC_REF)] == [existing]
 
 
-# ---------------------------------------------------------------------------
-# 4. Unapproved OPEN -> skip, no merge argv
-# ---------------------------------------------------------------------------
-
-
 def test_unapproved_open_pr_is_skipped_no_merge_argv() -> None:
     reader = _FakeReader(
         pr=_pr(state="OPEN", review_decision="REVIEW_REQUIRED", approver_login=None)
@@ -755,11 +704,6 @@ def test_unapproved_open_pr_is_skipped_no_merge_argv() -> None:
     assert calls == []
     assert store.holds == []
     assert store.clears == []
-
-
-# ---------------------------------------------------------------------------
-# 5. Forged label never triggers a merge
-# ---------------------------------------------------------------------------
 
 
 def test_forged_label_never_triggers_merge() -> None:
@@ -780,11 +724,6 @@ def test_forged_label_never_triggers_merge() -> None:
     assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
 
 
-# ---------------------------------------------------------------------------
-# 6. Author self-approval is not verified
-# ---------------------------------------------------------------------------
-
-
 def test_author_self_approval_is_not_verified() -> None:
     pr = _pr(state="OPEN", author_login="carol", approver_login="carol")
     reader = _FakeReader(pr=pr)
@@ -796,11 +735,6 @@ def test_author_self_approval_is_not_verified() -> None:
     assert verdict.action == "skip"
     assert verdict.reason == "awaiting-approval"
     assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
-
-
-# ---------------------------------------------------------------------------
-# 7. merged + issue still open -> gh issue close emitted; still-open -> stuck
-# ---------------------------------------------------------------------------
 
 
 def test_merged_but_issue_open_triggers_issue_close_and_succeeds() -> None:
@@ -833,11 +767,6 @@ def test_merged_but_issue_stays_open_after_close_is_stuck() -> None:
     assert verdict.reason == "merged-not-closed"
 
 
-# ---------------------------------------------------------------------------
-# 8. Attestation
-# ---------------------------------------------------------------------------
-
-
 def test_attestation_emitted_on_successful_merge() -> None:
     reader = _FakeReader(
         pr=_pr(
@@ -860,7 +789,7 @@ def test_attestation_emitted_on_successful_merge() -> None:
     assert event["actor_type"] == "human"
     assert event["actor_id"] == "alice"
     assert event["issue_num"] == 7
-    assert event["item_id"] == "7"  # addressable by durable item id (v24 column)
+    assert event["item_id"] == "7"
     assert event["repo"] == REPO
     assert event["payload"] == {
         "trigger": "approval",
@@ -880,11 +809,6 @@ def test_no_attestation_when_not_merged() -> None:
     _run_one("7", reader, store, run)
 
     assert store.audit_events == []
-
-
-# ---------------------------------------------------------------------------
-# 9. MERGED / CLOSED-unmerged terminal PR states
-# ---------------------------------------------------------------------------
 
 
 _STRIP_LABEL_ARGV = [
@@ -926,8 +850,6 @@ def test_out_of_band_merge_clears_sticky_hold_and_reports_done() -> None:
     assert verdict == MergeVerdict("7", "skip", "already-merged-out-of-band")
     assert store.clears == ["7"]
     assert calls == [_STRIP_LABEL_ARGV]
-    # With the hold gone, the closed issue overlays as DONE (see
-    # test_overlay for the precedence guard); no attestation is emitted.
     assert store.audit_events == []
 
 
@@ -963,11 +885,6 @@ def test_out_of_band_merge_that_stays_open_is_stuck() -> None:
     assert any(call[:3] == ["gh", "issue", "close"] for call in calls)
 
 
-# ---------------------------------------------------------------------------
-# Guard rails: non-int id, no linked PR
-# ---------------------------------------------------------------------------
-
-
 def test_non_int_node_id_is_stuck() -> None:
     reader = _FakeReader(pr=_pr())
     calls, run = _make_run(reader=reader)
@@ -991,7 +908,7 @@ def test_linear_node_closes_via_tracker_not_gh(monkeypatch: Any) -> None:
             self.issue_state = "OPEN"
 
         def issue_facts(self, item_id: str) -> NodeFacts:
-            assert item_id == "SFD-7"  # keyed on the item id, not an int
+            assert item_id == "SFD-7"
             return _facts(0, state=self.issue_state, pr_number=42)
 
         def pr_facts(self, pr_number: int) -> dict[str, Any]:
@@ -1047,8 +964,6 @@ def test_linear_node_closes_via_tracker_not_gh(monkeypatch: Any) -> None:
     assert verdicts == [MergeVerdict("SFD-7", "merged", "approved+ci-green")]
     assert tracker.closed == ["SFD-7"]
     assert not any(c[:3] == ["gh", "issue", "close"] for c in calls)
-    # The attestation addresses the non-numeric item by its durable item_id
-    # (the unchained column) while issue_num stays the chained 0 sentinel.
     event = store.audit_events[0]
     assert event["event"] == "epic_merge"
     assert event["issue_num"] == 0
@@ -1101,11 +1016,6 @@ def test_merge_command_racing_external_merge_reconciles_without_attestation() ->
     assert any(c[:3] == ["gh", "issue", "edit"] for c in calls)
 
 
-# ---------------------------------------------------------------------------
-# 10. Linear terminal-state semantics
-# ---------------------------------------------------------------------------
-
-
 class _LinearTermReader:
     """Str-keyed facts reader stand-in with a mutable item state + PR facts."""
 
@@ -1115,7 +1025,7 @@ class _LinearTermReader:
         self.pr_facts_calls: list[int] = []
 
     def issue_facts(self, item_id: str) -> NodeFacts:
-        assert item_id == "SFD-7"  # keyed on the item id, not an int
+        assert item_id == "SFD-7"
         return _facts(0, state=self.issue_state, pr_number=42)
 
     def pr_facts(self, pr_number: int) -> dict[str, Any]:
@@ -1187,11 +1097,11 @@ def test_linear_out_of_band_merge_closes_item_via_tracker() -> None:
     verdict, calls = _run_one_linear(reader, tracker, store)
 
     assert verdict == MergeVerdict("SFD-7", "skip", "already-merged-out-of-band")
-    assert tracker.closed == ["SFD-7"]  # called once
-    assert store.clears_item == ["SFD-7"]  # sticky hold cleared
-    assert store.audit_events == []  # no attestation (kew didn't merge)
+    assert tracker.closed == ["SFD-7"]
+    assert store.clears_item == ["SFD-7"]
+    assert store.audit_events == []
     assert not any(c[:3] == ["gh", "issue", "close"] for c in calls)
-    assert not any(c[:2] == ["gh", "issue"] for c in calls)  # no label edit either
+    assert not any(c[:2] == ["gh", "issue"] for c in calls)
 
 
 def test_linear_out_of_band_merge_close_failure_is_stuck() -> None:
@@ -1223,22 +1133,11 @@ def test_round19_linear_closed_unmerged_retains_claim() -> None:
     assert not any(c[:2] == ["gh", "issue"] for c in calls)
 
 
-# ---------------------------------------------------------------------------
-# I12 / Task 51: a no-change outcome is a distinct terminal, not a merge.
-#
-# An authorized no-change advances exactly one thing: the dependency effect a
-# person authorized. It has no branch, no PR and no merge commit, so nothing in
-# the merge pass may ever read it as delivered work.
-# ---------------------------------------------------------------------------
-
-
 def test_a_no_change_node_earns_no_merge_credit() -> None:
     """A zero-diff outcome has no PR, so the merge pass has nothing to credit."""
 
     class _NoChangeReader(_FakeReader):
         def issue_facts(self, issue_num: int) -> NodeFacts:
-            # Closed by the acknowledged outcome synchronization (I11) — never
-            # by a merge.
             return _facts(issue_num, state="CLOSED", pr_number=None)
 
     reader = _NoChangeReader(pr=_pr(state="MERGED", merge_state_status="CLEAN"))
@@ -1249,8 +1148,6 @@ def test_a_no_change_node_earns_no_merge_credit() -> None:
 
     assert verdict.action != "merged"
     assert verdict == MergeVerdict("7", "skip", "no-pr")
-    # Nothing was merged, nothing was attested as a merge, and the PR facts of
-    # some unrelated branch were never even consulted.
     assert reader.pr_facts_calls == []
     assert store.audit_events == []
     assert calls == []

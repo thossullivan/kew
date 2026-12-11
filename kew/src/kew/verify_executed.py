@@ -22,18 +22,11 @@ Its one line of output, :data:`REPORT_FORMAT`, is what kew reads back
 from __future__ import annotations
 
 import sys
-
-# The only XML parsed is the junit the shard's own pytest run just wrote.
 import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
-#: The line kew reads back off the shard's log. Keep it in step with
-#: ``kew.merge_verify.EXECUTED_PATTERN``; ``tests/test_verify_shards.py`` pins
-#: the two together.
 REPORT_FORMAT = "kew-verify: {executed} of {collected} collected tests executed"
 
-#: How many never-run ids are printed. The count is the verdict; these are the
-#: start of the explanation.
 _MISSING_SHOWN = 40
 
 

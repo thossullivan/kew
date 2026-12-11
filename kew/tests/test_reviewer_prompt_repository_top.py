@@ -233,7 +233,7 @@ def test_a_copy_only_under_the_subdirectory_deploys_nothing_on_any_surface(
     ``kew prompts list``, ``show``, the served API and the launch all say so —
     none of them picks up the copy under ``svc/``."""
     svc, main = _svc_project(tmp_path, top=None)
-    packaged = resolve_reviewer_prompt().text  # no repository: the packaged default
+    packaged = resolve_reviewer_prompt().text
     target = reviewer_prompt_artifact().target
 
     listed = _cli(svc, monkeypatch, "list")

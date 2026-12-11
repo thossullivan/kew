@@ -14,31 +14,18 @@ from kew.ledger_identity import LedgerIdentityError
 
 _SRC_ROOT = Path(__file__).parents[1] / "src" / "kew"
 
-# These calls deliberately bypass the managed writable-ledger boundary. Each is
-# non-mutating, backup/restore mechanics, legacy migration, or test-only memory.
 _ALLOWED_RAW_OPENS = {
     ("backup.py", "_bare_conn", "sqlite3.connect"),
     ("backup.py", "_snapshot_db", "sqlite3.connect"),
     ("backup.py", "_assert_idle", "sqlite3.connect"),
     ("backup.py", "restore_backup", "SqliteRunStore"),
     ("cli/doctor.py", "_check_degraded_review_lane", "SqliteRunStore"),
-    # Read-only, like its two siblings here: `kew doctor` reports on a ledger,
-    # it never migrates one and never refuses over identity. The
-    # route-live-confirm subcommand WRITES spend and therefore goes through
-    # open_managed_store instead.
     ("cli/doctor.py", "_check_route_live", "SqliteRunStore"),
     ("cli/doctor.py", "_check_pinned_reservations", "SqliteRunStore"),
-    # Read-only too: the runner-quota check reads the lane holds a quota
-    # rejection left in meta, and must never migrate the ledger.
     ("cli/doctor.py", "_read_runner_quota_holds", "SqliteRunStore"),
     ("cli/doctor.py", "_open_certification_ledger", "SqliteRunStore"),
     ("cli/serve.py", "_serve_check_db_schema", "SqliteRunStore"),
-    # docs/operations.md: file: URI with mode=ro, snapshot isolation, and
-    # never the writer's connection. This reader cannot migrate the ledger.
     ("run_store_committed.py", "_committed_connection", "sqlite3.connect"),
-    # Same mode=ro URI as the committed reader: read_snapshot() holds its own
-    # read-only connection so its BEGIN and ROLLBACK never touch the writer
-    # another thread may be inside. It cannot migrate the ledger.
     ("run_store_committed.py", "_open_snapshot_connection", "sqlite3.connect"),
     ("staleness.py", "_read_db_schema_version", "sqlite3.connect"),
 }
@@ -118,7 +105,6 @@ def test_ci_fix_fallback_uses_exact_managed_open_tuple(
 
     project = tmp_path / "project"
     project.mkdir()
-    # TMPDIR can live inside a linked worktree. Give this project its own root.
     (project / ".git").mkdir()
     monkeypatch.setattr(ci_fix, "project_root", lambda: project / ".")
     monkeypatch.setattr(ci_fix, "open_managed_store", managed_open)

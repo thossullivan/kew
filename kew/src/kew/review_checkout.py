@@ -33,18 +33,12 @@ from kew.worktree import (
 if TYPE_CHECKING:
     from kew.run_store import RunRecord, RunStore
 
-# Stable classification strings — persisted and notified verbatim, so treat
-# them as a contract.
 HEAD_UNRESOLVABLE = "head_unresolvable"
 HEAD_MISMATCH = "head_mismatch"
 CHECKOUT_BUSY = "checkout_busy"
 CHECKOUT_DIRTY = "checkout_dirty"
 CHECKOUT_UNUSABLE = "checkout_unusable"
-# The checkout is fine; git could not run the base integration in it.
 BASE_INTEGRATION_FAILED = "base_integration_failed"
-# The review directory holds (or, the ledger unreadable, may hold) a deferred
-# publication's unpublished work, and the record of where that work moves to
-# could not be written: the directory is left in place and the launch refused.
 DEFERRED_CHECKOUT_UNRECORDED = "deferred_checkout_unrecorded"
 
 _REVIEW_DIRNAME = "review"
@@ -68,13 +62,7 @@ class ReviewCheckout:
     detached: bool
     impl_worktree: Path | None
     conflict: ConflictInfo | None
-    #: The base commit kew's own base integration merged into this tree, before
-    #: the agent ran — host-resolved, never read back from the agent's work.
-    #: Empty when there was no base to integrate, or when the ref could not be read.
     integrated_base_sha: str = ""
-    #: The tree the checkout holds once kew's own base integration ran, before the agent
-    #: runs — host-resolved like *integrated_base_sha*. Empty when the merge stopped on
-    #: conflicts the agent must finish, or when HEAD could not be read.
     integrated_tree: str = ""
     claim: IO[str] | None = field(default=None, repr=False, compare=False)
 
@@ -233,8 +221,6 @@ def _refuse_unrecorded_move(review_dir: Path, config: DispatchConfig) -> None:
     )
 
 
-#: The run states whose work is finished but unpublished, waiting for a person
-#: to publish or discard it from the review checkout it was built in.
 _DEFERRED_PUBLICATION_STATUSES = frozenset({"awaiting_publication"})
 _DEFERRED_PUBLICATION_CATEGORIES = frozenset(
     {"publication_held", "publication_review_required", "held_publication"}
@@ -260,8 +246,6 @@ class _Deferrals:
     unknown: str | None = None
 
 
-#: The run kinds ``kew review`` records a PR's remediation under (an item's,
-#: and a hand-started one's): the runs whose work is built in its checkout.
 _REVIEW_CHECKOUT_RUN_KINDS = frozenset({"review_remediation", "review"})
 
 
@@ -648,8 +632,6 @@ def _repoint(
             CHECKOUT_UNUSABLE,
             f"cannot place {review_dir} on {head_sha[:12]}: {detail}",
         )
-    # The reviewer must run exactly the head kew records, so anything else is
-    # refused.
     actual = run(
         ["git", "-C", str(review_dir), "rev-parse", "HEAD"], check=False
     ).stdout.strip()
@@ -671,11 +653,6 @@ def _materialize(
 ) -> None:
     """Put *review_dir* on *head_sha*, creating it when it does not exist."""
     if review_dir.exists() and is_linked_worktree(review_dir):
-        # Upgrade path: a review checkout created before the clone conversion
-        # still shares the operator's `.git`. The dirty check below runs FIRST
-        # on every other path, but a legacy worktree must be replaced rather
-        # than repointed — reusing it keeps the exposure alive for exactly the
-        # operators who already ran a review.
         if has_uncommitted_changes(review_dir):
             raise ReviewCheckoutError(
                 CHECKOUT_DIRTY,
@@ -704,8 +681,6 @@ def _materialize(
         return
 
     review_dir.parent.mkdir(parents=True, exist_ok=True)
-    # A CLONE, not `git worktree add`. The agent that runs here must not be able
-    # to reach the operator's `.git`.
     try:
         clone_local_checkout(_repo_root(), review_dir, head_sha)
         _fetch_head_or_refuse(review_dir, head_sha)
@@ -715,7 +690,6 @@ def _materialize(
         if base_branch:
             fetch_ref(review_dir, base_branch, repo_root=_repo_root())
     except BaseException:
-        # A half-built clone must not be left behind.
         shutil.rmtree(review_dir, ignore_errors=True)
         raise
 
@@ -763,8 +737,6 @@ def materialize_review_checkout(
         ReviewCheckoutError: Any classified pre-launch refusal.
     """
     review_dir = review_checkout_path(config, pr_number)
-    # The claim comes first: a second reviewer must refuse (``checkout_busy``)
-    # before anything moves or reads the first reviewer's live tree.
     claim = _claim(review_dir)
     try:
         _quarantine_review_dir(review_dir, config, pr_number=pr_number, store=store)
@@ -805,8 +777,6 @@ def materialize_review_checkout(
                 else None
             )
         except BaseIntegrationError as exc:
-            # A merge that could not run is a pre-launch refusal, not conflicts
-            # for an agent to resolve. Carry git's own diagnosis.
             raise ReviewCheckoutError(BASE_INTEGRATION_FAILED, str(exc)) from exc
     except BaseException:
         claim.close()

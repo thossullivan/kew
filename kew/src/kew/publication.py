@@ -35,22 +35,14 @@ _SECRET_ASSIGNMENT_RE = re.compile(
 )
 _URL_RE = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-# A file URI is an absolute path wearing a scheme — with or without an
-# authority, one slash or three.
 _FILE_URI_RE = re.compile(r"(?i)\bfile:(?://[^/\s]*)?(?=/)")
 _ENCODED_SLASH_RE = re.compile(r"(?i)%2F")
 _ENCODED_PERCENT_RE = re.compile(r"(?i)%25")
-# A slash run is one separator.
 _SLASH_RUN_RE = re.compile(r"(?<!:)/{2,}")
-# Git quotes the paths it reports, and a quoted path may hold spaces the token
-# rule below cannot claim — so a quoted span is judged whole, first.
 _QUOTED_PATH_RE = re.compile(
     r"'((?:/|~(?:[A-Za-z_][\w.-]*)?/)[^']*)'"
     + r'|"((?:/|~(?:[A-Za-z_][\w.-]*)?/)[^"]*)"'
 )
-# Lone POSIX names such as ``/etc`` are ambiguous prose and stay; an unquoted
-# path with spaces keeps its post-space suffix — the leading ancestry, where
-# usernames live, is still always redacted.
 _ABS_PATH_RE = re.compile(
     r"(?<![\w@./])"
     r"(?:/(?:[^\s/]+/)+|(?:~(?:[A-Za-z_][\w.-]*)?|\$\{?HOME\}?)/(?:[^\s/]+/)*)"
@@ -83,7 +75,6 @@ class PublicationError(RuntimeError):
         super().__init__(self.detail)
 
 
-# A rejection the remote decided from THIS publication's content or lineage.
 _SETTLED_PUSH_REJECTIONS = (
     "non-fast-forward",
     "fetch first",
@@ -101,9 +92,6 @@ _SETTLED_PUSH_REJECTIONS = (
     "deny updating a hidden ref",
 )
 
-# "returned error: 5" is git's HTTP transport reporting a 5xx status; a bare
-# three-digit number is never matched on its own, because such a run is also a
-# commit-sha substring.
 _TRANSIENT_PUSH_REJECTIONS = (
     "server error",
     "bad gateway",
@@ -334,7 +322,6 @@ def sanitize_publication_evidence(
     text = redact_credential_values(_SLASH_RUN_RE.sub("/", text))
     text = redact_credential_values(_QUOTED_PATH_RE.sub(_redact_quoted_path, text))
     text = redact_credential_values(_ABS_PATH_RE.sub(r"<path>/\1", text))
-    # Callers retaining output tails must sanitize the full text before slicing.
     return (text or "publication command failed")[:limit]
 
 

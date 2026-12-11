@@ -39,46 +39,28 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: GitHub's ``mergeStateStatus`` for a head that no longer merges into its base.
-#: The ONLY state this step acts on.
 DIRTY_MERGE_STATE = "DIRTY"
 
-#: Hold reasons. Both are operator-facing and sticky: the node is not re-tried
-#: every tick.
 INTEGRATION_CONFLICT_HOLD = BASE_INTEGRATION_CONFLICT_HOLD_PREFIX
 INTEGRATION_FAILED_HOLD = BASE_INTEGRATION_FAILED_HOLD_PREFIX
 
-#: How many conflicting paths a hold reason names before it summarizes the rest.
 MAX_NAMED_PATHS = 10
 
 
-#: How many merge-main steps in a row the driver spends on one node WITHOUT the
-#: head moving before it stops and HOLDs.
 MAX_CONSECUTIVE_STEPS = 3
 
-#: ``RunRecord.error_category`` of the marker row an integrated step leaves.
 STEP_MARKER_CATEGORY = "base_integration_step"
 
-#: Prefix of a marker row's ``title``; the head the step READ follows it.
 MARKER_TITLE_PREFIX = "merge-main step at "
 MARKER_HEAD_CHARS = 12
 
-#: ``RunRecord.error_category`` of the row written when the bound is spent. It
-#: ENDS the streak as well as recording it.
 STEP_EXHAUSTED_CATEGORY = "base_integration_exhausted"
 
 
-#: What the merge-main step records instead of running on a branch an
-#: operator owns: the outcome's ``refused`` reason, and the ``reason``
-#: of the :data:`INTEGRATION_SKIPPED_EVENT` audit row.
 OPERATOR_OWNED_SKIP = "operator-owned: integration skipped"
 
-#: What the step records when the PR's head moved between the stage's
-#: ownership check and the resolve.
 HEAD_MOVED_SKIP = "head moved: integration skipped"
 
-#: Audit event of a merge-main step skipped on an operator-owned head, one per
-#: head.
 INTEGRATION_SKIPPED_EVENT = "base_integration_skipped"
 
 _PUBLICATION_INTENT_EVENT = "publication_intent"
@@ -183,8 +165,8 @@ def run_base_integration(
     integrator: BaseIntegrator,
 ) -> BaseIntegrationOutcome:
     """Call the merge-main seam for one node, fail-closed."""
-    assert facts.pr_number is not None  # guarded by `base_integration_due`
-    assert facts.head_oid is not None  # guarded by `base_integration_due`
+    assert facts.pr_number is not None
+    assert facts.head_oid is not None
     ctx = BaseIntegrationContext(
         item_id=item_id,
         issue_num=facts.issue_num,

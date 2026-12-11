@@ -84,10 +84,6 @@ def _unnamed(path: str) -> str:
     return f"no ui-check module with ownership lines names {path}"
 
 
-# --- the replays ---------------------------------------------------------------
-
-#: The console, as far as the replayed PRs reach into it: each route imports
-#: the shared files its surface renders.
 _CONSOLE: dict[str, str] = {
     "frontend/src/routes/(factory)/work/+page.svelte": (
         "<script>\nimport RunButton from '$lib/RunButton.svelte';\n"
@@ -136,7 +132,6 @@ _CONSOLE: dict[str, str] = {
     "frontend/src/lib/prompts/sections.ts": "import { outcomes } from './outcomes';\n",
     "frontend/src/lib/api.ts": "export const get = 1;\n",
     "frontend/src/lib/time.ts": "export const now = 1;\n",
-    # vitest files: the ones #3085 touched or reached, and one it did not.
     "frontend/src/lib/prompts/outcomes.test.ts": (
         "import { outcomes } from './outcomes';\n"
     ),
@@ -153,8 +148,6 @@ _CONSOLE: dict[str, str] = {
 
 _ROUTES = "src/routes/(factory)"
 
-#: The ui-check modules, each owning its surface. Ten more own routes the
-#: replays never touch, as most of the real modules do.
 _MODULES: dict[str, str] = {
     "work-rows": _owns(f"{_ROUTES}/work/**"),
     "launchpad-run-held": _owns(f"{_ROUTES}/work/**"),
@@ -211,8 +204,6 @@ def _select(changes: list[Change], tree: FrontendTree) -> FrontendSelection:
     return select(changes, tree, tree)
 
 
-#: Each replayed PR's frontend change, and the ui-check module that failed on
-#: its own surface.
 _UI_REPLAYS = {
     "3001": (
         [
@@ -264,13 +255,11 @@ _UI_REPLAYS = {
 }
 
 
-#: #2965's frontend change: the runner, whose run-queued-label module failed.
 _REPLAY_2965 = (
     "frontend/scripts/ui-check-lib.mjs",
     f"{_CHECKS}/run-queued-label.mjs",
     "frontend/src/lib/RunButton.svelte",
 )
-#: #3085's frontend change, whose prompts-outcomes module failed.
 _REPLAY_3085 = (
     "frontend/fixtures/factory/prompts-ci_fix-outcomes.json",
     f"{_CHECKS}/prompts-outcomes.mjs",
@@ -298,8 +287,6 @@ class TestReplays:
     def test_a_shared_file_selects_every_module_whose_surface_imports_it(
         self,
     ) -> None:
-        # names.ts reaches the work route through run-request.ts and the
-        # monitor route through event-line.ts; nothing else imports it.
         selection = _select(
             _changes("frontend/src/lib/factory/names.ts"), _tree(_CONSOLE)
         )
@@ -312,8 +299,6 @@ class TestReplays:
         )
 
     def test_2965_changed_the_runner_so_it_runs_every_module(self) -> None:
-        # #2965 changed ui-check-lib.mjs, which every module imports: the
-        # failing run-queued-label runs because they all do.
         selection = _select(_changes(*_REPLAY_2965), _tree(_CONSOLE))
 
         assert not selection.scoped
@@ -326,10 +311,8 @@ class TestReplays:
 
         assert selection.scoped, selection.reason
         assert selection.modules == ("prompts-outcomes", "status-words")
-        # What the job hands `vitest related`: every changed file there is.
         assert "src/lib/prompts/outcomes.ts" in selection.related
         assert "src/lib/fixtures.test.ts" in selection.related
-        # The import graph's own reading of the vitest files that run.
         assert selection.tests == (
             "frontend/src/lib/fixtures.test.ts",
             "frontend/src/lib/prompts/outcomes.test.ts",
@@ -383,7 +366,6 @@ class TestTheFullFallback:
     def test_an_unmapped_module_never_covers_a_file_no_mapped_module_owns(
         self,
     ) -> None:
-        # monitor.mjs runs for every change, yet never visits the epic page.
         page = f"frontend/{_ROUTES}/epics/[ref]/+page.ts"
         files = {**_CONSOLE, page: "export const load = () => ({});\n"}
         modules = {
@@ -410,8 +392,6 @@ class TestTheFullFallback:
     def test_data_no_module_names_runs_everything_though_an_owned_file_imports_it(
         self, path: str
     ) -> None:
-        # The work page imports it, yet a page fetches its data over HTTP:
-        # only an ownership line naming the file proves a module loads it.
         route = f"frontend/{_ROUTES}/work/+page.svelte"
         files = {
             **_CONSOLE,
@@ -439,8 +419,6 @@ class TestTheFullFallback:
     def test_a_test_or_prose_name_never_spares_served_data_a_naming_module(
         self, path: str
     ) -> None:
-        # A unit test or prose under src/ renders nothing; a file under
-        # static/ is served whatever its name, and data is fetched by path.
         selection = _select(_changes(path), _tree({**_CONSOLE, path: "{}\n"}))
 
         assert not selection.scoped
@@ -517,8 +495,6 @@ class TestTheFullFallback:
         assert selection.related == ("src/lib/time.test.ts",)
 
 
-# --- the verify ------------------------------------------------------------------
-
 _ROUTE_WORK = f"frontend/{_ROUTES}/work/+page.svelte"
 _ROUTE_BUDGET = f"frontend/{_ROUTES}/budget/+page.svelte"
 _SOURCE_READ_TEST = "frontend/src/lib/source-read.test.ts"
@@ -526,7 +502,6 @@ _SOURCE_READ_TEST = "frontend/src/lib/source-read.test.ts"
 _PROJECT = {
     "kew/scripts/verify.sh": 'echo "fixture verify.sh ran"\n',
     "kew/src/kew/__init__.py": "",
-    # Read by frontend code from outside frontend/, as the model catalog is.
     "kew/src/kew/models.json": "{}\n",
     "frontend/package.json": "{}\n",
     "frontend/src/routes/+layout.svelte": "<slot />\n",
@@ -535,7 +510,6 @@ _PROJECT = {
         "export const NAMES = {};\n"
     ),
     "frontend/src/lib/names.test.ts": "import { NAMES } from './names';\n",
-    # Reads the budget page as text: no import reaches it.
     _SOURCE_READ_TEST: (
         "import { readFileSync } from 'node:fs';\n"
         f"const page = readFileSync('{_ROUTES}/budget/+page.svelte', 'utf8');\n"
@@ -846,9 +820,6 @@ class TestTheVerify:
         assert "budget.mjs is no regular file" in reason
 
 
-# --- what a scoped verify may never run too little of ---------------------------
-
-
 def _payload(store: SqliteRunStore) -> dict[str, Any]:
     """The newest ``verify_completed`` payload."""
     events = sorted(
@@ -922,7 +893,6 @@ class TestTheFileReadingTests:
 
         assert selection.scoped, selection.reason
         assert selection.always == ("src/lib/reads.test.ts",)
-        # The sizing estimate counts it: it runs.
         assert "frontend/src/lib/reads.test.ts" in selection.tests
 
     def test_a_test_whose_helper_reads_files_runs_too(self) -> None:
@@ -992,7 +962,6 @@ class TestModulesThatReachTheChangeThemselves:
         modules = {
             **_MODULES,
             "dashboard-json": _owns("fixtures/factory/dashboard.json"),
-            # Owns the work route, yet reads the dashboard fixture as text.
             "work-rows": (
                 "import { readFileSync } from 'node:fs';\n"
                 "const d = readFileSync('fixtures/factory/dashboard.json');\n"
@@ -1155,19 +1124,15 @@ class TestFileReaders:
         assert selection.modules == ("health-runner-ids", "tour-words")
 
 
-#: A top-level declaration of an ES module, at column 0.
 _JS_DECLARATION = re.compile(
     r"^(export\s+)?(?:async\s+)?(?:function\*?|const|let|var|class)\s+([\w$]+)",
     re.MULTILINE,
 )
-#: Comments that start a line: a docstring may name a reading export.
 _JS_COMMENT = re.compile(r"^\s*/\*[\s\S]*?\*/|^\s*//[^\n]*", re.MULTILINE)
 _FS_IMPORT = re.compile(
     r"""\bimport\s*\{([^}]*)\}\s*from\s*['"](?:node:)?"""
     r"""(?:fs|fs/promises|child_process)['"]"""
 )
-#: What reads a file or names one by itself: an ``fs`` binding, a path
-#: resolved against the module's own URL, a dynamic import.
 _JS_READS = (r"\bimport\.meta\.url\b", r"\bimport\s*\(")
 
 
@@ -1210,7 +1175,6 @@ class TestTheSharedLibrarysReadingExports:
     @pytest.mark.policy
     def test_every_export_of_the_library_that_reads_files_is_listed(self) -> None:
         source = self._LIB.read_text(encoding="utf-8")
-        # Only declarations are read: an export list or re-export would hide.
         assert not re.search(
             r"^export\s*(?:\{|\*|default\b)|^export\s+(?:const|let|var)\s*[{\[]",
             source,
@@ -1280,9 +1244,6 @@ class TestCoverageIsTheBasesGraph:
     def test_a_fixture_only_an_owned_unit_test_imports_runs_everything(
         self,
     ) -> None:
-        # work-rows owns the work route's folder, unit test included; the
-        # test imports the fixture, but the modules that render it load the
-        # page and get the fixture over HTTP, never by import.
         fixture = "frontend/fixtures/factory/dashboard-work.json"
         files = {
             **_CONSOLE,
@@ -1318,7 +1279,6 @@ class TestWhatAScopedVerifyAttests:
         project.squash_land(sha)
         health = read_main_health(store, project.root, base_ref="origin/main")
 
-        # Main still reads green from the nightly's commit, never the landing.
         assert (health.sha, health.via) == (nightly, NIGHTLY_KIND)
 
     def test_a_full_frontend_verify_that_lands_is_evidence(
@@ -1452,8 +1412,6 @@ class TestChangesNoGraphTraces:
         assert selection.reason.endswith("outside frontend/: kew/src/kew/models.json")
 
     def test_a_vitest_file_that_reads_one_runs_instead(self) -> None:
-        # The test reads the catalog: it runs in every scoped verify, so the
-        # catalog's change needs no full run on its account.
         files = {
             **_CONSOLE,
             "frontend/src/lib/catalog.test.ts": (
@@ -1543,9 +1501,6 @@ def test_only_verify_sh_is_told_to_skip_its_vitest_run(
 
     run_verify(scoped, store=store, ref=sha, repo_root=project.root)
 
-    # Set on the suite job's verify.sh command line, beside the stage, never
-    # exported: the phases after it (red-main) never see it, and the gate job,
-    # which runs the static gates and held-out, never sets it.
     gate, suite = host.jobs[-2:]
     assert FRONTEND_ENV not in gate
     told = [line for line in suite.splitlines() if FRONTEND_ENV in line]
@@ -1559,8 +1514,6 @@ class TestTheSizingReport:
     def test_it_prints_the_median_and_p75(
         self, project: Project, default: DispatchConfig
     ) -> None:
-        # Three frontend commits on main: one module of three, one again,
-        # and the app shell, which runs everything; one backend commit between.
         project.land(_NAMES_CHANGE, "names")
         project.land({"kew/src/kew/leaf.py": "X = 1\n"}, "backend")
         project.land(
@@ -1575,12 +1528,9 @@ class TestTheSizingReport:
         assert "full: the app shell: frontend/src/routes/+layout.svelte" in (
             result.output
         )
-        # The file-reading test counts in every scoped estimate: it always runs.
         assert "scoped: ui-check 1/3 (health), vitest 1/2" in result.output
         assert "scoped: ui-check 1/3 (work-rows), vitest 2/2" in result.output
-        # ui-check shares 1/3, 1/3, 1: median 33.3%, p75 66.7%.
         assert "ui-check modules: median 33.3%, p75 66.7%" in result.output
-        # vitest shares 1, 1/2, 1 (the health page imports no test's file).
         assert "vitest files (import-graph estimate): median 100.0%, p75 100.0%" in (
             result.output
         )
@@ -1614,8 +1564,6 @@ class TestTheVerifyShSwitch:
                 f'#!/bin/sh\necho "{tool} $*" >> "$KEW_STUB_LOG"\nexit 0\n',
                 encoding="utf-8",
             )
-        # check-docs.sh refuses a docs build that leaves no site/index.html, so
-        # the stubbed build writes one; a real `mkdocs build` cleans site/ first.
         (bin_dir / "uvx").write_text(
             '#!/bin/sh\necho "uvx $*" >> "$KEW_STUB_LOG"\n'
             'case " $* " in *" mkdocs build "*)\n'
@@ -1704,13 +1652,6 @@ def test_a_scoped_selection_describes_itself() -> None:
     )
 
 
-# --- the real tree's ownership lines -------------------------------------------
-
-#: For each ui-check module with ``ui-check-owns:`` lines, a real file (relative
-#: to ``frontend/``) each of its lines owns. A change to any one of them alone
-#: selects the module, so a module that loses an ownership line it still
-#: needs fails here, even while another module owns the file. A new ownership
-#: line records a file it owns here; a moved file is recorded again.
 _OWNED_SAMPLES: dict[str, tuple[str, ...]] = {
     "audit-lines": (
         "src/routes/(factory)/audit/+page.svelte",
@@ -2310,13 +2251,11 @@ _OWNED_SAMPLES: dict[str, tuple[str, ...]] = {
         "src/lib/factory/names.ts",
     ),
 }
-#: Each recorded file, with the modules a change to it must select.
 _SAMPLE_OWNERS: dict[str, frozenset[str]] = {
     sample: frozenset(n for n, files in _OWNED_SAMPLES.items() if sample in files)
     for sample in {f for files in _OWNED_SAMPLES.values() for f in files}
 }
 _REPO = KEW_DIR.parent
-#: The sources the import graph reads, as :mod:`kew.verify_frontend` reads them.
 _GRAPH_SOURCE = re.compile(r"\.(?:ts|js|mjs|cjs|svelte)$")
 
 
@@ -2401,26 +2340,20 @@ class TestEveryOwnershipLineSelectsItsModule:
             modules=_mapped_and_padded(checkout),
         )
 
-        # A full run runs every module; a scoped one must hold every owner.
         picked = set(selection.modules) if selection.scoped else _SAMPLE_OWNERS[sample]
         missing = sorted(_SAMPLE_OWNERS[sample] - picked)
         assert not missing, f"a change to {sample} alone leaves out {missing}"
 
 
-#: The six replays, each PR's frontend change beside the module that failed.
 _REAL_REPLAYS: dict[str, tuple[tuple[str, ...], str]] = {
     **{pr: (tuple(paths), failed) for pr, (paths, failed) in _UI_REPLAYS.items()},
     "2965": (_REPLAY_2965, "run-queued-label"),
     "3085": (_REPLAY_3085, "prompts-outcomes"),
 }
 _RUNNER = "frontend/scripts/ui-check-lib.mjs"
-#: The replays that leave the ui-check runner alone. #2965 changed it, and its
-#: only other surface file, ``lib/RunButton.svelte``, is shared.
 _REAL_TREE_REPLAYS_OFF_THE_RUNNER = sorted(
     pr for pr, (paths, _) in _REAL_REPLAYS.items() if _RUNNER not in paths
 )
-#: Each replayed PR's own source changes: what it changed of the surfaces, not
-#: the failing module itself, a vitest file, prose, or the ui-check runner.
 _REAL_REPLAY_SOURCES = sorted(
     (pr, path)
     for pr, (paths, _) in _REAL_REPLAYS.items()
@@ -2428,11 +2361,6 @@ _REAL_REPLAY_SOURCES = sorted(
     if path.startswith("frontend/src/") or path.startswith("frontend/fixtures/")
     if not path.endswith((".test.ts", ".md"))
 )
-#: A replayed source the failing module never reads, with the replay's other
-#: module that does. #2985's own fixture is the lone node's
-#: (``host-restart-repeated``); the failing ``host-restart-repeated-surfaces``
-#: reads the ``*-launch-fixes-*`` set, so no true ownership line of it names
-#: this file, and it failed on the surfaces #2985 changed.
 _REAL_TREE_OTHER_CHECKER = {
     (
         "2985",
@@ -2540,9 +2468,6 @@ class TestReplaysOnTheRealTree:
 
         selection = select(_changes(*paths), checkout, checkout)
 
-        # Whole either way, and for no other reason: a replay that starts to
-        # run scoped, or falls back on something else, fails here until this
-        # class's account of the real tree is rewritten.
         assert not selection.scoped, f"#{pr} now runs scoped: {selection.reason}"
         if _RUNNER in paths:
             assert selection.reason == f"the ui-check runner: {_RUNNER}"
@@ -2558,14 +2483,12 @@ class TestReplaysOnTheRealTree:
         self, checkout: FrontendTree, real_tree_shared: frozenset[str], pr: str
     ) -> None:
         paths, failed = _REAL_REPLAYS[pr]
-        # The ui-check modules go too: a module the change edits always runs.
         rest = [
             p
             for p in paths
             if p not in real_tree_shared and posixpath.dirname(p) != _CHECKS
         ]
         own = [p for p in rest if (pr, p) in _REAL_REPLAY_SOURCES]
-        # Were every file shared, the checks below would read prose and tests.
         assert own, f"#{pr} keeps no source file once its shared files are out"
 
         selection, probe = _real_tree_select(checkout, rest, failed)

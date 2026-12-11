@@ -70,7 +70,6 @@ store = _fx.store
 _no_real_git = _fx._no_real_git
 _isolate_tool_paths = _fx._isolate_tool_paths
 
-#: Wed Oct 14 02:00 CDT — the reset the incident's rejection carried.
 RESET = datetime(2026, 10, 14, 7, 0, tzinfo=UTC)
 
 
@@ -139,9 +138,6 @@ def _run_transcript(lines: list[str], *, exit_code: int = 1) -> DispatchResult:
         quota_warning=derivation.quota_warning,
     )
     return result
-
-
-# --- AC1: the transcript reads as quota_exhausted, with the reset ------------
 
 
 def test_rejected_rate_limit_transcript_is_quota_exhausted_with_reset() -> None:
@@ -246,9 +242,6 @@ def test_sandbox_refusal_finalizes_quota_exhausted_as_refused(tmp_path: Path) ->
     assert result.quota_rejection == rejection
 
 
-# --- AC2: the node stays unfailed; the lane is held; the tick withholds ------
-
-
 def _quota_ctx(store_: SqliteRunStore) -> Any:
     ctx = MagicMock(spec=dispatch_core._DispatchContext)
     ctx.checkout_generation = ""
@@ -272,9 +265,6 @@ def _quota_result(resets_at: datetime) -> DispatchResult:
         error_category=QUOTA_EXHAUSTED_CATEGORY,
         quota_rejection=QuotaRejection("claude-code", "seven_day", resets_at),
     )
-
-
-# --- AC3: kew doctor --json reports runner-quota: fail with the reset --------
 
 
 _cli = CliRunner()
@@ -335,10 +325,7 @@ def test_doctor_runner_quota_passes_once_the_reset_has_passed(
     assert checks["runner-quota"]["status"] == "ok"
 
 
-# --- Review: a held lane has releases besides the reset ----------------------
-
 _CREDENTIAL_NAMES = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
-#: Stand-in credential values. Not real; only their fingerprints may persist.
 _TOKEN_A = "fixture-credential-a-0123456789"
 _TOKEN_B = "fixture-credential-b-9876543210"
 
@@ -497,9 +484,6 @@ def test_a_hold_still_blocks_with_no_credential_in_the_environment(
     assert _tick_one_node(tmp_path, store).dispatched == ()
 
 
-# --- #3330: a hold names the agent token the provider refused ----------------
-
-
 def _collect_a_refusal(tmp_path: Path, store_: SqliteRunStore, resets_at: Any) -> None:
     """Collect an epic-owned run's quota refusal, the case #3330 is about.
 
@@ -533,11 +517,9 @@ def test_a_runner_quota_hold_reason_names_the_refused_token(
         f"resets {resets}; agent token CLAUDE_CODE_OAUTH_TOKEN "
         f"(fingerprint {_fingerprint(_TOKEN_A)})"
     )
-    # The stored row carries the names and the digest, never the value.
     raw = store.get_meta("runner_quota_hold:claude-code")
     assert raw is not None and _TOKEN_A not in raw
     assert json.loads(raw)["credential_names"] == ["CLAUDE_CODE_OAUTH_TOKEN"]
-    # The tick's waiting reason is that same reason, so it still buckets.
     reasons = {w.node_id: w.reason for w in _tick_one_node(tmp_path, store).waiting}
     assert reasons["1"] == hold.reason()
 
@@ -602,8 +584,6 @@ def test_doctor_runner_quota_names_the_token(
     assert _TOKEN_A not in json.dumps(checks)
 
 
-#: Every env var a registered runner authenticates with, each set: the longest
-#: token name kew can print (claude-code reads two).
 _EVERY_CREDENTIAL = {
     "ANTHROPIC_API_KEY": "fixture-anthropic-credential-0123",
     "CLAUDE_CODE_OAUTH_TOKEN": "fixture-oauth-credential-4567",
@@ -619,8 +599,6 @@ _OBSERVED = datetime(2026, 10, 9, 18, 30, tzinfo=UTC)
 )
 @pytest.mark.parametrize(
     "limit",
-    # The limit name comes off a stream a contained agent can write, so any
-    # name kew keeps (64 safe characters) must fit too.
     [*sorted(KNOWN_LIMIT_TYPES), "seven_day_opus_overage", "x" * 64],
 )
 @pytest.mark.parametrize(

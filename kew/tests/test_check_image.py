@@ -45,7 +45,6 @@ PYTHON_CHECK = "cd kew && uv run mypy src/"
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BUILD_SCRIPT = REPO_ROOT / "scripts" / "build-check-image.sh"
-#: What the build script reads, relative to the repository root.
 TAG_INPUTS = (
     "scripts/check-image.Dockerfile",
     "kew/pyproject.toml",
@@ -54,18 +53,14 @@ TAG_INPUTS = (
     "frontend/package-lock.json",
     "kew.toml",
 )
-#: The tool pin file the build script reads its semgrep and setuptools from.
 TOOL_PINS = "kew/scripts/tool-pins.env"
-#: What a head that changes the check image's inputs is told.
 STALE_IMAGE_REASON = "the head changes the check image's inputs"
-#: The files kew's own check image is built from (docs/configuration.md).
 KEW_CHECK_IMAGE_INPUTS = [
     "kew/pyproject.toml",
     "kew/uv.lock",
     "frontend/package.json",
     "frontend/package-lock.json",
 ]
-#: An image the stub runtime holds but cannot answer for (a daemon that is down).
 UNANSWERED = "unanswered"
 
 
@@ -141,7 +136,6 @@ def _runtime(
         + _STUB_RUNTIME.format(images=json.dumps(images), configs=json.dumps(configs))
     )
     stub.chmod(0o755)
-    # Registered here so the allowlist entry is undone after the test.
     monkeypatch.setitem(TOOL_PATHS, str(stub), str(stub))
     runtime = _Runtime()
     runtime_present(monkeypatch, str(stub))
@@ -779,7 +773,7 @@ def test_a_head_with_no_merge_base_is_still_judged_by_the_base_control(
 
     assert outcome.kind == "failed", outcome.detail
     assert outcome.findings
-    assert len(runtime.launches) == 2  # the head, then the base control
+    assert len(runtime.launches) == 2
 
 
 def test_a_check_image_the_runtime_cannot_answer_for_is_inspected_once(

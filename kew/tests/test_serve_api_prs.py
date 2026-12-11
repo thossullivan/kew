@@ -24,9 +24,6 @@ class FakeStore:
     """One open node whose head moved after a READY verdict."""
 
     def __init__(self) -> None:
-        #: Every ``epic_ref`` the router pushed down, so a test can prove the
-        #: filter reached the QUERY rather than being applied after the page
-        #: was already bounded.
         self.epic_refs: list[str | None] = []
 
     def latest_node_pr_facts(self, **kwargs: Any) -> list[NodePrFacts]:
@@ -106,9 +103,6 @@ def test_payload_shape(tmp_path: Path, inbox_client) -> None:
     }
     assert row["base"]["state"] == "behind"
     assert row["base"]["reason"] != ""
-    # When the state was READ, which the row's ``observed_at`` does not answer:
-    # the driver carries a merge state forward over a tick GitHub could not
-    # answer, so the value can predate the tick that reported it.
     assert row["base"]["at"] == "2026-10-06T11:59:00+00:00"
 
 

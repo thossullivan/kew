@@ -25,23 +25,15 @@ from kew.serve.security import read_guard, require_write, sensitive_read
 
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-# Login bootstraps the session required by every guarded route. Session is the
-# unauthenticated health probe used by the client to decide whether login is
-# required. Neither route can depend on the credential it exists to establish.
 _UNGUARDED_API_ROUTES = {
     ("/api/auth/login", frozenset({"POST"})): "session bootstrap",
     ("/api/auth/session", frozenset({"GET"})): "authentication health probe",
 }
 
-# Routes that carry no application data. Each is named with the reason it
-# needs no guard; an unlisted non-API route fails the walk.
 _EXEMPT_NON_API_ROUTES = {
     ("/{_path:path}", frozenset({"GET"})): "missing-build placeholder (reads nothing)",
 }
 
-# The one mount that serves files only: the SPA bundle at the root. Exempt by
-# TYPE and PATH, not by name, so `app.mount("/api/x", sub, name="static")`
-# cannot hide behind it (review round 2 showed a name-only exemption could).
 _EXEMPT_MOUNT_PATH = ""
 
 
@@ -49,8 +41,6 @@ def _is_exempt_mount(route: Mount) -> bool:
     return route.path == _EXEMPT_MOUNT_PATH and isinstance(route.app, StaticFiles)
 
 
-# Reads that must ALSO carry the sensitive-read stamp (router-level read_guard
-# alone satisfies the method check, so pin them explicitly).
 _SENSITIVE_READS = {("/api/runs/{run_id}/prompt", frozenset({"GET"}))}
 
 
@@ -67,8 +57,6 @@ def _walk(routes: list[Any], prefix: str = "") -> list[tuple[str, Any]]:
             )
             found.extend(_walk(sub, prefix + route.path))
             continue
-        # FastAPI >= 0.137 registers `include_router` as an `_IncludedRouter`
-        # placeholder whose concrete routes come from `effective_candidates()`.
         candidates = getattr(route, "effective_candidates", None)
         if callable(candidates) and not hasattr(route, "path"):
             found.extend(_walk(list(candidates()), prefix))
@@ -88,8 +76,6 @@ def _classify(app: FastAPI) -> tuple[list[tuple[str, Any]], list[str]]:
         methods = frozenset(getattr(route, "methods", None) or ())
         if path.startswith("/api/"):
             if not hasattr(route, "dependant"):
-                # A raw Starlette route (or a mounted sub-app's own docs) can
-                # carry no FastAPI dependency, so it can carry no guard.
                 problems.append(
                     f"raw route {','.join(sorted(methods))} {path} cannot carry a guard"
                 )
@@ -137,9 +123,6 @@ def test_every_route_is_guarded_or_named_exempt() -> None:
 
 
 def test_every_named_exemption_still_matches_a_route() -> None:
-    # A stale exemption is a hole waiting for a route to fill it: a route that
-    # later reappears at that path would pass the walk unguarded. The
-    # placeholder exists only without a bundle, so this walks that app.
     routes = {
         (path, frozenset(getattr(route, "methods", None) or ()))
         for path, route in _walk(_app().routes)
@@ -149,8 +132,6 @@ def test_every_named_exemption_still_matches_a_route() -> None:
 
 
 def test_every_route_is_guarded_with_the_bundle_mounted(tmp_path: Path) -> None:
-    # The production shape: the SPA bundle replaces the missing-build
-    # placeholder with a root StaticFiles mount, which is the only exempt mount.
     (tmp_path / "index.html").write_text("<html></html>")
     app = _app(static_dir=tmp_path)
     mounts = [r for r in app.routes if isinstance(r, Mount)]
@@ -173,8 +154,6 @@ def test_a_mount_cannot_hide_behind_the_static_name(tmp_path: Path) -> None:
 
 
 def test_a_root_mount_must_be_a_file_server(tmp_path: Path) -> None:
-    # Pins the isinstance half of the exemption: a FastAPI sub-app at the root
-    # carrying the "static" name is walked, and its data route is named.
     app = _app()
     sub = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -192,17 +171,12 @@ def test_a_root_mount_must_be_a_file_server(tmp_path: Path) -> None:
 
 
 def test_api_route_count_is_pinned() -> None:
-    # A silently dropped router would shrink the walk; pin the shape.
     api, _ = _classify(_app())
     assert len(api) >= 44, len(api)
 
 
 def test_walk_catches_an_unguarded_mounted_sub_app() -> None:
-    # The #1662 archetype the round-1 review reproduced: an unguarded route
-    # behind a mount used to fall outside the enumeration entirely.
     app = _app()
-    # No docs routes on the sub-app: they would fail the walk first (as raw
-    # routes) and mask the unguarded API route this test is about.
     sub = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @sub.get("/leak")

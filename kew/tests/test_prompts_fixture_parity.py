@@ -73,10 +73,8 @@ def test_each_profile_role_has_a_history_fixture_the_api_could_serve() -> None:
             _fixture(f"prompts-{role}-versions.json")
         )
         assert read.role == role
-        # The console shows a preview and a history only from one generation.
         preview = PromptPreviewDTO.model_validate(_fixture(f"prompts-{role}.json"))
         assert preview.profile_generation == read.generation, role
-        # Nor a table of outcomes from another generation than its history.
         outcomes = PromptOutcomesDTO.model_validate(
             _fixture(f"prompts-{role}-outcomes.json")
         )
@@ -139,7 +137,6 @@ def test_the_outcomes_scenario_answers_parse_as_the_served_dto() -> None:
     first = after.versions[0]
     assert (first.label, first.state, first.n) == ("v1", "active", 0)
     assert after.versions[1:] == before.versions
-    # The approval is one decision: the table after it is one generation on.
     assert before.generation is not None
     assert after.generation == before.generation + 1
 

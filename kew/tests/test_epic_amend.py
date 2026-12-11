@@ -141,8 +141,6 @@ def test_epic_amend_adds_new_nodes(
     tmp_path: Path,
     gh: FakeGh,
 ) -> None:
-    # Existing epic has #501; two new nodes: I6b depends on the new I6a
-    # (intra-manifest) and on the existing #501 (cross-existing-node).
     _patch_source(monkeypatch, _ExistingSource(["501"]))
     _patch_real_graph(monkeypatch, ["101", "102", "501"])
     manifest = _write_manifest(tmp_path, [_issue("I6a"), _issue("I6b", ["I6a", "501"])])
@@ -158,14 +156,11 @@ def test_epic_amend_adds_new_nodes(
     assert rc == 0
     creates = gh.creates()
     assert len(creates) == 2
-    # I6a is created first (dependency); its number is the first minted (101).
-    # I6b's body must carry a kew:depends marker referencing BOTH the new I6a
-    # number (101) and the existing node #501.
     i6b = next(c for c in creates if "feat: I6b" in c)
     body = _create_body(i6b)
     assert "kew:depends" in body
-    assert "101" in body  # intra-manifest edge -> new issue number
-    assert "501" in body  # cross-existing-node edge
+    assert "101" in body
+    assert "501" in body
 
 
 def test_epic_amend_rejects_local_id_collision(
@@ -174,7 +169,6 @@ def test_epic_amend_rejects_local_id_collision(
     tmp_path: Path,
     gh: FakeGh,
 ) -> None:
-    # New manifest reuses "501" as a local_id, colliding with the existing node.
     _patch_source(monkeypatch, _ExistingSource(["501"]))
     manifest = _write_manifest(tmp_path, [_issue("501"), _issue("I6b")])
     rc = run_epic_plan(
@@ -196,7 +190,6 @@ def test_epic_amend_enforces_target_files_gate(
     tmp_path: Path,
     gh: FakeGh,
 ) -> None:
-    # I5's <=10 target_files gate must still fire on amend manifests.
     _patch_source(monkeypatch, _ExistingSource(["501"]))
     manifest = _write_manifest(
         tmp_path, [_issue("I6a", target_files=[f"f{i}.py" for i in range(11)])]
@@ -220,7 +213,6 @@ def test_epic_amend_on_empty_epic_behaves_like_fresh(
     tmp_path: Path,
     gh: FakeGh,
 ) -> None:
-    # --amend on an epic with no nodes yet is allowed (nothing to collide with).
     _patch_source(monkeypatch, _ExistingSource([]))
     _patch_real_graph(monkeypatch, ["101"])
     manifest = _write_manifest(tmp_path, [_issue("I6a")])
@@ -346,7 +338,6 @@ def test_rerun_after_a_partial_failure_creates_only_the_missing_nodes(
     assert "Re-run the same command" in advice
     assert "Clean up" not in advice
 
-    # The first run failed before any membership write: A is on the label only.
     _patch_source(monkeypatch, _ExistingSource(["501"]))
     _patch_real_graph(monkeypatch, ["101", "103", "501"])
     assert _amend(config, manifest) == 0
@@ -368,7 +359,6 @@ def test_bare_rerun_after_a_partial_failure_refuses_and_creates_nothing(
     monkeypatch.setattr(plan_run, "run", gh)
     monkeypatch.setattr(plan_run, "detect_base_branch", lambda base: "main")
     manifest = _write_manifest(tmp_path, [_issue("A"), _issue("B", ["A"])])
-    # The first run fails before any membership write, so the epic reads empty.
     _patch_source(monkeypatch, _ExistingSource([]))
 
     def bare() -> int:
@@ -472,7 +462,6 @@ def test_a_later_manifest_reusing_a_local_id_is_refused_and_creates_nothing(
     assert len(forge.creates()) == 1
     capsys.readouterr()
 
-    # Weeks later a DIFFERENT amendment happens to pick the same slug.
     (tmp_path / "later").mkdir()
     new_work = _issue("auth-core")
     new_work["title"] = "feat: totally new work"
@@ -529,7 +518,6 @@ def test_a_forged_marker_on_an_issue_another_login_wrote_is_not_reused(
     issues = [_issue("A"), _issue("B", ["A"])]
     (copied_a, _) = _first_run_bodies(config, monkeypatch, tmp_path, issues)
     gh = _ForgeGh()
-    # An older issue, by someone else, carrying kew's exact body for node A.
     gh.foreign.append(
         {
             "number": 7,
@@ -569,7 +557,6 @@ def test_a_node_another_login_made_from_this_manifest_is_named_in_a_warning(
     (copied_a, _) = _first_run_bodies(config, monkeypatch, tmp_path, issues)
     capsys.readouterr()
     gh = _ForgeGh()
-    # The earlier run was made under another gh login (a re-auth since).
     gh.foreign.append(_foreign_copy(7, copied_a, "old-login"))
     monkeypatch.setattr("kew.graph.plan.run", gh)
     monkeypatch.setattr(plan_run, "run", gh)
@@ -617,7 +604,6 @@ def test_a_duplicate_closed_as_not_planned_leaves_the_live_issue_reused(
     _patch_source(monkeypatch, _ExistingSource(["501"]))
     assert _amend(config, manifest) == 1
     (a_number, a_create) = gh.made()[0]
-    # A second copy of A was made, then closed as the refusal advises.
     duplicate = _foreign_copy(150, _create_body(a_create), gh.login)
     duplicate.update(state="CLOSED", stateReason="NOT_PLANNED")
     gh.foreign.append(duplicate)
@@ -656,7 +642,6 @@ def test_two_issues_kew_made_for_one_local_id_are_refused(
     assert _amend(config, manifest) == 2
     assert len(forge.creates()) == 2
     advice = _output(capsys)
-    # The refusal names the issue to keep (the oldest) and the one to close.
     assert f"keep #{a_number}" in advice
     assert "close #150" in advice
 
@@ -675,8 +660,6 @@ def test_a_live_copy_kept_after_the_oldest_was_closed_is_refused(
     _patch_source(monkeypatch, _ExistingSource(["501"]))
     assert _amend(config, manifest) == 1
     (a_number, a_create) = gh.made()[0]
-    # The operator closed the ORIGINAL (the lower number) and kept a copy:
-    # dependents made from the original may still name it.
     gh.overrides[a_number] = {"state": "CLOSED", "stateReason": "NOT_PLANNED"}
     gh.foreign.append(_foreign_copy(150, _create_body(a_create), gh.login))
     capsys.readouterr()
@@ -717,8 +700,6 @@ def test_a_bare_plan_over_markers_another_login_wrote_is_refused_before_dispatch
     (copied_a,) = _first_run_bodies(config, monkeypatch, tmp_path, [_issue("A")])
     capsys.readouterr()
     gh = _ForgeGh()
-    # The earlier `epic plan` ran under another gh login, so the epic reads
-    # empty and none of its plan-node issues is kew's own under this login.
     gh.foreign.append(_foreign_copy(7, copied_a, "old-login"))
     monkeypatch.setattr("kew.graph.plan.run", gh)
     monkeypatch.setattr(plan_run, "run", gh)
@@ -735,7 +716,6 @@ def test_a_bare_plan_over_markers_another_login_wrote_is_refused_before_dispatch
     assert rc == 2
     assert gh.creates() == []
     advice = _output(capsys)
-    # Refused at the precondition, before the plan file (and any agent) is used.
     assert "Plan file not found" not in advice
     assert re.search(r"#7\b", advice)
     assert "old-login" in advice

@@ -106,7 +106,6 @@ def test_a_new_event_notifies_its_owner_once(store: Any) -> None:
     assert [(n.owner, n.event.item) for n in first] == [(Owner.MAINTAINER, "7")]
     assert sink.notices == first
     assert any("needs the maintainer" in line for line in sink.warn)
-    # The next round sees the same state: nothing new.
     assert sink.deliver(store) == []
     assert len(sink.notices) == 1
 
@@ -137,18 +136,14 @@ def test_a_repeated_outage_notifies_once_until_it_changes(store: Any) -> None:
     sink = _Sink()
     _journal(store, [_held(store, "3", OUTAGE)])
     sink.deliver(store)
-    # Still down across three more ticks (one journals a changed snapshot
-    # elsewhere in the epic): no second notification.
     for _ in range(2):
         sink.deliver(store)
     _journal(store, [_node("3", "held"), _node("4", "todo")])
     sink.deliver(store)
     assert len(sink.notices) == 1
-    # The outage clears ...
     store.clear_epic_hold("3")
     _journal(store, [_node("3", "todo"), _node("4", "todo")])
     assert sink.deliver(store) == []
-    # ... and comes back: that is news again.
     _journal(store, [_held(store, "3", OUTAGE), _node("4", "todo")])
     assert len(sink.deliver(store)) == 1
     assert len(sink.notices) == 2

@@ -26,29 +26,17 @@ _logger = logging.getLogger(__name__)
 
 POLL_S = 1.0
 MAX_STREAM_SECONDS = 1800.0
-# Bound on each subscriber's frame queue. On overflow the oldest frame is
-# dropped in favor of the newest (latest-wins): snapshots are idempotent
-# full-state, reconnects may skip intermediate frames, and the stream makes
-# no gap-free claim — history replay is the /ticks endpoint's job.
 QUEUE_MAX = 256
 
-# One poll's worth of new frames for a given cursor: (new_cursor, frames).
 FrameFetcher = Callable[
     [dict[str, Any]], tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]
 ]
 
-# Queue item: a (frame_type, payload) pair, or None — the poller-death
-# sentinel telling the stream generator to end cleanly. The client's
-# EventSource auto-retry then re-subscribes, which builds a fresh poller
-# (the self-heal path).
 _QueueItem = tuple[str, dict[str, Any]] | None
 _FrameQueue = asyncio.Queue[_QueueItem]
 
 
 def _frame(ftype: str, payload: dict[str, Any]) -> str:
-    # Data-only: no "event:" line. EventSource.onmessage only fires for
-    # unnamed "message" events, and the frontend's api.ts dispatches on the
-    # "type" field that rides inside the JSON payload, not the SSE event name.
     return f"data: {json.dumps({'type': ftype, 'data': payload})}\n\n"
 
 
@@ -71,9 +59,6 @@ class _Poller:
 
     @staticmethod
     def _offer(q: _FrameQueue, item: _QueueItem) -> None:
-        # Latest-wins on overflow: drop the oldest queued frame to make
-        # room. Safe because snapshots are idempotent full-state and the
-        # stream makes no gap-free claim (see QUEUE_MAX comment).
         try:
             q.put_nowait(item)
         except asyncio.QueueFull:
@@ -87,10 +72,6 @@ class _Poller:
                     self.fetch, self.cursor
                 )
             except Exception:
-                # Self-healing death path: an unhandled fetch error must not
-                # leave a dead poller registered with subscribers waiting
-                # blind. End every stream (None sentinel), deregister via
-                # on_death, and exit; the next subscribe builds a fresh one.
                 _logger.warning(
                     "epic poller fetch failed; ending streams", exc_info=True
                 )
@@ -99,13 +80,6 @@ class _Poller:
                 self.on_death()
                 return
             for ftype, payload in frames:
-                # Re-insert, never update in place: `latest` is replayed in
-                # insertion order, so it must be the order the frames were
-                # last EMITTED. A dict update keeps a key's first slot, and a
-                # frame that embeds another kind's state (a snapshot carrying
-                # the needs-you join) would then replay after the newer frame
-                # that superseded it. Emission order is what live subscribers
-                # already applied, so a reconnect settles where they did.
                 self.latest.pop(ftype, None)
                 self.latest[ftype] = payload
                 for q in list(self.subscribers):
@@ -137,9 +111,6 @@ class EpicWatchHub:
     ) -> tuple[_FrameQueue, list[tuple[str, dict[str, Any]]]]:
         poller = self._pollers.get(epic_ref)
         if poller is None:
-            # on_death deregisters THIS poller only if it is still the
-            # registered one, so it can never clobber a replacement poller
-            # created after (e.g.) a last-unsubscribe already dropped it.
             holder: list[_Poller] = []
 
             def _on_death() -> None:
@@ -155,9 +126,6 @@ class EpicWatchHub:
         poller.subscribers.add(q)
         if poller.task is None or poller.task.done():
             poller.task = asyncio.get_running_loop().create_task(poller.run())
-        # Reconnects immediately re-receive the latest frame of each type,
-        # in the order those frames were last emitted, so a fresh tab isn't
-        # blank until the next poll tick and settles on the newest reading.
         return q, list(poller.latest.items())
 
     def unsubscribe(self, epic_ref: str, q: _FrameQueue) -> None:
@@ -166,11 +134,6 @@ class EpicWatchHub:
             return
         poller.subscribers.discard(q)
         if not poller.subscribers:
-            # Last unsubscribe: the poller's `while self.subscribers` loop
-            # will see an empty set and exit on its own within one poll
-            # (or immediately, if it's mid-sleep); drop the registry entry
-            # now so a fresh subscribe() spins up a brand new poller/task
-            # rather than racing the old one's shutdown.
             self._pollers.pop(epic_ref, None)
 
 
@@ -193,8 +156,6 @@ async def epic_stream(
     the resulting reconnect invisible to the user.
     """
     q, latest = hub.subscribe(epic_ref)
-    # Wall-clock deadline: the cap is truly absolute (~30 min default),
-    # not an idle timeout or an iteration-count approximation.
     deadline = time.monotonic() + max_seconds
     try:
         for ftype, payload in latest:
@@ -206,11 +167,11 @@ async def epic_stream(
                 item = await asyncio.wait_for(q.get(), timeout=poll_s)
             except TimeoutError:
                 continue
-            if item is None:  # poller died — end cleanly; auto-retry self-heals
+            if item is None:
                 return
             ftype, payload = item
             yield _frame(ftype, payload)
-    except asyncio.CancelledError:  # client disconnected
+    except asyncio.CancelledError:
         return
     finally:
         hub.unsubscribe(epic_ref, q)

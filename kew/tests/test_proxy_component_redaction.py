@@ -39,7 +39,6 @@ def test_proxy_components_cross_all_boundaries(
     monkeypatch, tmp_path, capsys, component, encoding, surface
 ):
     emitted = _encoded_component(component, encoding)
-    # Raw URL delimiters precede decoding; escaped delimiters stay in a component.
     proxy = (
         "https://proxy.invalid/path/PathSecret1933"
         "?token=QuerySecret1933&QueryOpaque1933=#FragmentSecret1933"
@@ -130,7 +129,6 @@ def test_every_userinfo_username_has_encoding_coverage(monkeypatch, username, su
         (username, quote(username, safe=""), _encoded_component(username, "base64"))
     ):
         if index == 2 and len(username) < 6:
-            # Whitespace joins a longer coding run; punctuation isolates the form.
             assert (
                 sandbox.redact_credentials(f"before {emitted} after")
                 == f"before {emitted} after"

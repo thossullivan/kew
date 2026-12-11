@@ -50,10 +50,8 @@ from kew.service.verbs import epic_retry
 
 _logger = logging.getLogger(__name__)
 
-#: The ``reason`` on the retry event a ``resource`` re-admission writes.
 RESOURCE_RETRY_REASON = RESOURCE_CATEGORY
 
-#: The most automatic ``resource`` retries one node gets, across every head.
 RESOURCE_RETRY_CAP = 2
 
 _RETRY_EVENT = "epic_node_retry"
@@ -64,15 +62,11 @@ _DECISION_META_PREFIX = "resource_retry_decision:"
 class Outcome(StrEnum):
     """Why the driver did not re-admit a node for one failed run."""
 
-    #: This head's one retry is spent; the node is held for a person.
     HELD_AT_HEAD = "held_at_head"
-    #: The node's retries across heads are spent; it is held for a person.
     HELD_AT_CAP = "held_at_cap"
-    #: A hold or preserved work refused the retry; that state can change.
     REFUSED = "refused"
 
 
-#: The outcomes that cannot change for the run they were decided for.
 _FINAL = frozenset({Outcome.HELD_AT_HEAD, Outcome.HELD_AT_CAP})
 
 
@@ -112,8 +106,6 @@ def _read_decision(store: RunStore, epic_ref: str, item_id: str) -> _Decision | 
     try:
         data = json.loads(raw)
     except ValueError as exc:
-        # An unreadable record decides nothing: the run is decided afresh,
-        # which at worst re-derives (and re-logs) a decision once.
         _logger.warning(
             "epic %s: %s resource-retry record unreadable, deciding afresh: %s",
             epic_ref,
@@ -170,7 +162,7 @@ def _resource_failure(
     if not _retryable_resource_failure(newest):
         return None
     if retry is not None and retry.retried_at > newest.started_at:
-        return None  # a retry already re-admitted the node past this run
+        return None
     return newest
 
 
@@ -275,7 +267,7 @@ def _readmit(
     if prior is not None and prior.run_id != failed.run_id:
         prior = None
     if prior is not None and prior.outcome in _FINAL:
-        return False  # decided for this run, and nothing can change it
+        return False
     head = prior.head if prior is not None else run_head(store, failed)
     try:
         epic_retry(
@@ -302,16 +294,11 @@ def _readmit(
             )
         return False
     except ValueError as exc:
-        # A hold or preserved work refuses re-admission exactly as it refuses
-        # the operator's retry; the node keeps that state, and its reason.
         _record(
             store, epic_ref, item_id, failed, head, Outcome.REFUSED, prior, str(exc)
         )
         return False
     except RuntimeError as exc:
-        # The marker and its event are written; only the forge's failure label
-        # edit failed. The tick goes on, and the node reads as the label says
-        # until `kew epic retry` clears it.
         _logger.warning(
             "epic %s: %s re-admitted, but its failure label was not cleared: %s",
             epic_ref,

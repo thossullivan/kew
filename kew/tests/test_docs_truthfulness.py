@@ -52,7 +52,6 @@ def test_front_door_pages_name_pypi_with_serve_extra_and_create_kew() -> None:
 @pytest.mark.policy
 def test_every_mkdocs_nav_page_exists() -> None:
     raw = MKDOCS_YML.read_text(encoding="utf-8")
-    # Strip custom YAML tags (e.g. !!python/name) before safe_load.
     cleaned = re.sub(r"!!python/\S+", '""', raw)
     config = yaml.safe_load(cleaned)
     nav_paths = _nav_markdown_paths(config.get("nav", []))

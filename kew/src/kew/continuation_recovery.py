@@ -115,8 +115,6 @@ def recorded_run_checkout_generation(
     return generation
 
 
-#: The two events a dispatch binds a checkout with — one per publication
-#: mode.
 _RUN_CHECKOUT_BINDING_EVENTS = ("dispatch_checkout_bound", "publication_base")
 
 
@@ -284,10 +282,7 @@ def current_continuation(
     if authority is None:
         return not store.continuation_is_complete(record)
     if store.continuation_expiry(record) is not None:
-        # Withdrawal removes the unused replacement, never the consumed decision.
         return False
-    # Discover legacy producers from retained events, even after run retention.
-    # New setup persists expiry before launch and never needs this backfill.
     for event in store.continuation_replacement_events(record):
         if not _legacy_replacement_event_matches(record, authority, event):
             continue
@@ -555,7 +550,6 @@ def continuation_histories(
     }
 
 
-#: The actor id of the driver's own continuation closes.
 CLEAN_HOST_DEATH_CLOSE_ACTOR = "driver_reconcile"
 
 
@@ -813,7 +807,6 @@ def record_checkout_replacement(
     generation: str,
 ) -> None:
     """Attest fresh checkout creation before an epic worker can write to it."""
-    # Continuations retain their original binding and never reach this writer.
     payload: dict[str, Any] = {
         "epic_ref": epic_ref,
         "item_id": item_id,
@@ -843,7 +836,6 @@ def record_checkout_replacement(
     )
     if store is None or (not epic_ref and abandonment is None):
         return
-    # Losing this event must not lend the old abandonment to new worker edits.
     if not any(
         event.payload == payload
         for event in store.list_audit_events(

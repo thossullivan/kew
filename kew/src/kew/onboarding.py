@@ -29,25 +29,18 @@ from kew.config import DispatchConfig, load_config
 from kew.runtime_names import OPENSHELL_RUNTIME
 from kew.subprocess_utils import RUNNER_REQUIREMENTS, register_tools, run
 
-#: Runner preference when ``--runner`` is not given: the first one installed.
 RUNNER_PREFERENCE: tuple[str, ...] = tuple(RUNNER_REQUIREMENTS)
 
-#: Container runtimes init will pick on its own, in preference order. OpenShell
-#: is a gateway, not a binary on PATH; it is chosen with ``--runtime`` only.
 _DETECTABLE_RUNTIMES = ("docker", "podman")
 
-#: Recipe/target/script names, best first, for each command kew runs.
 _CI_NAMES = ("ci", "test")
 _FORMAT_NAMES = ("fmt", "format")
 
-#: ``name:`` at column 0, not ``name :=`` (an assignment). A just recipe may
-#: take parameters (``test *ARGS:``) and be quiet (``@test:``).
 _JUST_RECIPE = re.compile(
     r"^@?(?P<name>[A-Za-z_][A-Za-z0-9_-]*)(?:\s+[^:=\n]*)?:(?!=)", re.MULTILINE
 )
 _MAKE_TARGET = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)\s*:(?!=)", re.MULTILINE)
 
-#: The ``(section, field)`` pairs init can set, in the order they are written.
 INIT_FIELDS: tuple[tuple[str, str], ...] = (
     ("project", "repo"),
     ("agent", "runner"),
@@ -62,7 +55,6 @@ INIT_FIELDS: tuple[tuple[str, str], ...] = (
 RUNNER_FIELD = ("agent", "runner")
 OPEN_EGRESS_FIELD = ("sandbox", "acknowledge_open_egress")
 
-#: The ``kew init`` flag that sets each field; the replay command uses these.
 INIT_FLAGS: dict[tuple[str, str], str] = {
     ("project", "repo"): "--repo",
     RUNNER_FIELD: "--runner",
@@ -74,8 +66,6 @@ INIT_FLAGS: dict[tuple[str, str], str] = {
     ("budget", "per_issue_usd"): "--budget-per-issue",
 }
 
-#: What an interactive init may ask, in asking order: the runtime before the
-#: runner, since the posture table depends on it.
 ASKED_FIELDS: tuple[tuple[str, str], ...] = (
     ("project", "repo"),
     ("commands", "ci"),
@@ -241,8 +231,6 @@ def choose(
 ) -> dict[tuple[str, str], object]:
     """Every value init will set: a flag wins, then detection; unset is absent."""
     detected = detected_values(detection)
-    # An explicit empty answer ("no format command") is a choice, not a gap
-    # for detection to fill: the replay command must reproduce it.
     candidates = {
         key: detected.get(key) if flags.get(key) is None else flags.get(key)
         for key in INIT_FIELDS
@@ -347,7 +335,6 @@ def _toml_value(value: object) -> str:
         return "true" if value else "false"
     if not isinstance(value, (str, int, float)):
         raise TypeError(f"kew init cannot write {type(value).__name__} values")
-    # A JSON string is a valid TOML basic string, escapes included.
     return json.dumps(value) if isinstance(value, str) else repr(value)
 
 
@@ -366,7 +353,6 @@ def render_toml(values: dict[tuple[str, str], object]) -> str:
             section = key[0]
             lines.extend(["", f"[{section}]"])
         lines.append(f"{key[1]} = {_toml_value(values[key])}")
-    # A new project writes run reports; the config default stays off.
     sink = DispatchConfig().run_reports.sink_path
     lines.extend(
         [

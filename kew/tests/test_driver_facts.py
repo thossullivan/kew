@@ -159,7 +159,6 @@ def test_issue_facts_enriches_from_linked_pr() -> None:
     assert facts.merge_state_status == "CLEAN"
     assert facts.head_oid == "abc123"
     assert facts.pr_pushed_at == "2026-07-01T00:00:00Z"
-    # An unprepared reader has no failed or saturated batch to justify fallback.
     assert len(calls) == 2
 
 
@@ -462,11 +461,9 @@ def test_fresh_pr_facts_bypasses_this_ticks_prepared_batch() -> None:
     reader.prepare(["7"])
     calls.clear()
 
-    # The cached read is the batch's head, and costs no call.
     assert reader.pr_facts(42)["headRefOid"] == "aaaaaaa"
     assert calls == []
 
-    # The fresh read goes to GitHub and sees the moved head.
     assert reader.fresh_pr_facts(42)["headRefOid"] == "bbbbbbb"
     assert [c[:3] for c in calls] == [["gh", "pr", "view"]]
 
@@ -565,7 +562,6 @@ def _statuses_only_reader(state: str, total: int) -> GitHubFactsReader:
 @pytest.mark.parametrize(
     ("state", "total", "expected"),
     [
-        # A commit status never makes a head green on its own.
         ("success", 2, "no_evidence"),
         ("pending", 1, "pending"),
         ("failure", 1, "failure"),
@@ -610,16 +606,12 @@ def test_an_early_success_status_waits_until_check_runs_decide() -> None:
 @pytest.mark.parametrize(
     ("runs", "expected"),
     [
-        # A push-only job skipped beside the real test run: merge.
         (
             [("test", "success"), ("publish-docs", "skipped")],
             "success",
         ),
-        # The approval-gated test job skipped: wait for ci-approved.
         ([("lint", "success"), ("test", "skipped")], "awaiting_approval"),
-        # A gated matrix leg skipped: wait too.
         ([("lint", "success"), ("test (3.12)", "skipped")], "awaiting_approval"),
-        # Only a non-gated skipped job: no evidence the head was tested.
         ([("publish-docs", "skipped")], "no_checks"),
     ],
 )
@@ -666,13 +658,6 @@ def test_required_checks_green_unknown_is_not_green() -> None:
     assert (
         reader.required_checks_green("main", {"mergeStateStatus": "UNKNOWN"}) is False
     )
-
-
-# ---------------------------------------------------------------------------
-# I15: human-review backpressure facts. The driver READS the E5/I14 capacity
-# truth — it never recounts it, and it never turns "we could not ask" into
-# "nothing is waiting".
-# ---------------------------------------------------------------------------
 
 
 class _Job:
@@ -793,10 +778,6 @@ def _pressure(store: object, **overrides: object) -> ReviewPressure:
 
 
 def test_a_never_reconciled_repository_applies_no_pressure() -> None:
-    # Nothing has ever been observed, so this host has no normalized E5
-    # obligation to be honest about. Silence is not saturation, and inventing
-    # pressure from it would stop every driver on every host that has not yet
-    # reconciled anything.
     pressure = _pressure(_FakeCapacityStore(observation=None))
 
     assert pressure.engaged is False
@@ -825,8 +806,6 @@ def test_at_the_cap_is_saturated() -> None:
 
 
 def test_over_the_cap_after_a_lowering_holds_and_evicts_nothing() -> None:
-    # The override lowered the cap under three existing holds. Backpressure is
-    # the only lever here: nothing already in front of a person is taken back.
     store = _FakeCapacityStore(
         observation=_seen(),
         effective=_system_policy(max_pending_reviews=1, generation=7),
@@ -866,7 +845,6 @@ def test_an_unavailable_remote_never_becomes_zero() -> None:
     assert pressure.occupancy == 0
     assert pressure.saturated is True
     assert "not an empty one" in pressure.reason()
-    # The count is never even asked for: there is no observation to count from.
     assert store.occupancy_calls == []
 
 
@@ -904,9 +882,6 @@ def test_an_unreadable_persisted_observation_brakes_rather_than_frees() -> None:
 
 
 def test_an_unexpected_observation_read_error_brakes_rather_than_crashing() -> None:
-    # The capacity reads run raw SQL without the reservation path's busy-retry,
-    # so a transient sqlite3.OperationalError is not a PublicationJobError.
-    # "unknown -> assume saturated" must be total: the tick must brake, not die.
     store = _FakeCapacityStore(raises=sqlite3.OperationalError("database is locked"))
 
     pressure = _pressure(store)
@@ -915,14 +890,10 @@ def test_an_unexpected_observation_read_error_brakes_rather_than_crashing() -> N
     assert pressure.countable is False
     assert pressure.saturated is True
     assert "unreadable" in pressure.reason()
-    # An unreadable observation is never counted from.
     assert store.occupancy_calls == []
 
 
 def test_an_unreadable_occupancy_count_brakes_rather_than_crashing() -> None:
-    # The observation is countable, but the occupancy read itself blows up.
-    # We must not crash the tick, and must not fall through as countable with a
-    # zero occupancy (which would read as "capacity free" and flood).
     store = _FakeCapacityStore(
         observation=_seen(),
         occupancy_raises=sqlite3.OperationalError("database is locked"),
@@ -961,9 +932,7 @@ def test_held_count_oldest_age_and_diff_burden_explain_the_number() -> None:
                 added=30,
                 deleted=0,
             ),
-            # Released: it is no longer in front of anybody.
             "pj-3": _held_review("pj-3", state="released", added=999),
-            # Another repository's queue is not this one's burden.
             "pj-4": _held_review("pj-4", delivery_repo="o/other", added=999),
         },
     )
@@ -976,7 +945,6 @@ def test_held_count_oldest_age_and_diff_burden_explain_the_number() -> None:
 
 
 def test_the_detail_is_reported_but_never_compared_against_the_cap() -> None:
-    # Local holds explain the number; the authoritative union is the number.
     store = _FakeCapacityStore(
         observation=_seen(),
         occupancy=1,
@@ -987,9 +955,6 @@ def test_the_detail_is_reported_but_never_compared_against_the_cap() -> None:
 
     assert pressure.held == 9
     assert pressure.saturated is False
-
-
-# --- the same facts, read from the real store -------------------------------
 
 
 def _real_store(tmp_path, name: str = "run.db"):
@@ -1105,9 +1070,6 @@ def test_restart_reconstructs_the_same_pressure(tmp_path) -> None:
 
     restarted = _real_store(tmp_path)
     try:
-        # Nothing was carried across in memory: every number is re-derived
-        # from the same persisted facts, so a driver restart cannot forget a
-        # queue it was already holding back for.
         assert _pressure(restarted) == before
         assert before.held == 1
         assert before.oldest_hold_age_seconds == 2 * 3600
@@ -1131,11 +1093,8 @@ def test_an_expired_override_reverts_to_the_system_cap(tmp_path) -> None:
             now=_PRESSURE_NOW - timedelta(hours=2),
         )
 
-        # While it applied, one obligation was already at the lowered cap.
         assert _pressure(store, now=_PRESSURE_NOW - timedelta(hours=2)).saturated
 
-        # Expired: the effective policy is the system one again, under a new
-        # generation, and the driver reads that rather than the stale override.
         after = _pressure(store)
 
         assert after.cap == 3
@@ -1162,8 +1121,6 @@ class _MinimalCapacityStore:
 
 
 def test_a_store_without_policy_or_detail_reads_still_decides() -> None:
-    # No override resolver and no local review rows: the system policy stands
-    # and the detail is simply empty. The cap decision is still made.
     pressure = _pressure(_MinimalCapacityStore(_seen(), 3))
 
     assert pressure.saturated is True
@@ -1207,17 +1164,6 @@ def test_an_unusable_reservation_stamp_is_an_unknown_age_not_a_wrong_one() -> No
     assert pressure.held == 2
     assert pressure.oldest_hold_age_seconds is None
     assert "oldest" not in pressure.reason()
-
-
-# ---------------------------------------------------------------------------
-# I12 / Task 49: the durable no-change projection the graph driver reads.
-#
-# The driver must never advance a dependency off a provider status shortcut.
-# These tests pin what `read_no_change_facts` is allowed to say about one
-# item: which judgment owns it, whether every authority actually
-# ACKNOWLEDGED the synchronization, and which dependents (if any) hold an
-# acknowledged dependency effect.
-# ---------------------------------------------------------------------------
 
 
 NC_BASE = "a" * 40
@@ -1296,8 +1242,6 @@ def test_no_change_facts_are_keyed_by_item_and_carry_the_live_judgment(
     assert fact.judgment_id == judgment.judgment_id
     assert fact.state == AUTHORIZED
     assert fact.live
-    # Authorization alone is not an acknowledged synchronization, and it owes
-    # no dependent anything yet.
     assert not fact.sync_acknowledged
     assert fact.acked_dependents == frozenset()
 
@@ -1342,7 +1286,6 @@ def test_only_acknowledged_dependency_effects_are_projected(tmp_path) -> None:
         acked = read_no_change_facts(store, "github")["1"]
     assert applying.sync_acknowledged
     assert applying.state == EFFECT_PENDING
-    # `applying` is a claim, never a grant.
     assert applying.acked_dependents == frozenset()
     assert acked.acked_dependents == frozenset({"2"})
 
@@ -1386,13 +1329,6 @@ def test_a_live_no_change_judgment_supersedes_a_settled_earlier_generation(
     assert fact.judgment_id == second.judgment_id
     assert fact.generation == 2
     assert fact.live
-
-
-# --- Node -> PR linkage order --------------------------------
-#
-# The PR body keyword is a convenience, never the key: a rewritten body drops
-# `closedByPullRequestsReferences` and used to make a published node read TODO
-# and get redispatched. Resolution order is ledger -> closing-ref -> branch.
 
 
 def _linkage_run(store, *, item_id: str = "42", pr_url: str | None) -> None:

@@ -113,8 +113,6 @@ class CountingGh:
                 }
             }
             return subprocess.CompletedProcess(cmd, 0, json.dumps(payload), "")
-        # Anything else is a call the budget did not plan for: answer it as a
-        # failure so the tick carries on and the count below names it.
         return subprocess.CompletedProcess(cmd, 1, "", "unscripted")
 
 
@@ -176,11 +174,9 @@ def test_a_thirty_node_tick_makes_at_most_three_github_calls(tmp_path: Path) -> 
 
     gh_calls = [call for call in gh.calls if call[0] == "gh"]
     assert len(gh_calls) <= 3, gh_calls
-    # The graph read and the one PR batch — not one read per node.
     assert len(gh.batches) == 1
     assert set(result.done) == {str(n) for n in DONE}
     assert {node.node_id for node in result.waiting} >= {str(n) for n in IN_REVIEW}
-    # Both queries report their cost, and the tick adds them up.
     assert result.graphql_points == 2
     assert _points_suffix(result) == " graphql_points=2"
 
@@ -201,14 +197,12 @@ def test_done_and_not_started_nodes_trigger_no_pr_lookup(tmp_path: Path) -> None
     for number in (*DONE, *NOT_STARTED):
         assert f"agent/issue-{number}" not in asked_branches
         assert 100 + number not in asked_numbers
-    # A never-started node is asked only whether its branch exists.
     probes = {
         value.removeprefix("refs/heads/")
         for key, value in batch_variables(batch).items()
         if key.startswith("r")
     }
     assert probes == {f"agent/issue-{n}" for n in NOT_STARTED}
-    # And no node paid a per-node read on top.
     assert not [c for c in gh.calls if c[1:3] in (["pr", "list"], ["pr", "view"])]
     assert not [c for c in gh.calls if c[1:3] == ["issue", "view"]]
 

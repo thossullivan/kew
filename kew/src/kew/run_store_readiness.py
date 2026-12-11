@@ -188,8 +188,6 @@ class RouteProfileStoreMixin:
             self, sql: str, params: sqlite3._Parameters | None = None
         ) -> sqlite3.Cursor: ...
 
-    # ---------------------------------------------------------------- write
-
     def route_profile_enricher(
         self, profile: RecordableRouteProfile
     ) -> AdmissionEnricher:
@@ -308,8 +306,6 @@ class RouteProfileStoreMixin:
             ),
         )
 
-    # ----------------------------------------------------------------- read
-
     def get_route_profile(
         self, run_id: str, attempt_number: int | None = None
     ) -> StoredRouteProfile | None:
@@ -368,8 +364,6 @@ class RouteProfileStoreMixin:
             ).fetchall()
         return [_row_to_observation(row) for row in rows]
 
-
-# Readiness probes: lifecycle, lease, evidence, and the one spend row.
 
 PROBE_LEASE_TTL = timedelta(minutes=15)
 """How long a leased probe may stay in flight before it is reconcilable."""
@@ -491,7 +485,6 @@ class ProbeLookupResult:
     probe: StoredReadinessProbe | None
 
 
-# This mirrors readiness.Provenance.UNAVAILABLE without importing it.
 _UNAVAILABLE_CERTAINTY = "unavailable"
 
 
@@ -595,8 +588,6 @@ class ReadinessProbeStoreMixin:
         if not create or getattr(self, "_read_only", False):
             return existing_readiness_hmac_key()
         return readiness_hmac_key()
-
-    # ---------------------------------------------------------------- lease
 
     def lease_readiness_probe(
         self,
@@ -707,13 +698,9 @@ class ReadinessProbeStoreMixin:
                 ),
             )
         except sqlite3.IntegrityError as exc:
-            # The partial unique index fired: another writer took the lease
-            # between our read and our insert.
             raise ProbeLeaseHeldError(
                 "another readiness probe took the lease for this exact boundary"
             ) from exc
-
-    # ------------------------------------------------------------ execution
 
     def attach_probe_execution(
         self,
@@ -780,8 +767,6 @@ class ReadinessProbeStoreMixin:
 
         self._with_busy_retry("acknowledge_probe_cleanup", _ack)
 
-    # ----------------------------------------------------------- settlement
-
     def settle_readiness_probe(
         self,
         probe_id: str,
@@ -823,9 +808,6 @@ class ReadinessProbeStoreMixin:
                         probe,
                         status="success" if succeeded else "failure",
                         error_category="" if succeeded else _PROBE_FAILED_CATEGORY,
-                        # The money row must never read an unknowable cost as
-                        # $0: when the recorded cost is unavailable, the
-                        # declared planned ceiling stands in.
                         amount=(
                             probe.planned_cost_usd
                             if certainty == _UNAVAILABLE_CERTAINTY
@@ -941,8 +923,6 @@ class ReadinessProbeStoreMixin:
                 "a settled probe's evidence and spend are final"
             )
         return probe
-
-    # ----------------------------------------------------------------- read
 
     def lookup_readiness_probe(
         self, fingerprint: str, *, now: datetime | None = None

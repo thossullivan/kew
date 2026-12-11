@@ -101,7 +101,6 @@ def test_happy_path_dispatches_and_reserves(store: Any) -> None:
         branch_exists=_never_exists,
     )
     assert result == "dispatched"
-    # The sink and the reservation are keyed on the durable item id (str).
     assert sink.calls == ["42"]
     reservations = store.list_epic_reservations("alpha")
     assert [r.item_id for r in reservations] == ["42"]
@@ -333,7 +332,6 @@ def _claimed_continuation(store: Any, tmp_path: Path) -> Any:
         worktree,
     )
     assert record is not None
-    # These callbacks model dispatches that reached run creation.
     store.save(
         RunRecord(
             run_id="continuation-run",
@@ -594,7 +592,6 @@ def test_detached_sink_registers_kew_and_spawns_detached(
     driver_config: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # No console script adjacent to the interpreter -> fall back to PATH.
     monkeypatch.setattr(
         "kew.graph.driver.dispatch.sys.executable", "/nonexistent/bin/python"
     )
@@ -604,8 +601,6 @@ def test_detached_sink_registers_kew_and_spawns_detached(
     )
     TOOL_PATHS.pop("kew", None)
     fake_popen: Callable[..., subprocess.Popen[str]] = _RecordingPopen()
-    # Pin the no-token branch so the exact-kwargs assertion below cannot depend
-    # on an ambient GH_TOKEN or on the host `gh` credential store.
     sink = DetachedDispatchSink(
         epic_ref="alpha",
         config=driver_config,
@@ -623,10 +618,6 @@ def test_detached_sink_registers_kew_and_spawns_detached(
     assert len(recorder.calls) == 1
     assert recorder.calls[0][0][:5] == ["kew", "epic", "_dispatch-node", "alpha", "42"]
     assert recorder.calls[0][1]["stdin"] == subprocess.DEVNULL
-    # Regression guard: the detached child must NOT inherit popen()'s default
-    # stdout=PIPE/stderr=STDOUT — that pipe's read end dies with the spawning
-    # process, so the detached child crashes with BrokenPipeError on its
-    # first progress write (the bug this test guards against).
     spawn_kwargs = recorder.calls[0][1]
     assert spawn_kwargs["stdout"] != subprocess.PIPE
     assert spawn_kwargs["stderr"] != subprocess.STDOUT
@@ -671,13 +662,10 @@ def test_detached_sink_prefers_console_script_adjacent_to_interpreter(
     monkeypatch.setattr(
         "kew.graph.driver.dispatch.sys.executable", str(bindir / "python")
     )
-    # Some tmpfs mounts are `noexec`, so an X_OK probe of a real file there can
-    # spuriously fail; assert the executable-bit check targets the venv script.
     monkeypatch.setattr(
         "kew.graph.driver.dispatch.os.access",
         lambda path, mode: str(path) == str(adjacent),
     )
-    # A different kew on PATH must be ignored in favour of the adjacent one.
     monkeypatch.setattr(
         "kew.graph.driver.dispatch.shutil.which",
         lambda name: "/usr/local/bin/kew" if name == "kew" else None,
@@ -699,9 +687,6 @@ def test_detached_sink_prefers_console_script_adjacent_to_interpreter(
         "42",
     ]
     TOOL_PATHS.pop("kew", None)
-
-
-# --- Task 1: lock-message transparency + Task 2: `epic run --all` -------------
 
 
 def _terminal_result(signal: TerminalSignal) -> TickResult:
@@ -744,18 +729,12 @@ class _FakeStore:
         return list(self._refs)
 
     def epic_trackers(self) -> dict[str, str | None]:
-        # No recorded tracker for any epic -> all drive under the active
-        # tracker (#882/B1 scoping treats None as "drive it").
         return {}
 
     def list_config_overrides(self) -> list[dict[str, Any]]:
-        # The driver now re-resolves config WITH the store each tick
-        # so DB overrides govern enforcement; this double carries none.
         return []
 
     def list_audit_events(self, limit: int | None = 100, **_kw: Any) -> list[Any]:
-        # `--all` reads the archive decisions off the chain; no epic
-        # here has been archived, so the roster is driven whole.
         return []
 
 
@@ -839,7 +818,6 @@ def test_epic_run_all_advances_every_epic_and_exits_complete(
     )
     result = runner.invoke(epic_app, ["run", "--all"])
     assert result.exit_code == 0, result.stdout
-    # Both epics advanced in the one poll loop, then it exited on all-terminal.
     assert set(order) == {"alpha", "beta"}
 
 
@@ -867,7 +845,6 @@ def test_epic_run_all_loops_until_progressing_epic_terminates(
         monkeypatch,
         tmp_path,
         refs=["alpha"],
-        # First tick PROGRESSING, second COMPLETE: the loop must tick twice.
         advance_by_epic={
             "alpha": [TerminalSignal.PROGRESSING, TerminalSignal.COMPLETE]
         },
@@ -888,7 +865,6 @@ def test_epic_run_single_epic_still_advances_the_named_epic(
     )
     result = runner.invoke(epic_app, ["run", "alpha"])
     assert result.exit_code == 0, result.stdout
-    # Single-epic run drives ONLY the named epic, ignoring other known refs.
     assert order == ["alpha"]
 
 
@@ -942,7 +918,6 @@ def test_epic_run_kew_binary_pins_each_tick_to_the_kew_current_resolves_at_start
     on v1 (it was launched on the resolved v1 path); tick 2 runs v2."""
     _wire_epic_run(monkeypatch, tmp_path, refs=["alpha"], advance_by_epic={})
     root = kew_root
-    # v1 is the "long tick": it repoints current mid-run, then asks to continue.
     _pinned_kew(root, "v1", f'ln -sfn "{root}/v2" "{root}/current"\nexit 10')
     _pinned_kew(root, "v2", "exit 0")
     binary = _point_current(root, "v1")
@@ -1007,8 +982,6 @@ def _recorded_tick_args(root: Path, *extra: str) -> list[str]:
     )
     assert result.exit_code == 0, result.output
     args = (root / "ticks.log").read_text().split(" ", 1)[1].strip()
-    # The log joins argv with spaces; the identity JSON is the one argument
-    # that holds spaces, so rebuild argv around it.
     head, rest = args.split(" --identity ", 1)
     identity, tail = rest.split("] ", 1)
     return [*head.split(" "), "--identity", identity + "]", *tail.split(" ")]
@@ -1063,9 +1036,6 @@ def test_dispatch_node_command_is_hidden_from_help() -> None:
 
     assert result.exit_code == 0
     assert "_dispatch-node" not in result.stdout
-
-
-# --- Linear dispatch-execution vertical ---------------------------------
 
 
 def _linear_config() -> Any:
@@ -1156,7 +1126,6 @@ def test_dispatch_linear_node_fetches_claims_then_dispatches(
         provider="linear",
     )
 
-    # The dispatch pipeline admits the child before invoking its claim hook.
     assert calls == [
         ("fetch", "SFD-133"),
         ("dispatch", "SFD-133"),
@@ -1166,7 +1135,7 @@ def test_dispatch_linear_node_fetches_claims_then_dispatches(
     assert captured["epic_ref"] == "alpha"
     assert captured["provider"] == "linear"
     assert captured["item_id"] == "SFD-133"
-    assert captured["issue"]["number"] == 0  # 0 sentinel; durable id is item_id
+    assert captured["issue"]["number"] == 0
 
 
 def test_dispatch_linear_node_rejects_partial_continuation_state(
@@ -1356,14 +1325,11 @@ def test_dispatch_linear_node_fetch_failure_records_terminal_no_spawn(
         )
 
     assert exc.value.exit_code == 2
-    # Fetch was attempted; claim/dispatch never ran.
     assert calls == [("fetch", "SFD-133")]
     rows = store.list_by_item("SFD-133")
     assert len(rows) == 1
     assert rows[0].status == "failure"
     assert rows[0].run_id == "run-xyz"
-    # The run record keeps the internal outcome code; only the command
-    # boundary translates a fetch failure to the public could-not-run exit (2).
     assert rows[0].exit_code == 1
     assert rows[0].error_category == "dispatch_child_refused"
 
@@ -1378,7 +1344,6 @@ def test_dispatch_linear_node_rolls_back_claim_on_pre_spawn_refusal(
         from kew.dispatch_core import DispatchOutcome
 
         calls.append(("dispatch", kwargs["item_id"]))
-        # Simulate a pre-spawn refusal (fleet-stop / budget) firing the hook.
         kwargs["on_refuse"]("pre-admission refusal")
         return DispatchOutcome(exit_code=1, changed_files=[])
 
@@ -1393,7 +1358,6 @@ def test_dispatch_linear_node_rolls_back_claim_on_pre_spawn_refusal(
         provider="linear",
     )
 
-    # A pre-admission refusal neither claims nor resets the tracker.
     assert calls == [
         ("fetch", "SFD-133"),
         ("dispatch", "SFD-133"),
@@ -1423,16 +1387,11 @@ def test_dispatch_linear_node_missing_key_records_terminal_no_spawn(
         )
 
     assert exc.value.exit_code == 2
-    assert calls == []  # no fetch, no claim, no dispatch
+    assert calls == []
     rows = store.list_by_item("SFD-133")
     assert len(rows) == 1
-    assert rows[0].exit_code == 2  # missing key is an exit-2
+    assert rows[0].exit_code == 2
     assert rows[0].error_category == "dispatch_child_refused"
-
-
-# ---------------------------------------------------------------------------
-# I15: the admission gate that human-review backpressure installs on the door.
-# ---------------------------------------------------------------------------
 
 
 def test_admission_gate_refuses_before_anything_is_reserved(store: Any) -> None:
@@ -1449,8 +1408,6 @@ def test_admission_gate_refuses_before_anything_is_reserved(store: Any) -> None:
 
     assert result == REVIEW_SATURATED
     assert sink.calls == []
-    # No slot was taken, so none has to be handed back: a refusal that
-    # reserved first could leak the reservation it then released.
     assert store.list_epic_reservations("alpha") == []
 
 
@@ -1504,9 +1461,6 @@ def test_an_open_gate_dispatches_exactly_as_before(store: Any) -> None:
 def test_no_caller_can_walk_around_the_gate_with_its_own_candidate_list(
     store: Any,
 ) -> None:
-    # A second driver (or a fairness pass that computed its own list) still
-    # goes through this door, so the cap cannot be bypassed by choosing
-    # different candidates.
     sink = FakeSink()
     saturated = {"42", "43"}
 
@@ -1524,9 +1478,6 @@ def test_no_caller_can_walk_around_the_gate_with_its_own_candidate_list(
 
     assert results == [REVIEW_SATURATED, REVIEW_SATURATED, "dispatched"]
     assert sink.calls == ["44"]
-
-
-# --- Detached-child admission refusals --------------------------------
 
 
 def _wire_dispatch_child(
@@ -2035,8 +1986,6 @@ def test_driver_tick_logs_a_childs_admission_refusal(
 
     logged = [r.getMessage() for r in caplog.records]
     assert any("No pricing entry for model 'x'" in m for m in logged)
-    # Match on the reason, not the item number: the "(held since HH:MM:SS)"
-    # suffix can contain any two digits.
     assert all("ci_pending" not in m for m in logged)
 
 
@@ -2062,7 +2011,6 @@ def test_resume_unwind_attests_release(store, tmp_path, exceptional):
         "dispatch_exception" if exceptional else "dispatch_exit_2"
     )
     assert store.list_epic_reservations("alpha") == []
-    # A stale callback cannot attest another release or remove a new owner.
     assert (
         store.claim_continuation_under_cap(
             "alpha",
@@ -2126,7 +2074,7 @@ def _abandoned_dispatch_fixture(store, tmp_path, monkeypatch):
         "original",
         "agent/issue-42",
         checkout,
-        checkout_generation="",  # Historical continuation used only for abandonment.,
+        checkout_generation="",
     )
     verbs.epic_abandon(
         store,
@@ -2256,7 +2204,6 @@ def test_dispatch_child_uses_parent_run_id_and_records_early_refusal(
     )
     assert result.exit_code == 0
     assert dispatch.call_args.kwargs["run_id"] == "parent-run"
-    # The fake produces no run row; the child closes the parent's unused identity.
     assert store.get("parent-run").error_category == "dispatch_child_refused"
 
 
@@ -2295,8 +2242,6 @@ def _round8_assert_child_env(env, issued, required):
     if issued:
         assert env["OPENROUTER_API_KEY"] == "bounded-secret-1944"
     else:
-        # An excluded handoff keeps exactly the route's required names, the
-        # declared upstream credential included (governed review round 2).
         assert _round8_inference_names().intersection(env) == required
     assert ("KEW_ISSUED_RUN_KEY_HASH" in env) == issued
     assert "OPENROUTER_PROVISIONING_KEY" not in env
@@ -2396,7 +2341,6 @@ def test_round7_excluded_real_child_has_no_inference_credentials(
     output = tmp_path / "child-environment.json"
 
     def launch(_cmd, **kwargs):
-        # Exercise the sink's normal filtered launcher with an actual process.
         code = (
             "import json, os, pathlib; "
             f"pathlib.Path({str(output)!r}).write_text(json.dumps(dict(os.environ)))"
@@ -2454,7 +2398,6 @@ def test_round7_changed_labels_refuse_before_launch(store, tmp_path, monkeypatch
     launch = MagicMock()
     config = _wire_dispatch_child(monkeypatch, tmp_path, store, dispatch=launch)
     store.reserve_epic_node_item("dag-1", "42", "parent-run")
-    # The parent's native decision precedes a label-driven OpenRouter resolution.
     direct = cli.DispatchConfig.model_validate(
         {"agent": {"runner": "claude-code", "model": "openrouter/test"}}
     )
@@ -2619,11 +2562,6 @@ def _round8_real_child(store, config, tmp_path, monkeypatch):
     from kew.subprocess_utils import popen
 
     output = tmp_path / "round8-child.json"
-    # The child's WHOLE environment used to land in this file, so a real
-    # OPENROUTER_API_KEY belonging to the operator was written to a pytest
-    # temp dir on every run. Report the names these tests assert on
-    # and nothing else — the assertions are about presence and absence within
-    # that set, so nothing outside it was ever read.
     reported = sorted(
         _round8_inference_names()
         | {"OPENROUTER_PROVISIONING_KEY", "KEW_ISSUED_RUN_KEY_HASH"}

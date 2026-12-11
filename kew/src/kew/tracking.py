@@ -59,19 +59,13 @@ def preserve_dispatch_result(result: DispatchResult | None) -> Iterator[None]:
         raise
 
 
-#: The category of a contained run the no-output watchdog stopped: its
-#: stream said nothing for ``[agent] no_output_minutes`` while a model call was
-#: outstanding.
 STREAM_SILENT_CATEGORY = "stream_silent"
 
 
-#: The categories kew sets only where a container it made for the run never
-#: ran its agent.
 CONTAINER_NEVER_STARTED_CATEGORIES = frozenset(
     {"sandbox_startup_refused", "container_start_failed", "runtime_timeout"}
 )
 
-#: Every category that proves no agent started, on every lane.
 STARTUP_REFUSED_CATEGORIES = CONTAINER_NEVER_STARTED_CATEGORIES | frozenset(
     {
         "sandbox_refused",
@@ -105,11 +99,7 @@ class DispatchResult:
     issue_num: int
     log_file: Path
     duration_seconds: float = 0.0
-    # Elapsed time observed by the component that enforced the timeout.
-    # None means no enforcement owner started. Classification must not infer a
-    # timeout from the accounting duration when this evidence is absent.
     enforced_duration_seconds: float | None = None
-    # The deadline owned by enforced_duration_seconds. The pair is one window.
     enforced_timeout_seconds: float | None = None
     total_tokens: int = 0
     input_tokens: int = 0
@@ -119,91 +109,55 @@ class DispatchResult:
     tool_uses: int = 0
     estimated_cost_usd: float = 0.0
     reported_cost_usd: float | None = None
-    # The planned bound: this run's REALIZED tokens priced at the
-    # snapshot/override bound. None until compute_cost runs, and None whenever
-    # there is no usable rate to price against.
     planned_cost_usd: float | None = None
-    resolved_model: str = ""  # runner-reported resolved model; "" if unreported
-    resolved_model_source: str = ""  # runner_reported | switchyard_proxy_metrics
-    configured_model: str = (
-        ""  # Validated launch identity; fallback for rejected reports.
-    )
-    pricing_model: str = (
-        ""  # Internal accounting identity, separate from retained reports.
-    )
-    selected_tier: str = ""  # final Switchyard routing tier, when evidenced
-    requested_service_tier: str = ""  # governed Codex request, when applicable
-    reported_service_tier: str = ""  # structured runner/provider response
+    resolved_model: str = ""
+    resolved_model_source: str = ""
+    configured_model: str = ""
+    pricing_model: str = ""
+    selected_tier: str = ""
+    requested_service_tier: str = ""
+    reported_service_tier: str = ""
     classifier_overhead_model: str = ""
     classifier_overhead_input_tokens: int = 0
     classifier_overhead_output_tokens: int = 0
     classifier_overhead_cost_usd: float = 0.0
     classifier_evidence: list[dict[str, object]] | None = None
     switchyard_proxy_observation: dict[str, object] | None = None
-    #: The PR the host published for this run, independent of store persistence.
     published_pr_url: str = ""
-    #: A Dispatch Report for this run is on its PR; later steps must not post one.
     dispatch_report_posted: bool = False
     accounting_status: str = ""
     accounting_unreconciled_reasons: list[str] | None = None
     session_id: str | None = None
     session_id_rejection: str = ""
-    session_id_warning: str = ""  # Fixed credential-collision marker; never a handle.
+    session_id_warning: str = ""
     error_category: str = ""
-    #: A containment refusal's cause token (``kew.sandbox.REFUSAL_*``) when a
-    #: placed run was refused after admission; the hold is keyed on it.
     containment_refusal: str = ""
-    subtype: str = ""  # e.g. "error_max_budget_usd"
-    stop_reason: str = ""  # e.g. "end_turn", "tool_use"
-    # The runner's last non-protocol output lines, redacted and bounded; read
-    # only to name a signal exit.
+    subtype: str = ""
+    stop_reason: str = ""
     diagnostic_tail: list[str] = field(default_factory=list, repr=False)
-    event_file: Path | None = None  # path to .events.jsonl file when emit_events=True
-    run_id: str = ""  # real RunRecord id (FK into runs); set by run_tracked_agent
-    paused: bool = False  # set by orchestrator when should_pause() fires
-    budget_exceeded: bool = (
-        False  # set by the orchestrator when the budget watchdog kills the run
-    )
-    breaker_rule: str = ""  # set by the watchdog when a breaker rule fires
-    # The anomaly threshold the breaker judged the run against, at the trip.
+    event_file: Path | None = None
+    run_id: str = ""
+    paused: bool = False
+    budget_exceeded: bool = False
+    breaker_rule: str = ""
     breaker_threshold_usd: float | None = None
-    # The breaker fired on the line that carried the runner's typed terminal
-    # event: the run was flagged, not stopped, and its finished work takes the
-    # publication path.
     breaker_after_terminal: bool = False
-    # The line being judged carries the runner's typed terminal event
-    # (claude-code ``result``, codex ``turn.completed``). It holds until the
-    # next usage-bearing event clears it. False is "unknown", never "finished".
     terminal_observed: bool = False
-    # How the runtime answered a contained run's cost-stop kill:
-    # accepted | refused | unknown, or "" when kew never asked.
     cost_stop_kill: str = ""
-    # The provider's quota refusal behind a ``quota_exhausted`` run.
     quota_rejection: QuotaRejection | None = None
-    # The provider's latest "window filling up" notice on this run.
     quota_warning: QuotaWarning | None = None
-    resource_cap_reason: str = ""  # set when a host cap killed the container
-    resource_cap_code: str = ""  # stable retry-policy identity for that cap
+    resource_cap_reason: str = ""
+    resource_cap_code: str = ""
     resource_cap_observations: list[dict[str, str]] | None = None
     resource_cap_observations_truncated: bool = False
-    oom_probe_status: str = ""  # seen | absent | unavailable | "" when not run
-    oom_probe_diagnostic: str = ""  # bounded daemon failure detail
-    # How a 124/137 exit is classified by the orchestrator once elapsed time and
-    # the watchdog reason are known: wall_clock | resource_cap | hard_kill | "".
+    oom_probe_status: str = ""
+    oom_probe_diagnostic: str = ""
     hard_stop: str = ""
-    compaction_count: int = 0  # autocompaction events seen; discounts anomaly cost
-    attempt_number: int = 0  # total attempts made; stamped by run_tracked_agent
+    compaction_count: int = 0
+    attempt_number: int = 0
     canonical_no_change: CanonicalNoChange | None = None
-    # True confirms workload startup; False confirms refusal; None means UNKNOWN.
-    # Missing telemetry must preserve possibly executed work.
-    # Retries accumulate this evidence; error_category describes the final attempt.
     launched: bool | None = False
     container_id: str | None = None
-    # The OpenShell runtime's realized checkout: the host directory the agent's work was
-    # DOWNLOADED into once its sandbox ended, with the generation bound to that
-    # directory — and a realization that refused leaves the path unset and says why
-    # here, which refuses publication rather than pushing the launch snapshot as if the
-    # agent had produced it. All three stay unset on every other runtime.
     realized_checkout: Path | None = None
     realized_checkout_generation: str = ""
     realized_checkout_refusal: str = ""
@@ -330,8 +284,6 @@ class DispatchResult:
         )
         overhead = self.classifier_overhead_cost_usd
         if self.reported_cost_usd is None:
-            # No native figure: the token bound IS the recorded spend, and an
-            # unpriced model still warns and meters $0.
             task_cost = self._token_bound_cost(model, overrides)
             self.estimated_cost_usd = task_cost + overhead
             self.planned_cost_usd = task_cost + overhead if priced or overhead else None

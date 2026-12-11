@@ -153,9 +153,6 @@ def _stage(
     )
 
 
-# --- a remediation (F1) ---
-
-
 def test_a_due_remediation_waits_for_the_verify_then_launches(tmp_path: Path) -> None:
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
@@ -202,9 +199,6 @@ def test_a_due_remediation_waits_for_the_verify_then_launches(tmp_path: Path) ->
     assert after.remediating == [ITEM] and ITEM not in after.refused
 
 
-# --- a merge-main step (F1) ---
-
-
 def test_a_due_merge_main_step_waits_for_the_verify_then_runs(tmp_path: Path) -> None:
     repo, head = _make_repo(tmp_path)
     config = _config(tmp_path)
@@ -231,7 +225,7 @@ def test_a_due_merge_main_step_waits_for_the_verify_then_runs(tmp_path: Path) ->
             assert steps == []
             assert first.refused[ITEM].startswith(DEFERRED)
             assert first.integrated == {} and first.held == []
-            assert first.dispatched == []  # nor a reviewer in its place
+            assert first.dispatched == []
             assert store.latest_review_round(ITEM) is None
             assert store.list_epic_holds(EPIC) == []
             assert _deferrals(store) == [(ITEM, "merge-main")]
@@ -241,9 +235,6 @@ def test_a_due_merge_main_step_waits_for_the_verify_then_runs(tmp_path: Path) ->
 
     assert [c.head_sha for c in steps] == [head]
     assert ITEM in after.integrated
-
-
-# --- the detached review stage, through a real tick (F2) ---
 
 
 class _Children:
@@ -349,9 +340,6 @@ def test_a_detached_review_stage_starts_nothing_while_a_verify_runs(
         ]
 
 
-# --- a console run request (F5) ---
-
-
 def _requests(
     store: SqliteRunStore,
     config: DispatchConfig,
@@ -408,7 +396,7 @@ def test_time_deferred_behind_a_verify_does_not_age_a_request_past_its_ttl(
         )
         runner = _requests(store, config, spawned, clock)
         with lease_held(REF) as holder:
-            clock.now = start + timedelta(minutes=10)  # queued, not yet waiting
+            clock.now = start + timedelta(minutes=10)
             runner()
             while clock.now < start + rr.QUEUE_TTL * 3:
                 clock.now += rr.WAIT_CREDIT_STEP

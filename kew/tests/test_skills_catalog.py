@@ -42,18 +42,6 @@ def test_manifest_hash_history_is_disjoint():
         assert a.sha256 not in a.previous_sha256
 
 
-# Every (version, sha256) this repository has shipped as an artifact's CURRENT
-# pin. A repo that installed one of them holds that exact content, so the sha
-# must stay reachable as history: drop it and `artifact_state` calls the
-# untouched copy `locally-modified`, which makes `kew skills update` refuse it
-# and `kew setup --with-skills` skip it — the stale skill stays forever.
-# Re-pinning an artifact therefore appends BOTH: a row here and the old sha in
-# the manifest's `previous_sha256`, with `version` bumped. Append only; a row
-# is only wrong if that content never reached main.
-# The table has to carry the CURRENT pin too, or it guards only the history it
-# happened to be updated for: `test_released_table_covers_the_current_pin`
-# fails the re-pin that does not append its own row, and from that row on
-# `test_released_shas_stay_updatable` keeps the sha reachable.
 _RELEASED: dict[str, tuple[tuple[int, str], ...]] = {
     "plan-to-issues": (
         (1, "e6bb9969adfe38e433879c182762d53206824eb8fc92bb6d05787d83d3e26f6b"),
@@ -113,9 +101,6 @@ def test_all_skill_artifacts_have_frontmatter():
         assert head.startswith("---"), f"{a.name}: missing frontmatter"
         assert f"name: {a.name}" in head, f"{a.name}: frontmatter name mismatch"
         assert "description:" in head, f"{a.name}: missing description"
-
-
-# --- artifact_state tests ---
 
 
 def _cfg() -> DispatchConfig:
@@ -195,9 +180,6 @@ def test_hook_state_locally_modified_when_user_managed(tmp_path: Path):
     assert artifact_state(a, tmp_path, _cfg()) == "locally-modified"
 
 
-# --- apply/diff operations tests ---
-
-
 def test_apply_installs_then_is_idempotent(tmp_path: Path):
     from kew.skills_catalog import apply_artifact
 
@@ -256,7 +238,6 @@ def test_apply_hook_wires_settings_and_is_executable(tmp_path: Path):
     settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
     matchers = {e["matcher"] for e in settings["hooks"]["PreToolUse"]}
     assert {"Bash", "Write", "Edit"} <= matchers
-    # settings merge is idempotent
     apply_artifact(a, tmp_path, _cfg(), force=True)
     settings2 = json.loads((tmp_path / ".claude" / "settings.json").read_text())
     assert settings == settings2
@@ -286,23 +267,10 @@ def test_diff_reports_drift(tmp_path: Path):
     assert "user edit" in d and a.target in d
 
 
-# --- internal docs directory convention (R15) ---
-#
-# The plan/handoff/audit skills write internal working material. It must not
-# land in the project's published `docs/` tree — that tree is what MkDocs builds
-# and deploys, and the 2026-08-06 leak is what happens when internal
-# pages reach it. The convention that replaced those paths: resolve an internal
-# docs directory, defaulting to `.kew/docs/`, and write under it.
-
 REPO_ROOT = Path(__file__).parent.parent.parent
 
-# Skills that write internal working material and therefore carry the block.
 INTERNAL_DOCS_SKILLS = ("handoff", "plan-to-issues")
 
-# A pointer into the PUBLIC docs tree. The lookbehind spares `.kew/docs/plans/`
-# and any other internal-docs-rooted path, which is the whole point of the
-# convention. Written as a regex, not as a literal path, so this file does not
-# itself become the stale reference `scripts/check-docs.sh` hunts for.
 PUBLIC_DOCS_POINTER = re.compile(
     r"(?<!\.kew/)docs/(plans|handoff|audit|spikes|superpowers|receipts)/"
 )
@@ -331,8 +299,6 @@ def test_shipped_skill_never_writes_into_the_public_docs_tree(name: str):
     assert not hits, f"{name}: still points into the published docs tree: {hits}"
 
 
-# The copies Claude Code actually loads in this repository: the two deployed
-# shipped skills plus the repo-local audit skill, which has no shipped source.
 DEPLOYED_INTERNAL_DOCS_SKILLS = ("audit", "handoff", "plan-to-issues")
 
 
@@ -360,8 +326,6 @@ def test_skills_doc_documents_the_internal_docs_directory():
     text = (REPO_ROOT / "docs" / "skills.md").read_text()
     assert "internal docs directory" in text
     assert "`.kew/docs/`" in text
-    # It is a skill-level convention: no kew command reads it, and saying so is
-    # the difference between documenting a convention and claiming a feature.
     assert "not a kew runtime setting" in text
     hits = PUBLIC_DOCS_POINTER.findall(text)
     assert not hits, f"docs/skills.md still points into the published docs tree: {hits}"
@@ -373,18 +337,12 @@ def test_docs_gate_no_longer_blanket_excludes_the_skills_directories():
     gate = (REPO_ROOT / "scripts" / "check-docs.sh").read_text()
     assert "--exclude-dir=_skills" not in gate
     assert "--exclude-dir=skills" not in gate
-    # `--exclude-dir=audit` matched the basename at any depth and hid
-    # `.claude/skills/audit/`; the held packs have left the tree, so no audit
-    # path is excluded at all.
     assert "--exclude-dir=audit" not in gate
     assert "'^docs/audit/'" not in gate
     assert "skills/handoff/SKILL" not in gate
     assert "skills/plan-to-issues/SKILL" not in gate
 
 
-# Synthesized rather than written literally: this file is inside the docs gate's
-# own scan set, so an embedded `docs/<deleted-tree>/` string would make the test
-# the very violation it exists to provoke.
 _PUBLIC_POINTER_FIXTURE = "docs/" + "plans/scratch-r15.md"
 _STALE_STAGE_ERROR = "references into a deleted internal docs tree remain"
 
@@ -392,7 +350,6 @@ _STALE_STAGE_ERROR = "references into a deleted internal docs tree remain"
 def _scratch_repo(tmp_path: Path) -> Path:
     scratch = tmp_path / "repo"
     subprocess.run(
-        # Depth 1 over file://, not --shared: see test_docs_truthfulness._scratch_repo.
         [
             "git",
             "-c",
@@ -406,8 +363,6 @@ def _scratch_repo(tmp_path: Path) -> Path:
         ],
         check=True,
     )
-    # Replay the checkout's uncommitted tracked changes (empty on a clean
-    # checkout) so the gate runs over the candidate tree, not HEAD's.
     diff = subprocess.run(
         ["git", "diff", "--binary", "HEAD"],
         cwd=REPO_ROOT,
@@ -451,9 +406,6 @@ class TestDocsGateSeparatesTheInternalDocsRoot:
 
         output = (lambda r: r.stdout + r.stderr)(_run_docs_gate(repo))
 
-        # Exit code is deliberately not asserted: later stages build the docs
-        # and need the network. The stale-reference stage runs first and is the
-        # one under test.
         assert _STALE_STAGE_ERROR not in output, output
 
     def test_public_docs_pointer_in_a_skill_still_fails(self, tmp_path: Path) -> None:
@@ -468,9 +420,6 @@ class TestDocsGateSeparatesTheInternalDocsRoot:
         )
         assert _STALE_STAGE_ERROR in output, output
         assert self.FIXTURE in output, output
-
-
-# --- operate-kew ---
 
 
 def test_skills_install_operate_kew_matches_manifest_hash(

@@ -23,8 +23,6 @@ from pathlib import Path
 from typing import Any
 
 REGISTRY_SCHEMA = "kew/model-lifecycle-registry@1"
-# Strict calendar dates only: `date.fromisoformat` also accepts ISO week and
-# ordinal forms (`2026-W33-1`, `2026-228`), which the registry contract does not.
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _REGISTRY_KEYS = frozenset({"schema", "reviewedAt", "models"})
 _ROW_KEYS = frozenset(

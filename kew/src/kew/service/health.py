@@ -62,17 +62,12 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The window the observed-runtime counts are taken over.
 OBSERVED_WINDOW_DAYS = 7
 
-#: How long a host probe (runtime binary, image presence) is reused.
 PROBE_TTL_S = 60.0
 
-#: The dispatch lanes a routing table defines, in the order the page lists them.
 ROUTING_TIERS = ("simple", "medium", "complex")
 
-#: The environment variables the factory reads, with what each is for and who
-#: needs it.
 ENV_SURFACE: tuple[tuple[str, str, str], ...] = (
     ("GITHUB_TOKEN", "GitHub API and git push", "every repo read and publication"),
     ("GH_TOKEN", "GitHub API (gh CLI's own name)", "the gh CLI"),
@@ -106,9 +101,6 @@ def _age_s(stamp: str | None, now: datetime) -> float | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
     return (now - parsed).total_seconds()
-
-
-# ── probes ──────────────────────────────────────────────────────────────────
 
 
 def _probe_runtime(runtime: str) -> bool | None:
@@ -194,9 +186,6 @@ class ProbeCache:
             self.image_present(sandbox.runtime, entry["ref"])
 
 
-# ── lanes, images, posture ──────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class Lane:
     """One place a dispatch can run: a routing tier, or the review stage."""
@@ -278,8 +267,6 @@ def _lane_posture(
         "dangerously_skip_containment": sandbox.dangerously_skip_containment,
         "posture": "refused",
         "refusal": None,
-        # Why THIS console process could not launch the lane, when that is a
-        # fact about the console's own environment rather than the lane's.
         "console_refusal": None,
     }
     try:
@@ -292,7 +279,7 @@ def _lane_posture(
             return entry
         entry["refusal"] = reason
         return entry
-    except ValueError as exc:  # a route that cannot resolve is not a crash here
+    except ValueError as exc:
         entry["refusal"] = str(exc)[:200]
         return entry
     entry["posture"] = decision.posture
@@ -326,8 +313,6 @@ def _images(config: DispatchConfig, cache: ProbeCache) -> list[dict[str, Any]]:
     return entries
 
 
-#: What the runner row says when its credential is missing from THIS process
-#: only.
 SERVE_ONLY_CREDENTIAL_NOTE = "not visible to kew serve; the loops hold their own"
 
 
@@ -386,11 +371,6 @@ def _runners(
     ]
 
 
-# ── trackers, daemons ───────────────────────────────────────────────────────
-
-
-#: ``read_rate_limit`` reasons that mean "no answer came back at all" — gh could
-#: not be run, or it ran and returned nothing.
 _GH_NO_ANSWER = frozenset({"unavailable"})
 
 
@@ -588,9 +568,6 @@ def _loop_counts(store: Any) -> dict[str, int]:
     }
 
 
-# ── the reading ─────────────────────────────────────────────────────────────
-
-
 @dataclass
 class HealthReader:
     """Holds the probe cache across requests, so a refresh re-probes nothing."""
@@ -708,9 +685,6 @@ def _sweep_reading(
     reading.update(dict(sweep))
     reading["last_ok_age_s"] = _age_s(sweep.get("last_ok_at"), now)
     reading["last_attempt_age_s"] = _age_s(sweep.get("last_attempt_at"), now)
-    # The cached rate-limit reading reaches the browser through `trackers`,
-    # which strips it to the fields a page draws; the raw payload would carry
-    # whatever a future writer puts in it, so it does not travel twice.
     reading.pop("rate_limit", None)
     return reading
 

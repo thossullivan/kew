@@ -27,9 +27,6 @@ WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 HOSTED_RUNNER = "ubuntu-latest"
 SELF_HOSTED = "self-hosted"
 
-# The two runner expressions a job may use. The event form reads the webhook
-# payload. The resolved form reads a `visibility` job's API answer, because a
-# schedule event's payload carries no repository object.
 RUNNER_BY_EVENT_VISIBILITY = (
     "${{ github.event.repository.visibility == 'private' "
     "&& 'self-hosted' || 'ubuntu-latest' }}"
@@ -60,8 +57,6 @@ def routed_visibility_source(runs_on: object) -> str | None:
     return None
 
 
-# Every visibility GitHub reports, plus the two degenerate cases: an empty
-# string and an event payload with no repository object at all.
 MISSING = object()
 NON_PRIVATE_VISIBILITIES: tuple[object, ...] = ("public", "internal", "", MISSING)
 

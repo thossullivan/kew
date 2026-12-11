@@ -31,8 +31,6 @@ from support.repo_inventory import KEW_DIR, TESTS_DIR
 
 pytestmark = pytest.mark.policy
 
-# A module that carries a marker by hand, pinned by name because the id-for-id
-# check below compares against ids pinned in tests/test_switchyard_image_skip.py.
 MARKED_MODULE = "tests/test_repo_inventory.py"
 
 

@@ -44,7 +44,6 @@ def named_invocations(markdown: str) -> list[list[str]]:
     invocations = []
     for chunk in code:
         for line in chunk.splitlines():
-            # A quoted flag value stands in as one token, so flags after it count.
             for match in _INVOCATION.finditer(_QUOTED.sub("VALUE", line)):
                 invocations.append(match.group(1).split())
     return invocations

@@ -24,13 +24,14 @@ def _load_scan() -> ModuleType:
     spec = importlib.util.spec_from_file_location("comment_scan", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses resolve their module by name
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
 scan = _load_scan()
 
+_COMMENT_PROBE = "\n# Added by the ratchet probe.\n"
 _ISSUE_COMMENT_PROBE = "\n# Added by the ratchet probe, see #9999.\n"
 _ISSUE_DOCSTRING_PROBE = '''
 
@@ -74,6 +75,7 @@ def test_the_ledger_lives_outside_tests() -> None:
 @pytest.mark.parametrize(
     ("probe", "metric"),
     [
+        (_COMMENT_PROBE, "comments"),
         (_ISSUE_COMMENT_PROBE, "issue_refs"),
         (_ISSUE_DOCSTRING_PROBE, "issue_refs"),
         (_HISTORY_COMMENT_PROBE, "history"),
@@ -91,6 +93,26 @@ def test_one_more_counted_line_or_block_fails_naming_file_and_count(
     assert len(problems) == 1
     assert f"{_CLEAN_KEY}: {metric} {was + 1} (baseline {was})" in problems[0]
     assert "rose above the baseline" in problems[0]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "#!/usr/bin/env python3\nX = 1\n",
+        "# -*- coding: utf-8 -*-\nX = 1\n",
+        "X = 1  # noqa: F401\n",
+        "X = 1  # type: ignore[assignment]\n",
+        "X = 1  # pragma: no cover\n",
+        "X = 1  # nosec B603\n",
+        "X = 1  # nosemgrep: rule-id\n",
+        "# fmt: off\nX = 1\n# fmt: on\n",
+        '"""Module docstring."""\n\ndef f() -> int:\n    """Doc."""\n    return 1\n',
+    ],
+)
+def test_directives_and_docstrings_are_exempt_from_no_comments_gate(
+    source: str,
+) -> None:
+    assert scan.scan_source(source, "probe.py").comments == 0
 
 
 def test_a_fall_asks_for_the_baseline_to_be_lowered(
@@ -114,7 +136,12 @@ def test_lowering_banks_a_fall_and_never_admits_a_rise() -> None:
     lowered = scan.lowered(have, {"src/kew/x.py": recorded})
 
     assert lowered == {
-        "src/kew/x.py": {"issue_refs": 3, "history": 2, "long_blocks": 0}
+        "src/kew/x.py": {
+            "comments": 0,
+            "issue_refs": 3,
+            "history": 2,
+            "long_blocks": 0,
+        }
     }
 
 
@@ -234,7 +261,7 @@ def test_check_exits_one_on_a_rise_and_lower_banks_only_falls(
     (tmp_path / "src" / "a.py").write_text("# See #1234 and #5678.\n# #9012\nX = 1\n")
     assert scan.main(["--check"]) == 1
     assert scan.main(["--lower"]) == 0
-    assert scan.load_baseline(ledger) == {"src/a.py": {"issue_refs": 1}}
+    assert scan.load_baseline(ledger) == {"src/a.py": {"comments": 1, "issue_refs": 1}}
 
     (tmp_path / "src" / "a.py").write_text("X = 1\n")
     assert scan.main(["--check"]) == 1

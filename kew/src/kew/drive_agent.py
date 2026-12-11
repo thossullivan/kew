@@ -33,21 +33,12 @@ from urllib.parse import urlsplit
 from kew.drive import DriveStateError
 
 DRIVE_AGENT_KEY = "drive:agent"
-# Kew's mark on the plists it writes, and their format: an unrecorded plist
-# is claimed only when it carries it.
 AGENT_MARK = "KEW_DRIVE_AGENT"
 AGENT_MARK_VERSION = "1"
-# The SHA-256 of the whole definition kew wrote (:func:`definition_hash`), in
-# its environment, where ``launchctl print`` shows it for the loaded job.
 DEFINITION_HASH = "KEW_AGENT_DEFINITION_SHA256"
 LABEL_PREFIX = "dev.kew.drive."
-# How long one launchctl call may take; one that runs over has failed.
 LAUNCHCTL_TIMEOUT_S = 30
-# launchd waits this long before restarting a drive that exited abnormally.
 THROTTLE_S = 60
-# The paths travel as positional arguments, never spliced into the script. The
-# file is sourced inside a function, so a ``set --`` in it cannot touch the pins
-# or the program.
 _SOURCE_AND_EXEC = (
     'f="$1"; shift; d="$(dirname "$f")"; u="$(id -u)"; '
     'ok() { [ -n "$(find "$1" -prune -type "$2" -user "$u" '
@@ -64,7 +55,6 @@ _SOURCE_AND_EXEC = (
 _SHELL_PREFIX = ["/bin/sh", "-c", _SOURCE_AND_EXEC, "kew-drive"]
 _REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _REPO_SCHEMES = ("https", "ssh")
-# Credential forms no plist kew writes may hold, whatever put them there.
 _CREDENTIAL_SHAPES = {
     "a URL with userinfo": re.compile(rb"[A-Za-z][A-Za-z0-9+.-]*://[^/\s@<>]+@"),
     "a token": re.compile(
@@ -73,11 +63,8 @@ _CREDENTIAL_SHAPES = {
     ),
 }
 _PIN = re.compile(r"[A-Z_][A-Z0-9_]*(=.*)?", re.DOTALL)
-# The agent's PATH: the kew binary's directory, then these when they exist and
-# only the operator (or root) can write them, then the system's.
 _TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
 _SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
-# How launchd runs every agent kew writes.
 _LAUNCH_POLICY: dict[str, Any] = {
     "RunAtLoad": True,
     "KeepAlive": {"SuccessfulExit": False},
@@ -103,7 +90,6 @@ class AgentBusy(AgentRefused):
     in progress."""
 
 
-# The agent lock this context holds, which every launchctl call's keeper holds.
 _HELD_LOCK: ContextVar[int | None] = ContextVar("kew_drive_agent_lock", default=None)
 
 
@@ -318,7 +304,7 @@ def foreign_plist(
     ``project``; None when it is."""
     try:
         data = plistlib.loads(path.read_bytes())
-    except Exception as exc:  # whatever plistlib makes of it, it is not kew's
+    except Exception as exc:
         return f"it does not parse as a plist ({type(exc).__name__})"
     if not isinstance(data, dict) or data.get("Label") != label:
         return f"its Label is not {label}"
@@ -369,7 +355,6 @@ class AgentSpec:
     drive_args: tuple[str, ...]
     log: Path
     env_file: Path | None = None
-    # The ``KEW_*`` config layer in force at install (``config_environment``).
     environment: Mapping[str, str] = field(default_factory=dict)
 
     @property
@@ -492,9 +477,6 @@ class LaunchctlTimeout(RuntimeError):
     """A launchctl call ran past ``LAUNCHCTL_TIMEOUT_S``."""
 
 
-# Runs launchctl as its child and waits for it, holding the agent lock it was
-# handed all the while, so the lock lives exactly as long as that launchctl
-# does, whatever launchctl does with the descriptors it inherits.
 _KEEPER = (
     "import subprocess, sys\n"
     "child = subprocess.Popen(sys.argv[2:], stdout=-1, stderr=-1)\n"
@@ -514,11 +496,7 @@ _KEEPER = (
     "    pass\n"
     "sys.exit(rc if rc >= 0 else 128 - rc)\n"
 )
-# How much longer than its launchctl the keeper may take before kew gives up
-# waiting for it.
 _KEEPER_GRACE_S = 10
-# The launchctl verbs that change what launchd holds: each runs only under the
-# agent lock's keeper, never without it.
 _MUTATING_VERBS = frozenset({"bootout", "bootstrap"})
 
 
@@ -584,8 +562,6 @@ def _kept(held: int, *args: str) -> Any:
     return subprocess.CompletedProcess(cmd, keeper.returncode, out, err)
 
 
-# How often a wait for the keeper looks up for an interrupt: a SIGINT another
-# thread takes does not wake a main thread blocked on the keeper's pipes.
 _KEEPER_POLL_S = 0.1
 
 
@@ -629,7 +605,6 @@ def _still_running(keeper: Any, verb: str) -> LaunchctlStillRunning:
     )
 
 
-# What ``launchctl print`` exits with when launchd holds no such service.
 LAUNCHCTL_NOT_FOUND = 113
 
 
@@ -682,8 +657,6 @@ def _environment(pairs: list[str]) -> dict[str, str]:
     return {k: v.strip() for k, _, v in entries if not k.startswith("XPC_")}
 
 
-# launchd's names for a ``KeepAlive`` dictionary's conditions, which
-# ``launchctl print`` lists in its ``semaphores`` block as ``NAME => 0|1``.
 _KEEPALIVE_CONDITIONS = {"SuccessfulExit": "successful exit"}
 
 
@@ -765,7 +738,7 @@ def _mismatch(label: str, plist: Path) -> str | None:
     try:
         definition = plistlib.loads(plist.read_bytes())
         wanted = _defined_job(definition)
-    except Exception as exc:  # an unreadable plist defines no job launchd holds
+    except Exception as exc:
         return f"{plist} does not read as a plist ({type(exc).__name__})"
     loaded = _loaded_job(label)
     if loaded is None:
@@ -822,7 +795,6 @@ def _ours_to_replace(
                 "replace or stop it — move it aside first"
             )
         return True
-    # The plist was deleted under an agent kew recorded installing.
     if recorded is None or recorded.label != spec.label:
         return False
     if _loaded(spec.label):
@@ -984,13 +956,12 @@ def _switch(store: AgentStore, agent: InstalledAgent, data: bytes) -> InstalledA
     try:
         _write_new(agent.plist, data, 0o644)
         record_agent(store, agent)
-        # launchd keeps a loaded definition until it is booted out.
         _bootout(agent.label)
         switch = replace(switch, booted_out=True)
         _note_switch(switch)
         refused = _bootstrap(agent.plist)
     except LaunchctlStillRunning:
-        raise  # rolled back only once that launchctl has exited
+        raise
     except BaseException:
         _roll_back(switch, previous)
         raise

@@ -82,7 +82,6 @@ __all__ = [
     "resolve_policy",
 ]
 
-#: The defaults the product ships with.
 SYSTEM_MAX_PENDING_REVIEWS = 3
 SYSTEM_MAX_DIFF_LINES = 500
 SYSTEM_MAX_PATHS = 20
@@ -100,11 +99,8 @@ REASON_REVIEW_FLAG = "review_flag"
 REASON_CAPACITY = "capacity"
 REASON_FILTER_REFUSAL = "filter_refusal"
 
-#: Why an override stopped applying. Empty string means it still applies.
 REVERSION_EXPIRED = "expired"
 
-#: The review lifecycle of one publication job. ``REVIEW_PENDING`` is the only
-#: state that occupies a capacity slot.
 REVIEW_NOT_REQUIRED = "not_required"
 REVIEW_REQUIRED = "required"
 REVIEW_PENDING = "pending"
@@ -112,7 +108,6 @@ REVIEW_CONFIRMED = "confirmed"
 REVIEW_REFUSED = "refused"
 REVIEW_RELEASED = "released"
 
-#: What each decision outcome means for the job's persisted review state.
 REVIEW_STATE_FOR_OUTCOME = {
     ALLOWED: REVIEW_NOT_REQUIRED,
     CONFIRMATION_REQUIRED: REVIEW_REQUIRED,

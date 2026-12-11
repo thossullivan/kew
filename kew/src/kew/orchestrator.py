@@ -382,20 +382,15 @@ def _handle_stream_event(
     """Process one stream event, returning the (possibly updated) model string."""
     model = _capture_stream_model(ev, result, model)
     _capture_reported_service_tier(ev, result)
-    # Capture session_id as early as possible so it survives a mid-flight
-    # SIGTERM (the final result JSON is never emitted on a kill).
     meta_session = ev.metadata.get("session_id")
     if meta_session is not None:
         capture_session_id(result, meta_session, runner_name)
     if ev.event_type == "init":
         return model
     if ev.event_type == "compaction":
-        # Autocompaction inflates the next step's cache-creation cost; count it
-        # so the anomaly rule can discount the overhead.
         result.compaction_count += 1
         return model
     if ev.event_type == "result":
-        # The runner's typed terminal event: the agent's turn is over.
         result.terminal_observed = True
         reported = ev.metadata.get("total_cost_usd")
         if isinstance(reported, (int, float)):
@@ -569,7 +564,6 @@ def _terminate_group(
         proc.wait()
 
 
-#: Runner notices about the provider's usage window, never a run's terminal line.
 _QUOTA_NOTICE_TYPES = frozenset({QUOTA_EVENT_TYPE, QUOTA_WARNING_EVENT_TYPE})
 
 
@@ -603,11 +597,7 @@ def _process_line(
         _logger.warning("host telemetry: unparsable stream line ignored")
         stream_events = []
     if safe_line is None and not stream_events:
-        # Not protocol: a runtime's own stderr, merged into this pipe. Kept
-        # redacted and bounded so a signal exit can say what preceded it.
         remember_line(result.diagnostic_tail, line)
-    # A quota notice is not the terminal line: claude-code can emit it after
-    # the result event, and classify_result must still read that result.
     if any(ev.event_type not in _QUOTA_NOTICE_TYPES for ev in stream_events):
         last_meaningful_line = line.strip()
     for ev in stream_events:
@@ -664,13 +654,11 @@ def _stream_output(
     sel = selectors.DefaultSelector()
     sel.register(proc.stdout, selectors.EVENT_READ)
     poll_timeout = _PAUSE_POLL_SECS if should_pause is not None else 60
-    last_check = _now() - _PAUSE_POLL_SECS  # let the FIRST check fire immediately
+    last_check = _now() - _PAUSE_POLL_SECS
     try:
         while True:
             ready = sel.select(timeout=poll_timeout)
             observe_launch("")
-            # Natural completion wins over a coincident pause: if the process has
-            # already exited, take the completion path before honoring a pause.
             if not ready and proc.poll() is not None:
                 break
             paused, last_check = _poll_pause(should_pause, last_check, _now())
@@ -1011,8 +999,6 @@ def _announce_spawn(
         before_release = on_spawn(proc.pid) if on_spawn is not None else None
         release_spawn(proc, registered=True, before_release=before_release)
     except Exception as exc:
-        # This unreaped child belongs to this launch. Its PID cannot be reused.
-        # SIGKILL also stops descendants from callers without a launch gate.
         _warn(f"Spawn registration failed for group {proc.pid}: {exc}; terminating")
         try:
             if proc.returncode is None:
@@ -1145,8 +1131,6 @@ def _sweep_stale_container(contained: ContainedExecution | None) -> None:
         )
         return
     if getattr(result, "returncode", 0) != 0:
-        # rc 1 = "removal already in progress" or a daemon hiccup; the launch
-        # may then fail 125 on the name, so the reason must be on record.
         _warn(
             f"pre-launch removal of container {contained.name} returned "
             f"{result.returncode}: {(getattr(result, 'stderr', '') or '').strip()}"
@@ -1516,8 +1500,6 @@ def _run_process(
                 container_handle.finish_startup_observation()
             else:
                 host_startup.finish(124 if result.exit_code == 124 else proc.returncode)
-            # Capture execution time before the OOM event query. A successful
-            # empty query can wait for its future --until bound.
             timeout_duration = timeout_enforcement.elapsed()
             result.duration_seconds = timeout_duration or 0.0
             if container_handle is None:
@@ -1569,15 +1551,10 @@ def _apply_classification(
     if startup_refused(result) or result.error_category == "sandbox_startup_unknown":
         return
     if not result.budget_exceeded and not result.breaker_stopped:
-        # Exact vocabulary entries remain internal kinds for retries, records
-        # and exit mapping. Free-text displays redact them at their boundary.
         result.error_category = reported_identity(
             classification.category, "error_category"
         )
         result.subtype = reported_identity(classification.subtype, "subtype")
-    # Prefer the classification's session_id (from the terminal result JSON)
-    # but keep the stream-captured value when the classification has none
-    # (e.g. mid-flight SIGTERM before the result event).
     capture_session_id(result, classification.session_id, runner_name)
     result.stop_reason = reported_identity(classification.stop_reason, "stop_reason")
 
@@ -1678,8 +1655,6 @@ def _finalize_agent_result(
     quota_warning: QuotaWarning | None = None,
 ) -> None:
     """Classify original output, then retain sanitized fields and accounting."""
-    # Never sanitize last_output before the adapter derives its fixed decision.
-    # _apply_classification preserves fixed kinds and redacts unknown identities.
     classification = runner.classify_result(
         exit_code=result.exit_code,
         last_output=last_output,
@@ -1692,7 +1667,6 @@ def _finalize_agent_result(
     _apply_classification(result, classification, runner.name)
     _honor_quota_exhausted(result, quota_rejection, runner.name)
     if quota_warning is not None:
-        # Kept whatever the run's outcome: dispatch records it for the token.
         result.quota_warning = quota_warning.with_runner(
             quota_warning.runner or runner.name
         )
@@ -1831,9 +1805,6 @@ def run_agent(
         credential,
         contained=contained is not None,
     )
-    # Non-secret capability marker used by the managed guard to distinguish
-    # the assigned worktree from the operator checkout. Set after KEW_*
-    # filtering so the orchestrator's private environment stays private.
     env["AGENT_ASSIGNED_WORKTREE"] = str(worktree_dir.resolve())
     if contained is None:
         cmd, timeout_cmd, timeout_seconds = _build_agent_cmd(
@@ -1907,8 +1878,6 @@ def run_agent(
                     _write_event(ef_typed, "failed", error=exception_text(exc))
                 raise
             finally:
-                # The sidecar is this run's ONLY durable evidence — the log holds
-                # sanitized progress and nothing to re-derive from.
                 write_derived_evidence(log_file, derivation.evidence())
 
         _finalize_agent_result(

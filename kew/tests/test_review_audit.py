@@ -127,7 +127,6 @@ def test_review_spend_sums_only_review_kind_runs(tmp_path):
         store.save(_run("impl-1", run_kind="dispatch", cost=4.00))
         store.save(_run("rev-1", run_kind=ADVERSARIAL_REVIEW_RUN_KIND, cost=1.25))
         store.save(_run("rem-1", run_kind=REVIEW_REMEDIATION_RUN_KIND, cost=0.75))
-        # Implementation spend ($4.00) must NOT leak into the review pool figure.
         assert review_spend_usd(store, ITEM) == 2.00
 
 
@@ -152,13 +151,9 @@ def test_build_payload_is_complete_and_binds_run_records_spend():
     assert payload["policy"]["blocking"] is True
     assert payload["failure_layer"] == "sandbox"
     assert payload["error_category"] == "sandbox_refused"
-    # Acceptance status is always attested, even when the caller says nothing.
     assert payload["acceptance_executed"] is None
     assert payload["acceptance_reason"] is None
-    # So is the round's scope — None on a verdict that reviewed nothing.
     assert payload["review_mode"] is None
-    # Spend is keyed as run_records-sourced ``spend_usd``; no bare ``spend`` key
-    # (the sidecar's self-reported cost is never accepted — F10).
     assert "spend" not in payload
 
 
@@ -204,7 +199,6 @@ def test_emit_appends_a_chained_verdict_event(tmp_path):
         p = verdicts[0].payload
         assert set(p) >= _REQUIRED_PAYLOAD_KEYS
         assert p["verdict"] == "NEEDS_CHANGES"
-        # Spend drawn from RunRecords, not passed by the caller.
         assert p["spend_usd"] == 1.5
         assert verify_chain(store.read_chain_rows()).ok
 

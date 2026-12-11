@@ -21,9 +21,6 @@ from kew.service.config import (
     valid_db_overrides,
 )
 
-# The provenance computation now lives in ``kew.service.config`` so this
-# command and ``GET /api/config/effective`` answer from one place. These
-# names stay as the module-private aliases the CLI (and its tests) already use.
 _snapshot = config_snapshot
 _valid_overrides = valid_db_overrides
 

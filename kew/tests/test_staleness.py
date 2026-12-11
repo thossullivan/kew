@@ -34,11 +34,6 @@ def _enable_staleness_check(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KEW_NO_UPDATE_CHECK", raising=False)
 
 
-# ---------------------------------------------------------------------------
-# Cache layer
-# ---------------------------------------------------------------------------
-
-
 def test_read_cache_returns_none_when_file_missing(tmp_path: Path) -> None:
     assert _read_cache(tmp_path / "nope.json") is None
 
@@ -63,11 +58,6 @@ def test_read_cache_returns_none_on_corrupt_json(tmp_path: Path) -> None:
     cache_file = tmp_path / "staleness.json"
     cache_file.write_text("not json{{{")
     assert _read_cache(cache_file) is None
-
-
-# ---------------------------------------------------------------------------
-# Version fetch
-# ---------------------------------------------------------------------------
 
 
 def _serve_pypi(body: bytes) -> tuple[ThreadingHTTPServer, str]:
@@ -185,7 +175,6 @@ def test_update_check_refuses_a_version_that_is_not_pep440(
     assert _fetch_latest_version() is None
     first = check_staleness(cache_dir=tmp_path)
     assert _no_hostile_text(first)
-    # The cache written by that call replays no hostile text either.
     cached = "".join(p.read_text(encoding="utf-8") for p in tmp_path.glob("*.json"))
     assert "evil" not in cached
     assert "rm -rf" not in cached
@@ -249,24 +238,9 @@ def test_fetch_latest_version_returns_none_on_error() -> None:
         assert _fetch_latest_version() is None
 
 
-# ---------------------------------------------------------------------------
-# Editable-branch detection
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Integrated check_staleness
-# ---------------------------------------------------------------------------
-
-
 def test_check_staleness_returns_empty_when_opt_out(tmp_path: Path) -> None:
     with patch.dict("os.environ", {"KEW_NO_UPDATE_CHECK": "1"}):
         assert check_staleness(cache_dir=tmp_path) == []
-
-
-# ---------------------------------------------------------------------------
-# Version comparison
-# ---------------------------------------------------------------------------
 
 
 def test_version_lt_equal_length() -> None:
@@ -279,21 +253,6 @@ def test_version_lt_unequal_length() -> None:
     assert not _version_lt("0.56.0", "0.56")
     assert not _version_lt("0.56", "0.56.0")
     assert _version_lt("0.56", "0.56.1")
-
-
-# ---------------------------------------------------------------------------
-# Detached HEAD
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Non-blocking guarantee (live path, no mocking of check_staleness itself)
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Install-identity fingerprint
-# ---------------------------------------------------------------------------
 
 
 def test_install_fingerprint_differs_by_version() -> None:
@@ -311,11 +270,6 @@ def test_install_fingerprint_differs_by_direct_url() -> None:
 
 def test_install_fingerprint_is_stable() -> None:
     assert _install_fingerprint("0.63.0", None) == _install_fingerprint("0.63.0", None)
-
-
-# ---------------------------------------------------------------------------
-# Orchestrator skew — repo pyproject.toml version
-# ---------------------------------------------------------------------------
 
 
 def test_read_repo_kew_version_returns_version(tmp_path: Path) -> None:
@@ -361,11 +315,6 @@ def test_read_repo_kew_version_returns_none_on_corrupt(tmp_path: Path) -> None:
         os.chdir(old_cwd)
 
 
-# ---------------------------------------------------------------------------
-# Orchestrator skew — dispatch.db schema version
-# ---------------------------------------------------------------------------
-
-
 def _create_db_with_schema(db_path: Path, version: int) -> None:
     import sqlite3
 
@@ -396,15 +345,6 @@ def test_read_db_schema_version_returns_none_on_corrupt(tmp_path: Path) -> None:
     db.write_text("not a database")
     assert _read_db_schema_version(db) is None
 
-
-# ---------------------------------------------------------------------------
-# Integrated check_orchestrator_skew
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# check_governance_config_drift
-# ---------------------------------------------------------------------------
 
 _TOML_WITH_BUDGET = """\
 [budget]
@@ -444,11 +384,6 @@ def test_governance_drift_returns_empty_when_file_not_found(tmp_path: Path) -> N
     assert check_governance_config_drift(tmp_path / "nonexistent.toml") == []
 
 
-# ---------------------------------------------------------------------------
-# Override-suppression: keys with an active config_overrides row
-# ---------------------------------------------------------------------------
-
-
 class _FakeStore:
     """Minimal stand-in exposing only ``list_config_overrides``."""
 
@@ -457,11 +392,6 @@ class _FakeStore:
 
     def list_config_overrides(self) -> list[dict[str, object]]:
         return [{"field": f} for f in self._fields]
-
-
-# ---------------------------------------------------------------------------
-# Real-git integration: ref-fallback chain against a live object store
-# ---------------------------------------------------------------------------
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -497,9 +427,6 @@ def test_governance_drift_real_git_worktree_ref_fallback(
     main_repo = tmp_path / "main"
     worktree = tmp_path / "wt"
 
-    # Bare "origin" so pushed refs land in refs/remotes/origin/* — but note we
-    # never `git clone`, so refs/remotes/origin/HEAD is deliberately absent and
-    # the check must fall through origin/HEAD to origin/main.
     subprocess.run(
         ["git", "init", "--bare", str(remote)],
         check=True,
@@ -520,12 +447,9 @@ def test_governance_drift_real_git_worktree_ref_fallback(
     _git(main_repo, "remote", "add", "origin", str(remote))
     _git(main_repo, "push", "origin", "main")
 
-    # Linked worktree shares the object store + remote-tracking refs.
     _git(main_repo, "worktree", "add", "-b", "wt-branch", str(worktree))
-    # Local (uncommitted) edit in the worktree that differs from committed.
     (worktree / "kew.toml").write_text("[budget]\ndaily_usd = 100.0\n")
 
-    # Sanity: origin/HEAD is unresolvable (never cloned) so the fallback runs.
     head_probe = subprocess.run(
         ["git", "rev-parse", "--verify", "origin/HEAD"],
         cwd=worktree,
@@ -588,17 +512,14 @@ def test_governance_drift_real_git_db_override_suppresses_warning(
     _git(main_repo, "push", "origin", "main")
 
     _git(main_repo, "worktree", "add", "-b", "wt-branch", str(worktree))
-    # daily_usd drifts but is DB-overridden; per_issue_usd drifts and is not.
     (worktree / "kew.toml").write_text(
         "[budget]\ndaily_usd = 999.0\nper_issue_usd = 25.0\n"
     )
 
-    # daily_usd has a DB override; per_issue_usd does not.
     store = _FakeStore(["budget.daily_usd"])
 
     warnings = check_governance_config_drift(worktree / "kew.toml", store=store)
 
-    # Only per_issue_usd (no DB override) should produce a warning.
     assert len(warnings) == 1
     assert "per_issue_usd" in warnings[0]
     assert "daily_usd" not in warnings[0]
@@ -623,8 +544,6 @@ def _round8_branch_warning(tmp_path, monkeypatch, branch):
     shim.chmod(0o700)
     monkeypatch.setitem(TOOL_PATHS, "git", str(shim))
     monkeypatch.setitem(TOOL_PATHS, "python", sys.executable)
-    # Set management authority inside the real driver, after its own launch.
-    # A PATH decoy runs the same probe so the baseline exposes both failures.
     decoy = tmp_path / "git"
     decoy.write_text(shim.read_text())
     decoy.chmod(0o700)

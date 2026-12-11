@@ -205,7 +205,6 @@ def test_retained_owners_block_until_every_owner_is_dead(
         kwargs = {"container_name": "retained-container"}
     retained = _owner(store, "retained", **kwargs)
     if identity == "checkout":
-        # Runs store checkout identity in publication evidence, not a path column.
         store.save(replace(retained, status="pending"))
         emit(
             store,
@@ -396,7 +395,6 @@ def test_replacement_outside_abandoning_epic_registers_new_work(
     checkout, kwargs, ctx = native_abandonment
     abandoned = store.list_continuations(EPIC)[0]
     old_token = worktree.read_checkout_generation(checkout)
-    # An unrelated direct dispatch must not consume this checkout's authority.
     unrelated = replace(
         ctx,
         epic_ref=None,
@@ -447,8 +445,6 @@ def _refuse_bound_replacement(ctx, checkout, refusal):
     if refusal == "cap":
         return dispatch_core._launch_over_cap(ctx, checkout, False)
     if refusal == "checkout":
-        # The fifth pre-spawn refusal handler: a checkout-identity refusal
-        # raised after the replacement checkout was bound.
         return dispatch_core._launch_refused_checkout(
             ctx,
             checkout,
@@ -578,7 +574,6 @@ def test_prelaunch_cancellation_write_failure_keeps_claim(
 
     def fail(values, **kwargs):
         if json.loads(values[9]).get("outcome") == "claim_undone":
-            # Observe the state changes before failing the transaction's audit write.
             assert store.get_continuation(*args).generation == 0
             assert store.list_epic_reservations(args[0]) == []
             if write_failure == "raise":
@@ -658,7 +653,6 @@ def test_prelaunch_cancellation_requires_matching_release(
     args = _recovery_family(store, tmp_path)
     _owner(store)
     claimed = _recovery_claim(store, args, "forged-owner")
-    # Only the unreleased case still owns the mutable claim and reservation.
     if forgery != "unreleased":
         assert store.mark_continuation_awaiting(*args, 1, "forged-owner")
     payload = continuation_evidence(
@@ -695,11 +689,9 @@ def test_prelaunch_cancellation_requires_matching_release(
         run_liveness.continuation_owner_death_refusal(store, record, DispatchConfig())
         is not None
     )
-    # Remove only the forged fixture and perform the real atomic cancellation.
     store._execute("DELETE FROM audit_events WHERE id > ?", (before[-1].id,))
     store._conn.commit()
     if forgery != "unreleased":
-        # The normal release consumed generation one. Cancel a different claim.
         _owner(store, "forged-owner")
         claimed = verbs.epic_resume(
             store, epic_ref=args[0], item_id="42", config=DispatchConfig()
@@ -715,7 +707,6 @@ def test_prelaunch_cancellation_requires_matching_release(
 def test_prelaunch_cancelled_pages_count_only_consumed_generations(
     store, tmp_path, monkeypatch, consumed
 ):
-    # Run the round-six boundary contract with retained pre-launch claim events.
     _check_cancelled_pages_bound(
         store, tmp_path, monkeypatch, consumed, _cancel_prelaunch_claim
     )
@@ -723,7 +714,6 @@ def test_prelaunch_cancelled_pages_count_only_consumed_generations(
 
 def _cancel_dropped_claim(store, args, monkeypatch):
     generation = store.get_continuation(*args).generation
-    # Model a historical writer that committed before appending its event.
     with monkeypatch.context() as scoped:
         scoped.setattr(store, "_attest_continuation_claim", lambda *a, **kw: None)
         claimed = verbs.epic_resume(
@@ -758,7 +748,6 @@ def test_cancelled_claim_stays_out_of_retried_owner_history(
     assert store.continuation_origins(retried.continuation_run_id) == ["original"]
     assert store.read_chain_rows()[: len(before)] == before
     if retained_row:
-        # Even an initial pending row keeps the cancelled run as a possible owner.
         store.save(
             replace(_owner(store, cancelled.run_id), status="pending", exit_code=0)
         )
@@ -769,7 +758,6 @@ def test_cancelled_claim_stays_out_of_retried_owner_history(
             )
             is not None
         )
-    # Late execution evidence must also prevent transparent ancestry.
     emit(
         store,
         "dispatch_started",
@@ -956,7 +944,6 @@ def test_replacement_backfill_bounds_unrelated_ledger_queries(store, tmp_path, p
         else:
             bad[key] = value
         unrelated.append((timestamp, f"purged-{index}", json.dumps(bad)))
-    # Bulk fixtures model unrelated retained audit rows after their producers purge.
     store._conn.executemany(
         "INSERT INTO audit_events(timestamp, event, run_id, payload, chain_format)"
         " VALUES (?, 'checkout_replaced', ?, ?, 2)",
@@ -1009,7 +996,6 @@ def test_replacement_backfill_pages_and_refuses_unreadable_history(
     import sqlite3
 
     record, payload = _legacy_replacement_family(store, tmp_path)
-    # These match the SQL family but fail direct authority validation.
     for index in range(32):
         emit(
             store,
@@ -1066,7 +1052,6 @@ def test_replacement_backfill_pages_and_refuses_unreadable_history(
 @pytest.fixture
 def active_checkout(native_abandonment, store, request):
     checkout, _, ctx = native_abandonment
-    # Reuse the native checkout, with only the active continuation as its owner.
     store._conn.execute("DELETE FROM epic_continuations")
     store._conn.commit()
     args = ("epic:owner", "42", "active", ctx.branch, checkout / ".." / checkout.name)
@@ -1280,7 +1265,6 @@ def test_round18_rebound_authority_is_consumed_once(store, round18_rebind):
     _replace_native_checkout(ctx)
     expiry = _round18_replacement_evidence(store, recorded, candidate, ctx, record)
     before = store.read_chain_rows()
-    # Retained expiry still refuses fresh work when the replacing run is absent.
     ctx.run_id = "second-fresh"
     with pytest.raises(RetainedReplacementRefusal, match="replacement run.*retention"):
         dispatch_core._host_checkout_abandonment(ctx, ctx.config)
@@ -1339,7 +1323,6 @@ def test_round18_missing_checkout_rebind_requires_item_and_branch(
     )
     assert store.read_chain_rows() == before
     assert store.continuation_expiry(record) is None
-    # Positive control proves that only the complete logical owner can rebind.
     _replace_native_checkout(ctx)
     _round18_replacement_evidence(store, recorded, candidate, ctx, record)
 

@@ -171,11 +171,6 @@ def _join(store: Any, *nodes: dict[str, Any], epic: str = EPIC, signal: str) -> 
     )
 
 
-# --------------------------------------------------------------------------- #
-# AC1 — a wait whose PR merged leaves the set at read time
-# --------------------------------------------------------------------------- #
-
-
 def test_an_in_review_wait_whose_pr_merged_yields_no_needs_you_row() -> None:
     """The #2469 reading. The journal still says "awaiting merge"; the run row
     says MERGED; the set believes the run row, with no tick in between."""
@@ -290,11 +285,6 @@ def test_a_store_without_the_batched_read_is_read_per_item() -> None:
     assert merged_pr_waits(store, [_in_review()]) == frozenset({(ITEM, "2476")})
 
 
-# --------------------------------------------------------------------------- #
-# AC2 — a stalled epic's person actions are members, each with a command
-# --------------------------------------------------------------------------- #
-
-
 def _go_live_stalled() -> tuple[dict[str, Any], ...]:
     """The go-live banner: two arm waits and the SFD-232 continuation."""
     return (
@@ -382,11 +372,6 @@ def test_the_node_join_serves_the_stalled_arm_the_same_command() -> None:
 
     assert by_node["SFD-223"].command == f"kew epic run {GO_LIVE}"
     assert by_node["SFD-232"].command == f"kew epic continue {GO_LIVE} SFD-232"
-
-
-# --------------------------------------------------------------------------- #
-# The strings three layers share
-# --------------------------------------------------------------------------- #
 
 
 def test_the_arm_vocabulary_is_one_string_across_driver_adapter_and_console() -> None:

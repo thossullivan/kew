@@ -16,16 +16,8 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
-#: The runtime whose container boundary is NVIDIA OpenShell (epic
-#: ``openshell-runtime``), in one place. It is a config value, an audit-payload
-#: value and the key of an egress-certification contract, and several modules
-#: branch on it — the backend seam, the credential broker, the attestation and
-#: the egress gate. A bare ``"openshell"`` literal per module is how one of
-#: them silently stops matching.
 OPENSHELL_RUNTIME: Final[Literal["openshell"]] = "openshell"
 
-#: Every value ``[sandbox] runtime`` accepts. ``kew.config`` validates against
-#: this, so an unknown runtime fails at load rather than at the first probe.
 SUPPORTED_RUNTIMES: tuple[str, ...] = ("docker", "podman")
 
 DOCKER_COMPATIBLE_RUNTIMES: tuple[str, ...] = ("docker", "podman")

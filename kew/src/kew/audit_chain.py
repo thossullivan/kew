@@ -1,4 +1,3 @@
-# src/kew/audit_chain.py
 """Pure hash-chain logic for the audit log.
 
 No I/O: callers pass raw row values in, get hashes/verdicts out. This is the
@@ -15,12 +14,7 @@ from dataclasses import dataclass
 
 GENESIS_PREV = "0" * 64
 
-#: The entry-hash preimage of rows written before the chain-format step (v77):
-#: twelve slots, ``item_id`` and ``dedup_key`` left out. Frozen — the
-#: published anchors cover rows hashed this way.
 CHAIN_FORMAT_LEGACY = 1
-#: The preimage every writer uses from v77 on: the literal ``2``, the
-#: twelve legacy slots, then ``item_id`` and ``dedup_key``.
 CHAIN_FORMAT_ITEM_KEYS = 2
 CHAIN_FORMATS = (CHAIN_FORMAT_LEGACY, CHAIN_FORMAT_ITEM_KEYS)
 
@@ -43,8 +37,6 @@ class ChainRow:
     prev_hash: str | None
     item_id: str | None = None
     dedup_key: str | None = None
-    #: Which preimage the row hashes under. A row written before the
-    #: chain-format column existed reads as the legacy format.
     chain_format: int = CHAIN_FORMAT_LEGACY
 
 
@@ -125,10 +117,7 @@ class Anchor:
     entry_hash: str
     count: int
     timestamp: str
-    #: Hash binding the PREVIOUS anchor record. ``GENESIS_PREV`` for the first
-    #: anchor; ``None`` for legacy anchors written before the anchor chain existed.
     prev: str | None = None
-    #: Explicitly absent for legacy anchors. Identity-aware anchors are v2.
     version: int | None = None
     ledger_id: str | None = None
 
@@ -186,7 +175,6 @@ def format_anchor(anchor: Anchor) -> str:
             "entry_hash": anchor.entry_hash,
             "count": anchor.count,
             "timestamp": anchor.timestamp,
-            # getattr keeps duck-typed callers (SimpleNamespace in tests) working.
             "prev": getattr(anchor, "prev", None),
         }
     return json.dumps(
@@ -241,7 +229,6 @@ def _parse_anchor_line(
             entry_hash=obj["entry_hash"],
             count=obj["count"],
             timestamp=obj["timestamp"],
-            # Absent in legacy anchor files — treated as unlinked.
             prev=obj.get("prev"),
             version=version,
             ledger_id=ledger_id,
@@ -274,8 +261,6 @@ class AnchorChainResult:
     broken_at_index: int | None
     checked: int
     head_hash: str | None
-    #: How many anchors were walked, so a caller can tell a vacuously-clean
-    #: verdict (``checked == 0`` over many anchors) from a real one.
     total: int = 0
 
 
@@ -300,7 +285,6 @@ def verify_anchor_chain(anchors: list[Anchor]) -> AnchorChainResult:
     head_hash: str | None = None
     for i, a in enumerate(anchors):
         if a.prev is None:
-            # Tolerated only while no anchor has claimed a link yet.
             if linked and broken_at_index is None:
                 broken_at_index = i
         else:
@@ -327,12 +311,7 @@ class AnchorReport:
     mismatched: list[int]
     absent: list[int]
     lagging: list[int]
-    #: True when the anchored event count went backwards — either the anchor
-    #: file itself is non-monotonic, or the LIVE chain has fewer events than the
-    #: highest anchored count by more than ``staleness_window``.
     count_shrink: bool = False
-    #: Identity-aware anchors name a different ledger. This verdict takes
-    #: precedence over count/hash arithmetic against an unrelated chain.
     wrong_ledger: bool = False
     identity_unanchored: bool = False
 
@@ -440,9 +419,6 @@ def classify_anchors(
     head_id = rows[-1].id if rows else 0
     live_count = len(rows)
     part = _partition_anchors(anchors, by_id, head_id)
-    # Includes lagging anchors, so a truncation that pushes the anchored head
-    # beyond the (shrunken) local head still fails once the gap exceeds the
-    # staleness window.
     anchored_high = max((a.count for a in anchors), default=0)
     live_shrink = anchored_high - live_count > staleness_window
     count_shrink = part.anchor_nonmonotonic or live_shrink

@@ -44,11 +44,8 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The word that opens a dispute inside a ``KEW_NEEDS_HUMAN:`` reason.
 DISPUTE_MARKER = ACCEPTANCE_DISPUTED_HOLD_REASON
 
-#: Where a node's open dispute lives; the value is :meth:`PendingDispute.to_json`,
-#: or ``""`` once an amendment answered it.
 DISPUTE_META_PREFIX = "acceptance_dispute:"
 
 _FIELD_MAX = 2000

@@ -58,10 +58,8 @@ from kew.tracking import MAX_RESOURCE_CAP_OBSERVATIONS
 
 _logger = logging.getLogger(__name__)
 
-#: The tool names that count as a first *edit*.
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit"})
 
-#: The usage keys that mark an assistant message as a real model-response step.
 _USAGE_KEYS = (
     "input_tokens",
     "output_tokens",
@@ -189,9 +187,6 @@ def derive_first_edit_metrics(lines: Iterable[str]) -> FirstEditMetrics:
     return FirstEditMetrics.none()
 
 
-# Streaming derivation: fold a line in, keep the facts, drop the bytes
-
-
 _PROTOCOL_EVENT_TYPES = frozenset(
     {
         "assistant",
@@ -228,12 +223,10 @@ def _safe_token(value: object, field: str = "protocol_identifier") -> str:
         if value == REDACTED_IDENTITY:
             return value
     text = runner_text(value)
-    # Reject possible userinfo before punctuation removal can conceal it.
     if ":" in text and "@" in text:
         return "redacted"
     text = text[:_MAX_TOKEN_CHARS]
     normalized = "".join(ch for ch in text if ch in _SAFE_TOKEN_CHARS)
-    # Filtering can join harmless fragments into a complete host credential.
     return reported_identity(normalized, field)
 
 
@@ -385,9 +378,7 @@ class DerivedRunEvidence:
     oom_probe_diagnostic: str | None = None
     resource_cap_observations: tuple[tuple[str, str], ...] = ()
     resource_cap_observations_truncated: bool = False
-    #: Why the agent stopped for a human, or None when it did not.
     needs_human: str | None = None
-    #: The provider refused the runner for quota, or None.
     quota_exhausted: QuotaRejection | None = None
 
     @property
@@ -743,9 +734,6 @@ def _tool_names(content: object) -> tuple[str, ...]:
         if isinstance(block, dict) and block.get("type") == "tool_use"
     ]
     return tuple(name for name in names if name)
-
-
-# The sidecar: the only durable product of a stream
 
 
 def sanitized_log_banner() -> str:

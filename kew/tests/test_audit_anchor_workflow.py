@@ -1,4 +1,3 @@
-# tests/test_audit_anchor_workflow.py
 """The audit-anchor workflow's contract with the canonical ledger.
 
 ``KEW_PROJECT`` is the workflow's *sole* state binding: the checked-out CLI
@@ -54,7 +53,6 @@ def _guard_script() -> str:
 def _run_guards(**env: str) -> subprocess.CompletedProcess:
     """Run the step's shell exactly as `shell: bash` runs it on the runner."""
     return subprocess.run(  # noqa: S603 - fixed argv, workflow shell under test
-        # GitHub's default bash shell: --noprofile --norc -eo pipefail.
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", _guard_script()],  # noqa: S607
         capture_output=True,
         text=True,
@@ -70,20 +68,12 @@ def test_workflow_parses():
 
 def test_workflow_guards():
     text = WF.read_text()
-    # scheduled + manual triggers
     assert "schedule:" in text and "cron:" in text and "workflow_dispatch:" in text
-    # Self-hosted while private, not a repo-variable indirection: the
-    # canonical ledger this anchors exists only on that machine, so a hosted
-    # fallback would anchor an empty chain and report success.
     assert f"runs-on: {RUNNER_BY_RESOLVED_VISIBILITY}" in text
-    # serialize anchor runs, never cancel a push mid-flight
     assert "group: audit-anchor" in text and "cancel-in-progress: false" in text
-    # pure-local CLI call, then a guarded commit. Stage-then-check-cached so
-    # the first (untracked) anchors file is still detected as a change.
     assert "audit anchor" in text
     assert "git diff --cached --quiet -- audit-anchors.jsonl" in text
     assert "contents: write" in text
-    # Shared-clone heal: a leftover sparse checkout must not prune kew/ away.
     assert "git sparse-checkout disable" in text
     assert "kew/pyproject.toml" in text
 
@@ -116,7 +106,6 @@ def test_kew_project_is_the_sole_state_binding():
     """No DB path, no log dir — one repository variable selects the ledger."""
     step = _anchor_step()
     assert step["env"] == {"KEW_PROJECT": "${{ vars.KEW_PROJECT }}"}
-    # The DB→log-dir split-brain workaround is gone, everywhere in the file.
     text = WF.read_text()
     assert "KEW_DISPATCH_DB" not in text
     assert 'KEW_LOG_DIR="$(dirname' not in text
@@ -125,11 +114,9 @@ def test_kew_project_is_the_sole_state_binding():
 def test_anchor_step_invokes_the_checked_out_cli_exactly():
     step = _anchor_step()
     assert step["working-directory"] == "kew"
-    # Pinned so the guards below run under the same shell the test harness uses.
     assert step["shell"] == "bash"
     run_lines = [line.strip() for line in step["run"].splitlines()]
     assert run_lines.count(ANCHOR_INVOCATION) == 1
-    # The workflow never reconstructs a DB path or pre-opens SQLite itself.
     joined = step["run"]
     assert "dispatch.db" not in joined
     assert "sqlite3" not in joined
@@ -145,7 +132,6 @@ def test_workflow_requires_absolute_existing_project_and_clears_log_overrides(
 
     run = _anchor_step()["run"]
     assert "unset KEW_LOG_DIR\n" in run
-    # W4.3 row 18: kew no longer reads DISPATCH_LOG_DIR, so nothing clears it.
     assert "DISPATCH_LOG_DIR" not in run
 
     inherited = {
@@ -153,36 +139,30 @@ def test_workflow_requires_absolute_existing_project_and_clears_log_overrides(
         "GITHUB_WORKSPACE": str(tmp_path),
     }
 
-    # empty / unset
     for value in ("", " "):
         rejected = _run_guards(KEW_PROJECT=value, **inherited)
         assert rejected.returncode != 0
         assert "INVOKED-KEW" not in rejected.stdout
 
-    # relative
     rejected = _run_guards(KEW_PROJECT="relative/project", **inherited)
     assert rejected.returncode != 0
     assert "INVOKED-KEW" not in rejected.stdout
 
-    # missing
     rejected = _run_guards(KEW_PROJECT=str(tmp_path / "absent"), **inherited)
     assert rejected.returncode != 0
     assert "INVOKED-KEW" not in rejected.stdout
 
-    # absolute path to a file, not a directory
     not_a_dir = tmp_path / "kew.toml"
     not_a_dir.write_text("", encoding="utf-8")
     rejected = _run_guards(KEW_PROJECT=str(not_a_dir), **inherited)
     assert rejected.returncode != 0
     assert "INVOKED-KEW" not in rejected.stdout
 
-    # absolute + existing directory: kew runs, with the log-dir name cleared
     project = tmp_path / "canonical-project"
     project.mkdir()
     accepted = _run_guards(KEW_PROJECT=str(project), **inherited)
     assert accepted.returncode == 0, accepted.stderr
     assert "INVOKED-KEW" in accepted.stdout
-    # The inherited log-dir name does not survive to outrank KEW_PROJECT.
     assert "log=<unset>" in accepted.stdout
 
 
@@ -268,8 +248,6 @@ def test_preflight_is_byte_identical_to_the_ci_preflight():
     invisible until the anchor job dies on a pruned checkout — the failure mode
     that left the chain unwitnessed from 2026-07-30. Pin them equal instead.
     """
-    # The lint job moved to hosted Ubuntu in the staged migration (SFD-222);
-    # the self-hosted test job still runs the shared-clone heal preamble.
     assert _preflight_step(WF, "anchor")["run"] == _preflight_step(CI_WF, "test")["run"]
     assert _preflight_step(WF, "anchor")["shell"] == "bash"
 
@@ -283,17 +261,12 @@ def _push_step():
 
 
 def test_push_step_rebases_onto_the_live_tip_before_pushing():
-    # Scheduled runs can wait hours in the runner queue; a bare `git push`
-    # from the checked-out github.sha was then rejected non-fast-forward on
-    # every scheduled run after 2026-08-25. The step must fetch and
-    # rebase first, push the rebased HEAD to main, and bound its retries.
     run = str(_push_step()["run"])
     fetch = run.index("git fetch origin main")
     rebase = run.index("git rebase origin/main")
     push = run.index("git push origin HEAD:main")
     assert fetch < rebase < push
     assert "git push\n" not in run and not run.rstrip().endswith("git push")
-    # The fetch is inside the retry loop, so a transient fetch failure retries.
     assert run.index("for attempt in 1 2 3") < fetch
     assert "git rebase --abort" in run
 

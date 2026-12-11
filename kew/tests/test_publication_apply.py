@@ -59,7 +59,7 @@ def _git_on_the_allowlist(monkeypatch: pytest.MonkeyPatch):
     executables from an allowlist that preflight normally fills. ``setitem``
     rather than ``preflight_tools()`` so the global is restored afterwards."""
     resolved = shutil.which("git")
-    assert resolved is not None  # the module-level skipif already guarantees it
+    assert resolved is not None
     monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "git", resolved)
 
 
@@ -124,8 +124,6 @@ def _clean_clone(
     the same shape or it tests something easier than reality.
     """
     dest = tmp_path / name
-    # The destination's object format must match the source's, or the push
-    # cannot transfer anything — which is also true in production.
     object_format = _git(source, "rev-parse", "--show-object-format=storage")
     subprocess.run(
         [
@@ -197,14 +195,10 @@ class TestTheTreeIsExact:
         (repo / "script.sh").chmod(0o755)
         _commit(repo)
 
-        # Stated separately from the tree compare: if the mode were dropped the
-        # trees would differ, but the failure would not say why.
         assert "100755" in _git(repo, "ls-tree", "HEAD", "script.sh")
         assert _apply(tmp_path, repo, base) == _git(repo, "rev-parse", "HEAD^{tree}")
 
     def test_content_that_is_not_utf8_survives(self, tmp_path: Path):
-        # A blob decoded to str and re-encoded would not round-trip these bytes,
-        # and the tree sha is what notices.
         repo, base = _repo(tmp_path, {"seed.txt": b"seed\n"})
         _write(repo, {"binary.bin": bytes(range(256)) + b"\xff\xfe\x00\x80"})
         _commit(repo)
@@ -212,8 +206,6 @@ class TestTheTreeIsExact:
         assert _apply(tmp_path, repo, base) == _git(repo, "rev-parse", "HEAD^{tree}")
 
     def test_a_rename_reproduces_head_exactly(self, tmp_path: Path):
-        # The producer emits a rename as a delete plus an add. The tree is the
-        # proof that the pair reassembles into the same thing git had.
         repo, base = _repo(tmp_path, {"old/name.txt": b"content\n"})
         _git(repo, "mv", "old/name.txt", "new-name.txt")
         _commit(repo)
@@ -221,8 +213,6 @@ class TestTheTreeIsExact:
         assert _apply(tmp_path, repo, base) == _git(repo, "rev-parse", "HEAD^{tree}")
 
     def test_a_directory_that_empties_out_disappears(self, tmp_path: Path):
-        # git trees have no empty directories. An applier that removed the file
-        # but left the directory in the index would build a different tree.
         repo, base = _repo(tmp_path, {"keep.txt": b"k\n", "doomed/only.txt": b"only\n"})
         (repo / "doomed" / "only.txt").unlink()
         _commit(repo)
@@ -284,9 +274,6 @@ class TestAmbientGitEnvironmentCannotSteerIt:
         _git(decoy, "init", "-q", ".")
         before = sorted(p.name for p in (decoy / ".git" / "objects").rglob("*"))
 
-        # Everything the harness needs happens BEFORE the variables are set:
-        # they poison the producer and the fixture's own git calls just as
-        # readily, which is the point being made.
         artifact_dir = tmp_path / "artifact"
         _produce(repo, base, artifact_dir)
         artifact = read_artifact(artifact_dir)
@@ -312,9 +299,6 @@ class TestAmbientGitEnvironmentCannotSteerIt:
     def test_the_environment_carries_nothing_git_did_not_ask_for(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ):
-        # The behavioural test above proves it matters; this states the rule, so
-        # a newly-inherited GIT_* variable fails here rather than in whichever
-        # flow happens to set it.
         monkeypatch.setenv("GIT_DIR", "/nowhere/.git")
         monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
         monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.fsmonitor")
@@ -327,9 +311,6 @@ class TestAmbientGitEnvironmentCannotSteerIt:
             "GIT_INDEX_FILE",
             "GIT_NO_REPLACE_OBJECTS",
             "GIT_NO_LAZY_FETCH",
-            # The inert settings this module sets itself: no
-            # system, global or attributes file, and only its own command-scope
-            # config — the inherited GIT_CONFIG_KEY_0 above is overwritten.
             "GIT_CONFIG_NOSYSTEM",
             "GIT_CONFIG_GLOBAL",
             "GIT_ATTR_NOSYSTEM",
@@ -341,8 +322,6 @@ class TestAmbientGitEnvironmentCannotSteerIt:
             "GIT_CONFIG_KEY_2",
             "GIT_CONFIG_VALUE_2",
         }
-        # The exact values, not just the names: a key set to the wrong value is
-        # exactly as live as one left out.
         assert [
             (env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"]) for i in range(3)
         ] == [
@@ -351,7 +330,6 @@ class TestAmbientGitEnvironmentCannotSteerIt:
             ("core.attributesFile", os.devnull),
         ]
         assert env["GIT_INDEX_FILE"] == str(tmp_path / "scratch.index")
-        # Scrubbing GIT_*, not the environment: git still needs to run.
         assert env["PATH"] == "/usr/bin:/bin"
 
 
@@ -377,8 +355,6 @@ class TestTheTreeIsAlsoREACHABLE:
         assert listing, "the tree should name blobs"
         for line in listing.splitlines():
             oid = line.split()[2]
-            # cat-file, not cat-file -e: reading the content is what a commit
-            # and a push actually do.
             assert _git(dest, "cat-file", "blob", oid) is not None
             assert _git(dest, "cat-file", "-t", oid) == "blob"
 
@@ -399,11 +375,6 @@ class TestThePathIsTakenLITERALLY:
         dest = _clean_clone(tmp_path, repo, base, name="listing.git")
         tree = _apply(tmp_path, repo, base, dest=dest)
         assert tree == _git(repo, "rev-parse", "HEAD^{tree}")
-        # Named explicitly: the tree compare above catches this, but only this
-        # says what went wrong when it does.
-        # -z on the way out as well: ls-tree C-quotes unusual names in its own
-        # output, so a listing read as text would disagree with the tree it is
-        # describing for exactly the names this test is about.
         raw = _git(dest, "ls-tree", "-r", "-z", "--name-only", tree)
         names = [name for name in raw.split("\0") if name]
         assert names == ['"quoted".txt', "seed.txt"]
@@ -411,8 +382,6 @@ class TestThePathIsTakenLITERALLY:
 
 class TestNothingReachesAFilesystem:
     def test_the_destination_needs_no_working_tree(self, tmp_path: Path):
-        # Already true of every test above by construction — the clone is bare.
-        # Named here so the property is asserted rather than merely arranged.
         repo, base = _repo(tmp_path, {"a.txt": b"a\n"})
         _write(repo, {"b.txt": b"b\n"})
         _commit(repo)
@@ -445,16 +414,11 @@ class TestNothingReachesAFilesystem:
         )
 
         assert index_file.exists()
-        # A bare repo has no default index; if the applier had ignored
-        # GIT_INDEX_FILE it would have created one here instead.
         assert not (dest / "index").exists()
 
 
 class TestDeletionsAreNotDropped:
     def test_a_deletion_alone_changes_the_tree(self, tmp_path: Path):
-        # Deletions travel in the same update-index call as the writes. Dropping
-        # them is the failure that reads as success everywhere else: the branch
-        # still has all the right content, just also the content it removed.
         repo, base = _repo(tmp_path, {"keep.txt": b"k\n", "gone.txt": b"g\n"})
         (repo / "gone.txt").unlink()
         _commit(repo)
@@ -613,7 +577,7 @@ class TestPromotionIsTheExactTree:
         """The package spans the workspace (I06), so the tree does too."""
 
         def edits(repo: Path) -> None:
-            _write(repo, {"edit.txt": b"after\n"})  # never committed
+            _write(repo, {"edit.txt": b"after\n"})
 
         repo, canonical, artifact = self._promoted(
             tmp_path, {"edit.txt": b"before\n"}, edits
@@ -737,7 +701,6 @@ class TestTheWholeLineageSeals:
         with SqliteRunStore(db) as ledger:
             first = self._seal(ledger, package, promoted)
 
-        # Restart: the store, the ledger, and the placement all come back.
         restarted = PackageStore(store.root)
         again = restarted.preserve(restarted.load(package.digest))
         with SqliteRunStore(db) as ledger:
@@ -780,9 +743,6 @@ class TestTheWholeLineageSeals:
 
             with pytest.raises(PackageTampered):
                 store.load(package.digest)
-            # The ledger is not what was edited, and must not claim to be: the
-            # receipt still stands, and it is the digest in it that convicts
-            # the bytes on disk.
             verdict = ledger.verify_artifact_receipt(run_id="run-1", attempt_number=1)
 
         assert verdict.ok, verdict.detail

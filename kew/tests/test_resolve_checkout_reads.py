@@ -110,7 +110,6 @@ def planted(tmp_path: Path) -> Planted:
     return Planted(checkout, marker, base, head)
 
 
-#: Every git read the resolution path makes of the agent's checkout.
 def _resolution_reads(p: Planted) -> list[list[str]]:
     return [
         ["diff", "--name-only", "--diff-filter=d", p.base],

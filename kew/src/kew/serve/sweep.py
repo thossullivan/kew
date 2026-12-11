@@ -28,15 +28,8 @@ from typing import Any
 
 _logger = logging.getLogger(__name__)
 
-# Default cadence: outcome data is not latency-sensitive and each cycle makes
-# a batched GraphQL read plus the free rate-limit reading, so ~a minute keeps
-# API pressure low.
 DEFAULT_INTERVAL_S = 60.0
 
-#: The three readings a finished cycle can have. ``ok`` = every query the cycle
-#: made answered, INCLUDING the free rate-limit reading that doubles as the auth
-#: probe; ``partial`` = some answered and some failed; ``failed`` = the cycle
-#: raised, or every query failed.
 RESULT_OK = "ok"
 RESULT_PARTIAL = "partial"
 RESULT_FAILED = "failed"
@@ -171,9 +164,6 @@ class SweepWorker:
         }
 
     def _sleep(self, interval: float) -> None:
-        # Interruptible sleep: returns immediately once stop is requested, so
-        # shutdown never blocks for a full interval. Overridable for tests
-        # (the injected clock).
         self._stop.wait(interval)
 
     def _run_cycle(self) -> None:
@@ -190,8 +180,6 @@ class SweepWorker:
         self._graphql_calls = outcome.graphql_calls
         if outcome.rate_limit is not None:
             self._rate_limit = outcome.rate_limit
-        # Only a clean cycle stamps the "as of" time — a skipped cycle did
-        # not refresh anything.
         self._last_sweep_at = self._now()
         if self._last_result == RESULT_OK:
             self._last_ok_at = self._last_sweep_at
@@ -211,8 +199,6 @@ class SweepWorker:
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
-        # A prior stop() leaves the event set; clear it so a restarted
-        # worker actually loops instead of exiting on its first check.
         self._stop.clear()
         self._thread = threading.Thread(
             target=self.run_until_stopped, name="kew-sweep", daemon=True
@@ -224,8 +210,6 @@ class SweepWorker:
         thread = self._thread
         if thread is not None:
             thread.join(timeout)
-            # Keep the reference while the worker is still terminating so a
-            # subsequent start() can't launch an overlapping worker.
             if not thread.is_alive():
                 self._thread = None
 

@@ -73,8 +73,6 @@ def _config(**overrides: object) -> DispatchConfig:
     return DispatchConfig(
         project=ProjectConfig(repo="o/r"),
         agent=AgentConfig(model=_MODEL),
-        # Uncontained on purpose: the probe must resolve an exact boundary on a
-        # machine with no container runtime, which is where doctor usually runs.
         sandbox=SandboxConfig(enabled=False, dangerously_skip_containment=True),
         **overrides,  # type: ignore[arg-type]
     )
@@ -135,11 +133,6 @@ def _ok_reply_lines(model: str = _MODEL, cost: float | None = 0.0031) -> list[st
     ]
 
 
-# ---------------------------------------------------------------------------
-# Task 19 — the bounded call itself
-# ---------------------------------------------------------------------------
-
-
 def test_the_probe_call_is_one_turn_capped_at_two_cents() -> None:
     launch = build_probe_launch(_route(), probe_id="readiness-probe-abc")
     argv = list(launch.argv)
@@ -156,8 +149,6 @@ def test_the_probe_never_carries_the_dispatch_task_shape() -> None:
 
     assert "--dangerously-skip-permissions" not in launch.argv
     assert "--resume" not in launch.argv
-    # Without permission skipping a non-interactive turn cannot get tool
-    # permission at all, and the prompt asks for none either way.
     assert "do not read or write any file" in PROBE_PROMPT
 
 
@@ -190,7 +181,6 @@ def test_customer_and_publication_credentials_never_reach_the_probe(
     assert "GH_TOKEN" not in env
     assert "GITHUB_TOKEN" not in env
     assert "LINEAR_API_KEY" not in env
-    # The inference credential IS the boundary under test, so it stays.
     assert env["ANTHROPIC_API_KEY"] == "sk-ant-not-a-real-key"
 
 
@@ -199,11 +189,6 @@ def test_the_probe_boundary_claims_no_customer_source_identity() -> None:
 
     assert facts["source_provider"] is None
     assert facts["containment"] == Containment.UNCONTAINED.value
-
-
-# ---------------------------------------------------------------------------
-# Task 19 — judging one call
-# ---------------------------------------------------------------------------
 
 
 def test_a_reply_that_is_not_exactly_ok_fails_the_probe() -> None:
@@ -237,11 +222,6 @@ def test_a_nonzero_exit_fails_the_probe_without_inventing_a_reason() -> None:
     assert "7" in detail
 
 
-# ---------------------------------------------------------------------------
-# Task 19 — priced, subscription, and unpriced are three truths
-# ---------------------------------------------------------------------------
-
-
 def test_a_priced_runner_records_the_cost_it_reported() -> None:
     cost = interpret_probe_cost("claude-code", 0.0031)
 
@@ -261,11 +241,6 @@ def test_a_priced_runner_that_reports_nothing_records_unknown_not_zero() -> None
     cost = interpret_probe_cost("claude-code", None)
 
     assert cost.certainty is Provenance.UNAVAILABLE
-
-
-# ---------------------------------------------------------------------------
-# Task 19 — execution, caps, and process-death windows
-# ---------------------------------------------------------------------------
 
 
 def test_a_real_call_reports_the_reply_the_model_and_the_cost(
@@ -433,7 +408,7 @@ def test_execution_handles_are_recorded_before_the_call_is_waited_on(
 
     def _on_started(proc: subprocess.Popen[str]) -> None:
         seen.append(proc.poll() is None)
-        assert os.getpgid(proc.pid) == proc.pid  # its own group, killable
+        assert os.getpgid(proc.pid) == proc.pid
 
     execute_probe(launch, ClaudeCodeRunner(), on_started=_on_started)
 
@@ -459,14 +434,7 @@ def test_a_crash_while_the_call_is_live_does_not_orphan_the_process(
         execute_probe(launch, ClaudeCodeRunner(), on_started=_boom)
 
     assert len(seen) == 1
-    # The finally killed the process group; wait() reaps the corpse without
-    # blocking, and a signal death is a non-zero (negative) return code.
     assert seen[0].wait(timeout=5) != 0
-
-
-# ---------------------------------------------------------------------------
-# Task 19 — source and forge access, rechecked every time
-# ---------------------------------------------------------------------------
 
 
 def _gh_results(auth_rc: int, view_rc: int = 0):
@@ -502,11 +470,6 @@ def test_a_linear_source_without_its_key_is_reported(
         access = check_supporting_access(config)
 
     assert any("LINEAR_API_KEY" in failure for failure in access.failures)
-
-
-# ---------------------------------------------------------------------------
-# Task 21 — one call, one payer, and no implied validity
-# ---------------------------------------------------------------------------
 
 
 def _sidecar_probe_config(tmp_path: Path) -> DispatchConfig:
@@ -678,7 +641,6 @@ def test_proxy_fingerprint_snapshots_values_without_plaintext(tmp_path, monkeypa
             config, complexity="complex", store=store, create_key=True
         )
         key = store.readiness_proxy_key()
-        # The store salts the attested digest; identity stays the profile's.
         assert bound.proxy_material != first.proxy_material
         assert bound.fingerprint == first.fingerprint
         dump = "\n".join(store._conn.iterdump())
@@ -723,7 +685,7 @@ def test_live_confirmation_redacts_diagnostic_details(monkeypatch):
 def test_static_checks_never_imply_live_validity(tmp_path: Path) -> None:
     """Every static fact can resolve and the route is still UNVERIFIED."""
     route = _route()
-    assert route.profile.schema_version == 1  # the static profile composed fine
+    assert route.profile.schema_version == 1
 
     with _store(tmp_path) as store:
         status, probe = route_live_status(store, route.fingerprint)
@@ -799,7 +761,6 @@ def test_a_newer_failure_supersedes_validity_while_history_is_retained(
 
         assert newer.status is LiveStatus.REFUTED
         assert route_live_status(store, route.fingerprint)[0] is LiveStatus.REFUTED
-        # Both probes are retained: superseding is not deleting.
         history = store.list_readiness_probes(fingerprint=route.fingerprint)
         assert [probe.state for probe in history] == [
             ProbeState.SUCCEEDED,
@@ -839,11 +800,6 @@ def test_no_read_only_surface_can_reach_the_spending_module() -> None:
     assert importers == {"cli/doctor.py"}, importers
 
 
-# ---------------------------------------------------------------------------
-# Task 19 — the contained boundary, which is the production one by default
-# ---------------------------------------------------------------------------
-
-
 def _contained_route() -> ProbeRoute:
     from dataclasses import replace
 
@@ -869,8 +825,6 @@ def test_a_contained_probe_launches_the_mapped_image_with_a_killable_name() -> N
         assert argv[argv.index("--name") + 1] == launch.container_name
         assert argv[argv.index("-v") + 1] == f"{launch.workspace}:/work"
         assert argv[argv.index("--max-turns") + 1] == "1"
-        # The prompt travels as the mounted handoff file, exactly as a dispatch's
-        # does — never as argv, which the container never sees.
         assert "-p" not in argv
         assert (launch.workspace / ".kew-prompt.txt").read_text() == PROBE_PROMPT
     finally:

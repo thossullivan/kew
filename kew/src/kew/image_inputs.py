@@ -18,10 +18,6 @@ import sys
 import unicodedata
 from pathlib import Path
 
-#: The image label every agent image kew or the scan gate builds carries: the
-#: full :func:`agent_image_inputs_digest` of the inputs it was built from. A
-#: ``docker-<12 hex>`` pin tag only names inputs; the label is what the image
-#: says it was built from, and a launch refuses a pin tag whose label disagrees.
 AGENT_IMAGE_INPUTS_LABEL = "dev.kew.agent-image-inputs"
 
 
@@ -38,9 +34,6 @@ def agent_image_inputs_digest(repo_root: Path) -> str:
     docker_root = repo_root / "docker"
     entries: list[tuple[str, Path, bytes]] = []
     for path in docker_root.rglob("*"):
-        # NFC-normalise the name: git stores one pathname, but macOS may hand
-        # back a decomposed spelling of the same characters, and the pin must
-        # not depend on which filesystem produced the checkout.
         relative = unicodedata.normalize("NFC", path.relative_to(repo_root).as_posix())
         mode = path.lstat().st_mode
         if stat.S_ISLNK(mode):
@@ -58,11 +51,6 @@ def agent_image_inputs_digest(repo_root: Path) -> str:
         digest.update(kind)
         digest.update(len(path_bytes).to_bytes(8, "big"))
         digest.update(path_bytes)
-        # Only the executable bit: that is all git records and all a Dockerfile
-        # COPY preserves, and it is the same on every checkout. The full mode
-        # would fold the operator's umask into the pin, so a contributor with
-        # umask 077 would compute a different digest from CI for identical
-        # inputs and the ratchet would go red on their machine alone.
         executable = bool(path.lstat().st_mode & 0o111)
         digest.update(b"X" if executable else b"-")
         digest.update(len(payload).to_bytes(8, "big"))

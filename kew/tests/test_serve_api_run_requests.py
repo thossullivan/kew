@@ -171,10 +171,6 @@ def test_a_non_approver_run_is_403_and_queues_nothing(
     assert _requests(db) == []
 
 
-# --------------------------------------------------------------------------- #
-# The launchpad's model
-# --------------------------------------------------------------------------- #
-
 DISPATCH = "kew dispatch 42"
 
 
@@ -242,7 +238,6 @@ def test_a_matching_model_rides_the_request(client: Any, claude_route: None) -> 
     )
     assert r.status_code == 200
     body = r.json()
-    # The same command with a model is its own request, not the live plain one.
     assert body["created"] is True
     assert body["request"]["id"] != plain["request"]["id"]
     assert body["request"]["model"] == "claude-sonnet-5-5"
@@ -285,18 +280,13 @@ def test_a_model_filter_finds_its_request_behind_a_full_page_of_others(
         "/api/run-requests", params={"command": DISPATCH, "model": "sol"}
     ).json()
     assert [(r["id"], r["state"]) for r in by_model["requests"]] == [(sol.id, "queued")]
-    # An empty model is a request sent without one.
     no_model = c.get(
         "/api/run-requests", params={"command": DISPATCH, "model": ""}
     ).json()
     assert [r["id"] for r in no_model["requests"]] == [plain.id]
 
 
-# --------------------------------------------------------------------------- #
-# A submission key
-# --------------------------------------------------------------------------- #
-
-KEY = "ab" * 16  # a fake submission key, low entropy so the leak scan stays quiet
+KEY = "ab" * 16
 
 
 def test_a_lost_answer_asked_again_returns_the_same_request(client: Any) -> None:
@@ -347,7 +337,6 @@ def test_a_pair_still_queued_refuses_another_press_with_409(client: Any) -> None
 
     assert (first.status_code, second.status_code) == (200, 409)
     assert first.json()["request"]["id"] in second.json()["detail"]
-    # The request holding the pair rides the refusal, for the press to follow.
     assert second.json()["request"]["id"] == first.json()["request"]["id"]
     assert len(_requests(db)) == 1
 

@@ -25,20 +25,13 @@ if TYPE_CHECKING:
     from kew.notifier import Notifier
     from kew.run_store import RunStore
 
-# The stuck reason surfaced for an infra-dead park.
 INFRA_DEAD_REASON = "ci-infra-dead (zero executed steps — billing/runner-offline)"
 
 RecoveryDecision = Literal["park", "dispatch", "hold"]
 
-# (node_facts) -> failure class, or None when the run isn't classifiable yet
-# (still pending, or gh couldn't be reached). None keeps the node held.
 ClassifyFn = Callable[["NodeFacts"], CiFailureClass | None]
-# (node_facts) -> True iff a ci-fix run was actually dispatched, or the
-# refusal of the active ci_fix prompt profile that stopped it.
 DispatchFixFn = Callable[["NodeFacts"], "bool | PromptRefusal"]
 
-# The hold a refused ci_fix profile earns: an operator hold, never cleared by
-# the merge pass, so the node is not re-attempted until it is released.
 _PROFILE_HOLD_PREFIX = (
     f"{ADMISSION_REFUSED_HOLD_PREFIX}: {PROMPT_CONFIGURATION_REFUSAL}"
 )
@@ -50,14 +43,9 @@ _logger = logging.getLogger(__name__)
 class CiRecoveryOutcome:
     """What the recovery pass did this tick."""
 
-    # Infra-dead nodes to surface as stuck (removed from `held`).
     parked: list[StuckNode] = field(default_factory=list)
-    # Node ids a bounded ci-fix run was dispatched for (still held meanwhile).
     dispatched: list[str] = field(default_factory=list)
-    # Node id -> the profile hold a refused ci_fix prompt profile earned.
     profile_held: dict[str, str] = field(default_factory=dict)
-    # Node id -> why no fix was dispatched: an operator's merge verify claims
-    # the head the fix would push onto. Still held meanwhile.
     claimed: dict[str, str] = field(default_factory=dict)
 
 
@@ -147,9 +135,8 @@ def ci_recovery_pass(
     for nid in held_ci_ids:
         facts = node_facts.get(nid)
         if facts is None or facts.pr_number is None or nid in profile_held:
-            continue  # no linked PR to classify, or held for the operator
+            continue
         if wait := _merge_claim_wait(store, facts, now):
-            # A fix pushes onto the head a merge verify is testing: not now.
             outcome.claimed[nid] = wait
             _logger.info("ci recovery: %s not dispatched — %s", nid, wait)
             continue
@@ -171,7 +158,6 @@ def ci_recovery_pass(
                 nid,
                 refusal,
             )
-        # "hold" (and a dispatch that no-op'd) leaves the node held unchanged.
     return outcome
 
 
@@ -195,9 +181,6 @@ def _record_dispatch(
         _logger.warning("ci recovery: held %s — %s", nid, reason)
     elif result:
         outcome.dispatched.append(nid)
-
-
-# Production defaults (real gh).
 
 
 def _resolve_failed_run_id(repo: str, sha: str) -> str | None:

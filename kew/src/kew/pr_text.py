@@ -20,8 +20,6 @@ from kew.commit_message import (
 from kew.ids import closes_marker, item_ref
 from kew.merge_verify import behavior_change_lines
 
-#: How a repo wants its PR titles (``[publication].pr_title_style``): a plain
-#: sentence, or ``<type>(<scope>): <summary>`` for a repo whose CI checks it.
 PrTitleStyle = Literal["sentence", "conventional"]
 CONVENTIONAL_TYPES = (
     "feat",
@@ -40,29 +38,17 @@ _CONVENTIONAL = re.compile(
     rf"^(?:{'|'.join(CONVENTIONAL_TYPES)})(?:\([^()\s][^()]*\))?!?: (?=\S)"
 )
 
-#: Where the agent's own Behavior changes lines go: a heading the merge's
-#: held-out gate does not read, so they are proposals, never declarations.
 PROPOSED_HEADING = "**Proposed behavior changes**"
 _PROPOSED_NOTE = (
     "The agent's own lines, verbatim. They declare nothing: kew's reviewer rules "
     "on each, and kew adds the ones it accepts under Behavior changes."
 )
-#: GitHub refuses a body over 65,536 characters; the margin leaves room for the
-#: Behavior changes lines the reviewer-requested path adds later.
 MAX_BODY_CHARS = 60_000
-#: Under GitHub's 256-character title limit, with room for the squash's
-#: `` (#<pr>)`` suffix.
 MAX_TITLE_CHARS = 200
 
-#: Numeric entities only: a named one (``&amp;``) would put letters into a
-#: reason, and the merge reads two letters as a stated reason.
 _ENTITIES = {"&": "&#38;", "<": "&#60;", ">": "&#62;", "@": "&#64;", "*": "&#42;"}
 _ESCAPED = re.compile("[&<>@*]")
-#: The break inside a keyword in rendered markdown: GitHub no longer reads a
-#: keyword, the reader still sees one.
 _ENTITY_BREAK = "&#8203;"
-#: The same break in plain text (a title, a commit subject), where no entity is
-#: decoded.
 ZERO_WIDTH_SPACE = "​"
 
 _PR_TITLE_LINE = re.compile(
@@ -70,7 +56,6 @@ _PR_TITLE_LINE = re.compile(
     re.IGNORECASE,
 )
 _REPORT_HEADING = re.compile(r"^#{1,6}\s*dispatch report\b", re.IGNORECASE)
-#: A report metadata line: ``**Issue:** #12 — ...``, ``**Complexity:** simple``.
 _META_LINE = re.compile(r"^(?:\*\*|__)[^*_]+?(?::(?:\*\*|__)|(?:\*\*|__):)")
 _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -80,10 +65,7 @@ _MARKUP = re.compile(r"`+|\*+|~~|(?<!\w)_{1,2}|_{1,2}(?!\w)")
 _NONE_LINE = re.compile(r"^(?:[-*+]\s*)?(?:none|n/?a)\.?$", re.IGNORECASE)
 
 
-#: C0 control characters and DEL, except tab and newline: ``gh`` cannot pass a
-#: NUL in an argument, and none of them belongs in a PR's text.
 _CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-#: The longest body GitHub accepts.
 GITHUB_BODY_LIMIT = 65_536
 
 
@@ -234,7 +216,7 @@ def agent_pr_title(
         return _conventional_pr_title(item_id, issue, report)
     described = (_title_line(report) or _summary_sentence(report)) if report else None
     if not described and not issue:
-        return f"Fix {item_ref(item_id)}"  # names the node's own issue, nothing else
+        return f"Fix {item_ref(item_id)}"
     text = described or f"Fix: {issue}"
     return break_closing_references(cap_on_word(text, MAX_TITLE_CHARS))
 

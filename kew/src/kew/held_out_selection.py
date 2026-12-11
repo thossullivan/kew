@@ -25,16 +25,12 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-#: The three answers: run the whole base tree, run the selected files, or run
-#: nothing because no test file changed.
 FULL = "full"
 SELECTED = "selected"
 NONE = "none"
 
-#: Why a held-out phase with nothing selected ran nothing.
 NO_TEST_FILE_CHANGED = "no test file changed"
 
-#: Files beside the test tree that configure how every test in it runs.
 _PROJECT_CONFIG = ("conftest.py", "pytest.ini")
 
 
@@ -42,10 +38,8 @@ _PROJECT_CONFIG = ("conftest.py", "pytest.ini")
 class HeldOutSelection:
     """The base test files the held-out phase runs, by repository path."""
 
-    #: :data:`FULL`, :data:`SELECTED` or :data:`NONE`.
     mode: str = FULL
 
-    #: The base paths run in :data:`SELECTED` mode; empty otherwise.
     files: tuple[str, ...] = ()
 
 
@@ -116,7 +110,6 @@ def select_held_out(
         if _shares(paths, project=project, tests=tests):
             return HeldOutSelection(mode=FULL)
         if status not in "AC" and _is_test_file(paths[0], tests):
-            # The base side of the change: the old path of a rename.
             selected[paths[0]] = None
     if not selected:
         return HeldOutSelection(mode=NONE)

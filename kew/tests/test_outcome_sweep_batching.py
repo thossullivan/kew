@@ -83,7 +83,7 @@ class _Repo:
         return self._graphql(cmd)
 
     def _view(self, branch: str) -> MagicMock:
-        if branch.isdigit():  # the orphan pass asking for an orphan's comments
+        if branch.isdigit():
             return MagicMock(returncode=0, stdout=_ORPHAN_COMMENT_MARKER, stderr="")
         pr = self.prs[branch]
         body = {**pr, "reviews": [{}] * pr["reviews"]["totalCount"]}
@@ -195,7 +195,7 @@ def test_an_unchanged_open_pr_read_minutes_ago_is_not_read_again() -> None:
     _sweep(store, repo, readings, T0 + timedelta(minutes=4))
 
     later = repo.graphql_calls()[1:]
-    assert len(later) == 2  # still one request a cycle: the change list
+    assert len(later) == 2
     assert all(repo.branches_read(call) == [] for call in later)
 
     _sweep(store, repo, readings, T0 + READING_TTL)

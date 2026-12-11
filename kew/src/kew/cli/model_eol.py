@@ -45,9 +45,6 @@ def _configured_models(config: DispatchConfig) -> list[str]:
 
 
 def _load_or_exit() -> DispatchConfig:
-    # An invalid registry document is a configuration error: load_config
-    # raises ConfigError(kind="snapshot") with the registry reason, and the
-    # root CLI boundary renders it and exits 2 (docs/cli/exit-codes.md).
     return load_config()
 
 

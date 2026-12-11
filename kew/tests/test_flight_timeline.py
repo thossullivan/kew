@@ -38,8 +38,6 @@ def test_single_run_builds_a_linear_chain():
 
 
 def test_cumulative_tokens_land_on_the_right_node():
-    # kew's `tokens` events carry running totals (not deltas), so each node
-    # records the cumulative spend as of its step.
     tl = build_timeline({"r1": _events_single_run()})
     path = linear_path(tl, tl.head_id)
     read = next(n for n in path if n.kind == "read")
@@ -50,9 +48,6 @@ def test_cumulative_tokens_land_on_the_right_node():
 
 
 def test_a_snapshot_event_no_longer_decorates_a_node():
-    # Legacy streams still carry `snapshot` lines. They are inert now: no node
-    # may claim a git tree the recorder would have to consult a repository to
-    # read back.
     events = [
         {"ts": 1.0, "type": "started", "issue": 1},
         {"ts": 2.0, "type": "tool_use", "tool": "edit", "target": "a.py"},
@@ -65,8 +60,6 @@ def test_a_snapshot_event_no_longer_decorates_a_node():
 
 
 def test_runs_are_kept_side_by_side_not_stitched_into_a_tree():
-    # A retry's relationship to its predecessor is a fact somebody records, not
-    # one this reader may infer from two streams sitting in the same dict.
     child = [
         {"ts": 5.0, "type": "started", "issue": 312},
         {"ts": 6.0, "type": "tool_use", "tool": "write", "target": "b.py"},

@@ -16,10 +16,8 @@ from kew.config import DispatchConfig, LinearTrackerConfig, TrackerConfig
 from kew.linear.client import LinearApiError, LinearClient
 from kew.linear.tracker import LinearTracker
 
-KEY = "fake-test-key-not-a-secret"  # deliberately low-entropy: gitleaks
+KEY = "fake-test-key-not-a-secret"
 
-# A team that runs two `started` states — the disambiguation the in_review_state
-# pattern exists to handle (config.py:39-47).
 STATES = [
     {"id": "st-backlog", "name": "Backlog", "type": "backlog"},
     {"id": "st-todo", "name": "Todo", "type": "unstarted"},
@@ -103,7 +101,7 @@ def test_construction_gated_on_linear_tracker_type():
     with pytest.raises(ValueError) as exc:
         LinearTracker(_config(type="github"), client)
     assert "linear" in str(exc.value).lower()
-    assert not t.requests  # gate fires before any network call
+    assert not t.requests
 
 
 def test_list_ready_filters_by_resolved_unstarted_state():
@@ -115,7 +113,6 @@ def test_list_ready_filters_by_resolved_unstarted_state():
     tr = _tracker(t)
     ready = tr.list_ready()
     assert [i["identifier"] for i in ready] == ["SFD-1", "SFD-2"]
-    # The issues query filters on the resolved ready (unstarted) state id.
     issue_req = next(d for d in t.requests if "issues(" in d["query"])
     assert issue_req["variables"]["stateId"] == "st-todo"
     assert issue_req["variables"]["key"] == "SFD"
@@ -129,13 +126,10 @@ def test_claim_assigns_viewer_and_transitions_to_started_not_review():
     inp = upd["variables"]["input"]
     assert upd["variables"]["id"] == "SFD-1"
     assert inp["assigneeId"] == "viewer-uuid"
-    # `In Progress`, never the `In Review` started state (disambiguation).
     assert inp["stateId"] == "st-progress"
 
 
 def test_claim_disambiguation_honours_in_review_state_override():
-    # If the team names its review state differently, the OTHER started state is
-    # still the claim target — resolution is by name-within-type, not position.
     states = [
         {"id": "st-todo", "name": "Todo", "type": "unstarted"},
         {"id": "st-qa", "name": "QA", "type": "started"},
@@ -172,7 +166,6 @@ def test_reset_to_ready_unassigns_and_transitions_to_unstarted():
     tr.reset_to_ready("SFD-6")
     upd = next(d for d in t.requests if "issueUpdate" in d["query"])
     assert upd["variables"]["id"] == "SFD-6"
-    # Inverse of claim: back to the ready (unstarted) state and unassigned.
     assert upd["variables"]["input"] == {"stateId": "st-todo", "assigneeId": None}
 
 
@@ -182,7 +175,6 @@ def test_workflow_states_resolved_once_per_process():
     tr.claim("SFD-1")
     tr.close("SFD-1")
     tr.comment("SFD-1", "done")
-    # States (teams) fetched once; viewer fetched once — cached across calls.
     assert sum("teams(" in d["query"] for d in t.requests) == 1
     assert sum("viewer" in d["query"] for d in t.requests) == 1
 
@@ -201,7 +193,7 @@ def test_missing_completed_state_raises_clearly():
 
 def test_unknown_team_raises():
     t = FakeLinear()
-    t.states = []  # teams query returns no node
+    t.states = []
 
     def transport(url, payload, headers):
         doc = json.loads(payload)
@@ -229,8 +221,6 @@ def test_mutation_failure_raises_api_error():
 
 
 def test_error_path_redacts_key():
-    # A forced server error echoing the key must not surface it (delegates to
-    # the client redactor — F-L6 parity for the write vertical).
     t = FakeLinear(force=(500, f"boom {KEY} boom".encode()))
     tr = _tracker(t)
     with pytest.raises(LinearApiError) as exc:
@@ -239,10 +229,6 @@ def test_error_path_redacts_key():
 
 
 def test_fetch_issue_builds_dispatch_dict():
-    # Shapes the item like ``select_next_issue``'s dict so ``execute_dispatch``
-    # consumes both without a branch: ``number`` is the 0 sentinel (the durable
-    # id travels beside it as ``item_id``, L3), and Linear labels map to the
-    # ``[{"name": ...}]`` shape complexity routing reads.
     issue = {
         "identifier": "SFD-133",
         "title": "Wire the vertical",
@@ -262,8 +248,6 @@ def test_fetch_issue_builds_dispatch_dict():
 
 
 def test_fetch_issue_missing_labels_and_description_degrade():
-    # An item with no labels / no description resolves to an empty list / empty
-    # body — routing falls back to the default complexity, never crashes.
     issue = {
         "identifier": "SFD-9",
         "title": "T",
@@ -281,13 +265,6 @@ def test_fetch_issue_not_found_raises():
         _tracker(FakeLinear(issue=None)).fetch_issue("SFD-404")
     assert "SFD-404" in str(exc.value)
 
-
-# --- the no-change outcome adapter (I11) -------------------------------------
-#
-# Same contract as the GitHub dialect in kew.labels: one look that reports open
-# vs closed and marked vs unmarked, and one write that is True only if Linear
-# confirmed it. Every refusal comes back as a value — an outage must leave the
-# outcome sync-pending, never raise into the reconciler.
 
 MARKER = "<!-- kew-no-change:deadbeef -->"
 
@@ -333,7 +310,6 @@ def test_observe_no_change_item_reads_a_completed_state_as_closed():
 
 
 def test_observe_no_change_item_reads_a_cancelled_state_as_closed():
-    # A cancelled item is not one kew may claim it closed as a no-change.
     tr = _tracker(_outcome_transport(state="canceled"))
     assert tr.observe_no_change_item("SFD-9", marker=MARKER).state == "closed"
 
@@ -380,7 +356,6 @@ def test_apply_no_change_outcome_leaves_the_item_open_when_asked():
 
 
 def test_apply_no_change_outcome_closes_without_re_noting():
-    # A resumed pass finishing a closure whose comment already landed.
     t = FakeLinear()
     tr = _tracker(t)
     assert tr.apply_no_change_outcome("SFD-9", body=None, close=True)

@@ -57,8 +57,6 @@ ITEM = "42"
 HEAD = "c0ffee11"
 REFUSAL_REASON = f"credential_issuer_refused: {credential_issuer.IssuerRefused.reason}"
 WORKTREE_REASON = "preexisting_worktree_refused: dirty worktree already on disk"
-#: The two actions STALL_BUCKETS owns for those reasons (see the round-2
-#: section at the foot of this module).
 CREDENTIAL_ISSUER_HINT = "re-check the issuer its reason names, then kew epic unhold"
 PREEXISTING_WORKTREE_HINT = (
     "re-check the worktree its reason names, then kew epic unhold"
@@ -163,11 +161,6 @@ def _frozen(moment: datetime, module: Any) -> Any:
     return patch.object(module, "datetime", clock)
 
 
-# ---------------------------------------------------------------------------
-# Defect 1: the hold must not outlive the dispatch that disproves it
-# ---------------------------------------------------------------------------
-
-
 def test_a_successful_dispatch_clears_the_stale_refusal_hold(store: Any) -> None:
     """The refusal is a property of ONE attempt, not of the node: the attempt
     that succeeds is what disproves it."""
@@ -235,8 +228,6 @@ def test_the_release_re_reads_the_reason_inside_the_delete(store: Any) -> None:
     child_hold = "admission_refused: no credential for codex — un-hold to retry"
 
     def dispatch_then_refuse_in_the_child(*_args: Any, **_kwargs: Any) -> str:
-        # Exactly the window: the reservation is away and the child has already
-        # written its own hold by the time the parent looks.
         store.hold_epic_node_item(ALPHA, ITEM, child_hold)
         return "dispatched"
 
@@ -306,11 +297,6 @@ def test_a_cleared_refusal_lets_the_next_remediation_run(tmp_path: Path) -> None
 
     assert [c.item_id for c in calls] == [ITEM]
     assert outcome.remediating == [ITEM]
-
-
-# ---------------------------------------------------------------------------
-# Defect 2: a hold that blocks remediation must not be silent
-# ---------------------------------------------------------------------------
 
 
 def test_remediation_blocked_by_a_standing_hold_reads_held() -> None:
@@ -430,11 +416,6 @@ def test_watch_emits_a_held_event_for_a_hold_blocked_remediation(store: Any) -> 
         "the event has to carry the refusal's OWN action, not the fallback: "
         "both read 'kew epic unhold', so only the exact text tells them apart"
     )
-
-
-# ---------------------------------------------------------------------------
-# Review round 2: the refusal vocabulary, and retry once the wedge exists
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -567,12 +548,6 @@ def test_retry_refuses_once_the_refusal_hold_has_wedged_the_review(
     assert store.list_epic_retries(ALPHA) == [], "no marker"
     assert store.list_audit_events(event="epic_node_retry") == [], "no audit event"
     assert store.latest_review_round(ITEM) is not None, "and the cycle survives"
-
-
-# ---------------------------------------------------------------------------
-# Review round 3: the refusal must only outlive a retry once the node is past
-# dispatch, and the wedge it does survive into is not progress
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("reason", [REFUSAL_REASON, WORKTREE_REASON])

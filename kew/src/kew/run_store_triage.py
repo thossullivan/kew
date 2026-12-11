@@ -78,8 +78,6 @@ class TriageDecisionStoreMixin:
     """
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore — declared here so the mixin
-        # body type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 

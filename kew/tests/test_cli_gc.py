@@ -111,14 +111,11 @@ def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Site:
     project = tmp_path / "project"
     (project / "logs").mkdir(parents=True)
     _write_config(project, tmp_path, pinned="kew-agent:pinned")
-    # The project's git checkout, which --apply unregisters worktrees from.
     _git(project, "init", "-q", "-b", "main")
     _git(project, "commit", "-q", "--allow-empty", "-m", "base")
     monkeypatch.chdir(project)
     monkeypatch.setenv(work_dirs.WORK_ROOT_ENV, str(tmp_path / "work"))
-    # The work root as kew makes it: private, carrying its marker.
     work_dirs.work_root()
-    # The CLI's project root is tmp_path here (conftest); register it there.
     with open_managed_store(
         project_root=tmp_path,
         db_path=project / "logs" / "dispatch.db",
@@ -132,7 +129,6 @@ def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Site:
     bin_dir.mkdir()
     docker = install_fake_docker(bin_dir)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    # The forge answers every `gh` argv; this stub only lets preflight find one.
     (bin_dir / "gh").write_text("#!/bin/sh\nexit 1\n")
     (bin_dir / "gh").chmod(0o755)
 
@@ -423,9 +419,6 @@ def test_a_registered_worktree_is_unregistered_from_the_primary_checkout(
     assert str(registered) not in _git(project, "worktree", "list", "--porcelain")
 
 
-# --- The work root: what sweep_work_root refuses, gc does not enter ----------
-
-
 def test_an_unscoped_ledger_keeps_the_unscoped_clones_and_exits_2(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -469,9 +462,6 @@ def test_a_work_root_kew_did_not_create_is_not_entered(site: Site) -> None:
     assert "work root refused" in output
     assert (site.sandbox / "kew-sandbox-7-ab_cd123").is_dir()
     assert not (site.agent / "issue-7").exists()
-
-
-# --- An open PR keeps its issue's checkouts -----------------------------------
 
 
 def _issue_paths(site: Site, issue: int) -> list[Path]:
@@ -549,16 +539,11 @@ def test_unreadable_open_prs_keep_the_issues_checkouts_and_exit_2(
         assert os.path.lexists(path), path
 
 
-# --- The ledger's holds ---------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "category",
     [
         "awaiting_publication",
         "awaiting_continuation",
-        # A held publication, set by dispatch_sandbox; not a holding category
-        # of the work-root sweep, so only the deferred-publication rule holds.
         "publication_held",
     ],
 )
@@ -649,9 +634,6 @@ def test_the_hold_is_read_again_once_the_claim_is_held(site: Site) -> None:
     assert not (site.review / f"pr-70.preserved-{_STAMP}").exists()
 
 
-# --- Image tags only with --images ----------------------------------------------
-
-
 def test_apply_without_images_removes_no_tag(site: Site) -> None:
     add_image(site.docker, "kew-agent:old", _IMAGE_OLD, "1.2GB")
 
@@ -698,7 +680,6 @@ def test_an_unreadable_image_inventory_removes_no_tag_and_exits_2(
     add_image(site.docker, "kew-agent:old", _IMAGE_OLD)
     inventory = site.docker / "images.json"
     listed = inventory.read_bytes()
-    # The stub's `image ls` fails on a state it cannot parse.
     inventory.write_text("not json")
 
     code, output = _gc("--apply", "--images")
@@ -739,9 +720,6 @@ def test_an_image_tag_the_runtime_will_not_remove_exits_1(
     assert code == 1, output
     assert "Not removed: image kew-agent:old: Error: image is in use" in output
     assert image_references(site.docker) == {"kew-agent:old"}
-
-
-# --- No silent git failure ------------------------------------------------------
 
 
 class _GitFails:
@@ -791,7 +769,6 @@ def test_an_unreadable_worktree_list_keeps_every_checkout_and_exits_1(
 
 def test_a_failed_worktree_remove_keeps_the_tree_and_exits_1(site: Site) -> None:
     registered = _registered_issue_7(site)
-    # A locked worktree refuses a single --force.
     _git(site.root / "project", "worktree", "lock", str(registered))
 
     code, output = _gc("--apply")
@@ -835,9 +812,6 @@ def test_a_worktree_prune_that_cannot_run_is_reported_and_exits_1(
     assert not registered.exists()
 
 
-# --- The dry run opens the ledger read-only -------------------------------------
-
-
 def test_the_dry_run_never_registers_a_ledger(site: Site) -> None:
     """A read-only open refuses a ledger no command registered; a writable
     one would write the registry."""
@@ -856,9 +830,6 @@ def test_the_dry_run_never_registers_a_ledger(site: Site) -> None:
     assert code == 2, output
     assert not registry.exists()
     assert site.tree() == before
-
-
-# --- Guards the earlier rounds added ---------------------------------------------
 
 
 def test_a_symlink_named_like_a_checkout_is_never_followed_or_removed(
@@ -1058,9 +1029,6 @@ def test_a_deferral_whose_copy_is_unknown_keeps_every_review_copy(
     assert (site.review / f"pr-70.preserved-{_STAMP}").is_dir()
 
 
-# --- The review claim ---------------------------------------------------------------
-
-
 def test_a_review_claim_another_reviewer_holds_keeps_the_copy_and_its_lock(
     site: Site,
 ) -> None:
@@ -1094,9 +1062,6 @@ def test_the_review_lock_stays_while_the_review_directory_it_claims_stays(
     assert review_dir.is_dir()
     assert lock.read_text() != ""
     assert not (site.review / f"pr-70.preserved-{_STAMP}").exists()
-
-
-# --- Review reservations, as kew review takes them ----------------------------------
 
 
 def test_a_governed_review_reservation_on_the_owner_issue_keeps_the_review_copies(
@@ -1158,9 +1123,6 @@ def test_a_live_reservation_on_the_issue_keeps_its_checkouts(site: Site) -> None
     assert "issue #7: a live reservation holds it" in output
     for path in _issue_paths(site, 7):
         assert os.path.lexists(path), path
-
-
-# --- The review lock -----------------------------------------------------------------
 
 
 def test_a_symlinked_review_lock_is_never_written_through(site: Site) -> None:
@@ -1244,9 +1206,6 @@ def test_a_review_lock_replaced_during_the_removal_is_not_unlinked(
 
     assert str(copy) in outcome.removed
     assert lock.read_text() == "other\n"
-
-
-# --- No silent git failure, and the primary checkout ---------------------------------
 
 
 def test_a_worktree_list_that_cannot_run_keeps_every_checkout_and_exits_1(
@@ -1375,9 +1334,6 @@ def test_the_primary_checkout_is_the_projects_not_the_cwds(
     )
 
 
-# --- The ledger and the tracker ---------------------------------------------------
-
-
 def _ledger_fails(monkeypatch: pytest.MonkeyPatch, method: str) -> None:
     def fails(_self: object, *_args: object, **_kwargs: object) -> object:
         raise sqlite3.OperationalError("database is locked")
@@ -1439,9 +1395,6 @@ def test_a_recorded_pr_of_another_repository_keeps_the_issues_checkouts(
     assert f"issue #7: a run recorded {foreign}, not a PR of o/r" in output
     for path in _issue_paths(site, 7):
         assert os.path.lexists(path), path
-
-
-# --- What the scan enters ---------------------------------------------------------
 
 
 def test_a_symlinked_checkout_directory_is_not_entered(site: Site) -> None:

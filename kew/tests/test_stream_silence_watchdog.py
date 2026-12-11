@@ -39,7 +39,6 @@ from kew.sandbox import KillStatus
 from kew.tracking import STREAM_SILENT_CATEGORY, DispatchResult
 
 _LIMIT = 15 * 60.0
-#: Generous bound on any wait for the watchdog thread; never reached on a pass.
 _DEADLINE = 30.0
 
 
@@ -171,7 +170,6 @@ class _Container:
     def kill(self) -> KillStatus:
         self.kills += 1
         if self._killed.is_set():
-            # As the runtime handles do: a second kill is refused.
             return KillStatus.REFUSED
         status = self._answers.pop(0) if self._answers else KillStatus.ACCEPTED
         if status is KillStatus.ACCEPTED:
@@ -286,9 +284,6 @@ def _assert_never_stopped(
     assert row.error_category == ""
 
 
-# --------------------------------------------------------------------------- #
-# A model call that goes silent                                                #
-# --------------------------------------------------------------------------- #
 def test_a_stream_silent_past_the_limit_is_stopped_and_named(run: _Run) -> None:
     container = _Container([_INIT, run.silence(_LIMIT + 1)], hold=True)
 
@@ -298,7 +293,6 @@ def test_a_stream_silent_past_the_limit_is_stopped_and_named(run: _Run) -> None:
     assert watch.stopped is True
     assert code == 137
     assert row.error_category == STREAM_SILENT_CATEGORY
-    # The reviewer's terminal update passes no category: the cause survives it.
     _finalize_sandbox_run(run.store, "run-1", exit_code=code)
     final = run.store.get("run-1")
     assert final is not None
@@ -335,8 +329,6 @@ def test_a_silence_short_of_the_limit_is_not_stopped(run: _Run) -> None:
 
 
 def test_a_stream_that_keeps_talking_is_never_stopped(run: _Run) -> None:
-    # Most of the limit passes before every line, and the watch checks each
-    # time; ten lines span far more than the limit in total.
     script: list[Step] = [_INIT]
     for _ in range(10):
         script += [run.silence(_LIMIT * 0.9), _TALK]
@@ -351,9 +343,6 @@ def _with(
     return (container, *run.stream(container, **kw))
 
 
-# --------------------------------------------------------------------------- #
-# Waiting on something other than the model                                    #
-# --------------------------------------------------------------------------- #
 def test_a_turn_waiting_on_an_open_tool_call_is_never_stopped(run: _Run) -> None:
     script: list[Step] = [
         _INIT,
@@ -392,7 +381,7 @@ def test_a_run_waiting_on_a_background_task_is_never_stopped(run: _Run) -> None:
     script: list[Step] = [
         _INIT,
         _tool_use("t1"),
-        _tool_result("t1"),  # a background Bash returns at once
+        _tool_result("t1"),
         _task("task_started", "b1"),
         run.silence(4 * _LIMIT),
         _task("task_notification", "b1"),
@@ -446,16 +435,12 @@ def test_a_runner_whose_stream_cannot_say_is_never_stopped(run: _Run) -> None:
     _assert_never_stopped(*_with(script, run, runner="codex"))
 
 
-# --------------------------------------------------------------------------- #
-# Off, and stops that are not this watch's                                     #
-# --------------------------------------------------------------------------- #
 def test_a_zero_limit_turns_the_watchdog_off(tmp_path: Path) -> None:
     run = _Run(tmp_path, limit=0.0)
     container = _Container([_INIT, lambda: run.clock.advance(1_000_000)])
 
     code, row, watch = run.stream(container)
 
-    # Armed, the watch would have parked at least once before its join.
     assert run.pacer.parked == 0
     _assert_never_stopped(container, code, row, watch)
     run.store.close()
@@ -463,7 +448,6 @@ def test_a_zero_limit_turns_the_watchdog_off(tmp_path: Path) -> None:
 
 def test_a_container_another_path_stopped_is_not_named_silent(run: _Run) -> None:
     container = _Container([_INIT])
-    # A cap breach or cancel landed first; then the silence passes.
     container._script.append(container._killed.set)
     container._script.append(run.silence(_LIMIT + 1))
 
@@ -494,9 +478,6 @@ def test_a_slow_exit_after_the_last_line_is_never_called_silent(run: _Run) -> No
     _assert_never_stopped(container, *run.stream(container))
 
 
-# --------------------------------------------------------------------------- #
-# A kill whose outcome is unknown                                              #
-# --------------------------------------------------------------------------- #
 def test_an_unknown_kill_settled_by_the_runtime_is_the_stop(run: _Run) -> None:
     container = _Container(
         [_INIT, run.silence(_LIMIT + 1)],
@@ -525,7 +506,7 @@ def test_a_run_that_talks_again_after_an_unsettled_kill_is_not_killed(
 
     code, row, watch = run.stream(container)
 
-    assert container.kills == 1  # the first attempt only; no retry
+    assert container.kills == 1
     assert watch.stopped is False
     assert code == 0
     assert row.error_category == ""
@@ -542,7 +523,7 @@ def test_another_paths_kill_after_an_unsettled_silence_kill_is_not_renamed(
 
     code, row, watch = run.stream(container)
 
-    assert container.kills == 1  # no second attempt once another kill landed
+    assert container.kills == 1
     assert watch.stopped is False
     assert watch.silenced() is False
     assert code == 137
@@ -575,9 +556,6 @@ def test_a_kill_that_lands_elsewhere_during_the_stop_is_not_this_watchs(
     assert row.error_category == ""
 
 
-# --------------------------------------------------------------------------- #
-# A watchdog that fails                                                        #
-# --------------------------------------------------------------------------- #
 def test_a_failed_watchdog_is_logged_and_the_stream_runs_on(
     run: _Run, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -616,9 +594,6 @@ def test_the_streams_own_failure_stays_primary(run: _Run) -> None:
     assert container.kills == 1
 
 
-# --------------------------------------------------------------------------- #
-# Config                                                                       #
-# --------------------------------------------------------------------------- #
 def test_no_output_minutes_zero_is_accepted_and_defaults_to_fifteen() -> None:
     assert AgentConfig().no_output_minutes == 15
     assert AgentConfig(no_output_minutes=0).no_output_minutes == 0
@@ -629,16 +604,12 @@ def test_a_zero_floor_refuses_a_negative_no_output_minutes() -> None:
         AgentConfig(no_output_minutes=-1)
 
 
-# --------------------------------------------------------------------------- #
-# The container primitive reads the limit from config                          #
-# --------------------------------------------------------------------------- #
 def _run_primitive(
     tmp_path: Path, minutes: int, container: _Container, pacer: _Pacer, clock: _Clock
 ) -> tuple[int, DispatchResult]:
     config = DispatchConfig()
     config.agent.no_output_minutes = minutes
     result = DispatchResult(-1, 42, tmp_path / "container.log")
-    # Faked at the runtime client, the one process boundary of a launch.
     with patch.object(dispatch_core, "_launch_container", return_value=container):
         code = run_container_and_stream(
             config,
@@ -652,8 +623,6 @@ def _run_primitive(
             log_file=result.log_file,
             run_kind="dispatch",
             result=result,
-            # The re-entry after credential issuance, which is where every
-            # contained launch arrives with its config unchanged.
             _credentials_resolved=True,
             _silence_pacing=SilencePacing(now=clock, pause=pacer.pause),
         )

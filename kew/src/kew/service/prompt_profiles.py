@@ -92,14 +92,10 @@ __all__ = [
     "retire",
 ]
 
-#: The longest addendum an operator may propose, counted after cleaning.
 MAX_BODY_CHARS = 4000
 
-# A fixed rule, never a parser: exact CommonMark pairing is a long tail an
-# approved body could slip through.
 _BLOCK_OPENER = re.compile(r"^ {0,3}(```|~~~|<)")
 
-#: The roles a profile may apply to, read off the prompt catalog.
 PROFILE_ROLES: frozenset[str] = frozenset(r.role for r in ROLES if r.profile_applies)
 
 PROFILE_PROPOSED_EVENT = "prompt_profile_proposed"
@@ -175,14 +171,10 @@ def _require_no_block_opener(body: str) -> None:
         raise PromptProfileRefused(f"a prompt profile body is refused: {reason}")
 
 
-#: The refusal every profile decision gets while ``[approval].approvers`` is
-#: empty.
 UNCONFIGURED_APPROVERS = (
     "Set [approval].approvers in kew.toml before deciding prompt profiles."
 )
 
-#: The refusal every profile write gets from a server started without a
-#: config.
 NO_CONFIG = (
     "This server was started without a configuration, so no approver can be checked."
 )
@@ -368,7 +360,6 @@ def preview_addendum(
     return addendum, f"v{found.version}"
 
 
-#: Reads of a role's active row that a concurrent decision may interrupt.
 _PREVIEW_READ_ATTEMPTS = 3
 
 
@@ -588,19 +579,12 @@ def retire(
         raise StaleGeneration(str(exc)) from exc
 
 
-# --- Outcomes per version -------------------------------------------
-
-#: The role whose outcomes are its verdicts, read off the rounds it recorded.
 REVIEWER_ROLE = "adversarial_review"
 
-#: Fewer items (rounds, for the reviewer) than this and a version's rates are
-#: not shown.
 MIN_COMPARABLE = 10
 
-#: What a row with no profile version is called: the role's base prompt alone.
 BUILT_IN = "built-in"
 
-#: The stored states a version is tabled in even with nothing to count.
 _IN_FORCE = frozenset({ACTIVE, RETIRED})
 
 
@@ -781,7 +765,6 @@ def _reviewer_outcomes(
     return rows
 
 
-#: Reads of a role's outcomes that a concurrent decision may interrupt.
 _OUTCOMES_READ_ATTEMPTS = 3
 
 

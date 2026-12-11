@@ -89,27 +89,18 @@ from kew.worktree import (
 
 _logger = logging.getLogger(__name__)
 
-#: Rounds this step may record in one review cycle before the node is held.
 MAX_GATE_ROUNDS = 3
 
-#: The step's budget per command.
 GATE_TIMEOUT_SECONDS = 1800.0
 
-#: Files a finding may cite, at most.
 _MAX_CITED_PATHS = 20
 
 _SETTLED_META_PREFIX = "pre_review_gate_settled:"
 _SKIPPED_META_PREFIX = "pre_review_gate_skipped:"
-#: The most of one skip's reason kept.
 _MAX_SKIP_CHARS = 500
-#: An IPv4 address in a skip's reason (a verify host's ssh error names one).
 _IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)")
-#: ``user@`` before a host already redacted to a marker.
 _USER_AT_MARKER = re.compile(r"[\w.+-]+@<[\w-]+>")
-#: How much text the public cleaner may hand back before the reason is
-#: trimmed: its markers can lengthen it, and a cut must come after them.
 _PUBLIC_CHARS = 1 << 16
-#: Node statuses whose head is finished with.
 _FINISHED_STATUSES = frozenset({DriverStatus.DONE.value, DriverStatus.CANCELLED.value})
 
 STATIC_GATE = "static checks"
@@ -117,19 +108,15 @@ UI_CHECK_GATE = "ui-checks on the merge candidate"
 MERGE_GATE = "merges with the base"
 HELD_OUT_GATE = "held-out base tests on the merge candidate"
 
-#: The halves of the step, as their results are remembered per head.
 STATIC_HALF = "static"
 UI_HALF = "ui_check"
 HELD_OUT_HALF = "held_out"
 _HALVES = (STATIC_HALF, UI_HALF, HELD_OUT_HALF)
 
-#: ``sh`` exit statuses for a command it could not execute (126) or find (127):
-#: a tool the image does not carry, not a defect in the head.
 _NOT_RUNNABLE_EXITS = frozenset({126, 127})
 
 STALE_CHECK_IMAGE_REASON = "the head changes the check image's inputs"
 
-#: The check image's inputs when ``[sandbox] check_image_inputs`` is empty.
 _DEFAULT_CHECK_IMAGE_INPUTS = (
     "**/pyproject.toml",
     "**/uv.lock",
@@ -142,26 +129,20 @@ _DEFAULT_CHECK_IMAGE_INPUTS = (
     "**/.nvmrc",
 )
 
-#: Git modes of a regular file; a symlink (``120000``) or gitlink never counts.
 _REGULAR_MODES = frozenset({"100644", "100755"})
 
-#: The most of one ui-check module the host reads to find its ownership lines.
 _MAX_MODULE_BYTES = 256 * 1024
 
-#: ``path:line`` as ruff, mypy, bandit, xenon and semgrep print a finding.
 _CITED = re.compile(r"(?<![\w./-])((?:[\w.()\[\]+@-]+/)*[\w.()\[\]+@-]+\.\w+):(\d+)")
 _EXITED = re.compile(r"^command exited -?\d+: ")
-#: The stream label a contained run's evidence puts before each stream.
 _STREAM_LABEL = re.compile(r"^(?:stdout|stderr): ?")
 
-#: The scratch refs the preparation clone names its commits by.
 _HEAD_REF = "refs/heads/kew-gate-head"
 _BASE_REF = "refs/heads/kew-gate-base"
 _CANDIDATE_REF = "refs/heads/kew-gate-candidate"
 
 HalfKind = Literal["passed", "failed", "skipped", "uncovered"]
 
-#: How the step reads its halves together: the first kind any half has wins.
 _PRECEDENCE: tuple[HalfKind, ...] = ("failed", "skipped", "uncovered")
 
 
@@ -449,8 +430,6 @@ def _admission(
     )
     if admission.posture == CONTAINED_VERIFICATION_POSTURE:
         return admission
-    # Never on the host, whatever the operator's containment opt-out says:
-    # the static command executes the candidate's own plugins.
     refusal = admission.refusal or (
         f"no container to run the gates in (posture {admission.posture})"
     )
@@ -503,8 +482,6 @@ def _contained_halves(
     return results
 
 
-#: Why the held-out half sits out a change whose selection is not a set of
-#: test files.
 FULL_SELECTION_REASON = "the change selects the full suite; the merge verify runs it"
 NO_TEST_FILE_REASON = "the change edits no base test file; there is nothing to run"
 
@@ -550,7 +527,7 @@ class _HeldOutRun:
         if refused is not None:
             return refused
         prepared = self._prepared
-        assert prepared.candidate is not None  # _refusal checked it
+        assert prepared.candidate is not None
         candidate = held_out_check_candidate(
             prepared.clone, ref=prepared.candidate, base_sha=prepared.base_sha
         )
@@ -705,11 +682,9 @@ def _verdictless_control(report: HeldOutReport) -> str | None:
     return None
 
 
-#: pytest's exit status for a run that collected nothing.
 _NOTHING_COLLECTED = 5
 
 
-#: What a held-out finding tells the remediation to do: the merge's own rule.
 DECLARATION_RULE = (
     "Each base test above fails against this head merged with the base, and "
     "the merge verify fails on any such failure the PR body's **Behavior "
@@ -944,7 +919,6 @@ def _with_candidate(prepared: _Prepared) -> _Prepared:
     if conflicted:
         return replace(prepared, conflicted=tuple(conflicted))
     if merge.returncode != 0:
-        # Not a conflict, so nothing the head can be told to fix.
         detail = (merge.stderr or merge.stdout or "").strip()
         return replace(
             prepared, merge_error=f"the merge with the base did not run: {detail}"
@@ -972,7 +946,6 @@ def _clone_at(prepared: _Prepared, dirs: _Dirs, commit: str) -> Path:
             str(prepared.clone),
             str(target),
         ],
-        # The read environment refuses every transport; a local clone is one.
         env={**checkout_object_env(), "GIT_ALLOW_PROTOCOL": "file"},
     )
     _git(target, "checkout", "-q", "--detach", commit)
@@ -993,12 +966,9 @@ class _Runner:
         self._prepared = prepared
         self._dirs = dirs
         self._admission = admission
-        # Taken only once a check fails, and at most once for both halves.
         self._stale_image_inputs = cache(stale_image_inputs)
 
     def _run(self, command: str, commit: str) -> ConditionResult:
-        # The clone is writable: ruff and mypy write their caches beside the
-        # code, and the clone is discarded unread after this one command.
         checkout = _clone_at(self._prepared, self._dirs, commit)
         return CommandCondition(
             command, timeout=GATE_TIMEOUT_SECONDS, needs_writes=True
@@ -1012,9 +982,6 @@ class _Runner:
         *control* runs the base's side and returns None when the base passed,
         else why it did not.
         """
-        # An output budget overflow is the command failing loudly (thousands
-        # of type errors), not a launch problem: the base decides, as for any
-        # failure.
         if (result.timed_out or result.unrunnable) and not result.output_overflowed:
             return "skipped", f"{gate}: {result.evidence}"
         if result.met:
@@ -1119,7 +1086,7 @@ def _conflict_findings(prepared: _Prepared, base: str) -> tuple[GateFinding, ...
 def _ui_findings(
     prepared: _Prepared, base: str, executed: str, evidence: str
 ) -> tuple[GateFinding, ...]:
-    assert prepared.candidate is not None  # a ui-check ran on it
+    assert prepared.candidate is not None
     module_paths = [f"{UI_CHECKS_DIR}/{name}.mjs:1" for name in prepared.modules]
     summary = (
         f"{UI_CHECK_GATE} ({base} at {prepared.base_sha[:12]} merged into head "
@@ -1157,7 +1124,6 @@ def _kind(halves: list[_Half]) -> HalfKind:
 
 
 def _settled(halves: list[_Half]) -> tuple[str, ...]:
-    # A half that left a changed surface uncovered never stands for the head.
     return tuple(
         half.name
         for half in halves
@@ -1165,7 +1131,6 @@ def _settled(halves: list[_Half]) -> tuple[str, ...]:
     )
 
 
-#: The half kinds whose result stands for the head they ran on.
 _SETTLES = frozenset({"passed", "skipped"})
 
 

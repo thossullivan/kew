@@ -215,7 +215,6 @@ class _Forge:
         self.body = body
         self.patches = 0
         self.unreadable = False
-        #: Someone else's edit, landing right after each of kew's writes.
         self.after_patch: Any = None
 
     def __call__(self, cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
@@ -410,7 +409,6 @@ def test_an_unreadable_body_after_a_remediation_waits_instead_of_holding(
         assert outcome.held == []
         assert store.list_epic_holds(EPIC) == []
 
-        # The next tick reads the body and finds the lines really are absent.
         forge.unreadable = False
         with patches[0], patches[1]:
             outcome, calls = _drive(store, tmp_path)
@@ -444,7 +442,6 @@ def test_the_first_remediation_of_a_declaration_round_still_runs(
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _round(store, tmp_path)
         recorded = store.latest_review_round(ITEM).recorded_at
-        # A remediation of an EARLIER round does not count against this one.
         store.save(_remediation("rem-0", started_at=recorded - timedelta(hours=1)))
 
         with patches[0], patches[1]:
@@ -543,7 +540,6 @@ def test_a_re_review_that_rejects_declared_tests_again_is_remediated_normally(
     forge, patches = _forge(_DECLARED_BODY)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _round(store, tmp_path, name="round-4")
-        # The remediation of round-4; round-5 is the re-review it earned.
         recorded = store.latest_review_round(ITEM).recorded_at
         store.save(_remediation("rem-1", started_at=recorded))
         _round(store, tmp_path)
@@ -631,7 +627,6 @@ def test_a_declaration_remediation_that_also_proposed_its_lines_is_remediated_ag
             _, calls = _drive(store, tmp_path)
         assert [c.declaration is not None for c in calls] == [True]
 
-        # The remediation declared both tests and proposed them, at this head.
         forge.body = with_proposed_lines(_DECLARED_BODY, lines)
         recorded = store.latest_review_round(ITEM).recorded_at
         store.save(_remediation("rem-1", started_at=recorded))
@@ -639,7 +634,6 @@ def test_a_declaration_remediation_that_also_proposed_its_lines_is_remediated_ag
             outcome, calls = _drive(store, tmp_path)
         assert (calls, outcome.held) == ([], []), "the declaration is re-reviewed"
 
-        # That re-review rejects the declared tests again at the same head.
         _round(store, tmp_path, name="round-5")
         with patches[0], patches[1]:
             outcome, calls = _drive(store, tmp_path)
@@ -655,21 +649,18 @@ def test_declare_re_reject_unhold_and_the_node_makes_progress(
     forge, patches = _forge("Closes #2811\n")
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _round(store, tmp_path, name="round-4")
-        # Started at round-4's own moment, so it precedes the re-review below.
         recorded = store.latest_review_round(ITEM).recorded_at
         store.save(_remediation("rem-1", started_at=recorded))
         with patches[0], patches[1]:
             outcome, _ = _drive(store, tmp_path)
         assert outcome.held == [ITEM], "the remediation declared nothing"
 
-        # A person declares both tests and releases the node: re-reviewed.
         forge.body = _DECLARED_BODY
         store.clear_epic_hold_item(ITEM)
         with patches[0], patches[1]:
             outcome, calls = _drive(store, tmp_path)
         assert (calls, outcome.held) == ([], [])
 
-        # That re-review rejects the declared tests again at the same head.
         _round(store, tmp_path, name="round-5")
         with patches[0], patches[1]:
             outcome, calls = _drive(store, tmp_path)
@@ -855,7 +846,6 @@ def test_prompt_compliant_terminal_declaration_reaches_pr_body(
         governed=True,
         declaration=request,
     )
-    # The agent fills in exactly the structure the brief prescribes.
     template = prompt.split("```\n", 2)[1]
     example = "- <node id> — <why the old expectation no longer holds>\n"
     assert template.startswith("## Dispatch Report\n") and example in template
@@ -997,7 +987,6 @@ def test_a_late_declaration_round_in_the_ceiling_is_never_accepted_as_residual(
             ITEM,
             head_sha=HEAD,
             verdict="NEEDS_CHANGES",
-            # The stop rule re-reads only a sidecar matching its digest.
             sidecar_digest=hashlib.sha256(sidecar.read_bytes()).hexdigest(),
             sidecar_path=str(sidecar),
         )
@@ -1101,14 +1090,11 @@ def test_a_body_that_never_reads_is_held_after_five_passes_and_released_on_a_rea
         assert "clears itself" in reason
         assert holds_node_out_of_frontier(reason)
 
-        # Still unreadable: the hold stands, nothing is dispatched.
         with patches[0], patches[1]:
             outcome, calls = _drive(store, tmp_path)
         assert calls == []
         assert [h.reason for h in store.list_epic_holds(EPIC)] == [reason]
 
-        # The first read that succeeds clears it; the body declares both
-        # tests, so the head is re-reviewed rather than held again.
         forge.unreadable = False
         forge.body = _DECLARED_BODY
         with patches[0], patches[1]:
@@ -1126,8 +1112,6 @@ def test_a_read_between_failures_starts_the_count_over(tmp_path: Path) -> None:
             forge.unreadable = not readable
             with patches[0], patches[1]:
                 outcome, _ = _drive(store, tmp_path)
-        # The read found the lines missing: the declaration hold, released by
-        # a person below without changing the body.
         assert outcome.held == [ITEM]
         store.clear_epic_hold_item(ITEM)
 
@@ -1188,8 +1172,6 @@ def _widget_launcher(*, fail_record: bool) -> Any:
             },
         )
         if fail_record:
-            # The record's own path is taken: the write between the stored
-            # sidecar and the round fails as a full or read-only disk would.
             Path(f"{sidecar.stored_path}.declarations").mkdir()
         return sidecar
 
@@ -1262,8 +1244,6 @@ def test_a_record_write_failure_after_the_sidecar_holds_and_records_no_round(
         assert "IsADirectoryError" in reason
         assert holds_node_out_of_frontier(reason)
 
-        # A person fixes the log directory and releases the node: with no
-        # round at the head, it is reviewed again and the record lands.
         shutil.rmtree(tmp_path / "logs")
         store.clear_epic_hold_item(ITEM)
         with patches[0], patches[1]:

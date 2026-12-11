@@ -129,20 +129,14 @@ def _origin_url(repo_root: Path) -> str:
 _ORIGIN_SCHEME_URL = re.compile(
     r"([a-z][a-z0-9+.-]*://)([^/?#]*)(.*)", re.IGNORECASE | re.DOTALL
 )
-# Git's SSH transports end the authority at the first slash only: "?" and "#"
-# inside a password are not delimiters there.
 _ORIGIN_SSH_URL = re.compile(
     r"([a-z][a-z0-9+.-]*://)([^/]*)(.*)", re.IGNORECASE | re.DOTALL
 )
 _ORIGIN_SSH_SCHEMES = frozenset({"ssh", "git+ssh", "ssh+git"})
-# Git's native transports (ssh, git, file) percent-decode the URL and then end
-# the authority at the first slash; the curl transports split first.
 _ORIGIN_NATIVE_SCHEMES = frozenset({"ssh", "git+ssh", "ssh+git", "git", "file"})
 _ORIGIN_CURL_AUTHORITY = re.compile(r"([^/?#]*)(.*)", re.DOTALL)
 _ORIGIN_HELPER_PREFIX = re.compile(r"([^:/?#@\s]+::)(.+)", re.DOTALL)
 _ORIGIN_SCP_STYLE = re.compile(r"[^/@:\s]+@(?:\[[^\]\s]+\]|[^/@:\s]+):.*", re.DOTALL)
-# Characters that stay literal when a decoded host is re-encoded: an IPv6
-# bracket pair, the port separator, and the unreserved set.
 _ORIGIN_HOST_SAFE = "[]:.-_~"
 
 
@@ -192,7 +186,7 @@ def _split_authority(name: str, rest: str) -> tuple[str, str]:
     if name in _ORIGIN_NATIVE_SCHEMES:
         return _split_native_authority(rest)
     curl_match = _ORIGIN_CURL_AUTHORITY.fullmatch(rest)
-    assert curl_match is not None  # the pattern accepts every string
+    assert curl_match is not None
     raw_authority, suffix = curl_match.groups()
     if not raw_authority and "@" in suffix:
         raise RuntimeError("cannot prepare checkout: unparseable origin userinfo")
@@ -218,9 +212,6 @@ def _check_host(name: str, host: str) -> None:
 
 
 _ORIGIN_BRACKET_PORT = re.compile(r"(:[0-9]*)?")
-# RFC 3986 IP-literal restricted to IPv6address with a zone id, either the
-# RFC 6874 form ("%25" then unreserved or pct-encoded characters) or curl's
-# raw form ("%en0", accepted by libcurl and Git).
 _ORIGIN_IPV6_LITERAL = re.compile(
     r"\[[0-9A-Fa-f:.]+(?:%(?:25)?(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)?\]"
 )
@@ -241,7 +232,6 @@ def _split_bracketed_curl_authority(raw_authority: str) -> tuple[str, str, str]:
         raise refuse
     userinfo, separator, tail = _decode_authority(raw_authority[:start]).rpartition("@")
     if tail:
-        # Something other than the separator sits between userinfo and host.
         raise refuse
     return userinfo, separator, f"{literal}{port}"
 
@@ -327,9 +317,6 @@ def _fetch_commit_from_origin(repo: Path, ref: str) -> str:
         )
         oid = _resolve_commit(repo, landing)
     finally:
-        # Value-bound delete against the ref's own value, which is a tag
-        # object rather than the peeled commit when *ref* names an annotated
-        # tag.
         raw = run(
             ["git", "rev-parse", "--verify", "--quiet", landing],
             cwd=repo,
@@ -478,9 +465,6 @@ def clone_local_checkout(
     local-only repositories. Return the peeled commits in the caller's requested
     order.
     """
-    # A local `git clone` HARDLINKS object files by default. An agent handed such
-    # a checkout can chmod one and write through it, corrupting the OPERATOR's
-    # repository.
     required_refs = (
         (required_ref,) if isinstance(required_ref, str) else tuple(required_ref)
     )
@@ -904,7 +888,7 @@ def _mint_checkout_generation(checkout_dir: Path) -> str:
         os.stat(checkout_dir)
     except FileNotFoundError:
         _warn("checkout directory is absent; generation minting waits for creation")
-        return ""  # Absent candidates acquire a bound token only after creation.
+        return ""
     except OSError as exc:
         raise _generation_refusal("is unreadable") from exc
     try:
@@ -948,7 +932,6 @@ def revoke_checkout_generation(checkout_dir: Path) -> None:
         sidecar.unlink(missing_ok=True)
         with contextlib.suppress(FileNotFoundError):
             metadata = checkout_dir / ".git"
-            # Gitfiles and links contain no nonce owned by this checkout.
             if stat.S_ISDIR(os.lstat(metadata).st_mode):
                 (metadata / "kew-generation").unlink(missing_ok=True)
     except OSError as exc:
@@ -964,8 +947,6 @@ def remove_checkout_tree(checkout_dir: Path) -> None:
         revoke_checkout_generation(checkout_dir)
         shutil.rmtree(checkout_dir, ignore_errors=True)
     finally:
-        # The lock is removed while this thread still holds it, so no claim
-        # another process takes in that window is destroyed.
         _remove_held_checkout_lock(checkout_dir)
         release_checkout_claim(checkout_dir)
 
@@ -1058,7 +1039,6 @@ def claim_checkout(worktree_dir: Path) -> None:
     _checkout_claims[key] = _CheckoutLease(handle, threading.get_ident())
 
 
-#: How many times a claim reopens a lock file that was replaced under it.
 _CLAIM_ATTEMPTS = 3
 
 
@@ -1087,7 +1067,7 @@ def _locked_claim_file(lock: Path, worktree_dir: Path) -> IO[str]:
 
 def _holds_the_file_at(handle: IO[str], path: Path) -> bool:
     """Whether *handle* is the file *path* names now (same device and inode)."""
-    held = os.stat(handle.fileno())  # a descriptor: the fstat of the held file
+    held = os.stat(handle.fileno())
     try:
         on_disk = os.stat(path)
     except FileNotFoundError:
@@ -1178,15 +1158,12 @@ def setup_worktree(
     )
     claim_checkout(worktree_dir)
 
-    # Clean up a stale checkout from a previous run — but never over work.
     if worktree_dir.exists() and is_linked_worktree(worktree_dir):
         raise RuntimeError(
             f"refusing to replace linked worktree at {worktree_dir}; push "
             "the branch or copy the directory, then remove it and retry"
         )
     _quarantine_abandoned_checkout(worktree_dir, branch_name, abandonment)
-    # Any other existing checkout is moved aside untouched under canonical
-    # publication; the git-based refusals below are the escape hatch's.
     if worktree_dir.exists() and (
         quarantine_agent_checkout(
             worktree_dir, config, reason="a previous dispatch left a checkout here"
@@ -1386,8 +1363,6 @@ def _auth_key_for_origin(key: str, origin_url: str) -> str | None:
     issued_for = key[len("http.https://") : -len("/.extraHeader")].lower()
     parts = urlsplit(origin_url)
     hostname = (parts.hostname or "").lower()
-    # The producer's key carries a bare hostname (no port; an IPv6 address
-    # without brackets), so that is what the origin's hostname must equal.
     if not issued_for or hostname != issued_for.strip("[]"):
         return None
     authority = parts.netloc.rsplit("@", 1)[-1]
@@ -1511,8 +1486,6 @@ def operator_commit_on_base(repo_root: Path, commit_sha: str, base_branch: str) 
             )
         return reached.returncode == 0
     finally:
-        # Pinned exactly like the read above: with ambient GIT_DIR inherited a
-        # bare "git update-ref -d" would delete a ref in another repository.
         run(
             _checkout_read_command(operator, "update-ref", "-d", probe_ref),
             check=False,
@@ -1551,9 +1524,6 @@ def _fetch_operator_base(
                 operator,
                 "fetch",
                 "--no-tags",
-                # Without it, git ALSO force-updates refs/remotes/origin/<base>
-                # from remote.origin.fetch, and a concurrent git process in the
-                # operator repository holding that ref's lock fails the command.
                 "--refmap=",
                 "origin",
                 f"refs/heads/{base_branch}:{probe_ref}",
@@ -1598,10 +1568,7 @@ def _checkout_read_env() -> dict[str, str]:
     )
 
 
-#: A filter driver key in ``git config --list --name-only`` output; the
-#: subsection is the driver name, which the checkout's attributes choose.
 _FILTER_DRIVER_KEY = re.compile(r"filter\.(.+)\.[^.]+", re.DOTALL)
-#: A diff driver key naming a program: a textconv, or an external diff.
 _DIFF_PROGRAM_KEY = re.compile(r"diff\..+\.(?:textconv|command)", re.DOTALL)
 
 
@@ -1657,15 +1624,10 @@ def checkout_content_read_env(
     return env
 
 
-#: Command-scope configuration (above the checkout's own ``.git/config``) that
-#: pins which objects git reads and stops it running checkout-supplied programs.
 _CHECKOUT_OBJECT_CONFIG = (
     ("core.useReplaceRefs", "false"),
     ("core.fsmonitor", "false"),
     ("core.hooksPath", os.devnull),
-    # GIT_GRAFT_FILE=/dev/null exists, so git prints a ~300-character deprecation hint
-    # first on stderr; the push-failure handlers keep only the head of stderr, which
-    # would lose the real error and the force-with-lease "stale info" signal.
     ("advice.graftFileDeprecated", "false"),
 )
 
@@ -1766,11 +1728,7 @@ def _clone_checkout_on(
     remote branch still equals it before launching the agent.
     """
     if checkout_dir.exists():
-        # `git clone` refuses a non-empty target, and the caller's removal can
-        # fail — `git worktree remove` does nothing for an existing clone.
         _quarantine_checkout(checkout_dir)
-    # A token a crashed removal left beside an absent path must not outlive
-    # it into the clone that takes the path.
     revoke_checkout_generation(checkout_dir)
     try:
         repo_root = _repo_root()
@@ -1786,8 +1744,6 @@ def _clone_checkout_on(
             if not fetch_exact_sha:
                 require_base_fetched(checkout_dir, exact_sha, start_point)
             target = exact_sha
-        # -B keeps this deterministic if a prior transport ever retains the
-        # branch name.
         run(
             ["git", "checkout", "-B", branch_name, target, "--quiet"],
             cwd=checkout_dir,
@@ -1795,8 +1751,6 @@ def _clone_checkout_on(
         )
         write_checkout_generation(checkout_dir)
     except BaseException:
-        # A half-built clone must not survive: the next call takes the reuse
-        # path into it and works from a tree nobody assembled.
         remove_checkout_tree(checkout_dir)
         raise
 
@@ -1881,7 +1835,7 @@ def checkout_existing_worktree(
         )
         return worktree_dir, conflict
 
-    run(["git", "fetch", "origin", branch_name, "--quiet"])  # check=True is default
+    run(["git", "fetch", "origin", branch_name, "--quiet"])
     if base_branch:
         run(["git", "fetch", "origin", base_branch, "--quiet"])
 
@@ -1960,7 +1914,6 @@ def _checkout_head_via_transport(checkout_dir: Path) -> str:
         listed = run(
             ["git", "ls-remote", str(checkout_dir), "HEAD"],
             cwd=Path(query_dir),
-            # The read environment refuses every transport; this read IS one.
             env={**_checkout_read_env(), "GIT_ALLOW_PROTOCOL": "file"},
             check=False,
         )
@@ -2185,9 +2138,6 @@ def unsafe_clone_resume_message(path: Path) -> str:
 
 def discard_checkout(checkout_dir: Path, *, release_claim: bool = True) -> None:
     """Remove *checkout_dir* whether it is a linked worktree or a clone."""
-    # The identity goes first: a removal interrupted after it leaves a
-    # directory nothing can bind, never a token beside an absent path that a
-    # successor could inherit.
     revoke_checkout_generation(checkout_dir)
     root = _repo_root_or_none()
     if root is not None:
@@ -2332,9 +2282,6 @@ def _apply_resolve_strategy(
     if merge_result.returncode == 0:
         return None
 
-    # Non-zero merge: conflicts, or a merge that could not run at all. The two
-    # are distinguishable without new machinery — git cannot report conflicts
-    # with no unmerged paths — so ask, instead of assuming.
     diff_result = run(
         ["git", "-C", str(worktree_dir), "diff", "--name-only", "--diff-filter=U"],
         check=False,
@@ -2392,8 +2339,6 @@ def reuse_or_restore_worktree(
     if worktree_dir.exists():
         hold_checkout_generation(worktree_dir, expected_generation)
         if not is_safe_standalone_clone(worktree_dir):
-            # This checkout may hold dirty files or commits that exist nowhere
-            # else. Refusal must not mutate it.
             message = (
                 linked_worktree_resume_message(worktree_dir)
                 if is_linked_worktree(worktree_dir)
@@ -2414,8 +2359,6 @@ def reuse_or_restore_worktree(
                 "binding cannot be rebound, so the checkout is preserved; "
                 "start a fresh loop with kew dispatch <issue> --loop"
             )
-        # Wrong branch / detached HEAD -> remove and restore from origin. The
-        # lease pins THIS directory; the restore makes another one.
         release_checkout_binding(worktree_dir)
         run(
             ["git", "worktree", "remove", str(worktree_dir), "--force"],
@@ -2423,8 +2366,6 @@ def reuse_or_restore_worktree(
             capture=True,
         )
     restored = _restore_worktree(worktree_dir, branch_name)
-    # The restore made a NEW directory. The sidecar beside it still names the
-    # one that is gone, so every read of the restored checkout would refuse.
     revoke_checkout_generation(restored)
     write_checkout_generation(restored)
     if on_restore is not None:
@@ -2514,10 +2455,10 @@ def has_uncommitted_changes(worktree_dir: Path) -> bool:
     """
     env = checkout_content_read_env(worktree_dir)
     if env is None:
-        return True  # Can't switch off its filter drivers — assume changes exist
+        return True
     result = run(_hardened_status_command(worktree_dir), check=False, env=env)
     if result.returncode != 0:
-        return True  # Can't determine status — assume changes exist
+        return True
     if result.stdout.strip():
         return True
     if _index_hides_tracked_paths(worktree_dir):
@@ -2623,16 +2564,11 @@ def _retained_submodule_state(worktree_dir: Path) -> bool:
         return True
     if not stored and not checked_out:
         return False
-    # Each stored module repository must BE the git dir of a checked-out
-    # submodule.
     live_git_dirs = {_submodule_git_dir(worktree_dir / path) for path in checked_out}
     if None in live_git_dirs:
         return True
     if any(repo.resolve() not in live_git_dirs for repo in stored):
         return True
-    # A checked-out submodule whose HEAD no remote-tracking ref contains holds
-    # a commit nothing has published. kew publishes the superproject only, so
-    # cleanup would delete the sole copy behind a gitlink nobody can fetch.
     return any(_submodule_head_unpublished(worktree_dir / path) for path in checked_out)
 
 
@@ -2722,9 +2658,6 @@ def _walk_module_store(store: Path, found: list[Path]) -> None:
             if nested.is_dir():
                 _walk_module_store(nested, found)
         else:
-            # Module names may contain slashes (git stores `a/b` as nested
-            # directories), so a directory that is not itself a repository is
-            # a path component on the way to one.
             _walk_module_store(child, found)
 
 
@@ -2748,8 +2681,6 @@ def _publication_push_command(
 ) -> tuple[list[str], dict[str, str]]:
     """Build a non-interactive detached push of exactly the scanned commit."""
     remote, publication_env = _publication_remote(repo)
-    # Explicit, so checkout config (push.followTags) cannot publish tags the
-    # pre-push scan never read.
     command = ["git", "push", "--no-follow-tags"]
     if expected_remote_sha is not None:
         command.append(f"--force-with-lease={branch}:{expected_remote_sha}")
@@ -2936,9 +2867,6 @@ def _assert_publication_target(
     if actual == expected_sha:
         return False
 
-    # A runner can publish its own review commit before control returns to the
-    # host. Treat that as complete when the local review tip is a clean
-    # descendant of the bound head and the observed remote tip contains it.
     local = run(
         ["git", "rev-parse", "--verify", "HEAD^{commit}"],
         cwd=worktree_dir,
@@ -3240,8 +3168,6 @@ def _branch_owner_intent_item(
     if not branch or not abstains_from_branch_ownership(record):
         return None
     try:
-        # A branch whose other runs only served its own PR is still owned by
-        # its node: record the claim under that item.
         return _single_branch_item(store, branch=branch) or branch_owner_beside_its_prs(
             store, branch=branch
         )
@@ -3582,9 +3508,6 @@ def _publish_existing_pr_branch_canonical(
                 branch=branch,
                 parents=(actual, *integration),
                 base_sha=actual,
-                # Only the merge this commit declares earns the protected-path
-                # exemption: a rejected integration, or the base's current head,
-                # would excuse bytes no parent accounts for.
                 merged_base_sha=integration[0] if integration else None,
                 copy_sync=_copy_sync_guard(
                     integrated_base_sha=integrated_base_sha,

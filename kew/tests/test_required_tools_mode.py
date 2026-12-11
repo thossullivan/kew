@@ -107,10 +107,6 @@ def test_a_missing_tool_skip_fails_naming_the_tool(tmp_path: Path) -> None:
 def test_an_intended_skip_and_an_xfail_still_skip_under_the_mode(
     tmp_path: Path,
 ) -> None:
-    # Without the missing-tool cases, so the exit code is about these two
-    # alone. A refused xfail changes neither the exit code (pytest does not
-    # count a report carrying ``wasxfail`` as failed) nor junit ("skipped"),
-    # only its outcome, so the outcome count is what is asserted.
     source = f"""
         import pytest
 
@@ -258,9 +254,6 @@ def _unconditional_skip_reasons() -> list[tuple[str, str]]:
 
 @pytest.mark.policy
 def test_every_unconditional_skip_in_the_suite_is_declared() -> None:
-    # A bare ``@pytest.mark.skip`` skips in every environment, so under
-    # KEW_REQUIRE_TOOLS=1 (CI, verify.sh) an undeclared one fails the gate
-    # everywhere; catch it here, in any targeted round, instead.
     undeclared = [
         (where, reason)
         for where, reason in _unconditional_skip_reasons()

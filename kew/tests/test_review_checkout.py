@@ -68,7 +68,6 @@ def _origin_repo(tmp_path: Path, branch: str = PR_BRANCH) -> Path:
     _git("add", ".", cwd=work)
     _git("commit", "-qm", "pr work", cwd=work)
     _git("push", "-q", "origin", branch, cwd=work)
-    # Detach so the main checkout holds neither branch.
     _git("checkout", "-q", "--detach", cwd=work)
     return work
 
@@ -113,7 +112,6 @@ class TestWorktreeForBranch:
         work = _origin_repo(tmp_path)
         monkeypatch.chdir(work)
         _impl_worktree(work, tmp_path, dirty=False)
-        # agent/issue-42 is checked out; agent/issue-4 is a prefix, not a match.
         assert worktree_for_branch("agent/issue-4") is None
 
 
@@ -153,7 +151,6 @@ class TestBranchAlreadyCheckedOut:
             assert checkout.impl_worktree == impl.resolve()
             assert checkout.path == review_checkout_path(_cfg(tmp_path), 1288)
             assert checkout.path.is_dir()
-            # Detached at exactly the PR head — no second local branch.
             assert _branch_of(checkout.path) == "HEAD"
             assert _head(checkout.path) == checkout.head_sha
             assert (checkout.path / "pr.txt").read_text() == "pr work"
@@ -172,7 +169,6 @@ class TestBranchAlreadyCheckedOut:
         )
         try:
             assert checkout.path != impl
-            # Not reset, not cleaned, not removed, not shared.
             assert (impl / "in-flight.txt").read_text() == "half-written implementation"
             assert _branch_of(impl) == PR_BRANCH
         finally:
@@ -216,7 +212,6 @@ class TestCleanRepo:
     def test_integrates_the_base_branch(self, tmp_path, monkeypatch):
         work = _origin_repo(tmp_path)
         monkeypatch.chdir(work)
-        # Move main forward so the review checkout must integrate it.
         _git("checkout", "-q", "main", cwd=work)
         (work / "base-moved.txt").write_text("newer base")
         _git("add", ".", cwd=work)
@@ -290,7 +285,6 @@ class TestClonedCheckoutCanCommit:
     ):
         work = _origin_repo(tmp_path)
         monkeypatch.chdir(work)
-        # Reproduce CI: identity exists ONLY in the source repo.
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "absent-gitconfig"))
         monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
 
@@ -299,7 +293,6 @@ class TestClonedCheckoutCanCommit:
         )
         try:
             assert _git("config", "--get", "user.email", cwd=checkout.path) == "t@t.t"
-            # The property that matters is committing, not the config value.
             (checkout.path / "remediation.txt").write_text("review fix")
             _git("add", "-A", cwd=checkout.path)
             _git("commit", "-m", "remediation", cwd=checkout.path)
@@ -323,7 +316,6 @@ class TestOperatorGitIsUnreachable:
         )
         try:
             dot_git = checkout.path / ".git"
-            # A linked worktree's `.git` is a FILE holding `gitdir: <operator>`.
             assert dot_git.is_dir(), f"{dot_git} is not a real repository"
             common = _common_git_dir(checkout.path)
             assert common == dot_git.resolve()
@@ -397,14 +389,9 @@ class TestOperatorGitIsUnreachable:
             pr_number=42, branch_name=PR_BRANCH, config=_cfg(tmp_path)
         )
         try:
-            # Exactly what a prompt-injected agent would run.
             _git("config", "core.hooksPath", "/tmp/agent", cwd=checkout.path)
             _git("config", "core.fsmonitor", "/tmp/agent/fsmonitor", cwd=checkout.path)
             for key in ("core.hooksPath", "core.fsmonitor"):
-                # --local: the agent writes the repository's OWN config, so
-                # that is what must stay clean. Without it a developer who sets
-                # core.fsmonitor globally would fail this test for a reason
-                # that has nothing to do with the agent.
                 landed = subprocess.run(
                     ["git", "config", "--local", "--get", key],
                     cwd=work,
@@ -429,10 +416,6 @@ class TestOperatorGitIsUnreachable:
             hooks = _common_git_dir(checkout.path) / "hooks"
             hooks.mkdir(parents=True, exist_ok=True)
             hook = hooks / "pre-commit"
-            # The hook's EFFECT is a file, not a line of output. Asserting on
-            # captured stdout passed against the vulnerable implementation too
-            # — hook output does not reliably land on the stream the caller
-            # captures, so the assertion could not fail either way.
             fired = tmp_path / "hook-fired"
             hook.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(fired))}\n")
             hook.chmod(0o755)
@@ -462,7 +445,6 @@ class TestReuse:
         )
         first.release()
 
-        # The PR head moves (a new push) before the next review round.
         _git("checkout", "-q", PR_BRANCH, cwd=tmp_path / "impl" / "issue-42")
         impl = tmp_path / "impl" / "issue-42"
         _git("add", "-A", cwd=impl)
@@ -532,7 +514,7 @@ class TestConcurrentReviews:
             pr_number=1288, branch_name=PR_BRANCH, config=cfg
         )
         first.release()
-        first.release()  # idempotent
+        first.release()
 
         second = materialize_review_checkout(
             pr_number=1288, branch_name=PR_BRANCH, config=cfg
@@ -574,7 +556,6 @@ class TestHeadBinding:
                 expected_head_sha="0" * 40,
             )
         assert excinfo.value.classification == HEAD_MISMATCH
-        # Nothing was materialized — the refusal is genuinely pre-launch.
         assert not review_checkout_path(cfg, 1288).exists()
 
     def test_matching_expected_head_is_accepted(self, tmp_path, monkeypatch):
@@ -619,7 +600,6 @@ class TestOriginOnlyBranch:
     ):
         work = _origin_repo(tmp_path)
         head = _git("rev-parse", f"origin/{PR_BRANCH}", cwd=work)
-        # The operator has never had this branch locally — only origin has it.
         _git("branch", "-D", PR_BRANCH, cwd=work)
         monkeypatch.chdir(work)
 
@@ -631,8 +611,6 @@ class TestOriginOnlyBranch:
             assert not checkout.detached
             assert _branch_of(checkout.path) == PR_BRANCH
             assert _head(checkout.path) == head
-            # The fetch lands in the review clone, never in the operator's repo:
-            # kew does not add branches to a checkout it does not own.
             assert (
                 subprocess.run(
                     ["git", "rev-parse", "--verify", f"refs/heads/{PR_BRANCH}"],
@@ -681,7 +659,6 @@ def test_a_local_branch_ahead_of_origin_never_becomes_the_review_head(
     _git("add", ".", cwd=work)
     _git("commit", "-qm", "private", cwd=work)
     private = _git("rev-parse", "HEAD", cwd=work)
-    # Ahead of origin and not checked out, as the operator left it.
     _git("checkout", "-q", "--detach", "main", cwd=work)
     assert _git("rev-parse", PR_BRANCH, cwd=work) == private
     monkeypatch.chdir(work)

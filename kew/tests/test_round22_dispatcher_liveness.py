@@ -74,8 +74,6 @@ def _exit_script(tmp_path, monkeypatch, *, db_path=None, store=None):
     )
     captured = CapturedChildren()
     if store is None:
-        # The sink mints this child's bounded run key before Popen, so it needs
-        # a ledger of its own when the caller does not supply one.
         store = SqliteRunStore(tmp_path / "sink.db")
         captured.store = store
     sink = dispatch.DetachedDispatchSink(
@@ -119,7 +117,6 @@ def test_round22_zombie_reconciles_and_one_worker_watcher_redispatches(
             ITEM, reservation_run_id="reservation", reservation_generation="reservation"
         )
         try:
-            # No wait(), poll(), or communicate() before production reconciliation.
             _wait_zombie(captured.children[0].pid)
             assert store.get("child").status == "pending"
             tick.reconcile_epic_reservations(
@@ -187,7 +184,6 @@ def _one_tick(surface, sink, tmp_path, monkeypatch):
                         store,
                         _config(tmp_path),
                         context,
-                        # The watcher owns the driver-key sweep's seen-set.
                         set(),
                     ),
                     **extra,

@@ -27,10 +27,10 @@ _MANIFEST_PATH = _SKILLS_DIR / "manifest.json"
 @dataclass(frozen=True)
 class Artifact:
     name: str
-    kind: str  # "skill" | "hook"
+    kind: str
     version: int
-    source: str  # path relative to src/kew/
-    target: str  # path relative to the target repo root
+    source: str
+    target: str
     sha256: str
     previous_sha256: tuple[str, ...] = ()
 
@@ -120,8 +120,6 @@ def apply_artifact(
     state = artifact_state(artifact, repo_root, config)
     if state == "current":
         if artifact.kind == "hook":
-            # Re-wire settings even when the hook body is current (repairs
-            # a deleted settings entry without touching the hook file).
             wire_hook_into_settings(repo_root / ".claude" / "settings.json")
         return "unchanged"
     if state == "locally-modified" and not force:

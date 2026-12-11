@@ -73,7 +73,6 @@ def test_discovery_children_filter_management_credentials(
     }
     if inference == "inherited":
         environment["OPENROUTER_API_KEY"] = "host-secret-1944"
-    # Discovery never receives the key being held for the actual launch.
     key = BoundedRunKey("issued-secret-1944", "a" * 64, 25, "2099-01-01T00:00:00Z")
     for name in tuple(os.environ):
         monkeypatch.delenv(name)
@@ -198,8 +197,6 @@ def test_bounded_process_preserves_both_streams_and_shared_deadline(monkeypatch)
         "hello\n",
         "error\n",
     )
-    # The bound tells a kill at the deadline from a sleep that ran to its own
-    # end, so it is half the sleep, not a guess at how fast the host reaps.
     natural_end = 30
     start = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
@@ -214,11 +211,6 @@ def test_bounded_process_preserves_both_streams_and_shared_deadline(monkeypatch)
 class TestResolveCmd:
     @pytest.fixture(autouse=True)
     def _empty_tool_paths(self):
-        # These tests assert against a controlled allowlist. Any test module
-        # that runs a real preflight_tools() (loop resume, epic status, the
-        # gh smoke) populates the global TOOL_PATHS — clear IN PLACE before
-        # (aliases share the dict object) and restore after, mirroring
-        # test_epic_driver_gh_smoke's _reset_tool_paths.
         saved = dict(TOOL_PATHS)
         TOOL_PATHS.clear()
         yield
@@ -281,7 +273,7 @@ class TestPreflightTools:
             lambda cmd: f"/usr/bin/{cmd}" if cmd in ("gh", "git") else None,
         )
         TOOL_PATHS.clear()
-        preflight_tools()  # Should not raise
+        preflight_tools()
         assert "claude" not in TOOL_PATHS
 
     def test_a_narrowed_requirement_does_not_demand_the_others(
@@ -292,7 +284,7 @@ class TestPreflightTools:
             shutil, "which", lambda cmd: f"/usr/bin/{cmd}" if cmd == "git" else None
         )
         TOOL_PATHS.clear()
-        preflight_tools(required=("git",))  # Should not raise over a missing gh
+        preflight_tools(required=("git",))
         assert TOOL_PATHS["git"] == "/usr/bin/git"
         assert "gh" not in TOOL_PATHS
 
@@ -412,8 +404,6 @@ class TestIsTransientError:
     def test_4xx_fails_fast(self, stderr):
         from kew.subprocess_utils import is_transient_error
 
-        # A plain 4xx is a client error — never retried. (A 403 rate limit is
-        # caught by the rate-limit marker, not the status code.)
         assert is_transient_error(_make_completed(returncode=1, stderr=stderr)) is False
 
     def test_generic_error_not_transient(self):
@@ -425,8 +415,6 @@ class TestIsTransientError:
     def test_success_never_transient(self):
         from kew.subprocess_utils import is_transient_error
 
-        # A 200 response whose body happens to mention these shapes must not be
-        # treated as a failure to retry.
         result = _make_completed(
             returncode=0, stdout='{"body": "saw HTTP 503 / connection reset by peer"}'
         )
@@ -469,7 +457,7 @@ class TestRunWithBackoff:
         assert result.returncode == 0
         assert mock_run.call_count == 2
         assert len(sleeps) == 1
-        assert sleeps[0] == 10.0  # backoff_base * 2^0
+        assert sleeps[0] == 10.0
 
     @patch("kew.subprocess_utils.run")
     def test_retries_on_5xx_then_succeeds(self, mock_run: MagicMock):
@@ -520,7 +508,7 @@ class TestRunWithBackoff:
         )
 
         assert result.returncode == 1
-        assert mock_run.call_count == 1  # 4xx fails fast, no retry
+        assert mock_run.call_count == 1
         assert sleeps == []
 
     @patch("kew.subprocess_utils.run")
@@ -539,7 +527,7 @@ class TestRunWithBackoff:
             _sleep=sleeps.append,
         )
 
-        assert sleeps == [5.0, 10.0]  # base * 2^0, base * 2^1
+        assert sleeps == [5.0, 10.0]
 
     @patch("kew.subprocess_utils.run")
     def test_stops_after_max_attempts(self, mock_run: MagicMock):
@@ -557,7 +545,7 @@ class TestRunWithBackoff:
         )
 
         assert mock_run.call_count == 3
-        assert len(sleeps) == 2  # sleeps between attempt 0→1 and 1→2
+        assert len(sleeps) == 2
 
     @patch("kew.subprocess_utils.run")
     def test_raises_on_non_rate_limit_failure_when_check_true(
@@ -570,7 +558,7 @@ class TestRunWithBackoff:
         with pytest.raises(subprocess.CalledProcessError):
             run_with_backoff(["gh", "issue", "list"], check=True, _sleep=lambda _: None)
 
-        assert mock_run.call_count == 1  # no retry for non-rate-limit errors
+        assert mock_run.call_count == 1
 
     @patch("kew.subprocess_utils.run")
     def test_check_false_returns_failed_result(self, mock_run: MagicMock):
@@ -638,9 +626,6 @@ class TestRunnerBinariesAreAllowlisted:
 
         allowed = set(_OPTIONAL_TOOLS) | set(_REQUIRED_TOOLS)
         config = DispatchConfig()
-        # A provider/model form every runner's build_command accepts (hermes is
-        # OpenRouter-only and fails closed on other models); only affects flag
-        # values, never the binary (cmd[0]) this test asserts on.
         config.agent.model = "openrouter/deepseek/deepseek-v4-flash"
         for name, factory in _get_runner_factories().items():
             if name == "custom":
@@ -666,13 +651,7 @@ class TestPreflightRegistersPs:
         assert subprocess_utils.TOOL_PATHS["ps"] == "/usr/bin/ps"
 
 
-# ---------------------------------------------------------------------------
-# Runner reachability inspection
-# ---------------------------------------------------------------------------
-
-
 def _claude_config() -> DispatchConfig:
-    # default routing resolves to the claude-code runner
     return DispatchConfig()
 
 
@@ -725,9 +704,6 @@ def test_inspect_runner_cli_auth_fallback(monkeypatch):
     ):
         r = inspect_runner(_claude_config())
     assert r.credential_detected is True
-
-
-# -- _probe_claude_cli_auth unit tests --
 
 
 def test_probe_claude_cli_auth_logged_in():
@@ -868,7 +844,7 @@ def test_inspect_runners_includes_the_review_lane(monkeypatch):
     )
 
     def fake_which(binary):
-        return "/usr/bin/opencode" if binary == "opencode" else None  # claude absent
+        return "/usr/bin/opencode" if binary == "opencode" else None
 
     with (
         patch("kew.subprocess_utils.shutil.which", side_effect=fake_which),
@@ -1003,9 +979,6 @@ def test_round6_generic_explicit_environment_cannot_hide_ambient_marker(monkeypa
     assert child_environment({"OPENROUTER_API_KEY": "bounded-secret-1944"}) == {}
 
 
-# --- subprocess_deadline ---------------------------------------
-
-
 def test_subprocess_deadline_caps_an_unbounded_run(monkeypatch) -> None:
     seen: list[float | None] = []
 
@@ -1018,7 +991,7 @@ def test_subprocess_deadline_caps_an_unbounded_run(monkeypatch) -> None:
     with subprocess_utils.subprocess_deadline(30):
         subprocess_utils.run(["git", "status"], check=False)
         subprocess_utils.run(["git", "status"], check=False, timeout=2)
-        with subprocess_utils.subprocess_deadline(3600):  # never extends the outer
+        with subprocess_utils.subprocess_deadline(3600):
             subprocess_utils.run(["git", "status"], check=False)
     subprocess_utils.run(["git", "status"], check=False)
 

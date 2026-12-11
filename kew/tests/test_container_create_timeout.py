@@ -120,7 +120,6 @@ class FakeRuntime:
 
 @pytest.fixture
 def runtime_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
-    # A short limit stands in for a loaded host's slow create; no backoff wait.
     monkeypatch.setattr(sandbox, "RUNTIME_CONTROL_TIMEOUT_SECONDS", 2.0)
     monkeypatch.setattr("kew.dispatch_sandbox.CREATE_TIMEOUT_BACKOFF_SECONDS", 0.0)
 
@@ -194,7 +193,6 @@ def test_a_timed_out_create_that_left_a_container_is_removed_before_the_retry(
         execution = prepare_registered_container(_argv(tmp_path), store, run_id)
 
         state = fake.read()
-        # The leftover went before the retry, so the retry met no name conflict.
         assert state["creates"] == 2
         assert list(state["containers"]) == [execution.container_id]  # type: ignore[call-overload]
         assert execution.container_id == format(2, "064x")
@@ -218,7 +216,6 @@ def test_a_create_that_always_times_out_fails_as_a_runtime_timeout(
         assert raised.value.attempts == 3
         assert fake.read()["creates"] == 3
         assert _retries(store) == [1, 2]
-        # Like any failed create, the daemon may still have made it.
         evidence = container_launch_failure(raised.value)
         assert evidence is not None
         assert evidence.cleanup_confirmed is False
@@ -313,7 +310,6 @@ def test_create_retries_stop_at_the_attempts_deadline(
         assert raised.value.attempts == 2
         assert fake.read()["creates"] == 2
         assert slept == [4.0]
-        # The last create ran to its own 2 s timeout after the one wait.
         assert now[0] + 2.0 <= 10.0
         assert _retries(store) == [1]
 

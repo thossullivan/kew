@@ -85,8 +85,6 @@ REPO = "o/r"
 BASE = "main"
 EPIC_REF = "epic/1"
 
-# The gate that only a combined tree can fail: once api.txt requires field_x,
-# EVERY fixture must carry it. Each sibling satisfies it alone.
 GATE = """#!/bin/sh
 grep -q field_x api.txt || exit 0
 for f in fixtures/*; do
@@ -141,14 +139,12 @@ def _sibling_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     _git("branch", "-M", BASE, cwd=work)
     _git("push", "-q", "origin", BASE, cwd=work)
 
-    # Sibling A requires a new field and updates the fixture it knows about.
     _git("checkout", "-qb", "agent/issue-101", cwd=work)
     (work / "api.txt").write_text("required: field_x\n")
     (work / "fixtures" / "one.txt").write_text("{field_x}\n")
     heads = {"101": _commit(work, "require field_x")}
     _git("push", "-q", "origin", "agent/issue-101", cwd=work)
 
-    # Sibling B adds a fixture — green against main, red against main+A.
     _git("checkout", "-q", BASE, cwd=work)
     _git("checkout", "-qb", "agent/issue-102", cwd=work)
     (work / "fixtures" / "two.txt").write_text("{}\n")
@@ -163,12 +159,8 @@ def _config(tmp_path: Path, *, verify: str = "sh gate.sh") -> DispatchConfig:
     config = DispatchConfig()
     config.branches.worktree_base = str(tmp_path / "wt")
     config.logging.dir = str(tmp_path / "logs")
-    # The queue requires an EXPLICIT verify command.
     config.commands.verify_loop = verify
     config.epic.merge_queue = True
-    # Both prerequisites the config validator enforces for the opt-in: the review stage
-    # that remediates a red tree, and the operator flag that produces the host fallback
-    # posture.
     config.review.adversarial = True
     config.sandbox.dangerously_skip_containment = True
     return config
@@ -201,8 +193,6 @@ def _pr(number: int, *, branch: str, head: str) -> dict[str, Any]:
         "latestReviews": [
             {
                 "state": "APPROVED",
-                # The governed-review invariant needs the approval to postdate
-                # the READY round, which these tests record at "now".
                 "submittedAt": "2099-01-01T00:00:00Z",
                 "author": {
                     "login": "alice",
@@ -385,8 +375,6 @@ def test_two_ready_siblings_merge_one_and_send_the_other_back_with_the_gate(
     assert attested["102"]["base"] == BASE
 
 
-#: A proxy whose *path* is the secret — the shape only a launch-scoped redaction
-#: covers, since a bare path segment is not credential-shaped on its own.
 _PROXY_WITH_A_SECRET_PATH = "http://proxy.internal:3128/pr0xypathsecret/"
 
 
@@ -402,8 +390,6 @@ def test_the_verify_commands_evidence_cannot_retain_a_proxy_path_secret(
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     monkeypatch.setenv("https_proxy", _PROXY_WITH_A_SECRET_PATH)
     secret = _PROXY_WITH_A_SECRET_PATH.rsplit("/", 2)[1]
-    # The command text carries no secret — the *output* does, and only the path
-    # segment of it: a whole proxy URL is credential-shaped outside the scope too.
     config.commands.verify_loop = "printenv https_proxy | cut -d/ -f4; exit 1"
 
     verdicts = _verdicts(
@@ -519,7 +505,6 @@ def test_a_head_that_moved_before_the_tree_was_cut_is_awaiting_re_review(
     checkout an operator must inspect: it must read as awaiting re-review, or a
     routine push during a tick ends `kew epic run` with a repair code."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
-    # This tick's PR read is one push behind the branch it names.
     reader.nodes["101"]["head"] = "0" * 40
 
     verdicts = _verdicts(
@@ -534,7 +519,7 @@ def test_a_head_that_moved_before_the_tree_was_cut_is_awaiting_re_review(
 
     assert (verdicts[0].action, verdicts[0].reason) == ("skip", MERGE_VERIFY_HEAD_MOVED)
     assert _queue_signal(verdicts[0]) is TerminalSignal.AWAITING_MERGES
-    assert store.latest_review_round("101").verdict == "READY"  # no round recorded
+    assert store.latest_review_round("101").verdict == "READY"
     assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
 
 
@@ -635,7 +620,6 @@ def test_a_conflict_with_the_base_is_sent_back_as_a_remediable_verdict(
     tmp_path: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
-    # Move main so it edits the same line sibling A edits.
     _git("checkout", "-q", BASE, cwd=work)
     (work / "api.txt").write_text("required: something-else\n")
     _commit(work, "conflicting base change")
@@ -779,9 +763,6 @@ def _queue_signal(verdict: MergeVerdict) -> TerminalSignal:
 @pytest.mark.parametrize(
     ("action", "reason", "signal"),
     [
-        # Contention: another live process holds a flock — the repo-wide queue
-        # lock, or this PR's review checkout. Nothing to repair; the holder
-        # releases it (or dies) and the next tick re-evaluates.
         (
             "held",
             f"{MERGE_QUEUE_BUSY}: /tmp/merge-queue.lock is held",
@@ -792,14 +773,12 @@ def _queue_signal(verdict: MergeVerdict) -> TerminalSignal:
             f"{MERGE_VERIFY_CHECKOUT_REFUSED}: {CHECKOUT_BUSY}",
             TerminalSignal.PROGRESSING,
         ),
-        # Awaiting re-review: a recorded round, or a head that moved.
         (
             "skip",
             f"{MERGE_VERIFY_FAILED}: sh gate.sh",
             TerminalSignal.AWAITING_MERGES,
         ),
         ("skip", MERGE_VERIFY_HEAD_MOVED, TerminalSignal.AWAITING_MERGES),
-        # Only an operator can clear these — STALLED is the signal that says so.
         (
             "held",
             f"{MERGE_VERIFY_UNCONFIGURED}: set commands.verify_loop",
@@ -893,8 +872,8 @@ def test_a_standing_failure_is_repeated_without_re_verifying_the_same_head(
 
     assert again[0].action == "skip"
     assert again[0].reason.startswith(MERGE_VERIFY_FAILED)
-    assert store.review_round_count("102") == 2  # the READY round plus one refusal
-    assert len(verified) == 2  # sibling 101 and sibling 102, once each
+    assert store.review_round_count("102") == 2
+    assert len(verified) == 2
     assert not [c for c in calls if c[3] == "502"]
 
 
@@ -952,7 +931,6 @@ def test_the_post_verification_head_check_never_reads_the_per_tick_cache(
     """The check must take a deliberately uncached read (``fresh_pr_facts``)."""
     config, reader, run, work, calls = _two_siblings(tmp_path, store, monkeypatch)
     batched = reader.pr_facts
-    # The batch is frozen at tick start; only the fresh read sees the push.
     reader.fresh_pr_facts = lambda pr_number: {  # type: ignore[method-assign]
         **batched(pr_number),
         "headRefOid": "f" * 40,
@@ -1165,9 +1143,6 @@ def test_a_linear_epic_refuses_a_head_that_moved_during_verification() -> None:
     assert [cmd[:4] for cmd in calls] == [["gh", "pr", "view", "42"]]
 
 
-# Contained combined-tree verify, gate-definition check, base binding.
-
-
 def _gate_editing_repo(tmp_path: Path) -> tuple[Path, str]:
     """A bare origin whose one branch edits the gate script itself."""
     origin = tmp_path / "origin.git"
@@ -1187,7 +1162,6 @@ def _gate_editing_repo(tmp_path: Path) -> tuple[Path, str]:
     _git("push", "-q", "origin", BASE, cwd=work)
 
     _git("checkout", "-qb", "agent/issue-101", cwd=work)
-    # The PR rewrites the gate the queue would run to prove the PR.
     (work / "scripts" / "verify.sh").write_text("#!/bin/sh\nexit 0\n")
     head = _commit(work, "always-green the gate")
     _git("push", "-q", "origin", "agent/issue-101", cwd=work)
@@ -1226,8 +1200,6 @@ def _scanner_config_editing_repo(tmp_path: Path) -> tuple[Path, str]:
     return work, head
 
 
-#: A lint gate whose rule set comes from whichever config file the tool finds FIRST —
-#: the shape of every Python linter's discovery order.
 DISCOVERED_CONFIG_GATE = """#!/bin/sh
 if [ -f .ruff.toml ]; then conf=.ruff.toml; else conf=pyproject.toml; fi
 if grep -q 'select = \\[\\]' "$conf"; then exit 0; fi
@@ -1265,8 +1237,6 @@ def _added_tool_config_repo(tmp_path: Path, *, with_config: bool) -> tuple[Path,
     return work, head
 
 
-#: A SAST gate whose RULES are pinned by the runner and whose TARGETS are not — the
-#: shape of `uvx semgrep scan --config .semgrep/pinned.yml src/`.
 SCANNER_IGNORE_GATE = """#!/bin/sh
 status=0
 for f in ./*.py; do
@@ -1349,7 +1319,6 @@ def test_a_pr_that_edits_the_gate_definition_is_held_before_any_command_runs(
     )
 
     assert verdicts[0].action == "held"
-    # The head rides in the reason: it is what the human's release is scoped to.
     assert verdicts[0].reason == merge_gate_hold_reason(head, "scripts/verify.sh")
     assert merge_gate_reviewed_head(verdicts[0].reason) == head
     assert ran == []
@@ -1614,8 +1583,6 @@ def test_a_push_after_the_release_is_held_again_for_a_fresh_read(
     [
         (f"merge_gate_touched@{'a' * 40}: scripts/verify.sh", "a" * 40),
         (f"merge_gate_touched@{'a' * 40}: a.sh, b.sh (+3 more)", "a" * 40),
-        # A row written before the head was carried releases nothing: an
-        # unreadable receipt holds the node for a human, which is the safe read.
         ("merge_gate_touched: scripts/verify.sh", None),
         ("merge_gate_touched", None),
         ("merge_gate_touched@: scripts/verify.sh", None),
@@ -1675,23 +1642,18 @@ def test_an_empty_gate_path_list_is_the_operators_way_to_turn_the_check_off(
         ("pyproject.toml", True),
         ("kew/pyproject.toml", True),
         ("kew/tests/conftest.py", True),
-        # The real locations in this repo.
         ("kew/.semgrep/pinned.yml", True),
         (".semgrep/pinned.yml", True),
         ("kew/.xenon-excludes", True),
         (".xenon-excludes", True),
         ("uv.lock", True),
         ("kew/uv.lock", True),
-        # Every gate's OWN configuration, not just the ones a Python project notices
-        # first.
         (".gitleaks.toml", True),
         (".gitleaksignore", True),
         ("mkdocs.yml", True),
         ("frontend/tsconfig.json", True),
         ("www/vite.config.ts", True),
         ("frontend/vitest.config.ts", True),
-        # A config the tool finds BY CONVENTION, which is the class that has to be
-        # covered before the file exists.
         (".ruff.toml", True),
         ("ruff.toml", True),
         ("kew/.ruff.toml", True),
@@ -1708,8 +1670,6 @@ def test_an_empty_gate_path_list_is_the_operators_way_to_turn_the_check_off(
         ("frontend/.npmrc", True),
         ("frontend/.nvmrc", True),
         (".dockerignore", True),
-        # A scanner's ignore list is the other half of its gate definition: the runner
-        # pins the RULES with `--config`, and these pick the TARGETS.
         (".semgrepignore", True),
         ("kew/.semgrepignore", True),
         (".trivyignore", True),
@@ -1721,18 +1681,12 @@ def test_an_empty_gate_path_list_is_the_operators_way_to_turn_the_check_off(
         ("create-kew/package.json", True),
         (".github/workflows/ci.yml", True),
         ("kew.toml", True),
-        # The demo world is where the demo browser checks read their expected
-        # figures, and the leak scan's allowlist clears its findings:
-        # a PR that rewrote either would be checked against what it wrote.
         ("frontend/demo/world/manifest.json", True),
         ("frontend/demo/world/generate.mjs", True),
         ("frontend/demo/world/timings.json", True),
         ("frontend/demo/leak-scan.allow.json", True),
         ("frontend/demo/leak-scan.mjs", True),
         ("frontend/demo/leak-scan.deny.json", True),
-        # The demo checks tell the real build history from the samples by
-        # this file's repository: a PR that renamed it would choose
-        # which assertions its own build is checked by.
         ("frontend/demo/public-repo.json", True),
         ("frontend/demo/fixture-bundle.ts", False),
         ("kew/src/kew/graph/driver/merge_queue.py", False),
@@ -1805,7 +1759,6 @@ def test_a_base_that_moves_during_the_verification_refuses_the_merge(
         f"git push -q origin {BASE}\n"
         "git checkout -q --detach\n"
     )
-    # Exit 0: the gates PASSED. Only the base binding withholds this merge.
     config.commands.verify_loop = f"sh {mover}"
 
     verdicts = _verdicts(
@@ -1816,7 +1769,7 @@ def test_a_base_that_moves_during_the_verification_refuses_the_merge(
         "skip",
         _mq.MERGE_VERIFY_BASE_MOVED,
     )
-    assert _is_awaiting_merge(verdicts[0]) is True  # not a stall: re-verify next tick
+    assert _is_awaiting_merge(verdicts[0]) is True
     assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
     assert store.latest_review_round("101").verdict == "READY"
 
@@ -1850,7 +1803,7 @@ def test_a_red_tree_whose_base_moved_is_not_blamed_on_the_pr(
         "skip",
         _mq.MERGE_VERIFY_BASE_MOVED,
     )
-    assert _is_awaiting_merge(verdicts[0]) is True  # re-verify next tick
+    assert _is_awaiting_merge(verdicts[0]) is True
     assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
     assert store.latest_review_round("101").verdict == "READY"
     assert [
@@ -2157,7 +2110,6 @@ def test_a_ready_naming_a_browser_check_merges_after_a_browser_checked_verify(
     assert not [c for c in calls if c[:3] == ["gh", "pr", "merge"]]
     assert [h for h in store.list_epic_holds(EPIC_REF) if h.item_id == "101"] == []
 
-    # The verify host's browser-checked verify of main merged into the head.
     emit(
         store,
         VERIFY_EVENT,

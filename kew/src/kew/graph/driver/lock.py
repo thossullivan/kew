@@ -41,21 +41,10 @@ from kew.process_groups import process_start_token
 
 _logger = logging.getLogger(__name__)
 
-# A heartbeat older than this marks the holder stale even if its PID is alive
-# (a frozen/hung or suspended driver) — but only for a record without a start
-# time; a holder proven to be the same live process is never stolen.
-# A thief's steal and the victim's own ownership-checked heartbeat refresh
-# (``refresh_lock_heartbeat``, which refuses to clobber a foreign record) bound
-# the damage of such a steal to a single overlapping tick rather than corrupting
-# the lock's identity or staleness clock.
 HEARTBEAT_STALE_SECONDS: int = LOCK_HEARTBEAT_STALE_S
 
-# Must stay well under ``HEARTBEAT_STALE_SECONDS`` (5x margin at the defaults).
 HEARTBEAT_REFRESH_SECONDS: float = 60.0
 
-# Serializes heartbeat writes within this process: the refresher thread and a
-# tick's own end-of-tick refresh both rewrite the lock file in place, and two
-# interleaved write-then-truncate passes could leave a torn record.
 _refresh_mutex = threading.Lock()
 
 
@@ -67,7 +56,6 @@ class LockHolder:
     pid: int
     held_since: datetime | None
     heartbeat: datetime | None = field(default=None)
-    #: The holder's kernel start token, or None in an older kew's record.
     started: str | None = field(default=None)
 
     def is_alive(self) -> bool:
@@ -83,7 +71,6 @@ class LockHolder:
         except ProcessLookupError:
             return False
         except PermissionError:
-            # The pid exists but is owned by another user — still alive.
             return True
         return True
 
@@ -182,8 +169,6 @@ def _decode_started(value: object) -> str | None:
     return None
 
 
-#: Above any pid a kernel hands out (``pid_t`` is 32-bit signed): a larger
-#: value cannot name a process, and ``os.kill`` overflows on it.
 _PID_LIMIT = 2**31
 
 
@@ -284,11 +269,7 @@ def _steal(lock_path: Path, *, takeover: bool) -> TextIO | None:
     already installed a fresh holder, or the holder released it cleanly)."""
     steal_fd = open(_steal_lock_path(lock_path), "a+")  # noqa: SIM115
     try:
-        # Blocking: steals are rare and the critical section is short. Only a
-        # would-be stealer ever contends here, never the common acquire path.
         fcntl.flock(steal_fd.fileno(), fcntl.LOCK_EX)
-        # Re-evaluate under the meta-lock: the holder may have released, or a
-        # concurrent stealer may already own a fresh lock.
         fd = _try_flock(lock_path)
         if fd is not None:
             return fd
@@ -316,9 +297,6 @@ def _acquire(lock_path: Path, *, takeover: bool) -> TextIO | None:
     fd = _try_flock(lock_path)
     if fd is not None:
         return fd
-    # Held elsewhere. Optimistically pre-check reclaimability so ordinary
-    # observers never touch the steal meta-lock; the authoritative re-check
-    # happens inside ``_steal`` under serialization.
     holder = lock_holder(lock_path)
     if holder is None:
         return None
@@ -410,7 +388,6 @@ def single_driver_lock(
         yield True
     finally:
         if refresher is not None:
-            # Stop and join BEFORE unlocking, so no beat lands after release.
             thread, stop = refresher
             stop.set()
             thread.join()
@@ -429,8 +406,6 @@ def lock_holder(lock_path: Path) -> LockHolder | None:
     if not lock_path.exists():
         return None
     try:
-        # Undecodable bytes are replaced, not raised: a damaged file reads as
-        # a pid-less holder (held, never stolen on it), like any malformed one.
         fd = open(lock_path, errors="replace")  # noqa: SIM115 — closed below
     except OSError:
         return None

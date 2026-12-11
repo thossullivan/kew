@@ -16,7 +16,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-# Map a tool name to a node kind (drives colour/grouping in the UI).
 TOOL_KIND: dict[str, str] = {
     "read": "read",
     "edit": "edit",

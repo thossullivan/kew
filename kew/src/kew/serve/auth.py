@@ -15,12 +15,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-_DEFAULT_TTL_SECONDS = 12 * 60 * 60  # 12h fixed, no sliding
+_DEFAULT_TTL_SECONDS = 12 * 60 * 60
 
 
 def _write_token_file(path: Path) -> str:
     token = secrets.token_urlsafe(32)
-    # O_EXCL so the secret is never on disk world-readable for any window.
     fd = os.open(str(path), os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
     try:
         os.write(fd, token.encode())
@@ -52,13 +51,12 @@ def resolve_token(
         token = _read_existing_token(token_path)
         if token:
             return token
-        # Empty file — treat as absent; unlink so O_EXCL create succeeds.
         token_path.unlink(missing_ok=True)
     return _write_token_file(token_path)
 
 
 def verify_token(provided: str, actual: str) -> bool:
-    if not actual:  # no token configured -> auth disabled, never accept
+    if not actual:
         return False
     return secrets.compare_digest(provided.encode(), actual.encode())
 
@@ -101,7 +99,7 @@ class SessionStore:
             if s is None:
                 return None
             if self._now() >= s.expires:
-                del self._sessions[sid]  # lazy eviction
+                del self._sessions[sid]
                 return None
             return s
 

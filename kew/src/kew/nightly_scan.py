@@ -36,8 +36,6 @@ from kew.public_log import public_line, public_lines
 if TYPE_CHECKING:
     from kew.run_store import RunStore
 
-#: The header the scan prints before each image's gating table; any other
-#: ``==> `` header ends that section.
 GATE_HEADER = "==> gate:"
 _SECTION = "==> "
 _PREFIX = "scan-agent-image.sh: "
@@ -46,11 +44,8 @@ _GATE_TAG = re.compile(r"^==> gate: .* in (\S+) \(")
 _FINDINGS_IN = re.compile(r"^scan-agent-image\.sh: gate findings in (\S+)\s*$")
 _ERROR_IN = re.compile(r"^scan-agent-image\.sh: gate error in (\S+): (.*?)\s*$")
 
-#: The closing summary the scan prints once every image's gate has run. A
-#: log without it is a scan that stopped part-way, whatever it found first.
 SCAN_COMPLETE = "gated every image:"
 
-#: The scan's own closing lines, and lines it prints that report nothing.
 _NOT_A_REFUSAL = (
     SCAN_COMPLETE,
     "the gate found CRITICAL/HIGH findings in",
@@ -61,14 +56,9 @@ _NOT_A_REFUSAL = (
 )
 _PINNED_SCANNER = re.compile(r"^trivy \S+, the pinned scanner\.$")
 
-#: A trivy VulnerabilityID: ``CVE-2024-1234``, ``GHSA-xxxx-xxxx-xxxx``,
-#: ``RUSTSEC-2024-0001``, ``DLA-3400-1`` and the like.
 _ADVISORY = re.compile(r"^[A-Z][A-Z0-9]*-[0-9A-Za-z]+(?:-[0-9A-Za-z]+)*$")
 _CELL = re.compile(r"[│|]")
 
-#: How much of a failure an issue title carries, how long one recorded
-#: failure may be, and how many of a stopped scan's last lines are cleaned to
-#: find its last one.
 _REASON_CHARS = 160
 _FAILURE_CHARS = 600
 _STOP_WINDOW = 200
@@ -78,9 +68,7 @@ _STOP_WINDOW = 200
 class ScanFindings:
     """What one scan's log says."""
 
-    #: Every advisory a gating table names, once, in order.
     advisories: tuple[str, ...] = ()
-    #: Every way the scan failed other than by an advisory kew can file.
     failures: tuple[str, ...] = ()
 
 
@@ -152,9 +140,6 @@ def read_scan(log: str, exit_code: int | None, error: str | None) -> ScanFinding
         failures.append(f"the scan stopped before every image was gated: {detail}")
     elif exit_code != 0:
         failures += _refusal(reading, exit_code, error)
-    # Every failure lands in a public issue title and body: the scan's own
-    # lines name host paths ($TRIVY_PIN_FILE), and a host error can carry
-    # anything, so each is cleaned the way the regression tail is.
     public = (public_line(failure, limit=_FAILURE_CHARS) for failure in failures)
     return ScanFindings(advisories, tuple(dict.fromkeys(public)))
 

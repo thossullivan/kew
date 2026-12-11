@@ -393,7 +393,6 @@ def test_a_detached_review_node_reads_the_projects_copy_from_an_unrelated_cwd(
     )
     spawned: list[DetachedReview] = []
     with SqliteRunStore(str(svc / "logs" / "dispatch.db")) as store:
-        # The tick's side: reserve the node and write the child's stage row.
         drive_review_stage(
             {ITEM: DriverStatus.ADVERSARIAL_REVIEW},
             {ITEM: facts},
@@ -414,7 +413,6 @@ def test_a_detached_review_node_reads_the_projects_copy_from_an_unrelated_cwd(
     with (
         patch("kew.cli.preflight_tools"),
         patch("kew.cli.epic.sandbox_reviewer_launcher", return_value=launcher),
-        # The child makes itself a process-group leader; pytest must not.
         patch("kew.process_groups.exclusive_owner_pid", os.getpid),
     ):
         result = CliRunner().invoke(
@@ -456,7 +454,6 @@ def test_serve_from_an_unrelated_cwd_opens_the_ledger_the_drive_registered(
     _repo_a, svc, _main = _two_repos(tmp_path, monkeypatch)
     db_path = svc / "logs" / "dispatch.db"
     root = canonical_project_root(svc)
-    # The drive's own open of the project's ledger, and one run on it.
     store = open_managed_store(
         project_root=root, db_path=db_path, anchors_path=root / DEFAULT_ANCHORS_PATH
     )

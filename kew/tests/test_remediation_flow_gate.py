@@ -73,8 +73,6 @@ def review_retry_scene(tmp_path):
             materialize=materialize,
             launch=launch,
             publish=publish,
-            # Public exit code: the CLI maps the review's CommandOutcome
-            # (2 = could not run, 1 = ran and failed, 0 = success).
             dispatch=lambda item_id=None, on_outcome=None: _command_exit_code(
                 review.dispatch_review(
                     pr_number=7,
@@ -120,7 +118,6 @@ def test_terminal_outcome_delivered_once_before_cleanup(review_retry_scene, path
     if path == "after_launch":
 
         def launched_then_failed(**kwargs):
-            # The agent launched before the failure: an executed failure (1).
             kwargs["launch_state"].launched = True
             raise RuntimeError("injected failure after launch")
 
@@ -163,7 +160,6 @@ def test_callback_failure_does_not_redeliver_terminal_outcome(review_retry_scene
     with patch(
         "kew.runner_preflight.runner_preflight_failure", return_value="runner absent"
     ):
-        # A runner preflight refusal never launched: public exit 2 (could not run).
         assert scene.dispatch("42", callback) == 2
 
     assert len(outcomes) == 1
@@ -281,7 +277,6 @@ def test_owned_review_refusal_binds_reservation_and_reconciles(
     from kew.graph.driver.tick import reconcile_epic_reservations
 
     scene = review_retry_scene
-    # Leave cleanup to reconciliation, as after a crash following persistence.
     with patch.object(scene.store, "release_epic_node_item"):
         assert scene.dispatch(item_id) == 2
     [reservation] = scene.store.list_epic_reservations("review")
@@ -309,7 +304,6 @@ def test_refusal_history_does_not_block_review_retry(
         assert scene.dispatch() == 2
     scene.materialize.assert_not_called()
     scene.launch.assert_not_called()
-    # Insert the older producer after recording refusals to isolate retry admission.
     _seed_retry_producer(scene, intent=intent)
 
     scene.config.sandbox.allow_uncontained_flows = True
@@ -317,11 +311,6 @@ def test_refusal_history_does_not_block_review_retry(
 
     scene.materialize.assert_called_once()
     scene.launch.assert_called_once()
-    # A hand-started review resolves the PR's owning item from the head branch,
-    # so its row names the branch exactly as a governed remediation's does and
-    # its publication records an intent the next round can bind to. The
-    # row still carries only the item it was handed: `item_id` is the key the
-    # fleet counts the run by, never the branch owner it publishes under.
     assert scene.launch.call_args.kwargs["branch"] == scene.checkout.branch
     assert scene.launch.call_args.kwargs["item_id"] == item_id
     assert scene.publish.call_args.kwargs["producer_run_id"] == "producer"
@@ -363,7 +352,6 @@ def test_refuse_then_enable_exception_recovers_producer(
     assert scene.dispatch() == 2
     scene.materialize.assert_not_called()
     if prior_item is not None:
-        # Recover existing rows from the buggy recorder and other governed items.
         row = scene.store.list_runs_by_branch(scene.checkout.branch)[0]
         row.item_id = prior_item
         scene.store.save(row)
@@ -532,7 +520,6 @@ def pinned_dispatch_scene(admission_owner, tmp_path, monkeypatch):
         def dispatch(expected_id, generation=None):
             import inspect
 
-            # Keep the baseline executable so its failure is a behavior assertion.
             identity = {
                 "expected_reservation_run_id": expected_id,
                 "expected_reservation_generation": generation or expected_id,

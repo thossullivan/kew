@@ -32,18 +32,14 @@ AMBIGUOUS = "ambiguous"
 ABANDONED = "abandoned"
 SUPERSEDED = "superseded"
 
-#: Progress states in the order a publication passes through them.
 LIFECYCLE = (PENDING, COMMITTED, PUSHED, OPENED, RECONCILED)
 
-#: States nothing may leave.
 TERMINAL_STATES = frozenset({RECONCILED, ABANDONED, SUPERSEDED})
 
-#: Exits reachable from any live state, regardless of rank.
 EXIT_STATES = frozenset({AMBIGUOUS, ABANDONED, SUPERSEDED})
 
 _RANK = {state: index for index, state in enumerate(LIFECYCLE)}
 
-#: The steps a worker records before the effect each one describes.
 STEP_COMMIT = "commit"
 STEP_PUSH = "push"
 STEP_PR_CREATE = "pr_create"
@@ -53,16 +49,12 @@ REMOTE_BRANCH = "branch"
 REMOTE_PULL_REQUEST = "pull_request"
 REMOTE_SETTLED = "settled"
 REMOTE_UNKNOWN = "unknown"
-#: The remote was read perfectly well and holds something this publication
-#: cannot bind to.
 REMOTE_CONFLICT = "conflict"
 
-#: How a forge reports a pull request.
 PR_OPEN = "open"
 PR_CLOSED = "closed"
 PR_MERGED = "merged"
 
-#: What each remote observation PROVES about the lifecycle.
 _OBSERVED_STATE = {
     REMOTE_BRANCH: PUSHED,
     REMOTE_PULL_REQUEST: OPENED,
@@ -294,7 +286,6 @@ def validate_transition(*, current: str, resume_state: str | None, target: str) 
     if target in EXIT_STATES:
         return
     if current == AMBIGUOUS and target == (resume_state or PENDING):
-        # Leaving doubt for the state it interrupted is a resume, not a move.
         return
     if target not in _RANK:
         raise PublicationJobStateError(f"{target!r} is not a publication job state")
@@ -334,9 +325,6 @@ def resolve_observation(
     return _proved_target(proved, state, resume_state)
 
 
-#: The identity a host-brokered commit is made under. Deliberately not the agent's:
-#: the agent's ``user.name`` lives in a directory the agent can write, and a commit
-#: carrying it would attribute host-verified work to attacker-chosen metadata.
 _HOST_NAME = "kew"
 _HOST_EMAIL = "kew@invalid.local"
 
@@ -429,9 +417,6 @@ def commit_intent_for(
         committer=who,
         when=_git_date(job.created_at),
     )
-
-
-# The two effects that leave the host.
 
 
 @dataclass(frozen=True)
@@ -643,16 +628,9 @@ def pull_request_intent_for(
     )
 
 
-# The capacity one publication holds while a person looks at it.
-# Reading the forge is a network call and must never happen inside the SQLite
-# write transaction.
-
-#: The forge answered, and this is what it holds.
 REVIEW_REMOTE_AVAILABLE = "available"
-#: The forge could not be read. Says nothing about occupancy, deliberately.
 REVIEW_REMOTE_UNAVAILABLE = "unavailable"
 
-#: What a taken review slot is still owed to.
 SLOT_HELD = "held"
 SLOT_RELEASED = "released"
 

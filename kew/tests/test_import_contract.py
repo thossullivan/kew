@@ -24,7 +24,7 @@ def test_serve_does_not_import_forbidden_modules():
             if isinstance(node, ast.ImportFrom) and node.module:
                 mods = [node.module]
             elif isinstance(node, ast.Import):
-                mods = [alias.name for alias in node.names]  # every alias, not just [0]
+                mods = [alias.name for alias in node.names]
             else:
                 continue
             for mod in mods:

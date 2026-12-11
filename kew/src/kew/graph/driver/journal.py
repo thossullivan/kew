@@ -60,15 +60,10 @@ def patch_statuses(
     )
 
 
-#: ``mergeStateStatus``/``headRefOid`` values that say nothing. An unreadable
-#: value is never WRITTEN.
 _UNREADABLE_PR_FACTS = frozenset({"", "UNKNOWN"})
 
-#: The merge-state keys, as one unit.
 _MERGE_STATE_KEYS = ("merge_state", "merge_state_since", "merge_state_at")
 
-#: Node keys that say WHEN something was observed, not what the state is. They
-#: are left out of :func:`snapshot_hash`.
 _OBSERVATION_KEYS = frozenset({"merge_state_at"})
 
 
@@ -223,8 +218,6 @@ def build_snapshot(
         "epic_ref": epic_ref,
         "signal": str(signal),
         "counts": counts,
-        # Dispatch order, not sorted: the console's "next up" reads it as the
-        # order the driver will take. `snapshot_hash` sorts its copy.
         "frontier": [str(x) for x in frontier],
         "nodes": nodes,
         "edges": sorted([str(e.src), str(e.dst)] for e in graph.edges),

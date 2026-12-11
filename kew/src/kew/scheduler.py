@@ -86,13 +86,8 @@ class DrainResult:
 class DispatchScheduler:
     """Orchestrates parallel dispatch of GitHub issues to Claude Code workers."""
 
-    # How long (seconds) a permanently-skippable issue — e.g. one whose remote
-    # branch already exists — is held out of selection before being retried.
     _SKIP_BACKOFF_SECONDS: float = 300.0
     _STALE_PENDING_SWEEP_SECONDS: float = 60.0
-    # Consecutive 60s durable-capacity waits before the loop gives up its
-    # turn: other actors' runs hold every slot and this process cannot
-    # select, so it exits naming the holders.
     _CAPACITY_WAIT_CHECKS: int = 10
 
     def __init__(
@@ -108,21 +103,13 @@ class DispatchScheduler:
         self.resolve_in_flight: set[int] = set()
         self._shutdown: bool = False
         self.coordinator = OverlapCoordinator()
-        # issue_num -> monotonic deadline until which the issue stays skipped
         self._skip_backoff: dict[int, float] = {}
         self._pending_liveness: Callable[[RunRecord], bool | None] | None = None
         self._last_capacity_holders: tuple[tuple[str, str], ...] | None = None
-        # reason -> issue numbers hidden from the last selection pass
         self._last_exclusions: dict[str, set[int]] = {}
-        # monotonic deadline of the next age-gated stale-pending sweep
         self._next_stale_pending_sweep = 0.0
-        # whether the current empty-queue streak already printed the
-        # 'label an issue ready' teaching message
         self._empty_teaching_shown = False
-        # PR number -> the item key its resolve worker's pending row carries,
-        # so a live resolve child is counted once (row or starting child).
         self._resolve_items: dict[int, str] = {}
-        # consecutive passes that waited on a full durable fleet
         self._durable_full_checks = 0
         self._claim_failures: list[tuple[int, ClaimResult]] = []
         self._dispatch_outcomes: list[tuple[int, DispatchOutcome]] = []
@@ -252,9 +239,6 @@ class DispatchScheduler:
     ) -> list[GhIssue]:
         """Select issues while excluding local children and pending run rows."""
         selected: list[GhIssue] = []
-        # Remember why each number is hidden so an empty selection can say
-        # "held" instead of "empty".
-        # Insertion order is the precedence _excluded_reasons documents.
         self._last_exclusions = {
             "live child": set(self.in_flight),
             "pending run": self._pending_issue_numbers(),
@@ -329,8 +313,6 @@ class DispatchScheduler:
             starting_children = sum(
                 str(issue_num) not in live_pending_items for issue_num in self.in_flight
             )
-            # A resolve child whose run row is already pending is inside
-            # ``live``; only a child still starting (no row yet) is added.
             starting_resolves = sum(
                 self._resolve_items.get(pr, f"PR #{pr}") not in live_pending_items
                 for pr in self.resolve_in_flight
@@ -342,8 +324,6 @@ class DispatchScheduler:
             self._required_failures.append(("Fleet worker capacity", str(exc)))
             _warn(f"Failed to read fleet worker capacity: {exc}")
             return 0
-        # Log-only: a failure describing the holders must never discard the
-        # computed verdict.
         if not log_holders:
             return slots
         try:
@@ -527,8 +507,6 @@ class DispatchScheduler:
             _warn("Cache reorder failed, using original order")
             return issues
 
-    # Main loop
-
     def _strip_stale_overlap_holds(self) -> None:
         """Clean up stale overlap-hold labels from previous runs."""
         try:
@@ -703,8 +681,6 @@ class DispatchScheduler:
         if hold:
             return
 
-        # Guard against duplicate dispatch. The branch derives from the
-        # item-id slug so it matches ``execute_dispatch``'s branch build.
         branch_name = f"{self.config.branches.prefix}{branch_slug(str(num))}"
         if remote_branch_exists(branch_name):
             _warn(f"Skipping #{num} — remote branch '{branch_name}' already exists")
@@ -717,9 +693,8 @@ class DispatchScheduler:
                 _warn(f"Skipping #{num}: not labeled '{self.config.labels.ready}'.")
             elif claim is ClaimResult.ALREADY_CLAIMED:
                 _warn(f"Skipping #{num}: another dispatch already claimed it.")
-            else:  # The ready label may already have been removed.
+            else:
                 self._claim_failures.append((num, claim))
-                # Finish this batch, then drain without selecting this issue again.
                 self._shutdown = True
                 _warn(f"Skipping #{num}: claim failed ({claim.value}).")
             return
@@ -830,7 +805,6 @@ class DispatchScheduler:
                 " and exiting. Run `kew resume` to re-enable dispatch."
             )
             return True
-        # A breaker trip must stop new claims in this same pass.
         self._check_fleet_breaker()
         return self._fleet_latched()
 
@@ -903,20 +877,12 @@ class DispatchScheduler:
         """
         self._pending_liveness = None
         over_cap = self._reap_loop_workers(futures, resolve_futures)
-        # The age-gated sweep runs on the first pass even when the fleet is
-        # latched and then at most once per _STALE_PENDING_SWEEP_SECONDS, so a
-        # row that goes stale after the loop starts releases its slot without a
-        # restart.
         self._next_stale_pending_sweep = self._cleanup_stale_pending_if_due(
             self._next_stale_pending_sweep
         )
-        # Fleet kill switch and breaker run before any capacity wait.
         if self._fleet_stop_requested():
             return None
         if over_cap:
-            # A child refused over capacity: wait the poll interval before
-            # re-selecting so the admit/refuse cycle cannot hot-loop. No skip
-            # is recorded for the issue.
             time.sleep(60)
             return 0
         if not self.has_capacity():
@@ -1029,8 +995,6 @@ class DispatchScheduler:
         for number, claim in self._claim_failures:
             _warn(f"Potentially stranded claim: issue #{number} ({claim.value}).")
 
-    # Internal helpers
-
     def _reap_completed(self, futures: dict[Future[DispatchOutcome], int]) -> bool:
         """Remove completed children and report whether any refused capacity."""
         requeued_over_cap = False
@@ -1058,7 +1022,6 @@ class DispatchScheduler:
                             (f"Release overlap hold #{released_num}", str(exc))
                         )
                         _warn(f"Failed to release hold on #{released_num}: {exc}")
-                        # Re-add hold so it can be retried or cleaned up
                         self.coordinator.add_hold(
                             released_num,
                             blocking_issues=set(),
@@ -1083,17 +1046,11 @@ class DispatchScheduler:
         """Retain one worker outcome; report whether it refused capacity."""
         self._dispatch_outcomes.append((issue_num, outcome))
         if outcome.category == CLAIM_ROLLBACK_FAILED:
-            # The refusal could not hand the claim back: the issue stays
-            # claimed with no run and later drains skip it. Name it, and stop
-            # claiming more issues while their labels cannot be restored.
             self._required_failures.append(
                 (f"Rollback claim #{issue_num}", outcome.reason)
             )
             self._shutdown = True
         if outcome.category == PROMPT_CONFIGURATION_REFUSAL:
-            # The issue went back to ready and every other one would
-            # be refused the same way: stop selecting until kew.toml
-            # or the profile changes.
             self._shutdown = True
         return outcome.category == "requeued_over_cap"
 

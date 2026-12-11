@@ -37,24 +37,15 @@ if TYPE_CHECKING:
 LabelReset = Callable[[int, dict[str, str]], None]
 STARTUP_GRACE_SECONDS = 600
 
-#: What a run whose container never started is finalized as.
 CONTAINER_START_FAILED = "container_start_failed"
 
-# Every registered container carries the ledger and run that created it, so a
-# leftover holding a host-wide ``kew-<item>`` name can be traced to its owner
-# before anything removes it.
 KEW_LEDGER_LABEL = "io.kew.ledger"
 KEW_RUN_LABEL = "io.kew.run"
 
-#: The one read that tells a never-started container from any other: its full
-#: id, its state and process, and the labels naming who created it.
 NEVER_STARTED_INSPECT_FORMAT = (
     "{{.Id}} {{.State.Status}} {{.State.Pid}} {{json .Config.Labels}}"
 )
 
-#: How a caller hands in a container-state answer this module cannot reach for
-#: itself: ``backend_for(runtime, openshell=…).state``, taking the container
-#: identity and its recorded name.
 ContainerStateProbe = Callable[[str, str], str]
 
 
@@ -68,16 +59,11 @@ def _tool(name: str) -> str:
     return path
 
 
-#: What tells one container daemon from another: Docker's engine id with its
-#: host and data root, Podman's host with its storage root (rootless and
-#: rootful Podman on one host keep separate containers).
 DAEMON_IDENTITY_TEMPLATES: dict[str, str] = {
     "docker": "{{.ID}} {{.Name}} {{.DockerRootDir}}",
     "podman": "{{.Host.Hostname}} {{.Store.GraphRoot}}",
 }
 
-#: The meta key under which a run's launch records the daemon it created its
-#: container on (:func:`container_daemon_key`).
 CONTAINER_DAEMON_META = "container_daemon"
 
 
@@ -122,8 +108,6 @@ def current_daemon_identity(runtime: str) -> str | None:
 def absence_refusal(runtime: str, recorded_daemon: str | None) -> str | None:
     """Why the runtime's "No such container" proves nothing; ``None`` if it does."""
     if recorded_daemon is None:
-        # Legacy row: its launch predates recording the daemon, so the
-        # runtime's absence answer is trusted.
         return None
     current = current_daemon_identity(runtime)
     if current is None:
@@ -167,8 +151,6 @@ def record_container_state(
 ) -> str:
     """The recorded container's state, asked of the runtime it launched under."""
     if runtime == OPENSHELL_RUNTIME:
-        # The recorded gateway id rides where docker's name evidence does: the
-        # sandbox answering to the name must still be the one this run made.
         return container_state(
             runtime,
             record.container_name or "",
@@ -200,9 +182,6 @@ def container_state(
     if not valid_container_id(identity):
         return "unknown"
     try:
-        # The runtime must have a backend before it is inspected: a name this
-        # build cannot drive is an unknown state that says so, never a clean
-        # default.
         require_backed_runtime(runtime)
         result = subprocess.run(  # nosec B603 — fixed read-only inspection by id
             [_tool(runtime), "inspect", "--format", CONTAINER_INSPECT_FORMAT, identity],
@@ -350,7 +329,6 @@ def contained_stop_reason(
         }:
             return "Registered runtime client dead; container absent or terminated"
         return ""
-    # Malformed evidence is not a legacy row without a registration.
     if attempt_identities_from_events(record.log_file) is None:
         return ""
     if now - record.started_at <= timedelta(seconds=STARTUP_GRACE_SECONDS):
@@ -377,9 +355,6 @@ class DeadContainer:
     state: str
 
 
-#: How the store hands :func:`pending_owner_is_dead` a removal it can audit,
-#: given the runtime and the run whose stopped container may go. True only
-#: once that container is gone.
 StoppedRemoval = Callable[[str, "RunRecord"], bool]
 
 
@@ -498,7 +473,6 @@ def _absent_container(
     return absence_refusal(runtime, daemon) or DeadContainer(runtime, None, "absent")
 
 
-#: The states of a container with no process, which ``rm`` without force takes.
 _REMOVABLE_STATES = frozenset({"created", "exited", "dead"})
 
 

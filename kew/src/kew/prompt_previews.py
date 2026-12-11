@@ -60,14 +60,11 @@ _SAMPLE_EPIC = "sample"
 _SAMPLE_PLAN_PATH = "sample-plan.md"
 _SAMPLE_COMPLEXITY = "medium"
 
-#: The sample item's one criterion, as its body states it.
 SAMPLE_CRITERION = AcceptanceCriterion(
     id="AC1", statement="The sample behaves as described."
 )
 _SAMPLE_PLAN_JSON = ItemPlan(acceptance_criteria=[SAMPLE_CRITERION]).model_dump_json()
 
-#: The sample item's recorded plan, as the ledger would hold it: what the
-#: reviewer preview's criteria section is rendered from.
 SAMPLE_PLAN_ROW = ItemPlanRow(
     id=1,
     item_id=_SAMPLE_ITEM_ID,
@@ -82,13 +79,9 @@ SAMPLE_PLAN_ROW = ItemPlanRow(
     superseded_at=None,
 )
 
-#: The sample round's test-integrity report: clean, no flags to answer.
 SAMPLE_INTEGRITY = TestIntegrityReport()
 
 
-#: Said by every dispatch variant: the preview shows what the config declares,
-#: and only the launch asks the runtime, credentials, certified boundary,
-#: transport and gateway whether it may start.
 ADMISSION_AT_LAUNCH = "decided at launch"
 REFUSED_SANDBOX_OFF = (
     "The sandbox is off and containment is not skipped, so a dispatch is refused."
@@ -129,11 +122,6 @@ def _declared_containment(config: DispatchConfig, runner: str) -> dict[str, str 
 
 
 def _dispatch(inputs: PreviewInputs) -> RenderedPrompt:
-    # The shape the config DECLARES: the resolved default runner, the
-    # containment its code and the config declare, and the publication style
-    # its launch site derives from both. No host probe or credential is asked —
-    # that admission is the launching process's. No repo map — that is the
-    # checkout's, not the base.
     config = inputs.config
     runner = resolve_runner(config, _SAMPLE_COMPLEXITY).runner
     variant: dict[str, str | bool] = {
@@ -142,7 +130,6 @@ def _dispatch(inputs: PreviewInputs) -> RenderedPrompt:
         **_declared_containment(config, runner.name),
     }
     if variant["posture"] == "refused":
-        # The launch refuses before it builds a prompt, so there is none.
         return RenderedPrompt("", variant)
     sandboxed = variant["posture"] == "contained"
     publication = dispatch_publication_style(config, runner, sandboxed=sandboxed)
@@ -169,10 +156,6 @@ def _dispatch(inputs: PreviewInputs) -> RenderedPrompt:
 
 
 def _adversarial_review(inputs: PreviewInputs) -> RenderedPrompt:
-    # ``review_dispatch``'s own assembly over the sample's recorded plan: a
-    # first, full round with no frontend lockfile and a clean integrity report.
-    # The artifact loads as at launch, so a deployed copy in the project wins;
-    # the catalog hands in the copy it resolved for ``source``, so the two agree.
     loaded = inputs.reviewer_prompt or resolve_reviewer_prompt(
         inputs.repo_root, reviewer_base_ref(inputs.config.branches.base)
     )
@@ -187,8 +170,6 @@ def _adversarial_review(inputs: PreviewInputs) -> RenderedPrompt:
     text = assemble_reviewer_prompt(
         build, mode_section="", frontend_section="", integrity=SAMPLE_INTEGRITY
     )
-    # An addendum renders before the artifact, so the verbatim head
-    # runs through the artifact's end: addendum, precedence sentence, rubric.
     artifact_at = text.find(loaded.text)
     verbatim = text[: artifact_at + len(loaded.text)] if artifact_at >= 0 else ""
     return RenderedPrompt(
@@ -288,7 +269,6 @@ def _one_shape(build: Callable[[DispatchConfig], str]) -> PromptRenderer:
     return render
 
 
-#: One renderer per ``kew.service.prompts.ROLES`` id.
 PREVIEW_RENDERERS: dict[str, PromptRenderer] = {
     "dispatch": _dispatch,
     "adversarial_review": _adversarial_review,

@@ -22,7 +22,6 @@ def test_dependencies_and_dependents():
 
 
 def test_transitive_dependents_diamond():
-    # 1 -> 2 -> 4, 1 -> 3 -> 4
     g = Graph(
         [_n("1"), _n("2"), _n("3"), _n("4")],
         [Edge("1", "2"), Edge("1", "3"), Edge("2", "4"), Edge("3", "4")],

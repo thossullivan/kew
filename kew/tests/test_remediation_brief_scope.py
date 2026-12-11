@@ -46,8 +46,6 @@ def hundred_module_pr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     _git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=root)
     _git("checkout", "-qb", "agent/issue-1", cwd=root)
-    # One helper, imported by one module only: the selector's import graph is
-    # what ties a finding in it to that module's tests.
     (root / "src" / "kew" / "helpers.py").write_text(
         "def double(x):\n    return 2 * x\n"
     )

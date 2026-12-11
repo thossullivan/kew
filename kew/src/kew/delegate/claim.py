@@ -22,35 +22,21 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# All hand-assigned delegation work shares one ephemeral epic ref so the
-# fleet-cap accounting (`live_reservation_counts_by_epic`) counts it as a
-# single epic's footprint alongside real epics.
 from kew.pseudo_epics import DELEGATION_EPIC_REF  # noqa: E402
 
-# Budget preflight keys per-issue spend on the durable ``item_id``, so the
-# numeric issue_num is the harmless ``0`` sentinel the Linear dispatch path
-# already uses.
 _LINEAR_ISSUE_SENTINEL = 0
 
-# Legacy rollback markers are drained without mutating Linear.
 _STRANDED_ROLLBACK_META_KEY = "delegation_stranded_rollbacks"
 
 
 class ClaimOutcome(enum.Enum):
     """The terminal decision for one claim attempt."""
 
-    #: Reserved, re-verified, and handed to the dispatch sink.
     DISPATCHED = "dispatched"
-    #: Lost the reservation race — a clean no-op (the double-dispatch guard).
     SKIPPED_LOST_CLAIM = "skipped_lost_claim"
-    #: Won the reservation but the live assignee is no longer the kew member.
     SKIPPED_REASSIGNED = "skipped_reassigned"
-    #: Won the reservation, but live facts now assign the item to an epic.
     SKIPPED_EPIC_ADMITTED = "skipped_epic_admitted"
-    #: Budget/preflight refused: a terminal refusal row + comment were written.
     REFUSED = "refused"
-    #: The shared fleet cap was already full at the atomic reserve — retried next
-    #: tick (no reservation, no tracker I/O).
     QUEUED_FLEET_FULL = "queued_fleet_full"
 
 
@@ -104,7 +90,6 @@ def _is_new_refusal_episode(store: RunStore, item_id: str) -> bool:
     rows = store.list_by_item(item_id)
     if not rows:
         return True
-    # list_by_item orders by started_at ASC, so the last row is the newest.
     return rows[-1].error_category != _BUDGET_REFUSAL_CATEGORY
 
 
@@ -143,8 +128,6 @@ def _handle_budget_refusal(
     run_id: str,
 ) -> None:
     """Publish the unclaimed refusal, release, and comment once per episode."""
-    # Episode check runs BEFORE the refusal row is written, so the
-    # newest run row still reflects the PRIOR episode state.
     new_episode = _is_new_refusal_episode(store, item_id)
     config = load_config(config_path=config_path, store=store)
     repo = config.project.repo or None
@@ -156,9 +139,6 @@ def _handle_budget_refusal(
         item_id,
         expected_reservation_run_id=run_id,
     )
-    # Governance parity: mirror the epic path's terminal dispatch_completed
-    # audit event so the tamper-evident ledger records declined delegated work
-    # exactly as it records a declined epic node.
     _emit_early_exit(
         store,
         issue_num=_LINEAR_ISSUE_SENTINEL,
@@ -229,13 +209,8 @@ def claim_and_dispatch(
         return ClaimOutcome.SKIPPED_LOST_CLAIM
 
     try:
-        # Re-verify against LIVE state — the candidate snapshot may be ~20s
-        # stale, so an issue reassigned away from kew after the snapshot must
-        # not be dispatched. Exact id match only (never substring).
         live = tracker.fetch_live(item_id)
         if live.epic_admitted:
-            # If the item entered an admitted epic between the watcher's recognition
-            # read and this claim-time read, the epic rail still wins.
             store.release_epic_node_item(item_id, run_id=run_id)
             return ClaimOutcome.SKIPPED_EPIC_ADMITTED
         if not (
@@ -264,9 +239,6 @@ def claim_and_dispatch(
             )
             return ClaimOutcome.REFUSED
 
-        # The child checks budget, worker cap, route, runner, and containment,
-        # then commits durable admission before its Linear claim. Spawning the
-        # dispatcher does not authorize a claim here.
         dispatch_reserved_child(sink, item_id, run_id)
         return ClaimOutcome.DISPATCHED
     except Exception:

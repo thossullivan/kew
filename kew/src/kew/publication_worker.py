@@ -75,7 +75,6 @@ __all__ = [
     "reconcile_publication",
 ]
 
-#: The receipt attestations a publication appends, one per fact it proved.
 COMMIT_ATTESTATION = "publication_commit"
 PUSH_ATTESTATION = "publication_push"
 PULL_REQUEST_ATTESTATION = "publication_pull_request"
@@ -130,9 +129,6 @@ def materialize_commit(
         job, predecessor_head=_predecessor_head(store, repo, job), identity=identity
     )
     if job.head_sha is not None:
-        # A head is only ever written by a materialization, so any job carrying
-        # one — committed, pushed, or ambiguous about a push — is confirmed
-        # rather than committed again.
         return _confirm_recorded(repo, job, intent)
     store.record_publication_attempt(job_id=job.job_id, step=STEP_COMMIT, now=now)
     head = _create_and_verify(repo, intent)
@@ -527,8 +523,6 @@ def reconcile_publication(
         return _recorded(store, current)
     _refuse_settled(current)
     made = materialize_commit(store, repo, job=current, now=now, identity=identity)
-    # Push what the row names after the commit step, so the head the push
-    # checks is the head it pushes (a fresh job had no head before it).
     committed = _current(store, current)
     pushed = push_publication(store, remote, repo=repo, job=committed, now=now)
     opened = open_publication_pull_request(

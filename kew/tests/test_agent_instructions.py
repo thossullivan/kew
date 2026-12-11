@@ -26,9 +26,6 @@ _SECTIONS = (
     "Documentation Site",
 )
 
-# Records written before the move that quote the old path as history: a frozen
-# eval case (a past merge commit message) and a lesson file, which the memory
-# channel gate refuses to edit in the same change as work files.
 _HISTORICAL = (":!.kew/memory/",)
 
 
@@ -64,7 +61,6 @@ def test_writing_tests_section_states_the_five_layer_rules() -> None:
 
 
 def test_no_tracked_file_points_at_the_old_conventions_file() -> None:
-    # Built from fragments so this file does not match its own search.
     old = "kew/" + "CLAUDE.md"
     result = subprocess.run(  # noqa: S603
         ["git", "grep", "-n", "-F", old, "--", ":!CHANGELOG.md", *_HISTORICAL],  # noqa: S607

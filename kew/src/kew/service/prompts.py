@@ -30,9 +30,6 @@ from kew.review_contract import (
 if TYPE_CHECKING:
     from kew.run_store import RunStore
 
-#: ``deployed-artifact`` is the pinned artifact's role when the served project
-#: deploys its own copy, which then wins over the pin. ``config-template`` is the
-#: ``[prompt] template`` kew.toml configures.
 SourceKind = Literal[
     "packaged-template",
     "config-template",
@@ -41,7 +38,6 @@ SourceKind = Literal[
     "code",
 ]
 
-#: Run kinds that start no agent of their own, so no prompt.
 NON_AGENT_RUN_KINDS = frozenset({"review_stage", "triage"})
 
 
@@ -214,8 +210,6 @@ class PromptPreviewDTO(PromptRoleDTO):
     role reads ``[prompt]``; this says whether THIS text did."""
 
 
-# --- The fixed sample item -------------------------------------------------
-
 SAMPLE_ISSUE_NUM = 1
 SAMPLE_TITLE = "Sample item"
 SAMPLE_BODY = (
@@ -224,9 +218,6 @@ SAMPLE_BODY = (
     "### Acceptance Criteria\n\n"
     "- [ ] The sample behaves as described.\n"
 )
-#: The per-render untrusted-fence sentinel is random; the preview pins the
-#: builder's so the same base renders the same bytes, and so the same sha256,
-#: every read.
 _SENTINEL_RE = re.compile(r"<<<KEW-UNTRUSTED-[0-9a-f]+>>>")
 _SAMPLE_SENTINEL = "<<<KEW-UNTRUSTED-sample>>>"
 
@@ -264,7 +255,6 @@ class RenderedPrompt:
     verbatim_prefix: str = ""
 
 
-#: One role's base-prompt builder, bound over the sample item.
 PromptRenderer = Callable[[PreviewInputs], RenderedPrompt]
 PromptRenderers = Mapping[str, PromptRenderer]
 
@@ -451,7 +441,6 @@ def _profile(
     """
     if not entry.profile_applies:
         return None, {}, None
-    # Local: kew.service.prompt_profiles reads ROLES from this module.
     from kew.service.prompt_profiles import preview_profile
 
     addendum, label, generation = preview_profile(store, entry.role)
@@ -497,8 +486,6 @@ def role_preview(
             raise
         marks, served = _AddendumMarks(None), False
         rendered = _refused_render(role, renderers, inputs, exc)
-    # A renderer that refuses without raising (a containment posture that
-    # cannot be met) returns no text it rendered with the served [prompt].
     served = served and not rendered.variant.get("refusal")
     text, span = marks.lift(rendered.text)
     return PromptPreviewDTO(
@@ -512,7 +499,6 @@ def role_preview(
     )
 
 
-#: The heading every builder renders an addendum block under.
 _ADDENDUM_HEADING = "## Operator instructions — "
 
 

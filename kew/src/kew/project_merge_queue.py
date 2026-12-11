@@ -88,8 +88,6 @@ SETTLED_EVENT = "merge_queue_settled"
 
 BODY_CHANGED = "body changed after enqueue; re-enqueue after review"
 
-#: How many times main may move under an entry's verification before the
-#: entry is dropped.
 MAX_REQUEUES = 1
 
 _READY = "READY"
@@ -153,9 +151,6 @@ def checked_head(head: str) -> str:
     return sha
 
 
-# ── the forge ───────────────────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class PullState:
     """One PR as GitHub reads it now."""
@@ -166,11 +161,9 @@ class PullState:
     head: str
     title: str
     body: str
-    #: The branch and repository the PR merges into.
     base_ref: str = ""
     base_repo: str = ""
     draft: bool = False
-    #: The commit a merged PR landed as; empty while it is unmerged.
     merge_commit: str = ""
 
 
@@ -361,9 +354,6 @@ def _reviewed_since(store: RunStore, head: str, since: datetime) -> bool:
     return False
 
 
-# ── the candidate tree ──────────────────────────────────────────────────────
-
-
 class _GitError(RuntimeError):
     pass
 
@@ -513,24 +503,15 @@ class GitCandidate:
                     self._git("worktree", "remove", "--force", str(tree))
 
 
-# ── one verification ────────────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class _Verdict:
-    #: ``passed``, ``failed`` (the culprit is unknown: bisect), ``culprit``,
-    #: ``held`` (no verdict; retry later) or ``skip`` (the PR at ``index`` waits
-    #: for a person or a browser check).
     kind: str
     reason: str = ""
     base_sha: str = ""
     host: str = ""
     index: int = -1
-    #: What the culprit becomes: ``failed``, or ``dropped`` for a moved head.
     state: str = FAILED
-    #: A passing verdict's tree after each PR of the train, in order.
     trees: tuple[str, ...] = ()
-    #: The acceptance-contract row ids and versions that this verdict ran.
     contracts: tuple[tuple[int, int], ...] = ()
 
 
@@ -550,9 +531,6 @@ def combined_body(entries: Sequence[MergeQueueEntry]) -> str | None:
 
 def _names(entries: Sequence[MergeQueueEntry]) -> str:
     return " + ".join(f"#{entry.pr}" for entry in entries) or "nothing"
-
-
-# ── the runner ──────────────────────────────────────────────────────────────
 
 
 @dataclass
@@ -580,13 +558,10 @@ class QueueRunner:
     report: Callable[..., Any] = run_mutation_report
     probe: Callable[[DispatchConfig], str | None] = probe_verify_host
     say: Callable[[str], None] = _logger.info
-    #: Where attention goes; ``[alerting]`` when None.
     notify: Callable[[NotificationEvent], None] | None = None
     forge: GhForge | None = None
     candidate: GitCandidate | None = None
     owner: str = field(default_factory=_pass_owner)
-    #: The mains this runner knows green: verified alone, or landed as a
-    #: verified tree.
     _green: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
@@ -696,8 +671,6 @@ class QueueRunner:
         done.held = reason
         _logger.warning("kew merge queue: pass held: %s", reason)
 
-    # ── what an earlier pass left ───────────────────────────────────────────
-
     def _resolve_claims(self, done: QueuePass) -> bool:
         """Settle the claims a pass cut off mid-merge left, from GitHub's state.
 
@@ -801,8 +774,6 @@ class QueueRunner:
         self._attention(attention.MAIN_RED, message, base_sha=base_sha)
         self._note_held(done, message)
 
-    # ── reading the entries ─────────────────────────────────────────────────
-
     def _live(
         self, entries: Sequence[MergeQueueEntry], done: QueuePass
     ) -> list[MergeQueueEntry]:
@@ -895,8 +866,6 @@ class QueueRunner:
             "before it recorded the merge)"
         )
         self._settle_entry(entry, MERGED, reason, done, merged_sha=pull.merge_commit)
-
-    # ── settling a train ────────────────────────────────────────────────────
 
     def _settle(
         self, batch: list[MergeQueueEntry], base_sha: str, done: QueuePass
@@ -1130,8 +1099,6 @@ class QueueRunner:
             f"kew verify {result.outcome} on {result.host} for {what} ({detail})",
             base_sha=base_sha,
         )
-
-    # ── merging a verified train ────────────────────────────────────────────
 
     def _merge_verified(
         self, batch: Sequence[MergeQueueEntry], verdict: _Verdict, done: QueuePass
@@ -1428,8 +1395,6 @@ class QueueRunner:
                 done.requeued.append(entry)
                 self.say(f"kew merge queue: PR #{entry.pr} re-queued: {reason}.")
 
-    # ── telling people ──────────────────────────────────────────────────────
-
     def _attention(
         self,
         reason: str,
@@ -1547,9 +1512,6 @@ class QueueRunner:
                 "kew merge queue: verdict posted on #%s but not marked delivered",
                 entry.pr,
             )
-
-
-# ── the operator's verbs ────────────────────────────────────────────────────
 
 
 def admission_refusal(

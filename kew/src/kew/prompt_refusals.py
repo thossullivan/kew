@@ -62,9 +62,6 @@ def record_prompt_refusal(
             finished_at=now,
             error_category=PROMPT_CONFIGURATION_REFUSAL,
             repo=config.project.repo or None,
-            # A proven pre-launch refusal: publication lineage skips it, so it
-            # never becomes the branch's producer and a relaunch after the
-            # operator fixes the profile binds to the run that pushed the head.
             pre_admission_refusal=True,
         )
     )

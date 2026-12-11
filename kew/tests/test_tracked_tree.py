@@ -66,8 +66,6 @@ def _generated_dir_patterns(tracked: list[str]) -> dict[str, list[str]]:
 def test_no_tracked_file_lives_in_a_generated_directory() -> None:
     tracked = tracked_paths()
     patterns = _generated_dir_patterns(tracked)
-    # The oracle is only as wide as the patterns it found; an empty read would
-    # pass everything, including the tree this gate exists for.
     assert ".svelte-kit" in patterns, patterns
 
     offenders: list[str] = []
@@ -102,7 +100,7 @@ def test_the_root_gitignore_covers_every_project_output_directory() -> None:
     uncovered: list[str] = []
     for name, sources in sorted(patterns.items()):
         if "*" in name or "?" in name or "[" in name:
-            continue  # a glob, not a directory a root entry could spell
+            continue
         result = subprocess.run(
             ["git", "-C", str(scan_root()), "check-ignore", "-q", f"{name}/"],
             capture_output=True,

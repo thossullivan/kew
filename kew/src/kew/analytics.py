@@ -188,7 +188,7 @@ def prefix_pair_probe(
     by_key: dict[str, list[RunRecord]] = {}
     for r in keyed:
         key = r.prefix_key
-        assert key is not None  # filtered above
+        assert key is not None
         by_key.setdefault(key, []).append(r)
 
     results: list[dict[str, Any]] = []

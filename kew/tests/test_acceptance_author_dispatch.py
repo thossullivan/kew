@@ -63,8 +63,6 @@ def checkout(tmp_path: Path) -> Path:
     _git(repo, "config", "user.name", "kew")
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "-m", "base")
-    # Bound like a minted checkout, so a launch past admission reaches the
-    # process boundary rather than the checkout-identity refusal.
     worktree.write_checkout_generation(repo)
     return repo
 
@@ -206,7 +204,6 @@ def test_an_author_run_the_budget_admission_refuses_launches_nothing(
         spawned.append(args)
         raise ProcessSpawned
 
-    # The paid process boundary of every tracked run, the author's included.
     monkeypatch.setattr(dispatch_core, "run_agent", spawn)
     with pytest.raises(BudgetExceeded):
         dispatch_core._launch_at_contract(
@@ -259,7 +256,6 @@ def test_a_prompt_profile_refusal_comes_before_the_paid_author(
             exit_code=0, issue_num=ISSUE, log_file=tmp_path / "impl.log"
         )
 
-    # The paid process boundary of every tracked run, the author's included.
     monkeypatch.setattr(dispatch_core, "run_agent", author)
     with pytest.raises(ProfileAddendumNotRenderedError) as refused:
         dispatch_core._launch_at_contract(
@@ -285,7 +281,6 @@ def test_a_prompt_profile_refusal_comes_before_the_paid_author(
     assert outcome is not None
     assert outcome.category == "prompt_configuration_refused"
     assert not outcome.launched
-    # The claim goes back with the reason that names the profile and remedy.
     assert "dispatch prompt profile v1" in rollbacks[0]
     assert "retire the profile or remove [prompt] template" in rollbacks[0]
     rows = store.list_all()
@@ -324,7 +319,6 @@ def test_the_implementer_runs_under_the_addendum_read_before_the_author(
         return "author-run-1"
 
     def implementer() -> DispatchResult:
-        # What the host and contained launches render and persist.
         seen.append(dispatch_core._dispatch_addendum(ctx))
         return DispatchResult(
             exit_code=0, issue_num=ISSUE, log_file=tmp_path / "impl.log"

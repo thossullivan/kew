@@ -52,55 +52,23 @@ from kew.graph.driver.merge_queue import touched_gate_paths
 
 pytestmark = pytest.mark.policy
 
-#: A file that RUNS a gate: the workflows GitHub executes and the helpers they
-#: shell out to, plus the local mirror (`kew/scripts/verify.sh`) and every other
-#: script sitting in a `scripts/` directory. Whatever these name, they read.
 _RUNNER_PATTERN = re.compile(
     r"^(\.github/(workflows|scripts)/[^/]+|([^/]+/)*scripts/[^/]+\.(sh|mjs|js|py))$"
 )
 
-#: Suffixes that make a basename configuration rather than prose or source. A
-#: runner mentioning `pinned.yml` is naming a file it obeys; one mentioning
-#: `pricing.py` is naming a module it merely tests.
 _CONFIG_SUFFIXES = (".lock", ".toml", ".yml", ".yaml", ".cfg", ".ini", ".json")
 
-#: Config a tool READS BY CONVENTION when it is merely invoked — no flag points
-#: at it, and it does not have to exist yet, which is what makes it the hole a
-#: tree scan cannot see. Each one either OUTRANKS the `pyproject.toml` the same
-#: tool would otherwise read or, for a scanner's ignore list, empties the set
-#: of files it is allowed to look at — either way the file the PR under test
-#: ADDS is the file that decides what proves it. This table is the
-#: whole contract, so it must name a file for EVERY tool a runner invokes.
-#: Keyed by the token a runner spells to invoke the tool; values are basenames,
-#: checked at the root and under each project directory, because a config lives
-#: where its project does — `semgrep` runs from `kew/`, `gitleaks` from the repo
-#: root.
 _CONVENTIONAL_CONFIGS: dict[str, tuple[str, ...]] = {
-    # `ruff check` / `ruff format`: either spelling outranks `pyproject.toml`.
     "ruff": (".ruff.toml", "ruff.toml"),
     "mypy": ("mypy.ini", ".mypy.ini", "setup.cfg"),
-    # `pytest` also takes `setup.py` / `tox.ini` / `setup.cfg` as rootdir
-    # anchors, which is what decides WHICH config file it then reads.
     "pytest": ("pytest.ini", "tox.ini", "setup.cfg", "setup.py"),
-    # `pytest --cov`: coverage.py prefers `.coveragerc` over everything.
     "--cov": (".coveragerc", "tox.ini", "setup.cfg"),
     "lint-imports": (".importlinter", "setup.cfg"),
     "bandit": (".bandit",),
-    # The scanners' ignore lists. These do not choose the RULES — `semgrep
-    # scan --config .semgrep/pinned.yml` and the pinned `trivy image` call
-    # keep those — they choose the TARGETS, and both are read from the working
-    # directory whatever `--config` was passed. A gate that scans nothing
-    # passes everything, so pinning the ruleset does not close this.
     "semgrep": (".semgrepignore",),
     "trivy": (".trivyignore", "trivy.yaml", "trivy.yml"),
-    # `gitleaks detect --source .` is pointed at neither of these; it reads
-    # them from the source root, so a PR may ADD the allowlist that clears it.
     "gitleaks": (".gitleaks.toml", ".gitleaksignore"),
-    # `docker build` reads the `.dockerignore` beside its context, which is
-    # what decides whether the file a scanned image gate would flag is in it.
     "docker": (".dockerignore",),
-    # Not a linter config but the same power: these choose the interpreter and
-    # the resolution every `uv run` gate then executes under.
     "uv": ("uv.toml", ".python-version"),
     "npm": (".npmrc", ".nvmrc"),
     "mkdocs": ("mkdocs.yml", "mkdocs.yaml"),
@@ -110,66 +78,34 @@ _CONVENTIONAL_CONFIGS: dict[str, tuple[str, ...]] = {
     "mutmut": ("setup.cfg",),
 }
 
-#: The other side of the table: a tool a runner invokes that reads NO config
-#: by convention, with the reason. Every tool a runner spells must be on one
-#: side or the other — that is what turns the table above from a list someone
-#: remembered to extend into a contract.
 _NO_CONVENTIONAL_CONFIG = {
-    # The interpreter and kew itself. Which interpreter is chosen is `uv`'s
-    # `.python-version`, above; neither reads a config that gates anything.
     "python": "an interpreter, not a gate",
     "python3": "an interpreter, not a gate",
     "kew": "the subject of the gates, not one of them",
     "claude": "the agent a script drives; it gates nothing",
     "sha256sum": "a checksum utility, no config of any kind",
     "shasum": "a checksum utility, no config of any kind",
-    # Pointed at, never discovered: the runner passes the file on the command
-    # line, so the file-naming oracle above already covers it.
     "xenon": "its exclude list is passed as `-e $(paste -sd, .xenon-excludes)`",
     "pip-audit": "audits the resolved `pyproject.toml` / lockfile; no own config",
     "pip-licenses": "policy is entirely in the runner's `--fail-on` flag",
     "cyclonedx-py": "reads the resolved environment; no config file",
     "twine": "credentials come from `~/.pypirc`, outside the repo",
-    # `frontend/scripts/plex-arrows.sh` regenerates committed font subsets; it
-    # is a build helper, not a gate, and fontTools discovers no config file.
     "pyftsubset": "fontTools' subsetter; every option is on the command line",
 }
 
-#: How a runner spells the tool it is about to run. `uv run <tool>` / `uvx
-#: [--with X] <tool>` is how every Python gate here starts, and `command -v
-#: <tool>` is how the shell scripts refuse to gate with a tool that is not
-#: installed. Reading the roster off the runners is what makes the table above
-#: fail closed: adding a gate names its tool here whether or not anyone
-#: remembers this file.
 _INVOCATION = re.compile(
     r"(?:uv run|uvx)(?:\s+--[\w-]+(?:[= ]\S+)?)*\s+(?P<run>[A-Za-z][\w.-]*)"
     r"|command -v (?P<checked>[A-Za-z][\w.-]*)"
 )
 
-#: Where a project that a gate runs in lives in this repo, plus the root. A
-#: conventional config is read from the directory the tool runs in, and the
-#: runners `cd` into all of these.
 _PROJECT_DIRS = ("", "kew/", "frontend/", "www/", "create-kew/")
 
-#: A config the tool DISCOVERS instead of being pointed at. `vite build` reads
-#: `vite.config.ts` from the working directory and `svelte-check` reads
-#: `svelte.config.js`; neither name is ever spelled by a runner, so the
-#: file-naming scan above is structurally blind to the whole JS/TS tool-config
-#: class. These get their own oracle: `<tool>.config.<ext>` is read by
-#: `<tool>`, so it is a gate definition whenever a runner invokes `<tool>`.
 _DISCOVERED_CONFIG = re.compile(r"^(?P<tool>[A-Za-z0-9_-]+)\.config\.[A-Za-z]+$")
 
-#: Trees a gate READS AS ITS SUBJECT: the source it lints, the tests it runs,
-#: the docs it publishes, the skills and project templates it ships. A runner
-#: naming one of these names what is being checked, not the rules it is checked
-#: by — holding a PR for editing them would hold every PR.
 _SUBJECT_TREES = (
     ".claude/",
     "create-kew/",
     "docs/",
-    # The canned API payloads `ui-check` and the design gallery render: the
-    # page data under test, like `kew/tests/`. A gallery shot names its
-    # scenario file by path, which is not a rule it obeys.
     "frontend/fixtures/",
     "frontend/src/",
     "kew/src/",
@@ -177,28 +113,12 @@ _SUBJECT_TREES = (
     "www/src/",
 )
 
-#: Individual files a runner names that are evidence a gate COMPARES AGAINST,
-#: or that run after the gates rather than as one. Editing them is caught by the
-#: gate itself, so none of them lets a PR redefine what proves it.
 _NOT_A_GATE = {
-    # The audit-chain anchors `kew audit verify` checks a run against.
     "audit-anchors.jsonl",
-    # The committed schema `scripts/export_openapi.py --check` diffs the app's
-    # live one against — the artefact under test, not the test.
     "kew/openapi.json",
-    # The local-model eval harness's model list. It shares only a basename with
-    # the catalog `www/scripts/fetch-model-lifecycle.mjs` reads
-    # (`kew/src/kew/models.json`); no gate reads it.
     "kew/evals/local_models/models.json",
-    # Publishes the docs site after CI is green; it gates nothing.
     "www/deploy.sh",
-    # The demo's committed sample build history. The demo build ships it and
-    # a local demo check compares the served copy with it, so an edit moves
-    # both sides together; the rules live in the checks, not in this data.
     "frontend/demo/provenance/provenance.sample.json",
-    # The project's licence text. No gate reads it: the runners name it only
-    # inside PIP_LICENSES_VERSION, the license gate's tool pin, and the
-    # license gate checks dependencies' licences, not this file.
     "LICENSE",
 }
 
@@ -299,11 +219,6 @@ def test_every_gate_definition_in_this_repo_is_matched_by_the_defaults() -> None
     patterns = DispatchConfig().epic.merge_gate_paths
     gate_files = _gate_definitions()
 
-    # The scan has to be reading the tree it thinks it is. `.gitleaks.toml`,
-    # `.gitleaksignore` and `mkdocs.yml` are the omitted-tool-config class the
-    # restated-list version of this test could not see; the four
-    # `*.config.{js,ts}` files are the same class one layer down, invisible to
-    # a scan that only believes a config a runner spells.
     assert {
         "kew/.semgrep/pinned.yml",
         "kew/.xenon-excludes",
@@ -342,8 +257,6 @@ def test_a_conventional_config_is_covered_before_any_pr_adds_one() -> None:
     runner_text = _runner_text()
 
     invoked = {tool for tool in _CONVENTIONAL_CONFIGS if _invoked(tool, runner_text)}
-    # The oracle has to be reading the runners it thinks it is: if the token
-    # scan silently matched nothing, every assertion below would be vacuous.
     assert {
         "ruff",
         "mypy",
@@ -382,7 +295,6 @@ def test_every_tool_a_runner_invokes_is_on_one_side_of_the_table() -> None:
     """
     tools = _invoked_tools()
 
-    # The extraction has to be reading the invocations it thinks it is.
     assert {"ruff", "mypy", "bandit", "semgrep", "gitleaks", "trivy"} <= tools
 
     unclassified = sorted(

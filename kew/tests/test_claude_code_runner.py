@@ -110,7 +110,6 @@ class TestClaudeCodeRunnerBuildResumeCommand:
         assert "--resume" in cmd
         assert "session-abc" in cmd
         assert "-p" in cmd
-        # Resume prompt should mention "continue", not the original prompt
         p_index = cmd.index("-p")
         resume_prompt = cmd[p_index + 1]
         assert "continue" in resume_prompt.lower()
@@ -333,12 +332,6 @@ class TestClaudeCodeRunnerClassifyResult:
         assert rc.subtype == "success"
         assert rc.stop_reason == "end_turn"
 
-    # --- #642: cost-aware budget-kill classification -----------------------
-    # A --max-budget-usd termination can surface without a budget subtype
-    # (plain nonzero exit, or SIGTERM-143). Whenever the runner-reported cost
-    # reaches the cap, it must classify as a budget kill regardless of
-    # subtype/exit code. Uses run-#5's cap ($0.15) / final cost ($0.53) shape.
-
     def test_cost_at_cap_no_subtype_is_budget_exceeded(self):
         runner = ClaudeCodeRunner()
         config = DispatchConfig()
@@ -346,7 +339,7 @@ class TestClaudeCodeRunnerClassifyResult:
         last_output = json.dumps(
             {
                 "type": "result",
-                "subtype": "success",  # deliberately NOT a budget subtype
+                "subtype": "success",
                 "total_cost_usd": 0.53,
                 "session_id": "sess-kill",
             }
@@ -378,7 +371,7 @@ class TestClaudeCodeRunnerClassifyResult:
             {
                 "type": "result",
                 "subtype": "success",
-                "total_cost_usd": 0.02,  # well under the cap: operator kill
+                "total_cost_usd": 0.02,
             }
         )
         rc = runner.classify_result(
@@ -477,7 +470,7 @@ class TestClaudeCodeActivityEvents:
         line = json.dumps({"type": "assistant", "message": long_msg})
         events = runner.parse_line(line)
         event = events[0]
-        assert len(event.message) == 203  # 200 chars + "..."
+        assert len(event.message) == 203
         assert event.message.endswith("...")
 
     def test_exactly_200_char_message_not_truncated(self):
@@ -542,7 +535,7 @@ class TestClaudeCodeActivityEvents:
             }
         )
         events = runner.parse_line(line)
-        assert len(events) == 2  # tool_use + text, thinking skipped
+        assert len(events) == 2
         assert events[0].event_type == "tool_use"
         assert events[0].message == "Read"
         assert events[1].event_type == "activity"
@@ -573,12 +566,10 @@ class TestClaudeCodeAssistantUsageEvents:
         assert len(events) == 3
         assert events[0].event_type == "activity"
         usage_ev = next(e for e in events if e.event_type == "usage")
-        # Cache tokens are split out, not folded into input_tokens.
         assert usage_ev.input_tokens == 100
         assert usage_ev.cache_creation_tokens == 500
         assert usage_ev.cache_read_tokens == 200
         assert usage_ev.output_tokens == 50
-        # New: a step event closes the model-response unit.
         step_ev = next(e for e in events if e.event_type == "step")
         assert step_ev.input_tokens == 100
         assert step_ev.cache_creation_tokens == 500
@@ -873,8 +864,6 @@ class TestClaudeCodeStepEvent:
             }
         )
         step = next(e for e in runner.parse_line(line) if e.event_type == "step")
-        # cost is best-effort; the key is always present (None when un-priced here,
-        # since the parser has no model/pricing context — cost is computed downstream).
         assert "cost_usd" in step.metadata
 
 

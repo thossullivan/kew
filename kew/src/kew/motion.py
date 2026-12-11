@@ -12,22 +12,15 @@ from __future__ import annotations
 
 from typing import Literal, get_args
 
-#: What a thing is doing, in the only four words any surface may animate from.
 Motion = Literal["executing", "waiting_kew", "waiting_human", "settled"]
 
-#: Every word :data:`Motion` admits, for a caller validating one off the wire.
 MOTIONS: frozenset[str] = frozenset(get_args(Motion))
 
-#: The motion of a status word this table has never heard of.
 FALLBACK_MOTION: Motion = "waiting_kew"
 
-#: A ``pursuing`` loop quiet for longer than this is not executing.
 LOOP_STALE_AFTER_SECS: float = 3 * 60 * 60
 
-#: Status word -> motion, for every word the node, run and loop vocabularies
-#: can serve.
 MOTION_OF: dict[str, Motion] = {
-    # --- node: DriverStatus (kew/graph/driver/overlay.py), all 14 ------------
     "todo": "waiting_kew",
     "queued": "waiting_human",
     "in_progress": "executing",
@@ -42,8 +35,6 @@ MOTION_OF: dict[str, Motion] = {
     "failed": "waiting_human",
     "cancelled": "settled",
     "held": "waiting_human",
-    # --- run: RunStatus (kew/run_store.py), all 9 ---------------------------
-    # Refined by owner liveness — see `run_motion`.
     "pending": "executing",
     "success": "settled",
     "failure": "settled",
@@ -52,16 +43,11 @@ MOTION_OF: dict[str, Motion] = {
     "budget_stopped": "settled",
     "budget_stop": "settled",
     "killed": "settled",
-    # --- the console's own display words for a run (kpi.ts) -----------------
-    # Not RunStatus members: `displayStatus` refines a stored row into these
-    # before a surface ever sees it.
     "running": "executing",
     "working": "executing",
     "idle": "waiting_kew",
     "flawed": "settled",
     "manual": "waiting_human",
-    # --- loop: LoopStatus (kew/run_store.py), all 6 -------------------------
-    # Refined by staleness — see `loop_motion`.
     "pursuing": "executing",
     "achieved": "settled",
     "unmet": "settled",
@@ -71,12 +57,8 @@ MOTION_OF: dict[str, Motion] = {
 }
 
 
-#: Which vocabulary a status word was handed over in.
 Vocabulary = Literal["epic", "run"]
 
-#: The run vocabulary's reading of a word :data:`MOTION_OF` maps for a node.
-#:
-#: Refinements only: every key here is also a key of :data:`MOTION_OF`.
 RUN_MOTION_OF: dict[str, Motion] = {
     "queued": "waiting_kew",
 }

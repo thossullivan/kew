@@ -43,20 +43,15 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: Suffixes the frontend checks (``svelte-check``, vitest) cover.
 FRONTEND_SUFFIXES = (".ts", ".tsx", ".svelte", ".js", ".jsx", ".mjs", ".cjs")
 PYTHON_SUFFIXES = (".py", ".pyi")
 
-#: Longest a resolution check may run before it counts as not passed.
 RESOLUTION_CHECK_TIMEOUT_SECONDS = 1800
 
-#: Longest failing line a hold reason quotes.
 _FAILING_LINE_CHARS = 200
 
-#: Most error lines a hold reason quotes before it counts the rest.
 _MAX_ERROR_LINES = 5
 
-#: Longest text one field of the resolution evidence keeps.
 _MAX_EVIDENCE_TEXT = 64 * 1024
 
 RESOLUTION_EVIDENCE_SUFFIX = ".resolution.json"
@@ -64,15 +59,10 @@ RESOLUTION_EVIDENCE_SUFFIX = ".resolution.json"
 _EXIT_PREFIX = re.compile(r"^command exited -?\d+: ")
 _STREAM_LABEL = re.compile(r"^(?:stdout|stderr): ")
 _FAILURE_WORD = re.compile(r"error|fail", re.IGNORECASE)
-#: An error line: svelte-check's ``Error:`` block, tsc's and mypy's
-#: ``error:``/``error TS2322:``, vitest's ``FAIL`` and ``×`` lines and the
-#: assertion it raised. svelte-check's ``Warn:`` lines and its summary are not.
 _ERROR_LINE = re.compile(
     r"^(?:Error\b|FAIL\b|[×✗] )|\berror(?: TS\d+)?:|\b[A-Z]\w*Error:"
 )
-#: The ``path:line:col`` line svelte-check prints above each diagnostic.
 _LOCATION_LINE = re.compile(r":\d+:\d+$")
-#: Where ``kew-check-frontend`` copies the checkout inside the check image.
 _CHECK_IMAGE_TREE = "/tmp/kew-check/tree/"  # nosec B108 - a path in the image
 
 
@@ -95,8 +85,6 @@ class ResolutionChecksFailed(RuntimeError):
 
 
 def _changed(worktree: Path, since: str, diff_filter: str) -> list[str]:
-    # The agent wrote this checkout's config: the diff hashes working-tree
-    # files, so it runs with every program that config names switched off.
     env = checkout_content_read_env(worktree, base=os.environ)
     if env is None:
         raise ResolutionChecksFailed(
@@ -222,14 +210,9 @@ def first_failing_line(evidence: str) -> str:
     return chosen
 
 
-#: Marks a stripped relative path while the rest of its line is sanitized: a
-#: private-use character the sanitizer keeps, removed from each line first.
 _KEPT = "\ue000"
 _KEPT_SLOT = re.compile(_KEPT + r"(\d+)" + _KEPT)
-#: A relative path segment kept as printed: no encoding, no assignment.
 _PLAIN_SEGMENT = r"[\w.@+(),:\[\]-]+"
-#: A directory of a kept path: plain characters and balanced route groups
-#: (``(factory)``, ``[id]``, ``[[lang]]``), ending on a word or a close.
 _ROUTE_GROUP = r"\([\w.@+-]*\)|\[\[[\w.@+-]*\]\]|\[[\w.@+-]*\]"
 _DIR_SEGMENT = re.compile(rf"(?:[\w.@+-]|{_ROUTE_GROUP})*(?:\w|{_ROUTE_GROUP})")
 
@@ -276,8 +259,6 @@ def _keep_relative(kept: list[str], match: re.Match[str]) -> str:
     rest = "".join("/" + part for part in parts[cut:])
     if not rel or any(part in {".", ".."} for part in rel.split("/")):
         return match.group(0)
-    # Each segment still passes the evidence sanitizer, the only one that
-    # redacts a GitHub token; alone it holds no "/" to read as ancestry.
     kept.append(
         "/".join(
             sanitize_publication_evidence(part, limit=None) for part in rel.split("/")
@@ -320,8 +301,6 @@ def _failing_excerpt(evidence: str, output: str) -> str:
     return f"{quoted} (+{extra} more)" if extra > 0 else quoted
 
 
-#: Appended to a red check that ran in ``[sandbox] check_image``: an image
-#: built before main's lock files last moved fails until it is rebuilt.
 STALE_CHECK_IMAGE_HINT = (
     " (if main moved a lock file since [sandbox] check_image was built, the "
     "image fails this check until it is rebuilt with "
@@ -436,7 +415,6 @@ def run_resolution_checks(
     )
     if not checks:
         return
-    # Local imports: the verification stack pulls in the sandbox (heavy).
     from kew.sandbox import DEFAULT_IMAGE_RUNNER, WORK_MOUNT_PATH
     from kew.verification import (
         CommandCondition,

@@ -44,8 +44,6 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 SOURCE_ROOT = PACKAGE_ROOT / "src" / "kew"
 BASELINE_PATH = PACKAGE_ROOT / "ratchets" / "silence_on_failure_baseline.txt"
 
-# A call whose terminal name contains one of these is treated as recording why
-# the handler defaulted (a log/warning line, an audit fact, an emitted event).
 _RECORDING_NAME_HINTS = (
     "alert",
     "annotate",
@@ -85,7 +83,7 @@ class SilentDefault:
 
 def _is_clean_default(node: ast.expr | None) -> bool:
     """Is this returned value a bare clean default carrying no reason?"""
-    if node is None:  # bare `return` — returns None
+    if node is None:
         return True
     if isinstance(node, ast.Constant):
         return (
@@ -206,7 +204,7 @@ def scan_source(source: str, *, path: str) -> list[SilentDefault]:
     """Find silent clean defaults in one module's source."""
     try:
         tree = ast.parse(source)
-    except SyntaxError as exc:  # a module we cannot read is not a clean module
+    except SyntaxError as exc:
         raise GateCannotRunError(f"cannot parse {path}: {exc}") from exc
     visitor = _SilentDefaultVisitor(path)
     visitor.visit(tree)
@@ -259,9 +257,6 @@ def load_baseline(path: Path = BASELINE_PATH) -> dict[str, int]:
     return baseline
 
 
-# --- the ratchet -------------------------------------------------------------
-
-
 @pytest.mark.policy
 def test_silence_on_failure_no_new_silent_clean_defaults() -> None:
     """New `except`-and-default sites fail; fixed ones must leave the ledger."""
@@ -309,9 +304,6 @@ def test_silence_baseline_ledger_is_sorted_and_free_of_duplicates() -> None:
     )
 
 
-# --- the house example: A2's fail-loud selector ------------------------------
-
-
 @pytest.mark.policy
 def test_fail_loud_selector_is_the_house_example() -> None:
     """`_select_dispatch_issue` warns and returns a distinct code, not a zero.
@@ -344,9 +336,6 @@ def test_fail_loud_selector_is_the_house_example() -> None:
     assert returned and not any(_is_clean_default(r.value) for r in returned), (
         "a failed queue read must not return the value an empty queue would"
     )
-
-
-# --- the detector itself -----------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -417,15 +406,10 @@ def load():
 @pytest.mark.parametrize(
     "handler",
     [
-        # a warning line
         'log.warning("gh query failed: %s", exc)\n        return 0',
-        # an audit fact
         "append_audit_event(store, event)\n        return 0",
-        # a re-raise
         "raise QueueUnknownError(exc) from exc",
-        # a reason carried on the returned state
         "return QueueCount(value=None, reason=str(exc))",
-        # a distinct non-clean sentinel (the A2 selector's shape)
         "return GH_QUERY_FAILURE_EXIT_CODE",
     ],
 )
@@ -465,9 +449,6 @@ def load():
         return fallback_from_cache()
 """
     assert scan_source(source, path="probe.py") == []
-
-
-# --- a gate that cannot run fails, rather than passing -----------------------
 
 
 def test_silence_gate_fails_when_the_source_tree_is_missing(tmp_path: Path) -> None:

@@ -371,8 +371,6 @@ def test_a_body_over_the_cap_is_refused(store: SqliteRunStore, config: Any) -> N
 @pytest.mark.parametrize(
     ("body", "names"),
     [
-        # The info string holds a backtick, so CommonMark never pairs these two
-        # lines: the last one opens a fence. The rule refuses line 1 unparsed.
         ("```lang`\n\n```", "line 1 opens a code fence"),
         ("Example:\n~~~\nkeep it short\n~~~", "line 2 opens a code fence"),
         ("Be terse.\n<!-- reviewer note -->", "line 2 opens an HTML block"),
@@ -619,8 +617,6 @@ def test_the_migration_upgrades_a_store_at_the_previous_version(
         store.suspect_merge_queue_main(
             "o/r", "verify of main failed", red_on="ab" * 20, failure="tests red"
         )
-        # The row a v73 kew wrote: today's writer names the v74 column, and a
-        # table at v73 has none, so the old row is seeded with v73's columns.
         store._conn.execute(
             "INSERT INTO runs (run_id, issue_num, branch, status, exit_code,"
             " started_at, item_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -634,8 +630,6 @@ def test_the_migration_upgrades_a_store_at_the_previous_version(
                 "7",
             ),
         )
-        # The round a v73 kew wrote, in its v73 shape: today's
-        # ``record_review_round`` also writes the v74 profile column.
         round_id = 1
         store._conn.execute(
             "INSERT INTO review_rounds"
@@ -646,7 +640,6 @@ def test_the_migration_upgrades_a_store_at_the_previous_version(
         store._conn.commit()
 
     with SqliteRunStore(path) as store:
-        # The literal is deliberate (tests/test_schema_version_literal_gate.py).
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]
             == 77

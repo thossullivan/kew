@@ -209,8 +209,6 @@ def _claimed_finalized_head(
     return head, None
 
 
-#: The events that claim a head for a run: the host publisher's own intent and
-#: an operator's attestation.
 _HEAD_CLAIM_EVENTS = frozenset({"publication_intent", "publication_head_attested"})
 
 
@@ -499,9 +497,6 @@ def epic_retry(
     )
     if reservation is not None:
         observed_run = store.get(reservation.run_id)
-        # Missing run evidence is indeterminate; pending is live. Only an
-        # observed terminal generation can be released, and the conditional
-        # DELETE cannot remove a concurrent replacement generation.
         if observed_run is not None and observed_run.status != "pending":
             store.release_epic_node_item(item_id, run_id=reservation.run_id)
     if is_github:
@@ -781,9 +776,6 @@ def claim_continuation(
         or claimed.state != "continuing"
         or claimed.continuation_run_id != run_id
     ):
-        # The claim increments generation exactly once. If the post-claim read
-        # cannot observe our owner, use that generation to release only this
-        # claim; a concurrent/newer owner cannot satisfy the predicate.
         store.mark_continuation_awaiting(
             record.epic_ref,
             record.item_id,
@@ -936,8 +928,6 @@ def set_epic_archived(
         payload={"epic_ref": epic_ref, "reason": reason.strip(), "source": source},
         strict=True,
     )
-    # Read the decision back out of the chain rather than returning what we
-    # meant to write.
     recorded = archive_states(store).get(epic_ref)
     if recorded is None or recorded.archived != archived:
         raise RuntimeError(
@@ -975,7 +965,7 @@ def surfaced_candidates(config: DispatchConfig) -> set[int]:
         if getattr(result, "returncode", 1) != 0:
             return set()
         rows = json.loads(result.stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):  # fail-closed
+    except (OSError, ValueError, subprocess.SubprocessError):
         return set()
     if not isinstance(rows, list):
         return set()
@@ -1043,10 +1033,6 @@ def ack_orphan_pr(
         payload={"pr_number": pr_number, "source": source},
     )
     return store.ack_orphan_pr(pr_number)
-
-
-# Serve-facing wrappers: approver gate + explicit-confirm for the
-# spend-authorizing verbs.
 
 
 def _approver_gate(store: RunStore, config: DispatchConfig) -> None:
@@ -1276,11 +1262,6 @@ __all__ = [
 ]
 
 
-# The operator-facing end of the publication-capacity transaction.
-# Both verbs follow this module's contract — attest, then act — and both keep
-# the network call strictly outside the SQLite write transaction.
-
-
 def _publication_review_or_raise(store: RunStore, job_id: str) -> Any:
     review = store.publication_review(job_id)  # type: ignore[attr-defined]
     if review is None:
@@ -1433,9 +1414,6 @@ def release_publication_capacity(
     )
 
 
-# The three no-change verbs — confirm, reject, retry.
-
-
 class OutcomeStale(ValueError):
     """The source or base moved after the judgment, so it is not decidable."""
 
@@ -1451,8 +1429,6 @@ def _no_change_or_raise(store: RunStore, judgment_id: str) -> Any:
     return judgment
 
 
-#: What each verb may be asked of, by the state of the judgment it names. The
-#: admitted states are the ones the effector itself accepts.
 _CONFIRMABLE = frozenset({PENDING_CONFIRMATION})
 _REJECTABLE = frozenset(LIFECYCLE) - TERMINAL_STATES
 _RESYNCABLE = frozenset({AUTHORIZED, SYNC_PENDING, EFFECT_PENDING, COMPLETED})
@@ -1527,8 +1503,6 @@ def _authorize_no_change(
         if approvers
         else _forge_authority(config, operator=operator, now=now)
     )
-    # ``item_author`` is deliberately not passed: authorship is not an input to
-    # authority here.
     grant = resolve_no_change_authority(
         actor=actor,
         approvers=approvers,
@@ -1843,10 +1817,6 @@ def retry_no_change_sync(
     return {**_no_change_state(store, judgment_id), "sync": _sync_payload(results)}
 
 
-# The guarded work action.
-# There is no action resolver here. ``kew.service.work.offered_actions`` is the
-# only thing that decides what may be requested.
-
 WORK_ACTION_REQUESTED = "work_action_requested"
 WORK_ACTION_APPLIED = "work_action_applied"
 
@@ -1940,7 +1910,6 @@ def _effect_resume_fleet(ctx: _WorkEffect) -> str:
     return "fleet resumed" if resumed else "the fleet-stop latch was not set"
 
 
-#: Action name -> the domain reconciler that owns it.
 _WORK_EFFECTS: dict[str, Callable[[_WorkEffect], str]] = {
     "finalize_publication": _effect_finalize_publication,
     "confirm_no_change": _effect_confirm_no_change,
@@ -2118,7 +2087,6 @@ def perform_work_action(
         "pull_request": pull_request,
         "tracker_item": tracker_item,
         "delivery_repo": delivery_repo,
-        # The same in-flight bound the console's projection was composed under.
         "pending_max_age_s": pending_run_max_age_s(config),
     }
     before = _compose_work_view(store, item_id, reads, stamp)

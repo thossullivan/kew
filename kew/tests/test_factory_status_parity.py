@@ -23,11 +23,7 @@ _LOOPS_TS = "frontend/src/lib/factory/loops.ts"
 _LOOPS_TEST_TS = "frontend/src/lib/factory/loops.test.ts"
 _RUN_STATUS_TS = "frontend/src/lib/run-status.ts"
 
-# A `key: 'meaning',` entry in MEANING_OF. Unquoted keys only — every entry in
-# the table is a bare identifier, so a quoted key would be a style break worth
-# failing on rather than a parse gap to tolerate.
 _ENTRY_RE = re.compile(r"^\s{2}([a-z][a-z0-9_]*):\s*'([a-z_]+)',?\s*$", re.MULTILINE)
-# A `'status',` element of one of the test's vocabulary arrays.
 _ARRAY_ITEM_RE = re.compile(r"'([a-z][a-z0-9_]*)'")
 
 
@@ -64,7 +60,6 @@ def _run_meaning_of() -> dict[str, str]:
     return table
 
 
-# A `key: { kind: 'x', word: '...' },` entry in the LOOP_GATE table in loops.ts.
 _GATE_ENTRY_RE = re.compile(
     r"^\s{2}([a-z][a-z0-9_]*):\s*\{\s*kind:\s*'([a-z_]+)'", re.MULTILINE
 )
@@ -323,28 +318,16 @@ def test_loop_test_transcribes_the_whole_loop_status_literal() -> None:
     )
 
 
-# The committed fixture set, held to the readings the host DERIVES.
-
 _FIXTURES_TEST_TS = "frontend/src/lib/fixtures.test.ts"
 _PLUGIN_TS = "frontend/fixtures/plugin.ts"
-# The committed run ledger every other payload in the set is a reading OF.
 _RUNS_JSON = "runs.json"
 
-# `const PENDING_RUN_MAX_AGE_MS = 4 * 60 * 60 * 1000;` — a product of integers,
-# so the mirror stays readable as the bound it is rather than as a magic total.
 _TS_MS_RE = re.compile(
     r"const PENDING_RUN_MAX_AGE_MS = ([\d_]+(?:\s*\*\s*[\d_]+)*);",
 )
 
-# `export const FIXTURE_EPOCH = '2026-10-03T14:48:00+00:00';` — the instant the
-# whole set is served AS, and so the instant a payload stating none of its own
-# was read at.
 _EPOCH_RE = re.compile(r"export const FIXTURE_EPOCH = '([^']+)';")
 
-# Every committed reading of `fleet_status(store).pending`, as the `<payload><path>`
-# keys `_fleet_readings` builds. A floor, not a whitelist: a payload that grows the
-# reading is checked by arriving, and this only keeps the check from passing because
-# it found nowhere to look.
 _FLEET_READINGS = frozenset(
     {
         "fleet-status.json",
@@ -603,8 +586,6 @@ def test_the_fixtures_compose_each_work_view_off_its_own_latest_run() -> None:
         item_id = str(identity["item_id"])
         visible = _visible_at(ledger, item_id, composed)
         if not visible:
-            # The ledger payload is one PAGE of the runs table, so a view can name an
-            # attempt it does not carry.
             continue
         checked.append(where)
         latest = visible[0]
@@ -633,8 +614,6 @@ def test_the_fixtures_compose_each_work_view_off_its_own_latest_run() -> None:
                 f"_execution_dto off the ledger at {view['composed_at']} "
                 f"derives {getattr(expected, field)!r}"
             )
-        # ``attempts`` is ``len(facts.runs)`` over the WHOLE table, so the page can only
-        # bound it from below.
         assert int(str(execution["attempts"])) >= len(visible), (
             f"{where}: execution.attempts is {execution['attempts']}, fewer "
             f"than the {len(visible)} rows {_RUNS_JSON} already shows on "

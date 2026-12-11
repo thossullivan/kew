@@ -140,7 +140,6 @@ def test_filter_passes_ordinary_work(checkout: Path) -> None:
 def test_filter_refuses_an_agent_made_symlink(checkout: Path) -> None:
     base = _git(checkout, "rev-parse", "HEAD")
     (checkout / "link").symlink_to("/etc/passwd")
-    # The agent's own commit, not kew's: the range is what is filtered.
     _git(checkout, "add", "-A")
     _git(checkout, "commit", "-q", "-m", "agent")
 

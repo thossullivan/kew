@@ -23,7 +23,7 @@ _STATUS_HTTP = {
 
 
 class DecisionBody(BaseModel):
-    action: str  # "approve" | "deny"
+    action: str
     reason: str = ""
 
 
@@ -42,10 +42,6 @@ def decide(
 ) -> dict[str, Any]:
     if body.action not in ("approve", "deny"):
         raise HTTPException(status_code=400, detail="action must be approve|deny")
-    # Accept both id currencies in the path (the frontend sends the durable
-    # item id). Budget-approval holds are int-keyed end to end today — the
-    # non-GitHub approvals vertical is the deferred wave — so a non-numeric id
-    # has no hold to decide: 404, mirroring the queue route's pattern.
     try:
         issue_num = int(issue)
     except ValueError:

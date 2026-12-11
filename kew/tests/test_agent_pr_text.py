@@ -110,9 +110,6 @@ def _proposed(body: str) -> list[str]:
     return lines[fence_at + 1 : end]
 
 
-# --- the body: proposals, never declarations --------------------------------
-
-
 def test_the_agents_lines_are_shown_verbatim_and_declare_nothing() -> None:
     line = _long_line()
     report = _report(behavior=line)
@@ -122,7 +119,6 @@ def test_the_agents_lines_are_shown_verbatim_and_declare_nothing() -> None:
     assert _proposed(body) == [line]
     assert declared_behavior_changes(body) == frozenset()
     assert behavior_change_lines(body) == []
-    # A person copying the proposal gets the same id the merge would read.
     assert declared_on_line(_proposed(body)[0]) == {NODE}
 
 
@@ -246,7 +242,6 @@ def test_an_edit_only_the_agent_proposes_is_still_flagged_for_the_reviewer(
     ready = {"verdict": "READY", "test_changes": []}
     assert FLAG_UNDECLARED_TEST_EDITS in unanswered_test_flags(ready, report.flags)
 
-    # The reviewer asks for it; the line it earns settles the flag.
     request = DeclarationRequest(node_ids=(_PY_NODE,), reasons=())
     declared = with_declared_lines(
         body, requested_lines(request, _report(behavior=proposal))
@@ -255,9 +250,6 @@ def test_an_edit_only_the_agent_proposes_is_still_flagged_for_the_reviewer(
     assert settled is not None
     assert FLAG_UNDECLARED_TEST_EDITS not in settled.flags
     assert declared_behavior_changes(declared) == {_PY_NODE}
-
-
-# --- the body's size ---------------------------------------------------------
 
 
 def test_sixty_long_declarations_keep_every_line_and_drop_prose_first() -> None:
@@ -293,9 +285,6 @@ def test_a_body_that_cannot_fit_is_held_before_anything_is_pushed(
 
     assert published.forge.created_prs() == []
     assert published.remote_branches() == []
-
-
-# --- the title ---------------------------------------------------------------
 
 
 def test_the_title_is_the_reports_pr_title_line_as_plain_text() -> None:
@@ -352,11 +341,11 @@ def test_a_conventional_summary_sentence_titles_the_pr() -> None:
     "said",
     [
         SUMMARY,
-        "Fix: the widget",  # a type is lower case
-        "feature: render an empty widget",  # not an allowed type
-        "fix(safety) cap RPE",  # no colon
-        "fix():  cap RPE",  # an empty scope
-        "[required: <type>(<scope>): <summary>]",  # the unfilled placeholder
+        "Fix: the widget",
+        "feature: render an empty widget",
+        "fix(safety) cap RPE",
+        "fix():  cap RPE",
+        "[required: <type>(<scope>): <summary>]",
     ],
 )
 def test_a_plain_report_gives_a_conventional_repo_a_fix_title(said: str) -> None:
@@ -412,8 +401,6 @@ class _RealReport:
     fallback: str
 
 
-#: The opening of each real Dispatch Report, verbatim through its first "What
-#: was done" bullet (`gh pr view N --comments`); none has a ``PR title:`` line.
 _REAL_REPORTS = [
     _RealReport(
         3220,
@@ -514,9 +501,6 @@ def test_a_keyword_with_no_reference_is_left_alone() -> None:
     assert agent_pr_title("9", "Fix the widget", None) == "Fix: Fix the widget"
 
 
-# --- the publication, at the forge and process boundary ----------------------
-
-
 class _Forge:
     """GitHub's REST create-PR and labels endpoints, recording every argv."""
 
@@ -597,7 +581,6 @@ def published(
     _git(tmp_path, "clone", "-q", str(origin), str(checkout))
     generation = write_checkout_generation(checkout)
     (checkout / "widget.py").write_text("def render(x):\n    return None\n")
-    # The operator's project: canonical publication pushes to its origin.
     monkeypatch.setenv("KEW_PROJECT", str(operator))
     monkeypatch.delenv("KEW_DETACHED_PUBLICATION_TOKEN", raising=False)
     forge = _Forge()
@@ -715,9 +698,6 @@ def test_a_conventional_loop_goal_naming_its_issue_closes_nothing(
     )
 
 
-# --- requested declarations: the id verbatim, only the reason escaped -------
-
-
 @pytest.mark.parametrize(
     ("node", "reason", "carried"),
     [
@@ -761,8 +741,6 @@ def test_a_reason_naming_another_node_id_is_refused_whole() -> None:
 
     assert requested_lines(request, report) == []
 
-
-# --- frontend tests ----------------------------------------------------------
 
 _TS_BEFORE = "it('renders', () => expect(1).toBe(1))\n"
 

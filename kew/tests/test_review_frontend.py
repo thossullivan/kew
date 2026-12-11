@@ -115,7 +115,6 @@ def test_a_pr_that_changes_the_lockfile_gets_no_mount_and_says_why(
     assert ctx.frontend_lock_sha256 is None
     assert "This PR changes `frontend/package-lock.json`" in ctx.prompt
     assert "mounted no\n`frontend/node_modules`" in ctx.prompt
-    # And the launcher, handed that context, mounts nothing and builds nothing.
     checkout = tmp_path / "checkout"
     (checkout / "frontend").mkdir(parents=True)
     mounts = prepare_frontend_mount(
@@ -202,7 +201,6 @@ def test_reviewer_container_spec_mounts_the_cached_tree_read_only(
 
     bind = f"{(cache / sha).absolute()}:{CONTAINER_NODE_MODULES}:ro"
     assert argv[argv.index(bind) - 1] == "-v"
-    # The mount point and Vite's writable cache exist, empty, in the checkout.
     assert (checkout / "frontend" / "node_modules").is_dir()
     assert not any((checkout / "frontend" / "node_modules").iterdir())
     assert (checkout / ".kew-vite-cache").is_dir()

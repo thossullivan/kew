@@ -28,9 +28,6 @@ from kew.resolve import dispatch_resolve
 from kew.scheduler import DispatchScheduler
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
-# The H7 untrusted-content sentinel is intentionally random per render, so it is
-# orthogonal to the item_id threading invariant these goldens lock. Normalize it
-# to a constant before comparing legacy vs threaded renders.
 _SENTINEL = re.compile(r"<<<KEW-UNTRUSTED-[0-9a-f]{32}>>>")
 
 
@@ -58,7 +55,6 @@ def _ctx(item_id: str | None) -> dict[str, Any]:
 
 
 def test_id_rendering_helpers_are_stable() -> None:
-    # The GitHub-numeric render — the exact strings origin/main produced.
     assert branch_slug("42") == "42"
     assert item_ref("42") == "#42"
     assert closes_marker("42") == "Closes #42"
@@ -66,16 +62,12 @@ def test_id_rendering_helpers_are_stable() -> None:
 
 def _ctx_norm(item_id: str | None) -> dict[str, Any]:
     ctx = _ctx(item_id)
-    # Neutralize the per-render random sentinel (H7): it varies regardless of
-    # item_id, so it is not part of the threading invariant under test.
     ctx["sentinel"] = "<<<KEW-UNTRUSTED-SENTINEL>>>"
     ctx["issue_body_fenced"] = _norm_sentinel(ctx["issue_body_fenced"])
     return ctx
 
 
 def test_template_context_github_id_is_byte_identical_to_legacy() -> None:
-    # Threading item_id="42" must yield the identical context dict to the
-    # legacy (item_id=None) path — the whole render, not just the branch.
     assert _ctx_norm("42") == _ctx_norm(None)
 
     ctx = _ctx("42")
@@ -96,7 +88,6 @@ def test_full_prompt_render_github_id_is_byte_identical_to_legacy() -> None:
     )
     legacy = build_prompt(**kwargs)
     swept = build_prompt(**kwargs, item_id="42", provider="github")
-    # byte-for-byte identical prompt, modulo the per-render random sentinel (H7)
     assert _norm_sentinel(swept) == _norm_sentinel(legacy)
 
 

@@ -59,21 +59,21 @@ def test_sync_persists_all_outcome_fields():
     got = store.get("r1")
     assert got.pr_state == "MERGED"
     assert got.pr_url.endswith("/pull/7")
-    assert got.review_cycles == 2  # len(reviews)
+    assert got.review_cycles == 2
     assert got.diff_additions == 30 and got.diff_deletions == 4 and got.diff_files == 2
 
 
 def test_sync_dedupes_gh_calls_by_branch():
     store = SqliteRunStore(":memory:")
     store.save(_run("r1", "agent/issue-1"))
-    store.save(_run("r2", "agent/issue-1"))  # same branch
+    store.save(_run("r2", "agent/issue-1"))
     config = DispatchConfig()
     config.project.repo = "o/r"
     with patch("kew.outcomes.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout=_gh_payload())
         n = sync_outcomes(store, config)
-    assert n == SyncResult(synced=2)  # both runs updated
-    assert mock_run.call_count == 1  # one gh call for the shared branch
+    assert n == SyncResult(synced=2)
+    assert mock_run.call_count == 1
 
 
 def test_sync_failsoft_on_gh_error_leaves_run_untouched():
@@ -87,7 +87,7 @@ def test_sync_failsoft_on_gh_error_leaves_run_untouched():
         )
         n = sync_outcomes(store, config)
     assert n == SyncResult(query_failures=1)
-    assert store.get("r1").pr_state is None  # untouched, no raise
+    assert store.get("r1").pr_state is None
 
 
 def test_sync_run_id_scopes_to_one_run():
@@ -98,10 +98,10 @@ def test_sync_run_id_scopes_to_one_run():
     config.project.repo = "o/r"
     with patch("kew.outcomes.run") as mock_run:
         mock_run.return_value = MagicMock(returncode=0, stdout=_gh_payload())
-        n = sync_outcomes(store, config, run_id="r1")  # post-dispatch hot path
+        n = sync_outcomes(store, config, run_id="r1")
     assert n == SyncResult(synced=1)
     assert store.get("r1").pr_state == "MERGED"
-    assert store.get("r2").pr_state is None  # not in scope
+    assert store.get("r2").pr_state is None
 
 
 def _prs(*prs):
@@ -127,10 +127,10 @@ class TestDetectOrphanPrs:
         config = DispatchConfig()
         config.project.repo = "o/r"
         payload = _prs(
-            _pr(10, "agent/issue-1"),  # latest run failed -> orphan
-            _pr(11, "agent/issue-2"),  # successful run -> NOT orphan
-            _pr(12, "agent/issue-3"),  # no run record -> orphan
-            _pr(13, "hotfix/manual"),  # not prefixed -> ignored
+            _pr(10, "agent/issue-1"),
+            _pr(11, "agent/issue-2"),
+            _pr(12, "agent/issue-3"),
+            _pr(13, "hotfix/manual"),
         )
         with patch("kew.outcomes.run") as mock_run:
             mock_run.return_value = MagicMock(returncode=0, stdout=payload)
@@ -142,8 +142,6 @@ class TestDetectOrphanPrs:
         assert by_num[12].reason == "no-record"
 
     def test_review_rows_do_not_stand_behind_or_orphan_a_pr(self):
-        # A review works on the PR; only the implementation run's status counts
-        # (#1923 round 2: review rows now name their branch).
         store = SqliteRunStore(":memory:")
         store.save(_run("r1", "agent/issue-1", status="success"))
         for kind in (
@@ -170,10 +168,9 @@ class TestDetectOrphanPrs:
         assert [(o.number, o.reason) for o in orphans] == [(11, "failed-run")]
 
     def test_latest_run_wins_over_earlier_success(self):
-        # An earlier success followed by a later failed re-run is still an orphan.
         store = SqliteRunStore(":memory:")
         store.save(_run("r1", "agent/issue-1", status="success"))
-        store.save(_run("r2", "agent/issue-1", status="failure"))  # newer
+        store.save(_run("r2", "agent/issue-1", status="failure"))
         config = DispatchConfig()
         config.project.repo = "o/r"
         with patch("kew.outcomes.run") as mock_run:
@@ -186,7 +183,7 @@ class TestDetectOrphanPrs:
 
     def test_round15_no_repo_returns_failure(self):
         store = SqliteRunStore(":memory:")
-        config = DispatchConfig()  # no repo configured
+        config = DispatchConfig()
         assert detect_orphan_prs(store, config) == _QueryFailure(
             "repository_unavailable"
         )
@@ -224,7 +221,7 @@ class TestReconcileOrphanPrs:
             calls.append(list(cmd))
             if cmd[:3] == ["gh", "pr", "list"]:
                 return MagicMock(returncode=0, stdout=_prs(_pr(10, "agent/issue-1")))
-            if cmd[:3] == ["gh", "pr", "view"]:  # no existing comment
+            if cmd[:3] == ["gh", "pr", "view"]:
                 return MagicMock(returncode=0, stdout="")
             return MagicMock(returncode=0, stdout="")
 
@@ -245,7 +242,7 @@ class TestReconcileOrphanPrs:
             calls.append(list(cmd))
             if cmd[:3] == ["gh", "pr", "list"]:
                 return MagicMock(returncode=0, stdout=_prs(_pr(10, "agent/issue-1")))
-            if cmd[:3] == ["gh", "pr", "view"]:  # marker already present
+            if cmd[:3] == ["gh", "pr", "view"]:
                 return MagicMock(
                     returncode=0, stdout=f"earlier note: {_ORPHAN_COMMENT_MARKER}\n"
                 )
@@ -254,8 +251,8 @@ class TestReconcileOrphanPrs:
         with patch("kew.outcomes.run", side_effect=fake_run):
             orphans = reconcile_orphan_prs(store, config)
 
-        assert [o.number for o in orphans.orphans] == [10]  # still surfaced
-        assert not any(c[:3] == ["gh", "pr", "comment"] for c in calls)  # not re-posted
+        assert [o.number for o in orphans.orphans] == [10]
+        assert not any(c[:3] == ["gh", "pr", "comment"] for c in calls)
 
     def test_no_comment_when_no_orphans(self):
         store = SqliteRunStore(":memory:")
@@ -279,7 +276,6 @@ class TestReconcilePersistsOrphans:
         def fake_run(cmd, **kw):
             if cmd[:3] == ["gh", "pr", "list"]:
                 return MagicMock(returncode=0, stdout=prs_payload)
-            # pr view (comment idempotency) + pr comment
             return MagicMock(returncode=0, stdout="")
 
         return fake_run
@@ -302,14 +298,12 @@ class TestReconcilePersistsOrphans:
         store.save(_run("r1", "agent/issue-1", status="failure"))
         config = DispatchConfig()
         config.project.repo = "o/r"
-        # First sweep: PR 10 is an orphan → persisted.
         with patch(
             "kew.outcomes.run",
             side_effect=self._fake_run(_prs(_pr(10, "agent/issue-1"))),
         ):
             reconcile_orphan_prs(store, config)
         assert {o.pr_number for o in store.list_orphan_prs()} == {10}
-        # Branch gains a successful run → PR 10 no longer an orphan → cleared.
         store.save(_run("r2", "agent/issue-1", status="success"))
         with patch(
             "kew.outcomes.run",
@@ -317,15 +311,6 @@ class TestReconcilePersistsOrphans:
         ):
             reconcile_orphan_prs(store, config)
         assert store.list_orphan_prs() == []
-
-
-# ---------------------------------------------------------------------------
-# I14: reconciling the review obligations a delivery repository carries.
-#
-# The rest of this module fails soft into "nothing to do". These two functions
-# must fail soft into "we do not know", because here an empty list is what
-# frees a human-review slot.
-# ---------------------------------------------------------------------------
 
 
 def _pr_list_payload():
@@ -440,15 +425,6 @@ class TestObservingReviewObligations:
         assert not outage.available
         assert not store.review_observation("o/r").available
 
-
-# ---------------------------------------------------------------------------
-# I11 (Tasks 46-48): authority, revalidation, and the outcome-sync reconciler.
-#
-# The reconciler is exercised through a fake adapter rather than a mocked `gh`
-# in most cases: what is under test is the SEQUENCE (look, revalidate, write
-# once, acknowledge) and what each unexpected answer does to it. The two
-# adapter dialects get their own parity test at the foot of the file.
-# ---------------------------------------------------------------------------
 
 from kew.no_change import (  # noqa: E402
     AUTHORITY_RULE_ALLOWLIST,
@@ -665,9 +641,6 @@ class TestNoChangeAuthority:
         assert identity.detail
 
 
-# ---- the reconciler -------------------------------------------------------
-
-
 class FakeAdapter:
     """A tracker that answers a scripted observation and records its writes."""
 
@@ -794,7 +767,6 @@ class TestSynchronizeNoChange:
         assert len(adapter.writes) == 1 and adapter.writes[0]["close"] is True
         job = store.list_outcome_sync_jobs(judgment.judgment_id)[0]
         assert job.state == SYNC_ACKED and job.acked_at
-        # The judgment owes no dependent an effect yet, so the ack completes it.
         assert store.get_no_change_judgment(judgment.judgment_id).state == "completed"
         store.close()
 
@@ -878,7 +850,7 @@ class TestSynchronizeNoChange:
             adapter=already,
         )
 
-        assert already.writes == []  # nothing written a second time
+        assert already.writes == []
         assert results[0].state == SYNC_ACKED
         assert results[0].observation_kind == OBSERVED_ALREADY_SYNCHRONIZED
         store.close()
@@ -956,7 +928,6 @@ class TestSynchronizeNoChange:
     ):
         store = SqliteRunStore(str(tmp_path / "db.sqlite"))
         judgment = _sync_pending_judgment(store)
-        # Somebody else closed the item; it carries no marker from this judgment.
         adapter = FakeAdapter(_open_item(state=ITEM_CLOSED))
 
         results = synchronize_no_change(
@@ -1060,7 +1031,6 @@ class TestNoChangeAdapters:
         store = SqliteRunStore(str(tmp_path / "db.sqlite"))
         github = _sync_pending_judgment(store, source_id="1533")
         assert no_change_item_adapter(_no_change_config(), github) is not None
-        # A GitHub source id that is not an issue number has nothing to write to.
         assert no_change_item_adapter(_no_change_config(repo=""), github) is None
         store.close()
 
@@ -1116,8 +1086,8 @@ class TestNoChangeAdapters:
         adapter = no_change_item_adapter(_no_change_config(), judgment)
         with patch("kew.labels.run") as mock_run:
             mock_run.side_effect = [
-                MagicMock(returncode=0, stdout="", stderr=""),  # comment landed
-                MagicMock(returncode=1, stdout="", stderr="warning"),  # close did not
+                MagicMock(returncode=0, stdout="", stderr=""),
+                MagicMock(returncode=1, stdout="", stderr="warning"),
             ]
             assert adapter.apply(body="note", close=True) is False
         store.close()

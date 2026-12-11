@@ -30,7 +30,6 @@ from kew.runtime_names import (
     require_launchable_runtime as require_launchable_runtime,
 )
 
-#: Bounded wait for a control call on an existing container.
 CONTROL_TIMEOUT_SECONDS = 10
 
 

@@ -39,15 +39,10 @@ from kew.run_store import EpicReservation, RunRecord, RunStore
 
 _SIDECARS = (".lock", ".generation")
 
-#: ``(tracker kind, number)`` to ``"OPEN"``, ``"CLOSED"`` or ``"MERGED"``;
-#: raises :class:`TrackerUnreadable` when the state cannot be read.
 TrackerState = Callable[[str, str], str]
 
-#: A head branch to the numbers of the open PRs from it; raises
-#: :class:`TrackerUnreadable` when they cannot be read.
 OpenPrs = Callable[[str], list[str]]
 
-#: Why the ledger or tracker still holds a checkout now, or ``None``.
 Recheck = Callable[["Checkout"], "str | None"]
 
 _PR_URL = re.compile(
@@ -73,7 +68,6 @@ _AGENT = _Family(
     "issue",
     re.compile(r"issue-(?P<item>[^./]+)(?:\.(?:preserved|replaced)-[^/]+)?"),
 )
-# ``tempfile.mkdtemp`` appends eight characters from ``[a-z0-9_]``.
 _SANDBOX = _Family(
     "sandbox", "issue", re.compile(r"kew-sandbox-(?P<item>[^./]+)-[a-z0-9_]{8}")
 )
@@ -107,7 +101,6 @@ class Plan:
     checkouts: list[Checkout] = field(default_factory=list)
     sizes: dict[Path, int] = field(default_factory=dict)
     tags: list[AgentTag] = field(default_factory=list)
-    #: Why a checkout was kept, and how many paths that kept.
     kept: dict[str, int] = field(default_factory=dict)
     unreadable: list[str] = field(default_factory=list)
 
@@ -444,7 +437,6 @@ class _Selector:
         self.branch_prefix = config.branches.prefix
         self.repo = config.project.repo
         self.review_protected: dict[str, set[Path] | None] = {}
-        #: What the last :meth:`hold` could not read.
         self.unreadable: list[str] = []
 
     def consider(self, checkout: Checkout, plan: Plan) -> None:
@@ -683,7 +675,6 @@ class _Remover:
 
     def checkout(self, checkout: Checkout) -> None:
         if self.unlisted is not None:
-            # Removing a tree git still lists would orphan its registration.
             self.outcome.failed.append(f"{checkout.path}: kept, {self.unlisted}")
             return
         try:
@@ -709,7 +700,6 @@ class _Remover:
         path = checkout.path
         _refuse_links(path)
         if path != review_dir:
-            # The review directory's lock is the claim held above.
             worktree.claim_checkout(path)
         try:
             reason = self.hold(checkout)

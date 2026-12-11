@@ -27,18 +27,14 @@ from kew.verify_suite import SuiteRequest, selection_doubt
 if TYPE_CHECKING:
     from kew.run_store import RunStore
 
-#: ``[verify] frontend``: everything, or what the change owns when that is safe.
 FRONTEND_FULL = "full"
 FRONTEND_SCOPED = "scoped"
 
-#: What a verify ran of vitest and ui-check.
 MODE_FULL = main_health.FRONTEND_FULL
 MODE_SCOPED = main_health.FRONTEND_SCOPED
 
-#: Bumped whenever the rules below change what a selection holds.
 SELECTOR_VERSION = 4
 
-#: A selection holding this share of the modules or more runs them all.
 WHOLE_SHARE = 0.7
 
 DEFAULT_REASON = '[verify] frontend = "full"'
@@ -48,8 +44,6 @@ NO_FRONTEND_REASON = (
 
 _FRONTEND = "frontend/"
 
-#: Changed paths that run the full vitest and ui-check, by why. Repo-rooted
-#: globs (:func:`kew.ui_check_modules.glob_matches`).
 WHOLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "the app shell",
@@ -100,40 +94,27 @@ WHOLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
 )
 
-#: What some surface renders or serves.
 _SURFACE_ROOTS = (
     "frontend/src/",
     "frontend/fixtures/",
     "frontend/static/",
     "frontend/demo/",
 )
-#: Served as they are, or fetched over HTTP: no import reaches them.
 _STATIC = "frontend/static/"
 _DATA_ROOTS = ("frontend/fixtures/", "frontend/demo/")
-#: The data files a fixture or demo page fetches, matched lowercased.
 _DATA_SUFFIXES = (".json", ".jsonl", ".json5")
-#: A unit test renders nothing (``*.test.ts``, ``*.client.test.ts``).
 _TEST = re.compile(r"\.(?:test|spec)\.[^/]+$")
-#: A vitest file, as ``vite.config.ts`` includes them.
 _VITEST_FILE = re.compile(r"^frontend/(?:src|scripts)/.*\.test\.ts$")
-#: Prose, never imported or rendered.
 _PROSE = re.compile(r"\.md$")
 
-#: Files the import graph reads, and the most of one it reads.
 _SOURCE = re.compile(r"\.(?:ts|js|mjs|cjs|svelte)$")
 _MAX_SOURCE_BYTES = 2 * 1024 * 1024
 _REGULAR_MODES = frozenset({"100644", "100755"})
 
-#: ``from 'x'``, ``import 'x'``, ``import('x')``: over-reading a comment
-#: only selects more.
 _SPECIFIER = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]""")
-#: ``new URL('x', import.meta.url)``: a file a module names without importing.
 _URL_SPECIFIER = re.compile(
     r"""\bnew\s+URL\s*\(\s*['"]([^'"\n]+)['"]\s*,\s*import\.meta\.url"""
 )
-#: A source that reads files rather than importing them. It is a list of known
-#: APIs, quoted any of the three ways: a source that reads files some other way
-#: is covered only by the nightly.
 _READS_FILES = re.compile(
     r"""['"`](?:(?:node:)?(?:fs|fs/promises|child_process)"""
     r"""|fs-extra|graceful-fs|glob|fast-glob|tinyglobby|globby)['"`]"""
@@ -141,11 +122,7 @@ _READS_FILES = re.compile(
     r"""|\?(?:raw|url|inline)\b"""
 )
 _LIB_ALIAS = "$lib"
-#: The ui-check library nearly every module imports for its constants.
 _SHARED_LIB = "frontend/scripts/ui-check-lib.mjs"
-#: The library's exports that read files or name a path to one: a source that
-#: imports one, or imports the library any way but a named list, reads files
-#: through it.
 SHARED_LIB_READING_EXPORTS = frozenset(
     {
         "FRONTEND",
@@ -164,14 +141,11 @@ SHARED_LIB_READING_EXPORTS = frozenset(
         "checksDirFrom",
     }
 )
-#: ``import { a, b as c } from 'x'``: the one way to import the library that
-#: says what is used.
 _NAMED_IMPORT = re.compile(r"""\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"\n]+)['"]""")
 _WORD = re.compile(r"[\w$]+")
 _EXTENSIONS = ("", ".ts", ".js", ".svelte", ".svelte.ts", ".svelte.js", ".mjs")
 _INDEXES = ("/index.ts", "/index.js")
 
-#: A module name and a changed path the job may pass as plain words.
 _MODULE_NAME = re.compile(r"\A[\w.-]+\Z")
 _PLAIN_PATH = re.compile(r"\A[\w./()\[\]+@ -]+\Z")
 
@@ -196,11 +170,8 @@ class Change:
 class FrontendTree:
     """What the selection reads of one commit's ``frontend/``."""
 
-    #: Every regular file under ``frontend/``, repo-rooted.
     files: frozenset[str]
-    #: The text of each source file the import graph reads.
     sources: Mapping[str, str]
-    #: Each ui-check module by name (no ``.mjs``), with its text.
     modules: Mapping[str, str]
 
     @cached_property
@@ -224,19 +195,11 @@ class FrontendSelection:
 
     mode: str = MODE_FULL
     reason: str = DEFAULT_REASON
-    #: The ui-check modules a scoped verify runs (no ``.mjs``).
     modules: tuple[str, ...] = ()
-    #: The changed files, relative to ``frontend/``, given to ``vitest related``.
     related: tuple[str, ...] = ()
-    #: The vitest files, relative to ``frontend/``, that read files rather than
-    #: import them (:data:`_READS_FILES`), at the base commit: they run in
-    #: every scoped verify.
     always: tuple[str, ...] = ()
     digest: str | None = None
-    #: Whether ``[verify] frontend`` asked for a scoped run at all.
     scoped_setting: bool = False
-    #: The import graph's own reading of the vitest files ``related`` runs;
-    #: the sizing report's estimate, never what the job runs.
     tests: tuple[str, ...] = ()
     total_modules: int = 0
     total_tests: int = 0
@@ -308,13 +271,9 @@ def choose_frontend(
         )
     except OwnershipUnreadable as exc:
         return _full(f"the ui-check ownership map cannot be read: {exc}")
-    # Fail closed: whatever stops the selection runs the full frontend checks.
     except Exception as exc:  # noqa: BLE001
         return _full(f"the frontend selection could not be computed: {exc}")
     return selection
-
-
-# --- git objects ------------------------------------------------------------
 
 
 def changed(root: Path, base: str, ref: str) -> tuple[Change, ...]:
@@ -373,7 +332,6 @@ def _sort_entries(
 
 def _text(path: str, blob: bytes) -> str:
     if len(blob) > _MAX_SOURCE_BYTES:
-        # An unread file's imports would be missed: refuse rather than under-select.
         raise vs.SelectionError(f"{path} is over {_MAX_SOURCE_BYTES} bytes")
     return blob.decode("utf-8", errors="replace")
 
@@ -383,9 +341,6 @@ def _module_text(name: str, blob: bytes) -> str:
         return _text(f"{UI_CHECKS_DIR}/{name}.mjs", blob)
     except vs.SelectionError as exc:
         raise OwnershipUnreadable(str(exc)) from None
-
-
-# --- the import graph ---------------------------------------------------------
 
 
 def _resolve(importer: str, spec: str, files: frozenset[str]) -> str | None:
@@ -540,23 +495,15 @@ def _outside_change(changes: Iterable[Change], targets: set[str]) -> str | None:
     return None
 
 
-# --- the selection --------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class _Inputs:
-    #: The changes under ``frontend/``.
     changes: tuple[Change, ...]
-    #: Every change, under ``frontend/`` or not.
     every_change: tuple[Change, ...]
     head: FrontendTree
     base: FrontendTree
-    #: The ownership map: the base commit's modules, never the candidate's.
     modules: Mapping[str, str]
     owned: dict[str, frozenset[str]] = field(default_factory=dict)
-    #: The modules the change adds or edits: they run, from the head.
     edited: frozenset[str] = frozenset()
-    #: The map's modules that read files at the base: they always run.
     reading_modules: frozenset[str] = frozenset()
 
     @property
@@ -832,9 +779,6 @@ def _with_digest(selection: FrontendSelection) -> FrontendSelection:
         sort_keys=True,
     )
     return replace(selection, digest=hashlib.sha256(body.encode()).hexdigest())
-
-
-# --- the sizing report ------------------------------------------------------------
 
 
 def main_tip(root: Path, branch: str = "main") -> str:

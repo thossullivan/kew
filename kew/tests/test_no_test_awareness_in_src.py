@@ -25,9 +25,6 @@ import re
 from pathlib import Path
 
 import pytest
-
-# The shared AST reader (tests/support/source_ast.py): this lint parses every
-# src module, and the read lives in one audited helper, not in the test.
 from support.source_ast import _parse as parse_file
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "kew"
@@ -37,7 +34,6 @@ _IMPORT_REFUSED = frozenset({"pytest", "_pytest"})
 _TEST_WORD = re.compile(r"(?:^|_)(?:TEST|TESTS|TESTING)(?:_|$)")
 _ENV_READERS = frozenset({"get", "getenv", "getenvb", "pop", "setdefault"})
 
-#: ``(module path relative to src/kew, finding)`` → why it is not test-awareness.
 EXCEPTIONS: dict[tuple[str, str], str] = {
     ("verify_executed.py", "imports _pytest.junitxml"): (
         "junit_key() maps a node id to junit's (classname, name) with pytest's "
@@ -86,8 +82,6 @@ class _Finder(ast.NodeVisitor):
         self.findings.append((getattr(node, "lineno", 0), finding))
 
     def visit_Constant(self, node: ast.Constant) -> None:
-        # The variable has no use but to detect a test run, so any mention of
-        # it is a read in waiting, whatever expression carries it.
         if isinstance(node.value, str) and "PYTEST_CURRENT_TEST" in node.value:
             self._add(node, "reads PYTEST_CURRENT_TEST")
 
@@ -211,7 +205,6 @@ def test_a_synthetic_module_that_detects_a_test_run_is_refused(source: str) -> N
 @pytest.mark.parametrize(
     "source",
     [
-        # Building a pytest command line or its environment is not a read.
         'env = {}\nenv["PYTEST_ADDOPTS"] = "-p no:cacheprovider"\n',
         'argv = ["uv", "run", "pytest", "-m", "not serial"]\n',
         'import os\nworkers = os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS")\n',

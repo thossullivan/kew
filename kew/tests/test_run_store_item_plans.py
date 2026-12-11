@@ -36,8 +36,6 @@ def test_the_same_body_twice_records_one_row(tmp_path):
         assert first.superseded is None
         assert second.recorded is False
         assert second.superseded is None
-        # The second observation reads back the row the first one wrote,
-        # including its original run_id — the plan is keyed on the body.
         assert second.current.id == first.current.id
         assert second.current.run_id == "run-1"
         assert len(store.list_item_plans("2278")) == 1

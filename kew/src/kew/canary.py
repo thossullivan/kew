@@ -60,8 +60,6 @@ def reduce_run(
         cache_read_tokens=totals.cache_read_tokens,
         session_id=classification.session_id,
         native_cost_usd=_native_cost(events),
-        # The runners return category="" on a clean exit — there is no "success"
-        # literal anywhere (claude_code.py / opencode.py classify_result).
         classification="success" if category == "" else category,
         model=_stream_model(events),
         saw_result_event=any(ev.event_type == "result" for ev in events),
@@ -281,9 +279,9 @@ def passthrough_canary_checks(
 @dataclass(frozen=True)
 class RunnerOutcome:
     runner: str
-    ran: bool  # False == couldn't-run (skip, contributes exit 2)
+    ran: bool
     checks: list[CheckResult]
-    reason: str = ""  # couldn't-run reason (auditable)
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -300,7 +298,6 @@ class CanaryReport:
 
     @property
     def exit_code(self) -> int:
-        # drift (1) outranks incompleteness (2) outranks green (0)
         if self.has_drift:
             return 1
         if self.has_incomplete:

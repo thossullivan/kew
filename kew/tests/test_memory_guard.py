@@ -31,8 +31,6 @@ CHECK_SCRIPT = (
     Path(__file__).resolve().parent.parent / "scripts" / "check_memory_channel.py"
 )
 
-# --- pure classifier: the three proving cases from the issue -----------------
-
 
 def test_memory_guard_mixed_change_set_fails() -> None:
     verdict = classify_memory_channel(
@@ -74,8 +72,6 @@ def test_memory_guard_blank_paths_ignored() -> None:
 
 
 def test_memory_guard_normalizes_backslash_and_leading_dotslash() -> None:
-    # A Windows-style or ./-prefixed path under the lessons dir still counts as
-    # a lesson path (so it can't sneak into a "pure work" set).
     mixed = classify_memory_channel([".kew\\memory\\0001-x.md", "src/kew/x.py"])
     assert mixed.ok is False
     pure = classify_memory_channel(["./.kew/memory/0001-x.md"])
@@ -83,13 +79,9 @@ def test_memory_guard_normalizes_backslash_and_leading_dotslash() -> None:
 
 
 def test_memory_guard_lookalike_path_is_not_a_lesson_path() -> None:
-    # `.kew/memoryX` / `.kew/memory-notes` must not match the `.kew/memory/` dir.
     verdict = classify_memory_channel([".kew/memory-notes.md", "src/kew/x.py"])
     assert verdict.ok is True
     assert verdict.memory_paths == ()
-
-
-# --- CLI over an explicit path list ------------------------------------------
 
 
 def _run_cli(*paths: str) -> subprocess.CompletedProcess[str]:
@@ -118,7 +110,6 @@ def test_memory_guard_cli_pure_work_exits_zero() -> None:
 
 
 def test_memory_guard_script_imports_shared_classifier() -> None:
-    # The git plumbing wrapper must reuse the src/ classifier, not fork the rule.
     spec = importlib.util.spec_from_file_location("_cmc", CHECK_SCRIPT)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
@@ -139,15 +130,6 @@ def test_memory_guard_bad_configured_base_exits_nonzero() -> None:
     )
     assert proc.returncode == 2
     assert "does not resolve" in proc.stderr
-
-
-# --- no-arg history mode: the path actually run in CI -----------
-#
-# The `_resolve_base`/`_check_history`/`_commits_ahead`/`_files_in_commit` path
-# had zero coverage — only the explicit-path classifier above was tested. These
-# drive the real script over a throwaway git repo. `preflight_tools()` requires
-# `gh`, which the history path never uses, so we stub it onto PATH to keep the
-# tests hermetic (and runnable in gh-less environments).
 
 
 def _fake_gh_on_path(tmp_path: Path) -> str:
@@ -246,7 +228,7 @@ def test_memory_guard_history_pinned_unresolvable_fails_closed(
     must exit non-zero and never reach the exit-0 'nothing to check' path. A
     mutation restoring ``return None`` here flips the exit code and fails this."""
     repo = tmp_path / "repo"
-    _init_history_repo(repo)  # a valid repo; only the pinned ref is bogus
+    _init_history_repo(repo)
 
     proc = _run_history(repo, "no-such-ref-zz9", _fake_gh_on_path(tmp_path))
 

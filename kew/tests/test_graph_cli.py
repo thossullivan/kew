@@ -122,6 +122,5 @@ def test_graph_invalid_format_errors_cleanly():
 
 
 def _graph_with_dangling_dep():
-    # Node "1" is TODO and depends on "999", which is not a known node (dangling).
     n = [Node(id="1", title="t1", status=NodeStatus.TODO, epic_ref="foo")]
     return Graph(n, [Edge("999", "1")])

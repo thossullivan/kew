@@ -39,7 +39,6 @@ BASE = "a" * 40
 PKG = "sha256:" + "c" * 64
 CHECK = "sha256:" + "d" * 64
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
-#: The operator names the work item; kew resolves the judgment that owns it.
 ITEM = "2445"
 
 
@@ -201,7 +200,6 @@ def test_reject_with_a_blank_reason_is_refused_and_decides_nothing(ledger):
 def test_retry_sync_completes_a_confirm_whose_source_write_held(ledger):
     """The recovery path: the tracker was unreachable, so the sync held."""
     judgment_id = _pending(ledger)
-    # No adapter is an outage, not an error: the outcome stays sync-pending.
     with _gh(), patch("kew.outcomes.no_change_item_adapter", return_value=None):
         assert runner.invoke(app, ["no-change", "confirm", ITEM]).exit_code == 0
     with _open(ledger) as store:

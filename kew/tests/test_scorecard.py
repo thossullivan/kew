@@ -9,7 +9,6 @@ import kew.scorecard as scorecard
 
 
 def test_report_reexports_the_pure_symbols() -> None:
-    # The CLI + existing report tests import these from kew.report; keep them.
     assert report.compute_model_scorecard is scorecard.compute_model_scorecard
     assert report.render_model_scorecard is scorecard.render_model_scorecard
     assert report.ModelScorecard is scorecard.ModelScorecard
@@ -20,12 +19,6 @@ def test_scorecard_module_does_not_import_run_store(
 ) -> None:
     import sys
 
-    # Importing kew.scorecard alone must not pull kew.run_store into sys.modules
-    # via a top-level import. (Import it fresh to be sure.) The modules come
-    # back at teardown: a later `import kew.run_store` on this worker would
-    # otherwise load a second copy whose SqliteRunStore fails every isinstance
-    # check against stores built from the first (13 prompt-preview tests read
-    # "profile none" on one xdist worker).
     for mod in ("kew.scorecard", "kew.run_store"):
         monkeypatch.delitem(sys.modules, mod, raising=False)
     import importlib
@@ -82,10 +75,8 @@ def test_pr_is_credited_to_the_authoring_dispatch_not_the_reviewer() -> None:
     assert (authored.opened, authored.merged) == (1, 1)
     reviewed = _row(card, "claude-opus-5")
     assert (reviewed.opened, reviewed.merged) == (0, 0)
-    # runs + spend stay per-run: the reviewer still owns what it spent.
     assert reviewed.runs == 1
     assert reviewed.spend == 1.0
-    # Complexity sub-rows follow the same attribution.
     assert authored.by_complexity["medium"].merged == 1
     assert reviewed.by_complexity["medium"].merged == 0
 
@@ -303,7 +294,6 @@ def test_acceptance_author_runs_do_not_count_as_authoring() -> None:
     )
     written = _row(card, "test-writer")
     assert (written.opened, written.merged) == (0, 0)
-    # It still ran and still spent: the run count and the money stay its own.
     assert (written.runs, written.spend) == (1, 1.0)
 
 

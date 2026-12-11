@@ -21,20 +21,12 @@ from kew.service.models import AuditHistogramDTO, AuditListDTO, AuditStatusDTO
 
 audit_router = APIRouter(prefix="/api/audit", dependencies=[Depends(read_guard)])
 
-# Shared query params. `since`/`until` bound the window (`until` exclusive);
-# `item` is a durable item id (or an issue number); `epic` is an epic ref;
-# `event_prefix` repeats and the prefixes OR together.
 _SINCE = Query(default=None, description="ISO timestamp, inclusive")
 _UNTIL = Query(default=None, description="ISO timestamp, exclusive")
 _ITEM = Query(default=None, description="Durable item id, or issue number")
 _EPIC = Query(default=None, description="Epic ref: its nodes + epic-level events")
 _PREFIX = Query(default=None, description="Event name prefix; repeatable (OR)")
 
-# Every integer param here is bound straight into SQLite, which refuses an int
-# wider than int64 (``OverflowError`` — a 500). Declaring the bind range on the
-# param makes an out-of-range value a 422 from the boundary instead, and puts
-# the range in the OpenAPI schema. Purely widening: no value that ever answered
-# is excluded, since binding it is what answering required.
 _ISSUE = Query(default=None, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
 _AFTER = Query(default=None, ge=SQLITE_INT_MIN, le=SQLITE_INT_MAX)
 
@@ -91,8 +83,6 @@ def audit_event_histogram(
     backwards, or sets a width past the SQLite bind range) is a 422, not a
     silently coarsened answer.
     """
-    # Validated before the store is opened, and separately from the read, so a
-    # 422 can only ever mean "that window is not answerable".
     try:
         bucket_count(since, until, bucket_s)
     except ValueError as exc:

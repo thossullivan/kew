@@ -47,43 +47,28 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The environment variable that names the work root, over any kew.toml value.
 WORK_ROOT_ENV = "KEW_WORK_ROOT"
 
-#: Where trees live when nothing names a root.
 DEFAULT_WORK_ROOT = "~/.local/state/kew/tmp.noindex"
 
-#: How long an entry no live ledger row references is kept.
 RETENTION = timedelta(days=7)
 
-#: A subdirectory the sweep never enters: lock files whose inode is the lock.
 LOCKS_DIR = "locks"
 
-#: The file kew writes into a root it created itself. A sweep refuses any
-#: root without it, so a root an operator pointed at their own directory is
-#: never swept.
 ROOT_MARKER = ".kew-work-root"
 
-#: The subdirectory for trees made with no registered ledger in reach. No
-#: sweep enters it: no ledger can say whether its trees are still held.
 UNSCOPED = "unscoped"
 
-#: The local merge verify's lease, directly in the work root, where no
-#: sweep looks.
 VERIFY_LEASE = "verify.lease"
 
-#: The name every entry kew makes starts with. The sweep removes nothing else.
 KEW_PREFIX = "kew-"
 
-#: The suffix of a checkout's claim lock, beside the checkout it claims.
 LOCK_SUFFIX = ".lock"
 
-#: Run statuses that hold the tree they reference.
 HOLDING_STATUSES: frozenset[str] = frozenset(
     {"pending", "awaiting_publication", "awaiting_continuation"}
 )
 
-#: Run error categories that name a held run, whatever its status says.
 HOLDING_CATEGORIES: frozenset[str] = frozenset(
     {
         "awaiting_publication",
@@ -93,12 +78,10 @@ HOLDING_CATEGORIES: frozenset[str] = frozenset(
     }
 )
 
-#: The audit events a dispatch binds its checkout path with.
 CHECKOUT_EVENTS: tuple[str, ...] = ("dispatch_checkout_bound", "publication_base")
 
 _configured: str | None = None
 
-#: The project root and ledger path :func:`load_config` resolved, if any.
 _ledger: tuple[Path, Path] | None = None
 
 
@@ -453,7 +436,6 @@ def _expired(entry: Path, limit: float) -> bool:
     try:
         return not _changed_since(entry, limit)
     except OSError as exc:
-        # Fail closed: an entry kew cannot stat is kept, and the log says why.
         logger.warning("work root sweep kept %s: cannot read its age: %s", entry, exc)
         return False
 

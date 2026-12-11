@@ -86,7 +86,6 @@ def test_every_pool_size_equals_the_cpus_value_in_the_same_argv(
     assert _cpus_value(argv) == expected
     env = _env(argv)
     for name in _POOL_NAMES:
-        # Exactly once: docker takes the last occurrence of a repeated -e.
         assert env.get(name) == [expected], name
 
 
@@ -104,7 +103,6 @@ def test_an_unanswered_daemon_sizes_the_pools_to_the_one_cpu_fallback(
 
 
 def test_the_pool_flags_reach_docker_before_the_image(tmp_path: Path) -> None:
-    # Anything after the image is the container's command, not a docker flag.
     with _daemon(_cpus(10)):
         argv = _launch_argv(tmp_path, max_cpus=3)
 
@@ -113,8 +111,6 @@ def test_the_pool_flags_reach_docker_before_the_image(tmp_path: Path) -> None:
 
 
 def test_the_one_cpu_relaunch_resizes_the_pools_with_the_cap(tmp_path: Path) -> None:
-    # A daemon that refuses the cap gets one relaunch at one CPU; a pool still
-    # sized for the refused cap would be the same OOM on a smaller box.
     with _daemon(_cpus(10)):
         argv = _launch_argv(tmp_path, max_cpus=3)
 

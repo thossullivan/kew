@@ -267,7 +267,6 @@ def test_git_env_appends_after_inherited_git_config_entries(monkeypatch) -> None
     assert env["GIT_CONFIG_KEY_2"] == _EXTRA_HEADER_KEY
     assert env["GIT_CONFIG_VALUE_2"].startswith("Authorization: Basic ")
     assert env["GIT_TERMINAL_PROMPT"] == "0"
-    # The credential rides base64 in the header, never in cleartext.
     assert "gho_tok" not in env["GIT_CONFIG_VALUE_2"]
 
 

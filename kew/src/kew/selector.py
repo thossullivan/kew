@@ -210,8 +210,6 @@ def empty_queue_message(config: DispatchConfig) -> str:
     when there is nothing to label.
     """
     ready_label = config.labels.ready
-    # Best-effort: this hint must never crash dispatch, so a gh failure
-    # degrades to the generic message below.
     try:
         all_open = _gh_issue_list(
             "",
@@ -598,9 +596,6 @@ def list_queue_issues(
         repo=config.project.repo,
         extra_args=["--json", "number,title,labels,createdAt,assignees,body"],
     )
-    # Epic-DAG nodes are driver-owned and must never surface as a
-    # fleet-dispatchable queue item, even if a reset path (e.g.
-    # reset_issue_to_ready) leaves them carrying the `ready` label.
     all_issues = [i for i in all_issues if not _has_epic_label(i.get("labels", []))]
 
     ready: list[GhIssue] = []

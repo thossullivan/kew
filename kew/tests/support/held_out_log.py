@@ -17,7 +17,6 @@ from collections.abc import Sequence
 
 MARK = "kew-held-out:"
 
-#: A nonce, as the phase draws one: 32 hex digits.
 NONCE = "0123456789abcdef" * 2
 
 

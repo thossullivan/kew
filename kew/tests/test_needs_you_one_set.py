@@ -243,9 +243,6 @@ def _view(store: FakeStore, item_id: str) -> Any:
     return next(v for v in projection.views if v.identity.item_id == item_id)
 
 
-# One set, filtered once
-
-
 def test_the_header_count_is_the_sum_of_the_per_epic_counts() -> None:
     """The acceptance: on one seeded store, the three readings are arithmetic."""
     nodes = (
@@ -338,16 +335,11 @@ def test_an_unreadable_walk_leaves_every_entry_where_its_source_put_it() -> None
     assert merge.epic_ref is None
 
 
-# A run kew is executing
-
-
 def test_an_in_flight_run_is_never_a_needs_you() -> None:
     """Both readers of the projection are asserted: the node shows as working,
     with no diamond and no judgment row.
     """
     nodes = (_node("2272", "in_progress"),)
-    # Started two hours ago, because every pending row has an age bound on it
-    # (``PENDING_RUN_MAX_AGE_S``): a run kew is executing is a YOUNG pending row.
     store = _store(
         nodes=nodes,
         syncable=(_run("2272", pr_state="open", pr_url=PR),),
@@ -374,14 +366,7 @@ def test_an_in_flight_run_is_never_a_needs_you() -> None:
     assert join.by_node == {}
 
 
-# A review round kew is running
-
-
 def test_a_running_review_round_is_not_a_merge_decision() -> None:
-    # `adversarial_review`, which is what the driver journals while its own
-    # reviewer runs (``DriverStatus`` in graph/driver/overlay.py) — and which
-    # `_WAIT_STATUSES` deliberately leaves out, so the journal already agrees
-    # that nobody is waited on. `in_review` is the status AFTER the verdict.
     nodes = (_node("2055", "adversarial_review", pr_url=PR),)
     store = _store(
         nodes=nodes,
@@ -454,8 +439,6 @@ def test_a_review_round_that_will_never_report_stops_hiding_the_decision() -> No
     assert abandoned.artifact.state == "published"
     assert abandoned.judgment.state == "awaiting_human_decision"
     assert not review_in_flight((stale,), now=NOW)
-    # The other half, so the bound cannot be "never in flight": the same row
-    # inside the window is still a round being read.
     fresh = replace(facts, runs=(*facts.runs, _review_run("2055")))
     assert compose_work_view(fresh, composed_at=NOW).judgment.state == "under_review"
     assert review_in_flight((_review_run("2055"),), now=NOW)
@@ -498,8 +481,6 @@ def test_an_abandoned_round_is_on_the_needs_you_surfaces_again() -> None:
     assert entry.epic_ref == EPIC
     assert needs_you.needs_you_by_epic(composed.entries)[EPIC] >= 1
     assert join.by_node["2055"].kind == "work_exception"
-    # And the same store inside the window is still kew's own move, so this is
-    # the bound talking and not a new reading of a pending review row.
     fresh = _store(
         nodes=nodes,
         syncable=(_run("2055", pr_state="open", pr_url=PR),),
@@ -550,8 +531,6 @@ def test_a_remediation_in_flight_is_kew_s_move_not_the_reviewer_s() -> None:
     )
     store = _store(syncable=(_run("2055", pr_state="open", pr_url=PR),))
     facts = _facts(store, "2055")
-    # A reviewer who asked for changes AND a remediation in flight: the reading
-    # that must NOT win here is `changes_requested`, whose action is a person's.
     flagged = replace(
         facts,
         runs=(*facts.runs, remediation),
@@ -563,9 +542,6 @@ def test_a_remediation_in_flight_is_kew_s_move_not_the_reviewer_s() -> None:
     assert view.judgment.state == "under_review"
     assert view.exception.state == "review_in_flight"
     assert not needs_a_person(view)
-
-
-# The bound is the OPERATOR's, and it is on every pending row
 
 
 def _dead_run(item_id: str, **extra: Any) -> FakeRun:
@@ -649,9 +625,6 @@ def test_a_lowered_budget_never_shortens_the_bound() -> None:
     assert pending_run_max_age_s(None) == PENDING_RUN_MAX_AGE_S
 
 
-# One epic's legend and its own DAG
-
-
 def test_a_boundary_copy_raises_no_diamond_on_the_epic_that_borrowed_it() -> None:
     """An external node is the OWNER's to ask about, on both surfaces."""
     owner_nodes = (_node("2055", "in_review", pr_url=PR),)
@@ -694,9 +667,6 @@ def test_a_retired_epic_s_legend_and_dag_both_read_nobody() -> None:
     assert join.unavailable == []
     assert len(join.by_node) == len(needs_you.epic_entries(composed.entries, EPIC))
     assert "2055" in {e.item_id for e in composed.entries}
-
-
-# A failure, read as a failure
 
 
 def test_a_terminal_failure_is_not_a_needs_you_on_any_surface() -> None:

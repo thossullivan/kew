@@ -60,10 +60,7 @@ def _transcript_with_edit_on_third_step() -> list[str]:
 def test_first_edit_derived_from_stream_json() -> None:
     """Fixture transcript → correct step index + cumulative token sum."""
     metrics = derive_first_edit_metrics(_transcript_with_edit_on_third_step())
-    # Third usage-bearing assistant message carries the first Edit.
     assert metrics.steps_to_first_edit == 3
-    # Cumulative tokens across steps 1-3, all token classes summed:
-    # (100+10) + (200+20) + (300+30+5+40) = 705
     assert metrics.tokens_to_first_edit == 705
 
 
@@ -153,11 +150,6 @@ def _log_with_evidence(tmp_path: Path, name: str, lines: list[str]) -> Path:
     log.write_text("", encoding="utf-8")
     write_derived_evidence(log, _derive(lines).evidence())
     return log
-
-
-# ---------------------------------------------------------------------------
-# The sidecar replaces raw-transcript replay
-# ---------------------------------------------------------------------------
 
 
 def test_first_edit_read_from_derived_evidence(tmp_path: Path) -> None:
@@ -267,11 +259,6 @@ def test_sidecar_refuses_to_follow_a_symlink(tmp_path: Path) -> None:
     evidence_path_for(log).symlink_to(target)
     assert write_derived_evidence(log, DerivedRunEvidence()) is None
     assert target.read_text(encoding="utf-8") == "untouched"
-
-
-# ---------------------------------------------------------------------------
-# Streaming derivation keeps facts and drops bytes
-# ---------------------------------------------------------------------------
 
 
 _SECRETS = (
@@ -578,11 +565,6 @@ def test_tool_names_are_bounded_identifier_tokens() -> None:
 def test_event_type_is_sanitized() -> None:
     derivation = StreamDerivation()
     assert derivation.observe(json.dumps({"type": "we ird\ntype"})) == "event weirdtype"
-
-
-# ---------------------------------------------------------------------------
-# The bounded Dispatch Report is derived while streaming
-# ---------------------------------------------------------------------------
 
 
 _REPORT = "## Dispatch Report\n\n**Issue:** #5\n\n### What was done\n- x"

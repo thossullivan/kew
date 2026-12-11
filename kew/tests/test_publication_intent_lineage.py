@@ -249,7 +249,6 @@ def test_publication_intent_round_trips_its_scope(tmp_path, monkeypatch, item_id
         assert event.payload["scope"] == scope
         assert event.item_id == key
         assert event.run_id == "producer"
-        # A lost append cannot reuse another producer's evidence.
         monkeypatch.setattr(dispatch_core.audit, "emit", lambda *a, **kw: None)
         with pytest.raises(PublicationError, match="not durably recorded"):
             dispatch_core._record_publication_intent(

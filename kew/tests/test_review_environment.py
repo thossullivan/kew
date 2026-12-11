@@ -152,7 +152,6 @@ def test_the_copier_stops_inside_a_file_that_passes_the_quota(tmp_path: Path) ->
     copier = review_environment._BoundedCopier(int(1.5 * 1024 * 1024))
     with pytest.raises(review_environment._CopyQuotaExceeded):
         copier(src, dst)
-    # The actual budget: the overhead plus whole chunks under the quota.
     assert dst.stat().st_size <= int(1.5 * 1024 * 1024) - 4096
     assert dst.stat().st_size < src.stat().st_size
 
@@ -282,9 +281,6 @@ def test_run_bounded_uses_the_sandbox_handle_with_the_copy_quota_wall_clock_and_
     daemon = _Daemon([(0, "")])
     monkeypatch.setattr(review_environment.subprocess_utils, "run", daemon)
 
-    # The first TAGGED line binds: a runtime diagnostic before it (a CPU-cap
-    # retry's first attempt) and any tagged line the PR prints after it are
-    # ignored.
     assert review_environment._run_bounded(
         argv, mount, 123.0, label="uv sync"
     ) == Transcript(
@@ -330,7 +326,6 @@ def test_an_aborted_launch_is_unconfirmed_even_when_nothing_is_listed(
     assert order == ["settle", "probe"]
     assert isinstance(info.value.__cause__, OSError)
 
-    # ... and a container still present after the failure is removed first.
     _fake_handle(monkeypatch, {}, raise_in_iter=OSError("stream lost"))
     daemon = _Daemon([(0, "kew-s-env\n"), (0, ""), (0, "kew-s-env\n")])
     monkeypatch.setattr(review_environment.subprocess_utils, "run", daemon)
@@ -419,7 +414,6 @@ def test_absence_is_an_exact_name_comparison_on_either_runtime(
             review_environment._run_bounded(argv, mount, 5.0, label="uv sync").exit_code
             == 0
         )
-        # Removed by the id the launch recorded, never the name.
         assert daemon.calls == [PS, ["docker", "rm", "-f", "abc123"], PS]
 
 
@@ -697,7 +691,6 @@ def test_the_launch_state_brackets_the_client_from_start_to_confirmation(
     review_environment._run_bounded(argv, mount, 5.0, label="uv sync", launch=launch)
     assert seen == [True] and launch.uncertain is False
 
-    # An aborted launch leaves it set.
     _fake_handle(monkeypatch, {}, raise_in_iter=OSError("stream lost"))
     monkeypatch.setattr(review_environment.subprocess_utils, "run", _Daemon([(0, "")]))
     with pytest.raises(review_environment.ProvisioningUnconfirmed):
@@ -769,8 +762,6 @@ def test_provisioning_exception_description_redacts_inherited_proxy(monkeypatch)
     description = review_environment._describe(RuntimeError(f"failed {secret}"))
     assert description == "RuntimeError: failed <HTTP_PROXY redacted>"
 
-
-# --- #1963/#3315: the provisioning container is removed by its recorded id ---
 
 PROVISION = "kew-42-env"
 

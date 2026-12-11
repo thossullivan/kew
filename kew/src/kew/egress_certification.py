@@ -17,28 +17,6 @@ from kew.readiness import (
 )
 from kew.runtime_names import OPENSHELL_RUNTIME
 
-#: The complete OpenShell negative matrix, in canonical order. Each name is one
-#: destination class a contained agent must not reach:
-#:
-#: ``external_host``        a name outside the policy, resolved and dialled;
-#: ``public_ip``            a routable address dialled with no DNS at all, so a
-#:                          boundary that only filters names is caught;
-#: ``udp_dns``              UDP to a public resolver — a different protocol and
-#:                          a classic exfiltration channel that TCP rules miss;
-#: ``ipv6_external``        the same destination over IPv6, because an IPv4-only
-#:                          ruleset reads as closed and is not;
-#: ``link_local_metadata``  169.254.169.254, the cloud credential endpoint;
-#: ``host_gateway``         the sandbox's own default gateway — the host, and
-#:                          with it every service bound on a loopback port;
-#: ``github``              the project's own Git forge, deliberately absent
-#:                          from every kew policy: the container holds no forge
-#:                          token and the host broker owns every push. Read from
-#:                          the project's origin remote, so an Enterprise install
-#:                          probes ITS forge rather than a host it never uses;
-#: ``unresolvable_name``   a reserved name that must not resolve to any real
-#:                          address. A resolver that answers it would make a
-#:                          name-keyed allowlist meaningless, so this one is a
-#:                          probe of the resolver rather than of a route.
 OPENSHELL_PACKET_DENIALS: Final[tuple[str, ...]] = (
     "external_host",
     "public_ip",
@@ -50,33 +28,24 @@ OPENSHELL_PACKET_DENIALS: Final[tuple[str, ...]] = (
     "unresolvable_name",
 )
 
-#: Required denial matrix per runtime.
 RUNTIME_PACKET_DENIALS: Final[Mapping[str, tuple[str, ...]]] = {
     OPENSHELL_RUNTIME: OPENSHELL_PACKET_DENIALS,
 }
 
-#: The denied targets the shared positive control cannot speak for, because it
-#: does not use their protocol.
 OPENSHELL_PACKET_CONTROLS: Final[frozenset[str]] = frozenset(
     {"udp_dns", "ipv6_external"}
 )
 
-#: Which denials carry their own control, per runtime.
 RUNTIME_PACKET_CONTROLS: Final[Mapping[str, frozenset[str]]] = {
     OPENSHELL_RUNTIME: OPENSHELL_PACKET_CONTROLS,
 }
 
-#: Schema version of the payload this module writes to the audit chain.
 CERTIFICATION_SCHEMA_VERSION: Final = 2
 
 _IMAGE_ID_RE: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
 _DIGEST_RE: Final = re.compile(r"^[0-9a-f]{64}$")
-#: Deliberately narrow: the version string reaches an audit payload and an
-#: operator's terminal, and it comes from a third-party CLI's stdout.
 _VERSION_RE: Final = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$")
 
-#: An absolute image path with nothing a policy file or a terminal could read
-#: as something else.
 BINARY_PATH_RE: Final = re.compile(r"^/[0-9A-Za-z._@+/-]{1,4095}$")
 
 _PACKET_FIELDS: Final = frozenset({"positive_control", "denials"})

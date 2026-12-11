@@ -100,10 +100,6 @@ from kew.credential_surface import (
 from kew.credential_surface import (
     _SERIALIZED_KEY_ESCAPE_RE as _SERIALIZED_KEY_ESCAPE_RE,
 )
-
-# Re-exported for callers that import them from here: the redaction surface
-# lives in a leaf module so the progress display can redact without
-# importing the launch stack.
 from kew.credential_surface import (
     MAX_REDACTED_FIELD_CHARS as MAX_REDACTED_FIELD_CHARS,
 )
@@ -295,18 +291,14 @@ _PIDS_LIMIT: Final = 1024
 
 DIRECT_ROUTE_EGRESS_VERIFICATION: Final = "operator-managed-unverified"
 
-#: What a dispatch on ``[sandbox] runtime = "openshell"`` records once a fresh
-#: passing egress certification matches its exact boundary tuple.
 OPENSHELL_ROUTE_EGRESS_VERIFICATION: Final = "openshell-certified"
 
 OPENSHELL_EGRESS_VERIFICATION_BASIS: Final = "openshell-selftest"
 
-#: The basis for an OpenShell container posture kew holds NO proof for.
 OPENSHELL_UNCERTIFIED_VERIFICATION_BASIS: Final = "openshell-uncertified"
 
 OPENSHELL_EGRESS_ROUTE: Final = OPENSHELL_RUNTIME
 
-#: The OpenShell policy flow a caller that names none is asking about.
 OPENSHELL_DISPATCH_FLOW: Final = "dispatch"
 
 _MEMORY_LIMIT = HARD_MAX_MEMORY
@@ -319,7 +311,6 @@ _DAEMON_CPU_COUNT_TEMPLATES: dict[str, str] = {
 }
 _CPU_LIMIT_UNKNOWN_DAEMON = "1"
 
-#: Test-runner pool sizes, set to the container's ``--cpus`` value.
 TEST_WORKER_ENV_NAMES = (
     "PYTEST_XDIST_AUTO_NUM_WORKERS",
     "VITEST_MAX_WORKERS",
@@ -341,12 +332,7 @@ _HOME_TMPFS_SIZE = "4g"
 _HOME_TMPFS_MEMORY_SHARE = 2
 _TMP_TMPFS_MEMORY_SHARE = 4
 _SCRATCH_TMPFS_SIZE = "64m"
-#: Paths inside ``[sandbox] check_image`` that a check writes beside the
-#: image's own files, each mounted as a small tmpfs while the root stays
-#: ``--read-only``.
 CHECK_IMAGE_SCRATCH_PATHS = ("/opt/kew-check/frontend/node_modules/.vite-temp",)
-#: The temp directory a verification container's ``TMPDIR`` names: a tmpfs
-#: mounted ``exec``, because ``/tmp`` keeps Docker's default ``noexec``.
 EXEC_TMPDIR = "/var/tmp"  # nosec B108 - in-container tmpfs, not a host temp path
 
 _ULIMIT_NOFILE = "4096:8192"
@@ -389,8 +375,6 @@ class ResourceCapObservation:
     reason: str
 
 
-#: Stream event type emitted, in the container's own stdout shape, when a cap is
-#: breached. It is the LAST line of the stream and it carries the reason.
 RESOURCE_CAP_EVENT = "kew_resource_cap"
 
 AGENT_HOME = "/home/agent"
@@ -398,8 +382,6 @@ _AGENT_UID = 1001
 
 DEFAULT_IMAGE_RUNNER = "claude-code"
 
-# Actionable "how do I get one" guidance per credential env var, appended to the
-# provider-specific "not logged in" preflight message.
 _CREDENTIAL_MINT_HINTS: tuple[tuple[str, str], ...] = (
     ("ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY is issued at console.anthropic.com"),
     (
@@ -418,16 +400,12 @@ ALLOWLIST_NETWORK = "kew-allowlist"
 
 _NETWORK_INSPECT_TIMEOUT_SECONDS = 5
 
-#: Where the extraction container writes, and the entrypoint that writes it.
 EXTRACT_MOUNT_PATH = "/artifact"
 
 AGENT_MARKER_ENV = "AGENT_ASSIGNED_WORKTREE"
 WORK_MOUNT_PATH = "/work"
 EXTRACT_ENTRYPOINT = "/usr/local/bin/kew-extract-artifact"
 
-#: A full hex object id, at either width git supports. The producer takes the
-#: base as ``$1``; anything beginning with "-" would be read as an option by the
-#: git commands it runs.
 _FULL_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 _SWITCHYARD_ENDPOINT_ENV_VARS: tuple[tuple[str, str], ...] = (
@@ -637,8 +615,6 @@ def _require_parseable_inherited_proxies(
         try:
             _split_proxy(value)
         except ValueError:
-            # No "key = value" shape may precede the remediation: the
-            # launch scope's sanitizer redacts the rest of such a line.
             raise SandboxProxyUnparseable(
                 f"Sandbox: {name} does not parse as a proxy URL, so kew cannot "
                 "redact its credentials while inheriting host proxies. "
@@ -703,9 +679,6 @@ def _posture_credential_names(
     if posture == "refused":
         return []
     if posture != POSTURE_SANDBOXED:
-        # Host agents inherit every non-KEW variable. Any variable can carry a
-        # credential, so a declared-provider allowlist would understate this
-        # boundary. Record every inherited name and never its value.
         return sorted(name for name in os.environ if not name.startswith("KEW_"))
     names = _sandboxed_credential_names(
         runner, synthetic_credential_name, openshell_provider
@@ -796,13 +769,8 @@ def posture_record_fields(
     }
 
 
-# A flow kew runs on the host because it has no contained path for it yet: a
-# gap on kew's side, distinct from `dangerously_skip_containment` (an operator
-# decision) and `uncontainable_reason` (a runner property).
 POSTURE_UNCONTAINABLE_FLOW = "uncontained_flow"
 
-# The two postures that mean "the agent is not running loose on this machine":
-# a container boundary, or a runner that contains itself.
 POSTURE_SANDBOXED = "sandboxed"
 POSTURE_NATIVE = "native"
 CONTAINED_POSTURES = frozenset({POSTURE_SANDBOXED, POSTURE_NATIVE})
@@ -1052,7 +1020,6 @@ def _require_posture_record(
         ):
             return
     except Exception as exc:
-        # A failed readback cannot acknowledge admission; retain its cause.
         reason = f"{reason}: readback failed: {exc}"
     audit.emit(
         store,  # type: ignore[arg-type]
@@ -1222,8 +1189,6 @@ def credential_missing_message(runner: str, names: tuple[str, ...]) -> str:
     return f"Export {joined}{suffix}"
 
 
-#: What clears an open-egress refusal. A host filter is not on the list: kew
-#: cannot read one, so it still needs the acknowledgement.
 OPEN_EGRESS_REMEDY = (
     "Route inference through the Switchyard sidecar, whose egress kew verifies; "
     "attach an internal network, only where inference does not need the direct "
@@ -1425,18 +1390,10 @@ def openshell_ignored_argv_settings_warning(config: SandboxConfig) -> str | None
     )
 
 
-# The prompt file the host writes into the mounted checkout dir and the path it
-# is visible at inside the container. Both layers (build_run_argv/dispatch and
-# docker/agent-entrypoint.sh) MUST agree on these names.
 PROMPT_FILENAME = ".kew-prompt.txt"
 PROMPT_MOUNT_PATH = "/work/.kew-prompt.txt"
 
-# There is no reviewer verdict file: the code under review can write anything
-# under /work, so the verdict travels in the reviewer's own typed result event
-# (kew.review_stream).
 
-#: Ledger-stable tokens naming WHY containment was refused, carried on the
-#: exception and attested in the ``sandbox_resolved`` payload.
 REFUSAL_RUNTIME_UNAVAILABLE = "runtime_unavailable"
 REFUSAL_CONTINUATION_HOST_ONLY = "continuation_host_only"
 REFUSAL_IMAGE_UNMAPPED = "image_unmapped"
@@ -1446,32 +1403,16 @@ REFUSAL_HOST_FREE_SPACE = "host_free_space"
 REFUSAL_CHECKOUT_OVER_QUOTA = "checkout_over_quota"
 REFUSAL_PROXY_UNPARSEABLE = "proxy_unparseable"
 REFUSAL_OPEN_EGRESS_UNACKNOWLEDGED = "open_egress_unacknowledged"
-#: ``[sandbox] placement`` names a host this dispatch cannot be put on now — every
-#: instance is at ``max_runs``, or the run is one no instance can carry (a sidecar
-#: transport, or a model credential this machine does not hold).
 REFUSAL_PLACEMENT_UNAVAILABLE = "placement_unavailable"
-#: A validated ``[sandbox] runtime`` name kew cannot launch into.
 REFUSAL_OPENSHELL_UNAVAILABLE = "openshell-runtime-unavailable"
-#: No fresh passing egress certification matches the OpenShell boundary this
-#: dispatch would launch.
 REFUSAL_OPENSHELL_UNCERTIFIED = "openshell-egress-uncertified"
 
-#: kew ships no OpenShell policy for this runner, so there is no boundary for
-#: ``kew sandbox certify`` to probe and nothing it could ever prove.
 REFUSAL_OPENSHELL_POLICY_UNPACKAGED = "openshell-policy-unpackaged"
 
-#: On the OpenShell runtime a credential lives in a gateway PROVIDER, not in
-#: the environment, so "export the variable" is the wrong remedy and
-#: ``credential_missing`` the wrong cause.
 REFUSAL_BROKER_PROVIDER_MISSING = "broker_provider_missing"
 
-#: Ledger posture for a run the operator deliberately took outside containment
-#: (``dangerously_skip_containment``).
 POSTURE_UNCONTAINED = "uncontained"
 
-#: Banner for every uncontained dispatch. Deliberately not a one-line notice:
-#: one line among many is easily missed, and no operator may run uncontained
-#: without knowing.
 UNCONTAINED_BANNER = "\n".join(
     (
         "=" * 72,
@@ -1503,7 +1444,6 @@ class SandboxRuntimeUnavailable(RuntimeError):
     resolution got that far).
     """
 
-    #: Cause attested when a raise site does not name one.
     _DEFAULT_REASON = REFUSAL_RUNTIME_UNAVAILABLE
 
     def __init__(
@@ -1546,7 +1486,6 @@ class SandboxProxyUnparseable(SandboxRuntimeUnavailable):
     _DEFAULT_REASON = REFUSAL_PROXY_UNPARSEABLE
 
 
-#: The legacy default tag produced by the packaged Claude Code Dockerfile.
 STOCK_AGENT_IMAGE = "kew-agent:latest"
 
 _PACKAGED_IMAGE_DOCKERFILES = {
@@ -2034,9 +1973,6 @@ def _resolve_effective_sandbox(
             image=image,
         )
         label = _runtime_label(resolved, config)
-        # Carry the BARE runtime name, not the shutil.which() path: argv[0]
-        # goes through the subprocess allowlist, which matches names only
-        # (the resolved path is used just for the orbstack/podman label).
         return SandboxDecision(
             sandboxed=True,
             runtime=config.runtime,
@@ -2076,7 +2012,6 @@ def _daemon_cpu_count(runtime: str) -> int | None:
             timeout=_DAEMON_CPU_COUNT_TIMEOUT_SECONDS,
         )
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        # ValueError: the subprocess allowlist refused the runtime binary.
         _warn(
             f"Sandbox: could not ask {runtime} for its CPU count "
             f"({exception_text(exc)}); {degraded}"
@@ -2229,8 +2164,6 @@ def check_runtime_memory_capacity(
     from kew.progress import _warn
 
     try:
-        # By tool NAME: the allowlist refuses the which()-resolved absolute
-        # path detect_runtime() hands out.
         result = subprocess_utils.run(
             [Path(runtime).name, "info", "--format", "{{.MemTotal}}"],
             check=False,
@@ -2448,9 +2381,6 @@ def build_extract_argv(
 ) -> list[str]:
     """The container-run argv for ONE extraction (contract element 6)."""
     if not _FULL_OID.fullmatch(base_sha):
-        # argv is a list, so there is no shell to inject into — but the producer
-        # takes this as $1, and a value beginning with "-" becomes an OPTION to
-        # the git commands it runs.
         raise ValueError(f"base must be a full hex object id, got {base_sha!r}")
     return build_checkout_program_argv(
         runtime=runtime,
@@ -2680,16 +2610,13 @@ class _StreamGuard:
 OOM_EVENT_ACTION = "oom"
 KILL_EVENT_ACTION = "kill"
 
-#: The cap reason a confirmed OOM event names.
 OOM_CAP_REASON_TEMPLATE = "memory cap ({limit}) hit: OOM-killed"
 
 
 OOM_PROBE_TIMEOUT_SECONDS = 12.0
 
-#: Symmetric slack on both event-window bounds.
 OOM_PROBE_CLOCK_SLACK_SECONDS = 5.0
 
-#: A daemon error is durable evidence, but stderr is untrusted and unbounded.
 OOM_PROBE_DIAGNOSTIC_MAX_CHARS = 500
 
 
@@ -3644,7 +3571,6 @@ class ContainerHandle:
             return OOMProbeResult(OOMProbeStatus.UNAVAILABLE, diagnostic)
         now = time.time()
         argv = [
-            # By tool NAME: the allowlist refuses an absolute runtime path.
             Path(self._runtime).name,
             "events",
             "--filter",
@@ -4560,7 +4486,6 @@ class ContainerStartFailed(RuntimeError):
         self.name_conflict = name_conflict
 
 
-#: A ``create`` the runtime did not answer in time, on every attempt.
 RUNTIME_TIMEOUT = "runtime_timeout"
 
 
@@ -4579,20 +4504,14 @@ class ContainerCreateTimedOut(ContainerStartFailed):
         self.attempts = attempts
 
 
-# Every registered container carries the ledger and run that created it, so a
-# leftover holding a host-wide ``kew-<item>`` name can be traced to its owner
-# before anything removes it.
 KEW_LEDGER_LABEL = stop_recovery.KEW_LEDGER_LABEL
 KEW_RUN_LABEL = stop_recovery.KEW_RUN_LABEL
 
-#: How much of a failed ``create``'s stderr reaches the run's reason.
 CREATE_STDERR_MAX_CHARS = 300
 
 
 def runtime_stderr_detail(stderr: str | None) -> str:
     """The runtime's own words on a failure: redacted, one line, bounded."""
-    # Headers are redacted before the lines are joined; the joined text is then
-    # rechecked for host credentials (the order redact_credential_values asks).
     text = redact_credential_values(" ".join(redact_credentials(stderr or "").split()))
     if len(text) > CREATE_STDERR_MAX_CHARS:
         text = text[: CREATE_STDERR_MAX_CHARS - 1] + "…"
@@ -5014,7 +4933,6 @@ _SMOKE_SCRIPT = (
     f" && echo {_SMOKE_HOME_TOKEN}"
 )
 
-# Ordered failure layers, most-upstream first (used for docs + tests).
 SMOKE_LAYERS = ("runtime", "image", "launch", "execution", "auth")
 
 
@@ -5174,9 +5092,6 @@ def build_agent_image(
         return result
 
 
-#: The runtime's own settings (DOCKER_HOST, BUILDX_*, ...) and what a process needs to
-#: run at all; never a provider key or a GitHub token, which a build has no use for and
-#: which a Dockerfile step or a failure tail could otherwise echo into a terminal log.
 _BUILD_ENV_NAMES = frozenset(
     {
         "PATH",
@@ -5262,7 +5177,7 @@ def _strip_proxy_userinfo(value: str) -> str:
     if parts.username is None and parts.password is None:
         return value
     host = parts.hostname or ""
-    if ":" in host:  # IPv6 literal: hostname drops the brackets, netloc needs them
+    if ":" in host:
         host = f"[{host}]"
     if parts.port is not None:
         host = f"{host}:{parts.port}"
@@ -5927,9 +5842,6 @@ def build_network_cleanup_argv(*, runtime: str, network_id: str) -> list[str]:
     ]
 
 
-#: What the posture records about an attachment network kew could not read:
-#: an unresponsive daemon, a missing network, or output it cannot parse. An
-#: unseen attribute is never guessed — "no Internal flag" is not "internal".
 NETWORK_ATTRIBUTE_UNKNOWN: Final = "unknown"
 
 
@@ -6006,7 +5918,6 @@ def allowlist_network_create_command(runtime: str) -> list[str]:
 class AllowlistNetworkResult:
     """What ``kew sandbox network`` found or did, and the network's shape."""
 
-    #: ``created`` by this call, already ``present``, or ``absent`` (check only).
     outcome: Literal["created", "present", "absent"]
     runtime: str
     driver: str = NETWORK_ATTRIBUTE_UNKNOWN
@@ -6087,8 +5998,6 @@ class SandboxBuildResult:
     image_id: str
     allowlist_network_exists: bool
     pinned: bool = True
-    #: The network dispatch attaches under the configuration that built this
-    #: image: ``kew-allowlist``, a custom name, or ``None`` for ``"open"``.
     network_name: str | None = ALLOWLIST_NETWORK
 
 
@@ -6258,9 +6167,6 @@ def run_smoke(
                 ),
             )
         runtime = config.runtime
-        # Register the runtime we JUST resolved via shutil.which (same mechanism
-        # preflight_tools uses for optional tools) — this does not broaden the
-        # allowlist, it binds the configured runtime to its known path.
         subprocess_utils.TOOL_PATHS.setdefault(runtime, resolved)
 
         try:
@@ -6343,25 +6249,16 @@ class ImageResolution:
 
     status: ImageIdStatus
     image_id: str | None = None
-    #: Free text explaining an ``UNAVAILABLE``; empty otherwise.
     detail: str = ""
-    #: The image's :data:`AGENT_IMAGE_INPUTS_LABEL`, read from the same inspect
-    #: payload as the ID, or ``None`` when it carries none.
     inputs_digest: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "detail", redact_credentials(self.detail))
 
 
-#: A full content-addressed image ID. What is NOT accepted is anything that is not a
-#: full digest: a tag, a prefix, uppercase or non-hex text. Those are not evidence of
-#: what ran.
 _FULL_IMAGE_ID = re.compile(r"(?:sha256:)?([0-9a-f]{64})")
 
 
-#: What a runtime says when the reference simply is not in its local store.
-#: Docker says "No such image"; Podman says "image not known" on current
-#: releases and "no such object" on older ones.
 _ABSENT_IMAGE_PHRASES = (
     "no such image",
     "image not known",
@@ -6419,10 +6316,6 @@ def _read_inspected_id(stdout: str) -> ImageResolution:
 
 def inspect_image_id(runtime: str, image: str) -> ImageResolution:
     """Resolve ``image`` to its immutable ID, saying WHY when it does not."""
-    # ``detect_runtime`` returns an absolute shutil.which path, not a bare-name
-    # TOOL_PATHS key, so the inspect would be refused. That path is already the
-    # allowlist's resolution, so it is registered under itself rather than
-    # depending on preflight ordering in whichever process this runs in.
     if os.path.isabs(runtime):
         subprocess_utils.TOOL_PATHS.setdefault(runtime, runtime)
     try:
@@ -6590,10 +6483,7 @@ def _get_image_created_ts(runtime: str, image: str) -> datetime | None:
     return _parse_docker_created(raw)
 
 
-# Packaged build-input manifest. The values record each executable bit.
-# Package validation requires this exact file set before Docker receives it.
 _PACKAGED_AGENT_IMAGE_MANIFEST = {
-    # Every file COPY'd into ANY agent image.
     "docker": None,
     "docker/agent.Dockerfile": False,
     "docker/agent-entrypoint.sh": True,
@@ -6602,7 +6492,6 @@ _PACKAGED_AGENT_IMAGE_MANIFEST = {
     "docker/verify-npm-overlay.js": False,
 }
 
-# These paths also drive the git-based staleness check.
 _AGENT_IMAGE_BUILD_INPUTS = tuple(
     path
     for path, executable in _PACKAGED_AGENT_IMAGE_MANIFEST.items()
@@ -6659,7 +6548,6 @@ def _validate_packaged_agent_image_manifest(repo_root: Path) -> None:
         )
 
 
-#: A hung ``git log`` (a lock, a slow filesystem) reads as unknown history.
 _GIT_HISTORY_TIMEOUT_SECONDS = 10
 
 
@@ -6774,8 +6662,6 @@ def check_agent_image_staleness(
     return evaluate_agent_image_staleness(runtime, image, runner=runner).warning
 
 
-# Smoke's auth layer reads the environment only; kew mints a direct OpenRouter
-# route's run key at dispatch, after this check.
 _SMOKE_MINTED_KEY_NOTE = (
     " With OPENROUTER_PROVISIONING_KEY set, a direct OpenRouter route receives "
     "its OPENROUTER_API_KEY at dispatch, which this environment-only check "

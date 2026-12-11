@@ -16,8 +16,6 @@ from typing import Any
 
 from kew.pr_states import MERGED, pr_states_by_url
 
-# A run record, duck-typed. Mirrors kew.run_store.RunRecord's attributes without
-# importing it (which would pull SqliteRunStore into the import graph).
 _Record = Any
 
 
@@ -32,10 +30,6 @@ class ComplexityRow:
     review_total: int = 0
     review_n: int = 0
     spend: float = 0.0
-    # Planned/actual cost pair: summed token×bound planned cost and the
-    # matching actual spend, over the ``planned_n`` runs that recorded a bound.
-    # Rows predating the column carry NULL and are excluded from all three, so
-    # the ratio stays apples-to-apples — never a $0 planned stand-in.
     planned_spend: float = 0.0
     paired_spend: float = 0.0
     planned_n: int = 0
@@ -63,12 +57,6 @@ class ModelScorecard:
     rows: list[ModelRow]
 
 
-# Run kinds that carry a PR's URL without having opened that PR: the
-# governed reviewer, remediation flows, CI fixes, and interactive review runs
-# all attach to a PR someone else authored. The acceptance author runs
-# before the implementer and writes only the node's acceptance tests, so it is
-# not the PR's author either. Duplicated as literals because this
-# module is store-free by contract; tests/test_scorecard.py guards the drift.
 _NON_AUTHORING_RUN_KINDS = frozenset(
     {
         "review",
@@ -81,13 +69,6 @@ _NON_AUTHORING_RUN_KINDS = frozenset(
     }
 )
 
-# Run kinds that are not a model's work at all and never enter the scorecard:
-# a readiness probe is one bounded capability check kew paid for, with
-# no work item, no PR and no outcome. Counting it would let a fleet-wide
-# $0.02 call move a model's run count, spend and $/merged-PR. Its money stays
-# visible in the report's total and probe sub-bucket instead. Duplicated as a
-# literal for the same store-free reason as above; the drift guard lives in
-# tests/test_scorecard.py.
 _EXCLUDED_RUN_KINDS = frozenset({"readiness_probe"})
 
 
@@ -173,7 +154,7 @@ def _aggregate_rows(
         cr = mr.by_complexity.setdefault(cx, ComplexityRow(complexity=cx))
         return mr, cr
 
-    for r in records:  # runs + spend: per-run, by each run's own model/complexity
+    for r in records:
         mr, cr = buckets(r.model, r.complexity)
         mr.runs += 1
         mr.spend += r.estimated_cost_usd
@@ -185,9 +166,6 @@ def _aggregate_rows(
                 row.planned_spend += planned
                 row.paired_spend += r.estimated_cost_usd
                 row.planned_n += 1
-    # PR outcomes: by the authoring run's model/complexity, never the reviewer's.
-    # Spend stays where it was incurred, so a model that mostly reviews
-    # carries that spend against the PRs it authored itself — see the footnote.
     states = pr_states_by_url(records)
     for rep in pr_reps:
         mr, cr = buckets(rep.model, rep.complexity)

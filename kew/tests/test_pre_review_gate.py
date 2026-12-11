@@ -72,11 +72,9 @@ PLANT = "plant"
 RED_EVERYWHERE = "red-everywhere"
 MISSING_TOOL = "semgrep --config pinned.yml"
 FLOOD = "mypy src"
-#: What the fake mypy prints per error; thousands of them overflow the budget.
 FLOOD_LINE = "src/app/run.py:1: error: Incompatible types  [assignment]\n"
 IMAGE_ID = "sha256:" + "d" * 64
 
-#: What the fake bandit prints for a shell=True call, as bandit 1.8 prints it.
 BANDIT_REPORT = (
     ">> Issue: [B602:subprocess_popen_with_shell_equals_true] subprocess call "
     "with shell=True identified, security issue.\n"
@@ -84,7 +82,6 @@ BANDIT_REPORT = (
     "   Location: {path}:{line}:4\n"
 )
 
-#: Git programs a checkout can name for itself, which the host would run.
 _HOOKS = (
     "reference-transaction",
     "post-checkout",
@@ -174,7 +171,6 @@ class _Container:
         self.launches: list[list[str]] = []
         self.mounts: list[Path] = []
         self.trees: list[dict[str, str]] = []
-        #: What the ``plant`` command writes into the mounted ``.git``.
         self.marker: Path | None = None
         self.replace: tuple[str, str] | None = None
         self.base_floods = False
@@ -273,8 +269,6 @@ def container(monkeypatch: pytest.MonkeyPatch) -> _Container:
     git = shutil.which("git")
     assert git is not None
     monkeypatch.setitem(TOOL_PATHS, "git", git)
-    # The shell and `timeout` too, so a gate that wrongly ran on the host
-    # would really run there.
     for tool in ("sh", "timeout", "gtimeout"):
         found = shutil.which(tool)
         if found:
@@ -373,16 +367,12 @@ def test_a_head_that_fails_bandit_is_remediated_with_the_output_and_never_review
             head,
             REVIEW_MODE_PRE_REVIEW_GATE,
         )
-    # The remediation round is dispatched on this tick, and its findings carry
-    # bandit's own words and the file and line bandit named.
     assert [ctx.head_sha for ctx in remediations] == [head]
     assert outcome.remediating == [ITEM]
     findings = _sidecar(remediations[0].sidecar_path)["findings"]
     assert [f["location"] for f in findings] == ["src/app/run.py:5"]
     assert "B602:subprocess_popen_with_shell_equals_true" in findings[0]["summary"]
     assert f"`{BANDIT}`" in findings[0]["summary"]
-    # The gate ran in the container over the agent's head, with no network,
-    # then once over the base, which passes: so the failure is the head's.
     head_run, base_run = container.launches
     assert head_run[:2] == ["docker", "run"]
     assert head_run[head_run.index("--network") + 1] == "none"
@@ -405,8 +395,6 @@ def test_a_clean_head_goes_to_review_and_the_gate_is_not_rerun_on_it(
         latest = store.latest_review_round(ITEM)
         assert latest is not None
         assert (latest.verdict, latest.review_mode) == ("READY", "full")
-        # A second review of the same head (a re-review a moved verdict asks
-        # for) does not pay for the gate twice.
         _review_due_again(store)
         _drive(store, config, work, head, reviewer, remediations)
 
@@ -430,8 +418,6 @@ def test_candidate_code_in_a_gate_clone_never_runs_on_the_host_or_fakes_the_merg
     _git("push", "-q", "origin", "main", cwd=work)
     marker = tmp_path / "ran-on-host"
     container.marker = marker
-    # A replace ref swapping the head for the base: a host merge that honoured
-    # it would build the base alone and drop the branch's new module.
     container.replace = (head, base)
     config = _config(tmp_path, static=PLANT, ui_check=UI_CHECK)
     reviewer = _Reviewer()
@@ -444,7 +430,6 @@ def test_candidate_code_in_a_gate_clone_never_runs_on_the_host_or_fakes_the_merg
     assert plant_run[-1] == PLANT
     assert ui_run[-1] == "npm run ui-check -- queue-title"
     assert container.mounts[0] != container.mounts[1]
-    # The tree the ui-check judged is the real merge of main into the head.
     expected = tmp_path / "expected"
     subprocess.run(["git", "clone", "-q", str(work), str(expected)], check=True)
     _git("config", "user.email", "t@t.t", cwd=expected)
@@ -495,8 +480,6 @@ def test_main_breaking_the_branchs_new_ui_check_fails_the_step_and_pushes_nothin
         )
 
     assert reviewer.launched == []
-    # Only the module the head added ran, on main merged into the head; then
-    # the base's own module ran on the base, which passed.
     candidate, control = container.launches
     assert candidate[-1] == "npm run ui-check -- queue-title"
     assert control[-1] == "npm run ui-check -- work-rows"
@@ -509,7 +492,6 @@ def test_main_breaking_the_branchs_new_ui_check_fails_the_step_and_pushes_nothin
         "frontend/scripts/ui-checks/queue-title.mjs:1"
     ]
     assert "page has no text 'Work queue'" in findings[0]["summary"]
-    # No merge commit went anywhere: every ref on the origin is where it was.
     assert _refs(origin) == before
 
 
@@ -616,7 +598,7 @@ def test_a_head_whose_check_overflows_the_output_budget_fails_the_gate(
 
     assert reviewer.launched == []
     assert [ctx.head_sha for ctx in remediations] == [head]
-    assert len(container.launches) == 2  # the head, then the base
+    assert len(container.launches) == 2
     assert settled == set()
     findings = _sidecar(remediations[0].sidecar_path)["findings"]
     assert [f["location"] for f in findings] == ["src/app/run.py:1"]
@@ -802,7 +784,7 @@ def test_a_gate_that_could_not_build_its_clone_says_so_and_sends_the_head_on(
     the same missing head), and a warning with the traceback says the gate
     never ran on it, so the review is not mistaken for a gated one."""
     _, work, _ = _repo(tmp_path, {"src/app/run.py": "VALUE = 1\n"})
-    missing = "f" * 40  # a head the checkout never fetched
+    missing = "f" * 40
     reviewer = _Reviewer()
     remediations: list[RemediationContext] = []
 
@@ -928,7 +910,6 @@ def test_the_review_after_a_remediated_gate_round_is_a_full_round(
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _drive(store, config, work, head, reviewer, remediations)
-        # The remediation lands a fix on the branch.
         _git("checkout", "-q", BRANCH, cwd=work)
         _write(work, "src/app/run.py", "import subprocess\nsubprocess.call(['x'])\n")
         fixed = _commit(work, "fix: no shell")
@@ -1238,8 +1219,6 @@ def test_the_drive_tick_names_the_skip_its_detached_review_child_recorded(
     try:
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
             launched = tick(store)
-            # The child's gate, recording into its own ledger handle exactly
-            # what the review stage records for the head it runs on.
             child_store = store.open_sibling()
             try:
                 gate = pre_review_gate.run_pre_review_gate(

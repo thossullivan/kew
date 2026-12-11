@@ -43,9 +43,6 @@ if TYPE_CHECKING:
     from kew.linear.tracker import LinearTracker
     from kew.run_store import RunStore
 
-# The live-state re-verify query for the delegation tracker: exactly the three
-# fields recognition and the claim re-verify read — the current
-# assignee id, workflow-state name, project membership, and label names.
 _LIVE_FETCH_QUERY = """
 query DelegationLive($id: String!) {
   issue(id: $id) {
@@ -126,9 +123,6 @@ class _LinearDelegationTracker:
         )
 
     def transition_in_progress(self, item_id: str) -> None:
-        # LinearTracker.claim assigns the viewer (the kew seat) AND moves the
-        # issue to the started (In Progress) state — the issue is already
-        # assigned to kew here, so the assignment is a harmless re-assert.
         self._tracker.claim(item_id)
 
     def comment(self, item_id: str, body: str) -> None:
@@ -194,9 +188,6 @@ def _build_watch_context(config: Any, store: RunStore) -> _WatchContext:
     client = LinearClient(api_key)
     source = LinearSource(client, in_review_state=config.tracker.linear.in_review_state)
     member_id = MemberIdResolver(source, config.delegation.assignee).resolve()
-    # Resolve the trigger label's UUID once at startup so the fast local read can
-    # decide human-assignee churn on a labeled issue locally. None (missing
-    # or ambiguous name) keeps the conservative assignee-only local filter.
     label_id = source.resolve_label_id(config.delegation.label)
     tracker = _LinearDelegationTracker(client, LinearTracker(config, client))
     sink = DetachedDispatchSink(
@@ -204,8 +195,6 @@ def _build_watch_context(config: Any, store: RunStore) -> _WatchContext:
     )
     watcher = DelegationWatcher(
         events=store,
-        # Map a fatal auth error from the poll leg onto FatalTrackerError so the
-        # watch loop terminates instead of swallowing it forever.
         poll=_FatalMappingPoll(source),
         cursor_store=MetaCursorStore(store),
         assignee_id=member_id,
@@ -230,13 +219,9 @@ def _reconcile_watch(
     from datetime import UTC, datetime
 
     reap_dispatch_children(context.sink)
-    # Issued run keys are reconciled first: the pseudo-epic has no driver to
-    # sweep them, so a revocation left pending would outlive the run.
     revoked_hashes.clear()
     reconcile_driver_keys(store, now=datetime.now(UTC), seen=revoked_hashes)
     reconcile_delegation_reservations(store, config, now=datetime.now(UTC))
-    # Repair items stranded In Progress by a failed refusal rollback so a
-    # rate-limited reset_to_ready leaves a retry surface.
     reconcile_stranded_rollbacks(store, context.tracker)
 
 
@@ -271,9 +256,6 @@ def watch(
         _c._open_run_store(str(db_path)) as store,
         driver_key_cleanup(store) as revoked_hashes,
     ):
-        # Re-resolve with the store so DB overrides govern the budget preflight
-        # AND the shared fleet cap — the file-only config above would
-        # refuse or admit on a stale value.
         config = _c.load_config(store=store)
         context = _build_watch_context(config, store)
         fleet_cap = config.fleet_concurrency()
@@ -288,9 +270,6 @@ def watch(
 
         config_path = resolved_config_path()
 
-        # Bounded backoff on a transient tracker error: a rate-limit / blip
-        # sleeps one fast interval (capped) so the loop doesn't hammer a
-        # recovering tracker, without stalling the foreground watch for long.
         backoff_s = min(config.delegation.fast_interval_seconds, 5.0)
 
         def _backoff() -> None:

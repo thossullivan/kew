@@ -96,7 +96,7 @@ def test_non_zero_gh_exit_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
         return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="HTTP 422")
 
     monkeypatch.setattr(review_status.subprocess_utils, "run", _fail)
-    review_status.publish_pending("o/r", "sha")  # does not raise
+    review_status.publish_pending("o/r", "sha")
 
 
 def test_resolve_error_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -106,4 +106,4 @@ def test_resolve_error_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
         raise ValueError("Unknown executable 'gh'")
 
     monkeypatch.setattr(review_status.subprocess_utils, "run", _raise)
-    review_status.publish_verdict("o/r", "sha", "READY")  # does not raise
+    review_status.publish_verdict("o/r", "sha", "READY")

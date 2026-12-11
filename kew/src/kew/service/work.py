@@ -52,15 +52,12 @@ Availability = Literal["available", "stale", "unavailable"]
 REVISION_PREFIX = "wv1"
 """Version tag on ``view_revision``. Bump it if the composed shape changes."""
 
-# RunStatus -> execution state. Statuses absent from this map are terminal.
 _EXECUTION_STATE: dict[str, str] = {
     "pending": "in_flight",
-    # The compatibility encoding: execution DID complete.
     "awaiting_publication": "completed",
     "success": "completed",
 }
 
-# Terminal statuses a plain retry is a sane response to.
 _RETRYABLE_TERMINAL = frozenset({"failure", "killed"})
 
 _JUDGMENT_BY_PR_STATE: dict[str, str] = {
@@ -84,8 +81,6 @@ _OUTCOME_BY_JUDGMENT: dict[str, tuple[str, str]] = {
 PROJECTION_PREFIX = "wp1"
 """Version tag on ``projection_revision`` — the aggregate of ``wv1`` views."""
 
-# The zero-diff lifecycle (kew.no_change) collapsed to what a surface must act
-# on.
 _NO_CHANGE_STATE: dict[str, str] = {
     "candidate": "pending",
     "attested": "pending",
@@ -97,7 +92,6 @@ _NO_CHANGE_STATE: dict[str, str] = {
     "rejected": "rejected",
 }
 
-# Terminal run statuses that are somebody's decision rather than a fault.
 _REFUSAL_TERMINAL = frozenset(
     {"refused", "budget_exceeded", "budget_stopped", "budget_stop"}
 )
@@ -109,7 +103,6 @@ _ENFORCEMENT_INACTIVE = (
 
 _ENFORCEMENT_ACTIVE = "the publication-capacity broker enforces this policy"
 
-#: How many recent publication jobs the local hold detail is read from.
 _REVIEW_DETAIL_SCAN_LIMIT = 200
 
 
@@ -167,13 +160,11 @@ class PullRequestFact:
 
     observation: RemoteObservation
     url: str | None = None
-    state: str | None = None  # "open" | "merged" | "closed"
+    state: str | None = None
     merged_at: datetime | None = None
-    checks: str | None = None  # "passing" | "failing" | "pending" | "none"
-    mergeability: str | None = None  # "clean" | "conflicted" | "not_applicable"
-    review_decision: str | None = None  # "approved" | "changes_requested" | ...
-    #: The artifact's CURRENT head commit, when a reading carried one. ``None``
-    #: is "not known", never "unchanged".
+    checks: str | None = None
+    mergeability: str | None = None
+    review_decision: str | None = None
     head_sha: str | None = None
 
 
@@ -182,19 +173,17 @@ class TrackerItemFact:
     """One observation of the source item on its tracker."""
 
     observation: RemoteObservation
-    state: str | None = None  # "open" | "closed"
+    state: str | None = None
 
 
 @dataclass(frozen=True)
 class PublicationFact:
     """The normalized publication job standing behind a preserved artifact."""
 
-    state: str | None = None  # kew.publication_job lifecycle state
-    review_state: str | None = None  # kew.human_review REVIEW_* value
+    state: str | None = None
+    review_state: str | None = None
     risk_reasons: tuple[str, ...] = ()
     reserved_at: str | None = None
-    #: Read back from the same row the hold was read from, never supplied by a
-    #: caller.
     job_id: str | None = None
 
 
@@ -224,7 +213,7 @@ class ReadinessFact:
     """
 
     observation: RemoteObservation
-    state: str = "unknown"  # "proven" | "refuted" | "expired" | "unproven"
+    state: str = "unknown"
     fingerprint: str | None = None
     evidence_ref: str | None = None
     detail: str = ""
@@ -398,7 +387,7 @@ class WorkFacts:
 
     item_id: str
     identity: AdmissionIdentity | None
-    runs: tuple[RunRecord, ...]  # newest attempt first
+    runs: tuple[RunRecord, ...]
     orphan_prs: tuple[OrphanPRRecord, ...]
     pull_request: PullRequestFact
     tracker_item: TrackerItemFact
@@ -407,26 +396,13 @@ class WorkFacts:
     readiness: ReadinessFact = field(default_factory=_unobserved_readiness)
     certificate: CertificateFact = field(default_factory=_unobserved_certificate)
     pressure: ReviewPressureFact = field(default_factory=_unobserved_pressure)
-    #: The fleet-stop latch, read as a local fact.
     fleet_stopped: bool = False
     fleet_stop_reason: str = ""
-    #: The moment this snapshot was read. ``None`` only for a fact set
-    #: assembled by hand; those read the wall clock.
     as_of: datetime | None = None
-    #: Every run recorded on the item, when :attr:`runs` is a NARROWED view of
-    #: it. ``None`` means :attr:`runs` IS every run.
     all_runs: tuple[RunRecord, ...] | None = None
-    #: The in-flight bound this snapshot measures a pending row against.
-    #: ``None`` means the floor :data:`PENDING_RUN_MAX_AGE_S`.
     pending_max_age_s: float | None = None
-    #: The disposition of the item's latest governed review round, as the
-    #: ledger recorded it — ``""`` when no kew review applies to the item at all.
     review_verdict: str = ""
-    #: The head commit that latest round reviewed — ``""`` with no round.
     review_head: str = ""
-    #: Whether kew's governed review owes this item a round before a person
-    #: decides: the caller's config runs the adversarial stage and the
-    #: item is an epic node.
     review_governed: bool = False
 
     @property
@@ -531,7 +507,6 @@ def _publication_with_review(store: Any, job: Any) -> PublicationFact:
     )
 
 
-# ProbeVerdict/ProbeState values, read as the strings the store persists.
 _READINESS_BY_PROBE: dict[tuple[str, str], str] = {
     ("hit", "succeeded"): "proven",
     ("hit", "failed"): "refuted",
@@ -725,8 +700,6 @@ def _uncountable_reason(observation: Any, delivery_repo: str, *, now: datetime) 
     return ""
 
 
-#: A stored ``pr_state`` is a *cached* observation of the forge — an old
-#: answer, not an absent one.
 _CACHED_PR_STATE: dict[str, str] = {
     "OPEN": "open",
     "MERGED": "merged",
@@ -734,9 +707,6 @@ _CACHED_PR_STATE: dict[str, str] = {
 }
 
 
-#: The driver's journaled ``mergeStateStatus`` -> this composer's
-#: ``mergeability`` vocabulary. Every other merge state maps to NOTHING, so
-#: the dimension stays ``unknown``.
 _CACHED_MERGEABILITY: dict[str, str] = {
     "CLEAN": "clean",
     "HAS_HOOKS": "clean",
@@ -745,8 +715,6 @@ _CACHED_MERGEABILITY: dict[str, str] = {
     "DIRTY": "conflicted",
 }
 
-#: How old the driver's journaled merge state may be and still be read as a
-#: fact about the tree. Past the bound the dimension reads ``unknown``.
 JOURNALED_MERGE_STATE_MAX_AGE_S = 60 * 60
 
 _CACHED_PR_DETAIL = "the last persisted reconciliation of this pull request"
@@ -754,9 +722,6 @@ _CACHED_PR_WITH_MERGE_DETAIL = (
     "the last persisted reconciliation of this pull request; its mergeability "
     "is the driver's journaled merge state, read at "
 )
-#: What the detail says when the mergeability dimension is unknown because the
-#: journaled merge state could not be READ rather than because no tick ever
-#: recorded one.
 _CACHED_PR_UNREAD_MERGE_DETAIL = (
     "the last persisted reconciliation of this pull request; its mergeability "
     "is unknown because the journaled merge state could not be read: "
@@ -1105,11 +1070,8 @@ def _artifact_dto(facts: WorkFacts) -> WorkArtifactDTO:
     )
 
 
-#: How long a pending run row may still be read as a run IN FLIGHT.
-#: This is the FLOOR, not the whole bound.
 PENDING_RUN_MAX_AGE_S = 4 * 60 * 60
 
-#: How many agent budgets a pending row gets before it is read as dead.
 _PENDING_RUN_BUDGETS = 2
 
 
@@ -1184,7 +1146,6 @@ def _abandoned_pending_run(rec: Any, now: datetime, max_age_s: float) -> bool:
     )
 
 
-#: The recorded verdicts that leave the NEXT move with kew.
 _VERDICT_NEEDS_CHANGES = "NEEDS_CHANGES"
 _VERDICT_NEEDS_FULL = "NEEDS_FULL"
 _KEW_OWES_THE_ROUND = frozenset({_VERDICT_NEEDS_CHANGES, _VERDICT_NEEDS_FULL})
@@ -1309,9 +1270,6 @@ def _outcome_dto(
     if execution.state == "terminal":
         return WorkOutcomeDTO(state="failed", detail=execution.run_status or "")
     return WorkOutcomeDTO(state="unknown", detail="completed with no recorded artifact")
-
-
-# One ordered rule table, two outputs.
 
 
 @dataclass(frozen=True)
@@ -1451,7 +1409,6 @@ def _capacity_blocker(pressure: ReviewPressureFact) -> _Verdict | None:
     )
 
 
-#: The ONE wording for "kew's own review cycle holds this artifact".
 _REVIEWING = "a governed review round is reading the artifact"
 
 
@@ -1466,10 +1423,8 @@ def _reviewing_verdict(dimension: str) -> _Verdict:
     )
 
 
-#: The ONE wording for a review round that stopped reporting.
 _ABANDONED = "a governed review round stopped reporting"
 
-#: The same, for the dispatched attempt whose host died.
 _ABANDONED_RUN = "a dispatched run stopped reporting"
 
 
@@ -1713,7 +1668,6 @@ def _under_review(_ctx: _Derivation) -> _Verdict:
     return _reviewing_verdict("judgment")
 
 
-#: The two sentences a between-rounds item reads with.
 _REVISING = "kew is revising"
 _RE_REVIEWING = "kew re-reviews next"
 
@@ -1868,8 +1822,6 @@ def _rule_terminal(ctx: _Derivation) -> _Verdict | None:
     )
 
 
-#: Precedence, highest first. Locally provable exceptions come before ones
-#: that need a network.
 _RULES = (
     _rule_in_flight,
     _rule_publication_hold,
@@ -1902,9 +1854,6 @@ def derive_verdict(ctx: _Derivation) -> _Verdict:
     return _FALLBACK
 
 
-# The ONE place an executable action is offered.
-
-
 @dataclass(frozen=True)
 class _Offer:
     """One offerable action and the kind of thing it is addressed to."""
@@ -1915,8 +1864,6 @@ class _Offer:
     requires_reason: bool = False
 
 
-#: Keyed by ``(exception state, safest action)`` — the exact verdict, never a
-#: word on its own.
 _OFFERS: dict[tuple[str, str], tuple[_Offer, ...]] = {
     ("awaiting_publication", "finalize_publication"): (
         _Offer(
@@ -1987,8 +1934,6 @@ _OFFERS: dict[tuple[str, str], tuple[_Offer, ...]] = {
     ),
 }
 
-#: The observation each derived dimension rests on. A verdict from a dimension
-#: whose reading is stale or unavailable offers nothing.
 _DIMENSION_OBSERVATION: dict[str, Any] = {
     "source": lambda f: f.tracker_item.observation,
     "judgment": lambda f: f.pull_request.observation,
@@ -1997,15 +1942,11 @@ _DIMENSION_OBSERVATION: dict[str, Any] = {
     "review_pressure": lambda f: f.pressure.observation,
 }
 
-#: How each target kind is read back out of the facts. ``None`` means the
-#: canonical id is not recorded, and an action with no target is not offered.
 _TARGET_REF: dict[str, Any] = {
     "run": lambda f: getattr(f.latest, "run_id", None),
     "no_change_judgment": lambda f: f.no_change.judgment_id,
     "publication_job": lambda f: f.publication.job_id,
     "orphan_pr": lambda f: str(f.orphan_prs[0].pr_number) if f.orphan_prs else None,
-    # Queueing is GitHub-label-based, so a non-numeric tracker id has nothing
-    # to queue.
     "item": lambda f: f.item_id if GITHUB_ID_RE.fullmatch(f.item_id or "") else None,
     "fleet": lambda f: "fleet",
 }
@@ -2099,11 +2040,7 @@ def compose_work_view(
     revision_parts: dict[str, Any] = {
         key: value.model_dump() for key, value in dimensions.items()
     }
-    # The offered set is digested too: a caller's ``expected_revision`` then
-    # pins the exact actions it was looking at, not just the facts behind them.
     revision_parts["actions"] = [action.model_dump() for action in actions]
-    # The CERTIFICATE observation is deliberately absent from this aggregate.
-    # It rides on ``certificate_status.observation``.
     observations = sorted(
         (
             facts.pull_request.observation,

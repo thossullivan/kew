@@ -144,7 +144,6 @@ def gh_seam(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         assert subprocess_utils.TOOL_PATHS["gh"] == str(stub)
         yield stub
     finally:
-        # tmp_path is auto-cleaned by pytest, but the HOME fallback is not.
         shutil.rmtree(bin_dir.parent, ignore_errors=True)
 
 
@@ -156,28 +155,25 @@ def test_issue_facts_empty_allowlist_reproduces_807_crash() -> None:
     "Unknown executable 'gh' — not in allowlist" ``ValueError``.
     """
     assert subprocess_utils.TOOL_PATHS == {}
-    reader = GitHubFactsReader(REPO)  # DEFAULT run == run_with_backoff (real seam)
+    reader = GitHubFactsReader(REPO)
     with pytest.raises(ValueError, match="gh"):
         reader.issue_facts(7)
 
 
 def test_issue_facts_parses_real_gh_json_via_hermetic_stub(gh_seam: Path) -> None:
     """The fixed wiring parses real ``gh`` JSON end-to-end (issue -> linked PR)."""
-    reader = GitHubFactsReader(REPO)  # DEFAULT run == run_with_backoff (real seam)
+    reader = GitHubFactsReader(REPO)
     facts = reader.issue_facts(7)
 
     assert facts.issue_num == 7
     assert facts.state == "OPEN"
     assert facts.state_reason is None
     assert facts.labels == frozenset({"enhancement", "kew:in-progress"})
-    # Enriched from the linked PR (real gh nests the ref under
-    # closedByPullRequestsReferences), then a second real gh call for the PR.
     assert facts.pr_number == 42
     assert facts.pr_url == "https://github.com/o/r/pull/42"
     assert facts.review_decision == "APPROVED"
     assert facts.merge_state_status == "CLEAN"
     assert facts.head_oid == "deadbeef1234deadbeef1234deadbeef12345678"
-    # Last commit's committedDate, from the recorded commits array.
     assert facts.pr_pushed_at == "2026-07-01T00:00:00Z"
 
 
@@ -214,7 +210,7 @@ def test_gh_failure_via_hermetic_stub_yields_empty_facts(gh_seam: Path) -> None:
     proven through the real subprocess + returncode path.
     """
     reader = GitHubFactsReader(REPO)
-    facts = reader.issue_facts(404)  # no issue_view_404.json fixture -> stub exit 1
+    facts = reader.issue_facts(404)
 
     assert facts.issue_num == 404
     assert facts.state == ""

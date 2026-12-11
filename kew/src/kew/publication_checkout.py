@@ -94,7 +94,6 @@ def _commit_env() -> dict[str, str]:
             for part, value in fallback.items()
         }
     )
-    # A signing program is a program the checkout's config names.
     count = int(env["GIT_CONFIG_COUNT"])
     env[f"GIT_CONFIG_KEY_{count}"] = "commit.gpgSign"
     env[f"GIT_CONFIG_VALUE_{count}"] = "false"

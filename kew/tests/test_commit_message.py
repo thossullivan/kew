@@ -280,13 +280,6 @@ def test_the_commit_kew_writes_carries_the_title_and_the_run(
     assert f"{RUN_TRAILER}: run-7" in body
 
 
-# --- the production plumbing: every path that publishes kew's own commit -----
-#
-# Each edge below is asserted on the *message the ceremony carries*, not on the
-# keyword it was passed: drop ``title``, ``run_id`` or ``log_file`` anywhere
-# between a caller and ``_broker_commit_message`` and one of these fails (review
-# round: both plumbing edges were untested, so a refactor could revert #2062).
-
 _PR_URL = "https://github.invalid/o/r/pull/12"
 
 

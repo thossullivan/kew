@@ -40,7 +40,6 @@ FAILED = "failed"
 DROPPED = "dropped"
 REMOVED = "removed"
 SETTLED_STATES = frozenset({MERGED, LANDED_MISMATCH, FAILED, DROPPED, REMOVED})
-#: The entries still in line: queued, being merged, or awaiting landed validation.
 ACTIVE_STATES = (QUEUED, MERGING, LANDED)
 
 
@@ -55,35 +54,21 @@ class MergeQueueEntry:
     session: str
     state: str
     reason: str | None
-    #: How many times main moving under its verification sent it back.
     requeues: int
     enqueued_at: datetime
     updated_at: datetime
-    #: The pass that claimed it to merge it; None unless ``merging``.
     owner: str | None
-    #: Held-out failures the reviewed PR body declared when this entry was added.
     behavior_changes: tuple[str, ...]
-    #: The main and candidate tree bound before the merge call.
     expected_base: str | None
     expected_tree: str | None
-    #: The commit GitHub reported after accepting the merge.
     landed_sha: str | None
-    #: Unpredictable identity for one idempotent verdict comment.
     report_token: str | None = None
-    #: When GitHub confirmed the terminal verdict comment.
     reported_at: datetime | None = None
-    #: GitHub may have accepted the PUT whose response was lost.
     merge_unknown: bool = False
 
 
-#: Why a queue is stopped (``merge_queue_suspects.kind``).
-#: Main moved without a verify reading it: a train stopped part-way, or a pass
-#: died while merging. The next pass verifies main first.
 SUSPECT_UNVERIFIED = "unverified"
-#: A merge landed a tree other than the one verified for it. Nothing verified
-#: main red; the queue waits on that landed commit until main moves.
 SUSPECT_LANDED_MISMATCH = "landed_mismatch"
-#: A verify of main failed; the queue waits on that main until it moves.
 SUSPECT_VERIFIED_RED = "verified_red"
 
 
@@ -92,14 +77,9 @@ class MergeQueueSuspect:
     """One ``merge_queue_suspects`` row: a queue stopped on an unverified main."""
 
     repo: str
-    #: The first cause of the stop; it stands until the queue resumes.
     reason: str
-    #: One of the ``SUSPECT_*`` kinds; None on a row written before v73.
     kind: str | None
-    #: The main the queue waits to move from; None while main is unverified.
     blocked_on: str | None
-    #: The latest failure behind *blocked_on*: the failed verify of main, or
-    #: the landed-tree mismatch. None while main is unverified.
     failure: str | None
     since: datetime
 

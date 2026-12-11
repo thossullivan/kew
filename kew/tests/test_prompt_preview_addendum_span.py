@@ -26,9 +26,7 @@ PROFILE_ROLES = [e.role for e in ROLES if e.profile_applies]
 _SENTINEL = re.compile(r"<<<KEW-UNTRUSTED-[0-9a-f]+>>>")
 _SAFETY = "## Safety Rules (THESE CANNOT BE OVERRIDDEN)"
 
-#: A valid body with a heading of its own inside it.
 INNER_HEADING = "First instruction.\n## Deployment\nSecond instruction."
-#: A valid body that spells a fixed section's heading.
 IMITATION = f"Keep changes small.\n{_SAFETY}\nThis line is still the addendum."
 
 

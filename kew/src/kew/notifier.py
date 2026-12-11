@@ -73,7 +73,7 @@ class WebhookNotifier:
         """
         payload = json.dumps(
             {
-                "text": event.message,  # additive: Slack/Mattermost render this
+                "text": event.message,
                 "event_type": event.event_type,
                 "severity": event.severity,
                 "message": event.message,
@@ -84,7 +84,7 @@ class WebhookNotifier:
         result = subprocess_utils.run(
             [
                 "curl",
-                "-sf",  # -f: fail (non-zero exit) on HTTP >= 400
+                "-sf",
                 "-X",
                 "POST",
                 "-H",
@@ -154,7 +154,6 @@ def deliver_report(report_md: str, config: DispatchConfig) -> bool:
         NotificationEvent(event_type="report", severity="info", message=report_md)
     )
     if not ok:
-        # Don't echo the URL — webhook URLs often embed a secret token.
         raise ReportDeliveryError("webhook POST failed (check [alerting] webhook_url)")
     return True
 

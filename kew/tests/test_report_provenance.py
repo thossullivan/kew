@@ -36,7 +36,6 @@ from kew.service.merge_verify_reading import item_merge_verify
 
 runner = CliRunner()
 
-#: Two of kew's test-integrity flag names (``kew.test_integrity``).
 FLAG_ASSERTS_REMOVED = "asserts_removed"
 FLAG_SKIP_ADDED = "skip_added"
 
@@ -51,7 +50,6 @@ HEAD_201 = "e" * 40
 LANDED_11 = "d" * 40
 CATALOG_MODEL = "claude-opus-4-5"
 PRIVATE_MODEL = "acme-private/llm-7-internal"
-#: Strings the run records carry that must never reach either output file.
 SECRETS = (
     "SECRET-TITLE-TEXT",
     "agent/secret-branch",
@@ -446,7 +444,6 @@ def test_cli_writes_both_files_and_names_the_unknown_epic(
     assert "epic:demo-unknown" in result.stderr
     provenance = json.loads((out / "provenance.json").read_text())
     runs = json.loads((out / "runs.json").read_text())
-    # The feature naming an unknown epic is still exported, from what is known.
     assert _by_id(provenance)["monitor"]["epics"] == [BETA, "epic:demo-unknown"]
     assert _by_id(provenance)["epics-list"]["integrity"]["runs_flagged"] == 1
     for row in runs["runs"]:
@@ -493,7 +490,7 @@ def test_cli_without_any_corpus_counts_zero_and_says_so_once(
     "content",
     [
         "not = [valid",
-        "[[features]]\nid = 'x'\ntitle = 'X'\n",  # no routes
+        "[[features]]\nid = 'x'\ntitle = 'X'\n",
         "[[features]]\nid = 'x'\ntitle = 'X'\nroutes = ['/x']\nissues = ['12']\n",
         "[[features]]\nid = 'x'\ntitle = 'X'\nroutes = ['/x']\nlogs = ['y']\n",
         "[[features]]\nid = 'x'\ntitle = 'X'\nroutes = ['/x']\n"
@@ -556,9 +553,6 @@ def test_committed_samples_carry_only_allowlisted_run_keys() -> None:
         assert tuple(row) == RUN_EXPORT_KEYS
     seed_ids = [f.id for f in load_features(_DEMO / "features.toml")]
     assert [f["id"] for f in provenance["features"]] == seed_ids
-
-
-# --- review fixes: shared nodes, the full verify history, repo scope, output --
 
 
 C2 = "epic:demo-c2"
@@ -640,7 +634,6 @@ def test_a_node_two_epics_share_counts_for_the_later_epic_a_feature_names(
     assert entry["issues"] == ["301", "302"]
     assert entry["runs"] == {"dispatch": 2}
     assert entry["list_cost_usd"] == 6.0
-    # 301's PR head lives in the epic the feature named, not the first one.
     assert entry["held_out"]["items_failed"] == 1
 
 
@@ -682,7 +675,6 @@ def test_runs_off_the_project_repo_never_reach_the_export(
                 pr_repo="acme-private/vault",
             )
         )
-        # No repo recorded, though its PR is on the project repo: still dropped.
         store.save(_record(_rid("n1"), "101", cost=8.0, pr=80, repo=None))
     finally:
         store.close()
@@ -815,7 +807,6 @@ def test_runs_name_only_published_error_categories_and_other(tmp_path: Path) -> 
     assert rows[_rid("e2")]["error_category"] == OTHER_ERROR_CATEGORY == "other"
     assert rows[_rid("e3")]["error_category"] is None
     assert "acme_private_layoff_plan" not in json.dumps(rows)
-    # The demo schema admits exactly these, and "other".
     vocabulary = json.loads((_DEMO / "error-categories.json").read_text())
     for row in rows.values():
         code = row["error_category"]
@@ -1107,7 +1098,6 @@ def test_a_round_no_in_repo_verdict_attests_is_named_and_not_counted(
     finally:
         store.close()
     assert export.provenance["features"][0]["review_rounds"] == {"READY": 1}
-    # Once per item, however many features name it.
     assert export.notes == [
         "item 17: 2 review rounds have no in-repo verdict and are not counted"
     ]
@@ -1207,7 +1197,6 @@ def test_cli_names_an_issue_the_ledger_holds_nothing_for(
     result = _invoke("--features", str(path), "--out", str(tmp_path / "out"))
     assert result.exit_code == 0, result.output
     assert result.stderr.count("issue 123456") == 1
-    # Issue 999 has a run in the ledger, so it is not named.
     assert "issue 999" not in result.stderr
 
 
@@ -1354,7 +1343,6 @@ def test_the_export_reads_the_verify_history_once_whatever_the_item_count(
     assert export.provenance["features"][0]["held_out"]["tests_failed"] == 6
 
 
-#: The name the project's repository had before ``kew rename-repo`` moved it.
 RENAMED_FROM = "acme-demo/console-old"
 
 

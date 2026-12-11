@@ -26,84 +26,54 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The ``kind`` a ``verify_completed`` payload carries: a PR candidate's
-#: verification, or the nightly's verification of main itself.
 PR_KIND = "pr"
 NIGHTLY_KIND = "nightly"
 
-#: The ``suite`` a ``verify_completed`` payload carries. Only a verification
-#: of the whole suite says anything about main.
 SUITE_FULL = "full"
 
-#: The ``suite`` of a PR verify that ran only the test files its change selects
-#: (``[verify] suite = "tiered"``). Health never reads one.
 SUITE_SELECTED = "selected"
 
-#: The ``frontend_selection.mode`` of a PR verify that ran only the vitest
-#: files and ui-check modules its change owns (``[verify] frontend =
-#: "scoped"``). Only ``full`` is evidence.
 FRONTEND_FULL = "full"
 FRONTEND_SCOPED = "scoped"
 
-#: The audit event an operator's clear writes: main reads green at that sha.
 CLEARED_EVENT = "main_health_cleared"
 
-#: The audit event a filed regression issue writes, deduplicated by sha.
 REGRESSION_EVENT = "main_regression_filed"
 
-#: The audit event a filed CVE issue writes, deduplicated by CVE id.
 CVE_EVENT = "image_cve_filed"
 
-#: The audit event an image scan that failed without its gate naming a CVE
-#: writes; its issue is filed once per sha.
 SCAN_FAILED_EVENT = "image_scan_failed"
 
-#: The audit event the nightly writes after running a red commit's failing
-#: tests alone there: whether the red reproduced.
 TIP_PROBE_EVENT = "main_red_tip_probed"
 
-#: What that first probe found: a failing test failed alone at the red commit,
-#: or none did. A probe with no verdict records neither.
 REPRODUCED = "reproduced"
 NOT_REPRODUCED = "not_reproduced"
 
-#: The label every regression issue carries; created when the repo lacks it.
 REGRESSION_LABEL = "regression"
 
-#: A nightly older than this reads stale.
 STALE_AFTER = timedelta(hours=26)
 
-#: How many of main's first-parent commits health and the bisect read at most.
 MAIN_WINDOW = 500
 
-#: How many audit rows of each kind health reads, newest first.
 HEALTH_EVENTS = 500
 
-#: How long one probe of the bisect may run.
 PROBE_TIMEOUT_SECONDS = 1800
 
-#: How long the image scan job may run.
 SCAN_TIMEOUT_SECONDS = 3600
 
-#: The exit the nightly answers when the verify lease stayed held all along.
 NIGHTLY_BUSY_EXIT = 2
 
 GREEN = "green"
 RED = "red"
 UNKNOWN = "unknown"
 
-#: A pytest short-summary line. The id runs to `` - `` or the end of the line:
-#: a parametrized id can hold spaces (``test_x[3-has a service account]``).
 _FAILED_LINE = re.compile(r"^(?:FAILED|ERROR) (\S+?\.py\b.*)$", re.M)
 _NODE_ID = re.compile(r"^\S+?\.py(?:::\S.*)?$")
-#: A test file pytest could not collect, as its ``ERROR`` line names it: the
-#: path charset of :data:`~kew.verify_ledger.FILEABLE_ID`, with no ``::``.
 _BARE_TEST_FILE = re.compile(r"[A-Za-z0-9_./-]+\.py")
 _PR_SUFFIX = re.compile(r"\(#(\d+)\)\s*$")
 _MERGE_PR = re.compile(r"^Merge pull request #(\d+)\b")
 _ISSUE_URL = re.compile(r"/issues/(\d+)\s*$")
 
-#: Runs one command for the forge (``gh``).
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 
 
@@ -116,22 +86,13 @@ class MainHealth:
     """What main's newest full verify says, and where it came from."""
 
     state: str = UNKNOWN
-    #: The main commit the deciding record is about.
     sha: str | None = None
-    #: How it was decided: ``nightly``, ``pr`` or ``clear``.
     via: str | None = None
-    #: The regression issue filed for a red sha, when one was.
     issue: int | None = None
-    #: The test ids that failed, for a red sha.
     tests: tuple[str, ...] = ()
     recorded_at: str | None = None
-    #: The newest nightly is older than :data:`STALE_AFTER`, or there is none.
     stale: bool = False
-    #: For a red sha: :data:`REPRODUCED`, :data:`NOT_REPRODUCED`, or ``None``
-    #: when no probe reached a verdict there.
     reproduced: str | None = None
-    #: For a green read: the red sha a landed PR cleared, the main commit it
-    #: landed as, and its PR number.
     cleared_red: str | None = None
     cleared_by: str | None = None
     cleared_pr: int | None = None
@@ -182,15 +143,10 @@ class MainHealth:
         }
 
 
-# ── reading main ────────────────────────────────────────────────────────────
-
-
 def read_git(repo_root: Path, *args: str) -> str:
     try:
         done = subprocess_utils.run(["git", *args], cwd=repo_root, check=True)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        # ValueError: ``git`` is not on the allowlist (no preflight registered
-        # it), which is a command that cannot run, never a traceback.
         detail = getattr(exc, "stderr", "") or str(exc)
         raise MainHealthError(f"git {' '.join(args)}: {detail.strip()}") from exc
     return (done.stdout or "").strip()
@@ -233,9 +189,6 @@ def base_ref_for(repo_root: Path, base: str) -> str:
         raise MainHealthError(str(exc)) from exc
 
 
-# ── health ──────────────────────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class _Record:
     event_id: int
@@ -244,8 +197,6 @@ class _Record:
     via: str
     recorded_at: str
     tests: tuple[str, ...] = ()
-    #: For a PR verification: what its red-main phase found for each failing
-    #: id of the red main it ran under (:mod:`kew.red_main_check`).
     red_outcomes: tuple[tuple[str, str], ...] = ()
 
 
@@ -282,8 +233,6 @@ def _verify_record(event: AuditEvent, commits: Sequence[MainCommit]) -> _Record 
         return None
     tests = tuple(str(test) for test in payload.get("failing_tests") or ())
     if outcome == "failed" and payload.get("gate_ran") is False:
-        # The job never really ran its gates (a kill, an OOM, a broken host
-        # environment, a refused preflight): incomplete, never red.
         return None
     return _Record(
         event_id=event.id,
@@ -568,9 +517,6 @@ def clear(
     return row
 
 
-# ── the bisect ──────────────────────────────────────────────────────────────
-
-
 def failing_tests(log: str) -> tuple[str, ...]:
     """The test ids a pytest short summary in *log* names, from ``kew/``.
 
@@ -598,8 +544,6 @@ def _node_id(text: str) -> str | None:
     return text if _NODE_ID.match(text) else None
 
 
-#: Answers whether the tests fail at one commit; ``None`` when it reached no
-#: verdict.
 Probe = Callable[[str], "bool | None"]
 
 
@@ -724,9 +668,6 @@ def _selected(test: str, paths: Sequence[str]) -> bool:
     return any(path.endswith(file) or file.endswith(path) for path in paths)
 
 
-# ── issues ──────────────────────────────────────────────────────────────────
-
-
 def _issue_number(stdout: str) -> int | None:
     match = _ISSUE_URL.search(stdout.strip())
     return int(match.group(1)) if match else None
@@ -776,20 +717,12 @@ class Regression:
     reason: str | None = None
     issue: int | None = None
     duplicate: bool = False
-    #: What running the failing tests alone at *sha* found
-    #: (:data:`REPRODUCED`, :data:`NOT_REPRODUCED`), or ``None`` for no verdict.
     reproduced: str | None = None
-    #: For a red that named no failing test: the gate that failed, as far as
-    #: the log shows it (:func:`failing_gate`), and the log's last lines,
-    #: redacted (:func:`log_tail`).
     gate: str | None = None
     tail: tuple[str, ...] = ()
-    #: Which stream :attr:`tail` was taken from.
     tail_stream: str | None = None
 
 
-#: What a regression issue says when the failing tests passed alone at the red
-#: commit.
 NOT_REPRODUCED_TEXT = "did not reproduce alone (flake or interaction)"
 
 
@@ -840,8 +773,6 @@ def _gate_text(regression: Regression) -> list[str]:
     ]
 
 
-#: Signatures of the gates ``scripts/verify.sh`` and the job run that fail
-#: without a pytest ``FAILED``/``ERROR`` line. Each matches a FAILURE only.
 _GATE_SIGNATURES = (
     (re.compile(r"ImportError while loading conftest"), "pytest (a conftest import)"),
     (re.compile(r"Required test coverage of .* not reached"), "the coverage floor"),
@@ -859,16 +790,12 @@ _GATE_SIGNATURES = (
     (re.compile(r"ui-check"), "the browser ui-check"),
 )
 
-#: What a red names when no signature matched.
 UNNAMED_GATE = "a gate kew could not name (see the log)"
 
-#: How many of a stream's last lines a regression issue carries, how long each
-#: may be, and how many lines before them are cleaned with them.
 _TAIL_LINES = 20
 _TAIL_CHARS = 300
 _TAIL_WINDOW = 400
 
-#: Lines kew's own phases print, which say nothing about the gate that failed.
 _KEW_LINES = re.compile(r"^(?:kew-held-out:|kew-red-main:|KEW_VERIFY_|KEW_HOST_)")
 
 
@@ -877,7 +804,6 @@ class GateFailure:
     """The gate a red with no failing test came from, and what to quote."""
 
     gate: str
-    #: Which stream :attr:`tail` is from: the job's output, stdout or stderr.
     stream: str
     tail: tuple[str, ...]
 

@@ -37,7 +37,6 @@ _listdir = os.listdir
 _isdir = os.path.isdir
 _open = open
 _Popen = subprocess.Popen
-# Resolved now: a test may empty ``PATH``, and the guard reads after it.
 _PS = shutil.which("ps") or "ps"
 _monotonic = time.monotonic
 _sleep = time.sleep
@@ -51,8 +50,6 @@ def _proc_members(pgid: int) -> dict[int, str]:
         with contextlib.suppress(OSError, ValueError, IndexError):
             with _open(f"{_PROC}/{name}/stat", encoding="utf-8", errors="replace") as f:
                 stat = f.read()
-            # ``comm`` is parenthesised and may hold spaces; the fields after
-            # its closing paren are fixed: state, ppid, pgrp, ...
             comm = stat[stat.index("(") + 1 : stat.rindex(")")]
             state, _ppid, pgrp = stat[stat.rindex(")") + 2 :].split()[:3]
             if int(pgrp) == pgid and state != "Z":
@@ -61,10 +58,6 @@ def _proc_members(pgid: int) -> dict[int, str]:
 
 
 def _ps_members(pgid: int) -> dict[int, str]:
-    # ``ps -ax`` lists itself: run in the caller's group, every read would name
-    # its own probe as a member that was not there before. ``Popen`` itself,
-    # not ``run``: ``run`` looks ``Popen`` up when called, so a test's wrapper
-    # of it would see (and might keep) the guard's probe.
     with _Popen(  # noqa: S603 - fixed argv, test support only
         [_PS, "-axo", "pid=,pgid=,stat=,comm="],
         stdout=subprocess.PIPE,
@@ -139,7 +132,7 @@ def reap(pids: dict[int, str]) -> None:
     for pid in pids:
         with contextlib.suppress(OSError):
             _kill(pid, signal.SIGKILL)
-        with contextlib.suppress(OSError):  # not ours to wait on: init reaps it
+        with contextlib.suppress(OSError):
             _waitpid(pid, 0)
 
 

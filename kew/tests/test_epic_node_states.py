@@ -98,8 +98,6 @@ def test_settling_promotes_only_the_landed_and_only_the_unsettled() -> None:
 
     settled = settle_landed(states, {"1", "2", "3", "9"})
 
-    # "3" keeps its cancellation: a provider cancellation is the provider's to
-    # state, and "9" is evidence about a node this epic does not have.
     assert settled == {
         "1": "done",
         "2": "done",

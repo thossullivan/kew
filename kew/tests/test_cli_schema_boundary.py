@@ -97,7 +97,6 @@ class TestSchemaTooNewBoundary:
     def test_serve_shows_clean_error(self, monkeypatch, tmp_path):
         db_ver, max_ver = self._setup(monkeypatch, tmp_path)
         monkeypatch.setattr("kew.cli.preflight_tools", lambda: None)
-        # serve probes the DB at startup before touching git/uvicorn
         result = runner.invoke(app, ["serve"])
         self._assert_clean_error(result, db_ver, max_ver)
 

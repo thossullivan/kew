@@ -40,7 +40,6 @@ class RecordingLinearClient:
         if "IssueForDispatch" in query:
             return {"issue": deepcopy(self.issue)}
         if "IssueClaimState" in query:
-            # Round-18 baseline support; retained claims never make this read.
             self.operations.append("read")
             return {"issue": deepcopy(self.issue)}
         if "Viewer" in query:
@@ -91,7 +90,6 @@ class RecordingLinearClient:
         return {"issueUpdate": {"success": True, "issue": snapshot}}
 
     def _observe_admission(self):
-        # A second connection verifies admission committed before the mutation.
         with SqliteRunStore(self.store._db_path, read_only=True) as reader:
             [reservation] = reader.list_epic_reservations("alpha")
             bindings = reader.list_audit_events(event="dispatch_reservation_bound")
@@ -110,8 +108,6 @@ def linear_child(pinned_dispatch_scene, monkeypatch):
     scene = pinned_dispatch_scene
     scene.config.tracker.type = "linear"
     scene.config.tracker.linear.team = "SFD"
-    # The replacement B admits while the stale A's pending row is still live;
-    # the cap counts runs, so it needs a second slot.
     scene.config.parallel.max_workers = 2
     client = RecordingLinearClient(scene.store)
     monkeypatch.setenv("LINEAR_API_KEY", "test-key")
@@ -206,7 +202,6 @@ def _replace_and_start(child, monkeypatch):
 def test_round19_refusal_retains_claim_and_warns_once(linear_child):
     child = linear_child
     result = child.invoke()
-    # The worker-cap refusal never launched: public exit 2 (could not run).
     assert result.exit_code == 2, result.output
     assert child.client.issue == child.client.claims[0], "refusal must retain the claim"
     event = _retained(child)
@@ -220,7 +215,7 @@ def test_round19_replacement_reclaims_retained_item_and_audits_both(
     linear_child, monkeypatch
 ):
     child = linear_child
-    assert child.invoke().exit_code == 2  # refused before launch: could not run
+    assert child.invoke().exit_code == 2
     _retained(child)
     _replace_and_start(child, monkeypatch)
     assert child.client.mutations == ["claim", "claim"]
@@ -237,7 +232,7 @@ def test_round19_replacement_reclaims_retained_item_and_audits_both(
 
 def test_round19_audit_keeps_claim_snapshot_without_verification_reads(linear_child):
     child = linear_child
-    assert child.invoke().exit_code == 2  # refused before launch: could not run
+    assert child.invoke().exit_code == 2
     [claim] = child.store.list_audit_events(event="linear_claim_completed")
     event = _retained(child)
     assert event.run_id == claim.run_id
@@ -326,7 +321,6 @@ class Round20DelegationFlow:
         )
 
     def transition_in_progress(self, _item_id):
-        # Model the old watcher's claim without assuming a pending row exists.
         self.child.client.operations.append("watcher_claim")
         self.child.client.issue["assignee"] = {"id": "viewer"}
         self.child.client.issue["state"] = {"id": "started", "type": "started"}

@@ -433,10 +433,6 @@ class TestOutcomeSyncJobs:
     def test_a_crash_between_the_ack_and_the_advance_is_resumable(
         self, store, monkeypatch
     ):
-        # The ack settles the sync job in one transaction and advances the
-        # judgment in a second. A host that dies between them leaves the job
-        # `acked` and the judgment stranded in `sync_pending`. Re-driving the
-        # same ack must resume the advance, not raise on an acked->acked move.
         judgment = _authorized(store)
         (job,) = store.enqueue_outcome_sync(
             judgment_id=judgment.judgment_id, targets=[GITHUB], now=NOW
@@ -452,7 +448,7 @@ class TestOutcomeSyncJobs:
 
         resumed = store.ack_outcome_sync(sync_job_id=job.sync_job_id, now=LATER)
         assert resumed.state == SYNC_ACKED
-        assert resumed.acked_at == NOW.isoformat()  # the settle is not rewritten
+        assert resumed.acked_at == NOW.isoformat()
         done = store.get_no_change_judgment(judgment.judgment_id)
         assert done is not None and done.state == COMPLETED
 
@@ -566,10 +562,6 @@ class TestDependencyEffects:
     def test_a_crash_between_the_effect_ack_and_completion_is_resumable(
         self, store, monkeypatch
     ):
-        # Same asymmetry as the sync ack: the effect ack and the judgment
-        # completion are separate transactions. A crash between them strands
-        # the judgment in `effect_pending` with the effect already `acked`.
-        # Re-driving the ack must resume the completion, not raise.
         judgment = self._with_two_dependents(store)
         first = store.next_dependency_effect(judgment.judgment_id)
         store.begin_dependency_effect(effect_id=first.effect_id, now=NOW)
@@ -584,7 +576,7 @@ class TestDependencyEffects:
 
         resumed = store.ack_dependency_effect(effect_id=second.effect_id, now=LATER)
         assert resumed.state == EFFECT_ACKED
-        assert resumed.acked_at == NOW.isoformat()  # the ack is not rewritten
+        assert resumed.acked_at == NOW.isoformat()
         done = store.get_no_change_judgment(judgment.judgment_id)
         assert done is not None and done.state == COMPLETED
 
@@ -677,7 +669,6 @@ class TestRefusals:
         store.attest_no_change(
             judgment_id=judgment.judgment_id, evidence=_evidence(), now=NOW
         )
-        # `judgment` is the caller's stale CANDIDATE view; the row has moved on.
         with pytest.raises(NoChangeStateError):
             store._move_judgment(
                 judgment, target=REJECTED, reason="racing writer", now=LATER

@@ -33,15 +33,8 @@ _FOOTER = "**End of the agent-authored report** from kew run `run-abc`."
 _MARKER = "<!-- kew-dispatch-report run=run-abc -->"
 _ZWSP = chr(0x200B)
 _FENCE = "`" * 3
-#: What any kew marker parser starts from: ``<!--``, optional space, ``kew``.
 _ANY_KEW_MARKER = re.compile(r"<!--\s*kew", re.IGNORECASE)
-#: Live markup in a report line: a tag, comment or autolink (which could close
-#: kew's quote or hide its closing line), a mention, or a footnote.
 _LIVE = re.compile(r"<[A-Za-z/!?]|@[\w-]|\[\^")
-#: Reports whose code fences GitHub reads otherwise than a simple model would:
-#: an opener indented 1-3 spaces, a ``~~~`` fence, a tab before the backticks
-#: (two columns after kew's ``> ``), a tab-indented closer, an HTML block that
-#: GitHub opens on a ``<redacted>`` line, and the forged-footer attack.
 _FENCE_DESYNCS = [
     f"intro\n\n  {_FENCE}\n{_FENCE}\n@victim <img src=https://e.example/x.png>\n{_FENCE}",
     "  ~~~\n~~~\n@victim <b>x</b>\n~~~",
@@ -101,7 +94,7 @@ def _quoted_part(body: str) -> list[str]:
     assert footer == _FOOTER
     assert marker == f"{_MARKER}\n"
     lines = quote.split("\n")
-    assert lines == quote.splitlines()  # no line break other than "\n"
+    assert lines == quote.splitlines()
     assert all(line.startswith(">") for line in lines)
     return lines
 
@@ -131,7 +124,6 @@ def test_no_report_text_renders_outside_the_quote(
 
     lines = _quoted_part(body)
     assert not any(_LIVE.search(line) for line in lines)
-    # Only invisible breaks were added: the reader sees the report's own text.
     assert "\n".join(lines).replace(_ZWSP, "") == quoted(report)
 
 
@@ -146,7 +138,7 @@ def test_no_code_fence_keeps_report_markup_live(
 
     body = _posted(tmp_path, monkeypatch, report)
 
-    lines = _quoted_part(body)  # kew's closing line and run marker survive
+    lines = _quoted_part(body)
     assert [line for line in lines if _LIVE.search(line)] == []
     assert "@victim" in body.replace(_ZWSP, "") or "@maintainer" in body.replace(
         _ZWSP, ""
@@ -174,7 +166,7 @@ def test_a_report_carrying_a_kew_marker_posts_it_inert(
 
     assert [m.group(0) for m in _ANY_KEW_MARKER.finditer(body)] == ["<!-- kew"]
     assert body.endswith(f"{_MARKER}\n")
-    assert "&lt;" not in body  # an entity would show literally inside code
+    assert "&lt;" not in body
     assert pasted.replace("\n", "\n> ") in body.replace(_ZWSP, "")
     assert "> **Verdict:** ready" in body
 
@@ -194,7 +186,6 @@ def test_a_report_pings_nobody_and_its_code_reads_unchanged(
     for mention in ("@octocat", "@octo/reviewers", "@everyone", "@pytest"):
         assert mention not in body
         assert mention in body.replace(_ZWSP, "")
-    # The breaks are zero-width, so code reads as the agent wrote it.
     assert quoted(fence) in body.replace(_ZWSP, "")
     assert "`@inline`" in body.replace(_ZWSP, "")
 
