@@ -16,11 +16,9 @@ from pathlib import Path
 
 import pytest
 
-PACKAGE_DIR = Path(__file__).resolve().parents[1]  # the kew/ subdirectory
+PACKAGE_DIR = Path(__file__).resolve().parents[1]
 
 RUNTIME_FILES = {
-    # IBM Plex, inlined into every evidence pack as base64. Latin
-    # subsets from @fontsource; LICENSE.txt is the SIL OFL 1.1 they ship under.
     "kew/assets/fonts/LICENSE.txt",
     "kew/assets/fonts/ibm-plex-mono-latin-400-normal.woff2",
     "kew/assets/fonts/ibm-plex-mono-latin-600-normal.woff2",
@@ -45,9 +43,6 @@ RUNTIME_FILES = {
     "kew/_docker/docker/agent.Dockerfile",
     "kew/_docker/docker/extract-artifact.sh",
     "kew/_docker/docker/verify-npm-overlay.js",
-    # The model catalog: the console and /api/models read it from the
-    # installed package, and its lifecycle rows are the runtime lifecycle
-    # default, so the wheel must carry it.
     "kew/models.json",
     "kew/hosts/provision/trivy.pin",
     "kew/py.typed",
@@ -112,8 +107,6 @@ def test_wheel_metadata_refuses_python_3_14(wheel_path: Path) -> None:
     assert "3.12.9" not in spec
 
 
-# Apache-2.0 section 4(d): NOTICE (the IBM Plex attribution) travels with
-# every redistribution, next to LICENSE (F22).
 LICENSE_FILES = ("LICENSE", "NOTICE")
 
 
@@ -247,13 +240,10 @@ def test_installed_wheel_cli_runs_the_packaged_builder(
     assert built.returncode == 0, built.stderr
     assert expected_tag in built.stderr
     calls = _docker_calls(log)
-    # W42 setup daemon preflight refuses unavailable runtimes before building.
     assert calls[0] == ["info"]
     assert calls[1] == ["network", "inspect", "kew-allowlist"]
     build = calls[2]
     assert build[0] == "build"
-    # Drop the explicit proxy build-args; the pinning of those is covered in
-    # tests/test_sandbox.py. What matters here is the installed context.
     while build[1] == "--build-arg":
         del build[1:3]
     assert build[0:2] == ["build", "-f"]
@@ -261,7 +251,6 @@ def test_installed_wheel_cli_runs_the_packaged_builder(
     context = Path(build[-1])
     assert dockerfile == context / "docker" / "agent.Dockerfile"
     assert context.is_relative_to(venv)
-    # The image carries the full digest of the inputs it was built from.
     assert build[3:] == [
         "-t",
         expected_tag,
@@ -338,8 +327,6 @@ def test_runtime_file_list_matches_source_tree() -> None:
         and path.suffix != ".py"
         and "__pycache__" not in path.parts
         and not path.name.startswith(".")
-        # serve/web/ is the generated SvelteKit bundle (git-ignored, shipped via
-        # hatch artifacts) — a build output, not tracked runtime source.
         and path.relative_to(src).parts[:2] != ("serve", "web")
     }
     assert on_disk == RUNTIME_FILES

@@ -52,18 +52,12 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: What a node whose review action is running in a detached child reports.
 DETACHED_WAITING_REASON = "review stage running detached — collected next tick"
 
-#: The terminal category of a stage row whose child could not be spawned.
 SPAWN_FAILED = "review_stage_spawn_failed"
-#: The terminal category of a stage row whose child finished its action.
 STAGE_FINISHED = "review_stage_finished"
-#: The terminal category of a stage row whose action raised in the child; the
-#: row carries it as ``review_stage_raised: <Type>: <message>``.
 STAGE_RAISED = "review_stage_raised"
 
-#: How much of a raised exception's ``<Type>: <message>`` the row keeps.
 _RAISED_EVIDENCE_CHARS = 300
 
 _HELD_RESERVATION: ContextVar[str | None] = ContextVar(
@@ -102,7 +96,6 @@ class DetachedReview:
     integration_only: bool
 
 
-#: Spawns the child for one reserved node and returns; raises when it cannot.
 ReviewDetacher = Callable[[DetachedReview], None]
 
 
@@ -309,8 +302,6 @@ def run_detached_review(
         try:
             claimed = _claim_ownership(store, review.run_id)
         except Exception:
-            # Still ours, but this process cannot be recorded as its owner, so
-            # its death could never be proven: give the slot back now.
             _abandon(store, review.item_id, review.run_id)
             raise
     if not claimed:

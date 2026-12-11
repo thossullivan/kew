@@ -46,11 +46,9 @@ def prepare_admission(store: SqliteRunStore) -> list[DeadPending]:
     for record in pending:
         left = _left_for_host_restart_tick(store, record, generations)
         if left is not None:
-            # The tick reaps it either way; only a gone container frees its slot.
             if _container_gone(store, record):
                 dead.append(left)
             continue
-        # A reservation without its run row remains a separate capacity claim.
         item_id = record.item_id or str(record.issue_num)
         reservation = by_item.get(item_id)
         proof = DeadPending(
@@ -189,7 +187,6 @@ def _orphan_ready(
         daemon=recorded_daemon(store, record),
     ):
         return True
-    # Container recovery still requires independent container death evidence.
     if record.container_name:
         return _contained_stop_ready(store, record)
     terminated = process_termination.stop_orphaned_attempt(record, store)
@@ -225,15 +222,10 @@ def _contained_stop_ready(store: SqliteRunStore, record: RunRecord) -> bool:
     )
 
 
-#: The one event a never-started run's reap writes, on every path.
 NEVER_STARTED_REAPED = "never_started_run_reaped"
-#: Written BEFORE kew removes a dead run's container, naming it, so a removal
-#: whose later audit is lost is still on the chain.
 CONTAINER_REMOVAL_INTENDED = "dead_run_container_removal_intended"
-#: Written once the removal is done, when no reap event says so in its place.
 CONTAINER_REMOVED = "dead_run_container_removed"
 
-#: Which rule a removal was made under.
 NEVER_STARTED_RULE = "never_started"
 STOPPED_RULE = "stopped_after_attempt"
 
@@ -408,7 +400,7 @@ def remove_audited(
         return True
     try:
         _append_removal(store, CONTAINER_REMOVAL_INTENDED, audit)
-    except Exception as exc:  # the container is kept: nothing was removed
+    except Exception as exc:
         _logger.warning(
             "container %s of run %s kept: its removal could not be audited: %s",
             identity,
@@ -444,7 +436,7 @@ def stopped_container_remover(
             return False
         try:
             _append_removal(store, CONTAINER_REMOVED, audit)
-        except Exception as exc:  # the removal stands; its intent is on the chain
+        except Exception as exc:
             _logger.warning(
                 "removal of container %s awaits its audit: %s",
                 container.container_id,
@@ -611,7 +603,6 @@ def stage_shadowed(row: str, siblings: str) -> str:
     this can only ever drop a double count, never a run. *row* and *siblings* are
     constant SQL names.
     """
-    # Local import: run_store imports this module.
     from kew.run_store import REVIEW_STAGE_RUN_KIND
 
     return (
@@ -645,7 +636,6 @@ def count_admission_runs(
         f"runs.{column} IS json_extract(proof.value, '$.{column}')"
         for column in (*_OWNER_COLUMNS, "run_id", "started_at")
     )
-    # Only constant column names enter matches; every observed value is bound.
     sql = (
         "WITH proven_dead AS ("  # nosec B608
         " SELECT runs.run_id, json_extract(proof.value, '$.item_id') AS item_id,"
@@ -658,9 +648,6 @@ def count_admission_runs(
         " SELECT *, COALESCE(item_id, CAST(issue_num AS TEXT)) AS live_id FROM runs"
         " WHERE status = 'pending' AND run_id IS NOT ?"
         " AND run_id NOT IN (SELECT run_id FROM proven_dead)) "
-        # Every live pending run holds its own slot, but a review
-        # stage whose child's run is live is that run's slot; a
-        # reservation adds one only while its item has no live pending run.
         "SELECT (SELECT COUNT(*) FROM live_pending AS pending"
         " WHERE NOT " + stage_shadowed("pending", "live_pending") + ")"
         " + (SELECT COUNT(DISTINCT reservation.item_id)"

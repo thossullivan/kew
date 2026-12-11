@@ -43,23 +43,16 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: How long a reading may be served without touching the tracker again.
 DESCRIPTION_TTL_S = 120.0
 
-#: Most readings retained.
 CACHE_MAX_ENTRIES = 64
 
-#: Payload bound.
 MAX_BODY_CHARS = 20_000
 
-#: How long the tracker read may take before it is reported unavailable.
 READ_TIMEOUT_S = 20.0
 
-#: How many tracker reads may be in flight at once, process-wide.
 MAX_CONCURRENT_READS = 4
 
-#: How many tracker reads may be STARTED per :data:`READ_BUDGET_WINDOW_S`,
-#: process-wide.
 MAX_READS_PER_WINDOW = 30
 READ_BUDGET_WINDOW_S = 60.0
 
@@ -105,13 +98,9 @@ _cache: dict[tuple[str, str, str], tuple[float, Reading]] = {}
 _cache_lock = threading.Lock()
 _in_flight = threading.BoundedSemaphore(MAX_CONCURRENT_READS)
 
-#: The cache keys whose read is out at the tracker right now — a single-flight
-#: register. Guarded by its own lock, which is never held across a tracker read.
 _reading_keys: set[tuple[str, str, str]] = set()
 _keys_lock = threading.Lock()
 
-#: When each tracker read of the current window started, oldest first — the
-#: read-budget ledger.
 _read_starts: deque[float] = deque()
 _budget_lock = threading.Lock()
 
@@ -131,9 +120,6 @@ def reset_read_budget() -> None:
     """Forget the current window's reads (tests; never a request path)."""
     with _budget_lock:
         _read_starts.clear()
-
-
-# Reading the tracker.
 
 
 def _github_reading(item_id: str, repo: str, *, now: datetime) -> Reading:
@@ -313,13 +299,10 @@ def _linear_request(item_id: str, config: DispatchConfig) -> _Request:
     return partial(_linear_reading, item_id, config, api_key)
 
 
-# Splitting the body.
-
 _HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*)$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _SECTION = re.compile(r"^(expected|actual)\b")
 _DECORATION = "#*_: \t"
-#: The three parts, in the order :func:`split_body` returns them.
 _PARTS = ("description", "expected", "actual")
 
 
@@ -356,7 +339,7 @@ class _Split:
         elif (heading := _HEADING.match(line)) and self._heading(
             len(heading.group(1)), heading.group(2)
         ):
-            return  # the section heading itself: consumed, not content
+            return
         self.parts[self.target].append(line)
 
     def _heading(self, level: int, text: str) -> bool:
@@ -389,9 +372,6 @@ def split_body(body: str) -> tuple[str, str, str]:
 
 def _tidy(lines: list[str]) -> str:
     return _clip("\n".join(lines).strip())
-
-
-# Composition.
 
 
 def _cached(key: tuple[str, str, str]) -> tuple[float, Reading] | None:

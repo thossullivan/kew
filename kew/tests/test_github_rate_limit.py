@@ -18,7 +18,6 @@ from typing import Any
 
 from kew.github_rate_limit import RateLimitReading, parse_rate_limit, read_rate_limit
 
-# A real `gh api -i rate_limit` response, trimmed to the headers that matter.
 RECORDED_OK = """HTTP/2.0 200 OK
 Access-Control-Allow-Origin: *
 Content-Type: application/json; charset=utf-8
@@ -83,7 +82,6 @@ def test_the_reading_serializes_to_the_recorded_shape() -> None:
         "status",
         "reason",
     }
-    # No token, no header dump: scopes are names, never a credential.
     assert payload["scopes"] == ["gist", "read:org", "repo", "workflow"]
 
 

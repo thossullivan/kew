@@ -277,7 +277,6 @@ def test_stdout_clean_in_json_mode(
     _summary(result)
     assert PROGRESS not in result.stdout
     assert "[dispatch]" not in result.stdout
-    # Progress still reaches people, on stderr.
     assert f"{PROGRESS} (echo)" in result.stderr
     assert f"{PROGRESS} (print)" in result.stderr
     assert "Selected: #42" in result.stderr

@@ -37,8 +37,6 @@ from kew.run_store import (
     SqliteRunStore,
 )
 
-# Re-exported by assignment (not `from x import y`) so ruff's F811 doesn't
-# mistake the pytest-fixture-as-parameter pattern for a real redefinition.
 driver_env = _fx.driver_env
 _no_real_git = _fx._no_real_git
 _isolate_tool_paths = _fx._isolate_tool_paths
@@ -58,7 +56,6 @@ def test_locked_out_tick_is_logged_even_though_it_journals_nothing(
         result = driver_env.advance()
 
     assert result.locked_out is True
-    # The journal still records nothing — an observer tick changed no state.
     assert driver_env.store.count_epic_ticks(EPIC) == 0
 
     row = _only_row(driver_env.store)
@@ -87,8 +84,6 @@ def test_an_exception_inside_a_tick_still_writes_a_failed_row(
     assert row.error_class == "RuntimeError"
     assert row.ts_started is not None
     assert row.ts_finished is not None
-    # The CLASS, never the message: an exception string carries checkout paths
-    # and occasionally a token-bearing URL, and this row is shown in a browser.
     assert "secret-checkout" not in repr(row)
 
 
@@ -101,11 +96,6 @@ def test_an_empty_graph_is_its_own_outcome(driver_env: Any) -> None:
     row = _only_row(driver_env.store)
     assert row.outcome == EPIC_TICK_OUTCOME_EMPTY_GRAPH
     assert row.error_class == "EmptyEpicGraphError"
-    # Reviewer finding: the row is a diagnostic, NOT a membership
-    # claim. An empty graph is raised for a typo'd epic name or a wrong-tracker
-    # cwd, so a ref known only by rows like this must stay off the roster
-    # `kew epic run --all` drives — otherwise one mistyped advance STALLS every
-    # later `--all` run forever, since nothing deletes attempt rows.
     assert driver_env.store.list_epic_refs() == []
 
 
@@ -140,9 +130,6 @@ def test_a_dispatching_tick_records_its_counts_and_the_quiet_tick_after_it(
     first = driver_env.advance(max_parallel=1)
     assert len(first.dispatched) == 1
 
-    # The second tick dispatches nothing — "1" is in flight and max_parallel is
-    # 1 — which is the roughly nine-in-ten reading the change journal could
-    # never distinguish from a tick that did not happen.
     second = driver_env.advance(max_parallel=1)
     assert second.dispatched == ()
 
@@ -151,8 +138,6 @@ def test_a_dispatching_tick_records_its_counts_and_the_quiet_tick_after_it(
     assert rows[0].n_dispatched == 1
     assert rows[0].signal == "progressing"
     assert rows[1].n_dispatched == 0
-    # Each attempt names the journal row it left (or matched), so a strip slot
-    # can link to the snapshot that tick produced.
     assert rows[0].journal_tick_id is not None
     assert rows[1].journal_tick_id is not None
 
@@ -171,7 +156,7 @@ def test_a_driven_change_is_drawn_as_the_attempt_that_journaled_it(
     for row in rows:
         assert row.journal_tick_id is not None
         changes.setdefault(row.journal_tick_id, row.id)
-    assert len(changes) < len(rows)  # at least one tick was quiet
+    assert len(changes) < len(rows)
 
     marks = driver_env.store.list_epic_tick_log_marks(EPIC)
     assert [(m.id, m.journal_tick_id) for m in marks] == [
@@ -270,10 +255,7 @@ def test_a_row_a_dead_driver_left_open_is_closed_by_the_next_tick(
     rows = {r.id: r for r in driver_env.store.list_epic_tick_log_tail(EPIC, limit=50)}
     assert rows[dead].outcome == "abandoned"
     assert rows[dead].ts_finished is not None
-    # The error class stays empty: nobody knows why that driver stopped, and a
-    # row this console shows may not invent one.
     assert rows[dead].error_class is None
-    # The sweeping tick still closed its own row with what it actually did.
     swept_by = [r for r in rows.values() if r.id != dead]
     assert len(swept_by) == 1
     assert swept_by[0].outcome not in (None, "abandoned")
@@ -330,7 +312,6 @@ def test_tick_log_is_capped_per_epic_and_prunes_oldest_first(
             store.begin_epic_tick_log("e", f"2026-10-07T00:00:0{i}+00:00")
             for i in range(6)
         ]
-        # Another epic's rows are untouched by the cap: it is per epic.
         other = store.begin_epic_tick_log("other", "2026-10-07T00:00:00+00:00")
 
         kept = store.list_epic_tick_log_tail("e", limit=10)
@@ -344,8 +325,6 @@ def test_open_row_reads_as_in_progress_until_it_is_closed(tmp_path: Path) -> Non
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         row_id = store.begin_epic_tick_log("e", "2026-10-07T00:00:00+00:00")
         open_row = store.list_epic_tick_log_tail("e")[0]
-        # No ts_finished and no outcome IS the live state — there is no separate
-        # "running" flag that could be left behind by a killed driver.
         assert open_row.ts_finished is None
         assert open_row.outcome is None
 
@@ -404,5 +383,4 @@ def test_two_ticks_over_an_unchanged_graph_journal_one_row(driver_env: Any) -> N
     assert len(journal) == 1, journal
     first, second = driver_env.store.list_epic_tick_log_tail(EPIC, limit=50)
     assert first.journal_tick_id == journal[0].id
-    # The quiet tick names the row it matched: dedup, inserted=False.
     assert second.journal_tick_id == first.journal_tick_id

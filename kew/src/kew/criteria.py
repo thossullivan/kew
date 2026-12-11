@@ -15,9 +15,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-#: A reviewer cannot judge intent from one line; more than six means the node
-#: is really several nodes. Both bounds are the planning contract, quoted to
-#: the agent by `_templates/epic-plan.md.j2` and enforced by `graph/plan.py`.
 CRITERIA_MIN = 2
 CRITERIA_MAX = 6
 
@@ -25,27 +22,12 @@ _HEADING = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
 _CHECKBOX = re.compile(r"^\s*[-*+]\s+\[[ xX]\]\s*(\S.*?)\s*$")
 _CRITERIA_HEADING = "acceptance criteria"
 
-# Dropped before the deny-list match: the proving command rides in backticks
-# and parentheses, and it is the *statement* that has to be specific.
 _PARENTHETICAL = re.compile(r"\([^()]*\)")
 _NOISE = re.compile(r"[`*_\"'.,;:!]")
 
-# An unfilled placeholder. The template and the plan-to-issues skill print a
-# bracketed skeleton ("- [ ] [Observable outcome these tasks produce]"), and a
-# draft that copies it has written no criterion at all — the deny-list cannot
-# see that, because the words differ per skeleton line. The prompt promises any
-# `[...]` is refused, so one word is enough to be a placeholder: `[Outcome]`
-# and `[TODO]` are stubs too. What the brackets must NOT be is syntax, which is
-# what the three guards spare: the lookbehind spares a subscript or annotation
-# written against the preceding token (`rows[0]`, `list[str]`, `f(x)[i]`), the
-# letter spares an empty or numeric span (`returns []`), and the lookahead
-# spares a markdown link. Code spans are dropped first, so a bracket inside
-# backticks never counts at all.
 _CODE_SPAN = re.compile(r"`[^`]*`")
 _PLACEHOLDER = re.compile(r"(?<![\w\])])\[[^\]]*[^\W\d_][^\]]*\](?!\()")
 
-# Fixed deny-list of criteria that are true of every issue and so prove
-# nothing about this one. Matched against the normalized statement in full.
 _GENERIC = (
     r"(all )?(the )?(new and existing |existing |new |unit |full )*tests?"
     r"( suite)? (pass|passes|passing|are passing|is green|are green)",
@@ -56,9 +38,6 @@ _GENERIC = (
     r"(check|checks|gate)? ?(pass|passes|is clean|are clean)",
     r"(ruff|mypy|pytest|xenon|bandit)( check| format)*( \.)? ?"
     r"(pass|passes|is clean|runs clean)",
-    # The range is written as digits in a real draft and as "N-M" in the
-    # template that names this criterion as refused, so the span is any word
-    # either side of a dash, en dash or "to".
     r"all tasks( \w+ ?[-–—] ?\w+| \w+ to \w+)?( from the plan)? "
     r"(are )?(implemented|complete|completed|done)",
     r"(the )?code (is )?(reviewed|clean|working)",
@@ -132,9 +111,6 @@ def _count_problems(criteria: list[str], label: str) -> list[str]:
     return problems
 
 
-#: Per-criterion refusals, each reported once with every offending line named:
-#: the predicate that spots it and the problem it reports. Both are ways of
-#: writing a criterion that judges the work against nothing.
 _REFUSALS: tuple[tuple[Callable[[str], bool], str], ...] = (
     (
         is_generic_criterion,

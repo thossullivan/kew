@@ -36,8 +36,6 @@ class TestMakeDependencySource:
     def test_github_default(self):
         cfg = DispatchConfig(project={"repo": "acme/widgets"})
         src = make_dependency_source(cfg, env={})
-        # The native adapter is the GitHub default since W2.8a; the probe runs
-        # on the first read, not here, and its fallback is the convention read.
         assert isinstance(src, GitHubNativeSource)
         assert src.repo == "acme/widgets"
         assert isinstance(src._fallback, GitHubConventionSource)

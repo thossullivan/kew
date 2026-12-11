@@ -99,18 +99,12 @@ _logger = logging.getLogger(__name__)
 RULE_SIGNED_EVENT = "drive_merge_rule_signed"
 HOST_UNREACHABLE_EVENT = "drive_verify_host_unreachable"
 DECLINED_EVENT = "drive_merge_declined"
-#: A merge whose mutation report is owed: the durable queue entry.
 REPORT_QUEUED_EVENT = "mutation_report_queued"
-#: A queued report that could not run and never will (a refusal repeats).
 REPORT_DROPPED_EVENT = "mutation_report_dropped"
 MERGE_TRIGGER = "drive"
 
-#: Bumped whenever :data:`GATE_CLASSES` changes, so a signed rule never covers
-#: a gate list its signer did not read.
 RULE_VERSION = 2
 
-#: What the drive never merges on its own: what the gates ARE, and what builds,
-#: provisions or configures the machines they run on.
 GATE_CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("workflows", (".github/workflows/", ".github/actions/")),
     ("scripts", ("scripts/", "**/scripts/**")),
@@ -123,33 +117,21 @@ GATE_CLASSES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("conftest", ("**/conftest.py",)),
     ("kew.toml", ("**/kew.toml",)),
     ("frontend/scripts", ("frontend/scripts/",)),
-    # Everything the merge queue holds as a gate definition by default: a PR
-    # editing what its own `kew verify` runs against is never merged without a
-    # person.
     (
         "gate definitions",
         tuple(EpicConfig.model_fields["merge_gate_paths"].default),
     ),
 )
 
-#: ``MergeVerifyResult.reason`` prefix for a PR the rule does not cover.
 DECLINED = "drive-merge-declined"
 
 _VERDICT_READY = "READY"
 _SHA_RE = re.compile(r"\A[0-9a-fA-F]{40}\Z")
 
-#: Where the drive fetches main and the PR head. Private refs, never
-#: ``FETCH_HEAD``: a tick fetching in the same checkout would rewrite that file
-#: between this fetch and its read.
 _BASE_REF = "refs/kew/drive-merge/base"
 _HEAD_REF = "refs/kew/drive-merge/head"
 _UI_DECLINE = "is a UI change"
-#: The ``not_checked`` kinds the drive's own gates answer: its ``kew verify``
-#: runs the full suite, and a browser check of the head answers a browser one.
 _VERIFY_RUNS_UNCHECKED = frozenset({UNCHECKED_BROWSER, UNCHECKED_FULL_SUITE})
-
-
-# ── the rule and its signature ──────────────────────────────────────────────
 
 
 def rule_fingerprint(rule: DriveMergeConfig) -> str:
@@ -236,9 +218,6 @@ def authorize_rule(
     return SignedRule(signer=rule.signer, fingerprint=fingerprint, signed_now=True)
 
 
-# ── what the rule covers ────────────────────────────────────────────────────
-
-
 def decline_reason(
     paths: Sequence[str],
     *,
@@ -277,7 +256,6 @@ def _unchecked_decline(
     browser check's — the UI paths' and the READY's own alike."""
     person = {k for k in unchecked if k not in _VERIFY_RUNS_UNCHECKED}
     if UNCHECKED_BROWSER in unchecked and not verify_answers_browser(paths):
-        # No verify record answers it, however the UI check went.
         person.add(UNCHECKED_BROWSER)
     if person:
         return (
@@ -302,9 +280,6 @@ def _ui_decline(what: str) -> str:
     )
 
 
-#: What a tracker lookup or an audit write raises when it cannot answer now;
-#: an exclusion it leaves unrecorded is retried next round. Anything else is a
-#: defect and surfaces.
 _RETRIED_EXCLUSION_FAILURES = (
     OSError,
     RuntimeError,
@@ -336,7 +311,6 @@ class Candidate:
     head: str
 
 
-#: Driver statuses a node never leaves: nothing of it is left to merge.
 _FINISHED = frozenset({"done", "cancelled"})
 
 
@@ -395,9 +369,6 @@ def ready_candidates(store: RunStore, epic: str) -> list[Candidate]:
     return found
 
 
-# ── the verify host ─────────────────────────────────────────────────────────
-
-
 def probe_verify_host(config: DispatchConfig) -> str | None:
     """Why ``[verify] host`` cannot be reached right now — naming the fix — or
     None when it answers. Starts, claims and ships nothing."""
@@ -411,9 +382,6 @@ def probe_verify_host(config: DispatchConfig) -> str | None:
         fix = provider.unreachable_fix
         return f"{exc}; {fix}" if fix else str(exc)
     return None
-
-
-# ── the combined-tree verification ──────────────────────────────────────────
 
 
 class _GitError(RuntimeError):
@@ -431,28 +399,15 @@ class _CombinedVerify:
     rule: DriveMergeConfig
     run: RunFn
     verify: Callable[..., Any]
-    #: The host to verify on instead of ``[verify] host`` (the local fallback).
     host: str | None = None
-    #: Re-asked after a verify that reached no verdict: only a host that is
-    #: gone excuses it from being held until main moves.
     probe: Callable[[DispatchConfig], str | None] = probe_verify_host
     declined: str | None = None
     paths: tuple[str, ...] = ()
-    #: The main a ``kew verify`` failed on: that head is not verified again
-    #: until main moves (or the head does).
     failed_on: str | None = None
-    #: The PR description, whose **Behavior changes** section may excuse a
-    #: held-out base test failure: the same body the squash message carries.
     pr_body: str | None = None
-    #: The node's current acceptance contract, whose file the verify runs as
-    #: its contract commit carries it; ``None`` for a node without one.
     contract: AcceptanceContractRow | None = None
-    #: The main and the merged commit a passing ``kew verify`` ran on: what
-    #: the post-merge mutation report is run against.
     verified: tuple[str, str] | None = None
     pr: int | None = None
-    #: The head's READY names a ``full_suite`` its reviewer could not run, so
-    #: the verify runs the full suite whatever ``[verify] suite`` says.
     force_full: bool = False
 
     def _git(self, *args: str, cwd: Path, strip: bool = True) -> str:
@@ -579,7 +534,7 @@ class _CombinedVerify:
     def _host_went_away(self, config: DispatchConfig) -> bool:
         """Whether the host the verify ran on cannot be reached now."""
         if self.host is not None:
-            return False  # the local fallback: the operator machine stays up
+            return False
         return self.probe(config) is not None
 
     def _run_verify(
@@ -677,22 +632,16 @@ class _MoveError(_GitError):
         self.reason = reason
 
 
-# ── the executor ────────────────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class PendingReport:
     """A merge whose mutation report has not run yet."""
 
     item_id: str
     pr_number: int
-    #: The main the merge was verified on: the diff's base.
     base_sha: str
-    #: The commit the merge was verified as: main merged into the PR head.
     merged_sha: str
 
 
-#: How many of the newest queued reports :func:`pending_reports` reads.
 _REPORT_WINDOW = 200
 
 
@@ -740,21 +689,17 @@ class DriveMerger:
     store: RunStore
     repo: str
     repo_root: Path
-    #: Builds a fresh facts reader each round: one may serve a tick's batch.
     reader: Callable[[], GitHubFactsReader]
     provider: str
     base: str = "main"
     identity: Callable[[], ForgeIdentity] = observe_forge_identity
     run: RunFn = _default_run
     verify: Callable[..., Any] = run_verify
-    #: The post-merge mutation report job (:func:`run_mutation_report`).
     report: Callable[..., Any] = run_mutation_report
     say: Callable[[str], None] = _logger.info
     probe: Callable[[DispatchConfig], str | None] = probe_verify_host
-    #: Where the one outage notice goes; ``[alerting]`` when None.
     notify: Callable[[NotificationEvent], None] | None = None
     merged: list[Candidate] = field(default_factory=list)
-    #: Why the verify host is unreachable, while it is: merges are paused.
     host_down: str | None = None
     _said: dict[str, str] = field(default_factory=dict)
     _declined: dict[str, str] = field(default_factory=dict)
@@ -1128,7 +1073,6 @@ class ReportQueue:
     store: RunStore
     repo: str
     repo_root: Path
-    #: The post-merge mutation report job (:func:`run_mutation_report`).
     report: Callable[..., Any] = run_mutation_report
     run: RunFn = _default_run
     say: Callable[[str], None] = _logger.info
@@ -1167,7 +1111,7 @@ class ReportQueue:
         while True:
             with merge_queue_lock(merge_queue_lock_path(self.config)) as lease:
                 if not lease.acquired:
-                    return  # a gating verification is under way: yield to it
+                    return
                 if not self._run_next(ran):
                     return
 
@@ -1199,7 +1143,7 @@ class ReportQueue:
             )
             return True
         if report is None:
-            return False  # the host is held by another job: yield to it
+            return False
         self._post(pending, report)
         return True
 

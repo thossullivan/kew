@@ -22,17 +22,11 @@ from pathlib import Path
 
 _PROC = Path("/proc")
 
-#: ``proc_pidinfo`` flavor: the process's open descriptors, as ``proc_fdinfo``.
 _PROC_PIDLISTFDS = 1
-#: ``proc_pidfdinfo`` flavor: one descriptor's ``vnode_fdinfo``.
 _PROC_PIDFDVNODEINFO = 1
-#: ``proc_fdinfo.proc_fdtype`` of a descriptor on a file.
 _PROX_FDTYPE_VNODE = 1
-#: Where ``vinfo_stat``'s ``vst_dev`` (``uint32_t``) and ``vst_ino``
-#: (``uint64_t``) sit in a ``vnode_fdinfo``: after its 24-byte ``proc_fileinfo``.
 _VST_DEV = slice(24, 28)
 _VST_INO = slice(32, 40)
-#: Room for one ``vnode_fdinfo``, which is 176 bytes.
 _VNODE_FDINFO_SIZE = 256
 
 
@@ -77,7 +71,6 @@ def alive(pid: int) -> bool:
     if probe.returncode not in (0, 1) or probe.stderr.strip():
         raise OSError(f"ps could not read pid {pid}: {probe.stderr.strip()}")
     state = probe.stdout.strip()
-    # Empty: reaped between the signal and the listing.
     return bool(state) and not state.startswith("Z")
 
 
@@ -108,7 +101,6 @@ def holders(path: Path) -> list[int]:
 
 
 def _identity(device: int, inode: int) -> tuple[int, int]:
-    # macOS's ``vst_dev`` is unsigned 32-bit; ``st_dev`` may come back signed.
     return device & 0xFFFFFFFF, inode
 
 
@@ -119,7 +111,6 @@ def _pids() -> list[int]:
     count = libproc.proc_listallpids(None, 0)
     if count <= 0:
         raise OSError(ctypes.get_errno(), "proc_listallpids")
-    # Room for processes started between the two calls.
     buffer = (ctypes.c_int * (count + 256))()
     count = libproc.proc_listallpids(buffer, ctypes.sizeof(buffer))
     if count <= 0:
@@ -150,8 +141,6 @@ def _darwin_open_files(pid: int) -> set[tuple[int, int]] | None:
     size = libproc.proc_pidinfo(pid, _PROC_PIDLISTFDS, 0, None, 0)
     if size <= 0:
         return None
-    # ``proc_fdinfo`` is two 32-bit fields: the descriptor, then its type.
-    # Room for descriptors opened between the two calls.
     words = (ctypes.c_uint32 * (size // 4 + 128))()
     size = libproc.proc_pidinfo(pid, _PROC_PIDLISTFDS, 0, words, ctypes.sizeof(words))
     if size <= 0:

@@ -66,22 +66,10 @@ from kew.subprocess_utils import preflight_tools, run
 
 SRC_ROOT = Path(__file__).resolve().parent.parent / "src" / "kew"
 
-# Modules permitted to call ``subprocess`` without going through
-# ``subprocess_utils``. Anything else appearing here means the recorder below
-# has a blind spot and every assertion in this file is weaker than it looks.
 CHOKEPOINT_EXEMPT = {
-    # The chokepoint itself.
     "subprocess_utils.py",
-    # Fixed ps-only identity probes. Store admission cannot import runners.
-    # The executable guard prevents this path from launching git or agents.
     "process_groups.py",
-    # Fixed runtime inspections and gh issue labels only; cannot launch git.
-    # Store recovery must not import runner inspection through subprocess_utils.
     "stop_recovery.py",
-    # The lemonade bash tool runs a model-supplied shell command by design; an
-    # executable allowlist would defeat the tool rather than secure it. cwd is
-    # the agent worktree, so it is inside the container's blast radius, not the
-    # host's — but it does not launch git and is not a publication path.
     "runners/lemonade_agent.py",
 }
 
@@ -131,11 +119,8 @@ def agent_checkout(tmp_path: Path):
     _git("commit", "-m", "agent work", cwd=checkout)
     _git("push", "-u", "origin", "feature", cwd=checkout)
 
-    # Left uncommitted so the commit-then-push flows have something to do.
     (checkout / "work.txt").write_text("agent work, revised\n")
 
-    # A fresh dispatch publishes from a base recorded before the agent ran and
-    # binds its commit to the run durably, so the flows get both.
     base = subprocess.run(  # noqa: S603  # nosec B603, B607 — fixture setup
         ["git", "-C", str(origin), "rev-parse", "refs/heads/main"],
         check=True,
@@ -156,11 +141,6 @@ def _configure(repo: Path) -> None:
     _git("config", "user.email", "test@example.invalid", cwd=repo)
     _git("config", "user.name", "kew test", cwd=repo)
 
-
-# -- the flows that publish agent work from the host ------------------------
-#
-# Three independent implementations exist; the broker is meant to replace all
-# of them. Each entry drives one for real against ``agent_checkout``.
 
 Flow = Callable[[dict[str, Path]], object]
 
@@ -338,9 +318,6 @@ def _violations(calls: list[GitInvocation], agent_root: Path) -> list[GitInvocat
     return [call for call in calls if call.repository().resolves_inside(agent_root)]
 
 
-# -- criterion 1 ------------------------------------------------------------
-
-
 @pytest.mark.parametrize("flow", sorted(FLOWS))
 def test_flow_is_observable(flow: str, agent_checkout: dict[str, Path]) -> None:
     """Each flow really runs git, so the boundary test measures the flow.
@@ -450,9 +427,6 @@ def test_recovery_identity_matching_never_runs_git_in_agent_checkout(
     assert offenders == []
 
 
-# -- criterion 2 ------------------------------------------------------------
-
-
 def test_agent_rooted_git_carries_no_publication_credential(
     agent_checkout: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -508,8 +482,6 @@ def test_canonical_noop_attestation_never_runs_checkout_fsmonitor_with_credentia
     monitor.chmod(0o755)
     _git("config", "core.fsmonitor", str(monitor), cwd=checkout)
 
-    # The branch pre-exists at the dispatch base; only a recorded intent of
-    # this item makes it ours (review round 5).
     dispatch_core._record_publication_intent(
         agent_checkout["store"],  # type: ignore[arg-type]
         run_id="run-noop",
@@ -674,9 +646,6 @@ def test_published_tree_matches_regular_files_and_symlink_never_lands(
     assert current == published
 
 
-# -- the detector's own guardrails ------------------------------------------
-
-
 def _subprocess_bypasses(tree: ast.Module) -> list[tuple[int, str]]:
     """Find launches that skip the allowlist, following import bindings.
 
@@ -783,9 +752,6 @@ def test_no_module_bypasses_the_subprocess_chokepoint() -> None:
             bypasses.append(f"{relative}:{lineno} {call}")
     listing = "\n".join(f"  {entry}" for entry in bypasses)
     assert not bypasses, f"subprocess calls outside the chokepoint:\n{listing}"
-
-
-# -- resolve_repository: the detector is only as good as this ---------------
 
 
 def _hide_enclosing_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -920,7 +886,6 @@ class TestResolveRepository:
         planted.mkdir()
         os.environ["GIT_DIR"] = str(planted)
         try:
-            # Model a filesystem root without the enclosing checkout metadata.
             with mock.patch.object(
                 Path, "parents", new_callable=mock.PropertyMock, return_value=()
             ):
@@ -1010,9 +975,6 @@ class TestResolveRepository:
         assert resolved.resolves_inside(agent_root)
 
 
-# -- canonical remediation binds its head to its run -------------------------
-
-
 def _feature_head(origin: Path) -> str:
     return subprocess.run(  # noqa: S603  # nosec B603, B607 — read-only readback
         ["git", "-C", str(origin), "rev-parse", "refs/heads/feature"],
@@ -1045,7 +1007,7 @@ def test_canonical_remediation_records_a_publication_intent_under_the_run_item(
         repo=str(origin),
         store=store,  # type: ignore[arg-type]
         run_id="remediation-1",
-        item_id="1916",  # the caller's review item: the PR number, not the tracker id
+        item_id="1916",
     )
 
     published = _feature_head(origin)
@@ -1065,8 +1027,6 @@ def test_canonical_remediation_records_a_publication_intent_under_the_run_item(
     assert intent.payload["branch"] == "feature"
     assert intent.payload["parent_sha"] == parent
     assert intent.payload["tree_sha"] == getattr(outcome, "tree_sha", None)
-    # The consumer: the next round binds the new head to this run, not to
-    # whatever ran on the branch last.
     assert (
         publication_producer_for_head(store, branch="feature", head_sha=published)  # type: ignore[arg-type]
         == "remediation-1"
@@ -1136,8 +1096,6 @@ def test_canonical_remediation_records_no_intent_when_the_run_names_no_branch(
     assert getattr(outcome, "commit_sha", None) == published != before
     assert store.list_audit_events(limit=None, event="publication_intent") == []  # type: ignore[union-attr]
     assert any("run unbound names no branch" in w for w in warnings), warnings
-    # Next round: no binding, and no refusal either — the legacy fallback
-    # applies exactly as it did before intents were recorded here.
     assert (
         publication_producer_for_head(store, branch="feature", head_sha=published)  # type: ignore[arg-type]
         is None

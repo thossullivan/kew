@@ -314,7 +314,7 @@ class TestRunAgent:
         mock_proc.returncode = exit_code
         mock_proc.poll.return_value = exit_code
         stdout_lines = list(lines or [])
-        stdout_lines.append("")  # EOF
+        stdout_lines.append("")
         mock_proc.stdout.readline.side_effect = stdout_lines
         return mock_proc
 
@@ -385,7 +385,7 @@ class TestRunAgent:
     def test_process_cleanup_on_exception(self, tmp_path):
         runner = FakeRunner()
         mock_proc = self._mock_popen(exit_code=1)
-        mock_proc.poll.return_value = None  # Process still running
+        mock_proc.poll.return_value = None
         mock_proc.stdout.readline.side_effect = OSError("read failed")
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "logs")
@@ -579,7 +579,6 @@ class TestRunAgent:
     def test_model_forwarded_to_runner_resume(self, tmp_path):
         """run_agent passes the model param through to build_resume_command."""
         runner = FakeRunner(exit_code=0)
-        # Override to support resume for this test
         runner.supports_resume = lambda: True
         runner.build_resume_command = (
             lambda *, session_id, prompt, config, env, model="": (
@@ -642,7 +641,6 @@ class TestRunAgent:
         assert result.resolved_model == "anthropic/claude-sonnet-4-6"
 
     def test_resolved_model_stays_empty_when_runner_reports_none(self, tmp_path):
-        # Honesty guard: opencode reports no model -> null, not the config model.
         events = [StreamEvent(raw_line="l1", event_type="usage", input_tokens=10)]
         runner = FakeRunner(lines=["line1\n"], exit_code=0, stream_events=events)
         mock_proc = self._mock_popen(exit_code=0, lines=["line1\n"])
@@ -837,8 +835,6 @@ def test_should_trip_budget_anomaly_trips_without_compaction():
 
 
 def test_should_trip_budget_anomaly_discounts_compaction_allowance():
-    # Raw cost $10 > $6 threshold, but one compaction with a $5 allowance
-    # discounts to $5 <= $6 — not a genuine anomaly.
     r = _anomaly_result(compaction_count=1)
     assert (
         _should_trip_budget(10.0, None, 6.0, r, anomaly_compaction_allowance_usd=5.0)
@@ -857,8 +853,6 @@ def test_should_trip_budget_genuine_anomaly_survives_compaction_discount():
 
 
 def test_should_trip_budget_host_discounts_every_compaction():
-    # Ten compactions at $1 each discount $10 off $15: $5 <= $6 on the host,
-    # which counts compactions itself and caps none of them.
     r = _anomaly_result(compaction_count=10)
     assert (
         _should_trip_budget(15.0, None, 6.0, r, anomaly_compaction_allowance_usd=1.0)
@@ -872,7 +866,7 @@ def test_should_pause_terminates_and_marks_paused(tmp_path):
     graceful terminate (NOT an error / not kill-first)."""
     runner = FakeRunner(exit_code=0)
     mock_proc = TestRunAgent._mock_popen(exit_code=0, lines=["a\n", "b\n", "c\n"])
-    mock_proc.poll.return_value = None  # still running when paused
+    mock_proc.poll.return_value = None
     mock_proc.pid = 4242
     config = DispatchConfig()
     config.logging.dir = str(tmp_path / "logs")
@@ -892,12 +886,10 @@ def test_should_pause_terminates_and_marks_paused(tmp_path):
             worktree_dir=tmp_path,
             config=config,
             issue_num=1,
-            should_pause=lambda: True,  # fires on the immediate first check
+            should_pause=lambda: True,
         )
 
     assert result.paused is True
-    # Graceful pause SIGTERMs the agent's whole process GROUP (once; wait succeeds so
-    # no SIGKILL escalation), not just the leader.
     mock_killpg.assert_called_once()
 
 
@@ -932,11 +924,9 @@ def test_should_pause_is_throttled(tmp_path):
             issue_num=1,
             should_pause=_should_pause,
             _now=lambda: 100.0,
-        )  # frozen
+        )
 
-    # last_check inits to now-3, so the first check fires (n>=1); the frozen clock
-    # then keeps now-last_check at 0 < 3, so NO further checks -> exactly 1.
-    assert calls["n"] == 1  # NOT 50 — throttled
+    assert calls["n"] == 1
 
 
 def test_should_pause_exception_is_swallowed(tmp_path):
@@ -966,7 +956,7 @@ def test_should_pause_exception_is_swallowed(tmp_path):
             _now=lambda: 100.0,
         )
 
-    assert result.paused is False  # swallowed, run completed normally
+    assert result.paused is False
 
 
 def test_emit_stream_event_writes_step_line(tmp_path):
@@ -985,17 +975,14 @@ def test_emit_stream_event_writes_step_line(tmp_path):
                 input_tokens=120,
                 output_tokens=30,
             ),
-            # Accumulated totals are deliberately DISTINCT from the per-step
-            # tokens so the assertions below would fail if the step record ever
-            # sourced its input/output from the accumulated totals.
             accumulated_input=500,
             accumulated_output=200,
             model="claude-sonnet-4-6",
         )
     lines = [json.loads(line) for line in ef.read_text().splitlines()]
     step = next(line for line in lines if line["type"] == "step")
-    assert step["input"] == 120  # per-step, not accumulated 500
-    assert step["output"] == 30  # per-step, not accumulated 200
+    assert step["input"] == 120
+    assert step["output"] == 30
     assert "cost_usd" in step
 
 
@@ -1089,7 +1076,6 @@ def test_emit_step_event_uses_per_step_cost_not_cumulative():
     from kew.runners.protocol import StreamEvent
 
     fh = io.StringIO()
-    # per-step tokens (200/40); accumulated is larger (300/60) — cost MUST use per-step.
     ev = StreamEvent(
         raw_line="x", event_type="step", input_tokens=200, output_tokens=40
     )
@@ -1106,7 +1092,7 @@ def test_emit_step_event_uses_per_step_cost_not_cumulative():
     per_step = _cost_from_accumulated("claude-sonnet-4-6", 200, 40, None)
     cumulative = _cost_from_accumulated("claude-sonnet-4-6", 300, 60, None)
     assert line["cost_usd"] == pytest.approx(per_step)
-    assert line["cost_usd"] != pytest.approx(cumulative)  # not the accumulated cost
+    assert line["cost_usd"] != pytest.approx(cumulative)
 
 
 def test_emit_step_event_prices_cache_tokens_at_discount():
@@ -1140,8 +1126,7 @@ def test_emit_step_event_prices_cache_tokens_at_discount():
     )
     folded = _cost_from_accumulated("claude-sonnet-4-6", 100 + 2000 + 8000, 40, None)
     assert line["cost_usd"] == pytest.approx(cache_aware)
-    assert line["cost_usd"] < folded  # cache discount applied
-    # The cache split is logged alongside cost so the record is self-reconcilable.
+    assert line["cost_usd"] < folded
     assert line["cache_creation"] == 2000
     assert line["cache_read"] == 8000
 
@@ -1158,7 +1143,7 @@ def test_budget_tripped_fires_on_cost_anomaly():
     result = DispatchResult(exit_code=-1, issue_num=1, log_file=Path("/tmp/x"))
     result.accumulate_usage(input_tokens=0, output_tokens=1_000_000)
     proc = MagicMock(spec=subprocess.Popen)
-    proc.poll.return_value = None  # still running
+    proc.poll.return_value = None
 
     tripped = _budget_tripped(
         result,
@@ -1182,7 +1167,7 @@ def test_budget_tripped_no_anomaly_when_under_threshold():
     from kew.tracking import DispatchResult
 
     result = DispatchResult(exit_code=-1, issue_num=1, log_file=Path("/tmp/x"))
-    result.accumulate_usage(input_tokens=0, output_tokens=1_000_000)  # $15
+    result.accumulate_usage(input_tokens=0, output_tokens=1_000_000)
     proc = MagicMock(spec=subprocess.Popen)
     proc.poll.return_value = None
 
@@ -1192,7 +1177,7 @@ def test_budget_tripped_no_anomaly_when_under_threshold():
         None,
         None,
         proc,
-        anomaly_threshold_usd=100.0,  # $15 < $100 => no trip
+        anomaly_threshold_usd=100.0,
     )
     assert tripped is False
     assert result.breaker_rule == ""
@@ -1432,7 +1417,6 @@ def test_native_step_costs_sum_into_reported_cost(tmp_path):
             model="openrouter/deepseek/deepseek-chat",
         )
 
-    # Summed native spend, not the token×bound estimate over 4M input tokens.
     assert result.reported_cost_usd == pytest.approx(0.1064)
     result.compute_cost(model="openrouter/deepseek/deepseek-chat")
     assert result.estimated_cost_usd == pytest.approx(0.1064)
@@ -1496,7 +1480,6 @@ def test_emit_step_event_prefers_native_cost_over_token_estimate():
     line = json.loads(fh.getvalue().strip().splitlines()[-1])
     assert line["type"] == "step"
     assert line["cost_usd"] == pytest.approx(0.06)
-    # And definitely not the (much larger) token estimate over 2M input tokens.
     token_estimate = _cost_from_accumulated("claude-sonnet-4-6", 2_000_000, 8_000, None)
     assert token_estimate > 0.06
     assert line["cost_usd"] != pytest.approx(token_estimate)
@@ -1588,7 +1571,7 @@ def test_watchdog_kills_container_not_pgid(tmp_path):
     )
     runner = FakeRunner(lines=["line1\n"], exit_code=0, stream_events=[usage_ev])
     mock_proc = TestRunAgent._mock_popen(exit_code=0, lines=["line1\n"])
-    mock_proc.poll.return_value = None  # still running when watchdog trips
+    mock_proc.poll.return_value = None
     config = DispatchConfig()
     config.logging.dir = str(tmp_path / "logs")
     mock_handle = MagicMock()
@@ -1921,8 +1904,6 @@ class TestWallClockKillReachesTheContainer:
     def test_a_quota_kill_is_named_not_reported_as_a_timeout(
         self, tmp_path: Path, capsys
     ):
-        # The watchdog's 137 carries the cap that fired; "Timed out after N
-        # minutes" for a checkout cap misdirects the operator.
         checkout = tmp_path / "checkout"
         checkout.mkdir()
         (checkout / "blob").write_bytes(b"x" * 2048)
@@ -1993,9 +1974,6 @@ class TestWallClockKillReachesTheContainer:
     def test_a_137_long_before_the_deadline_is_not_a_timeout(
         self, tmp_path: Path, capsys
     ):
-        # A cgroup OOM or an in-container SIGKILL exits 137 within seconds of
-        # a long budget; reporting that as a timeout (and auditing wall_clock)
-        # is the mislabel round 3 executed live.
         runner = FakeRunner(lines=[], exit_code=137, stream_events=[])
         proc = TestRunAgent._mock_popen(exit_code=137, lines=[])
         cidfile = tmp_path / "oom.cid"
@@ -2039,10 +2017,7 @@ class TestWallClockKillReachesTheContainer:
         err = capsys.readouterr().err
         assert "Killed (exit 137)" in err and "not a timeout" in err
         assert "Timed out after" not in err
-        # The kill starts before identity capture. Removal uses the exact ID
-        # after the daemon probe loads it from the cidfile.
         argvs = [c.args[0] for c in killer.call_args_list]
-        # The daemon asked whether this 137 was an OOM (it was not).
         assert [argv[:2] for argv in argvs] == [
             ["docker", "kill"],
             ["docker", "events"],
@@ -2054,10 +2029,6 @@ class TestWallClockKillReachesTheContainer:
     def test_a_cgroup_oom_is_named_a_memory_cap_not_an_anonymous_hard_kill(
         self, tmp_path: Path, capsys
     ):
-        # The gap #1767 closes: an OOM-killed container exits 137 like every
-        # other hard kill, `--rm` has already removed it, and the operator was
-        # told "memory cap (OOM) or an in-container SIGKILL" — a guess. The
-        # daemon's `oom` event settles it, and names the limit that fired.
         runner = FakeRunner(lines=[], exit_code=137, stream_events=[])
         proc = TestRunAgent._mock_popen(exit_code=137, lines=[])
         cidfile = tmp_path / "oomed.cid"
@@ -2106,23 +2077,16 @@ class TestWallClockKillReachesTheContainer:
                 container_handle=handle,
             )
         assert result.exit_code == 137
-        # resource_cap, so the breaker event names it and the retry ladder
-        # stops instead of re-entering the same over-quota container.
         assert result.hard_stop == "resource_cap"
         assert "OOM-killed" in result.resource_cap_reason
         assert "memory cap (8g)" in result.resource_cap_reason
         err = capsys.readouterr().err
         assert "Killed by host cap" in err
         assert "Timed out after" not in err
-        # The cap is evidence, not just a stderr message: the run's log
-        # carries the same terminal cap event a watchdog breach writes (the
-        # reason itself stays out of the sanitized log, as it does there).
         log = result.log_file.read_text(encoding="utf-8")
         assert RESOURCE_CAP_EVENT in log
 
     def test_an_oom_probe_does_not_run_for_a_clean_exit(self, tmp_path: Path):
-        # The probe is a per-run daemon call; a run that exited 0 has nothing
-        # to explain and must not pay for it.
         runner = FakeRunner(lines=[], exit_code=0, stream_events=[])
         proc = TestRunAgent._mock_popen(exit_code=0, lines=[])
         handle = ContainerHandle(proc, "kew-clean", watchdog_interval_seconds=0.01)
@@ -2156,9 +2120,6 @@ class TestWallClockKillReachesTheContainer:
         assert [c.args[0][1] for c in run.call_args_list] == []
 
     def test_kews_own_stops_are_not_hard_kills(self, tmp_path: Path):
-        # pause / budget / cost-anomaly all docker-kill the container (137,
-        # before the deadline, no watchdog reason); they are kew's decision,
-        # not an OOM, and must not be reported or audited as hard_kill.
         from kew.orchestrator import classify_hard_stop
 
         for field in ("paused", "budget_exceeded"):
@@ -2172,8 +2133,6 @@ class TestWallClockKillReachesTheContainer:
         assert classify_hard_stop(result, timeout_seconds=3600) == ""
 
     def test_a_137_at_or_past_the_budget_is_a_timeout(self, tmp_path: Path):
-        # The wrapper records its own enforced window. Exactly-at counts
-        # (>=, not >).
         from kew.orchestrator import classify_hard_stop
 
         for elapsed in (60.0, 90.019):
@@ -2213,14 +2172,12 @@ class TestWallClockKillReachesTheContainer:
         assert classify_hard_stop(result, timeout_seconds=60) == "hard_kill"
 
     def test_a_host_run_has_nothing_to_kill(self):
-        _kill_container_after_timeout(None, 124, 124)  # must not raise
+        _kill_container_after_timeout(None, 124, 124)
 
 
 def test_stream_reads_are_bounded_so_one_line_cannot_exhaust_host_memory(
     tmp_path: Path,
 ):
-    # The agent chooses how many bytes it writes before a newline; an unbounded
-    # readline turns that choice into unbounded host memory.
     runner = FakeRunner(lines=[], exit_code=0, stream_events=[])
     mock_proc = TestRunAgent._mock_popen(exit_code=0, lines=["a\n"])
     config = DispatchConfig()
@@ -2302,7 +2259,7 @@ def _stop_stream(runner_name: str, text: str) -> list[str]:
                 }
             ),
         ]
-    return [text, "I could not make it pass."]  # hermes: stdout is the reply
+    return [text, "I could not make it pass."]
 
 
 def _run_stream(
@@ -2316,7 +2273,6 @@ def _run_stream(
 
     runner = get_runner(runner_name)
     if runner_name == "hermes":
-        # hermes reports a clean finish only through its usage file.
         assert tmp_path is not None
         usage = tmp_path / "usage.json"
         usage.write_text(json.dumps({"completed": True}))
@@ -2444,7 +2400,6 @@ def test_a_forged_early_result_does_not_spare_the_rest_of_the_run(tmp_path):
         *[_claude_turn()] * 20,
         _claude_result(_turn_usd(21)),
     ]
-    # Five runs at a $0.675 median arm the ceiling at 3x: $2.025.
     run = run_host_stream(tmp_path, lines, anomaly_threshold_usd=_turn_usd(2.7))
 
     run.killpg.assert_called_once_with(run.proc.pid, signal.SIGTERM)
@@ -2515,7 +2470,7 @@ def test_anomaly_crossing_before_the_terminal_event_still_terminates(tmp_path):
     run.proc.wait.assert_any_call(timeout=10)
     assert run.result.breaker_rule == "cost_anomaly"
     assert run.result.error_category == "circuit_breaker"
-    assert run.result.terminal_observed is False  # the stream stopped at the trip
+    assert run.result.terminal_observed is False
 
 
 def test_a_budget_stop_after_a_flag_is_recorded_as_the_budget_stop(tmp_path):

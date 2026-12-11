@@ -34,11 +34,6 @@ import pytest
 from kew.run_store import RunStatus
 from kew.service.models import EpicTimelineDTO
 
-#: Every committed timeline fixture, each beside the snapshot fixture for the
-#: same ref — the snapshot that decides which nodes get a lane and what status
-#: each lane ends in. The go-live (Linear) epic earned one in design review C2
-#: (D22): the page reads `/timeline` for whichever epic is open, and the ref
-#: with no fixture simply 404'd.
 _FIXTURES = {
     "launch-fixes": (
         "frontend/fixtures/factory/epics-launch-fixes-timeline.json",
@@ -159,7 +154,6 @@ def test_the_timeline_fixture_draws_what_the_gantt_has_to_render(
     assert {"READY", "NEEDS_CHANGES", "READY_WITH_RESIDUALS"} <= verdicts
     assert any(node.merged_at for node in dto.nodes)
     assert any(not node.bands and not node.runs for node in dto.nodes)
-    # Ordered by first activity, with the quiet lanes last.
     activity = [
         min(
             [band.from_ for band in node.bands]
@@ -169,7 +163,6 @@ def test_the_timeline_fixture_draws_what_the_gantt_has_to_render(
         for node in dto.nodes
     ]
     assert activity == sorted(activity, key=lambda a: (a == "", a))
-    # The span opens at the earliest activity anywhere in the epic.
     assert dto.span.start == activity[0]
     assert dto.span.end == dto.now
 

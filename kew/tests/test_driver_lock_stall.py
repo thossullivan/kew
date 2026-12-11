@@ -51,12 +51,9 @@ _isolate_tool_paths = _fx._isolate_tool_paths
 
 runner = CliRunner()
 
-_LOCKED_OUT = 11  # the `kew epic _tick` child's locked-out exit (cli.epic)
+_LOCKED_OUT = 11
 _ROUNDS = 4
 
-# The holder: take the lock through kew's own code (so the record names this
-# process's real start token), backdate its heartbeat past the stale line, say
-# so, and wait — to be stopped by the test.
 _HOLDER = r"""
 import json, sys, threading
 from datetime import UTC, datetime, timedelta
@@ -101,13 +98,10 @@ def _stopped_holder(lock: Path, epic: str) -> Iterator[int]:
         assert os.WIFSTOPPED(status)
         yield proc.pid
     finally:
-        proc.kill()  # SIGKILL ends a stopped process too
+        proc.kill()
         proc.wait()
         if proc.stdout is not None:
             proc.stdout.close()
-
-
-# --- the lock -----------------------------------------------------------------
 
 
 def test_a_stopped_holder_is_not_stolen_and_reads_stalled(tmp_path: Path) -> None:
@@ -155,9 +149,6 @@ def test_a_beating_holder_and_an_older_kews_record_are_not_stalled(
         assert stalled_holder(legacy) is None
 
 
-# --- the tick -----------------------------------------------------------------
-
-
 def test_a_tick_locked_out_by_a_stopped_holder_is_stalled(driver_env: Any) -> None:
     with _stopped_holder(driver_env.lock_path, "dag-hung"):
         result = driver_env.advance()
@@ -173,9 +164,6 @@ def test_a_tick_locked_out_by_a_beating_driver_is_still_progressing(
         result = driver_env.advance()
     assert result.locked_out is True
     assert result.signal is TerminalSignal.PROGRESSING
-
-
-# --- the drive ----------------------------------------------------------------
 
 
 @pytest.fixture
@@ -283,8 +271,6 @@ def test_drive_status_lists_no_stall_for_a_beating_driver(
     assert document["stalled_locks"] == []
 
 
-# --- kew epic status ----------------------------------------------------------
-
 _EPIC = "dag-1"
 
 
@@ -355,8 +341,6 @@ def test_epic_status_with_a_beating_driver_keeps_its_signal(
     assert document["lock_holder"]["action"] is None
 
 
-# --- a damaged lock file ------------------------------------------------------
-
 _DAMAGED = {
     "pid-overflow": (
         b'{"pid": 99999999999999999999, "heartbeat": "2020-01-01T00:00:00+00:00",'
@@ -418,6 +402,6 @@ def test_drive_status_reads_past_a_damaged_lock_file(
     with _held_damaged(_epic_lock_path(cfg, "epic:b"), raw):
         text = status()
         document = status("--json")
-    assert text.exit_code == 1, text.output  # no drive runs; nothing crashed
+    assert text.exit_code == 1, text.output
     assert document.exit_code == 1, document.output
     assert json.loads(document.stdout)["stalled_locks"] == []

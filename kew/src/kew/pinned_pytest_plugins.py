@@ -35,8 +35,6 @@ class PinnedPlugin:
     distribution: str
 
 
-#: What kew's own suite needs: xdist for the parallel phase, pytest-cov,
-#: pytest-asyncio and anyio's plugin for its async tests.
 PINNED_PYTEST_PLUGINS: tuple[PinnedPlugin, ...] = (
     PinnedPlugin("xdist", "xdist.plugin", "pytest-xdist"),
     PinnedPlugin("pytest_cov", "pytest_cov.plugin", "pytest-cov"),
@@ -44,8 +42,6 @@ PINNED_PYTEST_PLUGINS: tuple[PinnedPlugin, ...] = (
     PinnedPlugin("anyio", "anyio.pytest_plugin", "anyio"),
 )
 
-#: Every top-level package whose code runs the tests or carries their
-#: reports, and the one distribution allowed to install it.
 PINNED_PACKAGES: Mapping[str, str] = {
     "_pytest": "pytest",
     "pytest": "pytest",
@@ -57,14 +53,10 @@ PINNED_PACKAGES: Mapping[str, str] = {
     "anyio": "anyio",
 }
 
-#: The distributions a judged run cannot do without.
 REQUIRED_DISTRIBUTIONS = ("pytest", "pluggy")
 
-#: The variable that switches pytest's entry-point autoload off.
 AUTOLOAD_OFF = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
 
-#: The variables kew's report plugin reads — the same names
-#: :mod:`kew.held_out_report_plugin` declares, which never imports kew.
 REPORT_ENV = "KEW_HELD_OUT_REPORT"
 SETTINGS_ENV = "KEW_HELD_OUT_SETTINGS"
 CHECKOUT_ENV = "KEW_HELD_OUT_CHECKOUT"
@@ -73,7 +65,6 @@ NAME_PASSES_ENV = "KEW_HELD_OUT_NAME_PASSES"
 LIST_COLLECTED_ENV = "KEW_HELD_OUT_LIST_COLLECTED"
 EXPECTED_ENV = "KEW_HELD_OUT_EXPECTED"
 
-#: The report plugin's module name: this, then random hex.
 PLUGIN_PREFIX = "kew_held_out_"
 
 
@@ -122,11 +113,8 @@ def _identity(entries: list[dict[str, Any]]) -> list[tuple[str, str, tuple[str, 
 class Pins:
     """What a judged run may load: versions from the base's lock, and why not."""
 
-    #: Each pinned distribution the base's lock carries, and its version;
-    #: ``None`` for a project with no lock (:func:`unlocked`).
     versions: tuple[tuple[str, str], ...] | None
 
-    #: Why the run is refused whatever it reports, if it is.
     refused: tuple[str, ...] = ()
 
     @property
@@ -152,7 +140,6 @@ class Pins:
         )
 
 
-#: No lock read yet: every run judged by these is refused.
 NO_PINS = Pins(versions=(), refused=("kew read no pins for this run",))
 
 

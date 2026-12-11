@@ -55,13 +55,10 @@ from kew.run_store_publication_jobs import (
 )
 from kew.subprocess_utils import run_with_backoff as _default_run
 
-# Callable[..., subprocess.CompletedProcess[str]]-shaped; injectable for tests.
 RunFn = Any
 
 _GREEN_MERGE_STATES = frozenset({"CLEAN", "HAS_HOOKS"})
 
-# Keep the recovery read bounded: a corrupt or unexpectedly large local store
-# must not turn one tick into an unbounded GitHub request fan-out.
 _PERSISTED_PR_BATCH_LIMIT = 100
 
 _logger = logging.getLogger(__name__)
@@ -79,18 +76,9 @@ class NodeFacts:
     merge_state_status: str | None
     head_oid: str | None
     pr_pushed_at: str | None
-    # Provider-neutral admission fact. GitHub defaults to TODO; Linear sets
-    # QUEUED until both explicit epic admission markers are present.
     admission_status: NodeStatus = NodeStatus.TODO
-    # The linked PR's own state ("OPEN"/"MERGED"/"CLOSED"/"UNKNOWN"), or None
-    # when no PR is linked. `state` above is the item state.
     pr_state: str | None = None
-    # How the PR was linked: "ledger" (the URL kew persisted at publication),
-    # "closing-ref" (GitHub's keyword-derived reference), or "branch" (an open
-    # or merged PR whose head is this node's branch). None when nothing linked.
     pr_link_source: str | None = None
-    #: True/False when the provider can observe a closing reference for the
-    #: linked PR (GitHub); None when it cannot (Linear, readers without one).
     pr_has_closing_ref: bool | None = None
 
 
@@ -103,17 +91,12 @@ class RepositoryPermission:
     permission: str
 
 
-# Mirrors `config.branches.prefix`'s default.
 _DEFAULT_BRANCH_PREFIX = "agent/issue-"
 _LINK_PR_FIELDS = (
     "number,url,state,reviewDecision,mergeStateStatus,headRefOid,"
     "headRefName,commits,latestReviews,author,title"
 )
-#: The one-PR fresh read adds the base branch, which the merge gates bind:
-#: a PR retargeted under a verification merges where none was run.
 _FRESH_PR_FIELDS = f"{_LINK_PR_FIELDS},baseRefName"
-# Authors are `{ login }` only, exactly as `gh` prints them: the merge gate's
-# reviewer checks must see the same evidence whichever read produced the PR.
 _BATCH_PR_SELECTION = """
 fragment LinkPr on PullRequest {
   number url state reviewDecision mergeStateStatus headRefOid headRefName title
@@ -124,9 +107,7 @@ fragment LinkPr on PullRequest {
   }
 }
 """
-# Matches the `--limit 5` of the per-branch fallback.
 _BRANCH_PR_PAGE = 5
-# `mergeStateStatus` is still served behind GitHub's merge-info preview.
 _MERGE_INFO_PREVIEW = "Accept: application/vnd.github.merge-info-preview+json"
 
 
@@ -247,7 +228,6 @@ def _candidate_pr(
     pr = initial or {}
     if source != "branch" or str(pr.get("state", "")).upper() not in _PR_STATE_RANK:
         read = batch.pr_facts(number)
-        # ``None`` is a batch-only view saying "not read this tick".
         if read is not None:
             pr = read if isinstance(read, dict) else {}
     return _PrCandidate(
@@ -478,20 +458,11 @@ def reconcile_awaiting_publication(
     return changed
 
 
-# Human-review backpressure facts.
-
-#: Local review rows are read for DETAIL only (how many, how old, how big) —
-#: never for the number the cap is compared against.
 _REVIEW_DETAIL_SCAN_LIMIT = 200
 
 
-# The durable no-change projection one tick reads.
-
-#: States in which a dependent may still be owed a durable effect intent.
 _EFFECT_ENQUEUEABLE_STATES = frozenset({AUTHORIZED, SYNC_PENDING, EFFECT_PENDING})
 
-#: States in which an acknowledged effect still means what it said. A rejected
-#: judgment revokes the outcome, so an effect it already wrote stops granting.
 _EFFECT_HONOURING_STATES = frozenset({EFFECT_PENDING, COMPLETED})
 
 
@@ -503,8 +474,6 @@ class NoChangeFacts:
     judgment_id: str
     generation: int
     state: str
-    #: True only when at least one sync job exists and EVERY one of them is
-    #: ``acked``.
     sync_acknowledged: bool
     effects: tuple[DependencyEffect, ...]
 
@@ -658,7 +627,6 @@ def _persisted_review_observation(
     except HumanReviewError:
         return None
     except Exception as exc:  # noqa: BLE001
-        # Engaged but blind.
         return unavailable_review_observation(
             delivery_repo=delivery_repo,
             generation=0,
@@ -919,9 +887,6 @@ class GitHubFactsReader:
         self._prepared_issues: dict[int, dict[str, Any]] = {}
         self._queried_branches: set[str] = set()
         self._unresolved_numbers: set[int] = set()
-        #: GraphQL points this reader spent since the last ``prepare`` — the
-        #: batch query's own ``rateLimit.cost``, plus GitHub's 1-point floor
-        #: for each per-node ``gh`` read it still had to make.
         self.graphql_points = 0
 
     def prime_issue_snapshots(self, snapshots: Mapping[int, dict[str, Any]]) -> None:
@@ -1299,8 +1264,6 @@ class GitHubFactsReader:
                 check=False,
             )
         except Exception:
-            # A REST transport failure is an unknown fact, never evidence
-            # that a PR is gone or merged.
             return None
         if getattr(result, "returncode", 1) != 0:
             return None

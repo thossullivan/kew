@@ -22,15 +22,9 @@ from kew import palette
 _SRC = Path(palette.__file__).resolve().parent
 _PALETTE_FILE = Path(palette.__file__).resolve()
 
-# A colour name held in a variable (``color = "green"``) escapes the markup grep
-# but reaches the terminal the same way.
 _COLOR_NAME = r"red|green|yellow|blue|magenta|cyan|white|black|bright_[a-z]+"
 _BARE_NAME_RE = re.compile(rf"""(['"])({_COLOR_NAME})\1""")
 
-# Mirrors the acceptance-criteria grep, widened to also catch closing tags,
-# stacked modifiers (``[bold dim red]``, ``[/bold green]``) and — the form that
-# slipped past the first pass — background colours on either side of Rich's
-# ``on`` (``[red on blue]``, ``[bold white on red]``, ``[#ff2a6d on red]``).
 _STYLE_WORD = r"(?:bold|dim|italic|underline|reverse|blink|strike|not)"
 _ANY_COLOR = r"(?:#[0-9a-fA-F]{6}|[a-z_]+)"
 _NAMED_COLOR_RE = re.compile(
@@ -135,8 +129,6 @@ class TestNamedColorPattern:
             "[bold dim red]",
             "[/bold green]",
             "[bright_magenta]",
-            # Background colours — the form that let `[bold white on red]`
-            # survive the first migration.
             "[red on blue]",
             "[bold white on red]",
             "[/bold white on red]",

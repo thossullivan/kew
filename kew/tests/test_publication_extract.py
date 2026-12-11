@@ -53,8 +53,6 @@ _CPU_CAP_REJECTION = (
 
 _IMAGE = os.environ.get("KEW_TEST_AGENT_IMAGE", "")
 
-# Opted in without docker names docker, so KEW_REQUIRE_TOOLS=1 can tell an
-# opt-in left off (intended) from a missing tool (tests/support/required_tools.py).
 _REQUIRES_IMAGE = pytest.mark.skipif(
     not _IMAGE or not shutil.which("docker"),
     reason=(
@@ -92,8 +90,6 @@ def _argv(tmp_path: Path, **overrides: object) -> list[str]:
 
 class TestEveryDifferenceFromTheAgentIsAReduction:
     def test_it_gets_no_network_at_all(self, tmp_path: Path):
-        # The agent needs egress and gets an allowlist. Extraction reads
-        # committed objects on a local disk and needs none.
         argv = _argv(tmp_path)
         assert argv[argv.index("--network") + 1] == "none"
 
@@ -106,14 +102,10 @@ class TestEveryDifferenceFromTheAgentIsAReduction:
             network="allowlist",
             runner="claude-code",
         )
-        # Stated as a contrast, because "no credential names" is only meaningful
-        # against a builder that does inject them.
         assert "CLAUDE_CODE_OAUTH_TOKEN" in agent
 
         argv = _argv(tmp_path)
         env_values = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
-        # Nothing here reads a model, so a token in this container could only
-        # ever leak — never be used.
         assert env_values == [
             "HOME=/tmp",
             "HTTP_PROXY=",
@@ -132,13 +124,9 @@ class TestEveryDifferenceFromTheAgentIsAReduction:
         argv = _argv(tmp_path)
         mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
         assert f"{tmp_path / 'checkout'}:/work:ro" in mounts
-        # The artifact directory is the one thing it may write.
         assert f"{tmp_path / 'artifact'}:{EXTRACT_MOUNT_PATH}" in mounts
 
     def test_the_container_name_cannot_collide_with_the_agents(self, tmp_path: Path):
-        # `docker kill kew-<slug>` must be unambiguous about which container it
-        # stops, or a kill aimed at a runaway agent could take the extraction —
-        # or miss.
         argv = _argv(tmp_path)
         assert argv[argv.index("--name") + 1] == "kew-extract-1234"
 
@@ -148,8 +136,6 @@ class TestEveryDifferenceFromTheAgentIsAReduction:
         assert argv[-2:] == [_OID, EXTRACT_MOUNT_PATH]
 
     def test_the_runtime_stays_a_bare_name(self, tmp_path: Path):
-        # argv[0] goes through the subprocess allowlist, which matches NAMES; a
-        # resolved /usr/local/bin/docker is rejected at launch.
         assert _argv(tmp_path, runtime="docker")[0] == "docker"
 
 
@@ -168,7 +154,6 @@ class TestTheHardeningDoesNotDriftFromTheAgents:
             ("--cap-drop", "ALL"),
             ("--security-opt", "no-new-privileges"),
             ("--read-only", None),
-            # Sized; the size is pinned in tests/test_sandbox.py.
             ("--tmpfs", "/tmp:size=1g"),
             ("--pids-limit", "1024"),
         ]
@@ -190,8 +175,6 @@ class TestTheHardeningDoesNotDriftFromTheAgents:
                         f"{which} changed {flag}"
                     )
 
-        # A resource cap present on only one of the two containers is a cap an
-        # attacker avoids by choosing the other one.
         caps = resource_limit_args()
         for flag, value in zip(caps[::2], caps[1::2], strict=True):
             for argv, which in ((agent, "agent"), (extract, "extract")):
@@ -203,13 +186,13 @@ class TestTheBaseMustBeAResolvedObjectId:
     @pytest.mark.parametrize(
         "base",
         [
-            "-x",  # would become an OPTION to the producer's git commands
+            "-x",
             "--upload-pack=touch /tmp/pwned",
             "main",
             "origin/main",
             "a" * 39,
             "a" * 41,
-            "A" * 40,  # uppercase is not what git prints
+            "A" * 40,
             "",
             "a" * 40 + " extra",
         ],
@@ -235,7 +218,6 @@ class TestEveryProducerRefusalHasAnExplanation:
     fails here.
     """
 
-    #: Docker's own launch failures, which the producer never emits itself.
     _RUNTIME_CODES = frozenset({125, 126, 127})
 
     def _script_codes(self) -> set[int]:
@@ -243,7 +225,6 @@ class TestEveryProducerRefusalHasAnExplanation:
         script = (repo_root / "docker" / "extract-artifact.sh").read_text(
             encoding="utf-8"
         )
-        # `exit 0` is success and never reaches the table.
         return {int(code) for code in re.findall(r"\bexit (\d+)\b", script)} - {0}
 
     def test_every_code_the_producer_can_exit_with_is_explained(self) -> None:
@@ -276,9 +257,6 @@ def _fail_with(tmp_path: Path, code: int, stderr: str) -> None:
 
 class TestTheOutputDirectoryIsOurs:
     def test_it_refuses_a_directory_that_already_exists(self, tmp_path: Path):
-        # Docker creates a missing bind-mount target as ROOT, and the producer
-        # refuses a directory with content in it. Creating it here, 0700, is
-        # what keeps both of those from being the caller's problem.
         artifact_dir = tmp_path / "artifact"
         artifact_dir.mkdir()
 
@@ -450,10 +428,8 @@ class TestCpuCapacityRace:
         ]
         timeouts = [call.kwargs["timeout"] for call in container_run_calls]
         assert timeouts[0] == pytest.approx(300, abs=0.5)
-        assert 0 < timeouts[1] <= timeouts[0]  # one shared deadline, not two budgets
+        assert 0 < timeouts[1] <= timeouts[0]
         assert probe.call_args_list == [mock.call("docker"), mock.call("docker")]
-        # After the retry succeeds, completion is confirmed through runtime
-        # state and the container is removed once without force.
         assert [call.args[0][1] for call in run.call_args_list] == [
             "run",
             "run",
@@ -518,12 +494,6 @@ def test_host_walker_matches_the_shell_producer_bytes(tmp_path: Path, _tools) ->
     assert {
         path.name: path.read_bytes() for path in (host_dir / "blobs").iterdir()
     } == {path.name: path.read_bytes() for path in (shell_dir / "blobs").iterdir()}
-
-
-# --------------------------------------------------------------------------
-# Dependency installs. `npm ci` and `uv sync` leave symlinks under
-# node_modules/ and .venv/; an untracked install is not work and is skipped.
-# --------------------------------------------------------------------------
 
 
 def _write(root: Path, relative: str, content: str) -> Path:
@@ -646,13 +616,6 @@ class TestUntrackedDependencyInstallsAreSkipped:
         assert artifact.omitted_dependency_directories == ()
 
 
-# --------------------------------------------------------------------------
-# Base ignore rules. `npm run check` and `mkdocs build` leave
-# generated output the base's .gitignore files already name; only the BASE
-# commit's rules decide, and only for untracked paths.
-# --------------------------------------------------------------------------
-
-
 def _extract_with_base(
     tmp_path: Path, checkout: Path, base: dict[str, str], name: str = "artifact"
 ):
@@ -721,7 +684,6 @@ class TestBaseIgnoreRulesDropUntrackedOutput:
             _write(checkout, relative, content)
         _write(checkout, "build/keep.txt", "after\n")
         _write(checkout, "deps.lock", "v2\n")
-        # Untracked, beneath the ignored-but-tracked directory: git ignores it.
         _write(checkout, "build/new.txt", "generated\n")
 
         artifact = _extract_with_base(tmp_path, checkout, base)
@@ -758,7 +720,6 @@ class TestBaseIgnoreRulesDropUntrackedOutput:
         _write(checkout, ".gitignore", "*.log\nfeature.py\nsecret/\n")
         _write(checkout, "feature.py", "real work\n")
         _write(checkout, "secret/x.txt", "also work\n")
-        # A .gitignore the agent planted in a new directory is data too.
         _write(checkout, "gen/.gitignore", "*\n")
         _write(checkout, "gen/out.txt", "work\n")
 
@@ -802,8 +763,6 @@ class TestBaseIgnoreRulesDropUntrackedOutput:
         checkout = tmp_path / "checkout"
         base = {
             ".gitignore": "gen/\n!gen/keep.txt\nout/\n",
-            # Tracked, so out/ is walked; its negation still cannot re-include
-            # a file whose parent directory the root rule excludes.
             "out/.gitignore": "!keep.txt\n",
             "other/.gitignore": "*\n!*.md\n",
         }
@@ -962,8 +921,6 @@ class TestBaseIgnoreRulesDropUntrackedOutput:
     def test_a_symlink_to_a_directory_is_not_matched_as_a_directory(
         self, tmp_path: Path
     ) -> None:
-        # git uses lstat: a symlink is never a directory, so `site/` does not
-        # match a link named site, and the link refuses as before.
         checkout = tmp_path / "checkout"
         base = {".gitignore": "site/\n"}
         elsewhere = tmp_path / "elsewhere"
@@ -973,13 +930,6 @@ class TestBaseIgnoreRulesDropUntrackedOutput:
         with pytest.raises(PublicationRefused) as refused:
             _extract_with_base(tmp_path, checkout, base)
         assert [r.path for r in refused.value.rejections] == ["site"]
-
-
-# --------------------------------------------------------------------------
-# Nested worktrees and clones. An agent that runs `git worktree add`
-# or `git clone` inside the workspace leaves another repository's tree there;
-# it is not this run's work, and its symlinks refused every publication.
-# --------------------------------------------------------------------------
 
 
 def _clone_admin_directory(root: Path) -> Path:
@@ -998,7 +948,6 @@ class TestNestedRepositoriesAreSkipped:
         checkout = tmp_path / "checkout"
         base = {"src/app.py": "before\n"}
         _write(checkout, "src/app.py", "after\n")
-        # `git worktree add .wt-main` writes a .git FILE naming the admin dir.
         _write(checkout, ".wt-main/.git", "gitdir: /elsewhere/.git/worktrees/main\n")
         _write(checkout, ".wt-main/src/app.py", "another checkout\n")
         _link(checkout, ".wt-main/.venv-link", "/usr/bin/python3")
@@ -1027,8 +976,6 @@ class TestNestedRepositoriesAreSkipped:
         assert artifact.omitted_nested_repositories == ("vendor/other",)
 
     def test_a_linked_worktree_admin_directory_is_skipped(self, tmp_path: Path) -> None:
-        # `--separate-git-dir` and a linked worktree keep objects and refs in
-        # the main repository, named by `commondir` — git opens it regardless.
         checkout = tmp_path / "checkout"
         _write(checkout, "real.txt", "work\n")
         _write(checkout, "nested/.git/HEAD", "ref: refs/heads/main\n")
@@ -1059,8 +1006,6 @@ class TestNestedRepositoriesAreSkipped:
     def test_a_directory_the_base_tracks_in_is_walked_as_today(
         self, tmp_path: Path
     ) -> None:
-        # A tracked path is never left out, whatever it holds: dropping it
-        # would publish a deletion the agent never made.
         checkout = tmp_path / "checkout"
         base = {"fixtures/repo/kept.txt": "kept\n"}
         _write(checkout, "fixtures/repo/.git", "gitdir: /elsewhere\n")
@@ -1119,8 +1064,8 @@ def test_the_layouts_git_itself_writes_are_the_ones_the_skip_detects(
         base,
     )
 
-    assert (checkout / "wt-main" / ".git").is_file()  # a gitfile
-    assert (checkout / "vendor" / ".git").is_dir()  # an admin directory
+    assert (checkout / "wt-main" / ".git").is_file()
+    assert (checkout / "vendor" / ".git").is_dir()
     assert [(e.path, artifact.content(e)) for e in artifact.entries] == [
         ("app.py", b"after\n")
     ]
@@ -1153,7 +1098,6 @@ class TestAStrayGitEntryIsNotANestedRepository:
     def test_a_git_directory_without_object_storage_still_publishes(
         self, tmp_path: Path
     ) -> None:
-        # A half-written or hand-made `.git`: git calls this no repository.
         checkout = tmp_path / "checkout"
         _write(checkout, "tool/.git/HEAD", "ref: refs/heads/main\n")
         _write(checkout, "tool/main.py", "work\n")
@@ -1180,8 +1124,6 @@ class TestAStrayGitEntryIsNotANestedRepository:
     def test_a_symlink_named_git_is_not_resolved_and_does_not_skip(
         self, tmp_path: Path
     ) -> None:
-        # The walk follows nothing, so it cannot know what this points at; the
-        # name itself is skipped as it always has been, and nothing refuses.
         checkout = tmp_path / "checkout"
         _link(checkout, "pkg/.git", "/elsewhere/.git")
         _write(checkout, "pkg/mod.py", "work\n")
@@ -1199,9 +1141,6 @@ class TestAStrayGitEntryIsNotANestedRepository:
     def test_an_unreadable_git_directory_does_not_refuse_the_publication(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        # Unreadable is not evidence either way, and the walk never publishes
-        # the name: refusing here would lose the work beside it. It is the one
-        # answer reached without reading, so it is said out loud.
         checkout = tmp_path / "checkout"
         _write(checkout, "pkg/mod.py", "work\n")
         sealed = checkout / "pkg" / ".git"
@@ -1223,8 +1162,6 @@ class TestAStrayGitEntryIsNotANestedRepository:
     def test_a_huge_file_named_git_is_not_read_and_does_not_refuse(
         self, tmp_path: Path
     ) -> None:
-        # Reading it to decide would let a file the walk otherwise skips
-        # refuse the whole publication for its size.
         checkout = tmp_path / "checkout"
         _write(
             checkout,
@@ -1239,11 +1176,6 @@ class TestAStrayGitEntryIsNotANestedRepository:
 
         assert [e.path for e in artifact.entries] == ["pkg/mod.py"]
         assert artifact.omitted_nested_repositories == ()
-
-
-# --------------------------------------------------------------------------
-# Live. Everything above is a claim about a list of strings.
-# --------------------------------------------------------------------------
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -1328,9 +1260,6 @@ class TestTheWholeChainAgainstARealContainer:
         assert tree == head_tree
 
     def test_the_artifact_belongs_to_the_host(self, tmp_path: Path, agent_work, _tools):
-        # Written by the container, read by the host. If it landed owned by
-        # anyone else the host would need a directory loose enough to read —
-        # which is the thing --user avoids.
         checkout, base, _, _ = agent_work
         artifact_dir = tmp_path / "artifact"
 
@@ -1362,8 +1291,6 @@ class TestTheWholeChainAgainstARealContainer:
             uid=os.getuid(),
             gid=os.getgid(),
         )
-        # Same argv, different entrypoint: the containment under test is the
-        # flags, so the probe must run under exactly them.
         at = argv.index("--entrypoint")
         probe = [*argv[:at], "--entrypoint", "/bin/sh", *argv[at + 2 : -2]]
         result = subprocess.run(  # nosec B603
@@ -1448,9 +1375,6 @@ class TestTheWholeChainAgainstARealContainer:
     def test_the_artifact_the_container_wrote_verifies_on_the_host(
         self, tmp_path: Path, agent_work, _tools
     ):
-        # extract_in_container reads through read_artifact already; this reads it
-        # a second time, standalone, so a digest that only verified because the
-        # same process wrote it would show up.
         checkout, base, _, _ = agent_work
         artifact_dir = tmp_path / "artifact"
         extract_in_container(

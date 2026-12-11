@@ -16,8 +16,6 @@ from typing import Any
 from kew.config import PLACEMENT_LOCAL, DispatchConfig
 from kew.run_store import LOCAL_RUN_HOST, RunRecord
 
-#: Probes one pending run's owner, three-state: True alive, False *provably*
-#: dead, None unprobeable.
 RunLiveness = Callable[[RunRecord], bool | None]
 
 
@@ -42,7 +40,6 @@ class RunSite:
         return f"{self.host}/{self.instance}" if self.instance else self.host
 
 
-#: The operator machine.
 LOCAL_SITE = RunSite(LOCAL_RUN_HOST)
 
 

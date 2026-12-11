@@ -38,10 +38,8 @@ logger = logging.getLogger(__name__)
 
 Clock = Callable[[], datetime]
 
-#: Opens a store for one renewal, on the heartbeat's own thread.
 StoreOpener = Callable[[], AbstractContextManager[RunStore]]
 
-#: How often a publish waiting out a merge claim looks at it again.
 MERGE_CLAIM_POLL = timedelta(seconds=30)
 
 
@@ -288,7 +286,6 @@ def wait_out_merge_claim(
     return first
 
 
-#: The PR number at the end of a journaled pull-request URL.
 _PR_URL_NUMBER = re.compile(r"/pull/(\d+)/?$")
 
 
@@ -296,9 +293,7 @@ _PR_URL_NUMBER = re.compile(r"/pull/(\d+)/?$")
 class PrLinks:
     """What the drive's newest snapshots say about one pull request."""
 
-    #: The items whose node links to it.
     items: frozenset[str]
-    #: The heads those snapshots last read for it.
     heads: frozenset[str]
 
 

@@ -121,7 +121,6 @@ def test_every_setup_node_step_reads_the_one_pin() -> None:
 def test_the_pinned_minor_meets_every_locked_engine_range() -> None:
     assert "engine-strict=true" in _npmrc()
     ranges = _locked_ranges()
-    # The range that refused Node 20 and the one a bare "24" could miss.
     assert ranges["frontend:node_modules/undici"] == ">=22.19.0"
     assert "^24.15.0" in ranges["frontend:node_modules/jsdom"]
     refused = [

@@ -29,16 +29,12 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: Audit event type carrying every review outcome.
 REVIEW_OUTCOME_EVENT = "review.outcome"
 
-#: The host dispatcher itself is the actor — not the reviewing agent.
 _ACTOR = Actor("policy", "review-dispatch")
 
 STATUS_COMPLETED = "completed"
 STATUS_FAILED = "failed"
-#: Stopped before launch by the operator's own configuration: nothing
-#: failed, and only the operator's change resumes it.
 STATUS_REFUSED = "refused"
 
 STAGE_PRE_LAUNCH = "pre_launch"

@@ -527,10 +527,6 @@ class TestDoubtIsResolvedByWhatTheRemoteProves:
         )
 
 
-# ---------------------------------------------------------------------------
-# I14: the capacity a publication holds while a person looks at it.
-# ---------------------------------------------------------------------------
-
 _REPO = "acme/widgets"
 _OTHER = "acme/gadgets"
 _NOW = datetime(2026, 8, 21, 12, 0, tzinfo=UTC)
@@ -653,8 +649,6 @@ class TestWhatFreesAReviewSlot:
         assert disposition == SLOT_RELEASED
 
     def test_an_open_pull_request_holds_however_its_checks_look(self) -> None:
-        # Approved, changes-requested, red CI and conflicting all report the
-        # same forge state: still open, still in front of a person.
         disposition = review_slot_disposition(
             availability=REVIEW_REMOTE_AVAILABLE, pull_request=self._pr()
         )
@@ -823,8 +817,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             now=now or _NOW,
         )
 
-    # -- exactly once ----------------------------------------------------
-
     def test_two_finishers_at_the_cap_produce_one_reservation(
         self, tmp_path: Path
     ) -> None:
@@ -875,7 +867,6 @@ class TestTheAtomicPublicationCapacityTransaction:
 
         from kew.run_store import SqliteRunStore
 
-        # The remote ack never came back; the host died holding the slot.
         with SqliteRunStore(str(db)) as reopened:
             assert reopened.pending_review_count(_REPO) == 1
             assert reopened.publication_review(job.job_id).occupies_slot
@@ -896,8 +887,6 @@ class TestTheAtomicPublicationCapacityTransaction:
                 self._reserve(store, job, policy=policy, generation=1)
 
             assert store.pending_review_count(_REPO) == 1
-
-    # -- stale and unavailable truth -------------------------------------
 
     def test_an_unavailable_observation_refuses_rather_than_reserving(
         self, tmp_path: Path
@@ -944,8 +933,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             with pytest.raises(PublicationJobValueError, match="does not supersede"):
                 self._observe(store, generation=4)
 
-    # -- occupancy belongs to one repository -----------------------------
-
     def test_repository_a_at_its_cap_neither_consumes_nor_frees_repository_b(
         self, tmp_path: Path
     ) -> None:
@@ -964,7 +951,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             self._observe(store, generation=1)
             with pytest.raises(ReviewCapacityError, match=_REPO):
                 self._reserve(store, crowded, policy=one, generation=1)
-            # B is at its own limit of one, and A's saturation is not B's.
             self._reserve(store, quiet, policy=other, generation=0)
 
             assert store.pending_review_count(_REPO) == 1
@@ -981,7 +967,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             free = self._cleared(store, run_id="run-a", policy=one)
             blocked = self._cleared(store, repo=_OTHER, run_id="run-c", policy=other)
             self._observe(store)
-            # B is already over its own limit, from remote truth alone.
             self._observe(
                 store,
                 repo=_OTHER,
@@ -1012,8 +997,6 @@ class TestTheAtomicPublicationCapacityTransaction:
                     store, job, policy=ReviewPolicy(delivery_repo=_OTHER), generation=0
                 )
 
-    # -- reconciliation restores occupancy after a restart ---------------
-
     def test_imported_remote_obligations_restore_occupancy_after_a_restart(
         self, tmp_path: Path
     ) -> None:
@@ -1021,8 +1004,6 @@ class TestTheAtomicPublicationCapacityTransaction:
 
         policy = ReviewPolicy(delivery_repo=_REPO, max_pending_reviews=2)
         with self._store(tmp_path) as store:
-            # A fresh ledger holding nothing locally: everything this host
-            # knows about the queue came back off the forge.
             job = self._cleared(store, policy=policy)
             self._observe(
                 store,
@@ -1046,7 +1027,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             waiting = self._cleared(store, run_id="run-b", policy=policy)
             self._observe(store)
             self._reserve(store, held, policy=policy, generation=0)
-            # Reconciliation now sees the pull request that hold produced.
             self._observe(
                 store,
                 generation=1,
@@ -1058,8 +1038,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             reserved = self._reserve(store, waiting, policy=policy, generation=1)
 
             assert reserved.occupancy == 2
-
-    # -- the slot's lifetime ---------------------------------------------
 
     def test_a_successful_publication_keeps_its_slot_to_the_end_of_review(
         self, tmp_path: Path
@@ -1079,7 +1057,6 @@ class TestTheAtomicPublicationCapacityTransaction:
                     now=_NOW,
                 )
 
-            # The publication is done. The review is not, so the slot stands.
             assert store.pending_review_count(_REPO) == 1
             assert store.publication_review(job.job_id).occupies_slot
 
@@ -1150,7 +1127,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             self._observe(store)
             self._reserve(store, first, policy=policy, generation=0)
 
-            # Remediation moves the tree; the predecessor's hold goes with it.
             successor = self._successor(store, first)
             assert store.pending_review_count(_REPO) == 0
             assert store.get_publication_job(first.job_id).state == SUPERSEDED
@@ -1190,8 +1166,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             now=_NOW,
         )
 
-    # -- policy expiry, resolved inside the same transaction --------------
-
     def test_an_expired_override_is_reverted_and_audited_by_the_reservation(
         self, tmp_path: Path
     ) -> None:
@@ -1207,8 +1181,6 @@ class TestTheAtomicPublicationCapacityTransaction:
             generation=1,
             expires_at=(_NOW - timedelta(hours=1)).isoformat(),
         )
-        # Reverting is itself a policy change, so it lands on a NEW generation
-        # and the job has to have been cleared under that one.
         reverted = _replace(system, generation=2, expires_at=None)
         with self._store(tmp_path) as store:
             store.set_human_review_policy(policy=override, actor="ada", now=_NOW)

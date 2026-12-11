@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from kew.config import DispatchConfig
 
-#: The outcome category of a launch refused by :class:`PromptConfigurationError`.
 PROMPT_CONFIGURATION_REFUSAL = "prompt_configuration_refused"
 
 

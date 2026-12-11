@@ -15,20 +15,11 @@ from kew.config import DispatchConfig
 from kew.orchestrator import _emit_stream_event, _write_event, run_agent
 from kew.runners.protocol import ResultClassification, StreamEvent
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _read_events(fh: io.StringIO) -> list[dict]:
     """Parse all JSONL events from a StringIO buffer."""
     fh.seek(0)
     return [json.loads(line) for line in fh if line.strip()]
-
-
-# ---------------------------------------------------------------------------
-# TestEventFileWriter
-# ---------------------------------------------------------------------------
 
 
 class TestEventFileWriter:
@@ -87,11 +78,6 @@ class TestEventFileWriter:
         assert len(events) == 2
         assert events[1]["type"] == "pid"
         assert events[1]["pid"] == 12345
-
-
-# ---------------------------------------------------------------------------
-# TestStreamEventToEventFile
-# ---------------------------------------------------------------------------
 
 
 class TestStreamEventToEventFile:
@@ -219,11 +205,6 @@ class TestStreamEventToEventFile:
         assert events[0]["type"] == "activity"
         assert events[0]["msg"] == "step 4 tokens=200"
         assert "secret" not in events[0]["msg"]
-
-
-# ---------------------------------------------------------------------------
-# TestRunAgentEventFileIntegration
-# ---------------------------------------------------------------------------
 
 
 class FakeRunner:
@@ -362,9 +343,6 @@ class TestRunAgentEmitEvents:
     def test_stream_events_written_to_event_file(self, tmp_path):
         """usage → tokens; an assistant turn → an activity carrying the SANITIZED
         progress line the derivation vetted, never the raw provider message."""
-        # The activity line's raw JSON is a real assistant turn, so the
-        # derivation produces a safe_line for it. The message body below is the
-        # provider prose that must NOT survive into the event file.
         assistant_json = json.dumps(
             {
                 "type": "assistant",
@@ -425,29 +403,22 @@ class TestRunAgentEmitEvents:
         assert "Reading file" not in activity_events[0]["msg"]
 
 
-# ---------------------------------------------------------------------------
-# TestSelectBasedReads
-# ---------------------------------------------------------------------------
-
-
 def test_select_loop_breaks_on_dead_process():
     """The select-based loop breaks when the subprocess dies without closing stdout."""
-    # Create a subprocess that exits immediately without writing
     proc = subprocess.Popen(
         ["python3", "-c", "import sys; sys.exit(1)"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
-    proc.wait()  # Ensure process is dead
+    proc.wait()
 
-    # Verify that select detects no more data and we can check poll()
     sel = selectors.DefaultSelector()
     sel.register(proc.stdout, selectors.EVENT_READ)
     ready = sel.select(timeout=1)
     if ready:
         line = proc.stdout.readline()
-        assert line == ""  # EOF
+        assert line == ""
     else:
         assert proc.poll() is not None
     sel.unregister(proc.stdout)
@@ -457,7 +428,6 @@ def test_select_loop_breaks_on_dead_process():
 
 def test_select_loop_reads_lines_normally():
     """The select-based loop reads lines from a subprocess normally."""
-    # Subprocess that prints 3 lines and exits
     proc = subprocess.Popen(
         ["python3", "-c", "print('line1'); print('line2'); print('line3')"],
         stdout=subprocess.PIPE,

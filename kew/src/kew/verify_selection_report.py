@@ -39,29 +39,18 @@ _PATCHERS = frozenset({"setattr", "object"})
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-# ── kew/cli/__init__.py as a table of names ────────────────────────────────
-
-
 @dataclass
 class _Table:
     """``kew/cli/__init__.py``, read as a table of its top-level names."""
 
-    #: name -> the top-level names its definition uses.
     refs: dict[str, set[str]] = field(default_factory=dict)
-    #: name -> the kew imports its definition makes, function-local ones too.
     imports: dict[str, set[str]] = field(default_factory=dict)
-    #: name -> a digest of its definition.
     digests: dict[str, str] = field(default_factory=dict)
-    #: The statements that bind no name: ``app.add_typer(...)`` and the like.
     assembly: list[str] = field(default_factory=list)
-    #: root command -> the names that implement it.
     commands: dict[str, set[str]] = field(default_factory=dict)
     callbacks: set[str] = field(default_factory=set)
-    #: local sub-app -> the names registered onto it.
     registered: dict[str, set[str]] = field(default_factory=dict)
-    #: name -> the object's qualified name, ``kew.cli._apps.epic_app``.
     qualified: dict[str, str] = field(default_factory=dict)
-    #: The names that hold a Typer app: registered onto, or mounted.
     apps: set[str] = field(default_factory=set)
 
     def merge(self, other: _Table) -> None:
@@ -225,9 +214,6 @@ def _first_name(node: ast.AST) -> str:
     return vs._dotted(node) or "?"
 
 
-# ── how one file uses kew.cli ───────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class _Use:
     """How one file uses ``kew.cli``: by name, as a whole, and what it adds."""
@@ -235,8 +221,6 @@ class _Use:
     symbols: frozenset[str] = frozenset()
     whole: bool = False
     words: frozenset[str] = frozenset()
-    #: ``(qualified app, what is added to it)``: ``""`` for a command or
-    #: callback, a qualified sub-app for ``add_typer``.
     registers: frozenset[tuple[str, str]] = frozenset()
 
 
@@ -272,8 +256,6 @@ class _UseReader:
     symbols: set[str] = field(default_factory=set)
     whole: bool = False
     qualified: dict[str, str] = field(default_factory=dict)
-    #: Each spelling of the ``kew.cli`` module object: every use of it, and
-    #: the uses that name what they take from it.
     uses: Counter[str] = field(default_factory=Counter)
     named: Counter[str] = field(default_factory=Counter)
     words: set[str] = field(default_factory=set)
@@ -414,9 +396,7 @@ class _Model:
     modules: dict[str, str]
     rev: vs.Graph
     uses: dict[str, _Use] = field(default_factory=dict)
-    #: virtual node -> the table names it covers, for change detection.
     covers: dict[str, set[str]] = field(default_factory=dict)
-    #: virtual node -> its edges.
     nodes: dict[str, set[str]] = field(default_factory=dict)
 
 
@@ -454,8 +434,6 @@ class ThinCli:
         homes = {table.qualified.get(a, THIN).rpartition(".")[0] for a in table.apps}
         found = {m for h in homes for m in {h, *model.rev.get(h, ())}}
         return sorted(m for m in found if vs._is_module(m))
-
-    # -- reading ---------------------------------------------------------
 
     def _blobs(self, oids: Iterable[str]) -> dict[str, bytes]:
         return vs.cat_blobs(self.repo, sorted(set(oids)))
@@ -500,8 +478,6 @@ class ThinCli:
         )
         return model.uses[node]
 
-    # -- the rewrite ---------------------------------------------------------
-
     def _targets(self, model: _Model, node: str) -> set[str]:
         """What *node* reaches in place of the whole ``kew.cli``."""
         use = self._use(model, node)
@@ -524,8 +500,6 @@ class ThinCli:
             return {self._virtual(model, symbol, {symbol})}
         commands = sorted(model.table.commands)
         if not vs._is_module(node):
-            # A test drives the commands its strings name; one naming none
-            # (``--help``, argv built elsewhere) drives every one.
             commands = [c for c in commands if c in use.words] or commands
         root = {_ROOT_APP, *model.table.callbacks}
         found = {self._virtual(model, _ROOT_APP, root)}
@@ -593,7 +567,7 @@ class ThinCli:
         found = []
         for module in sorted(m for m in candidates if vs._is_module(m)):
             if module == THIN:
-                continue  # the table already holds kew.cli's own registrations
+                continue
             for target, added in self._use(model, module).registers:
                 if target == qualified:
                     found.append((module, added))
@@ -690,9 +664,6 @@ def what_ifs(repo: Path) -> tuple[tuple[str, vs.Transform | None], ...]:
     )
 
 
-# ── the sizing report ───────────────────────────────────────────────────────
-
-
 def merged_commits(repo: Path, last: int, branch: str = "main") -> list[str]:
     """The last *last* first-parent commits on *branch*: the merged PRs."""
     for name in (f"origin/{branch}", branch):
@@ -752,7 +723,6 @@ class _Replay:
     shares: dict[str, list[float]] = field(default_factory=dict)
     free: dict[str, list[float]] = field(default_factory=dict)
     tally: dict[str, Counter[str]] = field(default_factory=dict)
-    #: Today's shares without the file-read rule.
     before_reads: list[float] = field(default_factory=list)
     slowest: float = 0.0
 

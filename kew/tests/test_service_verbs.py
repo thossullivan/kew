@@ -86,8 +86,6 @@ def test_finalize_publication_run_is_chain_attested_and_settles_handle(
         "previous_status": "awaiting_publication",
         "job_id": None,
         "source": "cli",
-        # This caller supplies no origin reader, so nothing is bound and the
-        # finalize event says why rather than reading as "no head".
         "attested_head": None,
         "head_unattested_reason": (
             "this surface reads no remote head; finalize from `kew finalize` "
@@ -208,7 +206,6 @@ def test_finalize_leaves_a_head_claim_another_run_already_made_standing(
         store, run_id="run-two", config=_config(), remote_head=lambda branch: head
     )
 
-    # The repair still runs; only the claim is withheld, with its reason.
     assert finalized.status == "success"
     payload = [
         event.payload
@@ -278,7 +275,6 @@ def test_two_finalizers_racing_for_one_head_record_only_one_claim(
 
     assert not any(thread.is_alive() for thread in finalizers)
     assert errors == []
-    # Both repairs ran: losing the head race never strands a run.
     assert {store.get(run_id).status for run_id in ("run-one", "run-two")} == {
         "success"
     }
@@ -378,7 +374,6 @@ def test_finalize_interleaved_with_defer_cannot_park_finished_run(
     db_path = str(tmp_path / "dispatch.db")
     worktree = tmp_path / "preserved"
     (worktree / ".git").mkdir(parents=True)
-    # A checkout kew created carries its identity.
     from kew.worktree import write_checkout_generation
 
     write_checkout_generation(worktree)
@@ -429,7 +424,6 @@ def test_finalize_interleaved_with_defer_cannot_park_finished_run(
         ctx.issue_num = 42
         ctx.item_id = "42"
         ctx.branch = "agent/issue-42"
-        # Canonical minting binds the run's trusted base; without one nothing is minted.
         ctx.publication_base_sha = "c" * 40
         result = DispatchResult(
             exit_code=0,
@@ -502,9 +496,6 @@ def test_defer_committed_before_finalize_still_settles_the_handle(
         assert continuations[0].state == "terminal"
 
 
-# epic_retry
-
-
 def test_epic_retry_happy_path_emits_then_effects(store: Any) -> None:
     config = _config()
     store.save(
@@ -526,8 +517,6 @@ def test_epic_retry_happy_path_emits_then_effects(store: Any) -> None:
     assert len(events) == 1
     assert events[0].payload["epic_ref"] == "epic:x"
     assert events[0].payload["node"] == "12"
-    # effectors ran: terminal generation released, retry marker recorded, and
-    # configured ready/failure labels changed in one GitHub edit.
     assert store.list_epic_reservations("epic:x") == []
     assert [r.issue_num for r in store.list_epic_retries("epic:x")] == [12]
     gh.assert_called_once()
@@ -545,14 +534,12 @@ def test_epic_retry_linear_node_is_item_keyed(store: Any) -> None:
     with patch("kew.labels.run") as gh:
         gh.return_value = MagicMock(returncode=0, stdout="", stderr="")
         verbs.epic_retry(store, epic_ref="epic:x", item_id="SFD-12", config=config)
-        # No GitHub label round-trip for a Linear node.
         gh.assert_not_called()
 
     events = store.list_audit_events(event="epic_node_retry")
     assert len(events) == 1
     assert events[0].payload["node"] == "SFD-12"
-    assert events[0].issue_num == 0  # 0-sentinel for a non-numeric tracker
-    # Missing run evidence is indeterminate and must survive retry.
+    assert events[0].issue_num == 0
     assert [r.run_id for r in store.list_epic_reservations("epic:x")] == ["run-a"]
     assert [r.item_id for r in store.list_epic_retries("epic:x")] == ["SFD-12"]
 
@@ -560,7 +547,7 @@ def test_epic_retry_linear_node_is_item_keyed(store: Any) -> None:
 def test_retry_via_serve_rejects_non_canonical_id(store: Any) -> None:
     """An id that is not canonical for the configured tracker is rejected
     before any effect (the route maps this to a 4xx)."""
-    config = _config()  # github provider
+    config = _config()
     with pytest.raises(ValueError, match="canonical"):
         verbs.retry_via_serve(
             store, epic_ref="epic:x", item_id="SFD-12", config=config, confirm=True
@@ -583,7 +570,6 @@ def test_epic_retry_event_stands_when_effector_fails(store: Any) -> None:
     ):
         verbs.epic_retry(store, epic_ref="epic:x", item_id="5", config=config)
 
-    # The intent event and its marker were committed before the failing effector.
     assert len(store.list_audit_events(event="epic_node_retry")) == 1
     assert [row.item_id for row in store.list_epic_retries("epic:x")] == ["5"]
 
@@ -707,7 +693,6 @@ def test_epic_resume_records_the_claim_evidence_the_launch_check_reads(
     assert payload["continuation_run_id"] == run_id
     assert payload["branch"] == "agent/issue-42"
     assert payload["generation"] == claimed.generation
-    # What the launch check asks: the continuation's retained origin.
     assert store.continuation_origins(run_id) == ["original-run"]
 
 
@@ -741,9 +726,6 @@ def test_epic_resume_refuses_and_releases_when_the_claim_evidence_is_not_recorde
     assert released.generation == record.generation, "the claim is undone entirely"
     assert store.list_audit_events(limit=None, event="continuation_claimed") == []
 
-    # With the audit append working again, the retry takes the same
-    # generation, records it, and its ancestry is complete: what the launch
-    # check reads.
     monkeypatch.undo()
     retried = verbs.epic_resume(
         store, epic_ref="epic:x", item_id="42", config=_config()
@@ -845,7 +827,7 @@ def test_epic_resume_refuses_a_run_id_that_anything_already_names(
         )
     _fixed_run_id(monkeypatch, "taken")
     roomy = _config()
-    roomy.parallel.max_workers = 4  # capacity for both owners: the identity refuses
+    roomy.parallel.max_workers = 4
 
     with pytest.raises(verbs.EpicResumeDenied, match="already in use"):
         verbs.epic_resume(store, epic_ref="epic:x", item_id="42", config=roomy)
@@ -1321,9 +1303,6 @@ def test_epic_retry_still_runs_for_an_unheld_node_in_a_held_epic(store: Any) -> 
     gh.assert_called()
 
 
-# queue_issue
-
-
 def _gh_issue_list(numbers: list[int]) -> MagicMock:
     import json
 
@@ -1342,12 +1321,10 @@ def test_queue_issue_pins_repo_and_marks_ready(store: Any) -> None:
         gh_edit.return_value = MagicMock(returncode=0, stdout="", stderr="")
         verbs.queue_issue(store, issue=42, config=config)
 
-    # Candidate query pinned to config.project.repo (no client repo honored).
     argv = gh_list.call_args.args[0]
     assert "o/pinned" in argv and "--state" in argv and "open" in argv
     events = store.list_audit_events(event="issue_queued")
     assert len(events) == 1 and events[0].issue_num == 42
-    # mark_ready ran (added the ready label via gh issue edit).
     gh_edit.assert_called_once()
 
 
@@ -1361,7 +1338,6 @@ def test_queue_issue_rejects_unknown_issue(store: Any) -> None:
         with pytest.raises(ValueError, match="not an open issue"):
             verbs.queue_issue(store, issue=99, config=config)
 
-    # Rejected before any event or effector.
     assert store.list_audit_events(event="issue_queued") == []
     gh_edit.assert_not_called()
 
@@ -1390,9 +1366,6 @@ def test_surfaced_candidates_failclosed_on_gh_error(store: Any) -> None:
         assert verbs.surfaced_candidates(config) == set()
 
 
-# ack_orphan_pr
-
-
 def _seed_orphan(store: Any, pr_number: int = 7) -> None:
     store.sync_orphan_prs(
         [(pr_number, f"https://x/pull/{pr_number}", "agent/issue-1", "no-record")]
@@ -1406,11 +1379,9 @@ def test_ack_orphan_pr_sets_acked_at_and_emits(store: Any) -> None:
         result = verbs.ack_orphan_pr(store, pr_number=7, config=config)
 
     assert result is True
-    # Never touched the PR: no gh interaction from the ack verb.
     gh.assert_not_called()
     events = store.list_audit_events(event="orphan_pr_acked")
     assert len(events) == 1 and events[0].payload["pr_number"] == 7
-    # acked row is hidden from the default (unacked) listing.
     assert store.list_orphan_prs(include_acked=False) == []
     acked = store.list_orphan_prs(include_acked=True)
     assert len(acked) == 1 and acked[0].acked_at is not None
@@ -1422,7 +1393,6 @@ def test_ack_orphan_pr_idempotent(store: Any) -> None:
     verbs.ack_orphan_pr(store, pr_number=7, config=config)
     first_acked_at = store.list_orphan_prs(include_acked=True)[0].acked_at
 
-    # Second ack: no error, acked_at preserved (first ack wins).
     assert verbs.ack_orphan_pr(store, pr_number=7, config=config) is True
     assert store.list_orphan_prs(include_acked=True)[0].acked_at == first_acked_at
 
@@ -1431,8 +1401,6 @@ def test_ack_orphan_pr_unknown_returns_false(store: Any) -> None:
     config = _config()
     assert verbs.ack_orphan_pr(store, pr_number=999, config=config) is False
 
-
-# The operator end of the publication-capacity transaction.
 
 _BASE = "b" * 40
 _TREE = "c" * 40
@@ -1520,7 +1488,6 @@ def test_reserve_publication_capacity_reconciles_then_reserves(store: Any) -> No
 
     assert reservation.review.occupies_slot
     assert reservation.occupancy == 1
-    # The reconciliation the reservation counted from is the one it just took.
     assert store.review_observation("o/r").generation == 0
     event = store.list_audit_events(event="publication_capacity_reserved")
     assert len(event) == 1
@@ -1665,12 +1632,6 @@ def test_finalize_publication_run_settles_the_job_and_frees_its_slot(
     event = store.list_audit_events(event="publication_finalized")
     assert event[0].payload["job_id"] == job.job_id
 
-
-# The audited no-change verbs.
-# These three verbs are the ONLY way a no-change outcome may be confirmed,
-# rejected or retried, so what is asserted here is not just "the store moved"
-# but "the ledger says who moved it, under which authority rule, and against
-# what evidence" — a closed item with no diff leaves nothing else to read.
 
 from kew.no_change import (  # noqa: E402
     AUTHORITY_RULE_ALLOWLIST,
@@ -1841,7 +1802,6 @@ class TestNoChangeAuthorityAtTheVerb:
                 store, judgment_id=judgment.judgment_id, config=config, now=NC_NOW
             )
         assert "not in the human_review allowlist" in str(exc.value)
-        # Refused before any effect: the judgment is untouched and unsynced.
         assert store.get_no_change_judgment(judgment.judgment_id).state == (
             PENDING_CONFIRMATION
         )
@@ -1947,7 +1907,6 @@ class TestNoChangeForgeIdentity:
         payload = _payload(store, "no_change_confirmed")
         assert payload["authority_rule"] == AUTHORITY_RULE_REPOSITORY
         assert payload["authorized"] is True
-        # Both identities, so a reader can tell the two names apart later.
         assert payload["authority_actor"] == "thossullivan"
         assert payload["forge_actor"] == "thossullivan"
         assert payload["operator_actor"] == "localuser"
@@ -2109,7 +2068,7 @@ class TestConfirmNoChange:
                 verbs.confirm_no_change(
                     store, judgment_id=judgment.judgment_id, config=config, now=NC_NOW
                 )
-        assert len(tracker.writes) == 1  # the item was not commented on twice
+        assert len(tracker.writes) == 1
         assert store.get_no_change_judgment(judgment.judgment_id).decided_by == "ada"
 
     def test_no_change_confirm_holds_sync_pending_when_the_tracker_is_out(
@@ -2125,7 +2084,6 @@ class TestConfirmNoChange:
             )
         assert result["state"] == SYNC_PENDING
         assert [job["state"] for job in result["sync"]] == [SYNC_INTENT]
-        # Authorized locally, unsynchronized remotely: nothing downstream may run.
         assert store.list_outcome_sync_jobs(judgment.judgment_id)[0].acked_at is None
 
     def test_no_change_confirm_refuses_an_unknown_judgment(
@@ -2162,7 +2120,7 @@ class TestRejectNoChange:
             )
         assert result["state"] == REJECTED
         assert result["disposition_noted"] is True
-        assert tracker.writes[0]["close"] is False  # never closes
+        assert tracker.writes[0]["close"] is False
         assert tracker.state == ITEM_OPEN
         assert store.list_outcome_sync_jobs(judgment.judgment_id) == ()
         assert store.list_dependency_effects(judgment.judgment_id) == ()
@@ -2240,7 +2198,7 @@ class TestRejectNoChange:
                 )
         assert "nothing left to refuse" in str(exc.value)
         assert store.list_audit_events(event="no_change_rejected") == []
-        assert len(tracker.writes) == 1  # the close, and no refusal note after it
+        assert len(tracker.writes) == 1
         assert store.get_no_change_judgment(judgment.judgment_id).state == COMPLETED
 
     def test_no_change_reject_survives_a_tracker_that_cannot_be_noted(
@@ -2319,10 +2277,6 @@ class TestRetryNoChangeSync:
         assert len(tracker.writes) == 1
         assert [job["state"] for job in result["sync"]] == [SYNC_ACKED]
 
-
-# The guarded work action.
-# Each test below asks the same question from a different angle: can a caller
-# make something happen that the projection did not itself derive as safe?
 
 WA_NOW = datetime(2026, 8, 22, 9, 0, tzinfo=UTC)
 
@@ -2420,10 +2374,8 @@ class TestPerformWorkAction:
         )
 
         assert result.applied is True and result.idempotent is False
-        # The caller never named the run; the projection's own facts did.
         assert (result.target_kind, result.target_ref) == ("run", "run-preserved")
         assert store.get("run-preserved").status == "success"
-        # Post-write truth, not the world the decision was made against.
         assert result.view.view_revision != before.view_revision
         assert result.view.artifact.publication != "pending"
         assert result.view.actions == []
@@ -2453,8 +2405,6 @@ class TestPerformWorkAction:
         assert first.applied is True
         assert second.applied is False and second.idempotent is True
         assert second.target_ref == "run-preserved"
-        # One effect, one applied record — and the replay still hands back the
-        # authoritative current projection rather than an error.
         assert len(_wa_events(store, verbs.WORK_ACTION_APPLIED)) == 1
         assert len(_wa_events(store, "publication_finalized")) == 1
         assert second.view.view_revision == first.view.view_revision
@@ -2621,7 +2571,6 @@ class TestPerformWorkAction:
         assert result.target_ref == judgment.judgment_id
         assert store.get_no_change_judgment(judgment.judgment_id).state == REJECTED
         assert len(_wa_events(store, "no_change_rejected")) == 1
-        # Refusing a zero-diff outcome must not arm a redispatch.
         assert "dispatch" not in [a.action for a in result.view.actions]
 
     def test_a_stopped_fleet_offers_resume_instead_of_a_dispatch_that_cannot_run(
@@ -2657,7 +2606,6 @@ class TestPerformWorkAction:
 
         assert result.applied is True
         assert store.get_fleet_stopped() is None
-        # Post-write truth: with the latch cleared the retry is on offer again.
         assert [a.action for a in result.view.actions] == ["dispatch"]
 
     def test_confirming_a_zero_diff_outcome_runs_the_i11_reconciler(
@@ -2795,8 +2743,6 @@ class TestPerformWorkAction:
         policy = ReviewPolicy(delivery_repo="o/r", max_diff_lines=0, approvers=("ada",))
         config = _wa_config()
         config.human_review.max_diff_lines = 0
-        # ``repo`` here is the LINEAGE source id — the item the job publishes
-        # for — while the policy still governs the o/r delivery repository.
         job = _cleared_job(store, repo="42", policy=policy)
         store.reserve_publication_review(
             job_id=job.job_id, policy=policy, actor="ada", now=WA_NOW
@@ -2819,9 +2765,6 @@ class TestPerformWorkAction:
         assert result.applied is True
         assert store.publication_review(job.job_id).review_state == "confirmed"
         assert len(_wa_events(store, "publication_risk_confirmed")) == 1
-
-
-# Immutable recovery transitions and operator abandonment.
 
 
 def _abandon_verb():
@@ -2879,7 +2822,6 @@ def test_service_claim_unwind_records_matching_release(store, tmp_path):
         store, epic_ref="epic:x", item_id="42", config=_config()
     )
     claim = store.list_audit_events(event="continuation_claimed")[0]
-    # This failure follows run creation and consumes its generation.
     store.save(
         RunRecord(
             run_id=claimed.continuation_run_id,
@@ -2941,8 +2883,6 @@ def test_unevidenced_claim_undo_also_attests_release(store, tmp_path, monkeypatc
         store, epic_ref="epic:x", item_id="42", config=_config()
     )
     assert store.continuation_origins(retried.continuation_run_id) == ["original-run"]
-    # Late execution evidence for the undone owner must remain fail-closed,
-    # even after another run has claimed the same restored generation.
     store.save(
         RunRecord(
             run_id=releases[0].run_id,
@@ -3180,7 +3120,6 @@ def test_finalize_claims_the_head_of_a_run_the_tick_reconciled(store: Any) -> No
     assert [(e.run_id, e.actor_type) for e in attested] == [
         ("run-publication", "human")
     ]
-    # Claimed once: the run is no longer finalizable.
     with pytest.raises(ValueError, match="not awaiting publication"):
         verbs.finalize_publication_run(
             store,
@@ -3210,11 +3149,8 @@ def test_finalize_of_a_reconciled_run_fails_when_no_head_was_claimed(
             store, run_id="run-publication", config=_config(), remote_head=unavailable
         )
     assert store.list_audit_events(event="publication_head_attested") == []
-    # A refused finalize is not a finalize: it leaves no event saying it was.
     assert store.list_audit_events(event="publication_finalized") == []
 
-    # The run stays finalizable, and the next attempt that claims the head is
-    # the one finalize event.
     verbs.finalize_publication_run(
         store,
         run_id="run-publication",

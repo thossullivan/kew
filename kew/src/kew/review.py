@@ -148,9 +148,6 @@ if TYPE_CHECKING:
     from kew.runners.registry import ResolvedRoute
     from kew.tracking import DispatchResult
 
-# Pseudo-epic under which governed-review reservations park.
-# Mirrors REVIEW_EPIC_REF in graph/driver/tick.py — kept local to avoid a
-# cross-layer import.
 _REVIEW_EPIC_REF = "review"
 
 
@@ -188,8 +185,6 @@ def _run_gh_api(endpoint: str, repo: str) -> list[dict[str, Any]]:
         check=True,
     )
     data: Any = json.loads(result.stdout)
-    # --slurp wraps paginated results in an outer array.
-    # For endpoints returning arrays, we get [[...], [...]] — flatten one level.
     if isinstance(data, list):
         flat: list[dict[str, Any]] = []
         for item in data:
@@ -493,9 +488,6 @@ def build_review_prompt(
             rendered once under its heading before the safety and publication
             sections; None renders the base bytes.
     """
-    # Fence attacker-reachable comment bodies with a per-render sentinel and cap
-    # each body. guard_untrusted rejects a body that already contains the
-    # sentinel, so the fence cannot be spoofed.
     sentinel = make_sentinel()
     grouped: dict[str | None, list[_RenderComment]] = {}
     for c in comments:
@@ -533,8 +525,6 @@ def build_review_prompt(
         ),
         commands_static=config.commands.static,
         commands_ui_check=config.commands.ui_check,
-        # The cap kew actually enforces, never a hard-coded one; a host
-        # round names none and reads no [sandbox] setting.
         memory_cap=brief_memory_cap(config, sandboxed=sandboxed),
         host_publication=host_publication,
         governed=governed,
@@ -667,9 +657,6 @@ def _canonical_review_publication(
         if not observed:
             raise PublicationError("push", "the review branch head is unavailable")
         if observed != expected_head_sha:
-            # The agent's own commit graph is never adopted. The host proves the
-            # pushed head carries exactly the checkout's tree and republishes
-            # that tree as one host commit on the reviewed head.
             republished = republish_agent_head(
                 worktree_dir,
                 branch_name,
@@ -700,13 +687,7 @@ def _canonical_review_publication(
         expected_remote_sha=expected_head_sha,
         repo=repo,
         publish="canonical",
-        # A remediation that merged its base publishes the base's own edits too,
-        # so the host needs the base branch to tell those apart from this run's
-        # work before it stops a protected path for a person.
         merged_base_branch=base_branch,
-        # The commit kew's own checkout integration merged, so the host can
-        # tell the base content IT brought from base content the agent copied
-        # in instead of merging.
         integrated_base_sha=integrated_base_sha or None,
         before_push=before_push,
         **publication_context,
@@ -724,8 +705,6 @@ def _canonical_review_publication(
     raise PublicationError("push", "canonical review returned no remote evidence")
 
 
-#: What a remediation whose publication the host DEFERRED is classified as —
-#: distinct from ``publication_failed``, which is a publication that broke.
 REVIEW_PUBLICATION_HELD = "publication_held"
 
 
@@ -820,15 +799,12 @@ def _branch_owner_item(store: RunStore | None, branch: str) -> str | None:
     served the owner's PR and says nothing about who the owner is.
     """
     if store is None:
-        return None  # no ledger to own anything, and no row to write
+        return None
     from kew.publication_credentials import publication_run_item, serves_its_own_pr
 
     try:
         rows = publication_branch_runs(store, branch=branch)
     except Exception as exc:  # noqa: BLE001 — refused below, never swallowed
-        # Resolving no owner is not "unowned": the ownership check reads the
-        # same evidence next and refuses the remediation before launch, naming
-        # the unreadable read.
         _warn(
             f"Review of {branch!r}: cannot read the branch's runs to resolve "
             f"its owning item ({exc}); the ownership check refuses next."
@@ -859,18 +835,12 @@ def _remediation_row_branch(
     try:
         rows = publication_branch_runs(store, branch=branch)
     except Exception as exc:  # noqa: BLE001 — refused below, never swallowed
-        # Unreadable ownership evidence is not "no other owner": the producer
-        # guard refuses unreadable evidence the same way, and a head published
-        # without its lineage recorded could never be bound afterwards.
         _warn(
             f"Review of {branch!r}: cannot read the branch's runs ({exc}); "
             "refusing the remediation before launch."
         )
         raise CredentialPublicationRefused("publication_evidence_unavailable") from exc
     if len(rows) > _MAX_BRANCH_RUNS:
-        # The branch already exceeds the guard's evidence window; the guard
-        # refuses every later lookup on it, so no head published now could be
-        # reviewed, whichever item the row would carry.
         _warn(
             f"Review of {branch!r}: the branch carries {len(rows)} runs, past the "
             f"producer guard's evidence window ({_MAX_BRANCH_RUNS}); no head "
@@ -893,9 +863,6 @@ def _remediation_row_branch(
         )
         return ""
     if len(rows) >= _MAX_BRANCH_RUNS:
-        # Only a row that would name the branch counts against the guard's
-        # evidence window (an empty-branch row above adds nothing). Paid work
-        # whose head can never be reviewed is refused before launch.
         _warn(
             f"Review of {branch!r}: the branch already carries {len(rows)} runs, "
             f"the producer guard's evidence window ({_MAX_BRANCH_RUNS}); a "
@@ -1004,8 +971,6 @@ def dispatch_review(
                 return review._with_run_id(outcome)
         return review._with_run_id(review._complete())
     finally:
-        # A hand-run review gives its reservation back on every way out,
-        # an interrupt included; ``_finish`` has already done so on the rest.
         review._release_standalone_reservation()
 
 
@@ -1047,7 +1012,6 @@ class _ReviewDispatch:
     flow_run_id: str = field(init=False)
     result: DispatchResult = field(init=False)
     published_sha: str = field(init=False)
-    #: The tree of *published_sha*, as the publication proved it.
     published_tree: str = field(init=False, default="")
     already_published: bool = field(init=False)
     launch_state: LaunchState = field(default_factory=LaunchState)
@@ -1125,7 +1089,6 @@ class _ReviewDispatch:
     def _finish(
         self, outcome: ReviewOutcome, *, checkout: ReviewCheckout | None = None
     ) -> None:
-        # Deliver once before cleanup can fail and reenter finalization.
         if self._outcome_delivered:
             return
         self._outcome_delivered = True
@@ -1139,8 +1102,6 @@ class _ReviewDispatch:
             try:
                 if checkout is not None:
                     if outcome.stage == STAGE_PRE_LAUNCH and self._agent_never_ran():
-                        # No agent ran in it, in any attempt: nothing to debug,
-                        # nothing for the next launch to preserve.
                         finish_command_cleanup(
                             partial(discard_review_checkout, checkout),
                             command=f"review PR #{self.pr_number}",
@@ -1152,7 +1113,6 @@ class _ReviewDispatch:
                 self._release_reservation()
 
     def _release_reservation(self) -> None:
-        # Release only our generation, never another actor's row.
         if self.store is None or self._reservation_run_id is None:
             return
         try:
@@ -1194,11 +1154,8 @@ class _ReviewDispatch:
         )
 
     def _occupied(self) -> CommandOutcome | None:
-        # Refuse a hand-started review of a PR the drive already holds,
-        # before a worktree exists: the second launch would otherwise fail late
-        # on the container name and report that instead.
         if self.item_id is not None:
-            return None  # a governed launch is the holder's own
+            return None
         owner = _branch_owner_item(self.store, self.branch_name)
         occupant = review_occupant(
             self.pr_number,
@@ -1230,8 +1187,6 @@ class _ReviewDispatch:
         if holder is None:
             self._reservation_item = item
             self._reservation_run_id = run_id
-            # The run row is keyed to the reservation, so the drive's
-            # reconciler resolves it and can prove its owner dead.
             self.flow_run_id = run_id
         return holder
 
@@ -1265,17 +1220,13 @@ class _ReviewDispatch:
             self.store.get(self.producer_run_id) if self.producer_run_id else None
         )
         if producer is not None and producer.run_kind in PR_SUBJECT_RUN_KINDS:
-            producer = None  # a remediation's issue_num is the PR it reviewed
+            producer = None
         stored_issue_number = None if producer is None else producer.issue_num
         if isinstance(stored_issue_number, int) and stored_issue_number > 0:
             self.issue_number = stored_issue_number
 
     def _budget(self) -> CommandOutcome | None:
-        # Pre-flight checks (before worktree checkout to avoid orphaned worktrees)
         if self.item_id is not None and self.store is not None:
-            # Governed remediation: draws from the remediation pool
-            # (max_remediation_usd), NOT the adversarial-reviewer pool
-            # (max_review_usd) and NOT the per-issue implementation cap.
             if not self.force_budget:
                 try:
                     check_review_budget(
@@ -1289,8 +1240,6 @@ class _ReviewDispatch:
                         self._failed(STAGE_PRE_LAUNCH, "budget_exhausted", str(exc))
                     )
                     return CommandOutcome("not_run", 1)
-                # ...and the daily and weekly caps, counting this launch at its
-                # ceiling. Checked again where the row is admitted.
                 try:
                     check_window_budget(
                         self.store,
@@ -1341,9 +1290,6 @@ class _ReviewDispatch:
         return None
 
     def _reserve(self) -> CommandOutcome | None:
-        # Honor the reserve result: a False return means another actor already
-        # holds it. Running anyway would let the terminal release DELETE that
-        # foreign reservation.
         if (
             self.item_id is not None
             and self.store is not None
@@ -1358,8 +1304,6 @@ class _ReviewDispatch:
                     f"{self.item_id} is already "
                     f"reserved (concurrent dispatch or unreleased reservation)"
                 )
-                # The generation-conditional release below is a no-op here: the row
-                # belongs to whoever won the reservation, not to us.
                 self._finish(
                     self._failed(
                         STAGE_PRE_LAUNCH,
@@ -1375,26 +1319,21 @@ class _ReviewDispatch:
         return None
 
     def _route(self) -> CommandOutcome | None:
-        # Resolve admission before checkout claims, fetch, or host preflight.
         self.flow_run_id = self._reservation_run_id or str(uuid.uuid4())
         try:
             self.resolved = resolve_runner(self.config)
-            # The container supplies the runner for a sandboxed route.
             self.inference_transport = resolve_inference_transport(
                 self.config, self.resolved.runner, self.resolved.model
             )
             self.containment = resolve_remediation_containment(
                 self.config,
                 runner=self.resolved.runner.name,
-                # The same ledger this flow attests its posture onto is the one
-                # the OpenShell egress gate reads its proof from.
                 store=self.store,
                 inference_transport=self.inference_transport,
             )
         except SandboxRuntimeUnavailable as exc:
             return self._containment_refused(exc)
         except Exception as exc:
-            # Nothing has launched: a route failure is a pre-launch refusal.
             _error(f"Review dispatch for PR #{self.pr_number} failed: {exc}")
             self._finish(self._failed(STAGE_PRE_LAUNCH, "launch_refused", str(exc)))
             return CommandOutcome("not_run", 1)
@@ -1428,12 +1367,9 @@ class _ReviewDispatch:
                 )
             )
         _error(f"Review of PR #{self.pr_number} was refused before launch: {exc}")
-        # Raw exit 2, the code the refused run row and the outcome carry.
         return CommandOutcome("not_run", 2, str(exc))
 
     def _checkout(self) -> CommandOutcome | None:
-        # Materialize a review checkout that can neither collide with nor share
-        # an implementation worktree.
         try:
             _log(
                 f"Checking out worktree for PR #{self.pr_number} (branch: "
@@ -1487,8 +1423,6 @@ class _ReviewDispatch:
                 self.config.sandbox.dangerously_skip_containment
             ),
             store=self.store,
-            # A held reservation is not this run's to name; its own
-            # run id carries the governed posture instead.
             run_id=(
                 self.flow_run_id if self.reservation_held else self._reservation_run_id
             ),
@@ -1497,9 +1431,6 @@ class _ReviewDispatch:
             branch=self.branch_name,
             repo=self.config.project.repo or None,
         )
-        # ONE predicate for "the host publishes this". Under canonical publication
-        # the host publishes for every runner, so the prompt says not to push and
-        # the child env carries no publication credential.
         self.host_publishes = (
             self.resolved.runner.publication_style == "host"
             or self.checkout.detached
@@ -1524,10 +1455,7 @@ class _ReviewDispatch:
         return None
 
     def _launch_agent(self) -> None:
-        # Only kew's own container runs under the memory cap. A native
-        # runner isolates itself on the host and keeps the host's memory.
         capped = self.containment.posture == POSTURE_SANDBOXED
-        # Off the host store, never the checkout under review.
         addendum = launch_addendum(self.store, "review_remediation")
         targets, targets_scoped = (
             round_test_targets(
@@ -1558,7 +1486,6 @@ class _ReviewDispatch:
             targets_scoped=targets_scoped,
         )
 
-        # Surface the effective cap so an operator sees it before spending.
         if self.item_id is not None:
             _log(
                 f"Dispatching review for PR #{self.pr_number} "
@@ -1567,14 +1494,9 @@ class _ReviewDispatch:
             )
         else:
             _log(f"Dispatching review for PR #{self.pr_number}...")
-        # In governed mode the runtime kill cap is max_remediation_usd, not the
-        # global agent.max_budget_usd.
         remediation_budget_override = (
             self.config.review.max_remediation_usd if self.item_id is not None else None
         )
-        # That cap reaches claude-code as an argv flag on the host, and NOT
-        # inside a container — the container command omits it. Without a
-        # kew-side watchdog, containing this flow would delete the cap.
         effective_cap_usd = (
             remediation_budget_override
             if remediation_budget_override is not None
@@ -1586,14 +1508,9 @@ class _ReviewDispatch:
                 run_id=self.producer_run_id,
                 producer_run_id=self.producer_run_id,
             )
-        # Resolved BEFORE the row is written: a hand-started review names the
-        # branch it was handed no item for, so its publication records an
-        # item-scoped intent under the branch's owner.
         row_branch = _owned_remediation_row_branch(
             self.store, self.item_id, self.branch_name
         )
-        # The reservation a hand-run review took is the slot this run starts
-        # under: the fleet cap must not count it as a second worker.
         from kew.graph.driver.review_detach import holding_reservation
 
         with holding_reservation(
@@ -1627,7 +1544,7 @@ class _ReviewDispatch:
             branch=row_branch,
             model=self.resolved.model,
             runner=self.resolved.runner,
-            complexity="medium",  # reviews lack issue labels; default to medium
+            complexity="medium",
             run_kind=self.effective_run_kind,
             run_id=self.flow_run_id,
             item_id=self.item_id,
@@ -1849,9 +1766,6 @@ class _ReviewDispatch:
         return publication_context
 
     def _publish(self) -> None:
-        # A merge verify that claimed this head after the run launched would
-        # see it move under it: the finished work waits here, intact,
-        # and publishes once the claim ends.
         wait_out_merge_claim(
             self.store,
             self.pr_number,
@@ -1859,7 +1773,6 @@ class _ReviewDispatch:
             flow="review remediation",
         )
         self._require_publication()
-        # A new remediation head needs fresh human CI approval.
         before_push = partial(revoke_ci_approval, self.branch_name, self.config)
         publication_context = self._publication_context()
         if self.publication_mode == "canonical":
@@ -1912,9 +1825,6 @@ class _ReviewDispatch:
         self.published_sha = self.checkout.head_sha
         self.published_tree = ""
         self.already_published = False
-        # A detached review checkout must not be pushed by the runner (the local
-        # branch it would push is the operator's, not the PR head), so the host
-        # publishes it regardless of the runner's publication style.
         try:
             self._publish()
         except CredentialPublicationRefused as exc:
@@ -2080,9 +1990,6 @@ class _ReviewDispatch:
             _success(
                 f"Review dispatch for PR #{self.pr_number} completed successfully."
             )
-        # A CLONE, not a linked worktree, and it sits on the PR branch by name.
-        # Discarding the checkout is the whole job here: the branch belongs to
-        # the PR, not to kew, so nothing should delete it.
         discard_checkout(self.worktree_dir)
         self._finish(
             ReviewOutcome(
@@ -2096,9 +2003,6 @@ class _ReviewDispatch:
                 head_sha=self.published_sha,
                 item_id=self.item_id,
                 cut_head_sha=self.checkout.head_sha,
-                # Against the tree kew's base integration handed the agent, the
-                # published tree tells an agent's change from kew's own merge
-                # of the base.
                 integrated_tree=self.checkout.integrated_tree,
                 published_tree=self.published_tree,
             ),

@@ -20,17 +20,10 @@ from kew.verify_lease import verify_deferral
 
 REQUEST_LOG_DIR = "run-requests"
 
-#: How far back a pass re-reads after the first full read: a request queued
-#: since then lands inside it whatever clock skew separates two writers.
 RESCAN_WINDOW = timedelta(days=1)
 
-#: How long a request a previous drive claimed on this host, but never recorded
-#: a pid for, holds the queue: its child may still be running, and nothing
-#: says when it ends.
 UNSEEN_CHILD_GRACE = timedelta(hours=1)
 
-#: Starts one request's child: (argv without ``kew``, log path, operator, and
-#: the variables the child's environment gains beyond ``KEW_ACTOR``).
 Spawn = Callable[[list[str], Path, str, dict[str, str]], "subprocess.Popen[bytes]"]
 
 
@@ -143,9 +136,6 @@ def host_wait(store: Any, config: Any, argv: list[str]) -> str | None:
     )
 
 
-#: The request verbs that launch an agent on this machine: a dispatch, and the
-#: continuation of preserved work. A retry or an unhold only edits the ledger,
-#: and the tick that then launches yields to the verify itself.
 LAUNCHES: frozenset[tuple[str, ...]] = frozenset({("dispatch",), ("epic", "continue")})
 
 
@@ -219,13 +209,8 @@ class RequestRunner:
     child: subprocess.Popen[bytes] | None = None
     running: rr.RunRequest | None = None
     _held_for: set[str] = field(default_factory=set)
-    #: Ids of requests last read queued or running; None before the first
-    #: (full) read.
     unsettled: set[str] | None = None
-    #: Reads the host just before a spend-bearing request is admitted,
-    #: so a request never starts on an overload no tick has sampled yet.
     gate: Callable[[], object] | None = None
-    #: The drive's clock: the queue TTL and the wait credit read it.
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
 
     @property
@@ -293,8 +278,6 @@ class RequestRunner:
             if request.state != rr.RUNNING:
                 continue
             if request.drive == self.token:
-                # Never this pass's own child: a pass with one in hand
-                # returns before it settles orphans.
                 busy = self._own_left_running(request) or busy
                 continue
             if self._may_still_run(request):
@@ -318,7 +301,7 @@ class RequestRunner:
             try:
                 code = collect(request.pid)
             except ChildProcessError:
-                pass  # not this process's child: its liveness is all there is
+                pass
             else:
                 if code is None:
                     self._say_waiting(request, "from before this drive re-exec'd")
@@ -392,7 +375,7 @@ class RequestRunner:
                 self.say(f"run request {request.id}: refused — {reason}.")
             return True
         host = host_wait(self.store, self.config, argv)
-        if host is not None:  # still ages toward the TTL
+        if host is not None:
             self._wait(request, host, credit=False)
             return False
         verify = verify_wait(self.store, self.config, argv, request)
@@ -408,7 +391,7 @@ class RequestRunner:
             log=str(log),
         )
         if claimed is None:
-            return True  # another actor moved it first; the next pass reads again
+            return True
         if claimed.state == rr.SUPERSEDED:
             self._superseded(claimed)
             return True
@@ -457,7 +440,6 @@ class RequestRunner:
         try:
             self.running = rr.started(self.store, claimed, child.pid)
         except rr.RequestStateError as exc:
-            # The child runs and this drive reaps it; only its pid is unsaid.
             self.say(f"run request {claimed.id}: {exc}.")
         rr.record(
             self.store,

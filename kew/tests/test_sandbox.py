@@ -93,20 +93,12 @@ from kew.sandbox_caps import (
 from kew.tracking import MAX_RESOURCE_CAP_OBSERVATIONS, DispatchResult
 from kew.transcript_metrics import read_derived_evidence, write_container_evidence
 
-# The claude-code container env allowlist, read from the runner's OWN
-# declaration rather than a second copy of the list — these tests
-# assert against exactly what a contained claude dispatch forwards.
 CREDENTIAL_ENV_VARS = runner_credential_env_vars(DEFAULT_IMAGE_RUNNER)
 
-# The image the runner-derived sandbox decision resolves for the default
-# claude-code route.
 SANDBOX_IMAGE = SandboxConfig().image
 SANDBOX_RUNNER = DEFAULT_IMAGE_RUNNER
 
-#: Test-pool sizes are -e assignments too, and never a credential.
 _WORKER_POOL_PREFIXES = tuple(f"{name}=" for name in TEST_WORKER_ENV_NAMES)
-#: How long a test waits for a thread step that must come. A late step still
-#: passes and a missing one still fails; only a hang's cost depends on it.
 _THREAD_SECONDS = 30.0
 
 
@@ -212,7 +204,6 @@ class TestBuildRunArgv:
             "/work",
         )
         assert f"kew-{42}" in argv
-        # The /tmp tmpfs is still there, now carrying its size cap.
         assert any(a == "/tmp" or a.startswith("/tmp:") for a in argv)
 
     def test_build_run_argv_mounts_only_checkout(self, _checkout: Path, monkeypatch):
@@ -225,7 +216,6 @@ class TestBuildRunArgv:
             network="open",
             runner="claude-code",
         )
-        # Only mount is checkout_dir:/work
         mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
         assert mounts == [f"{_checkout}:/work"]
 
@@ -234,15 +224,11 @@ class TestBuildRunArgv:
         for arg in argv:
             assert ".claude" not in arg
             assert "dispatch.db" not in arg
-            # The host identity file can live under HOME; it is never mounted.
             assert str(home) not in arg or arg in (f"{_checkout}:/work", cidfile)
 
     def test_build_run_argv_anchors_relative_checkout(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        # The review clone arrives as a RELATIVE path
-        # (`.worktrees/review/pr-N`). The argv must carry the absolute path
-        # regardless of where it is built.
         monkeypatch.chdir(tmp_path)
         relative = Path(".worktrees") / "review" / "pr-1652"
         argv = build_run_argv(
@@ -260,9 +246,6 @@ class TestBuildRunArgv:
     def test_build_extract_argv_anchors_both_relative_mounts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        # The extraction container mounts the checkout AND an artifact dir
-        # derived from logging.dir ("./logs/dispatch"), both of which arrive
-        # relative. Every -v source must be absolute.
         monkeypatch.chdir(tmp_path)
         checkout = Path(".worktrees") / "review" / "pr-1652"
         artifact = Path("logs") / "dispatch" / "extract-1652"
@@ -299,7 +282,6 @@ class TestBuildRunArgv:
             assert "GITHUB_TOKEN" not in env
             assert "sk-ant-" not in env
 
-        # Key name is forwarded (value inherited from caller's env)
         assert "ANTHROPIC_API_KEY" in env_args
 
     def test_build_run_argv_forwards_all_credentials_by_name(self, _checkout: Path):
@@ -312,7 +294,6 @@ class TestBuildRunArgv:
             runner="claude-code",
         )
         env_args = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
-        # The guard marker and empty proxy assignments carry no credentials.
         marker = f"{AGENT_MARKER_ENV}={WORK_MOUNT_PATH}"
         assert env_args.count(marker) == 1
         creds = [
@@ -323,14 +304,10 @@ class TestBuildRunArgv:
             and not env.startswith("KEW_AGENT_START_NONCE=")
             and not env.startswith(_WORKER_POOL_PREFIXES)
         ]
-        # Both credential paths forwarded by NAME only: API key AND the
-        # `claude setup-token` OAuth token (subscription auth).
         assert set(creds) == set(CREDENTIAL_ENV_VARS)
-        assert all("=" not in env for env in creds)  # never name=value
+        assert all("=" not in env for env in creds)
 
     def test_build_run_argv_mounts_writable_agent_home(self, _checkout: Path):
-        # The agent HOME must be an ephemeral tmpfs pinned to the image's
-        # agent user, and --read-only must STAY.
         argv = build_run_argv(
             runtime="docker",
             image="kew-agent:latest",
@@ -343,11 +320,8 @@ class TestBuildRunArgv:
         home_mounts = [t for t in tmpfs_args if t.startswith("/home/agent")]
         assert len(home_mounts) == 1
         _assert_contains_all(home_mounts[0], "uid=1001", "gid=1001", "mode=0700")
-        # The HOME tmpfs must be exec so agents can run tooling they
-        # install into HOME (uv-managed binaries, npm globals) instead of
-        # littering the bind-mounted /work.
         assert "exec" in home_mounts[0].split(":", 1)[1].split(",")
-        assert "--read-only" in argv  # containment posture unchanged
+        assert "--read-only" in argv
 
     def test_tmp_tmpfs_stays_noexec(self, _checkout: Path):
         argv = build_run_argv(
@@ -361,8 +335,6 @@ class TestBuildRunArgv:
         tmpfs_args = [argv[i + 1] for i, a in enumerate(argv) if a == "--tmpfs"]
         tmp_mounts = [t for t in tmpfs_args if t == "/tmp" or t.startswith("/tmp:")]
         assert len(tmp_mounts) == 1
-        # /tmp gained a size cap and nothing else: `exec` stays off it,
-        # so only the agent HOME opts out of Docker's default noexec.
         options = tmp_mounts[0].split(":", 1)[1].split(",")
         assert "exec" not in options, "/tmp tmpfs must keep default (noexec)"
         assert [o for o in options if o.startswith("size=")], (
@@ -370,8 +342,6 @@ class TestBuildRunArgv:
         )
 
     def test_build_run_argv_uses_slug_for_container_name(self, _checkout: Path):
-        # A non-numeric (Linear) work-item id reaches the container name as its
-        # branch-safe slug (lowercased, docker-name charset) — never the raw id.
         argv = build_run_argv(
             runtime="docker",
             image="kew-agent:latest",
@@ -415,8 +385,6 @@ class TestBuildRunArgv:
             network="open",
             runner="claude-code",
         )
-        # "open" is not a valid Docker network name; translate to default
-        # bridge by omitting --network entirely.
         assert "--network" not in argv
         assert "open" not in argv
 
@@ -429,9 +397,6 @@ class TestBuildRunArgv:
             network="allowlist",
             runner="claude-code",
         )
-        # "allowlist" maps to the pre-configured kew-allowlist Docker network;
-        # Docker refuses to start the container if that network does not exist
-        # (fail closed — no silent fallback to open egress).
         assert "--network" in argv
         idx = argv.index("--network")
         assert argv[idx + 1] == ALLOWLIST_NETWORK
@@ -504,7 +469,6 @@ class TestResolveEffectiveSandboxNetwork:
         reset_runtime_cache()
 
     def test_allowlist_default_with_runtime_is_sandboxed(self):
-        # Default network="allowlist": posture is "sandboxed" when runtime present.
         config = SandboxConfig()
         assert config.network == "allowlist"
         with (
@@ -516,7 +480,6 @@ class TestResolveEffectiveSandboxNetwork:
         assert decision.posture == "sandboxed"
 
     def test_open_opt_out_with_runtime_is_sandboxed(self):
-        # Explicit network="open" opt-out: posture is still "sandboxed".
         config = SandboxConfig(network="open")
         with (
             patch("kew.sandbox.shutil.which", return_value="/usr/bin/docker"),
@@ -542,7 +505,7 @@ class TestDetectRuntimeCached:
             first = detect_runtime_cached(config)
             second = detect_runtime_cached(config)
         assert first == second == "/usr/bin/docker"
-        mock_which.assert_called_once()  # cached — one probe, not per issue
+        mock_which.assert_called_once()
 
     def test_reset_clears_cache(self):
         config = SandboxConfig(runtime="docker")
@@ -570,8 +533,6 @@ class TestResolveEffectiveSandbox:
             decision = resolve_effective_sandbox(config, runner="claude-code")
         assert decision.sandboxed is True
         assert decision.posture == "sandboxed"
-        # Bare runtime name, never the shutil.which() path: argv[0] must pass
-        # the subprocess allowlist, which matches names only.
         assert decision.runtime == "docker"
         assert "/" not in decision.runtime
         assert decision.notice is not None
@@ -593,7 +554,6 @@ class TestResolveEffectiveSandbox:
             pytest.raises(SandboxRuntimeUnavailable) as exc,
         ):
             resolve_effective_sandbox(config, runner="claude-code")
-        # Both ways forward are named: contain it, or say you are not.
         assert "docker" in str(exc.value).lower()
         assert "dangerously_skip_containment" in str(exc.value)
 
@@ -608,7 +568,6 @@ class TestResolveEffectiveSandbox:
         assert decision.posture == "uncontained"
         assert decision.runtime is None
         assert decision.notice is not None
-        # A banner, not a one-line notice.
         assert "DANGEROUS" in decision.notice
         assert "no container boundary" in decision.notice
 
@@ -648,9 +607,7 @@ class TestResolveEffectiveSandbox:
         assert decision.sandboxed is False
         assert decision.posture == "uncontained"
         assert "DANGEROUS" in (decision.notice or "")
-        mock_which.assert_not_called()  # opting out must not even probe
-
-    # ── auth provisioning: runtime present, no env credential ─────
+        mock_which.assert_not_called()
 
     def test_auto_with_runtime_but_no_credential_refuses(self):
         """A container that can't authenticate is not a reason to leave the box."""
@@ -661,8 +618,6 @@ class TestResolveEffectiveSandbox:
             pytest.raises(SandboxRuntimeUnavailable) as exc,
         ):
             resolve_effective_sandbox(config, runner="claude-code")
-        # The refusal must still name BOTH provisioning paths (key + token):
-        # the fix for this is to authenticate, not to skip containment.
         assert "ANTHROPIC_API_KEY" in str(exc.value)
         assert "CLAUDE_CODE_OAUTH_TOKEN" in str(exc.value)
         assert "setup-token" in str(exc.value)
@@ -680,7 +635,6 @@ class TestResolveEffectiveSandbox:
         assert "DANGEROUS" in (decision.notice or "")
 
     def test_credential_refusal_never_echoes_a_credential_value(self):
-        # No credential VALUE may reach a message — names only.
         config = SandboxConfig(enabled=True, runtime="docker")
         env = {name: "" for name in CREDENTIAL_ENV_VARS}
         env["OPENROUTER_API_KEY"] = "sk-or-supersecret"
@@ -693,7 +647,6 @@ class TestResolveEffectiveSandbox:
         assert "supersecret" not in str(excinfo.value)
 
     def test_oauth_token_alone_counts_as_credential(self):
-        # `claude setup-token` subscription auth — no API key needed.
         config = SandboxConfig(enabled="auto", runtime="docker")
         env = {name: "" for name in CREDENTIAL_ENV_VARS}
         env["CLAUDE_CODE_OAUTH_TOKEN"] = "tok-test"
@@ -734,7 +687,6 @@ class TestResolveEffectiveSandbox:
                 "uncontained, so an operator hitting it has no way forward"
             )
 
-        # enabled=false short-circuits before any probe, hence its own case.
         with pytest.raises(SandboxRuntimeUnavailable) as exc:
             resolve_effective_sandbox(
                 SandboxConfig(enabled=False), runner="claude-code"
@@ -792,7 +744,7 @@ class TestRunnerAwareImageResolution:
         )
 
         assert decision.posture == "native"
-        assert decision.notice is None  # nothing dangerous happened
+        assert decision.notice is None
 
     @staticmethod
     def _provider_on_the_gateway(monkeypatch, provider: str) -> None:
@@ -815,7 +767,6 @@ class TestRunnerAwareImageResolution:
         monkeypatch.setattr(subprocess_utils, "run", run)
 
     def test_claude_code_still_uses_the_legacy_image_field(self):
-        # Back-compat: every committed config sets `image`, not `images`.
         config = SandboxConfig(enabled=True, runtime="docker")
         with (
             patch("kew.sandbox.shutil.which", return_value="/usr/bin/docker"),
@@ -838,9 +789,6 @@ class TestRunnerAwareImageResolution:
         assert decision.image == pinned
 
     def test_declared_runner_credentials_are_all_actually_injected(self):
-        # Drift guard on the resolution/injection seam: whatever a
-        # runner declares — and therefore whatever the preflight gates on — is
-        # EXACTLY what build_run_argv forwards.
         from kew.runners.registry import KNOWN_RUNNER_NAMES
 
         for runner in sorted(KNOWN_RUNNER_NAMES):
@@ -868,8 +816,6 @@ class TestRunnerAwareImageResolution:
             )
 
     def test_unknown_runner_gets_no_credentials_injected(self):
-        # Fail closed on the injection side too: an unregistered runner name
-        # must never inherit another runner's allowlist.
         assert runner_credential_env_vars("not-a-runner") == ()
         argv = build_run_argv(
             runtime="docker",
@@ -879,7 +825,6 @@ class TestRunnerAwareImageResolution:
             network="allowlist",
             runner="not-a-runner",
         )
-        # Only the guard marker and the ten empty proxy assignments remain.
         injected = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
         assert [
             arg
@@ -900,9 +845,6 @@ class TestRunnerAwareImageResolution:
         ]
 
     def test_build_run_argv_sets_guard_marker_for_every_runner(self):
-        # The security guard keys its agent-only rules on AGENT_ASSIGNED_WORKTREE.
-        # The host child env is never inherited by a container, so build_run_argv
-        # must set it as the container path of the mount for every runner, known or not.
         from kew.runners.registry import KNOWN_RUNNER_NAMES
 
         for runner in sorted(KNOWN_RUNNER_NAMES) + ["not-a-runner"]:
@@ -916,7 +858,6 @@ class TestRunnerAwareImageResolution:
             )
             env_args = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
             assert env_args.count(f"{AGENT_MARKER_ENV}={WORK_MOUNT_PATH}") == 1, runner
-            # The marker names the mount the container actually gets.
             mount = argv[argv.index("-v") + 1]
             assert mount.endswith(f":{WORK_MOUNT_PATH}")
 
@@ -939,13 +880,9 @@ class TestRunnerAwareImageResolution:
         assert decision.image is None
 
     def test_unmapped_image_is_a_runtime_unavailable_for_old_handlers(self):
-        # Callers fail closed on SandboxRuntimeUnavailable; the image failure
-        # must ride that same handling rather than escaping as a new type.
         assert issubclass(SandboxImageUnmapped, SandboxRuntimeUnavailable)
 
     def test_blanked_out_legacy_image_leaves_claude_code_unmapped(self):
-        # `image = ""` is not "use the default" — there is nothing to launch,
-        # so say so instead of building an argv with an empty image ref.
         config = SandboxConfig(image="")
         with pytest.raises(SandboxImageUnmapped, match=r"images\.claude-code"):
             resolve_runner_image(config, DEFAULT_IMAGE_RUNNER)
@@ -987,7 +924,6 @@ class TestSynchronousContainerLaunch:
 
         def launch(cmd, *args, **kwargs):
             if cmd[1] in ("rm", "ps"):
-                # Normal and timeout cleanup both confirm removal.
                 assert ("-f" in cmd) is (outcome == "timeout")
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             if cmd[1] == "inspect":
@@ -1026,9 +962,6 @@ class TestSynchronousContainerLaunch:
     def test_timeout_removes_the_container_before_the_cidfile(
         self, tmp_path: Path
     ) -> None:
-        # Killing the docker client leaves the container running under its cap
-        # and holding the name; the retry helper must remove it, and must do so
-        # while the cidfile still records that it was created.
         argv = _extract_argv(tmp_path, tmp_path / "artifact")
         cidfile = Path(argv[argv.index("--cidfile") + 1])
         removals: list[tuple[list[str], bool]] = []
@@ -1052,8 +985,6 @@ class TestSynchronousContainerLaunch:
     def test_unconfirmed_removal_keeps_the_cidfile_and_says_so(
         self, tmp_path: Path, capsys
     ) -> None:
-        # rm -f fails AND the daemon still lists the ID: the container may
-        # be running under its cap, so its cidfile stays as the only handle.
         from kew.sandbox import ContainerCleanupFailed
 
         argv = _extract_argv(tmp_path, tmp_path / "artifact")
@@ -1080,8 +1011,6 @@ class TestSynchronousContainerLaunch:
     def test_failed_removal_of_an_already_absent_container_is_clean(
         self, tmp_path: Path
     ) -> None:
-        # rm -f returns 1 ("no such container") but the daemon lists nothing:
-        # that is a stable absence, and the cidfile can go.
         argv = _extract_argv(tmp_path, tmp_path / "artifact")
         cidfile = Path(argv[argv.index("--cidfile") + 1])
 
@@ -1108,12 +1037,6 @@ class TestContainerHandle:
         "0.01 to 2.00, as there are only 2 CPUs available.\n"
     )
 
-    # Every test in this class launches against a fixed, minimal environment
-    # instead of the host's, so the printed call can only ever contain the four
-    # values below.
-    # OPENROUTER_API_KEY is one of them on purpose: the assertions that the
-    # inference credential is stripped from the launch environment are only
-    # meaningful when the launcher had one to strip.
     _FIXTURE_ENV = {
         "PATH": "/usr/bin:/bin",
         "HOME": "/kew-test-home",
@@ -1143,9 +1066,6 @@ class TestContainerHandle:
         )
 
     def test_a_handle_without_a_retry_launcher_yields_the_refusal(self, tmp_path):
-        # The orchestrator's contained path retries on its own, from the refusal it
-        # reads in the stream. In place, not held back to the end of the attempt: the
-        # refusal keeps its position ahead of any line the client prints after it.
         rejected = self._launch_proc([self._CPU_CAP_REJECTION, "after\n"], 125)
         handle = ContainerHandle(rejected, "kew-42", launch_argv=_agent_argv(tmp_path))
         assert list(handle) == [self._CPU_CAP_REJECTION, "after\n"]
@@ -1153,9 +1073,6 @@ class TestContainerHandle:
     def test_container_kill_resolves_an_absolute_runtime_through_the_allowlist(
         self, monkeypatch
     ):
-        # detect_runtime() returns a which()-resolved ABSOLUTE path and the
-        # allowlist resolves by tool NAME. Pinned through the REAL resolver
-        # rather than a bare mock.
         from kew import subprocess_utils
 
         monkeypatch.setattr(
@@ -1199,7 +1116,6 @@ class TestContainerHandle:
                     ResourceCapCode.CHECKOUT_BYTES, "checkout exceeded 1 bytes"
                 )
             )
-            # The reaper must end: a late end passes, one that never comes fails.
             deadline = time.monotonic() + 30.0
             while started() and time.monotonic() < deadline:
                 threading.Event().wait(0.01)
@@ -1210,10 +1126,7 @@ class TestContainerHandle:
             assert fake.calls("kill") == []
             assert not handle.kill_accepted
         finally:
-            # A reaper still running must not outlive the test.
             proc.poll.return_value = 0
-
-    # Real wall clock. Serial phase: see tests/conftest.py.
 
     def test_concurrent_breaches_latch_the_cause_whose_kill_was_accepted(self):
         proc = MagicMock()
@@ -1327,7 +1240,6 @@ class TestContainerHandle:
         assert single_result.enforced_timeout_seconds == 60
         assert single_result.hard_stop == "wall_clock"
 
-    # Real wall clock. Serial phase: see tests/conftest.py.
     @pytest.mark.serial
     def test_thread_watchdog_re_breaches_until_killed(self):
         proc = MagicMock()
@@ -1358,11 +1270,6 @@ class TestContainerHandle:
         handle = ContainerHandle(fake_proc, "kew-99")
 
         assert handle.wait() == 2
-
-    # ── OOM classification ────────────────────────────────────────
-    # `--rm` has removed the container before `docker inspect` could read
-    # State.OOMKilled, so the daemon's event stream is the only surviving
-    # witness.
 
     @staticmethod
     def _assert_unusable_cidfile(cidfile, capsys, state) -> None:
@@ -1547,28 +1454,19 @@ class TestContainerHandle:
         assert payload["resource_cap_observations_truncated"] is True
 
 
-# ── Layer 2: build_run_argv prompt-handoff (command + entrypoint) ─────────────
-
-
 class TestImageSupplyChain:
     """The image kew launches is the one this checkout built."""
 
     def test_default_image_names_no_registry(self):
         from kew.sandbox import agent_image_inputs_digest, packaged_agent_image_context
 
-        # The default names the installed input bytes.
         image = SandboxConfig().image
         digest = agent_image_inputs_digest(packaged_agent_image_context())[:12]
         assert image == f"kew-agent:docker-{digest}"
-        # No registry host and no repository path — the two shapes that would
-        # send the runtime to a network it should never reach for this image.
         assert "/" not in image
         assert "." not in image.split(":")[0]
 
     def test_launch_argv_refuses_to_pull(self, _checkout: Path):
-        # Without --pull=never an absent local image sends the runtime to
-        # docker.io/library/kew-agent — a repository kew does not own and
-        # anyone may register.
         argv = build_run_argv(
             runtime="docker",
             image="kew-agent:latest",
@@ -1578,12 +1476,9 @@ class TestImageSupplyChain:
             runner="claude-code",
         )
         assert "--pull=never" in argv
-        # Before the image, or the runtime reads it as the container command.
         assert argv.index("--pull=never") < argv.index("kew-agent:latest")
 
     def test_extract_argv_refuses_to_pull_too(self, tmp_path: Path):
-        # The extraction container runs the SAME unqualified tag on the same
-        # host. A second launcher that pulls reopens what the first one closed.
         argv = _extract_argv(tmp_path / "checkout", tmp_path / "artifact")
         assert "--pull=never" in argv
         assert argv.index("--pull=never") < argv.index("kew-agent:latest")
@@ -1598,14 +1493,10 @@ class TestImageSupplyChain:
         assert "docker build" not in message
 
     def test_a_custom_claude_image_is_not_told_to_build_the_stock_one(self):
-        # An operator's hardened or internal claude image is still runner
-        # "claude-code", but kew does not know how it is produced.
         message = missing_image_message(
             "registry.internal/hardened-claude:2026-08", runner="claude-code"
         )
         assert "registry.internal/hardened-claude:2026-08" in message
-        # The instruction must be CONDITIONAL, and the destructive reading must
-        # be called out in as many words.
         assert "depends on where it came from" in message
         assert "Do NOT run" in message
         assert "--tag registry.internal/hardened-claude:2026-08" in message
@@ -1615,9 +1506,6 @@ class TestImageSupplyChain:
         assert "kew sandbox build --runner claude-code" in message
 
     def test_the_legacy_stock_tag_is_told_the_build_produces_the_pin(self):
-        # `kew sandbox build` produces the digest pin, so an operator whose
-        # config still names the legacy tag must be told to move the config
-        # (or to build the legacy tag explicitly), not just to run the build.
         from kew.sandbox import (
             _expected_packaged_image_pin,
             packaged_agent_image_context,
@@ -1655,7 +1543,6 @@ class TestImageSupplyChain:
         message = missing_image_message(image, runner="claude-code")
         suggested = f"kew sandbox build --runner claude-code --tag {image} --unpinned"
         assert suggested in message
-        # The suggested command must pass the builder's own validation.
         assert (
             _validate_packaged_image_tag(
                 packaged_agent_image_context(), "claude-code", image, unpinned=True
@@ -1747,10 +1634,10 @@ class TestBuildEnvironment:
     @pytest.mark.parametrize(
         ("secret", "printed"),
         [
-            ("hunter22", "aHVudGVyMjI"),  # unpadded base64
-            ("s3cr3t", "733363723374"),  # lowercase hex
-            ("s3cr3t", "733363723374".upper()),  # uppercase hex
-            ("p%40ssw0rd", "p@ssw0rd"),  # percent-decoded
+            ("hunter22", "aHVudGVyMjI"),
+            ("s3cr3t", "733363723374"),
+            ("s3cr3t", "733363723374".upper()),
+            ("p%40ssw0rd", "p@ssw0rd"),
         ],
     )
     def test_encoded_forms_of_a_credential_are_redacted(
@@ -1766,7 +1653,7 @@ class TestBuildEnvironment:
 
         from kew.sandbox import redact_credentials
 
-        secret = "sk-review-secret-value>>??"  # yields + and / in standard base64
+        secret = "sk-review-secret-value>>??"
         monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
         standard = base64.b64encode(secret.encode()).decode()
         urlsafe = base64.urlsafe_b64encode(secret.encode()).decode()
@@ -2455,9 +2342,6 @@ class TestIsolatedSidecarNetworkArgv:
     ]
 
     def test_nf1_global_check_ignores_other_containers_churn(self):
-        # Another network on the daemon appearing and one disappearing in the
-        # window, a proxy address that is only a textual prefix of ours, and the
-        # runtime re-indexing its own address maps and bridge sets.
         def runtime_index(peer: str, bridges: list[str]) -> list[dict[str, object]]:
             return [
                 {
@@ -2548,8 +2432,6 @@ class TestIsolatedSidecarNetworkArgv:
         assert changes[0].split(" ", 2)[1] == "iptables-legacy"
 
     def test_nf1_global_check_catches_the_real_worker_ruleset_leaking(self):
-        # The exact batch the helper installs, as the host nft would list it
-        # had the helper run in the host namespace instead of the worker's.
         table = f"kew_sc0_{self._OWNER}"
         assert f"table inet {table} " in worker_netns_filter_ruleset(
             owner=self._OWNER,
@@ -2934,7 +2816,6 @@ class TestBuildRunArgvPromptHandoff:
             command=["--print", "--model", "sonnet"],
         )
         img_i = argv.index("kew-agent:latest")
-        # Container command must follow the image, in order.
         assert argv[img_i + 1 :] == ["--print", "--model", "sonnet"]
 
     def test_entrypoint_override_before_image(self, _checkout: Path):
@@ -2951,7 +2832,6 @@ class TestBuildRunArgvPromptHandoff:
         assert "--entrypoint" in argv
         ep_i = argv.index("--entrypoint")
         assert argv[ep_i + 1] == "cat"
-        # --entrypoint must come before the image, the command after it.
         assert ep_i < argv.index("kew-agent:latest")
 
     def test_no_command_keeps_image_last(self, _checkout: Path):
@@ -2967,12 +2847,7 @@ class TestBuildRunArgvPromptHandoff:
         assert "--entrypoint" not in argv
 
     def test_prompt_mount_path_is_inside_checkout_mount(self):
-        # The file the host writes (<checkout>/PROMPT_FILENAME) must appear at
-        # PROMPT_MOUNT_PATH given the checkout is mounted at /work.
         assert f"/work/{PROMPT_FILENAME}" == PROMPT_MOUNT_PATH
-
-
-# ── Agent image staleness ─────────────────────────────────────────────
 
 
 def _fake_inspect(created_ts: str) -> subprocess.CompletedProcess[str]:
@@ -2992,42 +2867,27 @@ def _failed_proc() -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="error")
 
 
-# ── Layer 1: the container entrypoint contract ───────────────────────────────
-
-
 class TestAgentEntrypointContract:
     def _entrypoint_path(self) -> Path:
-        # tests/ -> kew/ -> repo root -> docker/agent-entrypoint.sh
         return Path(__file__).resolve().parents[2] / "docker" / "agent-entrypoint.sh"
 
     def test_entrypoint_reads_prompt_file_into_claude_stdin(self):
         text = self._entrypoint_path().read_text(encoding="utf-8")
-        # Same prompt file both layers agree on.
         assert PROMPT_MOUNT_PATH in text
-        # Feeds the file to `claude --print` on stdin, never argv.
         assert "claude --print" in text
         assert "command -v claude" in text
         assert 'exec "$AGENT_PROGRAM" --print "$@" <"$PROMPT_FILE"' in text
 
     def test_entrypoint_fails_loudly_on_missing_prompt(self):
         text = self._entrypoint_path().read_text(encoding="utf-8")
-        assert "-s" in text  # `[[ ! -s "$PROMPT_FILE" ]]` empty/missing guard
+        assert "-s" in text
         assert "exit 64" in text
 
     def test_entrypoint_bootstraps_git_for_the_tmpfs_home(self):
-        # Fresh tmpfs HOME has no ~/.gitconfig, and /work is a bind mount owned by a
-        # foreign uid — without these three lines the agent's `git commit` dies on
-        # dubious-ownership / unknown-identity and the completed work never lands.
         text = self._entrypoint_path().read_text(encoding="utf-8")
         assert "safe.directory /work" in text
         assert "user.name" in text
         assert "user.email" in text
-
-
-# ── Layer 3: _run_sandboxed writes the prompt file + passes claude flags ──────
-
-
-# ── kew sandbox build ────────────────────────────────────────────────────────
 
 
 class TestPackagedImageBuild:
@@ -3076,9 +2936,6 @@ class TestPackagedImageBuild:
 
         with pytest.raises(ValueError, match="executable bit"):
             sandbox.packaged_agent_image_context()
-
-
-# ── kew sandbox smoke ────────────────────────────────────────────────────────
 
 
 class TestRefusalAttestation:
@@ -3133,9 +2990,6 @@ class TestUncontainedFlowPosture:
         assert len(events) == 1
         payload = events[0]["payload"]
         assert payload["posture"] == POSTURE_UNCONTAINABLE_FLOW
-        # The caller's SPECIFIC obstacle reaches the ledger. A missing runtime
-        # is the operator's to fix and an unmapped image is kew's;
-        # "uncontained" alone cannot tell them apart.
         assert payload["reason"] == "sandbox runtime 'docker' not found"
         assert payload["image"] is None
         assert payload["admission"] == "prerequisite_gap"
@@ -3168,7 +3022,7 @@ class TestUncontainedFlowPosture:
             posture="sandboxed",
             image="img",
         )
-        assert capsys.readouterr().err == ""  # _warn writes to stderr
+        assert capsys.readouterr().err == ""
 
     def test_a_natively_contained_runner_is_recorded_as_contained(self, monkeypatch):
         """Codex contains itself, so this flow is not a gap for it."""
@@ -3183,9 +3037,6 @@ class TestUncontainedFlowPosture:
         assert posture == "native"
         payload = events[0]["payload"]
         assert payload["reason"] is None
-        # A native runner never enters a container. Recording the host's
-        # runtime here would assert the wrong boundary on the ledger — and a
-        # configured runtime is exactly when that mistake is invisible.
         assert payload["runtime"] is None
         assert payload["image"] is None
 
@@ -3200,7 +3051,7 @@ class TestUncontainedFlowPosture:
             posture=POSTURE_UNCONTAINABLE_FLOW,
             reason="sandbox runtime 'docker' not found",
         )
-        warned = capsys.readouterr().err  # _warn writes to stderr
+        warned = capsys.readouterr().err
         assert "no container boundary" in warned
         assert "allow_uncontained_flows = true" in warned
 
@@ -3229,7 +3080,7 @@ class TestUncontainedFlowPosture:
             posture=POSTURE_UNCONTAINABLE_FLOW,
             reason="sandbox runtime 'docker' not found",
         )
-        warned = capsys.readouterr().err  # _warn writes to stderr
+        warned = capsys.readouterr().err
         assert "no container boundary" in warned
         assert "enabled = true" not in warned
 
@@ -3384,9 +3235,6 @@ def test_reviewer_launcher_pending_row_has_admission_identity(tmp_path):
         identity = store.get_admission_identity(ctx.run_id)
 
     assert identity is not None
-    # Synthetic by taxonomy: adversarial_review is not tracker work, so the
-    # identity names no item, tracker, or epic — the reviewed node stays in
-    # RunRecord.item_id for accounting, never as admitted work.
     assert identity.is_synthetic
     assert identity.source_tracker is None
     assert identity.item_id is None
@@ -3440,7 +3288,6 @@ class TestContainedRealizedRouteProfile:
         assert row.source_provider == "linear"
         assert row.inference_provider == "anthropic"
         assert row.requested_model == "claude-sonnet-4-6"
-        # A container owns no host executable identity.
         assert row.runner_digest is None
         assert profile.runner_digest.provenance is Provenance.UNAVAILABLE
 
@@ -3481,7 +3328,6 @@ class TestResolveImageIdRuntimePath:
         with _patch.object(subprocess_utils, "run", return_value=result) as run:
             resolved = resolve_image_id(runtime, "kew-agent:x")
         assert resolved == "sha256:" + "a" * 64
-        # The path registered under itself so the allowlisted run() accepted it.
         assert subprocess_utils.TOOL_PATHS[runtime] == runtime
         assert run.call_args.args[0][0] == runtime
 
@@ -3535,9 +3381,6 @@ def test_guard_marker_from_argv_is_honoured_by_the_shipped_template() -> None:
     assert not run(base_env), "marker unset: the same Write must be allowed"
 
 
-# ── hard resource limits ─────────────────────────────────────────
-
-
 class _FakeStdout:
     """A container stdout that records the bound each read was given.
 
@@ -3569,7 +3412,6 @@ class _SilentStdout:
         return ""
 
 
-#: The id a handle's launch recorded; a kill targets it, never the name.
 RECORDED_ID = format(42, "064x")
 
 
@@ -3645,8 +3487,6 @@ def _without_per_launch_tokens(argv: list[str]) -> list[str]:
 class TestContainerResourceCaps:
     @pytest.fixture(autouse=True)
     def _probe_the_scripted_daemon(self, real_daemon_cpu_probe: None) -> None:
-        # These tests script the daemon's answer themselves; the suite-wide
-        # stub would hide the clamp they exist to prove.
         return None
 
     def test_memory_preflight_resolves_an_absolute_runtime_through_the_allowlist(
@@ -3671,9 +3511,6 @@ class TestContainerResourceCaps:
         memory = _flag_values(argv, "--memory")
         swap = _flag_values(argv, "--memory-swap")
         assert memory == ["8g"]
-        # Equal to --memory is how Docker spells "no swap". With a swap
-        # allowance the cgroup survives a memory bomb and the HOST dies of
-        # swap thrash instead — the cap would move the failure, not remove it.
         assert swap == memory
 
     @pytest.mark.parametrize(
@@ -3716,10 +3553,6 @@ class TestContainerResourceCaps:
     def test_an_unanswered_probe_caps_at_one_cpu_and_never_reads_the_client(
         self, monkeypatch, capsys, bad_answer
     ):
-        # One CPU is the only cap every daemon accepts. The client's count is
-        # never consulted: a 16-CPU client aimed at a 2-CPU VM would otherwise
-        # emit a cap the daemon rejects, which means no container at all.
-        # The degradation is never silent: the operator is told why.
         monkeypatch.setattr(
             "kew.sandbox.os.cpu_count", lambda: pytest.fail("client count read")
         )
@@ -3731,8 +3564,6 @@ class TestContainerResourceCaps:
         assert "docker" in lines[0]
 
     def test_the_daemon_is_asked_on_every_launch(self, monkeypatch):
-        # No cache: a daemon can be restarted, resized or switched between
-        # launches, and the previous answer is exactly what the new one rejects.
         failure = subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="x"
         )
@@ -3763,8 +3594,6 @@ class TestContainerResourceCaps:
         )
 
     def test_agent_argv_caps_cpu(self, _checkout: Path, monkeypatch):
-        # The launch argv must carry the clamped cap, not the raw ceiling: on
-        # a two-CPU runner the daemon rejects --cpus 4 and no container starts.
         result = subprocess.CompletedProcess(
             args=[], returncode=0, stdout="2", stderr=""
         )
@@ -3783,8 +3612,6 @@ class TestContainerResourceCaps:
             assert not Path(cidfiles[0]).exists()
 
     def test_agent_argv_sizes_every_tmpfs(self, _checkout: Path):
-        # A tmpfs is host RAM charged to the container's cgroup, so an unsized
-        # one is a second, unmetered route to the exhaustion --memory closes.
         mounts = _flag_values(_agent_argv(_checkout), "--tmpfs")
         assert mounts, "the agent container must still have tmpfs mounts"
         for mount in mounts:
@@ -3796,8 +3623,6 @@ class TestContainerResourceCaps:
     def test_agent_home_keeps_its_uid_pin_and_exec_alongside_the_size(
         self, _checkout: Path
     ):
-        # HOME stays uid-pinned, mode 0700 and exec, or agents lose their
-        # writable/runnable HOME.
         mounts = _flag_values(_agent_argv(_checkout), "--tmpfs")
         home = next(m for m in mounts if m.startswith("/home/agent:"))
         options = home.split(":", 1)[1].split(",")
@@ -3810,16 +3635,10 @@ class TestContainerResourceCaps:
     def test_agent_argv_pins_the_kernel_rlimits(self, _checkout: Path):
         ulimits = _flag_values(_agent_argv(_checkout), "--ulimit")
         assert "nofile=4096:8192" in ulimits
-        # fsize is the single-file write cap — one `dd` cannot fill the
-        # bind-mounted checkout's filesystem.
         assert f"fsize={1024**3}" in ulimits
-        # No core dumps into the mounted checkout.
         assert "core=0" in ulimits
 
     def test_no_nproc_rlimit_because_it_is_a_per_host_uid_limit(self, _checkout: Path):
-        # Every agent container runs as uid 1001, and --ulimit nproc is a
-        # per-UID HOST limit: setting it would make one container's bound
-        # apply across all concurrent ones.
         ulimits = _flag_values(_agent_argv(_checkout), "--ulimit")
         assert not [u for u in ulimits if u.startswith("nproc=")]
 
@@ -3835,8 +3654,6 @@ class TestContainerResourceCaps:
     def test_extraction_container_carries_every_agent_cap(
         self, _checkout: Path, tmp_path: Path
     ):
-        # A cap present on only one of the two containers is a cap an attacker
-        # avoids by choosing the other one.
         argv = _extract_argv(_checkout, tmp_path / "artifact")
         caps = resource_limit_args("docker")
         for flag, value in zip(caps[::2], caps[1::2], strict=True):
@@ -3849,16 +3666,11 @@ class TestContainerResourceCaps:
         assert _flag_values(argv, "--tmpfs") == ["/tmp:size=1g"]
 
     def test_each_cap_flag_appears_once_so_none_is_overridden(self, _checkout: Path):
-        # Docker takes the LAST occurrence of a repeated flag, so a duplicate
-        # is how a cap silently becomes whatever the second copy says.
         argv = _agent_argv(_checkout)
         for flag in ("--memory", "--memory-swap", "--cpus", "--pids-limit"):
             assert len(_flag_values(argv, flag)) == 1, f"{flag} appears twice"
 
 
-#: What the kernel's tmpfs ``size=`` parser accepts: a byte count, optionally
-#: with a k/m/g suffix. Notably NOT Docker's ``b`` — ``size=1000000000b`` is a
-#: "Bad value" refusal at mount time, which is a refusal with no container.
 _KERNEL_TMPFS_SIZE = re.compile(r"[0-9]+[kmgKMG]?")
 
 
@@ -3867,8 +3679,6 @@ class TestLowerOnlyResourceCaps:
 
     @pytest.fixture(autouse=True)
     def _probe_the_scripted_daemon(self, real_daemon_cpu_probe: None) -> None:
-        # The suite-wide stub would hide the daemon clamp these tests assert
-        # around.
         return None
 
     @staticmethod
@@ -3892,8 +3702,6 @@ class TestLowerOnlyResourceCaps:
                 runner="claude-code",
                 caps=resource_caps(SandboxConfig()),
             )
-        # The cidfile path and the startup nonce are fresh per launch by
-        # design, so they are the two tokens compared by shape not by value.
         assert _without_per_launch_tokens(configured) == _without_per_launch_tokens(
             default
         )
@@ -3904,8 +3712,6 @@ class TestLowerOnlyResourceCaps:
     def test_a_lowered_memory_cap_reaches_memory_swap_and_both_tmpfs_mounts(
         self, _checkout: Path
     ):
-        # 3g: half to HOME, a quarter to /tmp, so the two mounts together
-        # cannot outgrow the memory cgroup they are charged to.
         with self._daemon(16):
             argv = build_run_argv(
                 runtime="docker",
@@ -3917,20 +3723,15 @@ class TestLowerOnlyResourceCaps:
                 caps=resource_caps(SandboxConfig(max_memory="3g")),
             )
         assert _flag_values(argv, "--memory") == ["3g"]
-        # Still equal to --memory — "no swap" has to survive the lowering, or
-        # a lowered cap just converts the memory bomb into host IO starvation.
         assert _flag_values(argv, "--memory-swap") == ["3g"]
         mounts = _flag_values(argv, "--tmpfs")
         home = next(m for m in mounts if m.startswith("/home/agent:"))
         assert "size=1536m" in home.split(":", 1)[1].split(",")
         assert "/tmp:size=768m" in mounts
-        # HOME stays uid-pinned, 0700 and exec.
         for option in ("exec", "uid=1001", "gid=1001", "mode=0700"):
             assert option in home.split(":", 1)[1].split(",")
 
     def test_a_lowered_cpu_cap_is_the_argv_value_on_a_larger_daemon(self):
-        # The operator's 2 is below the daemon's 10, so the clamp has nothing
-        # to do and the lowered value is what the container runs under.
         with self._daemon(10):
             args = resource_limit_args(
                 "docker", resource_caps(SandboxConfig(max_cpus=2))
@@ -3938,8 +3739,6 @@ class TestLowerOnlyResourceCaps:
         assert _flag_values(args, "--cpus") == ["2"]
 
     def test_a_small_daemon_still_clamps_a_lowered_cpu_cap(self):
-        # Lowering never overrides the clamp: a cap above the daemon's count is
-        # rejected outright, which means no container at all.
         with self._daemon(1):
             args = resource_limit_args(
                 "docker", resource_caps(SandboxConfig(max_cpus=3))
@@ -3953,9 +3752,6 @@ class TestLowerOnlyResourceCaps:
         assert (cpu_only.memory, cpu_only.cpus) == (HARD_MAX_MEMORY, 1)
 
     def test_the_derived_tmpfs_sizes_agree_with_the_pinned_defaults(self):
-        # resource_caps() returns the module constants for an unset block
-        # rather than deriving them, so this is the test that keeps the two
-        # branches from drifting: at the ceiling they must be the same answer.
         ceiling = resource_caps(SandboxConfig())
         derived = resource_caps(SandboxConfig(max_memory=HARD_MAX_MEMORY))
         assert derived == ceiling
@@ -3981,8 +3777,6 @@ class TestLowerOnlyResourceCaps:
     def test_a_confirmed_oom_names_the_cap_the_container_actually_ran_under(
         self, _checkout: Path
     ):
-        # Reading the ceiling here would tell an operator their 3 GiB
-        # container died at 8 GiB — a report that blames the wrong number.
         with self._daemon(16):
             argv = build_run_argv(
                 runtime="docker",
@@ -4007,15 +3801,11 @@ class TestLowerOnlyResourceCaps:
         )
 
     def test_an_unreadable_launch_argv_falls_back_to_the_ceiling(self):
-        # A handle with no argv still names a cap rather than reporting an OOM
-        # with no limit in it.
         assert oom_cap_reason(None) == OOM_CAP_REASON_TEMPLATE.format(
             limit=HARD_MAX_MEMORY
         )
 
     def test_the_launch_event_attests_the_caps_the_run_ran_under(self):
-        # "What did this run run under?" has to be answerable from the ledger,
-        # not from whatever the config file says by the time anyone asks.
         store = MagicMock()
         store.append_audit_event.return_value = 1
         emit_resolved_posture(
@@ -4037,23 +3827,15 @@ class TestLowerOnlyResourceCaps:
         assert payload["max_cpus"] == 2
 
     def test_an_unset_block_attests_the_ceilings_rather_than_nothing(self):
-        # An operator who configured nothing still ran under a cap, and the
-        # ledger has to say which one rather than leaving the field empty.
         payload = self._posture_payload(SandboxConfig(), posture="sandboxed")
         assert payload["max_memory"] == HARD_MAX_MEMORY
         assert payload["max_cpus"] == HARD_MAX_CPUS
 
     @pytest.mark.parametrize(
         "posture",
-        # Every attested posture other than `sandboxed`, `host` included: it is
-        # the token `_attest_tracked_posture` records for a tracked launch that
-        # resolved no posture and no image, so it reaches this payload too.
         ["uncontained", "uncontained_flow", "native", "host", "refused"],
     )
     def test_a_posture_that_launched_no_container_attests_no_caps(self, posture: str):
-        # Only `sandboxed` puts a cgroup around anything. Attesting "8g" beside
-        # filesystem_boundary "host" would record a limit nothing enforced, so
-        # the caps are None — present, but not a claim.
         payload = self._posture_payload(
             SandboxConfig(
                 max_memory="3g", max_cpus=2, dangerously_skip_containment=True
@@ -4065,8 +3847,6 @@ class TestLowerOnlyResourceCaps:
         assert {"max_memory", "max_cpus"} <= set(payload)
 
     def test_a_refusal_that_names_its_runtime_and_image_still_attests_no_caps(self):
-        # A `credential_missing` refusal records runtime "docker" and the
-        # resolved image, because resolution DID see them before refusing.
         payload = self._posture_payload(
             SandboxConfig(max_memory="3g", max_cpus=2),
             posture="refused",
@@ -4111,8 +3891,6 @@ class TestLowerOnlyResourceCaps:
             (1024**3, "1g"),
             (1536 * 1024**2, "1536m"),
             (768 * 1024**2, "768m"),
-            # Not "1000000000b": a `b` suffix is Docker's grammar, not the
-            # kernel's, and these strings are spent on both.
             (1000000000, "1000000000"),
         ],
     )
@@ -4125,10 +3903,6 @@ class TestLowerOnlyResourceCaps:
     def test_a_bare_byte_count_cap_derives_mounts_the_kernel_will_mount(
         self, _checkout: Path
     ):
-        # A bare byte count is a documented max_memory, and dividing one by 2
-        # and 4 rarely lands on a k/m/g boundary. `size=` on a tmpfs is parsed
-        # by the KERNEL, which takes a bare byte count or k/m/g and rejects
-        # the `b` Docker would have accepted.
         caps = resource_caps(SandboxConfig(max_memory=str(4_000_000_000)))
         assert (caps.home_tmpfs, caps.tmp_tmpfs) == ("1953125k", "1000000000")
         with self._daemon(16):
@@ -4150,19 +3924,12 @@ class TestLowerOnlyResourceCaps:
     def test_lowering_the_memory_constant_alone_leaves_the_mounts_alone(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        # The unset branch returns each constant verbatim instead of deriving
-        # the mounts, and the live cgroup-OOM probe depends on exactly that:
-        # it lowers _MEMORY_LIMIT to 16m and writes 32 MiB into /tmp, which is
-        # an OOM kill only while /tmp is still bigger than the memory cap. A
-        # /tmp resized with the cap would answer ENOSPC and prove nothing.
         monkeypatch.setattr("kew.sandbox._MEMORY_LIMIT", "16m")
         caps = resource_caps()
         assert (caps.memory, caps.memory_swap) == ("16m", "16m")
         assert (caps.home_tmpfs, caps.tmp_tmpfs) == ("4g", "1g")
 
     def test_the_caps_object_cannot_be_handed_a_separate_swap_allowance(self):
-        # memory_swap is derived, not stored: there is no way to construct a
-        # cap set whose swap allowance exceeds its memory cap.
         caps = ResourceCaps(memory="2g", cpus=1, home_tmpfs="1g", tmp_tmpfs="512m")
         assert caps.memory_swap == caps.memory
         assert "memory_swap" not in {f.name for f in dataclasses.fields(caps)}
@@ -4172,17 +3939,10 @@ class TestHostSideCaps:
     """The three caps Docker has no flag for, enforced while kew streams."""
 
     def test_a_huge_log_line_is_read_bounded_not_buffered_whole(self):
-        # An agent chooses how many bytes it writes before a newline. An
-        # unbounded readline turns that choice into unbounded HOST memory.
         handle, _ = _handle(["x" * (4 * MAX_LINE_BYTES) + "\n"])
         first = next(iter(handle))
         assert len(first) == MAX_LINE_BYTES
         assert handle._proc.stdout.limits == [MAX_LINE_BYTES]
-
-    # Real wall clock: 20 ms interval, 100 ms allowance. Runs alone (serial
-    # phase) so a saturated xdist host cannot turn the deadline into a flake.
-
-    # Real wall clock. Serial phase: see tests/conftest.py.
 
     def test_a_host_with_space_is_not_capped_by_the_floor(self, tmp_path: Path):
         from kew.sandbox import _StreamGuard
@@ -4208,7 +3968,7 @@ class TestHostSideCaps:
             pytest.raises(SandboxHostCapacityError, match="free space") as excinfo,
         ):
             check_host_capacity(tmp_path, free_floor=1 << 30)
-        assert str(tmp_path) in str(excinfo.value)  # names the probed path
+        assert str(tmp_path) in str(excinfo.value)
 
     def test_launch_is_refused_when_the_checkout_is_already_over_quota(
         self, tmp_path: Path
@@ -4223,8 +3983,6 @@ class TestHostSideCaps:
         with pytest.raises(SandboxHostCapacityError, match="entries"):
             check_host_capacity(tmp_path, quota_bytes=1 << 30, quota_entries=10)
         check_host_capacity(tmp_path, quota_bytes=1 << 30, quota_entries=1000)
-
-    # Real wall clock. Serial phase: see tests/conftest.py.
 
     def test_a_contained_execution_handle_carries_the_same_quota_target(
         self, tmp_path: Path
@@ -4250,8 +4008,6 @@ class TestCheckoutUsageBytes:
         assert checkout_usage_bytes(tmp_path) == 15
 
     def test_symlinks_are_measured_as_links_not_followed(self, tmp_path: Path):
-        # An agent that can make the measurement follow a link can point it at
-        # something small and hide the fill underneath.
         big = tmp_path / "outside"
         big.mkdir()
         (big / "blob").write_bytes(b"x" * 4096)
@@ -4271,8 +4027,6 @@ class TestCheckoutUsageBytes:
         assert checkout_usage_bytes(tmp_path) == 10
 
 
-# -- the daemon's CPU-range refusal, as Docker actually prints it -------------
-
 _REAL_CPU_CAP_REFUSAL = (
     "docker: Error response from daemon: range of CPUs is from 0.01 to 2.00, "
     "as there are only 2 CPUs available"
@@ -4282,8 +4036,8 @@ _REAL_CPU_CAP_REFUSAL = (
 @pytest.mark.parametrize(
     "line",
     [
-        _REAL_CPU_CAP_REFUSAL,  # Docker 29 on a hosted two-CPU runner (no period)
-        _REAL_CPU_CAP_REFUSAL + ".",  # the older spelling the fixtures used
+        _REAL_CPU_CAP_REFUSAL,
+        _REAL_CPU_CAP_REFUSAL + ".",
         _REAL_CPU_CAP_REFUSAL.replace("range", "Range") + ".",
     ],
     ids=["no-period", "period", "capitalised-period"],
@@ -4324,9 +4078,6 @@ def test_cpu_cap_rejection_ignores_other_daemon_output(line: str) -> None:
     from kew.sandbox import _cpu_cap_rejection_maximum
 
     assert _cpu_cap_rejection_maximum(line) is None
-
-
-# -- allowlist network inspection on the admission path -----------------------
 
 
 def test_flow_posture_payload_carries_run_and_checkout_security(
@@ -4411,8 +4162,6 @@ def test_infrastructure_launchers_apply_proxy_policy(
     monkeypatch.delenv("HTTPS_PROXY")
     policy = {} if mode == "none" else {"proxy_environment": mode}
     if launcher == "extract":
-        # Extraction carries --network none: it takes no policy and blanks every
-        # name, so a value it could never reach cannot sit in its environment.
         argv = build_extract_argv(
             runtime=runtime,
             image="kew-agent:test",
@@ -4501,7 +4250,6 @@ def test_redact_credentials_preserves_partial_password_matches(
     from kew.sandbox import redact_credentials
 
     password = "s3cret" * 60
-    # An empty username isolates partial passwords from complete username matches.
     monkeypatch.setenv("HTTP_PROXY", f"http://:{password}@proxy.invalid:3128")
     fragment = password[:prefix_length]
     text = f"http://:{fragment}{ending}"
@@ -4536,8 +4284,6 @@ def test_proxy_policy_never_leaves_a_name_unspecified(monkeypatch):
         _container_proxy_environment_args,
     )
 
-    # Every subset of the six inheritable names may be present; the four
-    # always-blank names are present in every case and never inherited.
     for mode in ("none", "inherit"):
         for count in range(len(CONTAINER_PROXY_NAMES) + 1):
             for present in combinations(CONTAINER_PROXY_NAMES, count):

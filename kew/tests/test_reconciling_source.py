@@ -78,9 +78,6 @@ def _record_event(
     )
 
 
-# --- serialization round-trip -------------------------------------------------
-
-
 def test_graph_json_round_trips_nodes_edges_and_external() -> None:
     graph = Graph(
         [
@@ -103,9 +100,6 @@ def test_graph_json_round_trips_nodes_edges_and_external() -> None:
     assert [(e.src, e.dst) for e in restored.edges] == [("EXT", "A")]
 
 
-# --- cold path (no webhooks) --------------------------------------------------
-
-
 def test_cold_path_fetches_every_call(store: SqliteRunStore) -> None:
     """No tracker_events ever recorded -> every build fetches, unchanged."""
     inner = _FakeSource()
@@ -114,15 +108,12 @@ def test_cold_path_fetches_every_call(store: SqliteRunStore) -> None:
     g1 = build_graph(src, "E")
     g2 = build_graph(src, "E")
 
-    assert inner.node_calls == 2  # no short-circuit on the cold path
+    assert inner.node_calls == 2
     assert set(g1.nodes) == set(g2.nodes) == {"A", "B", "EXT"}
 
 
-# --- warm path: event-driven --------------------------------------------------
-
-
 def test_warm_path_reuses_cache_when_nothing_changed(store: SqliteRunStore) -> None:
-    _record_event(store, "d0")  # a webhook has delivered -> warm
+    _record_event(store, "d0")
     clock = _Clock(datetime.now(UTC))
     inner = _FakeSource()
     src = ReconcilingSource(
@@ -131,9 +122,9 @@ def test_warm_path_reuses_cache_when_nothing_changed(store: SqliteRunStore) -> N
 
     g1 = build_graph(src, "E")
     calls_after_first = inner.node_calls
-    g2 = build_graph(src, "E")  # no new event, within window -> reuse
+    g2 = build_graph(src, "E")
 
-    assert inner.node_calls == calls_after_first  # inner NOT re-fetched
+    assert inner.node_calls == calls_after_first
     assert set(g2.nodes) == {"A", "B", "EXT"}
     assert g2.nodes["EXT"].external is True
     assert [(e.src, e.dst) for e in g1.edges] == [(e.src, e.dst) for e in g2.edges]
@@ -149,13 +140,10 @@ def test_warm_path_refetches_after_new_event(store: SqliteRunStore) -> None:
 
     build_graph(src, "E")
     calls = inner.node_calls
-    _record_event(store, "d1")  # fresh delivery after the cached fetch
+    _record_event(store, "d1")
     build_graph(src, "E")
 
-    assert inner.node_calls == calls + 1  # event forced a re-fetch
-
-
-# --- warm path: reconcile interval heals a missed delivery --------------------
+    assert inner.node_calls == calls + 1
 
 
 def test_reconcile_interval_forces_refetch(store: SqliteRunStore) -> None:
@@ -168,7 +156,7 @@ def test_reconcile_interval_forces_refetch(store: SqliteRunStore) -> None:
 
     build_graph(src, "E")
     calls = inner.node_calls
-    clock.t = clock.t + timedelta(seconds=601)  # window elapsed, no new event
+    clock.t = clock.t + timedelta(seconds=601)
     build_graph(src, "E")
 
     assert inner.node_calls == calls + 1
@@ -185,10 +173,7 @@ def test_zero_interval_disables_short_circuit(store: SqliteRunStore) -> None:
     build_graph(src, "E")
     build_graph(src, "E")
 
-    assert inner.node_calls == 2  # always fetch when disabled
-
-
-# --- status_of / list_edges are served from the cached graph ------------------
+    assert inner.node_calls == 2
 
 
 def test_status_of_served_from_cache_without_inner_call(store: SqliteRunStore) -> None:
@@ -199,12 +184,10 @@ def test_status_of_served_from_cache_without_inner_call(store: SqliteRunStore) -
         inner, store=store, reconcile_interval_seconds=600, clock=clock
     )
 
-    build_graph(src, "E")  # first fetch populates the in-memory graph
+    build_graph(src, "E")
     calls = inner.node_calls
-    build_graph(src, "E")  # reuse; outer build_graph asks status_of("EXT")
+    build_graph(src, "E")
 
-    # The reused snapshot answers status_of from memory: no second fetch, and
-    # the external boundary node keeps its resolved status.
     assert inner.node_calls == calls
     assert src.status_of("EXT") is NodeStatus.DONE
     assert src.status_of("missing") is None
@@ -216,14 +199,11 @@ def test_list_edges_before_list_epic_nodes_raises(store: SqliteRunStore) -> None
         src.list_edges([])
 
 
-# --- run_store accessors (W2 read side) ---------------------------------------
-
-
 def test_has_tracker_events_since_scopes_by_source_and_time(
     store: SqliteRunStore,
 ) -> None:
     epoch = datetime(1970, 1, 1, tzinfo=UTC)
-    assert store.has_tracker_events_since(epoch) is False  # cold
+    assert store.has_tracker_events_since(epoch) is False
     _record_event(store, "d0", source="linear")
     assert store.has_tracker_events_since(epoch) is True
     assert store.has_tracker_events_since(epoch, source="linear") is True
@@ -243,4 +223,4 @@ def test_epic_graph_cache_upserts(store: SqliteRunStore) -> None:
     t1 = t0 + timedelta(minutes=5)
     store.put_epic_graph_cache("E", "linear", t1, '{"nodes": [1], "edges": []}')
     got2 = store.get_epic_graph_cache("E")
-    assert got2 == (t1, '{"nodes": [1], "edges": []}')  # replaced, not duplicated
+    assert got2 == (t1, '{"nodes": [1], "edges": []}')

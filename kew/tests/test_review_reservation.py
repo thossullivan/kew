@@ -71,7 +71,6 @@ ITEM = "3024"
 REPO = "o/r"
 EPIC = "epic:reliability"
 _RUNNER_STAND_IN = "kew-test-runner"
-#: The git commands a review checkout starts with; anything else only reads.
 _GIT_LAUNCHES = frozenset({"worktree", "clone", "fetch", "checkout"})
 
 _HOLDER = """
@@ -110,7 +109,7 @@ class _Boundary:
     def run(self, cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         argv = [Path(str(cmd[0])).name, *(str(part) for part in cmd[1:])]
         if argv[0] == _RUNNER_STAND_IN and argv[1:2] in (["pr"], ["api"]):
-            argv[0] = "gh"  # the suite resolves a missing ``gh`` to its stand-in
+            argv[0] = "gh"
         self.calls.append(argv)
         if argv[0] == "gh":
             return subprocess.CompletedProcess(argv, 0, self._gh(argv), "")
@@ -326,7 +325,7 @@ def test_a_hand_run_review_holds_the_item_until_it_ends(
 
     rc = dispatch_review(pr_number=PR, config=config, store=store)
 
-    assert rc.kind == "not_run"  # the boundary refused the checkout's git
+    assert rc.kind == "not_run"
     [[held]] = seen
     assert held.item_id == ITEM
     [event] = store.list_audit_events(
@@ -334,7 +333,6 @@ def test_a_hand_run_review_holds_the_item_until_it_ends(
     )
     assert event.payload is not None
     assert event.payload["owner_pid"] == os.getpid()
-    # Its own birth, whether or not it leads its process group.
     assert event.payload.get("owner_start_token") or event.payload.get(
         "owner_start_time"
     )
@@ -398,7 +396,7 @@ def test_a_hand_run_review_killed_with_9_gives_the_item_back_to_the_next_tick(
     spawned: list[DetachedReview] = []
     _tick(store, config, tmp_path, runner, detacher=spawned.append)
     assert [review.item_id for review in spawned] == [ITEM]
-    assert runner.calls == []  # the detached child, not the tick, would run it
+    assert runner.calls == []
 
 
 def test_a_live_hand_run_review_keeps_the_item_past_the_startup_grace(
@@ -663,7 +661,6 @@ def test_a_hand_run_review_whose_identity_went_unrecorded_holds_while_its_pid_li
         stdin=subprocess.PIPE,
         text=True,
     )
-    # Its own id: the warning is rate-limited per reservation per process.
     run_id = f"hand-run-unprobed-{uuid.uuid4().hex[:8]}"
     try:
         assert store.append_audit_event_reserving_item(

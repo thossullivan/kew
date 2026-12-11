@@ -40,7 +40,6 @@ R_OLD = "11111111-1111-4111-8111-111111111111"
 R_OTHER = "22222222-2222-4222-8222-222222222222"
 _NOW = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 
-#: Every (table, column) the command rewrites, and what the old row reads after.
 REWRITTEN = {
     ("runs", "repo"): NEW,
     ("run_launches", "repo"): NEW,
@@ -77,8 +76,6 @@ class Site:
     def __init__(self, root: Path, forge: FakeGitHub) -> None:
         self.root = root
         self.forge = forge
-        # The project is the CLI's project root (conftest), so `kew audit`
-        # finds the ledger this site registers.
         self.project = root
         self.logs = self.project / "logs"
         self.db = self.logs / "dispatch.db"
@@ -129,7 +126,6 @@ def _write_config(site: Site, repo: str = NEW) -> None:
 
 @pytest.fixture
 def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Site:
-    # GitHub redirects the renamed repository's old name to the new one.
     forge = FakeGitHub({NEW: NEW, OLD: NEW})
     built = Site(tmp_path, forge)
     built.logs.mkdir(parents=True)
@@ -137,7 +133,6 @@ def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Site:
     monkeypatch.chdir(built.project)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    # The forge answers every `gh` argv; this stub only lets preflight find one.
     (bin_dir / "gh").write_text("#!/bin/sh\nexit 1\n")
     (bin_dir / "gh").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
@@ -260,7 +255,6 @@ def _old_report_text(site: Site) -> str:
     }
     text = render_report(record, OLD, ["101", "102"], integrity)
     return text.replace("---\n", "---\npermalink: kew-runs/old-run\n", 1) + (
-        # Prose a person added, naming the old slug: never a field to move.
         f"\nNotes: see https://github.com/{OLD}/pull/50 on {OLD}.\n"
         f'- **repo**: "{OLD}" (as first recorded)\n'
     )
@@ -427,7 +421,7 @@ def test_an_interrupted_move_finishes_on_the_next_apply(site: Site) -> None:
     old = _write_old_report(site)
     original = old.read_text()
     assert _rename("--apply")[0] == 0
-    old.write_text(original)  # the source the interrupted move left behind
+    old.write_text(original)
 
     code, output = _rename("--apply")
 
@@ -443,7 +437,7 @@ def test_a_move_an_older_kew_left_as_two_links_finishes(site: Site) -> None:
     target = _report(site, NEW, R_OLD)
     target.unlink()
     old.write_text(original)
-    os.link(old, target)  # linked to the target, never unlinked
+    os.link(old, target)
 
     code, output = _rename("--apply")
 
@@ -623,8 +617,6 @@ def _both_slugs_hold_a_policy(site: Site) -> AbstractContextManager[Any]:
     return nullcontext()
 
 
-#: When the stale loops on the live ledger last moved: long past the console's
-#: staleness window.
 _LONG_AGO = "2026-07-15T00:00:00+00:00"
 
 
@@ -696,12 +688,8 @@ def test_each_refusal_writes_nothing(
 @pytest.mark.parametrize(
     ("loop_id", "status", "repo", "created_at"),
     [
-        # Quiet past the console's staleness window: history, not a driver.
         ("loop-stale", "pursuing", OLD, _LONG_AGO),
-        # Stopped on purpose; its row moves with the rest, so a resume acts on
-        # the new name.
         ("loop-paused", "paused", OLD, None),
-        # Another repository's loop, and one that recorded no repo.
         ("loop-other", "pursuing", OTHER, None),
         ("loop-no-repo", "pursuing", "", None),
     ],
@@ -724,9 +712,6 @@ def test_a_loop_that_is_not_driving_the_old_slug_does_not_refuse(
 def test_a_failure_part_way_rolls_back_everything_including_the_event(
     site: Site,
 ) -> None:
-    # The last slug column the command rewrites fails its update: the event
-    # and the slug columns before it were already written inside the
-    # transaction, and the PR-link columns after it are never reached.
     site.sql(
         "CREATE TRIGGER fail_policy_update BEFORE UPDATE ON human_review_policy"
         " BEGIN SELECT * FROM no_such_table; END"

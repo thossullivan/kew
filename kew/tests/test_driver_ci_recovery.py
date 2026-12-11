@@ -28,11 +28,6 @@ from kew.run_store import RunRecord
 store = _fx.store
 
 
-# ---------------------------------------------------------------------------
-# decide_ci_recovery — the pure policy
-# ---------------------------------------------------------------------------
-
-
 def test_decide_unknown_holds() -> None:
     assert decide_ci_recovery(None, budget_ok=True) == "hold"
 
@@ -47,11 +42,6 @@ def test_decide_code_failure_within_budget_dispatches() -> None:
 
 def test_decide_code_failure_over_budget_holds() -> None:
     assert decide_ci_recovery("code_failure", budget_ok=False) == "hold"
-
-
-# ---------------------------------------------------------------------------
-# ci_recovery_pass — routing with injected classify/dispatch
-# ---------------------------------------------------------------------------
 
 
 def _config(*, per_issue_usd: float = 1000.0) -> DispatchConfig:
@@ -85,10 +75,9 @@ def test_infra_dead_node_is_parked_and_no_fix_dispatched(store: Any) -> None:
 
     assert [s.node_id for s in outcome.parked] == ["1"]
     assert outcome.parked[0].reason == INFRA_DEAD_REASON
-    # blast radius names the dependent it holds up.
     assert outcome.parked[0].blast_radius == ("2",)
     assert outcome.dispatched == []
-    assert dispatched_calls == []  # NO agent run burned on infra-dead CI
+    assert dispatched_calls == []
 
 
 def test_code_failure_within_budget_dispatches_fix(store: Any) -> None:
@@ -136,7 +125,6 @@ _LOGGER = "kew.graph.driver.ci_recovery"
 def test_code_failure_over_daily_cap_is_not_dispatched_and_stays_ci_pending(
     store: Any, caplog: Any
 ) -> None:
-    # Committed spend today is past the daily cap: the ci-fix gate refuses.
     _save_run(store, "r-over", 7, status="success", cost=100.0)
     store.hold_epic_node(EPIC, "7", "ci_pending")
     graph = _graph_with("7")
@@ -157,7 +145,7 @@ def test_code_failure_over_daily_cap_is_not_dispatched_and_stays_ci_pending(
 
     assert outcome.dispatched == []
     assert outcome.parked == []
-    assert calls == []  # budget-capped: no fix dispatched, no checkout
+    assert calls == []
     assert [(h.item_id, h.reason) for h in store.list_epic_holds(EPIC)] == [
         ("7", "ci_pending")
     ]
@@ -315,7 +303,7 @@ def test_unclassifiable_node_is_left_held(store: Any) -> None:
         config=_config(),
         store=store,
         now=NOW,
-        classify=lambda f: None,  # still pending / gh unreachable
+        classify=lambda f: None,
         dispatch_fix=lambda f: True,
     )
 
@@ -341,7 +329,7 @@ def test_node_without_linked_pr_is_skipped(store: Any) -> None:
 
     assert outcome.parked == []
     assert outcome.dispatched == []
-    assert calls == []  # never even classified — no PR to fix
+    assert calls == []
 
 
 def test_at_most_one_dispatch_attempt_per_node_per_tick(store: Any) -> None:
@@ -360,17 +348,11 @@ def test_at_most_one_dispatch_attempt_per_node_per_tick(store: Any) -> None:
         dispatch_fix=lambda f: True,
     )
 
-    # Each held node is visited exactly once this tick.
     assert sorted(classify_calls) == [1, 2]
     assert sorted(outcome.dispatched) == ["1", "2"]
 
 
 _REFUSAL = PromptRefusal("active ci_fix prompt profile v1 is refused")
-
-
-# ---------------------------------------------------------------------------
-# _run_ci_recovery — tick-level gating + held-set adjustment
-# ---------------------------------------------------------------------------
 
 
 def _outcome_and_overlays(node_facts: dict[str, Any], held: list[str]):
@@ -412,8 +394,8 @@ def test_run_ci_recovery_is_noop_when_flag_off(store: Any) -> None:
     )
 
     assert outcome.parked == [] and outcome.dispatched == []
-    assert classified == []  # gated off: classifier never called
-    assert merge_outcome.held == ["1"]  # held set untouched
+    assert classified == []
+    assert merge_outcome.held == ["1"]
 
 
 def test_run_ci_recovery_parks_infra_and_drops_from_held(store: Any) -> None:
@@ -440,13 +422,10 @@ def test_run_ci_recovery_parks_infra_and_drops_from_held(store: Any) -> None:
 
     assert [s.node_id for s in outcome.parked] == ["1"]
     assert outcome.dispatched == ["2"]
-    # Parked node leaves held; dispatched (still fixing) node stays held.
     assert merge_outcome.held == ["2"]
 
 
 def test_run_ci_recovery_ignores_ci_node_not_in_held(store: Any) -> None:
-    # A ci_pending verdict whose node was already dropped from held (e.g. gone
-    # stale -> ci-stalled) must not be picked up by the recovery pass.
     from kew.graph.driver.tick import _run_ci_recovery
 
     graph = _graph_with("1")
@@ -622,8 +601,6 @@ def test_a_refused_ci_fix_profile_holds_the_node_and_is_not_retried(
     from kew.graph.driver.tick import _run_ci_recovery
     from kew.subprocess_utils import TOOL_PATHS
 
-    # The `gh` process boundary: an executable that logs its argv and answers
-    # the reads one failed CI run on an agent PR takes.
     calls = tmp_path / "gh-calls.jsonl"
     pr = {
         "number": 505,

@@ -34,7 +34,6 @@ CONFIG_FILE = "kew.toml"
 
 Field = tuple[str, str]
 
-#: The question asked for each field an interactive init may ask for.
 _QUESTIONS: dict[Field, str] = {
     ("project", "repo"): "GitHub repository (owner/name)",
     ("commands", "ci"): "CI command agents must pass",
@@ -42,7 +41,6 @@ _QUESTIONS: dict[Field, str] = {
     ("sandbox", "runtime"): "Container runtime (docker or podman)",
 }
 
-#: Runners ``kew sandbox build`` has a packaged image for.
 _BUILDABLE_RUNNERS = ("claude-code", "codex")
 _IMAGE_CHECKS = frozenset({"route-image", "agent-image"})
 _NETWORK_CHECK = "allowlist-network"
@@ -80,7 +78,6 @@ def _run_setup() -> bool:
     return True
 
 
-#: Each opt-in write: its flag, and the question that says what it changes.
 _OPT_INS: tuple[tuple[str, str], ...] = (
     (
         "--guard-hook",

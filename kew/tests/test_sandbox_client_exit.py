@@ -24,10 +24,7 @@ def _stub(proc: subprocess.Popen[str]) -> SimpleNamespace:
         _cache_container_id=lambda: None,
         observe_workload_start=lambda: False,
         cleanup_identity=lambda: None,
-        # Round 14: wait() settles the startup observation before returning.
         finish_startup_observation=lambda: None,
-        # It settles the separated stderr drain first, so the startup
-        # facts it reads are complete.
         _settle_stderr_drain=lambda: None,
     )
 

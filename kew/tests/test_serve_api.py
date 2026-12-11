@@ -92,7 +92,6 @@ def test_events_stream_is_sse(client: TestClient):
 
 
 def test_run_has_channel(client: TestClient):
-    # The fake record uses a hosted model -> hosted channel.
     assert client.get("/api/runs").json()[0]["channel"] == "hosted"
 
 
@@ -137,15 +136,6 @@ def test_run_detail_carries_recorded_posture_fields(
     assert body["admission"] == "policy"
     assert body["reason"] is None
 
-
-# --------------------------------------------------------------------------- #
-# FUI-13 — the stage a live run is executing
-#
-# Governed review IS a row in the runs table (`adversarial_review` for the
-# reviewer, `review_remediation` for the driver-invoked remediation pass), so
-# these read the stage straight off /api/runs. The Monitor needs no second
-# source, and nothing here is composed from a status word alone.
-# --------------------------------------------------------------------------- #
 
 _PR = "https://github.com/thossullivan/kew/pull/2059"
 
@@ -201,13 +191,10 @@ def test_an_in_flight_dispatch_run_is_implementing(stages) -> None:
     read = stages([_run("r1"), _run("r2", attempt_number=2)])
 
     assert read["r1"] == ("implement", "")
-    # A retry says which attempt it is; the number is on the row, not inferred.
     assert read["r2"] == ("implement", "attempt 2")
 
 
 def test_a_live_reviewer_names_the_round_it_is_reviewing(stages) -> None:
-    # A round row is written when the round ENDS, so the live reviewer's own
-    # round is one past the rounds already recorded in this cycle.
     read = stages(
         [_authoring_run(), _run("r1", run_kind="adversarial_review")],
         rounds=("NEEDS_CHANGES",),
@@ -240,16 +227,12 @@ def test_a_live_reviewer_reads_its_pr_off_the_run_that_opened_it(stages) -> None
 
 
 def test_a_reviewer_on_a_branch_with_no_recorded_pr_omits_it(stages) -> None:
-    # Nothing on this branch ever opened a PR, so there is no PR to name and
-    # the detail line carries the round alone rather than inventing a number.
     read = stages([_run("r1", run_kind="adversarial_review")])
 
     assert read["r1"] == ("review", "round 1")
 
 
 def test_a_live_remediation_belongs_to_the_round_it_is_fixing(stages) -> None:
-    # Remediation is dispatched to fix what round 1 found, so it is round 1 —
-    # not the round 2 that has not been asked for yet.
     read = stages(
         [_authoring_run(), _run("r1", run_kind="review_remediation")],
         rounds=("NEEDS_CHANGES",),
@@ -259,8 +242,6 @@ def test_a_live_remediation_belongs_to_the_round_it_is_fixing(stages) -> None:
 
 
 def test_a_finished_review_run_claims_no_round(stages) -> None:
-    # review_rounds rows carry no run id, so which round a past run served
-    # cannot be recovered. The payload says nothing rather than guessing.
     read = stages(
         [
             _authoring_run(),
@@ -278,16 +259,12 @@ def test_a_finished_review_run_claims_no_round(stages) -> None:
 
 
 def test_awaiting_publication_has_reached_the_publish_stage(stages) -> None:
-    # The compatibility encoding of an implementation run that DID succeed with
-    # only publication outstanding.
     read = stages([_run("r1", status="awaiting_publication")])
 
     assert read["r1"] == ("publish", "")
 
 
 def test_a_ci_fix_is_its_own_stage(stages) -> None:
-    # A ci_fix works on an already-open PR it did not open, so its PR comes
-    # from the same branch join the reviewer's does.
     read = stages([_authoring_run(), _run("r1", run_kind="ci_fix")])
 
     assert read["r1"] == ("ci_fix", "PR #2059")
@@ -296,14 +273,9 @@ def test_a_ci_fix_is_its_own_stage(stages) -> None:
 @pytest.mark.parametrize(
     "run_kind",
     [
-        # A conflict resolution on an open PR, and a readiness probe that
-        # carries no work item: kew's vocabulary has no word for either.
         "resolve",
         "readiness_probe",
-        # `kew review <PR>` on a PR with no tracked item is UNgoverned, so
-        # calling it "review" would let the Monitor caption it governed.
         "review",
-        # A kind from some newer host.
         "backport",
     ],
 )
@@ -314,9 +286,6 @@ def test_an_unmappable_run_kind_is_unknown_and_names_itself(stages, run_kind) ->
 
 
 def test_an_unnamed_stage_still_names_the_pr_it_is_working_on(stages) -> None:
-    # `resolve` has no stage word, but it IS a PR-subject kind, so the branch
-    # join still recovers what it is resolving. The kind comes first: an
-    # operator needs the word before the reference it applies to.
     read = stages([_authoring_run(), _run("r1", run_kind="resolve")])
 
     assert read["r1"] == ("unknown", "resolve · PR #2059")
@@ -325,8 +294,6 @@ def test_an_unnamed_stage_still_names_the_pr_it_is_working_on(stages) -> None:
 def test_a_store_without_the_run_kind_column_is_unknown_not_implement(
     client: TestClient,
 ) -> None:
-    # A narrow read store (or a row predating the column) records no kind.
-    # Reading that as "implement" would put a confident stage on a guess.
     assert client.get("/api/runs").json()[0]["stage"] == "unknown"
 
 
@@ -368,7 +335,6 @@ def test_a_store_whose_branch_join_fails_omits_the_pr_and_says_why(
     with caplog.at_level(logging.WARNING):
         body = inbox_client(app, loopback_peer=True).get("/api/runs").json()
 
-    # The round survives — the two reads fail independently.
     assert (body[0]["stage"], body[0]["stage_detail"]) == ("review", "round 1")
     assert "branch join unreadable for agent/issue-2055" in caplog.text
 
@@ -398,10 +364,6 @@ def test_meta_reflects_injected_billing(tmp_path: Path, inbox_client):
     assert body["plan_label"] == "Claude Max"
     assert body["plan_monthly_usd"] == 200.0
 
-
-# --------------------------------------------------------------------------- #
-# I17 — canonical evidence reads and the one protected prompt response
-# --------------------------------------------------------------------------- #
 
 _PROMPT = "SYSTEM: compiled dispatch prompt\nSECRET-PROMPT-BYTES-do-not-leak\n"
 _ACTOR = Actor("human", "tester")
@@ -552,7 +514,6 @@ class TestTheJournalStream:
         _bound_journal(monkeypatch)
         db = tmp_path / "dispatch.db"
         seqs = _seed_evidence(db, tmp_path)
-        # A fresh app is a restart: new process state, same durable ledger.
         restarted = create_app(
             lambda: SqliteRunStore(str(db)),
             repo_dir=tmp_path,
@@ -576,8 +537,6 @@ class TestTheJournalStream:
 class TestTheProtectedPromptResponse:
     def test_a_loopback_read_without_a_session_is_refused(self, evidence, inbox_client):
         app, _ = evidence
-        # read_guard lets loopback read the ordinary projections; the prompt is
-        # not an ordinary projection, so the exemption does not extend to it.
         assert (
             inbox_client(app, loopback_peer=True).get("/api/runs/run-1").status_code
             == 200

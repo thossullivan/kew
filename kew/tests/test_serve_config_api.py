@@ -74,7 +74,6 @@ def _event_hash(ev: AuditEvent) -> str:
             prev_hash=ev.prev_hash,
             item_id=ev.item_id,
             dedup_key=ev.dedup_key,
-            # Every row written since the v77 step hashes in this format.
             chain_format=CHAIN_FORMAT_ITEM_KEYS,
         )
     )
@@ -84,9 +83,6 @@ def _login(client) -> dict[str, str]:
     r = client.post("/api/auth/login", json={"token": "TESTTOKEN"})
     assert r.status_code == 200
     return {"X-Kew-CSRF": r.json()["csrf_token"]}
-
-
-# ── GET /api/config/budget ──────────────────────────────────────────
 
 
 class TestGetBudget:
@@ -132,9 +128,6 @@ class TestGetBudget:
         assert c.get("/api/config/budget").status_code == 401
 
 
-# ── GET /api/config/overridable ─────────────────────────────────────
-
-
 _ALL_OVERRIDABLE = {
     "budget.per_issue_usd",
     "budget.daily_usd",
@@ -155,10 +148,8 @@ class TestGetOverridable:
         r = client.get("/api/config/overridable")
         assert r.status_code == 200
         grouped = r.json()
-        # Grouped by section; flatten to compare against the allowlist.
         seen = {field for section in grouped.values() for field in section}
         assert seen == _ALL_OVERRIDABLE
-        # Fields land under their own section key.
         assert "breaker.cost_anomaly_factor" in grouped["breaker"]
         assert "agent.model" in grouped["agent"]
 
@@ -174,7 +165,6 @@ class TestGetOverridable:
     def test_default_value_from_defaults_layer(self, client):
         r = client.get("/api/config/overridable")
         info = r.json()["breaker"]["breaker.cost_anomaly_factor"]
-        # Fresh-defaults layer, independent of any file/override/env.
         assert info["default_value"] == 3.0
 
     def test_no_override_shows_null(self, client):
@@ -211,14 +201,9 @@ class TestGetOverridable:
 
     def test_session_reads_when_exposed(self, tmp_path, inbox_client):
         app, _ = _make_app(tmp_path, expose=True)
-        # tls=True: exposed mode sets Secure cookies, which a cookie jar only
-        # replays over https — the browser's side of the TLS proxy (W1.6).
         c = inbox_client(app, loopback_peer=False, tls=True)
         _login(c)
         assert c.get("/api/config/overridable").status_code == 200
-
-
-# ── breaker.cost_anomaly_factor through the generic write endpoint ──
 
 
 class TestBreakerOverrideEndpoint:
@@ -256,9 +241,6 @@ class TestBreakerOverrideEndpoint:
         store = SqliteRunStore(db)
         assert store.get_config_override("breaker.cost_anomaly_factor") is None
         store.close()
-
-
-# ── POST /api/config/{field} ───────────────────────────────────────
 
 
 class TestPostOverride:
@@ -403,15 +385,11 @@ class TestPostOverride:
         store = SqliteRunStore(db)
         events = store.list_audit_events(limit=2, event="config_override_set")
         assert len(events) == 2
-        # list_audit_events returns newest-first; sort by id for chronological
         earlier, later = sorted(events, key=lambda e: e.id)
         assert earlier.prev_hash is not None
         assert later.prev_hash is not None
         assert later.prev_hash == _event_hash(earlier)
         store.close()
-
-
-# ── DELETE /api/config/{field} ──────────────────────────────────────
 
 
 class TestDeleteOverride:
@@ -473,9 +451,6 @@ class TestDeleteOverride:
         store.close()
 
 
-# ── Origin / Host guards (reuse approval patterns) ─────────────────
-
-
 class TestOriginHostGuards:
     def test_bad_host_rejected(self, tmp_path, inbox_client):
         app, _ = _make_app(tmp_path)
@@ -498,9 +473,6 @@ class TestOriginHostGuards:
             headers={**headers, "Origin": "http://evil.com:8765"},
         )
         assert r.status_code == 403
-
-
-# ── Routing/model overrides through the generic endpoint ──────
 
 
 class TestRoutingModelOverride:
@@ -535,7 +507,6 @@ class TestRoutingModelOverride:
         assert ev.payload["field"] == "agent.model"
         assert ev.payload["new_value"] == "claude-opus-4-8"
         assert ev.payload["reason"] == "opus race"
-        # Override row carries provenance (set_by, reason) for the banner.
         override = store.get_config_override("agent.model")
         assert override is not None
         assert override["set_by"] == "web"
@@ -582,9 +553,6 @@ class TestRoutingModelOverride:
         assert r.json()["field"] == "routing.medium"
 
 
-# ── Approver gate + policy binding for spend-authorizing fields ──
-
-
 def _make_app_with_approvers(tmp_path: Path, approvers: list[str]):
     db = str(tmp_path / "kew.db")
     SqliteRunStore(db).close()
@@ -617,7 +585,6 @@ class TestApproverGate:
             headers=headers,
         )
         assert r.status_code == 403
-        # Denied write leaves no override row behind.
         store = SqliteRunStore(db)
         assert store.get_config_override("budget.per_issue_usd") is None
         store.close()
@@ -668,19 +635,16 @@ class TestProvenanceReasonOptional:
         headers = _login(client)
         client.post(
             "/api/config/budget.per_issue_usd",
-            json={"value": 12.0},  # no reason key
+            json={"value": 12.0},
             headers=headers,
         )
         store = SqliteRunStore(db)
         ev = store.list_audit_events(limit=1, event="config_override_set")[0]
         assert ev.payload["reason"] == ""
-        assert ev.payload["actor"]  # actor auto-composed
+        assert ev.payload["actor"]
         assert ev.payload["source"] == "web"
         assert ev.payload["new_value"] == 12.0
         store.close()
-
-
-# ── the human-review policy through the same surface (I13C) ─────────
 
 
 def _review_app(tmp_path: Path, *, approvers: list[str] | None = None):
@@ -858,7 +822,7 @@ class TestHumanReviewConfigApi:
         assert body == state.as_dict()
 
     def test_a_config_without_a_delivery_repo_is_a_400(self, tmp_path, inbox_client):
-        app, _db = _make_app(tmp_path)  # _TEST_CONFIG has no project.repo
+        app, _db = _make_app(tmp_path)
         client = inbox_client(app, loopback_peer=True)
         assert client.get("/api/config/human_review").status_code == 400
 

@@ -63,13 +63,8 @@ class FakeForge:
         self.issues: dict[int, dict[str, Any]] = {}
         self.prs: dict[int, dict[str, Any]] = {}
         self.calls: list[list[str]] = []
-        #: Argvs the fake answered with a failure because it does not model
-        #: them. A caller may swallow a failed ``gh``; a scenario asserts this
-        #: stays empty, so an unmodelled read cannot pass as a quiet "no".
         self.unmodelled: list[list[str]] = []
-        #: Collaborator logins and the repository permission each holds.
         self.permissions: dict[str, str] = {}
-        #: The check runs every PR head reports: one green ``test`` job.
         self.check_runs: list[dict[str, Any]] = [
             {"id": 1, "name": "test", "status": "completed", "conclusion": "success"}
         ]
@@ -140,8 +135,6 @@ class FakeForge:
         if is_pr_batch(cmd):
             return pr_batch_result(cmd, list(self.prs.values()))
         if cmd[1:3] == ["api", "graphql"] and "blockedBy(first: 1)" in str(cmd):
-            # A forge without native issue linkage: the probe's fields are
-            # undefined, so kew reads the epic by its label convention.
             error = {
                 "message": "Field 'blockedBy' doesn't exist on type 'Issue'",
                 "extensions": {"code": "undefinedField", "fieldName": "blockedBy"},
@@ -150,13 +143,10 @@ class FakeForge:
                 cmd, 0, json.dumps({"errors": [error]}), ""
             )
         if cmd[1:3] == ["api", "rate_limit"]:
-            # The dispatch connectivity probe reads only the exit status.
             return subprocess.CompletedProcess(cmd, 0, "{}", "")
         if cmd[1:3] == ["repo", "view"]:
-            # Only ever asked as `-q .nameWithOwner`: jq prints the raw string.
             return subprocess.CompletedProcess(cmd, 0, f"{self.repo}\n", "")
         if any(arg.endswith("/check-runs?filter=all") for arg in cmd):
-            # `gh --jq` streams one JSON object per line, not one document.
             ndjson = "".join(json.dumps(run) + "\n" for run in self.check_runs)
             return subprocess.CompletedProcess(cmd, 0, ndjson, "")
         try:
@@ -231,8 +221,6 @@ class FakeForge:
         expected = _flag(self.calls[-1], "--match-head-commit")
         if expected and expected != head:
             raise LookupError(f"head moved: PR #{number} is at {head}")
-        # A fast-forward only: the scenario's base never moves under a PR, so a
-        # non-ancestor base here is a scenario bug, and git says so.
         subprocess.run(
             ["git", "merge-base", "--is-ancestor", self.base, head],
             cwd=self.origin,
@@ -245,7 +233,6 @@ class FakeForge:
         )
         pr["state"] = "MERGED"
         pr["mergeStateStatus"] = "UNKNOWN"
-        # `Closes #N` closes the linked issue on GitHub's side of a merge.
         self._close_issue(int(pr["closes"]))
 
 

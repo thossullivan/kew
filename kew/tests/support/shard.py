@@ -53,18 +53,8 @@ import pytest
 
 TESTS_DIR = Path(__file__).resolve().parents[1]
 
-#: The committed recording: node id → seconds (setup + call + teardown).
 DURATIONS_PATH = TESTS_DIR / ".test_durations.json"
 
-#: What a test recorded at 0.00s is charged. pytest prints durations to two
-#: decimals, so anything under 5ms records as zero, and 10,175 of this suite's
-#: 18,874 recorded tests do. Charging them nothing is what makes a perfectly
-#: balanced split useless: a zero never moves a shard's total, so the lightest
-#: shard stays the lightest and collects every one of them — three shards came
-#: out an even 226s each holding 6,297, 6,297 and 13,080 tests, and the third VM
-#: was the whole wall clock. Half the resolution is the honest estimate for a
-#: number known only to lie in [0, 0.005), and it distorts the tests that do have
-#: a measurement barely at all: all 10,175 together are 7% of the weighted total.
 NOMINAL_SECONDS = 0.005
 
 
@@ -107,8 +97,6 @@ def shard_groups(
     ids = sorted(set(node_ids))
     groups: list[list[str]] = [[] for _ in range(shards)]
     totals = [0.0] * shards
-    # Longest first, so the big tests are placed while every shard is still
-    # nearly empty and the small ones are left to even the result out.
     weights = {
         node: max(recorded[node], NOMINAL_SECONDS) for node in ids if node in recorded
     }
@@ -139,18 +127,6 @@ def parse_shard(spec: str) -> tuple[int, int]:
         )
     return index, total
 
-
-# --- The pytest plugin -------------------------------------------------------
-# Registered by ``tests/conftest.py`` in ``pytest_configure`` rather than
-# written there, because the deselection has to run LAST among the
-# ``pytest_collection_modifyitems`` implementations and conftest already has
-# one that has to run FIRST (it applies the ``serial`` marker that pytest's own
-# ``-m`` deselection then reads). One module cannot hold both under one name.
-#
-# Running last is what makes the shards balance the phase that actually runs:
-# `-m "not serial"` has already removed the serial phase by then, so its 285
-# tests and 40s do not sit in the budget of shards that will never execute them.
-# ``tests/test_shard.py`` pins the ordering against the live plugin manager.
 
 _SHARD = pytest.StashKey[tuple[int, int]]()
 _SELECTED = pytest.StashKey[int]()

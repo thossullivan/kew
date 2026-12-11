@@ -16,7 +16,6 @@ from kew.cli import app
 from kew.cli.schema import command_schema
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# Commands documented on a page other than docs/cli/<top-level name>.md.
 PAGE_EXCEPTIONS = {"deny": "docs/cli/approve.md"}
 
 runner = CliRunner()
@@ -69,7 +68,6 @@ def test_complete_check_goes_red_on_an_omitted_command() -> None:
 
 
 def test_complete_check_goes_red_on_an_undocumented_command() -> None:
-    # get_command builds a fresh Click tree per call, so this edit stays local.
     root: Any = get_command(app)
     root.commands["control-only"] = TyperCommand("control-only", help="Control.")
     with pytest.raises(AssertionError, match="kew control-only has no docs page"):

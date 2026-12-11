@@ -7,9 +7,6 @@ import math
 import re
 from collections.abc import Mapping, Sequence, Set
 
-# Re-exported for callers that predate the split: the display-text
-# coercion needs no part of the runner layer, so it lives in the leaf
-# redaction module.
 from kew.credential_surface import (
     _authorization_value as _authorization_value,
 )
@@ -34,9 +31,6 @@ from kew.credential_surface import (
 
 REDACTED_IDENTITY = "<redacted-identity>"
 
-# Classification kinds emitted or consumed by kew's adapters and orchestrator.
-# Only exact field-specific matches are internal vocabulary. Unknown strings,
-# encodings, prefixes and suffixes still pass through credential containment.
 _CLASSIFICATION_KINDS = {
     "error_category": frozenset(
         {
@@ -127,7 +121,6 @@ def _redacted_identity(value: str, field: str) -> str:
     if value == REDACTED_IDENTITY:
         return value
     if redact_credentials(value) != value or " redacted>" in value:
-        # Logs the field name and the fixed placeholder only, never the value.
         logging.getLogger(__name__).warning(  # noqa: E501  # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
             "reported %s conflicts with host credentials; retaining %s",
             field,
@@ -194,8 +187,6 @@ def sanitize_exception_args(exc: BaseException) -> None:
     exc.args = tuple(_redact_text_leaves(arg) for arg in exc.args)
 
 
-#: The largest magnitude a protocol count is taken at. Far past any real run's
-#: tokens, and small enough that a priced count stays a finite float.
 PROTOCOL_INT_LIMIT = 10**15
 
 

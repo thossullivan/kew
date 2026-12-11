@@ -60,9 +60,6 @@ def _document(result: Any) -> dict[str, Any]:
     return doc
 
 
-# --- epic status ------------------------------------------------------------
-
-
 def _epic_graph() -> Graph:
     return Graph(
         [
@@ -110,7 +107,7 @@ def test_epic_status_json_lists_every_node(in_tmp: Path) -> None:
     nodes = {n["id"]: n for n in doc["nodes"]}
     assert set(nodes) == {"1", "2", "3"}
     assert nodes["1"] == {**nodes["1"], "title": "root", "status": "done"}
-    assert nodes["2"]["status"] == "failed"  # the driver's reading, not the provider's
+    assert nodes["2"]["status"] == "failed"
     assert nodes["3"]["dependencies"] == ["1", "2"]
     assert nodes["1"]["dependencies"] == []
     assert nodes["2"]["stuck"] == "failed-terminal"
@@ -183,9 +180,6 @@ def test_epic_status_text_has_no_stuck_section_when_nothing_is_stuck(
     assert "Signal: stalled" in result.stdout
 
 
-# --- skills list ------------------------------------------------------------
-
-
 def test_skills_list_json_reports_name_state_and_drift(in_tmp: Path) -> None:
     runner.invoke(app, ["skills", "install", "handoff"])
     runner.invoke(app, ["skills", "install", "verify-parity"])
@@ -214,9 +208,6 @@ def test_skills_list_json_covers_the_text_rows(in_tmp: Path) -> None:
         assert name in text.stdout
 
 
-# --- setup ------------------------------------------------------------------
-
-
 def _fake_gh() -> Any:
     """`gh` that remembers labels: a second create of one fails, edit works."""
     existing: set[str] = set()
@@ -229,9 +220,6 @@ def _fake_gh() -> Any:
         return SimpleNamespace(returncode=rc, stdout='{"name": "r"}', stderr="")
 
     return run
-
-
-# --- triage queue -----------------------------------------------------------
 
 
 def _record(store: SqliteRunStore, item: str, outcome: str, **kw: Any) -> None:

@@ -122,7 +122,6 @@ def _attempt_owner_note(
     if owner != record.owner_pid or not probes.start_token_matches(pgid, token):
         return _attempt_unverifiable(pgid)
     if _registered_attempt(pgid, record):
-        # Registration retains ancestry after owner exit. Live owners must still match.
         if probes.process_exited(record.owner_pid or 0):
             return ""
     elif not probes.recovered_attempt_signallable(
@@ -282,8 +281,6 @@ def _kill_survivors(
             )
             continue
         _warn(f"Process group {pgid}: no retained signal identity; not signalled")
-    # SIGKILL delivery is asynchronous. Do not release ownership until a fresh
-    # scan confirms death, including the short interval before process exit.
     _wait_for_groups(survivors, grace_seconds)
 
 

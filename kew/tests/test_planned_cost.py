@@ -21,7 +21,7 @@ from kew.run_store import RunRecord, SqliteRunStore
 from kew.scorecard import compute_model_scorecard, render_model_scorecard
 from kew.tracking import DispatchResult
 
-_PRICING = {"test-model": (1.0, 5.0)}  # $/M input, $/M output
+_PRICING = {"test-model": (1.0, 5.0)}
 
 
 def _result(**overrides: object) -> DispatchResult:
@@ -39,7 +39,7 @@ class TestDispatchResultPair:
         result = _result(reported_cost_usd=0.1064)
         result.compute_cost("test-model", overrides=_PRICING)
         assert result.estimated_cost_usd == 0.1064
-        assert result.planned_cost_usd == 1.5  # 1M in @$1 + 100k out @$5
+        assert result.planned_cost_usd == 1.5
 
     def test_planned_equals_actual_when_no_native_figure(self):
         """claude-code reports no per-step native cost, so the token bound IS
@@ -210,7 +210,6 @@ class TestScorecardCalibration:
         rendered = render_model_scorecard(
             card, repo="o/r", days=7, now=datetime(2026, 1, 8, tzinfo=UTC)
         )
-        # 0.2064 / 2.0787 ≈ 0.0993 → the bound over-records ~10x.
         assert "0.10x" in rendered
         assert "Planned vs actual" in rendered
 
@@ -400,17 +399,16 @@ class TestSandboxPair:
         )
 
         log_file = tmp_path / "sandbox-351.log"
-        # Result event: 1M input + 100k output, natively billed at $0.20.
         self._result_log(log_file, cost=0.20, input_tokens=1_000_000)
 
         partial = _SandboxTelemetry()
-        partial.input_tokens = 100_000  # a tenth of the run, mid-stream
+        partial.input_tokens = 100_000
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             self._pending(store, "run-1", log_file)
             _write_live_sandbox_telemetry(
                 store, "run-1", partial, "test-model", _PRICING
             )
-            assert store.get("run-1").planned_cost_usd == 0.1  # the subset bound
+            assert store.get("run-1").planned_cost_usd == 0.1
             _finalize_sandbox_run(
                 store,
                 "run-1",
@@ -422,8 +420,8 @@ class TestSandboxPair:
             stored = store.get("run-1")
             assert stored is not None
             assert stored.total_tokens == 1_100_000
-            assert stored.estimated_cost_usd == 0.20  # native actual
-            assert stored.planned_cost_usd == 1.5  # 1M in @$1 + 100k out @$5
+            assert stored.estimated_cost_usd == 0.20
+            assert stored.planned_cost_usd == 1.5
 
     def test_finalize_without_a_model_leaves_the_recorded_bound_alone(self, tmp_path):
         """Nothing to reprice against — don't silently null a bound the
@@ -453,7 +451,7 @@ class TestSandboxPair:
         )
 
         log_file = tmp_path / "sandbox-351.log"
-        log_file.write_text('{"type": "assistant"}\n', encoding="utf-8")  # no result
+        log_file.write_text('{"type": "assistant"}\n', encoding="utf-8")
         live = _SandboxTelemetry()
         live.input_tokens = 1_000_000
         live.output_tokens = 100_000
@@ -523,8 +521,6 @@ class TestKilledReviewerKeepsItsPair:
             assert killed.exit_code == 143
             assert killed.error_category == "review_out_of_band"
             assert killed.run_kind == ADVERSARIAL_REVIEW_RUN_KIND
-            # The spend the reviewer actually incurred survives the kill —
-            # both halves of the pair included.
             assert killed.estimated_cost_usd == 0.20
             assert killed.planned_cost_usd == 1.5
             assert killed.total_tokens == 1_100_000
@@ -564,9 +560,6 @@ class TestKilledReviewerKeepsItsPair:
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             assert store.reserve_epic_node_item(REVIEW_EPIC_REF, "351", "rev-1")
             reservation = store.list_epic_reservations(REVIEW_EPIC_REF)[0]
-            # A dispatch run of the same item, newer than the reservation —
-            # the fallback resolve_reservation_run returns when "rev-1" has no
-            # row of its own.
             store.save(
                 RunRecord(
                     run_id="dispatch-9",
@@ -592,5 +585,4 @@ class TestKilledReviewerKeepsItsPair:
             assert killed.estimated_cost_usd == 0.0
             assert killed.total_tokens == 0
             assert killed.duration_seconds == 300.0
-            # The unrelated dispatch row is untouched.
             assert store.get("dispatch-9").status == "running"

@@ -46,8 +46,6 @@ class TestSelectNextIssue:
     def test_empty_body_with_rc_0_is_a_failed_read_not_an_empty_queue(
         self, mock_run: MagicMock
     ):
-        # gh exiting 0 with no body is a broken gh, not "nothing ready":
-        # strict selection must raise rather than dispatch nothing.
         from kew.selector import GhQueryError
 
         mock_run.return_value = MagicMock(returncode=0, stdout="")
@@ -70,7 +68,6 @@ class TestSelectNextIssue:
         issue_data = [{"number": 1, "title": "Hi-pri", "body": "", "labels": []}]
 
         def side_effect(cmd: list[str], **kwargs: Any) -> MagicMock:
-            # Return empty for p0, hit on p1
             if "p1-high" in cmd:
                 return MagicMock(returncode=0, stdout=json.dumps(issue_data))
             return MagicMock(returncode=0, stdout="[]")
@@ -123,7 +120,6 @@ class TestSelectExcludesIssues:
         config = DispatchConfig()
         config.project.repo = "owner/repo"
 
-        # gh returns a batch that includes the excluded issue
         batch = json.dumps(
             [
                 {"number": 42, "title": "excluded", "labels": [], "body": ""},
@@ -136,7 +132,6 @@ class TestSelectExcludesIssues:
         assert result is not None
         assert result["number"] == 43
 
-        # Verify NO --search flag is used (exclude is done in Python)
         call_args = mock_run.call_args_list
         found_search = any("--search" in str(c) for c in call_args)
         assert not found_search, (
@@ -245,8 +240,6 @@ class TestBlockedLabelFiltering:
 
         def side_effect(cmd: list[str], **kwargs: Any) -> MagicMock:
             assert "--label" in cmd
-            # Verify batch size is >= 10 (the selector should fetch a
-            # batch even without exclude, so blocked filtering has headroom)
             limit_idx = cmd.index("--limit") + 1 if "--limit" in cmd else -1
             if limit_idx > 0:
                 assert int(cmd[limit_idx]) >= 10
@@ -315,11 +308,9 @@ class TestListReviewPrs:
         result = list_review_prs(config=config)
 
         assert len(result) == 2
-        # Oldest first
         assert result[0]["number"] == 82
         assert result[1]["number"] == 87
 
-        # Verify the gh CLI was called with expected arguments and timeout
         call_args = mock_run.call_args
         cmd = call_args[0][0]
         assert "gh" in cmd
@@ -449,13 +440,12 @@ class TestDependencyAwareSelection:
             },
         ]
         mock_run.return_value = MagicMock(returncode=0, stdout=json.dumps(batch))
-        mock_check.return_value = False  # deps unresolved
+        mock_check.return_value = False
 
         result = select_next_issue(config=config)
         assert result is not None
         assert result["number"] == 43
 
-        # Verify blocked label was applied to #42
         mock_labels.assert_called_once()
         call_args = mock_labels.call_args
         assert call_args[0][0] == 42
@@ -480,7 +470,7 @@ class TestDependencyAwareSelection:
             },
         ]
         mock_run.return_value = MagicMock(returncode=0, stdout=json.dumps(batch))
-        mock_check.return_value = True  # all deps closed
+        mock_check.return_value = True
 
         result = select_next_issue(config=config)
         assert result is not None

@@ -34,14 +34,7 @@ from kew.review_dispatch import ReviewerLaunchContext
 from kew.run_store import SqliteRunStore
 from kew.sandbox import DEFAULT_IMAGE_RUNNER
 
-# The claude container command exactly as the host has built it since #695,
-# minus the leading `--dangerously-skip-permissions` (config-gated) and with the
-# routed model appended. This is the characterization baseline: #1145 derives it
-# from ClaudeCodeRunner instead of inlining it, and must not move a byte.
 _CLAUDE_ARGS_TODAY = ["--verbose", "--output-format", "stream-json"]
-# The run cap, in the host argv's position, per caller: dispatch carries
-# the default ``agent.max_budget_usd`` and the reviewer the default
-# ``review.max_review_usd``, which every caller here leaves unset.
 _CLAUDE_RUN_CAPS = (["--max-budget-usd", "25.0"], ["--max-budget-usd", "10.0"])
 
 
@@ -62,9 +55,6 @@ class _FakeHandle:
 
 
 def _fake_stream(handle, log_file, st, run_id, *, model, overrides, runner) -> int:  # noqa: ANN001
-    # Non-zero exit keeps the dispatch caller from reaching the push broker
-    # and the reviewer from needing a real sidecar — argv is already captured
-    # at launch, which is all these tests assert.
     return 1
 
 
@@ -109,7 +99,6 @@ def _capture_argvs(
     store = store or SqliteRunStore(":memory:", project_root=tmp_path)
     launch = capture or ContainerLaunchCapture(handle=_FakeHandle())
 
-    # Production reality: the runtime probe returns the resolved path.
     resolved_path = "/usr/local/bin/docker"
     monkeypatch.setattr(dc, "_detect_sandbox_runtime", lambda _cfg: resolved_path)
     monkeypatch.setattr(
@@ -124,7 +113,6 @@ def _capture_argvs(
         patch.object(dc, "_launch_container", side_effect=launch),
         patch.object(dc, "_stream_sandbox_log", side_effect=_fake_stream),
     ):
-        # Caller 1 — implementation dispatch.
         checkout = tmp_path / "checkout"
         checkout.mkdir()
         _run_sandboxed(
@@ -140,9 +128,6 @@ def _capture_argvs(
             store=store,
         )
 
-        # Caller 2 — the read-only reviewer. These configs leave
-        # ``review.runner`` unset, so it takes the claude route; a pinned
-        # non-claude reviewer is covered in the wiring tests.
         if reviewer:
             sandbox_reviewer_launcher(config, store)(_reviewer_ctx(tmp_path))
 
@@ -202,10 +187,6 @@ def test_shared_primitive_argv0_is_bare_runtime_for_both_callers(
         assert argv[0] == config.sandbox.runtime, (
             f"argv[0] must be the bare runtime name, got {argv[0]!r}"
         )
-        # Both callers take the image from the runner-derived resolution, so
-        # the reviewer can never run in a different image than dispatch.
-        # The launch binds to the RESOLVED immutable ID, never the mutable tag
-        # (#1550 review F1; the autouse fixture resolves to the fake sha).
         assert "sha256:" + "f" * 64 in argv, (
             f"the resolved image must reach the argv, got {argv!r}"
         )
@@ -240,9 +221,6 @@ def test_claude_container_command_is_unchanged_for_both_callers(
             *(["--dangerously-skip-permissions"] if skip_permissions else []),
             *_CLAUDE_ARGS_TODAY,
             *run_cap,
-            # The ROUTED effective model must reach the container, not just the
-            # run row — for dispatch it is the caller's effective model,
-            # for the reviewer `review.model or agent.model`.
             "--model",
             "claude-opus-5",
         ]
@@ -288,7 +266,6 @@ def test_the_reviewer_container_carries_the_review_cap_not_the_agent_cap(
     for argv, cap in ((dispatch_argv, "25.0"), (reviewer_argv, "250.0")):
         command = _container_command(argv, image)
         assert command[command.index("--max-budget-usd") + 1] == cap
-    # The reviewer's cap rides on a copy; the caller's config keeps its own.
     assert config.agent.max_budget_usd == 25.0
 
 
@@ -308,8 +285,6 @@ def test_prompt_never_reaches_the_container_argv(
         assert not any("the work" in arg or "review the work" in arg for arg in argv), (
             f"the prompt must never appear in argv, got {argv!r}"
         )
-        # `-p`/`--print` is claude's prompt-handoff flag: the IMAGE entrypoint
-        # owns it, the host must not pass it.
         assert "-p" not in argv and "--print" not in argv
 
 
@@ -336,9 +311,4 @@ def test_unknown_runner_fails_closed_before_launch(
             store=store,
         )
 
-    # The refusal now happens BEFORE any row is written (boundary and
-    # transport resolve pre-admission, #1550 review F1/F3): a dispatch that
-    # never launched never existed in the ledger, so there is no orphan
-    # failure row to reconcile — the driver reads the empty ledger as
-    # dispatch_child_died and fails the node honestly.
     assert store.list_by_issue(1) == []

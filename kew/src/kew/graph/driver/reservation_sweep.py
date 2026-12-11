@@ -58,11 +58,8 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: Whether a reservation's tracker item is closed: True, False, or None when
-#: it could not be read — an unread item is never released on.
 IssueClosed = Callable[["EpicReservation"], "bool | None"]
 
-#: Whether a run's owner is alive: True, False, or None when unprobeable.
 OwnerProbe = Callable[["RunRecord"], "bool | None"]
 
 
@@ -137,8 +134,6 @@ def _settle(
     from kew.review_occupancy import hand_run_review_running
 
     if hand_run_review_running(store, reservation):
-        # Its run row ends before it publishes; the review gives the
-        # reservation back itself.
         return None
     owner = _continuation_owned_by_run(store, reservation.epic_ref, reservation.run_id)
     run = (
@@ -154,8 +149,6 @@ def _settle(
         return f"no run row within the {_RESERVATION_STARTUP_GRACE_SECONDS}s grace"
     if owner is not None or issue_closed is None or not issue_closed(reservation):
         return None
-    # The tracker read takes seconds; a dispatch child may have admitted under
-    # this reservation meanwhile. Re-read inside the delete.
     released = store.release_epic_node_item_unless(
         reservation.item_id,
         reservation.run_id,
@@ -225,12 +218,8 @@ def _sweep_one(
     issue_closed: IssueClosed | None,
 ) -> SweptReservation | None:
     """Settle one reservation from the round's snapshot, if it is still held."""
-    # Taken BEFORE the read below: a hold written at or before it was written
-    # while this generation still held the item.
     checked_at = datetime.now(UTC)
     if not _still_held(store, reservation):
-        # Another actor settled it since the snapshot; what it left — a new
-        # generation, a hold — is that actor's, not this stale reservation's.
         return None
     try:
         why = _settle(store, config, reservation, now=now, issue_closed=issue_closed)

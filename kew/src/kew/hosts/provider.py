@@ -78,17 +78,12 @@ class TakeoverLedger(Protocol):
 class Job:
     """One shell command to run inside the shipped checkout."""
 
-    #: A short label for logs and lock diagnostics.
     name: str
 
-    #: The command, run by ``sh -c`` with the checkout as the working directory.
     command: str
 
-    #: Variables the job declares. Credential-shaped names are refused
-    #: (:func:`kew.hosts.environment.job_environment`).
     environment: Mapping[str, str] = field(default_factory=dict)
 
-    #: Wall-clock ceiling. ``None`` leaves the job unbounded.
     timeout_seconds: float | None = None
 
 
@@ -96,20 +91,14 @@ class Job:
 class JobResult:
     """What a host returns: data, never an instruction."""
 
-    #: The :attr:`Job.name` that produced it.
     job: str
 
-    #: The provider that ran it (``"local"``, ``"gcp"``).
     host: str
 
-    #: The job's exit status. A provider that could not determine one raises
-    #: instead of reporting a clean zero.
     exit_code: int
 
-    #: Wall-clock seconds the job took, measured by kew around the call.
     seconds: float
 
-    #: Combined stdout and stderr, as text.
     log: str
 
     @property
@@ -121,13 +110,10 @@ class JobResult:
 class HostProvider(ABC):
     """A machine kew can ship a bundle to and run one job on."""
 
-    #: Provider name, as it appears in a :class:`JobResult` and in config.
     name: str = "host"
 
-    #: Whether a job here is handed the Switchyard image opt-in.
     builds_private_images: bool = False
 
-    #: What an operator runs when :meth:`probe` cannot reach this host.
     unreachable_fix: str = ""
 
     def __init__(self, *, lock_dir: Path) -> None:
@@ -203,8 +189,6 @@ class HostProvider(ABC):
         """
         return ()
 
-    #: Whether this provider can take over a dead holder's hold on the host,
-    #: and so needs a :class:`TakeoverLedger` before it is handed any work.
     takes_over_holds: bool = False
 
     def record_takeovers_in(self, ledger: TakeoverLedger) -> None:

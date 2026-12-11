@@ -27,7 +27,6 @@ from kew.config import ConfigError, DispatchConfig, load_config
 from kew.drive_heartbeat import DRIVE_LIVE, read_drive_heartbeat
 from kew.service.verbs import _approver_gate
 
-#: How many requests a list read returns at most, and how far back it looks.
 LIST_LIMIT = 20
 LIST_WINDOW = timedelta(days=7)
 
@@ -36,9 +35,7 @@ class NoDriveRunning(RuntimeError):
     """No live ``kew drive`` holds this ledger, so nothing would run a request."""
 
 
-#: A submission key sent again with another command or model.
 KeyReused = rr.KeyReused
-#: A pair still queued or running, pressed again under another key.
 PairBusy = rr.PairBusy
 
 

@@ -39,9 +39,6 @@ def _load() -> ModuleType:
 
 hb = _load()
 
-#: Every character a hostile journal string could use to reach the terminal:
-#: ESC (starts every escape sequence), BEL and ST (end an OSC), the 8-bit CSI
-#: and OSC introducers, and a bidi override that reorders what a person reads.
 HOSTILE = "x\x1b]7501;state=done:app=evil\x07\x1b\\\x9b31m\x9d0;t\x9c\u202eevil"
 
 
@@ -346,8 +343,6 @@ def _assert_only_the_report_controls(stdout: bytes, state: str) -> str:
     report = _report(state).encode()
     assert stdout.count(report) == 1
     rest = stdout.replace(report, b"").decode()
-    # Its own oracle, not the script's `is_control`: a broken sanitizer must
-    # fail this test, not agree with it.
     controls = [c for c in rest if c != "\n" and unicodedata.category(c)[0] == "C"]
     assert controls == []
     assert "evil" in rest, "the text is shown, only its control characters go"

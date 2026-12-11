@@ -104,8 +104,6 @@ def _ensure_owner_only(path: Path) -> None:
         raise PackageStoreError(f"package store path is a symlink: {path}")
     try:
         path.mkdir(parents=True, mode=_DIR_MODE, exist_ok=True)
-        # 0o700 TIGHTENS a pre-existing directory and never widens one: preserved
-        # evidence is exactly what nobody but the owner may read or replace.
         os.chmod(path, _DIR_MODE)  # noqa: S103,E501  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     except OSError as exc:
         raise PackageStoreError(f"cannot prepare {path}: {exc}") from exc
@@ -191,8 +189,6 @@ class PackageStore:
         except OSError as exc:
             shutil.rmtree(staged, ignore_errors=True)
             if destination.exists():
-                # Another host process placed the same package while this one
-                # was staging it.
                 return self.describe(digest)
             raise PackageStoreError(f"could not place package {digest}: {exc}") from exc
         _fsync_dir(self._packages)
@@ -233,7 +229,6 @@ class PackageStore:
             scope=artifact.scope,
             entry_count=len(artifact.entries),
             deletion_count=len(artifact.deletions),
-            # Aggregated over ENTRIES, matching the reader's own bound.
             byte_length=sum(sizes[e.sha256] for e in artifact.entries),
         )
 

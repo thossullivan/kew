@@ -18,9 +18,6 @@ UPGRADE_HINT = (
     f"{UPGRADE_COMMAND} "
     "(if you installed kew from a source checkout, reinstall it from that checkout)"
 )
-# What `kew serve` prints when the web console's dependencies are missing.
-# Not `pipx install --force`: it rebuilds the venv with pipx's own Python and
-# ignores `--python`, which breaks a 3.13 install when pipx runs on 3.14.
 SERVE_EXTRA_INSTALL = (
     'uv tool install "kew-cli[serve]" (with pipx: pipx uninstall kew-cli, then '
     'pipx install --python python3.13 "kew-cli[serve]")'

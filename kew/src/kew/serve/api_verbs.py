@@ -70,9 +70,6 @@ def queue(
     request: Request,
     _: object = Depends(require_write),
 ) -> dict[str, Any]:
-    # Accept both id currencies in the path. Queueing is GitHub-label-based
-    # (its candidate set is `gh issue list`), so a non-numeric tracker id has
-    # nothing to queue — reject it as an unknown issue rather than 422.
     try:
         issue_num = int(issue)
     except ValueError:
@@ -104,11 +101,6 @@ def retry(
     body: ConfirmBody | None = None,
     _: object = Depends(require_write),
 ) -> dict[str, Any]:
-    # ``item`` accepts both id currencies (a GitHub number or a bare tracker
-    # id); ``retry_via_serve`` validates it against the configured tracker and
-    # raises ``InvalidItemIdError`` (a ``ValueError``) for a non-canonical id.
-    # The body is optional so a bare POST is the
-    # verb's own 400 "confirm required", not a schema 422.
     try:
         with request.app.state.store_factory() as store:
             return retry_via_serve(
@@ -140,13 +132,6 @@ def ack(
 
 class RejectBody(BaseModel):
     reason: str = ""
-
-
-# The I11 no-change verbs. Confirming one closes an item that has no diff to
-# read afterwards, so the route adds nothing of its own: authority, freshness
-# and the audit event all live in the service verb, and this shim only maps
-# its refusals onto status codes. ``require_write`` (session + CSRF + Origin)
-# gates all three, exactly like every other write route.
 
 
 @verbs_router.post("/no-change/{judgment_id}/confirm")
@@ -219,19 +204,6 @@ def _no_change_action(
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-
-
-# --------------------------------------------------------------------------- #
-# I20: the one guarded work action.
-#
-# This route deliberately exposes NO action names of its own. The body names an
-# action the projection already offered on ``/api/dashboard/work`` and the
-# revision it was read at; everything else — which run, judgment, job or pull
-# request that action touches, and whether it may be requested at all — is
-# resolved server-side from the same facts. A client therefore cannot construct
-# a request the projection does not stand behind, and in particular cannot ask
-# for a dispatch over work that is preserved: no such action is ever offered.
-# --------------------------------------------------------------------------- #
 
 
 @verbs_router.get("/work/{item_id}", dependencies=[Depends(read_guard)])

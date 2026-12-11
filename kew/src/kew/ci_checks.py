@@ -44,11 +44,8 @@ CheckState = Literal[
 AWAITING_APPROVAL_EVIDENCE = "awaiting ci-approved: tests did not run"
 NO_CI_EVIDENCE = "no CI evidence on head: merge by hand"
 STATUSES_ONLY_EVIDENCE = "commit statuses green but no check runs: merge by hand"
-# The no-check-run evidence lines that ask a human to merge by hand.
 HUMAN_MERGE_EVIDENCE = frozenset({NO_CI_EVIDENCE, STATUSES_ONLY_EVIDENCE})
 
-# Conclusions that count as passing. Any OTHER value on a completed check —
-# including ``skipped``, a future/unknown GitHub conclusion or None — is not.
 _GREEN_CONCLUSIONS = frozenset({"success", "neutral"})
 _SKIPPED = "skipped"
 
@@ -56,16 +53,16 @@ _SKIPPED = "skipped"
 @dataclass(frozen=True)
 class CheckRun:
     name: str
-    status: str  # queued | in_progress | completed
-    conclusion: str | None  # success | failure | ... | None while running
-    id: int = 0  # GitHub's check-run id; a later run of a name has a larger id
+    status: str
+    conclusion: str | None
+    id: int = 0
 
 
 @dataclass(frozen=True)
 class CommitStatus:
     """A head's legacy combined commit status."""
 
-    state: str  # success | pending | failure | error
+    state: str
     total_count: int
 
 

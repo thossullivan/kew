@@ -67,18 +67,12 @@ from kew.run_store import SqliteRunStore
 from kew.sandbox import PROMPT_FILENAME
 from kew.subprocess_utils import TOOL_PATHS, run
 
-# Real ``SqliteRunStore`` + the autouse subprocess-allowlist sandbox, exactly as
-# the production-wiring tests do. We deliberately do NOT import ``_no_real_git``:
-# the review path materializes the reviewer checkout with a REAL ``git clone``,
-# which is the whole point of the code-in-subdir fixture.
 store = _fx.store
 _isolate_tool_paths = _fx._isolate_tool_paths
 
 NOW = datetime(2026, 7, 24, 12, 0, 0, tzinfo=UTC)
 ITEM = "1"
 
-# The code subdir of the mini-monorepo — where the package (and thus a reviewer's
-# cwd on this repo shape) lives, distinct from the git root.
 CODE_SUBDIR = ("services", "app")
 
 
@@ -115,10 +109,8 @@ def _make_monorepo(tmp_path: Path) -> tuple[Path, str, Path]:
     run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
     run(["git", "config", "user.email", "t@t.t"], cwd=repo, check=True)
     run(["git", "config", "user.name", "t"], cwd=repo, check=True)
-    # Config/docs at the git root — nothing importable lives here.
     (repo / "README.md").write_text("# monorepo\n")
     (repo / "mkdocs.yml").write_text("site_name: app\n")
-    # The package lives in a subdirectory — a reviewer's cwd on this repo.
     code = repo.joinpath(*CODE_SUBDIR)
     code.mkdir(parents=True)
     (code / "pyproject.toml").write_text("[project]\nname = 'app'\n")
@@ -191,10 +183,6 @@ def _spy_ready_launcher() -> Any:
     return _launch
 
 
-# --------------------------------------------------------------------------- #
-# A. materialize -> real launcher -> stream verdict, on the subdir-code fixture. #
-#    A verdict file planted in the code subdir is never what gets collected.     #
-# --------------------------------------------------------------------------- #
 def test_launcher_takes_the_stream_verdict_not_a_subdir_file_on_a_real_monorepo(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -208,8 +196,6 @@ def test_launcher_takes_the_stream_verdict_not_a_subdir_file_on_a_real_monorepo(
     repo_root, head, _code = _make_monorepo(tmp_path)
     config = _review_config(tmp_path, blocking=False)
 
-    # REAL clone from the git root — the materialize primitive the production tick
-    # uses. The worktree therefore carries the monorepo's code subdir.
     worktree = materialize_reviewer_worktree(repo_root, head, "main")
     try:
         assert worktree.joinpath(*CODE_SUBDIR, "app.py").is_file(), (
@@ -221,9 +207,6 @@ def test_launcher_takes_the_stream_verdict_not_a_subdir_file_on_a_real_monorepo(
         def _fake_stream(  # noqa: ANN001
             handle, log_file, st, run_id, *, model, overrides, runner
         ) -> int:
-            # Capture the prompt mid-run (the launcher unlinks it afterward) and
-            # plant a READY file in the code subdir, as the code under review
-            # could while the reviewer runs its tests.
             seen["prompt"] = (worktree / PROMPT_FILENAME).read_text(encoding="utf-8")
             planted = worktree.joinpath(*CODE_SUBDIR, ".kew-review-verdict.json")
             planted.write_text(json.dumps({**_READY, "head_sha": head}))
@@ -260,15 +243,11 @@ def test_launcher_takes_the_stream_verdict_not_a_subdir_file_on_a_real_monorepo(
     finally:
         shutil.rmtree(worktree, ignore_errors=True)
 
-    # The prompt names no verdict file, so the reviewer's cwd cannot matter.
     assert ".kew-review-verdict.json" not in seen["prompt"]
     assert collected.parsed.verdict == "NEEDS_CHANGES"
     assert [f.location for f in collected.parsed.findings] == ["services/app/app.py:1"]
 
 
-# --------------------------------------------------------------------------- #
-# B. advance() from the code SUBDIR must clone the reviewer from the git root.  #
-# --------------------------------------------------------------------------- #
 def test_advance_from_monorepo_code_subdir_clones_reviewer_from_the_git_root(
     tmp_path: Path, store: SqliteRunStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -281,15 +260,11 @@ def test_advance_from_monorepo_code_subdir_clones_reviewer_from_the_git_root(
     mutation end to end.
     """
     repo_root, head, code_subdir = _make_monorepo(tmp_path)
-    monkeypatch.chdir(code_subdir)  # cwd is the code subdir, NOT the git root
-    # advance() preflights the tool allowlist (which requires ``gh``); the review
-    # path here needs only git (already registered by ``_register_git``), so
-    # neutralize the preflight to keep the guard hermetic and gh-independent.
+    monkeypatch.chdir(code_subdir)
     import kew.graph.driver.tick as _tick
 
     monkeypatch.setattr(_tick, "preflight_tools", lambda: None)
 
-    # Direct guard: git-root resolution from the code subdir yields the git root.
     resolved = git_repo_root()
     assert resolved == repo_root.resolve()
     assert resolved != code_subdir.resolve()
@@ -316,8 +291,6 @@ def test_advance_from_monorepo_code_subdir_clones_reviewer_from_the_git_root(
         reviewer_launcher=launcher,
     )
 
-    # The clone from the git root (resolved from the subdir cwd) worked → the
-    # launcher ran and a bound READY verdict landed. No tick crash, no DEGRADED.
     assert launcher.calls == [ITEM]
     latest = store.latest_review_round(ITEM)
     assert latest is not None and latest.verdict == "READY"

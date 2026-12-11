@@ -21,10 +21,7 @@ if TYPE_CHECKING:
     from kew.config import BudgetConfig, DispatchConfig
     from kew.run_store import RunStore
 
-#: How many recent matching runs feed the median.
 _HISTORY_WINDOW = 10
-#: Minimum matching runs for a historical estimate; below this we fall
-#: back to the per-issue budget cap (the worst case).
 _MIN_MATCHES = 3
 
 
@@ -56,7 +53,7 @@ def estimate_dispatch_cost(
 
     matching = [
         r
-        for r in store.list_all()  # ordered oldest -> newest
+        for r in store.list_all()
         if r.status != "pending"
         and r.model == model
         and (not complexity or r.complexity == complexity)

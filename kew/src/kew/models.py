@@ -30,10 +30,8 @@ class GhIssue(TypedDict):
     createdAt: NotRequired[str]
     assignees: NotRequired[list[GhAssignee]]
     url: NotRequired[str | None]
-    # TUI routing fields added by tui/state.py after fetch
     _routed_runner: NotRequired[str]
     _routed_model: NotRequired[str]
-    # TUI detail-pane flag for Rich-markup bodies (e.g. PR review detail)
     _rich_markup: NotRequired[bool]
 
 

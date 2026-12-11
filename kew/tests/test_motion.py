@@ -29,12 +29,9 @@ from kew.service.models import EpicNodeDTO, LoopDTO, RunDTO
 @pytest.mark.parametrize(
     ("status", "motion"),
     [
-        # The three node statuses where kew is running code.
         ("in_progress", "executing"),
         ("adversarial_review", "executing"),
         ("remediating", "executing"),
-        # The two the console used to get backwards: a published pull request
-        # waits on a PERSON, and completed work waits on kew.
         ("in_review", "waiting_human"),
         ("awaiting_publication", "waiting_kew"),
         ("todo", "waiting_kew"),
@@ -269,7 +266,7 @@ def test_a_loop_with_no_updated_at_ages_off_its_creation() -> None:
     nothing is driving; it must not animate while `stale` calls it stuck.
     """
     now = datetime(2026, 10, 6, 12, tzinfo=UTC)
-    dto = _loop_dto(None, now)  # created_at is midnight, 12 hours back
+    dto = _loop_dto(None, now)
     assert dto.motion == "waiting_kew"
     assert dto.stale is True
 

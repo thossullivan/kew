@@ -12,11 +12,8 @@ from pathlib import Path
 
 DB_NAME = "dispatch.db"
 
-# The forks seen in the wild sit one level down (``kew/``, ``www/``). Three is
-# generous while keeping the scan cheap enough to run on every preflight.
 MAX_DEPTH = 3
 
-# Never descend into these: huge, and no operator keeps a ledger there.
 _PRUNED = frozenset(
     {"node_modules", "__pycache__", "site-packages", "dist", "build", "target"}
 )
@@ -26,7 +23,7 @@ def _child_dirs(directory: Path) -> Iterator[Path]:
     """Real subdirectories worth descending into (no dotdirs, no symlinks)."""
     try:
         entries = sorted(directory.iterdir())
-    except OSError:  # unreadable dir — never break a command over a scan
+    except OSError:
         return
     for entry in entries:
         if entry.name.startswith(".") or entry.name in _PRUNED:

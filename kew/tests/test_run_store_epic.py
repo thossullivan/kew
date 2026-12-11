@@ -78,12 +78,10 @@ def test_release_generation_conditional_spares_a_relive_reservation(store):
     reconciler holding a stale generation can't delete a live re-claimed one.
     """
     assert store.reserve_epic_node_item("delegation", "SFD-1", "run-A") is True
-    store.release_epic_node_item("SFD-1")  # owner path, unconditional
+    store.release_epic_node_item("SFD-1")
     assert store.reserve_epic_node_item("delegation", "SFD-1", "run-B") is True
-    # A stale reconciler releasing run-A must not touch the live run-B.
     store.release_epic_node_item("SFD-1", run_id="run-A")
     assert [r.run_id for r in store.list_epic_reservations("delegation")] == ["run-B"]
-    # The unconditional owner form still clears whatever generation is present.
     store.release_epic_node_item("SFD-1")
     assert store.list_epic_reservations("delegation") == []
 
@@ -155,7 +153,6 @@ def test_read_only_open_reads_without_migrating(tmp_path):
         s.reserve_epic_node_item("delegation", "SFD-9", "run-x")
     with SqliteRunStore(str(db), read_only=True) as ro:
         assert [r.item_id for r in ro.list_epic_reservations("delegation")] == ["SFD-9"]
-        # A write against the read-only connection is refused by SQLite.
         import sqlite3
 
         with pytest.raises(sqlite3.OperationalError):
@@ -164,7 +161,7 @@ def test_read_only_open_reads_without_migrating(tmp_path):
 
 def test_reserve_is_atomic_single_winner(store):
     assert store.reserve_epic_node("alpha", 42, "run-a") is True
-    assert store.reserve_epic_node("alpha", 42, "run-b") is False  # second loses
+    assert store.reserve_epic_node("alpha", 42, "run-b") is False
     res = store.list_epic_reservations("alpha")
     assert [r.issue_num for r in res] == [42]
     assert res[0].run_id == "run-a"
@@ -627,19 +624,15 @@ def test_release_frees_the_node(store):
     store.reserve_epic_node("alpha", 42, "run-a")
     store.release_epic_node(42, run_id="run-a")
     assert store.list_epic_reservations("alpha") == []
-    assert store.reserve_epic_node("alpha", 42, "run-c") is True  # reservable again
+    assert store.reserve_epic_node("alpha", 42, "run-c") is True
 
 
 def test_hold_upsert_and_clear(store):
     store.hold_epic_node("alpha", 7, "ci_pending")
     first_held_at = store.list_epic_holds("alpha")[0].held_at
-    store.hold_epic_node("alpha", 7, "ci_pending")  # idempotent upsert
+    store.hold_epic_node("alpha", 7, "ci_pending")
     holds = store.list_epic_holds("alpha")
     assert [(h.issue_num, h.reason) for h in holds] == [(7, "ci_pending")]
-    # held_at means "when the hold STARTED" -- a repeat call for the same
-    # still-held node must preserve it, not refresh it (see
-    # test_hold_epic_node_preserves_held_at_on_repeat_call for the
-    # staleness-clock rationale).
     assert holds[0].held_at == first_held_at
     store.clear_epic_hold(7)
     assert store.list_epic_holds("alpha") == []
@@ -679,8 +672,6 @@ def test_remove_epic_hold_restarts_the_review_cycle_for_a_named_reason(store):
     assert removed is not None and removed.reason == "review_rounds_exhausted"
     assert store.review_round_count("7") == 0
     assert [r.item_id for r in store.list_epic_retries("alpha")] == ["7"]
-    # Append-only history is untouched: the restart is a cycle boundary, not a
-    # delete (same contract a retry's marker has).
     assert [r.round for r in store.list_review_rounds("7")] == [1]
 
 
@@ -750,14 +741,12 @@ def test_remove_epic_hold_records_no_receipt_for_another_reason(store):
     )
     assert store.get_meta(key) is None
 
-    # And the default vocabulary is empty, so an unnamed release records nothing.
     store.hold_epic_node("alpha", 7, f"merge_gate_touched@{'b' * 40}: kew.toml")
     assert store.remove_epic_hold("alpha", "7") is not None
     assert store.get_meta(key) is None
 
 
 def test_remove_epic_hold_missing_returns_none(store):
-    # No row for this epic/item, and a wrong-epic hold is not a match either.
     store.hold_epic_node("beta", 7, "ci_pending")
     assert store.remove_epic_hold("alpha", "7") is None
     assert [h.epic_ref for h in store.list_all_epic_holds()] == ["beta"]
@@ -817,21 +806,16 @@ def test_hold_epic_node_preserves_held_at_on_repeat_call(store):
     store.hold_epic_node("alpha", 7, "ci_pending")
     original_held_at = store.list_epic_holds("alpha")[0].held_at
 
-    # Same reason, later tick -- held_at must NOT move.
     store.hold_epic_node("alpha", 7, "ci_pending")
     holds = store.list_epic_holds("alpha")
     assert holds[0].held_at == original_held_at
     assert holds[0].reason == "ci_pending"
 
-    # Reason changes (e.g. mergeability now known) -- reason updates but
-    # held_at, the hold-start clock, still must NOT move.
     store.hold_epic_node("alpha", 7, "mergeability-unknown")
     holds = store.list_epic_holds("alpha")
     assert holds[0].held_at == original_held_at
     assert holds[0].reason == "mergeability-unknown"
 
-    # A genuinely NEW hold, after the old one is cleared, gets a fresh
-    # held_at via the plain INSERT path.
     store.clear_epic_hold(7)
     store.hold_epic_node("alpha", 7, "ci_pending")
     holds = store.list_epic_holds("alpha")
@@ -853,9 +837,6 @@ def test_mark_epic_retry_repeat_call_updates_retried_at(store):
     store.mark_epic_retry("alpha", 42)
     retries = store.list_epic_retries("alpha")
 
-    # A later retry is a newer supersession point for the overlay, so
-    # (unlike hold_epic_node's held_at) retried_at SHOULD move forward on
-    # a repeat call, not stay pinned to the first retry.
     assert len(retries) == 1
     assert retries[0].retried_at >= first_retried_at
 
@@ -1565,9 +1546,6 @@ def test_retry_rereads_ownership_and_preserves_new_generation(
     assert [r.run_id for r in store.list_epic_reservations("delegation")] == ["second"]
 
 
-#: How long a wait between threads may take before the test calls it a hang.
-#: Only a bound on a test that would otherwise never end: no assert below
-#: reads how long anything took.
 _HANG_GUARD_SECONDS = 60
 
 
@@ -1585,8 +1563,6 @@ def test_real_connection_contention_precedes_validation(tmp_path, monkeypatch):
         errors: list[BaseException] = []
 
         def observe_backoff() -> tuple[bool, bool]:
-            # What the back-off saw: had validation run before the contention
-            # was met, and was the retry let go (False only on the hang guard).
             validated_first = callback_called.is_set()
             busy_observed.set()
             return validated_first, retry_allowed.wait(_HANG_GUARD_SECONDS)
@@ -1816,18 +1792,6 @@ def test_the_audit_run_id_index_is_additive_and_used(store):
     on every open, so an already-migrated ledger gains it too."""
     from kew.run_store import CURRENT_SCHEMA_VERSION
 
-    # The index itself never moves the schema version. 73 = v58 review_mode,
-    # v59 accepted_verdict, v60 item_plans,
-    # v61 triage_decisions, v62 the driver's expected cadence, v63
-    # its lock snapshot, v64 the epic_tick_log, v65 the prompt's
-    # self-check section, v66 a run's fleet placement, v67
-    # the acceptance_contracts table, v68 its plan binding and
-    # v69 the boot a run's owner ran under, v70 the
-    # epic_merge_state_reads table, and v71 the merge_queue table.
-    # v72 binds a host-restart retry marker to its run.
-    # v73 adds the queue stop's kind and failure.
-    # v74 adds prompt profiles.
-    # v75 marks the journaled tick attempt; v76 adds merge claims.
     assert CURRENT_SCHEMA_VERSION == 77
     names = {
         row["name"] for row in store._conn.execute("PRAGMA index_list('audit_events')")
@@ -1866,7 +1830,6 @@ def test_release_unevidenced_claim_undoes_exactly_one_claim(store, tmp_path):
     claimed = store.get_continuation(*args, record.worktree_identity)
     assert claimed is not None and claimed.generation == record.generation + 1
 
-    # Wrong generation or wrong owner: nothing changes.
     assert (
         store.release_unevidenced_claim(
             *args, record.worktree_identity, claimed.generation + 1, "c1"
@@ -1899,16 +1862,12 @@ def test_release_unevidenced_claim_undoes_exactly_one_claim(store, tmp_path):
         "immutable claim evidence remains"
     )
     assert store.list_epic_reservations("epic:x") == []
-    # Released once; a second release finds no owner.
     assert (
         store.release_unevidenced_claim(
             *args, record.worktree_identity, claimed.generation, "c1"
         )
         is False
     )
-
-
-# Released and never-launched generations are transparent.
 
 
 def _recovery_family(store, tmp_path):
@@ -1923,7 +1882,6 @@ def _recovery_family(store, tmp_path):
 def _recovery_claim(store, args, run_id, *, attest=True):
     from unittest.mock import patch
 
-    # Explicitly model pre-atomic writers for legacy evidence-gap coverage.
     if not attest:
         with patch.object(store, "_attest_continuation_claim"):
             assert (
@@ -2001,15 +1959,12 @@ def test_never_launched_claim_is_not_a_publication_ancestor(
     assert store.mark_continuation_awaiting(*args, 1, "first")
     _recovery_claim(store, args, "second")
     assert store.continuation_origins("second") == ["original"]
-    # Positive execution evidence must restore the ancestor, including an
-    # event written after the unwind's run-row observation.
     emit(store, "dispatch_started", actor=Actor("policy", "test"), run_id="first")
     assert store.continuation_origins("second") == ["first"]
 
 
 def _legacy_gap(store, args, monkeypatch):
     _recovery_claim(store, args, "legacy", attest=False)
-    # Model the old writer without editing or deleting any audit rows.
     with monkeypatch.context() as scoped:
         scoped.setattr(
             store, "_attest_continuation_transition", lambda **kw: None, raising=False
@@ -2034,7 +1989,6 @@ def test_legacy_gap_refuses_fresh_claim_with_abandon_recovery(
         )
     assert store.get_continuation(*args) == before
     assert store.list_audit_events(event="continuation_claimed") == []
-    # The parser also names the recovery when a lower-level caller claims.
     _recovery_claim(store, args, "second")
     with pytest.raises(RuntimeError, match="kew epic abandon"):
         store.continuation_origins("second")
@@ -2075,11 +2029,6 @@ def test_legacy_gap_refuses_abandonment_without_erasing_history(
     assert store.get_continuation(*args).state == "awaiting_continuation"
     assert store.get_continuation(*args).generation == 1
     assert store.read_chain_rows() == before
-
-
-# --------------------------------------------------------------------------- #
-# The journaled PR facts read back
-# --------------------------------------------------------------------------- #
 
 
 def test_settled_statuses_are_the_driver_statuses_they_name() -> None:
@@ -2231,8 +2180,6 @@ def test_latest_node_pr_facts_clamps_an_unbounded_limit(store) -> None:
         snapshot_hash="h",
     )
 
-    # Both ends: an ask of zero is a page nobody can read, and an unbounded ask
-    # is one request that scales with the whole journal.
     assert len(store.latest_node_pr_facts(limit=0)) == 1
     assert len(store.latest_node_pr_facts(limit=10_000_000)) == 1
 

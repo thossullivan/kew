@@ -19,14 +19,7 @@ from kew.remediation_containment import (
     resolve_remediation_containment,
 )
 
-# The stock claude-code image, read from the config default rather than
-# copied — a second copy of the default is a second thing to update.
 CLAUDE_IMAGE = SandboxConfig().image
-
-# These cases are all `runtime = "docker"`, which has no certification contract
-# (:func:`kew.sandbox.require_certified_boundary`), so there is no ledger for
-# the decision to read. `store` is still passed explicitly: it is keyword-only
-# and has no default, so a new caller cannot omit it by accident.
 
 
 def _config(**sandbox: object) -> DispatchConfig:

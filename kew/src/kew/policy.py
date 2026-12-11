@@ -29,7 +29,6 @@ HOOK_UNREADABLE = "unreadable"
 
 _logger = logging.getLogger(__name__)
 
-#: The most of a gitdir file or ``commondir`` marker read: a path, never more.
 _GIT_POINTER_MAX_BYTES = 4096
 
 
@@ -128,7 +127,6 @@ def _route(entry: RouteEntry | str | None) -> dict[str, str] | None:
     if entry is None:
         return None
     if isinstance(entry, str):
-        # String shorthand: the runner name; model inherited from agent config.
         return {"runner": entry, "model": ""}
     return {"runner": entry.runner, "model": entry.model}
 
@@ -156,8 +154,6 @@ def policy_snapshot(config: DispatchConfig, hook_digest_value: str) -> dict[str,
         "approval": {
             "threshold_usd": config.approval.threshold_usd,
             "label": config.approval.label,
-            # Order-independent allowlist — sort so a reordered list is the
-            # same policy (hashes identically).
             "approvers": sorted(config.approval.approvers),
         },
         "routing": _routing(config.routing),
@@ -170,13 +166,6 @@ def policy_snapshot(config: DispatchConfig, hook_digest_value: str) -> dict[str,
             "agent_timeout_minutes": config.agent.timeout_minutes,
             "retry_max_attempts": config.retry.max_attempts,
             "parallel_max_workers": config.parallel.max_workers,
-            # The concurrency ceiling actually IN FORCE. `[fleet]
-            # max_concurrent` overrides `[parallel] max_workers` for every
-            # admission check, so attesting only the latter would let an
-            # operator raise the real cap from 3 to 10 and leave policy_hash
-            # byte-identical — an event attesting a ceiling nothing enforces.
-            # Both are recorded: max_workers is still a configured value, and
-            # this is the number the gate reads.
             "fleet_max_concurrent": config.fleet_concurrency(),
             "breaker_enabled": config.breaker.enabled,
             "breaker_cost_anomaly_factor": config.breaker.cost_anomaly_factor,

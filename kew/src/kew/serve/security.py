@@ -17,17 +17,10 @@ from kew.serve.auth import Session, SessionStore
 
 _CSRF_HEADER = "x-kew-csrf"
 
-# The `Sec-Fetch-Site` values :func:`offbox_read` treats as not-cross-site:
-# the app's own pages, and a request the user made directly (address bar,
-# bookmark), which carries "none".
 _SAME_SITE_FETCH = frozenset({"same-origin", "none"})
 
-# Applied to the one response that may carry exact prompt bytes.
 _SENSITIVE_CACHE_CONTROL = "private, no-store, max-age=0"
 
-# Baseline hardening headers applied to every response. The CSP is same-origin
-# only ('self') with inline script/style allowed because the built SvelteKit
-# shell hydrates via inline tags.
 _SECURITY_HEADERS = {
     "content-security-policy": (
         "default-src 'self'; "
@@ -52,17 +45,12 @@ def _host_variants(host: str, port: int) -> set[str]:
 
 
 def _normalize_host(host: str) -> str:
-    # Bracket a bare IPv6 literal so it forms a valid Host/Origin value
-    # (e.g. ::1 -> [::1]); leave hostnames and IPv4 untouched.
     if ":" in host and not host.startswith("["):
         return f"[{host}]"
     return host
 
 
 def allowed_hosts(bind_host: str, port: int, expose: bool) -> set[str]:
-    # localhost aliases PLUS the actual bind host — so any loopback bind in
-    # 127.0.0.0/8 (or a concrete exposed address the client sends as Host) is
-    # accepted, not just 127.0.0.1.
     base = {"localhost", "127.0.0.1", "[::1]"}
     hosts: set[str] = set()
     for h in base:
@@ -77,16 +65,12 @@ def allowed_origins(
     expose: bool,
     extra_origins: Iterable[str] = (),
 ) -> set[str]:
-    # Mirror allowed_hosts: localhost aliases plus the normalized bind host.
     base = ["127.0.0.1", "localhost", "[::1]"]
     origins = {f"http://{h}:{port}" for h in base}
     nb = _normalize_host(bind_host)
     origins.add(f"http://{nb}:{port}")
     if expose:
-        origins.add(f"https://{nb}:{port}")  # exposed deployments may front with TLS
-    # Operator-declared public origins for a TLS reverse proxy: the browser's
-    # Origin (scheme + host, no internal port) never matches bind_host:port, so
-    # without these, writes 403.
+        origins.add(f"https://{nb}:{port}")
     origins |= set(extra_origins)
     return origins
 
@@ -151,8 +135,6 @@ def require_session(request: Request) -> Session:
 
 def _check_csrf(request: Request, session: Session) -> None:
     header = request.headers.get(_CSRF_HEADER)
-    # Compare on bytes so non-ASCII header values (e.g. "café") are safely handled
-    # instead of raising TypeError from secrets.compare_digest.
     if not header or not secrets.compare_digest(
         header.encode("utf-8", "ignore"), session.csrf_token.encode()
     ):
@@ -172,9 +154,6 @@ def require_write(request: Request) -> Session:
     return session
 
 
-# Headers a reverse proxy adds to say who the reader really is, or that it
-# relayed the request. A proxy that adds none of these looks like a local
-# reader: ``expose`` is the control for that.
 _FORWARDED_HEADERS = (
     "forwarded",
     "via",
@@ -254,7 +233,7 @@ def offbox_read(request: Request) -> None:
     read_guard(request)
     _check_origin(request)
     if request.headers.get("origin") is not None:
-        return  # allowlisted by _check_origin, whatever the initiator was
+        return
     site = request.headers.get("sec-fetch-site")
     if site is not None and site not in _SAME_SITE_FETCH:
         raise HTTPException(status_code=403, detail="cross-site read not allowed")

@@ -21,28 +21,16 @@ class FakeDaemon:
     def __init__(self, absence: str = "No such container") -> None:
         self.containers: dict[str, dict[str, Any]] = {}
         self.created = 0
-        # Docker says "No such container"; Podman "no such object".
         self.absence = absence
-        # Another remover takes the container between our read and our ``rm``.
         self.rm_raced = False
-        # The daemon refuses ``rm`` without saying the container is gone.
         self.rm_refused = False
-        # Which daemon this is; a context switch or a new host changes it.
         self.engine = "engine-1"
-        # The daemon commits a create, then its client exits 1 without a cidfile.
         self.create_response_lost = False
-        # The daemon makes containers without the labels kew asked for.
         self.unlabelled = False
-        # The daemon answers an inspect with labels that are not JSON.
         self.labels_unreadable = False
-        # The daemon refuses every create, with these words, making nothing.
         self.create_refusal: str | None = None
-        # The daemon cannot answer any inspect, saying these words (it is down).
         self.inspect_refusal: str | None = None
-        # The daemon will not say who it is (``info`` fails).
         self.info_refused = False
-        # Called with the container id just before an ``rm`` takes effect: what
-        # another actor does, or what the ledger holds, at that moment.
         self.on_rm: Callable[[str], None] | None = None
         self.calls: list[list[str]] = []
 
@@ -85,7 +73,6 @@ class FakeDaemon:
         if verb == "inspect" and self.inspect_refusal is not None:
             return subprocess.CompletedProcess(command, 1, "", self.inspect_refusal)
         if verb == "image":
-            # An image kew built carries the inputs label its pin tag names.
             config = inspect_config(target)
             image = json.dumps([{"Id": "sha256:" + "f" * 64, "Config": config}])
             return subprocess.CompletedProcess(command, 0, image, "")

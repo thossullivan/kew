@@ -115,9 +115,6 @@ def store(tmp_path: Path) -> Any:
     opened.close()
 
 
-# Composing events off the journal
-
-
 def _events(store: Any) -> tuple[Any, ...]:
     observations = read_journaled_observations(store.latest_epic_tick(EPIC))
     assert observations is not None
@@ -249,9 +246,6 @@ def test_no_journaled_tick_reads_as_no_observations(store: Any) -> None:
     assert read_journaled_observations(store.latest_epic_tick(EPIC)) is None
 
 
-# The one-shot CLI path: no subprocess, no lock, bounded time
-
-
 def _invoke_watch(tmp_path: Path, *args: str, delay: float = 0.0) -> Any:
     """Drive `kew epic watch` with a fake forge that DELAYS every call.
 
@@ -295,8 +289,6 @@ def test_one_shot_watch_of_a_23_node_epic_makes_no_per_node_call(
             EPIC, "23", f"{BUDGET_HOLD_PREFIX} $9.00 over the cap"
         )
         _journal(seeded, nodes)
-    # The lock a mid-drive tick would be holding. The watch is read-only, so it
-    # must never wait on it — nor even look.
     (tmp_path / "epic-lock.json").write_text(json.dumps({"pid": 1}), encoding="utf-8")
 
     invoked = _invoke_watch(tmp_path, "--json", delay=1.0)
@@ -363,11 +355,6 @@ def test_a_held_ledger_write_transaction_does_not_stall_the_watch(
     assert [json.loads(line)["item"] for line in invoked.stdout.splitlines()] == ["8"]
 
 
-# What the snapshot's `stuck` map actually holds
-
-#: A hold reason no `STALL_BUCKETS` prefix names. The vocabulary is additive, so
-#: every hold family arrives here before it gets a bucket, and
-#: `UNBUCKETED_HELD_HINT` is what carries it meanwhile.
 UNBUCKETED_HOLD = "weather_hold: the runner host is under water"
 
 
@@ -412,7 +399,6 @@ def test_a_tick_journals_its_waiting_reasons_in_the_stuck_map(store: Any) -> Non
     tick = store.latest_epic_tick(EPIC)
     assert tick is not None
     by_id = {node["id"]: node for node in tick.snapshot["nodes"]}
-    # The WAITING node's reason is in `stuck` beside the stuck one's.
     assert by_id["1"]["stuck"] == UNBUCKETED_HOLD
     assert by_id["2"]["stuck"] == "failed-terminal (exit 1)"
 
@@ -543,9 +529,6 @@ def test_events_come_out_in_the_live_reads_own_node_order(store: Any) -> None:
     assert journaled == ["10", "9", "SFD-2"]
 
 
-# The snapshot an invalid-graph tick wrote records no observations
-
-
 def _journal_an_invalid_graph(store: Any, *, held: str | None = None) -> None:
     """Journal exactly what a tick that found a cyclic graph journals.
 
@@ -582,18 +565,13 @@ def test_an_invalid_graph_snapshot_records_no_observations(store: Any) -> None:
 
     tick = store.latest_epic_tick(EPIC)
     assert tick is not None
-    # The shape being refused, pinned so a writer-side change is caught here.
     assert [n["status"] for n in tick.snapshot["nodes"]] == ["todo", "todo"]
     assert all(n["stuck"].startswith("invalid-graph:") for n in tick.snapshot["nodes"])
 
     assert read_journaled_observations(tick) is None
 
 
-# Dating the observations: the heartbeat, not the dedup'd row
-
-#: A later finished tick than the one that journaled `TICK_TS`.
 LATER_TICK_TS = "2026-10-07T18:44:11+00:00"
-#: Earlier than it — a heartbeat that cannot date these observations.
 EARLIER_TICK_TS = "2026-10-07T17:04:11+00:00"
 
 
@@ -632,18 +610,15 @@ def test_a_held_epics_stamp_advances_with_the_tick_that_changed_nothing(
     """
     _journal(store, [_node("9", "held", stuck=f"{BUDGET_HOLD_PREFIX} $4.00 over")])
     store.hold_epic_node_item(EPIC, "9", f"{BUDGET_HOLD_PREFIX} $4.00 over")
-    # Ten more ticks that each looked and found the same state.
     for _ in range(10):
         _finished_tick(store, LATER_TICK_TS)
 
-    # The row behind the read did NOT move — that is the whole problem.
     assert store.count_epic_ticks(EPIC) == 1
     assert store.latest_epic_tick(EPIC).tick_ts == TICK_TS
 
     observations = _observations(store)
     assert observations is not None
     assert observations.recorded_at == LATER_TICK_TS
-    # Still the snapshot's own observations: only their date came off the row.
     assert [e.item for e in _events(store)] == ["9"]
 
 

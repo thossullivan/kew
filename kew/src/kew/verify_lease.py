@@ -42,17 +42,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The audit event a launch deferred for a running verify records.
 LAUNCH_DEFERRED_EVENT = "launch_deferred"
 
-#: The ledger meta row naming the nodes admitted during one verify.
 VERIFY_LAUNCHES_KEY = "drive:verify-launches"
 
 _CAS_ATTEMPTS = 20
 
-#: How long taking the lease rides out a conflicting lock before it refuses.
-#: A probe holds its shared lock for an instant, so only a verify holds it this
-#: long; a second verify is refused, never queued behind the first.
 _ACQUIRE_PATIENCE_S = 0.5
 _ACQUIRE_PAUSE_S = 0.01
 
@@ -90,7 +85,6 @@ class VerifyLeaseBusy(RuntimeError):
         self.holder = holder
 
 
-#: Reads whether a local verify holds the lease.
 VerifyProbe = Callable[[], "VerifyLease | None"]
 
 
@@ -186,7 +180,7 @@ def verify_running(path: Path | None = None) -> VerifyLease | None:
     lease = (
         work_dirs.configured_root() / work_dirs.VERIFY_LEASE if path is None else path
     )
-    if not lease.exists():  # no local verify has run here; kew never unlinks it
+    if not lease.exists():
         return None
     descriptor = os.open(lease, os.O_RDONLY | os.O_NOFOLLOW)
     try:
@@ -242,7 +236,7 @@ def _take_launch(store: RunStore, token: str | None, limit: int, item_id: str) -
 def _record_deferral(
     store: RunStore, lease: VerifyLease, item_id: str, kind: str
 ) -> None:
-    if lease.token is None:  # no record yet to name the episode by
+    if lease.token is None:
         return
     try:
         store.append_audit_event_once(
@@ -309,7 +303,7 @@ def standing_deferrals(
     lease = probe()
     if lease is None or lease.token is None:
         return {}
-    try:  # this verify's events are none older than its start
+    try:
         since: datetime | None = datetime.fromisoformat(lease.started_at)
     except ValueError:
         logger.warning(

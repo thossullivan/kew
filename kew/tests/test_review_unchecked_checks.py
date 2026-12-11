@@ -200,7 +200,6 @@ def test_a_person_check_holds_until_unhold_releases_that_exact_head(
     assert _refusal(store) is None
     assert _holds(store) == []
 
-    # A push moves the head: the receipt was for HEAD, so the hold is back.
     _ready(tmp_path, store, [_entry(kind)], head=NEXT_HEAD)
     again = _refusal(store, head=NEXT_HEAD)
     assert again.reason == merge_gate_hold_reason(
@@ -296,7 +295,6 @@ def test_a_sidecar_rewritten_off_its_digest_waits_for_a_person(
         accepted=accepted,
     )
     sidecar = Path(store.latest_review_round(ITEM).sidecar_path)
-    # Rewritten in place to drop what the reviewer could not run.
     sidecar.write_text(json.dumps({"verdict": "READY", "not_checked": []}))
 
     assert review_unchecked_kinds(store, ITEM, HEAD) == ("other",)
@@ -335,7 +333,6 @@ def test_the_no_queue_path_holds_a_round_whose_sidecar_is_missing(
 def test_only_the_latest_ready_on_the_head_counts(tmp_path: Path, store: Any) -> None:
     _ready(tmp_path, store, [_entry("docker")])
 
-    # The latest round is on another head: nothing on HEAD answers anything.
     _ready(tmp_path, store, [], head=NEXT_HEAD)
 
     assert review_unchecked_kinds(store, ITEM, NEXT_HEAD) == ()
@@ -352,7 +349,6 @@ def test_a_browser_check_waits_for_a_browser_checked_verify_of_the_merge(
     assert (refused.action, refused.reason) == ("skip", MERGE_VERIFY_BROWSER_UNCHECKED)
     assert _holds(store) == [], "a browser wait is re-read, never a hold row"
 
-    # A combined tree (main merged into HEAD) verified with the UI check.
     _verified(store, ref_parents=[HEAD, BASE_SHA], modules=["chat"])
 
     assert _refusal(store) is None
@@ -524,9 +520,6 @@ def test_a_needs_changes_nobody_accepted_names_nothing_here(
     assert review_unchecked_kinds(store, ITEM, HEAD) == ()
 
 
-# ── the merge path that runs no merge queue ─────────────────────────────────
-
-
 def _pr(head: str) -> dict[str, Any]:
     return {
         "number": PR,
@@ -675,9 +668,6 @@ def test_the_no_queue_path_holds_an_accepted_needs_changes_naming_docker(
     assert _merge_pass(store, forge).action == "merged"
 
 
-# ── what a ui-check verify answers ──────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     ("paths", "answered"),
     [
@@ -695,9 +685,6 @@ def test_a_ui_check_verify_answers_the_console_and_never_www(
     """``kew verify`` runs the console's ui-check, never www's own
     ``npm run browser-check``."""
     assert verify_answers_browser(paths) is answered
-
-
-# ── what a release answers ──────────────────────────────────────────────────
 
 
 def test_a_release_answers_only_the_checks_its_reason_named(
@@ -733,9 +720,6 @@ def test_a_release_still_answers_a_re_review_that_names_fewer_checks(
 
     assert _refusal(store) is None
     assert _holds(store) == []
-
-
-# ── how a person reads the hold ─────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(

@@ -38,14 +38,11 @@ logger = logging.getLogger(__name__)
 
 LABEL_PREFIX = "dev.kew.verify-nightly."
 
-#: kew's mark on the plists it writes for the nightly.
 NIGHTLY_MARK = "KEW_NIGHTLY_AGENT"
 
-#: When launchd runs the nightly, local time.
 NIGHTLY_HOUR = 1
 NIGHTLY_MINUTE = 30
 
-#: The nightly's log, beside the ledger.
 NIGHTLY_LOG = "verify-nightly.log"
 
 

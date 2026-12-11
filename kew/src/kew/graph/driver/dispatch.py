@@ -55,13 +55,7 @@ DispatchResult = Literal[
 _ReservationResult = Literal["reserved", "reserved_conflict", "fleet_full"]
 ContinuationRegistrationResult = Literal["registered", "not_registered", "lost_claim"]
 ContinuationRegistrar = Callable[[str], ContinuationRegistrationResult]
-#: An admission gate consulted BEFORE anything is reserved: it returns the
-#: refusal to report, or None to let the dispatch proceed. It takes nothing and
-#: releases nothing, so a refusal cannot leak a reservation.
 AdmissionGuard = Callable[[str], "DispatchResult | None"]
-#: Refusal for a node human-review backpressure is holding back. The
-#: delivery repository has no review slot for fresh independent work; the node
-#: is untouched and re-enters the frontier when pressure drops.
 REVIEW_SATURATED: DispatchResult = "review_saturated"
 
 
@@ -240,9 +234,6 @@ class DetachedDispatchSink:
             os.environ
         )
         decision, key = prepare_driver_key(self.store, self.config, run_id, item_id)
-        # An excluded handoff keeps exactly the resolved route's required credential
-        # names (the sidecar's declared upstream credential) through both filters; a
-        # bounded handoff keeps none, the issued key replaces the ambient one.
         retained: tuple[str, ...] = ()
         if not decision.bounded_key:
             retained = tuple(sorted(decision.required_credential_names))
@@ -406,9 +397,6 @@ def reserve_and_dispatch(
             register_continuation=register_continuation,
         )
     except ChildSpawnedError as exc:
-        # The child launched and may already have bound this reservation;
-        # releasing it would let a later tick start a second writer for the
-        # same node and checkout. Reconciliation settles the child's run.
         _logger.warning(
             "epic %s: %s launched with failed bookkeeping: %s",
             epic_ref,

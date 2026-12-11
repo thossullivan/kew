@@ -161,9 +161,6 @@ def create_app(
 ) -> FastAPI:
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        # The outcome sweep is opt-in (None in tests by default): production
-        # `kew serve` injects one, the test harness leaves it off so no
-        # background thread runs during unit tests.
         if sweep is not None:
             sweep.start()
         try:
@@ -172,9 +169,6 @@ def create_app(
             if sweep is not None:
                 sweep.stop()
 
-    # No schema or docs pages on the wire: they map every route for a caller
-    # that has no session. `app.openapi()` still builds the schema in-process
-    # for scripts/export_openapi.py.
     app = FastAPI(
         title="kew",
         version="0.1.0",
@@ -185,21 +179,11 @@ def create_app(
     )
     app.state.store_factory = store_factory
     app.state.sweep = sweep
-    # The health reader holds the probe cache the serve sweep warms. None is a
-    # fine state: `api_health` creates one lazily, which is what every test and
-    # every sweep-less serve gets.
     app.state.health_reader = health_reader
-    # `kew doctor`'s checks, injected by `kew serve` (serve cannot import the
-    # CLI). None leaves /api/readiness answering 503, as in most tests.
     app.state.readiness_cache = (
         ReadinessCache(readiness_checks) if readiness_checks is not None else None
     )
-    # The prompt catalog's per-role preview builders, injected by
-    # `kew serve`: they reach kew.graph, which serve cannot import. None leaves
-    # GET /api/prompts/{role} answering 503.
     app.state.prompt_renderers = prompt_renderers
-    # The launchpad's route resolver, created on first use by
-    # `api_dispatch` over the health reader's probe cache.
     app.state.dispatch_resolver = None
     app.state.repo_dir = Path(repo_dir)
     app.state.meta = meta or MetaDTO(
@@ -208,12 +192,9 @@ def create_app(
         plan_monthly_usd=0.0,
         version=_kew_version(),
     )
-    # Whether the palette offers ask mode is the config's answer, not
-    # the injected meta's, so every caller of create_app agrees with the route.
     app.state.meta = app.state.meta.model_copy(
         update={"palette_ask": palette_ask_enabled(config)}
     )
-    # The model call behind POST /api/palette/ask; tests inject a fake.
     app.state.palette_asker = ask_model
     _wire_auth_state(
         app,
@@ -226,8 +207,6 @@ def create_app(
         extra_origins=extra_origins,
     )
 
-    # Added last so it wraps every response — including HostHeaderMiddleware's
-    # 403 — with the baseline hardening headers.
     app.add_middleware(HostHeaderMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(runs_router)
@@ -255,17 +234,10 @@ def create_app(
     ) -> Callable[
         [dict[str, Any]], tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]
     ]:
-        # Runs inside ONE worker thread per poll (kew.serve.watch's pattern):
-        # opens, queries, and closes a fresh store there rather than sharing
-        # a long-lived connection across threads.
         def fetch(
             cursor: dict[str, Any],
         ) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]:
             with store_factory() as store:
-                # Same config the detail route passes (FUI-10): a streamed
-                # snapshot replaces the detail read's whole snapshot, so
-                # without it the live DAG would blank the needs-you join and
-                # contradict the judgment queue on a ticking epic.
                 return fetch_epic_frames(store, epic_ref, cursor, config=config)
 
         return fetch

@@ -55,19 +55,12 @@ from typing import Any
 
 import pytest
 
-#: Where to write the report; unset, the plugin reports nothing.
 REPORT_ENV = "KEW_HELD_OUT_REPORT"
-#: The pins, as :func:`kew.pinned_pytest_plugins.Pins.settings` writes them.
 SETTINGS_ENV = "KEW_HELD_OUT_SETTINGS"
-#: The candidate's checkout: no distribution is looked up inside it.
 CHECKOUT_ENV = "KEW_HELD_OUT_CHECKOUT"
-#: The base's test tree: its conftests and helpers may register plugins.
 TRUSTED_ENV = "KEW_HELD_OUT_TRUSTED"
-#: Set to ``1`` to name the tests that passed as well.
 NAME_PASSES_ENV = "KEW_HELD_OUT_NAME_PASSES"
-#: Set to ``1`` to list every test the run collected (the base's own pass).
 LIST_COLLECTED_ENV = "KEW_HELD_OUT_LIST_COLLECTED"
-#: The report of the base's own collection of this run, to hold it to.
 EXPECTED_ENV = "KEW_HELD_OUT_EXPECTED"
 
 _OWN = (
@@ -87,8 +80,6 @@ _env: dict[str, str | None] = (
 _report_path = _env.get(REPORT_ENV)
 _name_passes = _env.get(NAME_PASSES_ENV) == "1"
 
-#: The start-up hooks Python had imported when this plugin loaded, and from
-#: where: taken now, before anything the run imports can replace them.
 _startup_hooks: dict[str, str | None] = {
     name: getattr(sys.modules[name], "__file__", None)
     for name in ("sitecustomize", "usercustomize")
@@ -96,8 +87,6 @@ _startup_hooks: dict[str, str | None] = {
 }
 _here = os.path.realpath(__file__)
 
-#: The statuses the base's own collection may end with: nothing wrong,
-#: a base module that does not import, nothing selected.
 _COLLECTED = (0, 1, 5)
 
 _failed: dict[str, None] = {}
@@ -105,7 +94,6 @@ _passed: dict[str, None] = {}
 _collected: dict[str, None] = {}
 _registered: list[tuple[str, object]] = []
 
-#: How many refusals the report spells out before it counts the rest.
 _SHOWN = 5
 
 
@@ -125,7 +113,6 @@ def _real(path: str) -> str:
 def _inside(path: str, root: str | None) -> bool:
     if not root:
         return False
-    # Both real paths are absolute, so commonpath has a common root to find.
     return os.path.commonpath([_real(path), _real(root)]) == _real(root)
 
 
@@ -135,12 +122,10 @@ class _Audit:
     def __init__(self, settings: dict[str, Any]) -> None:
         self.plugins: list[list[str]] = settings.get("plugins", [])
         self.packages: dict[str, str] = settings.get("packages", {})
-        #: ``None``: no lock, so any installed version of each.
         self.versions: dict[str, str] | None = settings.get("versions", {})
         self.refused: list[str] = [str(r) for r in settings.get("refused", [])]
         self.checkout = _env.get(CHECKOUT_ENV)
         self.trusted = _env.get(TRUSTED_ENV)
-        #: Each file of a pinned distribution: its name, RECORD hash mode, hash.
         self.owned: dict[str, tuple[str, str | None, str | None]] = {}
         self._vouched: dict[str, str | None] = {}
 
@@ -435,8 +420,6 @@ def pytest_sessionfinish(session: Any, exitstatus: int) -> None:
         "refused": refused or None,
         "exitstatus": int(exitstatus),
     }
-    # The base's own collection lists what it collected; so does the
-    # contracts' run, each of whose collected contract tests must pass.
     if _name_passes or _env.get(LIST_COLLECTED_ENV) == "1":
         report["collected"] = list(_collected)
     with open(_report_path, "w", encoding="utf-8") as handle:

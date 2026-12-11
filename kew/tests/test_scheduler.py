@@ -20,7 +20,6 @@ def _isolate_scheduler_ledger_registry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     """Keep managed scheduler ledger state inside each test's temp project."""
-    # TMPDIR can be inside a worktree. Bound Git discovery to this fake project.
     (tmp_path / ".git").mkdir(exist_ok=True)
     monkeypatch.setattr("kew.scheduler.project_root", lambda: tmp_path)
 
@@ -120,15 +119,12 @@ class TestSelectExcludesInFlight:
 
         scheduler.select_available_issues(max_count=3)
 
-        # First call: exclude is None (empty set is falsy, passed as None)
         first_call_exclude = mock_select.call_args_list[0].kwargs["exclude"]
         assert first_call_exclude is None
 
-        # Second call: should include issue 5 in exclude
         second_call_exclude = mock_select.call_args_list[1].kwargs["exclude"]
         assert 5 in second_call_exclude
 
-        # Third call: should include issues 5 and 7 in exclude
         third_call_exclude = mock_select.call_args_list[2].kwargs["exclude"]
         assert 5 in third_call_exclude
         assert 7 in third_call_exclude
@@ -477,7 +473,6 @@ class TestSelectExcludesInFlight:
 
             messages = [str(call.args[0]) for call in log.call_args_list]
             teaching.assert_not_called()
-            # One candidate read per no-selection pass, never more.
             assert candidates.call_count == 3
             assert (
                 "No selectable issue (held: #20 (pending run)). "
@@ -513,7 +508,6 @@ class TestSelectExcludesInFlight:
         scheduler._skip_backoff[20] = time.monotonic() + 1000.0
 
         def select_issue(**kwargs: Any) -> None:
-            # The skip expires after the first pass: later passes are empty.
             scheduler._skip_backoff.clear()
             return None
 
@@ -547,7 +541,6 @@ class TestSelectExcludesInFlight:
         config.logging.dir = str(tmp_path)
         config.overlap.strategy = "off"
         with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
-            # A pending row for #99, which is not labeled ready.
             store.save(
                 RunRecord(
                     run_id="run-99",
@@ -593,7 +586,6 @@ class TestSelectExcludesInFlight:
         config.logging.dir = str(tmp_path)
         with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
             if row_exists:
-                # The resolve worker for PR #77 runs under its issue, #10.
                 store.save(
                     RunRecord(
                         run_id="run-resolve-10",
@@ -628,7 +620,6 @@ class TestSelectExcludesInFlight:
             assert len(holders) == 1
             assert "PR #78 (live)" in holders[0]
             if row_exists:
-                # The PR whose row is pending is described by that row, once.
                 assert holders[0].count("10 (live)") == 1
                 assert "PR #77" not in holders[0]
             else:
@@ -1132,7 +1123,7 @@ class TestSchedulerSkipBackoff:
 
         config = DispatchConfig(parallel=ParallelConfig(max_workers=1))
         scheduler = DispatchScheduler(config)
-        scheduler._skip_backoff[7] = time.monotonic() - 1.0  # already expired
+        scheduler._skip_backoff[7] = time.monotonic() - 1.0
 
         assert scheduler._active_skips() == set()
         assert 7 not in scheduler._skip_backoff
@@ -1275,8 +1266,6 @@ class TestSchedulerStalePendingCleanup:
         config.logging.dir = str(tmp_path / "logs")
         config.overlap.strategy = "off"
         (tmp_path / "logs").mkdir(parents=True)
-        # Latch the fleet so the loop reaps stale pending, then exits before
-        # claiming any work.
         with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
             store.save(
                 RunRecord(
@@ -1315,7 +1304,6 @@ class TestSchedulerStalePendingCleanup:
         config = DispatchConfig()
         config.logging.dir = str(tmp_path / "no-such-dir")
         scheduler = DispatchScheduler(config=config)
-        # Must not raise or create the DB when there is nothing to clean.
         scheduler._cleanup_stale_pending()
         assert not (tmp_path / "no-such-dir" / "dispatch.db").exists()
 
@@ -1375,7 +1363,6 @@ class TestSchedulerFleetBreaker:
         scheduler = self._scheduler_with_logs(tmp_path)
         db = str(tmp_path / "logs" / "dispatch.db")
         with SqliteRunStore(db) as store:
-            # daily_usd default is 50.0; persist $60 of completed spend today
             store.save(
                 RunRecord(
                     run_id="r1",
@@ -1445,7 +1432,6 @@ class TestBuildOverlapIndexes:
         assert "src/kew/config.py" in files
         assert "src/kew/scheduler.py" in files
         assert "pyproject.toml" in files
-        # .mypy_cache files never appear because git ls-files doesn't list them
         for f in files:
             assert ".mypy_cache" not in f
 
@@ -1540,7 +1526,6 @@ def test_round_five_claim_failure_stops_reselection():
     issue = {"number": 42, "title": "ready", "body": "", "labels": []}
 
     def claim(*args):
-        # Bound the broken implementation so the regression cannot hang.
         if claims.call_count >= 5:
             scheduler._shutdown = True
         return ClaimResult.FETCH_FAILED
@@ -1654,7 +1639,6 @@ def test_round_seven_submission_failures_survive_drain(failure):
     selected = {"number": 42, "title": "ready", "body": "", "labels": []}
 
     def slots(pool, futures, resolve_futures, **kwargs):
-        # A tracked worker must still drain after another submission fails.
         futures[completed] = 41
         if failure == "resolve":
             scheduler._dispatch_conflicting_resolves(pool, resolve_futures)

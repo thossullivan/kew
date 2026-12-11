@@ -26,10 +26,6 @@ from pathlib import Path
 import pytest
 from support import repo_inventory
 
-# Only the import-path test carries the policy mark. kew's pre-review
-# gate runs `pytest -m policy` in the check image, which has no gh and mounts
-# /tmp noexec, so the two guard tests below have nothing to guard there and no
-# place for their gh stub; they run in the full suite, on hosts with a gh.
 KEW_DIR = Path(__file__).resolve().parent.parent
 TESTS_DIR = KEW_DIR / "tests"
 
@@ -64,7 +60,6 @@ def _recording_gh(tmp_path: Path) -> Iterator[tuple[Path, Path]]:
     else:
         pytest.fail("no directory here can hold an executable gh stub")
     try:
-        # Prove the recorder records, or zero lines below would prove nothing.
         subprocess.run([str(stub), "probe"], check=False, capture_output=True)
         assert log.read_text(encoding="utf-8") == "probe\n"
         log.unlink()
@@ -77,8 +72,6 @@ def _child_pytest(
     bin_dir: Path, args: list[str], *, extra_env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     extra = dict(extra_env or {})
-    # The caller's import path goes first; the parent's stays behind it. The
-    # check image runs kew from the checkout through PYTHONPATH, not an install.
     import_path = [extra.pop("PYTHONPATH", ""), os.environ.get("PYTHONPATH", "")]
     env = dict(os.environ) | repo_inventory.share() | extra
     joined = os.pathsep.join(
@@ -128,7 +121,6 @@ def test_an_unfaked_gh_call_is_refused_and_fails_the_test_by_name(
         encoding="utf-8",
     )
     with _recording_gh(tmp_path) as (bin_dir, log):
-        # The suite's conftest, loaded as a plugin for a module outside tests/.
         proc = _child_pytest(
             bin_dir,
             ["-p", "conftest", "--rootdir", str(probe_dir), str(probe)],
@@ -151,8 +143,6 @@ def test_the_child_pytest_keeps_the_parents_import_path(
     parent_dir = tmp_path / "parent_path"
     caller_dir = tmp_path / "caller_path"
     probe_dir = tmp_path / "probe"
-    # No gh is called, so the child needs no stub: an empty PATH entry runs
-    # wherever a child pytest can, a noexec temp root included.
     bin_dir = tmp_path / "bin"
     for directory in (parent_dir, caller_dir, probe_dir, bin_dir):
         directory.mkdir()
@@ -168,8 +158,6 @@ def test_the_child_pytest_keeps_the_parents_import_path(
         "    assert kew.__name__ == 'kew'\n",
         encoding="utf-8",
     )
-    # Prepend, never replace: the check image imports kew only through the
-    # PYTHONPATH it starts with.
     inherited = os.environ.get("PYTHONPATH", "")
     monkeypatch.setenv("PYTHONPATH", f"{os.pathsep}{parent_dir}{os.pathsep}{inherited}")
     proc = _child_pytest(

@@ -28,8 +28,6 @@ from kew.subprocess_utils import run_with_backoff as _default_run
 
 _logger = logging.getLogger(__name__)
 
-# GitHub caps a parent at 100 sub-issues and an issue at 50 `blocked_by`
-# relations; both queries ask for the cap so a full epic is one page.
 _SUB_ISSUE_PAGE = 100
 _BLOCKED_BY_PAGE = 50
 _LABEL_PAGE = 100
@@ -369,18 +367,11 @@ class GitHubNativeSource:
         self._using_fallback = False
         self.linkage_probe: LinkageProbe | None = None
         self.linkage_reported = False
-        # number -> the flattened issue payload.
         self.issue_snapshots: dict[int, dict[str, Any]] = {}
         self._snapshots: dict[str, dict[str, Any]] = {}
-        # Node ids whose body carries more than one kew:depends comment.
         self.multi_depends: list[str] = []
-        #: GraphQL points the last epic read spent, from each query's own
-        #: ``rateLimit.cost``.
         self.graphql_points = 0
-        # Which key this epic's membership came from.
         self.membership_key: str = ""
-
-    # -- membership ----------------------------------------------------
 
     def epic_parent(self, epic_ref: str) -> int | None:
         """The epic's parent issue number, or None when the epic has none."""
@@ -477,8 +468,6 @@ class GitHubNativeSource:
         foreign_count = len(issues) - len(local)
         if foreign_count:
             _log(f"skipped {foreign_count} cross-repo sub-issues of #{parent}")
-        # A container nested under another parent is still a container, never a
-        # node.
         members = [
             issue
             for issue in local
@@ -530,8 +519,6 @@ class GitHubNativeSource:
             labelled,
         )
 
-    # -- edges ---------------------------------------------------------
-
     def list_edges(self, nodes: list[Node]) -> list[Edge]:
         """Union `blockedBy` relations with markers during the overlap release."""
         if self._using_fallback:
@@ -570,8 +557,6 @@ class GitHubNativeSource:
         if "/" in node_id and "#" in node_id:
             return None
         return self._fallback.status_of(node_id)
-
-    # -- transport -----------------------------------------------------
 
     def _fetch_labelled(self, label: str) -> list[dict[str, Any]]:
         return self._paged(_LABEL_QUERY, ("repository", "issues"), label=label)

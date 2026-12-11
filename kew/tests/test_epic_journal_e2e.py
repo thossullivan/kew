@@ -26,21 +26,18 @@ def test_scripted_drain_journals_the_demo_sequence(tmp_path: Path, monkeypatch):
     assert status_of(ticks[1], "101") == "in_review"
     assert status_of(ticks[2], "101") == "held"
     held_node = [n for n in ticks[2].snapshot["nodes"] if n["id"] == "101"][0]
-    assert held_node["pr_url"]  # PR link present for HELD pane
+    assert held_node["pr_url"]
     merged_tick = next(t for t in ticks if "101" in t.actions["merged"])
-    assert status_of(merged_tick, "101") == "done"  # frame never contradicts actions
+    assert status_of(merged_tick, "101") == "done"
     assert "105" in merged_tick.actions["dispatched"] or any(
         "105" in t.actions["dispatched"] for t in ticks
-    )  # dependent unblocked
+    )
     failed_tick = next(t for t in ticks if status_of(t, "105") == "failed")
     fnode = [n for n in failed_tick.snapshot["nodes"] if n["id"] == "105"][0]
-    # The stall reason now carries the failing run's exit code.
     assert fnode["stuck"] == "failed-terminal (exit 1)"
-    assert ticks[-1].snapshot["signal"] == "stalled"  # FAILED branch keeps it honest
-    # journal is changed-only: every consecutive pair differs
+    assert ticks[-1].snapshot["signal"] == "stalled"
     hashes = [t.snapshot_hash for t in ticks]
     assert len(hashes) == len(set(hashes))
-    # economics source exists: fixture wrote finished run rows with costs
     store = SqliteRunStore(str(db))
     assert any(r.estimated_cost_usd > 0 for r in store.list_all())
     store.close()
@@ -70,7 +67,7 @@ def test_replay_frames_carry_economics(tmp_path: Path, monkeypatch):
     assert frames[-1].economics.drain_total_usd > 0
 
     drains = [f.economics.drain_total_usd for f in frames]
-    assert drains == sorted(drains)  # monotonically non-decreasing over time
+    assert drains == sorted(drains)
 
 
 def test_continuation_lineage_survives_publication_and_terminal_crash_edges(
@@ -117,7 +114,6 @@ def test_continuation_lineage_survives_publication_and_terminal_crash_edges(
             record.worktree_identity,
         )
         assert record is not None
-        # The claim transaction already committed its single lineage event.
         emit(
             store,
             "publication_deferred",

@@ -39,20 +39,17 @@ from kew.run_store import SqliteRunStore
 from kew.staleness import check_governance_config_drift
 from kew.subprocess_utils import TOOL_PATHS
 
-#: What gh 2.x prints on stderr, with exit 4, before anyone ran ``gh auth login``.
 _NEVER_LOGGED_IN = (
     "To get started with GitHub CLI, please run:  gh auth login\n"
     "Alternatively, populate the GH_TOKEN environment variable with a GitHub "
     "API authentication token.\n"
 )
 
-#: What ``gh issue list`` prints, with exit 1, when its token is revoked.
 _REFUSED_TOKEN_WITH_LOGIN_HINT = (
     "HTTP 401: Bad credentials (https://api.github.com/graphql)\n"
     "Try authenticating with:  gh auth login -h github.com\n"
 )
 
-#: The variables gh reads a token from ahead of its stored login.
 _TOKEN_ENVS = ("GH_TOKEN", "GITHUB_TOKEN")
 
 
@@ -191,11 +188,6 @@ def test_dispatch_with_gh_never_logged_in_says_run_gh_auth_login(
     assert any("not logged in" in ln and "gh auth login" in ln for ln in lines)
 
 
-# ---------------------------------------------------------------------------
-# Governance drift: budget/breaker govern locally, security reaches agents
-# ---------------------------------------------------------------------------
-
-
 def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
@@ -275,11 +267,6 @@ def test_security_drift_still_says_commit_to_reach_dispatched_agents(
     ]
 
 
-# ---------------------------------------------------------------------------
-# kew status: true queue counts
-# ---------------------------------------------------------------------------
-
-#: gh's own default page for ``gh issue list`` when no ``--limit`` is given.
 _GH_DEFAULT_LIMIT = 30
 
 

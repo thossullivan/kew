@@ -58,10 +58,8 @@ store = _fx.store
 _no_real_git = _fx._no_real_git
 _isolate_tool_paths = _fx._isolate_tool_paths
 
-#: Where the faked docker CLI answers from; nothing is installed there.
 _DOCKER = "/usr/bin/docker"
 
-#: The operator guidance an unprovable-clone hold's reason ends with.
 _CLONE_RECOVERY_GUIDANCE = "recover its work by hand; kew epic unhold re-dispatches it"
 
 _FAILURE_STATUSES = {"failure", "killed", "budget_exceeded", "budget_stopped"}
@@ -312,7 +310,6 @@ def test_admission_before_the_first_tick_defers_the_host_restart_reap(
 
     assert store.try_admit_run(other, cap=1)
     assert store.get("dispatch-1").status == "pending"
-    # The admitted run finishes, so its slot no longer holds back the re-admit.
     other.status = "success"
     other.exit_code = 0
     other.finished_at = NOW
@@ -347,8 +344,6 @@ def _containers_gone(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(shutil, "which", lookup)
     monkeypatch.setattr(subprocess, "run", run)
-    # conftest stubs runtime detection out for the whole suite; a test that
-    # reads a container says where its runtime is.
     monkeypatch.setattr(
         "kew.sandbox.detect_runtime_cached",
         lambda config: _DOCKER if config.runtime == "docker" else None,
@@ -539,7 +534,6 @@ def test_a_driver_dying_right_after_the_reap_keeps_one_retry_reason(
     pending = _pending_run("dispatch-1", boot=_earlier_boot())
     _admit_bound_pending(store, reservation, pending)
 
-    # This is the last store call the driver completed before it died.
     assert store.finalize_orphaned_pending(
         pending.run_id,
         error_category="host_restart_reaped",
@@ -599,7 +593,6 @@ def test_a_second_host_death_fails_the_node_and_asks_a_person_once(
     )
     _tick(store, tmp_path)
     [first_retry] = store.list_epic_retries(EPIC)
-    # The re-admitted dispatch's own run, killed by a second host restart.
     [reservation] = store.list_epic_reservations(EPIC)
     later = datetime.now(UTC) + timedelta(seconds=1)
     second = _pending_run("dispatch-2", boot=_earlier_boot(), started_at=later)
@@ -691,7 +684,6 @@ def test_a_second_host_death_fails_the_node_whatever_the_clocks_say(
         now=second_reap + timedelta(seconds=1),
     )
     events = [e for e in attention_events(EPIC, summary) if e.item == "1010"]
-    # A repeated host death raises its own attention kind on main.
     assert [(e.kind, e.reason) for e in events] == [
         (
             AttentionKind.HOST_RESTART_REPEATED,
@@ -2322,9 +2314,6 @@ def test_v72_binds_retry_markers_and_keeps_existing_ones_time_based(
         assert after.superseded_before is None
         assert after.retried_at == before.retried_at
         assert after.supersedes_before == before.retried_at
-
-
-# --- dirty host-death work is continued automatically, once ---------
 
 
 def _dirty_first_death(

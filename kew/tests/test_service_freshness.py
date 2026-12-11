@@ -39,7 +39,6 @@ from kew.service.freshness import (
 )
 
 NOW = datetime(2026, 10, 6, 12, 0, 0, tzinfo=UTC)
-#: When the driver last READ a merge state — not the tick that reported it.
 READ_AT = "2026-10-06T11:59:00+00:00"
 EPIC = "design-c3"
 PR_URL = "https://github.com/o/r/pull/2303"
@@ -132,11 +131,6 @@ def _one(store: _FakeStore) -> Any:
     return page.rows[0]
 
 
-# --------------------------------------------------------------------------- #
-# review_state — one test each (AC1)
-# --------------------------------------------------------------------------- #
-
-
 def test_review_state_no_round_when_nothing_has_reviewed_it() -> None:
     """ "Never reviewed" is not "not stale" — it gets its own word."""
     row = _one(_FakeStore([_facts()]))
@@ -214,11 +208,6 @@ def test_no_head_anywhere_reports_unobserved_rather_than_empty_truth() -> None:
     assert row.latest_head.sha == ""
 
 
-# --------------------------------------------------------------------------- #
-# base.state — one test each (AC1)
-# --------------------------------------------------------------------------- #
-
-
 @pytest.mark.parametrize(
     ("merge_state", "expected"),
     [
@@ -260,11 +249,6 @@ def test_an_unrecognised_merge_state_is_unknown_and_names_the_word() -> None:
 def test_only_a_conflict_is_a_persons_move() -> None:
     """DESIGN.md rations magenta: a rebase kew can do itself is not a needs-you."""
     assert set(NEEDS_A_PERSON_BASE_STATES) == {"conflicted"}
-
-
-# --------------------------------------------------------------------------- #
-# Page shape, bounds and silence-on-failure
-# --------------------------------------------------------------------------- #
 
 
 def test_pr_number_comes_off_the_url_never_from_a_slug() -> None:
@@ -375,11 +359,6 @@ def test_a_refused_fact_read_is_named_rather_than_an_empty_page() -> None:
     assert any("snapshot_pr_facts" in line for line in page.unavailable)
 
 
-# --------------------------------------------------------------------------- #
-# End to end over the real store: the SQL filter and the journaled snapshot
-# --------------------------------------------------------------------------- #
-
-
 def _snapshot(nodes: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "schema": 1,
@@ -473,11 +452,6 @@ def test_a_snapshot_row_that_is_not_json_is_skipped_never_repaired(
         assert store.latest_node_pr_facts() == []
 
 
-# --------------------------------------------------------------------------- #
-# The same journaled fact is what finally wires serve's merge_conflict verdict
-# --------------------------------------------------------------------------- #
-
-
 def test_the_projection_reads_the_journaled_merge_states() -> None:
     """The state AND the instant it was read at: a state nobody can age is not
     something ``cached_pull_request`` will raise a blocking verdict from."""
@@ -511,7 +485,7 @@ def test_a_store_too_old_to_answer_leaves_the_dimension_unknown() -> None:
     states = _journaled_merge_states(_Old(), None)
 
     assert states.by_item == {}
-    assert states.unread is not None  # and it SAYS nobody could look
+    assert states.unread is not None
 
 
 def test_a_refused_merge_state_read_is_logged_not_read_as_clean(
@@ -529,11 +503,6 @@ def test_a_refused_merge_state_read_is_logged_not_read_as_clean(
     assert "journaled merge states" in caplog.text
 
 
-# --------------------------------------------------------------------------- #
-# The merge-state read is PAGED: one page of it read truncation as "clean"
-# --------------------------------------------------------------------------- #
-
-
 def test_the_merge_state_read_follows_the_cursor_past_the_first_page() -> None:
     """The reviewer finding: ``latest_node_pr_facts`` is a bounded,
     cursored read, so a single call left every artifact past the page with no
@@ -548,8 +517,6 @@ def test_the_merge_state_read_follows_the_cursor_past_the_first_page() -> None:
 
     states = _journaled_merge_states(store, None)
 
-    # The conflicted tree is the LAST row of the second page: one page would
-    # never have reached it.
     assert states.by_item["9999"] == ("DIRTY", READ_AT)
     assert len(states.by_item) == len(rows) + 1
     assert states.unread is None
@@ -587,7 +554,7 @@ def test_a_scoped_walk_stops_once_every_item_it_asked_about_answered() -> None:
 
     states = _journaled_merge_states(store, ["2303"])
 
-    assert states.by_item == {"2303": ("DIRTY", READ_AT)}  # scope filters the rows
+    assert states.by_item == {"2303": ("DIRTY", READ_AT)}
     assert len(store.fact_calls) == 1
     assert states.unread is None
 

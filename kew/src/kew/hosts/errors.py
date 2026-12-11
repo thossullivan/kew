@@ -75,8 +75,6 @@ class HostInterrupted(HostError):
     is known yet, so the work to do is the job again and not a bisect.
     """
 
-    #: Recorded against the run, so an interruption is distinguishable from a
-    #: host that answered. Narrowed by each subclass.
     error_category = "host_interrupted"
 
 

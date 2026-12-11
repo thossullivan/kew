@@ -88,9 +88,6 @@ def _register_tools(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setitem(TOOL_PATHS, tool, found)
 
 
-# --- the lease itself ---
-
-
 def test_a_held_lease_reads_its_record_and_a_released_one_reads_free() -> None:
     assert verify_running() is None
     with lease_held(REF) as holder:
@@ -113,13 +110,9 @@ def test_a_killed_holder_leaves_the_lease_free_at_once() -> None:
         assert verify_running() is not None
         holder.kill()
         assert verify_running() is None
-        # Nothing is held over: a new verify takes the lease without waiting.
         with hold_verify_lease("next") as lease:
-            running = verify_running()  # another descriptor, so it reads held
+            running = verify_running()
             assert running is not None and running.token == lease.token
-
-
-# --- the spawn guard ---
 
 
 def _store(tmp_path: Path) -> SqliteRunStore:
@@ -192,7 +185,7 @@ def test_two_probes_at_once_with_no_verify_both_read_free(tmp_path: Path) -> Non
             is None
         )
         assert store.list_audit_events(event=LAUNCH_DEFERRED_EVENT) == []
-    with lease_held(REF):  # the probe still sees a real verify
+    with lease_held(REF):
         assert verify_running() is not None
 
 
@@ -231,9 +224,6 @@ def test_a_second_lease_is_refused_at_once_naming_the_running_verify() -> None:
     message = str(refused.value)
     assert f"pid {holder.process.pid}" in message
     assert f"{REF}, since {running.started_at}" in message
-
-
-# --- a due review defers while the lease is held ---
 
 
 def _make_repo(tmp_path: Path) -> tuple[Path, str]:
@@ -334,9 +324,6 @@ def test_a_due_review_defers_once_per_verify_then_launches_after_it(
         assert len(store.list_audit_events(event=LAUNCH_DEFERRED_EVENT)) == 1
 
 
-# --- a dispatch the lease was taken for after admission ---
-
-
 class _LeaseTakingSink(FakeSink):
     """Dispatching the first node starts a verify: the lease is taken after
     the tick admitted, before the next node's spawn."""
@@ -378,9 +365,6 @@ def test_a_verify_that_starts_mid_tick_defers_the_launches_after_it(
     finally:
         if sink.holder is not None:
             sink.holder.release()
-
-
-# --- a local verify holds the lease for its whole job ---
 
 
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
@@ -433,7 +417,6 @@ def test_a_local_verify_holds_the_lease_for_its_job_and_releases_it(
     seen: list[Any] = []
 
     def _execute(self: LocalProvider, job: Job) -> tuple[int, str]:
-        # Every job — the gate job and, behind a clean one, the suite — runs here.
         seen.append(verify_running())
         if isinstance(answer, Exception):
             raise answer
@@ -448,7 +431,6 @@ def test_a_local_verify_holds_the_lease_for_its_job_and_releases_it(
         else:
             assert result.outcome == outcome
 
-    # A clean gate job is followed by the suite job, under the same lease.
     assert len(seen) == (2 if outcome == "passed" else 1)
     assert all(lease is not None and lease == seen[0] for lease in seen)
     assert seen[0].ref.startswith("HEAD (")
@@ -516,9 +498,6 @@ def test_a_hand_verify_beside_a_running_one_exits_as_never_run_naming_it(
     assert f"{REF}, since {running.started_at}" in result.output
 
 
-# --- a hand-started review is never blocked ---
-
-
 def test_a_hand_review_launches_and_names_the_running_verify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -529,7 +508,7 @@ def test_a_hand_review_launches_and_names_the_running_verify(
     (tmp_path / ".git").mkdir()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("kew.cli.preflight_tools", lambda: None)
-    monkeypatch.setattr(  # the gh auth probe answers authenticated
+    monkeypatch.setattr(
         "kew.cli.run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", "")
     )
     launched: list[int] = []

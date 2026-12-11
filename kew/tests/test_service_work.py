@@ -68,8 +68,6 @@ from kew.service.work import (
 from kew.waits import HOST_RESTART_REASON
 
 FIXED_NOW = datetime(2026, 8, 18, 12, 0, tzinfo=UTC)
-#: A merge state read a minute before ``FIXED_NOW`` — the ordinary case, one
-#: driver tick back.
 JUST_READ = (FIXED_NOW - timedelta(minutes=1)).isoformat()
 OBSERVED_AT = datetime(2026, 8, 18, 11, 59, tzinfo=UTC)
 
@@ -150,9 +148,6 @@ def _view(store: Any, item_id: str = "42", **kwargs: Any) -> Any:
     return get_work_view(store, item_id, **kwargs)
 
 
-# --- identity: opaque ids survive, numeric shims never appear ---------------
-
-
 def test_work_view_identity_keeps_the_opaque_linear_id(store: Any) -> None:
     """SFD-12 never degrades to #0 — the identity is read from admission, not
     from the ``issue_num`` sentinel the row had to carry."""
@@ -161,7 +156,7 @@ def test_work_view_identity_keeps_the_opaque_linear_id(store: Any) -> None:
     view = _view(store, "SFD-12")
 
     assert view.identity.item_id == "SFD-12"
-    assert view.identity.item_ref == "SFD-12"  # bare, not "#0" and not "#SFD-12"
+    assert view.identity.item_ref == "SFD-12"
     assert view.identity.source_tracker == "linear"
     assert view.identity.delivery_repo == "acme/widgets"
     assert view.identity.run_id == "r-sfd"
@@ -228,9 +223,6 @@ def test_work_view_legacy_run_without_an_admission_identity_is_honestly_partial(
     assert view.identity.source_tracker is None
     assert view.identity.delivery_repo is None
     assert view.source.tracker is None
-
-
-# --- execution: RunStatus stays execution state ----------------------------
 
 
 @pytest.mark.parametrize(
@@ -389,9 +381,6 @@ def test_work_view_latest_attempt_wins_and_attempts_are_counted(store: Any) -> N
     assert view.execution.state == "completed"
 
 
-# --- legacy awaiting_publication: preserved work, never a retry -------------
-
-
 def test_work_view_awaiting_publication_decodes_as_completed_plus_pending_publication(
     store: Any,
 ) -> None:
@@ -437,9 +426,6 @@ def test_work_view_awaiting_publication_still_finalizes_when_the_remote_is_unava
     )
 
     assert view.safest_action.action == "finalize_publication"
-
-
-# --- artifact, judgment, outcome -------------------------------------------
 
 
 def test_work_view_published_artifact_awaiting_review_is_a_human_decision(
@@ -580,9 +566,6 @@ def test_work_view_orphan_pr_blocks_dispatch_over_an_artifact_that_already_exist
     assert view.safest_action.action != "dispatch"
 
 
-# --- remote availability: unknown is never a successful empty ---------------
-
-
 def test_work_view_unread_remote_is_unavailable_not_a_successful_empty(
     store: Any,
 ) -> None:
@@ -669,8 +652,6 @@ def test_work_view_every_remote_observation_is_listed_with_provenance(
     view = _view(store, pull_request=_pr("open"), tracker_item=_item("open"))
 
     by_dimension = {o.dimension: o for o in view.observations}
-    # Every dimension that rests on a read someone had to make is listed —
-    # including the ones nobody made, which is the point of listing them.
     assert set(by_dimension) == {
         "pull_request",
         "tracker_item",
@@ -684,9 +665,6 @@ def test_work_view_every_remote_observation_is_listed_with_provenance(
     for name in ("route_boundary", "review_capacity"):
         assert by_dimension[name].availability == "unavailable"
         assert by_dimension[name].provenance == "unobserved"
-
-
-# --- revision and snapshot binding -----------------------------------------
 
 
 def test_work_view_view_revision_is_stable_across_recomposition_of_the_same_facts(
@@ -707,7 +685,7 @@ def test_work_view_view_revision_is_stable_across_recomposition_of_the_same_fact
     )
 
     assert first.view_revision == second.view_revision
-    assert first.composed_at != second.composed_at  # time moves; the facts did not
+    assert first.composed_at != second.composed_at
 
 
 def test_work_view_view_revision_changes_when_a_remote_observation_changes(
@@ -750,7 +728,6 @@ def test_work_view_composition_is_bound_to_one_untorn_snapshot(
     assert compose_work_view(facts, composed_at=FIXED_NOW) == compose_work_view(
         again, composed_at=FIXED_NOW
     )
-    # ...and after the snapshot closes, the new attempt is visible.
     assert len(collect_work_facts(store, "42").runs) == 2
 
 
@@ -771,9 +748,6 @@ def test_work_view_composed_at_is_recorded_in_utc_iso(store: Any) -> None:
     assert _view(store).composed_at == "2026-08-18T12:00:00+00:00"
 
 
-# --- route dimension --------------------------------------------------------
-
-
 def test_work_view_route_dimension_reports_the_lane_as_declared_not_enforced(
     store: Any,
 ) -> None:
@@ -791,9 +765,6 @@ def test_work_view_contained_run_reports_containment(store: Any) -> None:
     _admit(store, container_name="kew-42")
 
     assert _view(store).route.containment == "contained"
-
-
-# --- the three properties this projection exists to guarantee -------
 
 
 def test_work_view_concurrent_publication_reconciliation_cannot_tear_the_view(
@@ -826,8 +797,6 @@ def test_work_view_concurrent_publication_reconciliation_cannot_tear_the_view(
     assert before.view_revision == after.view_revision
     assert before.artifact.publication == "pending"
 
-    # Outside the snapshot the finalized world is visible — and it is a
-    # different revision, which is exactly how a stale surface finds out.
     now = _view(store)
     assert now.artifact.publication == "published"
     assert now.view_revision != before.view_revision
@@ -855,7 +824,7 @@ def test_work_view_unavailable_remote_never_reads_as_a_successful_empty(
         ),
     )
 
-    assert known.judgment.state != "unknown"  # the read succeeded: a real answer
+    assert known.judgment.state != "unknown"
     assert blind.judgment.state == "unknown"
     assert blind.source.item_state == "unknown"
     assert blind.source.synchronization == "unknown"
@@ -890,9 +859,6 @@ def test_work_view_awaiting_publication_never_recommends_a_retry(
     assert action.action not in {"dispatch", "inspect", "observe_remote"}
 
 
-# The composed exception, pressure and availability projection.
-
-
 def _observation(
     dimension: str, availability: str = "available", provenance: str = "observed"
 ) -> RemoteObservation:
@@ -924,9 +890,6 @@ def _facts(store: Any, item_id: str = "42", **overrides: Any) -> Any:
 
 def _composed(store: Any, item_id: str = "42", **overrides: Any) -> Any:
     return compose_work_view(_facts(store, item_id, **overrides), composed_at=FIXED_NOW)
-
-
-# --- integration: approval and landability are different facts -------------
 
 
 def test_changes_requested_is_a_decision_not_an_absent_one(store: Any) -> None:
@@ -1011,9 +974,6 @@ def test_a_cached_pr_carries_the_drivers_journaled_merge_state(store: Any) -> No
         ("UNSTABLE", "clean"),
         ("BEHIND", "clean"),
         ("DIRTY", "conflicted"),
-        # Neither of these proves a tree: a rule or a draft stops the merge for
-        # a reason that is not the tree, and UNKNOWN is GitHub saying it has not
-        # computed one. Both must stay ``unknown`` rather than read clean.
         ("BLOCKED", None),
         ("DRAFT", None),
         ("UNKNOWN", None),
@@ -1032,9 +992,6 @@ def test_the_merge_state_maps_only_to_what_it_proves(
     )
 
     assert fact.mergeability == expected
-
-
-# The journaled merge state carries its AGE, or it is not acted on
 
 
 def test_an_old_journaled_merge_state_raises_no_blocking_conflict(store: Any) -> None:
@@ -1166,9 +1123,6 @@ def test_stale_remote_still_reads_but_is_marked_stale(store: Any) -> None:
     assert view.safest_action.action == "await_human_decision"
 
 
-# --- readiness: evidence, never optimism -----------------------------------
-
-
 @pytest.mark.parametrize(
     ("state", "expected_exception"),
     [
@@ -1216,9 +1170,6 @@ def test_readiness_defaults_to_unobserved_not_ready(store: Any) -> None:
 
     assert view.readiness.state == "unknown"
     assert view.readiness.observation.availability == "unavailable"
-
-
-# --- the zero-diff judgment and what it still owes -------------------------
 
 
 def test_no_change_pending_confirmation_needs_a_person(store: Any) -> None:
@@ -1300,9 +1251,6 @@ def test_completed_no_change_is_not_an_exception(store: Any) -> None:
     assert view.exception.state == "none"
 
 
-# --- publication risk / capacity hold --------------------------------------
-
-
 def test_risk_hold_is_a_capacity_exception_not_a_publication_failure(
     store: Any,
 ) -> None:
@@ -1344,9 +1292,6 @@ def test_risk_hold_never_becomes_a_retry(store: Any) -> None:
     )
 
     assert view.safest_action.action not in {"dispatch", "finalize_publication"}
-
-
-# --- review pressure: used / total / held / oldest / burden / enforcement ---
 
 
 def _pressure(**overrides: Any) -> Any:
@@ -1461,9 +1406,6 @@ def test_pressure_saturation_blocks_a_fresh_dispatch(store: Any) -> None:
     assert view.safest_action.blocked_by == "review_capacity"
 
 
-# --- route claim -----------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("reported", "claim"),
     [
@@ -1491,9 +1433,6 @@ def test_substituted_route_is_an_exception_worth_naming(store: Any) -> None:
 
     assert view.exception.state == "route_substituted"
     assert "claude-haiku-4-5" in view.exception.detail
-
-
-# --- one exception, one action: precedence is total and deterministic ------
 
 
 def test_exception_precedence_prefers_the_locally_provable_one(store: Any) -> None:
@@ -1584,9 +1523,6 @@ def test_every_composed_view_carries_all_ten_dimensions(store: Any) -> None:
         "safest_action",
     ):
         assert getattr(view, name) is not None
-
-
-# --- the aggregate projection: one snapshot, one revision ------------------
 
 
 def test_projection_binds_every_item_to_one_snapshot(store: Any) -> None:
@@ -1695,9 +1631,6 @@ def test_projection_is_not_torn_by_a_concurrent_writer(
     assert second.artifact.state == "absent"
 
 
-# --- readiness and no-change facts really come from the store --------------
-
-
 def test_collect_reads_no_change_judgment_from_the_store(store: Any) -> None:
     from kew.no_change import NoChangeIntent
 
@@ -1725,7 +1658,6 @@ def test_collect_reads_readiness_from_the_recorded_route_profile(store: Any) -> 
 
     facts = collect_work_facts(store, "42")
 
-    # No realized profile was recorded for this attempt: unknown, not ready.
     assert facts.readiness.state == "unknown"
     assert facts.readiness.observation.availability == "unavailable"
 
@@ -1754,9 +1686,6 @@ def test_collect_survives_a_store_without_the_later_slices(store: Any) -> None:
     assert facts.pressure.engaged is False
 
 
-# --- the three claims this projection is verified against ---------
-
-
 def test_concurrent_writers_never_produce_a_torn_view(
     tmp_path: Path, store: Any
 ) -> None:
@@ -1768,8 +1697,6 @@ def test_concurrent_writers_never_produce_a_torn_view(
     _admit(store, run_id="a", item_id="41", issue_num=41)
     _admit(store, run_id="b", item_id="42", issue_num=42)
     store.close()
-    # The real multi-surface case: one connection shared across threads (the
-    # TUI's), and a second connection writing underneath it.
     shared = SqliteRunStore(str(tmp_path / "dispatch.db"), check_same_thread=False)
     writer = SqliteRunStore(str(tmp_path / "dispatch.db"))
     revisions: list[tuple[str, bool]] = []
@@ -1800,9 +1727,6 @@ def test_concurrent_writers_never_produce_a_torn_view(
         writer.close()
         shared.close()
 
-    # One revision never describes two different worlds — the digest is over
-    # the fact material, so a torn read would show up as the same revision
-    # carrying different orphan truth.
     by_revision: dict[str, set[bool]] = {}
     for revision, orphaned in revisions:
         by_revision.setdefault(revision, set()).add(orphaned)
@@ -1862,12 +1786,6 @@ def test_pre_broker_surfaces_say_configured_but_not_active(store: Any) -> None:
     assert publication_jobs_active() is False
     assert pressure.enforcement == "inactive"
     assert pressure.enforcement_detail.endswith("broker is promoted")
-
-
-# --- the store-backed reads behind the later-slice dimensions --------------
-# Every reader below is duck-typed by design (a store that predates a slice
-# must degrade, never fabricate), so these exercise the mapping against the
-# shapes those stores return rather than against a seeded SQLite file.
 
 
 class _Slices:
@@ -2141,7 +2059,7 @@ def test_an_expired_policy_override_resolves_back_to_the_system_bounds(
         now=FIXED_NOW,
     ).pressure
 
-    assert pressure.total == 3  # the system bound, not the expired 9
+    assert pressure.total == 3
     assert pressure.policy_generation == 2
 
 
@@ -2178,9 +2096,6 @@ def test_an_unrecognized_pr_state_leaves_the_judgment_unknown(store: Any) -> Non
     assert view.judgment.state == "unknown"
     assert view.exception.state == "judgment_unknown"
     assert view.safest_action.action == "inspect"
-
-
-# --- the offered actions ----------------------------------------------
 
 
 def _actions(view: Any) -> list[str]:
@@ -2453,11 +2368,6 @@ def test_work_actions_fail_closed_on_a_reading_that_is_merely_stale() -> None:
     assert offered_actions(facts, exception, safest) == []
 
 
-# --- certificate: the third truth, backed by the real resolver ------
-# These compose against :mod:`kew.certificate_ref` itself — a real evidence
-# ref, a real audit binding, a real anchor — rather than a hand-built fact.
-
-
 @pytest.fixture
 def _git_allowlisted(monkeypatch: pytest.MonkeyPatch) -> None:
     resolved = shutil.which("git")
@@ -2711,9 +2621,6 @@ def test_work_view_certificate_evidence_is_not_an_operational_health_reading(
     assert "certificate_evidence" not in {o.dimension for o in view.observations}
 
 
-# The journaled merge state is read PAST THE FIRST PAGE
-
-
 def _journal_node(item_id: str, merge_state: str, read_at: str) -> dict[str, Any]:
     """One snapshot node as the driver journals it (``journal._node_entry``)."""
     return {
@@ -2735,8 +2642,6 @@ def test_a_conflict_past_the_journals_first_page_still_blocks(store: Any) -> Non
     ``DEFAULT_NODE_PR_FACTS_LIMIT`` rows.
     """
     read_at = (FIXED_NOW - timedelta(minutes=1)).isoformat()
-    # The conflicted item sorts LAST by (epic_ref, item_id), behind a full
-    # default page of clean ones.
     nodes = [
         _journal_node(str(100 + n), "CLEAN", read_at)
         for n in range(DEFAULT_NODE_PR_FACTS_LIMIT)

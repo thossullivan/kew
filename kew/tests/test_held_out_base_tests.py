@@ -42,7 +42,6 @@ from kew.merge_verify import (
 
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
 
-#: The base test the cases below weaken, delete or keep, by node id.
 BASE_TEST = "tests/test_calc.py::test_add"
 
 _CALC = "def add(a, b):\n    return a + b\n"
@@ -52,7 +51,6 @@ _WEAKENED_TEST = (
     "from calc import add\n\n\ndef test_add():\n    assert add(2, 2) is not None\n"
 )
 
-#: A base test that records where it ran, so a case can ask.
 _WHERE_TEST = (
     "import os\nfrom pathlib import Path\n\n\ndef test_where():\n"
     "    Path(os.environ['HOME'], 'held-out-at').write_text(__file__)\n"
@@ -121,10 +119,7 @@ def _local_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    # This interpreter, which runs kew's report plugin as the script.
     monkeypatch.setattr(merge_verify, "HELD_OUT_RUNNER", sys.executable)
-    # The main phase's selection, without xdist: a one-test repository gains
-    # nothing from six workers but their start-up time.
     monkeypatch.setattr(merge_verify, "HELD_OUT_PARALLEL", '-m "not serial"')
 
 
@@ -319,8 +314,6 @@ class TestTheHeldOutPhase:
         assert "kew-held-out-" in str(ran_at)
         assert not inside_checkout(ran_at)
         assert not ran_at.exists(), "the held-out tree is removed when the job ends"
-        # Negative control: a tree inside the checkout fails the check, and a
-        # sibling whose name merely starts with the checkout's does not.
         assert inside_checkout(checkout / "kew-held-out-x" / "repo")
         assert not inside_checkout(checkout.with_name(f"{checkout.name}-x") / "repo")
 
@@ -585,7 +578,6 @@ class TestADeclaredFunctionCoversItsParametrizations:
         assert report.outcome == "failed" and report.undeclared == (node,)
 
 
-#: A base test file the head's src keeps from importing, and its tests.
 BROKEN_FILE = "tests/test_x.py"
 BROKEN_A = f"{BROKEN_FILE}::test_a"
 BROKEN_B = f"{BROKEN_FILE}::test_b[1]"
@@ -715,7 +707,6 @@ def _project_lock(*dependencies: str) -> str:
     )
 
 
-#: The head's src imports a dependency the base's tests then fail to import.
 _IMPORTS_UNLOCKED = f"import kew_unlocked_dependency  # noqa: F401\n{_CALC}"
 
 

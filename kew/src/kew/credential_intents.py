@@ -102,7 +102,6 @@ def _recover_named_keys(
             return None
     if hashes:
         return "confirmed deletion"
-    # A local timeout does not cancel issuer work or establish list consistency.
     expiry = datetime.fromisoformat(state["expires_at"])
     return "confirmed absence" if now > expiry else None
 

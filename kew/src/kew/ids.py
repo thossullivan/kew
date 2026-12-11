@@ -16,17 +16,8 @@ GITHUB_CLOSES_RE = re.compile(
     re.IGNORECASE,
 )
 
-#: Widest a decimal issue number can be and still bind as a SQLite integer.
-#: int64 is SQLite's widest integer type: every 18-digit decimal fits, 19 may
-#: not, and sqlite3 raises ``OverflowError`` rather than binding a wider one.
-#: An id that long is no issue number either way, so readers drop it alongside
-#: the non-numeric ids instead of failing the read.
 MAX_ISSUE_NUM_DIGITS = 18
 
-#: The same limit as a range, for values that arrive already parsed as ints.
-#: An integer query param is bound straight into SQLite, so a reader must bound
-#: it at the boundary or sqlite3 answers the request with ``OverflowError`` —
-#: HTTP 500 for a value no column could hold.
 SQLITE_INT_MIN = -(2**63)
 SQLITE_INT_MAX = 2**63 - 1
 
@@ -112,8 +103,6 @@ def ensure_closes_marker(body: str, item_id: str) -> str:
 
 
 class _TrackerLike(Protocol):
-    # Read-only (property) so a concrete ``type: Literal["github","linear"]``
-    # is accepted — a plain mutable ``type: str`` attribute would be invariant.
     @property
     def type(self) -> str: ...
 

@@ -84,7 +84,6 @@ def test_an_august_reservation_with_no_run_row_is_released_with_a_warning(
     assert store.live_run_count() == 1
     warning = " ".join(r.getMessage() for r in caplog.records)
     assert UNTICKED in warning and "#2794" in warning and "res-august" in warning
-    # The tick's own missing-run rule: the dead spawn reads FAILED, not lost.
     died = store.get("res-august")
     assert died is not None and died.error_category == "dispatch_child_died"
 
@@ -320,11 +319,6 @@ def test_slot_holders_name_the_owner_pid_and_what_its_probe_says(
     assert "inside the startup grace" in holders[1].verdict
 
 
-# --------------------------------------------------------------------------- #
-# kew drive
-# --------------------------------------------------------------------------- #
-
-
 def _config(tmp_path: Path) -> DispatchConfig:
     log_dir = tmp_path / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -427,7 +421,6 @@ def test_status_gives_each_reservation_a_human_age_and_its_owner(
 
     result = runner.invoke(app, ["drive", "status"])
 
-    # No pgid recorded: this machine cannot tell whether pid 4242 is the owner.
     assert (
         f"{UNTICKED}: #2794 run res-old, reserved 73d ago, owner pid 4242 "
         "unprobeable — run res-old pending" in result.output
@@ -453,7 +446,7 @@ def test_status_names_every_reservation_holding_a_slot(
 
     result = runner.invoke(app, ["drive", "status"])
 
-    assert result.exit_code == 1, result.output  # no drive runs
+    assert result.exit_code == 1, result.output
     assert "reservations holding a slot: 2" in result.output
     assert f"{UNTICKED}: #2794 run res-august" in result.output
     assert "epic:a: #12 run res-12" in result.output

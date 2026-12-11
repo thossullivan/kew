@@ -144,9 +144,6 @@ _EFFECT_COLS = (
     "updated_at",
 )
 
-# Every SQL string below is built from these column names and from the
-# lifecycle constants — never from caller input, whose values are all bound
-# parameters.
 _JUDGMENT_SELECT = f"SELECT {', '.join(_JUDGMENT_COLS)} FROM no_change_judgment"  # nosec B608
 _JUDGMENT_INSERT = (
     f"INSERT INTO no_change_judgment ({', '.join(_JUDGMENT_COLS)})"  # nosec B608
@@ -228,9 +225,6 @@ _UPDATE_EFFECT = (
     " WHERE effect_id = ? AND state = ?"
 )
 
-# Deliberately ``*`` and deliberately unfiltered on the pull request: this
-# read has to work against a database that predates every column a no-change
-# would care about.
 _LEGACY_SELECT = "SELECT * FROM runs WHERE status = 'success' ORDER BY started_at ASC"
 
 
@@ -338,7 +332,6 @@ class NoChangeStoreMixin:
     """The no-change judgment, sync-job and dependency-effect surface."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore.
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 
@@ -347,8 +340,6 @@ class NoChangeStoreMixin:
         ) -> sqlite3.Cursor: ...
 
         def _with_busy_retry(self, operation: str, fn: Callable[[], _T]) -> _T: ...
-
-    # ---- evidence ---------------------------------------------------------
 
     def _record_state_evidence(
         self,
@@ -369,8 +360,6 @@ class NoChangeStoreMixin:
             detail=detail,
             now=now,
         )
-
-    # ---- reads ------------------------------------------------------------
 
     def get_no_change_judgment(self, judgment_id: str) -> NoChangeJudgment | None:
         """One judgment by id, or None."""
@@ -431,8 +420,6 @@ class NoChangeStoreMixin:
             if view is not None:
                 views.append(view)
         return tuple(views)
-
-    # ---- creation ---------------------------------------------------------
 
     def open_no_change_judgment(
         self,
@@ -504,8 +491,6 @@ class NoChangeStoreMixin:
         self._conn.execute(_JUDGMENT_INSERT, values)
         created = self._conn.execute(_BY_JUDGMENT_ID, (intent.judgment_id,)).fetchone()
         return _row_to_judgment(created)
-
-    # ---- judgment transitions ---------------------------------------------
 
     def _judgment_or_refuse(self, judgment_id: str) -> NoChangeJudgment:
         judgment = self.get_no_change_judgment(judgment_id)
@@ -708,8 +693,6 @@ class NoChangeStoreMixin:
             now=now,
         )
 
-    # ---- outcome synchronization ------------------------------------------
-
     def enqueue_outcome_sync(
         self,
         *,
@@ -731,8 +714,6 @@ class NoChangeStoreMixin:
             raise NoChangeValueError("an outcome sync needs at least one target")
         existing = self.list_outcome_sync_jobs(judgment_id)
         if existing:
-            # The intents are already durable. The judgment may still be
-            # `authorized`, so the state move below runs either way.
             _refuse_different_targets(existing, targets, judgment_id)
         else:
             self._insert_sync_jobs(judgment, targets, _iso(now))
@@ -883,9 +864,6 @@ class NoChangeStoreMixin:
         """Acknowledge an observed synchronization, and settle it durably."""
         job, judgment = self._sync_or_refuse(sync_job_id)
         if job.state == SYNC_ACKED:
-            # A host that died between the ack and the judgment advance comes
-            # back here: the settle is already durable, so re-run only the
-            # (idempotent) advance.
             acked = job
         else:
             acked = self._move_sync(
@@ -920,8 +898,6 @@ class NoChangeStoreMixin:
 
     def _count(self, sql: str, judgment_id: str) -> int:
         return int(self._execute(sql, (judgment_id,)).fetchone()["n"])
-
-    # ---- per-dependent effects --------------------------------------------
 
     def enqueue_dependency_effects(
         self, *, judgment_id: str, dependents: Sequence[str], now: datetime
@@ -1028,9 +1004,6 @@ class NoChangeStoreMixin:
         """Acknowledge one dependent, and expose the next one only then."""
         effect, judgment = self._effect_or_refuse(effect_id)
         if effect.state == EFFECT_ACKED:
-            # Resume a host that died between the ack and the completion move:
-            # the ack is already durable, so re-run only the (idempotent)
-            # completion.
             acked = effect
         else:
             acked = self._move_effect(

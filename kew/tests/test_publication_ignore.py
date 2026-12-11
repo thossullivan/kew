@@ -85,7 +85,6 @@ class TestBytesNotCharacters:
     def test_a_non_ascii_bracket_member_is_its_bytes(self) -> None:
         rules = _rules(root="[é]x\n")
         assert not _ignored(rules, "éx")
-        # Either byte of é, then x.
         assert _ignored(rules, "\udcc3x")
 
     def test_star_and_literals_still_match_whole_names(self) -> None:
@@ -313,7 +312,6 @@ class TestDoubleStar:
     def test_an_escaped_slash_after_double_star_has_no_zero_directory_form(
         self,
     ) -> None:
-        # wildmatch takes the zero-directory shortcut only for a literal `/`.
         rules = _rules(root="a/**\\/b\n**\\/o\n")
         assert not _ignored(rules, "a/b")
         assert _ignored(rules, "a/x/b")
@@ -374,7 +372,6 @@ class TestTheLiteralPrefixKeepsOneCharacterLikeGit:
     ) -> None:
         rules = _rules(root="r/ab**\n")
         assert _ignored(rules, "r/abc.txt")
-        # Through its directory, which ``ab*`` matches, not by crossing ``/``.
         assert _ignored(rules, "r/abX", is_dir=True)
         assert _ignored(rules, "r/abX/c.txt")
         assert not _ignored(rules, "r/zz.txt")
@@ -415,8 +412,6 @@ def _never_seen() -> str:
 class TestNoBacktracking:
     """Names are agent-chosen; matching must stay polynomial."""
 
-    # The run of 200 stars compiles to one star, which leaves nothing to
-    # backtrack over: that case would pass with a backtracking matcher.
     @pytest.mark.parametrize(
         "line",
         [
@@ -435,15 +430,9 @@ class TestNoBacktracking:
             return [name, "x/" + name, "/".join(["a"] * (size // 2)) + tail]
 
         def match_at(size: int) -> Callable[[], object]:
-            # One set of names per run, none met before: every run indexes
-            # its names and runs the pattern over them, as a walk does.
             unmet = [subjects(size, _never_seen()) for _ in range(RUNS)]
             return lambda: [pattern.matches(name, is_dir=False) for name in unmet.pop()]
 
-        # From 1 or 3 characters, a backtracking matcher grows thousands of
-        # times over before the input is long enough to hang the test; from
-        # 300, a quadratic one grows past the linear ceiling. The matcher
-        # grows 9 times at most, idle or under full load.
         for size in (1, 3, 300):
             growth = cost_growth(match_at, size)
             assert growth < LINEAR_CEILING, f"{FACTOR}x from {size}: {growth:.0f}x"
@@ -451,7 +440,6 @@ class TestNoBacktracking:
             assert not pattern.matches(subject, is_dir=False)
 
     def test_a_deeply_nested_tree_is_decided_quickly(self) -> None:
-        # 200 levels of 40-character names: an 8 KB path, twice PATH_MAX.
         parts = ["a" * 40] * 200
 
         def tree() -> tuple[list[str], str]:
@@ -469,7 +457,6 @@ class TestNoBacktracking:
         def walk() -> None:
             directories, leaf = unmet.pop()
             rules = _rules(root="a*a*a*a*a*b\n**/x*x*x*y\n", a="*.tmp\n")
-            # The walker meets every directory on the way down, then the files.
             for directory in directories:
                 assert not _ignored(rules, directory, is_dir=True)
             assert not _ignored(rules, leaf)
@@ -481,13 +468,6 @@ class TestNoBacktracking:
                 for _character in path:
                     pass
 
-        # The walk is measured against reading every path once, character by
-        # character, on the same machine, so the ratio does not depend on its
-        # speed or load. Each run walks a tree under a new root, so every
-        # path is indexed, not recalled: that costs 34 to 36 reads, idle or
-        # under full load, and the bound is ten times that. A step in the
-        # indexing that grows with the square of the path costs thousands,
-        # and a backtracking matcher never finishes.
         reads = least_cpu_seconds(walk) / least_cpu_seconds(read_every_character)
         assert reads < 350, f"the walk cost {reads:.0f} reads of its paths"
 
@@ -510,10 +490,6 @@ class TestRuleSources:
         assert not _ignored(IgnoreRules({}), "anything")
         assert not _ignored(IgnoreRules({"": ()}), "anything", is_dir=True)
 
-
-# --------------------------------------------------------------------------
-# Differential: the same rules through real git.
-# --------------------------------------------------------------------------
 
 _ROOT_RULES = """\
 # generated
@@ -613,7 +589,6 @@ _PATHS = [
     "gen/out.bin",
     "gen/sub/readme.md",
     "plain.py",
-    # `**` right after a literal prefix, one `*` since git's late-2025 fix.
     "q/fooX/Y/bar",
     "q/foo/Z/bar",
     "q/fooX/bar",
@@ -628,7 +603,6 @@ _PATHS = [
     "v/genA/out.txt",
     "w/z",
     "w/a/b/z",
-    # Bytes, not characters, and reversed ranges.
     "bé",
     "cé",
     "éx",
@@ -642,8 +616,6 @@ _PATHS = [
     "m/ab/y",
     "日本/日本",
     "日本/ab",
-    # Escaped specials are literals; only an unescaped `/` after `**` takes
-    # the zero-directory shortcut.
     "e/b",
     "e/x/b",
     "e/x/y/b",
@@ -722,9 +694,6 @@ def _git_has_the_prefix_fix(tmp_path: Path) -> bool:
     return not _git_ignored(tmp_path / "probe", probe, ["q/fooX/Y/bar"])
 
 
-#: What git before its late-2025 ``match_pathname`` fix also ignores of
-#: :data:`_PATHS` and kew, which follows the fix, does not: there a ``**``
-#: right after a literal prefix not ending in ``/`` crossed directories.
 _ONLY_UNFIXED_GIT_IGNORES = {"q/fooX/Y/bar", "q/foo/Z/bar", "v/genA/b/out/f.txt"}
 
 
@@ -732,10 +701,6 @@ _ONLY_UNFIXED_GIT_IGNORES = {"q/fooX/Y/bar", "q/foo/Z/bar", "v/genA/b/out/f.txt"
 def test_the_matcher_agrees_with_git(tmp_path: Path) -> None:
     ignore_files = {".gitignore": _ROOT_RULES, **_NESTED_RULES}
     git_ignored = _git_ignored(tmp_path / "repo", ignore_files, _PATHS)
-    # A git without the fix (Ubuntu 24.04's 2.43 is one) still gives the old,
-    # buggy answer for that one pattern class. Every rule is still compared,
-    # and the gap must be exactly those paths, all on git's side; the fixed
-    # answers are pinned by TestTheLiteralPrefixKeepsOneCharacterLikeGit.
     gap = set() if _git_has_the_prefix_fix(tmp_path) else _ONLY_UNFIXED_GIT_IGNORES
     assert gap <= git_ignored
     git_ignored -= gap
@@ -748,5 +713,4 @@ def test_the_matcher_agrees_with_git(tmp_path: Path) -> None:
     )
     ours = {path for path in _PATHS if rules.is_ignored(path, is_dir=False)}
     assert ours == git_ignored
-    # The fixture exercises both verdicts, or the comparison proves little.
     assert 10 < len(ours) < len(_PATHS) - 10

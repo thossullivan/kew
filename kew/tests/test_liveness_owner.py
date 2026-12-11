@@ -44,7 +44,6 @@ def _record(pgid=None, attempt=None):
         pgid=pgid,
         attempt_pgid=attempt,
     )
-    # Setting the attribute also lets these tests execute against schema v50.
     record.owner_pid = pgid
     record.owner_start_time = BIRTH
     record.attempt_start_time = BIRTH
@@ -246,7 +245,6 @@ def _table_start_token(table, pid):
 @pytest.fixture
 def process_table(monkeypatch):
     """Supply ps and signal observations without host process permissions."""
-    # Values are (group, state, command, arguments). Exercise production parsing.
     members = {}
     signals = []
     table = SimpleNamespace(
@@ -336,7 +334,6 @@ def process_table(monkeypatch):
     monkeypatch.setattr(os, "killpg", killpg)
     monkeypatch.setattr(os, "kill", kill)
     monkeypatch.setattr("kew.fleet.run", read_ps)
-    # The committed version reads ps in fleet; the new shared module also does.
     module = sys.modules.get("kew.process_groups")
     if module is not None:
         monkeypatch.setattr(module, "run", read_ps)
@@ -427,7 +424,6 @@ def test_attempt_members_control_owner_fallback(process_table, recognized):
     process_table.members[attempt + 1] = (attempt, "S", command, command)
     row = _record(owner, attempt)
     assert _live_agent_pgid(row)[0] is None
-    # Only positive emptiness allows the exclusive owner fallback.
     del process_table.members[attempt + 1]
     assert _live_agent_pgid(row)[0] == owner
 
@@ -530,7 +526,7 @@ def test_migration_preserves_unknown_terminal_ownership(
             store._conn.execute("UPDATE runs SET attempt_pgid = pgid, pgid = NULL")
         store._conn.execute("UPDATE schema_version SET version = ?", (version,))
         store._conn.commit()
-    for _ in range(2):  # Opening twice must preserve the unknown-owner marker.
+    for _ in range(2):
         with SqliteRunStore(db) as store:
             assert not _resume_owner_is_dead(store, continuation, config)
             loaded = store.get(row.run_id)
@@ -557,7 +553,6 @@ def test_owner_escalation_rechecks_identity(tmp_path, monkeypatch, process_table
     with SqliteRunStore(str(tmp_path / "escalate.db")) as store:
         store.save(row)
         stop_fleet(store, DispatchConfig(), grace_seconds=0)
-        # Argument changes preserve birth, parent, and command identity.
         assert process_table.signals == [(pgid, signal.SIGTERM), (pgid, signal.SIGKILL)]
         assert store.get(row.run_id).status == "killed"
 
@@ -620,7 +615,7 @@ def test_registration_failure_stops_real_spawn(tmp_path, monkeypatch, failure):
     with SqliteRunStore(str(tmp_path / "spawn.db")) as store:
         write_pgid = store.set_attempt_pgid
         row = _record(os.getpgrp())
-        row.owner_pid = None  # A stop cannot signal this legacy owner.
+        row.owner_pid = None
         row.log_file = log
         store.save(row)
         if failure == "database":
@@ -882,7 +877,7 @@ def test_recovered_event_authenticates_owner_chain(
             (attempt, signal.SIGTERM),
             (attempt, signal.SIGKILL),
         ]
-        assert report.retained  # The owner remains alive.
+        assert report.retained
 
 
 @pytest.mark.parametrize("pid", [2**100, True, -2, "1234", None])
@@ -1147,9 +1142,6 @@ def test_round5_stop_between_registration_and_permit(tmp_path, monkeypatch):
             )
             assert "stop" in refusal["reason"].lower()
             reports.append(stop_fleet(store, DispatchConfig(), grace_seconds=0))
-            # Linux confirms the SIGTERMed client dead inside the first stop's
-            # zero grace; macOS retains the row until the second. Exactly one
-            # of the two stops kills it.
             killed = [entry.run_id for report in reports for entry in report.killed]
             assert killed == [row.run_id]
             assert store.get(row.run_id).status == "killed"
@@ -1653,7 +1645,6 @@ def test_round8_registered_spawn_owner(tmp_path, monkeypatch, process_table, rou
 
     row, owner, attempt = _round5_identity_row(process_table, tmp_path)
     monkeypatch.setattr("kew.fleet.reset_issue_to_ready", lambda *a: None)
-    # Both a forged command argument and a real spawn command lack legacy authority.
     for command in ('python3 -c "import time; time.sleep(60)" kew', _SPAWN_COMMAND):
         process_table.members[owner] = (owner, "S", "python3", command)
         for legacy_attempt in (None, attempt):
@@ -1670,7 +1661,6 @@ def test_round8_registered_spawn_owner(tmp_path, monkeypatch, process_table, rou
         store.set_attempt_pgid(row.run_id, attempt)
         row = store.get(row.run_id)
         assert row.attempt_owner_verified
-        # Registration cannot authorize either reused birth, even for spawn workers.
         for pid in (owner, attempt):
             process_table.births[pid] = "Tue Sep 15 11:00:00 2026"
             assert _live_agent_pgid(row)[0] is None
@@ -2032,7 +2022,6 @@ def test_round9_legacy_contained_grace(tmp_path, monkeypatch, process_table, con
         report = stop_fleet(store, DispatchConfig(), grace_seconds=0)
         if container != "absent":
             assert report.retained and not resets
-            # All variants must exercise the missing positive recovery too.
             container = "absent"
             report = stop_fleet(store, DispatchConfig(), grace_seconds=0)
         assert report.killed, "legacy absence past startup grace must release capacity"

@@ -87,7 +87,6 @@ class _ArgvScriptedSubprocess:
 
     def _git(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         if argv[1] == "ls-remote":
-            # No remote branch yet for this issue -> dispatch proceeds.
             return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
         raise AssertionError(f"unscripted git call: {argv!r}")
 
@@ -105,8 +104,6 @@ class _ArgvScriptedSubprocess:
         if argv[1:3] == ["issue", "edit"]:
             return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
         if argv[1] == "api" and any("/check-runs" in part for part in argv):
-            # The merge gate reads the head's own check runs: the
-            # tests really ran and passed on this head.
             runs = '{"id": 1, "name": "test", "status": "completed", '
             runs += '"conclusion": "success"}\n'
             return subprocess.CompletedProcess(argv, 0, stdout=runs, stderr="")
@@ -121,9 +118,6 @@ class _ArgvScriptedSubprocess:
         raise AssertionError(f"unscripted gh call: {argv!r}")
 
     def _issue_list(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
-        # build_graph (via GitHubConventionSource.list_epic_nodes): the two
-        # epic-member issues. Neither body carries a `kew:depends` marker,
-        # so build_graph resolves them as two independent (edge-free) nodes.
         issues = [
             {
                 "number": 1,
@@ -151,8 +145,6 @@ class _ArgvScriptedSubprocess:
     def _issue_view(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         issue_num = argv[3]
         if issue_num == "1":
-            # No linked PR -> NodeFacts.pr_number is None -> overlay TODO,
-            # i.e. the frontier dispatch candidate.
             payload = {
                 "number": 1,
                 "state": "OPEN",
@@ -161,11 +153,6 @@ class _ArgvScriptedSubprocess:
                 "closedByPullRequestsReferences": [],
             }
         elif issue_num == "2":
-            # Linked PR #99. Before the merge lands this reads OPEN; after
-            # `gh pr merge` runs, a real squash-merge auto-closes the linked
-            # issue, so subsequent reads (merge_pass's own _verify_closed
-            # re-check) must see CLOSED/COMPLETED without a separate
-            # `gh issue close` call.
             payload = {
                 "number": 2,
                 "state": "CLOSED" if self._merged else "OPEN",
@@ -292,7 +279,6 @@ def _reset_tool_paths() -> Any:
 def test_advance_tick_exercises_real_gh_allowlist_on_dispatch_and_merge(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, store: Any
 ) -> None:
-    # --- Assertion (1a): the allowlist really is empty at test start. ---
     assert subprocess_utils.TOOL_PATHS == {}
 
     fake_run = _ArgvScriptedSubprocess()
@@ -333,21 +319,15 @@ def test_advance_tick_exercises_real_gh_allowlist_on_dispatch_and_merge(
         repo=REPO,
     )
 
-    # --- The tick actually did the work we scripted it to do. ---
     assert result.dispatched == ("1",)
     assert result.merged == ("2",)
     assert result.signal in (TerminalSignal.COMPLETE, TerminalSignal.PROGRESSING)
 
-    # --- Assertion (1b): preflight_tools() ran and populated the allowlist. ---
     assert "gh" in subprocess_utils.TOOL_PATHS
     assert "git" in subprocess_utils.TOOL_PATHS
     assert Path(subprocess_utils.TOOL_PATHS["gh"]).is_absolute()
     assert Path(subprocess_utils.TOOL_PATHS["git"]).is_absolute()
 
-    # --- Assertion (2): a MERGE-path gh call carried a RESOLVED ABSOLUTE
-    # path, not the bare string "gh". `gh pr merge` is the write itself;
-    # requiring it specifically (not just any gh call) proves the merge
-    # write path in particular went through the allowlist.
     merge_calls = [c for c in fake_run.calls if c[1:3] == ["pr", "merge"]]
     assert len(merge_calls) == 1, fake_run.calls
     merge_argv0 = merge_calls[0][0]
@@ -358,9 +338,6 @@ def test_advance_tick_exercises_real_gh_allowlist_on_dispatch_and_merge(
     pr_list_calls = [c for c in fake_run.calls if c[1:3] == ["pr", "list"]]
     assert any("--state" in call and "all" in call for call in pr_list_calls)
 
-    # --- Assertion (3a): a DISPATCH-path gh call (the `gh issue list` read
-    # that build_graph performs, which precedes/enables this tick's
-    # dispatch) also carried a resolved absolute path.
     issue_list_calls = [c for c in fake_run.calls if c[1:3] == ["issue", "list"]]
     assert len(issue_list_calls) == 1, fake_run.calls
     issue_list_argv0 = issue_list_calls[0][0]
@@ -368,18 +345,12 @@ def test_advance_tick_exercises_real_gh_allowlist_on_dispatch_and_merge(
     assert Path(issue_list_argv0).is_absolute()
     assert issue_list_argv0.endswith("/gh")
 
-    # --- Assertion (3b): the DISPATCH spawn itself (`kew epic
-    # _dispatch-node`) went through the allowlisted `popen`, with a
-    # resolved absolute `kew` path, not the bare string "kew".
     assert len(fake_popen.calls) == 1, fake_popen.calls
     dispatch_argv = fake_popen.calls[0]
     kew_argv0 = dispatch_argv[0]
     assert kew_argv0 != "kew"
     assert Path(kew_argv0).is_absolute()
     assert kew_argv0.endswith("/kew")
-    # The parent pins the child to the reservation it was admitted under
-    # (--reservation-run-id / --reservation-generation, #1947 round 13), and
-    # mints that child's bounded run key before the spawn.
     assert dispatch_argv[1:5] == ["epic", "_dispatch-node", EPIC, "1"]
     assert "--reservation-run-id" in dispatch_argv[5:]
     assert "--reservation-generation" in dispatch_argv[5:]

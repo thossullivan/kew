@@ -27,8 +27,6 @@ def run(
     """Run only ps without importing the runner-dependent subprocess utilities."""
     if not cmd or cmd[0] != "ps":
         raise ValueError("Process identity probes can only execute ps")
-    # ps lives at a fixed system path; a PATH lookup is only a convenience, and
-    # a cleared or restricted PATH must not turn every admission into a refusal.
     path = shutil.which("ps") or next(
         (p for p in ("/bin/ps", "/usr/bin/ps") if os.path.exists(p)), None
     )
@@ -45,7 +43,7 @@ def run(
     )
 
 
-_MAX_PID = 2**31 - 1  # Signed pid_t limit on supported Linux and macOS hosts.
+_MAX_PID = 2**31 - 1
 _MAX_EVENT_BYTES = 16_384
 _MAX_EVENT_DEPTH = 64
 
@@ -235,7 +233,7 @@ def _linux_start_token(pid: int) -> str | None:
     prefix, _, suffix = stat.rpartition(")")
     if prefix.partition(" (")[0] != str(pid):
         return None
-    ticks = suffix.split()[19]  # suffix starts at field 3 (state).
+    ticks = suffix.split()[19]
     boot = next(
         line.split()[1]
         for line in Path("/proc/stat").read_text().splitlines()
@@ -266,13 +264,9 @@ def start_token_matches(pid: int, token: str | None) -> bool:
     return token is not None and process_start_token(pid) == token
 
 
-#: Linux's boot id: a fresh uuid every boot, readable by any user.
 LINUX_BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
-#: Linux's durable OS installation identity, in the order systemd and D-Bus
-#: read it. It stays fixed across reboots.
 LINUX_MACHINE_IDS = (Path("/etc/machine-id"), Path("/var/lib/dbus/machine-id"))
 MACHINE_ID_PREFIX = "machine-id:"
-#: How long macOS ``gethostuuid`` may wait for its answer.
 _GETHOSTUUID_WAIT_SECONDS = 5
 
 
@@ -340,8 +334,6 @@ def read_raw_machine_id() -> str:
         gethostuuid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         gethostuuid.restype = ctypes.c_int
         machine_id = (ctypes.c_ubyte * 16)()
-        # The wait must be a real timespec: a NULL pointer fails with EFAULT,
-        # and zero fields would wait forever.
         wait = _Timespec(_GETHOSTUUID_WAIT_SECONDS, 0)
         if gethostuuid(machine_id, ctypes.byref(wait)):
             raise OSError(ctypes.get_errno(), "gethostuuid failed")
@@ -620,8 +612,6 @@ def _owner_entry_alive(
     birth_alive = _owner_birth_alive(pgid, birth, token, entry.birth)
     if birth_alive is not True:
         return birth_alive
-    # PPID is reparenting evidence, never death evidence. Command drift alone
-    # also cannot prove death (exec preserves birth); retain uncertain rows.
     if command is not None and entry.command != command:
         return None
     return True
@@ -829,7 +819,7 @@ def pid_exists(pid: int) -> bool:
     except ProcessLookupError:
         gone = True
     except PermissionError:
-        pass  # another user's process: it exists
+        pass
     return not gone
 
 
@@ -867,18 +857,17 @@ def _alive_by_token(pid: int, token: str, command: str | None) -> bool | None:
     if live is None:
         return None if pid_exists(pid) else False
     if live != token:
-        return False  # the pid names a later process
+        return False
     table = _identity_snapshot()
     if table is None:
-        return True  # ps could not answer; the token already did
+        return True
     entry = table.get(pid)
     if entry is None:
-        # Gone between the two reads, or listed late: the kernel says which.
         return start_token_matches(pid, token)
     if entry.state.startswith("Z"):
         return False
     if command is not None and entry.command != command:
-        return None  # exec keeps the birth; a changed command proves nothing
+        return None
     return True
 
 
@@ -893,7 +882,7 @@ def _recorded_process_alive(
         return False
     alive = _owner_birth_alive(pid, start_time, start_token, entry.birth)
     if alive is True and command is not None and entry.command != command:
-        return None  # exec keeps the birth; a changed command proves nothing
+        return None
     return alive
 
 
@@ -1040,7 +1029,7 @@ def group_alive(pgid: int) -> bool | None:
     except ProcessLookupError:
         return False
     except PermissionError:
-        pass  # Not an answer; the member scan below gives one.
+        pass
     except OSError:
         return None
     members = group_members(pgid)
@@ -1060,8 +1049,6 @@ def _kew_entrypoint(command: str) -> bool:
         return True
     if not re.fullmatch(r"python(?:\d+(?:\.\d+)*)?", executable):
         return False
-    # Interpreter flags may precede the script or module. Stop at executable
-    # code (-c), which can carry a misleading trailing argument named kew.
     args = argv[1:]
     while args and args[0] in {"-u", "-B", "-E", "-s", "-S", "-I", "-O", "-OO"}:
         args = args[1:]

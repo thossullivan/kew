@@ -35,17 +35,12 @@ from typing import Any, Protocol
 
 DRIVE_HOST_LOAD_KEY = "drive:host-load"
 
-#: Consecutive reads at or below both thresholds that end an episode.
 CALM_TICKS = 2
 
 _MEMINFO = Path("/proc/meminfo")
-#: macOS ships sysctl here; it is never looked up on PATH, which an agent's
-#: environment could have pointed at a stand-in that reports an idle host.
 _SYSCTL = Path("/usr/sbin/sysctl")
 _SYSCTL_TIMEOUT_S = 5
 _MEGABYTES = r"(\d+(?:\.\d+)?)M"
-#: The whole of ``sysctl -n vm.swapusage``, so a fragment inside malformed
-#: output is never read as a reading.
 _SWAPUSAGE = re.compile(
     rf"total = {_MEGABYTES}\s+used = {_MEGABYTES}\s+free = {_MEGABYTES}"
     r"(?:\s+\(encrypted\))?"

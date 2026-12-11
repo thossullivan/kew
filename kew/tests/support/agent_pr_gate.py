@@ -22,8 +22,6 @@ from support.workflow_runners import (
     evaluate,
 )
 
-# Every event that carries a pull request. The gate must hold for each, so
-# a new PR-shaped trigger cannot slip past a clause that names only one.
 PR_EVENTS = ("pull_request", "pull_request_target")
 
 

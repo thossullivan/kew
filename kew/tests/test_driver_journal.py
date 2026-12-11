@@ -78,16 +78,14 @@ def _snap(
 def test_patch_statuses_actions_win() -> None:
     statuses = {"1": DriverStatus.TODO, "2": DriverStatus.IN_REVIEW}
     patched = patch_statuses(statuses, _result(dispatched=("1",), merged=("2",)))
-    assert patched["1"] is DriverStatus.IN_PROGRESS  # dispatched -> in_progress
-    assert patched["2"] is DriverStatus.DONE  # merged -> done
+    assert patched["1"] is DriverStatus.IN_PROGRESS
+    assert patched["2"] is DriverStatus.DONE
     held = patch_statuses({"3": DriverStatus.IN_REVIEW}, _result(held=("3",)))
-    assert held["3"] is DriverStatus.HELD  # held this tick -> held
-    assert statuses["1"] is DriverStatus.TODO  # input not mutated
+    assert held["3"] is DriverStatus.HELD
+    assert statuses["1"] is DriverStatus.TODO
 
 
 def test_patch_statuses_out_of_band_closed_reads_done() -> None:
-    # SFD-139: a node closed out-of-band this tick (kew didn't merge it, so it
-    # is not in `merged`) still reads DONE in the patched snapshot.
     statuses = {"1": DriverStatus.IN_REVIEW}
     patched = patch_statuses(statuses, _result(closed=("1",)))
     assert patched["1"] is DriverStatus.DONE
@@ -98,12 +96,11 @@ def test_snapshot_shape_and_external_reduction() -> None:
         {"1": DriverStatus.IN_PROGRESS, "2": DriverStatus.TODO}, frontier=["2"]
     )
     assert snap["schema"] == 1
-    # external "9" keeps graph status
     assert snap["counts"] == {"in_progress": 1, "todo": 2}
     by_id = {n["id"]: n for n in snap["nodes"]}
-    assert set(by_id["9"]) == {"id", "status", "external"}  # bare ref only
+    assert set(by_id["9"]) == {"id", "status", "external"}
     assert by_id["1"]["title"] == "Issue 1"
-    assert by_id["1"]["status_since"] == TS  # first observation
+    assert by_id["1"]["status_since"] == TS
     assert snap["edges"] == [["1", "2"], ["9", "1"]]
     assert snap["frontier"] == ["2"]
 
@@ -116,12 +113,11 @@ def test_status_since_carry_forward() -> None:
         tick_ts=TS2,
     )
     by_id = {n["id"]: n for n in nxt["nodes"]}
-    assert by_id["1"]["status_since"] == TS  # unchanged -> carried forward
-    assert by_id["2"]["status_since"] == TS2  # changed -> stamped now
+    assert by_id["1"]["status_since"] == TS
+    assert by_id["2"]["status_since"] == TS2
 
 
 def test_status_since_survives_external_flip() -> None:
-    # "9" external in snap1 (bare entry, no status_since), internal in snap2
     snap1 = _snap({"1": DriverStatus.TODO, "2": DriverStatus.TODO})
     internal_graph = Graph(
         [_node("1"), _node("2"), _node("9")],
@@ -137,19 +133,16 @@ def test_status_since_survives_external_flip() -> None:
         signal="progressing",
         tick_ts=TS2,
         prev_snapshot=snap1,
-    )  # must not raise despite prev entry lacking status_since
+    )
     by_id = {n["id"]: n for n in snap2["nodes"]}
     assert by_id["9"]["external"] is False
-    assert by_id["9"]["status_since"] == TS2  # re-stamped at the flip tick
+    assert by_id["9"]["status_since"] == TS2
 
 
 def test_hash_state_only_and_order_insensitive() -> None:
     a = _snap({"1": DriverStatus.TODO, "2": DriverStatus.TODO})
-    b = _snap(
-        {"1": DriverStatus.TODO, "2": DriverStatus.TODO}, tick_ts=TS2, prev=a
-    )  # later ts, same state (status_since carries forward)
-    assert snapshot_hash(a) == snapshot_hash(b)  # tick_ts is NOT a hash input
-    # permuted array order, same state -> same hash
+    b = _snap({"1": DriverStatus.TODO, "2": DriverStatus.TODO}, tick_ts=TS2, prev=a)
+    assert snapshot_hash(a) == snapshot_hash(b)
     c = dict(
         a,
         nodes=list(reversed(a["nodes"])),
@@ -158,13 +151,10 @@ def test_hash_state_only_and_order_insensitive() -> None:
     )
     assert snapshot_hash(c) == snapshot_hash(a)
     d = _snap({"1": DriverStatus.DONE, "2": DriverStatus.TODO})
-    assert snapshot_hash(d) != snapshot_hash(a)  # state change -> new hash
+    assert snapshot_hash(d) != snapshot_hash(a)
 
 
 def test_build_actions() -> None:
-    # `closed` is the out-of-band-merged set: the snapshot already
-    # paints those nodes DONE, so an `actions` column without them records a
-    # tick that moved a node to done while claiming it did nothing.
     acts = build_actions(
         _result(
             dispatched=("5",),
@@ -197,15 +187,11 @@ def test_record_tick_appends_and_audits(tmp_path: Path) -> None:
     )
     assert appended is True
     events = store.list_audit_events(limit=None, event="epic_node_status")
-    # first-tick burst: one event per node, from null
     assert len(events) == 3
     assert all((e.payload or {}).get("from") is None for e in events)
     assert {(e.payload or {})["epic_ref"] for e in events} == {"e"}
-    # int node ids populate issue_num
     assert {e.issue_num for e in events} == {1, 2, 9}
-    # the durable node id is also addressable via the unchained item_id column
     assert {e.item_id for e in events} == {"1", "2", "9"}
-    # unchanged state -> dedup, NO new events
     _, appended2 = record_tick(
         store,
         epic_ref="e",
@@ -220,7 +206,6 @@ def test_record_tick_appends_and_audits(tmp_path: Path) -> None:
     )
     assert appended2 is False
     assert len(store.list_audit_events(limit=None, event="epic_node_status")) == 3
-    # a change -> exactly the changed node's transition, with from set
     snap3 = _snap(
         {"1": DriverStatus.DONE, "2": DriverStatus.TODO}, prev=snap, tick_ts=TS2
     )
@@ -262,11 +247,6 @@ def test_record_tick_raises_on_append_failure(tmp_path: Path) -> None:
             prev_snapshot=None,
         )
     boom.close()
-
-
-# --------------------------------------------------------------------------- #
-# The driver's PR facts, journaled
-# --------------------------------------------------------------------------- #
 
 
 def _pr_facts(
@@ -348,13 +328,8 @@ def test_an_unknown_mergeability_neither_churns_the_hash_nor_restarts_the_clock(
 
     nodes = [{n["id"]: n for n in snap["nodes"]}["1"] for snap in (first, blind, again)]
     assert [n["merge_state"] for n in nodes] == ["BEHIND"] * 3
-    # The duration the state has actually held, through all three ticks.
     assert [n["merge_state_since"] for n in nodes] == [TS] * 3
-    # And the reading is aged by when it was last READ, not by the tick that
-    # reported it: the middle tick read nothing, so it keeps the first's stamp.
     assert [n["merge_state_at"] for n in nodes] == [TS, TS, TS3]
-    # The reading instant is an observation, not state: none of it moves the
-    # hash the journal dedups on.
     assert snapshot_hash(first) == snapshot_hash(blind) == snapshot_hash(again)
 
 
@@ -410,8 +385,6 @@ def test_an_unchanged_graph_hours_apart_journals_one_fresh_row(
     assert _merge_state_at(store) == later
     latest = store.latest_epic_tick("e")
     assert latest is not None
-    # The row is never rewritten: it still holds the tick it recorded, so a
-    # reader that cached it by id, and a replay of it, see what that tick saw.
     assert latest.tick_ts == TS
     assert latest.snapshot == first
     assert latest.snapshot_hash == snapshot_hash(first)

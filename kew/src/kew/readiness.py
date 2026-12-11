@@ -700,8 +700,6 @@ def _transport_fact(transport: ResolvedInferenceTransport | None) -> ProfileFact
         for field in fields(transport)
         if field.name != "credential_env_names"
     }
-    # Credential names are auth-path identity, not secrets, but admission owns
-    # their capture; do not accidentally retain them here.
     return ProfileFact(
         value=value,
         provenance=Provenance.ENFORCED,
@@ -932,7 +930,6 @@ class RealizedRouteProfile:
         result.update(
             {name: getattr(self, name).to_dict() for name in self.REALIZED_FACT_FIELDS}
         )
-        # Preserve fingerprints for profiles recorded before bounded issuance.
         if self.credential_issuer.value is None:
             result.pop("credential_issuer", None)
         return result

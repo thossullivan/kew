@@ -52,15 +52,12 @@ __all__ = [
     "copy_sync_flags",
 ]
 
-#: Why one path is held, with the base branch's own name in it so the operator
-#: reads a fact about their repository rather than a rule number.
 COPY_SYNC_REASON = (
     "copied from {label} rather than merged — this content is {label}'s own, "
     "and neither the branch nor the base kew integrated holds it; sync the "
     "base with a merge (kew resolve), never by copying files"
 )
 
-#: Why one DELETED path is held: the deletion is the base's, not the branch's.
 COPY_SYNC_DELETION_REASON = (
     "deleted because {label} deleted it, rather than merged — the removal is "
     "{label}'s own, and both the branch and the base kew integrated still hold "

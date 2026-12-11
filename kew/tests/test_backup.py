@@ -80,7 +80,7 @@ def test_backup_does_not_mutate_source(tmp_path):
         "SELECT version FROM schema_version WHERE id = 1"
     ).fetchone()[0]
     conn_after.close()
-    assert before == after  # backup is read-only on the source
+    assert before == after
 
 
 def test_backup_no_config_marks_manifest(tmp_path):
@@ -102,7 +102,6 @@ def test_backup_records_broken_chain_but_still_archives(tmp_path):
 
     db = tmp_path / "dispatch.db"
     _seed_db(db)
-    # Tamper a chained audit row so verify_chain reports not-ok.
     conn = sqlite3.connect(str(db))
     conn.execute(
         "INSERT INTO audit_events (timestamp, event, prev_hash) "
@@ -112,7 +111,7 @@ def test_backup_records_broken_chain_but_still_archives(tmp_path):
     conn.close()
     manifest = create_backup(db, None, tmp_path / "out", include_logs=False)
     assert manifest.chain_ok is False
-    assert list((tmp_path / "out").glob("*.tar.gz"))  # still produced an archive
+    assert list((tmp_path / "out").glob("*.tar.gz"))
 
 
 def _backup_roundtrip_archive(tmp_path) -> Path:
@@ -134,7 +133,6 @@ def test_restore_roundtrip(tmp_path):
     result = restore_backup(archive, target, target, force=False, verify=True)
     assert (target / "dispatch.db").exists()
     assert result.manifest.runs == 1
-    # restored db verifies and carries the seeded run
     with SqliteRunStore(str(target / "dispatch.db")) as store:
         assert store.get("r1") is not None
 
@@ -198,7 +196,6 @@ def test_restore_refuses_newer_schema(tmp_path):
     from kew.run_store import CURRENT_SCHEMA_VERSION, SchemaTooNewError
 
     archive = _backup_roundtrip_archive(tmp_path)
-    # rewrite the manifest inside a fresh archive with a too-new schema_version
     work = tmp_path / "w"
     work.mkdir()
     with tarfile.open(archive) as tar:
@@ -227,8 +224,6 @@ def test_restore_refuses_newer_db_schema_leaves_target_untouched(tmp_path):
     work.mkdir()
     with tarfile.open(archive) as tar:
         tar.extractall(work, filter="data")
-    # Doctor the extracted db ITSELF (manifest left honest), so only the
-    # actual-db schema guard — not the manifest check — can catch it.
     conn = sqlite3.connect(str(work / "dispatch.db"))
     conn.execute(
         "UPDATE schema_version SET version = ? WHERE id = 1",
@@ -244,7 +239,7 @@ def test_restore_refuses_newer_db_schema_leaves_target_untouched(tmp_path):
     target.mkdir()
     with pytest.raises(SchemaTooNewError):
         restore_backup(bad, target, target, verify=False)
-    assert not (target / "dispatch.db").exists()  # rejected before any placement
+    assert not (target / "dispatch.db").exists()
 
 
 def test_restore_missing_archive_raises_backup_error(tmp_path):
@@ -273,7 +268,6 @@ def test_restore_force_moves_existing_aside(tmp_path):
     archive = _backup_roundtrip_archive(tmp_path)
     target = tmp_path / "t"
     target.mkdir()
-    # a real, idle existing db (so the idle probe passes)
     _seed_db(target / "dispatch.db")
     result = restore_backup(archive, target, target, force=True, verify=True)
     assert result.moved_old_to is not None
@@ -290,7 +284,7 @@ def test_restore_rejects_archive_without_manifest(tmp_path):
     payload = tmp_path / "p.txt"
     payload.write_text("x")
     with tarfile.open(bad, "w:gz") as tar:
-        tar.add(payload, arcname="../escape.txt")  # only a traversal member
+        tar.add(payload, arcname="../escape.txt")
     target = tmp_path / "t"
     target.mkdir()
     with pytest.raises(BackupError):
@@ -303,13 +297,10 @@ def test_restore_ignores_traversal_member_no_escape_write(tmp_path, monkeypatch)
 
     from kew.backup import restore_backup
 
-    # Force restore's internal TemporaryDirectory under a known parent so we can
-    # check whether a '../escape.txt' member would escape it.
     systmp = tmp_path / "systmp"
     systmp.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(systmp))
 
-    # A VALID archive (manifest + dispatch.db) that ALSO carries a traversal member.
     good = _backup_roundtrip_archive(tmp_path)
     work = tmp_path / "w"
     work.mkdir()
@@ -326,8 +317,8 @@ def test_restore_ignores_traversal_member_no_escape_write(tmp_path, monkeypatch)
     target = tmp_path / "t"
     target.mkdir()
     restore_backup(bad, target, target, force=False, verify=True)
-    assert not (systmp / "escape.txt").exists()  # traversal member was dropped
-    assert (target / "dispatch.db").exists()  # the legitimate restore still ran
+    assert not (systmp / "escape.txt").exists()
+    assert (target / "dispatch.db").exists()
 
 
 def test_restore_refuses_when_db_locked(tmp_path):
@@ -338,9 +329,7 @@ def test_restore_refuses_when_db_locked(tmp_path):
     archive = _backup_roundtrip_archive(tmp_path)
     target = tmp_path / "t"
     target.mkdir()
-    # seed a real, idle db so the idle probe has something to lock-probe against
     _seed_db(target / "dispatch.db")
-    # hold a write lock — _assert_idle's BEGIN IMMEDIATE will fail
     holding_conn = sqlite3.connect(str(target / "dispatch.db"))
     holding_conn.execute("BEGIN IMMEDIATE")
     try:
@@ -394,8 +383,6 @@ def test_manifest_counts_interactive_usage(tmp_path):
 
 
 def test_manifest_handles_db_without_interactive_table(tmp_path):
-    # A pre-v15 db lacks interactive_usage; backup uses a bare, non-migrating
-    # connection, so the manifest count must fall back to 0 (not crash).
     import sqlite3
 
     from kew.backup import create_backup
@@ -429,7 +416,6 @@ def test_restore_roundtrips_interactive_rows(tmp_path):
     with SqliteRunStore(str(target / "dispatch.db")) as store:
         rows = store.list_interactive_usage_since(datetime(2024, 1, 1, tzinfo=UTC))
         assert len(rows) == 1
-        # off-chain: restoring interactive rows leaves the audit chain empty
         assert store.list_audit_events(limit=None) == []
 
 
@@ -649,11 +635,6 @@ def test_restore_validates_identity_binding_even_without_chain_verify(tmp_path):
             anchors_path=project / "audit-anchors.jsonl",
         )
     assert db.read_bytes() == before
-
-
-# ---------------------------------------------------------------------------
-# I06T: a backup carries the sanctioned evidence set, never raw agent output
-# ---------------------------------------------------------------------------
 
 
 def _seed_log_dir(db_dir):

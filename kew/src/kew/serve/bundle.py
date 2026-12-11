@@ -84,8 +84,6 @@ def evaluate_bundle(
     except (TypeError, ValueError):
         built_at = 0.0
     source_mtime = newest_source_mtime(frontend_dir) if present else 0.0
-    # Staleness needs both a stamped build time and a readable source tree;
-    # without either we cannot make the comparison, so we stay silent.
     stale = bool(present and built_at > 0.0 and source_mtime > built_at)
     return BundleStatus(
         present=present,

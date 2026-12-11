@@ -34,9 +34,6 @@ __all__ = [
     "trusted_git_env",
 ]
 
-#: Hex width of an object id, by the repository's storage format. A removal
-#: record's placeholder id is ignored by git but must still PARSE, so the width
-#: has to be the destination's and not ours.
 _OID_WIDTH = {"sha1": 40, "sha256": 64}
 
 
@@ -53,8 +50,6 @@ class _Record:
     path: str
 
     def encode(self) -> bytes:
-        # NUL-terminated, so a path may contain anything except NUL — including
-        # the newline that would otherwise end the record early.
         return f"{self.mode} {self.oid}\t{self.path}\0".encode()
 
 
@@ -75,23 +70,14 @@ def trusted_git_env(**overrides: str) -> dict[str, str]:
     env = {
         key: value for key, value in os.environ.items() if not key.startswith("GIT_")
     }
-    # A replace ref would substitute a different object for the base tree, so
-    # the tree built here would silently describe something other than the base
-    # the manifest names.
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
-    # If the destination is ever a partial clone, a missing object should fail
-    # here rather than quietly reach the network mid-publication.
     env["GIT_NO_LAZY_FETCH"] = "1"
     env.update(overrides)
     return env
 
 
-#: Configuration that names a program or an attribute source, switched off at
-#: command scope so no repository-local, worktree or included file can turn it
-#: back on: no hook, no fsmonitor, and no attributes file beyond the tree's own.
 INERT_GIT_CONFIG = (
     ("core.hooksPath", os.devnull),
-    # Empty, which git reads as off.
     ("core.fsmonitor", ""),
     ("core.attributesFile", os.devnull),
 )
@@ -160,9 +146,6 @@ def _git(
     stdin: bytes | None = None,
     what: str,
 ) -> bytes:
-    # No hook, fsmonitor or attributes file: the index is a throwaway one this module
-    # just made, and each of those names a program or input the repository's own
-    # config chooses. Also in the env, which a caller-built one may lack.
     result = run_bytes(
         ["git", "-C", str(repo), *_inert_args(), *args],
         stdin=stdin,
@@ -217,8 +200,6 @@ def apply_to_tree(
 
     null_oid = _null_oid(repo, env) if deletions else ""
 
-    # Deletions go in the SAME update-index call as the writes. Two calls would
-    # be two chances for one half to be forgotten.
     records.extend(_Record(mode="0", oid=null_oid, path=path) for path in deletions)
 
     if records:

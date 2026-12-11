@@ -31,16 +31,12 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Order matters: earlier patterns win.
 _MODEL_PATTERNS: list[tuple[str, str]] = [
     ("claude-", "claude-code"),
 ]
 
 _VALID_COMPLEXITY = {"simple", "medium", "complex"}
 
-# Every runner name the registry can resolve. Declared as a plain frozenset so
-# config validation can check a runner-keyed key (``[sandbox] images.<runner>``)
-# without importing the runner CLASSES.
 KNOWN_RUNNER_NAMES = frozenset({"claude-code", "codex", "custom"})
 
 _TRANSPORT_CAPABILITIES = {
@@ -274,7 +270,6 @@ def _infer_runner_name_from_model(
     )
 
 
-# Namespaces a runner can drive that `_MODEL_PATTERNS` attributes elsewhere.
 _RUNNER_EXTRA_PREFIXES: dict[str, tuple[str, ...]] = {
     "codex": ("gpt-", "o1-", "o3-", "o4-"),
     "pi": ("openrouter/",),

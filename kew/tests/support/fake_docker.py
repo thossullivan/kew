@@ -36,15 +36,10 @@ from typing import Any
 
 from support.process_facts import stub_prelude
 
-#: A file in the state directory that makes ``docker kill`` and ``rm -f`` do
-#: nothing.
 KILL_IGNORED = "kill-ignored"
 
-#: A file in the state directory that makes ``docker inspect`` fail.
 INSPECT_FAILS = "inspect-fails"
 
-#: A file in the state directory with one ``[began, ended]`` line of wall-clock
-#: seconds per ``docker ps``, in the order they ran.
 LISTINGS = "listings"
 
 _DOCKER = """
@@ -243,23 +238,6 @@ def _stamp(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-#: A ``docker`` that keeps its containers as JSON state, for the launch path's
-#: ``create``/``inspect``/``rm``/``kill`` calls. Each ``create`` takes
-#: the next behaviour off ``plan``: ``"ok"``; ``"commit-then-fail"``, which
-#: makes the container and still exits 1, as a client that lost the daemon's
-#: answer does; ``"hang-commit-late"``, which hangs past kew's limit and makes
-#: the container only once the next ``create`` reaches the daemon;
-#: ``"commit-then-hang"``, which makes the container at once and then hangs
-#: past kew's limit, as a daemon that never answers its client does;
-#: ``"interrupt"``, which sends the caller SIGINT before the daemon sees the
-#: create, as a Ctrl-C during ``docker create`` does, and
-#: ``"commit-then-interrupt"``, which does so once the container is made and
-#: its id written to the cidfile. With ``snapshot_db``, each ``create`` first
-#: copies that SQLite database to ``snapshot-<call index>.db`` beside the
-#: state: what a process that crashed then would leave for recovery.
-#: ``rm_hangs`` makes every ``rm`` hang, ``ps_hangs`` every ``ps``;
-#: ``info_fails`` leaves the daemon unnamed, as a loaded host's ``docker info``
-#: can. Every call is appended to ``calls``.
 _LAUNCH_DOCKER = """
 import json, os, signal, sqlite3, sys, time
 from pathlib import Path

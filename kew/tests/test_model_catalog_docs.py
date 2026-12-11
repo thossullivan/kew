@@ -59,7 +59,7 @@ def test_committed_docs_list_and_www_view_equal_the_generated_output() -> None:
 def test_a_new_catalog_row_fails_the_check_with_the_regenerate_command(
     repo_copy: Path,
 ) -> None:
-    gen.check(repo_copy)  # the unmodified copy is clean
+    gen.check(repo_copy)
 
     _add_catalog_row(repo_copy, "vendor/brand-new-model")
 

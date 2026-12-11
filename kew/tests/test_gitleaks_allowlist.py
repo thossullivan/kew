@@ -21,8 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG = REPO_ROOT / ".gitleaks.toml"
 THIS_MODULE = "kew/tests/test_gitleaks_allowlist.py"
 
-# Built at runtime so this module never carries a token-shaped literal itself.
-_FAKE_PAT = "ghp_" + "A1b2C3d4E5f6" * 3  # 36 characters after the prefix
+_FAKE_PAT = "ghp_" + "A1b2C3d4E5f6" * 3
 
 
 def _scan(
@@ -35,9 +34,6 @@ def _scan(
     sample = target / relpath
     sample.parent.mkdir(parents=True)
     sample.write_text(line + "\n", encoding="utf-8")
-    # CI runs `gitleaks detect --source .` on a git checkout, where findings carry
-    # paths relative to the repository root; a scratch repository reproduces that
-    # (the `dir` mode reports absolute paths, which no path allowlist matches).
     git_env = {
         "GIT_AUTHOR_NAME": "kew",
         "GIT_AUTHOR_EMAIL": "kew@invalid.local",
@@ -93,8 +89,6 @@ def test_a_real_token_on_the_fixture_line_is_still_reported(tmp_path: Path) -> N
 
 
 def test_a_secret_that_contains_the_phrase_is_still_reported(tmp_path: Path) -> None:
-    # Assembled at runtime from fragments so this source file never carries a
-    # token-shaped literal that the repository's own secrets gate would flag.
     value = "".join(("xK9", "bounded-secret-", "1944", "Qz7pL2mN4vR8"))
     line = f'api_key = "{value}"'
     findings = _scan(tmp_path, "containing", line)

@@ -261,7 +261,6 @@ def test_round11_rename_replacement_retains_original(
 
     def runtime(argv, **kwargs):
         calls.append(argv)
-        # A name lookup sees the replacement. An id lookup sees the renamed original.
         target = argv[-1]
         name = "renamed-original" if target == CID else "kew-42"
         identity = CID if target == CID else "b" * 64
@@ -307,7 +306,6 @@ def test_round11_sidecar_identity_survives_stop_during_create(
         supervisor = SimpleNamespace(worker_name=NAME, create_worker=create)
         with pytest.raises(RuntimeError, match="stop"):
             _create_registered_sidecar(store, run_id, supervisor, ["docker", "create"])
-        # A stale metrics save must preserve the real stop target.
         store.save(stale)
     with SqliteRunStore(db) as store:
         assert store.get(run_id).container_id == CID
@@ -688,8 +686,6 @@ def test_round11_standard_creation_retries_cpu_refusal(
     monkeypatch.setattr("kew.sandbox.subprocess_utils.run", runtime)
     monkeypatch.setattr("kew.sandbox._daemon_cpu_count", lambda r: 2)
     assert create_registered_container(argv) == CID
-    # main confirms a failed creation through the recorded id, not a
-    # name-based `ps` probe, so the CPU refusal retries the creation directly.
     assert [command[1] for command in commands] == ["create", "create"]
     assert commands[-1][commands[-1].index("--cpus") + 1] == "1"
 

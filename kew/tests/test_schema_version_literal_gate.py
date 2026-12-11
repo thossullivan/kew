@@ -25,12 +25,6 @@ from kew.run_store import CURRENT_SCHEMA_VERSION
 
 TESTS = pathlib.Path(__file__).resolve().parent
 
-# The two spellings that mean "the run_store schema version of a migrated DB":
-# a read of the table itself, and the constant. Other ``schema_version``
-# attributes in the tree — a route profile's, an ingest payload's, a config
-# capability's — are unrelated version numbers and are left alone, as is
-# ``_read_db_schema_version(db) == 18``, which round-trips a hand-written value
-# rather than asserting a migration outcome.
 _IDENTITY = ("FROM schema_version", "CURRENT_SCHEMA_VERSION")
 
 
@@ -90,10 +84,8 @@ def test_gate_detects_a_stale_literal() -> None:
         f"        == {stale}\n"
         "    )\n"
     )
-    # The Compare's lineno is its left-hand expression's, not the assert's.
     assert _pinned_versions(shipped) == [(3, stale)]
     chained = f"assert ver == CURRENT_SCHEMA_VERSION == {stale}"
     assert _pinned_versions(chained) == [(1, stale)]
-    # Unrelated version numbers stay out, as does a hand-written round-trip.
     assert _pinned_versions("assert route.profile.schema_version == 1") == []
     assert _pinned_versions("assert _read_db_schema_version(db) == 18") == []

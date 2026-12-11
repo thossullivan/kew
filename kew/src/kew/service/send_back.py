@@ -59,8 +59,6 @@ if TYPE_CHECKING:
 
 SEND_BACK_EVENT = "epic_node_send_back"
 
-#: Longest reason accepted, in characters. The reason becomes one finding in
-#: the remediation brief; a whole review pasted in belongs in the PR, linked.
 MAX_REASON_CHARS = 16_000
 
 
@@ -90,8 +88,6 @@ class SendBack:
     item_id: str
     head_sha: str
     round: int
-    #: The pull request read MERGED right after the round was recorded: it
-    #: merged before the send-back could stop it, and the round changes nothing.
     merged_meanwhile: bool = False
 
 
@@ -229,8 +225,6 @@ def epic_send_back(
         )
     finally:
         store.release_epic_node_item(item_id, run_id=mutex)
-    # Advisory only: the round is recorded, so a forge read that fails here must
-    # not turn the send-back into an error.
     try:
         after = read_pr()
     except Exception:  # noqa: BLE001 — any forge failure leaves the report off

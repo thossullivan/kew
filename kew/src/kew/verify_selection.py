@@ -31,31 +31,23 @@ from typing import Any, TypeGuard
 from kew import subprocess_utils
 from kew.config import EpicConfig
 
-#: Bumped whenever a rule or the graph reading changes what is selected.
 SELECTOR_VERSION = 3
 
-#: At or above this share of test files, selecting is not worth it.
 FULL_SUITE_SHARE = 0.70
 
 CONFTEST_RULE = "tests/conftest.py imports it"
 CONFTEST_READ_RULE = "tests/conftest.py reads it"
 SHARE_RULE = "the selection reached 70% of test files"
-#: Why a test runs when a ``..`` may climb out of a directory it reads.
 CLIMB_REASON = "always: a path climbs out of a directory it reads with .."
-#: The rules that read the import graph; every other rule fires on paths alone.
 GRAPH_RULES = frozenset({CONFTEST_RULE, CONFTEST_READ_RULE, SHARE_RULE})
 
 _DYNAMIC_ROOTS = frozenset({"subprocess", "runpy", "importlib"})
 _KEW_STRING = re.compile(r"\Akew(\.[A-Za-z_][\w.]*)?(\s|\Z)")
-#: A string holding Python that imports kew, as ``python -c "import kew.x"``.
 _KEW_CODE = re.compile(r"(?:\A|[\s;])(?:import|from)\s+kew\b")
 _KEW_MODULE = re.compile(r"\Akew(\.[A-Za-z_]\w*)*\Z")
 _PATCHERS = frozenset({"patch", "setattr", "object"})
-#: Calls that import the module their first argument names.
 _IMPORT_CALLS = frozenset({"import_module", "__import__", "importorskip"})
-#: Calls that load a Python file by path, and which argument is the path.
 _LOADERS = {"spec_from_file_location": 1, "SourceFileLoader": 1, "run_path": 0}
-#: A test-side file holding none of these has no dynamic call, mark or patch.
 _EXPRESSION_MARKERS = (
     b"subprocess",
     b"runpy",
@@ -72,41 +64,26 @@ _EXPRESSION_MARKERS = (
     b"create_subprocess",
     b"pexpect",
 )
-#: Top-level directories a test may read as files, and what a read of one
-#: names. Files at the root and under ``www/`` stay untraced: scripts a test
-#: runs read them, and the selector cannot see a script's reads.
 _READ_AREAS = frozenset({"docs", "frontend", "docker", "scripts"})
-#: A string that could be a path: no spaces, no scheme, no markup. ``+``,
-#: ``(`` and ``)`` spell SvelteKit routes such as ``(factory)/+page.svelte``.
 _PATH_LIKE = re.compile(r"\A[\w.@*?\[\]()+-]+(?:/[\w.@*?\[\]()+-]*)*\Z")
-#: Programs that run a script file, and the flags that make them run inline code.
 _SCRIPT_RUNNERS = frozenset(
     {"bash", "sh", "zsh", "node", "npm", "npx", "pnpm", "yarn", "bun", "deno", "tsx"}
     | {"make"}
 )
 _INLINE_FLAGS = frozenset({"-c", "-e", "-lc", "-ec", "-xc", "--eval"})
-#: Shells, whose ``-c`` may follow other options: ``bash --norc -eo pipefail -c``.
 _SHELLS = frozenset({"bash", "sh", "zsh"})
-#: Shell long options that take the next word as their argument.
 _SHELL_ARG_OPTIONS = frozenset({"--rcfile", "--init-file"})
-#: A path segment that climbs: ``../x``, ``a/../b``, ``..``.
 _CLIMB = re.compile(r"(?:\A|/)\.\.(?:/|\Z)")
-#: Runners whose next word names a package script rather than a file.
 _PACKAGE_RUNNERS = frozenset({"npm", "npx", "pnpm", "yarn", "bun", "make"})
-#: A command word naming a script: whatever it reads, the selector cannot see.
 _SCRIPT_FILE = re.compile(r"\.(?:sh|bash|mjs|cjs|js|ts|py)\Z")
-#: Calls outside ``subprocess`` that run a command.
 _COMMAND_CALLS = frozenset(
     {"system", "popen", "create_subprocess_exec", "create_subprocess_shell", "spawn"}
 )
 _GLOB = re.compile(r"[*?\[]")
-#: Calls that build a path from their arguments, or from their receiver.
 _PATH_FUNCTIONS = ("path.join", "path.abspath", "path.realpath", "path.dirname")
 _PATH_CONSTRUCTORS = frozenset({"Path", "PurePath", "PurePosixPath", "str"})
 _PATH_METHODS = frozenset({"joinpath", "resolve", "absolute"})
-#: Calls that read a whole directory.
 _WALKS = frozenset({"rglob", "glob", "iterdir", "walk", "listdir", "scandir"})
-#: A module under ``src/kew`` holding none of these makes no import call.
 _SRC_MARKERS = (b"__import__", b"importorskip", b"import_module")
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -116,9 +93,6 @@ Graph = dict[str, set[str]]
 
 class SelectionError(RuntimeError):
     """The selection could not be read from git."""
-
-
-# ── reading git ─────────────────────────────────────────────────────────────
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -181,34 +155,22 @@ def _project_prefix(files: Iterable[str]) -> str:
     return min(inits, key=len).removesuffix("src/kew/__init__.py")
 
 
-# ── one tree's facts ────────────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class FileFacts:
     """What one Python file says about the import graph, read once per blob."""
 
     imports: tuple[str, ...] = ()
-    #: The imports made at module level, outside any function.
     eager: tuple[str, ...] = ()
     dynamic: bool = False
     policy: bool = False
     tests: int = 0
-    #: Path suffixes of the Python files this file loads by path.
     loads: tuple[str, ...] = ()
-    #: False when the file is not valid Python: its facts are unknown.
     parsed: bool = True
-    #: Repo paths this file reads, relative to the repo or the project root.
     reads: tuple[str, ...] = ()
-    #: Repo paths this file reads, relative to its own directory.
     local_reads: tuple[str, ...] = ()
-    #: It builds a path from a variable right after a repo-root anchor.
     dynamic_read: bool = False
-    #: It runs a script file, whose reads the selector cannot see.
     runs_script: bool = False
-    #: A string in it climbs with ``..`` and no path it reads resolves it.
     climbs: bool = False
-    #: It reads a directory under a variable, which a ``..`` could leave.
     open_dir: bool = False
 
 
@@ -218,14 +180,10 @@ class Snapshot:
 
     prefix: str
     files: dict[str, str]
-    #: ``node -> facts``: kew modules by dotted name, other files by path.
     facts: dict[str, FileFacts] = field(default_factory=dict)
     module_paths: dict[str, str] = field(default_factory=dict)
-    #: ``test-side file -> the files it loads by path``.
     loaded: dict[str, set[str]] = field(default_factory=dict)
-    #: Test-side files that load a file by a path the selector cannot find.
     unresolved: set[str] = field(default_factory=set)
-    #: Test modules another file imports: read as files others call into.
     imported: set[str] = field(default_factory=set)
 
 
@@ -304,8 +262,6 @@ def snapshot(repo: Path, rev: str, cache: FactCache) -> Snapshot:
     while pending:
         _add_facts(snap, [(p, p, "") for p in sorted(pending)], cache)
         pending = _load_targets(snap)
-    # A test module's helpers read a directory with whatever another file
-    # passes them, not only with what its own calls pass.
     snap.imported = _imported_test_modules(snap)
     _add_facts(snap, [i for i in items if i[0] in snap.imported], cache)
     return snap
@@ -392,9 +348,6 @@ def _node_for(path: str, prefix: str) -> str | None:
     if rel.startswith("tests/"):
         return path
     return None
-
-
-# ── reading one file ────────────────────────────────────────────────────────
 
 
 def _read_facts(
@@ -499,7 +452,6 @@ class _Calls:
     dynamic: bool = False
     policy: bool = False
     runs_script: bool = False
-    #: A call runs a command the selector cannot spell out.
     unknown_command: bool = False
 
 
@@ -507,15 +459,10 @@ class _Calls:
 class _FileContext:
     """What a call is read against: the file's bindings and its strings."""
 
-    #: Local names bound to ``subprocess``/``runpy``/``importlib`` or theirs.
     roots: Mapping[str, str]
-    #: Local names from-imported under another name: ``im -> import_module``.
     real: Mapping[str, str]
-    #: Module-level ``NAME = value`` assignments.
     assigns: Mapping[str, ast.expr]
-    #: Every string in the file that names a kew module.
     kew_modules: frozenset[str]
-    #: Some string in the file is Python code that imports kew.
     kew_code: bool
 
 
@@ -611,7 +558,6 @@ def _read_import_call(
         found.imports.add(_wildcard(prefix))
     else:
         found.imports.update(ctx.kew_modules or {"kew.*"})
-    # A test whose import the selector cannot name runs on every change.
     found.dynamic = found.dynamic or test_side
 
 
@@ -679,8 +625,6 @@ def _is_dynamic_call(call: ast.Call, ctx: _FileContext) -> bool:
     strings = [s for n in ast.walk(call) if (s := _string(n)) is not None]
     if any(_KEW_STRING.match(s) or _KEW_CODE.search(s) for s in strings):
         return True
-    # ``[sys.executable, "-c", SCRIPT]``: the code is a name, and some string
-    # in the file is Python that imports kew.
     return ctx.kew_code and any(
         not isinstance(n, ast.Constant) for n in _flat_args(call)
     )
@@ -855,26 +799,15 @@ def _parametrize_cases(decorator: ast.expr) -> int:
     return 1
 
 
-# ── the files a test reads ──────────────────────────────────────────────────
-
-#: A segment that ends what a path spells out: a glob, read as its directory.
 _STOP = "*"
-#: The name a loop over a walked directory binds: one entry, any entry.
 _EACH = "\0each"
 _PLACEHOLDER = re.compile(r"%[sr]|\{[^{}]*\}")
-#: Calls that keep a path's directory and swap its last segment.
 _RENAMES = frozenset({"with_name", "with_suffix", "with_stem"})
-#: How deep a path expression, through the names it reads, the selector follows.
 _MAX_DEPTH = 40
-#: How many names, parameter to argument, a path segment is followed through.
 _MAX_PIN_HOPS = 8
-#: How many argument choices one path is read under; past it, a variable.
 _MAX_VARIANTS = 256
-#: How far above ``__file__`` an upward search is followed: past the repo.
 _MAX_UPS = 12
-#: The attribute a loop over ``x.parents`` binds: one ancestor, any one.
 _ANCESTOR = "\0ancestor"
-#: Calls a loop's iterable is wrapped in, whose first argument is iterated.
 _SEQUENCES = frozenset({"sorted", "list", "set", "tuple", "reversed"})
 
 
@@ -885,9 +818,7 @@ class _Paths:
     free: set[str] = field(default_factory=set)
     local: set[str] = field(default_factory=set)
     dynamic: bool = False
-    #: A lone string climbs with ``..``: what it climbs out of is unknown.
     climbs: bool = False
-    #: A read of a directory with a variable after it.
     open_dir: bool = False
 
 
@@ -946,7 +877,6 @@ class _Chain:
             return False
         if self.dynamic or (self.unplaced and (self.parts or walks)):
             return True
-        # ``__file__`` + "/../" + rel: the steps up name no place either.
         parts = [p for p in self.parts if p != ".."][:1] or [""]
         return bool(self.parts) and parts[0] is None
 
@@ -958,7 +888,6 @@ class _Scope:
     empty tuple is a name bound to something the selector cannot read."""
 
     names: dict[str, tuple[tuple[ast.expr, _Scope], ...]] = field(default_factory=dict)
-    #: Parameters without a default: a fixture of that name may give a value.
     params: set[str] = field(default_factory=set)
 
 
@@ -967,13 +896,9 @@ class _Names:
     """Every scope in one file, and what its functions return."""
 
     module: _Scope
-    #: ``id(function node) -> its scope``.
     functions: dict[int, _Scope] = field(default_factory=dict)
-    #: ``function name -> the values its returns and yields give``.
     returns: dict[str, list[tuple[ast.expr, _Scope]]] = field(default_factory=dict)
-    #: ``name -> every value an assignment anywhere gives it``.
     values: dict[str, list[ast.expr]] = field(default_factory=dict)
-    #: ``(id(function scope), parameter) -> the argument each call passes``.
     pins: dict[tuple[int, str], list[tuple[ast.expr, _Scope]]] = field(
         default_factory=dict
     )
@@ -984,23 +909,17 @@ class _PathContext:
     """What a path chain is read against, and the nodes chains consumed."""
 
     assigns: _Scope
-    #: Names imported from a test-side module: roots such as ``REPO_ROOT``.
     roots: frozenset[str]
     returns: Mapping[str, list[tuple[ast.expr, _Scope]]] = field(default_factory=dict)
     consumed: set[int] = field(default_factory=set)
-    #: A name's chain once read: ``(id(scope), name) -> chain``.
     memo: dict[tuple[int, str], _Chain | None] = field(default_factory=dict)
-    #: A helper's parameters, as the calls in the file pass them.
     pins: Mapping[tuple[int, str], list[tuple[ast.expr, _Scope]]] = field(
         default_factory=dict
     )
-    #: The argument each parameter takes in the chain being read.
     pinned: Mapping[tuple[int, str], tuple[ast.expr, _Scope]] = field(
         default_factory=dict
     )
-    #: Parameters with pins a chain read without one.
     touched: list[tuple[int, str]] = field(default_factory=list)
-    #: Strings a pinned argument passed into a path that was recorded.
     resolved: set[int] = field(default_factory=set)
 
 
@@ -1013,7 +932,6 @@ def _read_paths(tree: ast.Module, src: bool = False, exports: bool = False) -> _
     roots = frozenset() if src else _test_side_names(tree)
     ctx = _PathContext(names.module, roots, names.returns)
     if not (src or exports):
-        # Another file may call an exported helper with any argument.
         ctx.pins = _pin_parameters(tree, names)
     for name in _only_bases(tree, names.values):
         ctx.consumed.update(id(value) for value in names.values[name])
@@ -1268,7 +1186,6 @@ def _loop_values(iterable: ast.expr) -> list[ast.expr] | None:
     while isinstance(node, ast.Call) and _dotted(node.func) in _SEQUENCES and node.args:
         node = node.args[0]
     if isinstance(node, ast.List | ast.Tuple | ast.Set):
-        # ``(start, *start.parents)``: the start, then any directory above it.
         return [v for e in node.elts if (v := _element(e)) is not None]
     ancestor = _ancestor_of(node)
     if ancestor is not None:
@@ -1372,11 +1289,9 @@ def _record(chain: _Chain, walks: bool, found: _Paths, src: bool = False) -> boo
     if src and (chain.ups is None or chain.from_variable(walks)):
         return False
     if chain.from_variable(walks):
-        # Its reader runs on every change: the literal start names nothing more.
         found.dynamic = True
         return True
     recorded = _record_place(chain, walks, found)
-    # A test-side directory read a caller's ``..`` could climb out of.
     found.open_dir = found.open_dir or (recorded and not src and None in chain.parts)
     return recorded
 
@@ -1400,7 +1315,6 @@ def _record_place(chain: _Chain, walks: bool, found: _Paths) -> bool:
 def _record_local(ups: int, parts: Sequence[str], walks: bool, found: _Paths) -> bool:
     """A path *ups* steps up from ``__file__``, relative to its directory."""
     if ups == 0:
-        # ``__file__`` / ".." / rel: the first ".." is the file's directory.
         if not parts or parts[0] != "..":
             return False
         ups, parts = 1, parts[1:]
@@ -1786,9 +1700,6 @@ def _names_readable(rel: str) -> bool:
     return parts[0] in _READ_AREAS or "tests/fixtures" in rel
 
 
-# ── the graph ───────────────────────────────────────────────────────────────
-
-
 def resolve_kew(name: str, modules: Mapping[str, str]) -> list[str]:
     """The kew modules importing *name* runs: it and every parent package.
     ``kew.x.*`` is every module under ``kew.x``."""
@@ -1907,9 +1818,6 @@ def chain(hop: Mapping[str, str | None], start: str) -> list[str]:
     return path
 
 
-# ── the selection ───────────────────────────────────────────────────────────
-
-
 @dataclass(frozen=True)
 class Selection:
     """A selection and why: ``full_rule`` set means the full suite runs."""
@@ -1977,9 +1885,7 @@ class Inputs:
     changed: tuple[str, ...]
     base_tree: str
     candidate_tree: str
-    #: The default merge gate paths, plus the candidate ``kew.toml``'s own.
     gate_paths: tuple[str, ...] = ()
-    #: Why the candidate's ``kew.toml`` could not be read, when it could not.
     config_error: str | None = None
 
 
@@ -1993,7 +1899,6 @@ class GraphView:
     changed: frozenset[str]
 
 
-#: Rewrites a graph and its changed nodes into a what-if's.
 Transform = Callable[[GraphView], tuple[Graph, set[str]]]
 
 
@@ -2056,8 +1961,6 @@ def _full_rules(
                 and untraced(p)
             ),
         ),
-        # A path outside every area the file-read rule answers for: nothing
-        # says which test reads it.
         (
             "an untraced path changed",
             lambda p: _node_for(p, prefix) is None and untraced(p),
@@ -2217,8 +2120,6 @@ class _Reach:
     dynamic: Mapping[str, str | None]
     dynamic_read: Mapping[str, str | None]
     runs_script: Mapping[str, str | None]
-    #: Files reaching both a string that climbs with ``..`` and a directory
-    #: read with a variable after it: the climb may leave that directory.
     climbs: frozenset[str] = frozenset()
 
 
@@ -2339,7 +2240,6 @@ def _graph_rules(
     cand = inputs.candidate
     graph = union(edges(inputs.base), edges(cand))
     changed = _changed_nodes(inputs)
-    # A changed file a test reads is a node that reader points at.
     hits = _read_hits(inputs) if reads else {}
     for reader, path in hits:
         graph[reader].add(path)

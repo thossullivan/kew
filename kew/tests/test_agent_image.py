@@ -48,7 +48,6 @@ _REQUIRES_DOCKER = pytest.mark.skipif(
 _REPO_ROOT = Path(__file__).parent.parent.parent
 _DOCKERFILE = _REPO_ROOT / "docker" / "agent.Dockerfile"
 
-# ARG/ENV names that would indicate baked credentials
 _CREDENTIAL_NAME_RE = re.compile(
     r"TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL",
     re.IGNORECASE,
@@ -63,7 +62,6 @@ def _join_continuations(text: str) -> str:
 
 _IMAGE_ID_RE = re.compile(r"sha256:[0-9a-f]{64}")
 
-#: The two paths the live-build class can take, as they appear in its output.
 _SOURCE_REUSED = "reuse"
 _SOURCE_BUILT = "build"
 
@@ -161,7 +159,7 @@ def _announce(config: pytest.Config, message: str) -> None:
     capture = config.pluginmanager.getplugin("capturemanager")
     reporter = config.pluginmanager.getplugin("terminalreporter")
     suspend = getattr(capture, "global_and_fixture_disabled", None)
-    if reporter is None or suspend is None:  # -p no:terminal / -p no:capture
+    if reporter is None or suspend is None:
         print(message)
         return
     with suspend():
@@ -203,7 +201,7 @@ class TestAgentDockerfileShape:
         users = re.findall(r"^\s*USER\s+(\S+)", content, re.MULTILINE)
         assert users, "No USER directive found in agent.Dockerfile"
         for user in users:
-            name = user.split(":", 1)[0]  # user portion before an optional :group
+            name = user.split(":", 1)[0]
             assert "$" not in name, (
                 f"USER must resolve to a literal non-root user, got: {user!r}"
             )
@@ -217,8 +215,6 @@ class TestAgentDockerfileShape:
         }
         froms = re.findall(r"^\s*FROM\s+(\S+)", content, re.MULTILINE | re.IGNORECASE)
         assert froms, "No FROM directive found in agent.Dockerfile"
-        # Every external base (not `scratch`, not a reference to a prior stage)
-        # must be pinned by a full digest.
         external = [
             f for f in froms if f.lower() != "scratch" and f.lower() not in stage_names
         ]
@@ -233,12 +229,10 @@ class TestAgentDockerfileShape:
         for match in re.finditer(r"^\s*(?:ARG|ENV)\s+(.+)$", content, re.MULTILINE):
             body = match.group(1)
             if "=" in body:
-                # `KEY=val [KEY2=val2 ...]` — one or more assignments per line
                 for token in body.split():
                     if "=" in token:
                         names.append(token.split("=", 1)[0])
             else:
-                # legacy `ENV KEY value` form — the first token is the name
                 names.append(body.split()[0])
         for name in names:
             assert not _CREDENTIAL_NAME_RE.search(name), (
@@ -294,15 +288,11 @@ class TestAgentDockerfileShape:
         )
 
     def test_procps_installed(self, content: str) -> None:
-        # `ps` is needed by test_fleet; procps is a trivial apt addition.
         assert re.search(r"apt-get\s+install[^\n]*\bprocps\b", content), (
             "procps (for `ps`) must be installed via apt-get in the agent image"
         )
 
     def test_jq_installed(self, content: str) -> None:
-        # The security-guard.sh hook parses its JSON payload with `jq`.
-        # Without jq in the image the guard fails closed (refuses every call),
-        # so jq must be present for the guard to inspect commands in-container.
         assert re.search(r"apt-get\s+install[^\n]*\bjq\b", content), (
             "jq must be installed via apt-get in the agent image "
             "(security-guard.sh parses its payload with jq)"
@@ -317,17 +307,11 @@ class TestAgentDockerfileShape:
         )
 
     def test_uv_preinstalled(self, content: str) -> None:
-        # Every Python-repo agent otherwise re-downloads uv into the
-        # bind-mounted /work per run. Preinstall it in the image instead.
-        # From the digest-checked release archive, never the astral.sh install
-        # script.
         assert re.search(r"github\.com/astral-sh/uv/releases/download/", content), (
             "uv must be preinstalled in the agent image (uv release archive)"
         )
 
     def test_uv_lands_on_shared_path(self, content: str) -> None:
-        # uv must install to a system dir on PATH (not the agent's HOME, which
-        # is a throwaway tmpfs per run), so every dispatch finds it.
         assert re.search(r"tar -xzf \S+ -C /usr/local/bin\b", content), (
             "uv must install into /usr/local/bin so it is on PATH for the "
             "agent user without depending on the ephemeral tmpfs HOME"
@@ -335,10 +319,6 @@ class TestAgentDockerfileShape:
 
 
 @_REQUIRES_DOCKER
-# The build is a 45 s no-cache build on the shared Docker daemon; under
-# parallel workers the buildkit session dropped mid-build (rpc Unavailable,
-# EOF). Serial phase: tests/conftest.py. It runs only when the daemon holds no
-# image for the current docker/ inputs — _resolve_agent_image.
 @pytest.mark.serial
 class TestAgentDockerfileLiveBuild:
     """Live build test — requires a running Docker daemon."""
@@ -363,8 +343,6 @@ class TestAgentDockerfileLiveBuild:
     ) -> None:
         assert agent_image.source in {_SOURCE_REUSED, _SOURCE_BUILT}
         assert _IMAGE_ID_RE.fullmatch(agent_image.id)
-        # Whichever path ran, the id names an image this daemon can run — on the
-        # reuse path that is the pin tag resolving to a real local image.
         assert _local_image_id(agent_image.id) == agent_image.id
 
     def test_claude_starts_under_hardened_runtime_controls(self, image_id: str) -> None:
@@ -575,9 +553,6 @@ class TestAgentImageReuse:
         assert _local_image_id("kew-agent:docker-000000000000") is None
 
 
-# --- The inputs label --------------------------------------------------------
-
-
 @pytest.fixture()
 def docker_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A directory a fake ``docker`` can run from.
@@ -669,8 +644,6 @@ class TestTheInputsLabel:
         assert argv[0] == "build"
         label = argv[argv.index("--label") + 1]
         assert label == f"{AGENT_IMAGE_INPUTS_LABEL}={digest}"
-        # The packaged inputs are the repository's, so the label a build
-        # writes is the digest of the docker/ tree the pins are computed from.
         assert digest == agent_image_inputs_digest(_REPO_ROOT)
 
     @pytest.mark.parametrize(
@@ -700,17 +673,12 @@ class TestTheInputsLabel:
         calls = tmp_path / "docker-calls.log"
         _fake_docker(docker_bin, calls, _inspect_payload(tmp_path / "i", labels))
         monkeypatch.setenv("PATH", str(docker_bin), prepend=os.pathsep)
-        # The suite's conftest reports no runtime anywhere; this test puts the
-        # real detection back, so the fake docker on PATH is the runtime found.
         monkeypatch.setattr(
             "kew.dispatch_sandbox.detect_runtime_cached", detect_runtime
         )
         config = DispatchConfig()
         config.sandbox.images = {"claude-code": f"kew-agent:docker-{pinned}"}
 
-        # The resolution every contained dispatch and review launch runs before
-        # a run row is written or a container created: it turns the configured
-        # tag into the immutable ID the container is then launched by.
         with pytest.raises(AgentImageInputsMismatchError, match="kew sandbox build"):
             _resolve_launch_image_id(
                 config, config.sandbox.images["claude-code"], runner="claude-code"

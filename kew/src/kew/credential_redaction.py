@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 
 DECODE_PASSES = 4
 MIN_SUBSTRING_CHARS = 6
-#: A form this long also matches with whitespace between its characters.
 MIN_JOINED_CHARS = 20
 REFUSAL_MARKER = "<retained field refused>"
 _ALPHABETS = (
@@ -35,11 +34,6 @@ _BASE64_RUNS = tuple(
     re.compile(rf"[{re.escape(alphabet)}=]+(?:\s+[{re.escape(alphabet)}=]+)*")
     for alphabet in _ALPHABETS
 )
-# ECMA-48 escapes: terminal control, never content. CSI (7- and 8-bit); the
-# DCS, SOS, OSC, PM and APC strings (7- and 8-bit), whose body stops at any
-# introducer or terminator so an unterminated one cannot rescan the text; nF
-# escapes such as ESC ( B; and single-character Fp, Fe and Fs escapes such as
-# ESC 7. No class repeats inside another, so a scan is linear in the text.
 _ANSI_STRING_STOPS = "\x07\x1b\x90\x98\x9c\x9d\x9e\x9f"
 _ANSI_SEQUENCE = re.compile(
     r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
@@ -257,9 +251,6 @@ def make_form(text: str, *, short: bool | None = None) -> Form:
     literal = re.escape(text)
     compact = [character for character in text if not character.isspace()]
     if not short and len(compact) >= MIN_JOINED_CHARS:
-        # Wrapped output splits a long secret; a short one never joins. The
-        # form's own whitespace is dropped and each gap is possessive: a
-        # literal space between two optional runs backtracked polynomially.
         literal = r"\s*+".join(map(re.escape, compact))
     if short:
         literal = rf"(?<![A-Za-z0-9]){literal}(?![A-Za-z0-9])"
@@ -402,7 +393,6 @@ def _residual_cleanup(
     hulls = match_hulls(text, forms)
     while hulls:
         before = len(text.replace(residual, ""))
-        # Bypass the ordinary marker callback: residual substitution is final.
         pieces: list[str] = []
         cursor = 0
         for hull in hulls:
@@ -430,10 +420,8 @@ def redact(
         if not hulls:
             break
         text = replace_hulls(text, hulls, markers, residual)
-    # This independent output check also protects against replacement faults.
     checked = _residual_cleanup(text, forms, residual)
     if checked is not None and len(checked) > limit:
-        # Truncation can expose a short boundary. Residual cleanup never grows it.
         checked = _residual_cleanup(checked[:limit], forms, residual)
     if checked is None:
         logging.getLogger(__name__).error(

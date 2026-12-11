@@ -25,7 +25,6 @@ _MKDOCS = REPO_ROOT / "mkdocs.yml"
 
 _DEMO_LINK = re.compile(r"(?:https?:)?//demo\.kew\.dev[^\s)\]>\"'`]*", re.I)
 _STEP = re.compile(r"[1-9][0-9]*")
-# A fence closes on a bare run of its own character at least as long as it.
 _FENCE = re.compile(
     r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1(?:`*|~*)[ \t]*$", re.M | re.S
 )

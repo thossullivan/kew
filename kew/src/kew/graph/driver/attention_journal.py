@@ -67,11 +67,8 @@ __all__ = [
     "read_journaled_observations",
 ]
 
-#: The PR number in a canonical pull-request URL. Repo-agnostic on purpose: the
-#: URL being read back is one kew itself journaled for this node.
 _PR_URL_NUMBER = re.compile(r"/pull/(\d+)/?$")
 
-#: Statuses no attention event can be about, so their nodes are never read.
 _QUIET_STATUSES = frozenset(
     {
         DriverStatus.TODO.value,
@@ -107,7 +104,6 @@ def _pr_number(pr_url: Any) -> int | None:
     return int(found.group(1)) if found else None
 
 
-#: Every overlay status word THIS build can read, by its journaled spelling.
 _STATUS_WORDS = {status.value: status for status in DriverStatus}
 
 
@@ -375,8 +371,6 @@ def journaled_attention_events(
     histories = _continuation_histories(store, epic)
     continuation_reason_by_item = _continuation_reason_map(store, epic, histories)
     events: dict[str, AttentionEvent] = {}
-    # Plain string order: the key `tick._waiting_nodes` and the stuck rows
-    # are sorted with, so the two reads cannot disagree about event order.
     for nid in sorted(observations.statuses):
         event = _node_event(
             epic,
@@ -389,9 +383,6 @@ def journaled_attention_events(
         )
         if event is not None:
             events[nid] = event
-    # Read now, not journaled: the warning is about the agent's token, which
-    # the snapshot never recorded. The store alone decides, so a
-    # watcher's own environment cannot hide it.
     warnings = active_runner_token_warnings(store)
     return (*events.values(), *token_warning_events(epic, warnings))
 
@@ -423,9 +414,6 @@ def _node_event(
     )
     if reason is None:
         return None
-    # The reason test is what carries an aged hold that has left
-    # ``summary.held``, and NOT a substitute for the status test: every waiting
-    # reason is in ``reasons`` too.
     held = status is DriverStatus.HELD or holds_node_out_of_frontier(reason)
     classified = classify_wait(reason, held=held)
     if classified is None:

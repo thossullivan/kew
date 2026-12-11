@@ -17,33 +17,18 @@ import re
 
 from kew.ids import item_ref
 
-#: Conventional git subject width. The prefix counts against it.
 SUBJECT_LIMIT = 72
 
-#: However long the configured prefix is, the description keeps at least this
-#: much room — a subject truncated to nothing describes even less than the
-#: generic title it replaced.
 MIN_DESCRIPTION = 24
 
-#: Git trailer naming the run that produced the commit.
 RUN_TRAILER = "Kew-Run-Id"
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _BULLET = re.compile(r"^(?:[-*+]|\d+[.)])(?:\s+|$)")
 
-#: A forge closing keyword (its first letter, then the rest) and the reference
-#: after it: an optional colon, then ``#N``, ``GH-N``, ``owner/repo#N`` or a
-#: URL. In a commit or PR body that lands on the default branch it closes that
-#: issue, whoever wrote the text. One definition, two uses: a commit subject
-#: strips keyword and reference (:data:`CLOSING_REFERENCE`); a PR title breaks
-#: each keyword (:data:`CLOSING_KEYWORD`, :func:`kew.pr_text.break_closing_references`).
 _KEYWORD = r"\b(?P<first>[cfr])(?P<rest>lose[sd]?|ix(?:e[sd])?|esolve[sd]?)"
 _REFERENCE = r":?\s*(?:#\d+|[\w.-]+/[\w.-]+#\d+|GH-\d+|https?://\S+)"
-#: A keyword and the reference it closes, consumed together.
 CLOSING_REFERENCE = re.compile(rf"{_KEYWORD}(?P<ref>{_REFERENCE})", re.IGNORECASE)
-#: A keyword a reference follows, and only the keyword: a URL the reference
-#: spans may hold a keyword of its own (``…/issues/1,fixes #2``), which must
-#: match too.
 CLOSING_KEYWORD = re.compile(rf"{_KEYWORD}(?={_REFERENCE})", re.IGNORECASE)
 
 
@@ -87,7 +72,7 @@ def _first_item(lines: list[str]) -> str | None:
         if not text:
             continue
         if text.startswith("#"):
-            return None  # the section was empty; the next heading already began
+            return None
         cleaned = sanitize_commit_subject(_BULLET.sub("", text, count=1))
         return None if not cleaned or cleaned.startswith("[") else cleaned
     return None

@@ -58,7 +58,6 @@ def _basis(costs: list[float] | None) -> str:
 
 def test_a_hold_with_no_history_reads_as_the_cap_estimate() -> None:
     basis = _basis(None)
-    # The stored basis is the one the audit payload has always carried.
     assert basis == "no history — assuming per-issue cap of $15.00"
     assert _sentence(basis, 15.0) == NO_HISTORY
 
@@ -106,7 +105,6 @@ def test_only_the_exact_lead_comes_off_an_unknown_reason() -> None:
     """A reason that merely starts like the lead is kept as written."""
     said = wait_sentence("approval", "awaiting approvalx", estimate_usd=None)
     assert said == "approve a run; awaiting approvalx"
-    # The basis keeps its own edges: only the lead and its separator come off.
     said = wait_sentence(
         "approval", "awaiting approval — — odd basis —", estimate_usd=None
     )

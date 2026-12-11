@@ -46,7 +46,6 @@ def test_explicit_dir_wins_over_override(monkeypatch, tmp_path):
     cfg = DispatchConfig()
     cfg.logging.dir = "./custom-logs"
     assert cfg.logging.dir == "./custom-logs"
-    # A dir supplied at construction (as kew.toml does) is not replaced either.
     assert LoggingConfig(dir="./from-toml").dir == "./from-toml"
 
 

@@ -23,9 +23,6 @@ def store():
         yield s
 
 
-# ── Task 1: BudgetExceeded & BudgetStatus ──────────────────────────────
-
-
 class TestBudgetStatus:
     """BudgetStatus dataclass and is_within_budget property."""
 
@@ -174,9 +171,6 @@ class TestBudgetExceeded:
         assert exc_info.value.which_limit == "per_issue"
 
 
-# ── Task 2: check_budget() ─────────────────────────────────────────────
-
-
 def _make_record(
     run_id: str,
     issue_num: int,
@@ -266,12 +260,9 @@ class TestCheckBudgetPerItem:
 
     def test_non_github_items_do_not_share_a_bucket(self, store):
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # Two distinct Linear items, each $10, both on the ``0`` sentinel.
         store.save(_make_item_record("r1", "SFD-1", 10.0, now))
         store.save(_make_item_record("r2", "SFD-2", 10.0, now))
         budget = BudgetConfig(per_issue_usd=15.0)
-        # Keyed on item_id, SFD-1 alone is $10 < $15 — must NOT trip even though
-        # the combined ``0``-bucket spend ($20) exceeds the cap.
         status = check_budget(store, budget, issue_num=0, item_id="SFD-1", now=now)
         assert status.is_within_budget is True
         assert status.issue_spent_usd == pytest.approx(10.0)
@@ -280,7 +271,7 @@ class TestCheckBudgetPerItem:
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
         store.save(_make_item_record("r1", "SFD-1", 10.0, now))
         store.save(_make_item_record("r2", "SFD-1", 8.0, now))
-        store.save(_make_item_record("r3", "SFD-2", 20.0, now))  # noise
+        store.save(_make_item_record("r3", "SFD-2", 20.0, now))
         budget = BudgetConfig(per_issue_usd=15.0)
         with pytest.raises(BudgetExceeded) as exc_info:
             check_budget(store, budget, issue_num=0, item_id="SFD-1", now=now)
@@ -288,8 +279,6 @@ class TestCheckBudgetPerItem:
         assert exc_info.value.spent_usd == pytest.approx(18.0)
 
     def test_github_item_id_matches_issue_keying(self, store):
-        # A GitHub row backfills ``item_id = str(issue_num)``; passing that id
-        # yields the same per-item spend as the classic issue-keyed scan.
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
         store.save(_make_record("r1", 42, 5.0, now))
         budget = BudgetConfig(per_issue_usd=15.0)
@@ -297,8 +286,6 @@ class TestCheckBudgetPerItem:
         assert status.issue_spent_usd == pytest.approx(5.0)
 
     def test_pending_item_rows_valued_at_reservation(self, store):
-        # Two in-flight pending rows on ONE Linear item trip the per-item
-        # reservation gate — pending-row valuation survives item keying.
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
         store.save(_make_item_record("r1", "SFD-1", 0.0, now, status="pending"))
         store.save(_make_item_record("r2", "SFD-1", 0.0, now, status="pending"))
@@ -320,7 +307,6 @@ class TestCheckBudgetDailyLimit:
 
     def test_over_daily_limit_raises(self, store):
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # Multiple issues, same day
         store.save(_make_record("r1", 1, 30.0, now))
         store.save(_make_record("r2", 2, 25.0, now))
         budget = BudgetConfig(per_issue_usd=100.0, daily_usd=50.0)
@@ -345,7 +331,6 @@ class TestCheckBudgetWeeklyLimit:
 
     def test_over_weekly_limit_raises(self, store):
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # Spread costs across the week
         for i in range(5):
             day = now - timedelta(days=i)
             store.save(_make_record(f"r{i}", i + 1, 45.0, day))
@@ -371,7 +356,6 @@ class TestCheckBudgetPriority:
 
     def test_issue_checked_before_daily(self, store):
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # Both issue and daily over budget
         store.save(_make_record("r1", 42, 20.0, now))
         store.save(_make_record("r2", 42, 40.0, now))
         budget = BudgetConfig(per_issue_usd=15.0, daily_usd=50.0)
@@ -395,10 +379,8 @@ class TestCheckBudgetPendingReservation:
     def test_pending_row_ignored_without_reservation(self, store):
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
         store.save(_make_record("done", 42, 10.0, now))
-        # A pending row for the same issue carries $0 until its cost lands.
         store.save(_make_record("live", 42, 0.0, now, status="pending"))
         budget = BudgetConfig(per_issue_usd=15.0)
-        # Default reservation 0.0: only the $10 committed run counts → within.
         status = check_budget(store, budget, issue_num=42, now=now)
         assert status.issue_spent_usd == pytest.approx(10.0)
         assert status.is_within_budget is True
@@ -416,7 +398,6 @@ class TestCheckBudgetPendingReservation:
         status = check_budget(
             store, budget, issue_num=42, now=now, pending_reservation_usd=25.0
         )
-        # Worst case is reported, but a lone run does not trip the gate.
         assert status.issue_spent_usd == pytest.approx(25.0)
 
     def test_two_pending_runs_trip_issue_reservation(self, store):
@@ -425,7 +406,6 @@ class TestCheckBudgetPendingReservation:
         store.save(_make_record("live1", 42, 0.0, now, status="pending"))
         store.save(_make_record("live2", 42, 0.0, now, status="pending"))
         budget = BudgetConfig(per_issue_usd=15.0)
-        # 5 committed + 6 + 6 worst-case = 17 > 15, and two runs are in flight.
         with pytest.raises(BudgetExceeded) as exc_info:
             check_budget(
                 store, budget, issue_num=42, now=now, pending_reservation_usd=6.0
@@ -439,7 +419,6 @@ class TestCheckBudgetPendingReservation:
         store.save(_make_record("live1", 2, 0.0, now, status="pending"))
         store.save(_make_record("live2", 3, 0.0, now, status="pending"))
         budget = BudgetConfig(per_issue_usd=100.0, daily_usd=50.0)
-        # 35 + 10 + 10 = 55 > 50 daily, across two in-flight runs.
         with pytest.raises(BudgetExceeded) as exc_info:
             check_budget(
                 store, budget, issue_num=4, now=now, pending_reservation_usd=10.0
@@ -455,7 +434,6 @@ class TestCheckBudgetPendingReservation:
         store.save(_make_record("live1", 98, 0.0, now, status="pending"))
         store.save(_make_record("live2", 99, 0.0, now, status="pending"))
         budget = BudgetConfig(per_issue_usd=100.0, daily_usd=500.0, weekly_usd=200.0)
-        # 180 committed + 10 + 10 = 200 → not over; bump reservation to trip it.
         with pytest.raises(BudgetExceeded) as exc_info:
             check_budget(
                 store, budget, issue_num=99, now=now, pending_reservation_usd=11.0
@@ -467,7 +445,7 @@ class TestCheckBudgetPendingReservation:
         """Committed spend over the cap always raises — the >=2 carve-out only
         forgives worst-case reservation overshoot, never real recorded spend."""
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        store.save(_make_record("r1", 42, 16.0, now))  # committed, over cap
+        store.save(_make_record("r1", 42, 16.0, now))
         budget = BudgetConfig(per_issue_usd=15.0)
         with pytest.raises(BudgetExceeded):
             check_budget(
@@ -477,11 +455,9 @@ class TestCheckBudgetPendingReservation:
     def test_reservation_never_lowers_a_recorded_estimate(self, store):
         """A tiny reservation cannot value a pending row *below* its real cost."""
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # Two pending rows that already recorded a partial cost each.
         store.save(_make_record("live1", 42, 10.0, now, status="pending"))
         store.save(_make_record("live2", 42, 10.0, now, status="pending"))
         budget = BudgetConfig(per_issue_usd=15.0)
-        # Reservation of 1.0 is below the recorded 10.0 → worst case stays 20.0.
         with pytest.raises(BudgetExceeded) as exc_info:
             check_budget(
                 store, budget, issue_num=42, now=now, pending_reservation_usd=1.0
@@ -527,8 +503,6 @@ class TestConcurrentBudgetAdmit:
         """
         db_path = str(tmp_path / "concurrent.db")
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # Committed spend leaves room for ONE worst-case reservation, not two:
-        # 35 + 10 = 45 <= 50, but 35 + 10 + 10 = 55 > 50.
         committed = 35.0
         reservation = 10.0
         daily_cap = 50.0
@@ -590,16 +564,12 @@ class TestConcurrentBudgetAdmit:
         assert len(results) == n_workers
         admits = [r for r in results if r is True]
         refusals = [r for r in results if isinstance(r, BudgetExceeded)]
-        # Exactly one admit — the race is closed and the cap fits a single
-        # worst-case reservation; every other contender is refused.
         assert len(admits) == 1, f"expected exactly one admit, got {results}"
         assert len(refusals) == n_workers - 1, (
             f"expected {n_workers - 1} budget refusals, got {results}"
         )
         assert all(r.which_limit == "daily" for r in refusals)
 
-        # Only the winner's pending row persisted, so the aggregate worst-case
-        # spend stays under the cap regardless of how many workers raced.
         verify = SqliteRunStore(db_path)
         pending = [r for r in verify.list_since(now) if r.status == "pending"]
         verify.close()
@@ -610,7 +580,6 @@ class TestConcurrentBudgetAdmit:
         """Both threads see over-budget state when spend already exceeds the limit."""
         db_path = str(tmp_path / "concurrent2.db")
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # Pre-load spend well over the daily limit
         setup = SqliteRunStore(db_path)
         setup.save(_make_record("r1", 1, 60.0, now))
         setup.close()
@@ -670,9 +639,6 @@ class TestCheckBudgetUsesListSince:
             assert not mock_all.called, "list_all should not be called (inefficient)"
 
 
-# ── #649 Task 1: effective_budget_view + banner render + warnings ────────
-
-
 from kew.budget import (  # noqa: E402
     BudgetView,
     effective_budget_view,
@@ -687,7 +653,7 @@ class TestEffectiveBudgetView:
     """budget.effective_budget_view returns cap + provenance + spend math."""
 
     def test_default_provenance_and_zero_spend(self, store):
-        config = DispatchConfig()  # nothing configured -> all defaults
+        config = DispatchConfig()
         view = effective_budget_view(config, store, issue=42)
         assert view.runtime_cap_usd == pytest.approx(25.0)
         assert view.runtime_cap_source == "default"
@@ -720,11 +686,10 @@ class TestEffectiveBudgetView:
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
         store.save(_make_record("r1", 42, 0.30, now))
         store.save(_make_record("r2", 42, 0.11, now))
-        store.save(_make_record("r3", 99, 5.00, now))  # other issue, same day
+        store.save(_make_record("r3", 99, 5.00, now))
         config = DispatchConfig(budget={"per_issue_usd": 0.40, "daily_usd": 100.0})
         view = effective_budget_view(config, store, issue=42, now=now)
         assert view.issue_spent_usd == pytest.approx(0.41)
-        # daily aggregates across all issues today
         assert view.daily_spent_usd == pytest.approx(5.41)
 
     def test_daily_excludes_prior_days(self, store):
@@ -882,9 +847,6 @@ class TestPerIssueOverspendNote:
         assert per_issue_overspend_note(self._view(issue_spent_usd=None)) is None
 
 
-# ── Task 9 (F5): review pool separation ────────────────────────────────
-
-
 def _make_review_record(
     run_id: str,
     item_id: str,
@@ -918,13 +880,10 @@ class TestReviewPoolSeparation:
         """check_budget on an item with a review_remediation run must NOT count
         that spend toward the per-issue implementation cap."""
         now = datetime(2026, 3, 18, 12, 0, 0, tzinfo=UTC)
-        # $8 review_remediation run — must NOT count toward $15 impl cap.
         store.save(_make_review_record("r-rev", "42", 8.0, now, "review_remediation"))
-        # $6 implementation run — well within $15 cap.
         store.save(_make_record("r-impl", 42, 6.0, now, item_id="42"))
         budget = BudgetConfig(per_issue_usd=15.0)
         status = check_budget(store, budget, issue_num=42, item_id="42", now=now)
-        # Only the $6 impl run counts; the $8 review run must be invisible.
         assert status.is_within_budget is True
         assert status.issue_spent_usd == pytest.approx(6.0)
 
@@ -1007,7 +966,6 @@ class TestPrSubjectBudget:
         )
         budget = BudgetConfig(daily_usd=40.0)
 
-        # Before the row exists (the driver) and after (inside try_admit_run).
         with pytest.raises(BudgetExceeded) as predicted:
             check_pr_subject_budget(
                 store,
@@ -1058,7 +1016,6 @@ class TestPrSubjectBudget:
         )
         budget = BudgetConfig(daily_usd=100.0, weekly_usd=40.0)
 
-        # Before the row exists (the driver) and after (inside try_admit_run).
         with pytest.raises(BudgetExceeded) as predicted:
             check_pr_subject_budget(
                 store,

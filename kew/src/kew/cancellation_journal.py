@@ -97,7 +97,7 @@ class CancellationJournal:
                 payload = json.loads(path.read_text(encoding="utf-8"))
                 request = (payload["run_id"], payload["startup_state"])
             except FileNotFoundError:
-                continue  # Another reaper completed this request.
+                continue
             except (OSError, UnicodeError, ValueError, TypeError, KeyError):
                 _logger.warning(
                     "cancellation request %s is unreadable; skipping it", path.name

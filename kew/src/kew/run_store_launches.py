@@ -11,8 +11,6 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import kew.run_store
 
-#: An admission writes its run row inside a bounded transaction, so a
-#: cancellation request that still has no row after this long never will.
 CANCELLATION_REPLAY_LIMIT_SECONDS = 3600.0
 
 if TYPE_CHECKING:
@@ -121,9 +119,6 @@ class RunLaunchStoreMixin:
         ).fetchall()
         if max_attempts is not None and len(occupied) >= max_attempts:
             raise CiFixAttemptsExhausted("CI fix retry limit reached")
-        # Refusal can free an earlier slot. Compact under the same write lock,
-        # so count + 1 remains unique even when a later repair already started.
-        # Recovered starts without an ordinal follow existing numbered slots.
         for ordinal, receipt in enumerate(occupied, 1):
             self._execute(
                 "UPDATE run_launches SET ordinal = ? WHERE run_id = ?",
@@ -204,18 +199,9 @@ class RunLaunchStoreMixin:
         """Retry acknowledged cancellation without inferring process liveness."""
         for run_id, startup_state in self._cancellation_journal.pending():
             try:
-                if self.finalize_cancelled_run(run_id, startup_state=startup_state):
-                    self._cancellation_journal.remove(run_id)
-                elif self._cancellation_replay_expired(run_id):
-                    # This replay changed nothing. A marker recorded before its
-                    # run row commits settles on a later pass (round 25), so a
-                    # young one is kept. Past the bound nothing can arrive that
-                    # would settle it -- the row never committed, or another
-                    # actor terminalized it and the receipt already reflects
-                    # this state -- and replaying it forever cost every
-                    # admission and tick another immediate transaction and left
-                    # its file behind (governed review rounds 2 and 3,
-                    # 2026-09-21).
+                if self.finalize_cancelled_run(
+                    run_id, startup_state=startup_state
+                ) or self._cancellation_replay_expired(run_id):
                     self._cancellation_journal.remove(run_id)
             except Exception:
                 _logger.exception(

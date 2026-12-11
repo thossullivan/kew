@@ -98,7 +98,6 @@ class _FakeGh:
 
 @pytest.fixture
 def gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_FakeGh]:
-    # A noexec pytest tmpfs cannot launch the shim; HOME can (see fake_gcloud).
     fallback = None if launchable(tmp_path) else tempfile.mkdtemp(dir=Path.home())
     state = Path(fallback or tmp_path) / "gh"
     state.mkdir()
@@ -137,7 +136,6 @@ def contained_checkout(
     _git(checkout, "push", "-q", "origin", "main")
     base = _git(checkout, "rev-parse", "HEAD")
     worktree.write_checkout_generation(checkout)
-    # The agent commits in the container; the host publishes the branch.
     _git(checkout, "checkout", "-qb", "agent/issue-7")
     (checkout / "widget.txt").write_text("after\n")
     _git(checkout, "commit", "-qam", "fix it")
@@ -218,8 +216,6 @@ def test_contained_success_posts_the_agent_report_once(
     config = _config()
     result = _result(tmp_path)
 
-    # The sandbox publishes the agent's report once its PR exists, then the
-    # success path runs; between them the PR carries one report.
     assert dispatch_core._post_agent_report(
         _PR_URL, result.log_file, config, result=result
     )
@@ -281,7 +277,6 @@ def test_fallback_is_skipped_after_the_agent_report_posted(
     comment_at = next(
         i for i, call in enumerate(gh.calls()) if call[:2] == ["pr", "comment"]
     )
-    # The fallback trusts the recorded post; it never re-reads the PR.
     assert not any(call[:2] == ["pr", "view"] for call in gh.calls()[comment_at:])
 
 
@@ -336,8 +331,6 @@ def test_a_contained_run_posts_one_report_across_publication_and_success(
     config = _config()
     result = _result(tmp_path)
 
-    # The sandbox publishes the branch, PR and report; the success path then
-    # finds the PR by branch and finalizes it on the same result.
     _publish_contained(result, config, contained_checkout)
     dispatch_core._handle_success_pr(_ctx(config), result, tmp_path, True)
 
@@ -354,8 +347,6 @@ def test_an_agent_published_run_keeps_only_the_report_the_agent_posted(
     config.publication.publish = "checkout"
     result = _result(tmp_path)
     gh.has_pr(9)
-    # The agent created the PR and ran ``gh pr comment`` itself, as its
-    # prompt tells it to; its comment carries no run marker.
     gh.has_comment(9, _REPORT)
 
     dispatch_core._handle_success_pr(_ctx(config), result, tmp_path, False)
@@ -390,7 +381,6 @@ def test_a_contained_run_retries_its_own_report_when_the_first_post_failed(
     assert gh.reports() == []
     dispatch_core._handle_success_pr(_ctx(config), result, tmp_path, True)
 
-    # kew opened this PR, so the agent could not comment; kew posts its report.
     [report] = gh.reports()
     assert report.startswith("**Agent-authored report** from kew run `run-abc`")
     assert f"\n\n{quoted(_REPORT)}\n\n" in report

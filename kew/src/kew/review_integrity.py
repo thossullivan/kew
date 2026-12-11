@@ -40,15 +40,11 @@ from kew.test_integrity import (
 
 _logger = logging.getLogger(__name__)
 
-#: Evidence lines rendered per flag; the rest are counted, not shown.
 MAX_EVIDENCE_PER_FLAG = 20
-#: Characters kept of one evidence line.
 _MAX_EVIDENCE_CHARS = 200
 _COMMIT_MARK = "\0"
-#: What an undeclared edit's evidence says after its node id.
 _NO_LINE = "is edited and no Behavior changes line names it"
 
-#: How to answer ``undeclared_test_edits``.
 _UNDECLARED_EDITS_RULE = (
     "`undeclared_test_edits` names existing test functions this diff edits that "
     "no line of the PR body's **Behavior changes** section names. The merge's "
@@ -69,7 +65,6 @@ _UNDECLARED_EDITS_RULE = (
     "each test no accepted proposal covers.\n"
 )
 
-#: Proposed lines shown to the reviewer; the rest are counted, not shown.
 MAX_PROPOSED_SHOWN = 60
 
 _DECLARED_RULE = (
@@ -113,8 +108,6 @@ def read_integrity_report(
     against its **Behavior changes** section the way the held-out gate reads
     it; ``None`` means the body was not read, and nothing is checked.
     """
-    # --no-renames: a test file renamed away is its base path removed, so an
-    # edit made under the new name is still judged against the old file.
     diff = _git_text(
         checkout,
         [
@@ -210,10 +203,10 @@ def _test_edits(
     before = _git_text(checkout, ["show", f"{base}:{path}"])
     after = _git_text(checkout, ["show", f"{head}:{path}"])
     if is_frontend_test_path(path):
-        same = before is None or before == after  # absent from base: added
+        same = before is None or before == after
         return [] if same else [(path, Evidence(path, None, f"{path} {_NO_LINE}"))]
     if before is None or after is None:
-        return []  # added or deleted: no existing test was edited in place
+        return []
     edits: list[tuple[str, Evidence]] = []
     for name, line in edited_tests(before, after):
         node_id = held_out_node_id(f"{path}::{name}")
@@ -221,9 +214,6 @@ def _test_edits(
     return edits
 
 
-#: A path-shaped token in a **Behavior changes** line. SvelteKit route paths
-#: carry ``(group)``, ``[param]``, ``+page`` and ``@layout`` segments, so those
-#: characters belong to the token.
 _PATH_TOKEN = re.compile(r"[\w./()\[\]+@-]+")
 
 
@@ -256,9 +246,6 @@ def _test_paths_on(line: str) -> list[str]:
     return [t for t in tokens if is_frontend_test_path(t)]
 
 
-#: A **Behavior changes** line's list marker, and the separators between what
-#: it declares and its reason, most specific first: the ``—`` the prompts ask
-#: for, then an en dash, a spaced hyphen, a colon.
 _LIST_MARKER = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _SEPARATORS = (
     re.compile(r"\s—\s"),

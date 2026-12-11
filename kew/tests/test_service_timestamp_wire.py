@@ -45,7 +45,6 @@ def _heartbeat(**over: object) -> EpicHeartbeatDTO:
 def test_a_naive_audit_timestamp_leaves_the_api_as_utc() -> None:
     dto = AuditEventDTO(id=1, timestamp="2026-09-24T15:46:58", event="dispatch_started")
     assert dto.timestamp == "2026-09-24T15:46:58+00:00"
-    # The same instant the writer meant, not the reader's wall clock.
     assert datetime.fromisoformat(dto.timestamp) == datetime(
         2026, 9, 24, 15, 46, 58, tzinfo=UTC
     )
@@ -59,8 +58,6 @@ def test_an_offset_bearing_timestamp_keeps_its_instant() -> None:
 
 
 def test_an_unparseable_timestamp_is_passed_through_not_dropped() -> None:
-    # The surfaces that render it already answer "—" for a stamp they cannot
-    # read; swallowing the field would make the row render as untimed instead.
     dto = AuditEventDTO(id=1, timestamp="not-a-date", event="e")
     assert dto.timestamp == "not-a-date"
 
@@ -72,7 +69,6 @@ def test_the_epic_heartbeat_states_its_tick_in_utc(field: str) -> None:
 
 
 def test_a_heartbeat_that_never_ticked_stays_absent() -> None:
-    # None is "no tick", a different fact from a tick at the epoch.
     dto = _heartbeat()
     assert dto.last_tick_ts is None
     assert dto.last_tick_started_at is None

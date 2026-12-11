@@ -18,8 +18,6 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Every test here exercises the tree-wide nav scan (the real tree, or the same
-# scan over a synthetic tree), so the whole module runs under `-m policy`.
 pytestmark = pytest.mark.policy
 
 
@@ -47,10 +45,6 @@ def _exclude_patterns(config: dict[str, Any]) -> list[str]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        # This reader implements the gitignore rules mkdocs.yml uses: `*` and
-        # `?` stay inside one path segment, `**` crosses segments, and a
-        # leading or inner `/` anchors at the docs root. A negation or a
-        # character class would need more; refuse it rather than misread it.
         assert not line.startswith("!") and "[" not in line, (
             f"unsupported exclude_docs pattern {line!r}"
         )
@@ -84,7 +78,6 @@ def _glob_regex(glob: str) -> str:
 def _excluded(page: str, patterns: list[str]) -> bool:
     """Whether a gitignore pattern matches the page or a directory above it."""
     parts = page.split("/")
-    # "design", "design/record.md": a pattern naming a directory excludes its pages.
     prefixes = ["/".join(parts[:end]) for end in range(1, len(parts) + 1)]
     for pattern in patterns:
         directory_only = pattern.endswith("/")
@@ -166,8 +159,6 @@ def test_a_page_outside_the_nav_is_reported_unless_excluded(tmp_path: Path) -> N
 
 
 def test_a_star_in_exclude_docs_does_not_cross_a_slash(tmp_path: Path) -> None:
-    # MkDocs reads `/d*.md` with gitignore rules: it excludes `docs.md` at the
-    # root and still builds `design/record.md`.
     docs = _docs_tree(tmp_path, "index.md", "docs.md", "design/record.md")
     config = "nav:\n  - Intro: index.md\nexclude_docs: |\n  /d*.md\n"
 

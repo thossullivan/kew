@@ -62,13 +62,11 @@ def test_a_suspect_queue_is_in_the_set_until_it_is_resumed(store: Any) -> None:
     assert datetime.fromisoformat(row.age) <= later - timedelta(hours=3)
     assert row.sentence
 
-    # A verify that found main red keeps the queue stopped, and says which main.
     store.suspect_merge_queue_main(REPO, "ignored", red_on="ab" * 20)
     (row,) = _queue_rows(store)
     assert "abababababab verified red" in row.reason
     assert "a train stopped after #7 merged" in row.reason
 
-    # A pass verifying main green is what resumes the queue.
     store.clear_merge_queue_suspect(REPO)
     assert _queue_rows(store) == []
 
@@ -200,7 +198,6 @@ def test_a_landed_mismatch_is_never_said_as_verified_red(store: Any) -> None:
         "(PR #9 landed with an unverified tree)"
     ) in row.reason
 
-    # main moved and a verify of it failed: now it is red, and says why.
     store.suspect_merge_queue_main(
         REPO, "ignored", red_on="ef" * 20, failure="test_api failed"
     )
@@ -209,7 +206,6 @@ def test_a_landed_mismatch_is_never_said_as_verified_red(store: Any) -> None:
     assert "nobody verified" not in row.reason
     assert "#9 landed unverified" in row.reason
 
-    # A bare suspect (a pass dying mid-merge) keeps what was found.
     store.suspect_merge_queue_main(REPO, "a pass stopped while merging #10")
     (row,) = _queue_rows(store)
     assert f"main {'ef' * 6} verified red (test_api failed)" in row.reason

@@ -32,9 +32,6 @@ from kew.publication_filter import filter_artifact
 
 SCRIPT = Path(__file__).resolve().parents[2] / "docker" / "extract-artifact.sh"
 
-# sha256sum is the one that bites: macOS ships `shasum`, not `sha256sum`, so
-# without this the suite FAILS rather than skips on a developer machine that
-# never installed coreutils.
 _PRODUCER_TOOLS = ("bash", "git", "jq", "sha256sum")
 
 pytestmark = pytest.mark.skipif(
@@ -115,7 +112,6 @@ class TestTheWholeChain:
         assert sorted(e.path for e in artifact.entries) == ["a.txt", "c.txt"]
         assert artifact.deletions == ("old.txt",)
         assert artifact.base_sha == base
-        # The content the host gets back is the content the agent committed.
         content = {e.path: artifact.content(e) for e in artifact.entries}
         assert content["a.txt"] == b"two\n"
 
@@ -186,7 +182,6 @@ class TestTheWholeChain:
 
         entry = next(e for e in artifact.entries if e.path == ":(top)")
         assert artifact.content(entry) == b"its own content\n"
-        # And the host refuses the name anyway, for the colon.
         verdict = filter_artifact(artifact, existing_modes={}, destination_paths=[])
         assert {r.rule for r in verdict.rejections} == {"colon"}
 
@@ -986,8 +981,6 @@ class TestWhatTheWiderWorkspaceRefusesToCarry:
         """
         repo, base = _repo(tmp_path, {"a.txt": "one\n"})
         (repo / "untracked.txt").write_text("work\n", encoding="utf-8")
-        # An index git cannot read. Everything the base check needs still
-        # works, so the run gets as far as enumerating and then cannot.
         broken = tmp_path / "broken.index"
         broken.write_bytes(b"not an index")
         out = tmp_path / "artifact"

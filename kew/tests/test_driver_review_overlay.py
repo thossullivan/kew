@@ -46,9 +46,6 @@ def _overlay(facts: NodeFacts, review: ReviewOverlay) -> DriverStatus:
     return overlay_status(facts, [], reserved=False, held_reason=None, review=review)
 
 
-# --- disabled / grandfathering -------------------------------------------
-
-
 def test_review_disabled_open_pr_is_in_review() -> None:
     ds = _overlay(_facts(), ReviewOverlay(enabled=False))
     assert ds is DriverStatus.IN_REVIEW
@@ -60,15 +57,11 @@ def test_none_review_open_pr_is_in_review() -> None:
 
 
 def test_enabled_no_rounds_unapproved_enrols_into_review() -> None:
-    # PR opened under an enabled epic, not yet approved, no reviewer has run:
-    # enrol → ADVERSARIAL_REVIEW (awaiting the first reviewer dispatch).
     ds = _overlay(_facts(review_decision=None), ReviewOverlay(enabled=True))
     assert ds is DriverStatus.ADVERSARIAL_REVIEW
 
 
 def test_enabled_no_rounds_already_approved_is_grandfathered() -> None:
-    # Flag flipped while the PR was already human-approved: PRE_POLICY grandfather
-    # — it must NOT be thrown back into review (F9).
     ds = _overlay(_facts(review_decision="APPROVED"), ReviewOverlay(enabled=True))
     assert ds is DriverStatus.IN_REVIEW
 
@@ -99,12 +92,9 @@ def test_observed_in_review_without_current_head_verdict_enrols_approved_pr() ->
     assert ds is DriverStatus.ADVERSARIAL_REVIEW
 
 
-# --- live reviewer / remediator reservations ------------------------------
-
-
 def test_live_reviewer_reservation_is_adversarial_review() -> None:
     ds = _overlay(
-        _facts(review_decision="APPROVED"),  # approval is irrelevant mid-review
+        _facts(review_decision="APPROVED"),
         ReviewOverlay(enabled=True, reserved_kind=ADVERSARIAL_REVIEW_RUN_KIND),
     )
     assert ds is DriverStatus.ADVERSARIAL_REVIEW
@@ -116,9 +106,6 @@ def test_live_remediation_reservation_is_remediating() -> None:
         ReviewOverlay(enabled=True, reserved_kind=REVIEW_REMEDIATION_RUN_KIND),
     )
     assert ds is DriverStatus.REMEDIATING
-
-
-# --- verdict-driven states ------------------------------------------------
 
 
 def test_ready_verdict_bound_to_current_head_is_in_review() -> None:
@@ -136,7 +123,6 @@ def test_ready_verdict_bound_to_current_head_is_in_review() -> None:
 
 
 def test_ready_verdict_on_stale_head_reenters_review() -> None:
-    # Force-push after a READY verdict → verdict void → re-review (F1).
     ds = _overlay(
         _facts(head_oid="head2"),
         ReviewOverlay(
@@ -165,9 +151,6 @@ def test_needs_changes_verdict_is_remediating() -> None:
 
 
 def test_rounds_exhausted_hold_wins_over_review_lifecycle() -> None:
-    # The driver writes the review_rounds_exhausted hold at the cap; it routes
-    # to HELD (precedence 1) even though review is enabled with a NEEDS_CHANGES
-    # verdict that would otherwise read REMEDIATING.
     ds = overlay_status(
         _facts(),
         [],

@@ -135,14 +135,10 @@ def _run_races(store: SqliteRunStore, reader: _FakeReader):
     )
 
 
-# --- F6: out-of-band merge -------------------------------------------------
-
-
 def test_out_of_band_merge_kills_reviewer_and_attests(tmp_path) -> None:
     db = str(tmp_path / "d.db")
     with SqliteRunStore(db) as store:
         run_id = _seed_live_reviewer(store)
-        # Human merged the PR; the issue auto-closed via `Closes #N`.
         reader = _FakeReader(
             issue=_issue_dict(state="CLOSED", pr_number=99),
             pr={"state": "MERGED", "headRefOid": "head1"},
@@ -151,11 +147,9 @@ def test_out_of_band_merge_kills_reviewer_and_attests(tmp_path) -> None:
         outcome = _run_races(store, reader)
 
         assert outcome.merged_unreviewed == [ITEM]
-        # Reviewer killed + reconciled: reservation released, run terminal.
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
         killed = store.get(run_id)
         assert killed is not None and killed.status == "killed"
-        # MERGED_UNREVIEWED attested — the chain never goes silent on a bypass.
         events = store.list_audit_events(item_id=ITEM)
         verdicts = [e for e in events if e.event == "adversarial_review_verdict"]
         assert len(verdicts) == 1
@@ -181,18 +175,13 @@ def test_out_of_band_merge_kills_live_remediator(tmp_path) -> None:
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
         killed = store.get(run_id)
         assert killed is not None and killed.status == "killed"
-        # run_kind preserved so the F4 status filter still ignores the kill row.
         assert killed.run_kind == REVIEW_REMEDIATION_RUN_KIND
-
-
-# --- F7: PR closed/superseded mid-review -----------------------------------
 
 
 def test_pr_closed_mid_review_holds_and_never_reenters_frontier(tmp_path) -> None:
     db = str(tmp_path / "d.db")
     with SqliteRunStore(db) as store:
         run_id = _seed_live_reviewer(store)
-        # PR positively read CLOSED-unmerged while the reviewer was live.
         reader = _FakeReader(
             issue=_issue_dict(state="OPEN", pr_number=99),
             pr={"state": "CLOSED", "headRefOid": "head1"},
@@ -204,8 +193,6 @@ def test_pr_closed_mid_review_holds_and_never_reenters_frontier(tmp_path) -> Non
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
         killed = store.get(run_id)
         assert killed is not None and killed.status == "killed"
-        # HELD review_pr_closed — and the overlay routes it to HELD, so the node
-        # stays OUT of the dispatch frontier and never derives back to TODO.
         holds = {h.item_id: h.reason for h in store.list_epic_holds(EPIC)}
         assert holds.get(ITEM) == "review_pr_closed"
         ds = overlay_status(
@@ -237,14 +224,10 @@ def test_vanished_pr_reference_holds(tmp_path) -> None:
         assert holds.get(ITEM) == "review_pr_closed"
 
 
-# --- false-positive guards: a live reviewer survives -----------------------
-
-
 def test_live_reviewer_with_open_pr_survives(tmp_path) -> None:
     db = str(tmp_path / "d.db")
     with SqliteRunStore(db) as store:
         run_id = _seed_live_reviewer(store)
-        # PR still OPEN: the reviewer is legitimately in flight.
         reader = _FakeReader(
             issue=_issue_dict(state="OPEN", pr_number=99),
             pr={"state": "OPEN", "headRefOid": "head1"},
@@ -254,7 +237,6 @@ def test_live_reviewer_with_open_pr_survives(tmp_path) -> None:
 
         assert outcome.merged_unreviewed == []
         assert outcome.held_pr_closed == []
-        # Reservation + run untouched.
         assert [r.run_id for r in store.list_epic_reservations(REVIEW_EPIC_REF)] == [
             run_id
         ]
@@ -309,7 +291,7 @@ def test_transient_issue_read_failure_keeps_reviewer(tmp_path) -> None:
     db = str(tmp_path / "d.db")
     with SqliteRunStore(db) as store:
         run_id = _seed_live_reviewer(store)
-        reader = _FakeReader(issue=None, pr=None)  # issue read failed closed
+        reader = _FakeReader(issue=None, pr=None)
 
         outcome = _run_races(store, reader)
 
@@ -330,9 +312,7 @@ def test_transient_pr_read_failure_keeps_reviewer(tmp_path) -> None:
     db = str(tmp_path / "d.db")
     with SqliteRunStore(db) as store:
         run_id = _seed_live_reviewer(store)
-        reader = _FakeReader(
-            issue=_issue_dict(state="OPEN", pr_number=99), pr=None
-        )  # PR read failed closed
+        reader = _FakeReader(issue=_issue_dict(state="OPEN", pr_number=99), pr=None)
 
         outcome = _run_races(store, reader)
 

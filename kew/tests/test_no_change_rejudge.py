@@ -205,11 +205,6 @@ def _rejudged_events(db_path: Path) -> list[Any]:
         return list(store.list_audit_events(event="no_change_rejudged"))
 
 
-# --------------------------------------------------------------------------- #
-# confirm
-# --------------------------------------------------------------------------- #
-
-
 def test_a_base_four_commits_on_that_touch_no_judged_path_confirms(
     repo: Path, ledger: Path
 ) -> None:
@@ -339,11 +334,6 @@ def test_a_decided_outcome_gone_stale_names_reject_not_rejudge(
 
     assert f'kew no-change reject {ITEM} --reason "…"' in result.output
     assert "kew no-change rejudge" not in result.output
-
-
-# --------------------------------------------------------------------------- #
-# rejudge
-# --------------------------------------------------------------------------- #
 
 
 def test_rejudge_refuses_a_touched_judged_path_and_records_nothing(
@@ -520,7 +510,6 @@ def test_an_accepted_override_whose_audit_row_fails_exits_nonzero_and_says_so(
     judged_on = _git(repo, "rev-parse", "HEAD")
     main = _four_commits(repo, touching=JUDGED)
     judgment_id = _pending(ledger, judged_on)
-    # The ledger's own store class: the persistence boundary under the verb.
     with _open(ledger) as opened:
         ledger_store = type(opened)
     append = ledger_store.append_audit_event

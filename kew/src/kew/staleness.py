@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-CACHE_TTL_SECONDS = 86_400  # 24 hours
+CACHE_TTL_SECONDS = 86_400
 _PYPI_LATEST_URL = "https://pypi.org/pypi/kew-cli/json"
 _OPT_OUT_ENV = "KEW_NO_UPDATE_CHECK"
 
@@ -56,9 +56,6 @@ def _resolve_current_version() -> str:
         from kew import __version__
 
         return __version__
-
-
-# Cache
 
 
 def _install_fingerprint(version: str, direct_url: dict[str, Any] | None) -> str:
@@ -99,9 +96,6 @@ def _write_cache(path: Path, *, latest: str | None, editable: str | None) -> Non
         path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-# Version check (PyPI JSON API)
-
-
 def _fetch_latest_version() -> str | None:
     req = Request(_PYPI_LATEST_URL, headers={"Accept": "application/json"})  # noqa: S310 — PyPI JSON API, not arbitrary URL
     try:
@@ -127,9 +121,6 @@ def _version_lt(a: str, b: str) -> bool:
     ta, tb = _version_tuple(a), _version_tuple(b)
     max_len = max(len(ta), len(tb))
     return ta + (0,) * (max_len - len(ta)) < tb + (0,) * (max_len - len(tb))
-
-
-# Editable-branch detection
 
 
 def _get_direct_url() -> dict[str, Any] | None:
@@ -226,9 +217,6 @@ def check_editable_staleness() -> str | None:
     return _check_editable_branch()
 
 
-# Repo-version skew
-
-
 def _read_repo_kew_version() -> str | None:
     pyproject = Path("kew/pyproject.toml")
     if not pyproject.is_file():
@@ -287,12 +275,8 @@ def check_orchestrator_skew(*, db_path: Path | None = None) -> list[str]:
     return warnings
 
 
-# Governance config drift
-
-# Governance sections whose local and committed copies can differ.
 _GOVERNANCE_SECTIONS = ("budget", "breaker", "security")
 
-# Sections the supervising process enforces from the local config.
 _LOCALLY_GOVERNED_SECTIONS = frozenset({"budget", "breaker"})
 
 
@@ -425,9 +409,6 @@ def check_governance_config_drift(
         return warnings
     except Exception:  # noqa: BLE001 — must never break startup
         return []
-
-
-# Public API
 
 
 def _staleness_warnings(current: str, latest: object, editable: object) -> list[str]:

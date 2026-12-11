@@ -63,7 +63,6 @@ CREATED = "c" * 64
 REAPED = "never_started_run_reaped"
 INTENDED = "dead_run_container_removal_intended"
 REMOVED = "dead_run_container_removed"
-#: What the reap event says on every path: admission, the tick, kew settle.
 REAP_FIELDS = {
     "container_id",
     "container_name",
@@ -204,9 +203,7 @@ def test_a_dead_runs_never_started_container_is_removed_and_its_slot_freed(
     [event] = store.list_audit_events(event=REAPED, run_id="dead-run")
     assert event.payload["container_id"] == CREATED
     assert set(event.payload) == REAP_FIELDS
-    # The slot is free: a fleet capped at one admits the next run.
     assert _admit(store, tmp_path, cap=1)
-    # A second reconcile finds nothing more to do and audits nothing more.
     assert store.sweep_dead_pending() == 0
     assert len(store.list_audit_events(event=REAPED)) == 1
 
@@ -282,8 +279,6 @@ def test_a_container_whose_labels_cannot_be_read_is_kept_with_that_reason(
     assert store.list_audit_events(event=REAPED) == []
 
 
-#: The instant the liveness reconciler's clock is held at, where a case needs
-#: a start that is a fixed distance from "now" however long the run takes.
 _PINNED = datetime(2026, 10, 25, 12, 0, tzinfo=UTC)
 
 
@@ -511,8 +506,6 @@ def test_one_tick_reaps_a_never_started_node_so_it_no_longer_reads_progressing(
     assert "1010" in result.failed
     assert "1010" not in result.in_flight
     assert result.signal.value != "progressing"
-    # The tick writes the same reap event, with the same fields, as admission
-    # and kew settle do, after the intent naming the container.
     [event] = store.list_audit_events(event=REAPED, run_id="run-1010")
     assert set(event.payload) == REAP_FIELDS
     assert event.payload["container_id"] == CREATED

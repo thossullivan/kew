@@ -65,7 +65,6 @@ class TestApproverGate:
             set_config_override(
                 store, field="budget.per_issue_usd", value=42.0, config=cfg
             )
-        # Gate fires before any side-effect: no override row, no audit event.
         assert store.get_config_override("budget.per_issue_usd") is None
         assert store.list_audit_events(limit=10, event="config_override_set") == []
 
@@ -113,10 +112,10 @@ class TestProvenance:
         ].payload
         assert payload["field"] == "budget.per_issue_usd"
         assert payload["new_value"] == 15.0
-        assert payload["actor"]  # actor id auto-composed, non-empty
+        assert payload["actor"]
         assert payload["source"] == "web"
         assert payload["reason"] == ""
-        assert "file_value" in payload  # old→new provenance
+        assert "file_value" in payload
 
     def test_event_emitted_before_store_write(self, store, monkeypatch):
         cfg = _config()
@@ -129,7 +128,6 @@ class TestProvenance:
             set_config_override(
                 store, field="agent.model", value="claude-opus-4-8", config=cfg
             )
-        # The audit event persists even though the effector failed.
         events = store.list_audit_events(limit=10, event="config_override_set")
         assert len(events) == 1
 
@@ -167,9 +165,6 @@ class TestRevert:
         assert rev.payload["field"] == "budget.per_issue_usd"
         assert rev.payload["actor"] == "alice"
         assert rev.policy_hash is not None
-
-
-# ── the human-review policy override (I13C, Tasks 55-56) ────────────
 
 
 class TestHumanReviewOverride:
@@ -251,19 +246,16 @@ class TestHumanReviewOverride:
         )
         return job
 
-    # -- set / lower -----------------------------------------------------
-
     def test_lowering_a_field_advances_the_generation(self, store, monkeypatch):
         monkeypatch.setenv("KEW_ACTOR", "alice")
         cfg = self._cfg(approvers=["alice"])
         state = self._set(store, cfg)
 
         assert state.values[self._FIELD] == 200
-        assert state.values["human_review.max_paths"] == 20  # untouched
+        assert state.values["human_review.max_paths"] == 20
         assert state.generation == 1
         assert state.source == "override"
         assert state.expires_at is None
-        # A second edit supersedes the first rather than stacking.
         again = self._set(store, cfg, field="human_review.max_paths", value=5)
         assert again.generation == 2
         assert again.values[self._FIELD] == 200
@@ -289,8 +281,6 @@ class TestHumanReviewOverride:
         cfg.project.repo = ""
         with pytest.raises(ReviewPolicyError):
             human_review_state(store, config=cfg, now=self._NOW)
-
-    # -- expiry ----------------------------------------------------------
 
     def test_expiry_is_durable_and_renders_a_pending_reversion(
         self, store, monkeypatch
@@ -354,7 +344,7 @@ class TestHumanReviewOverride:
 
         state = self._set(store, cfg, value=300, now=self._AFTER)
         assert state.values[self._FIELD] == 300
-        assert state.generation == 3  # 1 -> reverted 2 -> the new edit
+        assert state.generation == 3
         reverted = store.list_audit_events(event="human_review_policy_reverted")
         assert len(reverted) == 1
         assert reverted[0].payload["reason"] == "expired"
@@ -371,8 +361,6 @@ class TestHumanReviewOverride:
         assert state.values[self._FIELD] == 300
         assert state.generation == 2
         assert store.get_human_review_policy(self._REPO) is not None
-
-    # -- generation as a compare-and-swap --------------------------------
 
     def test_a_stale_generation_is_refused_and_changes_nothing(
         self, store, monkeypatch
@@ -403,8 +391,6 @@ class TestHumanReviewOverride:
             )
         assert store.get_human_review_policy(self._REPO).max_diff_lines == 300
 
-    # -- authority --------------------------------------------------------
-
     def test_a_blocked_actor_can_neither_set_nor_revert(self, store, monkeypatch):
         cfg = self._cfg(approvers=["alice"])
         monkeypatch.setenv("KEW_ACTOR", "alice")
@@ -417,8 +403,6 @@ class TestHumanReviewOverride:
             revert_human_review_override(store, config=cfg, now=self._NOW)
         assert store.get_human_review_policy(self._REPO).max_diff_lines == 200
         assert store.get_human_review_policy(self._REPO).generation == 1
-
-    # -- evidence ---------------------------------------------------------
 
     def test_the_event_carries_old_new_actor_reason_time_and_generation(
         self, store, monkeypatch
@@ -453,8 +437,6 @@ class TestHumanReviewOverride:
         assert len(store.list_audit_events(event="human_review_override_set")) == 1
         assert store.get_human_review_policy(self._REPO) is None
 
-    # -- revert -----------------------------------------------------------
-
     def test_revert_restores_the_system_policy_and_audits_before_the_delete(
         self, store, monkeypatch
     ):
@@ -488,8 +470,6 @@ class TestHumanReviewOverride:
     def test_reverting_nothing_raises_not_found(self, store):
         with pytest.raises(OverrideNotFound):
             revert_human_review_override(store, config=self._cfg(), now=self._NOW)
-
-    # -- occupancy --------------------------------------------------------
 
     def test_lowering_below_occupancy_evicts_nothing_and_renders_over_cap(
         self, store, monkeypatch

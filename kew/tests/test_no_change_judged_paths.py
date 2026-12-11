@@ -28,7 +28,6 @@ from kew.run_store import RunRecord, SqliteRunStore
 from kew.subprocess_utils import TOOL_PATHS
 from kew.tracking import DispatchResult
 
-#: The tracked files the reliability issues below name, where kew keeps them.
 KEW_FILES = (
     "docs/cli/no-change.md",
     "docs/cli/publication.md",
@@ -52,8 +51,6 @@ KEW_FILES = (
     "kew/tests/test_waits.py",
 )
 
-#: The shapes of #3199, #3193 and #3191: every one cites its spec under the
-#: gitignored ``.kew/docs/plans``, which no ``git ls-files`` lists.
 ISSUE_3199 = (
     "Stuck nodes name their cause and the command that moves them\n"
     "Spec: .kew/docs/plans/2026-10-25-reliability.md, node R9\n"
@@ -119,13 +116,13 @@ def test_a_full_path_and_a_dot_slash_path_resolve_to_themselves() -> None:
 @pytest.mark.parametrize(
     "named",
     [
-        "../outside.txt",  # resolves to no tracked file
-        "tick.py",  # two tracked files end in it
-        "src/",  # a directory
-        "src/kew",  # a directory, spelled without the slash
-        "src/*.py",  # a glob
-        "kew.toml",  # an untracked or ignored file
-        "config.branches.base",  # a dotted code name, not a file
+        "../outside.txt",
+        "tick.py",
+        "src/",
+        "src/kew",
+        "src/*.py",
+        "kew.toml",
+        "config.branches.base",
     ],
 )
 def test_one_name_that_is_not_exactly_one_tracked_file_records_none(
@@ -293,7 +290,6 @@ def test_a_dispatch_records_the_paths_its_issue_text_names(
             exit_code=0, issue_num=42, log_file=tmp_path / "run.log", run_id="run-1"
         )
         ctx = _context(store, base, "The bug is in `src/app.py:1`.")
-        # The agent's own checkout, cut from the project's main.
         checkout = tmp_path / "agent-checkout"
         _git(tmp_path, "clone", "-q", str(project), str(checkout))
         with patch("kew.labels.run"):

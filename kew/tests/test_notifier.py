@@ -14,8 +14,6 @@ from kew.notifier import (
     notify_approval_hold,
 )
 
-# ── NotificationEvent ──────────────────────────────────────────────────
-
 
 class TestNotificationEvent:
     def test_minimal_creation(self):
@@ -51,9 +49,6 @@ class TestNotificationEvent:
         assert event.metadata == {"attempt": 2}
 
 
-# ── Notifier protocol ─────────────────────────────────────────────────
-
-
 class TestNotifierProtocol:
     def test_github_notifier_satisfies_protocol(self):
         assert isinstance(GitHubNotifier(), Notifier)
@@ -64,12 +59,6 @@ class TestNotifierProtocol:
                 pass
 
         assert isinstance(FakeNotifier(), Notifier)
-
-
-# ── GitHubNotifier ─────────────────────────────────────────────────────
-
-
-# ── build_notifier ─────────────────────────────────────────────────────
 
 
 def _make_config(repo: str = "", webhook_url: str = "") -> DispatchConfig:
@@ -137,9 +126,6 @@ class TestBuildNotifier:
         assert len(result.notifiers) == 0
 
 
-# ── CompositeNotifier ──────────────────────────────────────────────────
-
-
 class TestCompositeNotifier:
     """Tests for CompositeNotifier dispatch behavior."""
 
@@ -166,7 +152,7 @@ class TestCompositeNotifier:
             severity="info",
             message="Test event",
         )
-        composite.notify(event)  # Should not raise
+        composite.notify(event)
 
     def test_error_in_first_notifier_does_not_block_second(self) -> None:
         """If the first notifier raises, the second must still be called."""
@@ -186,13 +172,10 @@ class TestCompositeNotifier:
             severity="info",
             message="Test event",
         )
-        composite.notify(event)  # Should not raise
+        composite.notify(event)
         assert len(second_calls) == 1, (
             "Second notifier should have been called despite first raising"
         )
-
-
-# ── WebhookNotifier text key ───────────────────────────────────────────
 
 
 def test_webhook_payload_includes_text_key():
@@ -201,7 +184,7 @@ def test_webhook_payload_includes_text_key():
     def fake_run(cmd, **kw):
         captured["payload"] = cmd[cmd.index("-d") + 1]
 
-        class R:  # minimal CompletedProcess stand-in
+        class R:
             returncode = 0
 
         return R()
@@ -213,11 +196,8 @@ def test_webhook_payload_includes_text_key():
     import json
 
     payload = json.loads(captured["payload"])
-    assert payload["text"] == "hello"  # additive Slack-compatible key
-    assert payload["message"] == "hello"  # existing key preserved
-
-
-# ── deliver_report ─────────────────────────────────────────────────────
+    assert payload["text"] == "hello"
+    assert payload["message"] == "hello"
 
 
 def test_deliver_report_no_webhook_returns_false():
@@ -237,8 +217,6 @@ def test_deliver_report_posts_when_configured():
 
 
 def test_deliver_report_raises_on_transport_failure():
-    # A configured webhook whose POST fails (curl non-zero) must raise, not
-    # silently report success.
     import pytest
 
     from kew.notifier import ReportDeliveryError
@@ -246,12 +224,9 @@ def test_deliver_report_raises_on_transport_failure():
     config = DispatchConfig()
     config.alerting.webhook_url = "https://hook"
     with patch("kew.notifier.subprocess_utils.run") as mock_run:
-        mock_run.return_value = type("R", (), {"returncode": 22})()  # curl -f HTTP>=400
+        mock_run.return_value = type("R", (), {"returncode": 22})()
         with pytest.raises(ReportDeliveryError):
             deliver_report("# report body", config)
-
-
-# ── notify_approval_hold ───────────────────────────────────────────────
 
 
 def test_notify_approval_hold_fires_event_with_instructions():

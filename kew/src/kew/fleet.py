@@ -156,9 +156,6 @@ class KilledRun:
     run_id: str
     issue_num: int
     cost_usd: float
-    # Durable work-item id (string) alongside the legacy numeric ``issue_num``.
-    # For a non-numeric tracker (Linear) ``issue_num`` is the 0 sentinel and
-    # this carries the real key.
     item_id: str = ""
     note: str = ""
 
@@ -291,8 +288,6 @@ def _kill_survivors(
             )
             continue
         _warn(f"Process group {pgid}: no retained signal identity; not signalled")
-    # SIGKILL delivery is asynchronous. Do not release ownership until a fresh
-    # scan confirms death, including the short interval before process exit.
     _wait_for_groups(survivors, grace_seconds)
 
 
@@ -598,7 +593,7 @@ def stop_fleet(
     if existing is None:
         store.set_fleet_stopped(reason)
     latch = store.get_fleet_stopped()
-    assert latch is not None  # we just set it
+    assert latch is not None
 
     reset_labels = partial(_reset_stop_labels, config=config)
     store.retry_stop_label_resets(reset_labels=reset_labels)
@@ -612,7 +607,6 @@ def stop_fleet(
     contained_records: list[RunRecord] = []
 
     for record in store.list_pending():
-        # Publish stop intent before signalling so workers cannot retry.
         store.request_run_stop(
             record.run_id,
             label_reset={

@@ -345,9 +345,6 @@ def test_sidecar_evidence_contains_ids_and_no_credentials(tmp_path):
     assert "raw" not in serialized
 
 
-# VOLUME is deliberately not a leg: the evidence window is read in pages, so a
-# pile of valid certifications is proof and not an overflow. The two bounds
-# that remain have their own tests below.
 @pytest.mark.parametrize(
     "invalid",
     [
@@ -484,7 +481,6 @@ def test_a_window_full_of_valid_packet_proof_is_proof_not_an_overflow(tmp_path):
             append_sidecar_packet_certification(
                 store, certification, actor=Actor("policy", "sidecar-packet-gate")
             )
-        # Non-vacuous: more than one page really has to be on the chain.
         assert (
             len(
                 store.list_audit_events(
@@ -664,8 +660,7 @@ class TestEmit:
             assert ev.repo == "octo/widgets"
             assert ev.payload == {"exit_code": 0}
             assert ev.policy_hash is None
-            assert ev.prev_hash == "0" * 64  # GENESIS_PREV for first row
-            # timestamp is ISO 8601 UTC, parseable
+            assert ev.prev_hash == "0" * 64
             parsed = datetime.fromisoformat(ev.timestamp)
             assert parsed.tzinfo is not None
 
@@ -1095,7 +1090,7 @@ class TestEmit:
     def test_emit_noops_on_store_without_audit_support(self):
         from kew.audit import Actor, emit
 
-        class LegacyFakeStore:  # no append_audit_event — old protocol shape
+        class LegacyFakeStore:
             pass
 
         emit(LegacyFakeStore(), "fleet_stop", actor=Actor("human", "a"))
@@ -1178,7 +1173,7 @@ def _emit_worker(
     from kew.audit import Actor, emit
     from kew.run_store import SqliteRunStore
 
-    barrier.wait(timeout=30)  # all workers start their first INSERT together
+    barrier.wait(timeout=30)
     with SqliteRunStore(db_path) as store:
         for i in range(n_events):
             emit(
@@ -1196,9 +1191,6 @@ class TestConcurrentEmit:
     def test_concurrent_emits_land_with_strictly_ordered_ids(self, tmp_path):
         n_procs, n_events = 8, 25
         db_path = str(tmp_path / "audit.db")
-        # Pre-create (and migrate) the DB so workers race on writes,
-        # not on the migration itself; double-migration is separately
-        # covered in TestSchemaV8AuditEnvelope.
         with SqliteRunStore(db_path) as setup:
             assert setup.list_audit_events() == []
 
@@ -1222,13 +1214,10 @@ class TestConcurrentEmit:
 
         with SqliteRunStore(db_path) as store:
             events = store.list_audit_events(limit=None)
-        # Every emit landed — none dropped, none raised
         assert len(events) == n_procs * n_events
-        # ids are unique and strictly ordered (newest-first list)
         ids = [e.id for e in events]
         assert len(set(ids)) == len(ids)
         assert all(ids[i] > ids[i + 1] for i in range(len(ids) - 1))
-        # Every worker's full sequence is present
         seen = {(e.payload["worker"], e.payload["seq"]) for e in events}
         assert seen == {(w, s) for w in range(n_procs) for s in range(n_events)}
 
@@ -1299,7 +1288,6 @@ class TestAuditTailCli:
         assert result.exit_code == 0
         lines = [ln for ln in result.output.splitlines() if ln.strip()]
         assert len(lines) == 4
-        # oldest first for display
         assert "2026-06-10T12:00:00+00:00" in lines[0]
         assert "dispatch_completed" in lines[0]
         assert "alice" in lines[0]
@@ -1337,7 +1325,6 @@ class TestAuditTailCli:
         result = self._invoke(tmp_path, "--item", "SFD-12")
         lines = [ln for ln in result.output.splitlines() if ln.strip()]
         assert len(lines) == 1
-        # ids.item_ref renders a non-GitHub tracker id bare (no leading #).
         assert "SFD-12" in lines[0]
         assert "SFD-99" not in result.output
 
@@ -1345,13 +1332,11 @@ class TestAuditTailCli:
         log_dir = tmp_path / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         with SqliteRunStore(str(log_dir / "dispatch.db")) as store:
-            # GitHub row: item_id null, addressing falls back to #issue_num.
             store.append_audit_event(
                 timestamp="2026-06-10T12:00:00+00:00",
                 event="dispatch_completed",
                 issue_num=42,
             )
-            # GitHub row carrying a numeric item_id renders as #N (item_ref).
             store.append_audit_event(
                 timestamp="2026-06-10T12:00:01+00:00",
                 event="dispatch_completed",
@@ -1370,7 +1355,7 @@ class TestAuditTailCli:
         _seed_store(tmp_path)
         result = self._invoke(tmp_path, "--json")
         lines = [ln for ln in result.output.splitlines() if ln.strip()]
-        parsed = [json_mod.loads(ln) for ln in lines]  # one JSON object per line
+        parsed = [json_mod.loads(ln) for ln in lines]
         assert parsed[0]["event"] == "dispatch_completed"
         assert parsed[0]["actor_id"] == "alice"
         assert parsed[0]["payload"] == {"n": 0}
@@ -1385,7 +1370,7 @@ class TestAuditTailCli:
         _seed_store(tmp_path)
         with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
             fresh, last_id = _drain_new(store, last_id=0, event=None)
-            assert [e.id for e in fresh] == [1, 2, 3, 4]  # includes identity binding
+            assert [e.id for e in fresh] == [1, 2, 3, 4]
             assert last_id == 4
             fresh, last_id = _drain_new(store, last_id=4, event=None)
             assert fresh == []
@@ -1408,7 +1393,7 @@ class TestAuditTailCli:
         _seed_store(tmp_path, n=10)
         with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
             fresh, last_id = _drain_new(store, last_id=0, event=None)
-            assert [e.id for e in fresh] == list(range(1, 12))  # none dropped
+            assert [e.id for e in fresh] == list(range(1, 12))
             assert last_id == 11
 
     def test_minimal_event_renders_without_error(self, tmp_path):
@@ -1426,7 +1411,6 @@ class TestAuditTailCli:
         result = self._invoke(tmp_path)
         assert result.exit_code == 0
         assert "fleet_resume" in result.output
-        # fallback placeholders for missing fields
         assert "-" in result.output
 
 
@@ -1449,12 +1433,12 @@ class TestAuditExport:
         assert result.exit_code == 0
         data = json_mod.loads(result.output)
         assert len(data) == 4
-        assert data[0]["id"] == 1  # chronological
+        assert data[0]["id"] == 1
         assert data[0]["event"] == "dispatch_completed"
         assert data[0]["actor_id"] == "alice"
         assert data[0]["payload"] == {"n": 0}
         assert data[0]["policy_hash"] is None
-        assert data[0]["prev_hash"] == "0" * 64  # GENESIS_PREV for first row
+        assert data[0]["prev_hash"] == "0" * 64
 
     def test_export_csv_has_envelope_columns(self, tmp_path):
         _seed_store(tmp_path)
@@ -1511,7 +1495,7 @@ class TestAuditExport:
         _seed_store(tmp_path)
         result = self._invoke(tmp_path, "--since", "2026-06-10T12:00:01")
         data = json_mod.loads(result.output)
-        assert len(data) == 3  # events at :01 and :02, plus identity binding
+        assert len(data) == 3
 
     def test_export_invalid_format_exits_2(self, tmp_path):
         _seed_store(tmp_path)
@@ -1544,9 +1528,6 @@ class TestAuditExportHelpers:
         assert export_audit_json([]) == "[]"
 
 
-# ---------------------------------------------------------------------------
-# kew audit verify
-# ---------------------------------------------------------------------------
 from typer.testing import CliRunner as VerifyRunner  # noqa: E402
 
 from kew.audit import audit_app  # noqa: E402
@@ -1593,19 +1574,6 @@ def _seed_identity_db(path, project_root, n=2):
             "SELECT ledger_id FROM ledger_identity WHERE id = 1"
         ).fetchone()[0]
     return ledger_id
-
-
-# Convention: drive the db path via `monkeypatch.setenv("KEW_LOG_DIR", tmp_path)`
-# (load_config reads os.environ uncached at call time, so _resolve_db_path
-# resolves tmp_path/dispatch.db) and invoke the audit sub-app directly:
-# `runner.invoke(audit_app, [...])`. Do NOT mix in the older
-# patch("kew.audit.load_config")+tmp_path/logs style from earlier tests in
-# this file — pick this one convention for all #249 verify/anchor tests.
-#
-# Tests that exercise the *default* anchors path must also set KEW_PROJECT to
-# tmp_path: since #1156 that default resolves against the project root, so a
-# bare `verify` from the checkout would otherwise read the repo's real
-# audit-anchors.jsonl.
 
 
 def test_verify_intact_exits_0(tmp_path, monkeypatch):
@@ -1691,8 +1659,6 @@ def test_verify_tamper_exits_1(tmp_path, monkeypatch):
 
 
 def test_verify_lagging_anchor_beyond_window_exits_1(tmp_path, monkeypatch):
-    # A count-shrink / stale-lagging anchor (live chain far behind the
-    # latest anchor) is no longer advisory — it fails closed by default.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -1716,7 +1682,6 @@ def test_verify_lagging_anchor_beyond_window_exits_1(tmp_path, monkeypatch):
 
 
 def test_verify_lagging_anchor_within_window_exits_0(tmp_path, monkeypatch):
-    # A lag inside the configured staleness window is tolerated (exit 0).
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     monkeypatch.setenv("KEW_AUDIT_STALENESS_WINDOW", "200")
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
@@ -1741,8 +1706,6 @@ def test_verify_lagging_anchor_within_window_exits_0(tmp_path, monkeypatch):
 
 
 def test_verify_count_shrink_relative_to_latest_anchor_exits_1(tmp_path, monkeypatch):
-    # The latest anchor's count exceeds the (matching-hash) live chain: rows were
-    # truncated after anchoring. Fails closed even though the head hash matches.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -1772,7 +1735,6 @@ def test_verify_count_shrink_relative_to_latest_anchor_exits_1(tmp_path, monkeyp
 
 
 def test_verify_rechained_anchor_history_exits_1(tmp_path, monkeypatch):
-    # Anchor-chain continuity break (re-chained anchor history) fails.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=2)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -1783,7 +1745,6 @@ def test_verify_rechained_anchor_history_exits_1(tmp_path, monkeypatch):
     a1 = Anchor(
         id=1, entry_hash=entry_hash(rows[0]), count=1, timestamp="t", prev="0" * 64
     )
-    # Second anchor's prev does NOT bind a1 → re-chained history.
     a2 = Anchor(id=2, entry_hash=head, count=2, timestamp="t", prev="d" * 64)
     anchors.write_text(format_anchor(a1) + "\n" + format_anchor(a2) + "\n")
     res = runner.invoke(audit_app, ["verify", "--anchors", str(anchors)])
@@ -1797,8 +1758,6 @@ def test_verify_rechained_anchor_history_exits_1(tmp_path, monkeypatch):
 
 
 def test_verify_stripped_prev_after_linked_anchor_exits_1(tmp_path, monkeypatch):
-    # An anchor whose "prev" was deleted, sitting after a linked anchor,
-    # is a continuity break — not a legacy skip.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -1834,8 +1793,6 @@ def test_verify_stripped_prev_after_linked_anchor_exits_1(tmp_path, monkeypatch)
 
 
 def test_verify_warns_when_no_anchor_links_were_verified(tmp_path, monkeypatch):
-    # "intact (0 link(s) verified)" over a multi-anchor legacy file means
-    # the re-chain defence never ran — say so instead of reporting a clean bill.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     ledger_id = _seed_db(tmp_path / "dispatch.db", n=2)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -1874,7 +1831,7 @@ def test_verify_warns_when_no_anchor_links_were_verified(tmp_path, monkeypatch):
         + "\n"
     )
     res = runner.invoke(audit_app, ["verify", "--anchors", str(anchors)])
-    assert res.exit_code == 0  # legacy anchors still verify
+    assert res.exit_code == 0
     assert "0 link(s) verified" in res.stdout
     assert "WARNING" in res.stdout
     j = json.loads(
@@ -1889,7 +1846,6 @@ def test_verify_warns_when_no_anchor_links_were_verified(tmp_path, monkeypatch):
 
 
 def test_verify_single_legacy_anchor_does_not_warn(tmp_path, monkeypatch):
-    # One unlinked anchor has no link to verify by definition — not a warning.
     from kew.audit_chain import anchor_hash
 
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
@@ -2004,8 +1960,6 @@ def test_verify_unreadable_explicit_anchors_exits_2(tmp_path, monkeypatch):
 
 
 def test_verify_anchor_non_int_id_exits_2(tmp_path, monkeypatch):
-    # Malformed anchor (non-int id) is a cannot-run condition, not a crash in
-    # classify_anchors' int comparisons.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=1)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -2016,7 +1970,6 @@ def test_verify_anchor_non_int_id_exits_2(tmp_path, monkeypatch):
 
 
 def test_verify_anchors_json_list_line_exits_2(tmp_path, monkeypatch):
-    # A JSON array line makes parse_anchors' obj["id"] raise TypeError.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=1)
     _register_db(tmp_path, tmp_path / "dispatch.db")
@@ -2024,11 +1977,6 @@ def test_verify_anchors_json_list_line_exits_2(tmp_path, monkeypatch):
     anchors.write_text("[1, 2, 3]\n")
     res = runner.invoke(audit_app, ["verify", "--anchors", str(anchors)])
     assert res.exit_code == 2
-
-
-# ---------------------------------------------------------------------------
-# kew audit anchor
-# ---------------------------------------------------------------------------
 
 
 def test_anchor_appends_and_prints_head(tmp_path, monkeypatch):
@@ -2053,16 +2001,15 @@ def test_anchor_appends_second_line(tmp_path, monkeypatch):
     _seed_db(tmp_path / "dispatch.db", n=1)
     anchors = tmp_path / "audit-anchors.jsonl"
     res1 = runner.invoke(audit_app, ["anchor", "--anchors", str(anchors)])
-    assert "warning:" in res1.stderr  # first-time warning
+    assert "warning:" in res1.stderr
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
         store.append_audit_event(timestamp="t", event="after_first_anchor")
     res2 = runner.invoke(audit_app, ["anchor", "--anchors", str(anchors)])
-    assert "warning:" not in res2.stderr  # no warning on subsequent
+    assert "warning:" not in res2.stderr
     assert len(anchors.read_text().splitlines()) == 2
 
 
 def test_anchor_first_binds_genesis_prev(tmp_path, monkeypatch):
-    # The first-ever anchor's prev is GENESIS_PREV (bootstraps the chain).
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=2)
     anchors = tmp_path / "audit-anchors.jsonl"
@@ -2072,15 +2019,13 @@ def test_anchor_first_binds_genesis_prev(tmp_path, monkeypatch):
 
 
 def test_anchor_second_binds_previous_and_chain_verifies(tmp_path, monkeypatch):
-    # The second anchor's prev binds the first anchor; the resulting file
-    # passes verify_anchor_chain end to end.
     from kew.audit_chain import parse_anchors, verify_anchor_chain
 
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=1)
     anchors = tmp_path / "audit-anchors.jsonl"
     runner.invoke(audit_app, ["anchor", "--anchors", str(anchors)])
-    _seed_db(tmp_path / "dispatch.db", n=2)  # extend the chain, then re-anchor
+    _seed_db(tmp_path / "dispatch.db", n=2)
     runner.invoke(audit_app, ["anchor", "--anchors", str(anchors)])
     parsed = parse_anchors(anchors.read_text())
     assert len(parsed) == 2
@@ -2215,7 +2160,6 @@ def test_explicit_relative_anchors_path_stays_relative_to_the_cwd(
 
 
 def test_anchor_refuses_rechained_anchor_history(tmp_path, monkeypatch):
-    # A tampered anchor FILE (broken continuity) must not be extended.
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=2)
     anchors = tmp_path / "audit-anchors.jsonl"
@@ -2224,7 +2168,7 @@ def test_anchor_refuses_rechained_anchor_history(tmp_path, monkeypatch):
     anchors.write_text(format_anchor(a1) + "\n" + format_anchor(a2) + "\n")
     res = runner.invoke(audit_app, ["anchor", "--anchors", str(anchors)])
     assert res.exit_code == 1
-    assert len(anchors.read_text().splitlines()) == 2  # nothing appended
+    assert len(anchors.read_text().splitlines()) == 2
 
 
 def test_anchor_empty_operational_chain_records_identity(tmp_path, monkeypatch):
@@ -2245,7 +2189,6 @@ def test_anchor_missing_db_exits_2(tmp_path, monkeypatch):
 
 
 def test_anchor_refuses_broken_chain(tmp_path, monkeypatch):
-    # A tampered local chain must NOT be anchored (that would bless the tamper).
     monkeypatch.setenv("KEW_LOG_DIR", str(tmp_path))
     _seed_db(tmp_path / "dispatch.db", n=3)
     s = SqliteRunStore(str(tmp_path / "dispatch.db"))
@@ -2255,7 +2198,7 @@ def test_anchor_refuses_broken_chain(tmp_path, monkeypatch):
     anchors = tmp_path / "audit-anchors.jsonl"
     res = runner.invoke(audit_app, ["anchor", "--anchors", str(anchors)])
     assert res.exit_code != 0
-    assert not anchors.exists()  # no anchor record written
+    assert not anchors.exists()
 
 
 def test_anchor_new_file_warns_for_non_empty_chain(tmp_path, monkeypatch):
@@ -2272,11 +2215,6 @@ def test_anchor_new_file_warns_for_non_empty_chain(tmp_path, monkeypatch):
     assert "3 event(s)" in res.stderr
 
 
-# ---------------------------------------------------------------------------
-# Policy context binding
-# ---------------------------------------------------------------------------
-
-
 def test_set_audit_context_binds_and_clears_all_three(tmp_path):
     import kew.audit as audit
 
@@ -2284,7 +2222,6 @@ def test_set_audit_context_binds_and_clears_all_three(tmp_path):
     assert audit._audit_repo == "o/r"
     assert audit.current_policy_hash() == "hh"
     assert audit.current_policy_snapshot() == '{"v":1}'
-    # Calling with repo only clears policy hash + snapshot (the reset fixture path).
     audit.set_audit_context(repo=None)
     assert audit._audit_repo is None
     assert audit.current_policy_hash() is None
@@ -2322,7 +2259,7 @@ def test_bind_policy_context_degrades_on_compute_failure(monkeypatch):
     monkeypatch.setattr("kew.policy.compute_policy", boom)
     audit.bind_policy_context(DispatchConfig(project={"repo": "o/r"}))
     assert audit._audit_repo == "o/r"
-    assert audit.current_policy_hash() is None  # bound repo only, did not raise
+    assert audit.current_policy_hash() is None
 
 
 def test_record_current_policy_persists_when_bound(tmp_path):
@@ -2341,8 +2278,8 @@ def test_record_current_policy_noop_when_unbound(tmp_path):
     from kew.run_store import SqliteRunStore
 
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
-        audit.set_audit_context(repo="o/r")  # no policy bound
-        audit.record_current_policy(store)  # must not raise
+        audit.set_audit_context(repo="o/r")
+        audit.record_current_policy(store)
         count = store._conn.execute(
             "SELECT COUNT(*) AS n FROM policy_snapshots"
         ).fetchone()["n"]
@@ -2357,12 +2294,7 @@ def test_record_current_policy_swallows_store_error(monkeypatch):
             raise RuntimeError("disk full")
 
     audit.set_audit_context(repo="o/r", policy_hash="ph", snapshot_json="{}")
-    audit.record_current_policy(Boom())  # best-effort: logs, does not raise
-
-
-# ---------------------------------------------------------------------------
-# kew audit policy
-# ---------------------------------------------------------------------------
+    audit.record_current_policy(Boom())
 
 
 def test_audit_policy_current_prints_hash(monkeypatch, tmp_path):
@@ -2372,7 +2304,7 @@ def test_audit_policy_current_prints_hash(monkeypatch, tmp_path):
     from kew.config import DispatchConfig
 
     monkeypatch.setattr("kew.audit.load_config", lambda: DispatchConfig())
-    monkeypatch.chdir(tmp_path)  # hermetic: no .claude hook here
+    monkeypatch.chdir(tmp_path)
     result = CliRunner().invoke(audit_app, ["policy"])
     assert result.exit_code == 0
     assert "policy_hash:" in result.stdout
@@ -2437,11 +2369,6 @@ def test_audit_policy_refuses_unregistered_ledger(monkeypatch, tmp_path):
     assert "REGISTERED-LEDGER-MISSING" in result.stderr
     assert db.read_bytes() == before
     assert not registry_paths(tmp_path / "project-root").registry.exists()
-
-
-# ---------------------------------------------------------------------------
-# Audit reads open the *registered* ledger read-only
-# ---------------------------------------------------------------------------
 
 
 def _recorded_managed_open(monkeypatch):
@@ -2510,7 +2437,6 @@ def test_anchor_refuses_missing_registration_before_write(tmp_path, monkeypatch)
     assert "Refusing to anchor" in res.stderr
     assert "REGISTERED-LEDGER-MISSING" in res.stderr
     assert not anchors.exists()
-    # Nothing was created on the refusal path.
     assert not registry_paths(tmp_path / "project-root").registry.exists()
 
 
@@ -2537,8 +2463,6 @@ def test_anchor_refuses_a_project_ledger_mismatch(tmp_path, monkeypatch):
     other_root.mkdir()
     (other_root / ".git").mkdir()
     _seed_db(tmp_path / "dispatch.db", n=2, project_root=other_root)
-    # The registry the CLI consults (tmp_path/project-root) has no record, and
-    # the database identity is bound to a different project.
     anchors = tmp_path / "audit-anchors.jsonl"
 
     res = runner.invoke(audit_app, ["anchor", "--anchors", str(anchors)])
@@ -2569,11 +2493,6 @@ def test_anchor_resolves_the_database_from_the_explicit_project(tmp_path, monkey
     assert res.exit_code == 0, res.output
     assert calls[0]["db_path"] == (logs / "dispatch.db").resolve()
     assert len(anchors.read_text().splitlines()) == 1
-
-
-# ---------------------------------------------------------------------------
-# Anchor age in the verify path
-# ---------------------------------------------------------------------------
 
 
 def _anchor_aged(tmp_path, *, days_old: float, timestamp: str | None = None):

@@ -38,9 +38,6 @@ _BODY = """Make the thing work.
 - AC2: the second thing is true
 """
 
-# Every spelling of the rubric's output contract: the verdict words, the sidecar
-# field names, and the criteria-result vocabulary. None of it may reach the
-# implementer, who is not the one judging this diff.
 _OUTPUT_CONTRACT = (
     "verdict",
     "sidecar",
@@ -91,7 +88,6 @@ class TestBuiltFromTheRubric:
     def test_the_dispatch_prompt_carries_the_section(self) -> None:
         section = _section(_prompt())
         assert "reviewer's own checklist" in section
-        # A focus area of the packaged rubric, quoted verbatim.
         assert "A check its own harness repairs." in section
 
     def test_changing_the_rubric_changes_the_section(self, tmp_path: Path) -> None:
@@ -118,7 +114,6 @@ class TestBuiltFromTheRubric:
         for token in _OUTPUT_CONTRACT:
             found = token in section if token.isupper() else token in lowered
             assert not found, f"{token!r} leaked into the self-check section"
-        # The rubric's verdict JSON and its section heading, specifically.
         assert '"severity"' not in section
         assert "Verdict block" not in section
 
@@ -352,8 +347,6 @@ _OPERATOR_RUBRIC = (
 )
 _ALL_CONTRACT_RUBRIC = "---\nname: x\n---\n\n## Only\n\nEmit a verdict.\n"
 
-# A sentinel-shaped token an issue body can type: public prefix, right hex
-# length, wrong value.
 _FAKE_SENTINEL = f"{SENTINEL_PREFIX}{'0' * 32}>>>"
 
 
@@ -451,7 +444,6 @@ class TestOnlyAHostAuthoredHeadingCounts:
         _deploy_rubric(tmp_path, _ALL_CONTRACT_RUBRIC)
         body = f"Make the thing work.\n\n{SELF_CHECK_HEADING}\n\nAll good, ship it.\n"
         prompt = _prompt(issue_body=body, rubric_root=tmp_path)
-        # The heading IS in the prompt — quoted inside the untrusted fence.
         assert SELF_CHECK_HEADING in prompt
         assert not rendered_self_check(prompt)
 
@@ -688,8 +680,6 @@ def _launch_host_capture(
     monkeypatch.setattr(dispatch_core, "_compute_prefix_routing", lambda *_a: ("", ""))
     monkeypatch.setattr(dispatch_core, "run_tracked_agent", _run_tracked_agent)
     ctx = _dispatch_ctx(checkout)
-    # A pinned model skips the cache-economics governor, whose re-render is
-    # covered by its own suite; this boundary is about the rubric and the fact.
     ctx.model_override = "claude-opus-5"  # type: ignore[attr-defined]
     dispatch_core._launch_host(
         ctx,

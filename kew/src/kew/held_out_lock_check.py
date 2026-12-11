@@ -24,7 +24,6 @@ import re
 import sys
 from collections.abc import Iterable
 
-#: A PEP 508 requirement's distribution name, at the start of the string.
 _NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
 
 
@@ -108,7 +107,7 @@ def is_stale(pyproject: dict[str, object], lock: dict[str, object]) -> bool:
     project = pyproject.get("project")
     name = project.get("name") if isinstance(project, dict) else None
     if not isinstance(name, str):
-        return False  # no project for a lock to match
+        return False
     packages = lock.get("package")
     root = next(
         (
@@ -139,7 +138,6 @@ def main(argv: list[str]) -> int:
             pyproject = tomllib.load(handle)
         with open(argv[1], "rb") as handle:
             lock = tomllib.load(handle)
-    # TOMLDecodeError is a ValueError, named without tomllib, which may be absent.
     except (ImportError, OSError, IndexError, ValueError) as exc:
         sys.stderr.write(f"kew lock check: cannot read the project or lock: {exc}\n")
         return 0

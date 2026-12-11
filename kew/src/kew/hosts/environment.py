@@ -22,13 +22,8 @@ from collections.abc import Mapping
 
 from kew.hosts.errors import CredentialVariableRefused, VariableNameRefused
 
-#: Names kew forwards from its own environment when present. None of them is a
-#: credential. This is a *local*-host allowlist.
 AMBIENT_ALLOWLIST: tuple[str, ...] = ("PATH", "HOME", "LANG", "LC_ALL", "TZ")
 
-#: The PATH a job runs under on a *remote* host, in order. ``$HOME`` is expanded
-#: by the *host's* shell, not here: it is the job's own home, which kew does not
-#: know and must not guess.
 REMOTE_PATH_ENTRIES: tuple[str, ...] = (
     "$HOME/.local/bin",
     "/usr/local/bin",
@@ -39,15 +34,10 @@ REMOTE_PATH_ENTRIES: tuple[str, ...] = (
     "/sbin",
 )
 
-#: :data:`REMOTE_PATH_ENTRIES` as a shell PATH value.
 REMOTE_PATH = ":".join(REMOTE_PATH_ENTRIES)
 
-#: Anything containing one of these is credential-shaped (`*TOKEN*`, `*KEY*`,
-#: `*SECRET*`), whatever it is prefixed or suffixed with.
 CREDENTIAL_SUBSTRINGS: tuple[str, ...] = ("TOKEN", "KEY", "SECRET", "PASSWORD")
 
-#: Whole credential namespaces: a host gets nothing from the forge, the
-#: tracker, the cloud SDK, or any model provider.
 CREDENTIAL_PREFIXES: tuple[str, ...] = (
     "GH_",
     "GITHUB_",
@@ -60,8 +50,6 @@ CREDENTIAL_PREFIXES: tuple[str, ...] = (
 )
 
 
-#: What a job variable may be named: the portable character set, which is
-#: also the set every shell accepts in an assignment.
 VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 

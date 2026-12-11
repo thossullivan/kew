@@ -98,7 +98,6 @@ def test_a_configured_template_is_the_source_of_the_roles_it_applies_to() -> Non
         "config-template",
         "prompts/custom.md.j2",
     )
-    # A role [prompt] never applies to keeps its own source.
     assert (sources["planning"].kind, sources["planning"].name) == (
         "packaged-template",
         "epic-plan.md.j2",

@@ -138,7 +138,6 @@ def _require_primary_checkout() -> Path:
     when there is none."""
     repo_root = _primary_checkout(project_root())
     if isinstance(repo_root, str):
-        # Without it a registered worktree would be deleted unregistered.
         _error(
             f"kew gc --apply: no git checkout found at {project_root()} "
             f"({repo_root}); without it kew cannot unregister a worktree, so "
@@ -163,7 +162,6 @@ def gc(
 ) -> None:
     """List what closed work left on disk; --apply removes it."""
     config = _c.load_config()
-    # gh reads tracker state, git unregisters a registered worktree.
     subprocess_utils.preflight_tools(required=("gh", "git"))
     db_path = _require_ledger(config)
     repo_root = _require_primary_checkout() if apply else None

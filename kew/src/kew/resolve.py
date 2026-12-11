@@ -149,9 +149,6 @@ def _build_resolve_prompt(
     *profile_addendum* renders once, under its own heading, before the safety
     and publication sections; without one the bytes are the base render's.
     """
-    # Fence the attacker-influenced conflicted paths with a per-render sentinel;
-    # the unfenceable branch names lose the fence vocabulary at the render
-    # boundary instead.
     sentinel = make_sentinel()
     files_text = "\n".join(f"- `{f}`" for f in conflict_info.conflicted_files)
     conflicted_files_fenced = fence_untrusted(files_text, sentinel)
@@ -328,9 +325,6 @@ def _assert_no_short_marker_blocks(worktree_dir: Path) -> None:
             continue
         if b"\0" in raw:
             continue
-        # A byte-order mark would sit in front of a first-line marker and
-        # defeat the anchored pattern; invalid UTF-8 is still text to git,
-        # so bad bytes are escaped rather than making the file unscannable.
         text = raw.removeprefix(b"\xef\xbb\xbf").decode("utf-8", "surrogateescape")
         if _file_has_short_marker_block(text):
             raise RuntimeError(
@@ -390,7 +384,6 @@ def _publish_resolved_branch(
         return
 
     _assert_resolved_worktree(worktree_dir)
-    # Commit first, prove second, push last.
     _commit_publication_worktree(worktree_dir, commit_message)
     _assert_resolved_worktree(worktree_dir)
     local_head = _worktree_head_sha(worktree_dir)
@@ -704,7 +697,6 @@ def _finish_conflict_resolution(
     try:
         _require_remediation_publication(store, result, producer_run_id)
         if host_publication:
-            # Not onto a head a merge verify claimed meanwhile.
             wait_out_merge_claim(
                 store, pr_number, expected_head_sha, flow="conflict resolution"
             )
@@ -794,7 +786,6 @@ def _clean_integration_run_id(
         return None
     ensure_publication_credentials(store, run_id=producer_run_id)
     if not store.list_route_profiles(producer_run_id):
-        # Legacy native runs have no immutable profile.
         return None
     ensure_publication_credentials(
         store, run_id=producer_run_id, producer_run_id=producer_run_id
@@ -838,9 +829,7 @@ def _finish_clean_resolution(
         branch=branch_name,
         repo=config.project.repo or None,
     )
-    # Not onto a head a merge verify claimed meanwhile.
     wait_out_merge_claim(store, pr_number, expected_head_sha, flow="base integration")
-    # A clean merge can still break the build: check before the push.
     run_resolution_checks(worktree_dir, config, since=expected_head_sha)
     push_status = _push_clean_integration(
         worktree_dir=worktree_dir,
@@ -913,8 +902,6 @@ def _resolve_containment_for_run(
         return resolve_remediation_containment(
             config,
             runner=runner,
-            # Threaded, not omitted: the OpenShell egress gate reads its
-            # certification off this store.
             store=store,
             inference_transport=inference_transport,
         )
@@ -965,7 +952,6 @@ def _run_resolve(
     *on_conflict* observes the conflicts the base integration left, before any
     attempt to resolve them.
     """
-    # Refuse before fetching refs or changing a preserved checkout.
     resolved = resolve_runner(config)
     inference_transport = resolve_inference_transport(
         config, resolved.runner, resolved.model
@@ -1089,8 +1075,6 @@ def _run_conflicted_resolve(
         branch=branch_name,
         repo=config.project.repo or None,
     )
-    # Canonical mode never verifies through checkout-rooted Git.
-    # A contained runner also needs host publication under the escape hatch.
     host_publication = _canonical_or_host_publication(
         publication_mode,
         resolved.runner.publication_style,
@@ -1117,7 +1101,6 @@ def _run_conflicted_resolve(
         return CommandOutcome("not_run", 1)
     launch_state = LaunchState()
     try:
-        # Off the host store, never the checkout being resolved.
         addendum = launch_addendum(store, "resolve")
         prompt = _build_resolve_prompt(
             pr_number=pr_number,
@@ -1155,9 +1138,6 @@ def _run_conflicted_resolve(
             sandbox_posture=containment.posture,
             validate_continuation=False,
             force_budget=force_budget,
-            # No override here, so the ceiling is agent.max_budget_usd. It reaches
-            # claude-code as an argv flag on the host and NOT inside a container,
-            # so a contained run needs kew to watch instead.
             budget_check=budget_watchdog(
                 config.agent.max_budget_usd,
                 runner_name=resolved.runner.name,
@@ -1201,7 +1181,6 @@ def _run_conflicted_resolve(
             runner=resolved.runner.name,
         )
         cleanup_worktree(worktree_dir, branch_name)
-        # Raw exit 2, the code the refused run row carries.
         return CommandOutcome(
             "not_run", 2, str(exc), category=PROMPT_CONFIGURATION_REFUSAL
         )

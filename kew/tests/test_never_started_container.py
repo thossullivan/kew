@@ -54,7 +54,6 @@ def daemon(
     fake = FakeDaemon(request.param)
     monkeypatch.setattr("kew.sandbox.subprocess_utils.run", fake.run)
     monkeypatch.setattr("kew.dispatch_sandbox._run", fake.run)
-    # Stop recovery reads a recorded container's state straight off the runtime.
     monkeypatch.setattr(
         "kew.stop_recovery.subprocess",
         SimpleNamespace(
@@ -334,7 +333,6 @@ def test_a_create_whose_client_failed_is_not_certified_clean_and_stays_held(
         evidence = container_launch_failure(raised.value)
         assert evidence is not None
         assert evidence.cleanup_confirmed is False
-        # Nothing is stopped or removed by a name that may not be ours.
         assert [
             call[1] for call in daemon.calls if call[1] not in {"info", "inspect"}
         ] == ["create"]
@@ -534,7 +532,6 @@ def test_a_tracked_review_whose_start_fails_leaves_nothing_and_can_relaunch(
     """Reviews and remediations launch through ``run_tracked_agent``, not the
     direct sandbox path; a refused start there must clean up the same way."""
     monkeypatch.setattr("kew.orchestrator.popen", partial(_start_refused, failure))
-    # The fake daemon is the runtime this host found.
     monkeypatch.setitem(sandbox._RUNTIME_CACHE, "docker", "docker")
     runner = MagicMock()
     runner.name = "claude-code"
@@ -562,7 +559,6 @@ def test_a_tracked_review_whose_start_fails_leaves_nothing_and_can_relaunch(
             assert {(row.status, row.error_category) for row in rows} == {
                 ("failure", "container_start_failed")
             }
-        # Every attempt created its own container: none was refused the name.
         attempts = 1 if failure == "spawn" else config.retry.max_attempts
         assert daemon.created == 2 * attempts
 
@@ -594,7 +590,6 @@ def test_a_reviewer_whose_container_never_started_keeps_that_diagnosis(
     monkeypatch.setattr(
         "kew.sandbox.subprocess_utils.popen", partial(_start_refused, failure)
     )
-    # The fake daemon is the runtime this host found.
     monkeypatch.setitem(sandbox._RUNTIME_CACHE, "docker", "docker")
     if failure == "held-name":
         daemon.add(STALE, "kew-42", "running")

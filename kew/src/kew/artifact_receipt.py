@@ -72,8 +72,6 @@ _RECEIPT_COLS = (
     "sealed_at",
 )
 
-# Built once from module constants (column names only); every value is a bound
-# parameter. bandit reports the f-string, so the suppression lives here.
 _RECEIPT_SELECT = f"SELECT {', '.join(_RECEIPT_COLS)} FROM artifact_receipt"  # nosec B608
 _RECEIPT_KEY = " WHERE run_id = ? AND attempt_number = ?"
 _RECEIPT_BY_KEY = _RECEIPT_SELECT + _RECEIPT_KEY  # nosec B608
@@ -272,7 +270,6 @@ class ArtifactReceiptStoreMixin:
     """The ``artifact_receipt`` surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore.
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 

@@ -57,17 +57,12 @@ from kew.service import needs_you as needs_you_service
 from kew.service import work as work_service
 from kew.waits import AttentionKind
 
-# Every check here reads the projection's vocabulary off its syntax tree: the
-# frontend tables and derive_verdict are one rule, kept in sync.
 pytestmark = pytest.mark.policy
 
 _DASHBOARD_TS = "frontend/src/lib/dashboard.ts"
 _LIST_TS = "frontend/src/lib/work/list.ts"
 _EVIDENCE_TS = "frontend/src/lib/work/evidence.ts"
 
-# A `key: 'value',` entry of a `Record<string, string>` table. Unquoted keys
-# only — every entry in both tables is a bare identifier, so a quoted key is a
-# style break worth failing on rather than a parse gap to tolerate.
 _ENTRY_RE = re.compile(r"^\s{2}([a-z][a-z0-9_]*):\s*'([^']*)',?\s*$", re.MULTILINE)
 
 
@@ -163,8 +158,6 @@ def _construction_sites(name: str) -> list[str]:
     for call in calls(tree):
         if (dotted(call.func) or "").split(".")[-1] != name:
             continue
-        # The innermost function holding the call is the last one to hold it,
-        # since ast.walk visits an enclosing def before the defs nested in it.
         holders = [fn.name for fn in functions if call in ast.walk(fn)]
         sites.append(holders[-1] if holders else "<module>")
     return sites
@@ -414,10 +407,6 @@ def _one_sentence_states() -> set[str]:
     Read off the source rather than written down, so a verdict that grows a
     second sentence one day relaxes this with it.
     """
-    # Per state, whether each verdict that can raise it repeats itself. A state
-    # several rules reach counts only where ALL of them do: `none` is raised
-    # both with no detail at all and with a reason of its own, so one repeating
-    # call must not speak for the rest.
     repeats: dict[str, list[bool]] = {}
     for node in ast.walk(module_tree(work_service)):
         if not (
@@ -438,13 +427,7 @@ def _one_sentence_states() -> set[str]:
             details = _string_literals(node.args[1])
             reasons = _string_literals(reason.value)
         except AssertionError:
-            # A composed sentence (an f-string over the facts) is not one this
-            # check can read, so the states it raises are recorded as not
-            # repeating rather than being left out: a payload is held to this
-            # only where every call that can produce it says one sentence.
             details, reasons = set(), {""}
-        # Two empty strings are no sentence at all, which is not the invariant
-        # this is about.
         said = details == reasons and details != {""}
         for state in _string_literals(node.args[0]):
             repeats.setdefault(state, []).append(said)
@@ -465,7 +448,6 @@ def test_the_committed_console_projection_repeats_what_the_server_repeats() -> N
     one wait, two sentences, on the surface D10 exists to clean up.
     """
     repeated = _one_sentence_states()
-    # Not vacuous: the state the console's gate is about is one of them.
     assert "awaiting_human_decision" in repeated
 
     for relative in (_CONSOLE_PROJECTION, _CONSOLE_WORK_VIEW):

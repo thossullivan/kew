@@ -217,7 +217,6 @@ class ClaudeCodeRunner:
         args = self._agent_flags(config)
         if config.agent.max_budget_usd:
             args.extend(["--max-budget-usd", str(config.agent.max_budget_usd)])
-        # The ROUTED model, with no config fallback.
         if model:
             args.extend(["--model", model])
         return args
@@ -263,9 +262,6 @@ class ClaudeCodeRunner:
 
     def parse_line(self, line: str) -> list[StreamEvent]:
         event = parse_stream_event(line)
-        # A well-formed JSON line need not be an OBJECT: agent stdout is another
-        # process's output, and a bare array/scalar would otherwise reach
-        # ``display_event``'s ``.get`` and raise out of the caller's read loop.
         if not isinstance(event, dict):
             return []
         display_event(event)
@@ -323,7 +319,6 @@ class ClaudeCodeRunner:
         raw_msg = event.get("message", "")
         results: list[StreamEvent] = []
 
-        # List of blocks (legacy format)
         if isinstance(raw_msg, list):
             for block in raw_msg:
                 if isinstance(block, str):
@@ -461,8 +456,6 @@ class ClaudeCodeRunner:
                     cache_read_tokens=cache_read,
                 )
             )
-            # cost_usd is best-effort; the parser has no pricing context so it
-            # is None here and computed downstream by the driver/orchestrator.
             results.append(
                 StreamEvent(
                     raw_line=line,
@@ -475,8 +468,6 @@ class ClaudeCodeRunner:
                 )
             )
 
-        # Skip when content was a list — all-filtered lists (e.g. thinking-only)
-        # must not be stringified and re-emitted as activity events.
         if not results and not isinstance(content, list):
             msg = runner_text(raw_msg.get("content", ""))
             if len(msg) > 200:
@@ -513,8 +504,6 @@ class ClaudeCodeRunner:
                 )
             ]
 
-        # Autocompaction boundary — the CLI rewrote its context, adding a
-        # cache-creation spike.
         if subtype == "compact_boundary":
             metadata = event.get("compact_metadata")
             trigger = metadata.get("trigger", "") if isinstance(metadata, dict) else ""
@@ -526,7 +515,6 @@ class ClaudeCodeRunner:
                 )
             ]
 
-        # Legacy usage from system events
         usage = event.get("usage", {})
         if isinstance(usage, dict) and any(
             usage.get(k) is not None
@@ -573,7 +561,6 @@ class ClaudeCodeRunner:
         config: DispatchConfig,
     ) -> ResultClassification:
         result_json = self._parse_result_json(last_output)
-        # Classify original protocol fields before sanitizing retained identities.
         category = self._classify_error(
             exit_code,
             result_json,
@@ -619,7 +606,7 @@ class ClaudeCodeRunner:
         result: DispatchResult,
         config: DispatchConfig,
     ) -> None:
-        pass  # Stream provides full usage data
+        pass
 
     @staticmethod
     def _parse_result_json(last_output: str | None) -> dict[str, Any] | None:
@@ -643,9 +630,6 @@ class ClaudeCodeRunner:
         retriable_exit_codes: list[int],
         budget_cap_usd: float | None = None,
     ) -> str:
-        # Cost-aware budget guard: a `--max-budget-usd` termination can
-        # surface without a budget subtype — a plain nonzero exit, or the
-        # SIGTERM-143 shape that otherwise reads as an operator kill.
         if budget_cap_usd:
             cost = result_json.get("total_cost_usd") if result_json else None
             if isinstance(cost, (int, float)) and cost >= budget_cap_usd:
@@ -658,8 +642,6 @@ class ClaudeCodeRunner:
             return ""
         if exit_code == 124:
             return "transient"
-        # 128+SIGTERM(15)=143, 128+SIGKILL(9)=137: our own _terminate_group
-        # sends these when the budget watchdog trips.
         if exit_code in (143, 137):
             return "watchdog_kill"
         if exit_code not in retriable_exit_codes:

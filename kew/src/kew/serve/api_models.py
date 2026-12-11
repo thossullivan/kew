@@ -40,7 +40,6 @@ def configured_model_names(config: DispatchConfig) -> set[str]:
     if routing is not None:
         for lane in _ROUTE_LANES:
             entry = getattr(routing, lane)
-            # A bare string is the runner-name shorthand: it names no model.
             if isinstance(entry, RouteEntry):
                 names.add(entry.model)
     return {name for name in names if name}

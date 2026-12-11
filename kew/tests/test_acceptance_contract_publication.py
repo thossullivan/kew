@@ -215,8 +215,6 @@ def test_dispatch_publication_keeping_the_contract_publishes(
     assert published.commit_sha == _git(origin, "rev-parse", f"refs/heads/{BRANCH}")
 
 
-# -- remediation publications read the same contract (review, republish, resolve) --
-
 PR_NUMBER = 2757
 EDITED = "def test_ac1():\n    pass\n"
 
@@ -308,7 +306,6 @@ def test_republishing_an_agent_head_that_edits_the_contract_is_held(
         )
 
     assert raised.value.flags[0] == f"{ACCEPTANCE}: {ACCEPTANCE_TEST_CHANGED}"
-    # The host built and pushed nothing over the agent's head.
     assert _branch_head(scene) == observed
 
 

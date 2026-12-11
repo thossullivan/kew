@@ -28,8 +28,6 @@ def _pypi_spec() -> str:
 
 PYPI_SPEC = _pypi_spec()
 
-# Every stub appends one line, "<tool> <args...>", to $STUB_LOG, so a test reads
-# what ran and in what order from a file rather than from captured output.
 STUB = """#!/bin/sh
 printf '%s' "{name}" >> "$STUB_LOG"
 for arg in "$@"; do printf ' %s' "$arg" >> "$STUB_LOG"; done
@@ -151,7 +149,6 @@ def test_forward_installs_the_published_kew_before_init(work: Path, node: str) -
     install = result.calls.index(f"uv tool install {PYPI_SPEC}")
     assert install < result.calls.index("kew init --yes")
     assert not any("git+" in call for call in result.calls)
-    # One argument, no shell: `<` and `>` redirected nothing into the cwd.
     assert result.cwd_entries == []
 
 
@@ -249,8 +246,6 @@ def _same_bytes(name: str) -> bool:
 
 
 def test_the_npm_tarball_holds_the_launcher_its_readme_and_the_license() -> None:
-    # `files` decides the tarball: without it npm packed templates/, which the
-    # launcher never reads, and no LICENSE or NOTICE (Apache-2.0 section 4).
     package = _package()
     assert package["files"] == ["index.js", "README.md", "LICENSE", "NOTICE"]
     assert package["bin"] == "index.js"
@@ -265,9 +260,6 @@ def test_the_tarballs_license_files_are_the_repositorys(name: str) -> None:
 
 
 def test_onboarding_docs_offer_the_launcher_as_a_way_into_kew_init() -> None:
-    # The one onboarding path is `kew init`. create-kew is published
-    # beside kew-cli, so both pages offer `npx create-kew` once, as the second
-    # way, and say that it runs `kew init`.
     for path in (REPO_ROOT / "README.md", REPO_ROOT / "docs/getting-started.md"):
         text = " ".join(path.read_text().split())
         assert text.count("npx create-kew") == 1, path

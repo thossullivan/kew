@@ -75,19 +75,12 @@ __all__ = [
     "host_commit_identity",
 ]
 
-#: Reading the base for digests is git plumbing over a local bare repo; a
-#: process that has not finished in this long is stalled, not slow.
 BASE_SCAN_TIMEOUT_SECONDS = 300
 
 
-#: How many times host publication sends one commit at a remote that failed it
-#: on its own side, and how long it waits between tries.
 PUSH_ATTEMPTS = 3
 PUSH_DELAYS = (20.0, 40.0)
 
-#: How many commits deep, from the agent head, the host fetches an agent-pushed
-#: range to scan it whole. Deepening stops here, or at BASE_SCAN_TIMEOUT_SECONDS;
-#: a range still cut short then refuses as ``credential_scan_unavailable``.
 AGENT_RANGE_MAX_COMMITS = 256
 _AGENT_RANGE_FIRST_DEPTH = 4
 
@@ -99,8 +92,6 @@ _CONFLICT_DIVIDER = re.compile(r"^=+[ \t]*$")
 _CONFLICT_CLOSING = re.compile(r"^>{1,6}(?!>)( |$)")
 
 
-#: The hold reason for a publication that would not leave a node's acceptance
-#: test file byte-identical to the contract the ledger recorded.
 ACCEPTANCE_TEST_CHANGED = "acceptance-test-changed"
 
 
@@ -536,8 +527,6 @@ def _promote_under_contract(
     return promoted
 
 
-#: What a tree answers when it could not be read at all, as distinct from
-#: ``None`` — "that tree holds nothing at this path".
 _TREE_UNREADABLE = "tree-unreadable"
 
 
@@ -666,7 +655,6 @@ def _copy_sync_readers(
     return base, integrated, _answered(upstream, tree="the base head")
 
 
-#: Why a publication the copy-sync rule could not judge is held.
 _COPY_SYNC_UNJUDGED = (
     "copy-sync check could not run: {detail} — without it there is no telling "
     "whether this publication brings {label} in by copy, so it is held; "
@@ -1192,8 +1180,6 @@ def publish_checkout(
     if before_push is not None:
         before_push()
     if on_intent is not None:
-        # Durable binding of THIS publication's commit before anything reaches
-        # the remote, so a retry can tell its own branch from a stale one.
         on_intent(commit_sha, promoted.tree_sha)
     _push_with_retries(
         repo,
@@ -1263,8 +1249,6 @@ def _agent_range_depths() -> tuple[int, ...]:
     while depth <= AGENT_RANGE_MAX_COMMITS:
         depths.append(depth)
         depth *= 2
-    # One more than the bound: the oldest commit's parent (the reviewed head)
-    # must arrive too, or that commit stays a shallow boundary.
     depths.append(AGENT_RANGE_MAX_COMMITS + 1)
     return tuple(depths)
 
@@ -1361,8 +1345,6 @@ def republish_agent_head(
     repo = provision(scratch / "canonical", source=remote, base_sha=expected_sha)
     _require_branch(branch, cwd=repo.path)
     _fetch_parents(repo, remote=remote, parents=(observed_sha,))
-    # The agent already pushed these commits: scan what it put on the branch
-    # (its own commit headers included) before the host builds anything.
     if output_guard is not None:
         _complete_agent_range(
             repo, remote=remote, expected_sha=expected_sha, observed_sha=observed_sha
@@ -1398,8 +1380,6 @@ def republish_agent_head(
             "checkout preserved",
         )
     if not promoted.changed_paths:
-        # Change-then-revert: the agent's commits carry no tree change, and
-        # they must not stay reachable either.
         _reset_to_reviewed_head(
             repo,
             remote=remote,

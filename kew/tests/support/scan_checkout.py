@@ -59,9 +59,6 @@ def synthetic_scan_checkout(repo_root: Path) -> Path:
     return script
 
 
-#: The pin key ``scan-agent-image.sh`` reads for each ``uname -s``-``uname -m``.
-#: Restated from the script on purpose: the tests that use it are what catch
-#: the script's mapping drifting from these platforms.
 _PLATFORM_KEYS = {
     "Linux-x86_64": "TRIVY_BINARY_SHA256_LINUX_64BIT",
     "Linux-aarch64": "TRIVY_BINARY_SHA256_LINUX_ARM64",

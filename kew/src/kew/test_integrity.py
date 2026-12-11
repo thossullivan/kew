@@ -25,10 +25,6 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
-#: What counts as a test file: the paths the test-integrity guard treats as
-#: tests. Path-aware globs — ``*`` does not cross ``/``, ``**`` does.
-#: The frontend's tests: vitest files and the browser checks. pytest
-#: never collects them, so an edit to one is named by its path.
 FRONTEND_TEST_PATH_GLOBS: tuple[str, ...] = (
     "**/*.test.ts",
     "**/*.test.tsx",
@@ -43,7 +39,6 @@ TEST_PATH_GLOBS: tuple[str, ...] = (
     *FRONTEND_TEST_PATH_GLOBS,
 )
 
-#: Flag names, one per signal that needs a stated reason.
 FLAG_ASSERTS_REMOVED = "asserts_removed"
 FLAG_TESTS_REMOVED = "tests_removed"
 FLAG_SKIP_ADDED = "skip_added"
@@ -154,9 +149,8 @@ class FileDiff:
 class TestIntegrityReport:
     """What a diff did to its tests; ``flags`` empty means clean."""
 
-    __test__: ClassVar[bool] = False  # not a pytest test class
+    __test__: ClassVar[bool] = False
 
-    #: Every test-file path the diff touches, in diff order.
     test_files: tuple[str, ...] = ()
     asserts_removed: tuple[Evidence, ...] = ()
     asserts_added: tuple[Evidence, ...] = ()
@@ -167,13 +161,7 @@ class TestIntegrityReport:
     test_only_fix_rounds: tuple[Evidence, ...] = ()
     raises_loosened: tuple[Evidence, ...] = ()
     mock_any_added: tuple[Evidence, ...] = ()
-    #: Existing test functions the diff edits that the PR body's **Behavior
-    #: changes** section does not name — the held-out gate fails the merge on
-    #: any of them that fails against the candidate's src.
     undeclared_test_edits: tuple[Evidence, ...] = ()
-    #: The node ids behind ``tests_removed``, read off the base file's syntax
-    #: tree with their class ancestry — the ids the held-out gate reports them
-    #: under. Empty when the base was not read; not a flag's evidence.
     removed_test_ids: tuple[str, ...] = ()
     flags: tuple[str, ...] = field(default=())
 
@@ -189,9 +177,6 @@ class TestIntegrityReport:
             FLAG_MOCK_ANY_ADDED: self.mock_any_added,
             FLAG_UNDECLARED_TEST_EDITS: self.undeclared_test_edits,
         }[flag]
-
-
-# --- diff parsing -----------------------------------------------------------
 
 
 def _header_path(line: str) -> str | None:
@@ -250,7 +235,7 @@ class _Parser:
         if in_hunk and line[:1] in ("-", "+", " "):
             self.body(line)
         elif in_hunk and line == "":
-            self.body(" ")  # a context line whose trailing space was stripped
+            self.body(" ")
         elif not line.startswith("\\"):
             self.old_left = self.new_left = 0
             self.header(line)
@@ -284,9 +269,6 @@ def _without(lines: tuple[DiffLine, ...], drop: Counter[str]) -> tuple[DiffLine,
         else:
             kept.append(d)
     return tuple(kept)
-
-
-# --- signals ----------------------------------------------------------------
 
 
 def _ev(d: DiffLine) -> Evidence:
@@ -417,8 +399,6 @@ def build_report(
     )
     return replace(report, flags=_flags(report))
 
-
-# --- edited existing tests --------------------------------------------------
 
 _FunctionDef = ast.FunctionDef | ast.AsyncFunctionDef
 

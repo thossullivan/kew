@@ -54,8 +54,6 @@ _BASE_FILES = {
     },
 }
 
-#: Small projects for one rule each: six tests import ``kew.z`` alone, so a
-#: selection stays far below the 70% rule.
 _FILLER = {
     "src/kew/__init__.py": "",
     "src/kew/z.py": "",
@@ -651,13 +649,11 @@ def test_the_selection_report_prints_median_and_p75_for_three_graphs(
     lines = _report(3)
 
     assert lines[0] == "selection report: 3 merged commits, by test count"
-    # Shares by test count: 5/23, 100% (full), and 4/21 once test_c3 shrank.
     assert lines[1:4] == [
         "today: median 21.7%, p75 60.9%",
         "thin kew.cli: median 21.7%, p75 60.9%",
         "core cycle cut: median 21.7%, p75 60.9%",
     ]
-    # Without the uv.lock commit, a path rule forced: 5/23 and 4/21.
     assert lines[4:8] == [
         "no path rule fired: 2 of 3 commits",
         "today, no path rule: median 20.4%, p75 21.1%",
@@ -669,8 +665,6 @@ def test_the_selection_report_prints_median_and_p75_for_three_graphs(
         assert f"{graph}, selected: 2" in lines
     assert lines[-1].startswith("slowest replay: ")
 
-
-# ── the what-if graphs ──────────────────────────────────────────────────────
 
 _CLI_PROJECT = {
     **_FILLER,
@@ -859,8 +853,6 @@ def test_the_selector_reads_this_repository_s_own_conftest() -> None:
     assert starts <= set(snap.module_paths)
 
 
-# ── the files a test reads ──────────────────────────────────────────
-
 _READS_DIR = (
     "from pathlib import Path\n\nimport kew.z\n\n"
     "REPO_ROOT = Path(__file__).resolve().parents[1]\n\n\n"
@@ -893,7 +885,6 @@ _READS_DIR = (
             'Path(__file__).parent / "fixtures" / "run.json"',
             "tests/fixtures/run.json",
         ),
-        # Tests run from the project root, so ``../`` names the repository.
         ("docs/x.md", 'Path("../docs/x.md")', "docs/x.md"),
     ],
     ids=["docs-file", "frontend-dir", "os-path-join", "tests-fixture", "cwd-relative"],
@@ -996,7 +987,6 @@ def test_a_docs_change_selects_the_test_reading_its_directory(
             **_FILLER,
             "docs/web/index.md": "before\n",
             "frontend/fixtures/nav.json": "{}\n",
-            # Like the real file: one other test in it is marked policy.
             "tests/test_docs_nav.py": (
                 f"{_READS_DIR}\n\n@pytest.mark.policy\ndef test_lint():\n    assert 1\n"
             ).replace("import kew.z", "import pytest\n\nimport kew.z"),
@@ -1138,20 +1128,13 @@ def test_the_selection_report_prints_the_share_before_and_after_the_read_rule(
 
     lines = _report(1)
 
-    # Before, a docs change answered the full suite; now 1 of 7 tests.
     assert "before the file-read rule: median 100.0%, p75 100.0%" in lines
     assert "after the file-read rule: median 14.3%, p75 14.3%" in lines
-    # The slowest replay times four selections, not three.
     assert lines[-1].startswith("slowest replay: ")
     assert lines[-1].endswith(
         "s for the three graphs and the selection before the file-read rule"
     )
 
-
-# ── what the file-read rule cannot see runs on every change ─────────────────
-#
-# A selector false negative reddens main once the verify gates on selection,
-# so a path the selector cannot name runs its reader rather than nothing.
 
 _HEADER = (
     "import os\nimport subprocess\nfrom pathlib import Path\n\nimport pytest\n\n"
@@ -1175,7 +1158,6 @@ def _reader(body: str, module: str = "") -> str:
         'subprocess.run(["node", str(ROOT / "scripts" / "gen.mjs")], check=False)',
         'os.system("bash scripts/check-docs.sh")',
         'command = ["bash", os.environ["GATE"]]\nsubprocess.run(command, check=False)',
-        # ``-e`` is errexit to a shell, not inline code: the script still runs.
         'subprocess.run(["bash", "-e", "scripts/check-docs.sh"], check=False)',
         'subprocess.run(["sh", "-o", "errexit", "scripts/x.sh"], check=False)',
     ],
@@ -1242,7 +1224,6 @@ def test_a_script_run_through_a_support_module_runs_its_importers(
     "command",
     [
         '["bash", "-c", "exit 0"]',
-        # GitHub's default bash shell, as the workflow tests run a step.
         '["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", "exit 0"]',
         '["bash", "--noprofile", "--norc", "-e", "-c", "exit 0"]',
         '["sh", "-o", "errexit", "-xc", "exit 0"]',
@@ -1539,8 +1520,6 @@ def test_a_root_a_support_function_hands_out_runs_its_importers(
     assert "tests/test_roots.py  always: builds a repo path from a variable\n" in out
 
 
-#: The shape of ``tests/test_prompts_fixture_parity.py``: a helper searches up
-#: from ``__file__`` for one directory, and a caller climbs out of it.
 _CLIMBING_HELPER = (
     "import json\nfrom pathlib import Path\n\nimport pytest\n\nimport kew.z\n\n"
     '_DIR = "frontend/fixtures/factory"\n\n\n'
@@ -1680,10 +1659,8 @@ _CLIMB_LINE = "always: a path climbs out of a directory it reads with ..\n"
 @pytest.mark.parametrize(
     "caller",
     [
-        # A parametrized name: the helper's argument is no literal at the call.
         '@pytest.mark.parametrize("name", ["../scenarios/a.json"])\n'
         "def test_scenario(name):\n    assert _fixture(name)\n",
-        # A value read out of a module constant.
         '_SCENARIOS = {"a": "../scenarios/a.json"}\n\n\n'
         "def test_scenario():\n    assert _fixture(_SCENARIOS['a'])\n",
     ],
@@ -1861,19 +1838,13 @@ def test_a_file_the_root_conftest_reads_answers_full(
     assert "rule: tests/conftest.py reads it: docs/a.md\n" in out
 
 
-# The real catches of the testing-strategy study, each replayed as its shape:
-# what the PR changed and how the test that failed reaches it. #3037's shape
-# is test_a_docs_change_selects_the_test_reading_its_directory.
 _CATCHES = {
-    # #2791: an image input under src/ that is not Python.
     "non-python-under-src": (
         {"src/kew/_docker/agent.Dockerfile": "FROM a\n"},
         {"src/kew/_docker/agent.Dockerfile": "FROM b\n"},
         "tests/test_sandbox.py",
         "full suite",
     ),
-    # #2815 head 1, #2907, #2940, #2986, #3040: the failing test imports the
-    # changed module, directly or through another.
     "imports-the-change": (
         {
             "src/kew/acceptance_author.py": "VALUE = 1\n",
@@ -1888,7 +1859,6 @@ _CATCHES = {
         "tests/test_acceptance_author_dispatch.py → kew.dispatch_core → "
         "kew.acceptance_author [changed]",
     ),
-    # #2815 head 2, #3015 (both heads): the failing test is one the PR changed.
     "changed-by-the-pr": (
         {
             "tests/test_acceptance_author.py": (
@@ -1904,7 +1874,6 @@ _CATCHES = {
         "tests/test_acceptance_author.py",
         "always: changed by the candidate",
     ),
-    # #2907's containment test: it runs kew in a subprocess.
     "runs-kew": (
         {
             "src/kew/sandbox.py": "VALUE = 1\n",
@@ -1917,7 +1886,6 @@ _CATCHES = {
         "tests/test_sandbox_containment.py",
         "always: runs or loads kew dynamically",
     ),
-    # #2838, #3099: the failing test is marked policy.
     "marked-policy": (
         {
             "src/kew/ids.py": "VALUE = 1\n",

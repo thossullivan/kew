@@ -67,7 +67,6 @@ def _tools() -> None:
 
 
 def _git(cwd: Path, *args: str) -> str:
-    # A fixed identity: the verify host has no global git config.
     identity = ["-c", "user.name=Test", "-c", "user.email=test@example.test"]
     return subprocess.run(
         ["git", "-C", str(cwd), *identity, *args],
@@ -172,19 +171,13 @@ class _Gh:
         self.merged: list[tuple[int, str]] = []
         self.landed: dict[int, str] = {}
         self.comments: list[tuple[int, str]] = []
-        #: ``gh pr comment`` posts: the post-merge mutation reports.
         self.pr_comments: list[tuple[int, str]] = []
         self.refuse_merge = refuse_merge
-        #: Per PR: the base branch it targets, when not main.
         self.targets: dict[int, str] = {}
         self.drafts: set[int] = set()
-        #: Per PR: a merge answer to give instead of merging.
         self.answers: dict[int, str] = {}
-        #: Per PR: a file GitHub's squash adds that no verify saw.
         self.extra: dict[int, str] = {}
-        #: Per PR: the live body GitHub returns instead of the default.
         self.bodies: dict[int, str] = {}
-        #: Called with the PR number after each merge lands.
         self.after_merge: Any = None
 
     def _merge(self, cmd: list[str], pr: int, fields: dict[str, str]) -> Any:
@@ -244,9 +237,7 @@ class _Verify:
         self.trees: list[list[str]] = []
         self.bodies: list[str | None] = []
         self.bases: list[str] = []
-        #: Per verify: the acceptance contracts it was handed, as (path, version).
         self.contracts: list[list[tuple[str, int]]] = []
-        #: Per verify: whether it was told to run the full suite.
         self.full: list[bool] = []
         self.during = during
 
@@ -424,7 +415,6 @@ def test_two_sessions_enqueuing_alternately_merge_in_fifo_order_one_at_a_time(
     _add(store, gh, 14, "session-b")
     blocked: list[str | None] = []
     other = _runner(store, tmp_path, origin, gh, _Verify(origin.clone))
-    # While one session's verify runs, the other's pass cannot take an entry.
     verify = _Verify(origin.clone, during=lambda: blocked.append(other.run_once().held))
     runner = _runner(store, tmp_path, origin, gh, verify)
 
@@ -432,7 +422,6 @@ def test_two_sessions_enqueuing_alternately_merge_in_fifo_order_one_at_a_time(
 
     assert passes == [[11], [12], [13], [14]]
     assert gh.merged == [(pr, origin.heads[pr]) for pr in (11, 12, 13, 14)]
-    # Each verify is built on the main the merges before it landed.
     assert verify.trees == [
         ["pr/11.py"],
         ["pr/11.py", "pr/12.py"],
@@ -527,7 +516,6 @@ def test_main_moving_during_a_verify_refuses_and_requeues_the_entry_once(
     assert (entry.pr, entry.state, entry.requeues) == (11, "queued", 1)
     assert entry.reason is not None and "moved from" in entry.reason
 
-    # Moving again under the same entry drops it rather than looping forever.
     again = _runner(store, tmp_path, origin, gh, moving).run_once()
     assert again.requeued == [] and gh.merged == []
     state, reason = _states(store)[11]
@@ -827,7 +815,6 @@ def test_a_train_with_one_failing_pr_bisects_and_merges_the_other_two(
     state, reason = states[12]
     assert state == "failed"
     assert reason is not None and "kew verify failed" in reason and "#12" in reason
-    # The whole train, then its prefixes, then the train without the culprit.
     assert verify.trees == [
         ["pr/11.py", "pr/13.py", "pr/broken.py"],
         ["pr/11.py", "pr/broken.py"],
@@ -869,7 +856,6 @@ def test_a_pr_that_does_not_merge_cleanly_onto_the_train_is_failed(
     gh = _Gh(origin)
     for pr in (11, 12):
         _add(store, gh, pr)
-    # Same path, different content: #12 conflicts with #11 queued before it.
     _git(origin.work, "checkout", "-q", "pr-12")
     origin.heads[12] = _commit(origin.work, "pr/same.py", "conflicting\n")
     _git(origin.work, "push", "-q", "-f", str(origin.origin), "pr-12:refs/pull/12/head")
@@ -1140,9 +1126,6 @@ def test_an_entry_removed_during_its_verify_is_not_merged(
     assert [e.pr for e in store.list_merge_queue(REPO)] == [12]
 
 
-# ── the tree that lands is the tree that was verified ──────────────────────
-
-
 def test_a_stacked_train_verifies_the_tree_squash_merging_lands(
     store: Any, tmp_path: Path, origin: _Origin
 ) -> None:
@@ -1269,7 +1252,6 @@ def test_a_lone_landed_mismatch_clears_from_needs_you_once_repaired_main_runs(
     assert first.held is not None and "not the verified tree" in first.held
     assert store.list_merge_queue(REPO) == []
     assert stopped() == [f"merge queue stopped — {REPO}"]
-    # Nothing verified main red: the row says the landed tree was unverified.
     (row,) = [
         e
         for e in needs_you_set(store, config).entries
@@ -1331,11 +1313,7 @@ def test_bisection_builds_every_probe_on_one_base_and_records_it(
     assert verify.bases == [base] * done.verifies and done.verifies == 4
     state, reason = _states(store)[12]
     assert state == "failed" and reason is not None and base[:12] in reason
-    # The rest passed on the pinned base, but main moved: nothing merges.
     assert gh.merged == [] and [e.pr for e in done.requeued] == [11, 13]
-
-
-# ── main must be where the train expects it, at every merge ────────────────
 
 
 def test_main_moving_between_two_merges_of_a_train_stops_it(
@@ -1374,7 +1352,6 @@ def test_after_a_partial_train_the_next_pass_verifies_main_first(
 
     done = _runner(store, tmp_path, origin, gh, verify).run_once()
 
-    # main alone first (no queued PR in it), then #13 on top.
     assert verify.trees == [["pr/11.py"], ["pr/11.py", "pr/13.py"]]
     assert verify.bodies[0] is None
     assert [e.pr for e in done.merged] == [13]
@@ -1462,7 +1439,6 @@ def test_a_main_gone_red_outside_the_queue_fails_no_queued_pr(
     gh = _Gh(origin)
     for pr in (11, 12, 13):
         _add(store, gh, pr)
-    # Someone merged a red change straight to main, not through the queue.
     origin.move_main("main as it was\n")
     _git(origin.work, "checkout", "-q", "main")
     red = _commit(origin.work, "pr/broken.py", "red main\n")
@@ -1480,7 +1456,6 @@ def test_a_main_gone_red_outside_the_queue_fails_no_queued_pr(
         (12, "queued"),
         (13, "queued"),
     ]
-    # The train, its prefixes down to #11, then main alone: red, so held.
     assert verify.trees[-1] == ["pr/broken.py"]
     assert first.held is not None and "is red after #11 failed on it" in first.held
     assert second.held is not None and "waiting for it to move" in second.held
@@ -1505,12 +1480,8 @@ def test_a_pr_failing_on_a_main_this_runner_landed_verified_is_not_reverified(
     runner.run_once()
     second = runner.run_once()
 
-    # main landed #11's verified tree, so #12 alone failing on it is #12's.
     assert second.verifies == 1
     assert _states(store)[12][0] == "failed"
-
-
-# ── claims: a removed entry never merges, a crash is resolved ──────────────
 
 
 def test_an_entry_cannot_be_removed_once_its_merge_is_claimed(
@@ -1551,14 +1522,13 @@ def test_a_claim_a_crash_left_on_a_merged_pr_settles_it_merged(
         expected_base=expected_base,
         expected_tree=expected_tree,
     )
-    gh.landed[11] = origin.squash(11)  # the merge landed; the pass died
+    gh.landed[11] = origin.squash(11)
     verify = _Verify(origin.clone)
 
     done = _runner(store, tmp_path, origin, gh, verify).run_once()
 
     assert [e.pr for e in done.merged] == [11]
     assert _states(store)[11][0] == "merged"
-    # The train it was part of stopped, so main itself was verified.
     assert verify.trees == [["pr/11.py"]] and verify.bodies == [None]
 
 
@@ -1621,9 +1591,6 @@ def test_a_claim_a_crash_left_on_an_unmerged_pr_puts_it_back_in_line(
     assert gh.merged == [(11, origin.heads[11])]
 
 
-# ── the PR must merge into the configured repository and base ──────────────
-
-
 def test_enqueue_refuses_a_pr_that_targets_another_branch(
     store: Any, origin: _Origin
 ) -> None:
@@ -1652,9 +1619,6 @@ def test_a_pr_retargeted_during_its_verify_is_not_merged(
     assert state == "dropped" and reason is not None and "targets release" in reason
 
 
-# ── admission needs kew's own READY verdict ────────────────────────────────
-
-
 def test_enqueue_refuses_a_head_kew_never_found_ready(
     store: Any, origin: _Origin
 ) -> None:
@@ -1667,7 +1631,7 @@ def test_enqueue_refuses_a_head_kew_never_found_ready(
     _ready(store, head, "NEEDS_CHANGES")
     with pytest.raises(QueueError, match="READY"):
         enqueue(store, forge, pr=11, head=head, session="s", actor=OPERATOR)
-    _ready(store, "c" * 40)  # READY, but for other code
+    _ready(store, "c" * 40)
     with pytest.raises(QueueError, match="READY"):
         enqueue(store, forge, pr=11, head=head, session="s", actor=OPERATOR)
 
@@ -1832,9 +1796,6 @@ def test_enqueue_refuses_a_draft_pr(store: Any, origin: _Origin) -> None:
         _add(store, gh, 11)
 
 
-# ── GitHub's merge answer must say it merged ───────────────────────────────
-
-
 @pytest.mark.parametrize(
     "answer", ["not-json", "{}", '{"merged": false}', '{"merged": true}']
 )
@@ -1977,9 +1938,6 @@ def test_an_external_merge_of_the_queued_head_settles_merged(
     assert event.payload["merged_sha"] == gh.landed[11]
 
 
-# ── the lock follows the ledger, not the config ────────────────────────────
-
-
 def test_two_configs_sharing_one_ledger_share_its_queue_lock(
     store: Any, tmp_path: Path, origin: _Origin
 ) -> None:
@@ -1997,9 +1955,6 @@ def test_two_configs_sharing_one_ledger_share_its_queue_lock(
 
     assert done.held and verify.trees == [] and gh.merged == []
     assert merge_queue_lock_path(_config(other_config)) != ledger_lock
-
-
-# ── the post-merge mutation report ──────────────────────────────────
 
 
 def _queued_reports(store: Any) -> list[tuple[int, str, str]]:
@@ -2106,8 +2061,6 @@ def test_each_pr_a_train_merges_is_owed_a_mutation_report_of_its_own_squash(
 
     runner.run_once()
 
-    # Each report diffs the commit main landed as against the main that PR
-    # merged onto, so a train's second PR is scoped to its own squash.
     owed = [(11, main, gh.landed[11]), (12, gh.landed[11], gh.landed[12])]
     assert _queued_reports(store) == owed
 
@@ -2199,9 +2152,6 @@ def test_admission_withdrawn_during_a_failing_train_drops_the_entry_in_bisection
     state, reason = states[11]
     assert state == "dropped" and reason is not None and "no longer admitted" in reason
     assert states[12][0] == "failed"
-
-
-# ── each attention says why, and only a person's move is attention ──
 
 
 def _queue_events(store: Any) -> list[tuple[str, dict[str, Any]]]:
@@ -2315,9 +2265,6 @@ def test_a_review_withdrawn_at_the_last_contract_read_drops_the_entry(
     assert payload["reason"] == "review_withdrawn" and payload["pr_number"] == 12
     [notice] = notices
     assert notice.severity == "info"
-
-
-# ── the advertised recovery and the promised re-review hold ─────────
 
 
 def test_queue_run_verifies_and_clears_a_suspect_without_active_entries(

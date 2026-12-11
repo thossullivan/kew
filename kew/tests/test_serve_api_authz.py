@@ -36,23 +36,15 @@ READ_PATHS = [
     "/api/runs",
     "/api/runs/r1/timeline",
     "/api/runs/r1/events?replay=true",
-    # I17 canonical evidence reads: same read_guard contract.
     "/api/runs/r1/flight",
     "/api/runs/r1/journal",
-    # The run page's forward-paged ledger read: the run's own audit
-    # events are a read like any other, so dropping the runs router's
-    # dependency must fail here too.
     "/api/runs/r1/audit",
     "/api/loops",
     "/api/loops/l1",
     "/api/loops/l1/audit",
-    # Report + fleet reads (N9): same read_guard contract as the runs router.
-    # The guard 401s before the handler runs, so the FakeStore needs no
-    # scorecard/fleet support to exercise the unauthorized matrices.
     "/api/report/models",
     "/api/report/spend",
     "/api/fleet/status",
-    # The model catalog the console picks from.
     "/api/models",
 ]
 
@@ -118,8 +110,6 @@ def _mk_app(tmp_path: Path, *, expose: bool, sessions: SessionStore | None = Non
             json.dumps(x)
             for x in [
                 {"ts": 1.0, "type": "started", "issue": 312},
-                # terminal event so an (unguarded) SSE stream ends instead of
-                # following the file for the 30-min cap — keeps RED runs finite
                 {"ts": 2.0, "type": "finished", "exit_code": 0},
             ]
         )
@@ -135,8 +125,6 @@ def _mk_app(tmp_path: Path, *, expose: bool, sessions: SessionStore | None = Non
 
 
 def _get_status(client, path: str) -> int:
-    # The events endpoint is SSE: an unguarded stream never ends, so a plain
-    # .get() would block draining it. stream() reads status without the body.
     with client.stream("GET", path) as r:
         return r.status_code
 
@@ -190,7 +178,6 @@ def test_a_proxied_loopback_read_of_the_runs_list_needs_a_session(
     assert c.get("/api/runs", headers=proxied).status_code == 200
 
 
-# Real wall clock (the stream's deadline). Serial phase: see tests/conftest.py.
 @pytest.mark.serial
 @pytest.mark.asyncio
 async def test_a_proxied_run_stream_closes_when_its_session_expires(
@@ -198,10 +185,8 @@ async def test_a_proxied_run_stream_closes_when_its_session_expires(
 ) -> None:
     """The opening gate asked a proxied loopback reader for a session, so every
     poll after it must too: an expired session ends the stream, not the cap."""
-    # create + the opening gate + the first poll see a live session.
     sessions = SessionStore(ttl_seconds=100.0, now=session_clock(3, expired_at=101.0))
     app = _mk_app(tmp_path, expose=False, sessions=sessions)
-    # No terminal event: only the session re-check can end this stream.
     (tmp_path / "r1.events.jsonl").write_text('{"ts":1.0,"type":"started"}\n')
     sid, _ = sessions.create()
 
@@ -214,7 +199,6 @@ async def test_a_proxied_run_stream_closes_when_its_session_expires(
     assert open_s < 5.0, "the stream outlived its session"
 
 
-# Real wall clock. Serial phase: see tests/conftest.py.
 @pytest.mark.serial
 @pytest.mark.asyncio
 async def test_run_events_stream_ends_on_session_revocation(tmp_path: Path) -> None:
@@ -225,9 +209,6 @@ async def test_run_events_stream_ends_on_session_revocation(tmp_path: Path) -> N
     """
     events_file = tmp_path / "run.events.jsonl"
     events_file.write_text('{"ts":1.0,"type":"started","issue":1}\n')
-    # One tick is a hundred times the wait below, so no machine is slow enough
-    # to turn a tick into a pass: a stream that slept even once after the
-    # revocation is still asleep when the wait gives up.
     tick = 3000.0
 
     authorized: dict[str, bool] = {"value": True}
@@ -247,14 +228,10 @@ async def test_run_events_stream_ends_on_session_revocation(tmp_path: Path) -> N
             frames.append(frame)
             if len(frames) > 1:
                 continue
-            # Revoke after the first frame, with a second event already
-            # waiting: the next iteration must stop, not read it.
             authorized["value"] = False
             with events_file.open("a") as events:
                 events.write('{"ts":2.0,"type":"activity"}\n')
 
-    # The stream swallows the cancellation a timeout sends, so a stream that
-    # hung would end "normally" here: ask the timeout whether it fired.
     async with asyncio.timeout(tick / 100) as wait:
         await _consume()
     assert not wait.expired(), "the stream waited out a tick after the revocation"
@@ -270,8 +247,6 @@ async def test_run_events_quoted_terminal_does_not_end_stream(tmp_path: Path) ->
     checks only the top-level type field.
     """
     events_file = tmp_path / "run.events.jsonl"
-    # First line: an activity event whose nested sub-object contains
-    # "type":"failed" — old substring check would falsely terminate here.
     events_file.write_text(
         '{"ts":1.0,"type":"activity","meta":{"type":"failed","detail":"x"}}\n'
         '{"ts":2.0,"type":"finished","exit_code":0}\n'
@@ -284,11 +259,6 @@ async def test_run_events_quoted_terminal_does_not_end_stream(tmp_path: Path) ->
     assert len(frames) == 2
     assert '"activity"' in frames[0]
     assert '"finished"' in frames[1]
-
-
-# --------------------------------------------------------------------------- #
-# I17 — the protected prompt boundary and the journal stream
-# --------------------------------------------------------------------------- #
 
 
 def _session_client(app, inbox_client, *, loopback: bool = True):
@@ -304,7 +274,7 @@ class TestTheProtectedPromptIsNotAnOrdinaryRead:
         app = _mk_app(tmp_path, expose=False)
         client = inbox_client(app, loopback_peer=True)
 
-        assert client.get("/api/runs").status_code == 200  # ordinary read: open
+        assert client.get("/api/runs").status_code == 200
         assert client.get("/api/runs/r1/prompt").status_code == 401
 
     def test_it_is_disabled_under_expose_even_with_a_real_session(
@@ -313,7 +283,7 @@ class TestTheProtectedPromptIsNotAnOrdinaryRead:
         app = _mk_app(tmp_path, expose=True)
         client = _session_client(app, inbox_client)
 
-        assert client.get("/api/runs").status_code == 200  # session is real
+        assert client.get("/api/runs").status_code == 200
         assert client.get("/api/runs/r1/prompt").status_code == 403
 
     def test_it_is_refused_under_expose_without_a_session(
@@ -330,12 +300,11 @@ class TestTheProtectedPromptIsNotAnOrdinaryRead:
         client = inbox_client(app, loopback_peer=True)
         client.cookies.set("kew_session", sid)
 
-        app.state.sessions.delete(sid)  # a restart clears the in-process store
+        app.state.sessions.delete(sid)
 
         assert client.get("/api/runs/r1/prompt").status_code == 401
 
 
-# Real wall clock. Serial phase: see tests/conftest.py.
 @pytest.mark.serial
 @pytest.mark.asyncio
 async def test_journal_stream_ends_on_session_revocation() -> None:
@@ -353,7 +322,6 @@ async def test_journal_stream_ends_on_session_revocation() -> None:
             served.append(frame)
             authorized["value"] = False
 
-    # One frame proves it stopped at the next tick; the timeout bounds a hang.
     await asyncio.wait_for(_consume(), timeout=30.0)
     assert len(served) == 1
 
@@ -393,11 +361,6 @@ async def test_journal_stream_resumes_strictly_after_the_cursor() -> None:
     assert [f.splitlines()[0] for f in frames] == ["id: 2", "id: 3"]
 
 
-# --------------------------------------------------------------------------- #
-# I17 Task 69 — authorization, caching, and restart, exercised end to end
-# --------------------------------------------------------------------------- #
-
-
 class TestTheProtectedPromptSessionMustStillBeReal:
     def test_an_expired_session_cannot_read_the_prompt(
         self, tmp_path: Path, inbox_client
@@ -409,7 +372,7 @@ class TestTheProtectedPromptSessionMustStillBeReal:
         client = inbox_client(app, loopback_peer=True)
         client.cookies.set("kew_session", sid)
 
-        clock["t"] = 101.0  # the 12h TTL is not sliding: it simply runs out
+        clock["t"] = 101.0
 
         assert client.get("/api/runs/r1/prompt").status_code == 401
 
@@ -419,8 +382,6 @@ class TestTheProtectedPromptSessionMustStillBeReal:
         app = _mk_app(tmp_path, expose=False)
         sid, _ = app.state.sessions.create()
 
-        # Sessions live in-process, so a restart IS revocation: the same cookie
-        # against the restarted app is a cookie for a session that never was.
         restarted = _mk_app(tmp_path, expose=False)
         client = inbox_client(restarted, loopback_peer=True)
         client.cookies.set("kew_session", sid)
@@ -451,8 +412,6 @@ class TestBrowserLikeCaching:
         assert "no-store" in r.headers["cache-control"]
         assert "private" in r.headers["cache-control"]
         assert r.headers.get("pragma") == "no-cache"
-        # No revalidation handle: a validator would let a cache hold the bytes
-        # and re-serve them on a 304 without the origin ever being consulted.
         assert "etag" not in r.headers
         assert "last-modified" not in r.headers
 
@@ -470,7 +429,7 @@ async def test_journal_stream_does_not_spin_on_a_cursor_that_never_moves() -> No
 
     def _stuck(after_seq: int) -> list[dict]:
         polls["n"] += 1
-        return [{"seq": after_seq, "terminal": False}]  # never advances
+        return [{"seq": after_seq, "terminal": False}]
 
     frames = [
         frame
@@ -479,5 +438,5 @@ async def test_journal_stream_does_not_spin_on_a_cursor_that_never_moves() -> No
         )
     ]
 
-    assert polls["n"] <= 6  # bounded by max_seconds/poll_s, not unbounded
+    assert polls["n"] <= 6
     assert len(frames) == polls["n"]

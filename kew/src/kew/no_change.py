@@ -40,7 +40,6 @@ EFFECT_PENDING = "effect_pending"
 COMPLETED = "completed"
 REJECTED = "rejected"
 
-#: The projection in the order a judgment passes through it.
 LIFECYCLE = (
     CANDIDATE,
     ATTESTED,
@@ -51,7 +50,6 @@ LIFECYCLE = (
     COMPLETED,
 )
 
-#: States nothing may leave. ``completed`` is the only happy one.
 TERMINAL_STATES = frozenset({COMPLETED, REJECTED})
 
 _RANK = {state: index for index, state in enumerate(LIFECYCLE)}
@@ -60,7 +58,6 @@ CONFIRM = "confirm"
 NEVER_ACCEPT = "never_accept"
 CLOSE_IF_HOST_VERIFIED = "close_if_host_verified"
 
-#: Every policy a no-change outcome may be resolved under.
 NO_CHANGE_POLICIES = (CONFIRM, NEVER_ACCEPT, CLOSE_IF_HOST_VERIFIED)
 
 DEFAULT_NO_CHANGE_POLICY = CONFIRM
@@ -77,8 +74,6 @@ SYNC_OBSERVED = "observed"
 SYNC_ACKED = "acked"
 SYNC_ABANDONED = "abandoned"
 
-#: The synchronization lifecycle: what the host means to write, what it saw
-#: when it looked, and the durable acknowledgement that ends the job.
 SYNC_LIFECYCLE = (SYNC_INTENT, SYNC_OBSERVED, SYNC_ACKED)
 SYNC_TERMINAL_STATES = frozenset({SYNC_ACKED, SYNC_ABANDONED})
 _SYNC_RANK = {state: index for index, state in enumerate(SYNC_LIFECYCLE)}
@@ -88,9 +83,6 @@ EFFECT_APPLYING = "applying"
 EFFECT_ACKED = "acked"
 EFFECT_ABANDONED = "abandoned"
 
-#: The per-dependent effect lifecycle. ``applying`` is what a crash leaves
-#: behind, and it is deliberately not re-enterable: a resumed host must
-#: observe what happened rather than apply a second time.
 EFFECT_LIFECYCLE = (EFFECT_INTENT, EFFECT_APPLYING, EFFECT_ACKED)
 EFFECT_TERMINAL_STATES = frozenset({EFFECT_ACKED, EFFECT_ABANDONED})
 _EFFECT_RANK = {state: index for index, state in enumerate(EFFECT_LIFECYCLE)}
@@ -100,7 +92,6 @@ LEGACY_UNKNOWN = "unknown"
 SYNC_IDEMPOTENCY_PREFIX = "kew-no-change:"
 
 
-#: The attempted-change vocabulary, restated rather than imported.
 ATTEMPTED_CHANGE_DISPOSITIONS = (
     "filtered",
     "reverted",
@@ -110,8 +101,6 @@ ATTEMPTED_CHANGE_DISPOSITIONS = (
     "unavailable",
 )
 
-#: The strict-evidence payload contract this module writes to, mirroring
-#: :mod:`kew.evidence`.
 EVIDENCE_SCHEMA_VERSION = 1
 RECEIPT_FACT_EVENT = "evidence.receipt_fact"
 EVIDENCE_PRODUCER_NAME = "kew.no_change"
@@ -238,9 +227,6 @@ class NoChangeEvidence:
     package_deletion_count: int
     checks: tuple[NamedCheck, ...] = ()
     attempted_changes: tuple[AttemptedChangeRecord, ...] = ()
-    #: The repository paths the judgment is about (:func:`judged_paths_from`).
-    #: A base that moved without touching any of them leaves the judgment
-    #: standing; none recorded means every move stales it.
     judged_paths: tuple[str, ...] = ()
 
     def gaps(self) -> tuple[str, ...]:
@@ -321,8 +307,6 @@ class NoChangeEvidence:
 
     def _as_mapping(self) -> dict[str, Any]:
         mapping = self._attested_mapping()
-        # Only when present, so evidence recorded before the field existed
-        # serializes, and digests, exactly as it did.
         if self.judged_paths:
             mapping["judged_paths"] = list(self.judged_paths)
         return mapping
@@ -384,18 +368,11 @@ class NoChangeEvidence:
         )
 
 
-#: A run of characters a repository path can be spelled with in prose.
 _PATH_TOKEN = re.compile(r"[\w.*?~+@-][\w.*?~+@/-]*")
-#: A URL names a page, not a path in this repository; it is dropped first.
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S*")
-#: The last dot-segment of a name that reads as a file (``waits.py``,
-#: ``kew.toml``) or as a dotted code reference (``kew.no_change``).
 _SUFFIX = re.compile(r"[A-Za-z_]\w*")
-#: Dotted prose that is neither a file nor code.
 _ABBREVIATIONS = frozenset({"e.g", "i.e", "a.k.a", "n.b"})
-#: What may wrap a name in prose without being part of it.
 _WRAPPING = "\"'`()[]{}<>,;"
-#: More than this many named paths is not a scope; record none instead.
 _MAX_JUDGED_PATHS = 64
 
 
@@ -833,13 +810,10 @@ class DependencyEffect:
         return self.state in EFFECT_TERMINAL_STATES
 
 
-# Who may decide a no-change outcome, and what a synchronization owes.
-
 REPOSITORY_WRITE = "write"
 REPOSITORY_MAINTAIN = "maintain"
 REPOSITORY_ADMIN = "admin"
 
-#: The delivery-repository permissions that stand in for a named approver.
 AUTHORITATIVE_REPOSITORY_PERMISSIONS = (
     REPOSITORY_WRITE,
     REPOSITORY_MAINTAIN,
@@ -856,8 +830,6 @@ AUTHORITY_RULE_ALLOWLIST = "human_review_allowlist"
 AUTHORITY_RULE_REPOSITORY = "delivery_repository_permission"
 AUTHORITY_RULE_NONE = "unauthenticated"
 
-#: How far ahead of the host's clock an observation may be stamped and still be
-#: read as fresh.
 _CLOCK_SKEW_S = 60
 
 _AUTHORSHIP_NOTE = (
@@ -1091,8 +1063,6 @@ def resolve_no_change_authority(
         at=at,
     )
 
-
-# ---- what the tracker shows, and what to do about it -----------------------
 
 ITEM_OPEN = "open"
 ITEM_CLOSED = "closed"

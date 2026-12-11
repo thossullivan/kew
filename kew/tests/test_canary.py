@@ -1,4 +1,3 @@
-# tests/test_canary.py
 import json
 import os
 import re
@@ -43,8 +42,6 @@ def _replay(runner, fixture_name):
 def test_golden_claude_all_pass():
     fields = _replay(ClaudeCodeRunner(), "claude_code.jsonl")
     checks = canary_checks(fields, CONTRACTS["claude-code"], model="")
-    # Every check must be exactly "pass" — a skip/transient on the golden fixture
-    # is itself a regression (the trivial prompt should fully attest).
     assert all(c.status == "pass" for c in checks), checks
 
 
@@ -181,7 +178,7 @@ def test_exit_drift_is_one_even_with_couldnt_run():
             RunnerOutcome("claude-code", False, [], "binary missing"),
         ]
     )
-    assert r.exit_code == 1  # drift outranks incomplete
+    assert r.exit_code == 1
 
 
 def test_couldnt_run_auth_failure():
@@ -241,11 +238,11 @@ def _claude_events():
 def test_reduce_run_claude_shape():
     cls = ResultClassification(category="", session_id="sess_abc")
     f = reduce_run(_claude_events(), cls)
-    assert f.input_tokens == 12 and f.output_tokens == 3  # step not double-counted
+    assert f.input_tokens == 12 and f.output_tokens == 3
     assert f.session_id == "sess_abc"
-    assert f.classification == "success"  # "" -> success
-    assert f.model == "claude-sonnet-4-6"  # from init event
-    assert f.native_cost_usd is None  # claude has no native cost
+    assert f.classification == "success"
+    assert f.model == "claude-sonnet-4-6"
+    assert f.native_cost_usd is None
     assert f.saw_result_event is True
 
 
@@ -266,7 +263,7 @@ def test_reduce_run_opencode_native_cost():
     cls = ResultClassification(category="", session_id="ses_xyz")
     f = reduce_run(events, cls)
     assert f.native_cost_usd == 0.0012
-    assert f.model is None  # opencode emits no init/model
+    assert f.model is None
     assert f.classification == "success"
 
 
@@ -308,7 +305,7 @@ def test_checks_all_pass_claude():
     )
     assert checks["tokens_present"].status == "pass"
     assert checks["session_captured"].status == "pass"
-    assert checks["cost_captured"].status == "pass"  # derived cost > 0
+    assert checks["cost_captured"].status == "pass"
     assert checks["result_classified"].status == "pass"
 
 

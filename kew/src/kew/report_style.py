@@ -33,11 +33,8 @@ from kew.palette import LIGHT
 
 _SHIPPED_FONT_DIR: Final[Path] = Path(__file__).resolve().parent / "assets" / "fonts"
 
-#: Overridable for tests; production always reads the shipped directory.
 _FONT_DIR: Path = _SHIPPED_FONT_DIR
 
-#: ``(family, weight, filename)`` for every face the pack renders in. Latin
-#: subsets only — the pack's text is ASCII plus a handful of punctuation.
 FONT_FACES: Final[tuple[tuple[str, int, str], ...]] = (
     ("IBM Plex Sans", 400, "ibm-plex-sans-latin-400-normal.woff2"),
     ("IBM Plex Sans", 600, "ibm-plex-sans-latin-600-normal.woff2"),
@@ -75,12 +72,9 @@ def _root_css() -> str:
     """The light token set as CSS custom properties, straight from app.css."""
     tokens = "".join(f"--{name}:{value};" for name, value in LIGHT.items())
     stacks = "".join(f"--{name}:{value};" for name, value in _FONT_STACKS.items())
-    # Evidence packs always use kew's light accent.
     return f":root{{color-scheme:light;{tokens}{stacks}--brand-accent:var(--accent);}}"
 
 
-# Layout, type and the four signals. Colour is only ever referenced through a
-# token — grep this block for "#" and you should find nothing.
 _LAYOUT_CSS: Final = """
 * { box-sizing: border-box; }
 body {

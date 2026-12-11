@@ -91,9 +91,6 @@ def store(tmp_path: Path) -> Iterator[SqliteRunStore]:
         yield opened_store
 
 
-# --- the claim table ---
-
-
 def test_a_second_take_of_a_live_claim_is_refused_and_a_lapsed_one_replaced(
     store: SqliteRunStore,
 ) -> None:
@@ -103,7 +100,6 @@ def test_a_second_take_of_a_live_claim_is_refused_and_a_lapsed_one_replaced(
     for owner in ("verify-b", "verify-a"):
         with pytest.raises(MergeClaimRefused, match="already claimed by verify-a"):
             store.take_merge_claim(PR, (HEAD,), owner=owner, now=NOW)
-    # A take is all or nothing: one live head refuses the other with it.
     with pytest.raises(MergeClaimRefused):
         store.take_merge_claim(PR, ("cd" * 20, HEAD), owner="verify-b", now=NOW)
     assert [c.owner for c in store.list_merge_claims()] == ["verify-a"]
@@ -127,7 +123,6 @@ def test_renew_and_release_act_only_for_the_owner_of_a_live_claim(
     live = store.live_merge_claim(PR, HEAD, now=later)
     assert live is not None and live.expires_at == later + MERGE_CLAIM_TTL
 
-    # A lapsed claim is never revived: the drive may have acted in the gap.
     gone = later + MERGE_CLAIM_TTL
     assert not store.renew_merge_claim(PR, (HEAD,), owner="verify-a", now=gone)
     assert store.release_merge_claim(PR, (HEAD,), owner="verify-a") == 1
@@ -142,7 +137,6 @@ def test_a_take_drops_the_prs_lapsed_claims(store: SqliteRunStore) -> None:
 
     store.take_merge_claim(PR, (other,), owner="verify-b", now=later)
 
-    # PR's lapsed head went with the take; another PR's row is not its business.
     assert [(c.pr, c.head) for c in store.list_merge_claims()] == [
         (PR + 1, HEAD),
         (PR, other),
@@ -191,9 +185,6 @@ def test_the_migration_upgrades_a_v75_database_with_its_rows_intact(
         migrated.take_merge_claim(PR, (HEAD,), owner="verify-a", now=NOW)
         assert migrated.live_merge_claim(PR, HEAD, now=NOW) is not None
     assert list(tmp_path.glob("migration.db.bak-pre-v77-*"))
-
-
-# --- the drive ---
 
 
 def _facts(merge_state_status: str | None = None) -> NodeFacts:
@@ -272,7 +263,6 @@ def test_a_live_claim_holds_back_remediation_until_it_expires(
     assert held.remediating == []
     assert held.held == []
     assert held.refused[ITEM].startswith("merge_claimed — kew verify alice:1")
-    # The findings stay recorded: the round is the NEEDS_CHANGES verdict.
     latest = store.latest_review_round(ITEM)
     assert latest is not None and latest.verdict == "NEEDS_CHANGES"
     assert store.review_round_count(ITEM) == 1
@@ -570,7 +560,6 @@ def test_a_ci_fix_that_finds_the_head_claimed_publishes_nothing_and_returns(
         "headRefOid": HEAD,
         "labels": [{"name": "agent-pr"}],
     }
-    # The forge, the checkout, the runner and the push: the run's boundaries.
     monkeypatch.setattr(ci_fix, "project_root", lambda: tmp_path)
 
     def gh(argv: list[str], **_kwargs: Any) -> Any:
@@ -644,7 +633,6 @@ def test_a_renewing_verify_keeps_its_claim_for_four_ttls(
     while clock[0] < NOW + 4 * MERGE_CLAIM_TTL:
         clock[0] += MERGE_CLAIM_RENEW_EVERY
         assert heartbeat.tick()
-        # Just before the next renewal is due, the claim still holds.
         almost = clock[0] + MERGE_CLAIM_RENEW_EVERY - timedelta(seconds=1)
         assert store.live_merge_claim(PR, HEAD, now=almost) is not None
         _tick(store, tmp_path, remediator, almost)
@@ -672,7 +660,6 @@ def test_a_killed_verify_frees_the_head_one_ttl_after_its_last_renewal(
     last_renewal = clock[0]
     remediator = _Remediator()
 
-    # The verify is killed here: nothing renews, nothing releases.
     _tick(
         store,
         tmp_path,
@@ -684,7 +671,6 @@ def test_a_killed_verify_frees_the_head_one_ttl_after_its_last_renewal(
     _tick(store, tmp_path, remediator, last_renewal + MERGE_CLAIM_TTL)
     assert len(remediator.launched) == 1
 
-    # A verify that was only paused finds its claim gone, and says so.
     clock[0] = last_renewal + MERGE_CLAIM_TTL
     assert not heartbeat.tick()
     assert heartbeat.lost
@@ -735,8 +721,6 @@ def test_a_claim_the_wall_clock_outran_reads_as_lapsed(tmp_path: Path) -> None:
             clock[0] += MERGE_CLAIM_RENEW_EVERY
         assert store.list_merge_claims() == []
 
-    # Read again after the release, each answer stands: a released claim is
-    # not a lapsed one.
     assert slept.lapsed()
     assert not awake.lapsed()
 
@@ -769,9 +753,6 @@ def test_a_release_that_fails_never_hides_the_verifys_own_result(
     assert caplog.text.count("could not be released") == 2
 
 
-# --- a run already going when the claim was taken ---
-
-
 def test_a_publish_waits_out_a_claim_and_then_goes_ahead(
     store: SqliteRunStore,
 ) -> None:
@@ -792,7 +773,6 @@ def test_a_publish_waits_out_a_claim_and_then_goes_ahead(
     assert waited is not None and waited.owner == "kew verify alice:1"
     assert slept == [30.0, 30.0]
     assert store.live_merge_claim(PR, HEAD, now=clock[0]) is None
-    # Nothing claims another head, so nothing waits on it.
     assert wait_out_merge_claim(store, PR, "cd" * 20, flow="x", sleep=sleep) is None
     assert len(slept) == 2
 
@@ -839,8 +819,6 @@ def test_a_remediation_finishing_under_a_claim_publishes_after_it_ends(
     assert [kind for kind, _ in events] == ["sleep", "push"]
     assert events[-1] == ("push", None)
 
-
-# --- kew verify --pr ---
 
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
 _HELD_OUT_PASSED = opened("kew-held-out: exit 0 seconds 1\n" * 2)
@@ -927,7 +905,6 @@ def test_verify_pr_claims_the_head_while_it_runs_and_releases_it(
 
     assert result.exit_code == exit_code, result.output
     assert f"claiming PR #{PR} at {project[:12]}" in result.output
-    # One claim, held for every job: the gate job and the suite behind it.
     claim = during[0]
     assert all(seen == claim for seen in during)
     assert claim is not None and claim.owner.startswith("kew verify ")
@@ -987,7 +964,6 @@ def test_verify_of_a_merge_claims_both_parents(
     assert result.exit_code == 0, result.output
     assert during[0] is not None
     assert _claims(tmp_path) == []
-    # The ledger cannot place the merge, so the line names both parents.
     line = _claim_line(result.output)
     assert f"at {main[:12]} or {project[:12]}" in line and merge[:12] in line
 
@@ -1053,7 +1029,6 @@ def test_verify_item_claims_the_pr_the_ledger_links_to_it(
 
     assert result.exit_code == 0, result.output
     assert f"claiming PR #{PR} at {project[:12]}" in result.output
-    # One claim, held for every job: the gate job and the suite behind it.
     claim = during[0]
     assert all(seen == claim for seen in during)
     assert claim is not None and claim.pr == PR
@@ -1105,7 +1080,6 @@ def test_verify_refuses_to_claim_under_a_running_remediation_unless_forced(
     )
 
     assert forced.exit_code == 0, forced.output
-    # One claim, held for every job: the gate job and the suite behind it.
     claim = ran[0]
     assert all(seen == claim for seen in ran)
     assert claim is not None
@@ -1183,8 +1157,6 @@ def test_a_claim_that_lapses_mid_verify_is_reported_and_recorded(
     project: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def _execute(self: LocalProvider, job: Job) -> tuple[int, str]:
-        # The machine sleeps past the TTL mid-job: by the wall clock the
-        # claim expired, and the heartbeat never woke to renew it.
         conn = sqlite3.connect(tmp_path / "logs" / "dispatch.db")
         with conn:
             conn.execute(
@@ -1225,9 +1197,6 @@ def test_a_claim_that_held_is_recorded_unlapsed(
         (event,) = store.list_audit_events(event=VERIFY_EVENT)
     assert event.payload is not None
     assert event.payload["merge_claim"]["lapsed"] is False
-
-
-# --- kew merge claim ---
 
 
 def test_merge_claim_take_renew_and_release_round_trip(

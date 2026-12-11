@@ -48,12 +48,10 @@ def _run(run_id, item_id="42"):
 def test_store_admission_excuses_only_the_held_slot(tmp_path):
     with SqliteRunStore(str(tmp_path / "runs.db")) as store:
         _held_stage(store, tmp_path)
-        # #2628 unchanged: without the held slot named, the stage row counts.
         assert store.try_admit_run(_run("plain"), 1, exclude_item="42") is False
         assert store.try_admit_run(
             _run("remediation"), 1, exclude_item="42", exclude_run=STAGE
         )
-        # The held slot is excused, the remediation it started is not.
         assert (
             store.try_admit_run(
                 _run("another"), 1, exclude_item="42", exclude_run=STAGE
@@ -110,9 +108,6 @@ def test_sandbox_remediation_admits_under_the_held_stage_at_cap_one(tmp_path):
         assert store.get("outside") is None
 
 
-# --- #2697: a detached review holds ONE slot, not one per row ---------------
-
-
 @pytest.fixture(autouse=True)
 def _owners_alive(monkeypatch):
     """The fake owner pids below are not real processes: keep admission's
@@ -165,7 +160,6 @@ def test_a_dispatch_beside_a_running_review_counts_one_more(tmp_path):
         store.save(_reviewer())
         assert store.try_admit_run(_run("dispatch", item_id="7"), 2, exclude_item="7")
         assert _counts(store) == (2, 2, 2)
-        # The cap still holds: a third piece of work does not fit under two.
         assert (
             store.try_admit_run(_run("third", item_id="8"), 2, exclude_item="8")
             is False

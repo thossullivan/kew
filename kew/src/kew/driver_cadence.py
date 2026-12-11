@@ -18,17 +18,8 @@ kept while the reader already calls it dead.
 
 from __future__ import annotations
 
-#: A cadence is lapsed once this many of its own intervals pass in silence —
-#: 2x absorbs one fully-missed tick (jitter, a slow poll) before anything is
-#: concluded, so a live-but-lagging driver is neither flagged as gone nor
-#: stripped of its recorded interval.
 DRIVER_GONE_INTERVALS = 2.0
 
-#: A driver lock whose heartbeat is older than this is stale: the lock layer
-#: (``kew.graph.driver.lock``) reclaims it even from a pid that still looks
-#: alive. Defined here so the liveness reader can bound its ``busy`` reading by
-#: the same line — a holder the lock layer would steal from is not working,
-#: and the service layer cannot import the lock module.
 LOCK_HEARTBEAT_STALE_S: int = 300
 
 

@@ -35,7 +35,6 @@ def render_security_hook(config: DispatchConfig) -> str:
     template_path = Path(__file__).parent / "_templates" / "security-guard.sh"
     template = template_path.read_text()
 
-    # Inject custom patterns (escape special chars for bash double-quoted strings)
     extra_prefix = "\n".join(
         f'    "{_shell_escape(p)}"' for p in config.security.blocked_prefix_patterns
     )
@@ -50,7 +49,7 @@ def render_security_hook(config: DispatchConfig) -> str:
 def generate_security_hook(hook_path: Path, config: DispatchConfig) -> None:
     """Generate security-guard.sh from template + config patterns."""
     if is_user_managed(hook_path):
-        return  # Don't overwrite user customizations
+        return
 
     hook_path.parent.mkdir(parents=True, exist_ok=True)
     hook_path.write_text(render_security_hook(config))

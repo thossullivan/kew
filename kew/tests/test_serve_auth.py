@@ -9,7 +9,7 @@ def test_token_generated_0600_and_stable(tmp_path: Path):
     t1 = resolve_token(p, None)
     assert t1 and len(t1) >= 32
     assert stat.S_IMODE(p.stat().st_mode) == 0o600
-    assert resolve_token(p, None) == t1  # stable across calls
+    assert resolve_token(p, None) == t1
 
 
 def test_env_token_wins_over_file(tmp_path: Path):
@@ -44,8 +44,8 @@ def test_session_create_get_delete_and_expiry():
     assert csrf
     s = store.get(sid)
     assert s is not None and s.csrf_token == csrf
-    clock["t"] = 1101.0  # past ttl
-    assert store.get(sid) is None  # expired + evicted
+    clock["t"] = 1101.0
+    assert store.get(sid) is None
     sid2, _ = store.create()
     store.delete(sid2)
     assert store.get(sid2) is None

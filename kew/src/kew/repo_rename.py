@@ -33,10 +33,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-#: The audit event ``kew rename-repo`` appends.
 REPO_RENAMED_EVENT = "repo_renamed"
 
-#: One ``repo_renamed`` event: ``(from, to, id)``.
 Rename = tuple[str, str, int]
 
 
@@ -45,10 +43,7 @@ class RepoMatch:
     """Whether an audit row was recorded against *repo*, renames included."""
 
     repo: str
-    #: Each slug renamed (directly or through a chain) into *repo*, to the id
-    #: of the event that renamed it: its rows count while their id is below it.
     renamed: Mapping[str, int] = field(default_factory=dict)
-    #: Each slug, *repo*'s own included, to the id its rows must be above.
     floors: Mapping[str, int] = field(default_factory=dict)
 
     def _bounds(self, slug: object) -> tuple[int | None, int | None] | None:
@@ -89,8 +84,6 @@ def _rename_of(row: Any) -> Rename | None:
     old, new = payload.get("from"), payload.get("to")
     if not (isinstance(old, str) and old and isinstance(new, str) and new):
         return None
-    # The event is recorded against the slug it renamed to; a row that
-    # disagrees with its own payload vouches for nothing.
     if getattr(row, "repo", None) != new or old == new:
         return None
     return old, new, row_id

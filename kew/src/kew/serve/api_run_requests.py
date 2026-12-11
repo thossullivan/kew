@@ -31,22 +31,16 @@ from kew.service.verbs import VerbDenied
 
 run_requests_router = APIRouter(prefix="/api/run-requests", tags=["run-requests"])
 
-#: Generous bounds on what the console sends: a runnable command is a handful
-#: of short tokens, an item a tracker key.
 COMMAND_MAX = 200
 ITEM_MAX = 64
 MODEL_MAX = 128
-#: A submission key: the console's random hex, one per Run press.
 KEY_PATTERN = r"^[A-Za-z0-9_-]{16,64}$"
 
 
 class RunRequestBody(BaseModel):
     command: str = Field(max_length=COMMAND_MAX)
     item_id: str | None = Field(default=None, max_length=ITEM_MAX)
-    #: The launchpad's per-dispatch model; absent sends no override.
     model: str | None = Field(default=None, max_length=MODEL_MAX)
-    #: The Run press this attempt is for: every attempt at one press
-    #: sends the same key, and gets back the request the press queued.
     key: str | None = Field(default=None, pattern=KEY_PATTERN)
 
 
@@ -72,8 +66,6 @@ def post_run_request(
     except VerbDenied as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from None
     except PairBusy as exc:
-        # The request holding the pair rides beside the sentence, so a
-        # caller can follow it rather than read the ledger for it.
         return JSONResponse(
             status_code=409,
             content={"detail": str(exc), "request": exc.request.to_json()},
@@ -81,8 +73,6 @@ def post_run_request(
     except (NoDriveRunning, KeyReused) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except QueuedFactFailed as exc:
-        # The request and its audit fact roll back together: nothing was
-        # queued, a settled answer for the console to show, not to retry.
         raise HTTPException(status_code=424, detail=str(exc)) from None
     except RequestStateError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None

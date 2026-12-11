@@ -72,9 +72,6 @@ def record_head_attestation(
         "commit_sha": commit_sha,
         "parent_sha": parent_shas[0] if parent_shas else None,
         "parent_shas": list(parent_shas),
-        # Every commit this one claim binds through, head first, and the
-        # already-bound commit the chain reached. A head bound
-        # directly binds through itself alone and reached nothing.
         "chain_shas": list(chain_shas) or [commit_sha],
         "bound_parent_sha": bound_parent_sha,
         "run_id": run_id,
@@ -287,8 +284,6 @@ def _require_scope_the_lookup_reads(
     """Refuse an item the head lookup would never page this branch's claims under."""
     scoped = _branch_item_the_lookup_reads(store, branch=branch)
     if scoped is None and _owner_beside_its_prs(store, branch=branch) == item_id:
-        # The lookup reads a mixed branch under every item its runs name, so a
-        # claim under the owning item is read back.
         return
     if scoped is None and not _branch_has_runs(store, branch=branch):
         raise HeadAttestationRefused(

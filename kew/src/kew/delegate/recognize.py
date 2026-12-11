@@ -17,9 +17,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-# Linear starting states from which a delegated issue may be claimed. Every
-# other state (started/In Progress, In Review, Done, Canceled) is in-flight or
-# terminal, so re-claiming it would double-dispatch or resurrect finished work.
 ACTIONABLE_STATES = frozenset({"Todo", "Backlog"})
 
 

@@ -28,8 +28,6 @@ from typing import TYPE_CHECKING, TypeVar
 _T = TypeVar("_T")
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
-# A full commit id: 40 hex digits in a SHA-1 repository, 64 in a SHA-256 one.
-# An abbreviated id is refused — it names a commit only until it collides.
 _COMMIT_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 

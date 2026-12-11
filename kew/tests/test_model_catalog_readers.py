@@ -79,9 +79,6 @@ def _write_config(tmp_path: Path, model: str) -> Path:
     return toml
 
 
-# --- AC2: no prefix ride ----------------------------------------------------
-
-
 def test_an_id_that_extends_a_priced_id_gets_no_price() -> None:
     assert load_catalog().get(NEW_MODEL) is None
     assert load_catalog().get("claude-opus-5") is not None
@@ -130,11 +127,7 @@ def test_a_row_without_a_cache_ttl_keeps_the_provider_default(
     assert get_model_cache_params("gpt-5.6-sol", "openai").ttl_seconds == 1200
     luna_params = get_model_cache_params("gpt-5.6-luna", "openai")
     assert luna_params.ttl_seconds == provider_ttl
-    # The row's multipliers still apply when only the TTL is absent.
     assert luna_params.read_mult == luna["price"]["cache_read_multiplier"]
-
-
-# --- AC3: adding a model is a data change ------------------------------------
 
 
 def test_a_new_catalog_row_prices_routes_and_passes_lifecycle(
@@ -147,14 +140,11 @@ def test_a_new_catalog_row_prices_routes_and_passes_lifecycle(
     payload["models"].sort(key=lambda r: r["id"])
     install_catalog(payload)
 
-    # Prices, by id and by declared alias.
     assert estimate_cost(NEW_MODEL, input_tokens=10**6, output_tokens=10**6) == 36.0
     assert require_pricing_key(NEW_MODEL) == NEW_MODEL
     assert is_priced_model("claude-opus-5-9-20261101")
-    # Routes: the router may emit it, and it is the built-in default lane.
     assert NEW_MODEL in load_catalog().routable_ids()
     assert _builtin_default_model() == NEW_MODEL
-    # Passes the lifecycle check at config load and in `kew model-eol check`.
     config = load_config(config_path=_write_config(tmp_path, NEW_MODEL), env={})
     entries = config.model_eol.snapshot_models
     assert missing_registry_rows([NEW_MODEL], entries) == []
@@ -167,9 +157,6 @@ def test_without_the_row_the_same_model_is_unpriced_and_unrouted(
     with pytest.raises(ConfigError):
         load_config(config_path=_write_config(tmp_path, NEW_MODEL), env={})
     assert not is_priced_model(NEW_MODEL)
-
-
-# --- AC1: a routed model needs a lifecycle row --------------------------------
 
 
 def test_routing_a_model_with_no_lifecycle_row_refuses_at_config_load(
@@ -221,9 +208,6 @@ def test_routed_lifecycle_rule_reads_the_snapshot_path_override(
     )
     with pytest.raises(ConfigError, match="claude-sonnet-5-5: registry gap"):
         load_config(config_path=toml, env={})
-
-
-# --- AC4: [pricing] overrides win over catalog prices --------------------------
 
 
 def test_pricing_override_wins_over_the_catalog_price() -> None:

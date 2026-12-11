@@ -64,7 +64,6 @@ def get_prompt(role: str, request: Request) -> PromptPreviewDTO:
     state = request.app.state
     renderers = state.prompt_renderers or {}
     try:
-        # The host store a launch reads the role's approved profile from.
         with state.store_factory() as store:
             return role_preview(
                 role, renderers, state.config, state.repo_dir, store=store
@@ -83,9 +82,6 @@ def get_prompt(role: str, request: Request) -> PromptPreviewDTO:
         ) from exc
     except PromptSourceUnreadable as exc:
         raise _unreadable(exc) from exc
-
-
-# --- Operator profiles ----------------------------------------------
 
 
 class ProfileVersionDTO(BaseModel):
@@ -149,17 +145,12 @@ def _translated() -> Iterator[None]:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
-#: Reads of one role's history that a concurrent decision may interrupt.
 _VERSIONS_READ_ATTEMPTS = 3
 
-#: What a read answers when a decision landed inside every attempt.
 _CHANGED_DURING_READ = (
     "This profile changed while it was being read. Reload to see the new version."
 )
 
-#: What a write answers when it committed but the history after it never
-#: settled. Never 409: a 409 says nothing was written, and the client would
-#: offer to send a committed proposal again.
 _SAVED_BUT_UNREAD = (
     "The change was saved, but the new state could not be read. Reload to see it."
 )

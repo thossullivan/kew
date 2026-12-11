@@ -15,7 +15,6 @@ _GRAMMARS = {
     "claude-code": _UUID,
     "codex": _UUID,
 }
-# Custom adapters have a bounded opaque handle, without flags or delimiters.
 _OPAQUE = r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}"
 
 

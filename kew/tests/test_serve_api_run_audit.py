@@ -60,7 +60,6 @@ def _seed(store: SqliteRunStore) -> None:
             payload={"step": index},
             strict=True,
         )
-        # Interleaved so a page that forgot its run filter would pick these up.
         emit(
             store,
             "other_run_event",
@@ -91,11 +90,6 @@ def client(db: Path, tmp_path: Path, inbox_client: Any) -> TestClient:
     return inbox_client(app, loopback_peer=True)
 
 
-# --------------------------------------------------------------------------- #
-# The service: ordering, the cursor, the cap
-# --------------------------------------------------------------------------- #
-
-
 def test_the_page_reads_oldest_first_and_only_this_run(store: Any) -> None:
     page = run_audit_page(store, RUN_ID)
 
@@ -111,7 +105,7 @@ def test_the_cursor_walks_forward_without_repeating_or_skipping(store: Any) -> N
     """Paging by `next_seq` visits every event exactly once, in order."""
     seen: list[int] = []
     cursor = 0
-    for _ in range(EVENT_COUNT):  # a bound, so a stuck cursor fails rather than hangs
+    for _ in range(EVENT_COUNT):
         page = run_audit_page(store, RUN_ID, after_seq=cursor, limit=5)
         if not page.events:
             break
@@ -167,19 +161,12 @@ def test_the_run_filter_and_the_window_are_sql_predicates(store: Any) -> None:
         store._committed_connection().set_trace_callback(None)
         store._conn.set_trace_callback(None)
 
-    # sqlite3's trace callback expands bound parameters, so the recorded SQL
-    # carries the values rather than the `?` placeholders.
     reads = [sql for sql in statements if "FROM audit_events" in sql]
     assert len(reads) == 1, statements
     assert f"run_id = '{RUN_ID}'" in reads[0]
     assert "id > 0" in reads[0]
     assert "ORDER BY id ASC" in reads[0]
     assert "LIMIT 4" in reads[0]
-
-
-# --------------------------------------------------------------------------- #
-# The endpoint: shape, bounds, and the 404
-# --------------------------------------------------------------------------- #
 
 
 def test_the_endpoint_serves_the_documented_shape(client: TestClient) -> None:

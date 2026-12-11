@@ -36,18 +36,14 @@ from kew import main_health, verify_selection
 if TYPE_CHECKING:
     from kew.run_store import RunStore
 
-#: ``[verify] suite``: the whole suite, or the selection when it is safe.
 SUITE_FULL = "full"
 SUITE_TIERED = "tiered"
 
-#: What a verify ran: :data:`MODE_FULL`, or :data:`MODE_SELECTED`.
 MODE_FULL = main_health.SUITE_FULL
 MODE_SELECTED = main_health.SUITE_SELECTED
 
-#: How old the newest green nightly of main may be for a selection to run.
 FRESH_WITHIN = main_health.STALE_AFTER
 
-#: A selected file the job may pass to pytest as one plain word.
 _TEST_FILE = re.compile(r"\Atests/[\w./-]+\.py\Z")
 
 DEFAULT_REASON = '[verify] suite = "full"'
@@ -59,13 +55,9 @@ class SuiteSelection:
 
     mode: str = MODE_FULL
     reason: str = DEFAULT_REASON
-    #: The selected test files, relative to the project directory.
     files: tuple[str, ...] = ()
-    #: The selection's digest, as ``kew verify --explain-selection`` prints
-    #: it, whenever one was computed — also when it forced the full suite.
     digest: str | None = None
     selector_version: int | None = None
-    #: Whether ``[verify] suite`` asked for a selection at all.
     tiered: bool = False
 
     @property
@@ -212,7 +204,6 @@ def _select(request: SuiteRequest) -> SuiteSelection:
             root, request.base_sha, request.ref_sha, verify_selection.FactCache(root)
         )
         selection = verify_selection.select(inputs, gate_re=gate_re)
-    # Fail closed: whatever stops the selection runs the full suite.
     except Exception as exc:  # noqa: BLE001
         return _full(f"the selection could not be computed: {exc}")
     found: dict[str, Any] = {

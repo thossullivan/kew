@@ -45,9 +45,6 @@ def _fake_checkout(path: Path, conflict: ConflictInfo | None = None) -> ReviewCh
         detached=False,
         impl_worktree=None,
         conflict=conflict,
-        # The base commit kew's own checkout integration merged, which the
-        # publication reads to tell base content IT brought from base content
-        # the agent copied in.
         integrated_base_sha="e" * 40,
     )
 
@@ -223,8 +220,6 @@ class TestFetchReviewComments:
                 author_filter=None,
             )
 
-        # Only kew's own report is skipped: a person quoting its marker is
-        # still review.
         assert [comment.id for comment in comments] == [301, 302]
 
 
@@ -481,7 +476,6 @@ class TestRemediationVerificationScope:
         prompt = self._prompt(governed=True)
         assert "uv run pytest {paths}" in prompt
         assert "replace `{paths}`" in prompt
-        # The full-suite invocation must still not appear as a command to run.
         assert "Run: uv run pytest -v" not in prompt
 
     def test_governed_prompt_says_when_no_targeted_command_is_configured(self) -> None:
@@ -525,7 +519,6 @@ class TestRemediationVerificationScope:
         prompt = self._prompt(governed=False, test_policy_mark="policy")
         assert "`uv run pytest -m policy`" in prompt
         assert "Run: uv run pytest -v" in prompt
-        # The governed brief's targeted-set wording stays governed-only.
         assert "even when your changes do not import them" not in prompt
 
     def test_standalone_review_omits_the_policy_line_when_none_configured(
@@ -619,8 +612,6 @@ def test_this_repo_selects_its_policy_gates_by_mark() -> None:
         governed=True,
     )
     assert "`uv run pytest -m policy`" in prompt
-    # The same governed round run contained — under the 8 GB cap — leaves the
-    # gates to the verify host.
     contained = build_review_prompt(
         pr_number=2138,
         issue_number=2072,
@@ -657,8 +648,6 @@ def load(path):
         "the marked silence gate must flag a silent except-and-default"
     )
 
-    # The line behind a `provider == "github"` guard: the sweep
-    # flags it, and it is not one of the pinned guarded exemptions.
     coercion = 'issue = int(item_id) if provider == "github" else 0'
     assert _PATTERN.search(coercion), (
         "the marked id sweep must flag an unguarded work-item id coercion"
@@ -777,9 +766,6 @@ class TestReviewDispatchConflicts:
         assert "Review Comments" in result
 
 
-# governed remediation mode
-
-
 def _make_review_comment() -> ReviewComment:
     return ReviewComment(
         id=1,
@@ -845,17 +831,13 @@ class TestRemediationRowBranch:
                 review._remediation_row_branch(store, "42", "agent/issue-42")
                 == "agent/issue-42"
             )
-            store.save(self._row("run-window"))  # 32 rows: the window is full
+            store.save(self._row("run-window"))
             with pytest.raises(CredentialPublicationRefused) as refusal:
                 review._remediation_row_branch(store, "42", "agent/issue-42")
             assert refusal.value.reason == "publication_lineage_too_deep"
-            # A second item's row keeps an empty branch and adds no branch row,
-            # so a full window is not its concern.
             assert review._remediation_row_branch(store, "43", "agent/issue-42") == ""
-            store.save(self._row("run-beyond"))  # 33 rows: past the window
+            store.save(self._row("run-beyond"))
             for item in ("42", "43"):
-                # The guard refuses every later lookup on this branch, so no
-                # head published now could be reviewed, whichever item.
                 with pytest.raises(CredentialPublicationRefused) as refusal:
                     review._remediation_row_branch(store, item, "agent/issue-42")
                 assert refusal.value.reason == "publication_lineage_too_deep"
@@ -1044,7 +1026,6 @@ class TestFailingCriteriaInTheBrief:
             "Review Comments to Address"
         )
         assert "these failed: AC2" in prompt
-        # The finding itself is tagged, so the remediator can tie the two.
         assert "[high] [AC2] the table is never rendered" in prompt
 
     def test_a_round_with_no_failing_criteria_renders_no_section(self) -> None:
@@ -1130,7 +1111,6 @@ def test_hand_started_review_never_shares_the_branch_item_worker_slot(tmp_path):
             branch=branch,
             run_kind="dispatch",
         )
-        # The driver's run on that same item is live: it holds the only slot.
         store.save(
             replace(store.get("impl-run"), run_id="driver-run", status="pending")
         )
@@ -1148,7 +1128,7 @@ def test_hand_started_review_never_shares_the_branch_item_worker_slot(tmp_path):
             runner_name="claude-code",
             model="claude-opus-5",
         )
-        assert row_branch == branch  # the review still owns the branch it reviews
+        assert row_branch == branch
         assert not store.try_admit_run(
             review_row,
             1,
@@ -1156,8 +1136,6 @@ def test_hand_started_review_never_shares_the_branch_item_worker_slot(tmp_path):
             exclude_item=review_row.item_id,
         )
         assert store.get("review-run") is None
-        # With a free slot it is admitted, and the fleet counts it separately
-        # from the driver's run rather than merging into that run's slot.
         assert store.try_admit_run(
             review_row, 2, exclude_issue=2443, exclude_item=review_row.item_id
         )

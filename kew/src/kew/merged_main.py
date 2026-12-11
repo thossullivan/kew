@@ -35,25 +35,14 @@ from kew import subprocess_utils
 
 _logger = logging.getLogger(__name__)
 
-#: The ref the denominator is read from when the caller names none — a clone
-#: whose ``branches.base`` is set is read at that branch's remote instead
-#: (``kew.service.outcomes._base_ref``). ``origin/<branch>`` and not the local
-#: branch: a working clone's own may sit behind or ahead of what was merged.
 DEFAULT_REF = "origin/main"
 
-#: Hard cap on the walk, whatever the window asks for.
 MAX_COMMITS = 5000
 
-#: How long a parsed walk is reused. Short enough that a merge shows up within
-#: a poll or two, long enough that a dashboard refresh does not fork git.
 CACHE_TTL_S = 60.0
 
-#: Seconds before the walk is abandoned. A hung git read must not hold a
-#: request open.
 GIT_TIMEOUT_S = 20.0
 
-#: ``...(#1234)`` at the very end of a squash-merge subject. Anchored at the
-#: end so a subject that merely mentions an issue mid-sentence is not counted.
 _PR_SUFFIX = re.compile(r"\(#(\d+)\)$")
 
 _cache: dict[tuple[str, str, str], tuple[float, MergedMain]] = {}
@@ -129,10 +118,6 @@ def read_merged_main(
 
 def _walk(repo_dir: Path, *, since: datetime, ref: str) -> MergedMain:
     """One ``git log`` walk, parsed. Failures become a printable reason."""
-    # The allowlist is populated by ``preflight_tools``, which a serve process
-    # runs at startup — but an embedded host that only ever reads need not
-    # have, and preflight EXITS on a missing required tool. A report resolves
-    # its own tool and prints a sentence instead.
     if subprocess_utils.ensure_tool("git") is None:
         return MergedMain(unavailable="git is not installed, so main cannot be read")
     try:

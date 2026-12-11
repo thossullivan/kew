@@ -66,14 +66,10 @@ CAPTURE_SUFFIX = ".review-result.json"
 """Capture file suffix, keyed off the reviewer run's host log path."""
 
 _RESULT_EVENT_TYPE = "result"
-# Claude Code keeps emitting lifecycle notices after its result while
-# background tasks settle (task_updated, background_tasks_changed, ...).
 _SYSTEM_EVENT_TYPE = "system"
 
-#: The runner's rate-limit notice. Counted, never trusted.
 _RATE_LIMIT_EVENT_TYPE = "rate_limit_event"
 
-#: The ``rate_limit_info.status`` that means the provider REFUSED the request.
 _REJECTED_STATUS = "rejected"
 
 
@@ -161,12 +157,8 @@ class ReviewResultCapture:
         if event is None:
             return
         if event["type"] == _SYSTEM_EVENT_TYPE:
-            # Neither sets nor clears the flag: a system notice cannot make a
-            # result final, and a genuine result stays final behind one.
             return
         if event["type"] == _RATE_LIMIT_EVENT_TYPE:
-            # The runner forwards this asynchronously off the provider's
-            # response headers, so one can land after the result.
             self._record_rate_limit(event)
             return
         self.terminal_is_result = event["type"] == _RESULT_EVENT_TYPE
@@ -194,9 +186,6 @@ class ReviewResultCapture:
             self.oversize = True
             return
         self.text = text
-        # Every result's block is kept apart from the last one's, so a stream
-        # whose results disagree on the verdict is told from one that repeats
-        # or drops it.
         block, _ = extract_verdict_block(text)
         if block is not None:
             self._verdict_blocks.add(block)

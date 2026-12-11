@@ -28,13 +28,8 @@ from kew.subprocess_utils import run
 
 _logger = logging.getLogger(__name__)
 
-#: The buckets kept out of the response. GitHub reports a dozen (integration
-#: manifest, source imports, code scanning …) that no kew call spends.
 BUCKETS = ("core", "graphql", "search")
 
-#: Seconds a rate-limit read may take before it is treated as unavailable. The
-#: sweep that calls it has a whole cycle to finish, but a hung `gh` must not
-#: hold the cycle open.
 READ_TIMEOUT_S = 10
 
 

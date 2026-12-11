@@ -13,7 +13,6 @@ SHIPPED_RUNNERS = {
     "custom",
 }
 
-# Verbatim from the packaging spec — do not reword.
 NAMING_CAVEAT = (
     "`kew-cli` installs the `kew` command. The unrelated `kew` package "
     "on PyPI is a different project."

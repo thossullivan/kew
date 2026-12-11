@@ -90,11 +90,6 @@ def seeded(tmp_path: Path) -> Any:
         yield store
 
 
-# --------------------------------------------------------------------------- #
-# AC1 — /api/runs and /api/epics cost a bounded number of queries
-# --------------------------------------------------------------------------- #
-
-
 def test_runs_page_costs_a_bounded_number_of_queries(seeded: Any) -> None:
     """One page, one row query — never a read of all 2,000 runs."""
     with _Counter(seeded) as counted:
@@ -103,8 +98,6 @@ def test_runs_page_costs_a_bounded_number_of_queries(seeded: Any) -> None:
     assert [row.run_id for row in page] == [
         f"r{index:05d}" for index in range(SEEDED_RUNS - 1, SEEDED_RUNS - 51, -1)
     ]
-    # The page itself is ONE query; the rest is the per-row posture/stage read,
-    # which is bounded by the page size and not by the ledger.
     assert len(counted.matching("FROM runs ORDER BY")) == 0
     assert len(counted.matching("ORDER BY started_at DESC, rowid DESC")) == 1
     assert len(counted.statements) <= 6 * len(page) + 10, counted.statements
@@ -201,8 +194,6 @@ def test_epics_roster_costs_a_bounded_number_of_queries(seeded: Any) -> None:
         roster = list_epics(seeded)
 
     assert len(roster) == EPICS
-    # A constant: the roster read must not scale with the number of epics,
-    # and certainly not with the 2,000 runs behind their drain sums.
     assert len(counted.statements) <= 20, len(counted.statements)
     assert len(counted.matching("FROM epic_ticks WHERE epic_ref")) == 0
 
@@ -305,7 +296,6 @@ def test_a_node_two_epics_share_drains_per_epic_window(tmp_path: Path) -> None:
 
         assert roster["epic-early"].drain_total_usd == pytest.approx(0.07)
         assert roster["epic-late"].drain_total_usd == pytest.approx(0.05)
-        # The per-epic detail read is the contract the roster must agree with.
         for ref, expected in (("epic-early", 0.07), ("epic-late", 0.05)):
             detail = get_epic_detail(store, ref)
             assert detail is not None
@@ -369,14 +359,7 @@ def test_epic_stream_seeds_from_the_tail(seeded: Any) -> None:
     ]
     assert len(tick_reads) == 1, counted.matching("FROM epic_ticks")
     assert not counted.matching("LIMIT 1000"), counted.statements
-    # The cursor lands on the NEWEST row, so the subscriber never replays its
-    # own history poll by poll before catching up.
     assert cursor["tick_id"] == newest_id
-
-
-# --------------------------------------------------------------------------- #
-# AC2 — /flight reuses the shared chain verdict
-# --------------------------------------------------------------------------- #
 
 
 def _seed_chain(store: Any, *, runs: int = 20) -> None:
@@ -453,11 +436,6 @@ def test_the_chain_verdict_is_shared_and_still_bounded(seeded: Any) -> None:
 def test_the_chain_verdict_is_none_without_a_ledger() -> None:
     """A store with no chain surface reports no verdict, never a clean one."""
     assert audit_service.chain_verdict(object()) is None
-
-
-# --------------------------------------------------------------------------- #
-# The loop audit page and the config parse
-# --------------------------------------------------------------------------- #
 
 
 def test_loop_audit_is_bounded_and_filtered_in_sql(seeded: Any) -> None:

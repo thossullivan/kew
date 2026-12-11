@@ -48,9 +48,6 @@ def _set_override(store, field, value, file_value=0.0):
     )
 
 
-# ── check_budget honours DB-overridden caps ──────────────────────────
-
-
 class TestCheckBudgetWithOverrides:
     """check_budget uses the BudgetConfig it receives — so if config was
     loaded with store=, the overridden caps apply."""
@@ -97,12 +94,6 @@ class TestCheckBudgetWithOverrides:
         monkeypatch.setenv("KEW_MAX_BUDGET", "50.0")
         cfg = load_config(config_path=toml, store=store)
         assert cfg.agent.max_budget_usd == 50.0
-
-
-# ── CLI enforcement path wires store into load_config ────────────────
-
-
-# ── API GET /api/config/budget reflects enforcement truth ────────────
 
 
 class TestApiGetBudgetMatchesEnforcement:

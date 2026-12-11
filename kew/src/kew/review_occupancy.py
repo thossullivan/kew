@@ -44,8 +44,6 @@ _INSPECT_TIMEOUT_SECONDS = 10.0
 
 _logger = logging.getLogger(__name__)
 
-#: The audit event a hand-run ``kew review`` records when it takes an item's
-#: review reservation. It names the process holding the reservation.
 STANDALONE_REVIEW_RESERVED = "standalone_review_reserved"
 
 
@@ -108,7 +106,7 @@ def _reservation_holder(
     if row is None:
         return _rowless_holder(store, reservation, now)
     if row.status != "pending":
-        return None  # finished; the tick releases its reservation
+        return None
     if _holder_alive(row, config, now):
         who = (
             "a `kew epic _review-node` child"
@@ -138,7 +136,6 @@ def _rowless_holder(
     owner = standalone_reservation_owner(store, reservation.run_id)
     if owner is not None:
         return reservation_holder(store, reservation.item_id) if owner else None
-    # A fresh reservation with no row is a holder starting up.
     if _age(now, reservation.reserved_at) > _startup_grace():
         return None
     return (
@@ -151,8 +148,6 @@ def _rowless_holder(
 def _holder_alive(row: RunRecord, config: DispatchConfig, now: datetime) -> bool:
     """Whether pending *row* still names a live holder, by the reaper's evidence."""
     if not row.owner_pid:
-        # A stage row its child never claimed is
-        # live only within the startup grace.
         if row.run_kind == REVIEW_STAGE_RUN_KIND:
             return _age(now, row.started_at) <= _startup_grace()
         return _within_in_flight_bound(row, config, now)
@@ -171,7 +166,7 @@ def _within_in_flight_bound(
 def _owner_verdict(row: RunRecord) -> bool | None:
     """The recorded owner's liveness: True, False, or None when unprobeable."""
     if is_remote(row):
-        return None  # another machine's process table is not ours to read
+        return None
     if host_died_under(row):
         return False
     return owner_alive(
@@ -197,7 +192,6 @@ def _live_stage_child(
     Nothing here reaps, writes or kills.
     """
     if stage.owner_pid is None:
-        # A stage row its child never claimed started nothing.
         return None
     from kew.graph.driver.tick import default_run_liveness
 
@@ -254,7 +248,7 @@ def _age(now: datetime, then: datetime) -> timedelta:
 def _container_holder(runtime: str, names: Iterable[str]) -> str | None:
     """Name the first existing container among *names*, running or stopped."""
     if not runtime or runtime == OPENSHELL_RUNTIME:
-        return None  # a gateway sandbox, not a ``docker inspect`` target
+        return None
     for name in names:
         state = _container_state(runtime, name)
         if state == "running":
@@ -384,7 +378,6 @@ def standalone_reservation_owner(store: RunStore, run_id: str) -> bool | None:
     return alive if alive is not None else _unprobed_owner_present(event, run_id)
 
 
-#: When each kept-unknown hand-run reservation was last warned about, by run id.
 _KEPT_UNKNOWN_WARNED: dict[str, float] = {}
 _KEPT_UNKNOWN_WARN_EVERY_SECONDS = 3600.0
 
@@ -436,7 +429,6 @@ def reservation_holder(store: RunStore, item_id: str) -> str:
     """Name whoever holds *item_id*'s reservation: its run id, pid and start."""
     reservation = store.item_reservation(item_id)
     if reservation is None:
-        # Released between the refused reserve and this read.
         return (
             f"another run reserved item {item_id} as this one tried and has "
             "since let it go; run it again"

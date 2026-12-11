@@ -63,13 +63,7 @@ ITEM = "2322"
 PR = 2451
 BRANCH = "agent/issue-2322"
 NOW = datetime(2026, 10, 7, 17, 0, tzinfo=UTC)
-# The incident's own wording, as GitHub sent it.
 SERVER_ERROR = "Internal Server Error"
-
-
-# ---------------------------------------------------------------------------
-# The classifier: which answers a retry can change
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -134,11 +128,6 @@ def test_a_server_error_wins_over_the_generic_rejection_line_only_when_alone() -
         "remote: error: GH006: Protected branch update failed\n"
         "! [remote rejected] abc -> main (protected branch hook declined)"
     )
-
-
-# ---------------------------------------------------------------------------
-# Defect 1: the review publication path retries a server-side answer
-# ---------------------------------------------------------------------------
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -237,8 +226,6 @@ def remote(monkeypatch: pytest.MonkeyPatch) -> FakeRemote:
             command,
             1,
             "",
-            # The shape git prints for #2451's answer: the server's own line,
-            # then the generic rejection every refused push carries.
             f"remote: {SERVER_ERROR}\n"
             f" ! [remote rejected] {command[-1]}\n"
             "error: failed to push some refs\n",
@@ -313,11 +300,6 @@ def test_a_rejection_the_remote_decided_is_pushed_once(
         )
 
     assert len(remote.sent) == 1, "a settled rejection is reported, not waited on"
-
-
-# ---------------------------------------------------------------------------
-# Defect 2: the exhausted push holds the node instead of redoing the work
-# ---------------------------------------------------------------------------
 
 
 def _remediation_row(run_id: str, *, status: str = "success") -> RunRecord:

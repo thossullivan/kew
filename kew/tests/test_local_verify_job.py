@@ -86,7 +86,6 @@ def test_a_local_workspace_lives_under_the_work_root(tmp_path: Path) -> None:
     assert result.log == str(checkout.parent / "tmp")
 
 
-#: The probe's module list for the fake virtualenv: ``demo``, shipped by ``demo``.
 _DEMO: Mapping[str, str] = {"demo": "demo"}
 
 

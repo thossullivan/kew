@@ -34,14 +34,12 @@ def loop_style_to_drive_mode(style: LoopStyle) -> Literal["delegated"]:
 class ResultClassification:
     """Structured result from a runner's error classification."""
 
-    category: str  # "transient", "permanent", "budget_exceeded", "watchdog_kill"
+    category: str
     session_id: str | None = None
     subtype: str = ""
     stop_reason: str = ""
 
 
-#: ``StreamEvent.metadata`` key under which a terminal ``result`` event carries
-#: a :class:`RunTotals`. A runner with no end-of-run summary omits the key.
 RUN_TOTALS_KEY = "run_totals"
 
 
@@ -64,7 +62,7 @@ class RunTotals:
     cache_creation_tokens: int = 0
     cache_read_tokens: int = 0
     model: str | None = None
-    model_display: str = ""  # Redacted diagnostic text; never a pricing identity.
+    model_display: str = ""
 
 
 @dataclass
@@ -72,9 +70,7 @@ class StreamEvent:
     """What the orchestrator cares about from a parsed output line."""
 
     raw_line: str
-    event_type: str = (
-        ""  # "activity", "tool_use", "usage", "step", "init", "result", or ""
-    )
+    event_type: str = ""
     message: str = ""
     input_tokens: int = 0
     output_tokens: int = 0

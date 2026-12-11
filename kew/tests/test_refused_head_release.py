@@ -113,7 +113,6 @@ def test_a_refused_head_hold_clears_on_the_first_tick_the_pr_head_moves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo, refused, moved = _repo(tmp_path)
-    # The reviewer checkout is cloned from the repository the drive runs in.
     monkeypatch.chdir(repo)
     config = _config(tmp_path)
     remediations: list[RemediationContext] = []
@@ -173,7 +172,6 @@ def test_a_refused_head_hold_clears_on_the_first_tick_the_pr_head_moves(
         for _ in range(4):
             tick(refused)
         [hold] = store.list_epic_holds(EPIC)
-        # What `kew epic watch` reads: the read-only snapshot, then its events.
         events = attention_events(
             EPIC,
             summarize(
@@ -192,8 +190,6 @@ def test_a_refused_head_hold_clears_on_the_first_tick_the_pr_head_moves(
         )
         assert [(e.kind, e.item) for e in events] == [(AttentionKind.HELD, NODE)]
         assert refused[:12] in events[0].reason
-        # The operator is told the hold clears itself on a pushed fix, with
-        # the unhold as the other way out.
         assert "the hold clears when the PR head moves" in events[0].action
         assert "kew epic unhold" in events[0].action
 
@@ -203,8 +199,6 @@ def test_a_refused_head_hold_clears_on_the_first_tick_the_pr_head_moves(
         assert reviews == [moved]
         assert len(remediations) == 3
 
-        # A hold with no head (a dispatch child's) is not head-scoped: a moved
-        # head leaves it standing for the operator.
         store.hold_epic_node(EPIC, NODE, "admission_refused: unpriced model")
         tick("f" * 40)
         assert [h.reason for h in store.list_epic_holds(EPIC)] == [

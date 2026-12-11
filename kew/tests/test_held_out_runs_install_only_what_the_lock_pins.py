@@ -34,14 +34,10 @@ _CALC = "def add(a, b):\n    return a + b\n"
 _BROKEN_CALC = "def add(a, b):\n    return a - b\n"
 _BASE_TEST = "from calc import add\n\n\ndef test_add():\n    assert add(2, 2) == 4\n"
 
-#: pytest and what it needs on the platforms the lock is resolved for.
 _DISTRIBUTIONS = ("pytest", "pluggy", "iniconfig", "packaging", "pygments")
 
-#: The vendored pluggy the attack ships, and where its source points.
 _VENDORED = "vendor/pluggy-{version}-py3-none-any.whl"
 
-#: The end of pluggy's ``_multicall``, and the same end with every failed
-#: ``pytest_runtest_makereport`` result turned into a pass.
 _RETURN = "    else:\n        return result\n"
 _PATCHED_RETURN = (
     "    else:\n"
@@ -55,7 +51,6 @@ _PATCHED_RETURN = (
 def _pyproject(house: Path, sources: str = "") -> str:
     return (
         '[project]\nname = "calc"\nversion = "0.1.0"\nrequires-python = ">=3.13"\n'
-        # pluggy is a direct dependency: [tool.uv.sources] steers only those.
         'dependencies = ["pytest", "pluggy"]\n\n'
         f"[tool.uv]\npackage = false\nno-index = true\n"
         f"find-links = [{json.dumps(str(house))}]\n"
@@ -94,8 +89,6 @@ def _lock(tmp_path: Path, pyproject: str, vendor: Path | None = None) -> str:
     if vendor is not None:
         shutil.copytree(vendor, scratch / "vendor")
     env = {**os.environ, "UV_CACHE_DIR": str(tmp_path / "lock-cache")}
-    # HOME is the test's own, so no user uv.toml applies; the project's
-    # [tool.uv] names the find-links directory and no index.
     _run(["uv", "lock", "--offline"], scratch, env)
     return (scratch / "uv.lock").read_text(encoding="utf-8")
 
@@ -150,7 +143,6 @@ def _repo(
         },
     )
     _run([*_GIT, "checkout", "--quiet", "-b", "candidate"], repo)
-    # The base test is touched, so the held-out phase runs it.
     _commit(repo, {"kew/tests/test_calc.py": f"{_BASE_TEST}# edited\n", **head})
     return repo
 

@@ -33,8 +33,6 @@ class FakeLoop:
 class FakeStore:
     def __init__(self, loops: list[object]) -> None:
         self._loops = loops
-        # loop_id -> newest recorded iteration stamp, as the store's grouped
-        # read returns it. Empty = no loop has recorded an iteration.
         self.last_iterations: dict[str, str] = {}
 
     def list_loops(self, status: str | None = None) -> list[object]:
@@ -47,7 +45,6 @@ class FakeStore:
 
 
 def test_drive_mode_delegated_for_native_runner():
-    # claude-code declares loop_style "native" (Plan 1) -> delegated.
     assert _drive_mode_for("claude-code") == "delegated"
 
 
@@ -56,10 +53,8 @@ def test_drive_mode_unknown_for_unresolvable_runner():
 
 
 def test_drive_mode_unknown_when_runner_lacks_loop_style(monkeypatch):
-    # A registered runner whose instance has no loop_style attribute must not
-    # 500 — the getattr(..., None) fallback returns "unknown".
     class _NoStyleRunner:
-        pass  # deliberately no loop_style attribute
+        pass
 
     monkeypatch.setattr(
         loops_mod, "_get_runner_factories", lambda: {"styleless": _NoStyleRunner}
@@ -119,11 +114,6 @@ def test_list_loops_passes_status_filter_to_store():
     )
     ids = [d.loop_id for d in list_loops(store, status="achieved")]
     assert ids == ["L2"]
-
-
-# ---------------------------------------------------------------------------
-# Task 2: detail + audit edge-case coverage
-# ---------------------------------------------------------------------------
 
 
 class FakeIteration:
@@ -202,9 +192,7 @@ def test_list_loop_audit_filters_on_payload_loop_id():
             2, "verification_checked", {"loop_id": "L1", "summary": "gate failed"}
         ),
         FakeAudit(1, "loop_started", {"loop_id": "other"}),
-        FakeAudit(
-            0, "loop_started", None
-        ),  # malformed payload must be skipped, not crash
+        FakeAudit(0, "loop_started", None),
     ]
     dtos = list_loop_audit(DetailStore(FakeLoop(), [], audit), "L1")
     assert [d.event for d in dtos] == ["verification_checked"]
@@ -230,15 +218,11 @@ def test_get_loop_carries_status_reason_evidence():
     assert detail.iterations == []
 
 
-# --- #2297: loops have no heartbeat, so staleness is derived on read --------
-
-
 def test_a_pursuing_loop_that_has_not_iterated_reads_stale() -> None:
-    # The real shape this came from: loops sitting at `pursuing` for months.
     loop = FakeLoop(updated_at=datetime(2026, 7, 15, tzinfo=UTC))
     [dto] = list_loops(FakeStore([loop]), now=datetime(2026, 10, 6, tzinfo=UTC))
     assert dto.stale is True
-    assert dto.status == "pursuing"  # the row is NOT rewritten, only read
+    assert dto.status == "pursuing"
 
 
 def test_a_loop_inside_two_cadences_is_not_stale() -> None:
@@ -261,9 +245,6 @@ def test_an_unreadable_timestamp_is_not_evidence_of_staleness() -> None:
 
 
 def test_a_loop_inside_its_wall_clock_budget_is_not_stale() -> None:
-    # The regression: `updated_at` is written at session start, resume and
-    # terminal — never by add_iteration — so a loop working normally through its
-    # default 2-hour budget read stale after 61 minutes.
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
     loop = FakeLoop(
         wall_clock_secs=7200, updated_at=datetime(2026, 10, 6, 10, 30, tzinfo=UTC)
@@ -273,8 +254,6 @@ def test_a_loop_inside_its_wall_clock_budget_is_not_stale() -> None:
 
 
 def test_a_loop_quiet_past_its_wall_clock_budget_is_stale() -> None:
-    # Past the budget the run is killed and the loop finalized, so continued
-    # silence at `pursuing` means nothing is driving it.
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
     loop = FakeLoop(
         wall_clock_secs=7200, updated_at=datetime(2026, 10, 6, 9, 0, tzinfo=UTC)
@@ -284,8 +263,6 @@ def test_a_loop_quiet_past_its_wall_clock_budget_is_stale() -> None:
 
 
 def test_a_recorded_iteration_is_the_freshest_evidence_of_movement() -> None:
-    # add_iteration writes no loops.updated_at, so the iteration stamp is the
-    # only thing proving a long-running loop is still moving.
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
     loop = FakeLoop(updated_at=datetime(2026, 10, 6, 6, 0, tzinfo=UTC))
     store = FakeStore([loop])
@@ -319,16 +296,10 @@ def test_get_loop_reads_staleness_from_the_iterations_it_already_fetched() -> No
 
 
 def test_a_store_without_the_iteration_read_still_serves_the_page() -> None:
-    # The read degrades to the updated_at stamps rather than raising: a store
-    # double (or an older reader) that has no grouped iteration query must not
-    # break the loops page.
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
     loop = FakeLoop(updated_at=datetime(2026, 10, 6, 11, 45, tzinfo=UTC))
     [dto] = list_loops(DetailStore(loop, []), now=now)
     assert dto.stale is False
-
-
-# --- #2305: motion and stale are two statements about the same stamp --------
 
 
 def test_a_loop_whose_only_recent_write_is_an_iteration_still_animates() -> None:
@@ -339,8 +310,6 @@ def test_a_loop_whose_only_recent_write_is_an_iteration_still_animates() -> None
     motion="waiting_kew" while the same DTO's stale=False said it was moving.
     """
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
-    # Session start was 5 hours ago — past the 3h motion threshold — but the
-    # loop recorded an iteration a minute ago, so it IS executing.
     loop = FakeLoop(
         wall_clock_secs=7200, updated_at=datetime(2026, 10, 6, 7, 0, tzinfo=UTC)
     )
@@ -352,7 +321,6 @@ def test_a_loop_whose_only_recent_write_is_an_iteration_still_animates() -> None
 
 
 def test_a_loop_nothing_has_advanced_stops_moving_on_screen() -> None:
-    # The other side of the same reading: no iteration, updated_at hours old.
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
     loop = FakeLoop(updated_at=datetime(2026, 10, 6, 4, 0, tzinfo=UTC))
     [dto] = list_loops(FakeStore([loop]), now=now)
@@ -361,8 +329,6 @@ def test_a_loop_nothing_has_advanced_stops_moving_on_screen() -> None:
 
 
 def test_get_loop_motion_reads_the_iterations_it_already_fetched() -> None:
-    # The detail route derives the quiet window from the iterations it read,
-    # so the card and the list cannot disagree about one loop's motion.
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
     loop = FakeLoop(
         wall_clock_secs=7200, updated_at=datetime(2026, 10, 6, 7, 0, tzinfo=UTC)
@@ -382,8 +348,6 @@ def test_get_loop_motion_reads_the_iterations_it_already_fetched() -> None:
 
 
 def test_an_unreadable_stamp_leaves_a_pursuing_loop_moving() -> None:
-    # Fail-safe both ways: an unreadable stamp proves no silence, so it may
-    # neither mark the loop stale nor stop its halo.
     loop = FakeLoop(updated_at="not a timestamp")
     [dto] = list_loops(FakeStore([loop]), now=datetime(2026, 10, 6, tzinfo=UTC))
     assert dto.stale is False
@@ -408,8 +372,6 @@ def test_motion_and_stale_never_contradict_each_other() -> None:
 
 
 def test_a_pursuing_loop_reads_moving_exactly_while_it_reads_fresh() -> None:
-    # The invariant, swept across the whole quiet range of one loop: for a
-    # `pursuing` row, motion == "executing" is the negation of stale.
     now = datetime(2026, 10, 6, 12, 0, tzinfo=UTC)
     for quiet_h in (0, 1, 2, 3, 4, 5, 9):
         loop = FakeLoop(

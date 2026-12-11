@@ -66,7 +66,6 @@ class _Server:
         if "IssueUpdate" in query:
             self.mutations += 1
             fields = self._request["variables"]["input"]
-            # The worst case: Linear committed the write, then the edge failed.
             self.issue = {
                 "identifier": ITEM,
                 "assignee": {"id": fields.get("assigneeId")},
@@ -110,7 +109,6 @@ def test_claim_5xx_reply_is_not_retried_and_records_unknown_outcome(
         assert claim.outcome_unknown
         assert len(store.list_audit_events(event="linear_claim_outcome_unknown")) == 1
 
-        # Refusal takes the existing path: verify once, then retain.
         claim.retain("claim outcome unknown")
         assert server.verifications == 1
         assert server.mutations == 1
@@ -143,7 +141,7 @@ def test_tick_write_with_unknown_outcome_exits_2_without_traceback(
     tracker._states = [{"id": "done", "name": "Done", "type": "completed"}]
 
     def tick(*_args: Any, **_kwargs: Any) -> None:
-        tracker.close(ITEM)  # the merge pass's Linear write
+        tracker.close(ITEM)
 
     with (
         patch("kew.cli.load_config", return_value=cfg),

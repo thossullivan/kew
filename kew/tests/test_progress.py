@@ -179,7 +179,7 @@ def test_emit_reenters_from_a_signal_handler_without_deadlock(capsys):
     done = threading.Event()
 
     def reenter() -> None:
-        with progress._echo_lock:  # the interrupted _emit holds the lock
+        with progress._echo_lock:
             progress._emit("from the handler")
         done.set()
 

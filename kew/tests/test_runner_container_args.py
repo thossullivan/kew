@@ -24,7 +24,6 @@ from kew.runners.registry import KNOWN_RUNNER_NAMES, get_runner
 from kew.tracking import DispatchResult
 
 _PROMPT = "SENTINEL-PROMPT-do-the-work"
-# OpenRouter-shaped so hermes (OpenRouter-only) can build a command at all.
 _MODEL = "openrouter/vendor/model-x"
 
 
@@ -40,11 +39,6 @@ def _is_subsequence(needle: list[str], haystack: list[str]) -> bool:
     return all(token in it for token in needle)
 
 
-#: Runners whose ``container_args`` RAISE on a blank model instead of letting
-#: the image's own default stand, and why. Both answers are legitimate; what is
-#: not legitimate is an argv that silently omits the flag, so each runner here
-#: is held to the refusal by
-#: :func:`test_a_runner_that_needs_a_model_refuses_rather_than_omitting_it`.
 _MODEL_IS_MANDATORY = {
     "codex": "every Codex launch names a model, host or contained (N10)",
 }
@@ -313,12 +307,8 @@ def test_switchyard_container_receives_only_authorized_endpoint_and_credentials(
     from kew.sandbox import CONTROLLED_PROXY_NAMES, TEST_WORKER_ENV_NAMES
 
     environment = [argv[index + 1] for index, arg in enumerate(argv) if arg == "-e"]
-    # kew blanks the ten proxy variables explicitly, in a fixed order,
-    # so the runtime cannot inject a proxy URL the posture record never named.
     proxy_blanks = [f"{name}=" for name in CONTROLLED_PROXY_NAMES]
     assert [entry for entry in environment if entry in proxy_blanks] == proxy_blanks
-    # The guard marker leads, then exactly the credential surface.
-    # The startup nonce and the --cpus-sized test pools carry none.
     environment = [
         value
         for value in environment
@@ -389,8 +379,6 @@ def test_direct_137_uses_the_late_stream_guards_enforced_window(
         exit_code=-1,
         issue_num=1767,
         log_file=tmp_path / "direct-timing.log",
-        # Deliberately unrelated accounting evidence. Classification must read
-        # the handle's enforced window instead of this caller-owned duration.
         duration_seconds=600.0,
     )
 

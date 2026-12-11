@@ -27,7 +27,6 @@ class GitHubConventionSource:
         self.epic_prefix = epic_prefix
         self._run_fn = run_fn
         self._bodies: dict[str, str] = {}
-        # Node ids whose body carries more than one kew:depends comment.
         self.multi_depends: list[str] = []
 
     def _run(self, cmd: list[str], **kwargs: Any) -> Any:
@@ -53,8 +52,6 @@ class GitHubConventionSource:
             ],
             check=False,
         )
-        # Surface a real gh failure (auth, network, rate limit) as an error
-        # rather than masquerading it as an empty epic.
         if result.returncode != 0:
             raise RuntimeError(
                 f"gh issue list failed (rc={result.returncode}): "
@@ -86,10 +83,6 @@ class GitHubConventionSource:
         return nodes
 
     def list_edges(self, nodes: list[Node]) -> list[Edge]:
-        # Edges come from the issue bodies fetched by list_epic_nodes. This is an
-        # explicit ordering contract: list_epic_nodes MUST have been called for
-        # these nodes first. Fail loud rather than silently dropping edges if a
-        # body is missing (stale/out-of-order call).
         edges: list[Edge] = []
         self.multi_depends = []
         for n in nodes:
@@ -118,8 +111,6 @@ class GitHubConventionSource:
             ],
             check=False,
         )
-        # A non-zero rc here (notably a 404 for an unknown id) means "not
-        # resolvable" -> None, which build_graph treats as a dangling reference.
         if result.returncode != 0:
             return None
         try:
@@ -140,13 +131,6 @@ def status_from_issue(it: dict[str, Any]) -> NodeStatus:
     which keys name an epic's members — not what a member's status means.
     """
     if str(it.get("state", "")).upper() == "CLOSED":
-        # A CLOSED issue only means DONE if it was closed as completed.
-        # A "not planned" (or any other non-completed) close reason must
-        # NOT read as DONE -- otherwise an external (out-of-epic)
-        # dependency closed "not planned" would wrongly satisfy a
-        # dependent's frontier check. Missing `stateReason` (older
-        # fetches predating this field) is treated as COMPLETED for
-        # backward-compat.
         state_reason = it.get("stateReason")
         if state_reason is None or str(state_reason).upper() == "COMPLETED":
             return NodeStatus.DONE

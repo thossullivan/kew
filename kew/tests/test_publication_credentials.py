@@ -97,7 +97,6 @@ def test_dispatch_policy_seam_intercepts_each_credential_recovery_attempt(
     commit.assert_not_called()
 
 
-#: A head no scan was recorded for: the gate must refuse to publish it.
 _UNSCANNED_HEAD = "e" * 40
 
 
@@ -180,7 +179,6 @@ def test_containment_refusal_exclusion_requires_no_launch_evidence(store, monkey
         == "producer"
     )
 
-    # Conflicting launch or terminal evidence must preserve branch protection.
     for changes in (
         {"status": "failure"},
         {"error_category": "launch_failed"},
@@ -196,7 +194,6 @@ def test_containment_refusal_exclusion_requires_no_launch_evidence(store, monkey
         {"estimated_cost_usd": 0.1},
     ):
         row = replace(refused, **changes)
-        # Each case starts fresh; main preserves the highest attempt number.
         store.delete(refused.run_id)
         store.save(row, update_ownership=True)
         assert not credentials.prelaunch_containment_refusal(store, row), changes
@@ -267,7 +264,6 @@ def test_branch_history_limit_counts_only_potential_producers(store, lookup):
                 _remediation_row_branch(store, "7", "agent/issue-7") == "agent/issue-7"
             )
 
-    # Equal timestamps exercise the rowid tie-breaker across mixed pages.
     for index in range(31):
         _run(store, f"producer-{index}", status="success")
         _profile(
@@ -283,10 +279,10 @@ def test_branch_history_limit_counts_only_potential_producers(store, lookup):
 
     _run(store, "producer-31", status="success")
     if lookup == "producer":
-        admitted("producer-31")  # A producer lookup accepts exactly 32 rows.
+        admitted("producer-31")
     else:
         with pytest.raises(CredentialPublicationRefused) as error:
-            admitted("producer-31")  # Remediation must reserve one branch row.
+            admitted("producer-31")
         assert error.value.reason == "publication_lineage_too_deep"
 
     _run(store, "producer-32", status="success")
@@ -294,7 +290,6 @@ def test_branch_history_limit_counts_only_potential_producers(store, lookup):
         admitted("producer-32")
     assert error.value.reason == "publication_lineage_too_deep"
 
-    # The same limit applies to 33 producers without any refusal rows.
     for index in range(31):
         for suffix in ("a", "b"):
             assert store.delete(f"refusal-{index}-{suffix}")
@@ -390,7 +385,6 @@ def test_branch_history_shared_connection_delete_preserves_oldest(
         if lookup == "producer"
         else "publication_lineage_too_deep"
     )
-    # The control proves that the oldest producer protects this branch.
     with pytest.raises(CredentialPublicationRefused) as error:
         _history_lookup(store, lookup)
     assert error.value.reason == reason
@@ -401,7 +395,6 @@ def test_branch_history_shared_connection_delete_preserves_oldest(
         page, cursor = read_page(branch, **kwargs)
         if kwargs.get("after") is None:
             scans.append([])
-        # Publication checks ownership before its legacy producer scan.
         if len(scans) == (2 if lookup == "producer" else 1) and not scans[-1]:
             assert store.delete("refusal-1")
         scans[-1].append(page)
@@ -460,7 +453,6 @@ def test_branch_history_shared_connection_save_survives_read(
             return getattr(connection, name)
 
         def commit(self):
-            # save() has inserted its row, but cannot commit until reading ends.
             inserted.set()
             assert read_finished.wait(10), "reader did not finish"
             connection.commit()
@@ -519,7 +511,6 @@ def test_branch_history_concurrent_refusal_insert(
 
     read_page = store.list_runs_by_branch_after
     scans = []
-    # A separate WAL connection commits between page reads on the reader.
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as writer:
 
         def concurrent_insert(branch, **kwargs):
@@ -544,7 +535,6 @@ def test_branch_history_concurrent_refusal_insert(
     assert store.get("concurrent-refusal-1") is not None
     assert not store._conn.in_transaction
 
-    # Keyset pagination and deduplication must retain the distinct-run limit.
     for index in range(producer_count, 33):
         _history_producer(store, index)
     with pytest.raises(CredentialPublicationRefused) as error:
@@ -567,7 +557,6 @@ def test_branch_history_duplicate_producer_counts_once(
     def duplicate_producer(branch, **kwargs):
         page, cursor = read_page(branch, **kwargs)
         if kwargs.get("after") is not None:
-            # Model a store returning the same producer across two pages.
             duplicate = store.get("producer-1")
             assert duplicate is not None
             page.append(duplicate)
@@ -780,7 +769,6 @@ def _claim_and_requeue_without_evidence(
         worktree,
         checkout_generation=fixture_checkout_generation(worktree),
     )
-    # Preserve coverage of ledgers written before atomic claim evidence.
     with patch.object(store, "_attest_continuation_claim"):
         assert (
             store.claim_continuation_under_cap(
@@ -1307,7 +1295,6 @@ def test_requeued_continuation_keeps_every_generation_in_ancestry(
         )
 
     assert raised.value.reason == "credential_scan_missing"
-    # Launch admission precedes any output; the push-time scan decides.
     require_publication_launch_credentials(
         store,
         run_id="native-continuation",
@@ -1385,7 +1372,6 @@ def test_live_missing_claim_evidence_still_refuses(
         worktree,
         checkout_generation=fixture_checkout_generation(worktree),
     )
-    # Preserve coverage of ledgers written before atomic claim evidence.
     with patch.object(store, "_attest_continuation_claim"):
         assert (
             store.claim_continuation_under_cap(
@@ -2003,8 +1989,6 @@ class _LegacyReviewEvidenceStore:
     def list_audit_events(self, **kwargs):
         self.audit_queries.append(kwargs)
         wanted = kwargs.get("event")
-        # A real store filters by event name; a malformed row (no event
-        # attribute) is still returned so the guard has to reject it itself.
         return [
             event
             for event in self.events
@@ -2062,7 +2046,6 @@ def test_unparseable_review_exemption_preserves_protection(mismatch, monkeypatch
     store = _LegacyReviewEvidenceStore()
     store.events[0].payload["verdict"] = "UNPARSEABLE"
     store.rounds = []
-    # Establish acceptance before changing one part of the attested evidence.
     _assert_unparseable_review_selects_producer(store)
 
     if mismatch == "event_digest":
@@ -2296,8 +2279,6 @@ def test_empty_review_exemption_bounds_evidence(surface, count):
             "item_id": "7",
             "after_id": None,
         },
-        # Both claim shapes are paged before the head falls back to the
-        # legacy heuristic; neither one alone decides the head is unclaimed.
         {
             "limit": 33,
             "event": "publication_head_attested",
@@ -2305,7 +2286,6 @@ def test_empty_review_exemption_bounds_evidence(surface, count):
             "item_id": "7",
             "after_id": None,
         },
-        # The reviewer names no issued key before the exemption applies.
         {"limit": 257, "event": "sandbox_resolved", "run_id": "reviewer"},
         {"limit": 33, "event": "adversarial_review_verdict", "run_id": "reviewer"},
     ]
@@ -2633,7 +2613,6 @@ def test_completed_governed_review_selects_actual_native_producer() -> None:
             "item_id": "7",
             "after_id": None,
         },
-        # Both claim shapes are paged before the legacy heuristic runs.
         {
             "limit": 33,
             "event": "publication_head_attested",
@@ -2641,18 +2620,12 @@ def test_completed_governed_review_selects_actual_native_producer() -> None:
             "item_id": "7",
             "after_id": None,
         },
-        # The reviewer names no issued key before the exemption applies.
         {"limit": 257, "event": "sandbox_resolved", "run_id": "reviewer"},
         {"limit": 33, "event": "adversarial_review_verdict", "run_id": "reviewer"},
-        # Issuance evidence gates every run, contained or not.
         {"limit": 257, "event": "sandbox_resolved", "run_id": "producer"},
     ]
 
 
-# NEEDS_FULL is as real as the other two — a delta READY recorded as
-# still owing a full round. Dropping it from the exempt set makes a successful
-# NEEDS_FULL reviewer the selected legacy branch producer, which refuses
-# credentials for every later remediation on the branch.
 @pytest.mark.parametrize("verdict", ["READY", "NEEDS_CHANGES", "NEEDS_FULL"])
 def test_governed_review_exemption_accepts_each_real_verdict(verdict: str) -> None:
     store = _GovernedReviewEvidenceStore()
@@ -2720,8 +2693,6 @@ def test_governed_review_exemption_requires_completed_review(field, value) -> No
 def test_governed_review_exemption_requires_complete_verdict(field, value) -> None:
     store = _GovernedReviewEvidenceStore()
     store.events[0].payload[field] = value
-    # The stored round agrees with the mutated payload, so the refusal can
-    # only come from the payload validation, not from round disagreement.
     if hasattr(store.rounds[0], field):
         setattr(store.rounds[0], field, value)
 
@@ -2906,8 +2877,6 @@ def test_governed_review_exemption_refuses_unavailable_reviewer_evidence(
     original = getattr(store, method)
 
     def unavailable(run_id, *args, **kwargs):
-        # Only the reviewer's read fails; the producer's evidence stays
-        # readable, so the refusal can only come from the exemption itself.
         if run_id == "reviewer":
             raise OSError("synthetic unavailable evidence")
         return original(run_id, *args, **kwargs)
@@ -3428,8 +3397,6 @@ def test_intent_bound_contained_producer_binds_its_published_head(
     )
     _intent_on_real_store(store, "producer", head_sha="f" * 40)
 
-    # The head is already public; binding it needs no scan. The remediation's
-    # own push is scanned and gated on its new head.
     assert (
         publication_producer_for_head(store, branch="agent/issue-7", head_sha="f" * 40)
         == "producer"
@@ -3600,7 +3567,7 @@ def test_a_standalone_review_row_abstains_from_its_branchs_ownership(
         RunRecord(
             run_id="review-run",
             issue_num=43,
-            item_id=None,  # the store backfills the PR number it counts this by
+            item_id=None,
             branch=branch,
             status="success",
             exit_code=0,
@@ -3612,14 +3579,10 @@ def test_a_standalone_review_row_abstains_from_its_branchs_ownership(
     )
     assert store.get("review-run").item_id == "43"
     assert credentials.abstains_from_branch_ownership(store.get("review-run"))
-    # Nothing but abstaining rows: the branch names no tracker work (branch scope).
     assert credentials._single_branch_item(store, branch=branch) == ""
-    # A branch with no retained run at all stays ambiguous.
     assert credentials._single_branch_item(store, branch="agent/issue-9") is None
-    # The branch's implementation run answers for it, abstention notwithstanding.
     _run(store, "producer", status="success", branch=branch)
     assert credentials._single_branch_item(store, branch=branch) == "7"
-    # A second tracker item on the branch is still ambiguous ownership.
     store.save(replace(store.get("producer"), run_id="other-item", item_id="8"))
     assert credentials._single_branch_item(store, branch=branch) is None
 
@@ -3679,8 +3642,6 @@ def test_a_contained_review_on_its_branch_protects_an_unrecognised_head(
     with pytest.raises(CredentialPublicationRefused) as raised:
         publication_producer_for_head(store, branch="agent/issue-7", head_sha="f" * 40)
     assert raised.value.reason == "publication_ancestor_evidence_missing"
-    # Identical to what this rule already answers for any other contained run
-    # on a branch, which is the point: the review row is not a special case.
     _unattested_reviewer_on_real_store(store, "governed-review", 15)
     with pytest.raises(CredentialPublicationRefused) as same:
         publication_producer_for_head(store, branch="agent/issue-7", head_sha="f" * 40)
@@ -3819,7 +3780,6 @@ def test_branch_scope_requires_explicit_matching_evidence(store, monkeypatch, ru
             == "legacy"
         )
     assert fallback.call_count == 4
-    # Valid branch claims must still identify an existing row on this branch.
     intent("b" * 40, "branch", run_id="missing")
     with pytest.raises(CredentialPublicationRefused) as raised:
         publication_producer_for_head(store, branch=branch, head_sha="b" * 40)
@@ -3836,7 +3796,6 @@ def test_item_branch_never_accepts_a_branch_scoped_intent(store, monkeypatch):
     _profile(
         store, "producer", 1, containment=Containment.NATIVE, auth_path="cli-login"
     )
-    # Deliberately put branch scope under the item key to check both dimensions.
     emit(
         store,
         "publication_intent",
@@ -3885,8 +3844,6 @@ def test_intent_window_counts_only_matching_scope_and_branch(
             **({} if legacy_payload else {"scope": "item"}),
         },
     )
-    # Trackerless branch "7" shares the item key. Its newer rows must not
-    # exhaust the item branch's evidence window or hide its older claim.
     for index in range(32):
         emit(
             store,
@@ -4008,7 +3965,6 @@ def test_round10_publication_holds_until_matching_revocation_then_releases(
     publish = Mock()
     monkeypatch.setattr(dispatch_core, "_canonical_push_branch", publish)
     monkeypatch.setattr(dispatch_core, "_checkout_push_branch", publish)
-    # The real shared gate runs before mode selection and either host publisher.
     kwargs = {
         "store": store,
         "run_id": "issued",
@@ -4115,7 +4071,6 @@ def test_round11_publication_retry_reconciles_every_ancestor_key(
         == "claimed"
     )
     _attest_claim(store, worktree=worktree, continuation_run_id="continuation")
-    # Both retry projections become due; use an old durable deadline without sleeping.
     store._conn.execute(
         "UPDATE meta SET value=json_set(value, '$.next_attempt_at', "
         "'2000-01-01T00:00:00+00:00')"
@@ -4413,7 +4368,6 @@ def test_issued_key_holds_publication_regardless_of_containment(store, launch):
         require_publication_credentials(store, run_id="issued")
     assert raised.value.issuer_reason == "issuer unavailable"
     assert raised.value.key_hash == _ROUND10_HASH
-    # Launch admission precedes revocation of the run's own shared key.
     require_publication_launch_credentials(
         store, run_id="issued", run_kind="dispatch", attempt_number=1
     )
@@ -4446,7 +4400,6 @@ def test_driver_dispatched_child_publishes_under_its_live_driver_key(
     )
     revoke = Mock()
     monkeypatch.setattr(credential_issuer, "revoke_run_key", revoke)
-    # The driver's store carries a ledger identity, as issuance requires.
     store = SqliteRunStore(str(tmp_path / "driver.db"), project_root=tmp_path)
     key = issue_driver_key(store, DispatchConfig(), "child", "7")
     _run(store, "child", status="pending")
@@ -4492,7 +4445,7 @@ def test_driver_key_without_a_live_owner_holds_the_child(
     key = issue_driver_key(store, DispatchConfig(), "child", "7")
     _run(store, "child", status="pending")
     _profile(store, "child", 1, containment=Containment.HOST, auth_path=key.auth_path)
-    require_publication_credentials(store, run_id="child")  # live driver key
+    require_publication_credentials(store, run_id="child")
     if outcome in {"refused", "unavailable"}:
         run_credentials._revoke(store, "child", key)
         revoke.assert_called_once_with(_ROUND10_HASH, issued_key="run-secret-1984")
@@ -4654,7 +4607,6 @@ def test_merge_main_marker_never_stands_in_for_the_head_producer(
     )
 
     assert producer == "resolve"
-    # The remediation's admission checks the bound producer's credentials next.
     ensure_publication_credentials(store, run_id=producer, producer_run_id=producer)
 
 

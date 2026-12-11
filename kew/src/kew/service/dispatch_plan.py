@@ -36,36 +36,25 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The lanes a plan can be resolved for.
 LANES = ("implement", "review", "remediation")
 
-#: The complexity tiers a caller may name. Anything else — including nothing at
-#: all — is ``unknown``, which resolves the default tier and says so.
 TIERS = ("simple", "medium", "complex")
 
-#: How long a resolved route is reused.
 ROUTE_TTL_S = 60.0
 
 _UNKNOWN = "unknown"
 
-#: The live-status vocabulary, mirrored as the strings ``readiness_probe``
-#: defines them (``LiveStatus``).
 _CONFIRMED = "confirmed"
 _REFUTED = "refuted"
 _UNVERIFIED = "unverified"
 
-#: Everything ``resolve_probe_route`` raises when the route cannot be resolved
-#: at all.
 _ROUTE_REFUSALS = (RuntimeError, ValueError, KeyError, OSError)
 
-#: Refusal causes that may not be held for ``ROUTE_TTL_S`` unconditionally.
 _LEDGER_REFUSALS = frozenset({REFUSAL_OPENSHELL_UNCERTIFIED})
 
 
-#: Cap on a refusal reported as a reading, in characters.
 REFUSAL_MAX_CHARS = 600
 
-#: How much of an over-long refusal's END survives the cut, behind an ellipsis.
 REFUSAL_TAIL_CHARS = 300
 
 _REFUSAL_ELLIPSIS = "..."
@@ -188,9 +177,6 @@ def _override_source(store: Any, config_field: str, source: str) -> str:
         return source
     by = override.get("set_by") or "?"
     return f"DB override ({config_field}, set by {by})"
-
-
-# ── containment, transport, fingerprint ─────────────────────────────────────
 
 
 @dataclass(frozen=True)
@@ -321,9 +307,6 @@ def _transport(resolved: _Resolved, config: DispatchConfig) -> dict[str, Any]:
     if probe is None or probe.transport is None:
         return _sourced(configured, source)
     return _sourced(probe.transport.mode, source)
-
-
-# ── money, governor, admission ──────────────────────────────────────────────
 
 
 def _cap_source(config: DispatchConfig, store: Any, name: str) -> str:
@@ -466,9 +449,6 @@ def _admission(store: Any, issue: int | None, budget: dict[str, Any]) -> dict[st
         "headroom": _headroom(budget),
         "source": "the fleet latch, the approval log and recorded spend",
     }
-
-
-# ── the reading ─────────────────────────────────────────────────────────────
 
 
 def _complexity(complexity: str | None, source: str) -> dict[str, Any]:

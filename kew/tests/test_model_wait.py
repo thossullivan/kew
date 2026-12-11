@@ -178,20 +178,20 @@ def test_a_background_bash_after_a_result_waits_until_init() -> None:
     )
 
     assert states == [
-        True,  # init: the first model call
         True,
         True,
-        False,  # the backgrounded tool call is open
+        True,
         False,
         False,
         False,
-        False,  # its result returns at once, but the task now runs
-        False,
-        False,  # the turn is over
         False,
         False,
-        False,  # the task is done; no turn yet
-        True,  # the next turn calls the model
+        False,
+        False,
+        False,
+        False,
+        False,
+        True,
         True,
         False,
     ]

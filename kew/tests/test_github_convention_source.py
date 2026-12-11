@@ -47,9 +47,6 @@ def test_container_marker_parses_as_a_whole_line() -> None:
 
 
 def test_a_marker_that_is_not_its_own_line_is_not_a_container() -> None:
-    # One rule covers every Markdown context that used to need its own branch:
-    # prose, inline code, fenced blocks, indented blocks, blockquotes, and the
-    # multiline code span that defeated the fence tracker.
     marker = format_epic_container_marker("demo")
     for label, body in [
         ("prose", f"See {marker} for the shape."),
@@ -70,9 +67,6 @@ def test_surrounding_whitespace_still_marks_a_container() -> None:
 
 
 def test_a_tab_indented_marker_is_indented_code() -> None:
-    # CommonMark counts a tab as up to four columns, so these are indented
-    # code. Reading them as a container would drop a real work issue from
-    # membership -- the node-loss direction.
     marker = format_epic_container_marker("demo")
     for label, body in [
         ("tab", f"\t{marker}\n"),

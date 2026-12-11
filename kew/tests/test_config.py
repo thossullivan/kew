@@ -91,7 +91,6 @@ class TestW43RemovedConfigSpellings:
     """Removed config spellings fail at load; the new ones work."""
 
     RENAMED_KEYS = (
-        # (section path, old key, new key, value)
         (
             ("tracker", "linear"),
             "reconcile_interval_s",
@@ -484,7 +483,7 @@ class TestReviewConfig:
 
     def test_runner_typo_rejected(self):
         with pytest.raises(ValidationError) as exc_info:
-            ReviewConfig.model_validate({"runnner": "opencode"})  # typo
+            ReviewConfig.model_validate({"runnner": "opencode"})
         assert "runnner" in str(exc_info.value)
 
     def test_max_remediation_usd_rejects_negative(self):
@@ -579,7 +578,6 @@ ci = "make test"
 
         result = CliRunner().invoke(app, ["status"])
 
-        # A configuration failure is "could not run": public code 2.
         assert result.exit_code == 2
         assert len(result.output.splitlines()) <= 3
         assert str(config_path) in result.output
@@ -791,7 +789,6 @@ timeout_minutes = 120
 
     def test_stops_at_git_root_boundary(self, tmp_path: Path):
         """Should not look above the git root for kew.toml."""
-        # kew.toml above the git root — should NOT be found
         (tmp_path / "kew.toml").write_bytes(b'[project]\nname = "above-git-root"\n')
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -871,8 +868,6 @@ class TestProjectSelection:
         project.mkdir()
         (project / "kew.toml").write_bytes(b'[project]\nname = "svc-c"\n')
 
-        # Drop conftest's absolute test-only default so this exercises the real
-        # production default ("./logs/dispatch"), which is what gets anchored.
         monkeypatch.setattr(kew_config, "_DEFAULT_LOG_DIR_OVERRIDE", None)
         monkeypatch.setenv("KEW_PROJECT", str(project))
         config = load_config()
@@ -892,7 +887,6 @@ class TestProjectSelection:
         monkeypatch.setenv("KEW_PROJECT", str(project))
         with patch("kew.config.Path.cwd", return_value=cwd):
             config = load_config()
-        # Defaults, not the cwd's config.
         assert config.project.name == ""
 
     def test_env_log_dir_still_wins_over_project_anchor(
@@ -931,7 +925,6 @@ class TestProjectSelection:
         assert collection_default.name.startswith("kew-test-worktrees-")
         from conftest import _SESSION_WORKTREE_DIR
 
-        # TMPDIR may be inside the checkout; the unique session root is isolated.
         assert collection_default == Path(_SESSION_WORKTREE_DIR)
         assert collection_default.is_dir()
 
@@ -1358,7 +1351,7 @@ class TestTheHumanReviewPolicySection:
 
     def test_human_review_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            HumanReviewConfig(max_diff_liness=500)  # typo
+            HumanReviewConfig(max_diff_liness=500)
         assert "max_diff_liness" in str(exc_info.value)
 
     @pytest.mark.parametrize(
@@ -2205,16 +2198,14 @@ def test_breaker_config_rejects_bad_values():
     from kew.config import BreakerConfig
 
     with pytest.raises(ValidationError):
-        BreakerConfig(cost_anomaly_factor=1.0)  # must be > 1.0
+        BreakerConfig(cost_anomaly_factor=1.0)
     with pytest.raises(ValidationError):
-        BreakerConfig(min_samples=0)  # must be >= 1
+        BreakerConfig(min_samples=0)
     with pytest.raises(ValidationError):
-        BreakerConfig(min_anomaly_threshold_usd=-1.0)  # must be >= 0
+        BreakerConfig(min_anomaly_threshold_usd=-1.0)
     with pytest.raises(ValidationError):
-        BreakerConfig(compaction_allowance_factor=-0.1)  # must be >= 0
-    # A zero floor is valid (the no-op default).
+        BreakerConfig(compaction_allowance_factor=-0.1)
     assert BreakerConfig(min_anomaly_threshold_usd=0.0).min_anomaly_threshold_usd == 0.0
-    # A zero allowance disables the compaction discount.
     assert (
         BreakerConfig(compaction_allowance_factor=0.0).compaction_allowance_factor
         == 0.0
@@ -2244,7 +2235,6 @@ def test_resolved_config_path_finds_upward(tmp_path, monkeypatch):
 
 
 def test_resolved_config_path_ignores_dispatch_toml(tmp_path, monkeypatch):
-    # The pre-rename dispatch.toml name is not discovered.
     from kew.config import resolved_config_path
 
     (tmp_path / ".git").mkdir()
@@ -2270,9 +2260,6 @@ def test_resolved_config_path_explicit(tmp_path):
     p.write_text("")
     assert resolved_config_path(p) == p
     assert resolved_config_path(tmp_path / "missing.toml") is None
-
-
-# FlightRecorderConfig — expose + loopback validator
 
 
 def test_flight_recorder_loopback_default_ok():
@@ -2327,16 +2314,13 @@ def test_flight_recorder_extra_origins_rejects_path_and_bad_scheme():
     from kew.config import FlightRecorderConfig
 
     bad_origins = (
-        "https://kew.example.com/inbox",  # has a path
-        "ftp://kew.example.com",  # bad scheme
-        "kew.example.com",  # no scheme
+        "https://kew.example.com/inbox",
+        "ftp://kew.example.com",
+        "kew.example.com",
     )
     for bad in bad_origins:
         with pytest.raises(ValidationError, match="extra_origins"):
             FlightRecorderConfig(extra_origins=[bad])
-
-
-# ── config overrides (web config-manager) ──────────────────────
 
 
 class TestConfigOverridePrecedence:
@@ -2664,10 +2648,8 @@ class TestRoutingModelOverrideResolution:
                 set_at="2026-07-16T00:00:00+00:00",
                 set_by="tom",
             )
-            # No env for agent.model: override wins over file.
             cfg = load_config(config_path=toml, store=store)
             assert cfg.agent.model == "claude-opus-4-8"
-            # Env layer applies on top: KEW_RUNNER forces the runner regardless.
             with patch.dict("os.environ", {"KEW_RUNNER": "codex"}):
                 cfg_env = load_config(config_path=toml, store=store)
         assert cfg_env.agent.runner == "codex"
@@ -2683,8 +2665,8 @@ class TestEpicConfig:
         assert cfg.epic.max_parallel is None
         assert cfg.epic.approvers == []
         assert cfg.epic.lock_path is None
-        assert cfg.epic.auto_ci_fix is False  # opt-in recovery
-        assert cfg.epic.merge_queue is False  # opt-in serial merge queue
+        assert cfg.epic.auto_ci_fix is False
+        assert cfg.epic.merge_queue is False
 
     def test_epic_config_rejects_nonpositive_stall_days(self):
         with pytest.raises(ValueError):
@@ -2728,13 +2710,8 @@ class TestEpicConfig:
         assert "**/pyproject.toml" in paths
         assert "**/conftest.py" in paths
         assert ".github/workflows/" in paths
-        # Every file entry is `**/`-anchored: a gate definition lives
-        # wherever the project it gates lives, and the root-anchored spellings
-        # matched none of this repo's own (`kew/.semgrep/`, `kew/uv.lock`).
         assert {"**/uv.lock", "**/.semgrep/", "**/.xenon-excludes"} <= set(paths)
         assert not {".semgrep/", ".xenon-excludes", "uv.lock"} & set(paths)
-        # Every gate's own configuration, not only the Python ones: the
-        # secrets gate IS its allowlist and the docs gate IS its exclude list.
         assert {
             "**/.gitleaks.toml",
             "**/.gitleaksignore",
@@ -2743,9 +2720,6 @@ class TestEpicConfig:
             "**/tsconfig*.json",
             "**/*.config.*",
         } <= set(paths)
-        # Configs a tool reads BY CONVENTION and that need not exist yet:
-        # each outranks the `pyproject.toml` the same tool would
-        # otherwise read, so a PR that ADDS one decides what proves it.
         assert {
             "**/.ruff.toml",
             "**/ruff.toml",
@@ -2755,9 +2729,6 @@ class TestEpicConfig:
             "**/.python-version",
             "**/.npmrc",
         } <= set(paths)
-        # The scanner's OTHER conventional file: an ignore list does
-        # not choose the rules, it chooses the targets, and it is obeyed
-        # whatever ruleset `--config` pinned.
         assert {
             "**/.semgrepignore",
             "**/.trivyignore",
@@ -2823,8 +2794,6 @@ class TestSandboxLowerOnlyCaps:
             load_config(path)
 
     def test_an_integer_zero_is_a_load_error_not_an_unlimited_cap(self, tmp_path: Path):
-        # TOML types it as an int, which must not reach Docker as "--memory 0"
-        # — the spelling Docker reads as no limit at all.
         path = tmp_path / "kew.toml"
         path.write_text("[sandbox]\nmax_memory = 0\n")
         with pytest.raises(ConfigError, match="max_memory is lower-only"):
@@ -2853,8 +2822,6 @@ class TestSandboxLowerOnlyCaps:
             load_config(path)
 
     def test_the_error_names_the_rule_and_the_hard_cap(self, tmp_path: Path):
-        # The operator has to learn "lower-only, ceiling 8g" from the failure
-        # itself; a bare "invalid value" sends them to the source.
         path = tmp_path / "kew.toml"
         path.write_text('[sandbox]\nmax_memory = "16g"\n')
         with pytest.raises(ConfigError) as exc_info:
@@ -2920,15 +2887,12 @@ class TestSandboxConfig:
 
     def test_sandbox_config_defaults_and_parse(self):
         cfg = DispatchConfig()
-        # Default is tri-state "auto" (sandbox when a runtime exists).
         assert cfg.sandbox.enabled == "auto"
         assert cfg.sandbox.runtime == "docker"
         assert isinstance(cfg.sandbox.image, str) and cfg.sandbox.image != ""
         assert cfg.sandbox.images == {}
         assert cfg.sandbox.network == "allowlist"
         assert cfg.sandbox.proxy_environment == "none"
-        # Uncontained execution is opt-in, so the default must be False —
-        # a fresh install cannot land on the host path by accident.
         assert cfg.sandbox.dangerously_skip_containment is False
 
     @pytest.mark.parametrize("mode", ["none", "inherit"])
@@ -2980,38 +2944,27 @@ class TestSandboxConfig:
         )
         cfg = load_config(toml)
         assert cfg.sandbox.images == {"codex": "ghcr.io/example/kew-agent-codex:latest"}
-        # The legacy single-image field is untouched by the map.
         assert cfg.sandbox.image != ""
 
     def test_sandbox_images_rejects_empty_entries(self):
-        # An empty ref would fail closed later with a confusing message; catch
-        # the typo where the fix is obvious.
         with pytest.raises(ValidationError):
             SandboxConfig(images={"codex": "  "})
         with pytest.raises(ValidationError):
             SandboxConfig(images={"": "some/image:tag"})
 
     def test_sandbox_images_strips_surrounding_whitespace(self):
-        # Lookup is by exact runner name, so a padded key would never match and
-        # the mapping would sit there looking set while being inert.
         cfg = SandboxConfig(images={" codex ": "  example/img:tag  "})
         assert cfg.images == {"codex": "example/img:tag"}
 
     @pytest.mark.parametrize("key", ["codexx", "Codex", "claude", "cluade-code"])
     def test_sandbox_images_rejects_unknown_runner_keys(self, key: str):
-        # A misspelled or wrong-case key resolves to nothing at dispatch time:
-        # the runner is looked up by its registry name, misses, and the dispatch
-        # fails closed as "unmapped". Reject it at load instead.
         with pytest.raises(ValidationError) as excinfo:
             SandboxConfig(images={key: "example/img:tag"})
         message = str(excinfo.value)
         assert key in message
-        # Actionable: the error lists what IS accepted.
         assert "claude-code" in message and "codex" in message
 
     def test_sandbox_images_rejects_keys_colliding_after_strip(self):
-        # Two keys that normalize to the same runner: one silently wins in dict
-        # order, so say so rather than picking.
         with pytest.raises(ValidationError, match="more than once"):
             SandboxConfig(images={"codex": "a/b:1", " codex": "c/d:2"})
 
@@ -3070,8 +3023,6 @@ class TestSandboxConfig:
         with pytest.raises(ValueError, match="contradict"):
             SandboxConfig(enabled=True, dangerously_skip_containment=True)
 
-        # Each half alone stays valid — this rejects the combination, not either
-        # setting, and must not become a reason people stop using `enabled`.
         assert SandboxConfig(enabled=True).dangerously_skip_containment is False
         assert SandboxConfig(dangerously_skip_containment=True).enabled == "auto"
         assert (
@@ -3083,95 +3034,89 @@ class TestSandboxConfig:
 class TestExtraForbidden:
     """Config models must reject unknown keys (extra='forbid')."""
 
-    # --- unknown top-level section ---
-
     def test_dispatch_config_rejects_unknown_section(self):
         with pytest.raises(ValidationError) as exc_info:
             DispatchConfig.model_validate({"typo_section": {"foo": 1}})
         assert "typo_section" in str(exc_info.value)
 
-    # --- unknown key inside a known section (one test per section family) ---
-
     def test_budget_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            BudgetConfig(per_isseu_usd=10.0)  # typo: isseu
+            BudgetConfig(per_isseu_usd=10.0)
         assert "per_isseu_usd" in str(exc_info.value)
 
     def test_agent_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            AgentConfig.model_validate({"timeout_minuttes": 60})  # typo
+            AgentConfig.model_validate({"timeout_minuttes": 60})
         assert "timeout_minuttes" in str(exc_info.value)
 
     def test_logging_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            LoggingConfig(diir="./logs")  # typo: diir
+            LoggingConfig(diir="./logs")
         assert "diir" in str(exc_info.value)
 
     def test_commands_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            CommandsConfig(cii="make test")  # typo: cii
+            CommandsConfig(cii="make test")
         assert "cii" in str(exc_info.value)
 
     def test_retry_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            RetryConfig(max_attemtps=3)  # typo
+            RetryConfig(max_attemtps=3)
         assert "max_attemtps" in str(exc_info.value)
 
     def test_parallel_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            ParallelConfig(max_workerss=2)  # typo
+            ParallelConfig(max_workerss=2)
         assert "max_workerss" in str(exc_info.value)
 
     def test_sandbox_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            SandboxConfig(runttime="docker")  # typo
+            SandboxConfig(runttime="docker")
         assert "runttime" in str(exc_info.value)
 
     def test_prompt_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            PromptConfig(templat="")  # typo
+            PromptConfig(templat="")
         assert "templat" in str(exc_info.value)
 
     def test_alerting_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            AlertingConfig(notify_on_failuree=True)  # typo
+            AlertingConfig(notify_on_failuree=True)
         assert "notify_on_failuree" in str(exc_info.value)
 
     def test_review_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            ReviewConfig(auto_repply=True)  # typo
+            ReviewConfig(auto_repply=True)
         assert "auto_repply" in str(exc_info.value)
 
     def test_triggers_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            TriggersConfig(ci_failure_max_retriess=1)  # typo
+            TriggersConfig(ci_failure_max_retriess=1)
         assert "ci_failure_max_retriess" in str(exc_info.value)
 
     def test_overlap_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            OverlapConfig(strateggy="serialize")  # typo
+            OverlapConfig(strateggy="serialize")
         assert "strateggy" in str(exc_info.value)
 
     def test_approval_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            ApprovalConfig(threshold_usdd=5.0)  # typo
+            ApprovalConfig(threshold_usdd=5.0)
         assert "threshold_usdd" in str(exc_info.value)
 
     def test_epic_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            EpicConfig(stall_dayss=3)  # typo
+            EpicConfig(stall_dayss=3)
         assert "stall_dayss" in str(exc_info.value)
 
     def test_pricing_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            PricingConfig(overridess={})  # typo
+            PricingConfig(overridess={})
         assert "overridess" in str(exc_info.value)
-
-    # --- typo'd nested key (via DispatchConfig round-trip) ---
 
     def test_nested_claude_code_rejects_unknown_key(self):
         with pytest.raises(ValidationError) as exc_info:
-            ClaudeCodeConfig(skip_permissionss=True)  # typo
+            ClaudeCodeConfig(skip_permissionss=True)
         assert "skip_permissionss" in str(exc_info.value)
 
     def test_dispatch_config_propagates_nested_error(self, tmp_path: Path):
@@ -3180,8 +3125,6 @@ class TestExtraForbidden:
         with pytest.raises(ConfigError) as exc_info:
             load_config(config_path=toml)
         assert "typo_key" in str(exc_info.value)
-
-    # --- the flat [agent] Claude Code keys are removed ---
 
     @pytest.mark.parametrize(
         ("key", "value"), [("skip_permissions", False), ("autocompact_pct", 50)]
@@ -3199,8 +3142,6 @@ class TestExtraForbidden:
             load_config(config_path=toml)
         assert "skip_permissions" in str(exc_info.value)
 
-    # --- [agent.claude-code] is spelled [agent.claude_code] ---
-
     def test_agent_kebab_claude_code_table_is_rejected(self, tmp_path: Path):
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
             AgentConfig.model_validate({"claude-code": {"autocompact_pct": 50}})
@@ -3211,8 +3152,6 @@ class TestExtraForbidden:
         assert "claude-code" in str(exc_info.value)
         toml.write_text("[agent.claude_code]\nautocompact_pct = 50\n")
         assert load_config(config_path=toml).agent.claude_code.autocompact_pct == 50
-
-    # --- canonical config files still validate ---
 
     def test_dogfood_kew_toml_validates(self, tmp_path: Path):
         """The repo's own kew.toml must not fail the stricter models."""
@@ -3225,15 +3164,8 @@ class TestExtraForbidden:
             raw = tomllib.load(f)
         cfg = DispatchConfig.model_validate(raw)
         assert cfg.project.name == "kew"
-        # This repo accepts only lows, from round 2 on.
         assert cfg.review.stop_rule_after_rounds == 1
         assert cfg.review.stop_rule_max_severity == "low"
-        # The rule fires strictly AFTER the threshold and counts every recorded
-        # round, while max_rounds counts only remediation cycles. A threshold at
-        # or above the cap is usually dead config (the driver HELDs
-        # `review_rounds_exhausted` first, and a release restarts round
-        # numbering at 1) but a merge-queue round can instead carry it one round
-        # PAST the cap.
         assert cfg.review.stop_rule_after_rounds < cfg.review.max_rounds
 
     def test_create_kew_template_validates(self, tmp_path: Path):
@@ -3246,7 +3178,6 @@ class TestExtraForbidden:
         )
         assert template_toml.exists(), f"template not found at {template_toml}"
         content = template_toml.read_text()
-        # Replace template placeholders with valid values
         content = content.replace("{{PROJECT_NAME}}", '"test-project"')
         content = content.replace("{{CI_COMMAND}}", '"make test"')
         content = content.replace("{{FORMAT_COMMAND}}", '"make format"')
@@ -3255,7 +3186,7 @@ class TestExtraForbidden:
             f.write(content.encode())
         with open(tmp_path / "kew.toml", "rb") as f:
             raw = tomllib.load(f)
-        DispatchConfig.model_validate(raw)  # must not raise
+        DispatchConfig.model_validate(raw)
 
 
 class TestEnvVarConverterErrors:

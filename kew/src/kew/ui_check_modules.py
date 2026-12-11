@@ -19,16 +19,11 @@ from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from pathlib import PurePosixPath
 
-#: Where the surface modules live, relative to the repository root.
 UI_CHECKS_DIR = "frontend/scripts/ui-checks"
 _FRONTEND = "frontend/"
-#: The console's rendered source: a change here is a change to some surface.
 _SURFACE_SOURCE = "frontend/src/"
-#: A unit test beside the source it tests renders nothing.
 _TEST_FILE = re.compile(r"\.(?:test|spec)\.[^/]+$")
 
-#: ``// ui-check-owns: <glob>`` (or the same inside a JSDoc block), a glob
-#: relative to ``frontend/``. Mirrors ``OWNS_LINE`` in ``ui-check-lib.mjs``.
 OWNS_LINE = re.compile(r"^\s*(?://|\*)\s*ui-check-owns:\s*(\S+)\s*$", re.MULTILINE)
 
 
@@ -62,7 +57,6 @@ def _glob_pattern(glob: str) -> re.Pattern[str]:
     return re.compile(pattern)
 
 
-#: Module name (without ``.mjs``) to its source text, as read from the head.
 ModuleSources = Mapping[str, str]
 
 

@@ -44,10 +44,6 @@ from kew.service.work import (
     compose_work_view,
 )
 
-# --------------------------------------------------------------------------- #
-# The fixed world. Every value is a literal so the pack is reproducible.
-# --------------------------------------------------------------------------- #
-
 COMPOSED_AT = datetime(2026, 8, 24, 12, 0, tzinfo=UTC)
 OBSERVED_AT = datetime(2026, 8, 24, 11, 59, tzinfo=UTC)
 STARTED_AT = datetime(2026, 8, 24, 11, 30, tzinfo=UTC)
@@ -60,8 +56,6 @@ LANE_RUNNER = "claude-code"
 LANE_MODEL = "claude-opus-5"
 LANE = f"{LANE_RUNNER}/github"
 
-#: A GitHub item and an opaque Linear key. The Linear key is load-bearing: the
-#: A→B fixture must compose over a source id kew cannot turn into an integer.
 GH_ITEM = "4242"
 LINEAR_ITEM = "SFD-12"
 
@@ -70,18 +64,12 @@ PR_URL = "https://example.invalid/pr/7"
 NODE_A = "WIP-1-A"
 NODE_B = "WIP-1-B"
 
-#: The remote dimensions a composed view always carries an observation for.
 OBSERVED_DIMENSIONS = (
     "pull_request",
     "review_capacity",
     "route_boundary",
     "tracker_item",
 )
-
-
-# --------------------------------------------------------------------------- #
-# Fact builders
-# --------------------------------------------------------------------------- #
 
 
 def observation(
@@ -295,11 +283,6 @@ def facts(
         "readiness": readiness(),
         "pressure": pressure(),
         "certificate": certificate(),
-        # The snapshot's own moment, pinned alongside the rest. A rule with an
-        # AGE in it (``PENDING_RUN_MAX_AGE_S`` in kew/service/work.py: a pending
-        # row is a run in flight only while it is young) would otherwise be
-        # measured against the wall clock, and a declared truth that changes
-        # meaning as the calendar moves is not a declared truth.
         "as_of": COMPOSED_AT,
     }
     base.update(over)
@@ -322,31 +305,13 @@ def orphan(pr_number: int = 9001) -> OrphanPRRecord:
     )
 
 
-# --------------------------------------------------------------------------- #
-# WIP-1 — the pre-merge A→B two-node fixture (the in-release part of PCJ-2)
-# --------------------------------------------------------------------------- #
-
-#: Every condition the spec requires of node A before node B may be released,
-#: as ``(name, predicate)`` over A's COMPOSED view. Stated as a conjunction of
-#: independently falsifiable clauses on purpose: each disposition in the
-#: pack's A→B table must fail at least one NAMED clause, so "B is ineligible"
-#: is always attributable rather than merely true.
 _RELEASE_CONDITIONS: tuple[tuple[str, Any], ...] = (
-    # "A's exact artifact is host-verified" — a real published artifact with a
-    # successful run behind it, never an orphan the host never claimed.
     ("artifact_published", lambda v: v.artifact.state == "published"),
     ("artifact_not_orphan", lambda v: v.artifact.orphan is False),
-    # "non-author release-authorized" — a human decision that ACCEPTED it.
     ("release_authorized", lambda v: v.judgment.state == "accepted"),
-    # "policy/CI eligible" — the mechanical gate, separate from the person.
     ("checks_passing", lambda v: v.integration.checks == "passing"),
-    # "observed merged" — the delivery outcome, read rather than assumed.
     ("delivered", lambda v: v.outcome.state == "delivered"),
-    # "source synchronization acknowledged" — the tracker agrees it is done.
     ("source_synchronized", lambda v: v.source.synchronization == "synchronized"),
-    # Nothing about A may still be off-normal, and every reading the clauses
-    # above rest on must have actually been READ. An unavailable forge or
-    # tracker is not a quiet "yes".
     ("no_exception", lambda v: v.exception.state == "none"),
     (
         "forge_read",

@@ -135,9 +135,6 @@ def _reads(monkeypatch: pytest.MonkeyPatch, *results: Any) -> _Calls:
     return calls
 
 
-# The read itself.
-
-
 def test_a_github_read_asks_only_for_the_fields_the_panel_draws(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -168,10 +165,8 @@ def test_the_body_is_split_into_description_expected_and_actual(
     assert dto.title == "The Work screen has no description"
     assert dto.url == URL
     assert dto.expected.startswith("The issue body, split into its sections.")
-    # A subsection of Expected belongs to Expected, not to the next section.
     assert "Headings below the section heading stay inside it." in dto.expected
     assert dto.actual == "An empty panel."
-    # Everything else keeps its own heading, in the order it was written.
     assert dto.description.startswith("The Work screen shows no description at all.")
     assert "## Notes" in dto.description
     assert "## Expected" not in dto.description
@@ -222,9 +217,6 @@ def test_a_very_long_body_is_clipped_rather_than_refused(
     assert dto.description.endswith("…")
 
 
-# The cache.
-
-
 def _clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     ticks = [1000.0]
     monkeypatch.setattr(desc, "_now", lambda: ticks[0])
@@ -242,7 +234,6 @@ def test_a_second_read_inside_the_ttl_does_not_touch_the_tracker(
     assert len(calls.commands) == 1
     assert second.provenance == "cached"
     assert second.availability == "available"
-    # The cached answer is the same answer, including when it was observed.
     assert second.description == first.description
     assert second.observed_at == first.observed_at
 
@@ -288,16 +279,10 @@ def test_the_cache_cannot_grow_without_bound(
     ticks = _clock(monkeypatch)
     _reads(monkeypatch, _gh())
     for n in range(desc.CACHE_MAX_ENTRIES + 5):
-        # A window apart, because walking this many novel ids back to back is
-        # exactly what the read budget refuses.
         ticks[0] += READ_BUDGET_WINDOW_S
         item_description(str(n), config=_config(), now=MOMENT)
     assert len(desc._cache) == desc.CACHE_MAX_ENTRIES
-    # The oldest readings are the ones evicted.
     assert ("github", "github:kew-dev/kew", "0") not in desc._cache
-
-
-# Unavailability — a reason, never a silent empty body.
 
 
 def _failed(stderr: str = "HTTP 503") -> subprocess.CompletedProcess[str]:
@@ -398,9 +383,6 @@ def test_a_failure_is_not_cached_as_a_reading(
     )
 
 
-# Linear.
-
-
 def _linear_config() -> DispatchConfig:
     return DispatchConfig(
         project=ProjectConfig(repo="kew-dev/kew"),
@@ -458,9 +440,6 @@ def test_a_linear_api_error_is_unavailable_with_its_reason(
     assert "issue not found" in dto.reason
 
 
-# The in-flight bound.
-
-
 class _Poll(threading.Thread):
     """One ``item_description`` call on its own thread, its answer captured."""
 
@@ -474,8 +453,6 @@ class _Poll(threading.Thread):
         try:
             self.dto = item_description(self.item_id, config=_config(), now=MOMENT)
         finally:
-            # Released only once ``dto`` is stored, so a waiter counting
-            # finishes can read every answer it counted.
             self._finished.release()
 
 
@@ -550,7 +527,7 @@ def test_a_burst_of_cold_ids_cannot_hold_more_threads_than_the_bound(
     elapsed = time.monotonic() - started
     assert dto.availability == "unavailable"
     assert dto.reason == BUSY_REASON.format(limit=MAX_CONCURRENT_READS)
-    assert elapsed < 1.0  # refused, not queued behind the parked reads
+    assert elapsed < 1.0
 
 
 def test_a_refused_read_still_serves_a_reading_already_held(
@@ -603,7 +580,7 @@ def test_a_failed_read_releases_the_item_it_was_reading(
     ticks[0] += 1
     retried = item_description(ITEM, config=_config(), now=MOMENT)
     assert retried.availability == "available"
-    assert len(calls.commands) == 2  # the retry reached the tracker, not the gate
+    assert len(calls.commands) == 2
 
 
 def test_polls_of_one_item_do_not_spend_the_whole_bound(
@@ -618,10 +595,9 @@ def test_polls_of_one_item_do_not_spend_the_whole_bound(
     for _ in range(MAX_CONCURRENT_READS - 1):
         assert blocked.finished.acquire(timeout=10)
     answered = [poll.dto for poll in polls if poll.dto is not None]
-    assert len(answered) == MAX_CONCURRENT_READS - 1  # one read, not one per poll
+    assert len(answered) == MAX_CONCURRENT_READS - 1
     assert {dto.availability for dto in answered} == {"unavailable"}
     assert {dto.reason for dto in answered} == {SAME_ITEM_REASON}
-    # And the slots the duplicates did not spend are still there for someone else.
     other = item_description("9999", config=_config(), now=MOMENT)
     assert other.availability == "available"
 
@@ -643,9 +619,6 @@ def test_a_duplicate_poll_still_serves_a_reading_already_held(
     assert stale.reason == SAME_ITEM_REASON
     assert stale.description == fresh.description
     assert stale.observed_at == fresh.observed_at
-
-
-# The read budget — what a caller may spend over time, not just hold at once.
 
 
 def _walk(
@@ -676,7 +649,7 @@ def test_a_caller_walking_novel_ids_cannot_spend_without_bound(
     assert refused.reason == BUDGET_REASON.format(
         limit=MAX_READS_PER_WINDOW, window=READ_BUDGET_WINDOW_S
     )
-    assert len(calls.commands) == MAX_READS_PER_WINDOW  # not attempted
+    assert len(calls.commands) == MAX_READS_PER_WINDOW
 
 
 def test_the_budget_refills_as_the_window_passes(
@@ -706,7 +679,6 @@ def test_the_panel_poll_of_one_item_spends_no_budget(
             "available"
         )
     assert len(calls.commands) == 1
-    # And the whole ration is still there for the items nobody has read yet.
     assert _walk(monkeypatch, ticks, MAX_READS_PER_WINDOW)[-1].reason == ""
 
 
@@ -734,8 +706,6 @@ def test_a_read_refused_for_budget_still_serves_a_reading_already_held(
     ticks = _clock(monkeypatch)
     _reads(monkeypatch, _gh())
     fresh = item_description(ITEM, config=_config(), now=MOMENT)
-    # Expire the entry first, then spend the window the refresh would come out
-    # of — the TTL is longer than the window, so the order has to be this way.
     ticks[0] += DESCRIPTION_TTL_S
     _walk(monkeypatch, ticks, MAX_READS_PER_WINDOW)
     ticks[0] += 1
@@ -754,7 +724,7 @@ def test_a_duplicate_poll_spends_no_budget(
     blocked.park(monkeypatch, MAX_CONCURRENT_READS, item_id=ITEM)
     for _ in range(MAX_CONCURRENT_READS - 1):
         assert blocked.finished.acquire(timeout=10)
-    assert len(desc._read_starts) == 1  # the read that won, and nothing else
+    assert len(desc._read_starts) == 1
 
 
 def _unsupported_tracker_config() -> DispatchConfig:
@@ -769,11 +739,11 @@ def _unsupported_tracker_config() -> DispatchConfig:
 @pytest.mark.parametrize(
     ("item_id", "config_of", "env_key"),
     [
-        ("٢٠٥٥", _config, "lin_api_test"),  # a digit that is not an ASCII digit
-        ("KEW-31", _config, "lin_api_test"),  # not an issue number at all
+        ("٢٠٥٥", _config, "lin_api_test"),
+        ("KEW-31", _config, "lin_api_test"),
         (ITEM, lambda: _config(project=ProjectConfig()), "lin_api_test"),
         (ITEM, _unsupported_tracker_config, "lin_api_test"),
-        ("KEW-31", _linear_config, None),  # linear with no key to read with
+        ("KEW-31", _linear_config, None),
     ],
 )
 def test_a_refusal_that_reaches_no_tracker_charges_no_budget(
@@ -799,9 +769,8 @@ def test_a_refusal_that_reaches_no_tracker_charges_no_budget(
         ticks[0] += 1
         refused = item_description(item_id, config=config_of(), now=MOMENT)
         assert refused.availability == "unavailable"
-    assert calls.commands == []  # nothing reached the tracker
-    assert len(desc._read_starts) == 0  # so nothing was charged for it
-    # And the ration a real read needs is still whole.
+    assert calls.commands == []
+    assert len(desc._read_starts) == 0
     ticks[0] += 1
     assert item_description("89999", config=_config(), now=MOMENT).reason == ""
 
@@ -814,17 +783,14 @@ def test_a_read_refused_as_busy_charges_no_budget(
     spend the scarcer one: four parked reads, and every arrival behind them
     burns the window's ration without a single request leaving the box."""
     parked = blocked.park(monkeypatch, MAX_CONCURRENT_READS)
-    assert len(desc._read_starts) == MAX_CONCURRENT_READS  # the parked reads
+    assert len(desc._read_starts) == MAX_CONCURRENT_READS
     for n in range(MAX_READS_PER_WINDOW + 1):
         refused = item_description(f"95{n:03d}", config=_config(), now=MOMENT)
         assert refused.reason == BUSY_REASON.format(limit=MAX_CONCURRENT_READS)
-    assert len(desc._read_starts) == MAX_CONCURRENT_READS  # and only those
+    assert len(desc._read_starts) == MAX_CONCURRENT_READS
     blocked.finish()
     for thread in parked:
         assert thread.dto.availability == "available"
-
-
-# The serve route.
 
 
 def _mk_app(tmp_path: Path, *, expose: bool = False) -> Any:
@@ -915,9 +881,8 @@ def test_a_cross_origin_page_cannot_drive_the_tracker_read(
     client = inbox_client(_mk_app(tmp_path), loopback_peer=True)
     evil = {"Origin": "http://evil.example", "Sec-Fetch-Site": "cross-site"}
     assert client.get(PATH, headers=evil).status_code == 403
-    # A subresource on another site (an `<img src>`) carries no Origin at all.
     assert client.get(PATH, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-    assert calls.commands == []  # nothing reached the tracker
+    assert calls.commands == []
 
 
 def test_the_app_own_page_reads_unchanged(

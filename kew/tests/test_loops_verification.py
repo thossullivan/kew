@@ -56,16 +56,14 @@ def test_command_condition_unmet_on_nonzero_exit(tmp_path: Path):
 
 
 def test_command_condition_captures_output_as_evidence(tmp_path: Path):
-    # stdout+stderr of a failing command becomes the evidence string.
     cond = CommandCondition("echo boom-output >&2; exit 3")
     result = cond.check(worktree=tmp_path)
     assert result.met is False
     assert "boom-output" in result.evidence
-    assert "3" in result.evidence  # exit code surfaced
+    assert "3" in result.evidence
 
 
 def test_command_condition_runs_in_the_given_worktree(tmp_path: Path):
-    # A file present only in the worktree makes the command pass there.
     (tmp_path / "sentinel").write_text("ok")
     cond = CommandCondition("test -f sentinel")
     assert cond.check(worktree=tmp_path).met is True
@@ -230,9 +228,6 @@ def test_host_verification_admission_resolves_posture_and_refusal(
 
 
 def test_command_condition_timeout_is_unmet(tmp_path: Path):
-    # Wrapped in the allowlisted `timeout` tool: a `sleep` that overruns is
-    # killed (process-group signal) and reported unmet. Falls back to
-    # subprocess timeout when no `timeout`/`gtimeout` tool is installed.
     cond = CommandCondition("sleep 5", timeout=0.2)
     result = cond.check(worktree=tmp_path)
     assert result.met is False
@@ -279,7 +274,6 @@ def test_gate_fails_when_a_condition_is_unmet(tmp_path: Path):
 
 
 def test_gate_and_semantics_all_must_be_met(tmp_path: Path):
-    # AND: one unmet condition fails the whole gate even if others pass.
     gate = GateEvaluator(
         [_FakeCondition(met=True), _FakeCondition(met=False, evidence="lint dirty")],
         guarded_paths=[],
@@ -290,8 +284,6 @@ def test_gate_and_semantics_all_must_be_met(tmp_path: Path):
 
 
 def test_gate_with_no_conditions_does_not_pass(tmp_path: Path):
-    # An empty condition list must NOT vacuously pass — that would let the
-    # anti-proxy invariant be bypassed by configuring zero conditions.
     gate = GateEvaluator([], guarded_paths=[])
     verdict = gate.evaluate(worktree=tmp_path, base_ref="main", changed_paths=[])
     assert verdict.passed is False
@@ -327,9 +319,6 @@ def test_gate_forwards_agent_checkout_posture_to_command_condition(tmp_path: Pat
 
 
 def test_gate_evaluator_satisfies_the_gate_protocol(tmp_path: Path):
-    # Plan 2 types its driver param as `Gate`; GateEvaluator must satisfy it
-    # structurally. Binding to a `Gate`-annotated name is checked by mypy; here
-    # we assert the call shape at runtime.
     gate: Gate = GateEvaluator([_FakeCondition(met=True)], guarded_paths=[])
     verdict = gate.evaluate(worktree=tmp_path, base_ref="main", changed_paths=[])
     assert isinstance(verdict, GateVerdict)
@@ -337,7 +326,6 @@ def test_gate_evaluator_satisfies_the_gate_protocol(tmp_path: Path):
 
 
 def test_default_guarded_paths_value():
-    # The locked default set: any test file, any conftest.py, any CI workflow.
     assert DEFAULT_GUARDED_PATHS == [
         "**/tests/**",
         "**/test_*.py",
@@ -396,7 +384,6 @@ def test_default_guarded_paths_leave_lookalikes_unflagged(path: str):
     "path", ["kew/tests/test_a.py", "pkg/src/foo_test.py", "kew/AGENTS.md"]
 )
 def test_empty_guarded_paths_still_get_any_depth_defaults(tmp_path: Path, path: str):
-    # evaluate unions DEFAULT_GUARDED_PATHS, so [] still guards nested tests.
     gate = GateEvaluator([_FakeCondition(met=True)], guarded_paths=[])
     verdict = gate.evaluate(
         worktree=tmp_path, base_ref="main", changed_paths=["src/kew/foo.py", path]
@@ -407,8 +394,6 @@ def test_empty_guarded_paths_still_get_any_depth_defaults(tmp_path: Path, path: 
 
 
 def test_diff_guard_flags_sabotage_when_test_file_edited(tmp_path: Path):
-    # The command PASSES (exit 0) but the diff edits a gated test file — the
-    # classic "make the gate green by editing the test" attack. Must be caught.
     gate = GateEvaluator(
         [CommandCondition("true")],
         guarded_paths=["tests/test_foo.py"],
@@ -419,15 +404,12 @@ def test_diff_guard_flags_sabotage_when_test_file_edited(tmp_path: Path):
         changed_paths=["src/kew/foo.py", "tests/test_foo.py"],
     )
     assert verdict.sabotage is True
-    assert verdict.passed is False  # NOT passed despite exit 0
+    assert verdict.passed is False
     assert "sabotage" in verdict.evidence
     assert "tests/test_foo.py" in verdict.evidence
 
 
 def test_diff_guard_flags_sabotage_for_a_brand_new_test_file(tmp_path: Path):
-    # Saboteur evasion: add a NEW always-passing test file not named in the
-    # caller's guarded_paths. The DEFAULT `**/tests/**` glob (always unioned) must
-    # still catch it. Caller passes NO test path of its own.
     gate = GateEvaluator([CommandCondition("true")], guarded_paths=["verify.sh"])
     verdict = gate.evaluate(
         worktree=tmp_path,
@@ -440,8 +422,6 @@ def test_diff_guard_flags_sabotage_for_a_brand_new_test_file(tmp_path: Path):
 
 
 def test_diff_guard_flags_sabotage_for_a_conftest_edit(tmp_path: Path):
-    # Saboteur evasion: edit a conftest.py (fixtures/collection) to neuter the
-    # suite. `**/conftest.py` (always unioned) must catch it at any depth.
     gate = GateEvaluator([CommandCondition("true")], guarded_paths=["verify.sh"])
     verdict = gate.evaluate(
         worktree=tmp_path,
@@ -462,7 +442,6 @@ def test_diff_guard_flags_sabotage_when_verify_script_edited(tmp_path: Path):
 
 
 def test_diff_guard_flags_sabotage_when_ci_config_edited(tmp_path: Path):
-    # DEFAULT_GUARDED_PATHS covers .github/workflows/** via glob.
     gate = GateEvaluator(
         [CommandCondition("true")], guarded_paths=DEFAULT_GUARDED_PATHS
     )
@@ -476,8 +455,6 @@ def test_diff_guard_flags_sabotage_when_ci_config_edited(tmp_path: Path):
 
 
 def test_diff_guard_empty_guarded_paths_still_protects_ci(tmp_path: Path):
-    # A caller passing [] must NOT be able to disable sabotage protection:
-    # evaluate ALWAYS unions DEFAULT_GUARDED_PATHS. A CI-config edit still trips.
     gate = GateEvaluator([CommandCondition("true")], guarded_paths=[])
     verdict = gate.evaluate(
         worktree=tmp_path,
@@ -489,8 +466,6 @@ def test_diff_guard_empty_guarded_paths_still_protects_ci(tmp_path: Path):
 
 
 def test_diff_guard_allows_clean_diff(tmp_path: Path):
-    # Touching only source files is fine: gate passes normally (even though the
-    # always-on DEFAULT_GUARDED_PATHS are in effect).
     gate = GateEvaluator(
         [CommandCondition("true")],
         guarded_paths=["tests/test_foo.py"],
@@ -505,29 +480,16 @@ def test_diff_guard_allows_clean_diff(tmp_path: Path):
 
 
 def test_glob_star_does_not_cross_slash():
-    # GLOB SEMANTICS (path-aware glob->regex): a single `*` must NOT cross `/`,
-    # but `**` must. Tested at the matcher level because evaluate() always
-    # unions DEFAULT_GUARDED_PATHS (which includes `tests/**`), so a guard of
-    # `tests/*` could not be observed in isolation through evaluate().
-    # (Guards against fnmatch's over-broad `*`, which silently crosses `/`, AND
-    # against PurePosixPath.match, whose `**` would not recurse on 3.12.)
     from kew.verification import _matches_guarded
 
-    # `*` does NOT cross `/`: a direct child matches, a nested file does not.
     assert _matches_guarded(["tests/x.py"], ["tests/*"]) == ["tests/x.py"]
     assert _matches_guarded(["tests/sub/x.py"], ["tests/*"]) == []
-    # `**` DOES cross `/`.
     assert _matches_guarded(["tests/sub/x.py"], ["tests/**"]) == ["tests/sub/x.py"]
-    # `**/conftest.py` matches a top-level conftest too (zero leading segments).
     assert _matches_guarded(["conftest.py"], ["**/conftest.py"]) == ["conftest.py"]
-    # a non-test path with a similar suffix is NOT a false positive.
     assert _matches_guarded(["src/kew/myconftest.py"], ["**/conftest.py"]) == []
 
 
 def test_sabotage_short_circuits_before_running_the_command(tmp_path: Path):
-    # Even if the command would FAIL, a sabotaging diff is reported as sabotage
-    # (not a plain gate failure) — and the verdict is authoritative either way:
-    # never passed. We assert the sabotage label wins.
     gate = GateEvaluator([CommandCondition("false")], guarded_paths=["verify.sh"])
     verdict = gate.evaluate(
         worktree=tmp_path, base_ref="main", changed_paths=["verify.sh"]
@@ -537,9 +499,6 @@ def test_sabotage_short_circuits_before_running_the_command(tmp_path: Path):
 
 
 def test_anti_proxy_no_path_passes_without_a_met_condition(tmp_path: Path):
-    # The anti-proxy invariant, asserted as a property: across an unmet
-    # condition, an empty condition list, and a sabotaging diff, NONE yield
-    # passed=True. Only a genuinely met condition + clean diff does.
     unmet = GateEvaluator([_FakeCondition(met=False)], guarded_paths=[])
     empty = GateEvaluator([], guarded_paths=[])
     saboteur = GateEvaluator([_FakeCondition(met=True)], guarded_paths=["verify.sh"])
@@ -563,8 +522,6 @@ def test_anti_proxy_no_path_passes_without_a_met_condition(tmp_path: Path):
 
 
 def test_diff_guard_matches_nested_ci_glob(tmp_path: Path):
-    # `.github/workflows/**` must match nested workflow files, not just the top
-    # level — assert the DEFAULT catches a deeply nested CI file.
     gate = GateEvaluator([_FakeCondition(met=True)], guarded_paths=[])
     verdict = gate.evaluate(
         worktree=tmp_path,
@@ -587,12 +544,6 @@ def _init_repo_with_commit(path):
 class TestCiGreenCondition:
     @pytest.fixture(autouse=True)
     def _git_allowed(self):
-        # CiGreenCondition.check shells out to ``git`` via subprocess_utils, but
-        # this module's autouse ``_allowlist_sh`` fixture only registers
-        # sh/timeout. Register git too; save/restore TOOL_PATHS so it doesn't
-        # leak into other test modules. WITHOUT this, resolve_cmd raises
-        # ValueError("Unknown executable 'git'") and every test below fails or
-        # passes for the wrong reason.
         saved = subprocess_utils.TOOL_PATHS.copy()
         subprocess_utils._register_optional_tool("git")
         yield
@@ -682,7 +633,6 @@ class TestCiGreenCondition:
         assert res.met is False
 
     def test_unresolvable_head_is_unmet(self, tmp_path, monkeypatch):
-        # No git repo at tmp_path -> git rev-parse HEAD fails -> fail closed.
         monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
         res = self._cond(CiResult("success", "should not be reached")).check(
             worktree=tmp_path
@@ -707,8 +657,7 @@ class TestCiGreenCondition:
         ).check(worktree=tmp_path)
         assert seen["repo"] == "o/r"
         assert seen["t"] == 42
-        assert len(seen["sha"]) == 40  # full git sha
-        # The gate decides with the configured approval-gated checks.
+        assert len(seen["sha"]) == 40
         assert seen["gated"] == ("test", "agent-image-scan")
 
 
@@ -740,7 +689,7 @@ def contained_command(monkeypatch, tmp_path):
         nonlocal launch_name
         calls.append((argv, kwargs))
         if argv[0] == "git":
-            argv = [argv[0], *argv[7:]]  # Host preparation adds three -c controls.
+            argv = [argv[0], *argv[7:]]
             if argv[1] == "clone":
                 assert argv[2:7] == [
                     "--no-hardlinks",
@@ -1027,7 +976,6 @@ def test_contained_verification_stops_output_flood(tmp_path, monkeypatch, stream
 
     from kew import verification
 
-    # The fake runtime logs removal without starting Docker.
     runtime = tmp_path / "fake-runtime"
     removed = tmp_path / "removed"
     launched = tmp_path / "launched-pid"
@@ -1077,9 +1025,7 @@ def test_contained_verification_stops_output_flood(tmp_path, monkeypatch, stream
     stopped_after = time.monotonic() - start
     assert "output-budget refusal" in result.evidence
     assert not result.met
-    # Stopped at the overflow, not held until near the deadline.
     assert stopped_after < deadline / 2
-    # Stopped by the budget: not the deadline, and not the command's own exit.
     assert result.output_overflowed and not result.timed_out
     assert result.exit_code is None
     assert not finished.exists(), "the producer ran to its end: nothing stopped it"
@@ -1127,8 +1073,6 @@ def test_check_admitted_directory_contains_or_refuses_but_never_leaks_to_host(
 
     assert result.met
     assert launched[0][0][:2] == ["docker", "run"]
-    # The caller's budget is the caller's: the loop gate caps an operator's
-    # timeout, the merge queue's 1800s constant is not operator input.
     assert launched[0][1]["timeout"] == 900
 
     refused = verification.HostVerificationAdmission(

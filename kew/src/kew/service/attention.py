@@ -61,12 +61,8 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: One item's journaled tree state and the instant it was read at.
 _MergeStates = dict[str, tuple[str | None, str | None]]
 
-# The canonical work projection's exceptions that are an ARTIFACT awaiting a
-# person. Everything here keeps the shipped ``pr_review`` row type; everything
-# else the projection can name gets the ``work_exception`` type.
 PR_REVIEW_EXCEPTIONS = frozenset(
     {
         "awaiting_human_decision",
@@ -79,7 +75,6 @@ PR_REVIEW_EXCEPTIONS = frozenset(
     }
 )
 
-#: Projection exceptions that are kew's OWN clock rather than a person's move.
 QUIET_EXCEPTIONS = frozenset(
     {
         "none",
@@ -98,8 +93,6 @@ def needs_a_person(view: WorkViewDTO) -> bool:
     return view.exception.state not in QUIET_EXCEPTIONS
 
 
-# Named entries in ``AttentionJoin.unavailable``. ``UNREADABLE_PROJECTION`` also
-# covers "the join was never attempted" (no config passed).
 UNREADABLE_PROJECTION = "attention"
 UNREADABLE_HOLDS = "attention:approval_holds"
 UNREADABLE_EPIC_HOLDS = "attention:epic_holds"
@@ -162,19 +155,13 @@ def work_projection(
         delivery_repo=config.project.repo or None,
         composed_at=now,
         pending_max_age_s=pending_run_max_age_s(config),
-        # A governed epic node with no round yet is kew's move, not a merge
-        # decision — but only where this host runs the review stage.
         review_governed=config.review.adversarial,
     )
 
 
-#: What an item with nothing journaled about its tree answers: no state, and no
-#: instant to age one by.
 _NO_MERGE_STATE: tuple[str | None, str | None] = (None, None)
 
 
-#: Rows asked for per page of the journaled-fact read, and how many pages one
-#: projection follows before it stops.
 _MERGE_STATE_PAGE = 1000
 _MERGE_STATE_MAX_PAGES = 20
 
@@ -192,8 +179,6 @@ class _JournaledMergeStates:
 
     by_item: _MergeStates = field(default_factory=dict)
     unread: str | None = None
-    #: ``item_id -> head commit`` off the same rows: the head a review
-    #: round is held against.
     heads: dict[str, str] = field(default_factory=dict)
 
 
@@ -294,7 +279,6 @@ def work_reason(view: WorkViewDTO, item_id: str) -> str:
     return f"{ref} — {view.exception.state.replace('_', ' ')}: {detail}"
 
 
-#: An approval hold's reason, before its basis (:func:`approval_reason`).
 _APPROVAL_LEAD = "awaiting approval"
 _APPROVAL_SEP = " — "
 
@@ -317,26 +301,15 @@ def _approval_sentence(reason: str, estimate_usd: float | None) -> str:
     return approval_sentence(basis, estimate_usd)
 
 
-# One sentence per wait
-
-#: The kinds whose move is a merge on the forge.
 MERGE_KINDS = frozenset({"merge_decision", "merge_ready"})
 
 _LEADING_REF = re.compile(r"^\S+ — ")
 
-#: A driver's machine token at the head of a reason (``review_rounds_exhausted:``,
-#: ``merge_gate_touched@a1b2c3``): it needs an underscore or a hyphen, which is
-#: what tells it apart from the first word of a sentence somebody wrote.
 _MACHINE_TOKEN = re.compile(r"^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)+(?:@[^\s:]*)?\s*:?\s*")
 
-#: A reason's ``— raise <key>`` clause: an action, kept only when no command on
-#: the row already says the move.
 _RAISE_CLAUSE = re.compile(r"\s*[—-]\s*raise\s.*$")
 _DETAIL_EDGE = " :—-"
 
-#: A pull request's URL and its number. Stricter than :data:`_PR_NUMBER_IN_URL`
-#: on purpose: an epic wait's ``url`` falls back to the node's ISSUE when it has
-#: no pull request.
 _PR_URL = re.compile(r"/(?:pull|pulls|pr|merge_requests)/(\d+)/?$")
 
 
@@ -391,8 +364,6 @@ def wait_sentence(
         detail = _MACHINE_TOKEN.sub("", body, count=1)
     detail = detail.strip(_DETAIL_EDGE)
     if detail.startswith(label):
-        # A bucket whose prefix spells its label out after a machine token
-        # says the label once.
         detail = detail[len(label) :].strip(_DETAIL_EDGE + ";")
     if command:
         detail = _RAISE_CLAUSE.sub("", detail).strip()
@@ -407,7 +378,6 @@ def wait_link(kind: str, url: Any) -> WaitLinkDTO | None:
     return WaitLinkDTO(label=f"Open PR #{number} to merge", href=str(url).strip())
 
 
-#: Where the Work screen draws an item's MERGE VERIFY section.
 MERGE_VERIFY_ANCHOR = "merge-verify"
 
 
@@ -425,8 +395,6 @@ def verify_link(kind: str, url: Any, item_id: str, failure: str) -> WaitLinkDTO 
     )
 
 
-#: The unreadable-verify reasons already warned about, so a store that cannot
-#: answer warns once rather than on every poll that composes the set.
 _unreadable_warned: set[tuple[str, str]] = set()
 _UNREADABLE_WARNED_MAX = 256
 
@@ -569,13 +537,8 @@ def compose_node_attention(
         signal=signal,
     )
     projected, unreadable = _projection_attention(store, config, ids, now)
-    # A hold on a node this snapshot reads DONE is not a decision anybody can
-    # make.
     epic_holds = _epic_hold_attention(holds, ids - done_node_ids(nodes))
     approvals, holds_unreadable = _approval_attention(store, ids)
-    # Later sources overwrite earlier ones, in the console's own consequence
-    # order: money (an approval, then an epic hold) outranks review, which
-    # outranks a bare wait.
     joined = {**waits, **projected, **epic_holds, **approvals}
     joined, unread_runs = _without_running(joined, store, config, now)
     unreadable = [*unreadable, *unread_runs]
@@ -613,8 +576,6 @@ def executing_items(
     """
     reader = getattr(store, "list_pending", None)
     if reader is None:
-        # A fake or legacy store with no run rows has nothing executing. A
-        # FAILED read is different: it raises, and the caller names it.
         return frozenset()
     bound = pending_run_max_age_s(config)
     prefix = config.branches.prefix if config is not None else ""
@@ -725,9 +686,6 @@ def _exception_attention(view: WorkViewDTO) -> NodeAttentionDTO:
 def _approval_attention(
     store: Any, ids: set[str]
 ) -> tuple[dict[str, NodeAttentionDTO], list[str]]:
-    # Holds are keyed by issue number, so only an id that IS one can ever match
-    # a hold below. The digit bound is the int64 bind limit
-    # (:data:`MAX_ISSUE_NUM_DIGITS`).
     issue_nums = [
         int(node_id)
         for node_id in ids
@@ -748,11 +706,6 @@ def _approval_attention(
     }, []
 
 
-# The epic's own waits
-
-# Statuses that are a wait on a PERSON when the driver recorded no reason for
-# them. The status word doubles as the lookup key because `STALL_BUCKETS` is
-# prefixed on exactly these words.
 _WAIT_STATUSES = frozenset(
     {
         "in_review",
@@ -762,8 +715,6 @@ _WAIT_STATUSES = frozenset(
         "held",
     }
 )
-# The one status that is held by definition, so an unbucketed reason on it still
-# earns the generic "clear the hold" attention rather than going silent.
 _HELD_STATUS = "held"
 
 
@@ -786,16 +737,10 @@ def node_wait(
     return classify_epic_wait(reason or state, held=held, signal=signal)
 
 
-#: A command quoted in a stored reason, with the clause that introduces it AND
-#: every alternative chained onto it. Commands are computed
-#: (``kew.waits.fill_command``), never read out of text.
 _QUOTED_COMMAND = re.compile(
     r"[;,]?\s*(?:\b(?:or|and)\s+)?(?:\b[\w-]+\s+){0,3}?`kew\b[^`]*`"
 )
 
-#: What may be left dangling at either end once a command clause is lifted out:
-#: the separator that introduced it and the dash the driver writes before a
-#: remedy.
 _CLAUSE_EDGE = " ;,:—–-"
 
 
@@ -830,13 +775,8 @@ def stale_hold_wait(stuck: Any, node_id: str, held: frozenset[str] | None) -> bo
     return holds_node_out_of_frontier(str(stuck or "")) and node_id not in held
 
 
-#: The waits whose subject is the node's open PULL REQUEST: a merge decision
-#: (``in_review`` and its aged-out form) and a PR whose checks stopped moving.
-#: Once that pull request has merged, none of them is anybody's move.
 PR_WAIT_PREFIXES = frozenset({"in_review", "review-stalled", "ci-stalled"})
 
-#: A pull request's number is the last path segment of its URL — a URL shape
-#: this cannot read answers "no number", which suppresses nothing.
 _PR_NUMBER_IN_URL = re.compile(r"/(\d+)/?$")
 
 

@@ -57,9 +57,6 @@ DIM_DIFF_LINE_COUNTS = "diff_line_counts"
 DIM_RUNNER_PROGRESS = "runner_progress"
 DIM_RUNNER_USAGE = "runner_usage"
 
-#: A package may legitimately hold 20,000 entries; a read surface that tried to
-#: inline all of them would be a denial of service written by the agent whose
-#: work it is displaying.
 MAX_FILE_TEXT_BYTES = 256 * 1024
 MAX_TOTAL_TEXT_BYTES = 2 * 1024 * 1024
 
@@ -191,9 +188,6 @@ class ArtifactDiff:
 def artifact_node_id(receipt: ArtifactReceipt) -> str:
     """The one node a diff may be asked for: the seal's ledger position."""
     return f"{receipt.run_id}:{receipt.through_seq}"
-
-
-# Timeline
 
 
 def _evidence_event(record: Any, through_seq: int | None) -> FlightEvent:
@@ -424,9 +418,6 @@ def build_flight_timeline(
             ),
         ),
     )
-
-
-# Diff
 
 
 class ArtifactUnbound(RuntimeError):

@@ -102,7 +102,6 @@ class StopLabelStoreMixin:
         with self._txn_lock:
             try:
                 self._conn.execute("BEGIN IMMEDIATE")
-                # Partial historical test schemas have no outbox.
                 if not self._conn.execute(
                     "SELECT 1 FROM sqlite_master WHERE name = 'audit_events'"
                 ).fetchone():

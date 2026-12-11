@@ -49,7 +49,6 @@ class TestExtractSymbols:
         names = [s.name for s in symbols]
         assert "User" in names
         assert "Admin" in names
-        # Methods should be nested under class
         user_sym = next(s for s in symbols if s.name == "User")
         assert user_sym.kind == "class"
         method_names = [c.name for c in user_sym.children]
@@ -237,10 +236,8 @@ class TestGenerateRepoMap:
         (tmp_path / "big.py").write_text(
             "\n".join(f"def func_{i}(): pass" for i in range(200))
         )
-        # Very small token budget — should truncate
         repo_map = generate_repo_map(tmp_path, max_tokens=100)
-        # Rough token estimate: ~4 chars per token
-        assert len(repo_map) < 600  # 100 tokens * ~5 chars + some overhead
+        assert len(repo_map) < 600
 
     def test_empty_repo_returns_empty(self, tmp_path: Path):
         repo_map = generate_repo_map(tmp_path)
@@ -255,9 +252,7 @@ class TestGenerateRepoMap:
         repo_map = generate_repo_map(
             tmp_path, max_tokens=50, hint="fix the auth login flow"
         )
-        # With a tight budget and hint, auth.py should be prioritized
         if repo_map:
-            # auth should appear before billing if budget is tight
             assert "login" in repo_map or "auth" in repo_map
 
     def test_same_name_different_kind_not_deduped(self, tmp_path: Path):
@@ -296,20 +291,12 @@ class TestStableMode:
         assert first == second
         assert first != ""
 
-    # Note: independence from *issue text* is a caller-level (``build_repo_map``
-    # stable-mode) property — ``generate_repo_map`` has no mode and only takes a
-    # hint, so at this level it is indistinguishable from the repeated empty-hint
-    # coverage above. That property is tested with two distinct non-empty hints
-    # in ``TestRepoMapStabilityGate`` (tests/test_dispatch_core.py).
-
     def test_hint_mode_can_diverge_from_stable(self, tmp_path: Path):
         """Guard the tension the experiment resolves: with a tight budget a hint
         reorders selection, so hint-mode output can differ from stable-mode."""
         self._make_repo(tmp_path)
         stable = generate_repo_map(tmp_path, max_tokens=50, hint="")
         hinted = generate_repo_map(tmp_path, max_tokens=50, hint="billing charge")
-        # Stable mode is alphabetical (auth first); a billing hint promotes
-        # billing.py — so the two selections differ at a tight budget.
         assert stable != hinted
 
 

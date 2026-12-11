@@ -83,7 +83,6 @@ class TestPersistence:
                 _failure(), store=store, config=_config(), notify=False
             )
 
-        # A fresh process would open a fresh store; so does this.
         with SqliteRunStore(db) as reopened:
             outcome = latest_review_outcome(reopened, 1288)
         assert outcome is not None
@@ -270,7 +269,6 @@ def test_a_completed_outcome_records_the_integrated_and_published_trees(
     _git("commit", "-m", "pr work", cwd=checkout)
     _git("push", "-u", "origin", "agent/issue-42", cwd=checkout)
     cut_head = _git("rev-parse", "HEAD", cwd=checkout)
-    # main moves on, and kew's base integration merges it in before launch.
     _git("checkout", "main", cwd=checkout)
     (checkout / "base.txt").write_text("newer base\n")
     _git("add", "base.txt", cwd=checkout)

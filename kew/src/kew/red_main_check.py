@@ -27,13 +27,10 @@ from importlib import resources
 
 logger = logging.getLogger(__name__)
 
-#: The prefix of every line the phase reports in the job log.
 MARK = "kew-red-main:"
 
-#: What the plugin reads its report path from.
 REPORT_ENV = "KEW_RED_MAIN_REPORT"
 
-#: The outcome that counts as the candidate having run and passed a test.
 PASSED = "passed"
 
 _RANDOM_HEX = "$(od -An -N{n} -tx1 /dev/urandom | tr -d ' \\n')"

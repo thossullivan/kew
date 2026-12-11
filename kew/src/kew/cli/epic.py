@@ -253,8 +253,6 @@ def epic_validate(name: str, epic_prefix: str = "epic:") -> None:
     graph = _c._load_epic_graph(name, epic_prefix)
     report = validate(graph)
     for node_id in graph.multi_depends:
-        # A warning, not a failure: the comments are unioned, so the DAG is
-        # right; the author should still merge them into one.
         typer.echo(
             f"Warning: #{node_id} carries more than one kew:depends comment; "
             "their dependencies are combined -- merge them into one comment."
@@ -421,8 +419,6 @@ def _epic_driver_config(
             f"'linear'; this project is configured with '{config.tracker.type}'."
         )
         raise typer.Exit(2)
-    # PRs live on GitHub for both trackers, so the merge pass still shells out
-    # to `gh` — preflight it and resolve the repo regardless of tracker type.
     _c.preflight_tools()
     repo = _c._epic_repo(config)
     approvers = config.epic.approvers or config.approval.approvers
@@ -430,8 +426,6 @@ def _epic_driver_config(
     return config, repo, max_parallel, approvers
 
 
-#: Operator-facing names for the pinned identity slots, in ``_driver_identity``
-#: order.
 _DRIVER_IDENTITY_FIELDS = (
     "tracker.type",
     "project.repo",
@@ -503,8 +497,6 @@ def _load_reloaded_config(store: SqliteRunStore, pin: _DriverPin) -> DispatchCon
             if not config.project.repo:
                 raise ValueError("project.repo auto-detection returned no repository")
         else:
-            # The startup path already resolved this omitted field. Reuse that
-            # identity instead of depending on `gh` during every reload.
             config.project.repo = pin.identity[1]
     except typer.Exit:
         raise
@@ -572,7 +564,6 @@ def _validate_resume_worktree(
         unsafe_clone_resume_message,
     )
 
-    # Claim the lexical path before resolve or any checkout inspection.
     worktree = Path(record.worktree_identity).expanduser().absolute()
     try:
         claim_checkout(worktree)
@@ -697,9 +688,6 @@ def _original_owner_is_dead(
     from kew.run_liveness import host_died_under, recorded_container_stopped
 
     if host_died_under(original):
-        # The evidence the driver reaped it on: a later boot may have handed
-        # its pids to strangers, so they are not probed. A container
-        # outlives the boot, so it must still be stopped or absent.
         return not original.container_name or recorded_container_stopped(
             original, config
         )
@@ -708,8 +696,6 @@ def _original_owner_is_dead(
     from kew.graph.driver.tick import _host_died_under
 
     if _host_died_under(original):
-        # Every process of an earlier boot died with it; the pids it recorded
-        # may name strangers now, so they prove nothing either way.
         return True
     if not attempt_is_dead(original):
         return False
@@ -992,15 +978,12 @@ def _stuck_restart(node: StuckNode, name: str) -> str:
     """The operator's restart for a stuck node, as a ` — …` suffix, or ""
     when its reason has none."""
     if node.reason == HOST_RESTART_REPEATED_PRESERVED_REASON:
-        # Its work is preserved: retry would dispatch past it.
         command = fill_command(EPIC_CONTINUE_COMMAND, epic=name, item=node.node_id)
         return f" — `{command}`" if command else ""
     if node.reason in (
         HOST_RESTART_REPEATED_AMBIGUOUS_REASON,
         HOST_RESTART_REPEATED_TAKEN_UP_REASON,
     ):
-        # Continue, abandon and retry all refuse an ambiguous history, and
-        # preserved work already taken up is nobody's move.
         return ""
     if node.reason.startswith("failed-terminal"):
         return f" — `kew epic retry {name} {node.node_id}`"
@@ -1225,9 +1208,6 @@ def _read_epic(name: str, epic_prefix: str) -> _EpicRead:
     whose PR is observably open or merged, so a read can terminal such a run
     and emit a `publication_reconciled` audit event."""
     config = _c.load_config()
-    # PRs live on GitHub for both trackers, so status still shells out to
-    # `gh` — preflight regardless of tracker type. The facts reader must come
-    # from the tracker-aware factory.
     _c.preflight_tools()
     repo = _c._epic_repo(config)
     log_dir = Path(config.logging.dir).resolve()
@@ -1245,9 +1225,6 @@ def _read_epic(name: str, epic_prefix: str) -> _EpicRead:
             raise typer.Exit(2) from exc
         retained_claims = retained_claim_lines(store, graph.nodes)
         gate_skips = gate_skip_lines(store, graph.nodes, statuses=summary.statuses)
-        # Liveness is read here, while the store is open, and from the lock
-        # file's own pid/heartbeat as well as the tick heartbeat: a
-        # dead holder pid is conclusive where a heartbeat age alone is not.
         liveness = driver_liveness(
             store,
             name,
@@ -1261,7 +1238,6 @@ def _read_epic(name: str, epic_prefix: str) -> _EpicRead:
     )
 
 
-#: The ``schema`` field of ``kew epic status --json``; bumped on a breaking change.
 EPIC_STATUS_SCHEMA_VERSION = 1
 
 
@@ -1290,7 +1266,6 @@ def epic_status(
         and has_membership_key
         and not getattr(deps, "linkage_reported", False)
     ):
-        # stderr under --json, so stdout stays one parseable document.
         typer.echo(str(linkage_description), err=json_output)
     holder = _c.lock_holder(_c._epic_lock_path(read.config, name))
     stalled = holder is not None and holder.is_stalled(now=datetime.now(UTC))
@@ -1581,18 +1556,12 @@ def _journaled_events(
     query this build cannot run against it, or an open only the read-write path
     can perform."""
     try:
-        # `_managed_store`, not `_open_run_store`: a refused open is not this
-        # path's answer but its signal to read live, and the shared boundary
-        # would have reported the refusal and exited 2 first (see below).
         with contextlib.closing(
             _c._managed_store(db_path.resolve(), read_only=True)
         ) as store:
             phase("ledger_open")
             observations = read_journaled_observations(
                 store.latest_epic_tick(name),
-                # The heartbeat row dates the snapshot: `epic_ticks` dedups on
-                # the snapshot hash, so a held epic's latest row freezes at the
-                # instant its state first appeared.
                 driver_state=store.get_epic_driver_state(name),
             )
             phase("journal_read")
@@ -1602,9 +1571,6 @@ def _journaled_events(
             phase("compose")
             return events, observations.recorded_at
     except (sqlite3.Error, ValueError, LedgerIdentityError, SchemaTooNewError):
-        # ValueError covers the snapshot/actions JSON columns.
-        # LedgerIdentityError/SchemaTooNewError are the opens this path cannot
-        # perform but the live one can or must report.
         logging.getLogger(__name__).debug(
             "epic %s: the journaled watch read could not query %s; "
             "falling back to the live read",
@@ -1647,8 +1613,6 @@ def _watch_poll(
     )
     if first:
         _announce_resumed(name, stream)
-    # Only once it is OUT: an emit that raises must leave the memory replaying
-    # the event, never recording it as already said.
     stream.commit()
     return stream
 
@@ -1754,8 +1718,6 @@ def epic_advance(
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
     with _c._open_run_store(str(log_dir / "dispatch.db")) as store:
-        # Re-resolve config WITH the store so DB config_overrides govern the
-        # driver's budget-hold reconciliation.
         config = _c.load_config(store=store)
         dispatch_sink = _c.DetachedDispatchSink(
             epic_ref=name, config=config, store=store
@@ -1792,9 +1754,6 @@ def epic_advance(
                 approvers=approvers,
                 repo=repo,
                 base="main",
-                # A one-shot advance has no cadence of its own, so it records
-                # the configured EXPECTATION in its own column and leaves
-                # `interval_s` to `finish_epic_tick`.
                 interval_s=None,
                 expected_interval_s=float(config.epic.driver_expected_interval_seconds),
                 holder=name,
@@ -1898,9 +1857,6 @@ def _report_stall(name: str, result: TickResult) -> None:
     _error(f"epic {name}: STALLED{detail}.")
 
 
-# Exit code for a STALLED epic under the two-axis scheme. A STALLED tick ran
-# and needs an operator, so it is the repair code. Code 2 stays reserved for a
-# driver that could not run.
 _STALL_EXIT_REPAIR = 1
 
 
@@ -1910,8 +1866,6 @@ def _worst_exit_code(codes: Iterable[int]) -> int:
     return _STALL_EXIT_REPAIR if _STALL_EXIT_REPAIR in set(codes) else 0
 
 
-# Exit code -> the operator-facing exit classification label for the `--all`
-# fleet summary.
 _EXIT_CLASSIFICATION: dict[int, str] = {
     0: "complete",
     _STALL_EXIT_REPAIR: "stalled",
@@ -2177,8 +2131,8 @@ def _run_all_epics(
         _success(_nothing_to_drive(active, scoped=len(scoped)))
         return
 
-    terminal: dict[str, int] = {}  # epic name -> exit code (0/1/2)
-    locked_out: set[str] = set()  # driven elsewhere; distinct summary label
+    terminal: dict[str, int] = {}
+    locked_out: set[str] = set()
     while len(terminal) < len(names):
         for name in names:
             if name in terminal:
@@ -2277,9 +2231,6 @@ def _epic_run_tick(
     return _report_epic_tick(name, result)
 
 
-# Exit codes of the hidden `kew epic _tick` child. A pinned tick fails the way
-# an in-process one does; the two non-terminal outcomes take codes no Python
-# crash or Typer usage error produces.
 _TICK_EXIT_CONTINUE = 10
 _TICK_EXIT_LOCKED_OUT = 11
 _TICK_EXIT_CODES: dict[TerminalSignal | None, int] = {
@@ -2340,8 +2291,6 @@ def epic_tick(
         except typer.Exit:
             raise
         except Exception as exc:
-            # The in-process loop keeps its last-good config here; a fresh
-            # child has none, so it skips this tick and the parent retries.
             _warn(
                 f"kew epic run: config reload failed ({exc}) — skipping this "
                 "tick; the fixed kew.toml is picked up on the next one."
@@ -2399,7 +2348,6 @@ def _run_pinned_tick(kew_binary: Path, args: list[str]) -> int:
     try:
         return run_pinned_driver_tick(pinned, args)
     except ValueError as exc:
-        # Revalidation at launch: the bytes changed after they were pinned.
         _error(f"kew epic run: --kew-binary {resolved}: {exc}.")
         raise typer.Exit(2) from exc
 
@@ -2882,9 +2830,6 @@ def epic_retry(name: str, node: str) -> None:
                 store, epic_ref=name, item_id=item_id, config=config
             )
         except (ValueError, _c.service_verbs.VerbDenied) as exc:
-            # A non-approver, a held node, or one whose dirty work is
-            # preserved: every guard runs before the emit and every effector,
-            # so the refusal recorded nothing.
             _error(f"kew epic retry: {exc}")
             raise typer.Exit(2) from None
         if provider == "github":
@@ -2899,8 +2844,6 @@ def epic_retry(name: str, node: str) -> None:
         "history preserved)."
     )
     if drive is not None:
-        # The drive holds no per-epic lock between its turns, so the probe
-        # below would read it as no driver at all.
         _log(
             f"kew drive (pid {drive.pid}) has {name} in its rotation; it picks "
             f"{item_ref(item_id)} up on its next tick."
@@ -2909,8 +2852,6 @@ def epic_retry(name: str, node: str) -> None:
     lock_path = _c._epic_lock_path(config, name)
     with single_driver_lock(lock_path, holder=f"retry-probe:{name}") as acquired:
         if acquired:
-            # The retry was applied; the missing driver is operator repair (1),
-            # not a command that could not run (2).
             _error(f"no live driver — relaunch required: kew epic run {name}")
             raise typer.Exit(1)
 
@@ -2959,9 +2900,6 @@ def _record_unhold(
         store,
         "epic_node_unhold",
         actor=resolve_actor(),
-        # 0-sentinel issue_num for a non-numeric tracker, exactly as
-        # ``epic_node_retry`` records one; the durable id rides in ``item_id``
-        # and in the payload's ``node`` field regardless of currency.
         issue_num=int(item_id) if GITHUB_ID_RE.fullmatch(item_id) else 0,
         item_id=item_id,
         repo=config.project.repo or None,
@@ -2970,13 +2908,7 @@ def _record_unhold(
             "node": item_id,
             "reason": safe_hold_reason(hold.reason),
             "review_cycle_restarted": restarts_review_cycle(hold.reason),
-            # The head whose gate-definition diff this release authorizes the
-            # merge queue to verify. The receipt is what lets a PR that edits
-            # the gates through.
             "merge_gate_head_reviewed": merge_gate_reviewed_head(hold.reason),
-            # The PR head a `remediation_no_change` release vouches for, read
-            # before the release: the drive takes it as the answer to
-            # an operator send-back on that head only.
             "pr_head": pr_head
             if hold.reason.startswith(REMEDIATION_NO_CHANGE_HOLD_PREFIX)
             else None,
@@ -3071,21 +3003,13 @@ def epic_unhold(name: str, item: str, epic_prefix: str = "epic:") -> None:
             repo=repo,
             epic_prefix=epic_prefix,
         )
-        # Atomic remove-and-return: a lookup-then-clear pair would let a
-        # concurrent driver re-hold slip a fresh row in between, so we'd
-        # delete the new hold while reporting the old one's details.
         hold = store.remove_epic_hold(
             name,
             item_id,
             fresh_review_cycle_reasons=REVIEW_CYCLE_RESET_HOLD_REASONS,
-            # The merge queue's gate hold is DERIVED from the PR's diff, so the
-            # delete alone releases nothing. The receipt, written in the same
-            # transaction, is what the queue reads.
             receipt_key=merge_gate_ack_key(name, item_id),
             receipt_reason_prefixes=(MERGE_GATE_TOUCHED_HOLD_PREFIX,),
         )
-        # A pseudo-epic writes no hold row, so the refusal it stands on is
-        # named instead; releasing it touches no tracker label.
         refusal = (
             None
             if hold is not None
@@ -3313,8 +3237,6 @@ def epic_merge(
                 item_id=item_id,
                 head=head,
                 repo=repo,
-                # The same base `epic_advance` drives the queue against: a
-                # different one would verify a tree the driver never merges into.
                 base="main",
                 repo_root=_git_repo_root(project_root()),
                 reader=facts,
@@ -3331,17 +3253,9 @@ def epic_merge(
     )
 
 
-#: How many of the detached child's final operator-facing stderr lines are kept
-#: as the recorded refusal reason, and the cap on the recorded string.
 _REFUSAL_TAIL_LINES = 3
 _REFUSAL_REASON_MAX_CHARS = 240
 
-#: Explicit ``dispatch_completed.error_category`` values a run-less child
-#: converts into a HOLD. These refusals need an operator, so another
-#: dispatch without a change only burns another tick.
-#: Transient refusals (worker cap, fleet stop, ``github_unreachable``) are
-#: deliberately absent: they clear on their own and holding them would wedge a
-#: node the next tick runs.
 _HOLDABLE_REFUSAL_CATEGORIES = frozenset(
     {
         "credential_issuer_refused",
@@ -3353,14 +3267,8 @@ _HOLDABLE_REFUSAL_CATEGORIES = frozenset(
     }
 )
 
-#: ``_launch_failed`` uses this category for a pre-spawn exception. The same
-#: category also covers failures after the run row exists. It is holdable only
-#: when the ledger proves this child created no run row.
 _RUNLESS_EXCEPTION_CATEGORY = "exception"
 
-#: ``RunRecord.error_category`` for the refusal row an admission-held node gets.
-#: Distinct from ``dispatch_child_refused`` and from ``dispatch_child_died`` so
-#: `kew report` can tell a governed refusal from a corpse.
 _ADMISSION_REFUSED_CATEGORY = "admission_refused"
 
 
@@ -3524,8 +3432,6 @@ def _report_child_refusal(
     if record.error_category == "reservation_replaced":
         raise typer.Exit(2)
     store.hold_epic_node(epic_ref, item_id, reason)
-    # Only the driver-supplied reservation identity may release the node: a
-    # store lookup here would adopt whatever owner holds it now.
     _release_credential_reservation(
         store, item_id, expected_reservation_run_id, category
     )
@@ -3669,7 +3575,6 @@ def _run_dispatch_child(
     except IssuerError as exc:
         refusal_detail = exc.reason
         _error(refusal_detail)
-        # A refused issuer never launched, so both axes are the refusal code.
         exit_code = public_code = 2
         known_category = "credential_issuer_refused"
         _record_credential_child_refusal(store, run_id, item_id, exc.reason)
@@ -3800,8 +3705,6 @@ def epic_dispatch_node(
         )
         activate_detached_publication_token()
         _c.preflight_tools()
-        # Re-resolve config WITH the store so allowlisted DB config_overrides
-        # govern this child's budget preflight.
         config = _c.load_config(store=store)
         provider = _c.provider_from_config(config)
         try:
@@ -3825,9 +3728,6 @@ def epic_dispatch_node(
                 expected_reservation_generation=reservation_generation,
             )
         finally:
-            # The driver issued this child's bounded key against ``run_id``.
-            # Record an UNBOUND refusal here — never one attributed to the
-            # current reservation owner.
             if run_id is not None and store.get(run_id) is None:
                 _record_dispatch_child_refusal(
                     store,
@@ -4120,7 +4020,7 @@ class _LinearDispatchClaim:
                 self.item_id,
                 exc,
             )
-            return  # retain() records the unknown outcome and warns.
+            return
         if self.snapshot is not None:
             self.completion_source = "verification"
             self.outcome_unknown = False

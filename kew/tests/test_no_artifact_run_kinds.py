@@ -19,7 +19,6 @@ import pytest
 
 from kew.publication_credentials import _NON_PUBLICATION_RUN_KINDS
 
-# It reads a frontend file, so a JSON-only edit runs it in every targeted round.
 pytestmark = pytest.mark.policy
 
 _KINDS_FILE = "frontend/src/lib/no-artifact-run-kinds.json"

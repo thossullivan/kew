@@ -91,20 +91,14 @@ __all__ = [
 OUTPUT_SCAN_EVENT = "publication_output_scan"
 ALREADY_PUBLISHED_EVENT = "credential_already_published"
 
-#: Shortest credential value the scan matches. Shorter values collide with
-#: ordinary identifiers and prose; every provider key kew handles is longer.
 MIN_VALUE_CHARS = 16
 
-#: Key shapes matched whatever the process holds. Bounded bodies keep
-#: documentation placeholders such as ``sk-ant-...`` out of the match.
 KEY_SHAPES: Mapping[str, re.Pattern[str]] = {
     "anthropic_key_shape": re.compile(r"sk-ant-[A-Za-z0-9_-]{32,}"),
     "openrouter_key_shape": _OPENROUTER_KEY_RE,
     "github_token_shape": re.compile(
         r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})"
     ),
-    # Project, service-account and admin keys carry a typed prefix; a legacy
-    # key is ``sk-`` straight into its body.
     "openai_key_shape": re.compile(
         r"\bsk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{40,})"
     ),
@@ -112,15 +106,9 @@ KEY_SHAPES: Mapping[str, re.Pattern[str]] = {
 
 _OID = re.compile(r"[0-9a-f]{40}")
 
-#: Most distinct key-shape strings the scan checks against the base, however
-#: many blobs hold each one. Over this many distinct strings the scan cannot
-#: clear them and refuses (``KEY_SHAPE_OVERFLOW``).
 MAX_KEY_SHAPE_MATCHES = 256
 KEY_SHAPE_OVERFLOW = "key_shape_overflow"
 
-#: Most ``(blob, key-shape string)`` pairs the scan holds to settle. Over this
-#: many pairs the scan refuses (``KEY_SHAPE_SETTLE_OVERFLOW``) rather than hold
-#: the push in memory or settle past its deadline.
 MAX_KEY_SHAPE_SETTLEMENTS = 65536
 KEY_SHAPE_SETTLE_OVERFLOW = "key_shape_settle_overflow"
 
@@ -230,7 +218,6 @@ class _Needle:
     pattern: re.Pattern[bytes]
 
 
-#: Credential names kew itself holds for publication and key issuance.
 PUBLICATION_CREDENTIAL_NAMES = (
     "GH_TOKEN",
     "GITHUB_TOKEN",
@@ -239,9 +226,6 @@ PUBLICATION_CREDENTIAL_NAMES = (
 )
 ISSUED_RUN_KEY = "issued_run_key"
 
-#: The official Codex CLI login file, and the fields in it that hold a secret.
-#: A native Codex run can read this file (docs/security.md), so its values are
-#: needles like any held credential.
 CODEX_AUTH_SOURCE = "codex_auth"
 _CODEX_AUTH_FIELDS: tuple[tuple[str, ...], ...] = (
     ("OPENAI_API_KEY",),
@@ -249,7 +233,6 @@ _CODEX_AUTH_FIELDS: tuple[tuple[str, ...], ...] = (
     ("tokens", "refresh_token"),
     ("tokens", "id_token"),
 )
-#: Largest login file the scan reads; a real one is a few kilobytes.
 _MAX_CODEX_AUTH_BYTES = 1024 * 1024
 
 
@@ -397,8 +380,6 @@ class _Tally:
     def __init__(self) -> None:
         self.matches: dict[str, int] = {}
         self.findings: dict[tuple[str, str, str], int] = {}
-        #: Each distinct key-shape string held until the base is consulted,
-        #: with the shape it matched and every blob holding it.
         self.shapes: dict[bytes, tuple[_Needle, set[str]]] = {}
         self.pairs = 0
         self.overflow: str | None = None
@@ -481,7 +462,6 @@ class _Tally:
         )
 
 
-#: Evidence class prefix per object type.
 _TYPE_PREFIX = {"blob": "", "tree": "tree_", "commit": "commit_", "tag": "tag_"}
 
 

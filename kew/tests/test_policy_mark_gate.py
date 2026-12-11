@@ -45,21 +45,11 @@ PACKAGE_ROOT = TESTS_ROOT.parent
 REPO_ROOT = PACKAGE_ROOT.parent
 POLICY_MARK = "policy"
 
-# Directory walks, by the shape that names the walked root. A path method names
-# it as the receiver (``ROOT.rglob("*.py")``, ``ROOT.walk()`` on 3.12+); the
-# module-level forms name it as an argument (``os.walk(ROOT)``,
-# ``glob.glob(str(ROOT / "**"))``).
 _ITER_METHODS = {"rglob", "glob", "iterdir", "walk"}
 _ITER_FUNCTIONS = {"os.walk", "os.scandir", "os.listdir", "glob.glob", "glob.iglob"}
 
-# Same method name, no directory: ``ast.walk`` walks a syntax tree, and this
-# gate and most of the others call it. Matched on the unparsed callee, so it
-# stays out while ``Path.walk`` — a real directory walk — stays in.
 _TREE_WALKS = {"ast.walk"}
 
-# The last name any of the shapes above can end in — the cheap pre-filter in
-# ``_is_iteration_call``. Derived from the sets themselves, so a shape added
-# there cannot be filtered out here.
 _ITER_NAMES = (
     _ITER_METHODS
     | {function.rsplit(".", 1)[-1] for function in _ITER_FUNCTIONS}
@@ -67,10 +57,6 @@ _ITER_NAMES = (
 )
 
 
-# The same names as a source-text filter: a callee is spelled in the source it
-# was parsed from, so a module naming none of them cannot hold a call any
-# shape above matches, and is not worth reading as a tree. Derived from the
-# sets, so a shape added to them widens this with it.
 _ITER_NAME_TOKENS = re.compile("|".join(sorted(re.escape(n) for n in _ITER_NAMES)))
 
 
@@ -82,24 +68,12 @@ class _Facts(NamedTuple):
     iterations: tuple[ast.Call, ...]
 
 
-# path -> (mtime, tree) and path -> (mtime, scan test names). Both sweeps below
-# read every test module in the repo, so they share the parse and the analysis.
 _PARSED: dict[Path, tuple[int, ast.Module]] = {}
 _SCANNED: dict[Path, tuple[int, tuple[str, ...]]] = {}
 
-# The analysis of ONE module, memoised per node. The shapes below ask the same
-# question of the same node over and over — every function in a module reads
-# that module's whole assignment chain, three times — and `ast.walk` and
-# `ast.unparse` are the entire cost of this gate (#2340: 21 s, 300k walks of
-# the same few nodes). An answer about a node cannot change while the tree is
-# alive, so each one is computed once and the memos are dropped when the next
-# module is analysed, which keeps them the size of a single module.
 _FACTS: dict[ast.AST, _Facts] = {}
 _FILE_DUNDER: dict[ast.AST, bool] = {}
 
-# Scan-shaped tests that stay out of the policy set, each with the reason it
-# is not a gate every remediation must run. Kept live by
-# ``test_every_exemption_still_names_a_scan_shaped_test``.
 _EXEMPT: dict[str, str] = {
     f"{module}::{test}": reason
     for module, test, reason in (
@@ -202,12 +176,12 @@ def _rooted_names(owner: ast.AST, seed: set[str]) -> set[str]:
     """Names bound to a checkout path, following assignment chains."""
     names = set(seed)
     assignments = _facts(owner).assignments
-    for _ in range(3):  # a fixpoint in practice: SRC = ROOT / "src" / "kew"
+    for _ in range(3):
         before = len(names)
         for value, targets in assignments:
             if _mentions_repo_root(value, names):
                 names.update(targets)
-        if len(names) == before:  # a pass that binds nothing ends the chain
+        if len(names) == before:
             break
     return names
 
@@ -215,10 +189,6 @@ def _rooted_names(owner: ast.AST, seed: set[str]) -> set[str]:
 def _is_iteration_call(node: ast.AST) -> bool:
     if not isinstance(node, ast.Call):
         return False
-    # The cheap half of the question first: a call can only be one of the
-    # shapes above if the last name in its callee is one of ``_ITER_NAMES``,
-    # and almost no call in a test module is. Unparsing the callee of every
-    # call in the suite was a third of this gate's cost.
     last = node.func.attr if isinstance(node.func, ast.Attribute) else None
     if last is None and isinstance(node.func, ast.Name):
         last = node.func.id
@@ -257,10 +227,6 @@ def _walks_the_checkout(
     """Does this function iterate a directory under the checkout itself?"""
     calls = _iteration_calls(function)
     if not calls:
-        # Nothing here iterates anything, so no name this function binds can
-        # make it a checkout walk: don't follow its assignment chain at all.
-        # Most functions in the suite are this one, and following the chain
-        # for each of them was the bulk of this gate's remaining cost.
         return False
     names = _rooted_names(function, rooted)
     return any(
@@ -287,7 +253,7 @@ def _scanning_helpers(tree: ast.Module, rooted: set[str]) -> tuple[set[str], set
         for node in tree.body
         if isinstance(node, ast.FunctionDef) and _iteration_calls(node)
     }
-    for _ in range(2):  # helpers that delegate to helpers
+    for _ in range(2):
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and _referenced_names(node) & direct:
                 direct.add(node.name)
@@ -414,7 +380,7 @@ def test_every_repo_wide_scan_test_carries_the_policy_mark() -> None:
     unmarked: list[str] = []
     for path in _test_modules():
         scans = repo_wide_scan_tests(path)
-        if not scans:  # the marks of a module with no scan gate decide nothing
+        if not scans:
             continue
         relative = path.relative_to(TESTS_ROOT).as_posix()
         marked = policy_marked_tests(path)
@@ -577,7 +543,6 @@ def test_the_source_filter_cannot_hide_a_shape_the_detector_reads(
         "glob_glob": 'glob.glob(str(ROOT / "*.py"))',
         "glob_iglob": 'list(glob.iglob(str(ROOT / "*.py")))',
     }
-    # Every spelling in every shape table is one the filter keeps.
     for spelling in _ITER_METHODS | _ITER_FUNCTIONS | _TREE_WALKS:
         assert _ITER_NAME_TOKENS.search(spelling), spelling
     for shape, call in shapes.items():
@@ -595,8 +560,6 @@ def test_the_source_filter_cannot_hide_a_shape_the_detector_reads(
         assert could_iterate_a_directory(source), f"{shape} is filtered out"
         assert repo_wide_scan_tests(module) == ["test_scan"], shape
 
-    # The other side: a module naming none of them holds no scan test, which
-    # is the only reason it is safe not to read it.
     plain = tmp_path / "test_plain.py"
     plain.write_text(
         "from pathlib import Path\n"
@@ -662,10 +625,6 @@ def test_the_id_sweep_gate_is_selected_by_the_policy_mark() -> None:
         "tests/test_id_sweep_gate.py::test_no_unguarded_int_coercion_on_item_ids",
         "tests/test_silence_on_failure.py"
         "::test_silence_on_failure_no_new_silent_clean_defaults",
-        # Every gate in the silence module, not just its tree scan: the retired
-        # path list ran the whole module, so a mark that carries only the scan
-        # would drop the ledger and citation checks from the mandatory set and
-        # fail them on the merge verify instead.
         "tests/test_silence_on_failure.py"
         "::test_silence_baseline_ledger_is_sorted_and_free_of_duplicates",
         "tests/test_silence_on_failure.py"

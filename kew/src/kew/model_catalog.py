@@ -33,9 +33,6 @@ CATALOG_FILENAME = "models.json"
 PACKAGED_CATALOG_PATH = Path(__file__).parent / CATALOG_FILENAME
 RUNNERS = frozenset({"claude-code", "codex", "custom"})
 LANES = ("default", "simple", "medium", "complex")
-# ``first-party``: the price is the vendor's own list price, kept by hand;
-# ``kew models refresh`` only reports an OpenRouter value that disagrees.
-# ``openrouter``: the refresh may set the price from the OpenRouter models API.
 PRICE_SOURCES = frozenset({"first-party", "openrouter"})
 
 _CATALOG_KEYS = frozenset({"schema", "reviewedAt", "models"})
@@ -306,8 +303,6 @@ def _lanes(value: Any, row: str) -> tuple[str, ...]:
 
 
 def _require_routable_facts(model: ModelRow) -> None:
-    # A routable model with no price meters at $0 and reads as free; one with
-    # no evidence has a lifecycle nobody checked.
     if not model.routable:
         return
     if model.price is None:

@@ -68,8 +68,6 @@ class FakeStore:
         issue_num=None,
         after_id=None,
     ):
-        # The window/item/epic/prefix filters are SQL; what they MEAN is pinned
-        # against the real store below, not restated here.
         self.last_list_limit = limit
         rows = [e for e in self._events if event is None or e.event == event]
         if actor_type is not None:
@@ -78,7 +76,7 @@ class FakeStore:
             rows = [r for r in rows if getattr(r, "issue_num", None) == issue_num]
         if after_id is not None:
             rows = [r for r in rows if r.id < after_id]
-        rows.sort(key=lambda e: e.id, reverse=True)  # newest first
+        rows.sort(key=lambda e: e.id, reverse=True)
         return rows if limit is None else rows[:limit]
 
     def read_chain_rows(self):
@@ -165,10 +163,9 @@ def test_audit_list_filters_honored(tmp_path, inbox_client):
 
 
 def test_audit_list_limit_clamped_and_cursor(tmp_path, inbox_client):
-    events = [_ev(i, "e") for i in range(1, 6)]  # ids 1..5
+    events = [_ev(i, "e") for i in range(1, 6)]
     c = _client(FakeStore(events), tmp_path, inbox_client)
 
-    # limit above 200 is rejected by the query validator.
     assert c.get("/api/audit?limit=500").status_code == 422
 
     page1 = c.get("/api/audit?limit=2").json()
@@ -221,9 +218,7 @@ def test_audit_status_matches_anchors(tmp_path, inbox_client):
 
 def test_audit_status_detects_tamper(tmp_path, inbox_client):
     rows = _chain()
-    tampered = rows[:1] + [
-        ChainRow(**{**rows[1].__dict__, "prev_hash": "0" * 64})  # broken link
-    ]
+    tampered = rows[:1] + [ChainRow(**{**rows[1].__dict__, "prev_hash": "0" * 64})]
     j = (
         _client(FakeStore(chain=tampered), tmp_path, inbox_client)
         .get("/api/audit/status")
@@ -253,14 +248,13 @@ def test_audit_reads_require_session_under_expose(tmp_path, inbox_client):
 
 def test_audit_list_pushes_limit_into_store(tmp_path, inbox_client):
     """list_audit uses limit+1 over-fetch in the store, not post-filtering."""
-    events = [_ev(i, "e") for i in range(1, 11)]  # ids 1..10
+    events = [_ev(i, "e") for i in range(1, 11)]
     store = FakeStore(events)
     c = _client(store, tmp_path, inbox_client)
 
     r = c.get("/api/audit?limit=4").json()
     assert len(r["events"]) == 4
     assert r["next_after"] is not None
-    # Store must have been called with limit+1 (5), never limit=None.
     assert store.last_list_limit == 5
 
 
@@ -273,7 +267,6 @@ def test_audit_status_caches_verify_on_unchanged_chain(tmp_path, inbox_client):
     reads_after_first = store.chain_reads
 
     r2 = c.get("/api/audit/status").json()
-    # No additional chain reads on the second call.
     assert store.chain_reads == reads_after_first
     assert r1 == r2
 
@@ -284,10 +277,9 @@ def test_audit_status_cache_invalidated_on_chain_append(tmp_path, inbox_client):
     store = FakeStore(chain=rows)
     c = _client(store, tmp_path, inbox_client)
 
-    c.get("/api/audit/status")  # warm the cache
+    c.get("/api/audit/status")
     reads_after_warm = store.chain_reads
 
-    # Append a third row to the chain.
     r3 = ChainRow(
         id=3,
         timestamp="2026-07-15T00:02:00Z",
@@ -304,7 +296,7 @@ def test_audit_status_cache_invalidated_on_chain_append(tmp_path, inbox_client):
     )
     store._chain = rows + [r3]
 
-    c.get("/api/audit/status")  # must be a cache miss → fresh read
+    c.get("/api/audit/status")
     assert store.chain_reads > reads_after_warm
 
 
@@ -339,34 +331,21 @@ def test_audit_status_middle_row_tamper_detected_after_ttl(
     clock = [1000.0]
     monkeypatch.setattr(audit_svc, "_now", lambda: clock[0])
 
-    assert c.get("/api/audit/status").json()["verified"] is True  # warm cache
+    assert c.get("/api/audit/status").json()["verified"] is True
 
-    # Tamper the middle row in place: breaks r2's link to r1 but leaves the tail
-    # (r3) and the row count unchanged, so the cache key is identical.
     rows[0] = ChainRow(**{**r1.__dict__, "event": "TAMPERED"})
 
-    # Within the TTL the stale verdict is (knowingly) still served.
     clock[0] += audit_svc._STATUS_CACHE_TTL_S / 2
     assert c.get("/api/audit/status").json()["verified"] is True
 
-    # Past the TTL the chain is re-verified from a full read and tamper is caught.
     clock[0] += audit_svc._STATUS_CACHE_TTL_S
     assert c.get("/api/audit/status").json()["verified"] is False
 
 
-# --- A3/A4: the window, the filters and the histogram -----------------------
-#
-# These exercise SQL, so they run against a real SqliteRunStore: the exclusive
-# `until` bound, the OR-grouped `item`/`epic`/`event_prefix` filters and the
-# histogram's bucket arithmetic are the behaviour under test, and a duck-typed
-# fake would only restate the implementation.
-
 _T0 = datetime(2026, 9, 24, 12, 0, tzinfo=UTC)
 
-# One long payload, so `summary` is truncated past `epic_ref` (A3's field rule).
 _LONG_PAYLOAD = {"epic_ref": "ui-refine", "note": "x" * 400}
 
-# One digit past MAX_ISSUE_NUM_DIGITS: a decimal string no `issue_num` can hold.
 _WIDE_ID = "9" * (MAX_ISSUE_NUM_DIGITS + 1)
 
 
@@ -388,7 +367,6 @@ def seeded_store():
     bucket index gets wrong — and `ui-refine`'s snapshot names nodes under both
     an issue number and a durable item id.
     """
-    # TestClient serves on its own thread; the store is read from there.
     with SqliteRunStore(":memory:", check_same_thread=False) as store:
         store.append_epic_tick(
             epic_ref="ui-refine",
@@ -404,8 +382,6 @@ def seeded_store():
             actions={},
             snapshot_hash="h-other",
         )
-        # A snapshot node id too wide to bind as a SQLite int64 — the epic read
-        # must drop it from the issue_num arm, not 500.
         store.append_epic_tick(
             epic_ref="wide-ids",
             tick_ts=_at(0),
@@ -443,10 +419,8 @@ def test_since_and_until_bound_the_page_with_until_exclusive(
 ):
     c = _client(seeded_store, tmp_path, inbox_client)
 
-    # The event stamped exactly at `until` is OUT; the one at `since` is in.
     assert _ids(c, f"since={_q(0)}&until={_q(40)}") == [4, 3, 2, 1]
     assert _ids(c, f"since={_q(10)}&until={_q(30)}") == [3, 2]
-    # Adjacent windows tile the log: neither drops nor repeats the boundary row.
     assert _ids(c, f"since={_q(40)}&until={_q(50)}") == [5]
 
 
@@ -458,7 +432,7 @@ def test_paging_inside_a_range_returns_every_event_exactly_once(
 
     seen: list[int] = []
     after: int | None = None
-    for _ in range(5):  # bounded: a cursor that never ends is the bug
+    for _ in range(5):
         q = window if after is None else f"{window}&after={after}"
         body = c.get(f"/api/audit?{q}").json()
         seen.extend(e["id"] for e in body["events"])
@@ -467,7 +441,7 @@ def test_paging_inside_a_range_returns_every_event_exactly_once(
             break
 
     assert after is None
-    assert seen == [4, 3, 2, 1]  # every event in the window, once
+    assert seen == [4, 3, 2, 1]
 
 
 def test_item_matches_the_item_id_column_or_a_numeric_issue(
@@ -485,8 +459,6 @@ def test_epic_returns_its_nodes_and_its_epic_level_events_only(
     """Node events (either key column) plus `$.epic_ref` events, and nothing else."""
     c = _client(seeded_store, tmp_path, inbox_client)
 
-    # 5: node by issue_num, 3: epic-level (no node id at all), 2: node by
-    # item_id, 1: node by issue_num. 4 belongs to the other epic.
     assert _ids(c, "epic=ui-refine") == [5, 3, 2, 1]
     assert _ids(c, "epic=other-epic") == [4]
     assert _ids(c, "epic=no-such-epic") == []
@@ -503,13 +475,10 @@ def test_an_or_grouped_filter_narrows_as_a_whole_against_another_filter(
     """
     c = _client(seeded_store, tmp_path, inbox_client)
 
-    # 3 is the only ui-refine event that is an `epic_tick`; 5, 2 and 1 are its
-    # other nodes' events and must not come back alongside it.
     assert _ids(c, "epic=ui-refine&event=epic_tick") == [3]
     assert _ids(c, "item=2219&event=dispatch_started") == [5]
     assert _ids(c, "event_prefix=epic_node&event_prefix=dispatch_s&issue=9999") == [4]
 
-    # The histogram shares the WHERE builder, so it must narrow identically.
     hist = c.get(
         f"/api/audit/histogram?since={_q(0)}&until={_q(60)}"
         "&bucket_s=600&epic=ui-refine&event=epic_tick"
@@ -533,7 +502,7 @@ def test_a_filter_value_too_wide_for_int64_reads_empty_rather_than_500(
 
     assert _ids(c, f"item={_WIDE_ID}") == []
     assert _ids(c, f"item={'9' * 5000}") == []
-    assert _ids(c, "epic=wide-ids") == []  # its one node id is `_WIDE_ID`
+    assert _ids(c, "epic=wide-ids") == []
 
     hist = c.get(
         f"/api/audit/histogram?since={_q(0)}&until={_q(60)}&bucket_s=600&epic=wide-ids"
@@ -556,7 +525,7 @@ def test_epic_ref_survives_a_payload_longer_than_the_summary_cap(
     event = c.get("/api/audit?item=SFD-232").json()["events"][0]
 
     assert len(event["summary"]) == audit_svc._SUMMARY_MAX
-    assert "ui-refine" not in event["summary"][40:]  # the cut landed past it
+    assert "ui-refine" not in event["summary"][40:]
     assert event["epic_ref"] == "ui-refine"
     assert event["item_id"] == "SFD-232"
 
@@ -571,7 +540,6 @@ def test_histogram_buckets_sum_to_total_and_match_a_paged_read(
     assert r.status_code == 200, r.text
     body = r.json()
 
-    # Dense: every bucket in the window is present, empty ones included.
     assert len(body["buckets"]) == 6
     assert body["buckets"][0]["start"] == _at(0)
     assert body["buckets"][5]["counts"] == {}
@@ -580,9 +548,6 @@ def test_histogram_buckets_sum_to_total_and_match_a_paged_read(
         c.get(f"/api/audit?{window}&limit=200").json()["events"]
     )
 
-    # Boundary alignment: an event stamped exactly on a bucket edge belongs to
-    # the bucket it opens, not the one below it (a bare float CAST gets this
-    # wrong and leaves bucket 1 empty).
     assert body["buckets"][1]["counts"] == {"dispatch_completed": 1}
     assert body["buckets"][0]["counts"] == {"epic_node_status": 1}
 
@@ -606,11 +571,8 @@ def test_histogram_refuses_more_than_500_buckets(tmp_path, inbox_client, seeded_
     c = _client(seeded_store, tmp_path, inbox_client)
     window = f"since={_q(0)}&until={_q(60)}"
 
-    # 3600 one-second buckets over the hour.
     assert c.get(f"/api/audit/histogram?{window}&bucket_s=1").status_code == 422
-    # 360 is under the cap and answers.
     assert c.get(f"/api/audit/histogram?{window}&bucket_s=10").status_code == 200
-    # Exactly at the cap.
     at_cap = f"since={_q(0)}&until={_q(500)}&bucket_s=60"
     assert c.get(f"/api/audit/histogram?{at_cap}").status_code == 200
     one_over = f"since={_q(0)}&until={_q(501)}&bucket_s=60"
@@ -632,7 +594,6 @@ def test_histogram_rejects_a_bucket_width_past_the_sqlite_bind_range(
     c = _client(seeded_store, tmp_path, inbox_client)
     window = f"since={_q(0)}&until={_q(60)}"
 
-    # The widest width that binds still answers — one bucket over the window.
     at_limit = c.get(f"/api/audit/histogram?{window}&bucket_s={SQLITE_INT_MAX}")
     assert at_limit.status_code == 200, at_limit.text
     assert len(at_limit.json()["buckets"]) == 1
@@ -658,7 +619,6 @@ def test_an_integer_filter_past_the_sqlite_bind_range_is_a_422_not_a_500(
     for value in (SQLITE_INT_MAX + 1, -SQLITE_INT_MAX - 2, 10**400):
         assert c.get(f"/api/audit?{param}={value}").status_code == 422, value
 
-    # The histogram takes `issue=` as well, through the same WHERE builder.
     if param == "issue":
         assert c.get(f"/api/audit/histogram?{window}&issue={10**30}").status_code == 422
 

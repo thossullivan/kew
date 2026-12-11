@@ -42,7 +42,6 @@ def test_verify_script_scope_parity_with_ci():
     script = _KEW_DIR / "scripts" / "verify.sh"
     content = script.read_text()
 
-    # lint job: whole-tree ruff (not just src/)
     assert "ruff check ." in content, (
         "verify.sh must run 'ruff check .' (whole tree, matching CI)"
     )
@@ -50,22 +49,18 @@ def test_verify_script_scope_parity_with_ci():
         "verify.sh must run 'ruff format --check .' (whole tree, matching CI)"
     )
 
-    # lint job: mypy src/
     assert "mypy src/" in content, "verify.sh must run 'mypy src/' (matching CI)"
 
-    # lint job: bandit with pyproject.toml config
     assert "bandit" in content, "verify.sh must run bandit (matching CI)"
     assert "pyproject.toml" in content, (
         "verify.sh must pass -c pyproject.toml to bandit (matching CI)"
     )
 
-    # complexity job: xenon with .xenon-excludes
     assert "xenon" in content, "verify.sh must run xenon (matching CI)"
     assert ".xenon-excludes" in content, (
         "verify.sh must pass .xenon-excludes to xenon (matching CI)"
     )
 
-    # sast job: semgrep pinned to the vendored ruleset with the jinja2 exclude-rule
     assert "semgrep" in content, "verify.sh must run semgrep (matching CI)"
     assert ".semgrep/pinned.yml" in content, (
         "verify.sh must scan against the pinned ruleset, not --config auto "
@@ -75,7 +70,6 @@ def test_verify_script_scope_parity_with_ci():
         "verify.sh must pass the jinja2 exclude-rule to semgrep (matching CI)"
     )
 
-    # test job: pytest
     assert "pytest" in content, "verify.sh must run pytest (matching CI)"
 
 
@@ -83,7 +77,6 @@ def test_verify_script_fails_closed(tmp_path):
     """verify.sh must exit nonzero when any gate fails."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    # A uv that always fails simulates a failing gate
     fake_uv = fake_bin / "uv"
     fake_uv.write_text("#!/bin/sh\nexit 1\n")
     fake_uv.chmod(0o755)

@@ -68,8 +68,6 @@ class TestAnalyticsStats:
     def _seed(
         self, store, count=5, success_count=4, cost=0.30, duration=360.0, now=None
     ):
-        # Accept a caller-supplied reference time so a since-window test can
-        # filter against the SAME `now` it seeded with (no wall-clock race).
         if now is None:
             now = datetime.now(UTC)
         for i in range(count):
@@ -108,9 +106,6 @@ class TestAnalyticsStats:
         from kew.analytics import aggregate_stats
 
         store = SqliteRunStore(str(tmp_path / "test.db"))
-        # Seed and filter against a single reference time: row i=3 is seeded at
-        # now-2h and the window opens at now-2h-1s, so it is always inside —
-        # deterministic regardless of how long seeding takes.
         now = self._seed(store)
         since = now - timedelta(hours=2, seconds=1)
         stats = aggregate_stats(store, since=since)
@@ -154,7 +149,7 @@ class TestAnalyticsStats:
         store = SqliteRunStore(str(tmp_path / "test.db"))
         self._seed(store)
         breakdown = complexity_breakdown(store, since=None)
-        assert len(breakdown) == 2  # simple + medium
+        assert len(breakdown) == 2
         store.close()
 
     def test_daily_activity(self, tmp_path):
@@ -182,10 +177,6 @@ class TestPrefixPairProbe:
         now = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
         key = "abc123"
 
-        # run2's transcript: first turn served 8500 cross-agent cache reads,
-        # a later turn self-cached 99999. The probe must report the FIRST turn's
-        # 8500 — not the run-level total (which cache_read_tokens=200000 would
-        # falsely inflate), proving the probe can actually falsify D3.
         transcript = _write_transcript(
             tmp_path / "r2.jsonl",
             first_turn_cache_read=8500,
@@ -216,9 +207,6 @@ class TestPrefixPairProbe:
         store.close()
 
     def test_probe_reports_zero_first_turn_cache_miss(self, tmp_path):
-        # The D3 kill scenario: run2's first turn served ZERO cross-agent cache
-        # reads even though later turns self-cached heavily. Reporting the run
-        # total would hide this; the probe must surface the falsifying 0.
         from kew.analytics import prefix_pair_probe
 
         store = SqliteRunStore(str(tmp_path / "test.db"))
@@ -248,8 +236,6 @@ class TestPrefixPairProbe:
         store.close()
 
     def test_probe_reports_none_when_transcript_missing(self, tmp_path):
-        # No transcript → the first-turn value is unknowable; the probe reports
-        # None rather than falling back to the (misleading) run-level total.
         from kew.analytics import prefix_pair_probe
 
         store = SqliteRunStore(str(tmp_path / "test.db"))
@@ -273,8 +259,6 @@ class TestPrefixPairProbe:
         store.close()
 
     def test_pending_run_is_excluded(self, tmp_path):
-        # Finding 2: a still-pending run carries a placeholder cache_read_tokens
-        # of 0 and must never enter a pair, or it injects a spurious cache-miss.
         from kew.analytics import prefix_pair_probe
 
         store = SqliteRunStore(str(tmp_path / "test.db"))

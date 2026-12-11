@@ -24,15 +24,10 @@ from typing import Final
 
 from kew.runtime_names import OPENSHELL_RUNTIME
 
-#: The memory ceiling. ``max_memory`` may lower it; nothing raises it.
 HARD_MAX_MEMORY: Final = "8g"
-#: The CPU ceiling, before the per-launch clamp to the daemon's CPU count.
 HARD_MAX_CPUS: Final = 4
-#: The floor a lowered memory cap may not go under.
 MIN_MAX_MEMORY: Final = "1g"
 
-# Docker's own size grammar: an integer with an optional b/k/m/g unit, bytes
-# when the unit is omitted.
 _SIZE_PATTERN = re.compile(r"\A(?P<value>[0-9]+)(?P<unit>[bkmgBKMG]?)\Z")
 _SIZE_UNITS: Final[dict[str, int]] = {
     "b": 1,

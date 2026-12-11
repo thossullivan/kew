@@ -42,7 +42,7 @@ def _contained_launch_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     git = shutil.which("git")
     assert git is not None
     monkeypatch.setitem(TOOL_PATHS, "git", git)
-    for tool in ("gh", "docker", "ps"):  # answered by ``_Boundary``, never run
+    for tool in ("gh", "docker", "ps"):
         monkeypatch.setitem(TOOL_PATHS, tool, f"/nonexistent/{tool}")
 
 
@@ -91,9 +91,9 @@ class _Boundary:
             return 0, "Sun Sep 20 02:00:00 2026\n", ""
         if argv[:2] == ["docker", "events"]:
             return 0, "container oom current-id\n" if self._oom else "", ""
-        if argv[0] == "gh":  # reachable, and every label write lands
+        if argv[0] == "gh":
             return 0, "{}" if argv[1] == "api" else "", ""
-        if argv[1:3] == ["network", "inspect"]:  # an internal network: closed
+        if argv[1:3] == ["network", "inspect"]:
             return 0, '[{"Driver": "bridge", "Internal": true}]', ""
         return 0, "[]", ""
 
@@ -117,7 +117,6 @@ def _fake_docker(tmp_path: Path, exit_code: int) -> Path:
 
 def _attached_client(docker: Path, cidfile: Path) -> ContainerHandle:
     proc = subprocess.Popen(  # noqa: S603 - the test's own fake client
-        # Through ``sh``: a tmp directory may be mounted noexec.
         ["/bin/sh", str(docker), "start", "--attach", "kew-3191"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -152,8 +151,6 @@ def _dispatch(
         notice=None,
         image=SandboxConfig().image,
     )
-    # The host's free space is the filesystem's, not this test's: a nearly
-    # full tmp would refuse the launch before the fake client ever ran.
     roomy = shutil._ntuple_diskusage(2**40, 0, 2**40)  # type: ignore[attr-defined]
     with (
         patch.object(subprocess_utils, "subprocess", _Boundary(oom)),
@@ -216,7 +213,7 @@ def test_a_contained_signal_exit_records_resource_and_its_last_runtime_line(
     assert row.error_category == "resource"
     reason = failure.payload["reason"]
     assert reason == f"{named}; last output: {_RUNTIME_LINE}"
-    assert '"type"' not in reason  # the protocol line is not runtime output
+    assert '"type"' not in reason
     assert failure.payload["error_category"] == "resource"
     assert 'error_category: "resource"' in report
     assert f"audit:{failure.id}:sandbox_execution_failed" in report

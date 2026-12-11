@@ -80,7 +80,6 @@ _logger = logging.getLogger(__name__)
 
 ActorType = Literal["human", "policy", "agent"]
 
-#: Module-level audit context, set once at preflight (repo + policy binding).
 _audit_repo: str | None = None
 _audit_policy_hash: str | None = None
 _audit_policy_snapshot: str | None = None
@@ -255,10 +254,8 @@ def append_runtime_egress_certification(
     return event_id
 
 
-#: How many evidence events one lookup reads per page.
 _EVIDENCE_PAGE = 65
 
-#: Hard ceiling on one lookup's total read.
 _EVIDENCE_SCAN_CAP = 10_000
 
 
@@ -551,9 +548,6 @@ def transport_evidence(
 def _continuation_epic_refs(store: RunStore, epic_ref: str | None) -> list[str]:
     """Return the active epic refs that can own a continuation run."""
     if epic_ref:
-        # Generic dispatch events carry the epic when the caller has it. Keep
-        # that identity authoritative so an item reused by another epic cannot
-        # make an otherwise unique run-less lookup appear ambiguous.
         return [epic_ref]
     refs: list[str] = []
     list_epics = getattr(store, "live_reservation_counts_by_epic", None)
@@ -1041,12 +1035,9 @@ def audit_fields(
     )
 
 
-# CLI sub-app: kew audit tail
-
 audit_app = typer.Typer(help="Inspect the audit trail (audit_events in dispatch.db)")
 
 _FOLLOW_POLL_SECONDS = 1.0
-# poll window for client-side id filtering
 _FOLLOW_WINDOW = 200
 
 
@@ -1106,8 +1097,6 @@ def _drain_new(
     """Chronological events with id > last_id, and the new high-water mark."""
     batch = store.list_audit_events(_FOLLOW_WINDOW, event=event, item_id=item_id)
     if len(batch) == _FOLLOW_WINDOW and batch[-1].id > last_id:
-        # A full window whose oldest row is still newer than last_id may
-        # hide unseen events behind it — refetch without a cap this poll.
         batch = store.list_audit_events(limit=None, event=event, item_id=item_id)
     fresh = [e for e in reversed(batch) if e.id > last_id]
     if fresh:
@@ -1252,8 +1241,6 @@ def _load_anchors(anchors: Path | None) -> list[Any] | None:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         typer.echo(f"Unreadable anchors file {resolved}: {exc}", err=True)
         raise typer.Exit(2) from None
-    # parse_anchors copies fields verbatim; a non-int id/count would otherwise
-    # blow up later in classify_anchors' comparisons. Treat as cannot-run.
     if any(not _is_int(a.id) or not _is_int(a.count) for a in parsed):
         typer.echo(
             f"Unreadable anchors file {resolved}: id and count must be integers",
@@ -1471,7 +1458,6 @@ def _emit_verify(
 def _verified_anchor_head(rows: list[ChainRow]) -> tuple[ChainResult, str]:
     result = verify_chain(rows)
     if not result.ok:
-        # Never anchor a chain that's already broken — that would bless tamper.
         typer.echo(
             f"Refusing to anchor: chain breaks at id {result.broken_at_id}.", err=True
         )
@@ -1562,7 +1548,7 @@ def anchor_cmd(
         raise typer.Exit(2)
     rows, ledger_id = _read_registered_chain(db_path)
     if not rows:
-        return  # empty chain — nothing to anchor (exit 0)
+        return
     result, head_hash = _verified_anchor_head(rows)
     if not anchors.exists():
         typer.echo(

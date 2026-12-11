@@ -47,7 +47,6 @@ PROBE_RUN_ID: Final = "readiness-probe"
 """Identity-free placeholder run id used only to compose a fingerprint."""
 
 
-# Unbound previews cannot reuse durable evidence. Production lookups supply a ledger.
 _PREVIEW_PROXY_KEY = os.urandom(32).hex()
 
 
@@ -81,7 +80,6 @@ class ProbeRoute:
     network: str
     transport: ResolvedInferenceTransport | None = None
     proxy_environment: str = "none"
-    #: The effective container caps the probe launches under.
     caps: ResourceCaps | None = None
     inherited_proxy_names: tuple[str, ...] = ()
     blanked_proxy_names: tuple[str, ...] = ()
@@ -155,9 +153,6 @@ def _probe_boundary(
     if decision.image is None:
         return _host_probe_boundary(runner_name, decision, shared)
     image_id = require_image_id(
-        # Through the image seam: on ``openshell`` the probe would otherwise
-        # ask a gateway CLI with no image surface, and refuse a boundary that
-        # is in fact ready.
         image_id_runtime(config.sandbox, decision.runtime),
         decision.image,
         runner=runner_name,
@@ -227,9 +222,6 @@ def resolve_probe_route(
         runner=runner_name,
         inference_transport=transport,
         store=store,
-        # The probe's own contained launch is a container command line, not a
-        # gateway handover, so a gateway runtime is refused here rather than
-        # argv-ified into a CLI that has no `run` subcommand.
         gateway_launch=False,
     )
     profile = compose_realized_profile(

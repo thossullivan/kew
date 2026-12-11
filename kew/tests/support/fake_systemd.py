@@ -52,27 +52,18 @@ from typing import Any
 
 from support.process_facts import stub_prelude
 
-#: The directory in the stubs' state that holds one file per cgroup.
 CGROUPS = "cgroups"
 
-#: The lowest descriptor a job holds its cgroup's file on: above any a shell
-#: script redirects by number, so no ``exec 3>...`` in a job drops it. A job's
-#: Python children stay in the cgroup only if started with ``close_fds=False``.
 _CGROUP_FD_FLOOR = 64
 
-#: A file in the state directory that makes ``systemctl kill`` kill nothing.
 KILL_IGNORED = "kill-ignored"
 
-#: A file in the state directory that makes ``systemctl show`` fail to answer.
 SHOW_FAILS = "show-fails"
 
-#: A file in the state directory that holds ``busctl`` before the scope starts.
 START_BLOCKED = "start-blocked"
 
-#: Written in the state directory once ``busctl`` is held by ``START_BLOCKED``.
 START_WAITING = "start-waiting"
 
-#: Written in the state directory once a ``flock`` has waited for its lock.
 LOCK_WAITED = "lock-waited"
 
 _FLOCK = """

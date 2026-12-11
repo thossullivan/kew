@@ -61,8 +61,6 @@ def _group_dead(pgid: int) -> bool:
     except ProcessLookupError:
         return True
     except PermissionError:
-        # The pgid now belongs to another user's process: ours is gone and
-        # the id was reused. Seen under xdist plus CI churn on one host.
         return True
 
 
@@ -116,7 +114,6 @@ class TestPgidCommand:
 
         proc = _spawn_group("0.05")
         proc.wait()
-        # Reap completed; the pid no longer exists as a live process
         assert _pgid_command(proc.pid) is None
 
 
@@ -135,7 +132,7 @@ class TestSignalAndGrace:
 
         proc = _spawn_group("0.05")
         proc.wait()
-        _signal_group(proc.pid, signal.SIGTERM)  # must not raise
+        _signal_group(proc.pid, signal.SIGTERM)
 
 
 class TestPgidFromEvents:
@@ -279,8 +276,6 @@ def _fleet_audit_events(store) -> list:
 
 
 class TestStopFleet:
-    # Real child process; a reused pgid under process churn reads as alive
-    # (kew.fleet._group_alive). Serial phase: tests/conftest.py.
     @pytest.mark.serial
     @patch("kew.fleet.reset_issue_to_ready")
     def test_kills_live_run_and_latches(self, mock_reset, tmp_path, ps_registered):
@@ -299,24 +294,18 @@ class TestStopFleet:
                     reaper.join(timeout=5)
                     report = stop_fleet(store, config, grace_seconds=0)
 
-                # Latch engaged
                 latch = store.get_fleet_stopped()
                 assert latch is not None
                 assert latch["reason"] == "runaway"
-                # Run marked killed
                 record = store.get("run-42")
                 assert record is not None
                 assert record.status == "killed"
                 assert record.error_category == "killed"
                 assert record.finished_at is not None
-                # Process group is gone (TERM honored within grace)
                 reaper.join(timeout=10)
                 assert _group_dead(attempt)
-                # Labels reset
                 mock_reset.assert_called_once_with(42, config)
-                # Report
                 assert [k.issue_num for k in report.killed] == [42]
-                # Audit trail event
                 events = _fleet_audit_events(store)
                 assert events[-1].event == "fleet_stop"
                 assert events[-1].payload["reason"] == "runaway"
@@ -324,8 +313,6 @@ class TestStopFleet:
         finally:
             _cleanup_owned_attempt(proc, attempt)
 
-    # Real child process; a reused pgid under process churn reads as alive
-    # (kew.fleet._group_alive). Serial phase: tests/conftest.py.
     @pytest.mark.serial
     @patch("kew.fleet.reset_issue_to_ready")
     def test_sigkill_after_grace_for_term_ignoring_process(
@@ -334,14 +321,13 @@ class TestStopFleet:
         from kew.fleet import stop_fleet
 
         config = _make_config(tmp_path)
-        # bash trap '' TERM — ignores SIGTERM, must be SIGKILLed
         bash_path = shutil.which("bash")
         assert bash_path is not None
         proc, attempt = _spawn_owned_attempt(
             tmp_path, [bash_path, "-c", "trap '' TERM; sleep 30"]
         )
         reaper = _reap_async(proc)
-        time.sleep(0.2)  # let the trap install
+        time.sleep(0.2)
         try:
             with SqliteRunStore(str(tmp_path / "t.db")) as store:
                 store.save(_pending_record(7, attempt, owner_pid=proc.pid))
@@ -352,8 +338,6 @@ class TestStopFleet:
             _cleanup_owned_attempt(proc, attempt)
 
     @patch("kew.fleet.reset_issue_to_ready")
-    # Real child process; a reused pgid under process churn reads as alive
-    # (kew.fleet._group_alive). Serial phase: tests/conftest.py.
     @pytest.mark.serial
     def test_missing_pgid_refuses_unowned_events_file(
         self, mock_reset, tmp_path, ps_registered
@@ -389,7 +373,6 @@ class TestStopFleet:
         config = _make_config(tmp_path)
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             row = _pending_record(13, None)
-            # This case has no owner evidence, unlike the helper's dead owner.
             row.pgid = row.owner_pid = row.owner_start_time = None
             store.save(row)
             report = stop_fleet(store, config, reason="", grace_seconds=0.1)
@@ -420,7 +403,6 @@ class TestStopFleet:
             second = stop_fleet(store, config, reason="second")
             assert first.already_stopped is False
             assert second.already_stopped is True
-            # Original latch (timestamp + reason) preserved
             latch = store.get_fleet_stopped()
             assert latch is not None
             assert latch["reason"] == "first"
@@ -462,7 +444,6 @@ class TestFleetStopMessage:
     def test_includes_reason_and_relative_timestamp(self):
         from kew.fleet import fleet_stop_message
 
-        # A timestamp safely in the past renders as relative time.
         msg = fleet_stop_message(
             {"stopped_at": "2026-06-09T10:00:00+00:00", "reason": "runaway"}
         )
@@ -518,7 +499,6 @@ class TestFormatRelativeTime:
 
         from kew.fleet import format_relative_time
 
-        # No tz suffix — treated as UTC rather than raising.
         ts = (datetime.now(UTC) - timedelta(hours=2)).replace(tzinfo=None).isoformat()
         assert format_relative_time(ts) == "2h ago"
 
@@ -575,7 +555,7 @@ class TestFleetAuditEnvelope:
 
         config = _make_config(tmp_path)
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
-            store.save(_pending_record(42, 2**31 - 1))  # positively dead attempt
+            store.save(_pending_record(42, 2**31 - 1))
             stop_fleet(store, config, reason="x", grace_seconds=0.1)
             killed = _fleet_audit_events(store)[0].payload["runs_killed"]
             assert len(killed) == 1

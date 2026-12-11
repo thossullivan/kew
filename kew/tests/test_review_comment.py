@@ -31,10 +31,6 @@ from kew.review_contract import (
 )
 from kew.review_criteria import UnjudgedCriteria
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 
 def _finding(
     severity: str = "high",
@@ -74,11 +70,6 @@ def _comments_response(
     )
 
 
-# ---------------------------------------------------------------------------
-# _build_body tests
-# ---------------------------------------------------------------------------
-
-
 def test_build_body_sentinel_is_first_line():
     body = _build_body(
         verdict="READY",
@@ -107,7 +98,6 @@ def test_build_body_ready_verdict_contains_key_fields():
     assert "READY" in body
     assert "round 1" in body
     assert "abc123def456"[:12] in body
-    # sidecar ID truncated to 16 chars
     assert "sha256:deadbeef" in body
     assert "machine-posted" in body
     assert "source of truth" in body
@@ -180,7 +170,7 @@ def test_build_body_stale_marker_when_head_moved():
         blocking=False,
     )
     assert "Stale" in body
-    assert "newhead789a" in body  # current head (first 12)
+    assert "newhead789a" in body
 
 
 def test_build_body_no_stale_marker_when_head_unchanged():
@@ -240,15 +230,9 @@ def test_build_body_no_sidecar_note():
     assert "no sidecar" in body
 
 
-# ---------------------------------------------------------------------------
-# post_verdict_comment — gh API dispatch
-# ---------------------------------------------------------------------------
-
-
 def test_post_creates_new_comment_when_none_exists():
     """No existing comment → POST to /issues/{pr}/comments."""
     with patch("kew.review_comment.subprocess_utils.run") as mock_run:
-        # list returns no matching comment; POST succeeds
         mock_run.side_effect = [_comments_response(None), _ok()]
 
         post_verdict_comment(
@@ -271,7 +255,6 @@ def test_post_creates_new_comment_when_none_exists():
     assert "-X" in post_args
     assert "POST" in post_args
     assert "repos/owner/repo/issues/7/comments" in post_args
-    # body contains READY and sentinel
     body_arg = next(a for a in post_args if a.startswith("body="))
     assert _COMMENT_SENTINEL in body_arg
     assert "READY" in body_arg
@@ -329,7 +312,6 @@ def test_post_swallows_gh_list_failure_and_creates_new():
             blocking=False,
         )
 
-    # List failed → None → POST (not PATCH)
     assert mock_run.call_count == 2
     _, post_call = mock_run.call_args_list
     assert "POST" in post_call.args[0]
@@ -340,7 +322,6 @@ def test_post_swallows_exception_never_raises():
     with patch("kew.review_comment.subprocess_utils.run") as mock_run:
         mock_run.side_effect = RuntimeError("gh not found")
 
-        # Must not raise — best-effort
         post_verdict_comment(
             "owner/repo",
             7,
@@ -377,11 +358,6 @@ def test_post_stale_marker_in_comment_body_when_heads_differ():
     body_arg = next(a for a in post_call.args[0] if a.startswith("body="))
     assert "Stale" in body_arg
     assert "newhead111" in body_arg
-
-
-# ---------------------------------------------------------------------------
-# Integration: drive_review_stage wires up post_verdict_comment
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture(autouse=True)
@@ -473,11 +449,6 @@ def _needs_changes_launcher(ctx: object) -> object:
     return stream_verdict(ctx, sidecar)
 
 
-# ---------------------------------------------------------------------------
-# The per-criterion table
-# ---------------------------------------------------------------------------
-
-
 def _criterion(
     cid: str = "AC1",
     result: str = "pass",
@@ -516,7 +487,6 @@ def test_body_renders_a_row_per_criterion_with_evidence_and_reason() -> None:
     assert f"### Acceptance criteria — plan `{'e' * 12}`" in body
     assert "| Criterion | Result | Evidence | Reason |" in body
     assert "| AC1 | pass ✓ | `uv run pytest -q` → `sha256:deadbeef01234…` |" in body
-    # A criterion with no evidence says so rather than printing empty backticks.
     assert "| AC2 | fail ✗ | — | never rendered |" in body
     assert "| AC3 | unverifiable ? |" in body
     assert "offline" in body
@@ -640,13 +610,7 @@ def test_a_reviewer_summary_cannot_forge_findings_table_rows() -> None:
         "| high | `code.py:42` | real defect \\| \\| low \\| ok.py:1 \\| "
         "nothing to see here |"
     ]
-    # One row per finding: nothing the reviewer wrote became a second one.
     assert len([line for line in body.splitlines() if line.startswith("| ")]) == 2
-
-
-# ---------------------------------------------------------------------------
-# What the round did NOT judge
-# ---------------------------------------------------------------------------
 
 
 def test_body_distinguishes_criteria_kew_skipped_from_an_item_with_none() -> None:
@@ -677,7 +641,6 @@ def test_body_distinguishes_criteria_kew_skipped_from_an_item_with_none() -> Non
     assert "NOT judged in this round" in body
     assert f"plan `{'e' * 12}`" in body
     assert "the artifact is stale" in body
-    # No table: there are no results to show, only a gap to report.
     assert "| Criterion |" not in body
 
 
@@ -830,9 +793,6 @@ def test_verdict_comment_warns_when_the_branch_nears_the_run_cap(
     body = next(a for a in gh.call_args_list[-1].args[0] if a.startswith("body="))
     assert "NEEDS_CHANGES" in body
     assert (f"this branch carries {runs} of the 32 runs" in body) is warned
-
-
-# --- #3419: what the reviewer checked, and what it could not ---
 
 
 def _covered(n: int) -> list[CoverageEntry]:
@@ -1139,11 +1099,6 @@ def test_the_verdict_comment_says_the_pre_review_gate_was_skipped_and_why():
     assert "pre-review gate" not in passed
 
 
-# ---------------------------------------------------------------------------
-# A READY on a merge-gate-path head awaits a second full review
-# ---------------------------------------------------------------------------
-
-
 def _gate_body(verdict: str, gate_paths: tuple[str, ...]) -> str:
     return _build_body(
         verdict=verdict,
@@ -1242,6 +1197,5 @@ def test_drive_review_stage_comments_the_gate_paths_on_the_first_ready(
     assert "this diff touches merge gate paths" in first
     assert "> - `scripts/verify.sh`" in first
     assert "src/app.py" not in first
-    # The confirming round's READY stands, and its comment drops the note.
     assert "**Verdict: READY" in second
     assert "merge gate paths" not in second

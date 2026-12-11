@@ -66,8 +66,6 @@ class TestSelectorExcludesEpicIssues:
     def test_select_next_issue_never_returns_epic_node(self, mock_run: MagicMock):
         from kew.selector import select_next_issue
 
-        # The gh CLI happily returns an epic-labelled issue that still
-        # carries 'ready' (e.g. after a reset_issue_to_ready call).
         mock_run.return_value = MagicMock(
             returncode=0, stdout=json.dumps([_epic_issue(1)])
         )

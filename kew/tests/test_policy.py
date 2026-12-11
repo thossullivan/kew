@@ -33,7 +33,6 @@ def _absent_hook(tmp_path: Path) -> Path:
 
 
 def test_default_config_yields_real_hash_not_none():
-    # F1: routing is None by default; compute must still produce a hash.
     config = DispatchConfig()
     assert config.routing is None
     snap = policy_snapshot(config, HOOK_ABSENT)
@@ -47,7 +46,6 @@ def test_snapshot_is_deterministic_and_key_order_independent():
     a = canonical_json(policy_snapshot(config, HOOK_ABSENT))
     b = canonical_json(policy_snapshot(config, HOOK_ABSENT))
     assert a == b
-    # canonical_json sorts keys, so a manually reordered dict hashes identically.
     snap = policy_snapshot(config, HOOK_ABSENT)
     reordered = dict(reversed(list(snap.items())))
     assert canonical_json(reordered) == canonical_json(snap)
@@ -64,7 +62,6 @@ def test_bare_string_route_equals_routeentry_form():
 
 
 def test_reordered_approvers_hash_identically():
-    # approvers is an order-independent allowlist — reordering is the same policy.
     a = DispatchConfig()
     a.approval.approvers = ["alice", "bob", "carol"]
     b = DispatchConfig()
@@ -112,7 +109,6 @@ def test_hash_sensitive_to_each_attested_field():
     for mutate in mutators:
         cfg = _mutated(mutate)
         assert policy_hash(policy_snapshot(cfg, HOOK_ABSENT)) != base_h
-    # The hook digest is part of the hash too.
     assert policy_hash(policy_snapshot(base, "deadbeef")) != base_h
 
 
@@ -138,7 +134,6 @@ def test_hook_digest_match_absent_unreadable(tmp_path: Path):
     assert hook_digest(_absent_hook(tmp_path)) == HOOK_ABSENT
     a_dir = tmp_path / "adir"
     a_dir.mkdir()
-    # Reading a directory as bytes raises OSError (not FileNotFoundError) -> UNREADABLE.
     assert hook_digest(a_dir) == HOOK_UNREADABLE
 
 
@@ -160,7 +155,6 @@ def test_compute_policy_subdir_invariance(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(sub)
     sub_hash, _ = compute_policy(config)
     assert root_hash == sub_hash
-    # And it actually picked up the hook (not the ABSENT sentinel).
     assert compute_policy(config, hook_path=hook)[0] == root_hash
 
 
@@ -172,7 +166,6 @@ def test_repo_root_finds_dot_git_dir_and_file(tmp_path: Path, monkeypatch):
     nested = tmp_path / "a" / "b"
     nested.mkdir(parents=True)
     assert repo_root(nested) == tmp_path.resolve()
-    # Worktree: .git is a FILE, not a dir.
     wt = tmp_path / "wt"
     wt.mkdir()
     (wt / ".git").write_text(f"gitdir: {tmp_path / '.git'}\n")
@@ -314,7 +307,6 @@ def test_repo_root_skips_a_fifo_git_entry_without_waiting_on_a_writer(
     worker.start()
     worker.join(10)
     if worker.is_alive():
-        # Release the blocked reader so a regression fails rather than hangs.
         writer = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
         os.close(writer)
         worker.join(10)

@@ -109,11 +109,6 @@ def _events(store: Any, event: str) -> list[Any]:
     return store.list_audit_events(event=event)
 
 
-# --------------------------------------------------------------------------- #
-# What a request may carry
-# --------------------------------------------------------------------------- #
-
-
 @pytest.mark.parametrize(
     "command",
     [
@@ -132,7 +127,7 @@ def test_the_bounded_console_commands_are_runnable(command: str) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        "kew epic run epic:a",  # a long-lived loop that would fight the drive
+        "kew epic run epic:a",
         "kew dispatch 42 --force-budget",
         "kew dispatch --force-budget",
         "kew dispatch 1 2",
@@ -156,11 +151,6 @@ def test_anything_else_is_refused_before_a_row_is_written(
             ledger, command=command, item_id=None, source="web", config=_CFG
         )
     assert rr.list_requests(ledger) == []
-
-
-# --------------------------------------------------------------------------- #
-# Queueing
-# --------------------------------------------------------------------------- #
 
 
 def test_a_run_with_no_drive_running_says_so_and_queues_nothing(ledger: Any) -> None:
@@ -253,11 +243,6 @@ def test_a_finished_command_may_be_queued_again(ledger: Any, config: Any) -> Non
     assert again.id != first.id
 
 
-# --------------------------------------------------------------------------- #
-# The drive runs it — once
-# --------------------------------------------------------------------------- #
-
-
 def test_the_drive_runs_a_request_once_as_the_operator(
     ledger: Any, config: Any
 ) -> None:
@@ -266,10 +251,10 @@ def test_the_drive_runs_a_request_once_as_the_operator(
     runner = _runner(ledger, config, spawn)
 
     runner()
-    runner()  # a second pass while the child runs starts nothing
+    runner()
     spawn.settle()
-    runner()  # reaps it
-    runner()  # and never runs it again
+    runner()
+    runner()
 
     assert spawn.calls == [(["epic", "unhold", "epic:a", "12"], "tom")]
     done = rr.get_request(ledger, request.id)
@@ -294,7 +279,6 @@ def test_two_drives_racing_for_one_request_run_it_once(
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as other:
         stale = rr.list_requests(other)[0]
         first()
-        # The second drive acts on the row as it read it before the claim.
         assert rr.claim(other, stale, drive="other", host="h", log="x") is None
         second = _runner(other, config, spawn, first.lease)
         second()
@@ -358,7 +342,6 @@ def test_concurrent_same_pair_queues_with_different_keys_create_and_execute_one_
                 )
             resumed.wait(timeout=30)
         except BaseException:
-            # A failure above must not leave the first submission parked.
             resumed.abort()
             raise
         finally:
@@ -406,7 +389,7 @@ def test_requests_run_one_at_a_time_in_queue_order(ledger: Any, config: Any) -> 
     runner()
     assert [argv for argv, _ in spawn.calls] == [["epic", "unhold", "epic:a", "12"]]
     spawn.settle()
-    runner()  # reaps the first, starts the second
+    runner()
     assert spawn.calls[1] == (["dispatch", "7"], "ana")
 
 
@@ -441,11 +424,6 @@ def test_a_row_rewritten_to_an_unrunnable_command_is_refused_by_the_drive(
     assert refused is not None and refused.state == rr.REFUSED
 
 
-# --------------------------------------------------------------------------- #
-# Refusals reach the block
-# --------------------------------------------------------------------------- #
-
-
 def test_a_stopped_fleet_refuses_the_request(ledger: Any, config: Any) -> None:
     request, _ = rr.queue(ledger, UNHOLD, operator="tom", source="web")
     ledger.set_fleet_stopped(reason="budget breach")
@@ -473,11 +451,6 @@ def test_a_held_drive_refuses_the_request(ledger: Any, config: Any) -> None:
     assert refused is not None
     assert refused.state == rr.REFUSED
     assert "the drive is held" in (refused.detail or "")
-
-
-# --------------------------------------------------------------------------- #
-# A drive that exited mid-request
-# --------------------------------------------------------------------------- #
 
 
 def _orphan(
@@ -535,8 +508,6 @@ def test_a_live_orphan_child_holds_the_queue(ledger: Any, config: Any) -> None:
 def test_an_orphan_with_no_recorded_pid_holds_the_queue_for_the_grace(
     ledger: Any, config: Any
 ) -> None:
-    # Its drive died between the claim and the pid write: the child may still
-    # run, so a second request must not start alongside it.
     orphan = _orphan(ledger, None)
     rr.queue(ledger, "kew dispatch 7", operator="tom", source="web")
     spawn = _Spawner()
@@ -562,11 +533,6 @@ def test_an_orphan_with_no_recorded_pid_is_unknown_after_the_grace(
     assert spawn.calls == []
     settled = rr.get_request(ledger, orphan.id)
     assert settled is not None and settled.state == rr.UNKNOWN
-
-
-# --------------------------------------------------------------------------- #
-# A request that waited too long
-# --------------------------------------------------------------------------- #
 
 
 def test_a_stale_queued_request_holds_its_pair_until_the_drive_refuses_it(
@@ -647,11 +613,6 @@ def test_an_operator_dropped_from_the_approvers_is_refused_at_the_drive(
     assert "approvers" in (refused.detail or "")
 
 
-# --------------------------------------------------------------------------- #
-# The drive fence: a copied command already ran it
-# --------------------------------------------------------------------------- #
-
-
 def _run(
     store: Any, item: str, *, status: Any, started: datetime, kind: str = "dispatch"
 ) -> str:
@@ -674,9 +635,9 @@ def _run(
 @pytest.mark.parametrize(
     ("status", "kind", "after"),
     [
-        ("pending", "dispatch", False),  # in flight, whenever it started
-        ("pending", "review", False),  # any run in flight on the item
-        ("success", "dispatch", True),  # a pasted dispatch that already finished
+        ("pending", "dispatch", False),
+        ("pending", "review", False),
+        ("success", "dispatch", True),
     ],
 )
 def test_a_dispatch_whose_item_ran_since_it_was_queued_is_superseded_and_never_spawned(
@@ -744,7 +705,6 @@ def test_a_run_recorded_after_the_drive_read_the_queue_still_fences_the_claim(
     assert claimed.superseded_by == run_id
     stored = rr.get_request(ledger, request.id)
     assert stored == claimed
-    # A row the claim already settled is not claimed again.
     assert rr.claim(ledger, request, drive="d", host="h", log="x") is None
 
 
@@ -759,11 +719,6 @@ def test_the_fence_holds_only_dispatch_requests(ledger: Any, config: Any) -> Non
     spawn.settle()
 
     assert spawn.calls == [(["epic", "unhold", "epic:a", "12"], "tom")]
-
-
-# --------------------------------------------------------------------------- #
-# The drive loop calls the executor
-# --------------------------------------------------------------------------- #
 
 
 def test_the_drive_runs_queued_requests_each_round(tmp_path: Path) -> None:
@@ -788,8 +743,6 @@ def test_the_drive_runs_queued_requests_each_round(tmp_path: Path) -> None:
 
         drive_cli.run_drive(cfg, tick, interval=1, requests=factory)
 
-    # Built once with the drive's own lease, run before the round and after
-    # the tick.
     assert passes[1:] == ["pass", "pass"]
 
 
@@ -813,11 +766,6 @@ def test_the_console_offers_run_for_exactly_the_runnable_set() -> None:
         tuple(re.findall(r"'([^']+)'", verb)): int(arity) for verb, arity in entries
     }
     assert console == rr.RUNNABLE
-
-
-# --------------------------------------------------------------------------- #
-# kew run-request
-# --------------------------------------------------------------------------- #
 
 
 def _cli(config: DispatchConfig, monkeypatch: pytest.MonkeyPatch, *args: str) -> Any:
@@ -864,26 +812,22 @@ def test_a_new_request_is_found_behind_any_number_of_settled_ones(
     """Rows are never deleted: the executor must find a request queued after
     hundreds of settled ones, on its first (full) read and on later
     (windowed) ones alike."""
-    for _ in range(520):  # past the 500-row cap the first version read
+    for _ in range(520):
         old, _ = rr.queue(ledger, UNHOLD, operator="tom", source="web")
         assert rr.refuse(ledger, old, "old", drive="d") is not None
     spawn = _Spawner()
     runner = _runner(ledger, config, spawn)
     rr.queue(ledger, "kew dispatch 7", operator="tom", source="web")
 
-    runner()  # the first, full read
+    runner()
     spawn.settle()
-    runner()  # reaps
+    runner()
     rr.queue(ledger, "kew dispatch 8", operator="tom", source="web")
-    runner()  # a windowed read
+    runner()
 
     assert [argv for argv, _ in spawn.calls] == [["dispatch", "7"], ["dispatch", "8"]]
     assert runner.unsettled is not None and len(runner.unsettled) == 1
 
-
-# --------------------------------------------------------------------------- #
-# A launchpad model
-# --------------------------------------------------------------------------- #
 
 DISPATCH = "kew dispatch 42"
 
@@ -942,11 +886,7 @@ def test_a_row_written_around_queue_cannot_smuggle_an_option(ledger: Any) -> Non
         )
 
 
-# --------------------------------------------------------------------------- #
-# A submission key: a press asked again is the same press
-# --------------------------------------------------------------------------- #
-
-KEY = "ab" * 16  # a fake submission key, low entropy so the leak scan stays quiet
+KEY = "ab" * 16
 
 
 def test_a_press_asked_again_gets_its_request_even_once_it_settled(
@@ -987,8 +927,6 @@ def test_a_keyed_press_on_a_pair_already_live_is_refused_and_keeps_no_key(
         )
     assert len(rr.list_requests(ledger)) == 1
 
-    # The refused press queued nothing, so its key names nothing: asked again
-    # once the pair is free, it queues the one request it stands for.
     spawn = _Spawner()
     runner = _runner(ledger, config, spawn, lease)
     runner()
@@ -1075,15 +1013,6 @@ def test_a_key_sent_again_with_another_command_or_model_is_refused(
     assert len(rr.list_requests(ledger)) == 1
 
 
-# --------------------------------------------------------------------------- #
-# A request and its queued fact are one write
-# --------------------------------------------------------------------------- #
-
-
-# The child a kill test queues in: it presses Run under *key* and dies by
-# ``os._exit`` — no unwinding, no rollback, no commit — at *when*: ``before``
-# once the queued fact is chained but not committed, ``after`` once the one
-# transaction has committed and before any answer.
 _QUEUE_THEN_DIE = """
 import os, sys
 from kew.config import DispatchConfig, ProjectConfig
@@ -1216,8 +1145,6 @@ def test_a_queued_fact_that_fails_writes_nothing_and_the_retry_queues_once(
     assert rr.list_requests(ledger) == []
     assert _events(ledger, "run_request_queued") == []
 
-    # Nothing was written under the key, the row or the pointer: once the
-    # audit takes the fact, the same press queues its one request.
     monkeypatch.undo()
     retry = svc.queue_request(
         ledger, command=UNHOLD, item_id="12", source="web", config=_CFG, key=KEY

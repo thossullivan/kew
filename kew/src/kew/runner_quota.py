@@ -24,24 +24,17 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The run category a quota rejection earns.
 QUOTA_EXHAUSTED_CATEGORY = "quota_exhausted"
 
-#: Reason prefix on a frontier node the tick kept back for a held runner lane.
 RUNNER_QUOTA_HELD_PREFIX = "runner-quota-held"
 
-#: StreamEvent type and metadata key a runner adapter reports a rejection under.
 QUOTA_EVENT_TYPE = "quota_exhausted"
 QUOTA_REJECTION_KEY = "quota_rejection"
 
-#: How long a lane stays held when the provider gave no reset time.
 FALLBACK_HOLD = timedelta(hours=1)
 
-#: The longest a hold lasts past the refusal, whatever reset the provider gave.
 MAX_HOLD = timedelta(days=8)
 
-#: Hex characters of SHA-256 kept as a credential fingerprint. Enough to tell
-#: two tokens apart; far too few to say anything about the value itself.
 CREDENTIAL_FINGERPRINT_CHARS = 12
 
 _HOLD_META_PREFIX = "runner_quota_hold:"
@@ -50,28 +43,20 @@ _LAUNCH_META_PREFIX = "runner_credential_seen:"
 _RUN_CREDENTIAL_META_PREFIX = "run_credential:"
 _MAX_TOKEN_CHARS = 64
 
-#: The provider windows a usage warning may name.
 KNOWN_LIMIT_TYPES = frozenset(
     {"five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage"}
 )
-#: The stored-warning key suffix for a warning whose limit kew does not know.
 _UNNAMED_LIMIT = "unnamed"
 
-#: Claude Code's ``rate_limit_event``: only ``rejected`` is the provider
-#: refusing; ``allowed_warning`` is a window filling up, worth a warning;
-#: ``allowed`` is routine.
 _RATE_LIMIT_EVENT_TYPE = "rate_limit_event"
 _REJECTED_STATUS = "rejected"
 _WARNING_STATUS = "allowed_warning"
 
-#: StreamEvent type and metadata key a runner adapter reports a warning under.
 QUOTA_WARNING_EVENT_TYPE = "quota_warning"
 QUOTA_WARNING_KEY = "quota_warning"
 
-#: How long a warning applies when the provider gave no reset time.
 FALLBACK_WARNING = timedelta(hours=5)
 
-#: The CLI's out-of-credits error text, lower-cased.
 _OUT_OF_CREDITS_MARKERS = (
     "credit balance is too low",
     "out of credits",
@@ -160,8 +145,6 @@ def refused_token(names: Sequence[str], fingerprint: str) -> str:
     return agent_token(names, fingerprint) if fingerprint else "unknown credential"
 
 
-#: The operator surfaces' echo cap on a hold or wait reason
-#: (``kew.epic_holds.HOLD_REASON_MAX_CHARS``; a leaf cannot import it).
 REASON_MAX_CHARS = 160
 
 
@@ -319,7 +302,6 @@ def rejection_from_result_event(event: Mapping[str, Any]) -> QuotaRejection | No
     return QuotaRejection(limit_type="credits")
 
 
-#: Categories a quota rejection replaces.
 _REPLACEABLE_CATEGORIES = frozenset({"", "permanent", "transient"})
 
 
@@ -804,7 +786,6 @@ def read_run_credential(store: RunStore, run_id: str) -> RunCredential | None:
     )
 
 
-#: Every limit a warning is stored under, the unnamed one last.
 _WARNING_LIMITS = (*sorted(KNOWN_LIMIT_TYPES), "")
 
 

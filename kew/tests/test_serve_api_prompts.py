@@ -238,8 +238,6 @@ def test_a_deployed_reviewer_copy_git_cannot_read_answers_503_not_500(
         assert ".claude/kew/adversarial-reviewer.md" in detail
 
 
-# --- Operator profile writes -----------------------------------------
-
 _BODY = "Keep every change minimal and name the file you touched."
 
 
@@ -279,7 +277,6 @@ def _propose(c, body: str = _BODY) -> dict:
     return r.json()
 
 
-#: Each profile write and the JSON body it takes.
 _WRITES = (
     ("/api/prompts/dispatch/versions", {"body": _BODY}),
     ("/api/prompts/dispatch/versions/1/approve", {"generation": 0}),
@@ -442,7 +439,6 @@ def test_a_server_without_config_says_nobody_can_decide(
         "/api/prompts/dispatch/versions", json={"body": "Be brief."}, headers=headers
     )
     assert refused.status_code == 503
-    # The console prints the write's own refusal, not a kew.toml fix it can't take.
     assert shown["decide_refusal"] == refused.json()["detail"]
 
 
@@ -547,9 +543,6 @@ def test_a_role_no_profile_applies_to_has_no_versions(writer) -> None:
     r = writer.post(f"/api/prompts/{other}/versions", json={"body": _BODY})
     assert r.status_code == 404
     assert writer.get("/api/prompts/no_such_role/versions").status_code == 404
-
-
-# --- One generation's view -------------------------------------------
 
 
 class _DecisionAfterRowsRead:

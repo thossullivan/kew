@@ -45,17 +45,12 @@ class _NotAnInterrupt(BaseException):
     """
 
 
-#: Stands in for a successful extraction. Empty, because these tests fault the
-#: stage that comes next — what the artifact CONTAINS is the docker-gated
-#: suite's question, not this one's.
 _EMPTY_ARTIFACT = Artifact(
     base_sha="0" * 40, entries=(), blobs_dir=Path("/nonexistent"), deletions=()
 )
 
 _IMAGE = os.environ.get("KEW_TEST_AGENT_IMAGE", "")
 
-# Opted in without docker names docker, so KEW_REQUIRE_TOOLS=1 can tell an
-# opt-in left off (intended) from a missing tool (tests/support/required_tools.py).
 _REQUIRES_IMAGE = pytest.mark.skipif(
     not _IMAGE or not shutil.which("docker"),
     reason=(
@@ -229,8 +224,6 @@ class TestTheComparisonItself:
         outcome = _compare(data)
 
         assert outcome.evidence is None
-        # Nothing to look at, so nothing is kept — otherwise every green
-        # dispatch would leave a canonical clone on disk forever.
         assert not Path(data["workspace"]).exists()  # type: ignore[arg-type]
 
     def test_a_symlink_in_the_work_fails_the_shadow_and_keeps_the_evidence(
@@ -254,7 +247,6 @@ class TestTheComparisonItself:
         assert outcome.status == STATUS_FAILED
         assert "symlink" in outcome.detail
         assert outcome.broker_tree is None
-        # Kept, because there is now something worth opening.
         assert outcome.evidence == Path(data["workspace"])  # type: ignore[arg-type]
         assert outcome.evidence.exists()
 
@@ -297,16 +289,12 @@ class TestTheComparisonItself:
         assert outcome.broker_tree is None
 
     def test_a_refused_entry_reports_the_rule_that_fired(self, scene):
-        # A .gitattributes introducing a filter driver is code the destination
-        # would run on checkout, so the filter refuses the publication outright.
         data = scene(extra={".gitattributes": b"* filter=pwn\n"})
 
         outcome = _compare(data)
 
         assert outcome.status == STATUS_REFUSED
         assert any("gitattributes" in r for r in outcome.rejections)
-        # A refusal is NOT a divergence: the trees were never compared, because
-        # the broker would have published nothing at all.
         assert outcome.broker_tree is None
 
 
@@ -321,8 +309,6 @@ class TestItCannotBreakTheDispatchItObserves:
         assert "fetch" in outcome.detail
 
     def test_a_base_that_is_not_an_object_id(self, scene):
-        # build_extract_argv raises ValueError; provisioning fails first, but
-        # either way the caller sees an outcome.
         outcome = _compare(scene(), base_sha="origin/main")
 
         assert outcome.status == STATUS_FAILED
@@ -386,8 +372,6 @@ class TestItCannotBreakTheDispatchWithoutDockerEither:
                 ("kew.publication_shadow.extract_in_container", OSError("no docker")),
                 ("kew.publication_shadow._destination_state", MemoryError("absurd")),
                 ("kew.publication_shadow.filter_artifact", RecursionError("deep")),
-                # A BaseException that is NOT an operator interrupt — the case
-                # that proves the guard is not `except Exception`.
                 ("kew.publication_shadow.apply_to_tree", _NotAnInterrupt("odd")),
             )
         ):
@@ -395,13 +379,8 @@ class TestItCannotBreakTheDispatchWithoutDockerEither:
             def explode(*args: object, _boom=boom, **kwargs: object) -> object:
                 raise _boom
 
-            # A nested context, so undo() drops only THIS patch and leaves the
-            # autouse allowlist entries in place. Undoing everything and putting
-            # TOOL_PATHS back by hand worked, but it meant the fixture's
-            # guarantee lasted exactly one iteration.
             with pytest.MonkeyPatch.context() as patch:
                 if target != "kew.publication_shadow.extract_in_container":
-                    # Stubbed so the later stages are reachable with no docker.
                     patch.setattr(
                         "kew.publication_shadow.extract_in_container",
                         lambda *a, **k: _EMPTY_ARTIFACT,

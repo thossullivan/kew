@@ -20,9 +20,6 @@ import tempfile
 from pathlib import Path
 
 import pytest
-
-# The shared AST reader (tests/support/source_ast.py): the lint parses every
-# src module, and the read lives in one audited helper, not in the test.
 from support.source_ast import _parse as parse_file
 from typer.testing import CliRunner
 
@@ -37,19 +34,15 @@ pytestmark = pytest.mark.policy
 _SRC = Path(__file__).resolve().parent.parent / "src" / "kew"
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
 
-#: The names that make a directory in, or name, the OS temp directory.
 _REFUSED = frozenset({"mkdtemp", "TemporaryDirectory", "gettempdir"})
 
-#: Whole modules whose uses are call-local.
 _ALLOWED_MODULES = frozenset({"work_dirs.py", "resolve.py", "worktree.py"})
 
-#: Single call-local uses, by module and enclosing function.
 _ALLOWED_FUNCTIONS = frozenset(
     {
         ("acceptance_author.py", "*"),
         ("drive_merge.py", "_CombinedVerify.__call__"),
         ("project_merge_queue.py", "GitCandidate.build"),
-        # A container ID file lives only while its container starts.
         ("sandbox.py", "_new_container_cidfile"),
     }
 )
@@ -234,8 +227,6 @@ def test_verify_a_sandbox_clone_and_a_review_leave_the_os_temp_directory_alone(
     job_tmp = Path((facts / "tmpdir").read_text().strip())
 
     upstream = tmp_path_factory.mktemp("upstream")
-    # The review's shas are the upstream's own: its commits are not the first
-    # repo's whenever the clock crossed a second between the two.
     base, head = _candidate_repo(upstream, facts)
     _git(upstream, "checkout", "--quiet", "main")
     local = tmp_path_factory.mktemp("clone") / "local"

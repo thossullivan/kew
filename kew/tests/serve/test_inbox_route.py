@@ -25,7 +25,6 @@ def _client(tmp_path: Path) -> TestClient:
         repo_dir=tmp_path,
         static_dir=web,
     )
-    # Host-header middleware requires the loopback base_url.
     return TestClient(app, base_url="http://127.0.0.1:8765")
 
 

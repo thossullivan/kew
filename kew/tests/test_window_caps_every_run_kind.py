@@ -183,8 +183,6 @@ def _pays_nothing_itself(run_kind: str, tmp_path: Path, store: SqliteRunStore) -
         )
     )
     config = _config(tmp_path)
-    # Under the cap once the stage's row is not valued at a reservation:
-    # $12.50 settled + one $5 launch would pass a $20 cap only if it were.
     config.budget.daily_usd = 20.0
     check_window_budget(
         store, config.budget, reservation_usd=5.0, count_admitting_run=True
@@ -194,9 +192,6 @@ def _pays_nothing_itself(run_kind: str, tmp_path: Path, store: SqliteRunStore) -
 
 _Proof = Callable[[str, Path, SqliteRunStore], None]
 
-#: Each run kind's launch path, and the proof it refuses past a cap. ``triage``
-#: has no launch of its own yet; a triage run started through the shared
-#: tracked-run core is refused like every other kind there.
 LAUNCH_GATES: dict[str, _Proof] = {
     "dispatch": _refused_by_run_tracked_agent,
     "loop": _refused_by_run_tracked_agent,

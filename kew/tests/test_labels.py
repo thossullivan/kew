@@ -98,7 +98,6 @@ class TestMarkCompletedNoChanges:
     def test_adds_completed_no_changes_label(self, mock_run: MagicMock):
         config = DispatchConfig()
         mark_completed_no_changes(42, config, "All checks passed, no changes needed.")
-        # First call: label update, second call: comment, third call: close issue
         assert mock_run.call_count == 3
         label_cmd = mock_run.call_args_list[0][0][0]
         assert "agent-completed-no-changes" in label_cmd
@@ -164,7 +163,6 @@ class TestMarkFailedExtraLabels:
     def test_extra_labels_added_on_failure(self, mock_run: MagicMock):
         config = DispatchConfig()
         mark_failed(42, config, "budget exceeded", extra_labels=["budget-exceeded"])
-        # First call is label update
         label_cmd = mock_run.call_args_list[0][0][0]
         assert "budget-exceeded" in label_cmd
         assert "agent-failed" in label_cmd
@@ -201,8 +199,6 @@ class TestSetupLabelsNew:
         mock_run.return_value = MagicMock(returncode=0)
         config = DispatchConfig()
         setup_labels(config)
-        # Collect all label create calls — label name is at index 3:
-        # ["gh", "label", "create", <name>, "--color", ...]
         label_names = [
             call.args[0][3]
             for call in mock_run.call_args_list
@@ -310,7 +306,6 @@ class TestTryClaimIssue:
         config = DispatchConfig()
         view_result = MagicMock(
             returncode=0,
-            # genuinely not-ready: a non-lifecycle label, no ready, no in-progress
             stdout=json.dumps({"labels": [{"name": "enhancement"}]}),
         )
         mock_run.return_value = view_result
@@ -323,7 +318,6 @@ class TestTryClaimIssue:
         config = DispatchConfig()
         view_result = MagicMock(
             returncode=0,
-            # realistic claimed state: in-progress/agent-working, `ready` removed
             stdout=json.dumps(
                 {"labels": [{"name": "in-progress"}, {"name": "agent-working"}]}
             ),
@@ -576,7 +570,7 @@ class TestResetIssueToReady:
         config.project.repo = "owner/repo"
         edit_result = MagicMock(returncode=0, stdout="", stderr="")
         mock_run.side_effect = [
-            self._label_fetch_result(["in-progress"]),  # no agent-working
+            self._label_fetch_result(["in-progress"]),
             edit_result,
         ]
 
@@ -685,7 +679,6 @@ class TestSetupLabelsIncompleteRun:
         created: list[str] = []
 
         def fake_run(cmd, *args, **kwargs):
-            # gh label create <name> ... — capture the label name argument
             if "label" in cmd and "create" in cmd:
                 created.append(cmd[cmd.index("create") + 1])
             from types import SimpleNamespace
@@ -813,15 +806,11 @@ class TestMarkNeedsReviewIncomplete:
         labels_mod.mark_needs_review_incomplete(42, DispatchConfig())
 
         flat = [tok for cmd in calls for tok in cmd]
-        # adds needs-help + incomplete-run
         assert "agent-needs-help" in flat
         assert "incomplete-run" in flat
-        # never marks it reviewable-as-done or closes it
         assert "pr-pending-review" not in flat
         assert not any("close" in cmd for cmd in calls)
 
-        # removes the working labels (in-progress, agent-working, ready) via
-        # --remove-label, so the issue doesn't linger in the active queue
         removed = {
             cmd[i + 1]
             for cmd in calls

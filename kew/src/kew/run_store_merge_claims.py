@@ -30,9 +30,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 _T = TypeVar("_T")
 
-#: How long a claim lives past its last take or renewal.
 MERGE_CLAIM_TTL = timedelta(minutes=15)
-#: How often a running verify renews its claim: three renewals per TTL.
 MERGE_CLAIM_RENEW_EVERY = timedelta(minutes=5)
 
 

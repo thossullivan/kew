@@ -26,9 +26,6 @@ from kew.service.dispatch_plan import RouteResolver, resolve_dispatch_plan
 
 dispatch_router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
 
-#: The longest item reference the endpoint will look at. A tracker key is a
-#: handful of characters; anything longer is not one, and a bounded parameter
-#: cannot become a bounded-query problem further down.
 ITEM_MAX = 64
 
 

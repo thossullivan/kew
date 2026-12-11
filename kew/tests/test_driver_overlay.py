@@ -94,7 +94,6 @@ _T2 = datetime(2026, 1, 2, tzinfo=UTC)
 
 
 def test_held_ci_pending_wins_over_everything() -> None:
-    # HELD beats even an open PR (which would otherwise be IN_REVIEW).
     facts = _facts(state="OPEN", pr_number=42)
     assert (
         overlay_status(facts, [], reserved=False, held_reason="ci_pending")
@@ -147,7 +146,6 @@ def test_newest_terminal_failure_is_failed() -> None:
 
 
 def test_newest_run_wins_success_supersedes_stale_failure() -> None:
-    # Critical spec case: [failure@t1, success@t2] must NOT be FAILED.
     facts = _facts(state="OPEN")
     runs = [_run("failure", started_at=_T1), _run("success", started_at=_T2)]
     assert (
@@ -192,7 +190,6 @@ def test_closed_completed_is_done() -> None:
 
 
 def test_closed_not_planned_is_cancelled_not_done() -> None:
-    # Critical spec case: NOT_PLANNED close must not read as DONE.
     facts = _facts(state="CLOSED", state_reason="NOT_PLANNED")
     assert (
         overlay_status(facts, [], reserved=False, held_reason=None)
@@ -259,7 +256,6 @@ def test_success_without_open_pr_does_not_hide_awaiting_continuation() -> None:
 
 
 def test_open_pr_with_pending_review_label_is_in_review() -> None:
-    # With a PR actually open for the node, the label is corroborated.
     facts = _facts(state="OPEN", pr_number=7, labels=frozenset({"pr-pending-review"}))
     assert (
         overlay_status(facts, [], reserved=False, held_reason=None)
@@ -268,10 +264,6 @@ def test_open_pr_with_pending_review_label_is_in_review() -> None:
 
 
 def test_stale_pending_review_label_without_open_pr_is_todo() -> None:
-    # A closed-unmerged PR leaves `pr-pending-review` behind on the
-    # issue while its linked-PR reference (pr_number) drops to None. The
-    # stale label alone must NOT wedge the node as IN_REVIEW — it falls
-    # through to TODO so a retried node re-enters the dispatch frontier.
     facts = _facts(
         state="OPEN", pr_number=None, labels=frozenset({"pr-pending-review"})
     )
@@ -304,8 +296,6 @@ def test_blocked_label_wins_over_open_pr() -> None:
 
 
 def test_newest_determined_by_started_at_not_list_order() -> None:
-    # Out-of-order input list: success (t2) listed first, failure (t1) second.
-    # Newest by started_at is still the success at t2.
     facts = _facts(state="OPEN")
     runs = [_run("success", started_at=_T2), _run("failure", started_at=_T1)]
     assert (
@@ -333,14 +323,7 @@ def test_to_node_status_raises_for_held() -> None:
         to_node_status(DriverStatus.HELD)
 
 
-# ---------------------------------------------------------------------------
-# retried_at: non-destructive retry-marker supersession (#427 Phase 2)
-# ---------------------------------------------------------------------------
-
-
 def test_failure_before_retry_marker_is_superseded_not_failed() -> None:
-    # The operator retried (retried_at=_T2) AFTER the failure run at _T1 —
-    # the stale failure must no longer report FAILED.
     facts = _facts(state="OPEN")
     runs = [_run("failure", started_at=_T1)]
     assert (
@@ -350,8 +333,6 @@ def test_failure_before_retry_marker_is_superseded_not_failed() -> None:
 
 
 def test_failure_after_retry_marker_is_still_failed() -> None:
-    # A NEW failure run started AFTER the retry marker is a fresh failure,
-    # not a superseded stale one — must still report FAILED.
     facts = _facts(state="OPEN")
     runs = [_run("failure", started_at=_T2)]
     assert (
@@ -369,13 +350,8 @@ def test_retried_at_none_is_unchanged_behavior() -> None:
     )
 
 
-# --- F4: status derivation filters review-kind runs (Task 1) ---
-
-
 @pytest.mark.parametrize("review_kind", ["adversarial_review", "review_remediation"])
 def test_pending_review_run_does_not_flip_node_in_progress(review_kind: str) -> None:
-    # A live reviewer/remediation row on the node's item must not derive
-    # IN_PROGRESS — the implementing agent is done; the node is IN_REVIEW.
     facts = _facts(state="OPEN", pr_number=7)
     runs = [_run("pending", started_at=_T2, run_kind=review_kind)]
     assert (
@@ -386,8 +362,6 @@ def test_pending_review_run_does_not_flip_node_in_progress(review_kind: str) -> 
 
 @pytest.mark.parametrize("review_kind", ["adversarial_review", "review_remediation"])
 def test_killed_review_run_does_not_derive_failed(review_kind: str) -> None:
-    # A killed reviewer must not read as a node failure — the crash table
-    # owns that outcome, not status derivation (F4).
     facts = _facts(state="OPEN", pr_number=7)
     runs = [_run("killed", started_at=_T2, run_kind=review_kind)]
     assert (
@@ -397,9 +371,6 @@ def test_killed_review_run_does_not_derive_failed(review_kind: str) -> None:
 
 
 def test_mixed_kind_rows_derive_from_implementation_run_only() -> None:
-    # One item carries a terminal implementation success AND a later killed
-    # reviewer row: status derives from the implementation run (the node is
-    # in review), never the reviewer's terminal status.
     facts = _facts(state="OPEN", pr_number=7)
     runs = [
         _run("success", started_at=_T1, finished_at=_T1),
@@ -412,7 +383,6 @@ def test_mixed_kind_rows_derive_from_implementation_run_only() -> None:
 
 
 def test_implementation_pending_still_flips_in_progress() -> None:
-    # Control: an ordinary dispatch pending row is unaffected by the filter.
     facts = _facts(state="OPEN")
     runs = [_run("pending", started_at=_T2)]
     assert (
@@ -422,8 +392,6 @@ def test_implementation_pending_still_flips_in_progress() -> None:
 
 
 def test_implementation_failure_still_derives_failed_with_review_noise() -> None:
-    # Control: a real implementation failure derives FAILED even when a
-    # newer review row exists (the review row is filtered out).
     facts = _facts(state="OPEN")
     runs = [
         _run("failure", started_at=_T1, finished_at=_T1),
@@ -435,8 +403,6 @@ def test_implementation_failure_still_derives_failed_with_review_noise() -> None
     )
 
 
-# --- N3: HELD-reason routing for governed-review hold reasons (Task 4) ---
-
 _REVIEW_HOLD_REASONS = [
     "review_crash",
     "review_budget",
@@ -444,9 +410,6 @@ _REVIEW_HOLD_REASONS = [
     "review_rounds_exhausted",
     "review_pr_closed",
     "review_sandbox_refused",
-    # The two reviewer-never-started holds also arrive WITH their detail — the
-    # fix for the layer that refused rides in the reason, so the
-    # routing has to match them by prefix.
     "review_sandbox_refused: the reviewer never started — run kew sandbox "
     "build --runner claude-code, or map [sandbox] images.claude-code",
     "review_launch_failed: the reviewer never started — start the container "
@@ -456,9 +419,6 @@ _REVIEW_HOLD_REASONS = [
 
 @pytest.mark.parametrize("reason", _REVIEW_HOLD_REASONS)
 def test_review_hold_reason_routes_to_held(reason: str) -> None:
-    # Each governed-review hold reason must route to HELD, beating even an
-    # open PR (which would otherwise read IN_REVIEW) — the same precedence
-    # as ci_pending / budget_preflight (N3).
     facts = _facts(state="OPEN", pr_number=42)
     assert (
         overlay_status(facts, [], reserved=False, held_reason=reason)
@@ -467,9 +427,6 @@ def test_review_hold_reason_routes_to_held(reason: str) -> None:
 
 
 def test_containment_hold_reason_routes_to_held() -> None:
-    # A node whose runner could not be contained is HELD until the
-    # operator maps an image and un-holds it. Falling through would put it
-    # straight back on the frontier to be refused again on the next tick.
     facts = _facts(state="OPEN", pr_number=42)
     reason = (
         "sandbox_containment: Sandbox: runner 'opencode' has no container "
@@ -482,10 +439,6 @@ def test_containment_hold_reason_routes_to_held() -> None:
 
 
 def test_detailed_review_budget_hold_reason_routes_to_held() -> None:
-    # The review-pool hold is the one review reason that carries detail
-    # (pool, spend, and the key to raise). Matched bare-only it routed nowhere,
-    # so an exhausted node kept reading IN_REVIEW/REMEDIATING and was
-    # re-dispatched and re-refused every tick.
     facts = _facts(state="OPEN", pr_number=42)
     reason = (
         "review_budget: remediation pool $40.00 exhausted (spent $43.97) — "
@@ -498,8 +451,6 @@ def test_detailed_review_budget_hold_reason_routes_to_held() -> None:
 
 
 def test_unknown_hold_reason_does_not_route_to_held() -> None:
-    # A hold reason the overlay does not recognize must NOT wedge the node
-    # HELD — it falls through to the normal precedence (here: IN_REVIEW).
     facts = _facts(state="OPEN", pr_number=42)
     assert (
         overlay_status(facts, [], reserved=False, held_reason="something_else")
@@ -507,18 +458,11 @@ def test_unknown_hold_reason_does_not_route_to_held() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# I15: which ready nodes human-review backpressure may hold back.
-# ---------------------------------------------------------------------------
-
-
 def test_a_node_this_host_has_never_run_is_fresh_independent_work() -> None:
     assert starts_fresh_work([]) is True
 
 
 def test_a_node_with_a_prior_implementation_run_is_not_fresh() -> None:
-    # A retry after a failure is recovery, not a new launch: the work (and any
-    # review slot it already consumed) exists. Holding it back would strand it.
     assert (
         starts_fresh_work([_run("failure", started_at=_T1, finished_at=_T1)]) is False
     )
@@ -536,18 +480,7 @@ def test_completing_work_is_never_treated_as_fresh() -> None:
 def test_a_review_run_alone_does_not_make_the_node_already_started(
     review_kind: str,
 ) -> None:
-    # Governed-review runs are filtered out here exactly as everywhere else in
-    # this module: a reviewer having run says nothing about whether the
-    # implementation would be new work.
     assert starts_fresh_work([_run("success", started_at=_T1, run_kind=review_kind)])
-
-
-# --- no-change judgment precedence (I10B / Task 45) -------------------------
-#
-# A zero-diff exit records a local judgment and writes NOTHING to the provider.
-# Until that judgment settles, it is the freshest truth kew has about the item
-# — fresher than a CLOSED the provider is reporting for some other reason — so
-# it is projected ahead of provider closure.
 
 
 @pytest.mark.parametrize(
@@ -634,9 +567,6 @@ def test_no_judgment_at_all_is_the_unchanged_precedence() -> None:
     assert ds is DriverStatus.DONE
 
 
-# --- no-change dependency effects (I12 / Tasks 49-51) -----------------------
-
-
 def test_an_authorized_no_change_is_not_done_however_the_provider_reads() -> None:
     """Local authorization is a decision about the item, not the item's state."""
     for state, reason in (("CLOSED", "COMPLETED"), ("CLOSED", None), ("OPEN", None)):
@@ -685,9 +615,6 @@ def test_a_rejected_no_change_leaves_the_open_item_exactly_as_it_was() -> None:
         no_change_state=REJECTED,
     )
     assert ds is DriverStatus.TODO
-
-
-# --- Merged PR + open item -----------------------------------
 
 
 def test_merged_pr_with_an_open_item_is_held_not_todo() -> None:
@@ -807,8 +734,6 @@ def test_a_closed_unmerged_pr_state_does_not_wedge_the_node_in_review() -> None:
         "budget_preflight: over cap",
         "sandbox_containment: no mapped image",
         "admission_refused: gh auth failed",
-        # Written by ``tick._hold_refused_frontier_node``, matched by nothing
-        # here: the node keeps reading FAILED/TODO and stays dispatchable.
         "credential_issuer_refused: issuer route unsupported",
         "preexisting_worktree_refused: dirty worktree on disk",
         "something_nobody_writes",
@@ -833,11 +758,6 @@ def test_shared_hold_predicate_is_exactly_what_routes_a_node_to_held(
     assert holds_node_out_of_frontier(reason) is routed_to_held
 
 
-#: Every module that documents a piece of the shared hold vocabulary. The
-#: comments here are the cross-references that keep it from drifting, so a
-#: reference naming a symbol that no longer exists is the drift, not a guard
-#: against it (#2154: the vocabulary moved to ``kew.epic_holds`` and three
-#: comments kept pointing at the overlay privates it replaced).
 _HOLD_VOCABULARY_MODULES = (
     "kew/epic_holds.py",
     "kew/budget.py",
@@ -848,8 +768,6 @@ _HOLD_VOCABULARY_MODULES = (
     "kew/graph/driver/review_stage.py",
 )
 
-#: A ``kew.…`` cross-reference in the two forms the codebase writes them:
-#: double-backtick literals and Sphinx roles.
 _CROSS_REFERENCE = re.compile(
     r"``(kew\.[A-Za-z0-9_.]+)``|:(?:mod|class|meth|data|func|attr):`~?(kew\.[A-Za-z0-9_.]+)`"
 )

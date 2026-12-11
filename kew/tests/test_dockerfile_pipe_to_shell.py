@@ -32,7 +32,6 @@ _DOCKERFILE_DIRS = (
 )
 _DOCKERFILES = sorted(p for d in _DOCKERFILE_DIRS for p in d.glob("*.Dockerfile"))
 
-#: A pipe whose reader is a shell, optionally behind ``env VAR=value ...``.
 _PIPE_TO_SHELL_RE = re.compile(
     r"\|\s*(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*)?(?:ba)?sh\b"
 )
@@ -110,7 +109,6 @@ def test_the_lint_flags_a_pipe_to_shell_without_pipefail() -> None:
         "RUN curl -fsSL https://example.invalid/setup " + "| bash - && \\\n    true\n"
     )
     assert _unguarded_pipes_to_shell("FROM debian\n" + piped)
-    # A SHELL from an earlier stage does not carry past the next FROM.
     shell = 'SHELL ["/bin/bash", "-o", "pipefail", "-c"]\n'
     assert _unguarded_pipes_to_shell("FROM a\n" + shell + "FROM b\n" + piped)
     assert not _unguarded_pipes_to_shell("FROM a\n" + shell + piped)
@@ -157,8 +155,6 @@ def _pin_value(key: str) -> str:
     raise AssertionError(f"{_TRIVY_PIN.name} has no {key}")
 
 
-#: An absolute path as a step body spells it, wherever it stands: a command
-#: name, an argument or a redirect target. Not the path part of a URL.
 _ABSOLUTE_PATH_RE = re.compile(r"(?<![\w$./:-])/[\w.+/-]+")
 
 
@@ -291,14 +287,12 @@ def test_both_copies_of_every_agent_dockerfile_are_checked() -> None:
 def test_every_remote_install_input_is_pinned_by_digest(
     tmp_path: Path, dockerfile: Path
 ) -> None:
-    # The base image: by manifest digest, never by tag alone.
     bases = [
         a.split()[0] for k, a in _instructions(dockerfile.read_text()) if k == "FROM"
     ]
     assert bases
     assert all(re.search(r"@sha256:[0-9a-f]{64}$", ref) for ref in bases), bases
 
-    # No remote file reaches the image except through a RUN step below.
     assert not [
         a for k, a in _instructions(dockerfile.read_text()) if k == "ADD" and "://" in a
     ]
@@ -310,15 +304,11 @@ def test_every_remote_install_input_is_pinned_by_digest(
         if not curls:
             continue
         downloaded += 1
-        # A failed check stops the step: nothing past the download and its
-        # check ever runs.
         refused = _run_step(tmp_path / f"refused-{index}", step, digest_ok=False)
         assert refused.returncode != 0
         assert refused.ran("sha256sum")
         assert {argv[0] for argv in refused.calls} <= {"dpkg", "curl", "sha256sum"}
 
-        # Each download lands in a file, and that file is checked against a
-        # SHA-256 before the step runs anything else.
         for curl in curls:
             path = _download_path(curl)
             assert path, curl
@@ -328,10 +318,8 @@ def test_every_remote_install_input_is_pinned_by_digest(
             ), (path, run.checked)
         after = run.calls[run.calls.index(curls[-1]) + 1 :]
         assert after[0][0] == "sha256sum", after
-    # The nodesource signing key and the uv archive.
     assert downloaded == 2
 
-    # Node: one exact nodesource build, never whichever nodejs apt prefers.
     node = _run_step(tmp_path / "node", _step(dockerfile, "deb.nodesource.com"))
     installs = [a for a in node.ran("apt-get") if a[1:2] == ["install"]]
     assert installs
@@ -360,7 +348,6 @@ def test_the_images_uv_is_the_release_the_host_pin_names(
     assert run.checked == [f"{_pin_value(digest_key)}  {_download_path(curl)}"]
     (tar,) = run.ran("tar")
     assert tar[-2:] == [f"uv-{target}/uv", f"uv-{target}/uvx"]
-    # The step's last word is the uv it installed, never the host's.
     assert run.calls[-1] == ["/usr/local/bin/uv", "--version"]
 
 
@@ -382,7 +369,6 @@ def test_an_unreachable_nodesource_fails_the_step(
         tmp_path, _step(dockerfile, "deb.nodesource.com"), download_ok=False
     )
     assert result.returncode != 0, result.stderr
-    # The step stops at the download: apt never ran.
     assert not result.ran("apt-get")
 
 
@@ -395,7 +381,6 @@ def test_a_nodesource_key_off_its_digest_fails_the_step(
     )
     assert result.returncode != 0
     assert "does not match its pinned SHA-256" in result.stderr
-    # apt never saw the key: nothing was installed or configured.
     assert {argv[0] for argv in result.calls} == {"curl", "sha256sum"}
 
 
@@ -474,8 +459,6 @@ def _trusted_keyrings(run: _StepRun) -> dict[str, str]:
 
 
 def test_the_harness_stubs_a_command_named_by_absolute_path(tmp_path: Path) -> None:
-    # bash never hands a name with a slash to command_not_found_handle, so a
-    # step's `/usr/local/bin/uv --version` would run whatever the host has.
     run = _run_step(
         tmp_path,
         (["/bin/sh", "-c"], "/bin/false --flag && /usr/local/bin/uv --version"),
@@ -523,7 +506,6 @@ def test_the_nodesource_keyring_is_the_file_sha256sum_checked(
     assert run.returncode == 0, run.stderr
     (install,) = run.ran("install")
     assert install[-2] in _checked_files(run), (install, run.checked)
-    # Nothing else names the keyring once the checked key is in place.
     keyring = install[-1]
     assert [argv for argv in run.calls if keyring in argv] == [install]
 

@@ -86,9 +86,6 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-#: The governed resolve the merge-main step runs: ``kew.resolve.dispatch_resolve``
-#: unless a caller hands another (keyword arguments ``pr_number``, ``config``,
-#: ``store``, ``on_conflict`` and ``expected_head_sha``).
 ResolveFn = Callable[..., "CommandOutcome"]
 
 
@@ -109,11 +106,8 @@ def review_model(config: DispatchConfig) -> str:
     return config.review.model or config.agent.model or ""
 
 
-#: The flow name the reviewer's own posture records carry.
 REVIEW_POSTURE_FLOW = "adversarial review"
 
-#: Why an OpenShell reviewer launch was refused when the refusal came from the
-#: launch layer rather than the egress gate (which carries its own token).
 REFUSAL_OPENSHELL_REVIEW_UNLAUNCHABLE = "openshell-review-unlaunchable"
 
 
@@ -132,9 +126,6 @@ def _attest_review_refusal(
         config=config.sandbox,
         posture="refused",
         runtime=None,
-        # No image either: a refusal that never resolved one must not name the
-        # tag it would have resolved, and a refusal that did has already told
-        # the operator which one in its own sentence.
         image=None,
         reason=reason,
         run_id=ctx.run_id,
@@ -225,22 +216,16 @@ def _record_pending(
         runner_name=runner,
         repo=config.project.repo or None,
         container_name=f"kew-{branch_slug(ctx.item_id)}",
-        # Callers that launch a reviewer for liveness bookkeeping hand in a
-        # context carrying only run and item.
         prompt_profile_version_id=getattr(ctx, "prompt_profile_version_id", None),
     )
     store.admit_run_with_identity(
         record,
-        # Synthetic by taxonomy: adversarial_review is not tracker work, so
-        # its identity records no item.
         store.build_admission_identity(
             ctx.run_id,
             tracker=config.tracker.type,
             item_id=None,
             repo=config.project.repo or None,
         ),
-        # The daily and weekly caps, in the transaction that inserts this row:
-        # a raise rolls the row back.
         on_admit=window_admission_gate(
             store,
             config.budget,
@@ -279,8 +264,6 @@ def _record_review_failure(
     )
     store.admit_run_with_identity(
         record,
-        # Synthetic by taxonomy: adversarial_review is not tracker work, so
-        # its identity records no item.
         store.build_admission_identity(
             ctx.run_id,
             tracker=config.tracker.type,
@@ -390,17 +373,10 @@ def _reviewer_launch(config: DispatchConfig, store: RunStore) -> ReviewerLaunche
                 error_category="launch_failed",
                 reason=f"sandbox runtime {config.sandbox.runtime!r} unavailable",
             )
-        # This IS the fail-closed gate for a pinned non-claude reviewer: an
-        # unmapped runner refuses rather than silently reviewing with claude.
         try:
             image = resolve_runner_image(config.sandbox, runner)
-            # The reviewer launches by the same resolved immutable ID as
-            # dispatch: the parity invariant is about IDENTITY, and two tag
-            # reads can diverge across a retag.
             from kew.dispatch_sandbox import _resolve_launch_image_id
 
-            # Pass the REVIEWER's runner, not the default: the refusal names a
-            # build command.
             image = _resolve_launch_image_id(config, image, runner=runner)
         except SandboxImageUnmapped as exc:
             _logger.error(
@@ -456,8 +432,6 @@ def _reviewer_launch(config: DispatchConfig, store: RunStore) -> ReviewerLaunche
         if egress_refusal is not None:
             return egress_refusal
 
-        # The boundary this review resolved, on the ledger, before anything is
-        # written into the reviewed checkout.
         attest_flow_posture(
             store,
             flow=REVIEW_POSTURE_FLOW,
@@ -472,8 +446,6 @@ def _reviewer_launch(config: DispatchConfig, store: RunStore) -> ReviewerLaunche
             item_id=ctx.item_id,
         )
 
-        # Deliver the pinned prompt into the mounted checkout; the container
-        # entrypoint feeds the prompt file to the runner on stdin.
         write_prompt_handoff(ctx.worktree, _reviewer_prompt(ctx))
 
         lifecycle = getattr(config, "model_eol", None)
@@ -483,7 +455,6 @@ def _reviewer_launch(config: DispatchConfig, store: RunStore) -> ReviewerLaunche
         log_dir = Path(config.logging.dir).resolve()
         log_dir.mkdir(parents=True, exist_ok=True)
         log_file = log_dir / f"review-{ctx.run_id}.log"
-        # Only this launch's stream may produce the capture collected below.
         discard_capture(log_file)
 
         _record_pending(store, ctx, config, log_file, model, runner)
@@ -582,7 +553,6 @@ def _reviewer_launch(config: DispatchConfig, store: RunStore) -> ReviewerLaunche
                 config=config,
                 runner=runner,
             )
-            # Never let the mounted prompt file survive into the collected diff.
             remove_prompt_handoff(ctx.worktree)
         if (
             result.launched is not True
@@ -661,9 +631,6 @@ def _remediation_preflight_failure(
     try:
         resolve_remediation_containment(config, runner=runner, store=store)
     except SandboxRuntimeUnavailable as exc:
-        # Not a silent default: dispatch_review records the refusal and its
-        # classified outcome, and the review stage consumes that outcome to
-        # hold the node.
         _logger.warning(
             "review remediation: containment refusal for runner %r deferred to "
             "review dispatch; its outcome will hold the node (%s)",
@@ -719,8 +686,6 @@ def _remediator(
                 ctx.item_id,
             )
             return None
-        # Fail-closed for the WHOLE body: a sidecar read/parse error or a
-        # dispatch failure must never crash the driver tick.
         outcomes: list[ReviewOutcome] = []
         try:
             findings = _load_sidecar_findings(ctx.sidecar_path, ctx.criterion_ids)
@@ -822,7 +787,6 @@ def _base_integrator(
             config=config,
             store=store,
             on_conflict=conflicts.append,
-            # Pinned to the head the stage checked for an operator.
             expected_head_sha=ctx.head_sha,
         )
         if command.exit_code == 0:
@@ -846,12 +810,9 @@ def _base_integrator(
     return _integrate
 
 
-#: The category for a reviewer container that DID start — or whose start was
-#: never acknowledged — and then died. Deliberately NOT ``launch_failed``.
 _REVIEW_STREAM_FAILED = "review_stream_failed"
 
 
-#: The layer of a reviewer whose container kew could not create or start.
 _CONTAINER_LAYER = "container"
 
 

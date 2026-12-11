@@ -196,7 +196,6 @@ def test_retry_refuses_preserved_work_and_names_the_fix(
         verbs.epic_retry(store, epic_ref=EPIC, item_id=ITEM, config=_checkout_config())
 
     message = str(refused.value)
-    # The epic ref keeps its ``/``: the printed command is the one that runs.
     assert f"`kew epic continue {EPIC} {ITEM}`" in message
     assert f"`kew epic abandon {EPIC} {ITEM} --reason TEXT`" in message
     assert store.list_epic_retries(EPIC) == []
@@ -455,8 +454,6 @@ publish = "checkout"
         launched.append(kwargs)
         return SimpleNamespace(exit_code=0, launched=True)
 
-    # Process and forge boundaries only: tool presence, the GitHub issue read
-    # and the agent launch.
     monkeypatch.setattr(cli, "preflight_tools", lambda: None)
     monkeypatch.setattr(cli, "runner_preflight_failure", lambda *_a, **_k: None)
     monkeypatch.setattr(
@@ -720,7 +717,6 @@ def test_a_live_later_continuation_container_blocks_continue(
         _preserved_through_second_host_death(
             store, checkout, owner=_recycled_owner_from_an_earlier_boot()
         )
-        # Only the later generation ran in a container.
         later = store.get("original-continuation")
         for field, value in _CONTAINER.items():
             setattr(later, field, value)
@@ -788,7 +784,6 @@ def test_a_pre_change_journal_reconciles_to_continue_on_every_surface(
     _journal_stalled_retry_reason(store)
     expected = f"kew epic continue {EPIC} {ITEM}"
 
-    # Drive's notifications read the journal.
     observations = read_journaled_observations(store.latest_epic_tick(EPIC))
     assert observations is not None
     [event] = journaled_attention_events(EPIC, observations, store=store)
@@ -797,7 +792,6 @@ def test_a_pre_change_journal_reconciles_to_continue_on_every_surface(
     assert bucket is not None
     assert fill_command(bucket.command, epic=EPIC, item=ITEM) == expected
 
-    # The console's needs-you row and the epic page's node attention.
     rows = needs_you.needs_you_set(store, _checkout_config(), now=datetime.now(UTC))
     [row] = [r for r in rows.entries if r.item_id == ITEM]
     assert row.command == expected
@@ -856,20 +850,16 @@ def test_taken_up_preserved_work_offers_no_command_without_a_tick(
     _take_up(store, how)
 
     assert store.latest_epic_tick(EPIC).id == ticks_before
-    # Drive's notifications.
     observations = read_journaled_observations(store.latest_epic_tick(EPIC))
     assert observations is not None
     assert list(journaled_attention_events(EPIC, observations, store=store)) == []
-    # The console's needs-you set.
     rows = needs_you.needs_you_set(store, _checkout_config(), now=datetime.now(UTC))
     assert [r for r in rows.entries if r.item_id == ITEM] == []
-    # The epic page.
     detail = get_epic_detail(store, EPIC, config=_checkout_config())
     assert detail is not None
     [node] = [n for n in detail.snapshot.nodes if n.id == ITEM]
     assert node.attention is None
     assert node.recovery_command == ""
-    # The live stream.
     _cursor, frames = fetch_epic_frames(store, EPIC, {}, config=_checkout_config())
     served = json.dumps([detail.model_dump(mode="json"), frames])
     assert "kew epic continue" not in served
@@ -956,7 +946,6 @@ def test_a_failed_continue_returns_the_command_to_continue_without_a_tick(
 
     assert store.latest_epic_tick(EPIC).id == ticks_before
     expected = f"kew epic continue {EPIC} {ITEM}"
-    # Drive's notifications.
     observations = read_journaled_observations(store.latest_epic_tick(EPIC))
     assert observations is not None
     [event] = journaled_attention_events(EPIC, observations, store=store)
@@ -964,11 +953,9 @@ def test_a_failed_continue_returns_the_command_to_continue_without_a_tick(
     bucket = bucket_for(event.reason)
     assert bucket is not None
     assert fill_command(bucket.command, epic=EPIC, item=ITEM) == expected
-    # The console's needs-you set.
     rows = needs_you.needs_you_set(store, _checkout_config(), now=datetime.now(UTC))
     commands = {r.command for r in rows.entries if r.item_id == ITEM}
     assert commands == {expected}
-    # The epic page.
     detail = get_epic_detail(store, EPIC, config=_checkout_config())
     assert detail is not None
     [node] = [n for n in detail.snapshot.nodes if n.id == ITEM]
@@ -1003,7 +990,6 @@ def test_a_warm_stream_carries_the_recovery_command_as_it_moves_without_a_tick(
     config = _checkout_config()
     cursor, frames = fetch_epic_frames(store, EPIC, {}, config=config)
     assert _recovery(frames)["recovery_command"] == f"kew epic continue {EPIC} {ITEM}"
-    # Warm and quiet: nothing moved, nothing is re-sent.
     cursor, frames = fetch_epic_frames(store, EPIC, cursor, config=config)
     assert frames == []
 
@@ -1021,7 +1007,6 @@ def test_a_warm_stream_carries_the_recovery_command_as_it_moves_without_a_tick(
     if how == "abandon":
         return
 
-    # The continue's dispatch fails: the same open page gets continue back.
     _fail_dispatch(store, claimed, "exit")
     cursor, frames = fetch_epic_frames(store, EPIC, cursor, config=config)
     assert [kind for kind, _ in frames if kind == "snapshot"] == []
@@ -1031,7 +1016,6 @@ def test_a_warm_stream_carries_the_recovery_command_as_it_moves_without_a_tick(
     assert "kew epic retry" not in json.dumps(frames)
 
 
-#: What ``ui-check``'s ``host-restart-preserved-continue`` serves the browser.
 _SCENARIO = (
     Path(__file__).resolve().parents[2]
     / "frontend/fixtures/scenarios/host-restart-preserved-continue.json"

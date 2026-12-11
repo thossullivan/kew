@@ -46,9 +46,6 @@ class NoWriteStore:
     """The plan's reads. Every write is a failure, not a no-op."""
 
     def __init__(self) -> None:
-        #: Every write attempted, in order, named by method. Recorded as well
-        #: as raised so the assertion does not depend on an exception
-        #: surviving the plan's handlers.
         self.writes: list[str] = []
 
     def _wrote(self, what: str) -> None:
@@ -80,8 +77,6 @@ class NoWriteStore:
 
     def list_audit_events(self, **kwargs: Any) -> list[Any]:
         return []
-
-    # ── the writes, every one of them a test failure ────────────────────────
 
     def append_audit_event(self, **kwargs: Any) -> None:
         self._wrote(f"append_audit_event {kwargs.get('event', '?')}")
@@ -137,9 +132,6 @@ def _read(
     return response.json()
 
 
-# ── the guard ───────────────────────────────────────────────────────────────
-
-
 def test_exposed_reads_require_a_session(tmp_path: Path, inbox_client):
     client = inbox_client(_mk_app(tmp_path, expose=True), loopback_peer=True)
     assert client.get(PATH).status_code == 401
@@ -148,9 +140,6 @@ def test_exposed_reads_require_a_session(tmp_path: Path, inbox_client):
 def test_non_loopback_reads_require_a_session(tmp_path: Path, inbox_client):
     client = inbox_client(_mk_app(tmp_path, expose=False), loopback_peer=False)
     assert client.get(PATH).status_code == 401
-
-
-# ── it writes nothing ───────────────────────────────────────────────────────
 
 
 def test_a_resolve_writes_no_audit_row(tmp_path: Path, inbox_client):
@@ -199,16 +188,10 @@ def test_the_no_write_guard_survives_the_plans_own_exception_handlers(
     setattr(store, read, writing)
     client = inbox_client(_mk_app(tmp_path, store=store), loopback_peer=True)
     status: int | None = None
-    # `Wrote` leaves the ASGI stack inside anyio's exception group, so the
-    # shape it arrives in is not the assertion — "the row was written and the
-    # request did not answer 200" is.
     with suppress(BaseException):
         status = client.get(f"{PATH}?item=2302&complexity=medium").status_code
     assert store.writes == ["append_audit_event routing_decision"]
     assert status != 200
-
-
-# ── no credential value, no GitHub call ─────────────────────────────────────
 
 
 def test_no_response_carries_an_env_value(
@@ -229,9 +212,6 @@ def test_the_credential_rows_are_names_and_a_bit(tmp_path: Path, inbox_client):
     rows = plan["containment"]["credential_names_present"]
     assert rows
     assert all(set(row) == {"name", "set"} for row in rows)
-
-
-# ── the shape, and the bounds on what a caller may ask ──────────────────────
 
 
 def test_the_payload_names_a_source_for_every_field(tmp_path: Path, inbox_client):
@@ -318,6 +298,4 @@ def test_the_resolver_is_shared_across_requests(tmp_path: Path, inbox_client):
     first = app.state.dispatch_resolver
     assert client.get(PATH).status_code == 200
     assert app.state.dispatch_resolver is first
-    # And it reads the health node's probe cache, so both pages answer "is this
-    # image here" from one place.
     assert first.cache is app.state.health_reader.cache

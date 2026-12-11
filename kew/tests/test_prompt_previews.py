@@ -100,7 +100,6 @@ def test_the_dispatch_preview_is_the_prompt_its_declared_launch_would_build(
         "posture": posture,
         "contained": posture != "uncontained",
         "publication": publication,
-        # No host store was handed in, so no active profile.
         "profile": "none",
     }
     if sandboxed:
@@ -138,8 +137,6 @@ def test_a_sandbox_off_without_the_skip_previews_as_refused(tmp_path: Path) -> N
 def test_a_natively_contained_runner_previews_the_posture_admission_gives_it(
     tmp_path: Path, sections: dict
 ) -> None:
-    # Native containment is declared in runner code, so the resolver answers
-    # it before any probe or credential — and the preview must agree.
     config = _config(**sections)
     decision = resolve_effective_sandbox(config.sandbox, runner="codex")
     dto = role_preview("dispatch", PREVIEW_RENDERERS, config, tmp_path)

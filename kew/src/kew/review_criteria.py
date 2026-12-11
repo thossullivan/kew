@@ -89,7 +89,7 @@ def _fitted(
     used = 0
     for criterion in criteria:
         line = _criterion_line(criterion)
-        cost = len(line) + (1 if lines else 0)  # the newline the join adds
+        cost = len(line) + (1 if lines else 0)
         if used + cost > UNTRUSTED_BODY_MAX_CHARS:
             omitted.append(criterion.id)
             continue

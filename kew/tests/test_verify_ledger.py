@@ -62,8 +62,6 @@ PR = 7
 TEST_ID = "tests/test_widget.py::test_spins"
 HELD_ID = "tests/test_held.py::test_old_rule"
 
-#: A PR body with no **Behavior changes** section, and the same body after an
-#: edit that adds one declaring the held-out failure.
 BODY = "## Summary\nA change.\n"
 DECLARING_BODY = BODY + "\n## Behavior changes\n" + f"- {HELD_ID} — the rule moved\n"
 
@@ -190,7 +188,6 @@ def test_a_red_then_a_green_of_one_head_files_one_flaky_issue(ledger: Any) -> No
     assert create[create.index("--label") + 1] == "flaky"
     logs = [p["log_path"] for p in ledger.events(VERIFY_EVENT)]
     assert all(Path(path).is_file() for path in logs)
-    # The logs by their place beside the ledger: no home path, no user name.
     shown = [f"verify-logs/{Path(path).name}" for path in logs]
     for text in (TEST_ID, f"audit row {red}", f"audit row {green}", *shown):
         assert text in body
@@ -413,8 +410,6 @@ def _fixture_ledger(store: SqliteRunStore, root: Path) -> None:
     )
 
 
-#: What the report prints for :func:`_fixture_ledger`, every column in a fixed
-#: order: phases in the order a verify runs them, classes in theirs.
 _REPORT_TABLES = """\
 phase   real  declared  flake  main  infra  unknown  pending  total
 static     0         0      0     0      0        0        1      1
@@ -472,9 +467,6 @@ def test_kew_verify_report_refuses_a_span_it_cannot_read(
 
     assert result.exit_code == 2
     assert "30d" in result.output
-
-
-# ── what a pair of verifies may be read as ──────────────────────────────────
 
 
 def _selected(*files: str) -> SuiteSelection:
@@ -704,10 +696,6 @@ def test_the_report_leaves_out_verifies_recorded_before_the_ledger(
     assert rest == _REPORT_TABLES
 
 
-# ── what may reach a public issue ───────────────────────────────────────────
-
-#: A summary line a candidate's test output can forge: a mention and an
-#: image outside the code span the id would sit in.
 _HOSTILE = "tests/t.py::x` @octocat ![p](https://evil.example/p.png) `y"
 
 
@@ -846,9 +834,6 @@ def test_an_id_with_backticks_stays_inside_its_code_span() -> None:
     assert f"- ``{_HOSTILE}``" in body.splitlines()
 
 
-# ── a scoped frontend ───────────────────────────────────────────────
-
-
 def _scoped() -> FrontendSelection:
     return FrontendSelection(
         mode=MODE_SCOPED,
@@ -907,7 +892,6 @@ def test_a_scoped_vitest_related_run_is_part_of_the_ui_check_phase(
         check=False,
     )
 
-    # The job opened setup at its first line; this part runs after it.
     log = f"{PREFLIGHT_PASSED_MARK}\nkew-phase: setup start 0\n{done.stdout}"
     result = VerifyResult(host="local", exit_code=done.returncode, seconds=1.0, log=log)
     payload = ledger_payload(candidate, result, pr_body=BODY)

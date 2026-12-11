@@ -30,16 +30,13 @@ from kew.merge_verify import PHASE_MARK, GateOpening, run_verify
 
 _GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
 
-#: The base test the candidate's src breaks.
 _PINNED = "tests/test_pinned.py::test_pinned_behaviour"
 
-#: A gate job's log whose held-out phase reports *_PINNED* failing.
 _GATE_HELD_OUT_RED = f"{PHASE_MARK} static-gates\n{PHASE_MARK} held-out\n" + opened(
     f"{report_line(_PINNED)}kew-held-out: exit 1 seconds 2\n"
     f"{report_line()}kew-held-out: exit 0 seconds 1\n"
 )
 
-#: A gate job's log whose held-out phase ran both its runs clean.
 _GATE_CLEAN = f"{PHASE_MARK} static-gates\n{PHASE_MARK} held-out\n" + opened(
     "kew-held-out: exit 0 seconds 1\n" * 2
 )
@@ -109,7 +106,6 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     yield path
 
 
-#: A stand-in gate that records which stage it was asked for, and where.
 _RECORDING_GATE = (
     f'#!/bin/sh\necho "${{{_STAGE}:-all}} $(pwd)" >> "$HOME/kew-stages"\nFAIL\nexit 0\n'
 )

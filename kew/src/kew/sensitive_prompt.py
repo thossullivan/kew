@@ -140,9 +140,6 @@ def _ensure_root(root: Path) -> None:
         raise PromptRetentionError(f"protected prompt root is a symlink: {root}")
     try:
         root.mkdir(parents=True, mode=_DIR_MODE, exist_ok=True)
-        # 0o700 TIGHTENS a pre-existing directory and never widens one, so
-        # semgrep's "a good default is 0o644" advice is backwards here: the
-        # whole point of this root is that nobody but the owner may read it.
         os.chmod(root, _DIR_MODE)  # noqa: S103,E501  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     except OSError as exc:
         raise PromptRetentionError(f"cannot prepare {root}: {exc}") from exc

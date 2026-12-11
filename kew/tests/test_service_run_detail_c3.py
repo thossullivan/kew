@@ -67,7 +67,6 @@ def test_the_recorded_route_and_accounting_columns_reach_the_dto(store: Any) -> 
     assert dto is not None
     assert dto.run_kind == "adversarial_review"
     assert dto.item_id == ITEM
-    # A substitution is only visible as the difference between the two.
     assert (dto.model, dto.reported_model) == (
         "anthropic/claude-opus-4",
         "anthropic/claude-sonnet-4",
@@ -174,7 +173,6 @@ def test_a_malformed_verdict_row_is_tolerated_never_rewritten(store: Any) -> Non
     assert dto.verdict.head_sha is None
     assert dto.verdict.reviewer_model is None
 
-    # And the row itself is untouched.
     rows = store.list_audit_events(limit=1, event=REVIEW_VERDICT_EVENT)
     assert rows[0].payload["round"] == "one"
 
@@ -305,8 +303,6 @@ def test_a_run_that_attested_nothing_says_the_verdict_is_the_items(
     dto = get_run(store, "implementation")
     assert dto is not None and dto.verdict is not None
     assert dto.verdict.round == 1
-    # The useful reading — which decision stands over the branch it pushed —
-    # but labelled as the work item's, never as this run's own reviewed head.
     assert dto.verdict.scope == VERDICT_SCOPE_ITEM
 
 

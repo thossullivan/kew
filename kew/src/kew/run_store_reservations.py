@@ -48,8 +48,6 @@ class EpicReservationStoreMixin:
     """
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore — declared here so the mixin
-        # body type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 
@@ -300,8 +298,6 @@ class EpicReservationStoreMixin:
         )
         with self._txn_lock:
             try:
-                # The write lock is held from here to the commit, so the
-                # holder read below is the one the insert would collide with.
                 self._conn.execute("BEGIN IMMEDIATE")
                 held = self._execute(
                     "SELECT 1 FROM epic_reservations WHERE item_id = ?", (item_id,)
@@ -320,8 +316,6 @@ class EpicReservationStoreMixin:
                         ),
                     )
                     self._chained_insert_in_transaction(values)
-                # Inside the try: a commit that fails (disk full, I/O) must
-                # roll back too, never leave the write transaction open.
                 self._conn.commit()
             except BaseException:
                 self._conn.rollback()

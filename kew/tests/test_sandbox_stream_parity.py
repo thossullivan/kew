@@ -30,11 +30,6 @@ from kew.transcript_metrics import FirstEditMetrics, read_derived_evidence
 SANDBOX_IMAGE = SandboxConfig().image
 
 
-# --------------------------------------------------------------------------
-# Fixtures: one real-shaped stream per runner.
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture(autouse=True)
 def _launch_image_resolves(monkeypatch):
     """The fail-closed image gate refuses when no runtime resolves
@@ -223,8 +218,6 @@ def _stream_and_finalize(
 
     with SqliteRunStore(str(tmp_path / f"runs-{runner}.db")) as store:
         _pending_row(store, "run-1", log_file)
-        # A clock that always exceeds the flush interval: every contributing
-        # line flushes, so the mid-flight row is exercised too.
         clock = iter(range(0, 10_000, 100))
         assert (
             _stream_sandbox_log(
@@ -248,16 +241,6 @@ def _stream_and_finalize(
         return final
 
 
-# --------------------------------------------------------------------------
-# The non-claude half — what was broken.
-# --------------------------------------------------------------------------
-
-
-# --------------------------------------------------------------------------
-# The claude half — what must NOT change.
-# --------------------------------------------------------------------------
-
-
 class TestClaudeRouteCharacterization:
     """Locks the claude route's numbers across the parse_line refactor."""
 
@@ -265,8 +248,6 @@ class TestClaudeRouteCharacterization:
         row = _stream_and_finalize(
             tmp_path, _claude_stream(), "claude-code", "claude-sonnet-4-6"
         )
-        # Authoritative modelUsage totals win over the accumulated per-turn
-        # figures, exactly as before the refactor.
         assert row.estimated_cost_usd == pytest.approx(0.42)
         assert row.input_tokens == 300
         assert row.output_tokens == 100
@@ -319,7 +300,6 @@ class TestClaudeRouteCharacterization:
             )
         ]
         row = _stream_and_finalize(tmp_path, lines, "claude-code", "claude-sonnet-4-6")
-        # The per-turn accumulation stands: 100+200 in, 40+60 out, 10 write, 5 read.
         assert row.input_tokens == 300
         assert row.output_tokens == 100
         assert row.cache_creation_tokens == 10
@@ -378,11 +358,6 @@ def _stream_and_finalize_with_overrides(
         return row
 
 
-# --------------------------------------------------------------------------
-# Honest runner_name on the run row.
-# --------------------------------------------------------------------------
-
-
 class TestHonestRunnerName:
     """The sandbox run row must name the runner that actually ran.
 
@@ -397,11 +372,6 @@ class TestHonestRunnerName:
     ):
         from kew import dispatch_core, run_credentials
 
-        # The credential route is out of scope here: a contained direct
-        # OpenRouter route requires a bounded per-run key and
-        # an issued key records an env auth path that the publication gate
-        # refuses. Keep this run on the non-direct path so the row's
-        # runner name and cost are what this test observes.
         monkeypatch.setattr(
             run_credentials, "direct_openrouter_route", lambda *a, **k: False
         )
@@ -413,7 +383,7 @@ class TestHonestRunnerName:
 
         handle = MagicMock()
         handle.__iter__ = MagicMock(return_value=iter(ln + "\n" for ln in stream_lines))
-        handle.wait.return_value = 1  # non-zero: stop before the push broker
+        handle.wait.return_value = 1
 
         with (
             patch.object(
@@ -449,11 +419,6 @@ class TestHonestRunnerName:
         assert row.runner_name == "claude-code"
 
 
-# --------------------------------------------------------------------------
-# The operator console: narrate live, stay silent on the replay.
-# --------------------------------------------------------------------------
-
-
 class TestReplayIsNotReNarrated:
     """``parse_line`` prints to the console as a side effect, and finalization
     replays the WHOLE transcript through it for telemetry. Without the mute,
@@ -485,7 +450,6 @@ class TestReplayIsNotReNarrated:
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             _pending_row(store, "run-1", log_file)
             self._stream(tmp_path, store, log_file)
-            # The live half: the operator DOES see the run as it happens.
             assert "thinking about it" in capsys.readouterr().err
             _finalize_sandbox_run(
                 store,
@@ -498,7 +462,6 @@ class TestReplayIsNotReNarrated:
             row = store.get("run-1")
         assert "thinking about it" not in replay_output
         assert replay_output == ""
-        # Muted display, unchanged telemetry.
         assert row is not None
         assert row.estimated_cost_usd == pytest.approx(0.42)
 
@@ -553,12 +516,6 @@ def test_live_narration_redacts_before_display_and_replay_stays_mute(
         _pending_row(store, "run-1", tmp_path / "live.log")
         _finalize_sandbox_run(store, "run-1", exit_code=0, runner="claude-code")
     assert capsys.readouterr().err == ""
-
-
-# ---------------------------------------------------------------------------
-# I06T: native and contained streams derive the SAME evidence, keeping neither
-# transcript — and nothing downstream replays one.
-# ---------------------------------------------------------------------------
 
 
 class TestSanitizedStreamParity:
@@ -736,12 +693,6 @@ class TestNoRawReingest:
     def test_stream_writers_never_write_a_raw_line(self):
         from kew import dispatch_sandbox, orchestrator
 
-        # ``sandbox_log_fold`` is the contained path's writer: the per-line body
-        # of ``_stream_sandbox_log`` moved into it when a run placed on a host
-        # had to fold its relayed stream through the same code. The
-        # guarantee follows the writer, so this inspects the function that
-        # actually holds the ``write`` — inspecting the loop that calls it would
-        # pass against any body it delegated to.
         for fn in (orchestrator._process_line, dispatch_sandbox.sandbox_log_fold):
             tree = definition(fn)
             assert any(_method(call) == "observe" for call in calls(tree)), (
@@ -751,7 +702,6 @@ class TestNoRawReingest:
                 f"{fn.__name__} writes nothing — this check would hold vacuously"
             )
             assert not _raw_writes(tree), (fn.__name__, _raw_writes(tree))
-        # And the loop that drives it keeps no raw line of its own.
         loop = definition(dispatch_sandbox._stream_sandbox_log)
         assert not _raw_writes(loop), _raw_writes(loop)
 

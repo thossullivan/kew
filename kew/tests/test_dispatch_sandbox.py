@@ -76,14 +76,6 @@ def _round_nine_run_container(
             )
 
 
-# Round 9's exec-window test is gone with the daemon exec_start evidence it
-# exercised: it built ["docker", "exec", <id>, "claude", "--print"] by hand,
-# a shape kew never produces — every contained agent is exec'd through
-# /usr/local/bin/kew-agent-entrypoint, whose acknowledgement is the startup
-# evidence (governed review round 2, 2026-09-21;
-# tests/test_governed_round2_startup_evidence.py pins the argv shape).
-
-
 @pytest.mark.parametrize(
     ("situation", "started", "failure"),
     [
@@ -115,7 +107,6 @@ def test_optional_handle_capabilities_preserve_workload_evidence(
                 return
             self._started = started
             yield "" if situation == "empty-string" else "workload output\n"
-            # Evidence must reach the result before the next read can fail.
             assert result.launched is started
             if situation == "stream-failure":
                 raise OSError("stream failed")
@@ -569,7 +560,6 @@ def proxy_host(monkeypatch):
 
 def _config(mode, runtime):
     config = DispatchConfig()
-    # Isolate launch behavior from validation, which test_config covers.
     config.sandbox = config.sandbox.model_copy(
         update={"proxy_environment": mode, "runtime": runtime}
     )
@@ -746,12 +736,8 @@ def test_filter_install_threads_proxy_policy(monkeypatch, mode):
             proxy_port=4000,
             proxy_environment=mode,
         )
-    # Main's helper ownership stops the failed helper after creation,
-    # so the creation argv is the first runtime call, not the last.
     argv = command.call_args_list[0].args[0]
     assert argv[:2] == ["docker", "create"]
-    # Only the six inheritable names pass by name under inherit; FTP_PROXY,
-    # ALL_PROXY and their lowercase forms are blank under either policy.
     assert _proxy_args(argv) == [
         name if mode == "inherit" and name in CONTAINER_PROXY_NAMES else f"{name}="
         for name in PROXY_NAMES
@@ -935,10 +921,8 @@ class TestWhatAPlacedAttemptAttests:
     is written from the instance's own answer instead.
     """
 
-    #: The ID this machine resolved, which a placed attempt may not claim.
     LOCAL_IMAGE_ID = "sha256:" + "a" * 64
 
-    #: The ID the instance resolved for the same tag.
     INSTANCE_IMAGE_ID = "sha256:" + "b" * 64
 
     def test_only_a_deferred_or_sidecar_attempt_waits(self) -> None:
@@ -993,9 +977,6 @@ class TestWhatAPlacedAttemptAttests:
     ) -> None:
         from kew.dispatch_sandbox import _record_placed_profile, _record_sandbox_start
 
-        # The attempt's auth path, which the publication gate this records
-        # through reads: a placed launch forwards the runner's declared
-        # variable by name exactly as a local contained one does.
         monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "kew-fixture-model-credential")
         with SqliteRunStore(str(tmp_path / "placed.db")) as store:
             run_id = _record_sandbox_start(
@@ -1030,9 +1011,6 @@ class TestWhatAPlacedAttemptAttests:
             recorded = store.require_route_profile(run_id, 1).profile_json
             assert self.INSTANCE_IMAGE_ID in recorded
             assert self.LOCAL_IMAGE_ID not in recorded
-
-
-# ── an OpenShell sandbox whose delete is unconfirmed ─────────────────
 
 
 def test_the_store_records_a_gateway_id_only_for_openshell(tmp_path: Path) -> None:

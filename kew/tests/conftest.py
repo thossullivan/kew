@@ -23,16 +23,6 @@ from support import (
     tree_scan,
 )
 
-# -- Hermetic log dir: no test may touch the repo-local dispatch.db --
-# We redirect the *default* log dir via ``config._DEFAULT_LOG_DIR_OVERRIDE`` —
-# not ``KEW_LOG_DIR``. KEW_LOG_DIR is an env *override* that load_config layers
-# on top of any kew.toml value, so setting it would clobber the tests that
-# deliberately configure their own ``logging.dir`` (health, approve).
-#
-# The session-wide baseline is set at *import time* (before test modules are
-# collected) so decorator-evaluated configs — ``@patch(..., return_value=
-# DispatchConfig())`` builds the config when the decorator runs, not when the
-# test does — are already pointed off-repo.
 import kew.config as _kew_config
 import kew.repo_host as _kew_repo_host
 import kew.subprocess_utils as _kew_subprocess_utils
@@ -45,25 +35,9 @@ _SESSION_WORKTREE_DIR = tempfile.mkdtemp(prefix="kew-test-worktrees-")
 _kew_config._DEFAULT_LOG_DIR_OVERRIDE = _SESSION_LOG_DIR
 _kew_config._DEFAULT_WORKTREE_BASE_OVERRIDE = _SESSION_WORKTREE_DIR
 
-# Created at import, before any fixture can redirect the temp root, so it is the
-# one directory the suite must remove for itself.
 atexit.register(shutil.rmtree, _SESSION_LOG_DIR, True)
 atexit.register(shutil.rmtree, _SESSION_WORKTREE_DIR, True)
 
-
-# -- No operator secret is readable from a test process --
-#
-# A failing mock assertion prints the call the mock actually received, and the
-# container launcher passes the *process* environment straight through
-# (``launch_environment(os.environ, ...)``).
-#
-# Nothing in this suite needs a real credential: every test that wants one sets
-# its own with ``monkeypatch.setenv``, which layers on top of this removal. So
-# the whole class is removed once, for the whole run, and what a failure can
-# print is then fixture values only.
-#
-# Removal happens at import, before collection, so even a collection-time
-# error cannot print them.
 
 _SECRET_ENV_PREFIXES = ("GH_", "GITHUB_", "LINEAR_", "ANTHROPIC_", "OPENROUTER_")
 _SECRET_ENV_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET")
@@ -79,23 +53,6 @@ def is_secret_env_name(name: str) -> bool:
     )
 
 
-# -- ...except the one round that must sweep for the operator's own value --
-# The only real value it can look for is the operator's own — and the removal
-# above had already deleted exactly the names
-# ``runner_credential_env_vars("claude-code")`` declares by the time the round
-# ran, so its sweep iterated an empty set and could not fail.
-# The values are held back as they are removed, for that round to read.
-# Gated on the same opt-in as the round itself: for every ordinary run nothing
-# is held and the guarantee above is unweakened. Even for the live run the hold
-# is as narrow as the round needs:
-# - only the names the round sweeps for;
-# - reachable only through the ``live_round_credentials`` fixture, which takes
-#   the values OUT of this module when the round starts and clears its own copy
-#   when the round ends — there is no accessor a module can import and call;
-# - dropped at the end of collection when no collected test requests that
-#   fixture.
-# Never back in ``os.environ``, so they still cannot reach a container through
-# ``launch_environment(os.environ)`` or a printed mock call.
 _LIVE_ROUND_OPT_IN = "KEW_LIVE_OPENSHELL"
 _LIVE_ROUND_FIXTURE = "live_round_credentials"
 _held_for_live_round: dict[str, str] = {}
@@ -212,12 +169,6 @@ def _no_operator_secrets_in_env() -> None:
     _scrub_secret_env()
 
 
-# -- No test reaches the operator's gh --
-# The ``gh`` on PATH when the session starts is the operator's. A test fakes
-# the forge by replacing the ``run``/``Popen`` it calls or by putting its own
-# stub ``gh`` on PATH; anything that still launches the session's ``gh`` is
-# refused before it spawns, and the test fails naming itself. ``shutil.which``
-# is read here, at import, before a fixture can wrap it.
 _real_which = shutil.which
 _SESSION_GH = _real_which("gh")
 _OPERATOR_GH = os.path.realpath(_SESSION_GH) if _SESSION_GH else None
@@ -256,7 +207,6 @@ def _no_operator_gh(
     launch = subprocess.Popen._execute_child  # type: ignore[attr-defined]
 
     def _guarded(self: Any, args: Any, executable: Any, *rest: Any) -> Any:
-        # rest: preexec_fn, close_fds, pass_fds, cwd, env, ...
         if _launch_target(args, executable, rest[4]) == _OPERATOR_GH:
             argv = [args] if isinstance(args, str | bytes) else list(args)
             refused.append(" ".join(["gh", *map(os.fsdecode, argv[1:5])]))
@@ -279,7 +229,6 @@ def _no_operator_gh(
         )
 
 
-#: What the forge answers ``gh repo view --json url`` with, for the host only.
 _FORGE_REPO_VIEW = '{"url": "https://github.com/owner/repo"}\n'
 
 
@@ -457,7 +406,6 @@ def real_ci_approval_revoke() -> None:
     """Opt out of the suite's stubbed CI-approval revoke."""
 
 
-# Every module that binds kew.dispatch_core.revoke_ci_approval by name.
 _CI_APPROVAL_REVOKE_BINDINGS = (
     "kew.dispatch_core",
     "kew.review",
@@ -547,7 +495,6 @@ def _hermetic_runner_binaries(
         if command in runner_binaries:
             return str(fake_runner)
         found = real_which(command, mode=mode, path=path)
-        # The stripped-PATH regression run hides Homebrew's gh on macOS.
         if command == "gh" and found is None:
             return str(fake_runner)
         return found
@@ -567,9 +514,6 @@ def _guard_repo_dispatch_db() -> Generator[None]:
             "an isolated tmp dir. Point the CLI at KEW_LOG_DIR / a tmp_path log "
             f"dir (see conftest._hermetic_log_dir). Removed: {_REPO_DISPATCH_DB}"
         )
-
-
-# -- Project-wide audit context reset (autouse) --
 
 
 @pytest.fixture(autouse=True)
@@ -631,13 +575,6 @@ def _default_no_sandbox_runtime(
         direct: bool = True,
         **route,
     ):
-        # ONLY the environment default is adjusted. A test that says
-        # `enabled = False` or `enabled = True` is making a statement about
-        # posture, and this fixture must not answer it for them — that would
-        # hide the very behaviour such a test exists to check.
-        #
-        # ``**route`` forwards the caller's own route facts (``gateway_launch``)
-        # untouched: this fixture adjusts the host default and nothing else.
         if config.enabled != "auto" or config.dangerously_skip_containment:
             return original(config, runner=runner, store=store, direct=direct, **route)
         return original(
@@ -648,9 +585,6 @@ def _default_no_sandbox_runtime(
             **route,
         )
 
-    # Patch every binding, not just the definition: importers did
-    # `from kew.sandbox import resolve_effective_sandbox`, so their module
-    # attribute is already bound and would not see a patch on kew.sandbox.
     monkeypatch.setattr(sandbox, "resolve_effective_sandbox", _uncontained_by_default)
     for module_name in ("kew.dispatch_core", "kew.dispatch_sandbox"):
         module = sys.modules.get(module_name)
@@ -668,9 +602,6 @@ def _reset_audit_context():
     audit.set_audit_context(repo=None)
     yield
     audit.set_audit_context(repo=None)
-
-
-# -- Event factories for log/TUI tests --
 
 
 def make_started_event(ts: float = 1711000000.0) -> dict:
@@ -786,29 +717,13 @@ def _guard_mock_filesystem_paths() -> Generator[None]:
     )
 
 
-# --- The serial phase --------------------------------------------------------
-# A module that drives a Textual App through its pilot is timing sensitive by
-# default. A pilot module escapes that default only by waiting through
-# tests/support/tui_wait.py, whose waits all carry a deadline and name what they
-# waited for. So the marker is applied here from the module source, not by hand
-# — a new pilot test file that pumps the app blindly cannot land in the parallel
-# phase by omission, it has to call one of those waits to get there. Tests with
-# a real wall-clock deadline carry @pytest.mark.serial by hand.
-
-
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
     for item in items:
         if serial_phase.needs_the_serial_phase(str(item.path)):
             item.add_marker(pytest.mark.serial)
-    # Recorded after the marker above is applied and before the deselection
-    # below, so it is what an opted-in, unfiltered run collects.
     repo_inventory.record_collection(items)
-
-
-# --- The shard option --------------------------------------------------------
-# `--shard=K/N` splits the phase across machines.
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -832,20 +747,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
-#: The name ``tests/test_shard.py`` looks the shard plugin up under.
 SHARD_PLUGIN_NAME = "kew-test-shard"
 
-# --- KEW_REQUIRE_TOOLS=1: no silent skips on a gate ---------------------------
-# CI and scripts/verify.sh set it; a skip the environment caused then fails and
-# names what was missing.
 REQUIRED_TOOLS_PLUGIN_NAME = "kew-required-tools"
 
 
 def pytest_configure(config: pytest.Config) -> None:
     spec = config.getoption("shard", default=None)
     if spec:
-        # Before collection, not during it: a malformed --shard should stop the
-        # run rather than surface as a deselection count nobody reads.
         shard.parse_shard(spec)
     if not config.pluginmanager.hasplugin(SHARD_PLUGIN_NAME):
         config.pluginmanager.register(shard, SHARD_PLUGIN_NAME)
@@ -865,8 +774,6 @@ def _require_tools_stays_out_of_tests(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def pytest_report_header(config: pytest.Config) -> list[str] | None:
     lines = []
-    # A stray override would point every whole-tree scan at another tree; say
-    # which one, so an ordinary run shows it.
     scanned = tree_scan.override_header()
     if scanned:
         lines.append(scanned)
@@ -874,8 +781,6 @@ def pytest_report_header(config: pytest.Config) -> list[str] | None:
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
-    # pytest hides the report header under -q, which is how most runs go; the
-    # summary is printed at every verbosity.
     scanned = tree_scan.override_header()
     if scanned:
         terminalreporter.write_line(scanned)

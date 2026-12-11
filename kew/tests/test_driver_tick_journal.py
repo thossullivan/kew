@@ -30,8 +30,6 @@ from kew.graph.driver.lock import single_driver_lock
 from kew.graph.driver.result import TerminalSignal
 from kew.run_store import RunRecord
 
-# Re-exported by assignment (not `from x import y`) so ruff's F811 doesn't
-# mistake the pytest-fixture-as-parameter pattern for a real redefinition.
 driver_env = _fx.driver_env
 _no_real_git = _fx._no_real_git
 _isolate_tool_paths = _fx._isolate_tool_paths
@@ -76,7 +74,6 @@ def test_preflight_raise_writes_nothing(tmp_path, driver_env, monkeypatch) -> No
 
 
 def test_invalid_graph_journals_all_stuck_stalled(tmp_path, driver_env) -> None:
-    # A 2-cycle: 1 <-> 2.
     driver_env.deps = FakeSource(
         nodes=[_node("1"), _node("2")],
         edges=[Edge("1", "2"), Edge("2", "1")],
@@ -101,8 +98,6 @@ def test_invalid_graph_journals_all_stuck_stalled(tmp_path, driver_env) -> None:
     assert state.last_tick_ts is not None
     assert state.tick_count == 1
 
-    # A second, identical tick dedups against the journal (still 1 row) but
-    # the heartbeat still records that a tick ran.
     driver_env.advance()
     assert driver_env.store.count_epic_ticks(EPIC) == 1
     state2 = driver_env.store.get_epic_driver_state(EPIC)
@@ -126,7 +121,7 @@ def test_normal_tick_journals_patched_statuses(tmp_path, driver_env) -> None:
     tick = driver_env.store.latest_epic_tick(EPIC)
     assert tick is not None
     by_id = {n["id"]: n for n in tick.snapshot["nodes"]}
-    assert by_id["1"]["status"] == "in_progress"  # action-patched (overlay said todo)
+    assert by_id["1"]["status"] == "in_progress"
     assert by_id["2"]["status"] == "todo"
     assert tick.actions["dispatched"] == ["1"]
     assert "1" not in tick.snapshot["frontier"]
@@ -151,8 +146,6 @@ def test_journal_append_failure_fails_tick(tmp_path, driver_env, monkeypatch) ->
     with pytest.raises(RuntimeError, match="db exploded"):
         driver_env.advance()
 
-    # Heartbeat phase 1 (begin_epic_tick) already ran before journaling —
-    # phase 2 (finish_epic_tick) must NOT have run since the tick raised.
     state = driver_env.store.get_epic_driver_state(EPIC)
     assert state is not None
     assert state.last_tick_started_at is not None
@@ -162,7 +155,6 @@ def test_journal_append_failure_fails_tick(tmp_path, driver_env, monkeypatch) ->
 def test_journal_append_failure_fails_tick_on_invalid_graph(
     tmp_path, driver_env, monkeypatch
 ) -> None:
-    # Same cyclic graph as the invalid-graph test: 1 <-> 2.
     driver_env.deps = FakeSource(
         nodes=[_node("1"), _node("2")],
         edges=[Edge("1", "2"), Edge("2", "1")],
@@ -176,8 +168,6 @@ def test_journal_append_failure_fails_tick_on_invalid_graph(
     with pytest.raises(RuntimeError, match="db exploded"):
         driver_env.advance()
 
-    # The invalid-graph branch journals too, so the same loud-failure
-    # contract applies: phase-1 heartbeat ran, phase-2 must not have.
     state = driver_env.store.get_epic_driver_state(EPIC)
     assert state is not None
     assert state.last_tick_started_at is not None
@@ -208,17 +198,11 @@ def test_audit_corroboration_journal_superset_of_chain(tmp_path, driver_env) -> 
         }
     )
 
-    # Tick 1: dispatch "1".
     result1 = driver_env.advance()
     assert result1.dispatched == ("1",)
 
-    # `reserve_epic_node_item` stamps `reserved_at` with real wall-clock, but
-    # this scripted timeline pins every run row to the frozen `NOW`. Pin the
-    # reservation into the same clock domain so the reconciler admits the
-    # terminal `run-1` row and "1" reads DONE.
     _pin_reservation(driver_env.store, "1")
 
-    # Tick 2: "1" completes -> DONE, unblocking "2" into dispatch.
     driver_env.store.save(
         RunRecord(
             run_id="run-1",
@@ -238,7 +222,6 @@ def test_audit_corroboration_journal_superset_of_chain(tmp_path, driver_env) -> 
     assert result2.dispatched == ("2",)
     _pin_reservation(driver_env.store, "2")
 
-    # Tick 3: "2" completes -> COMPLETE.
     driver_env.store.save(
         RunRecord(
             run_id="run-2",
@@ -258,7 +241,7 @@ def test_audit_corroboration_journal_superset_of_chain(tmp_path, driver_env) -> 
     assert result3.signal == TerminalSignal.COMPLETE
 
     rows = driver_env.store.list_epic_ticks(EPIC)
-    assert len(rows) == 3  # each tick changed state -> no dedup
+    assert len(rows) == 3
 
     journal_transitions: set[tuple[int, str | None, str]] = set()
     prev_snapshot: dict | None = None
@@ -273,7 +256,5 @@ def test_audit_corroboration_journal_superset_of_chain(tmp_path, driver_env) -> 
         if (e.payload or {}).get("epic_ref") == EPIC
     }
 
-    # Emission is best-effort, so in general chain <= journal; nothing drops
-    # in this test, so assert equality.
     assert chain_transitions <= journal_transitions
     assert chain_transitions == journal_transitions

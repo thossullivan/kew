@@ -70,9 +70,6 @@ _ARTIFACT_SELECT = f"SELECT {', '.join(_ARTIFACT_COLS)} FROM run_artifact"  # no
 
 _KEY_CLAUSE = " WHERE run_id = ? AND attempt_number = ? AND kind = ?"
 
-# Built once from module constants (column names and a fixed WHERE clause),
-# never from caller input — every value below is a bound parameter. bandit
-# reports the construction site, so the suppressions live here.
 _UPDATE_RETENTION = "UPDATE run_artifact SET terminal_at = ?, expires_at = ?"
 _SET_RETENTION_SQL = _UPDATE_RETENTION + _KEY_CLAUSE  # nosec B608
 _UPDATE_PURGED = "UPDATE run_artifact SET storage = ?, purged_at = ?, purge_reason = ?"
@@ -126,7 +123,6 @@ class ArtifactStoreMixin:
     """The ``run_artifact`` surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore.
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 

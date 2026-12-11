@@ -85,8 +85,6 @@ def host_lock_held(directory: Path, key: str) -> bool:
     :func:`host_lock` itself, which stays the guarantee.
     """
     path = lock_path(directory, key)
-    # Checked rather than caught: :func:`host_lock` never unlinks the file, so
-    # one that exists now still exists when it is opened below.
     if not path.exists():
         return False
     with path.open("r", encoding="utf-8") as handle:

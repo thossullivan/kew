@@ -601,8 +601,6 @@ def _partition_findings(
 
 def _claimed_outcome(raw_result: Any) -> CriterionOutcome:
     """The reviewer's ``result`` as one of the three states, else ``unverifiable``."""
-    # ``isinstance`` first: a reviewer can put any JSON value here, and an
-    # unhashable one (a list, an object) raises on a dict lookup.
     if not isinstance(raw_result, str):
         return _UNVERIFIABLE
     return _CRITERION_OUTCOMES.get(raw_result, _UNVERIFIABLE)
@@ -806,18 +804,11 @@ def _test_changes_refusal(
     )
 
 
-#: The ``not_checked`` kinds the reviewer prompt names. A named kind outside
-#: this set makes the verdict unparseable. Case and surrounding space are
-#: normalized, not refused.
 NOT_CHECKED_KINDS: frozenset[str] = frozenset(
     {"browser", "full_suite", "docker", "network", "host", "other"}
 )
 _COVERAGE_HOW: frozenset[str] = frozenset({"executed", "read"})
-#: The longest coverage or not-checked text field kept, in characters.
 COVERAGE_TEXT_CAP = 300
-#: A target a reader can open: ``path:line``, ``path:line-line``,
-#: ``path:line:col``, ``path:L42`` / ``path:L42-L50``, or a pytest node id
-#: (``path::name[::name...]``, with an optional ``[param]``).
 _COVERAGE_TARGET = re.compile(
     r"^[^\s:]+(?::(?:L?\d+(?:-L?\d+)?|\d+:\d+)"
     r"|::[^\s:\[\]]+(?:::[^\s:\[\]]+)*(?:\[[^\n]+\])?)$"
@@ -1166,25 +1157,14 @@ class CollectedSidecar:
     error_category: str | None = None
 
 
-#: ``error_category`` of a reviewer run a provider usage limit ended. Not a
-#: verdict and not a hold: the round is retried once the limit resets.
 RATE_LIMITED_CATEGORY = "rate_limited"
 
-#: The lane that failed for a rate-limited round.
 RATE_LIMITED_LAYER = "rate_limit"
 
-#: The lane that failed for a reviewer that ran and whose stream carried no
-#: admissible verdict.
 STREAM_LAYER = "stream"
 
-#: ``error_category`` of a reviewer run that exited 0 with more than one result
-#: event, none of them carrying a different verdict. A runner fault, retried
-#: once per node and head before it holds.
 MULTIPLE_RESULTS_CATEGORY = "review_multiple_results"
 
-#: ``error_category`` of a reviewer run that failed and left no verdict.
-#: It holds under its own name with the exit and what the stream lacked,
-#: never as a bare ``review_unparseable``, and is not retried.
 FAILED_NO_VERDICT_CATEGORY = "review_failed_no_verdict"
 
 

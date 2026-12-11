@@ -157,7 +157,6 @@ def test_effective_lanes_follow_routing_fallbacks():
     config.agent.model = "claude-haiku-4-5"
     assert api_models.effective_lane_models(config) == {
         "default": "claude-opus-5-5",
-        # A runner-only route inherits agent.model, as resolve_runner does.
         "simple": "claude-haiku-4-5",
         "medium": "claude-opus-5-5",
         "complex": "claude-sonnet-4-6",
@@ -200,7 +199,6 @@ def test_every_lane_mark_is_the_model_resolve_runner_dispatches(
     lanes = api_models.effective_lane_models(config)
     for lane in ("default", "simple", "medium", "complex"):
         tier = None if lane == "default" else lane
-        # A lane resolving to no model is left out: the runner picks it.
         assert lanes.get(lane, "") == resolve_runner(config, tier).model
 
 
@@ -249,7 +247,6 @@ def test_lane_marks_are_the_projects_routing_not_kews_shipped_default():
         "complex",
     ]
     assert rows[shipped]["routed_lanes"] == []
-    # kew's shipped default is still reported, under its own key.
     assert "default" in rows[shipped]["default_lanes"]
 
 

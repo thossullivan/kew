@@ -102,7 +102,6 @@ class IssueCost:
     cost_usd: float
     status: str
     pr_url: str | None
-    # Durable work-item id; ``None`` for legacy rows predating the column.
     item_id: str | None = None
 
 
@@ -282,14 +281,9 @@ class ReportStats:
     )
     interactive_total_usd: float = 0.0
     cache: CacheStats | None = None
-    # Planned half of the cost pair: summed token×pricing-bound spend
-    # over the ``planned_run_count`` runs that recorded a bound, plus those
-    # runs' actual spend. Rows predating the column are excluded from all three.
     planned_spend: float = 0.0
     paired_spend: float = 0.0
     planned_run_count: int = 0
-    # Readiness-probe spend: real money, inside ``total_spend``. Every OTHER field
-    # on this dataclass is computed over the customer cohort with probes removed.
     probe_spend: float = 0.0
 
 
@@ -327,8 +321,6 @@ def _status_counts(records: Sequence[RunRecord]) -> dict[str, int]:
         ):
             counts["killed"] += 1
         elif r.status == "budget_stop":
-            # Graceful budget stop folds into the budget_stopped family
-            # for reporting — same terminal outcome, WIP committed.
             counts["budget_stopped"] += 1
         elif r.status in (
             "success",
@@ -396,7 +388,7 @@ def _aggregate_issue_costs(
 ) -> dict[str, IssueCost]:
     """Accumulate per-issue cost over window runs (ordered by started_at)."""
     issues: dict[str, IssueCost] = {}
-    for r in records:  # list_since() orders by started_at ascending
+    for r in records:
         if status_filter is not None:
             if isinstance(status_filter, set):
                 if r.status not in status_filter:
@@ -1015,8 +1007,6 @@ def build_report_result(
     window = _load_window(config, since)
     records = window.records
     pr_urls = _distinct_pr_urls(records)
-    # pr_states is always a dict (never None): persisted reads cannot produce None.
-    # An empty dict means "no PRs with a stored state yet" → renders "PRs merged: 0".
     pr_states = pr_states_by_url(records)
     repo = config.project.repo or _repo_from_pr_urls(pr_urls) or "(unknown repo)"
     pricing_overrides = build_pricing_overrides(config.pricing.overrides)

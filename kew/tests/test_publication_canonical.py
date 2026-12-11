@@ -215,9 +215,6 @@ def test_gate_restoration_reaches_canonical_publication(
         check=False,
     )
 
-    # The fake build rewrites the snapshot, as a build that fetched statistics
-    # would. The gates refuse that and name the file; they still put the entry
-    # back, which is what publication depends on below.
     assert completed.returncode == 1, completed.stderr
     assert "the gates changed" in completed.stderr
     assert "repo-stats.json" in completed.stderr

@@ -49,7 +49,6 @@ from kew.review_audit import emit_review_verdict
 from kew.run_store import ADVERSARIAL_REVIEW_RUN_KIND, RunRecord, SqliteRunStore
 from kew.tracking import DispatchResult
 
-# advance() preflights tools into the global allowlist; restore it afterwards.
 _isolate_tool_paths = _fx._isolate_tool_paths
 
 REPO = "o/r"
@@ -270,19 +269,14 @@ class TestAnEpicOfTwoDependentNodes:
         runner = _FakeRunner(world)
         store = world.store
 
-        # Tick 1: only the root is dispatchable; the dependent has no row at all.
         assert _tick(world, runner, approvers=[APPROVER]).dispatched == ("1",)
         assert [r.item_id for r in store.list_epic_reservations(EPIC)] == ["1"]
         assert store.list_by_item("2") == []
 
-        # The run publishes, the fresh-context reviewer says READY on that exact
-        # head, and a human approves after the verdict.
         pr = runner.finish("1")
         runner.review("1", verdict="READY")
         _approve_after_verdict(world, pr)
 
-        # Tick 2 merges the root. The dependent is still unreserved and has no
-        # run: the merge and the release are not the same instant.
         merged = _tick(world, runner, approvers=[APPROVER])
         assert merged.merged == ("1",)
         assert merged.dispatched == ()
@@ -303,22 +297,17 @@ class TestAnEpicOfTwoDependentNodes:
         ]
         assert _git(world.origin, "rev-parse", "main") == runner.heads["1"]
 
-        # Tick 3 releases the dependent.
         assert _tick(world, runner, approvers=[APPROVER]).dispatched == ("2",)
         assert [r.item_id for r in store.list_epic_reservations(EPIC)] == ["2"]
         assert [r.status for r in store.list_by_item("2")] == ["pending"]
         assert runner.dispatched == ["1", "2"]
 
-        # The ledger's journal orders it: dispatch 1, merge 1, and only on a
-        # later tick, dispatch 2.
         journal = _journal(store)
         merge_tick = next(i for i, a in enumerate(journal) if "1" in a["merged"])
         dependent_ticks = [i for i, a in enumerate(journal) if "2" in a["dispatched"]]
         assert journal[0]["dispatched"] == ["1"]
         assert dependent_ticks and min(dependent_ticks) > merge_tick
 
-        # And the dependent was cut from the base the merge moved: its branch
-        # carries node 1's commit under its own.
         assert _commits(world.origin, "agent/issue-2") == [
             "feat: node 2",
             "feat: node 1",
@@ -414,7 +403,6 @@ class TestTheMergeVerdictRuleInTheDrive:
         assert world.forge.merges() == []
         assert _git(world.origin, "rev-parse", "main") != runner.heads["1"]
         assert _merge_blocks(world.store) == ["merge-verdict-needs-changes"]
-        # Waiting on a re-review, not a broken pipeline.
         assert result.signal is TerminalSignal.AWAITING_MERGES
         assert world.forge.unmodelled == []
 
@@ -520,8 +508,6 @@ class TestABudgetStopMidRun:
         outcome = self._stop_mid_run(world)
 
         assert outcome.exit_code == 143
-        # `git log` on the branch, not a mock: kew committed the half-written
-        # step on top of the agent's own commit, and nothing is left behind.
         subjects = _commits(world.checkout, "agent/issue-1")
         assert subjects[1:] == ["feat: step one", "base"]
         assert subjects[0].startswith("feat(#1)")
@@ -537,7 +523,6 @@ class TestABudgetStopMidRun:
 
         self._stop_mid_run(world)
 
-        # The forge was told why, in the label and the comment kew wrote.
         assert world.config.labels.budget_stop in world.forge.labels(1)
         comments = [c["body"] for c in world.forge.issues[1]["comments"]]
         assert any(
@@ -545,8 +530,6 @@ class TestABudgetStopMidRun:
             for body in comments
         )
 
-        # The next ticks hold it there: never re-dispatched, its dependent never
-        # released, and the reason names the budget stop.
         for _ in range(2):
             result = _tick(world, runner, approvers=[])
             assert result.dispatched == ()

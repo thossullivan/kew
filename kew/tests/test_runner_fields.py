@@ -30,7 +30,6 @@ def test_round13_hashable_dataclass_mapping_keys_remain_safe():
     value = {_OpaqueHeader("opaque-TOPSECRET"): "public", "status": "available"}
     retained = exception_text(ValueError(value))
     assert "opaque-TOPSECRET" not in retained
-    # The serialized key contains the Authorization stem and is opaque too.
     assert "public" not in retained
     assert "available" in retained
     assert "<redacted>" in retained

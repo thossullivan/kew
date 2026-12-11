@@ -77,7 +77,7 @@ cc = _load()
 @pytest.fixture(autouse=True)
 def _git_on_the_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
     resolved = shutil.which("git")
-    assert resolved is not None  # the module-level skipif already guarantees it
+    assert resolved is not None
     monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "git", resolved)
 
 
@@ -143,10 +143,10 @@ def test_the_cli_seeds_its_own_git_allowlist_in_a_clean_process(
     monkeypatch.setattr(subprocess_utils, "TOOL_PATHS", {})
     assert "git" not in subprocess_utils.TOOL_PATHS
 
-    rc = _status(repo)  # `status` reaches the carrier's git read
+    rc = _status(repo)
 
-    assert "git" in subprocess_utils.TOOL_PATHS  # main() self-seeded the allowlist
-    assert rc in (0, 1)  # a real verdict, not an allowlist crash
+    assert "git" in subprocess_utils.TOOL_PATHS
+    assert rc in (0, 1)
 
 
 def _gate(

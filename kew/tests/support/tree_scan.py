@@ -140,7 +140,7 @@ def path_text(rel: str) -> str | None:
         try:
             return path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
-            return None  # an image or a font has no prose to scan
+            return None
     if override_active():
         raise AssertionError(f"{rel} is tracked but not on disk in {scan_root()}")
     return None

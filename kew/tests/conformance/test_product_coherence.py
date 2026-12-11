@@ -42,11 +42,6 @@ from support import product_coherence as pc
 from kew.service.models import WorkViewDTO
 from kew.service.work import NoChangeFact, PublicationFact, WorkFacts
 
-# --------------------------------------------------------------------------- #
-# The gate catalogue. One sentence per gate, taken from the spec, so a reader
-# can check what is claimed without opening the spec beside it.
-# --------------------------------------------------------------------------- #
-
 GATES: dict[str, str] = {
     "PCJ-0": "before entrusting work or money, the visible contract is honest",
     "PCJ-1": "one admitted item becomes one decision-ready change and syncs",
@@ -91,14 +86,10 @@ class Case:
 
     name: str
     gates: tuple[str, ...]
-    #: What this case exists to prove, in the customer's terms.
     claim: str
     build: Callable[[], WorkFacts]
     expect: Expect
-    #: Actions the spec forbids this state from ever offering or recommending.
     forbidden_actions: tuple[str, ...] = ()
-    #: Dimension words this state may never report (the "forbidden false
-    #: outcome" column of the PCJ-3 recovery rail).
     forbidden_states: tuple[tuple[str, str], ...] = ()
 
 
@@ -131,11 +122,6 @@ def _expect(**over: object) -> Expect:
     return Expect(**base)  # type: ignore[arg-type]
 
 
-# --------------------------------------------------------------------------- #
-# PCJ-0 — prove this route is ready (C0)
-# --------------------------------------------------------------------------- #
-
-
 def _contract_only() -> WorkFacts:
     """Nothing has probed the boundary: configured, live unverified."""
     return pc.facts()
@@ -151,11 +137,6 @@ def _fleet_stopped() -> WorkFacts:
         fleet_stopped=True,
         fleet_stop_reason="a person stopped the fleet",
     )
-
-
-# --------------------------------------------------------------------------- #
-# PCJ-1 — one bounded item becomes one decision-ready change (C1-C6)
-# --------------------------------------------------------------------------- #
 
 
 def _in_flight() -> WorkFacts:
@@ -255,11 +236,6 @@ def _no_change_authorized() -> WorkFacts:
         ),
         readiness=pc.proven_boundary(),
     )
-
-
-# --------------------------------------------------------------------------- #
-# PCJ-3 — the recovery rail, one case per seam of the spec's table (C8)
-# --------------------------------------------------------------------------- #
 
 
 def _publication_risk_hold() -> WorkFacts:
@@ -400,11 +376,6 @@ def _orphan_artifact() -> WorkFacts:
     )
 
 
-# --------------------------------------------------------------------------- #
-# PCJ-4 — understand the outcome (C3, C7)
-# --------------------------------------------------------------------------- #
-
-
 def _route_substituted() -> WorkFacts:
     """The runner served a different model than the lane declared."""
     return pc.facts(
@@ -444,10 +415,6 @@ def _certificate_evidence_unavailable() -> WorkFacts:
         ),
     )
 
-
-# --------------------------------------------------------------------------- #
-# The pack. Ordered by journey, then by gate.
-# --------------------------------------------------------------------------- #
 
 CASES: tuple[Case, ...] = (
     Case(
@@ -913,10 +880,6 @@ class TestDeclaredTruth:
         safest = [action for action in view.actions if action.safest]
         assert len(safest) <= 1
         if safest:
-            # The offer may NAME the step concretely where the verdict names it
-            # abstractly ("inspect" -> "acknowledge_orphan"); what may never
-            # happen is a second offer competing for primacy, or a primary one
-            # buried below the alternatives a person is also entitled to take.
             assert view.actions[0].safest is True
             assert all(not a.safest for a in view.actions[1:])
 

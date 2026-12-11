@@ -48,38 +48,27 @@ _logger = logging.getLogger(__name__)
 SANDBOX_EVENT = "sandbox_resolved"
 PUBLICATION_POSTURE_EVENT = "publication_posture"
 
-#: The row states, in the order they degrade.
 ATTESTED = "attested"
 UNVERIFIED = "unverified"
 PENDING = "pending"
 MISSING = "missing"
 
-#: Named entries in :attr:`ItemEvidenceDTO.unavailable`.
 UNREADABLE_AUDIT = "evidence:audit"
 UNREADABLE_CHAIN = "evidence:chain"
 UNREADABLE_CYCLE = "evidence:review_cycle"
 
-#: Sentences for :attr:`ItemEvidenceDTO.reason`.
 NO_RUN_REASON = "no run has been dispatched for this item"
 TAMPERED_REASON = "the audit chain did not verify"
 UNREADABLE_CHAIN_REASON = "the audit chain could not be verified"
 UNATTRIBUTED_REASON = "a recorded fact is not the host's own attestation"
 UNREADABLE_FACT_REASON = "a recorded fact could not be read"
 
-#: The unavailable names that mean a FACT could not be read, as opposed to
-#: a fact that was read and cannot be vouched for.
 _UNREADABLE_FACTS = frozenset({UNREADABLE_AUDIT, UNREADABLE_CYCLE})
 
-#: Actors whose rows are the host's own attestation. ``agent`` is excluded on
-#: purpose: an agent-recorded row is a self-report about its own work, and an
-#: unattributed row (no actor at all) vouches for nobody.
 _HOST_ACTOR_TYPES = frozenset({"policy", "human"})
 
-#: Pipeline stage states that mean the stage is over, so a fact it should have
-#: recorded is ``missing`` rather than still ahead of us.
 _PASSED = frozenset({"done", "needs_you", "failed", "not_ready"})
 
-#: Newest rows examined per event.
 _ROW_WINDOW = 32
 
 
@@ -110,12 +99,9 @@ class _Guarantee:
 
     label: str
     event: str
-    #: The pipeline stage whose passing makes an unrecorded fact ``missing``.
     stage: str
-    #: The payload key that makes a row of this event THIS guarantee.
     fact: str
     summarize: Callable[[Mapping[str, Any]], str]
-    #: Is this guarantee's row superseded by a fresh review cycle?
     cycle_scoped: bool = False
 
 
@@ -190,8 +176,6 @@ class _Cycle:
     """
 
     start: datetime | None = None
-    #: Could the boundary be read at all? ``False`` means no row of a
-    #: cycle-scoped event can be placed, so none of them can be vouched for.
     readable: bool = True
 
     def holds(self, row: Any) -> bool:

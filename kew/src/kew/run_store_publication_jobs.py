@@ -88,9 +88,6 @@ _JOB_COLS = (
     "updated_at",
 )
 
-# Every SQL string below is built from these column names and from the
-# lifecycle constants — never from caller input, whose values are all bound
-# parameters.
 _JOB_SELECT = f"SELECT {', '.join(_JOB_COLS)} FROM publication_job"  # nosec B608
 _JOB_INSERT = (
     f"INSERT INTO publication_job ({', '.join(_JOB_COLS)})"  # nosec B608
@@ -113,8 +110,6 @@ _UPDATE_ATTEMPT = (
     "UPDATE publication_job SET attempt_count = attempt_count + 1,"
     " last_step = ?, last_attempt_at = ?, updated_at = ? WHERE job_id = ?"
 )
-# Superseding also hands back any review slot the predecessor held. The release
-# has to be in the SAME statement, or a crash between them leaks the slot.
 _SUPERSEDE = (
     f"UPDATE publication_job SET state = '{SUPERSEDED}', resume_state = NULL,"  # nosec B608
     f" review_state = CASE WHEN review_state = '{REVIEW_PENDING}'"  # nosec B608
@@ -166,7 +161,6 @@ class PublicationJobStoreMixin:
     """The ``publication_job`` surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore.
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 
@@ -179,8 +173,6 @@ class PublicationJobStoreMixin:
         def get_artifact_receipt(
             self, *, run_id: str, attempt_number: int
         ) -> ArtifactReceipt | None: ...
-
-    # ---- creation ---------------------------------------------------------
 
     def open_publication_job(
         self, *, intent: PublicationIntent, now: datetime | str
@@ -310,8 +302,6 @@ class PublicationJobStoreMixin:
         )
         self._execute(_JOB_INSERT, tuple(getattr(job, col) for col in _JOB_COLS))
         return job
-
-    # ---- lifecycle --------------------------------------------------------
 
     def record_publication_attempt(
         self, *, job_id: str, step: str, now: datetime | str
@@ -482,8 +472,6 @@ class PublicationJobStoreMixin:
                 self._conn.rollback()
                 raise
 
-    # ---- reads ------------------------------------------------------------
-
     def _read_job(self, job_id: str) -> PublicationJob | None:
         row = self._conn.execute(_BY_JOB_ID, (job_id,)).fetchone()  # nosemgrep
         return None if row is None else _row_to_job(row)
@@ -575,8 +563,6 @@ class PublicationJobStoreMixin:
         ]
         return [view for view in views if view is not None]
 
-    # ---- the gate ---------------------------------------------------------
-
     def next_publication_job(self) -> PublicationJob | None:
         """The oldest job a worker could act on.
 
@@ -658,8 +644,6 @@ _CONFIRM_REVIEW = (
     "UPDATE publication_job SET review_state = ?, confirmed_at = ?,"
     " confirmed_by = ?, updated_at = ? WHERE job_id = ? AND review_state = ?"
 )
-# Occupancy is ALWAYS filtered by delivery_repo. It is deliberately NOT filtered
-# by publication state.
 _OCCUPANCY = (
     "SELECT COUNT(*) AS holds FROM publication_job"  # nosec B608
     f" WHERE delivery_repo = ? AND review_state = '{REVIEW_PENDING}'"  # nosec B608
@@ -694,8 +678,6 @@ _POLICY_UPSERT = (
 )
 _POLICY_DELETE = "DELETE FROM human_review_policy WHERE delivery_repo = ?"
 
-#: The reversion is attributed to the policy itself, not to whoever happened to
-#: be looking when the clock passed the expiry — nobody made a decision here.
 _REVERSION_ACTOR = ("policy", "human-review-expiry")
 _REVERSION_EVENT = "human_review_policy_reverted"
 
@@ -730,20 +712,12 @@ def _require_repo(delivery_repo: str) -> str:
     return delivery_repo
 
 
-# The atomic capacity transaction.
-# The remote read is a network call, so it happens BEFORE the transaction and
-# leaves a typed observation behind (:meth:`record_review_observation`).
-
-#: Where one repository's last remote observation lives. Keyed by repository
-#: because occupancy is, so one repository's outage can never be read as
-#: another's.
 _OBSERVATION_KEY = "publication.review_observation:"
 _META_SELECT = "SELECT value FROM meta WHERE key = ?"
 _META_UPSERT = (
     "INSERT INTO meta (key, value) VALUES (?, ?)"
     " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
 )
-#: The lineages this host is holding for one repository.
 _HELD_LINEAGES = (
     "SELECT lineage_key FROM publication_job"  # nosec B608
     f" WHERE delivery_repo = ? AND review_state = '{REVIEW_PENDING}'"  # nosec B608
@@ -756,13 +730,11 @@ _RELEASE_REVIEW = (
     f" WHERE job_id = ? AND review_state = '{REVIEW_PENDING}'"  # nosec B608
 )
 
-#: The states a publication may take *publication* capacity from.
 _CAPACITY_READY = {
     REVIEW_NOT_REQUIRED: REVIEW_NOT_REQUIRED,
     REVIEW_CONFIRMED: REVIEW_CONFIRMED,
 }
 
-#: How old a remote observation may be and still be reserved against.
 DEFAULT_OBSERVATION_MAX_AGE_SECONDS = 300.0
 
 
@@ -795,8 +767,6 @@ class ReviewCapacityStoreMixin:
         def _read_review_or_raise(self, job_id: str) -> PublicationReview: ...
 
         def _resolve(self, system: ReviewPolicy, now: datetime) -> ReviewPolicy: ...
-
-    # ---- the reconciled observation (written outside any capacity txn) ----
 
     def review_observation(self, delivery_repo: str) -> RemoteReviewObservation | None:
         """The last thing this host saw the delivery repository holding."""
@@ -837,8 +807,6 @@ class ReviewCapacityStoreMixin:
         )
         return observation
 
-    # ---- occupancy --------------------------------------------------------
-
     def review_capacity_occupancy(
         self, *, delivery_repo: str, observation: RemoteReviewObservation
     ) -> int:
@@ -857,8 +825,6 @@ class ReviewCapacityStoreMixin:
             obligations=observation.obligations,
             lineage_by_job=lineage_by_job,
         )
-
-    # ---- the transaction --------------------------------------------------
 
     def reserve_publication_capacity(
         self,
@@ -934,8 +900,6 @@ class ReviewCapacityStoreMixin:
             occupancy=occupancy + 1,
         )
 
-    # ---- the slot's other end ---------------------------------------------
-
     def release_publication_capacity(
         self, *, job_id: str, disposition: str, now: datetime | str
     ) -> PublicationReview:
@@ -1007,8 +971,6 @@ class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
             self, values: tuple[Any, ...], *, dedup_key: str | None = None
         ) -> int | None: ...
 
-    # ---- risk and policy on the job row -----------------------------------
-
     def record_publication_review(
         self,
         *,
@@ -1074,8 +1036,6 @@ class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
         if review is None:  # pragma: no cover - the txn holds the write lock
             raise PublicationJobStateError(f"no publication job {job_id}")
         return review
-
-    # ---- capacity ---------------------------------------------------------
 
     def pending_review_count(self, delivery_repo: str) -> int:
         """How many live publications one delivery repository is holding."""
@@ -1158,8 +1118,6 @@ class HumanReviewStoreMixin(ReviewCapacityStoreMixin):
             ),
         )
         return self._read_review_or_raise(job_id)
-
-    # ---- the durable policy override --------------------------------------
 
     def set_human_review_policy(
         self,

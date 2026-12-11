@@ -33,7 +33,6 @@ NAME = "kew-42"
 
 @pytest.fixture
 def docker_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
-    # A short limit stands in for a loaded host's slow daemon; no backoff wait.
     monkeypatch.setattr(sandbox, "RUNTIME_CONTROL_TIMEOUT_SECONDS", 1.5)
     monkeypatch.setattr("kew.dispatch_sandbox.CREATE_TIMEOUT_BACKOFF_SECONDS", 0.0)
 
@@ -73,18 +72,13 @@ def _create_argv(tmp_path: Path) -> list[str]:
 @pytest.mark.parametrize(
     "failed_create",
     [
-        # The client lost the daemon's answer: the container is made, exit 1.
         "commit-then-fail",
-        # The client timed out and the daemon committed the container only
-        # after the name was checked free, so the retry meets it by name.
         "hang-commit-late",
     ],
 )
 def test_a_create_that_failed_after_committing_this_runs_container_still_launches(
     tmp_path: Path, docker_factory: object, failed_create: str
 ) -> None:
-    # A loaded host's daemon also fails ``info``: the dead-run reclaim, which
-    # needs the daemon named, cannot be what frees the name.
     fake = docker_factory(plan=(failed_create,), info_fails=True)  # type: ignore[operator]
     with _store(tmp_path / "project") as store:
         run_id = _admit(store, tmp_path)
@@ -94,7 +88,6 @@ def test_a_create_that_failed_after_committing_this_runs_container_still_launche
         left = fake.containers()
         assert list(left) == [execution.container_id]
         assert left[execution.container_id]["labels"][KEW_RUN_LABEL] == run_id
-        # The committed one went by its id; nothing was removed by name.
         assert all(call[-1] != NAME for call in fake.calls("rm"))
         assert execution.argv[1:3] == ("start", "--attach")
         assert execution.argv[-1] == execution.container_id
@@ -160,7 +153,6 @@ def test_removal_targets_the_recorded_id_and_removes_nothing_without_one(
     assert without_id.kill() is KillStatus.UNKNOWN
     assert without_id.remove() is False
 
-    # Nothing more was sent, and the other launch's container is untouched.
     assert len(fake.calls("kill")) == 1
     assert len(fake.calls("rm")) == 1
     assert fake.containers()[theirs]["status"] == "running"
@@ -205,7 +197,6 @@ def test_the_pre_launch_sweep_never_removes_by_name(
     assert fake.calls("rm") == []
     assert list(fake.containers()) == [theirs]
 
-    # An id this launch's own cidfile records is the one thing it may free.
     recorded = fake.add("kew-42-earlier", {})
     cidfile = Path(contained.argv[list(contained.argv).index("--cidfile") + 1])
     cidfile.parent.mkdir(parents=True, exist_ok=True)
@@ -354,7 +345,6 @@ def test_recovery_never_targets_the_removed_create_while_the_next_one_runs(
     [removal] = [i for i, call in enumerate(calls) if call[0] == "rm"]
     removed = calls[removal][-1]
     assert removed != execution.container_id
-    # The create that followed the removal, as the ledger stood when it began.
     after = next(
         i for i, call in enumerate(calls) if i > removal and call[0] == "create"
     )
@@ -362,8 +352,6 @@ def test_recovery_never_targets_the_removed_create_while_the_next_one_runs(
         record = crashed.get(run_id)
     assert record is not None
     assert record.container_id is None
-    # So recovery reads the cidfile, which holds the new container once that
-    # create has written it, and nothing at all before.
     cidfile = Path(record.container_cidfile or "")
     assert cidfile == tmp_path / "run.cid"
     assert container_target(record) == execution.container_id

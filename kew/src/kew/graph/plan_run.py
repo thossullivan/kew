@@ -248,7 +248,7 @@ def _run_plan_agent(
     ``item_id`` is the per-invocation budget bucket (:func:`_plan_budget_bucket`)
     so planning spend does not accumulate onto the shared ``#0`` sentinel.
     """
-    from kew.dispatch_core import budget_watchdog, run_tracked_agent  # lazy: heavy
+    from kew.dispatch_core import budget_watchdog, run_tracked_agent
     from kew.runners import resolve_runner
 
     try:
@@ -294,10 +294,10 @@ def _run_plan_agent(
         prompt=prompt,
         worktree_dir=worktree_dir,
         config=config,
-        issue_num=0,  # no issue; per-item spend keys on item_id, not this sentinel
+        issue_num=0,
         store=store,
         title=f"epic-plan:{name}",
-        branch="",  # disable the PR retry guard — no PR is expected
+        branch="",
         model=resolved.model,
         runner=resolved.runner,
         complexity="complex",
@@ -352,8 +352,6 @@ def _dispatch_plan_with_resplit(
 
     A still-oversized second draft hard-fails the plan (returns a failed outcome).
     """
-    # One budget bucket for the whole invocation: the re-split retry is part of
-    # the same planning run, so both attempts share it.
     bucket = _plan_budget_bucket(name)
     extra: str | None = None
     launched = False
@@ -668,8 +666,6 @@ def _link_created(
     """Print each node, then write GitHub's own linkage for them."""
     for c in created:
         _success(f"#{c.number} {c.title}" + (" (reused)" if c.reused else ""))
-    # A reused issue the epic does not list yet (its first run failed before
-    # this write) goes through it again; one already listed is left alone.
     for warning in link_native_relations(
         [c for c in created if not c.reused or str(c.number) not in existing_ids],
         epic_name=name,
@@ -706,8 +702,6 @@ def _create_and_gate(
         return 1
     _link_created(created, name, config, manifest.plan_path, existing_ids)
     if store is not None:
-        # Seed a driver-state row so `epic run --all` can see this epic before
-        # its first tick.
         store.register_epic(name)
     _warn_if_plan_uncommitted(manifest.plan_path, config)
     expected_ids = {str(c.number) for c in created} | existing_ids
@@ -722,7 +716,7 @@ def _warn_if_plan_uncommitted(plan_path: str, config: DispatchConfig) -> None:
         exists = run(
             ["git", "cat-file", "-e", f"origin/{base}:{plan_path}"], check=False
         )
-    except Exception:  # best-effort check — never block on it
+    except Exception:
         return
     if exists.returncode != 0:
         _warn(

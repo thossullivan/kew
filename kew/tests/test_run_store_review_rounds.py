@@ -35,7 +35,6 @@ def test_record_review_round_increments_within_cycle(tmp_path):
 
 
 def test_review_round_count_survives_reopen(tmp_path):
-    # Driver-restart test: the round counter survives process death.
     db_path = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db_path) as store:
         store.record_review_round(
@@ -43,7 +42,6 @@ def test_review_round_count_survives_reopen(tmp_path):
         )
         store.record_review_round("epic:x", "42", head_sha="bbb", verdict="READY")
 
-    # Fresh process/store over the same on-disk DB.
     with SqliteRunStore(db_path) as store:
         assert store.review_round_count("42") == 2
         latest = store.latest_review_round("42")
@@ -60,18 +58,13 @@ def test_epic_retry_resets_counter_but_preserves_history(tmp_path):
         store.record_review_round("epic:x", "42", head_sha="bbb", verdict="READY")
         assert store.review_round_count("42") == 2
 
-        # `kew epic retry` records the marker (fresh implementation ⇒ fresh
-        # review allowance).
         store.mark_epic_retry_item("epic:x", "42")
 
-        # Counter reset for the new cycle...
         assert store.review_round_count("42") == 0
         assert store.latest_review_round("42") is None
-        # ...but the prior rounds remain in the persisted history (F15).
         history = store.list_review_rounds("42")
         assert [rr.head_sha for rr in history] == ["aaa", "bbb"]
 
-        # A round recorded after the retry starts the new cycle at round 1.
         r = store.record_review_round(
             "epic:x", "42", head_sha="ccc", verdict="NEEDS_CHANGES"
         )
@@ -230,7 +223,6 @@ def test_accept_review_round_records_merge_readiness_in_the_ledger(tmp_path):
             verdict="READY_WITH_RESIDUALS",
         )
 
-    # A fresh process over the same DB: every reader sees the merge-ready state.
     with SqliteRunStore(db_path) as store:
         latest = store.latest_review_round("42")
         assert latest is not None
@@ -323,7 +315,6 @@ def test_v59_adds_accepted_verdict_and_preserves_rounds(tmp_path):
             sidecar_digest=None,
             verdict="READY_WITH_RESIDUALS",
         )
-        # The legacy READY round reads ready too; the accepted one joins it.
         ready = store.merge_ready_review_rounds("7")
         assert [(r.head_sha, r.effective_verdict) for r in ready] == [
             ("old", "READY"),
@@ -338,7 +329,6 @@ def test_review_cycle_start_publishes_the_boundary_the_cycle_readers_use(tmp_pat
     marker ``review_rounds_in_cycle`` scopes to, not a second rule."""
     db_path = str(tmp_path / "dispatch.db")
     with SqliteRunStore(db_path) as store:
-        # Never retried: the whole history is the current cycle.
         assert store.review_cycle_start("42") is None
         store.record_review_round("epic:x", "42", head_sha="a", verdict="READY")
         assert store.review_cycle_start("42") is None
@@ -347,8 +337,6 @@ def test_review_cycle_start_publishes_the_boundary_the_cycle_readers_use(tmp_pat
         marker = store.review_cycle_start("42")
         assert marker == store._review_cycle_start("42")
         assert marker is not None
-        # The boundary is orderable against a recorded stamp, and the round it
-        # supersedes is the one the cycle reader has already dropped.
         [superseded] = store.list_review_rounds("42")
         assert datetime.fromisoformat(marker) > superseded.recorded_at
         assert store.review_rounds_in_cycle("42") == []

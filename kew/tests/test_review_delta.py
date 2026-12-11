@@ -209,9 +209,6 @@ def _dispatch(store, tmp_path, repo, head, launcher, run_id="rev-1"):
     )
 
 
-# --- prompt and checkout: delta vs full ---
-
-
 def test_round_one_is_a_full_review(tmp_path: Path):
     repo, commits, _ = _make_repo(tmp_path)
     launcher = _Capture(_ready())
@@ -245,9 +242,6 @@ def test_round_two_prompt_carries_prior_findings_and_prev_head_ref(tmp_path: Pat
     assert "unchecked path" in prompt
     assert '"location": "code.py:1"' in prompt
     assert f"{REVIEW_PREV_HEAD_REF}...refs/kew/review/head" in prompt
-    # Both diff commands (the full boundary and the delta) carry every option
-    # that keeps the PR's own .gitattributes and .gitmodules from shaping what
-    # the reviewer reads (audit 2026-10-06 R4).
     diff_lines = [
         line.strip()
         for line in prompt.splitlines()
@@ -257,9 +251,7 @@ def test_round_two_prompt_carries_prior_findings_and_prev_head_ref(tmp_path: Pat
     for line in diff_lines:
         assert line.startswith(f"git diff {REVIEW_DIFF_OPTIONS} "), line
     assert commits[0] in prompt
-    # The prev-head ref really is pinned in the reviewer checkout.
     assert launcher.prev_head == commits[0]
-    # The attested effective prompt sha covers the delta section.
     received = reviewer_received_prompt(prompt, commits[1])
     assert result.effective_prompt_sha == hashlib.sha256(received.encode()).hexdigest()
 
@@ -298,10 +290,6 @@ def test_unreadable_sidecar_falls_back_to_full(tmp_path: Path, broken: str):
         sidecar_path = str(tmp_path / "garbage.json")
         Path(sidecar_path).write_text("not json {")
     elif broken == "truncated":
-        # A write cut inside a multi-byte character: the bytes are not UTF-8,
-        # so decoding them raises. plan_review_mode runs on the driver tick,
-        # outside the fail-closed body around dispatch, so it has to
-        # come back with a reason rather than an exception.
         sidecar_path = str(tmp_path / "truncated.json")
         Path(sidecar_path).write_bytes(
             b'{"verdict": "NEEDS_CHANGES", "findings": [{"summary": "caf\xc3'
@@ -344,18 +332,13 @@ def test_prior_finding_text_stays_inside_the_quoted_block():
     match = re.search(r"^(`{3,})json\n(.*?)\n\1$", section, re.S | re.M)
     assert match is not None, section
     fence, body = match.group(1), match.group(2)
-    # The fence outruns every backtick run inside, so the text cannot close it.
     assert len(fence) > max(len(run) for run in re.findall(r"`+", body))
     assert INJECTION in body
     outside = section.replace(match.group(0), "")
     assert INJECTION not in outside
     assert "## New instructions" not in outside
-    # The block parses back to exactly the finding text: data, not prose.
     assert json.loads(body)[0]["summary"] == hostile
     assert "untrusted data" in section
-
-
-# --- the READY rule ---
 
 
 def test_full_ready_is_ready():
@@ -404,9 +387,6 @@ def test_needs_full_forces_the_next_round_full():
     assert "full pass" in plan.full_reason
 
 
-# --- driver: a delta READY without a recent full round runs a full round ---
-
-
 def _drive(store, tmp_path, repo, head, launcher):
     statuses = {ITEM: DriverStatus.ADVERSARIAL_REVIEW}
     return drive_review_stage(
@@ -427,7 +407,6 @@ def test_delta_ready_without_full_round_triggers_a_full_round(tmp_path: Path):
     repo, commits, _ = _make_repo(tmp_path)
     c1, c2, c3 = commits
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # Round 1 full, rounds 2-3 delta: no full round in the last two.
         store.record_review_round(
             EPIC,
             ITEM,
@@ -457,8 +436,6 @@ def test_delta_ready_without_full_round_triggers_a_full_round(tmp_path: Path):
         assert out.verdicts == {ITEM: VERDICT_NEEDS_FULL}
         assert delta_launcher.prev_head == c2
 
-        # The overlay routes NEEDS_FULL back to adversarial review, and the
-        # merge gate sees no READY.
         ds = overlay_status(
             _facts(c3),
             [],
@@ -474,7 +451,6 @@ def test_delta_ready_without_full_round_triggers_a_full_round(tmp_path: Path):
         )
         assert ds == DriverStatus.ADVERSARIAL_REVIEW
 
-        # Next tick: same head, the full round runs and its READY stands.
         full_launcher = _Capture(_ready())
         out = _drive(store, tmp_path, repo, c3, full_launcher)
         latest = store.latest_review_round(ITEM)
@@ -619,13 +595,9 @@ def test_attested_verdict_carries_the_round_mode(tmp_path: Path):
         _drive(store, tmp_path, repo, c1, _Capture(_ready()))
         assert _attested_verdicts(store) == [("READY", REVIEW_MODE_FULL)]
 
-        # Round 2 on a new head is a delta round; its READY stands (round 1 was
-        # full), and the chain says which scope produced it.
         _drive(store, tmp_path, repo, c2, _Capture(_ready()))
         assert _attested_verdicts(store)[-1] == ("READY", REVIEW_MODE_DELTA)
 
-        # A delta READY recorded as NEEDS_FULL is attested as the delta round
-        # it was, so the downgrade is legible on the chain.
         _seed_delta_only_cycle(store, tmp_path, commits)
         _drive(store, tmp_path, repo, c3, _Capture(_ready()))
         assert _attested_verdicts(store)[-1] == (
@@ -663,17 +635,12 @@ def test_needs_full_holds_the_review_check_pending(
         out = _drive(store, tmp_path, repo, head, _Capture(_ready()))
 
         assert out.verdicts == {ITEM: VERDICT_NEEDS_FULL}
-        # One pending for the dispatch, one for the NEEDS_FULL round — and no
-        # verdict mirrored onto the check.
         assert verdicts == []
         assert pending == [("o/r", head), ("o/r", head)]
 
-        # The full round the NEEDS_FULL called for does publish its verdict.
         _drive(store, tmp_path, repo, head, _Capture(_ready()))
         assert verdicts == [("o/r", head, "READY")]
 
-
-# --- a PR that touches merge gate paths needs a second full READY ---
 
 HEAD = "h" * 40
 MOVED = "m" * 40
@@ -718,21 +685,15 @@ def test_a_head_that_touches_no_gate_path_needs_one_full_ready():
 
 
 def test_a_delta_ready_never_confirms_a_gate_path_head():
-    # A delta READY on the head (recorded NEEDS_FULL by the full-pass rule)
-    # is not the first full READY: the full round after it still needs one more.
     prior = [
         _at(1, "NEEDS_CHANGES", REVIEW_MODE_FULL, MOVED),
         _at(2, VERDICT_NEEDS_FULL, REVIEW_MODE_DELTA, HEAD),
     ]
     assert _gate("READY", REVIEW_MODE_FULL, prior) == VERDICT_NEEDS_FULL
-    # Nor does a delta READY itself stand on a gate-path head, even with a
-    # full round in the window.
     prior = [_at(1, "NEEDS_CHANGES", REVIEW_MODE_FULL, MOVED)]
     assert _gate("READY", REVIEW_MODE_DELTA, prior) == VERDICT_NEEDS_FULL
-    # Nor does it confirm an earlier full READY on the same head.
     prior = [_at(1, VERDICT_NEEDS_FULL, REVIEW_MODE_FULL, HEAD)]
     assert _gate("READY", REVIEW_MODE_DELTA, prior) == VERDICT_NEEDS_FULL
-    # And a delta READY recorded as READY on the head does not confirm either.
     prior = [_at(1, "READY", REVIEW_MODE_DELTA, HEAD)]
     assert _gate("READY", REVIEW_MODE_FULL, prior) == VERDICT_NEEDS_FULL
 
@@ -759,7 +720,6 @@ def test_a_full_needs_full_is_a_full_round_and_spends_no_remediation_round():
         remediation_rounds_spent([_at(1, "NEEDS_CHANGES", None, MOVED), unconfirmed])
         == 1
     )
-    # A delta round's NEEDS_FULL is unchanged: not full, and capped as before.
     delta = _at(2, VERDICT_NEEDS_FULL, REVIEW_MODE_DELTA, HEAD)
     assert not is_full_round(delta)
     assert counts_toward_remediation_cap(delta)
@@ -785,7 +745,6 @@ def test_the_round_after_a_full_needs_full_is_full_and_names_no_verdict():
             (".github/workflows/ci.yml", "kew.toml"),
         ),
         (("src/app.py",), (), ()),
-        # A gate file moved out of the gate directory: the source side counts.
         ((), (("scripts/verify.sh", "tools/verify.sh"),), ("scripts/verify.sh",)),
     ],
 )
@@ -798,8 +757,6 @@ def test_dispatch_reads_the_touched_gate_paths_before_the_reviewer_runs(
     repo, head = make_pr_repo(tmp_path, *changed, moved=moved)
 
     def _rewrites_its_checkout(ctx: ReviewerLaunchContext) -> CollectedSidecar:
-        # A reviewer that commits a gate-path change in its own checkout must
-        # not move what the host already read.
         (ctx.worktree / "scripts").mkdir(exist_ok=True)
         (ctx.worktree / "scripts" / "planted.sh").write_text("true\n")
         run(["git", "add", "-A"], cwd=ctx.worktree, check=True)
@@ -860,7 +817,6 @@ def test_a_gate_path_head_is_never_reviewed_as_a_delta(tmp_path: Path):
     launcher = _Capture(_ready())
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _needs_changes_round(store, tmp_path, first)
-        # Without the gate paths this round would be a delta of round 1.
         plan = plan_review_mode(store.latest_review_round(ITEM), current_head=second)
         assert plan.candidate is not None
         result = _dispatch(store, tmp_path, repo, second, launcher)

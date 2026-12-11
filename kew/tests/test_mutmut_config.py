@@ -31,7 +31,6 @@ def _mutmut_config() -> dict:
 
 WORKFLOW = KEW.parent / ".github" / "workflows" / "scheduled-audits.yml"
 
-# Captured `mutmut results` output from mutmut 3.5 (format: `    <mutant>: <status>`).
 RESULTS_TWO_SURVIVORS = """\
     kew.breaker.x_record_failure__mutmut_1: survived
     kew.breaker.x_record_failure__mutmut_4: timeout

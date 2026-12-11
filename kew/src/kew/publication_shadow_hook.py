@@ -28,13 +28,8 @@ if TYPE_CHECKING:
 
 __all__ = ["EVIDENCE_DIR_NAME", "resolve_shadow_inputs", "run_shadow_comparison"]
 
-#: Evidence lives beside the logs it explains, under the operator's configured
-#: log directory — never inside the agent's checkout, which is the one place it
-#: must not be.
 EVIDENCE_DIR_NAME = "shadow"
 
-#: A workspace touched more recently than this may still be being written, so it
-#: is never pruned regardless of the keep limit.
 IN_FLIGHT_GRACE_SECONDS = 3600
 
 
@@ -327,7 +322,6 @@ def run_shadow_comparison(
         dedup_key=f"publication-shadow:v1:{run_id}",
     )
     _report(outcome, slug)
-    # After reporting, so a prune that somehow fails cannot swallow the finding.
     try:
         prune_evidence(
             _evidence_root(config),

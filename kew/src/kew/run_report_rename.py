@@ -41,15 +41,12 @@ from pathlib import Path
 from kew.run_report_sink import _MAX_REPORT_BYTES, _escape_yaml_forbidden
 from kew.runner_fields import exception_text
 
-#: A frontmatter line naming one of the two rewritten keys.
 _FRONTMATTER_LINE = re.compile(
     r"^(?P<head>(?P<key>repo|pr_url):[ \t]+)(?P<value>.*?)(?P<tail>[ \t]*)$"
 )
-#: A whole body line rendering one of them, as ``render_report`` writes it.
 _BODY_LINE = re.compile(
     r"^(?P<head>- \*\*(?P<key>repo|pr_url)\*\*:[ \t]+)(?P<value>.*?)(?P<tail>[ \t]*)$"
 )
-#: One complete JSON string token, as ``json.dumps`` writes it.
 _JSON_STRING = re.compile(r'"(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"')
 
 
@@ -59,7 +56,6 @@ class RenamedValues:
 
     from_repo: str
     to_repo: str
-    #: The pull request link prefix of each repository on its forge.
     old_prefix: str
     new_prefix: str
 
@@ -77,7 +73,6 @@ class RepoReportMove:
     """What :func:`move_repo_reports` did with each report."""
 
     moved: list[Path] = field(default_factory=list)
-    #: Each report left where it was, and why.
     kept: list[str] = field(default_factory=list)
 
 
@@ -191,7 +186,6 @@ def _move_one(source: Path, target: Path, values: RenamedValues) -> str | None:
         info.st_ino,
         info.st_dev,
     ):
-        # An older kew linked the source to the target and stopped there.
         _create(target, rewritten, replace=True)
     elif _read(target)[0] != rewritten:
         return f"{source}: {target} already exists and differs"

@@ -67,11 +67,6 @@ def _open_source(*ids: str) -> tuple[FakeSource, FakeFactsReader]:
     return deps, facts
 
 
-# ---------------------------------------------------------------------------
-# run_store: per-epic reservation aggregation
-# ---------------------------------------------------------------------------
-
-
 def test_live_reservation_counts_group_across_epics(store: Any) -> None:
     store.reserve_epic_node_item("alpha", "1", "r1")
     store.reserve_epic_node_item("alpha", "2", "r2")
@@ -79,18 +74,12 @@ def test_live_reservation_counts_group_across_epics(store: Any) -> None:
 
     assert store.live_reservation_counts_by_epic() == {"alpha": 2, "beta": 1}
 
-    # Releasing a node drops it from its epic's live count (no drift).
     store.release_epic_node_item("2")
     assert store.live_reservation_counts_by_epic() == {"alpha": 1, "beta": 1}
 
 
 def test_live_reservation_counts_empty_when_no_reservations(store: Any) -> None:
     assert store.live_reservation_counts_by_epic() == {}
-
-
-# ---------------------------------------------------------------------------
-# run_store: contending-epic roster (fairness denominator, #864 cold-start)
-# ---------------------------------------------------------------------------
 
 
 def _ticked(store: Any, epic_ref: str, *, signal: str, ago: timedelta) -> None:
@@ -110,7 +99,7 @@ def test_contending_epic_refs_excludes_terminal(store: Any) -> None:
     """A registered epic contends while fresh (never ticked) or PROGRESSING;
     COMPLETE/STALLED/AWAITING_MERGES epics hold no dispatchable frontier and are
     excluded so they don't shrink other epics' fair share and idle fleet slots."""
-    store.register_epic("alpha")  # fresh: last_signal IS NULL -> contends
+    store.register_epic("alpha")
     for name, signal in (
         ("beta", "progressing"),
         ("gamma", "complete"),
@@ -163,11 +152,6 @@ def test_contending_epic_refs_empty_when_no_driver_state(store: Any) -> None:
     assert store.contending_epic_refs() == set()
 
 
-# ---------------------------------------------------------------------------
-# driver tick: aggregate fleet cap across epics
-# ---------------------------------------------------------------------------
-
-
 def test_other_epic_reservations_fill_fleet_cap(tmp_path: Path, store: Any) -> None:
     """max_workers=2 is fleet-wide: a *different* epic already holding 2 live
     reservations leaves no slot, so this epic dispatches nothing even though its
@@ -211,11 +195,6 @@ def test_partial_fleet_room_dispatches_only_the_free_slots(
     )
 
     assert len(result.dispatched) == 1
-
-
-# ---------------------------------------------------------------------------
-# driver tick: per-epic fairness
-# ---------------------------------------------------------------------------
 
 
 def test_lone_active_epic_gets_the_whole_cap(tmp_path: Path, store: Any) -> None:
@@ -262,8 +241,8 @@ def test_two_cold_epics_split_the_cap(tmp_path: Path, store: Any) -> None:
     dispatched, so neither holds a reservation yet. The first epic to tick must
     take only its fair share ceil(4/2)=2 — NOT the whole cap — so the sibling's
     ready nodes are not permanently starved by tick ordering."""
-    store.register_epic(EPIC)  # the epic we drive
-    store.register_epic("beta")  # a registered, cold sibling with ready nodes
+    store.register_epic(EPIC)
+    store.register_epic("beta")
 
     deps, facts = _open_source("1", "2", "3", "4")
     sink = FakeSink()
@@ -287,7 +266,7 @@ def test_budget_helper_counts_cold_contending_sibling(store: Any) -> None:
     from kew.graph.driver.tick import _fleet_dispatch_budget
 
     store.register_epic(EPIC)
-    store.register_epic("beta")  # cold: contends via the driver-state roster
+    store.register_epic("beta")
 
     assert (
         _fleet_dispatch_budget(store, epic_ref=EPIC, fleet_cap=4, per_epic_budget=5)
@@ -350,11 +329,6 @@ def test_budget_helper_never_negative(store: Any) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# run_store + driver tick: the reservation exemption is liveness-aware
-# ---------------------------------------------------------------------------
-
-
 def _hard_killed_reservation(store: Any, epic_ref: str, item_id: str) -> None:
     """Reserve `item_id` for `epic_ref` behind a pending run that never finalized.
 
@@ -389,9 +363,7 @@ def test_contending_epic_refs_drops_a_reservation_whose_owner_is_dead(
     _ticked(store, "abandoned", signal="progressing", ago=timedelta(days=2))
     _hard_killed_reservation(store, "abandoned", "100")
 
-    # No probe: unprobed rows keep contending (prove dead, never infer).
     assert store.contending_epic_refs() == {"abandoned"}
-    # Probed dead: the slot is a leak, not contention.
     assert store.contending_epic_refs(liveness=lambda run: False) == set()
 
 

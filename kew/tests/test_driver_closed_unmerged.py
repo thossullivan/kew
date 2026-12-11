@@ -41,8 +41,6 @@ from kew.graph.driver.tick import summarize
 from kew.run_store import RunRecord, SqliteRunStore
 from kew.service.verbs import epic_retry
 
-# Re-exported by assignment (not `from x import y`) so ruff's F811 doesn't
-# flag the fixture parameter that shadows it below.
 store = _fx.store
 _no_real_git = _fx._no_real_git
 _isolate_tool_paths = _fx._isolate_tool_paths
@@ -129,7 +127,6 @@ def _status_cli(tmp_path: Path, facts: Any, *args: str) -> Any:
 def test_status_and_tick_report_one_closed_unmerged_reason(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # `kew epic status` opens logging.dir/dispatch.db: the store this test writes.
     store = SqliteRunStore(str(tmp_path / "dispatch.db"))
     store.save(_published_run("implementation", 77, NOW))
     facts = GitHubFactsReader(
@@ -159,7 +156,6 @@ def test_status_and_tick_report_one_closed_unmerged_reason(
     assert RESTART in tick_text
 
     text = _status_cli(tmp_path, facts)
-    # The text view itself (stdout) names it under `Stuck:`.
     assert f"Stuck:\n  #1 {REASON} — {RESTART}" in text.stdout
     assert "Ready to dispatch: ['1']" not in text.output
 
@@ -199,7 +195,6 @@ def test_retry_restarts_the_node_and_its_new_pr_becomes_the_link(
     assert sink.calls == ["1"]
     assert result.stuck == ()
 
-    # The restarted run publishes PR #78; the closed #77 stays in the ledger.
     reservation = next(iter(store.list_epic_reservations(EPIC)))
     store.save(_published_run(reservation.run_id, 78, datetime.now(NOW.tzinfo)))
     fresh = GitHubFactsReader(

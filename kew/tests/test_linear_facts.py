@@ -135,11 +135,8 @@ def test_linked_pr_from_item_run_not_github() -> None:
     )
     facts = reader.issue_facts("SFD-12")
 
-    # Branch is prefix + lowercased slug; that exact branch is the store key.
     assert store.item_ids == ["SFD-12"]
-    # The ledger URL supplies the durable PR number for the shared resolver.
     assert gh_calls[0][:4] == ["gh", "pr", "view", "77"]
-    # No `gh issue view` / closedByPullRequestsReferences path at all.
     assert not any(call[:3] == ["gh", "issue", "view"] for call in gh_calls)
     assert facts.pr_number == 77
     assert facts.pr_url == "https://github.com/o/r/pull/77"
@@ -210,7 +207,6 @@ def test_canceled_issue_reads_closed_non_completed() -> None:
     reader, *_ = _reader(_issue("Canceled", "canceled"), None)
     facts = reader.issue_facts("SFD-12")
     assert facts.state == "CLOSED"
-    # Any non-COMPLETED reason drives the overlay to CANCELLED, not DONE.
     assert facts.state_reason != "COMPLETED"
 
 
@@ -240,7 +236,7 @@ def test_no_run_yields_no_pr() -> None:
     reader, _client, store, gh_calls = _reader(_issue("Todo", "unstarted"), None)
     facts = reader.issue_facts("SFD-12")
     assert store.item_ids == ["SFD-12"]
-    assert gh_calls == []  # nothing to view without a run
+    assert gh_calls == []
     assert facts == NodeFacts(
         issue_num=0,
         state="OPEN",
@@ -261,7 +257,7 @@ def test_run_without_pr_url_skips_gh() -> None:
         _issue("In Progress", "started"), FakeRun(None)
     )
     facts = reader.issue_facts("SFD-12")
-    assert gh_calls == []  # a run with no PR opens no `gh pr view`
+    assert gh_calls == []
     assert facts.pr_number is None
 
 
@@ -318,7 +314,7 @@ def test_pr_facts_and_required_checks_delegate_to_github() -> None:
 
     reader = LinearFactsReader(FakeClient(None), FakeStore(None), "o/r", run=fake_run)
     pr = reader.pr_facts(77)
-    assert calls[0][:4] == ["gh", "pr", "view", "77"]  # by number, GitHub-native
+    assert calls[0][:4] == ["gh", "pr", "view", "77"]
     assert reader.required_checks_green("main", pr) is True
     assert reader.required_checks_green("main", {"mergeStateStatus": "DIRTY"}) is False
 
@@ -360,7 +356,6 @@ def test_prepare_batches_fifteen_prs_once_per_tick() -> None:
     reader = LinearFactsReader(MultiClient(), MultiStore(), "o/r", run=fake_run)
     reader.prepare(item_ids)
     facts = [reader.issue_facts(item_id) for item_id in item_ids]
-    # The merge pass reuses the exact fresh batch instead of re-reading each PR.
     assert all(reader.pr_facts(f.pr_number or 0) for f in facts)
 
     assert len(calls) == 1

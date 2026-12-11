@@ -26,22 +26,12 @@ from pathlib import Path
 import kew
 from kew.progress import _warn
 
-#: The exit code of a drive that had to restart and could not: the scheme's
-#: "could not run" (``docs/cli/exit-codes.md`` allows no public code above
-#: 2), non-zero so launchd's ``KeepAlive {SuccessfulExit: false}`` restarts
-#: it. The exit it records tells it apart from a lost lock.
 DRIVE_RESTART_EXIT = 2
 
-#: The env var a re-exec'd drive reads to take its own lease back.
 DRIVE_RESUME_ENV = "KEW_DRIVE_RESUME_TOKEN"
 
-#: The refusal record beside the ledger: launchd restarts any
-#: non-zero exit, and the restarted drive fails at the ledger open before it
-#: can write to the ledger, so the refusal that stopped it lives outside it.
 DRIVE_REFUSAL = "drive-refusal.json"
 
-#: A start that repeats a refusal recorded this recently, on the same code,
-#: exits 0 so launchd leaves the drive down.
 REFUSAL_REPEAT_S = 600
 
 _SKIP_DIRS = frozenset({"__pycache__"})
@@ -140,9 +130,6 @@ def _stat_print(files: list[tuple[str, Path]]) -> tuple[tuple[str, int, int], ..
     return tuple(prints)
 
 
-# The last content hash per package, keyed by its stat print: the drive reads
-# its identity before every launch, and hashing the whole package each time
-# would cost a noticeable share of a core.
 _HASHED: dict[Path, tuple[tuple[tuple[str, int, int], ...], str]] = {}
 
 
@@ -186,7 +173,6 @@ class SchemaRefusal:
     reason: str
     ledger_schema: int
     drive_schema: int
-    #: The drive's code identity: a new kew is a different refusal.
     identity: str
     at: datetime
 
@@ -258,10 +244,7 @@ class CodeMove:
     """Why the drive must stop launching, and whether a re-exec can cure it."""
 
     reason: str
-    #: False when only the ledger moved: this drive's own kew is unchanged, so
-    #: a re-exec would load the same code and refuse the same ledger.
     reexec: bool
-    #: Set when ``reexec`` is False: the refusal to record beside the ledger.
     refusal: SchemaRefusal | None = None
 
 

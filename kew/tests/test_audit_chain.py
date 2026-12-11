@@ -1,4 +1,3 @@
-# tests/test_audit_chain.py
 import dataclasses
 import hashlib
 import json
@@ -74,8 +73,6 @@ def test_entry_hash_sensitive_to_every_field():
 
 
 def test_entry_hash_hashes_payload_text_verbatim_not_reparsed():
-    # Two byte-different but JSON-equivalent payloads must hash differently,
-    # proving we hash the stored TEXT, not a re-serialized dict.
     a = _row(1, GENESIS_PREV, payload='{"a":1,"b":2}')
     b = _row(1, GENESIS_PREV, payload='{"b":2,"a":1}')
     assert entry_hash(a) != entry_hash(b)
@@ -119,7 +116,7 @@ def test_verify_chain_intact():
 def test_verify_chain_detects_edited_row():
     r1 = _row(1, GENESIS_PREV)
     r2 = _row(2, entry_hash(r1))
-    tampered = dataclasses.replace(r1, actor_id="mallory")  # r2.prev_hash now dangling
+    tampered = dataclasses.replace(r1, actor_id="mallory")
     res = verify_chain([tampered, r2])
     assert not res.ok and res.broken_at_id == 2
 
@@ -136,7 +133,6 @@ def test_format_two_entry_hash_covers_item_id_and_dedup_key():
     assert entry_hash(dataclasses.replace(row, item_id=None)) != entry_hash(row)
     assert entry_hash(dataclasses.replace(row, dedup_key="once:2")) != entry_hash(row)
     assert entry_hash(dataclasses.replace(row, dedup_key=None)) != entry_hash(row)
-    # The format is in the preimage: relabelling the row legacy is an edit too.
     legacy = dataclasses.replace(row, chain_format=CHAIN_FORMAT_LEGACY)
     assert entry_hash(legacy) != entry_hash(row)
 
@@ -178,7 +174,6 @@ def test_format_one_row_hash_is_unchanged():
         entry_hash(row)
         == "1f5a64356e3ada8811d0571f86eea57b82662ac4dd82e382e268c71c2022e554"
     )
-    # item_id and dedup_key stay out of a legacy row's hash.
     tagged = dataclasses.replace(row, item_id="SFD-1", dedup_key="once:1")
     assert entry_hash(tagged) == entry_hash(row)
 
@@ -193,7 +188,7 @@ def test_verify_chain_accepts_format_one_rows_then_format_two_rows():
 
 def test_verify_chain_refuses_a_format_one_row_after_a_format_two_row():
     r1 = _format_two(_row(1, GENESIS_PREV))
-    r2 = _row(2, entry_hash(r1))  # linked correctly, but downgraded
+    r2 = _row(2, entry_hash(r1))
     r3 = _format_two(_row(3, entry_hash(r2)))
     res = verify_chain([r1, r2, r3])
     assert not res.ok and res.broken_at_id == 2
@@ -225,12 +220,11 @@ def test_verify_chain_detects_deleted_middle_row():
     r1 = _row(1, GENESIS_PREV)
     r2 = _row(2, entry_hash(r1))
     r3 = _row(3, entry_hash(r2))
-    res = verify_chain([r1, r3])  # r2 deleted; r3.prev_hash dangles
+    res = verify_chain([r1, r3])
     assert not res.ok and res.broken_at_id == 3
 
 
 def test_verify_chain_does_not_assume_contiguous_ids():
-    # A gap (id 2 rolled back) is fine as long as links hold.
     r1 = _row(1, GENESIS_PREV)
     r3 = _row(3, entry_hash(r1))
     assert verify_chain([r1, r3]).ok
@@ -303,8 +297,6 @@ def test_anchor_history_allows_only_one_legacy_to_v2_transition():
         legacy,
         v2,
     ]
-    # Anchored regex: the message is the operator's whole diagnosis, so a
-    # mutation that pads or rewrites it must fail.
     with pytest.raises(ValueError, match=r"^legacy anchor after v2 transition$"):
         parse_anchors("\n".join((format_anchor(v2), format_anchor(legacy))))
 
@@ -378,16 +370,12 @@ def test_classify_anchors_mismatch_is_tamper():
 def test_classify_anchors_absent_in_range_is_tamper():
     r1 = _row(1, GENESIS_PREV)
     r3 = _row(3, entry_hash(r1))
-    # anchor for id 2 which is <= head (3) but absent -> tamper
     anchors = [Anchor(id=2, entry_hash="c" * 64, count=2, timestamp="t")]
     rep = classify_anchors([r1, r3], anchors)
     assert not rep.ok and rep.absent == [2]
 
 
 def test_classify_anchors_lagging_beyond_window_is_shrink():
-    # A lagging anchor (id/count beyond the local head) is no longer
-    # automatically benign — with the default zero window it is count-shrink
-    # (the live chain trails the latest anchor), so ok fails closed.
     r1 = _row(1, GENESIS_PREV)
     anchors = [Anchor(id=5, entry_hash="d" * 64, count=5, timestamp="t")]
     rep = classify_anchors([r1], anchors)
@@ -395,8 +383,6 @@ def test_classify_anchors_lagging_beyond_window_is_shrink():
 
 
 def test_classify_anchors_lagging_within_window_is_tolerated():
-    # A lag within the configured staleness window is tolerated (ok), so a
-    # clone that trails the anchor by a bounded amount still verifies.
     r1 = _row(1, GENESIS_PREV)
     anchors = [Anchor(id=5, entry_hash="d" * 64, count=5, timestamp="t")]
     rep = classify_anchors([r1], anchors, staleness_window=4)
@@ -404,46 +390,35 @@ def test_classify_anchors_lagging_within_window_is_tolerated():
 
 
 def test_count_shrink_among_anchors_classifies_tamper():
-    # A later non-lagging anchor with count < an earlier anchor's count means
-    # rows were removed after the earlier anchor was taken — tamper (A3).
     r1 = _row(1, GENESIS_PREV)
     r2 = _row(2, entry_hash(r1))
     r3 = _row(3, entry_hash(r2))
     rows = [r1, r2, r3]
     anchors = [
         Anchor(id=2, entry_hash=entry_hash(r2), count=5, timestamp="t"),
-        Anchor(id=3, entry_hash=entry_hash(r3), count=3, timestamp="t"),  # count shrank
+        Anchor(id=3, entry_hash=entry_hash(r3), count=3, timestamp="t"),
     ]
-    # A generous window would still not excuse a non-monotonic anchor FILE.
     rep = classify_anchors(rows, anchors, staleness_window=1000)
     assert not rep.ok and rep.count_shrink
 
 
 def test_count_shrink_relative_to_latest_anchor_is_tamper():
-    # The live chain lost rows below the latest anchor's count — the
-    # exact field a DB-level adversary would demote to advisory. Fails closed.
     r1 = _row(1, GENESIS_PREV)
     r2 = _row(2, entry_hash(r1))
-    rows = [r1, r2]  # live count 2
+    rows = [r1, r2]
     anchors = [Anchor(id=2, entry_hash=entry_hash(r2), count=9, timestamp="t")]
     rep = classify_anchors(rows, anchors)
     assert not rep.ok and rep.count_shrink
 
 
 def test_live_count_at_or_ahead_of_latest_anchor_is_ok():
-    # Honest operation: the live DB has grown past the latest anchor. No shrink.
     r1 = _row(1, GENESIS_PREV)
     r2 = _row(2, entry_hash(r1))
     r3 = _row(3, entry_hash(r2))
-    rows = [r1, r2, r3]  # live count 3
+    rows = [r1, r2, r3]
     anchors = [Anchor(id=2, entry_hash=entry_hash(r2), count=2, timestamp="t")]
     rep = classify_anchors(rows, anchors)
     assert rep.ok and not rep.count_shrink
-
-
-# ---------------------------------------------------------------------------
-# Anchor chain: each new anchor binds the previous anchor's hash
-# ---------------------------------------------------------------------------
 
 
 def _anchor(id, count, *, prev=None, eh=None):
@@ -458,7 +433,6 @@ def test_anchor_prev_defaults_none_and_round_trips():
 
 
 def test_parse_anchors_reads_legacy_line_without_prev():
-    # Pre-#912 anchor files have no "prev" key — parse must default it to None.
     legacy = '{"id":1,"entry_hash":"' + "a" * 64 + '","count":1,"timestamp":"t"}'
     assert parse_anchors(legacy + "\n") == [_anchor(1, 1, prev=None)]
 
@@ -486,17 +460,13 @@ def test_verify_anchor_chain_intact():
 
 
 def test_verify_anchor_chain_detects_rechained_history():
-    # An adversary who rewrites the audit log and re-anchors it cannot reproduce
-    # the git-tracked prev links: the forged anchor's prev no longer binds a1.
     a1 = _anchor(1, 1, prev=GENESIS_PREV)
-    a2_forged = _anchor(2, 2, prev="d" * 64)  # not anchor_hash(a1)
+    a2_forged = _anchor(2, 2, prev="d" * 64)
     res = verify_anchor_chain([a1, a2_forged])
     assert not res.ok and res.broken_at_index == 1
 
 
 def test_verify_anchor_chain_skips_legacy_unlinked_prev():
-    # Legacy anchors (prev=None) can't be link-checked but still form the
-    # preimage for the next anchor's prev.
     legacy = _anchor(1, 1, prev=None)
     following = _anchor(2, 2, prev=anchor_hash(legacy))
     res = verify_anchor_chain([legacy, following])
@@ -504,8 +474,6 @@ def test_verify_anchor_chain_skips_legacy_unlinked_prev():
 
 
 def test_verify_anchor_chain_skips_a_whole_legacy_prefix():
-    # Every anchor written before #912 lacks prev; the unlinked prefix is
-    # tolerated wholesale, and link checking starts at the first linked anchor.
     l1 = _anchor(1, 1, prev=None)
     l2 = _anchor(2, 2, prev=None)
     linked = _anchor(3, 3, prev=anchor_hash(l2))
@@ -514,8 +482,6 @@ def test_verify_anchor_chain_skips_a_whole_legacy_prefix():
 
 
 def test_verify_anchor_chain_missing_prev_after_a_linked_anchor_is_a_break():
-    # Dropping "prev" must not opt an anchor out of the re-chain defence.
-    # Once the chain carries links, a prev-less anchor is forged history.
     a1 = _anchor(1, 1, prev=GENESIS_PREV)
     a2_stripped = _anchor(2, 2, prev=None)
     res = verify_anchor_chain([a1, a2_stripped])
@@ -538,31 +504,9 @@ def test_verify_anchor_chain_totals_every_anchor_walked():
 
 
 def test_verify_anchor_chain_first_prev_must_be_genesis():
-    a1_bad = _anchor(1, 1, prev="e" * 64)  # first anchor not bound to genesis
+    a1_bad = _anchor(1, 1, prev="e" * 64)
     res = verify_anchor_chain([a1_bad])
     assert not res.ok and res.broken_at_index == 0
-
-
-# ---------------------------------------------------------------------------
-# Mutation-derived assertions
-#
-# Each test below kills at least one mutant that survived `mutmut run` over
-# src/kew/audit_chain.py. The mutants they answer are named in the docstrings so
-# a later reader can tell a load-bearing assertion from a decorative one.
-#
-# Documented EQUIVALENT survivors — behaviour-preserving, deliberately not
-# asserted (a test for them would pin an implementation detail, not a promise):
-#   * entry_hash 10 / anchor_hash 14 — `separators=(",", "XX:XX")`. Both dump a
-#     JSON *array*, which never emits a key separator, so the second element of
-#     the tuple is unreachable. format_anchor dumps an object, and there the same
-#     mutation IS killed (test_legacy_anchor_hash_and_format_are_frozen).
-#   * entry_hash 14 / anchor_hash 18 — `.encode("utf-8")` -> `.encode("UTF-8")`.
-#     Python normalises codec names case-insensitively; identical bytes.
-#   * parse_anchors 3, verify_anchor_chain 4, _partition_anchors 6 — a `False`
-#     accumulator initialised to `None`. Each is only ever read for truthiness
-#     inside its own function and is folded into a bool (`or`, `and`) before it
-#     can escape, so no caller can observe the difference.
-# ---------------------------------------------------------------------------
 
 
 def test_entry_hash_canonical_preimage_is_frozen():

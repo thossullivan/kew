@@ -22,7 +22,6 @@ def test_dispatch_probe_uses_owner_after_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "kew.graph.driver.tick._owner_alive", lambda row: row.pgid == 111
     )
-    # Synthetic tokens support registration while this test checks owner selection.
     monkeypatch.setattr("kew.process_groups.process_start_token", _probe_token)
     monkeypatch.setattr("kew.run_store.process_start_token", _probe_token)
     monkeypatch.setattr("kew.process_groups.group_alive", Mock(return_value=False))

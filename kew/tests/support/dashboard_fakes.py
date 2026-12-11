@@ -28,22 +28,13 @@ class FakeRun:
     title: str = ""
     model: str = ""
     item_id: str = ""
-    # The columns the canonical work projection composes over (I19). The
-    # console no longer reinterprets ``pr_state`` itself, so the fake has to
-    # carry what a real run row carries.
     branch: str = ""
     runner_name: str = ""
     reported_model: str | None = None
     container_name: str | None = None
     attempt_number: int = 1
     error_category: str = ""
-    # Which lane produced the row. The projection reads it to tell a run kew
-    # is implementing from a governed review round kew is reading an artifact
-    # with (``review_in_flight`` in kew/src/kew/service/work.py).
     run_kind: str = "dispatch"
-    # WHERE the run ran. The route dimension reports the placement, so
-    # the fake carries it: "local" and no instance is what every row read as
-    # before a run could land on a VM.
     run_host: str = "local"
     run_host_instance: str | None = None
 
@@ -91,9 +82,6 @@ class FakeStore:
         self._pending = pending or []
         self._review_rounds = review_rounds or []
 
-    # open_approval_holds reads this newest-first with event_prefix="approval_"
-    # and the archive reader with an exact event= name, which this
-    # honours so a fake cannot answer a narrower query with a wider list.
     def list_audit_events(
         self,
         *,
@@ -107,8 +95,6 @@ class FakeStore:
         if issue_nums is not None:
             rows = [ev for ev in rows if ev.issue_num in set(issue_nums)]
         if item_ids is not None:
-            # The epic_merge scope, answered as narrowly as the real
-            # store answers it so the fake cannot pass a wider list off as one.
             scope = {str(i) for i in item_ids}
             rows = [
                 ev
@@ -121,8 +107,6 @@ class FakeStore:
     def list_all_epic_holds(self):
         return list(self._epic_holds)
 
-    # The node join reads holds scoped to ONE epic (#2129 narrowing); the fake
-    # answers that query narrowly so it cannot pass a wider list off as one.
     def list_epic_holds(self, epic_ref):
         return [h for h in self._epic_holds if h.epic_ref == epic_ref]
 
@@ -137,7 +121,6 @@ class FakeStore:
             if scope is None or (r.item_id or str(r.issue_num)) in scope
         ]
 
-    # --- the canonical work projection reads these (I19) -------------------
     def read_snapshot(self):
         return nullcontext()
 
@@ -151,11 +134,6 @@ class FakeStore:
     def get_admission_identity(self, run_id: str):
         return None
 
-    # The work projection reads the item's latest recorded review round to tell
-    # a cycle kew still owes a round to from one awaiting a merge decision.
-    # Newest-last here, as the real store's own id order serves it;
-    # cycle scoping (the post-retry window) is the store's business, not a
-    # fake's — a test that needs it seeds the round it means.
     def latest_review_round(self, item_id: str):
         rounds = [r for r in self._review_rounds if r.item_id == item_id]
         return rounds[-1] if rounds else None
@@ -178,7 +156,6 @@ class FakeStore:
     def list_pending(self):
         return list(self._pending)
 
-    # spend_windows duck-types on these two
     def list_since(self, since):
         return [r for r in self._all if r.finished_at and r.finished_at >= since]
 
@@ -191,7 +168,6 @@ class FakeAuditEvent:
     event: str
     issue_num: int | None
     payload: dict[str, Any]
-    # The envelope fields the archive reader orders and attributes by.
     id: int = 0
     timestamp: str = ""
     actor_id: str | None = None

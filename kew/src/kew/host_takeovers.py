@@ -47,24 +47,14 @@ if TYPE_CHECKING:
     from kew.config import DispatchConfig
     from kew.run_store import RunStore
 
-#: A dead holder's host lease was taken over, as the host itself said.
-#: The payload names the dead holder and the process that took over.
 LEASE_LAPSED_EVENT = "host_lease_lapsed"
 
-#: A takeover about to be asked of the host, written before it is.
 LEASE_TAKEOVER_PENDING_EVENT = "host_lease_takeover_pending"
 
-#: The host refused a pending takeover: the holder keeps its lease, or —
-#: ``lease_changed`` in the payload — no longer held it when the host was
-#: asked (it expired or was released since it was read), so nothing was taken.
 LEASE_TAKEOVER_REFUSED_EVENT = "host_lease_takeover_refused"
 
-#: A pending takeover whose operator died before it heard the answer, and
-#: which the host no longer names (a stop clears it): it may or may not have
-#: gone through, and is not reported as taken.
 LEASE_TAKEOVER_UNCONFIRMED_EVENT = "host_lease_takeover_unconfirmed"
 
-#: Every event that settles a pending takeover.
 SETTLING_EVENTS = (
     LEASE_LAPSED_EVENT,
     LEASE_TAKEOVER_REFUSED_EVENT,
@@ -155,8 +145,6 @@ class AuditTakeoverLedger:
     def settled(
         self, holder: str, takeover: str, *, taken_by: str, confirmed: bool
     ) -> None:
-        # Only the host's own word reads as "taken"; the confirmation is a
-        # field of its own, never part of a text a console may cut short.
         event = LEASE_LAPSED_EVENT if confirmed else LEASE_TAKEOVER_UNCONFIRMED_EVENT
         self._emit(
             event,
@@ -180,8 +168,6 @@ class AuditTakeoverLedger:
     def unsettled(self) -> list[PendingTakeover]:
         with _ledger_for_this_thread(self._store, self._owner) as ledger:
             if ledger is None or not hasattr(ledger, "list_audit_events"):
-                # A store with no audit trail holds no pending row of ours:
-                # writing one is strict, and fails there.
                 return []
             pending = self._events(ledger, LEASE_TAKEOVER_PENDING_EVENT)
             settled = {
@@ -216,9 +202,6 @@ class AuditTakeoverLedger:
         ]
 
     def _emit(self, event: str, *, holder: str, takeover: str, **extra: object) -> None:
-        # One settling row per takeover, whoever writes it: a settle that
-        # landed but read as failed, then settled again on the retry, is
-        # still one answer on the trail.
         dedup = None
         if event in SETTLING_EVENTS:
             resource = self._provider.resource_key

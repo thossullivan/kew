@@ -43,7 +43,6 @@ class FakeStore:
     def list_syncable_runs(self, *, item_ids=None):
         return []
 
-    # The canonical work projection (I19) composes over these.
     def read_snapshot(self):
         return nullcontext()
 
@@ -77,7 +76,6 @@ class FakeStore:
 
 def _mk_app(tmp_path: Path, *, expose: bool):
     store = FakeStore()
-    # repo="" keeps the ready-queue reader from shelling out to gh in tests.
     return create_app(
         lambda: nullcontext(store),
         repo_dir=tmp_path,
@@ -172,10 +170,6 @@ def test_dashboard_carries_the_same_pressure_the_projection_does(
     )
 
 
-# --------------------------------------------------------------------------- #
-# The gh reads behind the dashboard stay off the request path
-# --------------------------------------------------------------------------- #
-
 REPO = "o/r"
 
 
@@ -215,7 +209,7 @@ def gh(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeGh]:
         cache.clear()
     dashboard._read_failures.clear()
     yield fake
-    fake.gate.set()  # never leave a refresh thread parked on the gate
+    fake.gate.set()
 
 
 def _repo_app(tmp_path: Path):
@@ -235,7 +229,6 @@ def _expire_caches() -> None:
 
 
 def _wait_for(condition: Callable[[], bool]) -> None:
-    # A refresh that must land: a late one passes, a missing one still fails.
     deadline = time.monotonic() + 60.0
     while not condition():
         assert time.monotonic() < deadline, "the background refresh never landed"
@@ -254,15 +247,12 @@ def test_dashboard_answers_from_a_stale_cache_while_the_refresh_runs(
     tmp_path: Path, inbox_client, gh: FakeGh
 ):
     c = inbox_client(_repo_app(tmp_path), loopback_peer=True)
-    # Warm-up: the first read of each has nothing to serve, so it reads gh.
     assert _numbers(c.get(PATH).json()) == ([1], [1])
 
     _expire_caches()
     gh.version, gh.warm = 2, True
     body = c.get(PATH).json()
 
-    # The answer came back while both refreshes were still parked in gh: had
-    # either run on the request path, it would have returned before this did.
     assert gh.started.is_set()
     assert gh.finished == 0
     assert _numbers(body) == ([1], [1])
@@ -283,10 +273,10 @@ def test_a_failed_background_refresh_reads_unavailable_not_stale(
     _expire_caches()
     gh.warm, gh.fail = True, True
     gh.gate.set()
-    c.get(PATH)  # serves the stale value and starts the refresh
+    c.get(PATH)
     _wait_for(lambda: gh.finished == 2)
     _wait_for(lambda: len(dashboard._read_failures) == 2)
 
     body = c.get(PATH).json()
     assert {"ready_queue", "queue_candidates"} <= set(body["unavailable"])
-    assert gh.finished == 2  # held for the backoff: gh is not asked again
+    assert gh.finished == 2

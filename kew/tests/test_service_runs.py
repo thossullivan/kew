@@ -64,8 +64,7 @@ class FakeRecord:
         self.estimated_cost_usd = 0.006
         self.started_at = None
         self.finished_at = None
-        self.log_file = log_file  # event file is DERIVED from this
-        # Flight-recorder columns (F3a) — recorded on the store row.
+        self.log_file = log_file
         self.duration_seconds = 42.5
         self.input_tokens = 1200
         self.output_tokens = 340
@@ -86,7 +85,7 @@ class FakeRecord:
 def _seed(tmp_path: Path) -> FakeStore:
     log = tmp_path / "r1.log"
     log.write_text("agent log\n")
-    events = tmp_path / "r1.events.jsonl"  # derived sibling of r1.log
+    events = tmp_path / "r1.events.jsonl"
     events.write_text(
         "\n".join(
             json.dumps(x)
@@ -149,7 +148,6 @@ def test_every_stage_the_projection_can_emit_is_in_the_vocabulary(
     emitted = {run.stage for run in list_runs(FakeStore(records), limit=len(records))}
 
     assert emitted <= set(RUN_STAGES)
-    # And every word is reachable, so none of them is decoration.
     assert emitted == set(RUN_STAGES)
 
 
@@ -203,11 +201,6 @@ def test_run_reads_the_recorded_posture_by_exact_run_id(tmp_path: Path) -> None:
     assert run is not None
     for key, value in payload.items():
         assert getattr(run, key) == value
-    # The posture read is scoped by exact run id — the point of this test. The
-    # detail read also takes the verdict reads; they are a separate
-    # question, asserted as separate calls. This double answers every read with
-    # the posture payload, which carries no verdict word, so the run-scoped arm
-    # finds nothing and the work item's standing verdict is read after it.
     posture_calls = [c for c in calls if c.get("event") == "sandbox_resolved"]
     assert posture_calls == [{"limit": 1, "event": "sandbox_resolved", "run_id": "r1"}]
     assert [c for c in calls if c.get("event") != "sandbox_resolved"] == [
@@ -311,7 +304,6 @@ def test_posture_readers_follow_newer_attempt_evidence(
         def start_retry_then_read(**kwargs):
             calls.append(kwargs)
             if interleaved and len(calls) == 1:
-                # The reader already holds attempt one's row.
                 record.attempt_number = 2
                 store.save(record)
                 _record_sidecar_posture(store, 2, admitted=False)
@@ -328,9 +320,6 @@ def test_posture_readers_follow_newer_attempt_evidence(
         assert posture.network_boundary == "unavailable"
         assert posture.reason == "attempt 2"
         assert posture.credential_names == []
-        # Only the posture reads are counted: the detail read also takes one
-        # verdict read scoped by work item, which is a different
-        # question from "did the posture reader follow the newer attempt".
         posture_calls = [c for c in calls if c.get("event") == "sandbox_resolved"]
         assert posture_calls == [
             {"event": "sandbox_resolved", "run_id": "r1", "limit": 1}
@@ -464,7 +453,6 @@ def test_posture_page_has_bounded_queries(tmp_path, stale):
         page = list_runs(store)
         store._committed_connection().set_trace_callback(None)
 
-    # Each run adds an event query and a row verification; stale heads add one query.
     assert len(statements) <= (300 if stale else 250), statements
     assert not any("FROM runs ORDER BY" in sql for sql in statements)
     assert [row.run_id for row in page] == [f"r{i}" for i in range(999, 949, -1)]
@@ -530,7 +518,6 @@ def _assert_recorder_delivery(run):
 
 
 def test_run_dto_defaults_when_columns_absent(tmp_path: Path):
-    # A record missing the flight-recorder attrs still maps (optional/defaulted).
     log = tmp_path / "r1.log"
     log.write_text("agent log\n")
 
@@ -560,16 +547,12 @@ def test_get_timeline_returns_the_activity_chain(tmp_path: Path):
     tl = get_timeline(store, "r1")
     assert isinstance(tl, TimelineDTO)
     assert [n.kind for n in tl.nodes] == ["init", "edit", "result"]
-    # A step is an activity marker. The one diff there is belongs to the sealed
-    # artifact (I16), so no node advertises one of its own.
     assert all(n.has_diff is False for n in tl.nodes)
 
 
 def test_a_store_without_an_evidence_surface_reports_it_rather_than_raising(
     tmp_path: Path,
 ):
-    # Older callers inject narrow RunStore-shaped fakes. A missing ledger is a
-    # dimension that cannot be read, not an exception into a page render.
     store = _seed(tmp_path)
 
     flight = get_flight_timeline(store, "r1")
@@ -630,11 +613,6 @@ def test_build_meta_reflects_billing_config():
     assert meta.plan_label == "Claude Max"
     assert meta.plan_monthly_usd == 200.0
     assert meta.version == "9.9.9"
-
-
-# --------------------------------------------------------------------------- #
-# I17 — the journal slice and the protected prompt read
-# --------------------------------------------------------------------------- #
 
 
 _ACTOR = Actor("human", "tester")
@@ -809,11 +787,6 @@ class TestTheProtectedRootIsWhereDispatchWroteIt:
         assert protected_prompt_root(None, tmp_path) == default_root(tmp_path)
 
 
-# ===========================================================================
-# I19 — the run surface asks the canonical projection, not RunDTO.status.
-# ===========================================================================
-
-
 def _admit_run(store: Any, **overrides: Any) -> None:
     from kew.run_store import AdmissionIdentity, RunRecord
 
@@ -935,8 +908,6 @@ def test_run_work_view_reads_a_pending_row_against_the_bound_it_is_given(
     )
 
     assert floored is not None and bounded is not None
-    # Both read the row as the same execution; only "is anybody waiting on a
-    # person?" turns on the bound.
     assert floored.execution.state == bounded.execution.state == "in_flight"
     assert floored.exception.state == "run_abandoned"
     assert floored.safest_action.action == "inspect"

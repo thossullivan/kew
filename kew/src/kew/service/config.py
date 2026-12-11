@@ -83,8 +83,6 @@ class OverrideResult:
     effective: Any
 
 
-#: Fields explicitly classified as NON-spend-authorizing (settable without the
-#: approver gate).
 _NON_SPEND_FIELDS: frozenset[str] = frozenset()
 
 
@@ -146,7 +144,6 @@ def _provenance(
     }
 
 
-#: Model fields whose override must name a catalog row.
 _CATALOG_MODEL_FIELDS: frozenset[str] = frozenset({"review.model"})
 
 
@@ -269,12 +266,9 @@ def revert_config_override(
     return OverrideResult(field=field, effective=file_val)
 
 
-# ── the human-review policy ──────────────────────────────────
-
 HUMAN_REVIEW_SECTION = "human_review"
 _HR_ATTRS = ("max_pending_reviews", "max_diff_lines", "max_paths")
 
-#: The three numbers this surface may edit.
 HUMAN_REVIEW_FIELDS: frozenset[str] = frozenset(
     f"{HUMAN_REVIEW_SECTION}.{attr}" for attr in _HR_ATTRS
 )
@@ -601,15 +595,9 @@ def _write_revert(
         now=now,
     )
     if fully_reverted:
-        # The store attests the reversion and then drops the row, in one
-        # transaction.
         store.effective_human_review_policy(system=system, now=now)
 
 
-# ── 4-layer provenance: the snapshot both `kew config effective` and
-#    `GET /api/config/effective` serve ───────────────────────────────
-
-#: Caps that govern how much work and money a dispatch may consume.
 CAP_FIELDS: frozenset[str] = frozenset(
     {
         "review.max_rounds",
@@ -623,8 +611,6 @@ CAP_FIELDS: frozenset[str] = frozenset(
     }
 )
 
-#: Sandbox fields whose effective value is a posture claim, so they belong in
-#: any provenance read even though neither is DB-overridable.
 _SANDBOX_FIELDS: frozenset[str] = frozenset(
     {"sandbox.enabled", "sandbox.allow_uncontained_flows"}
 )

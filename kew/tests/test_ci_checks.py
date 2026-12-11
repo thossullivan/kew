@@ -65,10 +65,6 @@ def test_awaiting_evidence_names_the_checks_that_did_not_run() -> None:
     assert evidence == "awaiting ci-approved: tests did not run (test skipped)"
 
 
-# ---------------------------------------------------------------------------
-# Only the approval-gated checks (ci.approval_gated_checks) wait for a human.
-# ---------------------------------------------------------------------------
-
 GATED = ["test", "agent-image-scan"]
 
 

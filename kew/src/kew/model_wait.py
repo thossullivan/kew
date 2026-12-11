@@ -20,7 +20,6 @@ from typing import Any, Protocol
 
 _logger = logging.getLogger(__name__)
 
-#: Statuses a ``task_updated`` patch carries once a background task is over.
 _TASK_OVER = frozenset({"completed", "failed", "killed", "stopped", "cancelled"})
 
 
@@ -83,7 +82,6 @@ class ClaudeTurns:
         elif kind == "user":
             self._close_tools(event)
         elif kind == "result":
-            # The turn is over; any call it left open went with it.
             self._in_turn = False
             self._tools.clear()
         elif kind == "system":
@@ -135,7 +133,6 @@ def _event(line: str) -> dict[str, Any] | None:
     try:
         event = json.loads(text)
     except ValueError:
-        # Not an event (a stray diagnostic line): output, but no turn state.
         _logger.log(
             logging.DEBUG, "model wait: a stream line that is not JSON changes no state"
         )

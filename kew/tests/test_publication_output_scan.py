@@ -38,12 +38,8 @@ from kew.readiness import Containment
 from kew.run_store import SqliteRunStore
 
 BRANCH = "agent/issue-7"
-#: Placeholder, never a real credential. Contains "+" and "/" so its percent
-#: encoding differs from the raw value.
 PLACEHOLDER = "kew-placeholder+oauth/token-0123456789abcdef"
 SK_ANT_SHAPE = "sk-ant-api03-" + "Q" * 40
-#: The recorded scan event and the documented value bound. Imported lazily below
-#: so the behaviour tests run, and fail on their assertions, without the scanner.
 OUTPUT_SCAN_EVENT = "publication_output_scan"
 MIN_VALUE_CHARS = 16
 
@@ -67,7 +63,6 @@ def _git_on_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "git", git)
 
 
-#: Placeholder secret of the default fake Codex login every test starts with.
 DEFAULT_CODEX_TOKEN = "kew-placeholder-default-codex-token-0123"
 
 
@@ -99,9 +94,6 @@ def scene(
     yield from _scene_under(tmp_path, monkeypatch)
 
 
-#: Nine 61-character directories: a state root deeper than the 500-character
-#: provider-output bound by itself, so a refusal that loses its action behind a
-#: long checkout path fails here however short pytest's base temp is.
 _DEEP_STATE_ROOT = Path(*["kew-state-" + "d" * 50] * 9)
 
 
@@ -186,9 +178,6 @@ def _all_audit_text(store: SqliteRunStore) -> str:
         json.dumps(event.payload, sort_keys=True)
         for event in store.list_audit_events(limit=None)
     )
-
-
-# -- #1969: a contained claude-code run on a reusable credential -------------------
 
 
 def test_contained_env_run_is_admitted_at_launch(store: SqliteRunStore) -> None:
@@ -454,12 +443,10 @@ def test_a_new_key_shape_value_in_a_file_with_a_base_placeholder_is_refused(
     )
 
     assert result.verdict == "found"
-    # Only the new value counts; the placeholder the base carries does not.
     assert result.matches == {"anthropic_key_shape": 1}
 
 
 def test_a_key_shape_value_in_a_new_file_is_refused(tmp_path: Path) -> None:
-    # Not the base blob itself: an object the base already has is never sent.
     result = _scan_edit(
         tmp_path, _BASE_PLACEHOLDER, {"new.txt": b"moved " + _BASE_PLACEHOLDER}
     )
@@ -532,8 +519,6 @@ def test_distinct_key_shapes_over_the_cap_refuse_without_checking_each(
 
     monkeypatch.setattr(publication_scan, "MAX_KEY_SHAPE_MATCHES", 4)
     monkeypatch.setattr(publication_scan, "_base_carries", unchecked)
-    # Six distinct placeholders the base already carries: under the cap each
-    # would clear, but over it none is checked and the push refuses.
     keys = [f"sk-ant-api03-{letter * 40}" for letter in "ABCDEF"]
     base_content = "".join(f"key = {key!r}\n" for key in keys).encode()
     repo, base, head = _repo_with_base_file(
@@ -583,7 +568,6 @@ def test_a_deadline_hit_while_settling_key_shapes_times_out(
         )
 
     assert raised.value.reason == "credential_scan_timeout"
-    # The first check spent the deadline; the second was never made.
     assert len(checked) == 1
 
 
@@ -635,7 +619,6 @@ def test_one_base_carried_placeholder_in_many_blobs_is_allowed(
         scan_output,
     )
 
-    # More blobs than the cap, all carrying the one placeholder the base has.
     names = [f"fixture{index}.txt" for index in range(MAX_KEY_SHAPE_MATCHES + 44)]
     repo, base, head = _repo_with_base_files(
         tmp_path,
@@ -675,9 +658,6 @@ def test_distinct_strings_at_the_cap_are_settled_in_every_blob_that_holds_them(
     )
 
     assert result == OutputScan(verdict="clean", files_scanned=2, matches={})
-    # Eight (blob, string) pairs, four distinct strings: within the cap, and
-    # every pair is settled — a string cleared in one blob is not assumed in
-    # the next.
     assert len(checked) == len(keys) * len(names)
     assert set(checked) == {key.encode() for key in keys}
 
@@ -742,7 +722,6 @@ def test_repeats_cost_one_base_search_per_distinct_base_blob_and_string(
         tmp_path,
         names,
         base_content,
-        # One blob per group, pushed at all three of the group's paths.
         lambda name: base_content + f"edit to {name.split('/')[0]}\n".encode(),
     )
 
@@ -751,7 +730,6 @@ def test_repeats_cost_one_base_search_per_distinct_base_blob_and_string(
     )
 
     assert result == OutputScan(verdict="clean", files_scanned=2, matches={})
-    # Twenty-four (blob, string, path) checks over one base blob: four searches.
     assert sorted(searched) == sorted(key.encode() for key in keys)
 
 
@@ -768,7 +746,6 @@ def test_more_key_shape_pairs_than_the_settle_bound_are_refused(
 
     bound = 3
     monkeypatch.setattr(publication_scan, "MAX_KEY_SHAPE_SETTLEMENTS", bound)
-    # One distinct string, so only the pair bound can be the one that refuses.
     names = [f"fixture{index}.txt" for index in range(bound + 1)]
     repo, base, head = _repo_with_base_files(
         tmp_path,
@@ -835,9 +812,6 @@ def test_scan_values_are_the_exact_declared_and_held_names() -> None:
         )
 
     assert values == {"CLAUDE_CODE_OAUTH_TOKEN": PLACEHOLDER, "issued_run_key": issued}
-
-
-# -- the gate binds a clean scan to one exact head ---------------------------------
 
 
 def _record(store: SqliteRunStore, run_id: str, head: str, verdict: str) -> None:
@@ -952,9 +926,6 @@ def test_issued_key_runs_still_need_recorded_revocation(
     assert _ROUND10_HASH in store.list_route_profiles("issued")[0].auth_path
 
 
-# -- #1980: native Codex reads are unrestricted ------------------------------------
-
-
 def test_native_codex_output_with_a_host_credential_is_refused(
     scene: dict[str, Path | str], store: SqliteRunStore
 ) -> None:
@@ -997,9 +968,6 @@ def test_native_output_needs_a_scan_of_the_published_head(
     assert raised.value.reason == "credential_scan_missing"
 
 
-# -- the checkout escape hatch is scanned too --------------------------------------
-
-
 def test_checkout_publication_is_scanned_before_its_push(
     scene: dict[str, Path | str], store: SqliteRunStore
 ) -> None:
@@ -1026,7 +994,6 @@ def test_checkout_publication_is_scanned_before_its_push(
 
 
 _COMMIT_LEAKS = {
-    # Where the agent put the credential -> (git environment, message, class)
     "message": ({}, f"fix: tidy\n\ntoken {PLACEHOLDER}\n", "commit_value_raw"),
     "author-email": (
         {"GIT_AUTHOR_EMAIL": f"{SK_ANT_SHAPE}@example.invalid"},
@@ -1163,9 +1130,6 @@ def test_checkout_escape_scans_file_names(
     _assert_escape_refused(scene, store, "tree_anthropic_key_shape")
 
 
-# -- the dispatch escape hatch of a continuation, which records no base ------------
-
-
 def _baseless_escape(
     scene: dict[str, Path | str],
     store: SqliteRunStore,
@@ -1268,7 +1232,6 @@ def test_baseless_checkout_escape_refuses_when_the_remote_has_no_base(
     with pytest.raises(PublicationError, match="no trusted base"):
         _baseless_escape(scene, store, monkeypatch, remote_base="", queries=queries)
 
-    # It refused after asking the canonical remote, not for want of asking.
     _assert_canonical_query(scene, queries)
     assert _remote_head(scene) == scene["parent"]
     assert _scans(store, "agent") == []
@@ -1435,8 +1398,6 @@ def test_scan_hardening_adds_no_graft_hint_before_a_real_git_error(
         + ["commit", "-q", "--allow-empty", "-m", "x"],
         check=True,
     )
-    # Walking commits reads the graft file; without the advice setting git
-    # prints "hint: Support for <GIT_DIR>/info/grafts is deprecated" here.
     walk = subprocess.run(
         ["git", "-C", str(repo), "rev-list", "HEAD"],
         env=worktree.checkout_object_env(),
@@ -1447,8 +1408,6 @@ def test_scan_hardening_adds_no_graft_hint_before_a_real_git_error(
     assert walk.returncode == 0
     assert "graft" not in walk.stderr.lower()
 
-
-# -- the gate matches an exact needle set, and says where it matched ---------------
 
 _ORDINARY_HOST = {
     "GIT_AUTHOR_NAME": "Ordinary Author Name",
@@ -1537,13 +1496,8 @@ def test_a_key_shape_finding_names_its_class_and_object(
     assert SK_ANT_SHAPE not in str(raised.value)
 
 
-# -- governed review round 9 (M): OpenAI key shapes and the Codex login file --------
-
-#: Placeholders shaped like OpenAI keys, never real ones.
 SK_PROJ_SHAPE = "sk-proj-" + "Zq9_" * 12
 SK_LEGACY_SHAPE = "sk-" + "T3BlbkFJ" * 6
-#: A placeholder standing in for the Codex login's access token: no key shape,
-#: so only the needle taken from the login file can catch it.
 CODEX_ACCESS_PLACEHOLDER = "kew-placeholder.codex-access.0123456789abcdef"
 CODEX_API_KEY_PLACEHOLDER = "kew-placeholder-codex-api-key-0123456789"
 
@@ -1660,12 +1614,10 @@ def test_codex_login_values_are_the_secret_fields_only(
         "codex_auth:tokens.refresh_token",
     ]
     assert values["codex_auth:tokens.access_token"] == CODEX_ACCESS_PLACEHOLDER
-    # HOME is the fallback when CODEX_HOME is unset.
     dotted = tmp_path / "home"
     (dotted / ".codex").mkdir(parents=True)
     shutil.copy(home / "auth.json", dotted / ".codex" / "auth.json")
     assert dict(codex_auth_values({"HOME": str(dotted)})) == values
-    # The process environment is where the push-time scan reads it from.
     assert set(values.items()) <= set(output_scan_values())
 
 
@@ -1689,9 +1641,6 @@ def test_an_absent_or_unusable_codex_login_adds_no_needle(
     assert codex_auth_values({"CODEX_HOME": str(malformed)}) == ()
     assert codex_auth_values({"CODEX_HOME": str(fifo)}) == ()
     assert caplog.text.count("was not read for the publication scan") == 2
-
-
-# -- the scan is bounded like the canonical reader, and fails closed ----------------
 
 
 def test_an_oversize_object_refuses_without_publishing(
@@ -1825,9 +1774,6 @@ def test_a_stalled_object_stream_times_out_and_refuses(
     assert _remote_head(scene) == scene["parent"]
 
 
-# -- a credential the agent already pushed is reported as already published ---------
-
-
 def test_republish_of_an_agent_pushed_credential_says_it_is_already_published(
     scene: dict[str, Path | str],
     store: SqliteRunStore,
@@ -1878,7 +1824,6 @@ def test_republish_of_an_agent_pushed_credential_says_it_is_already_published(
     (scan,) = _scans(store, "agent")
     assert scan.payload["already_published"] is True
     assert scan.payload["verdict"] == "found"
-    # The host neither rewrites nor republishes: the branch keeps the agent head.
     assert _remote_head(scene) == observed
     for surface in (message, _all_audit_text(store), caplog.text):
         assert PLACEHOLDER not in surface
@@ -1931,9 +1876,6 @@ def test_a_finding_only_in_the_host_built_republish_commit_is_not_already_publis
     assert _remote_head(scene) == observed
     for surface in (str(raised.value), _all_audit_text(store), caplog.text):
         assert PLACEHOLDER not in surface
-
-
-# -- review round 11 (H): the whole agent-pushed range is scanned, not its top ------
 
 
 def _agent_commit(checkout: Path, text: str, message: str) -> None:
@@ -2050,10 +1992,6 @@ def test_an_agent_head_that_does_not_descend_from_the_reviewed_head_is_refused(
     assert _remote_head(scene) == observed
 
 
-# -- round 12: the scan holds every credential the run was admitted with -----------
-
-#: A provider credential name no runner declares, so only the run's recorded
-#: ``env:`` auth path puts it in the needle set.
 ADMITTED_ONLY_NAME = "KEW_TEST_ADMITTED_PROVIDER_TOKEN"
 ADMITTED_ONLY_PLACEHOLDER = "kew-placeholder-admitted-provider-0123456789"
 

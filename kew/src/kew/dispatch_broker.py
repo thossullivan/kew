@@ -121,9 +121,6 @@ def _broker_agent_work(
         )
     except Exception as exc:
         raise PublicationError("commit", exc) from exc
-    # Only a confirmed-clean worktree is a true no-op. If we just committed
-    # work, it exists regardless of what a (possibly failing) diff reports, so
-    # we never let an empty/failed _get_changed_files discard it.
     if not committed and not kew.dispatch_core._get_changed_files(
         worktree_dir,
         base,

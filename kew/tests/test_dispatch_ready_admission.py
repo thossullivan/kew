@@ -70,11 +70,6 @@ def _run_dry(
     return result
 
 
-# ---------------------------------------------------------------------------
-# classify_admission — the pure half of the pre-claim check
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("labels", "expected"),
     [
@@ -83,8 +78,6 @@ def _run_dry(
         (set(), ClaimResult.NOT_READY),
         ({"complex"}, ClaimResult.NOT_READY),
         ({"needs-approval"}, ClaimResult.NOT_READY),
-        # in-progress is tested BEFORE ready, exactly as try_claim_issue does:
-        # an in-flight issue must never read as "add the label first".
         ({"in-progress"}, ClaimResult.ALREADY_CLAIMED),
         ({"agent-working"}, ClaimResult.ALREADY_CLAIMED),
         ({"ready", "in-progress"}, ClaimResult.ALREADY_CLAIMED),
@@ -100,19 +93,11 @@ def test_classify_admission_admits_an_approval_hold_only_with_approve() -> None:
     config = DispatchConfig(approval=ApprovalConfig(label="needs-approval"))
     held = {"needs-approval"}
     assert classify_admission(held, config) is ClaimResult.NOT_READY
-    # --approve releases the hold back to 'ready' before claiming, so the
-    # preview must not report a refusal the real run would never make.
     assert classify_admission(held, config, approve=True) is ClaimResult.CLAIMED
-    # A claimed issue stays claimed: --approve is not a claim override.
     assert (
         classify_admission({"needs-approval", "in-progress"}, config, approve=True)
         is ClaimResult.ALREADY_CLAIMED
     )
-
-
-# ---------------------------------------------------------------------------
-# --dry-run reports the admission checks
-# ---------------------------------------------------------------------------
 
 
 def test_dry_run_names_the_missing_ready_label(capsys: Any) -> None:
@@ -121,7 +106,6 @@ def test_dry_run_names_the_missing_ready_label(capsys: Any) -> None:
     err = capsys.readouterr().err
     assert "not labeled 'ready'" in err
     assert "Add the label first." in err
-    # The preview must not promise a dispatch the real run refuses.
     assert "Would dispatch" not in err
     assert result == DispatchCommandResult("refused")
     assert _dispatch_exit_code(result) == 2
@@ -202,11 +186,6 @@ def test_queue_dry_run_refusal_is_not_a_command_failure() -> None:
     assert _dispatch_exit_code(result) == 0
 
 
-# ---------------------------------------------------------------------------
-# the real run's refusals exit non-zero for a named issue
-# ---------------------------------------------------------------------------
-
-
 def _run_real(
     *,
     force_issue: int | None,
@@ -279,10 +258,6 @@ def test_empty_queue_still_exits_zero() -> None:
     assert _dispatch_exit_code(result) == 0
 
 
-# ---------------------------------------------------------------------------
-# the shipped Action template survives the new exit code
-# ---------------------------------------------------------------------------
-
 ACTION_TEMPLATE = (
     Path(__file__).resolve().parents[2] / "create-kew" / "templates" / "kew-action.yml"
 )
@@ -306,8 +281,6 @@ def test_action_template_skips_an_already_claimed_issue() -> None:
         assert f"!contains(github.event.issue.labels.*.name, '{claim}')" in condition, (
             claim
         )
-    # The guard replaces nothing: the dispatch itself is unchanged and still
-    # fails the step when it refuses.
     assert [step.get("run") for step in job["steps"] if "run" in step] == [
         'kew dispatch "$ISSUE_NUMBER"'
     ]
@@ -320,10 +293,6 @@ def test_action_template_documents_the_could_not_run_exit_code() -> None:
     assert "2 - nothing ran" in header
     assert "docs/cli/exit-codes.md" in header
 
-
-# ---------------------------------------------------------------------------
-# the exit-code table's dispatch row matches the command that exists
-# ---------------------------------------------------------------------------
 
 EXIT_CODES_DOC = Path(__file__).resolve().parents[2] / "docs" / "cli" / "exit-codes.md"
 
@@ -368,5 +337,4 @@ def test_dispatch_exit_row_never_promises_an_empty_queue() -> None:
         assert "queue" not in label.lower(), label
         assert "dispatchable" not in label.lower(), label
 
-    # The outcome still belongs to the family that can reach it.
     assert "empty queue" in _exit_row_cells("run")[_dispatch_exit_code(empty)]

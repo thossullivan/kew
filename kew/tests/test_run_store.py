@@ -65,7 +65,6 @@ def test_branch_keyset_keeps_order_after_cursor_row_deletion(branch_history_stor
     assert [row.run_id for row in first] == ["newest", "tie-second"]
     assert cursor == ("2026-09-06T00:00:00+00:00", 4)
 
-    # The cursor remains usable even when its row disappears.
     assert store.delete("tie-second")
     for run_id, day in (("inserted-newer", 8), ("inserted-older", 4)):
         store.save(
@@ -105,7 +104,6 @@ def test_branch_keyset_preserves_stored_timestamp_and_validates_limit(
             started_at=datetime(2026, 9, 6, tzinfo=UTC),
         )
     )
-    # Cursor text must retain SQLite's lexical order without datetime conversion.
     store._conn.execute("UPDATE runs SET started_at = '2026-09-06T00:00:00Z'")
     store._conn.commit()
     page, cursor = store.list_runs_by_branch_after("agent/issue-7", limit=1)
@@ -214,7 +212,6 @@ class TestRunRecordRunnerName:
 
         db_path = str(tmp_path / "v1.db")
 
-        # Simulate a V1 database without runner_name column
         conn = sqlite3.connect(db_path)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript("""
@@ -257,7 +254,7 @@ class TestRunRecordRunnerName:
         with SqliteRunStore(db_path) as store:
             record = store.get("v1-run")
             assert record is not None
-            assert record.runner_name == ""  # default for migrated rows
+            assert record.runner_name == ""
 
 
 def _write_v1_db(db_path: str) -> None:
@@ -336,10 +333,8 @@ def test_v33_backfills_linear_era_epics_and_preserves_state(tmp_path):
             "SELECT tracker, tick_count FROM epic_driver_state"
             " WHERE epic_ref = 'driver-polish'"
         ).fetchone()
-        assert backfilled["tracker"] == "linear"  # repaired
-        assert backfilled["tick_count"] == 4  # existing state preserved
-        # An epic not on the known Linear-era list is untouched (NULL): its
-        # tracker is still governed by inference / the active tracker.
+        assert backfilled["tracker"] == "linear"
+        assert backfilled["tick_count"] == 4
         other = store._conn.execute(
             "SELECT tracker FROM epic_driver_state WHERE epic_ref = 'assign-to-kew'"
         ).fetchone()
@@ -373,11 +368,10 @@ def test_v35_adds_loop_route_columns_and_preserves_existing_loops(tmp_path):
     with SqliteRunStore(db) as store:
         migrated = store.get_loop("L-old")
         assert migrated is not None
-        assert migrated.runner_name == "claude-code"  # existing state preserved
-        assert migrated.model == ""  # no recorded route -> config fallback
-        assert migrated.complexity == ""  # no recorded tier -> default tier
+        assert migrated.runner_name == "claude-code"
+        assert migrated.model == ""
+        assert migrated.complexity == ""
         assert _db_version(db) == CURRENT_SCHEMA_VERSION
-        # The new columns are writable on the migrated DB.
         migrated.model = "openrouter/x/cheap"
         migrated.complexity = "simple"
         store.save_loop(migrated)
@@ -416,8 +410,6 @@ def test_continuation_record_persists_canonical_worktree_identity(tmp_path):
             == created
         )
 
-        # The full recovery identity is part of the key: a second original run
-        # gets its own durable record even when the epic and item are reused.
         other = store.record_continuation(
             "epic:recovery",
             "SFD-179",
@@ -472,8 +464,6 @@ def test_v39_backfills_one_continuation_dedup_key_without_rewriting_chain(tmp_pa
         outcome="crash_with_dirty_work",
     )
     with SqliteRunStore(db_path) as store:
-        # A v38 kew wrote its rows before the chain-format column (v77)
-        # existed, so they hash in the legacy format the v39 backfill keeps.
         store._conn.execute("DROP TRIGGER audit_chain_format_no_downgrade")
         store._conn.execute("ALTER TABLE audit_events DROP COLUMN chain_format")
         store._conn.commit()
@@ -527,14 +517,13 @@ class TestBackupBeforeMigrate:
         _write_v1_db(db_path)
 
         with SqliteRunStore(db_path) as store:
-            assert store.get("v1-run") is not None  # migrated live DB
+            assert store.get("v1-run") is not None
 
         backups = list(tmp_path.glob("dispatch.db.bak-pre-v*"))
         assert len(backups) == 1, f"expected one backup, got {backups}"
 
         backup = backups[0]
         assert f"bak-pre-v{CURRENT_SCHEMA_VERSION}-" in backup.name
-        # The backup preserves the PRE-migration schema and data.
         assert _db_version(str(backup)) == 1
         bconn = sqlite3.connect(str(backup))
         try:
@@ -544,7 +533,6 @@ class TestBackupBeforeMigrate:
         finally:
             bconn.close()
         assert row is not None
-        # Live DB reached the current version.
         assert _db_version(db_path) == CURRENT_SCHEMA_VERSION
 
     def test_fresh_db_writes_no_backup(self, tmp_path):
@@ -575,7 +563,6 @@ class TestBackupBeforeMigrate:
         ):
             SqliteRunStore(db_path)
 
-        # Migration must NOT have advanced the live DB past its old version.
         assert _db_version(db_path) == 1
 
 
@@ -601,30 +588,24 @@ class TestLiveRunCount:
             store.save(self._run(101, "r-101"))
             store.save(self._run(102, "r-102"))
             assert store.live_run_count() == 2
-            # a finished run is not live
             store.save(self._run(103, "r-103", status="success"))
             assert store.live_run_count() == 2
-            # an epic reservation on a fresh issue adds one
             store.reserve_epic_node("epic-x", 104, "r-104")
             assert store.live_run_count() == 3
-            # a reservation that ALSO has a pending run counts once, not twice
             store.save(self._run(104, "r-104"))
             assert store.live_run_count() == 3
 
     def test_exclude_issue_drops_self(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.save(self._run(1, "r-1"))
-            # The run being dispatched holds a reservation, not yet a row.
             store.reserve_epic_node("epic-x", 2, "r-2")
             assert store.live_run_count(exclude_issue=2) == 1
-            # excluding an issue that is not live is a no-op
             assert store.live_run_count(exclude_issue=999) == 2
 
     def test_cap_releases_on_completion(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.save(self._run(7, "r-7"))
             assert store.live_run_count() == 1
-            # same run_id flips pending -> success (upsert): no longer live
             store.save(self._run(7, "r-7", status="success"))
             assert store.live_run_count() == 0
 
@@ -643,18 +624,14 @@ class TestLiveRunCount:
         orphan's REVIEW-style reservation is dropped too, so the item frees its
         slot entirely."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-            # Two live pending runs + one orphan that ALSO holds a reservation
-            # (the reviewer shape: pending row + REVIEW_EPIC_REF reservation).
             store.save(self._run(101, "r-101"))
             store.save(self._run(102, "r-102"))
             store.reserve_epic_node("review", 103, "r-103")
             store.save(self._run(103, "r-103"))
-            assert store.live_run_count() == 3  # plain count: orphan steals a slot
+            assert store.live_run_count() == 3
 
             dead_run_id = "r-103"
             probe = lambda rec: rec.run_id != dead_run_id  # noqa: E731
-            # The dead orphan is excluded from BOTH the runs and reservation
-            # sides — the fleet is back to its two live real runs.
             assert store.live_run_count(liveness=probe) == 2
 
     def test_liveness_keeps_undeterminable_and_live_owners(self, tmp_path):
@@ -664,9 +641,9 @@ class TestLiveRunCount:
         no run row (a claim before its child's pending row) is unprobeable and
         always counts."""
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
-            store.save(self._run(201, "r-201"))  # live
-            store.save(self._run(202, "r-202"))  # undeterminable
-            store.reserve_epic_node("review", 203, "r-203")  # reservation, no row
+            store.save(self._run(201, "r-201"))
+            store.save(self._run(202, "r-202"))
+            store.reserve_epic_node("review", 203, "r-203")
             probe = lambda rec: True if rec.run_id == "r-201" else None  # noqa: E731
             assert store.live_run_count(liveness=probe) == 3
 
@@ -690,7 +667,6 @@ class TestTryAdmitRun:
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             admitted = store.try_admit_run(self._run(1, "r-1"), 2, exclude_issue=1)
             assert admitted is True
-            # the pending row IS the slot — it now counts as live
             assert store.live_run_count() == 1
             assert store.get("r-1") is not None
 
@@ -700,7 +676,6 @@ class TestTryAdmitRun:
             assert store.live_run_count() == 1
             admitted = store.try_admit_run(self._run(2, "r-2"), 1, exclude_issue=2)
             assert admitted is False
-            # rejected: no slot row was written, count is unchanged
             assert store.get("r-2") is None
             assert store.live_run_count() == 1
 
@@ -708,7 +683,6 @@ class TestTryAdmitRun:
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.save(self._run(1, "r-1"))
             store.save(self._run(2, "r-2"))
-            # cap <= 0 disables the check — unconditional insert
             assert store.try_admit_run(self._run(3, "r-3"), 0, exclude_issue=3)
             assert store.try_admit_run(self._run(4, "r-4"), -1, exclude_issue=4)
             assert store.get("r-3") is not None
@@ -721,7 +695,6 @@ class TestTryAdmitRun:
             store.reserve_epic_node("epic-z", 1, "r-1")
             store.save(self._run(2, "r-2"))
             assert store.live_run_count() == 2
-            # admitting issue 1 at cap 2: excluding its reservation, live = 1 < 2
             admitted = store.try_admit_run(self._run(1, "r-1"), 2, exclude_issue=1)
             assert admitted is True
 
@@ -748,7 +721,7 @@ class TestTryAdmitRun:
         """Two dispatchers racing at cap 1 — BEGIN IMMEDIATE serializes them so
         exactly one admits; the loser sees the winner's slot and is rejected."""
         db_path = str(tmp_path / "barrier.db")
-        SqliteRunStore(db_path).close()  # migrate up front so threads don't race it
+        SqliteRunStore(db_path).close()
 
         barrier = threading.Barrier(2)
         results: dict[int, bool] = {}
@@ -775,9 +748,7 @@ class TestTryAdmitRun:
 
         assert not t1.is_alive() and not t2.is_alive()
         assert errors == [], f"unexpected errors: {errors}"
-        # exactly one contender admitted — never both
         assert sorted(results.values()) == [False, True]
-        # and the fleet holds at the cap: exactly one live pending row
         check = SqliteRunStore(db_path)
         try:
             assert check.live_run_count() == 1
@@ -825,7 +796,6 @@ class TestItemIdKeying:
             loaded = store.get("r-lin")
             assert loaded is not None
             assert loaded.item_id == "SFD-12"
-            # The 0 sentinel is preserved on the NOT NULL column.
             assert loaded.issue_num == 0
 
     def test_loop_record_carries_item_id(self, tmp_path):
@@ -842,9 +812,7 @@ class TestItemIdKeying:
             store.save_loop(loop)
             loaded = store.get_loop("L-1")
             assert loaded is not None
-            # Loops store item_id as-is (no backfill; delegate sets it).
             assert loaded.item_id == "SFD-7"
-            # A loop that omits item_id keeps it None (round-trip contract).
             loop2 = LoopRecord(
                 loop_id="L-2",
                 source="issue",
@@ -876,7 +844,6 @@ class TestItemIdKeying:
             new.started_at = datetime(2026, 6, 1, tzinfo=UTC)
             store.save(old)
             store.save(new)
-            # A near-miss branch must not match (exact only).
             store.save(self._run("other", issue_num=5, branch="agent/issue-SFD-50"))
             found = store.find_run_by_branch("agent/issue-SFD-5")
             assert found is not None
@@ -912,9 +879,7 @@ class TestItemIdKeying:
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.reserve_epic_node_item("epic-x", "SFD-1", "r1")
             store.reserve_epic_node("epic-x", 42, "g")
-            # exclude_item drops the matching non-numeric item's reservation.
             assert store.live_run_count(exclude_item="SFD-1") == 1
-            # exclude_issue shim stringifies to match the backfilled item_id.
             assert store.live_run_count(exclude_issue=42) == 1
 
     def test_live_count_exclude_item_keeps_that_items_pending_runs(self, tmp_path):
@@ -934,7 +899,6 @@ class TestItemIdKeying:
     def test_try_admit_run_exclude_item_skips_its_own_reservation(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "runs.db")) as store:
             store.reserve_epic_node_item("epic-x", "SFD-1", "r1")
-            # SFD-1's own reservation is its slot: live = 0 < 1.
             admitted = store.try_admit_run(
                 self._run("r1", issue_num=0, item_id="SFD-1"),
                 1,
@@ -995,7 +959,6 @@ class TestItemIdKeying:
             store.save(self._run("plan-b", issue_num=0))
             assert store.get("plan-a").item_id == "plan-a"
             assert store.get("plan-b").item_id == "plan-b"
-            # Two distinct sentinel rows count as two live slots, not one.
             assert store.live_run_count() == 2
 
 
@@ -1119,7 +1082,6 @@ class TestSqliteRunStoreInit:
 
     def test_in_memory_database(self):
         store = SqliteRunStore(":memory:")
-        # Should work without errors
         assert store.list_all() == []
 
     def test_check_same_thread_false(self, tmp_path):
@@ -1312,7 +1274,7 @@ class TestSqliteRunStoreSave:
             finished_at=later,
             started_at=now,
             duration_seconds=300.0,
-            total_tokens=25000,  # input + output + cache write + cache read
+            total_tokens=25000,
             input_tokens=10000,
             output_tokens=5000,
             cache_creation_tokens=2000,
@@ -1351,7 +1313,6 @@ class TestSqliteRunStoreSave:
         retrieved = store.get("run-100")
         assert retrieved is not None
         assert retrieved.status == "success"
-        # Should still be only one record
         assert len(store.list_all()) == 1
 
     def test_get_nonexistent_returns_none(self):
@@ -1360,7 +1321,6 @@ class TestSqliteRunStoreSave:
 
     def test_median_cost_for_bucket(self):
         store = SqliteRunStore(":memory:")
-        # 3 completed opus/medium runs: costs 1.0, 2.0, 9.0 -> median 2.0
         for i, cost in enumerate((1.0, 2.0, 9.0)):
             store.save(
                 self._make_record(
@@ -1371,7 +1331,6 @@ class TestSqliteRunStoreSave:
                     estimated_cost_usd=cost,
                 )
             )
-        # a killed run in the same bucket must be excluded
         store.save(
             self._make_record(
                 run_id="k",
@@ -1381,7 +1340,6 @@ class TestSqliteRunStoreSave:
                 estimated_cost_usd=99.0,
             )
         )
-        # a run in a different bucket must be excluded
         store.save(
             self._make_record(
                 run_id="h",
@@ -1412,7 +1370,6 @@ class TestSqliteRunStoreSave:
                 estimated_cost_usd=1.0,
             )
         )
-        # Exactly on the since/until boundaries -> both inclusive.
         store.save(
             self._make_record(
                 run_id="a-since-edge",
@@ -1429,7 +1386,6 @@ class TestSqliteRunStoreSave:
                 estimated_cost_usd=4.0,
             )
         )
-        # Before the window -> excluded.
         store.save(
             self._make_record(
                 run_id="a-before",
@@ -1438,7 +1394,6 @@ class TestSqliteRunStoreSave:
                 estimated_cost_usd=99.0,
             )
         )
-        # After the window -> excluded.
         store.save(
             self._make_record(
                 run_id="a-after",
@@ -1447,7 +1402,6 @@ class TestSqliteRunStoreSave:
                 estimated_cost_usd=99.0,
             )
         )
-        # Still pending (no finished_at) -> excluded regardless of window.
         store.save(
             self._make_record(
                 run_id="a-pending",
@@ -1456,7 +1410,6 @@ class TestSqliteRunStoreSave:
                 estimated_cost_usd=50.0,
             )
         )
-        # A different issue in the window and requested -> its own bucket.
         store.save(
             self._make_record(
                 run_id="b-in",
@@ -1465,7 +1418,6 @@ class TestSqliteRunStoreSave:
                 estimated_cost_usd=5.0,
             )
         )
-        # A third issue in the window but NOT requested -> must not leak in.
         store.save(
             self._make_record(
                 run_id="c-in",
@@ -1525,7 +1477,6 @@ class TestSqliteRunStoreSave:
 
     def test_audit_parse_report_counts_malformed_payload(self):
         store = SqliteRunStore(":memory:")
-        # one good event (valid JSON object payload)
         store.append_audit_event(
             timestamp="2026-06-25T00:00:00+00:00",
             event="dispatch_completed",
@@ -1533,14 +1484,11 @@ class TestSqliteRunStoreSave:
             actor_id="alice",
             payload={"ok": True},
         )
-        # one malformed payload, inserted raw (bypasses the typed writer) in
-        # the chain format a current writer stores after the first row
         store._conn.execute(
             "INSERT INTO audit_events (timestamp, event, actor_type, payload,"
             " chain_format) VALUES (?, ?, ?, ?, 2)",
             ("2026-06-25T00:00:01+00:00", "dispatch_completed", "human", "{not json"),
         )
-        # one envelope-malformed row: null actor_type
         store._conn.execute(
             "INSERT INTO audit_events (timestamp, event, actor_type, payload,"
             " chain_format) VALUES (?, ?, ?, ?, 2)",
@@ -1776,8 +1724,6 @@ class TestCleanupStalePending:
             old = datetime.now(UTC) - timedelta(hours=30)
             seed.save(self._make_pending("run-orphan", 1, old))
 
-        # A peer connection grabs the RESERVED write lock and holds it, so the
-        # sweep's BEGIN IMMEDIATE contends the moment it starts.
         blocker = SqliteRunStore(db_path)
         blocker._conn.execute("BEGIN IMMEDIATE")
 
@@ -1795,14 +1741,14 @@ class TestCleanupStalePending:
 
         t = threading.Thread(target=_sweep)
         t.start()
-        _time.sleep(0.3)  # the sweep is now blocked on the peer's write lock
-        blocker._conn.commit()  # release: the sweep's BEGIN IMMEDIATE proceeds
+        _time.sleep(0.3)
+        blocker._conn.commit()
         blocker.close()
         t.join(timeout=10)
 
         assert not t.is_alive()
         assert errors == [], f"sweep raised instead of waiting it out: {errors}"
-        assert result["count"] == 1  # reclaimed the orphan, NOT a silent 0
+        assert result["count"] == 1
         with SqliteRunStore(db_path) as store:
             assert store.get("run-orphan").status == "failure"  # type: ignore[union-attr]
 
@@ -1944,7 +1890,6 @@ def test_compound_index_exists_via_v4_migration(tmp_path):
 
     from kew.run_store import SqliteRunStore
 
-    # Seed a v4 database so the v4→v5 migration path is exercised
     db = str(tmp_path / "test.db")
     conn = sqlite3.connect(db)
     conn.executescript(
@@ -2011,7 +1956,6 @@ def test_cache_token_columns_added_via_v11_migration(tmp_path):
 
     db = str(tmp_path / "test.db")
     conn = sqlite3.connect(db)
-    # Seed a V10-era runs table lacking the cache columns, plus one legacy row.
     conn.executescript(
         """
         CREATE TABLE schema_version (
@@ -2060,15 +2004,13 @@ def test_cache_token_columns_added_via_v11_migration(tmp_path):
     )
     conn.close()
 
-    store = SqliteRunStore(db)  # triggers migration to V12
+    store = SqliteRunStore(db)
 
-    # Legacy row reads back with cache tokens defaulted to 0.
     legacy = store.get("legacy")
     assert legacy is not None
     assert legacy.cache_creation_tokens == 0
     assert legacy.cache_read_tokens == 0
 
-    # A new save persists cache tokens.
     store.save(
         RunRecord(
             run_id="fresh",
@@ -2173,7 +2115,6 @@ class TestSqliteConcurrentWrites:
     def test_two_connections_write_without_busy_error(self, tmp_path: Path):
         """Two threads each with their own connection write without SQLITE_BUSY."""
         db_path = str(tmp_path / "concurrent.db")
-        # Create schema in advance so both threads skip migration
         init_store = SqliteRunStore(db_path)
         init_store.close()
 
@@ -2181,7 +2122,6 @@ class TestSqliteConcurrentWrites:
         barrier = threading.Barrier(2)
 
         def worker(run_id: str, issue_num: int) -> None:
-            # Each thread opens its own connection (production pattern)
             store = SqliteRunStore(db_path)
             try:
                 barrier.wait(timeout=5)
@@ -2313,7 +2253,6 @@ class TestRunStoreAnalytics:
 
             stats = store.analytics()
 
-        # pending runs should not be counted
         assert stats["overall"]["total"] == 1
 
     def test_analytics_by_complexity(self, tmp_path):
@@ -2698,7 +2637,6 @@ class TestExportRuns:
         from kew.run_store import export_runs_csv, export_runs_json
 
         assert json.loads(export_runs_json([])) == []
-        # CSV with no rows should still have a header
         csv_result = export_runs_csv([])
         assert "run_id" in csv_result
 
@@ -2874,8 +2812,7 @@ class TestSchemaV7PgidAndKilled:
         with SqliteRunStore(db_path) as store:
             record = store.get("v6-run")
             assert record is not None
-            assert record.pgid is None  # default for migrated rows
-            # meta table exists and is empty
+            assert record.pgid is None
             assert store.get_fleet_stopped() is None
 
     def test_export_csv_includes_pgid(self):
@@ -2927,7 +2864,7 @@ class TestFleetStoppedLatch:
 
     def test_clear_when_not_set_is_noop(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
-            store.clear_fleet_stopped()  # must not raise
+            store.clear_fleet_stopped()
             assert store.get_fleet_stopped() is None
 
     def test_set_twice_overwrites(self, tmp_path):
@@ -3035,9 +2972,7 @@ class TestSchemaV8AuditEnvelope:
             row = store._conn.execute(
                 "SELECT version FROM schema_version WHERE id = 1"
             ).fetchone()
-            assert (
-                row["version"] == CURRENT_SCHEMA_VERSION
-            )  # latest: V25 runs on fresh DB
+            assert row["version"] == CURRENT_SCHEMA_VERSION
 
     def test_migration_v7_to_v8_preserves_data(self, tmp_path):
         """A V7 database gains the envelope columns without data loss."""
@@ -3091,25 +3026,21 @@ class TestSchemaV8AuditEnvelope:
         with SqliteRunStore(db_path) as store:
             record = store.get("v7-run")
             assert record is not None
-            assert record.pgid is None  # the legacy owner is unknown
-            assert record.attempt_pgid == 4321  # prior kill target intact
-            assert record.actor_type is None  # pre-V8 rows read as null
+            assert record.pgid is None
+            assert record.attempt_pgid == 4321
+            assert record.actor_type is None
             assert record.endpoint is None
             assert record.diff_files is None
             row = store._conn.execute(
                 "SELECT version FROM schema_version WHERE id = 1"
             ).fetchone()
-            assert (
-                row["version"] == CURRENT_SCHEMA_VERSION
-            )  # latest: V25 also runs (additive)
+            assert row["version"] == CURRENT_SCHEMA_VERSION
 
     def test_double_migration_is_idempotent(self, tmp_path):
         """Opening the same DB twice (concurrent-migrator shape) is harmless."""
         db_path = str(tmp_path / "test.db")
         with SqliteRunStore(db_path) as store:
             store.save(self._record(actor_type="human", actor_id="bob"))
-        # Second open re-runs _migrate(); _try_alter swallows duplicates,
-        # CREATE TABLE/INDEX IF NOT EXISTS no-op.
         with SqliteRunStore(db_path) as store:
             loaded = store.get("v8-1")
             assert loaded is not None
@@ -3189,7 +3120,7 @@ class TestAuditEventsStore:
             assert ev.actor_id == "alice"
             assert ev.endpoint == "anthropic:default"
             assert ev.policy_hash is None
-            assert ev.prev_hash == "0" * 64  # GENESIS_PREV for first row
+            assert ev.prev_hash == "0" * 64
             assert ev.payload == {"exit_code": 0}
 
     def test_minimal_event_all_optionals_null(self, tmp_path):
@@ -3217,7 +3148,7 @@ class TestAuditEventsStore:
             for i in range(150):
                 self._append(store, payload={"n": i})
             assert len(store.list_audit_events(limit=None)) == 150
-            assert len(store.list_audit_events()) == 100  # default limit
+            assert len(store.list_audit_events()) == 100
 
     def test_list_filters_by_event(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
@@ -3396,7 +3327,6 @@ class TestAuditEventsStore:
                 "approval_hold",
                 "dispatch_started",
             ]
-            # The legacy single-prefix arg still composes, as the same union.
             both = store.list_audit_events(
                 limit=None, event_prefix="epic_", event_prefixes=["approval_"]
             )
@@ -3480,22 +3410,19 @@ class TestAuditEventsStore:
                     e.id for e in store.list_audit_events(limit=None, **filters)
                 )
 
-            # item=: `item_id = ? OR issue_num = ?` — `event=` narrows both.
             assert ids(item_or_issue="2219") == [1, 2, 3]
             assert ids(item_or_issue="2219", event="epic_tick") == [1, 3]
-            # epic=: the two key columns OR the `$.epic_ref` attribution.
             assert ids(epic_ref="e", epic_node_ids=["2219", "SFD-232"]) == [1, 2, 3, 4]
             assert ids(
                 epic_ref="e", epic_node_ids=["2219", "SFD-232"], event="epic_tick"
             ) == [1, 3]
-            # event_prefix=: one half-open range per prefix.
             assert ids(event_prefixes=["epic_t", "epic_n"]) == [1, 2, 3, 4]
             assert ids(event_prefixes=["epic_t", "epic_n"], issue_num=2219) == [1, 2]
 
     def test_a_numeric_filter_too_wide_for_int64_is_not_bound_as_one(self, tmp_path):
         """A filter value past the int64 digit bound reads as an item id only."""
         wide = "9" * (MAX_ISSUE_NUM_DIGITS + 1)
-        huge = "9" * 5000  # past CPython's int()-from-str digit limit
+        huge = "9" * 5000
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             self._append(store, event="wide-item", issue_num=None, item_id=wide)
             self._append(store, event="narrow", issue_num=999999999999999999)
@@ -3510,7 +3437,6 @@ class TestAuditEventsStore:
                     limit=None, epic_ref="e", epic_node_ids=[wide, huge]
                 )
             ] == ["wide-item"]
-            # The widest value that DOES fit still binds as an issue number.
             assert [
                 e.event
                 for e in store.list_audit_events(
@@ -3532,7 +3458,7 @@ class TestAuditEventsStore:
             rows = store.audit_event_histogram(since=base, until=until, bucket_s=3600)
             page = store.list_audit_events(limit=None, since=base, until=until)
 
-            assert rows == [(0, "a", 2), (1, "b", 1)]  # the 200-minute row is out
+            assert rows == [(0, "a", 2), (1, "b", 1)]
             assert sum(n for _, _, n in rows) == len(page)
             assert store.audit_event_histogram(
                 since=base, until=until, bucket_s=3600, event="b"
@@ -3545,27 +3471,23 @@ class TestMigrationConcurrencySafety:
     def test_apply_v1_is_idempotent(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             cursor = store._conn.cursor()
-            store._apply_v1(cursor)  # re-run: INSERT OR IGNORE must not raise
+            store._apply_v1(cursor)
             store._conn.commit()
             row = store._conn.execute(
                 "SELECT version FROM schema_version WHERE id = 1"
             ).fetchone()
-            assert (
-                row["version"] == CURRENT_SCHEMA_VERSION
-            )  # V25 is now the latest version
+            assert row["version"] == CURRENT_SCHEMA_VERSION
 
     def test_stale_migrator_cannot_regress_version(self, tmp_path):
         """A lagging concurrent migrator re-applying an old step is harmless."""
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             cursor = store._conn.cursor()
-            store._apply_v2(cursor)  # stale step finishing after v10
+            store._apply_v2(cursor)
             store._conn.commit()
             row = store._conn.execute(
                 "SELECT version FROM schema_version WHERE id = 1"
             ).fetchone()
-            assert (
-                row["version"] == CURRENT_SCHEMA_VERSION
-            )  # MAX() keeps the version monotonic
+            assert row["version"] == CURRENT_SCHEMA_VERSION
 
 
 class TestAuditTimestampNormalization:
@@ -3589,8 +3511,6 @@ class TestAuditTimestampNormalization:
 
     def test_offset_timestamps_filter_consistently(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
-            # 14:00+02:00 == 12:00 UTC; without normalization the TEXT
-            # comparison against a 13:00 UTC cutoff would wrongly match.
             store.append_audit_event(
                 timestamp="2026-06-10T14:00:00+02:00", event="fleet_resume"
             )
@@ -3601,9 +3521,6 @@ class TestAuditTimestampNormalization:
         with SqliteRunStore(str(tmp_path / "t.db")) as store:
             store.append_audit_event(timestamp="not-a-date", event="x")
             assert store.list_audit_events()[0].timestamp == "not-a-date"
-
-
-# Loop pause helpers — schema V10
 
 
 def _make_loop_record(loop_id: str, *, status: str = "pursuing") -> LoopRecord:
@@ -3632,8 +3549,8 @@ def test_request_pause_only_on_pursuing(tmp_path):
     store = SqliteRunStore(str(tmp_path / "d.db"))
     loop = _make_loop_record("L1", status="needs_human")
     store.save_loop(loop)
-    assert store.request_pause("L1") is False  # not pursuing
-    assert store.request_pause("nope") is False  # unknown
+    assert store.request_pause("L1") is False
+    assert store.request_pause("nope") is False
     assert store.get_loop("L1").pause_requested is False
 
 
@@ -3654,8 +3571,6 @@ def test_paused_is_a_valid_loop_status(tmp_path):
 
 
 def test_request_pause_is_idempotent_on_pursuing(tmp_path):
-    # The CLI contract is "False == not running"; a 2nd request on a pursuing loop
-    # must still return True (SQLite rowcount counts matched rows, not changed).
     store = SqliteRunStore(str(tmp_path / "d.db"))
     store.save_loop(_make_loop_record("L1", status="pursuing"))
     assert store.request_pause("L1") is True
@@ -3663,29 +3578,21 @@ def test_request_pause_is_idempotent_on_pursuing(tmp_path):
 
 
 def test_pause_flag_visible_across_connections(tmp_path):
-    # THE mechanism test: process A (one connection) sets the flag; process B
-    # (a separate connection over the SAME on-disk db, like the running loop's
-    # process) must SEE it. A :memory: store cannot catch this — needs a file.
     db = str(tmp_path / "shared.db")
     writer = SqliteRunStore(db)
     writer.save_loop(_make_loop_record("L1", status="pursuing"))
-    reader = SqliteRunStore(db)  # separate connection (simulates process B)
+    reader = SqliteRunStore(db)
     assert reader.get_loop("L1").pause_requested is False
     assert writer.request_pause("L1") is True
-    # B must observe A's committed write on its next read.
     assert reader.get_loop("L1").pause_requested is True
 
 
 def test_v10_adds_pause_requested_column(tmp_path):
     db = str(tmp_path / "d.db")
-    store = SqliteRunStore(db)  # migrates to current
+    store = SqliteRunStore(db)
     loop = _make_loop_record("L1", status="pursuing")
     store.save_loop(loop)
-    # Column is queryable and defaults false.
     assert store.get_loop("L1").pause_requested is False
-
-
-# Outcome persistence — set_outcome + list_syncable_runs
 
 
 def _a_run(run_id: str, *, status: str = "success") -> RunRecord:
@@ -3712,7 +3619,7 @@ def test_set_outcome_updates_only_outcome_columns(tmp_path):
     assert got.pr_url.endswith("/pull/5")
     assert got.review_cycles == 3
     assert got.diff_additions == 40 and got.diff_files == 2
-    assert got.status == "success"  # untouched
+    assert got.status == "success"
 
 
 def test_set_outcome_does_not_downgrade_terminal_state(tmp_path):
@@ -3720,7 +3627,6 @@ def test_set_outcome_does_not_downgrade_terminal_state(tmp_path):
     (guards the concurrent-sync downgrade race)."""
     store = SqliteRunStore(":memory:")
     store.save(_a_run(run_id="r1", status="success"))
-    # First sync resolves the PR as MERGED (terminal).
     store.set_outcome(
         "r1",
         pr_url="https://github.com/o/r/pull/5",
@@ -3731,7 +3637,6 @@ def test_set_outcome_does_not_downgrade_terminal_state(tmp_path):
         diff_deletions=5,
         diff_files=2,
     )
-    # A stale concurrent worker tries to write an older OPEN snapshot.
     store.set_outcome(
         "r1",
         pr_url="https://github.com/o/r/pull/5",
@@ -3743,14 +3648,14 @@ def test_set_outcome_does_not_downgrade_terminal_state(tmp_path):
         diff_files=1,
     )
     got = store.get("r1")
-    assert got.pr_state == "MERGED"  # not downgraded
+    assert got.pr_state == "MERGED"
     assert got.pr_merged_at == "2026-06-24T10:00:00Z"
-    assert got.review_cycles == 3  # the terminal snapshot's values survive intact
+    assert got.review_cycles == 3
 
 
 def test_list_syncable_runs_excludes_terminal_and_non_success(tmp_path):
     store = SqliteRunStore(":memory:")
-    store.save(_a_run(run_id="open", status="success"))  # pr_state None -> syncable
+    store.save(_a_run(run_id="open", status="success"))
     store.set_outcome(
         "open",
         pr_url=None,
@@ -3772,10 +3677,9 @@ def test_list_syncable_runs_excludes_terminal_and_non_success(tmp_path):
         diff_deletions=None,
         diff_files=None,
     )
-    store.save(_a_run(run_id="failed", status="failure"))  # not success -> excluded
-    store.save(_a_run(run_id="fresh", status="success"))  # pr_state None -> syncable
+    store.save(_a_run(run_id="failed", status="failure"))
+    store.save(_a_run(run_id="fresh", status="success"))
     ids = {r.run_id for r in store.list_syncable_runs()}
-    # "failed" shares branch agent/issue-1 with successful siblings -> superseded.
     assert ids == {"open", "fresh"}
 
 
@@ -3784,7 +3688,6 @@ def test_list_syncable_runs_includes_orphan_failure(tmp_path):
     may have merged out-of-band (a rescued run that failed its own gate).
     """
     store = SqliteRunStore(":memory:")
-    # issue_num 595 -> branch agent/issue-595, no successful run on that branch.
     store.save(_make_record("orphan_fail", issue_num=595, status="failure"))
     ids = {r.run_id for r in store.list_syncable_runs()}
     assert ids == {"orphan_fail"}
@@ -3808,7 +3711,7 @@ def test_list_syncable_runs_scoped_to_items_keys_off_item_id_then_issue_num():
     from dataclasses import replace
 
     store = SqliteRunStore(":memory:")
-    store.save(_make_record("legacy", issue_num=101))  # no item_id -> keyed "101"
+    store.save(_make_record("legacy", issue_num=101))
     store.save(replace(_make_record("durable", issue_num=102), item_id="SFD-12"))
     store.save(_make_record("other", issue_num=103))
 
@@ -3816,7 +3719,6 @@ def test_list_syncable_runs_scoped_to_items_keys_off_item_id_then_issue_num():
     assert {r.run_id for r in store.list_syncable_runs(item_ids=["SFD-12"])} == {
         "durable"
     }
-    # The issue number does NOT address a record that carries an item_id.
     assert store.list_syncable_runs(item_ids=["102"]) == []
     assert store.list_syncable_runs(item_ids=[]) == []
 
@@ -3835,7 +3737,6 @@ def test_list_syncable_runs_scope_narrows_without_changing_the_rule():
     assert scoped == [r for r in store.list_syncable_runs() if r.issue_num == 42]
 
 
-# Audit chain tests
 from kew.audit_chain import GENESIS_PREV, verify_chain  # noqa: E402
 
 
@@ -3858,21 +3759,16 @@ def test_append_ignores_caller_prev_hash(tmp_path):
     store = SqliteRunStore(str(tmp_path / "d.db"))
     _append(store, "e0", actor_type="human", actor_id="tom", prev_hash="f" * 64)
     rows = store.read_chain_rows()
-    assert rows[0].prev_hash == GENESIS_PREV  # caller value ignored
+    assert rows[0].prev_hash == GENESIS_PREV
     store.close()
 
 
 def test_verify_chain_holds_over_malformed_payload_text(tmp_path):
-    # A row whose stored payload TEXT is not a valid JSON object must still
-    # verify: the chain hashes the verbatim TEXT, never a re-parsed dict
-    # (which read_chain_rows must NOT coerce to None the way AuditEvent does).
     from kew.audit_chain import entry_hash
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _append(store, "e0", actor_type="human", actor_id="tom")
-        prev = entry_hash(store._read_chain_tail())  # hash of the genuine tail
-        # Insert a correctly-chained row whose payload is non-dict/non-JSON TEXT,
-        # in the chain format every row after the v77 step is written in.
+        prev = entry_hash(store._read_chain_tail())
         store._conn.execute(
             "INSERT INTO audit_events (timestamp, event, actor_type, actor_id,"
             " prev_hash, payload, chain_format) VALUES (?, ?, ?, ?, ?, ?, 2)",
@@ -3887,8 +3783,8 @@ def test_verify_chain_holds_over_malformed_payload_text(tmp_path):
         )
         store._conn.commit()
         rows = store.read_chain_rows()
-        assert rows[-1].payload == "not-a-json-object"  # verbatim TEXT, not None
-        assert verify_chain(rows).ok  # hashed verbatim ⇒ chain still valid
+        assert rows[-1].payload == "not-a-json-object"
+        assert verify_chain(rows).ok
 
 
 def test_append_rolls_back_and_recovers_on_midtxn_failure(tmp_path):
@@ -3896,8 +3792,6 @@ def test_append_rolls_back_and_recovers_on_midtxn_failure(tmp_path):
 
     store = SqliteRunStore(str(tmp_path / "d.db"))
     _append(store, "e0", actor_type="human", actor_id="tom")
-    # Force a non-"locked" failure mid-transaction by monkeypatching _execute.
-    # (sqlite3.Connection.execute is read-only; _execute is the patchable wrapper.)
     real_execute = store._execute
     calls = {"n": 0}
 
@@ -3911,7 +3805,6 @@ def test_append_rolls_back_and_recovers_on_midtxn_failure(tmp_path):
     with pytest.raises(_sqlite.IntegrityError):
         _append(store, "e1", actor_type="human", actor_id="tom")
     store._execute = real_execute  # type: ignore[assignment]
-    # Transaction must be closed, and the next append must succeed.
     assert store._conn.in_transaction is False
     _append(store, "e2", actor_type="human", actor_id="tom")
     rows = store.read_chain_rows()
@@ -3924,7 +3817,7 @@ def test_concurrent_appends_produce_one_linear_chain(tmp_path):
     import threading
 
     db = str(tmp_path / "d.db")
-    SqliteRunStore(db).close()  # create schema once
+    SqliteRunStore(db).close()
     N_THREADS, M_EACH = 8, 25
     barrier = threading.Barrier(N_THREADS)
     errors: list[Exception] = []
@@ -3932,7 +3825,7 @@ def test_concurrent_appends_produce_one_linear_chain(tmp_path):
     def worker(t):
         s = SqliteRunStore(db)
         try:
-            barrier.wait()  # maximise contention
+            barrier.wait()
             for i in range(M_EACH):
                 s.append_audit_event(
                     timestamp="2026-06-25T00:00:00+00:00",
@@ -3953,8 +3846,8 @@ def test_concurrent_appends_produce_one_linear_chain(tmp_path):
     assert errors == []
     store = SqliteRunStore(db)
     rows = store.read_chain_rows()
-    assert len(rows) == N_THREADS * M_EACH  # no loss
-    assert verify_chain(rows).ok  # no fork
+    assert len(rows) == N_THREADS * M_EACH
+    assert verify_chain(rows).ok
     store.close()
 
 
@@ -3963,8 +3856,6 @@ def test_v12_backfill_chains_existing_null_rows(tmp_path):
 
     db = str(tmp_path / "d.db")
     store = SqliteRunStore(db)
-    # Insert directly with prev_hash NULL, bypassing
-    # the chained append, then force version back to 11 and re-open.
     for i in range(4):
         store._conn.execute(
             "INSERT INTO audit_events (timestamp, event, actor_type, actor_id,"
@@ -3974,7 +3865,6 @@ def test_v12_backfill_chains_existing_null_rows(tmp_path):
     store._conn.execute("UPDATE schema_version SET version = 11 WHERE id = 1")
     store._conn.commit()
     store.close()
-    # Re-open triggers _migrate → v12 backfill.
     store = SqliteRunStore(db)
     rows = store.read_chain_rows()
     assert rows[0].prev_hash == GENESIS_PREV
@@ -4008,7 +3898,7 @@ def test_concurrent_v12_migrators_produce_one_chain(tmp_path):
     def opener():
         try:
             barrier.wait()
-            SqliteRunStore(db).close()  # construction runs _migrate → v12
+            SqliteRunStore(db).close()
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
 
@@ -4046,7 +3936,6 @@ def test_record_policy_snapshot_is_store_once(tmp_path):
     db = tmp_path / "dispatch.db"
     with SqliteRunStore(str(db)) as store:
         store.record_policy_snapshot("h", '{"a":1}', "2026-06-25T00:00:00+00:00")
-        # INSERT OR IGNORE: a second write with the SAME hash keeps the first row.
         store.record_policy_snapshot("h", '{"a":2}', "2026-06-26T00:00:00+00:00")
         row = store.get_policy_snapshot("h")
         count = store._conn.execute(
@@ -4057,7 +3946,6 @@ def test_record_policy_snapshot_is_store_once(tmp_path):
 
 
 def test_two_stores_one_process_both_retain_same_hash(tmp_path):
-    # No process-level guard — each store retains independently.
     from kew.run_store import SqliteRunStore
 
     db_a = tmp_path / "a" / "dispatch.db"
@@ -4092,7 +3980,6 @@ def test_v13_migration_is_idempotent(tmp_path):
     db = tmp_path / "dispatch.db"
     with SqliteRunStore(str(db)) as store:
         store.record_policy_snapshot("k", "{}", "2026-06-25T00:00:00+00:00")
-    # Re-open (re-runs _migrate); the row and version survive, no error.
     with SqliteRunStore(str(db)) as store:
         assert store.get_policy_snapshot("k") == ("{}", "2026-06-25T00:00:00+00:00")
         row = store._conn.execute(
@@ -4135,8 +4022,6 @@ def test_run_kind_column_added_by_v26_backfills_dispatch(tmp_path):
     reopen, so heavyweight review runs stop polluting the dispatch bucket.
     """
     db_path = str(tmp_path / "dispatch.db")
-    # Build a current DB with a run, then simulate a pre-v26 state: drop the
-    # run_kind column/index and stamp the version back to 25.
     with SqliteRunStore(db_path) as store:
         store.save(
             RunRecord(
@@ -4156,7 +4041,6 @@ def test_run_kind_column_added_by_v26_backfills_dispatch(tmp_path):
         store._conn.execute("UPDATE schema_version SET version = 25 WHERE id = 1")
         store._conn.commit()
 
-    # Re-open: v26 migration re-runs, adds run_kind, backfills 'dispatch'.
     with SqliteRunStore(db_path) as store:
         cols = {
             row[1] for row in store._conn.execute("PRAGMA table_info(runs)").fetchall()
@@ -4164,7 +4048,7 @@ def test_run_kind_column_added_by_v26_backfills_dispatch(tmp_path):
         assert "run_kind" in cols
         rec = store.get("r-legacy")
         assert rec is not None
-        assert rec.run_kind == "dispatch"  # backfilled default
+        assert rec.run_kind == "dispatch"
         ver = store._conn.execute(
             "SELECT version FROM schema_version WHERE id = 1"
         ).fetchone()["version"]
@@ -4179,8 +4063,6 @@ def test_v27_creates_tracker_events_preserves_data(tmp_path):
     from kew.run_store import TrackerEvent
 
     db_path = str(tmp_path / "dispatch.db")
-    # Build a current DB with a run, then simulate a pre-v27 state: drop the
-    # tracker_events table and stamp the version back to 26.
     with SqliteRunStore(db_path) as store:
         store.save(
             RunRecord(
@@ -4199,7 +4081,6 @@ def test_v27_creates_tracker_events_preserves_data(tmp_path):
         store._conn.execute("UPDATE schema_version SET version = 26 WHERE id = 1")
         store._conn.commit()
 
-    # Confirm the table is really gone at v26.
     conn = _sqlite3.connect(db_path)
     got = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='tracker_events'"
@@ -4207,7 +4088,6 @@ def test_v27_creates_tracker_events_preserves_data(tmp_path):
     conn.close()
     assert got is None
 
-    # Reopen: v27 migration re-runs, creates tracker_events, preserves the run.
     with SqliteRunStore(db_path) as store:
         assert store.get("r-keep") is not None
         ver = store._conn.execute(
@@ -4236,8 +4116,6 @@ def test_v28_creates_epic_graph_cache_preserves_data(tmp_path):
     import sqlite3 as _sqlite3
 
     db_path = str(tmp_path / "dispatch.db")
-    # Build a current DB with a run, then simulate a pre-v28 state: drop the
-    # epic_graph_cache table and stamp the version back to 27.
     with SqliteRunStore(db_path) as store:
         store.save(
             RunRecord(
@@ -4256,7 +4134,6 @@ def test_v28_creates_epic_graph_cache_preserves_data(tmp_path):
         store._conn.execute("UPDATE schema_version SET version = 27 WHERE id = 1")
         store._conn.commit()
 
-    # Confirm the table is really gone at v27.
     conn = _sqlite3.connect(db_path)
     got = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name='epic_graph_cache'"
@@ -4264,7 +4141,6 @@ def test_v28_creates_epic_graph_cache_preserves_data(tmp_path):
     conn.close()
     assert got is None
 
-    # Reopen: v28 migration re-runs, creates epic_graph_cache, preserves the run.
     with SqliteRunStore(db_path) as store:
         assert store.get("r-keep") is not None
         ver = store._conn.execute(
@@ -4284,8 +4160,6 @@ def test_v30_adds_first_edit_columns_preserves_data(tmp_path):
     """Reopening a pre-v30 DB adds the first-edit metric columns as NULL
     without disturbing existing rows."""
     db_path = str(tmp_path / "dispatch.db")
-    # Build a current DB with a run, then simulate a pre-v30 state: drop the
-    # two first-edit columns and stamp the version back to 29.
     with SqliteRunStore(db_path) as store:
         store.save(
             RunRecord(
@@ -4305,7 +4179,6 @@ def test_v30_adds_first_edit_columns_preserves_data(tmp_path):
         store._conn.execute("UPDATE schema_version SET version = 29 WHERE id = 1")
         store._conn.commit()
 
-    # Reopen: v30 migration re-runs, adds the columns (NULL), preserves the run.
     with SqliteRunStore(db_path) as store:
         cols = {
             row[1] for row in store._conn.execute("PRAGMA table_info(runs)").fetchall()
@@ -4314,7 +4187,6 @@ def test_v30_adds_first_edit_columns_preserves_data(tmp_path):
         assert "tokens_to_first_edit" in cols
         rec = store.get("r-keep")
         assert rec is not None
-        # Existing row migrates to NULL — never measured, distinct from 0.
         assert rec.steps_to_first_edit is None
         assert rec.tokens_to_first_edit is None
         ver = store._conn.execute(
@@ -4375,7 +4247,6 @@ def test_v30_adds_injected_context_columns_preserves_data(tmp_path):
         assert "lesson_corpus_tokens" in cols
         rec = store.get("r-keep-ctx")
         assert rec is not None
-        # Existing row migrates to NULL — never measured, distinct from 0.
         assert rec.map_tokens is None
         assert rec.lesson_corpus_tokens is None
 
@@ -4398,7 +4269,6 @@ def test_v31_repairs_v30_db_missing_injected_context_columns(tmp_path):
         )
         store._conn.execute("ALTER TABLE runs DROP COLUMN map_tokens")
         store._conn.execute("ALTER TABLE runs DROP COLUMN lesson_corpus_tokens")
-        # Version stays 30.
         store._conn.execute("UPDATE schema_version SET version = 30 WHERE id = 1")
         store._conn.commit()
 
@@ -4411,7 +4281,6 @@ def test_v31_repairs_v30_db_missing_injected_context_columns(tmp_path):
         rec = store.get("r-v30-window")
         assert rec is not None
         assert rec.map_tokens is None
-        # save() must work again.
         store.save(
             RunRecord(
                 run_id="r-post-repair",
@@ -4469,7 +4338,7 @@ def test_open_rejects_newer_schema(tmp_path):
 
     db = str(tmp_path / "d.db")
     with SqliteRunStore(db):
-        pass  # creates the current schema
+        pass
     conn = _sqlite3.connect(db)
     conn.execute(
         "UPDATE schema_version SET version = ? WHERE id = 1",
@@ -4485,9 +4354,9 @@ def test_open_accepts_current_and_fresh(tmp_path):
     from kew.run_store import SqliteRunStore
 
     db = str(tmp_path / "d.db")
-    with SqliteRunStore(db):  # fresh (version 0 -> migrates) must not raise
+    with SqliteRunStore(db):
         pass
-    with SqliteRunStore(db):  # current version must not raise
+    with SqliteRunStore(db):
         pass
 
 
@@ -4532,14 +4401,13 @@ def test_interactive_usage_dedups_on_key(tmp_path):
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         assert store.record_interactive_usage(_usage(dedup_key="same")) is True
-        # identical key, even with different values, is dropped
         assert (
             store.record_interactive_usage(_usage(dedup_key="same", cost_usd=9.9))
             is False
         )
         rows = store.list_interactive_usage_since(datetime(2026, 1, 1, tzinfo=UTC))
         assert len(rows) == 1
-        assert rows[0].cost_usd == 0.42  # the first write wins
+        assert rows[0].cost_usd == 0.42
 
 
 def test_interactive_usage_distinct_keys_both_kept(tmp_path):
@@ -4577,10 +4445,7 @@ def test_ingestion_does_not_touch_audit_chain(tmp_path):
         before = store.list_audit_events(limit=None)
         store.record_interactive_usage(_usage())
         after = store.list_audit_events(limit=None)
-        assert len(before) == len(after) == 0  # off-chain by construction
-
-
-# ── interactive_usage per-subagent attribution (v18 migration) ────
+        assert len(before) == len(after) == 0
 
 
 def test_v18_adds_query_source_and_agent_name_columns(tmp_path):
@@ -4659,9 +4524,6 @@ def test_v18_migration_pre_existing_rows_read_null(tmp_path):
         assert len(rows) == 1
         assert rows[0].query_source is None
         assert rows[0].agent_name is None
-
-
-# ── config_overrides (v17 migration + CRUD) ──────────────────
 
 
 def test_v17_creates_config_overrides_table(tmp_path):
@@ -4774,7 +4636,6 @@ class TestMedianCostForBucket:
     def test_excludes_near_zero_cost_rows_from_median_and_count(self, tmp_path):
         db_path = str(tmp_path / "median.db")
         with SqliteRunStore(db_path) as store:
-            # Three legitimate samples.
             for i, cost in enumerate((4.0, 6.0, 8.0)):
                 store.save(
                     _make_record(
@@ -4784,7 +4645,6 @@ class TestMedianCostForBucket:
                         estimated_cost_usd=cost,
                     )
                 )
-            # Two degenerate $0.00 lemonade-batch rows in the same bucket.
             for i in range(2):
                 store.save(
                     _make_record(
@@ -4799,9 +4659,7 @@ class TestMedianCostForBucket:
 
             med, count = store.median_cost_for_bucket("opus", "medium")
 
-            # Median is over the three real rows (6.0), not poisoned to 0.0.
             assert med == 6.0
-            # Count reflects only the filtered (non-degenerate) rows.
             assert count == 3
 
     def test_excludes_a_success_flagged_as_a_cost_anomaly(self, tmp_path):
@@ -4854,8 +4712,6 @@ class TestOrphanPrsMigration:
     def test_v22_db_migrates_up_and_preserves_runs(self, tmp_path):
         """A pre-v23 DB (no orphan_prs table) migrates without losing runs data."""
         db_path = str(tmp_path / "v22.db")
-        # Build a current DB, then simulate a pre-v23 state: drop orphan_prs and
-        # stamp the version back to 22 with a runs row present.
         with SqliteRunStore(db_path) as store:
             store.save(
                 RunRecord(
@@ -4871,7 +4727,6 @@ class TestOrphanPrsMigration:
             store._conn.execute("UPDATE schema_version SET version = 22 WHERE id = 1")
             store._conn.commit()
 
-        # Re-open: v23 migration re-runs, recreating orphan_prs, runs intact.
         with SqliteRunStore(db_path) as store:
             record = store.get("pre-v23")
             assert record is not None
@@ -4952,8 +4807,6 @@ class TestItemIdMigrationV24:
         from kew.run_store import CURRENT_SCHEMA_VERSION
 
         db_path = str(tmp_path / "dispatch.db")
-        # Build a current DB with a run + loop, then simulate a pre-v24 state:
-        # drop the item_id columns/indexes and stamp the version back to 23.
         with SqliteRunStore(db_path) as store:
             store.save(
                 RunRecord(
@@ -4984,7 +4837,6 @@ class TestItemIdMigrationV24:
             store._conn.execute("UPDATE schema_version SET version = 23 WHERE id = 1")
             store._conn.commit()
 
-        # Re-open: v24 migration re-runs, backfills item_id, snapshots a backup.
         with SqliteRunStore(db_path) as store:
             run_item = store._conn.execute(
                 "SELECT item_id FROM runs WHERE run_id = 'r-42'"
@@ -5044,7 +4896,6 @@ class TestEpicItemIdMigrationV25:
             assert len(res) == 1
             assert res[0].issue_num == 42
             assert res[0].item_id == "42"
-            # A second reservation of the same node conflicts (UNIQUE item_id).
             assert store.reserve_epic_node("epic-a", 42, "run-42b") is False
             store.release_epic_node(42, run_id="run-42")
             assert store.list_epic_reservations("epic-a") == []
@@ -5058,7 +4909,6 @@ class TestEpicItemIdMigrationV25:
             res = store.list_epic_reservations("epic-a")
             assert {r.item_id for r in res} == {"SFD-1", "SFD-2"}
             assert [r.issue_num for r in res] == [0, 0]
-            # re-reserving SFD-1 conflicts; releasing it drops only that one.
             assert store.reserve_epic_node_item("epic-a", "SFD-1", "r1b") is False
             store.release_epic_node_item("SFD-1")
             assert {r.item_id for r in store.list_epic_reservations("epic-a")} == {
@@ -5068,7 +4918,7 @@ class TestEpicItemIdMigrationV25:
     def test_holds_and_retries_key_on_item_id(self, tmp_path):
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
             store.hold_epic_node_item("epic-a", "SFD-9", "ci_pending")
-            store.hold_epic_node_item("epic-a", "SFD-9", "budget_preflight")  # upsert
+            store.hold_epic_node_item("epic-a", "SFD-9", "budget_preflight")
             holds = store.list_epic_holds("epic-a")
             assert len(holds) == 1
             assert holds[0].item_id == "SFD-9"
@@ -5087,21 +4937,17 @@ class TestEpicItemIdMigrationV25:
         import inspect
 
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
-            # Signature honesty: the holds surface speaks item ids, not ints.
             assert "item" in inspect.signature(store.clear_epic_hold).parameters
             assert "item" in inspect.signature(store.hold_epic_node).parameters
 
-            # item-keyed hold clears by its string id...
             store.hold_epic_node_item("epic-a", "792", "ci_pending")
             store.clear_epic_hold("792")
             assert store.list_epic_holds("epic-a") == []
 
-            # ...and by a legacy int coerced at the boundary.
             store.hold_epic_node_item("epic-a", "792", "ci_pending")
             store.clear_epic_hold(792)
             assert store.list_epic_holds("epic-a") == []
 
-            # A non-numeric Linear id clears by that exact string.
             store.hold_epic_node("epic-a", "SFD-133", "ci_pending")
             assert [h.item_id for h in store.list_epic_holds("epic-a")] == ["SFD-133"]
             store.clear_epic_hold("SFD-133")
@@ -5121,9 +4967,7 @@ class TestEpicItemIdMigrationV25:
         prior Linear row's auto-rowid must still succeed (issue_num is a
         vestigial auto-rowid; item_id is the only atomic key)."""
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
-            # A Linear reservation lands first; its auto-rowid would be 1.
             assert store.reserve_epic_node_item("epic-a", "SFD-9", "run-l") is True
-            # GitHub issue #1 must still reserve cleanly (no PK collision).
             assert store.reserve_epic_node("epic-a", 1, "run-g") is True
             items = {r.item_id for r in store.list_epic_reservations("epic-a")}
             assert items == {"SFD-9", "1"}
@@ -5135,7 +4979,6 @@ class TestEpicItemIdMigrationV25:
         with SqliteRunStore(db_path) as store:
             store._conn.execute("DROP INDEX IF EXISTS idx_epic_res_item")
             store._conn.execute("ALTER TABLE epic_reservations DROP COLUMN item_id")
-            # Old code wrote the real issue number into the PK column.
             store._conn.execute(
                 "INSERT INTO epic_reservations (issue_num, epic_ref, run_id,"
                 " reserved_at) VALUES (7, 'epic-a', 'run-7', ?)",
@@ -5173,13 +5016,11 @@ class TestSyncOrphanPrs:
         with SqliteRunStore(str(tmp_path / "d.db")) as store:
             store.sync_orphan_prs([(10, "https://u/10", "agent/issue-1", "no-record")])
             first = {o.pr_number: o for o in store.list_orphan_prs()}[10]
-            # Simulate an ack.
             store._conn.execute(
                 "UPDATE orphan_prs SET acked_at = ? WHERE pr_number = 10",
                 ("2026-07-16T00:00:00+00:00",),
             )
             store._conn.commit()
-            # Re-sync: reason may change, detected_at/acked_at must survive.
             store.sync_orphan_prs([(10, "https://u/10", "agent/issue-1", "failed-run")])
             again = {o.pr_number: o for o in store.list_orphan_prs(include_acked=True)}[
                 10
@@ -5196,7 +5037,6 @@ class TestSyncOrphanPrs:
                     (12, "https://u/12", "agent/issue-3", "no-record"),
                 ]
             )
-            # Next sweep: PR 10 resolved (closed or branch gained success).
             store.sync_orphan_prs([(12, "https://u/12", "agent/issue-3", "no-record")])
             got = {o.pr_number for o in store.list_orphan_prs()}
             assert got == {12}
@@ -5262,7 +5102,6 @@ class TestSharedConnectionSerialization:
 
     def test_concurrent_writes_on_shared_connection_do_not_error(self, tmp_path):
         db_path = str(tmp_path / "shared.db")
-        # One store / one connection, shared across every worker thread.
         store = SqliteRunStore(db_path, check_same_thread=False)
         try:
             barrier = threading.Barrier(6)
@@ -5274,7 +5113,7 @@ class TestSharedConnectionSerialization:
                     for j in range(5):
                         store.try_admit_run(
                             self._run(i * 100 + j, f"r-{i}-{j}"),
-                            0,  # cap<=0 disables the count gate; always inserts
+                            0,
                         )
                 except Exception as exc:  # noqa: BLE001
                     errors.append(exc)
@@ -5299,7 +5138,6 @@ class TestSharedConnectionSerialization:
 
             assert all(not t.is_alive() for t in threads)
             assert errors == [], f"unexpected errors: {errors}"
-            # All writes landed: 3 threads * 5 pending rows, 3 * 5 audit events.
             assert len(store.list_pending()) == 15
             assert len(store.list_audit_events()) == 15
         finally:
@@ -5341,8 +5179,8 @@ class TestListSinceIndex:
             ).fetchall()
         detail = " ".join(str(row[3]) for row in plan)
         assert "idx_runs_started" in detail
-        assert "SEARCH" in detail  # a range seek, not SCAN
-        assert "USE TEMP B-TREE" not in detail  # index provides the ordering
+        assert "SEARCH" in detail
+        assert "USE TEMP B-TREE" not in detail
         del since
 
     def test_list_since_returns_legacy_naive_and_tz_rows(self, tmp_path):
@@ -5351,7 +5189,6 @@ class TestListSinceIndex:
         db_path = str(tmp_path / "legacy.db")
         with SqliteRunStore(db_path) as store:
             store.save(self._make_record("tz-row", datetime(2026, 6, 1, tzinfo=UTC)))
-            # Hand-write a legacy row whose started_at lacks a tz suffix.
             store._conn.execute(
                 "UPDATE runs SET started_at = '2026-06-02T00:00:00'"
                 " WHERE run_id = 'tz-row'"
@@ -5393,8 +5230,8 @@ def test_v34_adds_planned_cost_column_preserves_data(tmp_path):
         assert "planned_cost_usd" in cols
         rec = store.get("r-keep-cost")
         assert rec is not None
-        assert rec.estimated_cost_usd == 0.1064  # actual untouched
-        assert rec.planned_cost_usd is None  # backfilled NULL, not 0.0
+        assert rec.estimated_cost_usd == 0.1064
+        assert rec.planned_cost_usd is None
 
 
 def test_planned_actual_cost_pair_round_trips(tmp_path):
@@ -5503,8 +5340,6 @@ class TestAdmissionIdentity:
             assert loaded.is_synthetic
             assert loaded.item_id is None
             assert loaded.source_tracker is None
-            # runs.item_id backfills the fleet key with the run_id; that shim
-            # must not leak into the identity table as a work item.
             assert store.get("synthetic").item_id == "synthetic"
 
     def test_inference_provider_is_rejected_as_a_tracker(self, tmp_path):
@@ -5560,7 +5395,6 @@ class TestAdmissionIdentity:
                 run_id="r3", source_tracker="github", item_id="7"
             )
             store.admit_run_with_identity(self._record("r3"), identity)
-            # Byte-identical re-admission is a no-op, not a conflict.
             assert store.admit_run_with_identity(self._record("r3"), identity)
             with pytest.raises(AdmissionIdentityConflictError):
                 store.admit_run_with_identity(
@@ -5733,9 +5567,6 @@ class TestAdmissionIdentity:
         with SqliteRunStore(db_path) as store:
             item = store.get_admission_identity("old-item")
             assert item is not None
-            # Never inferred: the tracker was not persisted before v42, an
-            # item without a tracker to interpret it is not an identity — so
-            # legacy rows keep NO item here.
             assert item.item_id is None
             assert item.is_synthetic
             assert item.delivery_repo == "acme/widgets"
@@ -6432,8 +6263,6 @@ class TestReadinessProbeAccounting:
                 succeeded=True,
                 recorded_cost=ProbeCost.observed(0.02, "runner.usage"),
             )
-            # The probe row carries no complexity, so it shares no baseline
-            # bucket with any dispatched work.
             assert store.median_cost_for_bucket("claude-opus-5", "complex") == (
                 None,
                 0,
@@ -7061,8 +6890,6 @@ class TestTheHumanReviewPolicyAndRiskRideTheExistingJob:
                 job_id=successor.job_id, policy=policy, actor="ada", now=self._LATER
             )
 
-            # Replaying the predecessor's approval onto the successor — the one
-            # shape that would slip a never-reviewed tree past a real person.
             replayed = replace(confirmation, job_id=successor.job_id)
             with pytest.raises(PublicationJobValueError, match="different tree"):
                 store.confirm_publication_review(
@@ -7497,8 +7324,6 @@ def test_continuation_origins_ignores_pr_subject_runs_on_a_continued_branch(
             == "claimed"
         )
 
-        # A fresh dispatch-kind row on the continued branch is a possible
-        # requeued claim without evidence and stays refused.
         with pytest.raises(
             RuntimeError, match="continuation claim evidence is missing"
         ):
@@ -7556,8 +7381,6 @@ def test_v57_adds_retention_independent_continuation_expiries(tmp_path):
         )
         before = store.read_chain_rows()
     with SqliteRunStore(str(path)) as store:
-        # The literal is deliberate: a schema bump has to be an explicit edit
-        # here, not a tautology against the constant.
         assert (
             store._conn.execute("SELECT version FROM schema_version").fetchone()[0]
             == CURRENT_SCHEMA_VERSION
@@ -7650,7 +7473,6 @@ def test_round11_label_reset_concurrent_claim(tmp_path):
         first = pool.submit(drain)
         assert entered.wait(3)
         second = pool.submit(drain)
-        # Keep the first provider operation open while the second drainer enters.
         threading.Event().wait(0.1)
         release.set()
         first.result(timeout=5)
@@ -7698,7 +7520,6 @@ def test_round11_label_reset_superseded(tmp_path, source):
     calls = []
     with SqliteRunStore(str(tmp_path / "superseded.db")) as store:
         row = _round11_label_task(store)
-        # Delivery waits for finalization while the newer run acquires labels.
         store._conn.execute(
             "UPDATE runs SET status = 'pending' WHERE run_id = 'round11'"
         )
@@ -7738,7 +7559,7 @@ def test_round11_label_reset_superseded_by_a_contained_dispatch(tmp_path):
 
     calls = []
     with SqliteRunStore(str(tmp_path / "contained.db")) as store:
-        _round11_label_task(store)  # host-dispatched row, repo="owner/repo"
+        _round11_label_task(store)
         newer = _record_sandbox_start(
             store,
             issue_num=42,
@@ -7856,7 +7677,6 @@ def test_round8_committed_connection_is_distinct_readonly_and_reused(
 ):
     import sqlite3
 
-    # URI punctuation must identify the same file, without changing URI options.
     with SqliteRunStore(
         str(tmp_path / "read?#only.db"), check_same_thread=check_same_thread
     ) as store:

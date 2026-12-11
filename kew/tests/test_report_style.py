@@ -18,13 +18,8 @@ from kew.report_style import FONT_FACES, evidence_pack_css, font_face_css
 
 _HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 
-#: Tokens that fail 4.5:1 on the pack's canvas. They may tint a fill or draw a
-#: border; they may never be a text colour. The pairing of the two tests below
-#: keeps this list honest: a token that starts clearing AA fails the second one
-#: and gets promoted.
 _SUB_AA = ("faint", "success", "warn", "accent-2", "border-strong")
 
-#: Every (text token, background token) pair the stylesheet actually paints.
 _TEXT_PAIRS = (
     ("fg", "bg"),
     ("fg", "surface"),
@@ -72,7 +67,6 @@ class TestPaletteConformance:
         assert missing == []
 
     def test_dark_theme_accent_is_not_used_on_the_light_ground(self):
-        # #ff2a6d is the dark-theme accent; on white it measures 3.62:1.
         assert "#ff2a6d" not in evidence_pack_css().lower()
 
     def test_retired_ad_hoc_colours_are_gone(self):
@@ -81,7 +75,6 @@ class TestPaletteConformance:
             assert retired not in css
 
     def test_neutrals_carry_the_violet_bias(self):
-        # A pure grey has r == g == b; kew's neutrals must not.
         for name in ("bg", "surface", "border", "muted", "fg"):
             raw = LIGHT[name].lstrip("#")
             r, g, b = (int(raw[i : i + 2], 16) for i in (0, 2, 4))
@@ -95,7 +88,6 @@ class TestContrast:
 
     @pytest.mark.parametrize("token", _SUB_AA)
     def test_sub_aa_tokens_are_never_a_text_colour(self, token):
-        # Anchored so "border-color:" does not read as a "color:" declaration.
         used = re.search(rf"[;{{]color:var\(--{token}\)", _squash(evidence_pack_css()))
         assert used is None
 
@@ -104,7 +96,6 @@ class TestContrast:
         assert contrast(LIGHT[token], LIGHT["bg"]) < 4.5
 
     def test_the_attestation_accent_clears_aa(self):
-        # The single most important element in the document.
         assert contrast(LIGHT["accent"], LIGHT["bg"]) >= 4.5
 
 
@@ -115,8 +106,6 @@ class TestFonts:
         assert css.count("data:font/woff2;base64,") == len(FONT_FACES)
 
     def test_faces_fetch_nothing(self):
-        # Checked on the src() urls, not the whole string: a base64 payload can
-        # contain the letters "http" by chance.
         urls = re.findall(r"url\(([^)]*)\)", font_face_css())
         assert urls
         assert all(u.startswith("data:font/woff2;base64,") for u in urls)
@@ -128,7 +117,6 @@ class TestFonts:
         assert "SFMono-Regular" not in css
 
     def test_payload_stays_within_budget(self):
-        # Four latin-subset faces; ~110 KB of base64 on a client deliverable.
         assert len(font_face_css()) < 150_000
 
     def test_missing_font_files_degrade_to_the_fallback_stack(self, tmp_path):
@@ -149,5 +137,4 @@ class TestPrintStylesheet:
         assert "break-inside:avoid" in css
 
     def test_backgrounds_print(self):
-        # Badge tints must survive the browser's "no backgrounds" default.
         assert "print-color-adjust:exact" in _squash(evidence_pack_css())

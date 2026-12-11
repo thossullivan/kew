@@ -43,8 +43,6 @@ from kew.service.needs_you import needs_you_by_epic, needs_you_set
 _no_real_git = _fx._no_real_git
 _isolate_tool_paths = _fx._isolate_tool_paths
 
-#: The incident's own shape: six member nodes, and a journal that froze with
-#: two of them done, two held and two remediating.
 _STALE_STATUSES = {
     "101": "done",
     "102": "done",
@@ -54,15 +52,8 @@ _STALE_STATUSES = {
     "106": "remediating",
 }
 
-#: Which items the ledger proves landed. ``epic_merge`` is kew's own merge
-#: attestation, and the ONLY evidence serve lands a node on: the merge pass
-#: writes it after the pull request merged AND it read the tracker item CLOSED,
-#: so it carries both halves of the rule.
 _ATTESTED = ("103", "104", "105", "106")
 
-#: The merged run rows the same merges leave in the run ledger. Seeded on two of the
-#: four so the fixture carries both shapes the ledger really holds — they prove the PR
-#: half and nothing about the tracker, so they land nothing on their own.
 _MERGED_ROWS = ("105", "106")
 
 _TICK_TS = "2026-09-30T00:00:00+00:00"
@@ -89,8 +80,6 @@ def _pr_url(item: str) -> str:
     return f"https://example.invalid/acme/app/pull/{_pr_number(item)}"
 
 
-#: A pull request the journal is NOT pointing at: the one that merged back in
-#: September, before the node was reopened for more work.
 _OTHER_PR = "https://example.invalid/acme/app/pull/4242"
 
 
@@ -134,8 +123,6 @@ def _landed_facts(item: str) -> Any:
     )
 
 
-#: October: the tick that records node 105 back at work, after September's
-#: attested merge closed it.
 _REOPENED_TS = "2026-10-05T00:00:00+00:00"
 
 
@@ -418,7 +405,6 @@ def test_a_superseded_attestation_does_not_retire_a_node_on_a_new_pr(
         item_id="105",
         actor_type="human",
         actor_id="tom",
-        # The PR that merged in September, not the one node 105 now carries.
         payload={
             "trigger": "approval",
             "actor": "tom",
@@ -585,11 +571,6 @@ def test_an_attestation_written_after_the_reopen_lands_the_node(store: Any) -> N
     assert row.signal == TerminalSignal.COMPLETE.value
 
 
-# A settled node leaves every derived reading, the ready frontier included
-
-#: The journal shape this section needs: one node the driver left on its ready
-#: frontier, and one still mid-flight so the epic is NOT retired — nothing
-#: epic-wide can hide the frontier entry.
 _READY = "110"
 _LIVE = "111"
 
@@ -611,9 +592,6 @@ def _journal_with_a_frontier(store: Any) -> None:
                     "status": status,
                     "status_since": _TICK_TS,
                     "url": None,
-                    # No journaled PR, the shape a Linear tracker read leaves:
-                    # the attestation below names a pull request this snapshot
-                    # does not contradict, so it stands.
                     "pr_url": None,
                     "external": False,
                     "stuck": None,
@@ -669,20 +647,12 @@ def test_a_frontier_entry_nothing_landed_is_served_verbatim(store: Any) -> None:
     assert detail.snapshot.frontier == [_READY]
 
 
-#: The stuck reason the tick journals on a node whose PR merged while its
-#: tracker item is still open — ``tick._held_wait_reason``, precedence 3a.
 _MERGED_UNCLOSED_STUCK = (
     "merged_unclosed — the merge pass closes the issue on this tick"
 )
 
-#: The merge pass's own reason for that same state: it merged the PR, then
-#: could not verify the item closed (``merge._handle_merged``, ``merge._do_merge``).
-#: The one that persists, because a failed close stays failed while the tick's
-#: wait is recomputed from facts every tick.
 _MERGE_PASS_STUCK = MERGED_NOT_CLOSED_REASON
 
-#: Both spellings run every assertion below: one state, one answer, whichever
-#: word the journal happens to carry.
 _UNCLOSED_STUCK_REASONS = (_MERGED_UNCLOSED_STUCK, _MERGE_PASS_STUCK)
 
 _UNCLOSED = "107"

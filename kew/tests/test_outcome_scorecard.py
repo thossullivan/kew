@@ -57,7 +57,6 @@ from kew.run_store_outcomes import (
 )
 from kew.service.outcomes import MIN_SAMPLE, _base_ref, outcome_report, quantile
 
-#: Friday of the second window week — "now" for every read here.
 NOW = datetime(2026, 10, 2, 15, 0, tzinfo=UTC)
 WEEK = "2026-09-21"
 NEXT_WEEK = "2026-09-28"
@@ -167,7 +166,6 @@ def _node_status(store: Any, item: str, *, at: datetime, to: str) -> None:
 def ledger(tmp_path: Path) -> Any:
     """The hand-computed ledger. See the module docstring for what each row is."""
     with SqliteRunStore(str(tmp_path / "outcomes.db")) as store:
-        # PR 101 — authored by kew, four rows, one PR. Merged 09-22.
         store.save(
             _run(
                 "r-101-impl",
@@ -192,7 +190,6 @@ def ledger(tmp_path: Path) -> Any:
                 merged_at=_ts(22, 12),
             )
         )
-        # PR 102 — a person's PR kew only fixed CI on. Merged 09-24.
         store.save(
             _run(
                 "r-102-ci",
@@ -206,7 +203,6 @@ def ledger(tmp_path: Path) -> Any:
                 merged_at=_ts(24, 8),
             )
         )
-        # PR 103 — authored by kew, merged the same week.
         store.save(
             _run(
                 "r-103-impl",
@@ -219,7 +215,6 @@ def ledger(tmp_path: Path) -> Any:
                 merged_at=_ts(25, 20),
             )
         )
-        # PR 104 — opened, not merged. Spend, but no merge to divide by.
         store.save(
             _run(
                 "r-104-impl",
@@ -231,9 +226,7 @@ def ledger(tmp_path: Path) -> Any:
                 pr_state="OPEN",
             )
         )
-        # A run that never opened a PR: unattributed spend.
         store.save(_run("r-105-impl", item="105", started=_ts(22, 14), cost=4.0))
-        # A $0 base-integration marker. Not a run, not spend, not a dispatch.
         store.save(
             _run(
                 "r-103-marker",
@@ -244,7 +237,6 @@ def ledger(tmp_path: Path) -> Any:
                 error_category=STEP_MARKER_CATEGORY,
             )
         )
-        # The following week, so the window really has two rows.
         store.save(
             _run(
                 "r-106-impl",
@@ -261,15 +253,11 @@ def ledger(tmp_path: Path) -> Any:
         _round(store, "101", at=_ts(21, 12), verdict="NEEDS_CHANGES", number=1)
         _round(store, "101", at=_ts(22, 11, 30), verdict="READY", number=2)
         _round(store, "103", at=_ts(25, 9), verdict="READY", number=1)
-        # A READY round on the PR kew only touched: no implementation run of
-        # its own, so there is no dispatch to measure from.
         _round(store, "102", at=_ts(23, 10, 30), verdict="READY", number=1)
 
         _node_status(store, "101", at=_ts(22, 12, 5), to=NODE_STATUS_DONE)
         _node_status(store, "103", at=_ts(25, 20, 5), to=NODE_STATUS_DONE)
-        # The same node observed done again on a later tick: one closed issue.
         _node_status(store, "101", at=_ts(26, 8), to=NODE_STATUS_DONE)
-        # A transition that is not a close.
         _node_status(store, "104", at=_ts(26, 9, 5), to="in_review")
         yield store
 
@@ -289,11 +277,6 @@ def _report(store: Any, **kwargs: Any) -> Any:
 
 def _week(store: Any, week: str = WEEK, **kwargs: Any) -> Any:
     return next(row for row in _report(store, **kwargs).weeks if row.week_start == week)
-
-
-# --------------------------------------------------------------------------- #
-# AC1 — the hand-computed week
-# --------------------------------------------------------------------------- #
 
 
 def test_window_is_mondays_oldest_first(ledger: Any) -> None:
@@ -385,8 +368,6 @@ def test_readiness_reads_the_accepted_verdict_not_only_the_reviewers(
             )
         )
         _round(store, "107", at=_ts(28, 12), verdict="NEEDS_CHANGES", number=1)
-        # The driver's own writer, so the column the query reads is the column
-        # the acceptance actually lands in.
         assert store.accept_review_round(
             "107",
             round_num=1,
@@ -430,8 +411,6 @@ def test_a_merged_snapshot_without_a_merge_timestamp_still_counts(
                 finished=_ts(22, 10),
                 cost=8.0,
                 pr=201,
-                # The literal GitHub writes, not the module's own constant:
-                # seeded from the constant this row would move with the bug.
                 pr_state="MERGED",
             )
         )
@@ -488,11 +467,6 @@ def test_a_week_with_nothing_in_it_is_zero_not_missing(ledger: Any) -> None:
     empty = _week(ledger, "2026-09-07", weeks=6)
     assert (empty.merged_kew_touched, empty.ready_items, empty.nodes_done) == (0, 0, 0)
     assert empty.cost_per_merged.mean is None
-
-
-# --------------------------------------------------------------------------- #
-# Bounds, drift and the git denominator
-# --------------------------------------------------------------------------- #
 
 
 def test_window_is_bounded(ledger: Any) -> None:
@@ -658,7 +632,6 @@ def test_denominator_follows_the_configured_base_branch(tmp_path: Path) -> None:
     assert on_master.merged_main_unavailable is None
     assert [row.merged_main for row in on_master.weeks] == [1, 0]
     assert on_master.merged_main_head
-    # The same clone read at the default ref: a reason, not a silent zero.
     assert on_default.merged_main_unavailable == (
         "origin/main could not be read from the local clone"
     )
@@ -720,13 +693,7 @@ def test_restated_constants_have_not_drifted() -> None:
     non_authoring = set(NON_AUTHORING_RUN_KINDS)
     assert non_authoring >= PR_SUBJECT_RUN_KINDS
     assert NodeStatus.DONE.value == NODE_STATUS_DONE
-    # ``READY_VERDICTS`` restates the two dispositions that read merge-ready:
-    # the reviewer's own word and the stop rule's acceptance of a round the
-    # reviewer did not call ready. A literal that drifts from either
-    # drops those items out of the readiness figures silently.
     assert set(READY_VERDICTS) == {VERDICT_READY, READY_WITH_RESIDUALS}
-    # ``MERGED_PR_STATE`` has to be the spelling the writer accepts: a merged
-    # state the ledger can never hold drops the PR from the week's count.
     payload = {
         "url": "https://github.com/o/r/pull/301",
         "state": MERGED_PR_STATE,
@@ -766,7 +733,7 @@ def test_endpoint_serves_the_report(tmp_path: Path, ledger: Any, inbox_client) -
     assert len(body["weeks"]) == 2
     assert body["weeks"][0]["week_start"] < body["weeks"][1]["week_start"]
     assert body["merged_main_unavailable"]
-    assert json.dumps(body)  # serializable, no secrets, no objects
+    assert json.dumps(body)
     assert client.get("/api/report/outcomes?weeks=0").status_code == 422
     assert client.get("/api/report/outcomes?weeks=53").status_code == 422
 
@@ -793,8 +760,6 @@ def test_endpoint_reads_the_denominator_at_the_configured_base_branch(
             yield store
 
     repo = tmp_path / "clone"
-    # Dated now: the endpoint's window ends at the real clock, and a commit
-    # outside it is a zero no config can repair.
     _master_only_clone(repo, at=datetime.now(UTC))
 
     def read(config: DispatchConfig | None) -> Any:

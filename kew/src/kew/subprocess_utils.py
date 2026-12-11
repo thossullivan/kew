@@ -57,7 +57,6 @@ def exclusive_owner_pid() -> int | None:
     return pid if os.getpgrp() == pid else None
 
 
-# Populated at preflight time with absolute paths.
 TOOL_PATHS: dict[str, str] = {}
 
 _REQUIRED_TOOLS = {
@@ -74,19 +73,11 @@ _OPTIONAL_TOOLS = {
     "gcloud": "https://cloud.google.com/sdk/docs/install",
 }
 
-# Configured-runner preflight: the CLI each runner shells out to + how to install
-# it.
 RUNNER_REQUIREMENTS: dict[str, tuple[str, str]] = {
     "claude-code": ("claude", "npm install -g @anthropic-ai/claude-code"),
     "codex": ("codex", "npm install -g @openai/codex"),
 }
 
-# Credentials that let a child ACT on the operator's tracker, forge, or
-# published artifacts, as opposed to merely talking to an inference provider.
-# The readiness probe proves ONE inference boundary and nothing else,
-# so it is launched with every one of these removed BY NAME: a bounded
-# "reply OK" call has no business holding a push token, and a probe that could
-# publish would be a customer-visible write dressed up as a diagnostic.
 PUBLICATION_CREDENTIAL_ENVS: tuple[str, ...] = (
     "GH_TOKEN",
     "GITHUB_TOKEN",
@@ -118,9 +109,6 @@ def strip_publication_credentials(
     }
 
 
-#: Claude Code auth paths that a container can NEVER inherit, so they are not in
-#: the runner's ``required_credentials`` — but they do authenticate a HOST run,
-#: which is what a reachability check is about.
 CLAUDE_HOST_ONLY_AUTH_ENVS: tuple[str, ...] = (
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK",
@@ -128,7 +116,6 @@ CLAUDE_HOST_ONLY_AUTH_ENVS: tuple[str, ...] = (
 )
 
 
-#: Every env var that satisfies Claude Code auth on this host.
 def _claude_auth_envs() -> tuple[str, ...]:
     from kew.runners.registry import runner_required_credentials
 
@@ -141,9 +128,9 @@ class RunnerReachability:
     """Whether the configured runner can actually be invoked right now."""
 
     runner_name: str
-    binary: str | None  # None when the runner has no known CLI requirement
+    binary: str | None
     binary_present: bool
-    credential_detected: bool | None  # None = N/A (non-claude runner)
+    credential_detected: bool | None
     version: str | None = None
     version_supported: bool | None = None
 
@@ -290,9 +277,6 @@ def observe_runner_executable(
     found = TOOL_PATHS.get(requirement[0])
     if found is None:
         return None
-    # Hash what actually executes: npm-style CLIs install a symlink into
-    # PATH, and ``_executable_sha256`` refuses to follow one, so hashing the
-    # PATH entry itself would report "unknown" for the common case.
     binary_path = Path(found).resolve()
     try:
         digest: str | None = _executable_sha256(binary_path)
@@ -435,8 +419,6 @@ def popen_pinned(
     )
 
 
-#: The monotonic instant every :func:`run` in this context must finish by, or
-#: ``None``.
 _DEADLINE: ContextVar[float | None] = ContextVar("subprocess_deadline", default=None)
 
 
@@ -651,7 +633,7 @@ def _popen_gated(
         raise FileNotFoundError("sh is required for the spawn gate")
     read_fd, write_fd = os.pipe()
     try:
-        proc = _GatedProcess(  # fixed wrapper; resolved arguments pass through "$@"
+        proc = _GatedProcess(
             [shell_path, "-c", _SPAWN_GATE_SCRIPT, "kew-spawn-gate", *resolved],
             stdin=read_fd,
             stdout=stdout,
@@ -783,7 +765,6 @@ class BoundedOutput:
     def text(self) -> str:
         middle = self.marker if self.total > self.limit else b""
         text = (self.head + middle + self.tail).decode("utf-8", errors="replace")
-        # Match subprocess.run(text=True)'s universal newline conversion.
         return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -818,8 +799,6 @@ def _read_bounded_pipes(
         assert proc.stdout is not None and proc.stderr is not None
         selector.register(proc.stdout, selectors.EVENT_READ, "stdout")
         selector.register(proc.stderr, selectors.EVENT_READ, "stderr")
-        # Keep checking after pipe closure: a quiet child can still be writing
-        # to its checkout. The callback raises with its recorded breach reason.
         while selector.get_map() or proc.poll() is None:
             remaining = _remaining_deadline(cmd, deadline)
             if monitor is not None:
@@ -829,7 +808,6 @@ def _read_bounded_pipes(
             ready = selector.select(remaining)
             for key, _ in ready:
                 output = outputs[key.data]
-                # Read only enough to prove overflow, never an unbounded line.
                 size = min(65536, output.limit - output.total + 1)
                 chunk = os.read(key.fd, size)
                 if not chunk:
@@ -855,8 +833,6 @@ def run_bounded(
     with popen_bytes(cmd, stdin=subprocess.DEVNULL, env=env) as proc:
         try:
             _read_bounded_pipes(proc, cmd, deadline, outputs, monitor, poll_interval)
-            # The reader already observed process exit. Do not reject a child
-            # that finished within the deadline while its closed pipes waited.
             code = proc.wait()
         finally:
             if proc.poll() is None:
@@ -897,9 +873,7 @@ def is_rate_limited(result: subprocess.CompletedProcess[str]) -> bool:
     return "rate limit" in (stderr + stdout).lower()
 
 
-# A GitHub 5xx status line (gh surfaces API status as "HTTP <code>").
 _TRANSIENT_HTTP_RE = re.compile(r"HTTP 5\d\d", re.IGNORECASE)
-# Go net/transport failures gh emits on a dropped/refused connection.
 _TRANSIENT_CONN_MARKERS = (
     "connection reset",
     "connection refused",
@@ -1038,13 +1012,8 @@ def register_tools(*, required: Collection[str] | None = None) -> dict[str, str]
 
     _register_optional_tool("curl")
 
-    # sh runs the verification-gate command. The command itself is
-    # arbitrary user config (pytest/make/./verify.sh) so it cannot be allowlisted
-    # by name; we allowlist the shell and pass the command as `sh -c "<cmd>"`.
     _register_optional_tool("sh")
 
-    # ps is used by `kew stop` to verify a recorded pgid still belongs
-    # to a kew-launched agent before signalling (guards PID reuse).
     _register_optional_tool("ps")
 
     _register_optional_tool("coderabbit")

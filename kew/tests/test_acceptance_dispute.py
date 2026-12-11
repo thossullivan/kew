@@ -420,8 +420,6 @@ def _red(_worktree: Path, _node: str) -> str:
     return "failed"
 
 
-#: Stages a planted file and points a replace ref for the base at a commit
-#: whose tree holds it, so through the replacement the staged file reads clean.
 _REPLACE_BASE = (
     "echo planted > kew/planted.py && git add kew/planted.py && "
     'git replace HEAD "$(git commit-tree "$(git write-tree)" -m base)"'

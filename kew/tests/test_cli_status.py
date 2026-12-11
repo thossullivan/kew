@@ -271,8 +271,6 @@ def test_status_run_reads_a_pending_row_against_the_operator_s_budget(
     payload = json.loads(result.output)
     assert payload["work"]["exception"]["state"] == "in_flight"
     assert payload["safest_action"]["action"] == "wait"
-    # And the revision it prints is the one composed under the host's bound,
-    # which is the one `perform_work_action` recomposes and compares against.
     with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
         expected = get_run_work_view(
             store,

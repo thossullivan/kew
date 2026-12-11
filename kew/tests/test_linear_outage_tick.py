@@ -84,7 +84,6 @@ def _graph_response(query: str) -> dict[str, Any]:
         }
         page = {"hasNextPage": False, "endCursor": None}
         return {"data": {"project": {"issues": {"nodes": [issue], "pageInfo": page}}}}
-    # The aliased by-UUID relations batch.
     return {
         "data": {
             "i0": {
@@ -103,7 +102,6 @@ def _gql_errors(message: str, code: str | None = None) -> bytes:
     return json.dumps({"errors": [error]}).encode()
 
 
-# Canned Linear/edge responses. Several echo the key to prove redaction.
 _CANNED: dict[str, tuple[int, bytes]] = {
     "503": (503, b"<html>503 Service Temporarily Unavailable</html>"),
     "500": (500, f"<html>\n500 Internal Server Error {FAKE_KEY}\n</html>".encode()),
@@ -211,15 +209,12 @@ def _assert_clean_outage(
 ) -> None:
     output = invoked.output
     assert invoked.exit_code == exit_code, output
-    # Clean exit: typer.Exit, not an escaped exception rendered as a traceback.
     assert invoked.exception is None or isinstance(invoked.exception, SystemExit), repr(
         invoked.exception
     )
     assert "Traceback" not in output
     assert f"epic {EPIC}: {label} — " in output
-    # Whitespace-free, so console wrapping cannot split the key past the check.
     assert FAKE_KEY not in "".join(output.split())
-    # Nothing admitted, reserved, claimed or journaled.
     with SqliteRunStore(str(tmp_path / "dispatch.db")) as store:
         assert store.count_epic_ticks(EPIC) == 0
         assert list(store.list_epic_reservations(EPIC)) == []
@@ -240,9 +235,7 @@ def test_advance_linear_outage_exits_2_classified(tmp_path: Path, fail: Any) -> 
     invoked, sock, sleeps = _invoke(tmp_path, fail, ["advance", EPIC])
 
     _assert_clean_outage(invoked, tmp_path, exit_code=2)
-    # No Linear write was attempted.
     assert not any(q.lstrip().startswith("mutation") for q in sock.queries)
-    # Bounded retry: three attempts on the failing call, backoff between only.
     assert sleeps == [1.0, 2.0]
     assert sock.connects >= 3
 
@@ -319,7 +312,6 @@ def _every_response(outcome: str) -> Any:
     return fail
 
 
-# (failure, diagnostic label, retried within the client's budget?)
 _CLASSIFIED = [
     pytest.param(_every_response("500"), "linear-unavailable", True, id="http-500"),
     pytest.param(

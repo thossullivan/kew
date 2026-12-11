@@ -33,11 +33,6 @@ def _issue(
     }
 
 
-# ---------------------------------------------------------------------------
-# Config model tests
-# ---------------------------------------------------------------------------
-
-
 class TestCacheConfig:
     def test_defaults(self):
         cfg = CacheConfig()
@@ -65,11 +60,6 @@ class TestCacheConfig:
         routing = RoutingConfig(default="claude-code")
         assert routing.cache.order_aware is False
         assert routing.cache.max_reorder_lookahead == 10
-
-
-# ---------------------------------------------------------------------------
-# Reorder logic tests
-# ---------------------------------------------------------------------------
 
 
 class TestReorderWithinTiers:
@@ -114,7 +104,6 @@ class TestReorderWithinTiers:
                 medium=RouteEntry(runner="claude-code", model="claude-sonnet-4-6"),
             ),
         )
-        # P1 tier: simple, medium, simple, medium, simple
         issues = [
             _issue(1, priority=1, created="2026-01-01", complexity="simple"),
             _issue(2, priority=1, created="2026-01-02", complexity="medium"),
@@ -124,7 +113,6 @@ class TestReorderWithinTiers:
         ]
         result, _ = reorder_within_tiers(issues, config)
         nums = [i["number"] for i in result]
-        # First cluster: simple issues (1, 3, 5), then medium (2, 4)
         assert nums == [1, 3, 5, 2, 4]
 
     def test_priority_invariant_preserved(self):
@@ -146,7 +134,6 @@ class TestReorderWithinTiers:
         ]
         result, _ = reorder_within_tiers(issues, config)
         nums = [i["number"] for i in result]
-        # P0 issues (1, 2) must come before P1 issues (3, 4)
         p0_indices = [nums.index(n) for n in [1, 2]]
         p1_indices = [nums.index(n) for n in [3, 4]]
         assert max(p0_indices) < min(p1_indices)
@@ -162,17 +149,14 @@ class TestReorderWithinTiers:
                 medium=RouteEntry(runner="claude-code", model="claude-sonnet-4-6"),
             ),
         )
-        # With lookahead=2: only scan 2 positions ahead
         issues = [
             _issue(1, priority=1, created="2026-01-01", complexity="simple"),
             _issue(2, priority=1, created="2026-01-02", complexity="medium"),
             _issue(3, priority=1, created="2026-01-03", complexity="medium"),
-            _issue(4, priority=1, created="2026-01-04", complexity="simple"),  # too far
+            _issue(4, priority=1, created="2026-01-04", complexity="simple"),
         ]
         result, _ = reorder_within_tiers(issues, config, max_lookahead=2)
         nums = [i["number"] for i in result]
-        # Issue 4 is at index 3 (3 positions away from issue 1 at index 0),
-        # but lookahead is 2 so we scan indices [1, 3) = [1, 2] — issue 4 NOT pulled
         assert nums == [1, 2, 3, 4]
 
     def test_lookahead_includes_boundary(self):
@@ -186,7 +170,6 @@ class TestReorderWithinTiers:
                 medium=RouteEntry(runner="claude-code", model="claude-sonnet-4-6"),
             ),
         )
-        # With lookahead=3: scan 3 positions ahead from start
         issues = [
             _issue(1, priority=1, created="2026-01-01", complexity="simple"),
             _issue(2, priority=1, created="2026-01-02", complexity="medium"),
@@ -195,7 +178,6 @@ class TestReorderWithinTiers:
         ]
         result, _ = reorder_within_tiers(issues, config, max_lookahead=3)
         nums = [i["number"] for i in result]
-        # Lookahead=3: scan from index 1 to 4 (exclusive), so index 3 IS included
         assert nums == [1, 4, 2, 3]
 
     def test_deterministic_ordering(self):
@@ -243,30 +225,16 @@ class TestReorderWithinTiers:
             ),
         )
         issues = [
-            # P0 tier
             _issue(1, priority=0, created="2026-01-01", complexity="simple"),
             _issue(2, priority=0, created="2026-01-02", complexity="medium"),
             _issue(3, priority=0, created="2026-01-03", complexity="simple"),
-            # P1 tier
             _issue(4, priority=1, created="2026-01-04", complexity="medium"),
             _issue(5, priority=1, created="2026-01-05", complexity="simple"),
             _issue(6, priority=1, created="2026-01-06", complexity="medium"),
         ]
         result, _ = reorder_within_tiers(issues, config)
         nums = [i["number"] for i in result]
-        # P0: simple cluster (1,3) then medium (2)
-        # P1: medium cluster (4,6) then simple (5)
         assert nums == [1, 3, 2, 4, 6, 5]
-
-
-# ---------------------------------------------------------------------------
-# Advise vs auto mode integration
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Audit recording
-# ---------------------------------------------------------------------------
 
 
 class TestReorderAudit:
@@ -328,11 +296,6 @@ class TestReorderAudit:
             assert call_kwargs[1]["payload"]["applied"] is True
 
 
-# ---------------------------------------------------------------------------
-# Advise-mode logging
-# ---------------------------------------------------------------------------
-
-
 class TestAdviseLogging:
     def test_advise_mode_logs_suggestion(self, caplog):
         """order_aware=false logs the suggested reorder."""
@@ -353,11 +316,6 @@ class TestAdviseLogging:
         with caplog.at_level(logging.INFO, logger="kew.selector"):
             reorder_within_tiers(issues, config)
         assert any("cache reorder" in r.message.lower() for r in caplog.records)
-
-
-# ---------------------------------------------------------------------------
-# Cluster key prediction
-# ---------------------------------------------------------------------------
 
 
 class TestPredictClusterKey:
@@ -445,11 +403,6 @@ class TestPredictClusterKey:
         )
         key = predict_cluster_key(config, "simple")
         assert key.startswith("opencode|")
-
-
-# ---------------------------------------------------------------------------
-# Dispatch ordering (scheduler integration)
-# ---------------------------------------------------------------------------
 
 
 class TestDispatchOrdering:

@@ -73,22 +73,12 @@ as not-ready, and the next round is forced full."""
 
 REVIEW_PREV_HEAD_REF = "refs/kew/review/prev-head"
 
-# Options for every diff the reviewer is told to run. The checkout sits at the
-# PR head, so git reads .gitattributes from the adversary's tree: `*.py -diff`
-# turns every changed file into "Binary files differ", and a `diff=<driver>`
-# textconv rewrites what the reviewer reads. --text and --no-textconv make the
-# diff show the real bytes whatever the attributes say. The PR's .gitmodules
-# can also set `ignore = all` on a submodule, which drops its gitlink change
-# from the diff; --ignore-submodules=none shows it.
 REVIEW_DIFF_OPTIONS = (
     "--no-ext-diff --no-textconv --text --ignore-submodules=none --no-color"
 )
 
-# How far back a full round still covers a delta READY.
 FULL_ROUND_WINDOW = 2
 
-# Bounds on the quoted prior-findings block, so one noisy round cannot crowd
-# the prompt.
 _MAX_PRIOR_FINDINGS = 50
 _MAX_FIELD_CHARS = 600
 

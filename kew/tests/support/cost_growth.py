@@ -25,14 +25,9 @@ import re
 import time
 from collections.abc import Callable
 
-#: Runs per size; the least is kept.
 RUNS = 5
-#: The size step a guard measures across.
 FACTOR = 8
-#: The most a linear cost may grow across :data:`FACTOR`: three times the
-#: factor, while quadratic work grows by its square (64) and cubic by 512.
 LINEAR_CEILING = 3 * FACTOR
-#: The floor for a cost, so a run under the clock's resolution cannot divide by 0.
 _FLOOR_SECONDS = 1e-6
 
 

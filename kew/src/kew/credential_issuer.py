@@ -29,7 +29,6 @@ KEY_FIELD = "key"
 DATA_FIELD = "data"
 HASH_FIELD = "hash"
 HTTP_TIMEOUT_SECONDS = 15
-# OpenRouter key identities are SHA-256 hashes, not opaque credential tokens.
 _HASH_PATTERN = re.compile(r"[0-9a-f]{64}")
 _LEDGER_ID_PATTERN = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -366,7 +365,6 @@ def _list_keys(*, http: IssuerHTTP = _http) -> list[dict[str, object]]:
     """Read the complete issuer list before any recovery mutates its pages."""
     found: list[dict[str, object]] = []
     offset = 0
-    # Finite work per recovery attempt; an incomplete list never proves absence.
     for _ in range(100):
         reply = _request(
             "GET", f"{KEYS_ENDPOINT}?include_disabled=true&offset={offset}", None, http

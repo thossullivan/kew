@@ -211,7 +211,6 @@ def test_ready_records_one_round_and_posts_one_verdict(tmp_path: Path, surfaces)
         comment.post_verdict_comment.assert_called_once()
         assert comment.post_verdict_comment.call_args.args == ("o/r", PR)
 
-        # A second run on the same head pays for no second reviewer.
         launcher = MagicMock(side_effect=AssertionError("reviewer ran"))
         again = _review(store, config, repo, head, launcher)
         assert again.exit_code == 0
@@ -262,8 +261,6 @@ def test_needs_changes_records_round_and_exits_with_finding_count(
         assert round_.sidecar_path is not None
         comment.post_verdict_comment.assert_called_once()
 
-        # The next run on the unchanged head remediates the standing findings
-        # instead of paying for another reviewer.
         remediator = MagicMock(return_value=None)
         launcher = MagicMock(side_effect=AssertionError("reviewer ran"))
         second = _review(store, config, repo, head, launcher, remediator=remediator)
@@ -287,7 +284,6 @@ def test_round_cap_holds_under_the_standalone_ref(tmp_path: Path, surfaces):
         [hold] = store.list_epic_holds(STANDALONE_REVIEW_EPIC_REF)
         assert hold.item_id == ITEM
 
-        # A held item is refused before anything runs, naming the release.
         launcher = MagicMock()
         refused = _review(store, config, repo, head, launcher)
         assert refused.exit_code == 2
@@ -320,7 +316,6 @@ def test_refused_before_any_reviewer_runs(
         assert expected in result.message
         launcher.assert_not_called()
         assert store.list_review_rounds(ITEM) == []
-        # No reviewer run row and no review reservation was ever taken.
         rows = [r.run_id for r in store.list_by_item(ITEM)]
         assert rows == (["producer"] if attest else [])
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
@@ -490,9 +485,9 @@ def test_force_reviews_an_item_a_running_epic_drives(tmp_path: Path, surfaces):
 @pytest.mark.parametrize(
     ("labels", "driven"),
     [
-        (("epic:auth",), None),  # labelled for an epic kew never drove
-        (("epic:auth",), "complete"),  # the epic finished
-        (("epic-ish", "other:auth"), "progressing"),  # not an epic label
+        (("epic:auth",), None),
+        (("epic:auth",), "complete"),
+        (("epic-ish", "other:auth"), "progressing"),
     ],
 )
 def test_an_epic_label_no_running_epic_owns_is_reviewed(
@@ -539,7 +534,6 @@ def test_read_item_labels_reads_the_issue_labels(monkeypatch):
     monkeypatch.setattr(standalone_review, "subprocess_run", fake)
     assert read_item_labels("42", "o/r") == ["epic:auth", "x"]
     assert calls[0][:3] == ["gh", "issue", "view"]
-    # Only a GitHub issue carries the label convention; nothing is read for others.
     assert read_item_labels("ENG-7", "o/r") == []
     assert len(calls) == 1
 

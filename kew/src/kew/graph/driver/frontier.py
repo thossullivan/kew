@@ -13,15 +13,10 @@ from dataclasses import dataclass
 from kew.graph.domain import Graph, NodeStatus
 from kew.ids import item_id_sort_key, item_ref
 
-#: Per-dependency id -> the dependent ids an acknowledged no-change dependency
-#: effect has explicitly satisfied (I12). Empty for every ordinary epic.
 DependencyEffects = Mapping[str, Collection[str]]
 
-#: The rank an unlabelled node gets: the same as ``p2-medium``.
 DEFAULT_PRIORITY = 2
 
-# ``p0-critical`` … ``p3-low`` (``kew.graph.plan.Priority``), and the bare
-# ``p1`` / ``P1`` spelling. Anchored so ``python``/``perf`` never read as one.
 _PRIORITY_LABEL = re.compile(r"p(\d)(?:-|$)", re.IGNORECASE)
 
 

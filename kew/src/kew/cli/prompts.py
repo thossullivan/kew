@@ -47,7 +47,6 @@ if TYPE_CHECKING:
     from kew.run_store import SqliteRunStore
     from kew.run_store_prompt_profiles import PromptProfileVersion
 
-#: Every refusal a decision raises. Each means nothing was written.
 _REFUSALS = (
     profiles.OverrideDenied,
     profiles.StaleGeneration,
@@ -74,8 +73,6 @@ def _db_path(config: DispatchConfig) -> Path:
     return Path(config.logging.dir).resolve() / "dispatch.db"
 
 
-#: What classifying the project's ledger may raise: a git layout the ledger
-#: identity cannot resolve, or a state directory that cannot be searched.
 _LAYOUT_ERRORS = (LedgerIdentityError, OSError)
 
 
@@ -108,7 +105,6 @@ def _refuse(command: str, reason: str, json_output: bool) -> NoReturn:
     raise typer.Exit(2)
 
 
-#: Reads of one role's profile that a concurrent decision may interrupt.
 _SHOW_READ_ATTEMPTS = 3
 
 
@@ -172,8 +168,6 @@ def _decide(
     config = _c.load_config()
     db_path = _db_path(config)
     try:
-        # [approval].approvers is not a DB-overridable field, so the file
-        # config's gate is the one the service applies after the open.
         actor = profiles.authorize(config)
         precheck()
     except _REFUSALS as exc:
@@ -306,8 +300,6 @@ def _show_previews(
         base = role_preview(role, PREVIEW_RENDERERS, config, root)
         effective = role_preview(role, PREVIEW_RENDERERS, config, root, store=store)
         state = _profile_state(store, role)
-        # A decision between these reads would pair one version's prompt with
-        # another's generation; the generation moves on every decision.
         if state["generation"] == before:
             return base, effective, state
     raise _ProfileChangedDuringRead(role)

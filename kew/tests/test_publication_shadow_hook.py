@@ -39,7 +39,6 @@ from kew.publication_shadow_hook import (
 
 HOOK = "kew.publication_shadow_hook"
 
-#: Comfortably past IN_FLIGHT_GRACE_SECONDS, so an aged directory is prunable.
 DAY = 86_400
 
 AUDIT_PAYLOAD_KEYS = {
@@ -72,7 +71,6 @@ def _config(tmp_path: Path, **publication: object) -> DispatchConfig:
     config = DispatchConfig()
     config.project.repo = "owner/repo"
     config.logging.dir = str(tmp_path / "logs")
-    # Legacy shadow comparison exists only for the checkout escape hatch.
     config.publication.publish = "checkout"
     config.sandbox.dangerously_skip_containment = True
     for key, value in publication.items():
@@ -144,7 +142,6 @@ def test_terminal_outcomes_emit_uniform_bounded_audit_payload(
             image="registry/image:held",
             **context,
         )
-        # The exact append-once identity survives a fresh store opener.
         store.close()
         from kew.run_store import SqliteRunStore
 
@@ -274,8 +271,6 @@ class TestOffUnlessAskedFor:
         assert DispatchConfig().publication.shadow is False
 
     def test_off_does_not_even_look_at_the_checkout(self, tmp_path: Path):
-        # Not merely "returns None": an operator who has not opted in should not
-        # pay a git process, let alone a container.
         config = _config(tmp_path)
         with (
             mock.patch(f"{HOOK}.compare_publication") as compare,
@@ -366,9 +361,6 @@ class TestNothingItDoesCanBreakTheDispatch:
         assert type(boom).__name__ in outcome.detail
 
     def test_an_unresolvable_repo_is_a_finding_not_a_crash(self, tmp_path: Path):
-        # The resolver is patched rather than left to the environment: whether
-        # this passes must not depend on the machine's checkout having an
-        # `origin`, which is what decided it before.
         config = _config(tmp_path, shadow=True)
         config.project.repo = ""
         with (
@@ -419,8 +411,6 @@ class TestTheRemoteIsTheOperatorS:
         assert seen["remote"] == "https://github.com/octo/widgets.git"
 
     def test_explicit_config_wins_over_origin(self, tmp_path: Path):
-        # An operator who names the repo must not be silently overridden by
-        # whatever `origin` happens to be.
         config = _config(tmp_path, shadow=True)
         config.project.repo = "explicit/repo"
         seen: dict[str, object] = {}
@@ -445,9 +435,6 @@ class TestTheRemoteIsTheOperatorS:
         origin.assert_not_called()
 
     def test_a_failure_pruning_evidence_is_swallowed(self, tmp_path: Path):
-        # Housekeeping runs after a comparison has already produced a finding.
-        # Losing the finding to a failed rmtree would be the worst possible
-        # trade.
         config = _config(tmp_path, shadow=True)
         with (
             mock.patch(
@@ -467,8 +454,6 @@ class TestTheRemoteIsTheOperatorS:
         assert outcome.status == STATUS_MATCH
 
     def test_an_operator_interrupt_still_gets_through(self, tmp_path: Path):
-        # The one exception, matching compare_publication's own contract: Ctrl-C
-        # is the operator, not a shadow failure.
         config = _config(tmp_path, shadow=True)
         for boom in (KeyboardInterrupt(), SystemExit(1)):
             with (
@@ -502,7 +487,6 @@ class TestItReportsWhereTheEvidenceIs:
 
         printed = capsys.readouterr()
         combined = printed.out + printed.err
-        # Retained evidence nobody can find is the same as no evidence.
         assert str(evidence) in combined
         assert STATUS_DIVERGENT in combined
         assert "x.txt: nope" in combined
@@ -557,8 +541,6 @@ class TestEvidenceIsBounded:
         assert current.exists()
 
     def test_the_current_workspace_survives_even_at_zero(self, tmp_path: Path):
-        # keep=0 used to delete the very workspace whose path had just been
-        # printed to the operator, making the report a lie.
         root = tmp_path / EVIDENCE_DIR_NAME
         root.mkdir()
         stale = self._aged(root, "20260101T000000-old", DAY)
@@ -603,17 +585,12 @@ class TestEvidenceIsBounded:
 
     def test_a_negative_keep_is_refused_by_config(self):
         config = DispatchConfig()
-        # Assigned OUTSIDE the block: pydantic does not validate on assignment
-        # here, so leaving it inside would let the test pass on the assignment
-        # raising and never exercise reconstruction at all.
         config.publication.shadow_evidence = -1
 
         with pytest.raises(ValueError, match="shadow_evidence"):
             DispatchConfig.model_validate(config.model_dump())
 
     def test_the_workspace_name_sorts_by_time(self, tmp_path: Path):
-        # Pruning is newest-first BY NAME, so the timestamp has to lead and be
-        # fixed-width or the ordering is decorative.
         config = _config(tmp_path, shadow=True)
         captured: dict[str, Path] = {}
 
@@ -640,8 +617,6 @@ class TestEvidenceIsBounded:
         assert name.endswith("-42")
 
     def test_the_run_protects_its_own_workspace(self, tmp_path: Path):
-        # The call site must PASS protect; a prune that does not know which
-        # workspace is current cannot avoid deleting it.
         config = _config(tmp_path, shadow=True)
         seen: dict[str, object] = {}
 
@@ -690,7 +665,6 @@ class TestTheInputsComeFromTheRightPlace:
         git("add", "-A")
         git("commit", "-qm", "base")
         base = git("rev-parse", "HEAD")
-        # A remote-tracking ref is what resolve_shadow_inputs names.
         git("update-ref", "refs/remotes/origin/main", base)
         (repo / "b.txt").write_text("b\n")
         git("add", "-A")
@@ -707,6 +681,4 @@ class TestTheInputsComeFromTheRightPlace:
 
         assert base_sha == base
         assert legacy_tree == git("rev-parse", "HEAD^{tree}")
-        # Not HEAD's own tree at base: the point is the pair describes the SAME
-        # diff the producer will extract.
         assert legacy_tree != git("rev-parse", f"{base}^{{tree}}")

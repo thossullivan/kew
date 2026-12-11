@@ -67,19 +67,15 @@ class FakeStore:
         self._holds = holds
         self._issue_spend = issue_spend
         self._daily_spend = daily_spend
-        #: How many egress certifications this ledger holds. `certify()` is
-        #: the test's stand-in for `kew sandbox certify` appending one.
         self.certifications = certifications
         self.audit_reads: list[Any] = []
 
     def certify(self) -> None:
         self.certifications += 1
 
-    # route + provenance
     def get_config_override(self, field: str) -> dict[str, Any] | None:
         return self._overrides.get(field)
 
-    # money
     def list_by_issue(self, issue_num: int) -> list[Any]:
         return [_Spend(self._issue_spend)] if self._issue_spend else []
 
@@ -89,17 +85,14 @@ class FakeStore:
     def list_since(self, since: datetime) -> list[Any]:
         return [_Spend(self._daily_spend)] if self._daily_spend else []
 
-    # governor
     def warm_prefixes(self, provider: str, now: datetime) -> set[str]:
         return set()
 
-    # live evidence
     def lookup_readiness_probe(self, fingerprint: str, *, now: datetime | None = None):
         from kew.run_store_readiness import ProbeLookupResult, ProbeVerdict
 
         return ProbeLookupResult(verdict=ProbeVerdict.MISS, probe=None)
 
-    # admission
     def get_fleet_stopped(self) -> dict[str, str] | None:
         return self._fleet_stopped
 
@@ -130,8 +123,6 @@ class _AuditEvent:
         self.payload = {"estimate_usd": 1.0, "basis": "estimate"}
 
 
-#: A runner name no build has. Declared once: every layer that can name a
-#: runner is checked against the same absent one.
 _ABSENT = "not-a-runner"
 
 
@@ -162,9 +153,6 @@ def _plan(config: DispatchConfig | None = None, **kwargs: Any) -> dict[str, Any]
     return resolve_dispatch_plan(
         store, config or _config(), resolver=_resolver(), **kwargs
     )
-
-
-# ── layer 1: the route, and which rule decided it ───────────────────────────
 
 
 def test_a_routed_tier_names_the_tier_that_decided_the_runner() -> None:
@@ -261,8 +249,6 @@ def test_an_overridden_budget_cap_names_the_override_not_the_file() -> None:
     assert plan["budget"]["per_issue_cap_source"] == (
         "DB override (budget.per_issue_usd, set by tom)"
     )
-    # ...and the daily cap, which the file never mentions, so "default" was the
-    # other way to be wrong about a cap an override is holding.
     assert plan["budget"]["daily_cap_source"] == (
         "DB override (budget.daily_usd, set by ops)"
     )
@@ -322,11 +308,7 @@ def test_an_environment_runner_is_reported_as_the_environment(
     config = _config(agent=AgentConfig(runner="codex", model="gpt-5.6-sol"))
     plan = _plan(config, store=store)
     assert plan["runner"] == {"value": "codex", "source": "env (KEW_RUNNER)"}
-    # The model has no environment layer, so it is still read off the file.
     assert plan["model"]["source"] == "kew.toml [agent].model"
-
-
-# ── layer 2: the lane ───────────────────────────────────────────────────────
 
 
 def test_the_review_lane_resolves_the_reviewer_not_the_node_routing() -> None:
@@ -352,10 +334,6 @@ def test_the_remediation_lane_runs_as_the_reviewer_too() -> None:
     assert plan["model"]["source"] == "claude-code's own default"
 
 
-# The launcher's own resolution site is `review_launcher.review_model`.
-# Mirrored rather than imported because `kew.service` may not import
-# `kew.graph` (import-linter) — the same reason `review_lane_runner` mirrors
-# `review_runner`.
 @pytest.mark.parametrize(
     ("review_model", "agent_model", "source"),
     [
@@ -435,17 +413,11 @@ def test_the_review_lane_fingerprint_is_the_one_the_real_boundary_files_under(
     probing = _Probing()
     review = resolve_dispatch_plan(probing, config, resolver=_resolver(), lane="review")
     implement = resolve_dispatch_plan(store, config, resolver=_resolver())
-    # Same runner, same model, same uncontained posture — so the review lane
-    # looks evidence up under the implement lane's boundary, not under a
-    # model-less one.
     assert asked == [review["route_fingerprint"]["value"]]
     assert (
         review["route_fingerprint"]["value"]
         == (implement["route_fingerprint"]["value"])
     )
-
-
-# ── layer 3: complexity, which no tracker call may supply ───────────────────
 
 
 def test_an_absent_complexity_is_unknown_with_a_flag() -> None:
@@ -492,7 +464,6 @@ def test_a_queued_item_resolves_the_ready_queue_tier(
         "source": "the ready queue's `complex` label",
         "known": True,
     }
-    # The tier is resolved, not only printed: the route is the complex lane's.
     assert plan["runner"]["value"] == "codex"
     assert plan["model"]["value"] == "gpt-5.6-sol"
 
@@ -537,9 +508,6 @@ def test_a_simple_and_medium_labelled_item_plans_as_dispatch_classifies_it() -> 
     assert dashboard._complexity_of(labels) == get_complexity(labels) == "simple"
     both = [*labels, {"name": "complex"}]
     assert dashboard._complexity_of(both) == get_complexity(both) == "complex"
-
-
-# ── layer 4: containment, from the resolution dispatch itself uses ──────────
 
 
 def test_containment_reports_the_posture_and_the_credential_names_only() -> None:
@@ -608,13 +576,11 @@ def test_a_config_naming_an_unknown_runner_is_refused_not_an_exception(
     plan = _plan(_config(**kwargs), **plan_kwargs)
     assert plan["containment"]["posture"] == "refused"
     assert _ABSENT in plan["containment"]["refusal_reason"]
-    # Nothing is invented in place of the route that could not be resolved.
     assert plan["runner"]["value"] == ""
     assert plan["model"]["value"] == ""
     assert plan["route_fingerprint"]["value"] is None
     assert plan["live_status"]["value"] == "unverified"
     assert plan["containment"]["credential_names_present"] == []
-    # And the governor is not asked about a route that does not exist.
     assert plan["governor"] == {
         "would_swap": False,
         "reason": "no_route",
@@ -699,17 +665,12 @@ def test_an_over_long_refusal_loses_its_middle_and_never_half_a_word() -> None:
     flat = "".join(char for char in " ".join(long.split()) if char.isprintable())
     assert len(reason) <= REFUSAL_MAX_CHARS
     assert "\n" not in reason, "the row that shows it is one line"
-    # A child's stderr is untrusted text bound for a terminal and a TUI, so an
-    # escape sequence in it never reaches either (`safe_hold_reason`'s rule).
     assert "\x1b" not in reason
     assert reason.startswith("Sandbox: docker refused to resolve kew-agent:test")
     assert reason.endswith(remedy), "the remedy is the part a reader acts on"
     head, _, tail = reason.partition("...")
     assert f"{head} " in flat, "the head stops at a word boundary"
     assert f" {tail}" in flat, "and the tail starts at one"
-
-
-# ── layer 5: money ──────────────────────────────────────────────────────────
 
 
 def test_each_cap_carries_the_layer_that_set_it() -> None:
@@ -755,8 +716,6 @@ def test_a_non_ascii_digit_is_a_tracker_key_not_an_issue_number(item: str) -> No
     plan = _plan(item=item, store=FakeStore(issue_spend=2.0))
     assert plan["issue_num"] is None
     assert plan["item"] == item.lstrip("#")
-    # And the per-item spend is still keyed, because a key kew cannot read as
-    # an issue number is exactly the tracker case.
     assert plan["budget"]["issue_spent_usd"] == 2.0
 
 
@@ -771,9 +730,6 @@ def test_the_command_is_composed_for_an_implement_issue_and_nothing_else() -> No
     assert _plan(item="SFD-12")["command"] is None
     assert _plan()["command"] is None
     assert _plan(item="2302", lane="review")["command"] is None
-
-
-# ── layer 6: the governor, which advises and writes nothing ─────────────────
 
 
 def test_the_governor_reports_its_reason_without_a_routing_config() -> None:
@@ -795,9 +751,6 @@ def test_a_governor_that_raises_leaves_the_rest_of_the_plan_standing(
     assert plan["runner"]["value"] == "claude-code"
 
 
-# ── layer 7: live status, from stored evidence only ─────────────────────────
-
-
 def test_an_unprobed_boundary_is_unverified_and_says_there_is_no_evidence() -> None:
     plan = _plan(_config(agent=AgentConfig(model="claude-opus-4-8")))
     assert plan["live_status"]["value"] == "unverified"
@@ -805,9 +758,6 @@ def test_an_unprobed_boundary_is_unverified_and_says_there_is_no_evidence() -> N
         "no stored readiness probe for this boundary"
     )
     assert plan["live_status"]["probed_at"] is None
-
-
-# ── layer 8: admission ──────────────────────────────────────────────────────
 
 
 def test_admission_reports_the_latch_the_hold_and_the_tightest_headroom() -> None:
@@ -823,7 +773,6 @@ def test_admission_reports_the_latch_the_hold_and_the_tightest_headroom() -> Non
     assert admission["fleet_stopped"] is True
     assert admission["fleet_stopped_reason"] == "deploy"
     assert admission["open_hold"] is True
-    # per-issue headroom 4.90, daily headroom 10.00 — the smaller one binds.
     assert admission["headroom"]["usd"] == pytest.approx(4.9)
     assert admission["headroom"]["binds"] == "per_issue"
 
@@ -850,9 +799,6 @@ def test_no_item_means_no_hold_question_was_answerable() -> None:
     plan = _plan(store=store)
     assert plan["admission"]["open_hold"] is None
     assert store.audit_reads == []
-
-
-# ── the shape as a whole ────────────────────────────────────────────────────
 
 
 def test_every_resolved_field_carries_a_source() -> None:
@@ -912,14 +858,7 @@ def _refusing(reason: str, calls: list[int]):
 @pytest.mark.parametrize(
     ("reason", "second_read_posture"),
     [
-        # Read off the LEDGER: `kew sandbox certify` — the remedy the refusal
-        # itself prints — makes it false immediately, so once a certification
-        # lands the next read must re-derive rather than serve the held
-        # refusal (reviewer finding on #2319's merge).
         (REFUSAL_OPENSHELL_UNCERTIFIED, "uncontained"),
-        # Read off the HOST: "no docker here" does not become true again within
-        # the minute, which is the TTL's whole justification — still cached,
-        # and certifying does not touch it.
         (REFUSAL_RUNTIME_UNAVAILABLE, "refused"),
     ],
 )
@@ -934,7 +873,7 @@ def test_certifying_releases_only_the_ledger_refusal(
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(plan_module, "resolve_probe_route", refuse_once)
         first = resolve_dispatch_plan(store, config, resolver=resolver)
-        store.certify()  # the remedy the refusal printed
+        store.certify()
         second = resolve_dispatch_plan(store, config, resolver=resolver)
     assert first["containment"]["posture"] == "refused"
     assert second["containment"]["posture"] == second_read_posture

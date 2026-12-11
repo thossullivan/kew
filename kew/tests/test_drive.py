@@ -53,7 +53,7 @@ from kew.run_store import SqliteRunStore
 
 runner = CliRunner()
 
-CONTINUE = 10  # a PROGRESSING/AWAITING_MERGES tick child (cli.epic)
+CONTINUE = 10
 COMPLETE = 0
 
 
@@ -65,7 +65,6 @@ def _config(tmp_path: Path, refs: tuple[str, ...] = ("epic:a", "epic:b")) -> Any
             s.register_epic(ref)
     cfg = DispatchConfig(project=ProjectConfig(repo="o/r"))
     cfg.logging.dir = str(log_dir)
-    # A fleet cap wider than the drive's, so `[drive]` is what bounds a tick.
     cfg.parallel.max_workers = 8
     return cfg
 
@@ -110,11 +109,6 @@ def _ticker(
     return ticks, tick
 
 
-# --------------------------------------------------------------------------- #
-# The lock in the ledger
-# --------------------------------------------------------------------------- #
-
-
 def test_a_second_drive_is_refused_and_names_the_holder(ledger: Any) -> None:
     first = acquire_drive(ledger)
     assert isinstance(first, DriveLease)
@@ -134,7 +128,6 @@ def test_a_crashed_drive_with_a_dead_pid_does_not_block_the_next(ledger: Any) ->
 
     assert isinstance(next_drive, DriveLease)
     assert next_drive.reclaimed is not None and "is gone" in next_drive.reclaimed
-    # The crashed drive, were it to wake, finds the lock gone.
     assert refresh_drive(ledger, crashed) is False
     assert release_drive(ledger, crashed) is False
     assert current_holder(ledger) == next_drive.holder
@@ -187,11 +180,6 @@ def test_a_holder_on_another_host_is_judged_by_heartbeat_alone() -> None:
     assert other.stale_reason(now=now) is None
 
 
-# --------------------------------------------------------------------------- #
-# Controls
-# --------------------------------------------------------------------------- #
-
-
 def test_pause_and_resume_one_epic_and_every_epic(ledger: Any) -> None:
     pause(ledger, "epic:a")
     assert drive_pauses(ledger).covers("epic:a")
@@ -199,7 +187,7 @@ def test_pause_and_resume_one_epic_and_every_epic(ledger: Any) -> None:
     pause(ledger, None)
     assert drive_pauses(ledger).covers("epic:b")
     resume(ledger, "epic:a")
-    assert drive_pauses(ledger).covers("epic:a")  # still paused by "every"
+    assert drive_pauses(ledger).covers("epic:a")
     resume(ledger, None)
     assert not drive_pauses(ledger).covers("epic:a")
 
@@ -221,11 +209,6 @@ def test_a_stop_left_for_an_old_drive_never_stops_the_next(ledger: Any) -> None:
     assert isinstance(new, DriveLease)
 
     assert stop_for(ledger, new).all is False
-
-
-# --------------------------------------------------------------------------- #
-# The drive loop
-# --------------------------------------------------------------------------- #
 
 
 def _stop_after(n: int, ledger: Any, epic: str | None = None) -> Callable[..., Any]:
@@ -351,7 +334,6 @@ def test_a_drive_that_loses_its_lock_stops_without_another_tick(
                 pid=os.getpid(), host="h", token="thief", started_at=now, heartbeat=now
             )
             ledger.set_meta(DRIVE_HOLDER_KEY, thief.encode())
-            # Several heartbeat periods (conftest makes time.sleep a no-op).
             threading.Event().wait(0.5)
 
     ticks, tick = _ticker(plan)
@@ -363,7 +345,6 @@ def test_a_drive_that_loses_its_lock_stops_without_another_tick(
 
     assert exc.value.exit_code == 2
     assert ticks == ["epic:a"]
-    # The thief's row is left alone.
     holder = current_holder(ledger)
     assert holder is not None and holder.token == "thief"
 
@@ -392,13 +373,10 @@ def test_a_heartbeat_that_raises_unexpectedly_stops_the_drive(
         drive_cli.run_drive(cfg, tick, interval=1)
 
     assert exc.value.exit_code == 2
-    # The drive writes its first heartbeat before any tick, so a
-    # refresh that raises stops it before epic:a ever ticks.
     assert ticks == []
     [message] = errors
     assert "lost the drive lock" in message
     assert "RuntimeError: boom" in message
-    # The row was still ours, so the drive released it on the way out.
     assert current_holder(ledger) is None
 
 
@@ -439,11 +417,6 @@ def test_the_rotation_excludes_archived_epics(cfg: Any, ledger: Any) -> None:
     set_epic_archived(ledger, epic_ref="epic:a", archived=True, reason="", config=cfg)
 
     assert drive_cli._roster(ledger, cfg.tracker.type) == ("epic:b",)
-
-
-# --------------------------------------------------------------------------- #
-# Admission
-# --------------------------------------------------------------------------- #
 
 
 def _admitting(
@@ -523,11 +496,6 @@ def test_cli_hold_and_release_outlive_the_drive(
     assert drive_hold(ledger) is None
     result = runner.invoke(app, ["drive", "release"])
     assert "no hold was standing" in result.output
-
-
-# --------------------------------------------------------------------------- #
-# The CLI
-# --------------------------------------------------------------------------- #
 
 
 def _wire(monkeypatch: pytest.MonkeyPatch, cfg: Any) -> None:
@@ -628,11 +596,6 @@ def test_a_drive_process_that_dies_holding_the_lock_does_not_block_the_next(
     assert lease.reclaimed is not None and f"pid {proc.pid} is gone" in lease.reclaimed
 
 
-# --------------------------------------------------------------------------- #
-# A drive that takes over from one that did not stop
-# --------------------------------------------------------------------------- #
-
-
 def _restarts(ledger: Any) -> list[dict[str, Any]]:
     rows = ledger.list_audit_events(None, event=DRIVE_RESTARTED_EVENT)
     return [dict(row.payload) for row in rows]
@@ -643,7 +606,7 @@ def test_a_drive_started_after_its_previous_pid_is_gone_records_drive_restarted(
 ) -> None:
     dead = _dead_pid()
     assert isinstance(acquire_drive(ledger, pid=dead), DriveLease)
-    pause(ledger, "epic:b")  # a pause the crashed drive saw survives it
+    pause(ledger, "epic:b")
     ticks, tick = _ticker(_stop_after(1, ledger))
 
     drive_cli.run_drive(cfg, tick, interval=1, booted=lambda: None)
@@ -746,7 +709,7 @@ def test_each_round_runs_the_merge_pass_over_the_due_epics(
     def merge_pass(due: Any) -> None:
         passes.append(list(due))
         if len(passes) == 1:
-            raise RuntimeError("forge unreachable")  # reported, retried
+            raise RuntimeError("forge unreachable")
 
     drive_cli.run_drive(cfg, tick, interval=1, merge=lambda _store: merge_pass)
 
@@ -826,7 +789,7 @@ def test_a_drive_killed_between_takeover_and_its_restart_record_loses_nothing(
     _, tick = _ticker(plan)
     drive_cli.run_drive(cfg, tick, interval=1, booted=lambda: None)
 
-    restarts = _restarts(ledger)[::-1]  # oldest first
+    restarts = _restarts(ledger)[::-1]
     assert [r["previous_pid"] for r in restarts] == [dead, killed]
     assert [r["pid"] for r in restarts] == [killed, os.getpid()]
     assert all(r["reason"] == DRIVE_ENDED_EXITED for r in restarts)
@@ -858,7 +821,7 @@ def test_a_restart_recorded_by_a_drive_killed_before_settling_is_recorded_once(
 
     drive_cli.run_drive(cfg, tick, interval=1, booted=lambda: None)
 
-    restarts = _restarts(ledger)[::-1]  # oldest first
+    restarts = _restarts(ledger)[::-1]
     assert [r["previous_pid"] for r in restarts] == [dead, taker.holder.pid]
 
 

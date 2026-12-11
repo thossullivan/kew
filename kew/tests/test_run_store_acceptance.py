@@ -182,7 +182,6 @@ def test_v67_migration_applies_on_a_ledger_copy_and_is_idempotent(tmp_path):
             "SELECT version FROM schema_version"
         ).fetchone()["version"]
         assert version == CURRENT_SCHEMA_VERSION == 77
-        # The ledger's existing rows survive the step.
         plan = migrated.current_item_plan("2726")
         assert plan is not None and plan.criteria_count == 3
         cols = {
@@ -204,13 +203,11 @@ def test_v67_migration_applies_on_a_ledger_copy_and_is_idempotent(tmp_path):
         }
         _record(migrated)
 
-        # Running the step again over a migrated ledger changes nothing.
         cursor = migrated._conn.cursor()
         migrated._apply_v67(cursor)
         migrated._conn.commit()
         assert len(migrated.list_acceptance_contracts("o/r#2477", "2726")) == 1
 
-    # Reopening (a second migrate pass) is a no-op too, and the row stays.
     with SqliteRunStore(str(copy)) as reopened:
         current = reopened.current_acceptance_contract("o/r#2477", "2726")
         assert current is not None and current.version == 1
@@ -221,7 +218,6 @@ def test_v67_migration_applies_on_a_ledger_copy_and_is_idempotent(tmp_path):
             == 77
         )
 
-    # The migration ran on the copy alone: the source ledger is still v66.
     conn = sqlite3.connect(live)
     try:
         live_version = conn.execute("SELECT version FROM schema_version").fetchone()
@@ -229,7 +225,6 @@ def test_v67_migration_applies_on_a_ledger_copy_and_is_idempotent(tmp_path):
         assert "acceptance_contracts" not in _tables(conn)
     finally:
         conn.close()
-    # And the copy was snapshotted before it was migrated.
     assert list(copy.parent.glob(f"dispatch.db.bak-pre-v{CURRENT_SCHEMA_VERSION}-*"))
 
 

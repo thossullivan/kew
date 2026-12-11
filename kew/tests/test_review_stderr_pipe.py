@@ -50,8 +50,6 @@ READY: dict[str, Any] = {
     "acceptance_evidence": [{"command": "pytest", "output_digest": "sha256:a"}],
 }
 
-# A real stray line: the reviewed code's test run emits a runtime warning, and
-# the client folds the container's stderr wherever its pipes point.
 WARNING_LINE = (
     "sys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name='x.txt'>\n"
 )

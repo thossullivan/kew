@@ -34,12 +34,8 @@ from kew.waits import AttentionKind, classify_wait, fill_command
 
 ITEM = "3317"
 HEAD = "a1b2c3d4e5f6"
-#: The head a remediation published when kew's own base integration merged
-#: the base into the checkout before the agent ran: merge(HEAD, main).
 MERGED = "9e9e9e9e9e9e"
-#: The tree that merge left, before the agent ran.
 MERGED_TREE = "7a7a7a7a7a7a"
-#: A tree with the agent's own edit on top of that merge.
 EDITED_TREE = "5b5b5b5b5b5b"
 PR = 3400
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
@@ -199,7 +195,6 @@ def test_a_remediation_that_publishes_nothing_holds_the_node_after_one_run(
         assert reason.startswith(f"{REMEDIATION_NO_CHANGE_HOLD_PREFIX}: ")
         assert holds_node_out_of_frontier(reason)
 
-        # The next tick reads the hold and dispatches nothing either.
         outcome, calls = _drive(store, tmp_path)
         assert calls == []
         assert len(store.list_epic_holds(EPIC)) == 1
@@ -224,7 +219,6 @@ def test_the_first_remediation_of_a_standing_round_still_runs(
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _round(store, tmp_path)
         recorded = store.latest_review_round(ITEM).recorded_at
-        # A remediation of an EARLIER round does not count against this one.
         store.save(_remediation("rem-0", started_at=recorded - timedelta(hours=1)))
 
         outcome, calls = _drive(store, tmp_path)

@@ -721,8 +721,6 @@ def _path_mismatch_detail(registry: RegistryRecord, db_path: Path) -> str:
         f" --expected-ledger-id {registry.ledger_id} --reason <why> --yes"
     )
     if registry.db_path.exists():
-        # An earlier release registered a relative logging.dir inside a linked
-        # worktree; the main checkout's path now wins.
         return (
             f"; registered path exists at {registry.db_path}. To keep that"
             f" ledger at {db_path}, stop kew, move it there with any -wal and"

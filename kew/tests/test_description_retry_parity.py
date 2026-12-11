@@ -42,17 +42,9 @@ from kew.service import description as description_service
 
 _EVIDENCE_TS = "frontend/src/lib/work/evidence.ts"
 
-#: The refusals that never reach the tracker AND clear on their own, which is
-#: the whole set the Work screen may take again. The settled free refusals (no
-#: ``project.repo``, an id that is not an issue number, no Linear key, a tracker
-#: with no read) cost nothing either, but a tick changes none of them.
 _UNATTEMPTED = frozenset({"BUSY_REASON", "SAME_ITEM_REASON", "BUDGET_REASON"})
 
-# `export const DESCRIPTION_UNATTEMPTED = '…';` — a single-quoted literal, as
-# every other exported string in that module is.
 _MARKER_RE = re.compile(r"export const DESCRIPTION_UNATTEMPTED\s*=\s*'([^']+)'")
-# The one function that is allowed to decide a re-read, and its body up to the
-# closing brace at column 0.
 _REREADS_RE = re.compile(
     r"^export function rereadsDescription\((?:.|\n)*?^\}$", re.MULTILINE
 )
@@ -80,8 +72,6 @@ def _marker() -> str:
         "spent tracker read, and this check cannot read it."
     )
     marker = match.group(1)
-    # A short marker would match half the reasons in the module by accident, and
-    # an empty one matches all of them: the retry would be back where it started.
     assert len(marker) >= len("not attempted"), (
         f"DESCRIPTION_UNATTEMPTED in {_EVIDENCE_TS} is {marker!r}, too short to "
         "identify a refusal — a loose substring would re-read tracker failures "

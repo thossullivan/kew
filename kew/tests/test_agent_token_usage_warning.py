@@ -61,11 +61,8 @@ _no_real_git = _fx._no_real_git
 _isolate_tool_paths = _fx._isolate_tool_paths
 
 RESET = NOW + timedelta(days=3)
-#: A reset three days after the wall clock: a stream folds under the real clock,
-#: and a reset already past when the notice is read is read as unknown.
 LIVE_RESET = (datetime.now(UTC) + timedelta(days=3)).replace(microsecond=0)
 _CREDENTIAL_NAMES = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
-#: Stand-in credential values. Not real; only their fingerprints may persist.
 _TOKEN_A = "fixture-credential-a-0123456789"
 _TOKEN_B = "fixture-credential-b-9876543210"
 
@@ -155,8 +152,6 @@ def _dispatch_ctx(store_: SqliteRunStore) -> Any:
     ctx = MagicMock(spec=dispatch_core._DispatchContext)
     ctx.checkout_generation = ""
     ctx.config = DispatchConfig()
-    # An epic-owned run: its claim is the driver's reservation, not a label,
-    # so the quota hold hands nothing back to the forge.
     ctx.epic_ref = EPIC
     ctx.provider = "github"
     ctx.issue_num = 1
@@ -166,9 +161,6 @@ def _dispatch_ctx(store_: SqliteRunStore) -> Any:
     ctx.store = store_
     ctx.terminal_failure = MagicMock()
     return ctx
-
-
-# --- AC2: dispatch and reviewer streams each record the warning ---------------
 
 
 def test_a_dispatch_stream_with_a_warning_records_it_for_its_token(
@@ -265,9 +257,6 @@ def test_a_stream_with_only_routine_notices_records_no_warning(
     assert read_runner_quota_warning(store, "claude-code", "seven_day") is None
 
 
-# --- AC3 / AC4: one attention event, and the epic status line ------------------
-
-
 def _record_warning(
     store_: SqliteRunStore,
     token: str,
@@ -304,8 +293,6 @@ _TOKEN_SUBJECT = (
 )
 _RESETS = f"resets {RESET.isoformat().replace('+00:00', 'Z')}"
 _WARNING_LINE = f"{_TOKEN_SUBJECT} (92% used), {_RESETS}"
-#: The event's reason carries no percentage: it rises notice by notice, and a
-#: watcher de-dups on the reason.
 _EVENT_REASON = f"{_TOKEN_SUBJECT}, {_RESETS}"
 
 
@@ -315,8 +302,6 @@ def test_a_recorded_warning_is_one_attention_event_naming_the_token(
     _use_credential(monkeypatch, _TOKEN_A)
     _record_warning(store, _TOKEN_A, utilization=0.76)
     first = attention_events(EPIC, _summary(store))
-    # The notice again, later in the same window and further filled: the
-    # same state, so a watcher raises no second event.
     _record_warning(store, _TOKEN_A, minutes=30, utilization=0.92)
     second = attention_events(EPIC, _summary(store))
 
@@ -409,7 +394,6 @@ def test_a_launch_under_a_new_token_retires_the_old_tokens_warning(
     )
     _use_credential(monkeypatch, _TOKEN_B)
     _contained_run(tmp_path, store, [_init_line(), _result_line(is_error=False)], "r-b")
-    # The reader still carries the old token: it is not the reader that decides.
     _use_credential(monkeypatch, _TOKEN_A)
     summary = _summary(store)
 
@@ -479,9 +463,6 @@ def test_a_host_dispatch_launch_under_a_new_token_retires_the_old_warning(
     _use_credential(monkeypatch, _TOKEN_A)
 
     assert _summary(store).token_warnings == ()
-
-
-# --- the stream is agent-writable: a recording never fails a run -------------
 
 
 def test_a_reset_too_far_ahead_to_convert_fails_no_contained_run(
@@ -558,9 +539,6 @@ def test_a_busy_store_on_the_warning_write_fails_no_host_dispatch(
 
     assert outcome.exit_code != 0
     assert read_runner_quota_hold(store, "claude-code") is not None
-
-
-# --- the stream is agent-writable: what a forged notice can and cannot do ----
 
 
 @pytest.mark.parametrize("forged_reset", [1, "1970-01-01T00:00:00Z", "", None])

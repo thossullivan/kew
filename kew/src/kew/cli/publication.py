@@ -67,9 +67,6 @@ def publication_attest(
     second parent, and so does a bounded chain of such commits, which
     is what an operator who cannot force-push leaves behind.
     """
-    # The attestation shells out to git for the remote head, the parents and
-    # the base branch; without this the allowlist is empty and resolve_cmd
-    # raises.
     _c.preflight_tools()
     config = _c.load_config()
     log_dir = Path(config.logging.dir).resolve()
@@ -98,9 +95,6 @@ def publication_attest(
             _error(f"kew publication attest: {exception_text(exc)}")
             raise typer.Exit(2) from None
         except (PublicationError, PublicationHeld) as exc:
-            # The verb converts the evidence layer's refusals itself; this is
-            # the backstop that keeps any it has not seen inside this family's
-            # documented exit codes, which have no code 1.
             _error(f"kew publication attest: {exception_text(exc)}")
             raise typer.Exit(2) from None
     _success(f"Attested {sha[:12]} on {branch} as the output of run {producer}.")

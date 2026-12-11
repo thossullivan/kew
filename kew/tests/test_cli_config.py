@@ -60,9 +60,6 @@ def test_config_snapshot_never_attributes_a_removed_env_name(
     assert snapshot["agent.max_budget_usd"] == {"value": 10.0, "source": "kew.toml"}
 
 
-# ── the human-review policy in `kew config effective` (I13C) ────────
-
-
 def _review_config(repo: str = "acme/widgets"):
     cfg = load_config().model_copy(deep=True)
     cfg.project.repo = repo
@@ -85,7 +82,6 @@ def test_human_review_fields_read_the_durable_policy_not_the_file(
     assert snapshot["human_review.max_diff_lines"]["source"] == (
         "human_review policy (generation 1)"
     )
-    # Untouched policy fields still come from the same in-force policy.
     assert snapshot["human_review.max_paths"]["value"] == 20
 
 

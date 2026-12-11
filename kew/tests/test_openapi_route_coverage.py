@@ -60,16 +60,8 @@ EXPORT_SCRIPT = KEW_DIR / "scripts" / "export_openapi.py"
 
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-# The one write-shaped route the security doc deliberately excludes from its
-# table: it is the token->session exchange itself, so it cannot depend on the
-# session every other write requires. Named in the prose immediately after the
-# table, and pinned by the ordinal check below.
 LOGIN_ROUTE = ("POST", "/api/auth/login")
 
-# Read routes, each with the product surface it serves. This is the
-# "explicitly allowlisted" arm: a new read route must be added here
-# consciously. Stale entries fail too (see the no-phantom test), so the list
-# cannot rot into a rubber stamp.
 ALLOWLISTED_READS = {
     ("GET", "/api/approvals"): "inbox: the held-dispatch queue",
     ("GET", "/api/audit"): "audit view: the event feed",
@@ -133,8 +125,6 @@ ALLOWLISTED_READS = {
     ("GET", "/api/work/{}/description"): "work view: one item's tracker description",
 }
 
-# Written-out counts the security doc uses in prose. Loud on an unmapped word
-# rather than skipping the check: an unparsed count is an unchecked claim.
 NUMBER_WORDS = {
     "one": 1,
     "two": 2,
@@ -180,14 +170,10 @@ ORDINAL_WORDS = {
     "twentieth": 20,
 }
 
-# `| `POST /api/verbs/resume` | Lift the fleet latch |` — a table row naming a
-# method and a path.
 DOC_TABLE_ROW = re.compile(r"^\|\s*`([A-Z]+)\s+(/api/\S*)`\s*\|")
 WRITE_SURFACE_SECTION_HEADING = "## Approval inbox"
 WRITE_SURFACE_TABLE_HEADER = "| Route | What it writes |"
 MARKDOWN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-# One group per quote level, repeated: `> > ` nests two blockquotes, and a
-# fence inside the inner one is still a fence (round-4 review).
 MARKDOWN_BLOCKQUOTE = re.compile(r"^(?: {0,3}> ?)+")
 MARKDOWN_HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
 DOC_WRITE_COUNT = re.compile(r"write surface, at HEAD, is these (\w+) routes")

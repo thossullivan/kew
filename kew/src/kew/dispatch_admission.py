@@ -54,10 +54,6 @@ def _finalize_interrupted_admission(
     if store is None:
         return
     if claim_recovery_pending(store, run_id) or _container_cleanup_unconfirmed(exc):
-        # An unlaunched tracker claim keeps the row pending: its owner records
-        # retention and terminalizes the row once recovery evidence exists. A
-        # created container whose termination is unconfirmed keeps its row and
-        # reservation too; the container owner finalizes once cleanup lands.
         return
     if not store.finalize_cancelled_run(run_id, startup_state=startup_state):
         return
@@ -158,16 +154,10 @@ class PendingAdmission:
                         break
                     failures += 1
                 except BaseException:
-                    # A cancellation raised by the durable path is a failed
-                    # attempt like any other, so it is counted. Without the
-                    # count the loop never reaches its limit: it retries
-                    # without sleeping and the process wedges here with the
-                    # run row pending and no terminal record written.
                     deferred.received = True
                     failures += 1
                     if failures >= _BUSY_MAX_RETRIES:
                         break
-            # Keep the original exception primary when a second SIGINT arrived.
             if deferred.received:
                 if exc.__cause__ is None:
                     exc.__cause__ = KeyboardInterrupt(

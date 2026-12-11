@@ -48,7 +48,6 @@ def _mk_app(tmp_path: Path) -> Any:
 
     @contextmanager
     def factory():
-        # Writable, exactly as ``kew serve`` opens it.
         with SqliteRunStore(db, project_root=tmp_path) as store:
             yield store
 
@@ -127,9 +126,6 @@ def test_the_live_confirm_asks_to_create_the_key(
     assert seen == [True]
 
 
-#: Every GET route under ``/api`` that reads readiness: the dispatch plan (each
-#: lane resolves a probe route and digests the proxy posture), the work
-#: projections that look readiness up, and the runs views that report it.
 READINESS_READS = [
     "/api/dispatch/resolve",
     "/api/dispatch/resolve?item=2564&complexity=simple",

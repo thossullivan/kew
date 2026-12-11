@@ -275,10 +275,6 @@ from kew.sandbox import (
 from kew.sandbox import (
     ContainedImageUnresolvedError as ContainedImageUnresolvedError,
 )
-
-# Patch targets: dispatch_sandbox reaches these through the kew.dispatch_core
-# module at call time, so patches at kew.dispatch_core.* land. noqa keeps ruff
-# from pruning the re-exported names.
 from kew.sandbox import build_run_argv as _build_sandbox_argv  # noqa: F401
 from kew.sandbox import detect_runtime_cached as _detect_sandbox_runtime  # noqa: F401
 from kew.sandbox import launch_container as _launch_container  # noqa: F401
@@ -331,8 +327,6 @@ from kew.dispatch_broker import (
 from kew.dispatch_broker import (
     _finalize_brokered_pr as _finalize_brokered_pr,
 )
-
-# Re-exported from dispatch_preflight, the budget-refusal helpers.
 from kew.dispatch_preflight import (
     _BUDGET_HOLD_PREFIX as _BUDGET_HOLD_PREFIX,
 )
@@ -407,8 +401,6 @@ from kew.dispatch_sandbox import (
 
 _logger = logging.getLogger(__name__)
 
-# Fraction of the effective runtime cap at which the cost-aware retry guard
-# treats a failed attempt as budget-stopped rather than retrying it.
 _BUDGET_GUARD_FRACTION = 0.9
 WORKER_CAP_REACHED_MESSAGE = "Worker cap reached — cannot start another run."
 
@@ -457,15 +449,9 @@ def _accumulated_cost_usd(
 
 _BUDGET_CATEGORIES = frozenset({"budget_stopped", "budget_stop", "budget_exceeded"})
 
-# A clean budget-preflight refusal, distinct from "failure": the tick reconciles
-# the reservation from this row, and "refused" is not in the overlay's
-# _TERMINAL_FAILURE_STATUSES, so a cleared hold returns the node to TODO.
 _REFUSAL_STATUS: RunStatus = "refused"
 _BUDGET_REFUSAL_CATEGORY = "budget_refused"
 
-# A containment refusal: a host that CAN contain could not contain the runner, so
-# no agent spawned. Same re-admittable status, but its own category so budget-keyed
-# delegate paths and `kew report` never mistake it for a budget refusal.
 _CONTAINMENT_REFUSAL_CATEGORY = "containment_refused"
 
 
@@ -694,8 +680,6 @@ def _emit_early_exit(
     if epic_ref is not None:
         payload["epic_ref"] = epic_ref
     if admission_reason is not None:
-        # Additive evidence only; this does not add a slot to the chained
-        # entry-hash preimage.
         payload["transport_admission_reason"] = admission_reason
     payload["reason"] = reason or admission_reason or error_category
     audit.emit(
@@ -722,9 +706,6 @@ _NOT_LOGGED_IN_KEYWORDS = ("gh auth login", "not logged in")
 _NOT_LOGGED_IN_MESSAGE = "GitHub CLI is not logged in — run `gh auth login`"
 _REFUSED_CREDENTIAL_MESSAGE = "GitHub authentication failed — check your token"
 
-#: The variables gh reads a token from ahead of its stored login, in gh's own
-#: order, each with the message naming it. ``gh auth login`` refuses to run
-#: while one is set, so the message names the variable, never its value.
 _GH_TOKEN_ENV_MESSAGES = (
     (
         "GH_TOKEN",
@@ -779,7 +760,6 @@ def _check_github_connectivity(_config: DispatchConfig) -> bool:
         if result.returncode == 0:
             return True
 
-        # Check auth before rate-limit — a response could match both patterns
         auth_failure = _gh_auth_failure(result)
         if auth_failure is not None:
             raise GitHubAuthError(auth_failure)
@@ -981,8 +961,6 @@ class _TrackedRun:
     run_kind: str
     loop_id: str | None
     prefix_key: str | None
-    # The INFERENCE provider (anthropic, openrouter, ...) — cache-prefix and
-    # pricing currency. Never the work tracker: see ``source_tracker``.
     provider: str | None
     runner: AgentRunner
     effective_model: str
@@ -993,29 +971,15 @@ class _TrackedRun:
     dispatch_start: float
     transport: AdmittedInferenceTransport
     transport_health_check: Callable[[], bool] | None = None
-    # Set when this run executes in a container: the image to run it in. None
-    # means host execution.
     contained_image: str | None = None
-    # The immutable image ID captured by THIS attempt's profile; the container
-    # argv launches by this ID, never the tag.
     resolved_image_id: str | None = None
-    # The resolved SandboxDecision posture for a host-side launch ("native",
-    # "uncontained", "host", ...).
-    # None means the caller resolved no explicit posture.
     sandbox_posture: str | None = None
-    # ``map_tokens`` is the repo map actually rendered; ``lesson_corpus_tokens``
-    # is always None: no lessons layer injects into the prompt.
     map_tokens: int | None = None
     lesson_corpus_tokens: int | None = None
-    # Whether the rendered dispatch prompt carried the pre-publish self-check.
     self_check: bool = False
-    # The operator addendum version the rendered prompt carried.
     prompt_profile_version_id: int | None = None
-    # The WORK TRACKER this run's item came from ("github" / "linear").
     source_tracker: str = "github"
-    # Revalidate the pre-admission checkout generation at each paid boundary.
     paid_launch_check: Callable[[], None] | None = None
-    # Set at spawn, even when streaming raises before run_agent returns.
     launched: bool = False
     launch_state: LaunchState | None = None
     admission: PendingAdmission | None = None
@@ -1123,7 +1087,6 @@ def _auth_path_identifier(run: _TrackedRun, runner_name: str) -> str | None:
     present = next((name for name in names if os.environ.get(name)), None)
     if present is not None:
         return f"env:{present}"
-    # A contained launch cannot inherit CLI login, so absence there stays None.
     if run.contained_image is None:
         return "cli-login"
     return None
@@ -1190,15 +1153,9 @@ def _launch_boundary(run: _TrackedRun) -> RealizedLaunchBoundary:
     shared = _boundary_shared_facts(run, runner_name)
     if run.contained_image is None:
         return _host_boundary(run, runner_name, shared)
-    # Cleared before resolving so a refused or invalid capture can never
-    # leave a previous attempt's ID (or an unvalidated one) behind for the
-    # argv to launch — the binding is per attempt or not at all.
     image_id = run.resolved_image_id if run.transport.resolved.sidecar else None
     if image_id is None:
         run.resolved_image_id = None
-        # Refuse rather than record UNKNOWN and launch anyway: the profile would
-        # claim nothing while the attempt spent money across a boundary nobody can
-        # name.
         image_id = _require_contained_image_id(
             run, refusal="the attempt is refused before any charge"
         )
@@ -1345,7 +1302,7 @@ def _save_pending_run(
     from kew.run_store import RunRecord
 
     owner_pid = exclusive_owner_pid()
-    record_current_policy(run.store)  # retain preimage before the row refs it
+    record_current_policy(run.store)
     pending_row = RunRecord(
         run_id=run.run_id,
         issue_num=run.issue_num,
@@ -1392,9 +1349,6 @@ def _save_pending_run(
         if profile is not None and hasattr(run.store, "route_profile_enricher")
         else None
     )
-    # Neither the run itself (by item_id; exclude_issue folds Linear rows onto 0)
-    # nor the detached review stage whose held reservation it runs under counts,
-    # or a small cap blocks the remediation. Local import: graph.driver imports us.
     from kew.graph.driver.review_detach import held_reservation
 
     admitted = run.store.admit_run_with_identity(
@@ -2152,8 +2106,6 @@ def _contained_execution_for(
     config = config_with_run_cap(run.config, budget_override_usd)
 
     if run.resolved_image_id is None:
-        # An unprofiled path (allow_unrecorded test runs) still may not launch
-        # by tag: resolve here or refuse — never silently fall back.
         run.resolved_image_id = _require_contained_image_id(
             run, refusal="refusing rather than launching by tag"
         )
@@ -2176,8 +2128,6 @@ def _contained_execution_for(
         )
     argv = build_agent_container_argv(
         config,
-        # The captured immutable ID, never the mutable tag: what the profile
-        # claims and what launches must be the same bytes.
         image=run.resolved_image_id,
         runner=run.runner.name,
         checkout_dir=worktree_dir,
@@ -2852,7 +2802,7 @@ def _maybe_emit_breaker(
     elif result.hard_stop:
         breaker_rule = result.hard_stop
     elif result.exit_code == 124:
-        breaker_rule = "wall_clock"  # an unclassified timeout-wrapper exit
+        breaker_rule = "wall_clock"
     if breaker_rule and run.config.breaker.enabled:
         audit.emit(
             run.store,
@@ -3314,9 +3264,6 @@ def run_tracked_agent(
 
     _actor = resolve_actor()
     _endpoint = configured_endpoint(runner.name, effective_model) or None
-    # Resolved from the project origin when config leaves it "auto-detected":
-    # a canonical publication never reads its worktree's origin, so this row
-    # is the only repository binding it gets.
     _repo = _project_repo_slug(config)
 
     _ts = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
@@ -3376,9 +3323,6 @@ def run_tracked_agent(
             retry=config.retry,
             limit_usd=budget_override_usd,
             direct=transport.resolved.mode == "direct",
-            # Without `contained_image` an uncontained run on the OpenShell
-            # runtime would push its minted key into a gateway provider while the
-            # agent runs on the host with the value in its own environment.
             contained=contained_image is not None,
         ) as credential,
     ):
@@ -3792,8 +3736,6 @@ def _run_report_marker(run_id: str) -> str:
 
 
 _KEW_MARKER_OPEN = re.compile(r"<!--(?=\s*kew)", re.IGNORECASE)
-#: Where report text would start markup that pings someone or leaves kew's
-#: quote.
 _ACTIVE_MARKUP = re.compile(r"(?<=@)(?=[\w-])|(?<=<)(?=[A-Za-z/!?])|(?<=\[)(?=[\^!])")
 
 
@@ -4287,7 +4229,7 @@ def _require_base_in_checkout(work_dir: Path, branch: str, base_sha: str) -> Non
     refs.
     """
     if not re.fullmatch(r"[0-9a-f]{40}", base_sha):
-        return  # the scan itself refuses a base that is not a full object id
+        return
     present = run(
         worktree._checkout_read_command(
             work_dir, "cat-file", "-e", f"{base_sha}^{{commit}}"
@@ -4359,8 +4301,6 @@ def _canonical_push_branch(
             base_sha=base_sha,
         )
         if existing:
-            # An existing head must belong to this checkout generation and
-            # explicit run lineage, including its original trusted base.
             _require_own_publication(
                 store,
                 existing=existing,
@@ -4619,8 +4559,6 @@ def _record_publication_intent(
         },
         dedup_key=f"publication-intent:v1:{run_id}:{branch}:{commit_sha}",
     )
-    # emit is best-effort by design; the intent is not, so read back THIS
-    # run's own event.
     if not _own_publication_intent_recorded(
         store,
         run_id=run_id,
@@ -4755,10 +4693,7 @@ def _bind_publication_base(
             "checkout_id": generation,
             **(context or {}),
         },
-        # Append every observation. Identical repeats are valid. Any differing
-        # base remains visible and makes all later reads fail closed.
     )
-    # emit is best-effort by design; the binding is not, so read it back.
     if (
         _recorded_publication_base(
             store,
@@ -5615,8 +5550,6 @@ def _push_and_open_pr(
     publication = _git_push_branch(
         branch,
         work_dir,
-        # A new head on a branch that already has an agent PR is new agent code.
-        # A first publication has no PR yet, so nothing is cleared.
         before_push=partial(revoke_ci_approval, branch, config),
         repo=config.project.repo or None,
         base_sha=base_sha,
@@ -5750,8 +5683,6 @@ def _commit_all_if_dirty(
                 publish="canonical",
             )
         )
-    # Plumbing under an inert git environment: nothing the checkout names runs
-    # on the host while kew commits for it.
     return commit_checkout_worktree(
         worktree_dir,
         _broker_commit_message(
@@ -6033,9 +5964,6 @@ def _complete_no_changes(
         )
         return None
     _seal_no_change_evidence(store, judgment, worktree_dir, canonical_no_change)
-    # Resolved at the judged base in the host-owned project repository, never
-    # in the agent's checkout; anything short of every name resolving records
-    # none, and the judgment stays bound to its exact base.
     judged_paths = judged_paths_from(item_text, tracked_files(base_sha))
     judgment = _decide_no_change(
         store, _attest_no_change(store, judgment, base_sha, judged_paths)
@@ -6384,14 +6312,11 @@ class _DispatchContext:
     container_cleanup_pending: bool = False
     publication_style: str = "agent"
     publication_base_sha: str = ""
-    # The plan sha the ledger holds for this body, set once the plan is
-    # recorded.
     recorded_plan_sha: str | None = None
     checkout_generation: str = ""
     checkout_binding: worktree.CheckoutDirectoryBinding | None = None
     checkout_abandonment: CheckoutAbandonment | None = None
     root_checkout_before: tuple[str, str, str] | None = None
-    # Test-only escape for the no-store-no-paid-run gate.
     allow_unrecorded: bool = False
     launch_state: LaunchState = field(default_factory=LaunchState)
     profile_snapshot: _ProfileSnapshot | None = None
@@ -6429,8 +6354,6 @@ def _capture_root_checkout_state(
     not from the assigned worktree, so a misplaced agent command cannot rewrite
     ``main`` without leaving evidence.
     """
-    # Some callers (notably isolated characterization tests) intentionally do
-    # not run subprocess preflight.
     if "git" not in TOOL_PATHS:
         return None
     head = run(["git", "-C", str(root), "rev-parse", "HEAD"], check=False)
@@ -6558,8 +6481,6 @@ def _finish_refusal(ctx: _DispatchContext, reason: str) -> None:
     """Handle only admitted claims for reservation-bound children."""
     if ctx.expected_reservation_run_id is not None and ctx.admitted_run_id is None:
         return
-    # The reason reaches claim-retention records; exception text can carry
-    # proxy userinfo or other credentials, so it is redacted at this one seam.
     ctx.refuse_rollback(redact_credentials(reason))
 
 
@@ -7225,9 +7146,6 @@ def _resolve_and_apply_sandbox(
             inference_transport=inference_transport,
         )
     except SandboxRuntimeUnavailable as exc:
-        # Fail closed, but attest the refusal first so `kew audit` shows it. The
-        # facts come off the exception: a refusal caused BY a present runtime must
-        # not attest runtime=None, which is what the no-runtime refusal attests.
         _attest_sandbox_refusal(ctx, runner, exc)
         raise
     if (
@@ -7244,23 +7162,12 @@ def _resolve_and_apply_sandbox(
     _report_sandbox_notice(sandbox_decision)
     if sandbox_decision.sandboxed:
         check_runtime_memory_capacity(config.sandbox.runtime, config.sandbox)
-        # Fails closed: a host under the free-space floor or a checkout over
-        # quota would breach at the watchdog's first tick, before the
-        # container exists.
         _check_initial_host_capacity(ctx, runner, sandbox_decision)
-        # The admission gate retains a warning after explicit acknowledgement.
-        # The runner names which credential is at risk, by name only.
         if egress_warning:
             _warn(egress_warning)
-        # The gateway runtime takes no docker argv, so the caps and proxy-inherit
-        # setting cannot land. The ledger records that; this warning tells the
-        # operator who configured one now, not via a run report.
         ignored_settings = openshell_ignored_argv_settings_warning(config.sandbox)
         if ignored_settings:
             _warn(ignored_settings)
-        # Only the staleness check needs the image. Resolution refuses to return
-        # sandboxed=True without one, so this guard is a type narrowing, not a
-        # silent skip.
         if sandbox_decision.image:
             stale_warning = check_agent_image_staleness(
                 config.sandbox.runtime, sandbox_decision.image, runner=runner
@@ -7306,14 +7213,8 @@ def _resolve_egress_verification(
         return "unavailable"
     route = _contained_egress_route(inference_transport, decision)
     if route == "sidecar":
-        # Sidecar configuration is intent, not packet evidence. The launch
-        # path upgrades this value only after prepare_sidecar_worker accepts
-        # matching, fresh, passing certification for both immutable images.
         return sandbox_network.classify_egress_verification(route="sidecar")
     if route == sandbox_network.OPENSHELL_EGRESS_ROUTE:
-        # Already proven: resolution refuses an OpenShell dispatch whose
-        # boundary has no fresh passing certification, so reaching here means
-        # the matching proof was read off the chain.
         return sandbox_network.classify_egress_verification(
             route=sandbox_network.OPENSHELL_EGRESS_ROUTE, certified=True
         )
@@ -7448,7 +7349,6 @@ def _launch_sandboxed(
     )
 
     repo_map = _build_repo_map(ctx, checkout_dir)
-    # The approved addendum comes off the host store, never `checkout_dir`.
     addendum = _dispatch_addendum(ctx)
     prompt = build_prompt(
         issue_num=ctx.issue_num,
@@ -8465,9 +8365,6 @@ def _launch_continuation(
     generation = _checkout_generation(worktree_dir)
     ctx.publication_base_sha = _continuation_base(ctx)
     if not ctx.publication_base_sha and config.publication.publish == "canonical":
-        # Nothing binds this directory to the continuation: it was never
-        # minted, or another checkout replaced it at this path. Refuse
-        # before an agent runs on it.
         raise RuntimeError(
             f"{item_ref(ctx.item_id)}: no publication base is bound to the "
             f"preserved checkout {worktree_dir} (never minted, or "
@@ -9049,7 +8946,6 @@ def _budget_stop_wip(ctx: _DispatchContext, worktree_dir: Path) -> tuple[bool, b
                 f"{exception_text(exc)}"
             )
         )
-        # An indeterminate canonical probe is work to preserve, never "clean".
         return False, config.publication.publish == "canonical"
 
 
@@ -9959,9 +9855,6 @@ def _handle_success_pr(
             config.publication.publish == "canonical" or ctx.publication_style == "host"
         )
     ):
-        # The remote read is not evidence that no work exists. Route through
-        # the broker so host-owned runners commit before any later cleanup; a
-        # second provider failure becomes durable awaiting_publication.
         return _broker_or_complete(ctx, result, worktree_dir, run_sandboxed_path)
     if pr_lookup_failed:
         _mark_success_pr(ctx, result, pr_num, pr_lookup_failed)

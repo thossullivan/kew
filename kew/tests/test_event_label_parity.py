@@ -49,37 +49,23 @@ from kew.report_provenance import PUBLISHED_ERROR_CATEGORIES
 pytestmark = pytest.mark.policy
 
 _NAMES_TS = "frontend/src/lib/factory/names.ts"
-# The console's committed fixture payloads (`npm run dev:fixtures`); its README
-# is the file that locates the directory.
 _FIXTURES_README = "frontend/fixtures/README.md"
 _SRC = Path(kew.__file__).resolve().parent
 
-# `audit.emit(store, event, ...)`: the event is the second positional argument
-# or `event=`.
 _EMIT = ("audit.py", "emit")
-# `store.append_audit_event(event=...)` and `append_audit_event_once`.
 _APPEND_PREFIX = "append_audit_event"
-# `_chained_insert(values)` and its in-transaction twins: the event is the
-# second element of the values tuple.
 _INSERT_PREFIX = "_chained_insert"
-# The writer itself: functions that hand a caller's row on unchanged, so the
-# names they write are read at their callers instead.
 _WRITER = frozenset(
     {
         ("run_store_audit.py", "_chained_insert"),
         ("run_store_audit.py", "_chained_insert_once"),
         ("run_store_audit.py", "_chained_insert_in_transaction"),
-        # emit()'s own dispatch: its kwargs are the dict emit() built around
-        # its own `event` parameter.
         ("audit.py", "_append_with_optional_dedup"),
     }
 )
 
-# A blocked-by reason the run page derives for itself rather than reading off a
-# Flight dimension: no attempt identity at all (`flight-recorder.ts`).
 _FRONTEND_REASONS = frozenset({"identity"})
 
-# A `key: 'words',` or `'dotted.key': 'words',` entry in a names.ts table.
 _LABEL_RE = re.compile(
     r"^\s{2}(?:([a-z][a-z0-9_]*)|'([a-z][a-z0-9_.]*)'):\s*'[^'\n]+',?\s*$",
     re.MULTILINE,
@@ -106,8 +92,6 @@ def _labels(table: str) -> set[str]:
     assert sep, f"{table} table is not closed in {_NAMES_TS}"
     lines = [line for line in body.splitlines() if line.strip()]
     keys = [plain or dotted for plain, dotted in _LABEL_RE.findall(body)]
-    # Every line is one entry: a line the pattern does not read is a parse gap
-    # that would otherwise pass as "not labelled", or worse, as "labelled".
     assert len(keys) == len(lines), f"unparsed lines in {table}: {lines}"
     assert len(keys) == len(set(keys)), f"duplicate keys in {table}"
     return set(keys)
@@ -164,7 +148,6 @@ def _module_constants(tree: ast.Module) -> dict[str, str]:
 
 
 _Fn = ast.FunctionDef | ast.AsyncFunctionDef
-# A function, named by the module that defines it.
 _Ref = tuple[Path, str]
 _Locals = dict[str, list[ast.expr]]
 
@@ -308,8 +291,6 @@ class _Scan:
         for tree in self.trees.values():
             for name, value in _module_constants(tree).items():
                 constants[name].add(value)
-        # An imported constant is resolved by name across the package — only
-        # where that name means one string everywhere.
         self.constants = {k: next(iter(v)) for k, v in constants.items() if len(v) == 1}
         self.emit: _Ref = (_SRC / _EMIT[0], _EMIT[1])
         self.writer = {(_SRC / module, name) for module, name in _WRITER}
@@ -349,7 +330,6 @@ class _Scan:
             for fn in fns
             if ref != self.emit and _event_param(fn) is not False
         ]
-        # To a fixed point: a helper may forward to another helper.
         while True:
             found = {
                 ref: _event_param(fn)
@@ -451,8 +431,6 @@ class _Scan:
             return
         where = path.relative_to(_SRC.parent)
         local = _locals(fn)
-        # A helper (or emit itself) handing its own `event` parameter on: its
-        # callers carry the name, and they are scanned as calls to it.
         forwards = ref in self.helpers or ref == self.emit
         for arg, call in self._writes(path, fn, local):
             if (
@@ -545,8 +523,6 @@ def test_every_flight_dimension_has_a_reason_label() -> None:
     assert _labels("REASON_LABELS") == dimensions | _FRONTEND_REASONS
 
 
-# An error category or refusal reason kew records is a code: lower snake case.
-# A reason is also where free text lands, so only this shape is read as a code.
 _CODE_RE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
 
 
@@ -612,9 +588,6 @@ class _CodeScan:
                 if isinstance(fn, _Fn):
                     self.fns[(path, fn.name)] = fn
                     self.by_name[fn.name].add(path)
-        # Building an exception passes its arguments to the class's `__init__`:
-        # `Refused(message, code)` writes `reason` where `__init__` assigns
-        # `self.reason = reason`, so the class is a function by its own name.
         for path, tree in trees.items():
             for cls in ast.walk(tree):
                 if not isinstance(cls, ast.ClassDef) or (path, cls.name) in self.fns:
@@ -624,8 +597,6 @@ class _CodeScan:
                         self.fns[(path, cls.name)] = init
                         self.by_name[cls.name].add(path)
         self._bound: dict[int, _Locals] = {}
-        # The parameters each kew function hands on to `field`: name -> place
-        # (None: keyword-only).
         self.forwards: dict[_Ref, dict[str, int | None]] = defaultdict(dict)
         for ref, fn in self.fns.items():
             if (index := _param_places(fn).get(self.field, False)) is not False:
@@ -770,7 +741,6 @@ class _CodeScan:
                 node.orelse, path, local, seen
             )
         if isinstance(node, ast.BoolOp):
-            # `exc.reason or "transport_admission_refused"`.
             return set().union(
                 *(self._resolve(v, path, local, seen) for v in node.values)
             )
@@ -818,7 +788,6 @@ class _CodeScan:
                     continue
                 value = value.elts[index]
             elif index is not None:
-                # `return _other(...)`: element `index` of what it returns.
                 if isinstance(value, ast.Call):
                     out |= self._returns(value, home, index, seen)
                 continue
@@ -876,23 +845,17 @@ def _unlabelled(scan: _CodeScan, table: str) -> dict[str, list[str]]:
     }
 
 
-# A dispatch's outcome carries its category to the run row and the `--json`
-# summary: `error_category=outcome.category`.
 _CATEGORY_CARRIERS = ("DispatchOutcome.category",)
 
 
 @pytest.fixture(scope="module")
 def categories() -> _CodeScan:
     scan = _CodeScan("error_category", carriers=_CATEGORY_CARRIERS)
-    # The categories kew publishes by name (`kew report provenance`) include
-    # ones the source computes rather than spells at a write site.
     for code in PUBLISHED_ERROR_CATEGORIES:
         scan.codes[code].add("kew/report_provenance.py:PUBLISHED_ERROR_CATEGORIES")
     return scan
 
 
-# A Switchyard probe's reason is a verdict on the endpoint, not a refusal kew
-# records: a refused probe reaches only an exception's message and `kew health`.
 _PROBE_VERDICT_HOME = "kew/switchyard.py"
 
 
@@ -1078,8 +1041,6 @@ def test_an_unlabelled_code_fails_the_parity_check(tmp_path: Path) -> None:
         "made_up_forwarded_keyword_category",
         "made_up_two_hop_category",
         "made_up_default_parameter_category",
-        # A local any name binds by unpacking a kew function's tuple, through
-        # a `return _other(...)` and a chain of returns into another function.
         "made_up_unpacked_local_category",
         "made_up_wrapped_tuple_category",
         "made_up_chained_return_category",
@@ -1110,12 +1071,9 @@ def test_an_unlabelled_code_fails_the_parity_check(tmp_path: Path) -> None:
         "made_up_payload_reason",
         "made_up_forwarded_reason",
         "made_up_default_reason",
-        # A local checked against a module-level set holds any of its members.
         "made_up_set_member_reason",
         "made_up_other_member_reason",
         "made_up_guard_fallback_reason",
-        # Carried into `reason` by an exception's own attribute: built by
-        # place, and read back with an `or` fallback.
         "made_up_exception_reason",
         "made_up_or_fallback_reason",
     }

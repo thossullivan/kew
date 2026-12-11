@@ -49,7 +49,6 @@ from kew.run_store import (
     REVIEW_REMEDIATION_RUN_KIND,
 )
 from kew.run_store import (
-    # Re-exported for the serve layer, which must not import kew.run_store itself.
     MAX_RUN_PAGE as MAX_RUN_PAGE,
 )
 from kew.sensitive_prompt import (
@@ -84,11 +83,8 @@ _logger = logging.getLogger(__name__)
 _POSTURE_EVENT_LIMIT = 32
 _POSTURE_READ_PASSES = 3
 
-#: The stage vocabulary for :attr:`RunDTO.stage`, in pipeline order.
 RUN_STAGES: tuple[str, ...] = ("implement", "publish", "review", "ci_fix", "unknown")
 
-#: Recorded ``run_kind`` -> the stage that kind executes.
-#: A kind absent from this map is ``unknown``.
 _KIND_STAGE: dict[str, str] = {
     "dispatch": "implement",
     ADVERSARIAL_REVIEW_RUN_KIND: "review",
@@ -96,17 +92,10 @@ _KIND_STAGE: dict[str, str] = {
     CI_FIX_RUN_KIND: "ci_fix",
 }
 
-#: ``awaiting_publication`` is the compatibility encoding of an implementation
-#: run that DID succeed with only publication outstanding, so the stage it has
-#: reached is publish.
 _PUBLISHING_STATUS = "awaiting_publication"
 
-#: The status that means this run is still executing.
 _LIVE_STATUS = "pending"
 
-#: A round row is written when the round ENDS, so the live reviewer's own round
-#: is one past the count; a remediation pass was dispatched to fix what the
-#: newest recorded round found, so it belongs to that round.
 _ROUND_OFFSET: dict[str, int] = {
     ADVERSARIAL_REVIEW_RUN_KIND: 1,
     REVIEW_REMEDIATION_RUN_KIND: 0,
@@ -374,9 +363,6 @@ def _newest_verdict_event(read: Any, subject: str, **narrow: Any) -> Any | None:
     try:
         events = list(read(limit=1, event=REVIEW_VERDICT_EVENT, **narrow))
     except Exception as exc:
-        # A store that cannot answer this filter (a narrow read double, an
-        # older schema) leaves the verdict unread, and the page says so by
-        # showing no verdict.
         _logger.warning("Could not read the review verdict for %s: %s", subject, exc)
         return None
     return events[0] if events else None
@@ -834,8 +820,6 @@ def get_timeline(store: _Store, run_id: str) -> TimelineDTO | None:
     )
 
 
-# Receipt-backed Flight evidence
-
 _NO_LEDGER = "this store has no audit ledger surface to replay"
 _NO_PACKAGE_ROOT = "no preserved-package root exists for this project"
 
@@ -1053,9 +1037,6 @@ def get_diff(
     return None if diff is None else _diff_dto(diff)
 
 
-# The journal tail
-
-
 def list_flight_events(
     store: _Store,
     run_id: str,
@@ -1071,8 +1052,6 @@ def list_flight_events(
     timeline = get_flight_timeline(store, run_id, attempt_number=attempt_number)
     return [event for event in timeline.events if event.seq > after_seq]
 
-
-# The protected prompt read
 
 _PURGED = "retention removed the retained bytes"
 

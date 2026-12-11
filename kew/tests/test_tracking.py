@@ -37,7 +37,6 @@ class TestDispatchResult:
         result.accumulate_usage(cache_read_tokens=300)
         assert result.cache_creation_tokens == 500
         assert result.cache_read_tokens == 500
-        # total_tokens counts every bucket the model processed.
         assert result.total_tokens == 100 + 50 + 500 + 200 + 300
 
     def test_merge_usage_includes_cache_tokens(self):
@@ -48,7 +47,6 @@ class TestDispatchResult:
         a.merge_usage(b)
         assert a.cache_creation_tokens == 150
         assert a.cache_read_tokens == 225
-        # total_tokens is recomputed across all four buckets after the merge.
         assert a.total_tokens == 375
 
     def test_compute_cost_prices_cache_tokens(self):
@@ -83,7 +81,6 @@ class TestDispatchResult:
         result = DispatchResult(exit_code=0, issue_num=792, log_file=Path("/tmp/x"))
         result.accumulate_usage(input_tokens=1_000_000, output_tokens=1_000_000)
         result.compute_cost("claude-opus-4-8")
-        # 1M input @ $5 + 1M output @ $25 = $30.00.
         assert result.estimated_cost_usd == pytest.approx(30.0)
 
     def test_compute_cost_undeclared_dated_opus_4_id_borrows_no_price(self):
@@ -167,7 +164,7 @@ class TestDispatchResult:
         r.resolved_model = "anthropic/claude-sonnet-4-6"
         other = DispatchResult(exit_code=0, issue_num=1, log_file=Path("/x"))
         other.input_tokens = 5
-        r.merge_usage(other)  # merges token fields only
+        r.merge_usage(other)
         assert r.resolved_model == "anthropic/claude-sonnet-4-6"
         assert r.input_tokens == 5
 
@@ -177,7 +174,7 @@ class TestCostEstimation:
         result = DispatchResult(exit_code=0, issue_num=1, log_file=Path("/tmp/x"))
         result.accumulate_usage(input_tokens=1_000_000, output_tokens=1_000_000)
         result.compute_cost(model="claude-sonnet-4-6")
-        assert result.estimated_cost_usd == pytest.approx(18.0)  # $3 + $15
+        assert result.estimated_cost_usd == pytest.approx(18.0)
 
     def test_compute_cost_unknown_model(self):
         result = DispatchResult(exit_code=0, issue_num=1, log_file=Path("/tmp/x"))

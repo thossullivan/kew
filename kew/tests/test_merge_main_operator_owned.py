@@ -212,7 +212,6 @@ def test_an_operator_commit_on_the_head_gets_no_resolver_push(
         assert outcome.refused[ITEM].startswith(OPERATOR_OWNED_SKIP)
         assert outcome.held == [] and outcome.integrated == {}
     assert store.list_epic_holds(EPIC) == []
-    # Recorded once for the head, however many ticks it waits.
     [skip] = _skips(store)
     assert skip.payload["reason"] == OPERATOR_OWNED_SKIP
     assert skip.payload["head_sha"] == operator_head
@@ -442,7 +441,6 @@ def test_an_operator_push_between_the_check_and_the_resolve_gets_no_push(
     monkeypatch.setattr("kew.sandbox.detect_runtime_cached", lambda _config: None)
     integrator = sandbox_base_integrator(config, store, epic_ref=EPIC)
 
-    # The forge already holds the operator's push when the resolve reads it.
     with resolve_forge(
         worktree,
         branch=BRANCH,

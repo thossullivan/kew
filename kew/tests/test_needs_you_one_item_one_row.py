@@ -45,7 +45,7 @@ ISSUE = "2516"
 PULL = "2565"
 BRANCH = f"agent/issue-{ISSUE}"
 URL = f"https://example.invalid/pr/{PULL}"
-REVIEWED = "a" * 40  # the head ``_round`` records
+REVIEWED = "a" * 40
 MOVED = "b" * 40
 
 
@@ -95,11 +95,6 @@ def _governed() -> Any:
     config = _config()
     config.review.adversarial = True
     return config
-
-
-# --------------------------------------------------------------------------- #
-# AC1 — one item, one row
-# --------------------------------------------------------------------------- #
 
 
 def test_an_issue_and_its_pull_request_are_one_row_keyed_by_the_issue() -> None:
@@ -198,11 +193,6 @@ def test_a_branch_outside_kew_s_prefix_keeps_its_own_key() -> None:
     assert [e.item_id for e in composed.entries] == [PULL]
 
 
-# --------------------------------------------------------------------------- #
-# AC2 — a merge decision only on a verdict for the current head
-# --------------------------------------------------------------------------- #
-
-
 def test_needs_full_is_not_a_merge_decision() -> None:
     store = _issue_and_its_pr(rounds=(_round(ISSUE, "NEEDS_FULL"),))
     _journal_head(store, ISSUE, REVIEWED)
@@ -273,13 +263,7 @@ def test_a_governed_epic_node_with_no_round_yet_is_kew_s_move() -> None:
     ungoverned = needs_you.needs_you_set(store, _config(), now=NOW)
 
     assert [e for e in composed.entries if e.item_id == ISSUE] == []
-    # Without the review stage no round is ever coming: a person is next.
     assert [e.item_id for e in ungoverned.entries] == [ISSUE]
-
-
-# --------------------------------------------------------------------------- #
-# AC3 — the header counts distinct items a person must act on
-# --------------------------------------------------------------------------- #
 
 
 def test_the_header_counts_each_item_once_and_only_its_merge_decisions() -> None:

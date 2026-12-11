@@ -39,17 +39,13 @@ from kew.ids import GITHUB_ID_RE
 from kew.run_store import REVIEW_RUN_KINDS, RunStore
 
 REVIEW_VERDICT_EVENT = "adversarial_review_verdict"
-#: A reviewer round that collected no verdict and is run again instead of held.
-#: Not a verdict: no round is recorded, and the retry bound reads it.
 REVIEW_RETRIED_EVENT = "adversarial_review_retried"
 
-# Degenerate verdicts the driver attests beyond the reviewer's sidecar shapes.
 VERDICT_DEGRADED = "DEGRADED"
 VERDICT_UNPARSEABLE = "UNPARSEABLE"
 VERDICT_MERGED_UNREVIEWED = "MERGED_UNREVIEWED"
 VERDICT_PRE_POLICY = "PRE_POLICY"
 
-# The driver is the default attesting actor; human races override it.
 _DRIVER_ACTOR = Actor("policy", "epic-driver")
 
 
@@ -137,16 +133,12 @@ def build_review_verdict_payload(
         "spend_usd": spend_usd,
     }
     if actor_note is not None:
-        # Who bypassed the gate (e.g. ``out_of_band``) — envelope actor records
-        # the same, but the payload keeps it queryable per verdict row.
         payload["actor"] = actor_note
     if failure_layer is not None:
         payload["failure_layer"] = failure_layer
     if error_category is not None:
         payload["error_category"] = error_category
     if refusal is not None:
-        # Why the reviewer's stream carried no admissible verdict, so
-        # the attested crash says what was wrong, not only that it was.
         payload["refusal"] = refusal
     return payload
 

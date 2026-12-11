@@ -19,7 +19,7 @@ def test_mermaid_contains_nodes_edges_and_is_deterministic():
     assert out.startswith("graph TD")
     assert "n1" in out and "n2" in out
     assert "n1 --> n2" in out
-    assert render(_g(), "mermaid") == out  # deterministic
+    assert render(_g(), "mermaid") == out
 
 
 def test_dot_format():

@@ -99,9 +99,6 @@ def _warn_waiting(
         return
     row_key = f"run_key_prelaunch_warning:{run_id}:{marker['key_hash']}"
     if store.compare_set_meta(row_key, None, now.isoformat()):
-        # Say "issuance marker", not "credential": the strict semgrep gate
-        # reads a logger call naming a credential as a leak, and this line
-        # carries a hash and a pid, never a secret.
         _logger.warning(
             "pre-launch issuance marker waiting: run=%s hash=%s "
             "issuing_pid=%s expires_at=%s; "

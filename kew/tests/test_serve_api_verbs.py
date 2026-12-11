@@ -120,9 +120,6 @@ def client(tmp_path, inbox_client):
     return inbox_client(app, loopback_peer=True), db
 
 
-# ── auth matrix: writes need session + CSRF ─────────────────────────────
-
-
 class TestAuthMatrix:
     def test_resume_unauth_401(self, client):
         c, _db = client
@@ -161,9 +158,6 @@ class TestAuthMatrix:
         assert c.post("/api/verbs/orphans/7/ack").status_code == 403
 
 
-# ── approver gate + explicit confirm (queue + resume) ───────────────────
-
-
 class TestApproverGateAndConfirm:
     def test_resume_missing_confirm_400(self, client):
         c, db = client
@@ -186,7 +180,6 @@ class TestApproverGateAndConfirm:
         headers = _login(c)
         r = c.post("/api/verbs/resume", json={"confirm": True}, headers=headers)
         assert r.status_code == 403
-        # Denied: the fleet-stop latch is untouched.
         store = SqliteRunStore(db)
         assert store.get_fleet_stopped() is not None
         store.close()
@@ -214,9 +207,6 @@ class TestApproverGateAndConfirm:
         assert r.status_code == 200
 
 
-# ── response state + audit events ───────────────────────────────────────
-
-
 class TestResumeVerb:
     def test_resume_returns_state_and_driver_stale_and_emits(self, client):
         c, db = client
@@ -226,9 +216,7 @@ class TestResumeVerb:
         assert r.status_code == 200
         body = r.json()
         assert body["resumed"] is True
-        # No epic driver known → stale ("no live driver").
         assert body["driver_stale"] is True
-        # Latch cleared server-side.
         store = SqliteRunStore(db)
         assert store.get_fleet_stopped() is None
         store.close()
@@ -298,8 +286,6 @@ class TestRetryGate:
             r = c.post(
                 "/api/verbs/epics/epic:x/retry/12", json=payload, headers=headers
             )
-        # A bare POST (the pre-#2546 client) is the same 400 as an explicit
-        # body without ``confirm: true`` — never a schema 422 — and none writes.
         assert r.status_code == 400
         assert "confirm" in r.json()["detail"]
         gh.assert_not_called()
@@ -376,10 +362,7 @@ class TestRetryVerb:
         assert body["epic_ref"] == "epic:x"
         assert body["issue"] == 12
         assert body["item_id"] == "12"
-        # The fixture has no run row for this reservation, so its generation is
-        # indeterminate and retry must not release it.
         assert body["re_admitted"] is False
-        # Indeterminate reservation preserved server-side.
         store = SqliteRunStore(db)
         assert [row.run_id for row in store.list_epic_reservations("epic:x")] == [
             "run-a"
@@ -446,27 +429,12 @@ class TestAckVerb:
         assert r.json()["acked"] is False
 
 
-# ── --expose never loosens write-gating ─────────────────────────────────
-
-
 class TestExposeSemantics:
     def test_write_still_requires_session_under_expose(self, tmp_path, inbox_client):
         app, _db = _make_app(tmp_path, expose=True)
         c = inbox_client(app, loopback_peer=True)
-        # Even from a loopback peer, a write with no session is 401 under expose.
         assert c.post("/api/verbs/orphans/7/ack").status_code == 401
 
-
-# ---------------------------------------------------------------------------
-# I11 (Task 48): the no-change verbs are reachable ONLY through the audited
-# service verbs, behind the same write gate as every other mutation.
-#
-# The routes add no judgment of their own — they translate the service layer's
-# refusals into status codes. What is asserted here is that they cannot be
-# reached without a session and CSRF, that an unauthorized actor gets 403
-# rather than a quiet no-op, and that a successful confirm leaves the chained
-# audit event the outcome's only readable account.
-# ---------------------------------------------------------------------------
 
 NC_BASE = "e" * 40
 NC_PKG = "sha256:" + "f" * 64
@@ -704,14 +672,6 @@ class TestNoChangeVerbRoutes:
         assert len(_audit_events(db, "no_change_sync_retried")) == 1
 
 
-# ── I20: the one guarded work action ────────────────────────────────────
-#
-# The route holds no action vocabulary of its own. A client posts an action the
-# projection offered and the revision it read it at; the server resolves the
-# target, the authority and whether the action may be requested at all. So the
-# interesting tests here are the refusals — each one is a request a client
-# could construct but must not be able to complete.
-
 WA_NOW = datetime(2026, 8, 22, 9, 0, tzinfo=UTC)
 
 
@@ -831,8 +791,6 @@ class TestWorkActionAuthMatrix:
         """The action surface's own read is a read: under ``--expose`` it is
         session-gated like every other one (F7)."""
         app, db = _make_app(tmp_path, expose=True)
-        # tls=True: exposed mode sets Secure cookies, which a cookie jar only
-        # replays over https — the browser's side of the TLS proxy (W1.6).
         c = inbox_client(app, loopback_peer=True, tls=True)
         _seed_preserved(db)
 
@@ -859,7 +817,6 @@ class TestWorkActionContract:
         assert r.status_code == 200
         body = r.json()
         assert body["applied"] is True and body["idempotent"] is False
-        # The client never sent a run id; the server read it from the facts.
         assert (body["target_kind"], body["target_ref"]) == ("run", "run-preserved")
         assert body["view"]["view_revision"] != view["view_revision"]
         assert body["view"]["artifact"]["publication"] != "pending"

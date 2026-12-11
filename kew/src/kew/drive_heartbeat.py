@@ -41,10 +41,6 @@ _logger = logging.getLogger(__name__)
 DRIVE_HOLDER_KEY = "drive:holder"
 DRIVE_HEARTBEAT_KEY = "drive:heartbeat"
 
-#: A drive whose heartbeat is older than this many of its own write intervals
-#: has stalled: three misses absorb a slow write or a busy ledger, and still
-#: say "gone" within a couple of minutes rather than at the lock's 5-minute
-#: reclaim line.
 DRIVE_STALL_INTERVALS = 3.0
 
 STAGE_STARTING = "starting"
@@ -52,7 +48,6 @@ STAGE_TICKING = "ticking"
 STAGE_SLEEPING = "sleeping"
 STAGE_STOPPED = "stopped"
 
-#: The drive's own reading: its heartbeat is inside the stall line, or not.
 DRIVE_LIVE = "live"
 DRIVE_GONE = "gone"
 
@@ -186,8 +181,6 @@ def holder_token(store: Any) -> str | None:
     try:
         token = json.loads(raw).get("token")
     except (ValueError, AttributeError) as exc:
-        # The next `kew drive` reclaims an unreadable holder row; until then no
-        # drive is provably holding the lock, so its heartbeat vouches nothing.
         _logger.warning("drive holder row unreadable: %s", exc)
         return None
     return token if isinstance(token, str) else None

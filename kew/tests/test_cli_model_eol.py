@@ -64,11 +64,6 @@ def _row(model_id: str, *, status: str = "ok") -> dict[str, Any]:
     }
 
 
-# --------------------------------------------------------------------------
-# The removed surface
-# --------------------------------------------------------------------------
-
-
 def test_model_eol_group_help_describes_registry_check_not_feed_sync() -> None:
     result = runner.invoke(app, ["model-eol", "--help"])
 
@@ -93,11 +88,6 @@ def test_sync_command_is_gone() -> None:
 
     assert result.exit_code != 0
     assert "sync" not in (model_eol_app.info.help or "").lower()
-
-
-# --------------------------------------------------------------------------
-# Exit 1: a configured or explicit id with no curated row
-# --------------------------------------------------------------------------
 
 
 def test_check_explicit_missing_model_exits_one() -> None:
@@ -140,11 +130,6 @@ def test_check_covers_configured_agent_reviewer_routing_and_pricing_ids() -> Non
         assert model in result.output
 
 
-# --------------------------------------------------------------------------
-# Exit 0: every lifecycle status is advisory
-# --------------------------------------------------------------------------
-
-
 def test_untracked_and_actionable_rows_are_advisory_exit_zero() -> None:
     config = _config(
         **{
@@ -177,17 +162,9 @@ def test_check_without_configured_or_explicit_ids_exits_zero() -> None:
     assert result.exit_code == 0, result.output
 
 
-# --------------------------------------------------------------------------
-# A malformed registry is an error, not exit-1 drift
-# --------------------------------------------------------------------------
-
-
 def test_invalid_registry_input_is_a_distinct_error_not_a_coverage_gap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A real broken registry file, through the real load path: the failure is
-    # the config envelope (exit 2, docs/cli/model-eol.md), never the coverage
-    # gap code 1, and the registry's own reason reaches the operator.
     payload = _registry(_row(MODEL))
     payload["reviewedAt"] = "whenever"
     (tmp_path / "lifecycle.json").write_text(json.dumps(payload), encoding="utf-8")
@@ -203,11 +180,6 @@ def test_invalid_registry_input_is_a_distinct_error_not_a_coverage_gap(
     assert result.exit_code != 1
     assert "Traceback" not in result.output
     assert "reviewedAt" in result.output
-
-
-# --------------------------------------------------------------------------
-# The command is read-only and offline, and honors the explicit override
-# --------------------------------------------------------------------------
 
 
 def test_check_honors_the_explicit_snapshot_path_override(tmp_path: Path) -> None:

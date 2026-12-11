@@ -100,9 +100,6 @@ def _row(payload: dict[str, Any], model_id: str) -> dict[str, Any]:
     return row
 
 
-# --- AC2: the guard itself --------------------------------------------------
-
-
 def test_the_real_fetch_is_refused_by_the_guard(no_network: list[str]) -> None:
     with pytest.raises(AssertionError, match="reached the real fetch"):
         model_refresh.fetch_json(OPENROUTER_MODELS_URL)
@@ -152,9 +149,6 @@ def test_fetch_json_holds_the_response_to_https_and_a_size_cap(
         model_refresh.fetch_json(OPENROUTER_MODELS_URL)
 
 
-# --- AC1: fixture responses produce the expected catalog and report ---------
-
-
 def test_refresh_writes_the_expected_catalog_and_report(
     served: dict[str, Any], catalog_file: Path, tmp_path: Path
 ) -> None:
@@ -196,9 +190,6 @@ def test_a_second_refresh_over_the_same_responses_changes_nothing(
     assert catalog_file.read_bytes() == after_first
 
 
-# --- AC3: untrusted values refuse, name the row, leave the file unchanged ---
-
-
 def _negative_price(responses: dict[str, Any]) -> str:
     item = _item(responses, "qwen/qwen3-coder-next")
     item["pricing"]["prompt"] = "-0.0000003"
@@ -207,7 +198,7 @@ def _negative_price(responses: dict[str, Any]) -> str:
 
 def _triple_price(responses: dict[str, Any]) -> str:
     item = _item(responses, "qwen/qwen3-coder-next")
-    item["pricing"]["completion"] = "0.0000045"  # 1.5 -> 4.5 $/MTok
+    item["pricing"]["completion"] = "0.0000045"
     return QWEN
 
 
@@ -287,14 +278,10 @@ def test_an_unknown_feed_spec_refuses(served: dict[str, Any]) -> None:
         refresh_catalog(_load("catalog.json"), eol_feeds=[FEED_URL])
 
 
-# --- AC4: a source sets only price and lifecycle ----------------------------
-
-
 def test_a_source_cannot_change_identity_fields_or_add_a_row(
     served: dict[str, Any],
 ) -> None:
     catalog = _load("catalog.json")
-    # Hostile responses carry identity fields for known and unknown ids.
     for item in served[OPENROUTER_MODELS_URL]["data"]:
         item.update(
             display_name="Hijacked",
@@ -336,9 +323,6 @@ def test_new_ids_from_vendors_the_catalog_does_not_route_are_not_listed(
     assert "openrouter/openrouter/auto" not in listed
 
 
-# --- AC5: first-party prices are kept; the disagreement is reported ---------
-
-
 def test_a_first_party_row_keeps_its_price_and_reports_the_disagreement(
     served: dict[str, Any],
 ) -> None:
@@ -367,9 +351,6 @@ def test_a_first_party_price_jump_is_reported_not_refused(
     assert (SONNET, "price.input_per_mtok", "2", "20") in {
         (c.model, c.field, c.old, c.new) for c in result.disagreements
     }
-
-
-# --- Report hygiene ---------------------------------------------------------
 
 
 def test_fetched_text_cannot_break_out_of_its_report_cell(

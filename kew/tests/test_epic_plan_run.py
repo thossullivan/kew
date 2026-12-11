@@ -118,8 +118,6 @@ def config(tmp_path: Path) -> DispatchConfig:
 def gh(monkeypatch: pytest.MonkeyPatch) -> FakeGh:
     fake = FakeGh()
     monkeypatch.setattr("kew.graph.plan.run", fake)
-    # keep the orchestration module's own git calls (base-branch detection,
-    # committed-plan check) hermetic too
     monkeypatch.setattr(plan_run, "run", fake)
     monkeypatch.setattr(plan_run, "detect_base_branch", lambda base: "main")
     return fake
@@ -181,9 +179,6 @@ def test_plan_checkout_is_standalone_and_does_not_hardlink_git_objects(
         capture_output=True,
         text=True,
     ).stdout.strip()
-    # The checkout holds the commit, in whatever form the narrowed fetch stored
-    # it: since #2442 the objects arrive as a pack, not as loose files, so the
-    # property is checked over every object file rather than one loose path.
     subprocess.run(["git", "cat-file", "-e", sha], cwd=checkout, check=True)
 
     def object_identities(repo: Path) -> set[tuple[int, int]]:
@@ -383,7 +378,6 @@ class TestRunEpicPlan:
         )
         assert rc == 0
         assert len(gh.creates()) == 2
-        # label ensured before creation
         verbs = [c[:3] for c in gh.calls]
         assert verbs.index(["gh", "label", "create"]) < verbs.index(
             ["gh", "issue", "create"]
@@ -396,9 +390,6 @@ class TestRunEpicPlan:
         tmp_path: Path,
         gh: FakeGh,
     ) -> None:
-        # Planning an epic must seed a driver-state row so `epic run --all`
-        # (which enumerates store.list_epic_refs()) sees it before its first
-        # tick.
         from kew.run_store import SqliteRunStore
 
         _patch_source(monkeypatch, _EmptySource())
@@ -427,7 +418,6 @@ class TestRunEpicPlan:
         tmp_path: Path,
         gh: FakeGh,
     ) -> None:
-        # Dry-run creates no issues, so it must not register the epic either.
         from kew.run_store import SqliteRunStore
 
         _patch_source(monkeypatch, _EmptySource())
@@ -475,9 +465,6 @@ class TestRunEpicPlan:
         gh: FakeGh,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        # The dry run is the only look a human gets at the draft before the
-        # issues exist, so it shows what the work will be judged against
-        # — not just the titles and the wave order.
         _patch_source(monkeypatch, _EmptySource())
         manifest = _write_manifest(tmp_path, [_issue("a"), _issue("b", ["a"])])
         rc = run_epic_plan(
@@ -506,7 +493,7 @@ class TestRunEpicPlan:
         _patch_source(monkeypatch, _EmptySource())
         manifest = _write_manifest(
             tmp_path,
-            [_issue("a", ["b"]), _issue("b", ["a"])],  # cycle
+            [_issue("a", ["b"]), _issue("b", ["a"])],
         )
         rc = run_epic_plan(
             name="demo",
@@ -631,7 +618,7 @@ class TestPostCreationGate:
     ) -> None:
         _patch_source(monkeypatch, _EmptySource())
         monkeypatch.setattr(plan_run.time, "sleep", lambda s: None)
-        _patch_real_graph(monkeypatch, 0)  # never catches up
+        _patch_real_graph(monkeypatch, 0)
         manifest = _write_manifest(tmp_path, [_issue("a"), _issue("b", ["a"])])
         rc = run_epic_plan(
             name="demo",
@@ -645,8 +632,6 @@ class TestPostCreationGate:
         output = capsys.readouterr().err
         assert "validation deferred" in output
         assert "#101, #102" in output
-        # An empty read is index lag, not a lost node: it must not send the
-        # operator to restore issues that are fine.
         assert "Restore" not in output
 
     def test_provider_read_failure_is_not_reported_as_index_lag(
@@ -826,7 +811,6 @@ class TestPlanBudgetBucket:
         b = plan_run._plan_budget_bucket("demo")
         assert a != b
         assert a.startswith("epic-plan:demo:")
-        # non-numeric id => rendered bare, never as a cross-linking `#0`
         assert item_ref(a) == a
 
     def test_distinct_buckets_keep_each_run_under_the_per_issue_cap(self) -> None:
@@ -856,15 +840,12 @@ class TestPlanBudgetBucket:
                         run_kind="planning",
                     )
                 )
-            # Each invocation's bucket sees only its own $30 run — under the cap.
             for bucket in (b1, b2):
                 view = effective_budget_view(
                     cfg, store, issue=0, item_id=bucket, now=now
                 )
                 assert view.issue_spent_usd == 30.0
                 assert per_issue_overspend_note(view) is None
-            # Regression guard: the OLD behavior (keyed on the `#0` sentinel)
-            # summed both runs to $60 and would trip the $45 per-issue cap.
             sentinel = effective_budget_view(cfg, store, issue=0, item_id=None, now=now)
             assert sentinel.issue_spent_usd == 60.0
 
@@ -891,9 +872,6 @@ class TestReadBackFailureModes:
         gh: FakeGh,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        # Attempt 1 succeeds and returns nothing; 2 and 3 raise. Aggregating
-        # "any attempt succeeded" reported index lag and told the operator to
-        # wait, when the credential is what needs fixing.
         _patch_source(monkeypatch, _EmptySource())
         monkeypatch.setattr(plan_run.time, "sleep", lambda s: None)
         calls = {"n": 0}
@@ -921,8 +899,6 @@ class TestReadBackFailureModes:
         gh: FakeGh,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        # The read reaches gh through subprocess, so a missing binary is an
-        # OSError. It must return 2 through this gate, not escape it.
         _patch_source(monkeypatch, _EmptySource())
         monkeypatch.setattr(plan_run.time, "sleep", lambda s: None)
 
@@ -948,9 +924,6 @@ class TestExactGateMembership:
         gh: FakeGh,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        # Membership lost #101, but #102 still depends on it, so build_graph
-        # resolves #101 as an EXTERNAL node. Counting it let the gate pass
-        # while the driver could never dispatch #101.
         _patch_source(monkeypatch, _EmptySource())
         monkeypatch.setattr(plan_run.time, "sleep", lambda s: None)
         graph = Graph(
@@ -989,8 +962,6 @@ class TestExactGateMembership:
         gh: FakeGh,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        # json.loads("1e309") is inf, and int(inf) raises OverflowError in the
-        # adapter. It must return 2 through the gate, not escape it.
         _patch_source(monkeypatch, _EmptySource())
         monkeypatch.setattr(plan_run.time, "sleep", lambda s: None)
 
@@ -1020,8 +991,6 @@ class TestExactGateMembership:
         gh: FakeGh,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        # A sub-issue object without "number" makes the adapter raise KeyError.
-        # It must return 2 through the gate, not escape it and skip the retries.
         _patch_source(monkeypatch, _EmptySource())
         monkeypatch.setattr(plan_run.time, "sleep", lambda s: None)
 

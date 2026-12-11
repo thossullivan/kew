@@ -42,20 +42,9 @@ from kew.worktree import _copy_sync_guard
 BRANCH = "agent/issue-2457"
 OWNED = "src/owned.py"
 UNRELATED = "src/unrelated.py"
-#: A file the base changed once and has not touched since, so the bytes kew's
-#: own base integration left in the checkout are ALSO the base head's current
-#: content. Only the integration exempts it, which makes it the path that
-#: proves what an unreadable integration must not do.
 CARRIED = "src/carried.py"
-#: A file the base deleted AFTER kew integrated it: the branch and the
-#: integration both still hold it, so only a hand-made sync would remove it.
 GONE = "src/gone.py"
 _IDENTITY = CanonicalIdentity(name="kew", email="kew@example.invalid")
-
-
-# ---------------------------------------------------------------------------
-# The rule itself
-# ---------------------------------------------------------------------------
 
 
 def _entry(path: str, digest: str) -> ManifestEntry:
@@ -165,11 +154,8 @@ def test_a_deletion_the_base_head_made_is_a_copy() -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        # The base head still holds the file: an ordinary deletion.
         {"upstream_digest": {GONE: "b" * 64}.get},
-        # The integration had already dropped it: kew's merge brought that.
         {"integrated_digest": lambda _path: None},
-        # The filter did not publish the deletion.
         {"published_paths": ()},
     ],
 )
@@ -198,11 +184,6 @@ def test_deletions_and_writes_are_named_together_in_path_order() -> None:
     )
 
     assert [flag.split(":")[0] for flag in flags] == [GONE, UNRELATED]
-
-
-# ---------------------------------------------------------------------------
-# ...end to end, through a real canonical publication
-# ---------------------------------------------------------------------------
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -252,7 +233,6 @@ def scene(tmp_path: Path) -> dict[str, Any]:
     _git(seed, "commit", "-qm", "base")
     _git(seed, "push", "-q", "origin", "main")
 
-    # The branch's own work, and the head its remediation publishes onto.
     (seed / OWNED).write_text("owned = 2\n")
     _git(seed, "commit", "-qam", "the node's own change")
     head = _git(seed, "rev-parse", "HEAD")
@@ -275,7 +255,6 @@ def scene(tmp_path: Path) -> dict[str, Any]:
     checkout.parent.mkdir()
     _git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(checkout))
     worktree.write_checkout_generation(checkout)
-    # What kew's base integration left behind, before the agent touched it.
     (checkout / UNRELATED).write_text("unrelated = 2\n")
     (checkout / CARRIED).write_text("carried = 2\n")
     return {
@@ -439,11 +418,6 @@ def test_a_base_that_has_not_moved_since_the_integration_judges_nothing(
     assert published.commit_sha == _branch_head(Path(scene["origin"]))
 
 
-# ---------------------------------------------------------------------------
-# A tree that will not answer leaves the publication unjudged, so it is held
-# ---------------------------------------------------------------------------
-
-
 def _assert_held_unjudged(scene: dict[str, Any], scratch: Path) -> None:
     with pytest.raises(PublicationHeld) as raised:
         _publish(scene, scratch)
@@ -546,11 +520,6 @@ def test_an_unarmed_publication_behaves_exactly_as_before(
     published = _publish(scene, tmp_path / "scratch", copy_sync=None)
 
     assert published.commit_sha == _branch_head(Path(scene["origin"]))
-
-
-# ---------------------------------------------------------------------------
-# What arms the rule, and what tells the agent not to earn it
-# ---------------------------------------------------------------------------
 
 
 def test_the_guard_is_armed_only_when_the_host_knows_what_it_integrated(

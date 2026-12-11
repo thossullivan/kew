@@ -61,9 +61,6 @@ def _refuse_pending_run(store: RunStore, run_id: str) -> None:
                 )
             )
     except Exception:
-        # "issuer refusal", not "credential refusal": the strict semgrep gate
-        # reads a logger call naming a credential as a leak, and this line
-        # carries a run id only.
         _logger.warning("could not record the issuer refusal: run=%s", run_id)
 
 

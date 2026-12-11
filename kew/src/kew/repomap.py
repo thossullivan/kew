@@ -15,7 +15,6 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Directories to always skip
 _SKIP_DIRS: frozenset[str] = frozenset(
     {
         ".git",
@@ -36,8 +35,8 @@ _SKIP_DIRS: frozenset[str] = frozenset(
         ".eggs",
         ".next",
         ".nuxt",
-        "target",  # Rust/Java build output
-        "vendor",  # Go vendor
+        "target",
+        "vendor",
         ".worktrees",
         "coverage",
         ".coverage",
@@ -45,7 +44,6 @@ _SKIP_DIRS: frozenset[str] = frozenset(
     }
 )
 
-# File extensions we know how to parse
 _SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(
     {
         ".py",
@@ -72,7 +70,7 @@ class SymbolDef:
     """A symbol definition extracted from source code."""
 
     name: str
-    kind: str  # function, class, method, struct, interface, trait, etc.
+    kind: str
     line: int = 0
     signature: str = ""
     children: list[SymbolDef] = field(default_factory=list)
@@ -95,7 +93,6 @@ def extract_symbols(path: Path) -> list[SymbolDef]:
     except (UnicodeDecodeError, OSError):
         return []
 
-    # Quick binary check
     if "\x00" in source:
         return []
 
@@ -117,11 +114,6 @@ def extract_symbols(path: Path) -> list[SymbolDef]:
         return _extract_csharp(source)
 
     return []
-
-
-# ---------------------------------------------------------------------------
-# Python — uses ast for accuracy
-# ---------------------------------------------------------------------------
 
 
 def _extract_python(source: str) -> list[SymbolDef]:
@@ -174,10 +166,6 @@ def _py_func_signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     return f"{prefix} {node.name}({args}){ret}"
 
 
-# ---------------------------------------------------------------------------
-# JavaScript / TypeScript — regex-based
-# ---------------------------------------------------------------------------
-
 _JS_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
@@ -209,10 +197,6 @@ def _extract_js_ts(source: str) -> list[SymbolDef]:
     return _regex_extract(source, _JS_PATTERNS)
 
 
-# ---------------------------------------------------------------------------
-# Go — regex-based
-# ---------------------------------------------------------------------------
-
 _GO_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(r"^type\s+(\w+)\s+struct\b", re.MULTILINE),
@@ -236,10 +220,6 @@ _GO_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 def _extract_go(source: str) -> list[SymbolDef]:
     return _regex_extract(source, _GO_PATTERNS)
 
-
-# ---------------------------------------------------------------------------
-# Rust — regex-based
-# ---------------------------------------------------------------------------
 
 _RUST_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
@@ -268,10 +248,6 @@ def _extract_rust(source: str) -> list[SymbolDef]:
     return _regex_extract(source, _RUST_PATTERNS)
 
 
-# ---------------------------------------------------------------------------
-# Java — regex-based
-# ---------------------------------------------------------------------------
-
 _JAVA_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
@@ -298,10 +274,6 @@ def _extract_java(source: str) -> list[SymbolDef]:
     return _regex_extract(source, _JAVA_PATTERNS)
 
 
-# ---------------------------------------------------------------------------
-# Ruby — regex-based
-# ---------------------------------------------------------------------------
-
 _RUBY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^\s*class\s+(\w+)", re.MULTILINE), "class"),
     (re.compile(r"^\s*module\s+(\w+)", re.MULTILINE), "module"),
@@ -312,10 +284,6 @@ _RUBY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 def _extract_ruby(source: str) -> list[SymbolDef]:
     return _regex_extract(source, _RUBY_PATTERNS)
 
-
-# ---------------------------------------------------------------------------
-# C / C++ — regex-based
-# ---------------------------------------------------------------------------
 
 _C_CPP_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
@@ -335,10 +303,6 @@ _C_CPP_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 def _extract_c_cpp(source: str) -> list[SymbolDef]:
     return _regex_extract(source, _C_CPP_PATTERNS)
 
-
-# ---------------------------------------------------------------------------
-# C# — regex-based
-# ---------------------------------------------------------------------------
 
 _CSHARP_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
@@ -362,11 +326,6 @@ def _extract_csharp(source: str) -> list[SymbolDef]:
     return _regex_extract(source, _CSHARP_PATTERNS)
 
 
-# ---------------------------------------------------------------------------
-# Shared helpers
-# ---------------------------------------------------------------------------
-
-
 def _regex_extract(
     source: str,
     patterns: list[tuple[re.Pattern[str], str]],
@@ -383,9 +342,7 @@ def _regex_extract(
             if key in seen:
                 continue
             seen.add(key)
-            # Calculate line number
             line_num = source[: match.start()].count("\n") + 1
-            # Get the matched line as signature
             line_idx = line_num - 1
             sig = lines[line_idx].strip() if line_idx < len(lines) else ""
             symbols.append(
@@ -450,7 +407,6 @@ def generate_repo_map(
     if not source_files:
         return ""
 
-    # Extract symbols per file
     file_symbols: list[tuple[Path, list[SymbolDef]]] = []
     for fpath in source_files:
         syms = extract_symbols(fpath)
@@ -460,13 +416,11 @@ def generate_repo_map(
     if not file_symbols:
         return ""
 
-    # Score files: prioritize those mentioned in the hint
     hint_lower = hint.lower()
 
     def _file_score(item: tuple[Path, list[SymbolDef]]) -> tuple[int, str]:
         fpath, syms = item
         rel = str(fpath.relative_to(root))
-        # Higher score (lower sort key) if file name or symbols match hint
         hint_match = 0
         if hint_lower:
             rel_lower = rel.lower()
@@ -476,12 +430,10 @@ def generate_repo_map(
                 for sym in syms:
                     if len(word) > 2 and word in sym.name.lower():
                         hint_match -= 5
-        # Secondary: more symbols = more important
         return (hint_match, rel)
 
     file_symbols.sort(key=_file_score)
 
-    # Build output, respecting token budget
     parts: list[str] = []
     tokens_used = 0
     files_included = 0
@@ -489,7 +441,6 @@ def generate_repo_map(
     for fpath, syms in file_symbols:
         rel = str(fpath.relative_to(root))
 
-        # Try full section first
         section = _format_file_section(rel, syms)
         section_tokens = _estimate_tokens(section)
 
@@ -499,9 +450,7 @@ def generate_repo_map(
             files_included += 1
             continue
 
-        # Budget exceeded — try truncating symbols within this file
         if not parts:
-            # First file: include as many symbols as fit
             truncated = _format_file_section_truncated(
                 rel, syms, max_tokens - tokens_used
             )
@@ -511,7 +460,6 @@ def generate_repo_map(
                 files_included += 1
             break
         else:
-            # Already have some files — stop here
             remaining = len(file_symbols) - files_included
             if remaining > 0:
                 parts.append(f"... and {remaining} more files")
@@ -538,7 +486,6 @@ def _format_file_section_truncated(
             lines.append(f"  │ ... and {remaining} more symbols")
             break
         lines.append(line)
-        # Skip children in truncated mode to save space
     return "\n".join(lines) if len(lines) > 1 else ""
 
 

@@ -42,7 +42,6 @@ def _run(fetch, *, timeout_secs=300, grace_secs=90, poll=15) -> CiResult:
         poll_interval_secs=poll,
         grace_secs=grace_secs,
         _fetch=fetch,
-        # No legacy statuses either: never a live gh read from a test.
         _fetch_status=lambda repo, sha: CommitStatus("pending", 0),
         _now=clock.now,
         _sleep=clock.sleep,
@@ -61,13 +60,6 @@ def test_neutral_beside_a_success_is_green():
         CheckRun("b", "completed", "success"),
     ]
     assert _run(_seq_fetch([runs])).conclusion == "success"
-
-
-# ---------------------------------------------------------------------------
-# A skipped check is never green. Private-repository CI skips the
-# self-hosted `test` job for an agent PR until a human adds `ci-approved`, so
-# a head whose tests never ran must wait, not pass (and not fail).
-# ---------------------------------------------------------------------------
 
 
 def test_skipped_test_job_is_awaiting_approval_not_green():
@@ -99,7 +91,6 @@ def test_no_check_runs_at_all_is_not_green():
 
 
 def test_approved_head_whose_tests_passed_is_green():
-    # `opened` skipped the job; the human's `ci-approved` label ran it.
     runs = [
         CheckRun("test", "completed", "skipped", id=10),
         CheckRun("lint", "completed", "success", id=11),
@@ -109,9 +100,6 @@ def test_approved_head_whose_tests_passed_is_green():
 
 
 def test_a_later_unrelated_label_event_keeps_a_tested_head_green():
-    # A `labeled` event for another label (say pr-pending-review) runs a new
-    # workflow on the SAME head whose jobs are all skipped. The check runs API
-    # returns both; the head's tests still ran and passed.
     runs = [
         CheckRun("lint", "completed", "success", id=1),
         CheckRun("test", "completed", "success", id=2),
@@ -195,27 +183,19 @@ def test_fetch_error_is_transient_then_times_out():
 
 
 def test_aggregate_incomplete_is_pending():
-    # _aggregate never receives an empty list in wait_for_ci (callers handle the
-    # empty case); an incomplete check is the "keep polling" signal.
     state, _ = _aggregate(
         [CheckRun("a", "in_progress", None)], ["test", "agent-image-scan"]
     )
     assert state == "pending"
 
 
-# ---------------------------------------------------------------------------
-# _gh_check_runs — parse/error path (real fetch path, monkeypatched subprocess)
-# ---------------------------------------------------------------------------
-
 NDJSON_MULTI_PAGE = (
     '{"name": "lint", "status": "completed", "conclusion": "success"}\n'
     '{"name": "test", "status": "in_progress", "conclusion": null}\n'
-    "\n"  # intentional blank line between pages — parser must skip it
+    "\n"
     '{"name": "build", "status": "completed", "conclusion": "failure"}\n'
 )
 
-
-# --- Infra-dead classification (F5) ---------------------------------------
 
 from kew.ci_failure import (  # noqa: E402
     JobRun,
@@ -249,7 +229,6 @@ def test_classify_code_failure_when_a_step_ran():
 
 
 def test_classify_infra_dead_when_no_step_ran():
-    # Billing failure / runner offline: jobs report red with zero executed steps.
     jobs = [
         JobRun("build", "failure", executed_steps=0),
         JobRun("test", "failure", executed_steps=0),
@@ -267,11 +246,6 @@ def test_classify_code_failure_if_any_job_ran_a_step():
         JobRun("lint", "failure", executed_steps=1),
     ]
     assert classify_ci_failure(jobs) == "code_failure"
-
-
-# ---------------------------------------------------------------------------
-# A CI that posts only legacy commit statuses decides like the driver.
-# ---------------------------------------------------------------------------
 
 
 def _statuses_run(state: str, total: int, **kwargs) -> CiResult:
@@ -293,7 +267,6 @@ def _statuses_run(state: str, total: int, **kwargs) -> CiResult:
 
 
 def test_statuses_only_success_is_not_green_after_grace():
-    # A commit status never makes a head green on its own.
     res = _statuses_run("success", 2, grace_secs=0)
     assert res.conclusion == "no_checks"
     assert res.evidence == "commit statuses green but no check runs: merge by hand"
@@ -322,7 +295,6 @@ def test_an_early_success_status_then_green_check_runs_is_green():
         _sleep=clock.sleep,
     )
     assert res.conclusion == "success"
-    # Green from the check runs, never from the early commit status.
     assert res.evidence == "CI green (1 check)"
 
 
@@ -385,7 +357,6 @@ def _status_poll(status_pages: list, *, timeout_secs: int, grace_secs: int):
 
 def test_an_unreadable_status_after_grace_keeps_polling():
     res = _status_poll([RuntimeError("HTTP 502")], timeout_secs=120, grace_secs=0)
-    # Past the grace period it still polls, until the overall timeout.
     assert res.conclusion == "timeout"
     assert "commit status unreadable" in res.evidence
 

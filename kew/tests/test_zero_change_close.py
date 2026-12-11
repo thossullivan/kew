@@ -144,8 +144,6 @@ def _complete(
     provider: str = "github",
     run_id: str = "run-1",
 ) -> Any:
-    # Canonical publication binds the judgment to the base recorded before
-    # the agent ran; the test reads it with git, which the host does not.
     try:
         base = subprocess.run(
             [TOOL_PATHS["git"], "rev-parse", "HEAD"],
@@ -155,10 +153,7 @@ def _complete(
             text=True,
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
-        base = ""  # an unreadable workspace records no base, and no judgment
-    # This helper models the checkout-mode host path (origin/<base> read in
-    # the workspace); canonical mode records a judgment only from walker
-    # evidence, which the contained-path tests below supply.
+        base = ""
     config = DispatchConfig()
     config.publication.publish = "checkout"
     config.sandbox.dangerously_skip_containment = True
@@ -194,8 +189,6 @@ class TestCandidateCreation:
         assert judgment.state == CANDIDATE
         assert judgment.lineage_key == "github:42"
         assert [c for c in commands if c[0] != "git"] == []
-        # Nothing was published, so nothing is queued for a human reviewer:
-        # a candidate earns no PR, no merge and no review-WIP credit.
         assert store.list_publication_jobs() == []
         assert store.get("run-1").pr_url is None
 
@@ -344,7 +337,6 @@ class TestContainedDispatchLandsTheCandidateHostSide:
 
         from kew.publication_canonical import CanonicalNoChange
 
-        # The contained path carries the walker's verified empty package.
         evidence = CanonicalNoChange(
             artifact=SimpleNamespace(
                 entries=(), deletions=(), base_sha="c" * 40, content=lambda _e: b""

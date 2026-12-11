@@ -17,29 +17,19 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from collections.abc import Set as AbstractSet
 
-#: The journaled node status a landed node reads as.
 DONE = "done"
 
-#: Node states no further observation can move. ``cancelled`` is terminal but
-#: NOT done: it still counts against ``remaining``.
 TERMINAL_NODE_STATES = frozenset({DONE, "cancelled"})
 
-#: The tick signal for an epic with nothing remaining — ``TerminalSignal.COMPLETE``
-#: by value.
 COMPLETE_SIGNAL = "complete"
 
 _CLOSED = "CLOSED"
 _MERGED = "MERGED"
 
-#: Prefix of the journaled ``stuck`` reason a tick writes on a node whose pull
-#: request MERGED while its tracker item is still OPEN.
 MERGED_UNCLOSED_REASON = "merged_unclosed"
 
-#: The merge pass's own word for the same condition.
 MERGED_NOT_CLOSED_REASON = "merged-not-closed"
 
-#: Every journaled ``stuck`` reason that says "PR merged, tracker item still
-#: OPEN". Matched as prefixes: both are written with trailing prose.
 MERGED_UNCLOSED_REASONS = (MERGED_UNCLOSED_REASON, MERGED_NOT_CLOSED_REASON)
 
 

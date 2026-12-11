@@ -62,7 +62,7 @@ from kew.run_store import CURRENT_SCHEMA_VERSION, SqliteRunStore
 
 runner = CliRunner()
 
-CONTINUE = 10  # a PROGRESSING/AWAITING_MERGES tick child (cli.epic)
+CONTINUE = 10
 CHANGED = "kew changed under the drive: restarting"
 _BACKSTOP = 12
 
@@ -207,13 +207,10 @@ def test_a_source_change_between_ticks_launches_nothing_and_re_execs_once(
     with pytest.raises(_Replaced):
         _run(cfg, tick, source, execv, _after_round_one(ticks, source))
 
-    # The first round ran on the start-time code; the change landed after
-    # it, so no second round launched.
     assert ticks == ["epic:a", "epic:b"]
     assert len(execv.calls) == 1
     path, argv, env = execv.calls[0]
     assert (path, argv) == (sys.executable, list(sys.orig_argv))
-    # The lease is still held at the exec, and the new process is handed it.
     assert execv.holder_at_exec is not None
     assert env[DRIVE_RESUME_ENV] == execv.holder_at_exec.token
     assert DRIVE_RESUME_ENV not in os.environ
@@ -266,7 +263,7 @@ def test_a_running_tick_finishes_before_the_re_exec(
 
     def plan(name: str, _count: int) -> None:
         execv.order.append(f"start {name}")
-        _move(source)  # the checkout moves under a running tick child
+        _move(source)
         execv.order.append(f"end {name}")
 
     _, tick = _ticker(ledger, plan)
@@ -467,7 +464,6 @@ def test_a_tick_that_outlives_the_refused_heartbeat_still_re_execs_on_new_code(
         f"ledger schema {newer} is newer than this drive's "
         f"{CURRENT_SCHEMA_VERSION}: restarting"
     ]
-    # The lease the new process resumes is still this drive's.
     assert execv.holder_at_exec is not None
     assert execv.calls[0][2][DRIVE_RESUME_ENV] == execv.holder_at_exec.token
     _bump_schema(cfg, CURRENT_SCHEMA_VERSION)
@@ -504,11 +500,6 @@ def test_a_lock_another_drive_took_exits_lost_even_when_the_code_moved(
     assert "lost the drive lock" in (ledger.get_meta(DRIVE_EXIT_KEY) or "")
     holder = current_holder(ledger)
     assert holder is not None and holder.token == "another-drive"
-
-
-# --------------------------------------------------------------------------- #
-# A run-request child across the restart
-# --------------------------------------------------------------------------- #
 
 
 class _Spawner:
@@ -571,8 +562,6 @@ def test_a_restart_waits_for_the_run_request_child_it_started(
         execv(path, argv, env)
 
     def sleep(_seconds: float) -> None:
-        # The clock boundary: the request's child ends during the drive's
-        # first wait for it.
         execv.order.append("child ends")
         [child] = spawner.children
         child.kill()
@@ -629,8 +618,6 @@ def test_a_re_execd_drive_waits_on_and_collects_the_child_its_earlier_self_start
     assert len(spawner.children) == 1
     assert _request_states(ledger) == [rr.RUNNING, rr.QUEUED]
 
-    # The child exits; wait for that without collecting it, as the exec'd
-    # process would find it: a zombie only its parent can collect.
     os.kill(child.pid, signal.SIGKILL)
     os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
     after()
@@ -723,11 +710,6 @@ def test_a_resume_token_from_another_pid_takes_nothing(ledger: Any) -> None:
     assert isinstance(refused, DriveRefusal)
 
 
-# --------------------------------------------------------------------------- #
-# The code identity
-# --------------------------------------------------------------------------- #
-
-
 def test_an_installed_package_is_identified_by_its_content(source: Path) -> None:
     before = code_identity(source)
     (source / "__pycache__").mkdir()
@@ -776,7 +758,7 @@ def test_an_unreadable_head_is_warned_about_and_the_content_identifies_it(
     pkg = _checkout(tmp_path, "a" * 40)
     head = tmp_path / ".git" / "HEAD"
     head.unlink()
-    head.mkdir()  # reading it raises IsADirectoryError
+    head.mkdir()
 
     identity = code_identity(pkg)
 
@@ -816,9 +798,6 @@ def test_a_stop_requested_alongside_a_restart_stops_the_drive(
     assert ticks == ["epic:a"]
     assert execv.calls == []
     assert current_holder(ledger) is None
-
-
-# --- A refusal that will repeat leaves a launchd drive down ----------
 
 
 def _start(cfg: Any, ledger: Any, source: Path) -> int:
@@ -937,7 +916,6 @@ def test_drive_status_names_the_refusal_that_stopped_the_drive(
     assert code_identity(source) in result.output
     assert fix in result.output
 
-    # Still too new to open: --json cannot read the rest, yet says why.
     refused = status("--json")
     assert refused.exit_code == 2, refused.output
     document = json.loads(refused.stdout)

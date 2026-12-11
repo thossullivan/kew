@@ -43,8 +43,6 @@ from support.workflow_runners import (
     workflow_paths,
 )
 
-# Private behaviour, unchanged: exactly these jobs use the self-hosted runner
-# while the repository is private.
 EXPECTED_PRIVATE_SELF_HOSTED = {
     "approval.yml": {"decide"},
     "audit-anchor.yml": {"anchor"},
@@ -53,8 +51,6 @@ EXPECTED_PRIVATE_SELF_HOSTED = {
     "release.yml": {"serial-tests"},
 }
 
-# Host-state workflows act on state that exists only on the operator machine,
-# so outside a private repository they are skipped rather than run hosted.
 HOST_STATE_JOBS = {
     ("approval.yml", "decide"),
     ("audit-anchor.yml", "anchor"),
@@ -67,8 +63,6 @@ NOT_HOSTED = "runner.environment != 'github-hosted'"
 SHA_REF = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<ref>\S+)(?P<rest>.*)$", re.M)
 
-# Copied from gitleaks_8.30.0_checksums.txt, published with the v8.30.0
-# release. The pinned version is GITLEAKS_VERSION in the workflows.
 GITLEAKS_SHA256 = {
     "darwin_arm64": "b251ab2bcd4cd8ba9e56ff37698c033ebf38582b477d21ebd86586d927cf87e7",
     "darwin_x64": "ca221d012d247080c2f6f61f4b7a83bffa2453806b0c195c795bbe9a8c775ed5",
@@ -94,9 +88,6 @@ def _condition(value: object) -> str:
     if raw.startswith("${{") and raw.endswith("}}"):
         raw = raw[3:-2].strip()
     return raw
-
-
-# --- Runner selection -------------------------------------------------------
 
 
 def _assert_never_self_hosted_unless_private(workflows: dict[str, dict]) -> None:
@@ -243,7 +234,6 @@ def test_host_state_jobs_are_skipped_outside_a_private_repository() -> None:
     [
         (RUNNER_BY_EVENT_VISIBILITY, SELF_HOSTED, HOSTED_RUNNER),
         (RUNNER_BY_RESOLVED_VISIBILITY, SELF_HOSTED, HOSTED_RUNNER),
-        # Fail-open spelling: an empty visibility would pick self-hosted.
         (
             "${{ github.event.repository.visibility == 'public' "
             "&& 'ubuntu-latest' || 'self-hosted' }}",
@@ -332,9 +322,6 @@ def test_runner_assertions_fail_red_for_forbidden_mutations() -> None:
         )
 
 
-# --- Action pinning ---------------------------------------------------------
-
-
 def _uses_refs(text: str) -> list[tuple[str, str]]:
     return [
         (match.group("ref").strip("'\""), match.group("rest"))
@@ -345,7 +332,6 @@ def _uses_refs(text: str) -> list[tuple[str, str]]:
 def _assert_every_uses_is_sha_pinned(name: str, text: str) -> None:
     for ref, rest in _uses_refs(text):
         if ref.startswith("./") or "@" not in ref:
-            # A local action runs code from this checkout, pinned by the commit.
             assert ref.startswith("./"), f"{name}: unpinned uses {ref!r}"
             continue
         assert SHA_REF.match(ref), (
@@ -364,7 +350,6 @@ def test_every_uses_is_pinned_to_a_full_commit_sha() -> None:
         text = path.read_text(encoding="utf-8")
         _assert_every_uses_is_sha_pinned(path.name, text)
         seen += len(_uses_refs(text))
-    # Parsed from YAML too, so a `uses:` the line pattern missed still counts.
     parsed = [
         step["uses"]
         for data in _workflows().values()
@@ -394,9 +379,6 @@ def test_every_uses_is_pinned_to_a_full_commit_sha() -> None:
 def test_pin_check_rejects_tags_short_shas_and_missing_comments(line: str) -> None:
     with pytest.raises(AssertionError):
         _assert_every_uses_is_sha_pinned("synthetic.yml", line + "\n")
-
-
-# --- gitleaks checksum ------------------------------------------------------
 
 
 def _install_step(workflow: str, job: str) -> dict:
@@ -444,7 +426,6 @@ def test_gitleaks_install_refuses_a_substituted_archive(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     extracted = tmp_path / "extracted"
-    # curl writes a substitute archive; tar records that it ever ran.
     _write_stub(
         bin_dir,
         "curl",
@@ -473,19 +454,9 @@ def test_gitleaks_install_refuses_a_substituted_archive(
     assert not extracted.exists(), "tar ran on an archive that failed its checksum"
 
 
-# --- The Switchyard image is opt-in -------------------------------------------
-#
-# The kew-switchyard image compiles upstream's public source at a pinned
-# commit, which is slow and needs the network, so the tooling is opt-in:
-# ci.yml and release.yml set one switch at the workflow level, to "1" only on
-# the private runner. tests/test_switchyard_image_skip.py pins what the value
-# does.
-
 RUN_ENV = "KEW_SWITCHYARD_IMAGE"
 RUN_EXPRESSION = "${{ github.event.repository.visibility == 'private' && '1' || '' }}"
 RUN_WORKFLOWS = ("ci.yml", "release.yml")
-# An opted-in job proves the marked tests are still selected before it runs
-# them; the script no-ops when the switch is off.
 ASSERT_STEP = "Preflight — the opted-in run selects the Switchyard image tests"
 LINUX_ONLY = "runner.os == 'Linux'"
 PROVISION_STEP = "Preflight — provision Docker inputs on ephemeral Linux runners"
@@ -599,7 +570,6 @@ def test_hosted_builds_label_the_agent_image_with_its_inputs_digest(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     builds = tmp_path / "builds"
-    # uv runs this interpreter (kew is importable from it); docker records builds.
     _write_stub(bin_dir, "uv", f'shift 4\nexec "{sys.executable}" "$@"\n')
     _write_stub(
         bin_dir,
@@ -630,7 +600,6 @@ def test_hosted_builds_label_the_agent_image_with_its_inputs_digest(
 
 
 def _triggers(workflow: dict) -> set[str]:
-    # PyYAML reads the bare key `on:` as the boolean True.
     on = workflow.get(True, workflow.get("on"))
     if isinstance(on, str):
         return {on}
@@ -638,19 +607,12 @@ def _triggers(workflow: dict) -> set[str]:
 
 
 def test_every_pull_request_checkout_keeps_the_token_out_of_git_config() -> None:
-    # Audit 2026-10-06 R2: pull_request workflows run PR-authored code (tests,
-    # build hooks, scripts), much of it on the self-hosted runner. A checkout
-    # that persists credentials leaves GITHUB_TOKEN in .git/config, where that
-    # code can read it. No such job needs an authenticated Git operation after
-    # its checkout.
     pull_request_workflows = {
         name: workflow
         for name, workflow in _workflows().items()
         if _triggers(workflow) & {"pull_request", "pull_request_target"}
     }
     assert {"ci.yml", "docs.yml"} <= set(pull_request_workflows)
-    # A job-level `uses:` runs a reusable workflow whose checkouts this scan
-    # cannot see; none exists today, so refuse one rather than miss it.
     reusable = [
         f"{name}:{job_name}"
         for name, workflow in pull_request_workflows.items()

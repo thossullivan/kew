@@ -39,11 +39,8 @@ def claim_snapshot_matches(
     )
 
 
-# The started state a claim moves an issue INTO — distinct from the review
-# state kew writes on PR creation.
 _IN_PROGRESS_DEFAULT = "In Progress"
 
-# The Linear state types an item is still OPEN in.
 _OPEN_STATE_TYPES = frozenset({"backlog", "unstarted", "started", "triage"})
 
 _TEAM_STATES_QUERY = """
@@ -70,8 +67,6 @@ query ReadyIssues($key: String!, $stateId: ID!) {
 }
 """
 
-# `issue(id:)` accepts BOTH the UUID and the human identifier ("SFD-133"), so
-# title/description/url/labels all resolve from a bare identifier lookup.
 _ISSUE_FETCH_QUERY = """
 query IssueForDispatch($id: String!) {
   issue(id: $id) {
@@ -101,9 +96,6 @@ mutation IssueUpdate($id: String!, $input: IssueUpdateInput!) {
 }
 """
 
-# The no-change outcome look: is the item still open, and does it already
-# carry this judgment's synchronization marker? One query, because the two
-# answers have to describe the same moment.
 _ISSUE_OUTCOME_QUERY = """
 query IssueOutcome($id: String!) {
   issue(id: $id) {
@@ -156,8 +148,6 @@ class LinearTracker:
         self.mutation_outcome_ambiguous = False
         self._claim_fields: dict[str, Any] = {}
 
-    # -- read ---------------------------------------------------------------
-
     def list_ready(self) -> list[dict[str, Any]]:
         """Issues in the team's ready (``unstarted``-type) workflow state."""
         state_id = self._resolve_state_id("unstarted")
@@ -186,8 +176,6 @@ class LinearTracker:
                 {"name": node["name"]} for node in label_nodes if node.get("name")
             ],
         }
-
-    # -- mutations (gated on tracker.type == "linear" at construction) -------
 
     def claim_state(self) -> dict[str, str]:
         """Resolve the mutation target before recording durable claim intent."""
@@ -256,8 +244,6 @@ class LinearTracker:
         state_id = self._resolve_state_id("completed")
         self._issue_update(item_id, {"stateId": state_id})
 
-    # -- no-change outcome adapter ------------------------------------------
-
     def observe_no_change_item(self, item_id: str, *, marker: str) -> ItemObservation:
         """One look at a Linear issue: open or closed, and marked or not.
 
@@ -289,8 +275,6 @@ class LinearTracker:
         except LinearApiError:
             return False
         return True
-
-    # -- internals ----------------------------------------------------------
 
     def _workflow_states(self) -> list[dict[str, Any]]:
         if self._states is None:

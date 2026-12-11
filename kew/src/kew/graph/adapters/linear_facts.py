@@ -42,8 +42,6 @@ if TYPE_CHECKING:
     from kew.linear.client import LinearClient
     from kew.run_store import RunStore
 
-# Issue state + labels for one Linear issue, keyed by its human identifier
-# (``issue(id:)`` accepts the ``SFD-12`` shorthand).
 _ISSUE_FACTS_QUERY = """
 query IssueFacts($id: String!) {
   issue(id: $id) {
@@ -113,8 +111,6 @@ class LinearFactsReader:
                 "--state",
                 "all",
                 "--limit",
-                # One GitHub GraphQL page: ``gh`` must not quietly paginate
-                # this batch.
                 "100",
                 "--json",
                 _LINK_PR_FIELDS,
@@ -223,7 +219,6 @@ class LinearFactsReader:
             admission_status=admission_status,
             pr_state=pr_state,
             pr_link_source=pr_link_source,
-            # Linear cannot observe GitHub closing references: not a fact here.
             pr_has_closing_ref=None,
         )
 
@@ -296,8 +291,6 @@ class LinearFactsReader:
         if getattr(run, "status", None) != "awaiting_publication" or not pr_url:
             return
         normalized = str(state or "OPEN").upper()
-        # A closed-unmerged PR is not published work: finalizing here would
-        # terminal the continuation and strand the preserved branch.
         if normalized not in {"OPEN", "MERGED"}:
             return
         reconcile_awaiting_publication(
@@ -422,8 +415,6 @@ class LinearFactsReader:
             return "CLOSED", "COMPLETED"
         if stype == "canceled":
             return "CLOSED", "CANCELLED"
-        # No resolvable state (an unknown id -> empty payload) reads as ""
-        # rather than OPEN.
         if not stype:
             return "", None
         return "OPEN", None

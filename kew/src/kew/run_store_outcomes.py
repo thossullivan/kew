@@ -25,18 +25,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from collections.abc import Sequence
 
-#: The Monday of the UTC week containing a stored ISO-8601 timestamp column.
-#: A literal (no parameters) so it can be interpolated into a SELECT list and
-#: a GROUP BY without a bound value appearing twice.
 _WEEK_OF = "date({column}, 'weekday 0', '-6 days')"
 
-#: ``error_category`` of the two marker rows ``record_base_integration_step``
-#: writes.
 MARKER_ERROR_CATEGORIES = ("base_integration_step", "base_integration_exhausted")
 
-#: Run kinds whose subject is an already-open PR plus the kinds that are not
-#: implementation work at all. A merged PR is "authored by kew" when some run
-#: outside this set carries its URL.
 NON_AUTHORING_RUN_KINDS = (
     "review",
     "ci_fix",
@@ -49,23 +41,16 @@ NON_AUTHORING_RUN_KINDS = (
     "acceptance_author",
 )
 
-#: The verdicts that read as merge-ready.
 READY_VERDICTS = ("READY", "READY_WITH_RESIDUALS")
 
-#: How far before the window a run may have started and still be attributed to
-#: a PR or an item inside it. It bounds *attribution* only.
 ATTRIBUTION_LOOKBACK_DAYS = 14
 
-#: Largest window ``outcome_*`` reads will serve.
 MAX_OUTCOME_WEEKS = 52
 
-#: ``runs.pr_state`` for a PR the sync saw merged.
 MERGED_PR_STATE = "MERGED"
 
-#: The node status whose arrival is the "issue closed" proxy.
 NODE_STATUS_DONE = "done"
 
-#: The driver's per-node transition event, as ``journal.record_tick`` emits it.
 NODE_STATUS_EVENT = "epic_node_status"
 
 
@@ -121,8 +106,6 @@ class OutcomeStoreMixin:
     """The weekly outcome reads of :class:`~kew.run_store.SqliteRunStore`."""
 
     if TYPE_CHECKING:
-        # Provided by the composition root; declared so the mixin body
-        # type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
 
     def _outcome_bounds(self, since: datetime) -> tuple[str, str]:
@@ -150,8 +133,6 @@ class OutcomeStoreMixin:
         authoring = NON_AUTHORING_RUN_KINDS
         merged = f"(pr_state = '{MERGED_PR_STATE}' OR pr_merged_at IS NOT NULL)"
         sql = (
-            # Every clause below is a literal; the window, the marker
-            # categories and the run kinds are all bound parameters.
             "SELECT * FROM ("  # nosec B608
             " SELECT pr_url,"
             f"  {_WEEK_OF.format(column='merged_at')} AS week_start,"
@@ -203,7 +184,6 @@ class OutcomeStoreMixin:
         markers = MARKER_ERROR_CATEGORIES
         effective = "COALESCE(NULLIF(accepted_verdict, ''), verdict)"
         sql = (
-            # Literal clauses; window, verdicts, kinds and categories are bound.
             "WITH ready AS ("  # nosec B608
             "  SELECT item_id, MIN(recorded_at) AS ready_at"
             "  FROM review_rounds"
@@ -254,7 +234,6 @@ class OutcomeStoreMixin:
         markers = MARKER_ERROR_CATEGORIES
         week = _WEEK_OF.format(column="started_at")
         sql = (
-            # Literal clauses; the window and the marker categories are bound.
             f"SELECT {week} AS week_start,"  # nosec B608
             " COALESCE(SUM(estimated_cost_usd), 0.0) AS spend_total,"
             " COALESCE(SUM(CASE WHEN pr_url IS NULL OR pr_url = ''"
@@ -284,8 +263,6 @@ class OutcomeStoreMixin:
         start, _scan = self._outcome_bounds(since)
         week = _WEEK_OF.format(column="timestamp")
         sql = (
-            # Literal clauses; the event name, the window and the status are
-            # bound.
             f"SELECT {week} AS week_start,"  # nosec B608
             " COUNT(DISTINCT COALESCE(NULLIF(item_id, ''), CAST(issue_num AS TEXT)))"
             "  AS nodes_done"

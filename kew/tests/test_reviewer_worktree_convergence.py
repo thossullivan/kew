@@ -63,7 +63,6 @@ def _remote_only_head_repo(tmp_path: Path) -> tuple[Path, str, str]:
     head_sha = run(["git", "rev-parse", "HEAD"], cwd=agent, check=True).stdout.strip()
     _git(agent, "push", "-q", "origin", "HEAD:refs/heads/agent/issue-996")
 
-    # Precondition: repo_root does not carry the PR head yet.
     missing = run(["git", "cat-file", "-e", head_sha], cwd=repo, check=False)
     assert missing.returncode != 0
     return repo, base_sha, head_sha
@@ -72,7 +71,6 @@ def _remote_only_head_repo(tmp_path: Path) -> tuple[Path, str, str]:
 def test_detached_repo_root_remote_only_head_has_clean_pinned_diff_boundary(tmp_path):
     repo, base_sha, head_sha = _remote_only_head_repo(tmp_path)
 
-    # The operator checkout is detached and has no local branch-name base ref.
     assert (
         run(
             ["git", "show-ref", "--verify", "refs/heads/main"], cwd=repo, check=False
@@ -130,12 +128,10 @@ def test_shared_remote_head_fetch_flips_both_callers(tmp_path, monkeypatch):
 
     monkeypatch.setattr(worktree, "_fetch_commit_from_origin", _mutated)
 
-    # --- reviewer arm: remote-only head forces the shared fetch ---
     repo, base_sha, head_sha = _remote_only_head_repo(tmp_path)
     with pytest.raises(RuntimeError, match="shared remote-head fetch mutated"):
         materialize_reviewer_worktree(repo, head_sha, base_ref=base_sha)
 
-    # --- dispatch arm: base refresh routes through the same shared fetch ---
     upstream = tmp_path / "d_upstream"
     upstream.mkdir()
     _git(upstream, "init", "-q", "-b", "main")
@@ -159,7 +155,6 @@ def test_reviewer_materialize_reuses_shared_clone_and_fetch(tmp_path):
     wt = materialize_reviewer_worktree(repo, head_sha, base_ref=base_sha)
     try:
         assert "the PR change" in (wt / "code.py").read_text()
-        # Detached at the recorded head (not on a branch).
         branch = run(
             ["git", "-C", str(wt), "rev-parse", "--abbrev-ref", "HEAD"], check=True
         ).stdout.strip()

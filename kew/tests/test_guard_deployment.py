@@ -33,9 +33,6 @@ REPO_ROOT = KEW_DIR.parent
 COMMITTED_GUARD = REPO_ROOT / ".claude" / "hooks" / "security-guard.sh"
 TEMPLATE_GUARD = KEW_DIR / "src" / "kew" / "_templates" / "security-guard.sh"
 
-# The one documented, deliberate addition the committed guard carries over the
-# template. Byte-for-byte (indentation and the em-dash included) — this IS the
-# spec, so an intentional change is a single conscious edit here.
 AUTO_MEMORY_ALLOWLIST_BLOCK = [
     "        # Allow Claude Code auto-memory (project memory notes) — nothing else",
     "        # under .claude/ is writable (hooks and settings stay protected).",

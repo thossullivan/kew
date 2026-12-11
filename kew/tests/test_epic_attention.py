@@ -59,11 +59,6 @@ def _one(summary: TickSummary) -> AttentionEvent:
     return events[0]
 
 
-# ---------------------------------------------------------------------------
-# the five stalls, one event each
-# ---------------------------------------------------------------------------
-
-
 def test_a_pr_awaiting_a_human_merge_is_one_merge_ready_event() -> None:
     """A READY review verdict lands the node in_review awaiting a merge."""
     summary = _summary(
@@ -133,8 +128,6 @@ def test_a_budget_preflight_hold_is_one_budget_exhausted_event() -> None:
         "sandbox_containment: runner 'claude' has no container image mapped — "
         "un-hold with `kew epic unhold 42`",
         "review_sandbox_refused",
-        # With the refusal's own fix in the reason it is still ONE
-        # sandbox_refused event — the bucket matches the prefix.
         "review_sandbox_refused: the reviewer never started — run kew sandbox "
         "build --runner claude-code, or map [sandbox] images.claude-code",
     ],
@@ -208,11 +201,6 @@ def test_a_complete_epic_reports_only_its_completion() -> None:
     assert _one(summary).kind is AttentionKind.EPIC_COMPLETE
 
 
-# ---------------------------------------------------------------------------
-# what is NOT a person's problem
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     "reason",
     [
@@ -230,13 +218,6 @@ def test_a_progressing_epic_with_nothing_waiting_emits_nothing() -> None:
     assert attention_events(EPIC, _summary(signal=TerminalSignal.PROGRESSING)) == ()
 
 
-# ---------------------------------------------------------------------------
-# a reviewer usage limit: the wait is nobody's job, the spent wait is (#2219)
-# ---------------------------------------------------------------------------
-
-# The real strings the review stage writes, not copies of them: a bucket is a
-# table of PREFIXES, and a reason the table no longer matches is exactly how one
-# of these states would go silent.
 _LIMIT_TOKEN = RunCredential(
     "claude-code", ("CLAUDE_CODE_OAUTH_TOKEN",), "1a2b3c4d5e6f"
 )
@@ -302,11 +283,6 @@ def test_an_aged_out_usage_limit_hold_still_names_its_person() -> None:
     event = _one(_summary(stuck=(StuckNode("42", _LIMIT_HELD, ()),)))
     assert event.kind is AttentionKind.HELD
     assert "usage limit" in event.action
-
-
-# ---------------------------------------------------------------------------
-# stream shape
-# ---------------------------------------------------------------------------
 
 
 def test_every_waiting_node_produces_at_most_one_event() -> None:
@@ -378,11 +354,6 @@ def test_an_event_renders_one_human_line_naming_item_and_action() -> None:
     assert event.action in line
 
 
-# ---------------------------------------------------------------------------
-# a stall clock that expires must not silence the person it was waiting for
-# ---------------------------------------------------------------------------
-
-
 def test_a_review_stalled_pr_is_still_one_merge_ready_event() -> None:
     """Past `epic.stall_days` the tick moves the in_review row out of
     `waiting` and into `stuck` as `review-stalled` (see
@@ -413,7 +384,6 @@ def test_an_aged_out_ci_gate_names_a_person_instead_of_going_quiet() -> None:
         ("sandbox_containment: no image mapped", AttentionKind.SANDBOX_REFUSED),
         ("budget_preflight: spent $17.08 > cap", AttentionKind.BUDGET_EXHAUSTED),
         ("admission_refused: no pricing entry", AttentionKind.HELD),
-        # No bucket names this one; an honored hold still needs an operator.
         ("review_residuals_unfiled", AttentionKind.HELD),
     ],
 )
@@ -451,11 +421,6 @@ def test_a_waiting_row_wins_over_the_same_item_in_stuck() -> None:
     )
     event = _one(summary)
     assert "PR #7" in event.reason
-
-
-# ---------------------------------------------------------------------------
-# An event carries the identity of the state it is about
-# ---------------------------------------------------------------------------
 
 
 def test_an_event_carries_its_node_s_state_identity() -> None:

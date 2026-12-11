@@ -72,10 +72,8 @@ from kew.service.send_back import (
 from kew.tracking import DispatchResult
 
 HEAD = "a" * 40
-#: The head after a merge-main step moved the PR past the READY one.
 MOVED = "c" * 40
 NODE = "1"
-#: The first PR number :class:`FakeForge` hands out.
 PR = 70
 BRANCH = "agent/issue-1"
 REASON = "Codex round 1: the retry loop never re-reads the claim binding."
@@ -97,12 +95,8 @@ def _placeholder_forge_for_ticks(monkeypatch: pytest.MonkeyPatch) -> None:
 def _config(tmp_path: Path) -> DispatchConfig:
     config = DispatchConfig(
         epic=EpicConfig(stall_days=3),
-        # The default budget of two rounds: the reviewer's READY plus the
-        # send-back must not exhaust it before the remediation runs.
         review=ReviewConfig(adversarial=True, blocking=True, max_rounds=2),
         project=ProjectConfig(repo="o/r"),
-        # The remediation runs on the host, so no container runtime stands
-        # between the drive and the agent launch faked below.
         sandbox=SandboxConfig(enabled=False, dangerously_skip_containment=True),
     )
     config.review.publish_status = False
@@ -153,7 +147,6 @@ def _approved_pr(head: str) -> dict[str, Any]:
         "latestReviews": [
             {
                 "state": "APPROVED",
-                # The merge gate needs the approval to postdate the READY round.
                 "submittedAt": "2099-01-01T00:00:00Z",
                 "author": {"login": APPROVER, "is_bot": False, "__typename": "User"},
             }
@@ -326,7 +319,6 @@ def agent_launches(
             "kew.review._canonical_review_publication", return_value=("b" * 40, False)
         ),
         patch("kew.review.discard_checkout"),
-        # The outcome's notification sink: no backend, so nothing is sent.
         patch("kew.review_outcome.build_notifier", return_value=CompositeNotifier([])),
     ):
         yield launches
@@ -361,22 +353,18 @@ def test_the_next_tick_remediates_a_sent_back_ready_node_under_its_item_id(
     remediator = sandbox_remediator(config, store, epic_ref=EPIC)
     _ready(store)
     _tick(store, config, tmp_path, remediator=remediator)
-    assert agent_launches.calls == []  # READY on the head: awaiting merge
+    assert agent_launches.calls == []
 
     sent = _send_back(store, config)
     assert (sent.item_id, sent.head_sha, sent.round) == (NODE, HEAD, 2)
 
     _tick(store, config, tmp_path, remediator=remediator)
 
-    # One agent launched, by the governed remediation, under the node's id.
     [launch] = agent_launches.calls
     assert launch["item_id"] == NODE
     assert launch["run_kind"] == REVIEW_REMEDIATION_RUN_KIND
-    # The brief that agent was handed carries the operator's reason.
     assert REASON in launch["prompt"]
     assert [r.run_id for r in _remediation_runs(store, NODE)] == [launch["run_id"]]
-    # Not the `kew review <PR>` path: no run and no round is keyed to the PR
-    # number, and the round cap did not convert the send-back into a hold.
     assert store.list_by_item(str(PR)) == []
     assert store.latest_review_round(str(PR)) is None
     assert store.list_epic_holds(EPIC) == []
@@ -497,7 +485,7 @@ def test_a_send_back_on_a_pr_that_is_not_open_records_nothing(
         _send_back(store, config, read_pr=lambda: pr)
 
     _assert_nothing_recorded(store, 1)
-    assert statuses.calls == []  # no NEEDS_CHANGES commit status published
+    assert statuses.calls == []
 
 
 @pytest.mark.parametrize("blocking", [True, False], ids=["blocking", "advisory"])
@@ -636,7 +624,6 @@ def test_a_reason_one_character_over_the_limit_records_nothing(
         _send_back(store, config, reason="x" * (MAX_REASON_CHARS + 1))
     _assert_nothing_recorded(store, 1)
 
-    # The limit itself is accepted, and lands whole in the stored finding.
     _send_back(store, config, reason="x" * MAX_REASON_CHARS)
     latest = store.latest_review_round(NODE)
     assert latest is not None
@@ -967,7 +954,6 @@ def test_a_send_back_stands_when_the_head_moves_and_is_remediated_there(
     calls = _seam_tick(store, config, tmp_path, facts=_tick_forge(MOVED))
 
     assert [(ctx.item_id, ctx.head_sha) for ctx in calls] == [(NODE, MOVED)]
-    # No reviewer ran: no round was recorded and no review run exists.
     assert len(store.list_review_rounds(NODE)) == rounds
     assert [
         r for r in store.list_by_item(NODE) if r.run_kind != REVIEW_REMEDIATION_RUN_KIND
@@ -1016,10 +1002,7 @@ def test_a_remediation_run_with_no_completed_outcome_does_not_answer_a_send_back
     assert _held_reasons(store) == []
 
 
-#: The tree kew's own base integration left in the remediation's checkout,
-#: before the agent ran.
 INTEGRATED_TREE = "1" * 40
-#: A tree carrying the agent's own edit on top of that integration.
 EDITED_TREE = "2" * 40
 
 
@@ -1345,7 +1328,6 @@ def test_a_head_starting_with_twelve_digits_round_trips_the_send_back_location(
     findings = parse_verdict_sidecar(Path(latest.sidecar_path).read_bytes()).findings
     [finding] = findings
     assert finding.location == f"operator-send-back@{digits}"
-    # Read back as a head kew wrote, never as line 123456789012 of a file.
     assert is_host_location(finding.location)
 
 

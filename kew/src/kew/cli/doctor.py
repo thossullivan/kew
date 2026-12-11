@@ -105,9 +105,6 @@ from kew.subprocess_utils import (
     subprocess_deadline,
 )
 
-# A reservation whose run has ended but is not yet swept is transient during
-# normal operation (the watcher reconciles every ~20s). Only flag it as pinned
-# once it has sat terminal past this grace.
 _PINNED_TERMINAL_GRACE_SECONDS = 180
 _DEGRADED_REVIEW_THRESHOLD = 3
 _CONTAINER_CHECKS = ("container-runtime", "route-image", "allowlist-network")
@@ -116,8 +113,6 @@ _STORAGE_ENTRY_LIMIT = 100_000
 _STORAGE_SCAN_SECONDS = 5.0
 _TASK_STORAGE_NAMES = frozenset({".venv", "uv-cache", "uv-tools", "venv"})
 _ENV_CACHE_UNSET = object()
-# Derived from the packaged image map so a new packaged runner cannot be added
-# without doctor sweeping its repository.
 _RETAINED_AGENT_REPOSITORIES = tuple(
     sorted({tag.partition(":")[0] for tag in _PACKAGED_IMAGE_TAGS.values()})
 )
@@ -133,7 +128,6 @@ _IMAGE_TAG_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 _IMAGE_SIZE_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:B|kB|KB|KiB|MB|MiB|GB|GiB|TB|TiB)")
 
 
-#: Every id a check can report under.
 CHECK_IDS: tuple[str, ...] = (
     "project-config",
     "required-tools",
@@ -165,7 +159,6 @@ _SKIP = CheckStatus.SKIP
 
 _HUMAN_STATUS = {_OK: "PASS", _WARN: "WARN", _FAIL: "FAIL", _SKIP: "skipped"}
 
-#: The most one :func:`run_checks` may spend on subprocesses.
 _RUN_CHECKS_DEADLINE_SECONDS = 120.0
 _DEADLINE_REASON = "not run: kew doctor's overall deadline passed"
 
@@ -173,7 +166,6 @@ _DEADLINE_REASON = "not run: kew doctor's overall deadline passed"
 @dataclass
 class _Recorder:
     results: dict[str, CheckResult] = field(default_factory=dict)
-    #: Advisory lines raised outside a check's own verdict, by check id.
     warnings: dict[str, list[str]] = field(default_factory=dict)
     deadline: float = field(
         default_factory=lambda: time.monotonic() + _RUN_CHECKS_DEADLINE_SECONDS
@@ -193,13 +185,10 @@ class _Recorder:
         return results
 
 
-#: The run collecting results. Outside one (a check called on its own) each
-#: result is rendered the moment it is recorded.
 _RECORDER: ContextVar[_Recorder | None] = ContextVar("doctor_recorder", default=None)
 
 
 def _emitter(status: CheckStatus) -> Callable[[str], None]:
-    # Looked up per call, not tabled at import, so a patched emitter is honoured.
     if status is _OK:
         return _success
     if status is _SKIP:
@@ -403,7 +392,6 @@ def _same_user(metadata: os.stat_result) -> bool:
 
 def _resolved_temp_roots() -> tuple[Path, ...]:
     roots: list[Path] = []
-    # Read-only metadata inventory; this root never allocates temporary files.
     for candidate in (work_dirs.os_temp_dir(), Path("/tmp")):  # nosec B108
         resolved = candidate.resolve()
         if resolved not in roots:
@@ -544,8 +532,6 @@ def _check_temporary_storage(
 def _storage_inventory_verdict(
     inventory: _StorageInventory, temporary_bytes: int, details: tuple[str, ...]
 ) -> str | None:
-    # Only a measured total over the threshold is an issue; an
-    # incomplete one under it is a skip — never a pass.
     if inventory.incomplete:
         incomplete = (
             "advisory; inventory is an incomplete lower bound: "
@@ -588,8 +574,6 @@ _NETWORK_CAVEAT = (
 )
 
 
-#: Creates the allowlist network on whichever runtime ``[sandbox]`` configures,
-#: with exactly the settings this check verifies.
 _NETWORK_FIX = "kew sandbox network"
 
 
@@ -913,7 +897,6 @@ class _ContainerRoute:
     label: str
     decision: SandboxDecision | None = None
     error: SandboxRuntimeUnavailable | None = None
-    #: Whether the route's resolved transport is the Switchyard sidecar.
     sidecar: bool = False
 
 
@@ -1122,7 +1105,7 @@ def _check_agent_image(
         return "agent-image stale"
     if result.status == "fresh":
         _record("agent-image", _OK, f"{image!r} is up to date")
-    else:  # unknown — could not run; never reported as a pass
+    else:
         _record("agent-image", _SKIP, str(result.detail))
     return None
 
@@ -1443,8 +1426,6 @@ def _check_pinned_reservations(db_path: Path) -> str | None:
     from kew.run_store import SqliteRunStore
 
     try:
-        # Open read-only: doctor is a diagnostics command and must not migrate
-        # the schema (which would hard-block a live older kew) as a side effect.
         with SqliteRunStore(str(db_path), read_only=True) as store:
             now = datetime.now(UTC)
             pinned = _find_pinned_reservations(
@@ -1454,7 +1435,6 @@ def _check_pinned_reservations(db_path: Path) -> str | None:
         _record("reservations", _WARN, str(exc))
         return "dispatch.db schema too new for this kew"
     except sqlite3.DatabaseError as exc:
-        # Skip the check with the DB error rather than crashing `kew doctor`.
         _record("reservations", _SKIP, f"dispatch database unreadable: {exc}")
         return None
     if pinned:
@@ -1495,11 +1475,9 @@ def _reservation_is_pinned(
     from kew.graph.driver.tick import resolve_reservation_run
 
     run = resolve_reservation_run(store, res)
-    # A dead spawn that never wrote a run row, past the startup grace.
     past_startup_grace = run is None and (now - res.reserved_at) > timedelta(
         seconds=grace_seconds
     )
-    # A terminated run whose reservation has sat unreleased past a short grace.
     settled = run.finished_at or run.started_at if run is not None else None
     terminal_past_grace = (
         run is not None
@@ -1564,8 +1542,6 @@ def _check_route_live(db_path: Path, config: DispatchConfig) -> str | None:
         detail = probe.detail if probe is not None else "a probe failed"
         _record("route-live", _FAIL, f"{label} FAILED its last live probe — {detail}")
         return f"{label} failed its last live probe"
-    # The confirmation spends money, so it is a hint and never a `fix`: a
-    # caller that runs every fix must not be able to trigger a charge.
     _record(
         "route-live",
         _SKIP,
@@ -1887,7 +1863,6 @@ def _check_required_tools() -> str | None:
     return None
 
 
-#: The routing tiers whose runners dispatch can launch; ``None`` is the default.
 _ROUTE_COMPLEXITIES: tuple[str | None, ...] = (None, "simple", "medium", "complex")
 
 
@@ -1988,9 +1963,7 @@ def _check_runner_credentials(config: DispatchConfig) -> str | None:
 
 
 _GH_AUTH_TIMEOUT_SECONDS = 15
-#: ``gh auth status`` lines that mean no usable login (lower-cased).
 _GH_LOGGED_OUT_MARKERS = ("not logged in", "failed to log in", "is invalid")
-#: ``gh auth status`` lines that mean the login could not be checked at all.
 _GH_UNREACHABLE_MARKERS = (
     "timeout",
     "error connecting",
@@ -2073,7 +2046,6 @@ class _RouteFacts:
     image: str | None = None
     container_route: bool = False
     runner_name: str = ""
-    #: Why the later checks cannot run, until containment completes.
     blocked: str | None = "not run: the containment checks did not complete"
 
     def resolve(self, config: DispatchConfig) -> None:
@@ -2181,8 +2153,6 @@ def run_checks(config: DispatchConfig) -> list[CheckResult]:
     return recorder.ordered()
 
 
-#: The first check that reads the dispatch database; the report names the
-#: database just before it.
 _FIRST_STORE_CHECK = "degraded-review"
 
 
@@ -2211,8 +2181,6 @@ def doctor(
     ] = False,
 ) -> None:
     """Run local environment diagnostics and report any known issues."""
-    # Registered as a group callback (not a subcommand) so the command is
-    # `kew doctor`, not `kew doctor doctor`.
     if ctx.invoked_subcommand is not None:
         return
 
@@ -2278,9 +2246,6 @@ def _report_confirmation(result: LiveConfirmation) -> int:
         )
     elif result.from_evidence:
         _dim("  spend: none — answered from evidence inside the 24-hour window")
-    # Exit scheme (docs/cli/exit-codes.md): a completed probe that refuted the
-    # route is a finding (1); a refusal never crossed the boundary, so the
-    # confirmation could not run (2).
     if status is LiveStatus.CONFIRMED:
         return 0
     if status is LiveStatus.REFUTED:
@@ -2328,8 +2293,6 @@ def route_live_confirm(
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    # One resolution, inside the ledger: this leg's OpenShell certification is
-    # read off that store.
     with _open_spend_ledger(config) as store:
         route = resolve_probe_route(
             config, complexity=complexity, store=store, create_key=True
@@ -2339,7 +2302,6 @@ def route_live_confirm(
         status, _probe = route_live_status(store, route.fingerprint)
         if status is not LiveStatus.UNVERIFIED and not force_probe:
             _dim("  fresh evidence exists for this exact boundary; not spending")
-        # Ask before the lease: a decline must leave no row or charge.
         elif not yes and not typer.confirm(
             f"  This makes one provider call costing up to "
             f"${PROBE_CEILING_USD:.2f} (cap {PROBE_TIMEOUT_SECONDS}s). Proceed?",

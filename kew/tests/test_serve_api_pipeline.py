@@ -51,7 +51,6 @@ ITEM = "2059"
 PATH = f"/api/work/{ITEM}/pipeline"
 IMPL_RUN = "f5dcb6a5"
 HEAD_SHA = "3670e43f9a1b2c3d4e5f60718293a4b5c6d7e8f9"
-#: A second push of the same item — the head a later, clean scan covers.
 OTHER_HEAD = "9c8b7a6f5e4d3c2b1a0987654321fedcba098765"
 PR_URL = "https://github.com/kew-dev/kew/pull/2059"
 
@@ -81,11 +80,6 @@ def _review_run(**overrides: Any) -> RunRecord:
         "branch": "agent/issue-2059",
         "status": "pending",
         "exit_code": 0,
-        # An hour ago, not a fixed date in the past: a pending review row is
-        # read as a round still being read only while it is YOUNG
-        # (``PENDING_RUN_MAX_AGE_S`` in kew/src/kew/service/work.py), and
-        # these fixtures are composed against the wall clock. Still the newest
-        # row on the item, which is the shadowing the projection scopes past.
         "started_at": datetime.now(UTC) - timedelta(hours=1),
         "run_kind": ADVERSARIAL_REVIEW_RUN_KIND,
     }
@@ -154,11 +148,6 @@ def _stages(dto: Any) -> dict[str, Any]:
     return {stage.stage: stage for stage in dto.lanes[0].stages}
 
 
-# --------------------------------------------------------------------------- #
-# The main lane, cell by cell.
-# --------------------------------------------------------------------------- #
-
-
 def test_the_fixture_item_reproduces_the_artboard_main_lane(seeded: Path) -> None:
     store = SqliteRunStore(str(seeded))
     try:
@@ -194,8 +183,6 @@ def test_the_fixture_item_reproduces_the_artboard_main_lane(seeded: Path) -> Non
     assert stages["review"].detail == "reviewing"
     assert stages["review"].evidence is None
 
-    # NOT "needs you · merge decision": round 1 is reading this very pull
-    # request two cells to the left.
     assert (stages["merge"].state, stages["merge"].label) == ("pending", "after review")
     assert stages["merge"].detail == "the review verdict decides"
     assert stages["merge"].evidence.kind == "pull_request"
@@ -212,9 +199,6 @@ def test_a_live_reviewer_does_not_erase_the_published_artifact(seeded: Path) -> 
     finally:
         store.close()
     assert stages["publish"].state == "done"
-    # Published, and the merge is ahead of us rather than owed by anybody: the
-    # narrowing that keeps the artifact visible must not also hide the round
-    # from the judgment (see the next test).
     assert stages["merge"].state == "pending"
     assert stages["merge"].evidence.ref == PR_URL
 
@@ -269,7 +253,6 @@ def test_a_round_that_will_never_report_hands_the_decision_back(
         store.close()
     assert (stages["merge"].state, stages["merge"].label) == ("needs_you", "needs you")
     assert stages["merge"].detail == "merge decision"
-    # And the review cell agrees it is not reading anything: one predicate.
     assert stages["review"].state != "working"
 
 
@@ -438,7 +421,7 @@ def test_a_legacy_scan_is_found_past_a_newer_run_of_another_kind(
     store = SqliteRunStore(str(db))
     try:
         store.save(_impl_run())
-        store.save(_review_run())  # the newest run on the item, and not a push
+        store.save(_review_run())
         _scan(store, verdict="found", item_id=None)
         stages = _stages(item_pipeline(store, ITEM, config=_config()))
     finally:
@@ -458,17 +441,12 @@ def test_a_legacy_review_verdict_is_found_past_a_newer_implementation_run(
     db = tmp_path / "dispatch.db"
     store = SqliteRunStore(str(db))
     try:
-        # An explicitly OLD round: this test is about a verdict recorded
-        # under the reviewer's run being found past a NEWER implementation
-        # attempt, so the reviewer has to predate that attempt.
         store.save(
             _review_run(
                 status="success", started_at=datetime(2026, 9, 24, 2, tzinfo=UTC)
             )
         )
         store.save(_impl_run(started_at=datetime(2026, 9, 24, 3, tzinfo=UTC)))
-        # A pre-v32 round row: no head of its own, so the evidence ref can
-        # only come from the attested event the run walk reaches.
         store.record_review_round("epic:factory-ui", ITEM, head_sha="", verdict="READY")
         emit(
             store,
@@ -570,8 +548,6 @@ def test_a_published_artifact_nobody_scanned_says_so(tmp_path: Path) -> None:
         stages = _stages(item_pipeline(store, ITEM, config=_config()))
     finally:
         store.close()
-    # Not the green ``done``: nothing vouches for this push (D25). The PR is
-    # up all the same, and ``passed`` says so in a field, not in the label.
     assert (stages["publish"].state, stages["publish"].label) == (
         "pending",
         "published",
@@ -623,11 +599,6 @@ def test_no_config_still_projects_against_the_default_lane(seeded: Path) -> None
     assert [lane.name for lane in dto.lanes] == ["main"]
 
 
-# --------------------------------------------------------------------------- #
-# Degradation: a store that cannot answer must say so, not answer cleanly.
-# --------------------------------------------------------------------------- #
-
-
 class _NoReviewStore:
     """A store predating the review-rounds table (or a double that never had
     it): every other read works, so only the review cell may degrade."""
@@ -661,7 +632,6 @@ def test_a_store_without_review_rounds_is_unknown_with_the_reason_listed() -> No
     assert review.state == "unknown"
     assert review.detail == "the review rounds could not be read"
     assert UNREADABLE_ROUNDS in dto.unavailable
-    # The other cells still answer: one unreadable table is not a blackout.
     assert _stages(dto)["implement"].state == "done"
 
 
@@ -715,11 +685,6 @@ def test_a_raising_review_reader_degrades_the_same_way() -> None:
     assert UNREADABLE_ROUNDS in dto.unavailable
 
 
-# --------------------------------------------------------------------------- #
-# The serve route.
-# --------------------------------------------------------------------------- #
-
-
 def _mk_app(db: Path, tmp_path: Path, *, expose: bool = False) -> Any:
     return create_app(
         lambda: SqliteRunStore(str(db)),
@@ -743,8 +708,6 @@ def test_route_returns_the_projection(
     assert cells["implement"]["label"] == f"run {IMPL_RUN}"
     assert cells["publish"]["label"] == "scan clean"
     assert cells["review"]["label"] == "round 1"
-    # The fixture's round is still reading the pull request, so the merge is
-    # ahead of the verdict rather than owed by a person.
     assert cells["merge"]["state"] == "pending"
     assert cells["merge"]["label"] == "after review"
 
@@ -760,8 +723,6 @@ def test_route_404s_on_an_unknown_item(
 def ready_1177(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ready queue as the dashboard last read it: #1177, idle, never run."""
     issue = ReadyIssueDTO(issue_num=1177, item_id="1177", title="MODEL_PRICING drift")
-    # Expired on purpose: a row the console drew from a stale read is still an
-    # item someone can select, and the pipeline route must never refill it.
     monkeypatch.setitem(dashboard_module._ready_cache, "kew-dev/kew", (0.0, [issue]))
 
 
@@ -783,7 +744,6 @@ def test_route_answers_four_pending_stages_for_a_ready_item_with_no_runs(
     response = client.get("/api/work/1177/pipeline")
     assert response.status_code == 200
     _assert_no_run_pipeline(response.json(), "1177")
-    # Knowing #1177 does not make every id known.
     assert client.get("/api/work/9999/pipeline").status_code == 404
 
 
@@ -862,21 +822,14 @@ def test_the_router_is_read_only_and_guarded() -> None:
         assert set(route.methods) == {"GET"}, route.path
 
 
-# --------------------------------------------------------------------------- #
-# The merge verify reading.
-# --------------------------------------------------------------------------- #
-
 FAILED_TESTS = [
     "tests/test_store.py::test_reservations_expire",
     "tests/test_store.py::test_claim_is_exclusive",
 ]
 
 
-#: Main, as the drive fetched it: the second parent of every merge it verifies.
 MAIN_SHA = "0123456789abcdef0123456789abcdef01234567"
-#: A head of an earlier review cycle, and a merge commit made on it.
 OLD_CYCLE_HEAD = "5555555555555555555555555555555555555555"
-#: The head the drive's newest snapshot holds, newer than every recorded one.
 SNAPSHOT_HEAD = "7777777777777777777777777777777777777777"
 EPIC = "epic:factory-ui"
 
@@ -974,8 +927,6 @@ def test_a_failed_verify_serves_the_held_out_tests_that_failed(seeded: Path) -> 
                 "error": "2 undeclared held-out failures",
             },
         )
-        # Another PR's verify, newer, on the same main: sharing the base parent
-        # is not sharing a head, so it is never this item's.
         _verify_merge_of(
             store,
             "f" * 40,
@@ -991,7 +942,6 @@ def test_a_failed_verify_serves_the_held_out_tests_that_failed(seeded: Path) -> 
         HEAD_SHA,
         True,
     )
-    # A held-out refusal is no host failure: kew records no category for it.
     assert verify.error_category is None
     assert verify.held_out is not None
     assert verify.held_out.outcome == "failed"
@@ -1000,7 +950,6 @@ def test_a_failed_verify_serves_the_held_out_tests_that_failed(seeded: Path) -> 
     assert len(verify.held_out.failed) == 3
     dumped = verify.model_dump_json()
     assert "free text" not in dumped
-    # The parents feed the join only; they never cross into the DTO.
     assert MAIN_SHA not in dumped
     assert "ref_parents" not in dumped
 
@@ -1053,7 +1002,6 @@ def test_the_newest_verify_of_any_reviewed_head_wins(seeded: Path) -> None:
     verify = _pipeline_of(seeded).merge_verify
     assert verify is not None
     assert (verify.outcome, verify.head) == ("passed", OTHER_HEAD)
-    # The newest round's head is the current one when no snapshot names one.
     assert verify.is_current_head is True
     assert verify.held_out is None
 
@@ -1458,7 +1406,6 @@ def test_a_malformed_verify_row_is_skipped_and_the_read_still_answers(
     response = client.get(PATH)
     assert response.status_code == 200
     body = response.json()
-    # The newer, malformed row is passed over; the well-formed one answers.
     assert body["merge_verify"]["outcome"] == "failed"
     assert body["merge_verify"]["head"] == HEAD_SHA
     assert UNREADABLE_MERGE_VERIFY not in body["unavailable"]
@@ -1491,7 +1438,6 @@ def test_an_unreadable_verify_read_is_named_not_a_clean_none() -> None:
     assert dto is not None
     assert dto.merge_verify is None
     assert UNREADABLE_MERGE_VERIFY in dto.unavailable
-    # The scan still answered, so the publish cell is not dragged down with it.
     assert _stages(dto)["publish"].label == "scan clean"
 
 

@@ -22,9 +22,6 @@ import stat
 import subprocess
 import tempfile
 import tomllib
-
-# The only XML parsed is the junit report this module's own pytest run
-# just wrote to a private temporary directory.
 import xml.etree.ElementTree as ET  # nosec B405
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -67,7 +64,6 @@ ACCEPTANCE_DIR = "kew/tests/acceptance"
 
 Family = Literal["anthropic", "openai"]
 
-#: The model that authors when the implementer is of the OTHER family.
 _FAMILY_AUTHOR_MODEL: dict[Family, str] = {
     "anthropic": "claude-opus-5-5",
     "openai": "gpt-5.6-sol",
@@ -92,9 +88,7 @@ class AuthorRequest:
     worktree: Path
 
 
-#: Runs the author's session to completion and returns its run id.
 AuthorLauncher = Callable[[AuthorRequest], str]
-#: Runs one pytest node id in a checkout and reports how it ended.
 BaseTestRunner = Callable[[Path, str], BaseOutcome]
 
 
@@ -194,9 +188,6 @@ def author_prompt(
 
 _NO_REPLACE = "--no-replace-objects"
 
-#: ``--no-verify`` skips only the pre-commit and commit-msg hooks; the
-#: post-index-change and reference-transaction hooks, and an fsmonitor, still
-#: run. No git call here runs either: a run could have planted them.
 _NO_HOOKS = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false")
 
 
@@ -527,9 +518,6 @@ def _index_entries(worktree: Path) -> dict[str, str]:
     return {path: ",".join(metas) for path, metas in entries.items()}
 
 
-#: Git-directory entries a run may change without changing what git does:
-#: ``git status`` refreshes the index's stat data (its entries are compared
-#: on their own), and reflogs are history.
 _INERT_GIT_ENTRIES = frozenset({"index", "logs"})
 
 
@@ -824,7 +812,6 @@ def _restore_checkout(worktree: Path, before: _CheckoutState) -> None:
     else:
         _git(worktree, "symbolic-ref", "HEAD", before.head_ref)
         _git(worktree, "update-ref", before.head_ref, before.base)
-    # Read at the base again: a file a rejected commit carried is now staged.
     _restore_files(worktree, before, _checkout_state(worktree))
     _restore_index(worktree, before.index)
 

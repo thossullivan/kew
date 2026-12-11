@@ -35,7 +35,7 @@ def _load_scan() -> ModuleType:
     spec = importlib.util.spec_from_file_location("test_quality_scan", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses resolve their module by name
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -69,9 +69,6 @@ def _with(counts: dict, key: str, text: str) -> dict:
     return {**counts, key: scan.scan_source(text, key)}
 
 
-# --- the ratchet over the real tree ------------------------------------------
-
-
 def test_the_tree_matches_the_ledger(counts: dict, baseline) -> None:
     problems = scan.ratchet_problems(counts, baseline)
     assert problems == [], "\n\n".join(problems)
@@ -95,14 +92,11 @@ def test_the_ledger_lives_outside_tests() -> None:
     assert scan.TESTS_ROOT not in scan.BASELINE_PATH.parents
 
 
-# --- AC1: one more interaction-only test fails, naming file and count --------
-
-
 @pytest.mark.parametrize(
     "key",
     [
         "tests/test_liveness_owner.py",
-        "tests/test_dispatch_core.py",  # already carries interaction-only debt
+        "tests/test_dispatch_core.py",
         "tests/test_merge_gate_paths.py",
     ],
 )
@@ -117,9 +111,6 @@ def test_one_more_interaction_only_test_fails_naming_file_and_count(
     assert len(problems) == 1
     assert f"{key}: interaction_only {before + 1} (baseline {before})" in problems[0]
     assert "rose above the baseline" in problems[0]
-
-
-# --- AC2: round-named files and test-to-test imports -------------------------
 
 
 @pytest.mark.parametrize(
@@ -299,9 +290,6 @@ def test_a_new_import_from_a_test_module_fails(
     assert f"{key}: test_imports {before + 1} (baseline {before})" in problems[0]
 
 
-# --- AC3: a fall must be banked ---------------------------------------------
-
-
 def test_a_lowered_count_fails_until_the_baseline_is_lowered(
     counts: dict, baseline
 ) -> None:
@@ -348,9 +336,6 @@ def test_lowering_never_admits_a_rise_or_a_new_name(counts: dict, baseline) -> N
     assert len(scan.ratchet_problems(probed, banked)) == 2
 
 
-# --- the first baseline ------------------------------------------------------
-
-
 def test_the_first_ledger_never_grandfathers_a_stray_contract_file(
     counts: dict, tmp_path: Path
 ) -> None:
@@ -385,9 +370,6 @@ def test_the_initial_baseline_never_overwrites_a_ledger(
         scan.write_initial(counts, ledger)
 
     assert ledger.read_text() == "{}\n"
-
-
-# --- what each count means ---------------------------------------------------
 
 
 def test_interaction_only_needs_every_check_to_be_on_a_mock() -> None:
@@ -551,9 +533,6 @@ def test_ac4(monkeypatch):
     assert True
 """
     assert scan.scan_source(text, "tests/test_x.py").self_patch == 1
-
-
-# --- the scan fails loud -----------------------------------------------------
 
 
 def test_an_unparseable_file_is_an_error_not_a_clean_count() -> None:

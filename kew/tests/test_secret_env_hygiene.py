@@ -28,12 +28,8 @@ from conftest import is_secret_env_name
 _TESTS_DIR = Path(__file__).resolve().parent
 _PROJECT_DIR = _TESTS_DIR.parent
 
-# Held by the parent, and secret-looking, so the guard must remove it.
 _SECRET_SENTINEL = "LINEAR_API_KEY"
 _SECRET_VALUE = "kew-2197-sentinel-must-not-be-printed"
-# Held by the parent and NOT secret-looking, so it must survive and be printed.
-# Without this control the test would pass just as well if the failure printed
-# no environment at all.
 _PLAIN_SENTINEL = "KEW_2197_PLAIN_MARKER"
 _PLAIN_VALUE = "kew-2197-marker-expected-in-output"
 
@@ -109,9 +105,6 @@ def test_the_suite_starts_with_no_secret_variables_in_the_environment() -> None:
     assert [name for name in os.environ if is_secret_env_name(name)] == []
 
 
-#: A variable the live round sweeps for — claude-code declares it — so the
-#: opt-in holds it back; ``_SECRET_SENTINEL`` is secret-looking but swept for
-#: by nothing, so even the opt-in must not keep it.
 _SWEPT_SENTINEL = "ANTHROPIC_API_KEY"
 _SWEPT_VALUE = "kew-2638-swept-sentinel"
 
@@ -164,7 +157,6 @@ def test_the_live_round_opt_in_holds_only_what_the_round_sweeps_for(
 
     assert _SWEPT_SENTINEL not in os.environ
     assert _SECRET_SENTINEL not in os.environ
-    # Removed, but swept for by nothing: not held, even on a live run.
     assert conftest._held_for_live_round == {_SWEPT_SENTINEL: _SWEPT_VALUE}
 
 
@@ -239,9 +231,6 @@ def test_a_failing_launch_assertion_cannot_print_a_parent_secret(
     environment = dict(os.environ)
     environment[_SECRET_SENTINEL] = _SECRET_VALUE
     environment[_PLAIN_SENTINEL] = _PLAIN_VALUE
-    # The suite's own conftest is loaded as a plugin: the child file lives
-    # outside tests/, so directory discovery would not find it, and the point
-    # is to exercise the real guard rather than a copy of it.
     environment["PYTHONPATH"] = os.pathsep.join(
         [str(_TESTS_DIR), str(_PROJECT_DIR / "src")]
     )
@@ -267,8 +256,6 @@ def test_a_failing_launch_assertion_cannot_print_a_parent_secret(
     output = result.stdout + result.stderr
 
     assert result.returncode != 0, output
-    # The failure really did print the launch environment...
     assert _PLAIN_VALUE in output, output
-    # ...and the operator's secret was not in it.
     assert _SECRET_VALUE not in output
     assert _SECRET_SENTINEL not in output

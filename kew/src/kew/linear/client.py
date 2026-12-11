@@ -22,12 +22,10 @@ from typing import Any
 
 LINEAR_GRAPHQL_URL = "https://api.linear.app/graphql"
 
-#: Socket timeout of the default transport, in seconds.
 DEFAULT_TIMEOUT_S = 30.0
 
 _REDACTED = "<redacted:LINEAR_API_KEY>"
 _NOT_FOUND_MARKERS = ("entity not found", "could not find")
-# Statuses that fail fast as authentication errors whatever the body says.
 _AUTH_HTTP_STATUS = frozenset({401, 403})
 
 
@@ -46,7 +44,6 @@ def _is_auth_failure(status: int, codes: set[str], messages: str) -> bool:
     )
 
 
-# transport(url, payload_bytes, headers) -> (http_status, body_bytes)
 Transport = Callable[[str, bytes, dict[str, str]], tuple[int, bytes]]
 _TRANSPORT_ERRORS = (
     urllib.error.URLError,
@@ -68,7 +65,6 @@ class LinearApiError(RuntimeError):
         super().__init__(message)
         self.not_found = not_found
         self.ambiguous = ambiguous
-        # Set by ``LinearClient.execute``: a MUTATION whose result is unknown.
         self.write_outcome_unknown = False
 
 
@@ -96,8 +92,6 @@ def _transport_error(
     """Classify response loss separately from retryable connection failures."""
     if isinstance(exc, urllib.error.URLError):
         message = f"Linear API connection failed: {exc.reason}"
-        # A socket-level failure (DNS, refused, unreachable, connect timeout,
-        # reset) is an outage to retry and classify; a TLS failure is not.
         reason = exc.reason
         if isinstance(reason, OSError) and not isinstance(reason, ssl.SSLError):
             return LinearUnavailableError(message, ambiguous=bool(ambiguous))
@@ -119,26 +113,20 @@ def _default_transport(
     *,
     timeout: float = DEFAULT_TIMEOUT_S,
 ) -> tuple[int, bytes]:
-    # The URL is the module-level https constant, never caller-supplied; the
-    # guard makes that a hard invariant here (no file:// etc.) rather than a
-    # convention the SAST tools must take on faith.
     if url != LINEAR_GRAPHQL_URL:
         raise LinearApiError(f"refusing non-Linear endpoint: {url!r}")
     connection = http.client.HTTPSConnection("api.linear.app", timeout=timeout)
     ambiguous = False
     try:
         connection.connect()
-        # request() transmits bytes, so any failure from here may follow a commit.
         ambiguous = True
         connection.request("POST", "/graphql", body=payload, headers=headers)
         response = connection.getresponse()
         return response.status, response.read()
     except Exception as exc:
-        # Preserve connect-phase retry policy independently from outcome certainty.
         failure = exc if ambiguous else urllib.error.URLError(exc)
         raise _transport_error(failure, ambiguous=ambiguous) from None
     finally:
-        # Cleanup cannot turn a complete response into an unknown outcome.
         with suppress(Exception):
             connection.close()
 
@@ -166,8 +154,6 @@ class LinearClient:
                 "no Linear API key provided; set the LINEAR_API_KEY env variable"
             )
         self._api_key = api_key
-        # ``timeout`` bounds each socket operation of the default transport; an
-        # injected transport carries its own budget.
         self._transport = transport or partial(_default_transport, timeout=timeout)
         self._max_retries = max_retries
         self._sleep = sleep
@@ -193,7 +179,6 @@ class LinearClient:
         self.mutation_outcome_ambiguous = False
         payload = json.dumps({"query": query, "variables": variables or {}}).encode()
         headers = {
-            # Personal API keys go in Authorization verbatim — no Bearer prefix.
             "Authorization": self._api_key,
             "Content-Type": "application/json",
         }
@@ -240,11 +225,9 @@ class LinearClient:
         try:
             doc = self._parse_body(status, body)
             if not doc.get("errors") and "data" in doc:
-                # Only a successful operation resolves earlier response loss.
                 if _issue_update_succeeded(doc["data"]):
                     self.mutation_outcome_ambiguous = False
                 return doc["data"]  # type: ignore[no-any-return]
-            # Raises for anything non-retryable; returns the rate-limit text.
             message = self._classify_errors(status, doc.get("errors") or [])
         except LinearUnavailableError as exc:
             if mutation:

@@ -36,7 +36,6 @@ from kew.sandbox import (
     run_container_with_cpu_cap_retry,
 )
 
-# Cap captured output so a noisy command cannot bloat status_reason.
 _MAX_EVIDENCE_CHARS = 500
 HOST_OWNED_VERIFICATION_POSTURE = "host_owned_verification"
 UNCONTAINED_VERIFICATION_POSTURE = "uncontained_host_verification"
@@ -57,8 +56,6 @@ class HostVerificationAdmission:
     image: str | None = None
     image_ref: str | None = None
     proxy_environment: str = "none"
-    #: In-image paths the contained run mounts writable over its read-only
-    #: root: only a ``[sandbox] check_image`` admission names any.
     scratch_paths: tuple[str, ...] = ()
 
     def record_fields(self) -> dict[str, str | None]:
@@ -243,20 +240,11 @@ class ConditionResult:
 
     met: bool
     evidence: str
-    # Unmet because a human has not acted yet (CI awaiting ``ci-approved``),
-    # not because the work failed.
     waiting: bool = False
-    # Unmet because the command never finished, or could not be executed at all
-    # — a gate that could not run, not a proven failure.
     timed_out: bool = False
     unrunnable: bool = False
-    # The command's own exit status, when it ran to an exit at all.
     exit_code: int | None = None
-    # Unrunnable because the command printed more than the output budget, not
-    # because it could not start.
     output_overflowed: bool = False
-    # Whole redacted, budget-bounded output with lines intact: excerpts can
-    # miss error lines, so resolution checks quote directly from this stream.
     output: str = ""
 
     def __post_init__(self) -> None:
@@ -341,7 +329,6 @@ def _materialize_verification_checkout(
     repository: Path, checkout: Path, published_sha: str, git: HostGitPreparation
 ) -> subprocess.CompletedProcess[str]:
     """Keep trusted Git metadata inside the mount, without links to host objects."""
-    # Fetched commits have no branch. Give clone an exact, host-owned ref.
     bound = git.run(
         [
             "git",
@@ -407,8 +394,6 @@ class CommandCondition:
             return base, None
         timeout_tool = subprocess_utils.find_timeout_cmd()
         if timeout_tool is not None:
-            # Keep a wider subprocess-level deadline as a backstop in case the
-            # tool hangs.
             wrapped = [timeout_tool, "-k", "5", str(self._timeout), *base]
             return wrapped, self._timeout + 10
         return base, self._timeout
@@ -607,7 +592,6 @@ class CommandCondition:
                 timed_out=True,
             )
         except ValueError as exc:
-            # sh/timeout not on the allowlist (preflight_tools not run / no shell).
             return ConditionResult(
                 met=False,
                 evidence=f"command not runnable: {exc}",
@@ -615,7 +599,6 @@ class CommandCondition:
             )
 
         output = _truncate((result.stdout or "") + (result.stderr or ""))
-        # `timeout` exits 124 when it kills the command for overrunning.
         if result.returncode == 124 and self._timeout is not None:
             return ConditionResult(
                 met=False,
@@ -635,7 +618,6 @@ class CommandCondition:
 def _complete_output_tail(text: str) -> str:
     marker = subprocess_utils.BoundedOutput.marker.decode()
     if marker in text:
-        # The tail starts at an arbitrary byte. Drop its first partial line.
         text = text.rsplit(marker, 1)[1].partition("\n")[2]
     return text.rpartition("\n")[0]
 
@@ -644,14 +626,10 @@ def _contained_output_evidence(
     stdout: str, stderr: str, *, truncated: bool = False
 ) -> str:
     if truncated:
-        # Overflow can split a credential at the last byte. Omit unfinished
-        # lines before redaction so their credential fragments cannot escape.
         stdout = _complete_output_tail(stdout)
         stderr = _complete_output_tail(stderr)
-    # Redact before slicing, so truncation cannot retain fragments of a secret.
     stdout = _sanitize_evidence(stdout or "")[-_MAX_EVIDENCE_CHARS // 2 :]
     stderr = _sanitize_evidence(stderr or "")[-_MAX_EVIDENCE_CHARS // 2 :]
-    # Keep stream fields separate when ConditionResult sanitizes the final text.
     return f"stdout: {stdout}\nstderr: {stderr}"
 
 
@@ -752,19 +730,17 @@ class Gate(Protocol):
     ) -> GateVerdict: ...
 
 
-# ALWAYS-guarded paths. evaluate() unions these with the caller's
-# guarded_paths, so a caller passing [] cannot disable sabotage protection.
 DEFAULT_GUARDED_PATHS: list[str] = [
-    "**/tests/**",  # any tests/ tree (incl. a brand-new always-passing file)
-    "**/test_*.py",  # pytest-named test modules outside a tests/ tree
-    "**/*_test.py",  # colocated Python tests (src/foo_test.py)
-    "**/*.test.*",  # colocated JS/TS tests (x.test.ts)
-    "**/*.spec.*",  # colocated spec files (x.spec.ts)
-    "**/AGENTS.md",  # agent instructions: an agent must not rewrite its rules
+    "**/tests/**",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/*.test.*",
+    "**/*.spec.*",
+    "**/AGENTS.md",
     "**/CLAUDE.md",
-    "**/conftest.py",  # pytest fixtures/collection hooks at any depth
-    "**/ratchets/**",  # ratchet ledgers: an agent must not widen its own exceptions
-    ".github/workflows/**",  # CI config at any depth
+    "**/conftest.py",
+    "**/ratchets/**",
+    ".github/workflows/**",
 ]
 
 
@@ -817,8 +793,6 @@ class GateEvaluator:
         self, conditions: list[StoppingCondition], *, guarded_paths: list[str]
     ) -> None:
         self._conditions = conditions
-        # Defensive copy: a caller mutating their list later must not be able to
-        # shrink our guarded set and silently disable sabotage protection.
         self._guarded_paths = list(guarded_paths)
         self.verification_admission: HostVerificationAdmission | None = None
 
@@ -858,8 +832,6 @@ class GateEvaluator:
         publication_remote: str | None = None,
         extra_guarded_paths: Sequence[str] = (),
     ) -> GateVerdict:
-        # Run the guard FIRST so a sabotaging diff is labelled sabotage, not
-        # masked by the command's exit code.
         guards = [*self._guarded_paths, *DEFAULT_GUARDED_PATHS, *extra_guarded_paths]
         tampered = _matches_guarded(changed_paths, guards)
         if tampered:

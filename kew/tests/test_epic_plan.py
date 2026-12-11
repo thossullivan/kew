@@ -86,7 +86,7 @@ class TestManifestSchema:
 
     def test_unknown_field_rejected(self, tmp_path: Path) -> None:
         bad = _manifest([_issue("a")])
-        bad["issues"][0]["labels"] = ["ready"]  # no free-form labels — by construction
+        bad["issues"][0]["labels"] = ["ready"]
         p = tmp_path / "m.json"
         p.write_text(json.dumps(bad))
         with pytest.raises(ManifestError):
@@ -137,8 +137,6 @@ class TestValidateManifest:
         assert any("plan file" in p for p in validate_manifest(m))
 
     def test_agent_written_depends_marker_rejected(self) -> None:
-        # parse_depends_ids unions every marker in a body, so an
-        # agent-written one would add edges beside kew's appended marker
         body = "**Plan file:** `docs/design/x.md`\n\n<!-- kew:depends 999 -->"
         m = EpicPlanManifest.model_validate(_manifest([_issue("a", body=body)]))
         assert any("kew:depends" in p for p in validate_manifest(m))
@@ -165,17 +163,14 @@ class TestCreateIssues:
             _manifest([_issue("b", ["a"]), _issue("a"), _issue("c", ["a", "b"])])
         )
         created = create_issues(m, epic_name="demo", repo="o/r")
-        # topo order: a first, then b, then c
         assert [c.local_id for c in created] == ["a", "b", "c"]
         assert [c.number for c in created] == [101, 102, 103]
         assert all(isinstance(c, CreatedIssue) for c in created)
-        # dependent bodies carry kew:depends with REAL numbers, appended by kew
         create_cmds = fake.creates()
         body_b = create_cmds[1][create_cmds[1].index("--body") + 1]
         assert "<!-- kew:depends 101 -->" in body_b
         body_c = create_cmds[2][create_cmds[2].index("--body") + 1]
         assert "<!-- kew:depends 101 102 -->" in body_c
-        # wave-1 issue has no depends block
         body_a = create_cmds[0][create_cmds[0].index("--body") + 1]
         assert "kew:depends" not in body_a
 
@@ -244,8 +239,6 @@ class TestEnsureLabels:
         )
         ensure_labels(m, epic_name="demo", repo="o/r")
         created = [c[3] for c in fake.calls if c[:3] == ["gh", "label", "create"]]
-        # epic label plus every label the manifest will apply — the repo may
-        # not have the type taxonomy at all (kew setup doesn't create it)
         assert "epic:demo" in created
         for label in ("p1-high", "p2-medium", "simple", "complex", "test", "docs"):
             assert label in created
@@ -260,7 +253,7 @@ class TestEnsureLabels:
 
         monkeypatch.setattr("kew.graph.plan.run", exists)
         m = EpicPlanManifest.model_validate(_manifest([_issue("a")]))
-        ensure_labels(m, epic_name="demo", repo="o/r")  # must not raise
+        ensure_labels(m, epic_name="demo", repo="o/r")
 
     def test_failure_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import subprocess
@@ -283,15 +276,12 @@ class TestEpicPlanPrompt:
         assert "docs/design/x.md" in prompt
         assert MANIFEST_RELPATH in prompt
         assert "depends_on" in prompt
-        # agent must NOT do the guardrailed things itself
         assert "Do NOT create GitHub issues" in prompt
-        assert "kew:depends" in prompt  # told not to hand-write markers
-        assert "p0-critical" in prompt and "p3-low" in prompt  # enum surface
+        assert "kew:depends" in prompt
+        assert "p0-critical" in prompt and "p3-low" in prompt
 
 
-# --- GitHub-native linkage (W2.8b write side) -------------------------------
-
-_DB = 9000  # database id offset: issue #N has database id 9000+N
+_DB = 9000
 
 
 def _ok(cmd: list[str], stdout: str) -> subprocess.CompletedProcess[str]:
@@ -330,8 +320,6 @@ class FakeRepo:
         self.blocked_by: list[tuple[int, int]] = []
         self._next = 100
 
-    # -- the `gh` seam (kew.graph.plan.run) ----------------------------
-
     def gh(self, cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append(cmd)
         if cmd[:3] == ["gh", "issue", "create"]:
@@ -345,7 +333,6 @@ class FakeRepo:
     def _create(self, cmd: list[str]) -> subprocess.CompletedProcess[str]:
         self._next += 1
         self.bodies[self._next] = cmd[cmd.index("--body") + 1]
-        # Only a node carries the membership label; the container must not.
         if "epic:demo" in cmd:
             self.labelled.append(self._next)
         return _ok(cmd, f"https://github.com/o/r/issues/{self._next}\n")
@@ -355,7 +342,7 @@ class FakeRepo:
         if self.refuse and self.refuse in path:
             return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no access")
         number = int(path.split("/issues/")[1].split("/")[0])
-        if "--method" not in cmd:  # the database-id read
+        if "--method" not in cmd:
             return _ok(cmd, json.dumps({"id": _DB + number}))
         other = int(cmd[-1].split("=")[1]) - _DB
         if path.endswith("sub_issues"):
@@ -364,8 +351,6 @@ class FakeRepo:
         else:
             self.blocked_by.append((number, other))
         return _ok(cmd, "{}")
-
-    # -- the `gh api graphql` seam (kew.graph.adapters.github_native) ---
 
     def graphql(self, cmd: list[str], **kwargs: Any) -> Any:
         self.calls.append(cmd)
@@ -446,8 +431,6 @@ class FakeRepo:
                 "totalCount": len([c for p, c in self.sub_issues if p == number])
             },
         }
-
-    # -- assertions helpers --------------------------------------------
 
     def creates(self) -> list[list[str]]:
         return [c for c in self.calls if c[:3] == ["gh", "issue", "create"]]
@@ -559,7 +542,6 @@ class TestNativeRelations:
         repo = FakeRepo()
         self._wire(monkeypatch, repo)
         created = self._created()
-        # The marker stays for one release: both keys describe the same edge.
         body_b = repo.creates()[1][repo.creates()[1].index("--body") + 1]
         assert "<!-- kew:depends 101 -->" in body_b
 
@@ -572,7 +554,7 @@ class TestNativeRelations:
         assert format_epic_container_marker("demo") in parent_body
         assert "reserved kew metadata" in parent_body
         assert repo.children_of(103) == [101, 102]
-        assert repo.blocked_by == [(102, 101)]  # b depends on a
+        assert repo.blocked_by == [(102, 101)]
 
     def test_the_parent_is_never_a_dispatchable_node(
         self, monkeypatch: pytest.MonkeyPatch
@@ -587,7 +569,7 @@ class TestNativeRelations:
 
         parent_create = repo.creates()[-1]
         assert "epic:demo" not in parent_create
-        repo.labelled.append(103)  # a human adds the membership label later
+        repo.labelled.append(103)
         convention = GitHubConventionSource(repo="o/r", run_fn=repo.gh)
         assert [n.id for n in convention.list_epic_nodes("demo")] == ["101", "102"]
 
@@ -603,7 +585,6 @@ class TestNativeRelations:
         )
 
         assert warnings == []
-        # Every pre-existing node joins the new parent, and before the new one.
         assert repo.children_of(102) == [50, 51, 101]
         source = GitHubNativeSource(repo="o/r", run=repo.graphql)
         assert [n.id for n in source.list_epic_nodes("demo")] == ["50", "51", "101"]
@@ -627,9 +608,9 @@ class TestNativeRelations:
             )
             == []
         )
-        assert len(repo.creates()) == before  # no second parent issue
+        assert len(repo.creates()) == before
         assert repo.children_of(7) == [50, 51, 101]
-        assert repo.sub_issues[-1] == (7, 101)  # only the new node was added
+        assert repo.sub_issues[-1] == (7, 101)
 
     def test_amend_ignores_an_unrelated_parent_and_creates_its_own(
         self, monkeypatch: pytest.MonkeyPatch
@@ -672,7 +653,6 @@ class TestNativeRelations:
         assert len(warnings) == 1
         assert "blocked_by #101" in warnings[0]
         assert "kew:depends marker" in warnings[0]
-        # Membership still got written; only the refused edge is reported.
         assert repo.children_of(103) == [101, 102]
 
     def test_an_unusable_gh_is_reported_not_raised(

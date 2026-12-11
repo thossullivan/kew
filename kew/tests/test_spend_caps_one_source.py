@@ -24,8 +24,6 @@ from kew.serve.app import create_app
 def test_an_override_set_after_serve_started_is_the_dashboard_cap(
     tmp_path: Path, inbox_client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Bound config discovery to this directory and keep the developer's env out
-    # of the layer under test.
     (tmp_path / ".git").mkdir()
     (tmp_path / "kew.toml").write_text(
         '[project]\nrepo = ""\n\n[budget]\ndaily_usd = 50.0\nweekly_usd = 200.0\n'
@@ -34,7 +32,7 @@ def test_an_override_set_after_serve_started_is_the_dashboard_cap(
     for name in [n for n in os.environ if n.startswith(("KEW_", "DISPATCH_"))]:
         monkeypatch.delenv(name)
 
-    served = load_config()  # what `kew serve` read at startup: no override yet
+    served = load_config()
     db = str(tmp_path / "runs.db")
     with SqliteRunStore(db) as store:
         store.set_config_override(
@@ -79,7 +77,6 @@ def _write_caps(toml: Path, *, daily: float) -> None:
     toml.write_text(
         f'[project]\nrepo = ""\n\n[budget]\ndaily_usd = {daily}\nweekly_usd = 200.0\n'
     )
-    # A same-size rewrite inside one mtime tick must still read as a new file.
     stamp = toml.stat().st_mtime_ns + 1_000_000_000
     os.utime(toml, ns=(stamp, stamp))
 

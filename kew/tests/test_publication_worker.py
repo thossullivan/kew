@@ -348,8 +348,6 @@ class TestTheSameSHAComesBackAfterACrash:
         def _explode(*args: object, **kwargs: object) -> str:
             raise OSError("the host died mid-commit")
 
-        # A nested context, so undoing this patch leaves the autouse allowlist
-        # entry — which the retry below still needs — in place.
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr("kew.publication_worker.commit_tree", _explode)
             with pytest.raises(OSError, match="died"):
@@ -392,7 +390,6 @@ class TestTheSameSHAComesBackAfterACrash:
         )
 
         assert again.head_sha == first.head_sha
-        # Re-materializing an already-committed job appends no second fact.
         assert len(scene.commits()) == 1
 
     def test_a_recorded_head_that_is_not_the_one_the_job_names_is_refused(
@@ -999,8 +996,6 @@ def _requeue_unauthenticated_continuation(scene: _Scene) -> None:
             model="claude-opus-5",
         )
     )
-    # The contained producer recorded no authentication evidence: incomplete
-    # lineage evidence, refused whatever the output scan says.
     for run_id, containment, auth_path in (
         ("producer", Containment.CONTAINED, None),
         (scene.job.run_id, Containment.NATIVE, "cli-login"),
@@ -1103,7 +1098,6 @@ class TestCredentialExposedJobsHaveNoPublicationEffects:
     def test_a_head_without_its_own_clean_scan_is_never_pushed(
         self, scene: _Scene, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # The caller's job and the row agree on a head that has no scan record.
         committed = self._materialized_before_the_scan(scene, monkeypatch)
         forge = _Forge()
 
@@ -1116,7 +1110,6 @@ class TestCredentialExposedJobsHaveNoPublicationEffects:
                 now=_LATER,
             )
 
-        # Unscanned, so push scans it now; the repository cannot read it.
         assert raised.value.reason == "credential_scan_unavailable"
         assert forge.reads == 0
         assert forge.pushes == []
@@ -1255,7 +1248,6 @@ class TestCredentialExposedJobsHaveNoPublicationEffects:
         assert raised.value.reason == "publication_head_stale"
         assert forge.pushes == []
         assert forge.branches == {}
-        # The row is left for the next tick, untouched.
         assert scene.reread().head_sha == moved
         assert scene.reread().state == checked.state
 
@@ -1317,7 +1309,6 @@ class TestCredentialExposedJobsHaveNoPublicationEffects:
         with monkeypatch.context() as finding:
             _scan_finds_a_credential(finding)
             first = tick()
-        # The real scan of this head is clean; the recorded finding still wins.
         second = tick()
         third = tick()
 
@@ -1358,7 +1349,6 @@ class TestCredentialExposedJobsHaveNoPublicationEffects:
     ) -> None:
         store, successor = _successor_with_predecessor(tmp_path)
         forge = _Forge()
-        # The row and the caller's job agree on a head with no scan record.
         store._conn.execute(  # noqa: SLF001 — a head the scan never saw
             "UPDATE publication_job SET head_sha = ? WHERE job_id = ?",
             ("f" * 40, successor.job_id),
@@ -1367,7 +1357,6 @@ class TestCredentialExposedJobsHaveNoPublicationEffects:
         unscanned = replace(successor, head_sha="f" * 40)
 
         try:
-            # No head yet: nothing to release, so the lineage walk admits.
             require_normalized_job_credentials(store, successor)
             with pytest.raises(CredentialPublicationRefused) as raised:
                 require_normalized_job_credentials(
@@ -2224,9 +2213,6 @@ class TestNothingCanReconcileYetEither:
 
     @pytest.mark.policy
     def test_no_dispatch_or_product_verb_reconciles(self) -> None:
-        # E5 publication-job recovery stays dormant (the 2026-08-25 ADR).
-        # Credential revocation admission is separate: C3/C4 require it before
-        # synchronous publication. Match worker entry points as whole names.
         worker_entry = re.compile(r"\b(?:reconcile_publication|reconcile_next)\b")
         naming = {
             path

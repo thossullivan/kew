@@ -22,20 +22,16 @@ def test_serves_index_and_api_coexist(tmp_path: Path, inbox_client):
     )
     client = inbox_client(app, loopback_peer=True)
 
-    # Static root serves the SPA shell...
     root = client.get("/")
     assert root.status_code == 200
     assert "<title>kew</title>" in root.text
 
-    # ...and the API still works (routes match before the static mount).
     api = client.get("/api/runs")
     assert api.status_code == 200
     assert api.json() == []
 
 
 def test_no_static_dir_serves_hint_not_bare_404(tmp_path: Path, inbox_client):
-    # With no built bundle the API still works, and `/` renders a loud hint
-    # page (see test_serve_bundle.py) instead of the old bare 404.
     app = create_app(lambda: nullcontext(_EmptyStore()), repo_dir=tmp_path)
     client = inbox_client(app, loopback_peer=True)
     assert client.get("/api/runs").status_code == 200
@@ -45,7 +41,6 @@ def test_no_static_dir_serves_hint_not_bare_404(tmp_path: Path, inbox_client):
 
 
 def test_create_app_wires_security_headers(tmp_path: Path, inbox_client):
-    # The shell and the API both carry the baseline hardening headers.
     web = tmp_path / "web"
     web.mkdir()
     (web / "index.html").write_text("<!doctype html><title>kew</title>")

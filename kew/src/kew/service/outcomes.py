@@ -35,17 +35,10 @@ from kew.service.models import (
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from kew.config import DispatchConfig
 
-#: Default window. Eight weeks is two months of delivery — long enough for a
-#: trend, short enough that every point is a week the operator remembers.
 DEFAULT_WEEKS = 8
 
-#: Largest window the endpoint serves.
 MAX_WEEKS = 52
 
-#: The sample size below which a week's distribution is not worth reading. Two
-#: items can put a median anywhere; the console greys such a point rather than
-#: dropping it, because "we shipped three things that week" is itself the
-#: finding.
 MIN_SAMPLE = 3
 
 

@@ -44,9 +44,6 @@ def plan_show(
         raise typer.Exit(2)
     current, rows = _read_plans(db_path, item, history=history)
     if current is None:
-        # A recorded "no criteria" plan is a row with criteria_count = 0. No row
-        # at all means no dispatch on this ledger ever read this item's body,
-        # which is a different answer and must not read as "it has no criteria".
         _error(f"kew plan show: no plan recorded for {item}")
         raise typer.Exit(2)
     for row in rows:

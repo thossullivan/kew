@@ -44,20 +44,13 @@ _CREDENTIAL_MARKERS: ContextVar[Mapping[str, str] | None] = ContextVar(
 )
 
 
-#: Minted run keys live only in a child's launch environment, never in this
-#: process's, so the host-environment scan cannot see them. Counted, because
-#: retries and nested scopes may register one secret twice; module-level,
-#: because stream readers may run on threads.
 _ISSUED_SECRETS: dict[str, int] = {}
 _ISSUED_SECRETS_LOCK = threading.Lock()
 _ISSUED_LABEL = "OPENROUTER_API_KEY"
 
 
-#: Key-shape backstop for an OpenRouter key kew never registered.
 _OPENROUTER_KEY_RE = re.compile(r"sk-or-v1-[0-9A-Za-z]{16,}")
 _OPENROUTER_KEY_MARKER = "<OPENROUTER_API_KEY redacted>"
-#: The same backstop for an Anthropic key or OAuth token absent from this
-#: process's environment, such as one quoted in reviewer text.
 _ANTHROPIC_KEY_RE = re.compile(r"sk-ant-[0-9A-Za-z_-]{16,}")
 _ANTHROPIC_KEY_MARKER = "<ANTHROPIC_KEY redacted>"
 
@@ -114,16 +107,14 @@ def _split_proxy(value: str) -> tuple[SplitResult, bool]:
     has_scheme = "://" in value
     try:
         parts = urlsplit(value if has_scheme else f"//{value}")
-        _ = parts.port  # a bad port raises here, not later inside Docker
+        _ = parts.port
     except ValueError:
-        # Redaction itself calls this parser. Keep its error value-free.
         raise ValueError("proxy URL could not be parsed") from None
     if not parts.hostname:
         raise ValueError("proxy URL names no host")
     return parts, has_scheme
 
 
-#: Every proxy build argument Docker fills in from ``config.json`` ``proxies``.
 _PROXY_BUILD_ARGS = ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY")
 
 
@@ -168,7 +159,6 @@ def _proxy_credential_forms(
     try:
         parts, has_scheme = _split_proxy(value)
     except ValueError:
-        # An unparseable URL retains complete-value protection.
         return forms
     parsed = parts.geturl()
     forms.extend(
@@ -348,7 +338,6 @@ def _credential_forms() -> list[tuple[str, credential_redaction.Form]]:
     return list(forms)
 
 
-#: The last ``(inputs, forms)`` pair :func:`_credential_forms` produced.
 _CREDENTIAL_FORMS_CACHE: (
     tuple[tuple[object, ...], list[tuple[str, credential_redaction.Form]]] | None
 ) = None
@@ -365,8 +354,6 @@ def _host_credential_forms(name: str, value: str) -> list[credential_redaction.F
     return []
 
 
-# Compatibility examples and repository credential variable names.
-# The classifier uses normalized words, not this finite example vocabulary.
 OPAQUE_CREDENTIAL_KEYS = frozenset(
     {
         "authorization",
@@ -439,7 +426,6 @@ OPAQUE_CREDENTIAL_KEY_QUALIFIERS = frozenset(
 )
 
 
-# Keep this contract together and bind it to docs/security.md in documentation tests.
 OPAQUE_CREDENTIAL_DIGIT_SUFFIX = r"\d+$"
 
 
@@ -487,7 +473,6 @@ _SERIALIZED_KEY_ESCAPE_RE = re.compile(_KEY_ESCAPE)
 _BARE_KEY_WORD = r"(?:(?!:[ \t\r\n]|:$)[^\s\"'{}\[\],=])"
 
 
-# A bare key is at most five space-joined words.
 _OPAQUE_FIELD_RE = re.compile(
     r"(?<![\w\\?&/:-])(?:(?P<bytes>[bB]?)(?P<key_quote>[\"'])"
     r"(?P<key>(?:\\[^\r\n]|(?!(?P=key_quote))[^\\\r\n])+)(?P=key_quote)"
@@ -566,7 +551,6 @@ def _matches_credential_words(words: list[str]) -> bool:
         return True
     if "key" in stems and stems & OPAQUE_CREDENTIAL_KEY_QUALIFIERS:
         return True
-    # Retain the historical joined spelling and repository-specific env names.
     normalized = "_" + "_".join(words) + "_"
     return "apikey" in stems or any(
         f"_{name}_" in normalized for name in _REPOSITORY_CREDENTIAL_KEYS
@@ -583,7 +567,6 @@ def is_opaque_credential_field(key: object, value: object) -> bool:
     )
 
 
-# Token scales use k/m; resource sizes use g and the doctor image-size units.
 _METRIC_NUMBER_RE = re.compile(
     r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
     r"(?:[ \t]*(?:[kmg]|B|kB|KB|KiB|MB|MiB|GB|GiB|TB|TiB))?"
@@ -631,8 +614,6 @@ class _InlineScan:
             self.depth += 1
         elif char in "]}":
             self.depth = max(0, self.depth - 1)
-        # A quote can open a scalar at the head of the value, after a space, or
-        # just inside a flow collection. One inside a word is an apostrophe.
         self.value_start = char.isspace() or char in "[{,"
 
     def _read_quoted(self, char: str) -> None:
@@ -652,8 +633,6 @@ def _opaque_block_end(text: str, field: re.Match[str]) -> int:
     line_end = text.find("\n", field.end())
     inline = text[field.end() : line_end if line_end >= 0 else len(text)].strip()
     closed_inline = bool(inline) and not _inline_value_is_open(inline)
-    # A key written inside a sequence item is a peer of the items around it, so
-    # it never owns them.
     key_line = text[line_start : line_end if line_end >= 0 else len(text)]
     in_sequence_item = key_line.lstrip(" \t").startswith("- ")
     for line in re.finditer(r"(?m)^[ \t]*(?=\S)", text[field.end() :]):
@@ -706,7 +685,6 @@ def _opaque_scalar_span(text: str, field: re.Match[str]) -> tuple[int, str] | No
     value = _OPAQUE_PLAIN_VALUE_RE.match(text, start)
     assert value is not None
     raw = _plain_scalar_within_indent(text, field, value[0])
-    # YAML collection, tag, anchor, alias, and block indicators cannot prove a scalar.
     if raw and raw[0] not in "-?:,[]{}#&*!|>'\"%@`" and _SCALAR_TEXT_RE.fullmatch(raw):
         return start + len(raw), ""
     return None
@@ -755,7 +733,7 @@ def _public_plain_field(text: str, field: re.Match[str], key: str) -> bool:
 def _redact_plain_opaque_fields(text: str) -> str:
     """Classify each field before consuming its complete, undecoded value."""
     if ":" not in text and "=" not in text:
-        return text  # no field separator, so no field to classify
+        return text
     parts: list[str] = []
     cursor = 0
     for field in _OPAQUE_FIELD_RE.finditer(text):
@@ -825,8 +803,6 @@ def _redact_json_token(text: str, match: re.Match[str]) -> tuple[str, int]:
             marker = json.dumps(redact_credential_values("<redacted>"))
             return f"{key}{separator[0]}{marker}", end
     sanitized = redact_credentials(value)
-    # Preserve original escapes in unchanged values; key normalization must not
-    # rewrite unrelated value spellings. Encode changed strings exactly once.
     return _retained_json_token(match[0], sanitized, value), match.end()
 
 
@@ -851,7 +827,6 @@ def _redact_json_credentials(text: str) -> str:
     try:
         json.loads(text)
     except (ValueError, RecursionError):
-        # Malformed JSON still crosses the complete header-containment boundary.
         return _redact_plain_authorization(text)
     parts: list[str] = []
     cursor = 0
@@ -948,7 +923,6 @@ def _redact_text_leaves(value: object) -> object:
     if isinstance(value, str):
         return redact_credentials(value)
     if isinstance(value, (bytes, bytearray, memoryview)):
-        # Decode before repr can escape a credential inside a failed buffer.
         return redact_credentials(bytes(value).decode("utf-8", errors="replace"))
     if isinstance(value, BaseException):
         return exception_text(value)

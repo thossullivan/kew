@@ -25,7 +25,6 @@ class SetupLabelsResult:
     created: int = 0
     updated: int = 0
     failed: int = 0
-    # Which labels landed in each count.
     names: dict[str, list[str]] = dataclasses.field(
         default_factory=lambda: {"created": [], "updated": [], "failed": []}
     )
@@ -286,7 +285,6 @@ def try_claim_issue(issue_num: int, config: DispatchConfig) -> ClaimResult:
         _log(f"#{issue_num}: failed to apply claim labels ({exc}); backing off")
         return ClaimResult.FETCH_FAILED
 
-    # Post-claim verification: re-fetch labels to detect TOCTOU races.
     verified_labels = _fetch_issue_labels(issue_num, config)
     if verified_labels is None:
         _log(f"#{issue_num}: post-claim verification fetch failed, backing off")
@@ -490,9 +488,6 @@ def _setup_labels_preflight(repo: str) -> None:
         raise SetupLabelsError("Setup label preflight unavailable.") from exc
     if preflight.returncode != 0:
         stderr = (getattr(preflight, "stderr", None) or "").strip()
-        # The redactor drops the rest of a line after a credential-like key. Our
-        # advice ends its own line with no colon, and gh's text starts the next line,
-        # so a key in either can never swallow the other.
         raise SetupLabelsError(
             f"Cannot access repo {repo}. "
             "Check project.repo in kew.toml and run gh auth status.\n"
@@ -733,9 +728,6 @@ def reset_issue_to_ready(issue_num: int, config: DispatchConfig) -> None:
     if config.labels.ready in current and not remove:
         return
     _update_labels(issue_num, config, add=[config.labels.ready], remove=remove)
-
-
-# --- no-change outcome adapter -----------------------------------------
 
 
 def observe_no_change_item(

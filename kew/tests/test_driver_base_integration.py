@@ -96,14 +96,11 @@ def _diverged_repo(tmp_path: Path) -> tuple[Path, str]:
     _git(repo, "commit", "-q", "-m", "feat: mine")
     pr_head = _git(repo, "rev-parse", "HEAD")
 
-    # A sibling lands its own export on main, in the same barrel lines.
     _git(repo, "checkout", "-q", "main")
     _write(repo, BARREL, "from .base import Base\nfrom .sibling import Sibling\n")
     _write(repo, "src/pkg/sibling.py", "class Sibling: ...\n")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "feat: sibling")
-    # Left on `main`, the way an operator checkout sits: the reviewer clone
-    # resolves its base ref locally and never reaches for a remote.
     return repo, pr_head
 
 
@@ -216,7 +213,6 @@ def test_barrel_conflict_is_integrated_then_the_lifecycle_runs_on_the_new_head(
             base_integrator=integrator,
         )
 
-        # The merge-main step WAS the tick's action: no reviewer, no round.
         assert list(first.integrated) == [ITEM]
         assert first.dispatched == [] and first.held == []
         assert store.latest_review_round(ITEM) is None
@@ -225,8 +221,6 @@ def test_barrel_conflict_is_integrated_then_the_lifecycle_runs_on_the_new_head(
             (ITEM, 7, pr_head, "main")
         ]
 
-        # The branch is current, carrying BOTH exports, and the driver — not an
-        # operator — authored the commit that made it so.
         merged_head = _git(repo, "rev-parse", BRANCH)
         assert merged_head != pr_head
         assert _git(repo, "show", f"{BRANCH}:{BARREL}") == (
@@ -235,7 +229,6 @@ def test_barrel_conflict_is_integrated_then_the_lifecycle_runs_on_the_new_head(
         )
         assert _git(repo, "merge-base", "--is-ancestor", "main", BRANCH) == ""
 
-        # Tick 2: the moved head is re-reviewed, and the verdict stands on it.
         statuses[ITEM] = DriverStatus.ADVERSARIAL_REVIEW
         second = _drive(
             store,
@@ -251,7 +244,6 @@ def test_barrel_conflict_is_integrated_then_the_lifecycle_runs_on_the_new_head(
         assert latest is not None
         assert (latest.verdict, latest.head_sha) == ("NEEDS_CHANGES", merged_head)
 
-        # Tick 3: the remediation leg still runs — against the integrated head.
         remediations: list[RemediationContext] = []
         statuses[ITEM] = DriverStatus.REMEDIATING
         third = _drive(
@@ -486,7 +478,6 @@ def test_the_production_step_reads_kew_resolve_exactly(
 
     def fake_resolve(*, pr_number, config, store, on_conflict, expected_head_sha):
         assert pr_number == 7
-        # Pinned to the head the stage read.
         assert expected_head_sha == "a" * 40
         if conflicts:
             on_conflict(ConflictInfo("merge", list(conflicts), "main", "b" * 40))
@@ -666,7 +657,6 @@ def test_the_holds_are_sticky_because_the_overlay_honors_them(
         [hold] = store.list_epic_holds(EPIC)
         assert hold.reason == reason
 
-        # The next tick's overlay reads the hold the stage just wrote...
         assert (
             overlay_status(
                 facts,
@@ -682,7 +672,6 @@ def test_the_holds_are_sticky_because_the_overlay_honors_them(
             )
             is DriverStatus.HELD
         )
-        # ...and a HELD node is not due, so no second `kew resolve` is spent.
         statuses[ITEM] = DriverStatus.HELD
         second = _drive(
             store,
@@ -761,17 +750,9 @@ def test_the_tick_reports_the_merge_main_step_to_the_operator(
     waiting = {w.node_id: w.reason for w in result.waiting}
     assert "merge-main step" in waiting.get(ITEM, "")
     assert "main" in waiting.get(ITEM, "")
-    # Integrating a base is review-stage progress, never a stalled epic.
     assert result.signal is TerminalSignal.PROGRESSING
 
 
-# The review stage runs BEFORE the merge pass, on facts both of them share.
-# These are tick-level tests: at `drive_review_stage` alone both ticks look
-# perfect.
-
-#: The approving human. Must be in ``approvers`` AND resolve to a write
-#: permission, or the merge pass skips at ``awaiting-approval`` and never
-#: reaches the hold-writing branch these regressions are about.
 REVIEWER = "reviewer-human"
 
 
@@ -788,8 +769,6 @@ def _approved_pr(head: str, *, merge_state: str) -> dict[str, object]:
         "latestReviews": [
             {
                 "state": "APPROVED",
-                # Postdates the recorded verdict, so the governed-review gate
-                # passes the candidate through to the CI/mergeability branch.
                 "submittedAt": "2099-01-01T00:00:00Z",
                 "author": {
                     "login": REVIEWER,
@@ -894,8 +873,6 @@ def test_the_integrated_node_is_not_re_held_by_the_same_ticks_merge_pass(
         merged_head = _git(repo, "rev-parse", BRANCH)
         assert merged_head != pr_head
 
-        # Tick 2 — the claim the docs make. The moved head stales the READY
-        # verdict, so the node is due a reviewer round again and gets one.
         second = _advance_tick(
             store,
             config=config,
@@ -908,7 +885,6 @@ def test_the_integrated_node_is_not_re_held_by_the_same_ticks_merge_pass(
         )
         latest = store.latest_review_round(ITEM)
 
-    # A fresh reviewer verdict, recorded against the head the step produced.
     assert latest is not None
     assert (latest.round, latest.verdict, latest.head_sha) == (
         2,
@@ -954,8 +930,6 @@ def test_a_conflict_hold_is_never_downgraded_to_ci_pending(
         assert [h.reason for h in store.list_epic_holds(FAKE_EPIC)] == [expected]
         assert BARREL in expected
 
-        # Tick 2: the node is HELD now, which is still a merge candidate — and
-        # the branch is still DIRTY, so the pass reaches the same write again.
         second = _advance_tick(
             store,
             config=config,
@@ -1015,17 +989,12 @@ def test_a_step_that_keeps_reporting_success_is_bounded_and_then_holds(
         assert statuses[ITEM] is DriverStatus.HELD
         [reason] = _held(store)
 
-        # The hold is honored, so the node is out of the frontier and the stall
-        # clock runs against a row.
         assert holds_node_out_of_frontier(reason)
         assert reason.startswith("base_integration_failed: ")
         assert f"ran {MAX_CONSECUTIVE_STEPS} times in a row" in reason
         assert "does not merge into main" in reason
         assert "reported success each time" in caplog.text
 
-        # `kew epic unhold` is the documented recovery, so it has to BE one:
-        # the released node gets a fresh allowance instead of being re-held on
-        # the next tick having tried nothing.
         store.clear_epic_hold(ITEM)
         statuses = {ITEM: DriverStatus.IN_REVIEW}
         after = _drive(
@@ -1090,7 +1059,6 @@ def test_the_bound_counts_a_streak_not_a_lifetime(tmp_path: Path) -> None:
             )
             assert list(out.integrated) == [ITEM], f"held on round {ordinal}"
             assert _held(store) == []
-            # The head moved, so the next tick's reviewer round runs.
             _review_run(store, ITEM, ordinal=ordinal)
 
     assert len(calls) == rounds
@@ -1162,16 +1130,12 @@ def test_a_step_that_keeps_moving_the_head_is_never_bounded(tmp_path: Path) -> N
             assert moved != head, f"the step did not move the head on tick {tick}"
             assert _git(repo, "merge-base", "--is-ancestor", "main", BRANCH) == ""
             head = moved
-            # The base moves again before the next tick: the node reads DIRTY
-            # once more, so the step — not a reviewer — is what it is due, and
-            # nothing else is ever written between two markers.
             _land_sibling(repo, landed)
             landed += 1
 
         assert len(seen) == ticks
         assert store.latest_review_round(ITEM) is None
 
-    # Every head the step read is distinct — the streak has nothing to count.
     assert len({ctx.head_sha for ctx in seen}) == ticks
 
 
@@ -1200,8 +1164,6 @@ def test_a_node_wedged_on_ci_pending_still_gets_the_merge_main_step(
                 seen.append(ctx) or BaseIntegrationOutcome("integrated")
             ),
         )
-        # The hold was derived from the facts the step has just spent. Left in
-        # place it would put the node straight back where it was.
         assert _held(store) == []
 
     assert [c.head_sha for c in seen] == [pr_head]
@@ -1272,7 +1234,6 @@ def test_the_tick_unwedges_a_ci_pending_node_and_reviews_the_moved_head(
         store.record_review_round(
             REVIEW_EPIC_REF, ITEM, head_sha=pr_head, verdict="READY"
         )
-        # An earlier pass parked the node: red CI, then the base moved under it.
         store.hold_epic_node(FAKE_EPIC, ITEM, "ci_pending")
         first = _advance_tick(
             store,
@@ -1345,7 +1306,6 @@ def test_a_refused_resolve_profile_holds_with_its_reason_and_exit_parity(
         conflict = ConflictInfo("merge", [BARREL], "main", "b" * 40)
         on_conflict(conflict)
         outcome = _run_conflicted_resolve(
-            # Never created: the refusal's checkout cleanup has nothing to remove.
             worktree_dir=tmp_path / "absent-worktree",
             conflict_info=conflict,
             pr_number=pr_number,
@@ -1391,7 +1351,7 @@ def test_a_refused_resolve_profile_holds_with_its_reason_and_exit_parity(
 
     assert first.held == [ITEM]
     assert second.held == [] and list(second.integrated) == []
-    [outcome] = returned  # one launch attempt across both ticks
+    [outcome] = returned
     assert outcome.kind == "not_run"
     assert outcome.category == PROMPT_CONFIGURATION_REFUSAL
     assert row.status == "refused"

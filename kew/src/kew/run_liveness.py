@@ -38,7 +38,6 @@ def continuation_owner_death_refusal(
         refusals = [_owner_death_refusal(store, run_id, config) for run_id in owner_ids]
         store.require_continuation_owner_history(record)
     except (RuntimeError, ValueError, OverflowError) as exc:
-        # Invalid history cannot establish death. SQLite errors still propagate.
         _logger.warning(
             "continuation %s/%s (run %s): owner history is invalid, "
             "so its owners are treated as possibly live: %s",
@@ -65,8 +64,6 @@ def _owner_death_refusal(
             if _recorded_owner_is_dead(run, config)
             else f"{reason}; wait until the owner stops"
         )
-    # These rows can be written outside dispatch without observing worker exit.
-    # Other terminal rows retain the dispatch's own attempt result and exit code.
     if run.status != "killed" and run.error_category not in {
         "dispatch_child_died",
         "orphaned_pending_reaped",

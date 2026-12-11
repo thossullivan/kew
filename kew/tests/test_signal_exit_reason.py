@@ -74,7 +74,6 @@ def test_a_signal_exit_records_the_signal_and_the_last_output_lines(
     assert result.error_category == "resource"
     assert result.error_category != "permanent"
     assert result.stop_reason.startswith(f"killed by {signal} (exit {exit_code})")
-    # The LAST lines, in order; the protocol event and the oldest noise are not.
     assert result.stop_reason.endswith(
         "last output: noise 1 | noise 2 | noise 3 | "
         "FATAL ERROR: Reached heap limit Allocation failed | Aborted (core dumped)"
@@ -113,7 +112,6 @@ def test_a_resource_exhaustion_is_retried_once_not_twice() -> None:
     first = _attempt("resource")
     assert _resource_retry_spent(first, None) is False
     assert _resource_retry_spent(_attempt("resource"), first) is True
-    # A resource death after some other failure still earns its one retry.
     assert _resource_retry_spent(_attempt("resource"), _attempt("transient")) is False
 
 

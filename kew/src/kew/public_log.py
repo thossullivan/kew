@@ -29,7 +29,6 @@ import re
 import socket
 from collections.abc import Iterable
 
-#: What stands in for a dropped PEM block.
 PEM_REDACTED = "<redacted PEM block>"
 
 _PEM_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
@@ -38,31 +37,20 @@ _BASE64_LINE = re.compile(r"^[A-Za-z0-9+/_-]{40,}={0,2}$")
 _SLACK_TOKEN = re.compile(r"\bxox[a-z]-[A-Za-z0-9-]+")
 _URL_USERINFO = re.compile(r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@]+@")
 _INTERNAL_HOST = re.compile(r"\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.internal\b")
-#: ``projects/<id>/`` then a GCP collection: a ``tests/projects/test_x.py``
-#: path in a failing test's id is not one.
 _GCP_RESOURCE = re.compile(
     r"\bprojects/[^/\s'\"]+/(?:zones|regions|locations|global|instances|"
     r"serviceAccounts|secrets|topics|subscriptions|buckets|databases)\b[^\s'\"]*"
 )
 _GCS_BUCKET = re.compile(r"\bgs://[^/\s'\"]+")
-#: ``user@host`` and ``name@domain``. The host starts with a letter, so a
-#: package pinned to a version (``react@18.3.1``) is not one, and carries a
-#: ``.``, ``-`` or digit or ends at ssh's ``:``, so ``obj@property`` is not.
 _ADDRESS = re.compile(r"\b[\w.+-]+@(?:[A-Za-z][\w-]*[.\d-][\w.-]*|[A-Za-z][\w-]*(?=:))")
 _HEX = r"[0-9A-Fa-f]{1,4}"
-#: An IPv6 address written in full, or compressed with ``::`` between two
-#: groups (a clock time such as ``12:34:56`` is neither), with a zone index.
-#: A ``:`` may follow it when no group does, as in ssh's ``user@host: …``.
 _IPV6 = re.compile(
     rf"(?<![\w:.])(?:(?:{_HEX}:){{7}}{_HEX}|(?:{_HEX}:){{1,6}}(?::{_HEX}){{1,6}})"
     r"(?:%[\w.-]+)?(?!\w|:[\w:])"
 )
-#: ``user@`` before an address already redacted to ``<ip>``.
 _USER_AT_IP = re.compile(r"[\w.+-]+@<ip>")
-#: Host names shorter than this are not redacted by name: too likely a word.
 _MIN_HOST_NAME = 4
 
-#: How long one cleaned line may be.
 LINE_CHARS = 300
 
 
@@ -75,7 +63,6 @@ def public_line(text: str, *, limit: int = LINE_CHARS) -> str:
     text = _INTERNAL_HOST.sub("<internal-host>", text)
     text = _GCP_RESOURCE.sub("<gcp-resource>", text)
     text = _GCS_BUCKET.sub("gs://<bucket>", text)
-    # IPv6 first: ``tom@fe80::1`` would otherwise lose only ``tom@fe80``.
     text = _IPV6.sub("<ip>", text)
     text = _USER_AT_IP.sub("<address>", text)
     text = _ADDRESS.sub("<address>", text)

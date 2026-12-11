@@ -29,12 +29,8 @@ if TYPE_CHECKING:
     from kew.config import DispatchConfig
     from kew.run_store import RunRecord, RunStore
 
-#: Epic-hold reason prefix the driver's overlay routes to HELD. Kept
-#: in sync with ``kew.epic_holds.BUDGET_HOLD_PREFIX``.
 _BUDGET_HOLD_PREFIX = "budget_preflight"
 
-#: The same, for a containment refusal. Kept in sync with
-#: ``kew.epic_holds.CONTAINMENT_HOLD_PREFIX``.
 _CONTAINMENT_HOLD_PREFIX = "sandbox_containment"
 
 
@@ -95,8 +91,6 @@ def record_owned_refusal(
     except DispatchReservationReplaced:
         if raise_on_replaced:
             raise
-        # The transaction rolled back the attributed row. Retain only fresh,
-        # unbound evidence, which cannot terminalize another reservation.
         refused = replace(
             record, status="refused", error_category="reservation_replaced", exit_code=2
         )
@@ -380,8 +374,6 @@ def _refuse_containment(
         )
     else:
         _warn(f"Containment refused {item_ref(display_id)}: {exception_text(exc)}")
-        # Best-effort: a `gh` failure must not mask the refusal or skip the
-        # caller's claim rollback.
         with contextlib.suppress(Exception):
             kew.dispatch_core.mark_failed(  # type: ignore[attr-defined]
                 issue_num, config, f"containment refused: {exception_text(exc)}"

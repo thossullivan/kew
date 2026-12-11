@@ -93,7 +93,6 @@ class FakeFactsReader:
     issue_facts_by_num: dict[int, NodeFacts] = field(default_factory=dict)
     pr_facts_by_num: dict[int, dict[str, Any]] = field(default_factory=dict)
     permissions_by_login: dict[str, str] = field(default_factory=dict)
-    # What every PR head's own check runs say.
     checks: tuple[str, str] = ("success", "CI green")
 
     def issue_facts(self, issue_num: int) -> NodeFacts:
@@ -149,10 +148,6 @@ def _no_real_git(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _isolate_tool_paths() -> Any:
-    # advance() calls preflight_tools(), which mutates the global
-    # subprocess_utils.TOOL_PATHS with no cleanup. Save/restore so these
-    # tests don't leak tool registrations into other test modules (e.g.
-    # test_subprocess_utils' unknown-executable assertion).
     saved = subprocess_utils.TOOL_PATHS.copy()
     yield
     subprocess_utils.TOOL_PATHS.clear()

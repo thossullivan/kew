@@ -76,21 +76,13 @@ _logger = logging.getLogger(__name__)
 
 MERGE_QUEUE_LOCK_NAME = "merge-queue.lock"
 
-#: Wall-clock budget for one combined-tree verification.
 MERGE_VERIFY_TIMEOUT_SECONDS = 1800.0
 
-#: How often the epic driver's lock heartbeat is refreshed while a verification
-#: runs. Must stay well under ``lock.HEARTBEAT_STALE_SECONDS`` (300s).
 MERGE_VERIFY_HEARTBEAT_SECONDS = 30.0
 
-#: ``review_mode`` recorded on a merge-queue round.
 MERGE_VERIFY_REVIEW_MODE = REVIEW_MODE_MERGE_VERIFY
 
-# Verdict reasons. Every one withholds the merge; the FAILED family is the only
-# one that also records a round for the driver to remediate.
 MERGE_QUEUE_BUSY = "merge-queue-busy"
-#: A queue lock the kernel would not give us for a reason that is NOT contention
-#: — a filesystem without locking, a permission error.
 MERGE_QUEUE_LOCK_UNUSABLE = "merge-queue-lock-unusable"
 MERGE_VERIFY_UNCONFIGURED = "merge-verify-unconfigured"
 MERGE_VERIFY_UNCONTAINED = "merge-verify-uncontained"
@@ -98,34 +90,20 @@ MERGE_VERIFY_CHECKOUT_REFUSED = "merge-verify-checkout-refused"
 MERGE_VERIFY_BASE_UNMERGEABLE = "merge-verify-base-unmergeable"
 MERGE_VERIFY_TIMEOUT = "merge-verify-timeout"
 MERGE_VERIFY_UNRUNNABLE = "merge-verify-unrunnable"
-#: Another local merge verify holds the machine-wide verify lease.
 MERGE_VERIFY_LEASE_BUSY = "merge-verify-lease-busy"
 MERGE_VERIFY_FAILED = "merge-verify-failed"
 MERGE_VERIFY_HEAD_MOVED = "merge-verify-head-moved"
 MERGE_VERIFY_HEAD_UNREADABLE = "merge-verify-head-unreadable"
-#: A READY whose reviewer could not run the browser check, with no passing
-#: browser-checked verify of the head on record yet. Re-read every
-#: pass: the verify host recording one lifts it, with no hold to release.
 MERGE_VERIFY_BROWSER_UNCHECKED = "merge-verify-browser-unchecked"
 MERGE_VERIFY_NO_BRANCH = "merge-verify-no-branch"
-#: The base branch moved between the tree being verified and the merge.
 MERGE_VERIFY_BASE_MOVED = "merge-verify-base-moved"
-#: The base OID could not be read, so the tree cannot be BOUND to a base at all.
-#: A verification whose base is unknown proves nothing about the merge it would
-#: release, so it withholds one.
 MERGE_VERIFY_BASE_UNREADABLE = "merge-verify-base-unreadable"
-#: The PR's own diff could not be read, so the gate-definition check below
-#: cannot run. Fails closed: an unread diff is not an empty diff.
 MERGE_VERIFY_DIFF_UNREADABLE = "merge-verify-diff-unreadable"
 
-#: The hold a PR that edits its own gate definitions earns.
 MERGE_GATE_TOUCHED = MERGE_GATE_TOUCHED_HOLD_PREFIX
 
-#: Environment variable the contained verify child carries, naming the gates
-#: ``[epic] merge_queue_uncontained_gates`` declares unrunnable there.
 UNCONTAINED_GATES_ENV = "KEW_MERGE_QUEUE_UNCONTAINED_GATES"
 
-#: Why a named gate did not run. Recorded verbatim on every attestation.
 UNCONTAINED_GATES_REASON = (
     "declared unrunnable under contained verification; covered by CI"
 )
@@ -133,8 +111,6 @@ UNCONTAINED_GATES_REASON = (
 _VERDICT_NEEDS_CHANGES = "NEEDS_CHANGES"
 _VERDICT_READY = "READY"
 
-#: The ``held`` reasons that mean "another process is doing this work right now",
-#: never "an operator must repair something".
 _QUEUE_CONTENTION_REASONS = (
     MERGE_QUEUE_BUSY,
     f"{MERGE_VERIFY_CHECKOUT_REFUSED}: {CHECKOUT_BUSY}",
@@ -160,11 +136,8 @@ class MergeVerifyResult:
     ok: bool
     action: Literal["held", "skip"] = "held"
     reason: str = ""
-    #: The base commit and candidate tree this passing result verified.
     base_sha: str = ""
     tree_sha: str = ""
-    #: Acceptance-contract row ids and versions the verifier ran. ``None``
-    #: means this verifier does not run acceptance contracts.
     contracts: tuple[tuple[int, int], ...] | None = None
 
 
@@ -229,8 +202,6 @@ class QueueLease:
     reason: str = ""
 
 
-#: The errnos a non-blocking ``flock`` denial uses for "held by someone else".
-#: POSIX specifies EWOULDBLOCK; EACCES is the documented alternative spelling.
 _CONTENTION_ERRNOS = frozenset({errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES})
 
 
@@ -391,7 +362,6 @@ def verify_combined_tree(
             yield MergeVerifyResult(False, "held", lease.reason)
             return
         with keep_driver_lock_alive(keepalive):
-            # The heartbeat covers the merge too: it is the same blocked tick.
             yield _verify_locked(
                 config,
                 store,
@@ -425,8 +395,6 @@ def _preflight(config: DispatchConfig, *, item_id: str, command: str) -> _Prefli
     not be a reason to reach for the host instead.
     """
     if not command:
-        # Unreachable through a loaded config (the model validator refuses the
-        # combination), so this is the guard for a hand-built one.
         _logger.error(
             "merge queue: %s is not merged — no verify command is configured; "
             "set commands.verify_loop",
@@ -777,9 +745,6 @@ def _integrity_named(
     return MERGE_GATE_INTEGRITY_PART + ", ".join(open_flags)
 
 
-#: The ``not_checked`` kinds the merge path treats on their own: a
-#: browser check a later verify of the head can record, and the full suite a
-#: ``kew verify`` merge gate runs itself. Every other kind waits for a person.
 UNCHECKED_BROWSER = "browser"
 UNCHECKED_FULL_SUITE = "full_suite"
 _UNCHECKED_OTHER = "other"
@@ -849,10 +814,7 @@ def browser_checked(store: RunStore, head: str) -> bool:
 class UnrunChecks:
     """What a head's reviewed verdict could not check, as a merge path acts on it."""
 
-    #: The kinds only a person can stand behind, sorted: held, and released by
-    #: the head's ``kew epic unhold`` receipt.
     person: tuple[str, ...] = ()
-    #: A browser check a later ``kew verify`` of the head can still record.
     browser_wait: bool = False
 
 
@@ -885,7 +847,6 @@ def unrun_checks(
     if UNCHECKED_BROWSER not in kinds:
         return UnrunChecks(person=tuple(sorted(person)))
     if not ui_checkable:
-        # No verify record answers it, however the UI check went.
         return UnrunChecks(person=tuple(sorted([*person, UNCHECKED_BROWSER])))
     return UnrunChecks(
         person=tuple(sorted(person)),

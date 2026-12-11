@@ -32,9 +32,6 @@ from kew.linear.client import LinearApiError, LinearClient
 if TYPE_CHECKING:
     from kew.run_store import RunStore
 
-# Oldest received_at any tracker_events row can carry — passed as the "since"
-# bound to answer the cold-path question "have webhooks EVER delivered for this
-# source?".
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -50,9 +47,6 @@ query Projects($name: String!) {
 }
 """
 
-# Nested-connection page sizes multiply GraphQL complexity (a single query is
-# hard-capped at 10,000 points). Keep the project, label, and hierarchy page
-# bounds explicit and small; relations use a separate bounded batch below.
 _ISSUES_QUERY = """
 query ProjectIssues($projectId: String!, $after: String) {
   project(id: $projectId) {
@@ -75,8 +69,6 @@ query ProjectIssues($projectId: String!, $after: String) {
 }
 """
 
-# Aliased per-issue fragment for the relations batch. GraphQL variables cannot
-# parametrize alias fan-out, so validated UUIDs are embedded directly.
 _RELATIONS_FRAGMENT = """{
   identifier
   relations(first: 15) { nodes { type relatedIssue { identifier } } }
@@ -104,9 +96,6 @@ query Members($name: String!) {
 }
 """
 
-# Resolve the delegation trigger label NAME to its UUID once at startup so the
-# fast local read can decide human-assignee churn on a labeled issue by
-# comparing the webhook payload's label UUIDs — never fetch a live snapshot.
 _LABEL_QUERY = """
 query IssueLabelByName($name: String!) {
   issueLabels(filter: { name: { eq: $name } }, first: 5) {
@@ -115,9 +104,6 @@ query IssueLabelByName($name: String!) {
 }
 """
 
-# Poll floor for the delegation watcher: issues delegated to the kew seat
-# either by assignee OR by the configured label. Not archived — an archived
-# issue is completed/canceled, never actionable.
 _DELEGATED_QUERY = """
 query Delegated($assigneeId: ID!, $label: String!, $after: String) {
   issues(
@@ -193,12 +179,7 @@ class LinearSource:
     ) -> None:
         self._client = client
         self._in_review_state = in_review_state
-        # identifier -> raw relation payloads, cached by list_epic_nodes for
-        # list_edges.
         self._relations: dict[str, dict[str, Any]] = {}
-        # Parent/container issues are project metadata, not work-graph members.
-        # Keep their bounded hierarchy facts available to callers for diagnostics
-        # without putting them in Graph.nodes or the dispatch frontier.
         self.excluded_containers: dict[str, LinearContainer] = {}
 
     def list_epic_nodes(self, epic_ref: str) -> list[Node]:
@@ -216,7 +197,7 @@ class LinearSource:
         project_id = projects[0]["id"]
 
         nodes: list[Node] = []
-        uuids: dict[str, str] = {}  # identifier -> uuid
+        uuids: dict[str, str] = {}
         after: str | None = None
         while True:
             page = self._client.execute(
@@ -261,8 +242,6 @@ class LinearSource:
                     raise RuntimeError(f"Unexpected issue id from Linear: {uuid!r}")
                 parts.append(f'i{i}: issue(id: "{uuid}") {_RELATIONS_FRAGMENT}')
             query = "query RelationsBatch {\n" + "\n".join(parts) + "\n}"
-            # GraphQL (not SQL) via LinearClient; embedded ids are _UUID_RE-
-            # validated. Suppresses sqlalchemy-execute-raw-query (pattern FP).
             data = self._client.execute(query)  # nosemgrep
             for i in range(len(chunk)):
                 issue = data.get(f"i{i}")
@@ -275,16 +254,11 @@ class LinearSource:
         return out
 
     def list_edges(self, nodes: list[Node]) -> list[Edge]:
-        # The same relation is reported from BOTH endpoints (forward on the
-        # blocker, inverse on the blocked), so dedupe by (src, dst).
         edges: list[Edge] = []
         seen: set[tuple[str, str]] = set()
         excluded_ids = set(self.excluded_containers)
 
         def add(src: str, dst: str) -> None:
-            # If a native blocks relation happens to point at a filtered
-            # container, omitting that relation prevents it becoming a false
-            # dangling dependency.
             if src in excluded_ids or dst in excluded_ids:
                 return
             if (src, dst) not in seen:
@@ -299,11 +273,9 @@ class LinearSource:
                 )
             rel = self._relations[n.id]
             for r in rel["relations"]:
-                # n blocks relatedIssue -> the related issue depends on n.
                 if r.get("type") == "blocks" and r.get("relatedIssue"):
                     add(n.id, r["relatedIssue"]["identifier"])
             for r in rel["inverse"]:
-                # issue blocks n -> n depends on that issue.
                 if r.get("type") == "blocks" and r.get("issue"):
                     add(r["issue"]["identifier"], n.id)
         return edges
@@ -314,11 +286,9 @@ class LinearSource:
         except LinearApiError as exc:
             if exc.not_found:
                 return None
-            raise  # auth/network failures must not read as "dangling"
+            raise
         if issue is None:
             return None
-        # Out-of-epic dependencies are not admitted through this project's
-        # human-arm gate. Their provider status remains state-only.
         return self._status_from_state(issue.get("state") or {}, admission=False)
 
     def resolve_member_id(self, name: str) -> str:
@@ -500,9 +470,6 @@ class ReconcilingSource(DependencySource):
         return list(self._graph.edges)
 
     def status_of(self, node_id: str) -> NodeStatus | None:
-        # After list_epic_nodes the cached graph holds every resolvable node
-        # (epic members + external boundary nodes); an id absent from it was
-        # unresolvable at fetch time, i.e. None.
         if self._graph is None:
             return self._inner.status_of(node_id)
         node = self._graph.nodes.get(node_id)
@@ -521,15 +488,11 @@ class ReconcilingSource(DependencySource):
 
     def _can_reuse(self, fetched_at: datetime) -> bool:
         if self._reconcile_interval_seconds <= 0:
-            return False  # short-circuit disabled -> always fetch.
-        # Cold path: trust the cache only once a webhook has ever delivered.
+            return False
         if not self._store.has_tracker_events_since(_EPOCH, source=self._source):
             return False
-        # Reconcile: force a full fetch at least every interval to heal a
-        # webhook delivery that never arrived.
         if self._clock() - fetched_at >= timedelta(
             seconds=self._reconcile_interval_seconds
         ):
             return False
-        # Event-driven: a delivery since the last fetch means state moved.
         return not self._store.has_tracker_events_since(fetched_at, source=self._source)

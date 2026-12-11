@@ -81,7 +81,6 @@ class _StoreCtx:
 
 
 def _config(tmp_path: Path) -> DispatchConfig:
-    # Keep this test project's ledger out of any enclosing worktree metadata.
     (tmp_path / ".git").mkdir(exist_ok=True)
     cfg = DispatchConfig()
     cfg.project.repo = REPO
@@ -107,9 +106,6 @@ def _tick_result(**overrides: Any) -> TickResult:
     return TickResult(**base)
 
 
-# `kew epic advance`
-
-
 def test_epic_lock_path_is_distinct_per_epic(tmp_path: Path) -> None:
     """Two epics resolve to distinct lock files so they can tick concurrently."""
     from kew.cli import _epic_lock_path
@@ -119,9 +115,6 @@ def test_epic_lock_path_is_distinct_per_epic(tmp_path: Path) -> None:
     b = _epic_lock_path(cfg, "beta")
     assert a != b
     assert "alpha" in a.name and "beta" in b.name
-
-
-# `kew epic run` (poll wrapper)
 
 
 def _run_single(tmp_path: Path, result: TickResult) -> Any:
@@ -281,8 +274,6 @@ def test_validate_resume_worktree_rejects_wrong_branch(tmp_path: Path) -> None:
 
     cfg = _config(tmp_path)
     cfg.branches.worktree_base = str(tmp_path / "worktrees")
-    # The escape hatch's git-based checks; canonical mode reads HEAD as data
-    # and asks the host walker (tests/test_publication_round3.py).
     cfg.publication.publish = "checkout"
     cfg.sandbox.dangerously_skip_containment = True
     worktree = tmp_path / "worktrees" / "agent" / "issue-42"
@@ -398,8 +389,6 @@ def test_validate_resume_worktree_rejects_clean_checkout(tmp_path: Path) -> None
 
     cfg = _config(tmp_path)
     cfg.branches.worktree_base = str(tmp_path / "worktrees")
-    # The escape hatch's git-based checks; canonical mode reads HEAD as data
-    # and asks the host walker (tests/test_publication_round3.py).
     cfg.publication.publish = "checkout"
     cfg.sandbox.dangerously_skip_containment = True
     worktree = tmp_path / "worktrees" / "agent" / "issue-42"
@@ -435,8 +424,6 @@ def test_validate_resume_worktree_rejects_unreadable_checkout(tmp_path: Path) ->
 
     cfg = _config(tmp_path)
     cfg.branches.worktree_base = str(tmp_path / "worktrees")
-    # The escape hatch's git-based checks; canonical mode reads HEAD as data
-    # and asks the host walker (tests/test_publication_round3.py).
     cfg.publication.publish = "checkout"
     cfg.sandbox.dangerously_skip_containment = True
     worktree = tmp_path / "worktrees" / "agent" / "issue-42"
@@ -590,7 +577,6 @@ def test_run_all_prints_combined_per_epic_classification_summary(
     assert "3 epic(s)" in out
     assert "complete: ['alpha']" in out
     assert "stalled: ['beta', 'gamma']" in out
-    # Worst-wins aggregate is still the repair stall.
     assert invoked.exit_code == 1, out
 
 
@@ -772,7 +758,6 @@ def test_run_all_honest_exit_excludes_skipped_epics(tmp_path: Path) -> None:
     )
     assert invoked.exit_code == 0, invoked.output
     assert "all 1 epic(s) COMPLETE" in invoked.output
-    # The fleet summary names only the driven epic, not the skipped Linear ones.
     assert "lin-1" not in invoked.output.split("fleet summary")[-1]
 
 
@@ -829,9 +814,6 @@ def test_run_all_all_epics_other_tracker_exits_clean(tmp_path: Path) -> None:
     assert "(skipped: tracker=linear)" in invoked.output
 
 
-# `kew epic retry`
-
-
 def _seed_drive(db_path: Path, *, rotation: tuple[str, ...], age_s: float) -> None:
     """A `kew drive` holding the ledger's drive lock, sleeping between ticks
     with no per-epic driver lock, whose last heartbeat is ``age_s`` old."""
@@ -874,7 +856,6 @@ def _retry_under_drive(
     _seed_failed_reservation(tmp_path / "dispatch.db")
     _seed_drive(tmp_path / "dispatch.db", rotation=rotation, age_s=age_s)
     with (
-        # Preflight registers the stub; put the real tool paths back after.
         patch.dict("kew.subprocess_utils.TOOL_PATHS"),
         patch("kew.labels.run") as run_mock,
     ):
@@ -941,9 +922,6 @@ def _seed_failed_reservation(db_path: Path) -> None:
 def test_retry_non_int_node_exits_2() -> None:
     invoked = runner.invoke(epic_app, ["retry", EPIC, "not-a-number"])
     assert invoked.exit_code == 2
-
-
-# enriched `kew epic status` — read-only
 
 
 def _linkage_summary() -> TickSummary:
@@ -1083,9 +1061,6 @@ def _isolate_tool_paths(monkeypatch: pytest.MonkeyPatch) -> Any:
     subprocess_utils.TOOL_PATHS.update(saved)
 
 
-# The CLI must construct a REAL reviewer launcher when the governed
-# adversarial-review stage is on: the production-wiring tests inject their OWN
-# launcher into advance(), so ONLY this test fails if the CLI construction is removed.
 def _review_seams_passed_by_advance_epic(
     tmp_path: Path, *, adversarial: bool
 ) -> dict[str, Any]:
@@ -1128,7 +1103,7 @@ def test_advance_epic_wires_a_real_launcher_when_adversarial_enabled(
     tmp_path: Path,
 ) -> None:
     launcher = _launcher_passed_by_advance_epic(tmp_path, adversarial=True)
-    assert launcher is not None  # production path gets a live launcher, not None
+    assert launcher is not None
     assert callable(launcher)
 
 
@@ -1160,12 +1135,6 @@ def test_advance_epic_passes_no_remediator_when_review_disabled(
     )
 
 
-# No shadow dispatch.db at CWD after an epic tick
-
-
-# --- Linear zero-change outcomes ---------------------------
-
-
 @pytest.mark.policy
 def test_the_linear_dispatch_child_wires_no_no_change_callback() -> None:
     """The legacy hook commented "no code changes required" on the item and
@@ -1186,9 +1155,6 @@ def test_the_linear_dispatch_child_wires_no_no_change_callback() -> None:
     assert (
         "on_complete_no_changes" not in inspect.signature(execute_dispatch).parameters
     )
-
-
-# `kew epic watch` — one operator-attention event stream
 
 
 def _watch_summary(**overrides: Any) -> TickSummary:
@@ -1414,8 +1380,6 @@ def test_watch_never_dispatches_or_merges(tmp_path: Path) -> None:
     assert "kew epic unhold" in invoked.output
 
 
-# `kew epic watch --follow` — memory that survives a restart
-
 WATCH_MERGE_REASON = "in_review — awaiting merge (PR #2177)"
 
 
@@ -1499,7 +1463,6 @@ def test_watch_follow_replay_emits_every_open_state_again(tmp_path: Path) -> Non
 
     assert [e["identity"] for e in _watch_events(replayed)] == ["head:c0404f4d round:1"]
     assert replayed.exit_code == 1, replayed.output
-    # A replay still records what it said: the next plain watch is quiet again.
     assert _watch_events(after) == []
     assert after.exit_code == 0, after.output
 
@@ -1559,8 +1522,6 @@ def _write_memory(tmp_path: Path, document: Any) -> Path:
             "records are missing or not a table",
         ),
         (["not", "a", "document"], "not a memory document"),
-        # A file holding JSON `null` parsed to None, which read as "absent" —
-        # so it replayed every open state with nothing on stderr to say why.
         (None, "not a memory document"),
     ],
 )

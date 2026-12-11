@@ -58,8 +58,6 @@ if TYPE_CHECKING:
 
 __all__ = ["ExtractionFailed", "extract_in_container", "extract_on_host"]
 
-#: The producer's exit codes (docker/extract-artifact.sh), so a failure says
-#: what happened instead of "exit 7".
 _PRODUCER_EXITS = {
     2: "the producer was called with the wrong arguments",
     3: "the image is missing git, jq or sha256sum",
@@ -78,32 +76,19 @@ _PRODUCER_EXITS = {
 
 EXTRACT_TIMEOUT_SECONDS = 300
 
-#: Bounding the entry count and the path bytes keeps an attacker-planted
-#: directory of millions of empty files from exhausting host memory before the
-#: artifact reader's own MAX_ENTRIES check could run.
 MAX_MANIFEST_PATH_BYTES = 8 * 1024 * 1024
 
 OVERSIZE_BASE_BLOB = "oversize:base-blob-exceeds-bound"
 
-#: Marker a digest table carries for a base blob above MAX_BLOB_BYTES: the
-#: walker treats it as "changed" without ever reading the base bytes, so a
-#: shrunk replacement of a huge file cannot trigger an unbounded read.
 OVERSIZE_BASE_BLOB = "oversize:base-blob-exceeds-bound"
 
 
-#: The name git reserves for a repository's own administrative area. The walk
-#: never publishes it, and it is what marks a nested worktree or clone.
 _GIT_NAME = ".git"
 
-#: Object and ref storage a repository directory has unless a ``commondir``
-#: file says where they live instead (``is_git_directory``, setup.c).
 _GIT_STORAGE_NAMES = frozenset({"objects", "refs"})
 
-#: What a gitfile has to start with before git treats the path as a repository.
 _GIT_FILE_PREFIX = b"gitdir: "
 
-#: A larger file is not a gitfile and is not read — the walk skips the name
-#: itself either way.
 _GIT_FILE_MAX_BYTES = 8192
 
 
@@ -414,9 +399,6 @@ def _is_nested_repository(
     try:
         return _probe_git_entry(directory_fd, path)
     except ExtractionFailed as exc:
-        # Unreadable is not evidence. The walk never publishes this name, so a
-        # `.git` it cannot read is a repository it cannot prove — and refusing
-        # the whole package over it would lose the run's real work elsewhere.
         _LOG.warning(
             "publication extraction could not read %s (%s), so %r is walked as "
             "ordinary work rather than a nested repository",
@@ -434,8 +416,6 @@ def _probe_git_entry(parent_fd: int, display_path: Path) -> bool:
         return _holds_git_directory(parent_fd, info, display_path)
     if stat_module.S_ISREG(info.st_mode):
         return _names_a_git_directory(parent_fd, info, display_path)
-    # A symlink or anything else by that name: this producer resolves nothing,
-    # so there is nothing here it can call a repository.
     return False
 
 
@@ -469,7 +449,6 @@ def _walk_directory(
         if known.is_ignored_untracked(relative, is_dir=is_dir):
             omitted.ignored_paths.append(relative)
             continue
-        # A base FILE replaced by a directory is a deletion plus additions.
         is_plain_directory = (
             stat_module.S_ISDIR(info.st_mode) and base_state.get(relative) != "160000"
         )
@@ -542,8 +521,6 @@ def _base_digest(
     """The base blob's sha256, from the shared table or one bounded read."""
     known = base_digests.get(path)
     if known is not None:
-        # OVERSIZE_BASE_BLOB never equals a real digest: the entry reads as
-        # changed and the base bytes are never requested.
         return known
     try:
         computed = hashlib.sha256(read_base_blob(path)).hexdigest()
@@ -672,8 +649,6 @@ def _collect_workspace(
         read_base_blob=read_base_blob,
         base_digests=base_digests,
     )
-    # An uncarryable base entry must fail even when the checkout removed it.
-    # Treating it as a plain deletion would bypass the mode gate.
     _refuse_unsafe_base_entries(base_state=base_state, present=present)
     deletions = sorted(
         path
@@ -778,8 +753,6 @@ def extract_on_host(
         base_digests=digests,
         ignore_rules=ignore_rules,
     )
-    # The agent has exited, but a process it left behind could still be
-    # writing.
     second = _collect_workspace(
         checkout_dir,
         root_info=root_info,
@@ -831,7 +804,6 @@ def extract_in_container(
     Resolve it from the canonical repository, never from the checkout: asking
     the agent's own repo what its base is means accepting its answer.
     """
-    # Built BEFORE anything is created: it validates the base.
     argv = build_extract_argv(
         runtime=runtime,
         image=image,
@@ -843,8 +815,6 @@ def extract_in_container(
         gid=os.getgid(),
     )
     artifact_dir.mkdir(mode=0o700, parents=True)
-    # mkdir's mode is masked by the umask — under 0o277 it yields 0500, which
-    # this process cannot write the artifact into.
     artifact_dir.chmod(0o700)
     with proxy_redaction_scope(proxy_environment):
         result = run_container_with_cpu_cap_retry(argv, timeout=timeout)

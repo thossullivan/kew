@@ -34,14 +34,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The prefix of a job's phase marker lines.
 PHASE_MARK = "kew-phase:"
 
-#: The phase a job is in outside every named one: its sync, its probes, the
-#: host's own overhead. Every job opens it first.
 SETUP = "setup"
 
-#: The phases, in the order a verification runs them; a report lists them so.
 PHASES = (
     SETUP,
     "static",
@@ -59,8 +55,6 @@ PHASES = (
     "ui_check",
 )
 
-#: What a phase reads, by repository path prefix. ``image_scan`` reads
-#: :attr:`VerifyCandidate.image_inputs_changed` instead.
 PHASE_INPUTS: Mapping[str, tuple[str, ...]] = {
     "static": ("kew/",),
     "containment": ("kew/src/", "docker/"),
@@ -76,37 +70,24 @@ PHASE_INPUTS: Mapping[str, tuple[str, ...]] = {
     "ui_check": ("frontend/",),
 }
 
-#: The audit event a red verify's resolution writes, once per red verify.
 RESOLVED_EVENT = "verify_red_resolved"
 
-#: The audit event a filed ``flaky`` issue writes, once per test id.
 FLAKY_EVENT = "verify_flaky_filed"
 
-#: The audit event a resolution or a filing that failed writes: it is logged
-#: and recorded, never raised into the verify that ran it.
 LEDGER_FAILED_EVENT = "verify_ledger_failed"
 
-#: The label a flaky-test issue carries; created when the repo lacks it.
 FLAKY_LABEL = "flaky"
 
-#: The most failing ids a red may have and still read as a flake, and so the
-#: most ``flaky`` issues one red files.
 MAX_FLAKY_ISSUES = 5
 
-#: Seconds each ``gh`` call of a filing may take.
 GH_TIMEOUT = 30.0
 
-#: Where a verification's log is kept, under the ledger's directory.
 LOG_DIR = "verify-logs"
 
-#: How long a kept log stays; older ones are pruned on each write.
 LOG_RETENTION = timedelta(days=30)
 
-#: Failing phases that run the same tests whatever the suite selection: a
-#: failing id of theirs ran in the next verify too.
 _SUITE_FREE = frozenset({"held_out", "contract", "policy"})
 
-#: How far apart the red and the green of one head may be to read as a flake.
 FLAKE_WINDOW = timedelta(days=14)
 
 REAL = "real"
@@ -116,49 +97,34 @@ MAIN = "main"
 INFRA = "infra"
 UNKNOWN = "unknown"
 
-#: The resolution classes, in the order a report lists them.
 CLASSES = (REAL, DECLARED, FLAKE, MAIN, INFRA, UNKNOWN)
 
-#: A red verify the PR's next verify has not resolved yet.
 PENDING = "pending"
 
-#: How many verify events resolution and the report read at most.
 LEDGER_EVENTS = 5000
 
 _MARK = re.compile(r"^kew-phase: ([a-z_]+) (start|end) (\d+)\s*$", re.MULTILINE)
 
-#: An error that names the host, its auth, a package feed or a ceiling.
 _INFRA_ERROR = re.compile(r"\b(host|auth\w*|feed|ceiling)\b", re.IGNORECASE)
 
-#: Paths whose change alone is not a change in code, tests or fixtures.
 _PROSE = re.compile(r"^(docs/|.*\.md$)")
 
-#: pytest's header over its short test summary, the one place failing ids
-#: are read from.
 _SUMMARY_HEADER = re.compile(r"^=+ short test summary info =+$")
 _COUNT = (
     r"\d+ (?:failed|passed|skipped|deselected|xfailed|xpassed|errors?|warnings?|rerun)"
 )
-#: pytest's last line, its final counts: ``=== 1 failed, 3 passed in 0.12s ===``,
-#: or bare under ``-q``: ``1 failed, 3 passed in 0.12s``.
 _COUNTS_LINE = re.compile(
     rf"^(?:=+ )?(?:no tests ran|{_COUNT}(?:, {_COUNT})*)"
     r" in \d+(?:\.\d+)?s(?: \(\d+:\d\d:\d\d\))?(?: =+)?$"
 )
-#: A section only the start of a run's report opens: its failures or errors.
 _RUN_SECTION = re.compile(r"^=+ (?:FAILURES|ERRORS) =+$")
-#: Where a log holds another pytest run: a session's own header, or the line
-#: :func:`kew.merge_verify.sharded_result` puts above each job's log.
 _RUN_START = re.compile(r"^(?:=+ test session starts =+|--- .+ on .+ ---)$")
-#: A verbose session's own header, which pytest prints before any test runs.
 _SESSION_START = re.compile(r"^=+ test session starts =+$")
 
-#: A test id kew may name in a public issue.
 FILEABLE_ID = re.compile(
     r"(?P<path>[A-Za-z0-9_./-]+\.py)(?:::[A-Za-z0-9_]+)+(?:\[[A-Za-z0-9_.,:=/+-]*\])?"
 )
 
-#: A commit id as git prints it (sha-1 or sha-256).
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 _DURATION = re.compile(r"^(\d+)([hdw])$")
@@ -168,9 +134,6 @@ _UNITS = {"h": timedelta(hours=1), "d": timedelta(days=1), "w": timedelta(weeks=
 def phase_line(name: str, edge: str) -> str:
     """The shell line that prints one phase marker: ``start`` or ``end``."""
     return f'echo "{PHASE_MARK} {name} {edge} $(date +%s)"'
-
-
-# ── phases ──────────────────────────────────────────────────────────────────
 
 
 def _spent(log: str) -> tuple[dict[str, float], set[str], str | None]:
@@ -295,7 +258,6 @@ def _verdict_phases(result: VerifyResult) -> dict[str, dict[str, Any]]:
         phases = read_phases(result.log, seconds=result.seconds, outcome=result.outcome)
     held = result.held_out
     if held is not None and held.undeclared and "held_out" in phases:
-        # Held-out never fails its own run: the verdict on it does, after.
         phases["held_out"]["outcome"] = "failed"
         phases.get(SETUP, {})["outcome"] = "passed"
     return phases
@@ -432,9 +394,6 @@ def shown_log(path: object) -> str:
     return f"{LOG_DIR}/{Path(path).name}"
 
 
-# ── resolution ──────────────────────────────────────────────────────────────
-
-
 def _payload(event: AuditEvent) -> dict[str, Any]:
     return event.payload if isinstance(event.payload, dict) else {}
 
@@ -487,7 +446,6 @@ def _held_out_passed(payload: Mapping[str, Any]) -> bool:
     return not held.get("undeclared")
 
 
-#: Answers the paths that differ between two heads, or ``None`` unread.
 ChangedPaths = Callable[[str, str], "Sequence[str] | None"]
 
 
@@ -546,8 +504,6 @@ def git_changed(repo_root: Path) -> ChangedPaths:
     return changed
 
 
-#: Answers whether a test file (relative to ``kew/``) exists at a head, or
-#: ``None`` unread.
 Present = Callable[[str, str], "bool | None"]
 
 
@@ -627,7 +583,7 @@ def resolve_after(
             changed=changed or git_changed(repo_root),
             present=present or git_present(repo_root),
         )
-    except Exception as exc:  # the verify's own verdict stands whatever this hits
+    except Exception as exc:
         logger.warning("verify ledger: the previous verify not resolved: %s", exc)
         _record_failure(store, repo, {"verify": receipt, "step": "resolve"}, exc)
         return None
@@ -639,7 +595,6 @@ def _record_failure(
     """Record a resolution or filing that failed; a record that fails too is
     logged and dropped."""
     text = f"{type(exc).__name__}: {exc}"
-    # A gh error names its whole argv, issue body and all: keep both ends.
     error = text if len(text) <= 500 else f"{text[:240]} … {text[-240:]}"
     payload = {**where, "error": error}
     try:
@@ -650,7 +605,7 @@ def _record_failure(
             repo=repo or None,
             payload=payload,
         )
-    except Exception as again:  # recording the failure must not raise either
+    except Exception as again:
         logger.warning("verify ledger: failure not recorded: %s", again)
 
 
@@ -707,9 +662,6 @@ def _resolve(
     if found == FLAKE and recent and repo and bound:
         file_flakes(store, prior, this, repo=repo, gh=gh, present=present)
     return found
-
-
-# ── flaky issues ────────────────────────────────────────────────────────────
 
 
 def _filed(store: RunStore) -> set[str]:
@@ -804,7 +756,7 @@ def _record_skip(
                 "reason": reason,
             },
         )
-    except Exception as exc:  # recording the skip must not raise either
+    except Exception as exc:
         logger.warning("verify ledger: skip not recorded: %s", exc)
 
 
@@ -832,7 +784,7 @@ def file_flakes(
     where: dict[str, object] = {"red": red.id, "green": green.id, "step": "file"}
     try:
         gh(["gh", "label", "create", FLAKY_LABEL, "--repo", repo], check=False)
-    except Exception as exc:  # a label that cannot be made never fails a verify
+    except Exception as exc:
         logger.warning("flaky label not created: %s", exc)
         _record_failure(store, repo, {**where, "step": "label"}, exc)
     numbers: list[int] = []
@@ -845,7 +797,7 @@ def file_flakes(
                 body=flaky_body(test, red, green),
                 labels=(FLAKY_LABEL,),
             )
-        except Exception as exc:  # an issue that cannot be filed never fails one
+        except Exception as exc:
             logger.warning("flaky issue for %s not filed: %s", test, exc)
             _record_failure(store, repo, {**where, "test": test}, exc)
             continue
@@ -860,9 +812,6 @@ def file_flakes(
         )
         numbers.append(number)
     return numbers
-
-
-# ── the report ──────────────────────────────────────────────────────────────
 
 
 def parse_since(text: str) -> timedelta:

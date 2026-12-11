@@ -91,24 +91,21 @@ def _finding(severity: str) -> Finding:
     )
 
 
-# --- the pure decision ------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("round_num", "severities", "expected"),
     [
         (7, ["low"], READY_WITH_RESIDUALS),
         (7, ["medium", "low"], READY_WITH_RESIDUALS),
         (7, [" Medium ", "LOW"], READY_WITH_RESIDUALS),
-        (6, ["low"], "NEEDS_CHANGES"),  # "after round 6": 6 itself stays
+        (6, ["low"], "NEEDS_CHANGES"),
         (1, ["low"], "NEEDS_CHANGES"),
         (12, ["low"], READY_WITH_RESIDUALS),
         (9, ["medium", "high"], "NEEDS_CHANGES"),
         (9, ["critical"], "NEEDS_CHANGES"),
-        (9, ["low", "informational"], "NEEDS_CHANGES"),  # unknown → high
-        (9, ["low", ""], "NEEDS_CHANGES"),  # missing → high
+        (9, ["low", "informational"], "NEEDS_CHANGES"),
+        (9, ["low", ""], "NEEDS_CHANGES"),
         (9, ["nit"], "NEEDS_CHANGES"),
-        (9, [], "NEEDS_CHANGES"),  # NEEDS_CHANGES with no findings stays
+        (9, [], "NEEDS_CHANGES"),
     ],
 )
 def test_stop_rule_decision(round_num, severities, expected):
@@ -145,8 +142,6 @@ def test_stop_rule_decision_leaves_other_verdicts(verdict):
 
 
 def test_stop_rule_decision_dropped_finding_fails_closed():
-    # The parser drops a finding with no severity; the survivors are all low,
-    # but the round must not pass on the finding it never saw.
     assert (
         stop_rule_decision(
             9,
@@ -178,9 +173,6 @@ def test_config_default_and_validation():
     assert ReviewConfig(stop_rule_after_rounds=0).stop_rule_after_rounds == 0
     with pytest.raises(ValidationError):
         ReviewConfig(stop_rule_after_rounds=-1)
-
-
-# --- the configurable severity ceiling ------------------------------
 
 
 @pytest.mark.parametrize(
@@ -234,8 +226,6 @@ def test_stop_rule_decision_at_or_before_threshold_never_fires(ceiling, round_nu
 
 
 def test_stop_rule_decision_unreadable_ceiling_fails_closed(caplog):
-    # Config validation refuses anything else at load; if one reaches the rule
-    # anyway it accepts nothing, and says so rather than falling back silently.
     with caplog.at_level(logging.WARNING, logger="kew.review_residuals"):
         assert (
             stop_rule_decision(
@@ -283,8 +273,6 @@ def test_repo_config_stop_rule_threshold_is_reachable_under_its_own_cap():
 
 
 def test_repo_config_accepts_only_lows_from_round_two():
-    # The repo's own kew.toml: the rule fires strictly after round 1,
-    # and only on a round of lows.
     config = DispatchConfig(review=_repo_review_config())
     assert config.review.stop_rule_after_rounds == 1
     assert config.review.stop_rule_max_severity == "low"
@@ -329,7 +317,6 @@ def _round(round_num: int) -> ReviewRound:
 def test_review_stage_decides_on_the_configured_ceiling(
     tmp_path, ceiling, accepts_medium
 ):
-    # The stage's own re-decision reads the config, not a hard-coded ceiling.
     config = _config(tmp_path, max_severity=ceiling)
     lows = ParsedVerdict(verdict="NEEDS_CHANGES", findings=[_finding("low")])
     with_medium = ParsedVerdict(
@@ -338,7 +325,6 @@ def test_review_stage_decides_on_the_configured_ceiling(
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
 
         def accepts(parsed: ParsedVerdict) -> bool:
-            # A head that touches no merge gate path.
             return review_stage._rule_accepts(
                 _round(7), parsed, config, store=store, gate_paths_touched=lambda: False
             )
@@ -363,9 +349,6 @@ def test_residual_issue_body_names_the_configured_ceiling(ceiling, phrase):
         findings=[_finding("low")],
     )
     assert phrase in body
-
-
-# --- the issue body and the gh wrapper --------------------------------------
 
 
 def test_residual_issue_body_lists_each_finding():
@@ -426,9 +409,6 @@ def test_file_residual_issue_failures_raise(monkeypatch, proc):
     )
     with pytest.raises(ResidualFilingError):
         file_residual_issue("o/r", title="t", body="b")
-
-
-# --- the driver ---------------------------------------------------------------
 
 
 def _commit(repo: Path, text: str) -> str:
@@ -669,7 +649,6 @@ def test_round7_low_medium_files_one_issue_and_proceeds_to_merge(tmp_path, githu
         )
         latest = store.latest_review_round(ITEM)
         assert latest is not None and latest.round == 7
-        # The reviewer's verdict stays on record as given.
         assert latest.verdict == "NEEDS_CHANGES"
         assert out.verdicts == {ITEM: READY_WITH_RESIDUALS}
         assert out.residuals == {ITEM: ISSUE}
@@ -691,12 +670,9 @@ def test_round7_low_medium_files_one_issue_and_proceeds_to_merge(tmp_path, githu
         assert event.payload["head_sha"] == head
         assert event.payload["sidecar_digest"] == latest.sidecar_digest
         assert len(event.payload["finding_ids"]) == 2
-        # Both findings sit in one file, so one match key covers them.
         assert event.payload["finding_keys"] == [finding_match_key(_finding("low"))]
         assert (event.actor_type, event.actor_id) == ("policy", "epic-driver")
 
-        # Next tick: the overlay reads READY (IN_REVIEW), and the merge gate
-        # merges on a fresh approval exactly as it would a READY.
         assert _overlay(store, config, facts) == DriverStatus.IN_REVIEW
         verdict, calls = _merge(store, head)
         assert verdict.action == "merged"
@@ -753,8 +729,6 @@ def test_a_ledger_acceptance_that_cannot_be_written_holds(
         [hold] = store.list_epic_holds(EPIC)
         assert hold.reason == "review_residuals_unfiled"
 
-        # Unhold: the acceptance is already on the chain, so the retry files
-        # nothing new and marks the round it could not mark before.
         monkeypatch.setattr(store, "accept_review_round", accept)
         store.remove_epic_hold(EPIC, ITEM)
         out, _ = _drive(
@@ -794,14 +768,12 @@ def test_a_ledger_acceptance_that_cannot_be_written_blocks_the_merge_gate(
         )
         assert out.held == [ITEM]
         monkeypatch.undo()
-        # The acceptance IS on the chain; only the round's mark is missing.
         assert accepted_residuals(store, ITEM, store.latest_review_round(ITEM))
         assert github.statuses[-1][:2] == (head, "failure")
         verdict, calls = _merge(store, head)
         assert (verdict.action, verdict.reason) == ("skip", REVIEW_SKIP_NOT_READY)
         assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
 
-        # Unheld and re-driven, the retry marks the round and the merge goes.
         store.remove_epic_hold(EPIC, ITEM)
         out, _ = _drive(
             store,
@@ -842,11 +814,8 @@ def test_a_failed_mark_write_leaves_the_round_for_the_next_tick(
                 repo=repo,
             )
         assert "the next tick retries the mark" in caplog.text
-        # Nothing moved: no hold, no DEGRADED round, no verdict published.
         assert out.held == [] and store.list_epic_holds(EPIC) == []
         assert statuses[ITEM] == DriverStatus.ADVERSARIAL_REVIEW
-        # The round stands as the reviewer returned it: nothing claims it was
-        # accepted, on any surface.
         assert out.verdicts == {ITEM: "NEEDS_CHANGES"} and out.residuals == {}
         assert github.statuses[-1][:2] == (head, "failure")
         assert store.review_round_count(ITEM) == 7
@@ -855,11 +824,8 @@ def test_a_failed_mark_write_leaves_the_round_for_the_next_tick(
         assert (latest.round, latest.verdict) == (7, "NEEDS_CHANGES")
         assert latest.accepted_verdict is None
         assert store.merge_ready_review_rounds(ITEM) == []
-        # Nothing reads as merge-ready while the two records disagree.
         assert _merge(store, head)[0].action == "skip"
 
-        # The next tick re-reads the same acceptance and marks the same round —
-        # no second issue, no reviewer round (``launcher`` would raise if one ran).
         monkeypatch.setattr(store, "accept_review_round", accept)
         out, _ = _drive(
             store,
@@ -879,8 +845,6 @@ def test_a_failed_mark_write_leaves_the_round_for_the_next_tick(
 def _half_written_acceptance(store, config, repo, head, github) -> None:
     """Drive one accepting tick whose ledger mark fails: chain event, no mark."""
     _prior_rounds(store, 6)
-    # Its own patcher: undoing the shared one would also undo the ``github``
-    # fixture's seams, and this helper's callers assert on what they record.
     locked = pytest.MonkeyPatch()
     locked.setattr(
         store,
@@ -912,14 +876,9 @@ def test_a_half_written_acceptance_keeps_the_node_in_the_review_lifecycle(
     remediations: list[Any] = []
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _half_written_acceptance(store, config, repo, head, github)
-        # Not merge-ready, so not IN_REVIEW: the node is still the review
-        # stage's to drive, and that is what retries the mark.
         assert _overlay(store, config, facts) == DriverStatus.REMEDIATING
         assert _merge(store, head)[0].reason == REVIEW_SKIP_NOT_READY
 
-        # Driven from the status the overlay itself computed — not a hand-picked
-        # one — the retry marks the round, files no second issue and dispatches
-        # no remediation.
         out, _ = _drive(
             store,
             config,
@@ -933,7 +892,6 @@ def test_a_half_written_acceptance_keeps_the_node_in_the_review_lifecycle(
         assert len(github.issues) == 1
         assert github.statuses[-1][:2] == (head, "success")
 
-        # Both halves on record: READY to the overlay, mergeable to the gate.
         assert _overlay(store, config, facts) == DriverStatus.IN_REVIEW
         verdict, calls = _merge(store, head)
         assert verdict.action == "merged"
@@ -954,7 +912,6 @@ def test_an_attested_acceptance_is_marked_without_its_sidecar(tmp_path, github):
         latest = store.latest_review_round(ITEM)
         assert latest is not None and latest.sidecar_path
         Path(latest.sidecar_path).unlink()
-        # The rule cannot be re-decided, but the acceptance is already attested.
         assert review_stage._standing_verdict(latest) is None
 
         out, statuses = _drive(
@@ -1010,13 +967,10 @@ def test_a_half_written_acceptance_under_a_hold_is_still_finished(tmp_path, gith
     remediations: list[Any] = []
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
         _half_written_acceptance(store, config, repo, head, github)
-        # The hold the merge pass writes for an approved PR with red CI.
         store.hold_epic_node(EPIC, ITEM, "ci_pending")
         assert _overlay(store, config, facts, held_reason="ci_pending") is (
             DriverStatus.HELD
         )
-        # The gate refuses before the CI branch, so nothing else in the merge
-        # pass can clear the hold that keeps the stage away from the node.
         assert _merge(store, head, reader=_red_ci(head))[0].reason == (
             REVIEW_SKIP_NOT_READY
         )
@@ -1029,19 +983,15 @@ def test_a_half_written_acceptance_under_a_hold_is_still_finished(tmp_path, gith
             remediator=remediations.append,
             repo=repo,
         )
-        # The one write it owes the node: the mark, and the round's status.
         assert out.residuals == {ITEM: ISSUE}
         assert (out.dispatched, remediations, out.held) == ([], [], [])
         assert len(github.issues) == 1
         assert github.statuses[-1][:2] == (head, "success")
-        # The hold is untouched — it is CI's to clear, not the stage's.
         assert [h.reason for h in store.list_epic_holds(EPIC)] == ["ci_pending"]
         assert statuses[ITEM] is DriverStatus.HELD
         [ready] = store.merge_ready_review_rounds(ITEM)
         assert (ready.round, ready.accepted_verdict) == (7, READY_WITH_RESIDUALS)
 
-        # Both readers agree again, so the held node merges once CI goes green —
-        # and the merge clears the hold.
         verdict, calls = _merge(store, head)
         assert verdict.action == "merged"
         assert any(c[:3] == ["gh", "pr", "merge"] for c in calls)
@@ -1083,18 +1033,15 @@ def test_acceptance_keeps_the_other_merge_conditions(tmp_path, github):
             launcher=_launcher("low"),
             repo=repo,
         )
-        # CI human gate still applies.
         reader = _FakeReader(pr=_pr(head_oid=head, approved_at="2099-01-01T00:00:00Z"))
         reader.head_checks = lambda sha, gated: ("awaiting_approval", "awaiting")  # type: ignore[method-assign]
         verdict, calls = _merge(store, head, reader=reader)
         assert verdict.action == "skip"
         assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
-        # A push after the acceptance voids it, as it voids a READY.
         moved = "b" * 40
         verdict, calls = _merge(store, moved)
         assert verdict.reason == REVIEW_SKIP_HEAD_MOVED
         assert _overlay(store, config, _facts(moved)) != DriverStatus.IN_REVIEW
-        # And the approval must postdate the verdict.
         verdict, _ = _merge(store, head, approved_at="2000-01-01T00:00:00Z")
         assert verdict.action == "skip"
 
@@ -1116,7 +1063,6 @@ def test_round6_boundary_stays_in_remediation(tmp_path, github):
         assert store.latest_review_round(ITEM).round == 6  # type: ignore[union-attr]
         assert out.verdicts == {ITEM: "NEEDS_CHANGES"}
         assert github.issues == []
-        # The standing round 6 remediates on the next tick.
         out, _ = _drive(
             store,
             config,
@@ -1153,7 +1099,6 @@ def test_blocking_or_unknown_severity_at_round9_keeps_remediating(
         )
         assert github.issues == []
         assert store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT) == []
-        # " " is dropped by the parser (no severity) and still fails closed.
         assert len(remediations) == 1 and out.remediating == [ITEM]
         assert statuses[ITEM] == DriverStatus.REMEDIATING
 
@@ -1214,7 +1159,6 @@ def test_filing_failure_holds_and_does_not_merge(tmp_path, github):
         assert verdict.action == "skip"
         assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls)
 
-        # Unhold after fixing the cause: the next tick retries and files once.
         github.fail = False
         store.remove_epic_hold(EPIC, ITEM)
         out, _ = _drive(
@@ -1275,8 +1219,6 @@ def test_unrecorded_acceptance_holds_even_after_filing(
             )
         assert out.held == [ITEM]
         assert len(github.issues) == 1
-        # This issue's only acceptance is the write that just failed, so nothing
-        # on the chain names it: the operator closes it and the retry re-files.
         assert f"close #{ISSUE} before you unhold" in _unfiled_hold_log(caplog)
         verdict, _ = _merge(store, head)
         assert verdict.action == "skip"
@@ -1300,8 +1242,6 @@ def test_unrecorded_acceptance_on_a_reused_issue_says_to_leave_it_open(
         )
         assert out.residuals == {ITEM: ISSUE}
 
-        # A push voids that acceptance. Round 8 re-reports the same finding, so
-        # the filing reuses #ISSUE — but this round's acceptance cannot be written.
         head2 = _commit(repo, "x = 2\n")
         restore = _refuse_acceptance(store, monkeypatch)
         with caplog.at_level(logging.ERROR, logger="kew.graph.driver.review_stage"):
@@ -1318,8 +1258,6 @@ def test_unrecorded_acceptance_on_a_reused_issue_says_to_leave_it_open(
         message = _unfiled_hold_log(caplog)
         assert f"leave #{ISSUE} OPEN" in message
         assert "close" not in message.lower()
-        # Round 7's acceptance still names it, and the retry reuses it: the
-        # issue the operator was told to close is the live tracker.
         [kept] = store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT)
         assert kept.payload is not None and kept.payload["issue"] == ISSUE
         restore()
@@ -1349,7 +1287,6 @@ def test_retick_does_not_file_twice(tmp_path, github):
             launcher=_launcher("low"),
             repo=repo,
         )
-        # A re-tick that still sees the standing round (e.g. a stale overlay).
         for _ in range(2):
             out, _ = _drive(
                 store,
@@ -1374,7 +1311,6 @@ def test_standing_round_with_tampered_sidecar_stays_remediating(tmp_path, github
         _standing_round(store, tmp_path, head, "high")
         latest = store.latest_review_round(ITEM)
         assert latest is not None and latest.sidecar_path is not None
-        # Rewrite the stored findings to low after the digest was attested.
         Path(latest.sidecar_path).write_text(
             json.dumps({"verdict": "NEEDS_CHANGES", "findings": [_raw_finding("low")]})
         )
@@ -1537,7 +1473,7 @@ def test_a_merge_queue_round_carries_the_threshold_past_the_cap(
             remediator=lambda ctx: None,
             repo=repo,
         )
-        if after == 0:  # the rule disabled: the cap is what decides the round
+        if after == 0:
             assert out.residuals == {}
             assert github.issues == []
             assert out.held == [ITEM]
@@ -1569,9 +1505,6 @@ def test_acceptance_does_not_carry_to_a_later_round(tmp_path, github):
         assert accepted_residuals(store, ITEM, accepted) is not None
         store.record_review_round(EPIC, ITEM, head_sha=head, verdict="NEEDS_CHANGES")
         assert accepted_residuals(store, ITEM, store.latest_review_round(ITEM)) is None
-
-
-# --- composition with delta re-review --------------------------------
 
 
 def _delta_cycle(tmp_path: Path, store: SqliteRunStore) -> tuple[Path, str]:
@@ -1615,7 +1548,6 @@ def test_stop_rule_composes_with_delta_rounds(tmp_path, github):
     from kew.review_delta import REVIEW_MODE_DELTA, VERDICT_NEEDS_FULL
 
     config = _config(tmp_path)
-    # A delta round 7 returning NEEDS_CHANGES with only low findings is accepted.
     with SqliteRunStore(str(tmp_path / "a.db")) as store:
         repo, c3 = _delta_cycle(tmp_path / "a", store)
         out, _ = _drive(
@@ -1635,7 +1567,6 @@ def test_stop_rule_composes_with_delta_rounds(tmp_path, github):
         assert len(github.issues) == 1
         assert _overlay(store, config, _facts(c3)) == DriverStatus.IN_REVIEW
 
-    # A delta READY turned NEEDS_FULL at round 7 is never the stop rule's.
     with SqliteRunStore(str(tmp_path / "b.db")) as store:
         repo, c3 = _delta_cycle(tmp_path / "b", store)
 
@@ -1665,15 +1596,12 @@ def test_stop_rule_composes_with_delta_rounds(tmp_path, github):
         assert latest.verdict == VERDICT_NEEDS_FULL
         assert out.verdicts == {ITEM: VERDICT_NEEDS_FULL}
         assert out.residuals == {}
-        assert len(github.issues) == 1  # only the first scenario's
+        assert len(github.issues) == 1
         assert store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT) == []
         assert accepted_residuals(store, ITEM, latest) is None
         assert _overlay(store, config, _facts(c3)) == DriverStatus.ADVERSARIAL_REVIEW
         verdict, _ = _merge(store, c3)
         assert verdict.action == "skip"
-
-
-# --- filing is reserved, content-keyed, and blocking-aware ---
 
 
 def test_two_overlapping_ticks_file_one_residual_issue(tmp_path, github, monkeypatch):
@@ -1690,7 +1618,7 @@ def test_two_overlapping_ticks_file_one_residual_issue(tmp_path, github, monkeyp
         with lock:
             issue = inner(issue_repo, title=title, body=body)
             first = len(github.issues) == 1
-        if first:  # hold the first tick inside the filing, mid-critical-section
+        if first:
             filing.set()
             assert proceed.wait(timeout=30)
         return issue
@@ -1720,7 +1648,6 @@ def test_two_overlapping_ticks_file_one_residual_issue(tmp_path, github, monkeyp
     worker.start()
     try:
         assert filing.wait(timeout=30), "the first tick never reached the filing"
-        # The overlapping tick, on its own handle to the same ledger.
         with SqliteRunStore(db) as other:
             out, _ = _drive(
                 other,
@@ -1739,7 +1666,6 @@ def test_two_overlapping_ticks_file_one_residual_issue(tmp_path, github, monkeyp
     assert len(github.comments) == 1
     with SqliteRunStore(db) as store:
         assert len(store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT)) == 1
-        # The winner released what it took; no reservation leaks past the tick.
         assert store.list_epic_reservations(REVIEW_EPIC_REF) == []
 
 
@@ -1768,7 +1694,6 @@ def test_filing_defers_to_a_foreign_reservation(tmp_path, github):
         )
         assert github.issues == []
         assert store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT) == []
-        # The loser never releases a reservation it does not own.
         [reservation] = store.list_epic_reservations(REVIEW_EPIC_REF)
         assert reservation.run_id == "peer-run"
 
@@ -1793,15 +1718,12 @@ def test_advisory_filing_failure_degrades_instead_of_holding(tmp_path, github):
         assert statuses[ITEM] == DriverStatus.ADVERSARIAL_REVIEW
         assert out.verdicts == {ITEM: VERDICT_DEGRADED}
         assert out.residuals == {}
-        # No acceptance was recorded, so nothing reads as READY on this head.
         assert store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT) == []
         latest = store.latest_review_round(ITEM)
         assert latest is not None and latest.verdict == VERDICT_DEGRADED
         sha, state, description = github.statuses[-1]
         assert (sha, state) == (head, "success")
         assert "DEGRADED (advisory)" in description
-        # Not wedged: DEGRADED is neither READY nor NEEDS_CHANGES, so the next
-        # tick reviews the head again instead of waiting on an operator.
         assert _overlay(store, config, _facts(head)) == DriverStatus.IN_REVIEW
 
 
@@ -1842,15 +1764,12 @@ def test_push_after_acceptance_reuses_the_residual_issue(tmp_path, github):
         assert out.residuals == {ITEM: ISSUE}
         assert _overlay(store, config, _facts(head1)) == DriverStatus.IN_REVIEW
 
-        # Someone pushes. The acceptance is void: the driver dispatches a fresh
-        # reviewer round, so the overlay must say review — not remediating.
         head2 = _commit(repo, "x = 2\n")
         assert _overlay(store, config, _facts(head2)) == DriverStatus.ADVERSARIAL_REVIEW
         verdict, _ = _merge(store, head2)
         assert verdict.action == "skip"
         assert verdict.reason == REVIEW_SKIP_HEAD_MOVED
 
-        # Round 8 re-reports the same finding: one issue, two bound acceptances.
         out, _ = _drive(
             store,
             config,
@@ -1865,13 +1784,11 @@ def test_push_after_acceptance_reuses_the_residual_issue(tmp_path, github):
         assert len(github.issues) == 1
         assert accepted_residuals(store, ITEM, latest) is not None
         assert len(store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT)) == 2
-        # The second PR comment says "still tracked", not "filed".
         assert github.comments[-1] == ("o/r", PR, ISSUE, 8, True)
         assert _overlay(store, config, _facts(head2)) == DriverStatus.IN_REVIEW
         verdict, _ = _merge(store, head2)
         assert verdict.action == "merged"
 
-        # A residual somewhere ELSE is a different residual: a fresh issue.
         head3 = _commit(repo, "x = 3\n")
         out, _ = _drive(
             store,
@@ -1906,8 +1823,6 @@ def test_matching_residual_issue_matches_on_content(tmp_path, github):
         )
         assert matching_residual_issue(store, ITEM, []) is None
         assert matching_residual_issue(store, "99", findings) is None
-        # Same file, changed prose or extra findings: the same residual issue,
-        # matched past the exact id — a different file is its own.
         grew = [*findings, _finding("medium")]
         assert matching_residual_issue(store, ITEM, grew) == ResidualMatch(
             issue=ISSUE, exact=False
@@ -1942,7 +1857,6 @@ def test_a_reworded_finding_after_a_merge_reuses_the_open_issue(tmp_path, github
             launcher=_drifted_launcher(("low", "join.py:57")),
             repo=repo,
         )
-        # One issue, two accepted rounds, and both rounds named on the issue.
         assert out.residuals == {ITEM: ISSUE}
         assert len(github.issues) == 1
         assert "round 7" in github.issues[0][2]
@@ -2049,9 +1963,6 @@ def test_comment_residual_round_names_the_round_and_is_best_effort(monkeypatch):
     assert f"| `{finding_id(_finding('low'))}` | low | `code.py:1` |" in body
 
 
-# --- a failed acceptance criterion is never a residual ----------------
-
-
 def _plan_with_one_criterion(
     store: SqliteRunStore, kind: str = "behavior"
 ) -> tuple[str, str]:
@@ -2109,8 +2020,6 @@ def _criterion_launcher(ctx: ReviewerLaunchContext) -> CollectedSidecar:
 
 
 def test_stop_rule_decision_failed_criterion_is_not_residual():
-    # Every severity is residual and the round is past the cutoff, so only the
-    # failed criterion can keep it in remediation.
     assert (
         stop_rule_decision(
             9,
@@ -2147,8 +2056,6 @@ def test_a_round_that_failed_a_recorded_criterion_is_not_accepted(tmp_path, gith
         assert store.list_audit_events(event=RESIDUALS_ACCEPTED_EVENT) == []
         assert latest.accepted_verdict is None
 
-        # And the next tick remediates it rather than accepting it off the
-        # standing round, where the sidecar is re-parsed from persisted state.
         out, _ = _drive(
             store,
             config,
@@ -2195,9 +2102,6 @@ def test_a_standing_round_is_re_parsed_against_its_recorded_criteria(tmp_path, g
         )
         assert out.residuals == {} and github.issues == []
         assert len(remediations) == 1
-
-
-# --- a cited failing contract test is a failed criterion -------------
 
 
 def _failed_contract_test_sidecar() -> dict[str, Any]:

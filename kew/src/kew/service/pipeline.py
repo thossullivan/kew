@@ -61,31 +61,25 @@ if TYPE_CHECKING:
 
     from kew.config import DispatchConfig
 
-#: The stages kew composes, in the order the swimlane draws them.
 PIPELINE_STAGES: tuple[str, ...] = ("implement", "publish", "review", "merge")
 
-#: Named entries in :attr:`ItemPipelineDTO.unavailable`.
 UNREADABLE_ROUNDS = "pipeline:review_rounds"
 UNREADABLE_AUDIT = "pipeline:audit"
 UNREADABLE_JUDGMENT = "pipeline:judgment"
 UNREADABLE_MERGE_VERIFY = "pipeline:merge_verify"
 
-#: Runs that are not the implementation attempt.
 _NOT_IMPLEMENTATION = frozenset({READINESS_PROBE_RUN_KIND, *PR_SUBJECT_RUN_KINDS})
 
-#: Execution dimension -> implement-stage state.
 _IMPLEMENT_STATE: dict[str, str] = {
     "in_flight": "working",
     "completed": "done",
 }
-#: ``RunStatus`` -> the cell's second line.
 _IMPLEMENT_DETAIL: dict[str, str] = {
     "pending": "in flight",
     "awaiting_publication": "success",
     "success": "success",
 }
 
-#: Recorded round disposition -> (state, the cell's second line).
 _REVIEW_VERDICT: dict[str, tuple[str, str]] = {
     "READY": ("done", "ready"),
     "READY_WITH_RESIDUALS": ("done", "ready with residuals"),
@@ -94,31 +88,22 @@ _REVIEW_VERDICT: dict[str, tuple[str, str]] = {
     "UNPARSEABLE": ("needs_you", "reviewer output unreadable"),
 }
 
-#: Recorded scan verdict -> (state, label, detail) for the publish cell.
 _SCAN_CELL: dict[str, tuple[str, str, str]] = {
     "found": ("needs_you", "scan found", "a credential reached the pushed objects"),
-    # An empty detail is the scanned head, short form — filled in by the cell.
     "clean": ("done", "scan clean", ""),
 }
 
-#: The one actor whose scan records the push gate reads.
 _SCAN_ACTOR = ("policy", "host-publication")
 
-#: Judgment state -> (state, label, detail) for the merge cell.
 _MERGE_CELL: dict[str, tuple[str, str, str]] = {
     "awaiting_human_decision": ("needs_you", "needs you", "merge decision"),
-    # kew's own review cycle still holds the artifact.
     "under_review": ("pending", "after review", "the review verdict decides"),
-    # Between two rounds of that cycle — a NEEDS_CHANGES or NEEDS_FULL
-    # verdict landed and kew owes the next round.
     "between_review_rounds": ("pending", "after review", "the review verdict decides"),
     "changes_requested": ("needs_you", "needs you", "changes requested"),
     "accepted": ("done", "merged", ""),
     "declined": ("failed", "declined", "closed without merging"),
 }
 
-#: Outcomes that mean the work is over, so a merge that never applied is
-#: ``not_required`` rather than still ahead of us.
 _SETTLED_OUTCOMES = frozenset({"delivered", "abandoned", "failed"})
 
 
@@ -139,19 +124,12 @@ class _Facts:
 
     view: WorkViewDTO
     scan: Any | None
-    #: The scanned head's verdict by the push gate's rule, or ``""`` when the
-    #: recorded scan could not be read (named in :attr:`unavailable`).
     scan_verdict: str
-    #: The newest ``credential_already_published`` record, when the host found
-    #: a credential on commits the agent had already pushed.
     already_published: Any | None
     verdict: Any | None
     rounds: tuple[Any, ...]
     reviewing: bool
-    #: The latest merge verify of the item's pull request, or None.
     merge_verify: MergeVerifyDTO | None = None
-    #: Every fact that could not be read, named. Owned by :func:`_collect`:
-    #: a stage renders what is here, it never appends to it.
     unavailable: tuple[str, ...] = ()
 
 
@@ -332,8 +310,6 @@ def _collect(
         if not runs:
             return None
         unavailable: list[str] = []
-        # The in-flight bound this host's agent budget implies. Read here and
-        # passed to BOTH readings below.
         max_age_s = pending_run_max_age_s(config)
         facts = collect_work_facts(
             store,
@@ -347,8 +323,6 @@ def _collect(
                 facts,
                 pending_max_age_s=max_age_s,
                 runs=_implementation_runs(facts.runs),
-                # The narrowing above is for the implement and publish cells
-                # only.
                 all_runs=facts.runs,
             ),
             composed_at=now,
@@ -450,8 +424,6 @@ def _published_cell(facts: _Facts, pr_url: str | None) -> PipelineStageDTO:
             evidence=_scan_evidence(head, pr_url),
         )
     if facts.scan is None:
-        # Published, but nothing scanned it: an agent-pushed or hand-made
-        # branch.
         return PipelineStageDTO(
             stage="publish",
             state="pending",

@@ -205,11 +205,6 @@ def run_scripted_drain(
         )
     )
     monkeypatch.setattr(subprocess, "run", _fake_gh_run(world))
-    # resolve_cmd() only needs "gh" registered as *a* key; the fake above
-    # never shells out to it. preflight_tools() is mocked out above so it
-    # never populates this itself. setitem (not raw assignment) so pytest
-    # teardown restores the process-global dict, matching driver_fakes.py's
-    # _isolate_tool_paths convention.
     monkeypatch.setitem(subprocess_utils.TOOL_PATHS, "gh", "gh")
 
     store = SqliteRunStore(str(db_path))
@@ -236,19 +231,6 @@ def run_scripted_drain(
         )
 
     def _save(i: int, run_id: str, issue_num: int, status: str, cost: float) -> None:
-        # `finished_at` must land at (real) wall-clock "now", not `base +
-        # timedelta(minutes=i)` (which is the *driver's* synthetic decision
-        # clock, minutes ahead of real time): ticks are journaled with a
-        # real `datetime.now(UTC)` tick_ts (see graph/driver/tick.py), so a
-        # run "finished" minutes in the future would fall outside every
-        # tick's `[window_start, tick_ts]` economics window forever and
-        # every replay frame would show a $0 drain (#454 Phase B finding).
-        # Capturing real "now" here keeps finished_at inside the window of
-        # the tick that immediately follows this call (and every later one,
-        # since `upper` only grows), while still landing after the epic's
-        # first tick (`window_start`), which was journaled earlier in real
-        # time. `i` is no longer used for the clock but is kept in the
-        # signature for call-site readability/symmetry with `_advance`.
         store.save(
             _finished_run(
                 now=datetime.now(UTC),
@@ -259,24 +241,18 @@ def run_scripted_drain(
             )
         )
 
-    # Tick 1: dispatch A, B (max_parallel=2).
     _advance(0)
 
-    # Tick 2: A's run finishes success; A gets an OPEN PR -> in_review.
     _save(1, "run-101", 101, "success", 1.25)
     world.open_pr(101, 201)
     _advance(1)
 
-    # Tick 3: A's PR APPROVED but mergeStateStatus BLOCKED -> held.
     world.approve(201)
     _advance(2)
 
-    # Tick 4: A's PR goes CLEAN (CI green) -> merged -> done.
     world.set_merge_state(201, "CLEAN")
     _advance(3)
 
-    # Tick 5: B finishes success + PR APPROVED + CLEAN -> merged -> done;
-    # A's merge from the prior tick now reads DONE, so E becomes dispatchable.
     _save(4, "run-102", 102, "success", 2.10)
     world.open_pr(
         102,
@@ -287,12 +263,9 @@ def run_scripted_drain(
     )
     _advance(4)
 
-    # Tick 6: E's run finishes with status "failure" -> failed, stuck
-    # "failed-terminal"; C becomes dispatchable (both A, B now read DONE).
     _save(5, "run-105", 105, "failure", 0.40)
     _advance(5)
 
-    # Tick 7: C finishes + merged -> done.
     _save(6, "run-103", 103, "success", 0.90)
     world.open_pr(
         103,
@@ -303,11 +276,8 @@ def run_scripted_drain(
     )
     _advance(6)
 
-    # Tick 8: D becomes dispatchable (C now reads DONE).
     _advance(7)
 
-    # Tick 9: D finishes + merged -> done. Overall STALLED: E's failure keeps
-    # the drain from completing even though every other branch merged.
     _save(8, "run-104", 104, "success", 1.60)
     world.open_pr(
         104,

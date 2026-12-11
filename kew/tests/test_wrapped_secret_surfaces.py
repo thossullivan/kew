@@ -149,9 +149,6 @@ def test_runner_text_on_ordinary_agent_output_stays_within_its_budget(
     guard; this budget, counted in runs of a calibration workload on the same
     machine, does not let it through.
     """
-    # The cost of a line grows with the number of variables the process holds
-    # (each call reads them all), so the environment is the test's own: the
-    # secret and 64 ordinary variables.
     for name in list(os.environ):
         monkeypatch.delenv(name)
     monkeypatch.setenv("MY_API_TOKEN", _SECRET)
@@ -167,10 +164,4 @@ def test_runner_text_on_ordinary_agent_output_stays_within_its_budget(
     cost = cost_in_calibrations(redact_every_line)
 
     assert not any(_leaks(runner_text(line)) for line in lines)
-    # Measured: 12 to 15 calibration runs without coverage (macOS and Linux,
-    # idle or under full load) and 27 to 33 with coverage, which CI uses,
-    # because tracing slows this code more than the calibration loop. The
-    # budget leaves more than four times that for another machine's mix of
-    # speeds; it catches a slowdown of about 5 times under coverage and of 10
-    # to 12 times without.
     assert cost < 145, f"140 lines cost {cost:.0f} calibration runs"

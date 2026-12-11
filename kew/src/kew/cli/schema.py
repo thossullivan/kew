@@ -43,8 +43,6 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-# Click objects are read by attribute, never imported: kew does not depend on
-# click directly (see the import-linter contract in pyproject.toml).
 def _type(param: Any) -> dict[str, Any]:
     described: dict[str, Any] = {"type": param.type.name}
     choices = getattr(param.type, "choices", None)

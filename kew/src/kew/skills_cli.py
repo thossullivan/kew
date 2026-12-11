@@ -43,7 +43,6 @@ def _select(names: list[str], install_all: bool) -> list[Artifact]:
     return [by_name[n] for n in names]
 
 
-#: The ``schema`` field of ``kew skills list --json``; bumped on a breaking change.
 SKILLS_LIST_SCHEMA_VERSION = 1
 
 

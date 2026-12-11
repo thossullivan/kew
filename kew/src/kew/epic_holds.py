@@ -8,12 +8,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-# The CI gate written while a node's checks are still running.
 CI_PENDING_HOLD_REASON = "ci_pending"
 
-#: The same gate with the merge state that earned it still on it:
-#: ``ci_pending:dirty`` is a tree a person has to rebase, ``ci_pending:behind``
-#: is a base the factory can catch up to on its own. Matched by PREFIX.
 CI_PENDING_HOLD_PREFIX = CI_PENDING_HOLD_REASON
 
 
@@ -45,26 +41,14 @@ def ci_pending_merge_state(reason: str | None) -> str | None:
     return str(reason).split(":", 1)[1] or None
 
 
-# Epic-hold reason prefix written by the budget preflight.
 BUDGET_HOLD_PREFIX = "budget_preflight"
 
-# Epic-hold reason prefix a daily or weekly cap refusal of a governed review or
-# remediation writes: ``budget: daily cap $50.00 reached ($51.20 spent)``. The
-# driver's reconcile pass clears it once the window admits a launch again.
 WINDOW_BUDGET_HOLD_PREFIX = "budget:"
 
-# Epic-hold reason prefix written by a containment refusal: the node's runner
-# could not be contained on a host that CAN contain (no mapped image, no
-# declared in-container credential), so no agent spawned. Never auto-cleared.
 CONTAINMENT_HOLD_PREFIX = "sandbox_containment"
 
-# Epic-hold reason prefix written by a detached dispatch child that admission
-# refused before any agent spawned. Never auto-cleared. Clears on `kew epic unhold`.
 ADMISSION_REFUSED_HOLD_PREFIX = "admission_refused"
 
-# The review stage's remediation refusals are about one PR head, so they carry
-# it: ``admission_refused@<head12>: <detail>``. The tick releases a head-scoped
-# hold the first time the PR head differs. A reason with no head stays operator-only.
 ADMISSION_REFUSED_HEAD_LEN = 12
 ADMISSION_REFUSED_HEAD_HOLD_PREFIX = f"{ADMISSION_REFUSED_HOLD_PREFIX}@"
 
@@ -87,15 +71,9 @@ def admission_refused_head(reason: str | None) -> str | None:
     return head or None
 
 
-# The two reasons the driver's OWN frontier refusal path writes: the
-# credential issuer refused the node's route, or a dirty worktree for it is
-# already on disk. Deliberately outside :func:`holds_node_out_of_frontier`.
 CREDENTIAL_ISSUER_REFUSED_HOLD_PREFIX = "credential_issuer_refused"
 PREEXISTING_WORKTREE_REFUSED_HOLD_PREFIX = "preexisting_worktree_refused"
 
-#: The family above, as passed to
-#: ``RunStore.remove_epic_hold(only_reason_prefixes=...)``: the release is
-#: narrowed to these two reasons INSIDE the delete transaction.
 DISPATCH_REFUSAL_HOLD_PREFIXES = (
     CREDENTIAL_ISSUER_REFUSED_HOLD_PREFIX,
     PREEXISTING_WORKTREE_REFUSED_HOLD_PREFIX,
@@ -109,52 +87,25 @@ def is_dispatch_refusal_hold(reason: str | None) -> bool:
     return reason.startswith(DISPATCH_REFUSAL_HOLD_PREFIXES)
 
 
-# The round-cap review hold: the driver writes it when the node's review cycle
-# reaches ``review.max_rounds``.
 ROUNDS_EXHAUSTED_HOLD_REASON = "review_rounds_exhausted"
 
-# Governed-review hold reasons. In blocking mode every non-READY review outcome
-# lands the node in HELD.
 
-# The two holds a review earns when its reviewer NEVER STARTED — the sandbox
-# refused the launch, or the lane failed before the container ran. Both
-# reasons carry detail, so they are matched by PREFIX.
 REVIEW_SANDBOX_REFUSED_HOLD_PREFIX = "review_sandbox_refused"
 REVIEW_LAUNCH_FAILED_HOLD_PREFIX = "review_launch_failed"
 
-# The two holds a reviewer that DID run earns when its capture is malformed in
-# a way that names itself: a successful run that spoke more than once after its
-# one retry is spent, and a failed run that left no verdict.
 REVIEW_MULTIPLE_RESULTS_HOLD_PREFIX = "review_multiple_results"
 REVIEW_FAILED_NO_VERDICT_HOLD_PREFIX = "review_failed_no_verdict"
 
-# The hold a reviewer that ran earns when its verdict is inadmissible for any
-# other reason. It carries what was wrong as detail whenever kew knows it,
-# so it too is matched by PREFIX; bare only when kew knows nothing more.
 REVIEW_UNPARSEABLE_HOLD_PREFIX = "review_unparseable"
 
-# The WAITING reason a reviewer round a provider usage limit cut off earns —
-# deliberately NOT in ``REVIEW_HOLD_REASONS`` below, and not a hold at all: the
-# next tick after the limit resets re-reviews.
 REVIEW_RATE_LIMITED_WAIT_PREFIX = "review_rate_limited"
 
-# The WAITING reason of a reviewer round kew runs again by itself on the next
-# tick. Not a hold and nobody's job: the node carries no hold row. The hold
-# that would follow is named after the dash.
 REVIEW_RETRYING_WAIT_PREFIX = "review_retrying"
 
-# The WAITING reason of a remediation, merge-main step or ci-fix held back by
-# an operator's merge claim: ``kew verify --pr`` (or ``kew merge claim
-# take``) holds the PR head while it verifies it. Not a hold and nobody's job.
 MERGE_CLAIMED_WAIT_PREFIX = "merge_claimed"
 
-# ...and the HOLD the same incident earns once the wait above has run longer
-# than any provider limit resets in (``review_stage._MAX_RATE_LIMIT_WAIT``).
 REVIEW_RATE_LIMIT_EXHAUSTED_HOLD_PREFIX = "review_rate_limit_exhausted"
 
-# The hold a residual-only round earns when the merge gate paths of its head
-# cannot be read on ``review_stage._MAX_BODY_UNREAD_PASSES`` ticks in a row:
-# the stop rule cannot tell whether the head owes a confirming review.
 REVIEW_GATE_PATHS_UNREAD_HOLD_PREFIX = "review_gate_paths_unread"
 
 
@@ -168,9 +119,6 @@ def review_gate_paths_unread_hold_reason(head_sha: str, reads: int, error: str) 
     )
 
 
-# The hold a head earns when the pre-review gate keeps failing it: the
-# merge gate's static checks, or its ui-checks on the merge candidate, failed
-# ``pre_review_gate.MAX_GATE_ROUNDS`` remediated rounds in one review cycle.
 PRE_REVIEW_GATE_EXHAUSTED_HOLD_PREFIX = "pre_review_gate_exhausted"
 
 
@@ -195,34 +143,20 @@ REVIEW_HOLD_REASONS = frozenset(
         ROUNDS_EXHAUSTED_HOLD_REASON,
         "review_pr_closed",
         "review_residuals_unfiled",
-        # Only after the bounded retry a pre-launch sandbox refusal earns is
-        # spent: the first refusals are retried, never held.
         REVIEW_SANDBOX_REFUSED_HOLD_PREFIX,
         REVIEW_LAUNCH_FAILED_HOLD_PREFIX,
         REVIEW_MULTIPLE_RESULTS_HOLD_PREFIX,
         REVIEW_FAILED_NO_VERDICT_HOLD_PREFIX,
-        # Only after the unbounded-looking rate-limit wait is spent:
-        # the wait itself is no hold at all.
         REVIEW_RATE_LIMIT_EXHAUSTED_HOLD_PREFIX,
-        # Only after the bounded unread-gate-paths wait is spent.
         REVIEW_GATE_PATHS_UNREAD_HOLD_PREFIX,
     }
 )
 
-# The merge-main step's holds: a conflict nothing could resolve, or a step that
-# could not run at all, HOLDs the node. Never auto-cleared: an operator resolves
-# the conflict on the branch (or fixes what refused the step) and un-holds.
 BASE_INTEGRATION_CONFLICT_HOLD_PREFIX = "base_integration_conflict"
 BASE_INTEGRATION_FAILED_HOLD_PREFIX = "base_integration_failed"
 
-# The merge queue's gate-definition hold. The queue verifies a combined tree by
-# running a command the PR's own files define, so a PR that edits one of
-# `[epic] merge_gate_paths` can decide what proves it. Nothing auto-clears it.
 MERGE_GATE_TOUCHED_HOLD_PREFIX = "merge_gate_touched"
 
-# The head the gate hold was written against rides in the reason, between the
-# prefix and the paths: ``merge_gate_touched@<head oid>: <paths>``. It stays in
-# front of the paths so the 160-char echo cap can never truncate it away.
 _MERGE_GATE_HEAD_SEP = "@"
 
 
@@ -247,9 +181,6 @@ def merge_gate_reviewed_head(reason: str | None) -> str | None:
     return head or None
 
 
-# One ``merge_gate_touched`` hold names every risk its head carries,
-# each a part of the reason after the head, joined by ``; ``: the gate paths
-# the PR edits (named as they are), and these two.
 MERGE_GATE_PARTS_SEP = "; "
 MERGE_GATE_INTEGRITY_PART = "unanswered test-integrity flags "
 MERGE_GATE_UNCHECKED_PART = "review sandbox could not run: "
@@ -264,9 +195,6 @@ def merge_gate_parts(reason: str | None) -> tuple[str, ...]:
     return tuple(part for part in named.split(MERGE_GATE_PARTS_SEP) if part)
 
 
-# Where the release of a gate-definition hold is recorded. `kew epic unhold`
-# writes the released reason to this `meta` key in the SAME transaction as the
-# delete, and the queue reads it back before holding.
 MERGE_GATE_ACK_META_PREFIX = "merge_gate_reviewed:"
 
 
@@ -275,9 +203,6 @@ def merge_gate_ack_key(epic_ref: str, item_id: str) -> str:
     return f"{MERGE_GATE_ACK_META_PREFIX}{epic_ref}:{item_id}"
 
 
-# The hold a remediation whose publication was DEFERRED earns: the host held
-# the publication for a person (a protected path in its diff). A bare ``kew epic
-# unhold`` against an unchanged head and a checkout still on disk is re-held.
 PUBLICATION_HELD_HOLD_PREFIX = "publication_held"
 
 
@@ -286,9 +211,6 @@ def publication_held_hold_reason(detail: str) -> str:
     return safe_hold_reason(f"{PUBLICATION_HELD_HOLD_PREFIX}: {detail}")
 
 
-#: Where one deferred review publication's evidence lives, keyed by the run
-#: that produced it: the reviewed head it was cut at and the preserved checkout
-#: it left behind.
 DEFERRED_PUBLICATION_META_PREFIX = "review_publication_deferred:"
 
 
@@ -297,9 +219,6 @@ def deferred_publication_key(run_id: str) -> str:
     return f"{DEFERRED_PUBLICATION_META_PREFIX}{run_id}"
 
 
-# The hold a declaration-only round earns once its remediation spent a run:
-# the reviewer rejected only that edited or removed tests are undeclared. A
-# person adds the lines to the PR body and runs `kew epic unhold`.
 TEST_DECLARATIONS_HOLD_PREFIX = "test_declarations_missing"
 
 
@@ -318,8 +237,6 @@ def declarations_missing_hold_reason(node_ids: tuple[str, ...]) -> str:
 
 
 def _declarations_reason(shown: list[str], total: int) -> str:
-    # Terse on purpose: a real node id runs to ~100 characters, and at least
-    # one has to fit whole beside the frame.
     head = f"{TEST_DECLARATIONS_HOLD_PREFIX}: {total} undeclared"
     if not shown:
         return f"{head}, named in the round's flagged-test record"
@@ -327,9 +244,6 @@ def _declarations_reason(shown: list[str], total: int) -> str:
     return f"{head}: {', '.join(shown)}" + (f" +{rest} more" if rest else "")
 
 
-# The hold an ordinary NEEDS_CHANGES round earns once a remediation of it ran
-# and moved nothing. A person fixes the branch or answers the findings, then
-# runs `kew epic unhold`.
 REMEDIATION_NO_CHANGE_HOLD_PREFIX = "remediation_no_change"
 
 
@@ -348,8 +262,6 @@ def remediation_no_change_hold_reason(
         return safe_hold_reason(f"{head}; the round's findings still stand")
     noun = "finding stands" if len(summaries) == 1 else "findings stand"
     lead = f"{head}; {len(summaries)} {noun}: "
-    # The cap would otherwise cut the middle of the line, which is where the
-    # head and the count sit: the reviewer's words give way instead.
     summary = " ".join(summaries[0].split())
     room = HOLD_REASON_MAX_CHARS - len(lead)
     if len(summary) > room:
@@ -358,8 +270,6 @@ def remediation_no_change_hold_reason(
     return safe_hold_reason(lead + summary)
 
 
-# The hold a node earns when a review remediation ended at head H without
-# pushing anything, and nothing it left in the PR body earns a re-review of H.
 REMEDIATION_NO_PROGRESS_HOLD_PREFIX = "remediation_no_progress"
 
 
@@ -372,8 +282,6 @@ def remediation_no_progress_hold_reason(head: str, round_num: int) -> str:
     )
 
 
-# The two holds the declaration path earns when the host cannot tell what is
-# declared. Matched by PREFIX: each reason names its failure.
 DECLARATION_RECORD_FAILED_HOLD_PREFIX = "declaration_record_failed"
 PR_BODY_UNREADABLE_HOLD_PREFIX = "pr_body_unreadable"
 
@@ -413,23 +321,14 @@ def is_pr_body_unreadable_hold(reason: str | None) -> bool:
     return bool(reason) and str(reason).startswith(PR_BODY_UNREADABLE_HOLD_PREFIX)
 
 
-# ``review_budget`` carries detail — the pool, the spend and the key to raise —
-# so it is ALSO matched by prefix.
 REVIEW_BUDGET_HOLD_PREFIX = "review_budget"
 
 
-# The hold an implementer's acceptance dispute earns. A person amends the
-# contract by hand (``kew epic acceptance amend``) or refers the dispute to the
-# author step, and either releases this hold.
 ACCEPTANCE_DISPUTED_HOLD_REASON = "acceptance-disputed"
 
 
-# The hold a node earns when its run runs out of a resource again after the
-# driver has spent an automatic resource retry it would need: the one retry
-# the failed run's head earns, or the node's cap across heads. Not auto-cleared.
 RESOURCE_RETRIES_SPENT_HOLD_PREFIX = "resource_retries_spent"
 
-#: How much of a head a ``resource_retries_spent`` reason names.
 RESOURCE_RETRY_HEAD_LEN = 12
 
 _RESOURCE_RETRY_RECOVERY = "find the cause, then kew epic unhold and kew epic retry"
@@ -452,9 +351,6 @@ def resource_retry_cap_hold_reason(retries: int) -> str:
     )
 
 
-#: Every hold-reason prefix :func:`holds_node_out_of_frontier` routes to HELD.
-#: ``docs/cli/epic.md`` lists them where it says which holds ``kew epic
-#: retry`` refuses; ``tests/test_docs_truthfulness.py`` keeps that list equal.
 FRONTIER_HOLD_PREFIXES: tuple[str, ...] = (
     BUDGET_HOLD_PREFIX,
     WINDOW_BUDGET_HOLD_PREFIX,
@@ -502,9 +398,6 @@ def is_another_writers_hold(reason: str | None) -> bool:
     return not is_ci_pending_hold(reason) and holds_node_out_of_frontier(reason)
 
 
-#: Hold reasons whose release has to grant a fresh review allowance with it.
-#: The release restarts the cycle in the same transaction. Matched as a reason
-#: or a ``<reason>:`` prefix (:func:`restarts_review_cycle`).
 REVIEW_CYCLE_RESET_HOLD_REASONS = frozenset(
     {ROUNDS_EXHAUSTED_HOLD_REASON, PRE_REVIEW_GATE_EXHAUSTED_HOLD_PREFIX}
 )
@@ -520,19 +413,13 @@ def restarts_review_cycle(reason: str) -> bool:
     return reason_in(reason, REVIEW_CYCLE_RESET_HOLD_REASONS)
 
 
-#: Cap on a hold reason echoed back to an operator. An ``admission_refused``
-#: reason carries the tail of a detached child's stderr, so the string is
-#: untrusted text on its way to a terminal or a TUI toast.
 HOLD_REASON_MAX_CHARS = 160
 
 
-#: How much of an over-long reason's END the cap keeps, behind an ellipsis.
 HOLD_REASON_TAIL_CHARS = 72
 
 _HOLD_REASON_ELLIPSIS = "..."
 
-#: Where the cut may land inside its share: between words, or between the
-#: segments of a path, so neither side of the ellipsis is a broken word.
 _CUT_BOUNDARIES = " /"
 
 

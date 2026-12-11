@@ -38,7 +38,6 @@ LOCK = b'{"name": "kew-frontend", "lockfileVersion": 3, "packages": {}}\n'
 
 def _pids_limits(argv: list[str]) -> list[str]:
     values = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--pids-limit"]
-    # The `--flag=value` spelling would be a second, unseen copy of the cap.
     assert not [arg for arg in argv if arg.startswith("--pids-limit=")]
     return values
 
@@ -194,7 +193,7 @@ def _frontend_install_argv(
         base_ref="main",
         cache_root=root / "fe" / "cache",
     )
-    assert mounts == ()  # the install never ran, so nothing is mounted
+    assert mounts == ()
     return boundary.only_launch(before)
 
 

@@ -43,7 +43,7 @@ def audit_values(
     actor_id: str | None = None,
     endpoint: str | None = None,
     policy_hash: str | None = None,
-    prev_hash: str | None = None,  # accepted for Protocol/back-compat; ignored
+    prev_hash: str | None = None,
     payload: dict[str, Any] | None = None,
 ) -> tuple[Any, ...]:
     """The row :meth:`AuditChainStoreMixin._chained_insert_in_transaction`
@@ -63,14 +63,9 @@ def audit_values(
     )
 
 
-# Chain readers select every column: a ledger (or backup) from before v24,
-# v39 or v77 lacks ``item_id``, ``dedup_key`` or ``chain_format``, and
-# _row_to_chain_row reads each of those only when the row carries it.
 _CHAIN_SELECT_ALL = "SELECT * FROM audit_events ORDER BY id ASC"
 _CHAIN_SELECT_TAIL = "SELECT * FROM audit_events ORDER BY id DESC LIMIT 1"
 
-# The columns every chained insert writes, in ``audit_values`` order with
-# ``prev_hash`` before ``payload``. Fixed names, never user input.
 _INSERT_COLS = (
     "timestamp",
     "event",
@@ -150,8 +145,6 @@ class AuditChainStoreMixin:
     """The append/read audit-chain surface of ``SqliteRunStore``."""
 
     if TYPE_CHECKING:
-        # Provided by the composed SqliteRunStore — declared here so the mixin
-        # body type-checks in isolation (mypy strict).
         _conn: sqlite3.Connection
         _txn_lock: threading.Lock
 
@@ -174,7 +167,7 @@ class AuditChainStoreMixin:
         actor_id: str | None = None,
         endpoint: str | None = None,
         policy_hash: str | None = None,
-        prev_hash: str | None = None,  # accepted for Protocol/back-compat; ignored
+        prev_hash: str | None = None,
         payload: dict[str, Any] | None = None,
     ) -> int | None:
         """Append one chained audit row; return the new row id.
@@ -215,7 +208,7 @@ class AuditChainStoreMixin:
         actor_id: str | None = None,
         endpoint: str | None = None,
         policy_hash: str | None = None,
-        prev_hash: str | None = None,  # accepted for Protocol parity; ignored
+        prev_hash: str | None = None,
         payload: dict[str, Any] | None = None,
     ) -> int | None:
         """Atomically append an audit identity once, returning its row id."""

@@ -36,7 +36,6 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 KEY_SCAN_LIMIT = 100
-# Only this process's prepared keys belong to its exit cleanup. No PID probing.
 _prepared_keys: WeakKeyDictionary[
     RunStore, dict[tuple[int, str, str], BoundedRunKey]
 ] = WeakKeyDictionary()
@@ -113,7 +112,6 @@ def issue_driver_key(
         )
     )
     try:
-        # A failed evidence write abandons the minted key.
         record_issuance_evidence(
             store,
             run_id,

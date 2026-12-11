@@ -161,11 +161,10 @@ class TestComputeStats:
         assert stats.total_spend == 13.7
         assert stats.run_count == 5
         assert stats.success_count == 1
-        assert stats.failure_count == 1  # excludes the stale_pending one
-        assert stats.killed_count == 1  # failure + error_category=stale_pending
+        assert stats.failure_count == 1
+        assert stats.killed_count == 1
         assert stats.budget_exceeded_count == 1
         assert stats.pending_count == 1
-        # No review-kind runs in this window → the review pool bucket is $0.
         assert stats.review_spend == 0.0
 
     def test_review_spend_is_its_own_run_kind_bucket(self):
@@ -175,8 +174,6 @@ class TestComputeStats:
             _record("rem", 1, cost=0.75, run_kind="review_remediation"),
         ]
         stats = compute_stats(records, pr_states={})
-        # total_spend covers everything; review_spend isolates the review pool
-        # so heavyweight review runs are visible without polluting the headline.
         assert stats.total_spend == 6.0
         assert stats.review_spend == 2.0
 
@@ -207,12 +204,12 @@ class TestComputeStats:
             _record("r1", 1, status="success", cost=4.0, pr_url=url_a),
             _record("r2", 1, status="success", cost=2.0, pr_url=url_a),
             _record("r3", 2, status="success", cost=1.0, pr_url=url_b),
-            _record("r4", 3, status="failure", cost=3.0),  # no PR, spend counts
+            _record("r4", 3, status="failure", cost=3.0),
         ]
         stats = compute_stats(records, pr_states={url_a: "MERGED", url_b: "OPEN"})
-        assert stats.prs_opened == 2  # distinct URLs; r4 excluded (no pr_url)
+        assert stats.prs_opened == 2
         assert stats.prs_merged == 1
-        assert stats.cost_per_merged_pr == 10.0  # 10.0 spend / 1 merged
+        assert stats.cost_per_merged_pr == 10.0
 
     def test_zero_merged_prs_yields_none_not_division_error(self):
         url = "https://github.com/acme/widgets/pull/1"
@@ -244,12 +241,12 @@ class TestComputeStats:
     def test_top_issues_aggregates_runs_capped_at_five(self):
         records = [
             _record("r1", 1, cost=1.0, title="One"),
-            _record("r2", 1, cost=2.5, title="One"),  # same issue: 3.5 total
+            _record("r2", 1, cost=2.5, title="One"),
             _record("r3", 2, cost=3.0, title="Two"),
             _record("r4", 3, cost=0.2, title="Three"),
             _record("r5", 4, cost=0.3, title="Four"),
             _record("r6", 5, cost=0.4, title="Five"),
-            _record("r7", 6, cost=0.1, title="Six"),  # cheapest -> cut
+            _record("r7", 6, cost=0.1, title="Six"),
         ]
         stats = compute_stats(records, pr_states={})
         assert len(stats.top_issues) == 5
@@ -259,11 +256,9 @@ class TestComputeStats:
         assert all(i.issue_num != 6 for i in stats.top_issues)
 
     def test_top_issues_keyed_on_item_id_for_linear(self):
-        # Linear rows share the 0-sentinel issue_num; aggregation must key on
-        # item_id so distinct items don't collapse into a single row.
         records = [
             _record("r1", 0, item_id="SFD-12", cost=1.0, title="A"),
-            _record("r2", 0, item_id="SFD-12", cost=2.0, title="A"),  # 3.0 total
+            _record("r2", 0, item_id="SFD-12", cost=2.0, title="A"),
             _record("r3", 0, item_id="SFD-13", cost=4.0, title="B"),
         ]
         stats = compute_stats(records, pr_states={})
@@ -281,7 +276,7 @@ class TestComputeStats:
         stats = compute_stats(records, pr_states={})
         rows = _render_top_issues(stats.top_issues)
         body = "\n".join(rows)
-        assert "| SFD-12 | Linear" in body  # bare, no leading '#'
+        assert "| SFD-12 | Linear" in body
         assert "| #7 | GitHub" in body
 
     def test_group_stats_by_model_and_runner_exclude_pending(self):
@@ -325,7 +320,7 @@ class TestComputeStats:
         assert sonnet.success_rate == 0.5
         assert sonnet.avg_cost == 3.5
         haiku = stats.by_model["claude-haiku-4-5"]
-        assert haiku.runs == 1  # pending excluded
+        assert haiku.runs == 1
         cc = stats.by_runner["claude-code"]
         assert (cc.runs, cc.success) == (2, 1)
         assert stats.by_runner["opencode"].runs == 1
@@ -354,11 +349,11 @@ class TestComputeStats:
             _record("r3", 4, status="budget_exceeded", cost=2.0, title="Rewrite auth"),
         ]
         stats = compute_stats(records, pr_states={})
-        assert len(stats.held) == 2  # one entry per distinct issue
+        assert len(stats.held) == 2
         held_by_issue = {h.issue_num: h for h in stats.held}
-        assert held_by_issue[9].cost_usd == 10.5  # 6.0 + 4.5 summed
+        assert held_by_issue[9].cost_usd == 10.5
         assert held_by_issue[4].cost_usd == 2.0
-        assert [h.issue_num for h in stats.held] == [4, 9]  # sorted by issue
+        assert [h.issue_num for h in stats.held] == [4, 9]
 
     def test_budget_stopped_counted_and_held(self):
         records = [
@@ -509,14 +504,14 @@ class TestRenderReportEdgeCases:
     def test_all_seven_sections_present(self):
         content = self._render()
         for marker in (
-            "# kew spend report — acme/widgets",  # 1. header
-            "## Totals",  # 2. totals incl. caps
-            "## Outcomes",  # 3. outcomes
-            "## Top 5 most expensive issues",  # 4. top-5
-            "## By model",  # 5a. breakdown
-            "## By runner",  # 5b. breakdown
-            "## Held / blocked",  # 6. held/blocked
-            "*Cost per merged PR = total spend in window",  # 7. footer formula
+            "# kew spend report — acme/widgets",
+            "## Totals",
+            "## Outcomes",
+            "## Top 5 most expensive issues",
+            "## By model",
+            "## By runner",
+            "## Held / blocked",
+            "*Cost per merged PR = total spend in window",
         ):
             assert marker in content
 
@@ -530,7 +525,6 @@ class TestRenderReportEdgeCases:
         content = self._render(pr_states=None)
         assert "unavailable (GitHub unreachable)" in content
         assert "- **PRs opened:**" not in content
-        # every other section still renders
         assert "- **Total spend:** $16.40" in content
         assert "## Top 5 most expensive issues" in content
         assert "| claude-code | 5 | 40.0% | $3.08 |" in content
@@ -614,7 +608,7 @@ class TestBuildReport:
         assert "- **Runs:** 1 (" in content
 
     def test_missing_db_renders_zero_activity_report(self, tmp_path):
-        config = self._config(tmp_path)  # no dispatch.db created
+        config = self._config(tmp_path)
         with patch("kew.report.sync_outcomes", return_value=SyncResult()):
             content = build_report(config=config, days=7, now=_NOW)
         assert "- **Total spend:** $0.00" in content
@@ -714,16 +708,14 @@ def test_status_counts_counts_killed_status_directly():
     from kew.report import compute_stats
 
     records = [
-        _record("k1", 1, status="killed"),  # operator kill
-        _record(
-            "c1", 2, status="failure", error_category="stale_pending"
-        ),  # crashed cleanup
-        _record("f1", 3, status="failure"),  # ordinary failure
+        _record("k1", 1, status="killed"),
+        _record("c1", 2, status="failure", error_category="stale_pending"),
+        _record("f1", 3, status="failure"),
         _record("s1", 4, status="success"),
     ]
     stats = compute_stats(records, pr_states={})
-    assert stats.killed_count == 2  # killed + stale_pending failure
-    assert stats.failure_count == 1  # ordinary failure only
+    assert stats.killed_count == 2
+    assert stats.failure_count == 1
     assert stats.success_count == 1
 
 
@@ -759,17 +751,15 @@ def test_open_approval_holds_excludes_resolved(tmp_path):
     from kew.run_store import SqliteRunStore
 
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # issue 19: held then granted (granted is newer = higher id) -> resolved
         _seed_approval(
             store, issue_num=19, event="approval_hold", ts="2026-06-24T10:00:00Z"
         )
         _seed_approval(
             store, issue_num=19, event="approval_granted", ts="2026-06-24T11:00:00Z"
         )
-        # issue 27: still held
         _seed_approval(store, issue_num=27, event="approval_hold", estimate=9.0)
         holds = open_approval_holds(store)
-    assert [h.issue_num for h in holds] == [27]  # 19 resolved, excluded
+    assert [h.issue_num for h in holds] == [27]
 
 
 def test_list_audit_events_event_prefix_filters_by_prefix(tmp_path):
@@ -814,7 +804,7 @@ def test_open_approval_holds_scoped_to_issue_nums(tmp_path):
             store, issue_num=31, event="approval_granted", ts="2026-06-24T11:00:00Z"
         )
         scoped = open_approval_holds(store, issue_nums=[27, 31])
-        assert [h.issue_num for h in scoped] == [27]  # 19 out of scope, 31 resolved
+        assert [h.issue_num for h in scoped] == [27]
         assert open_approval_holds(store, issue_nums=[]) == []
 
 
@@ -878,9 +868,7 @@ def test_build_report_surfaces_approval_hold(monkeypatch, tmp_path):
     (tmp_path / "logs").mkdir(parents=True)
     with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
         _seed_approval(store, issue_num=19, event="approval_hold", estimate=14.0)
-    monkeypatch.setattr(
-        "kew.report.sync_outcomes", lambda store, config: SyncResult()
-    )  # offline
+    monkeypatch.setattr("kew.report.sync_outcomes", lambda store, config: SyncResult())
     out = build_report(config=cfg, days=30)
     assert "#19 — needs approval (~$14.00 estimated)" in out
 
@@ -893,10 +881,10 @@ def test_report_includes_reported_model_breakdown():
         _record("b", 2, status="success", model="claude-sonnet-4-6", cost=1.0),
     ]
     records[0].reported_model = "anthropic/claude-sonnet-4-6"
-    records[1].reported_model = None  # opencode reports nothing
+    records[1].reported_model = None
     by_model, by_runner, by_reported_model = _group_breakdowns(records)
     assert by_reported_model["anthropic/claude-sonnet-4-6"].runs == 1
-    assert "unknown" not in by_reported_model  # null reported models are skipped
+    assert "unknown" not in by_reported_model
 
 
 def _iu(model, cost, tokens, **over):
@@ -939,8 +927,6 @@ def test_render_includes_interactive_section_when_present():
 
 
 def test_render_interactive_only_window_shows_totals_line():
-    # An interactive-only window (no dispatched runs) still gets a totals line,
-    # showing Dispatched total: $0.00.
     from datetime import UTC, datetime
 
     from kew.config import BudgetConfig
@@ -975,7 +961,7 @@ def test_render_omits_interactive_section_when_empty():
         pr_states={},
         interactive=[],
     )
-    assert "Interactive (Claude Code)" not in md  # no empty section, no header
+    assert "Interactive (Claude Code)" not in md
 
 
 def test_render_interactive_splits_by_query_source():
@@ -1093,7 +1079,6 @@ def test_load_window_reads_records(tmp_path):
     logs.mkdir()
     with SqliteRunStore(str(logs / "dispatch.db")) as store:
         store.save(_record("r1", 1, started_at=datetime(2026, 6, 20, tzinfo=UTC)))
-    # _load_window only needs logging.dir
     config = DispatchConfig(logging=LoggingConfig(dir=str(logs)))
     window = _load_window(config, datetime(2026, 6, 1, tzinfo=UTC))
     assert [r.run_id for r in window.records] == ["r1"]
@@ -1140,7 +1125,6 @@ def _row(scorecard, model):
 def test_scorecard_cross_model_retry_attributes_merge_to_successful_model():
     from kew.report import compute_model_scorecard
 
-    # opus failed (no pr_url); sonnet succeeded + merged the PR
     records = [
         _sc("r1", model="opus", status="failure", cost=1.0, pr_url=None),
         _sc(
@@ -1186,9 +1170,9 @@ def test_scorecard_dedupes_multi_run_one_pr():
         ),
     ]
     opus = _row(compute_model_scorecard(records), "opus")
-    assert opus.runs == 2  # both runs counted for throughput/spend
+    assert opus.runs == 2
     assert opus.spend == 1.0
-    assert opus.opened == 1  # one distinct PR
+    assert opus.opened == 1
     assert opus.merged == 1
     assert opus.review_n == 1 and opus.review_total == 2
 
@@ -1196,7 +1180,6 @@ def test_scorecard_dedupes_multi_run_one_pr():
 def test_scorecard_all_failed_pr_is_invisible():
     from kew.report import compute_model_scorecard
 
-    # a PR a human merged but whose kew runs all failed -> no pr_url anywhere
     records = [_sc("r1", model="opus", status="failure", cost=1.0, pr_url=None)]
     opus = _row(compute_model_scorecard(records), "opus")
     assert opus.opened == 0 and opus.merged == 0 and opus.runs == 1
@@ -1208,7 +1191,6 @@ def test_scorecard_author_is_earliest_dispatch_started_at():
     from kew.report import compute_model_scorecard
 
     pr = "https://github.com/o/r/pull/3"
-    # two dispatch runs share the PR -> the one that opened it authored it
     records = [
         _sc(
             "r1",
@@ -1265,7 +1247,6 @@ def test_scorecard_credits_merge_to_author_not_adversarial_reviewer():
     sonnet, opus = _row(sc, "sonnet"), _row(sc, "opus")
     assert (sonnet.opened, sonnet.merged, sonnet.review_total) == (1, 1, 2)
     assert (opus.opened, opus.merged, opus.review_total) == (0, 0, 0)
-    # spend stays where it was incurred; only the PR outcome moved
     assert (sonnet.spend, opus.spend) == (2.0, 3.0)
 
 
@@ -1293,12 +1274,11 @@ def test_scorecard_complexity_subrows_reconcile_and_unknown_bucket():
     ]
     opus = _row(compute_model_scorecard(records), "opus")
     assert opus.runs == 3 and opus.opened == 2 and opus.merged == 1
-    # sub-rows partition the model total
     assert sum(c.runs for c in opus.by_complexity.values()) == opus.runs
     assert sum(c.opened for c in opus.by_complexity.values()) == opus.opened
     assert sum(c.merged for c in opus.by_complexity.values()) == opus.merged
     assert sum(c.spend for c in opus.by_complexity.values()) == opus.spend
-    assert "unknown" in opus.by_complexity  # the complexity="" run
+    assert "unknown" in opus.by_complexity
 
 
 def test_scorecard_empty_model_groups_unknown():
@@ -1331,7 +1311,7 @@ def test_scorecard_reviews_mean_includes_zero_review_merges():
         ),
     ]
     opus = _row(compute_model_scorecard(records), "opus")
-    assert opus.review_n == 2 and opus.review_total == 2  # mean 1.0
+    assert opus.review_n == 2 and opus.review_total == 2
 
 
 def test_render_scorecard_empty():
@@ -1354,7 +1334,6 @@ def test_render_scorecard_metrics_and_flags():
     from kew.report import compute_model_scorecard, render_model_scorecard
 
     records = [
-        # opus: 2 PRs opened, 1 merged, reviews 0 & 2 -> mean 1.0, spend incl. a failure
         _sc(
             "a",
             model="opus",
@@ -1387,13 +1366,11 @@ def test_render_scorecard_metrics_and_flags():
         sc, repo="o/r", days=30, now=datetime(2026, 6, 26, tzinfo=UTC)
     )
     assert "# Model scorecard — o/r" in md
-    assert "| opus" in md  # model name renders in table
-    assert (
-        "| claude" not in md
-    )  # model name rendered verbatim (no claude- prefix injected)
-    assert "50%* (1/2)" in md  # 1 merged / 2 opened, opened<3 -> starred
-    assert "$3.50" in md  # spend 3.5 / 1 merged
-    assert "1.0" in md  # reviews mean
+    assert "| opus" in md
+    assert "| claude" not in md
+    assert "50%* (1/2)" in md
+    assert "$3.50" in md
+    assert "1.0" in md
     assert "low sample (<3 PRs)" in md
 
 
@@ -1402,7 +1379,6 @@ def test_render_scorecard_em_dash_on_zero_denominators():
 
     from kew.report import compute_model_scorecard, render_model_scorecard
 
-    # a model with runs but no PRs at all
     records = [_sc("a", model="opus", status="failure", cost=1.0, pr_url=None)]
     md = render_model_scorecard(
         compute_model_scorecard(records),
@@ -1410,15 +1386,14 @@ def test_render_scorecard_em_dash_on_zero_denominators():
         days=7,
         now=datetime(2026, 6, 26, tzinfo=UTC),
     )
-    assert "| —" in md  # merge rate and $/merged render em dash, no crash, no 0%
-    assert md.count("| —") >= 2  # both merge-rate and $/merged are em dashes
-    assert "—*" not in md  # zero-denominator rows must never get a low-sample star
+    assert "| —" in md
+    assert md.count("| —") >= 2
+    assert "—*" not in md
 
 
 def test_render_scorecard_escapes_complexity_label():
     from kew.report import compute_model_scorecard, render_model_scorecard
 
-    # a pipe in the complexity label must be escaped so the table can't break
     records = [
         _sc(
             "r1",
@@ -1435,8 +1410,8 @@ def test_render_scorecard_escapes_complexity_label():
         days=7,
         now=datetime(2026, 6, 26, tzinfo=UTC),
     )
-    assert "· a\\|b" in md  # escaped form present
-    assert "· a|b" not in md  # no raw, table-breaking pipe
+    assert "· a\\|b" in md
+    assert "· a|b" not in md
 
 
 def test_build_model_scorecard_empty_no_db(tmp_path):
@@ -1452,8 +1427,6 @@ def test_build_model_scorecard_empty_no_db(tmp_path):
 
 
 def test_cli_report_models_rejects_notify_before_preflight(tmp_path, monkeypatch):
-    # The usage error must fire BEFORE preflight_tools (which can SystemExit on a
-    # machine missing gh/git) — so we get the notify usage error, not a tool error.
     from typer.testing import CliRunner
 
     monkeypatch.chdir(tmp_path)

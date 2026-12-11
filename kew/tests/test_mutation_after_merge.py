@@ -103,7 +103,6 @@ def test_a_gating_verify_runs_no_mutation_phase_and_reports_it_deferred(
 ) -> None:
     repo, _base, _head = _project(tmp_path)
     shipped: dict[str, Any] = {}
-    # Even a log that carries mutation lines is not read as the phase's report.
     log = "gate passed\n" + _HELD_OUT_PASSED + _SURVIVORS_LOG
     _host_answers(monkeypatch, log, shipped)
 
@@ -137,7 +136,6 @@ def test_the_post_merge_job_records_survivors_per_file_line_and_mutation(
         repo_root=repo,
     )
 
-    # Its own job, on a clone of the merged commit, scoped to the merged diff.
     assert shipped["name"] == "mutation-report"
     assert shipped["head"] == merged
     assert f"--diff-scope {base} --cap {MUTATION_CAP_SECONDS}" in shipped["command"]

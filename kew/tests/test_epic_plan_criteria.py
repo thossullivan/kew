@@ -107,8 +107,6 @@ class TestGenericDenyList:
             "CI gate passes (as configured in kew.toml `commands.ci`)",
             "Format check passes (as configured in kew.toml `commands.format`)",
             "All tasks 3-7 from the plan are implemented",
-            # The form the template, the docs and the shipped skill all name as
-            # refused: the range is a placeholder, not digits.
             "All tasks N-M from the plan are implemented",
             "All tasks N-M implemented",
             "All tasks N–M from the plan are implemented",
@@ -150,9 +148,6 @@ class TestPlaceholderCriteria:
             "[Another outcome, naming the real symbol or file] (`cmd`)",
             "[... 2 to 6 lines; no boilerplate]",
             "`parse_window()` accepts `7d` [and whatever else]",
-            # Round 3 of #2310: the prompt promises every `[...]` is refused,
-            # so a one-word stub is a placeholder too — it was accepted while
-            # the pattern required whitespace inside the brackets.
             "[Outcome]",
             "[TODO]",
             "[outcome] (`uv run pytest tests/test_x.py`)",
@@ -170,8 +165,6 @@ class TestPlaceholderCriteria:
             "`rows[0]` holds the newest run (`uv run kew report`)",
             "The [dry run](docs/cli/epic.md) prints every criterion",
             "`kew epic plan --dry-run` prints every criterion per node",
-            # Brackets written as syntax against the token before them, with
-            # the backticks a hurried draft forgets: still not a placeholder.
             "extract_criteria() returns list[str] (`uv run pytest -k reads`)",
             "rows[0] holds the newest run (`uv run kew report`)",
             "_problems(body)[0] names the offending node (`uv run pytest`)",
@@ -245,7 +238,6 @@ class TestValidateManifest:
         assert _problems(_body()) == []
 
     def test_old_boilerplate_body_is_refused_whole(self) -> None:
-        # The exact section the template used to stamp into every issue.
         legacy = _body(
             "- [ ] All tasks 1-4 from the plan are implemented\n"
             "- [ ] All new and existing tests pass\n"
@@ -262,7 +254,7 @@ class TestPromptContract:
         )
         assert f"{CRITERIA_MIN} to {CRITERIA_MAX}" in prompt
         assert "## Acceptance Criteria" in prompt
-        assert "All new and existing tests pass" in prompt  # named as refused
+        assert "All new and existing tests pass" in prompt
         assert "CI gate passes" in prompt
 
     def test_template_body_skeleton_parses_but_is_refused_unfilled(self) -> None:

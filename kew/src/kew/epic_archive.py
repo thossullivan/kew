@@ -35,9 +35,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-# The two attested facts. Deliberately NOT a shared `event_prefix`: `epic_` is
-# already the prefix of `epic_node_retry`/`epic_node_unhold`, and a prefix read
-# would pull a driver's whole operator history to answer a yes/no question.
 EPIC_ARCHIVED_EVENT = "epic_archived"
 EPIC_UNARCHIVED_EVENT = "epic_unarchived"
 
@@ -121,10 +118,6 @@ def is_archived(store: _Store, epic_ref: str) -> bool:
     return state is not None and state.archived
 
 
-# The driver signals that mean an epic finished of its own accord. A `complete`
-# epic leaves the active views for the same reason an archived one does: there
-# is no remaining work left for an entry to be about. Mirrored in
-# frontend/src/lib/epic/roster.ts's `TERMINAL_SIGNALS`.
 TERMINAL_SIGNALS = frozenset({"complete"})
 
 

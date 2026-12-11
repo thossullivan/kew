@@ -26,15 +26,10 @@ from kew.service.models import (
 MAX_LIMIT = 200
 _SUMMARY_MAX = 200
 
-#: Events one run-audit page may carry.
 MAX_RUN_AUDIT = 200
 
-#: Buckets one histogram request may ask for.
 MAX_BUCKETS = 500
 
-# Status-verify cache. verify_chain is O(N) hashes; the audit dashboard polls
-# /api/audit/status every couple of seconds, so we memoize the verdict.
-# Status is "verified as of at most _STATUS_CACHE_TTL_S ago", not instantaneously.
 _STATUS_CACHE_TTL_S = 30.0
 _status_cache: dict[tuple[str, int, str], tuple[float, ChainResult]] = {}
 
@@ -206,8 +201,6 @@ def run_audit_page(
     return RunAuditPageDTO(
         run_id=run_id,
         events=events,
-        # Where to resume, not a has-more flag: an empty page holds the cursor
-        # it was asked with.
         next_seq=events[-1].seq if events else after_seq,
     )
 
@@ -270,9 +263,6 @@ def audit_histogram(
     buckets: list[dict[str, int]] = [{} for _ in range(count)]
     total = 0
     for index, name, n in rows:
-        # Clamped, never dropped. The store applied the same [since, until), so
-        # an index outside the range can only be the millisecond rounding at the
-        # `until` edge.
         slot = buckets[min(max(index, 0), count - 1)]
         key = str(name)
         slot[key] = slot.get(key, 0) + n

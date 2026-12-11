@@ -89,9 +89,6 @@ def _remote_head(origin: Path, branch: str) -> str:
     return _git(origin, "rev-parse", f"refs/heads/{branch}")
 
 
-# -- 1. agent-pushed review heads are republished, never adopted --------------
-
-
 def _push_feature_from(repo: Path, base: str, text: str) -> str:
     _git(repo, "checkout", "-q", "-B", "feature", base)
     (repo / "edit.txt").write_text(text)
@@ -198,9 +195,6 @@ def test_a_head_behind_an_unpushed_remediation_is_refused(
     assert _remote_head(origin, "feature") == pushed
 
 
-# -- 3. fresh dispatches need a base and a durable intent ---------------------
-
-
 def _push(scene, checkout, branch, *, base, store, item_id):
     return dispatch_core._git_push_branch(
         branch,
@@ -278,9 +272,6 @@ def test_a_dispatch_without_a_durable_store_cannot_publish(
     assert "agent/issue-10" not in _git(Path(scene["origin"]), "branch", "--list")
 
 
-# -- 4. the walker bounds what the checkout adds -------------------------------
-
-
 def _no_base(path: str) -> bytes:
     raise AssertionError(f"no base blob should be read for {path}")
 
@@ -314,7 +305,6 @@ def test_an_empty_directory_fan_out_is_bounded_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     checkout = tmp_path / "checkout"
-    # No single listing exceeds the bound; the walk total of added directories does.
     for parent in ("a", "b", "c"):
         for child in ("x", "y"):
             (checkout / parent / child).mkdir(parents=True)
@@ -357,9 +347,6 @@ def test_a_checkout_that_changes_while_read_is_refused(
     monkeypatch.setattr(publication_extract, "_collect_workspace", racing)
     with pytest.raises(ExtractionFailed, match="still writing"):
         extract_on_host(checkout, tmp_path / "artifact", {}, _no_base, "a" * 40)
-
-
-# -- 2. native canonical CI fixes are published by the host -------------------
 
 
 def test_a_native_canonical_ci_fix_is_published_by_the_host(
@@ -409,7 +396,6 @@ def test_a_native_canonical_ci_fix_is_published_by_the_host(
     with (
         patch("kew.ci_fix.get_pr_for_run", return_value=meta),
         patch("kew.ci_fix.extract_ci_log", return_value="FAILED test_foo"),
-        # Match test_ci_fix's admission seam for this synthetic checkout.
         patch("kew.ci_fix.require_pinned_pr_head", return_value=None),
         patch(
             "kew.ci_fix.checkout_existing_worktree",
@@ -432,9 +418,6 @@ def test_a_native_canonical_ci_fix_is_published_by_the_host(
     publish.assert_called_once()
     assert publish.call_args.kwargs["publish"] == "canonical"
     assert publish.call_args.kwargs["expected_remote_sha"] == "b" * 40
-
-
-# -- round 5 ------------------------------------------------------------------
 
 
 def test_a_foreign_branch_parked_at_the_base_is_still_refused(
@@ -588,9 +571,6 @@ def test_budget_exhaustion_asks_the_walker_not_the_checkout(
     )
 
 
-# -- round 6 ------------------------------------------------------------------
-
-
 def test_the_child_env_drops_the_publication_credential_when_the_host_publishes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -672,7 +652,6 @@ def test_a_reset_that_finds_the_reviewed_head_already_in_place_succeeds(
     _git(checkout, "commit", "-qm", "revert")
     _git(checkout, "push", "-q", "-f", "origin", "feature")
     reverted = _git(checkout, "rev-parse", "HEAD")
-    # Another writer reset the branch to the reviewed head first.
     _git(
         Path(scene["seed"]), "push", "-q", "-f", "origin", f"{base}:refs/heads/feature"
     )
@@ -741,14 +720,10 @@ def test_base_blobs_above_the_bound_are_not_read_for_digests(
     )
     objects = repo.base_blob_oids()
     digests = publication_canonical._base_digests(repo, objects)
-    # every base blob in the scene is longer than 4 bytes: marked, never read
     assert digests == dict.fromkeys(objects, publication_extract.OVERSIZE_BASE_BLOB)
     monkeypatch.setattr(publication_canonical, "MAX_BLOB_BYTES", 1 << 20)
     digests = publication_canonical._base_digests(repo, objects)
     assert set(digests) == set(objects)
-
-
-# -- round 7 ------------------------------------------------------------------
 
 
 def _never(*_a, **_k):
@@ -763,10 +738,6 @@ def test_an_oversize_base_blob_is_never_read_back(
 
     checkout = Path(scene["checkout"])
     base = str(scene["base"])
-    # The base's edit.txt (7 bytes) is "oversize" at a 6-byte bound while
-    # keep.txt (5 bytes) is not; the agent shrinks edit.txt to one byte, which
-    # the walker must publish without asking the canonical repository for the
-    # base bytes, and keep.txt must still read as unchanged.
     monkeypatch.setattr(publication_canonical, "MAX_BLOB_BYTES", 6)
 
     def never(self, oid):  # noqa: ANN001
@@ -788,9 +759,6 @@ def test_an_oversize_base_blob_is_never_read_back(
     )
     assert isinstance(published, CanonicalPublication)
     assert published.changed_paths == ("edit.txt",)
-
-
-# -- round 9 ------------------------------------------------------------------
 
 
 def _ctx(config, store=None, **extra):
@@ -974,9 +942,6 @@ def test_epic_recovery_never_runs_git_in_the_checkout_under_canonical_mode(
     assert base
 
 
-# -- round 10 -----------------------------------------------------------------
-
-
 def test_an_existing_agent_checkout_is_moved_aside_never_reused(
     tmp_path: Path,
 ) -> None:
@@ -1062,15 +1027,11 @@ def test_a_pr_carried_on_the_result_survives_a_lost_store_write(
         _ctx(DispatchConfig(), store), result, Path("/x")
     )
     assert finalized == [7]
-    # A URL without a number finalizes nothing and records no no-change.
     result.published_pr_url = "https://example.invalid/pulls"
     dispatch_core._record_sandboxed_exit(
         _ctx(DispatchConfig(), store), result, Path("/x")
     )
     assert finalized == [7]
-
-
-# -- round 11 -----------------------------------------------------------------
 
 
 def test_a_git_file_in_a_canonical_checkout_is_refused_as_data(
@@ -1131,12 +1092,12 @@ def test_a_claimed_checkout_is_neither_moved_nor_inspected(
     finally:
         other.close()
     worktree.claim_checkout(checkout)
-    worktree.claim_checkout(checkout)  # re-entrant for the owner
+    worktree.claim_checkout(checkout)
     worktree.release_checkout_claim(checkout)
     hatch = DispatchConfig()
     hatch.publication.publish = "checkout"
     hatch.sandbox.dangerously_skip_containment = True
-    worktree.claim_checkout(checkout)  # both modes retain the lease
+    worktree.claim_checkout(checkout)
     worktree.require_checkout_claim(checkout)
     worktree.release_checkout_claim(checkout)
     assert not (tmp_path / "agent" / "issue-9.lock").read_text().endswith("x")
@@ -1174,7 +1135,6 @@ def test_a_review_claims_before_it_moves_anything(
             pr_number=5, branch_name="agent/issue-5", config=config
         )
     assert unusable.value.classification == review_checkout.CHECKOUT_UNUSABLE
-    # The claim was released with the refusal.
     _hold_lock(review_dir.parent / f"{review_dir.name}.lock").close()
 
 
@@ -1220,14 +1180,10 @@ def test_a_clean_budget_exhaustion_records_a_no_change_candidate(
     assert calls_["completed"] == [] and len(calls_["failed"]) == 1
     assert len(calls_["no_change"]) == 1
 
-    # No recorded base: nothing is proved, nothing closes.
     outcome = dispatch_core._collect_budget_exceeded(
         _ctx(config, publication_base_sha=""), result, checkout, False
     )
     assert outcome.exit_code == 1 and calls_["completed"] == []
-
-
-# -- round 12 -----------------------------------------------------------------
 
 
 class _OrderedCheckoutClaim:
@@ -1258,14 +1214,11 @@ def test_a_continuation_claims_its_checkout_and_publishes_against_its_base(
     (checkout / ".git").mkdir(exist_ok=True)
     worktree.write_checkout_generation(checkout)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # Full producer identity includes a terminal implementation row.
         _save_terminal_implementation(store, "run-7")
-        # The owning run mints the continuation and binds its base to itself.
         owner = _ctx(config, store, publication_base_sha="a" * 40, epic_ref="alpha")
         dispatch_core._record_publication_continuation(
             owner, SimpleNamespace(run_id="run-7"), checkout
         )
-        # Another run at the same path never lends its base (nor takes this one).
         assert (
             dispatch_core._recorded_publication_base(
                 store, run_id="run-8", branch="agent/issue-7", checkout=checkout
@@ -1345,7 +1298,7 @@ def test_a_lease_ends_with_the_run_and_the_bytes_stay(tmp_path: Path) -> None:
     _hold_lock(tmp_path / "agent" / "issue-1.lock").close()
     _hold_lock(tmp_path / "agent" / "issue-2.lock").close()
     assert (one / "work.txt").read_text() == "preserved\n"
-    worktree.release_checkout_claims()  # idempotent
+    worktree.release_checkout_claims()
 
 
 def test_epic_resume_refuses_a_checkout_another_run_holds(tmp_path: Path) -> None:
@@ -1377,9 +1330,6 @@ def test_epic_resume_refuses_a_checkout_another_run_holds(tmp_path: Path) -> Non
             _validate_resume_worktree(record, config, MagicMock())
     finally:
         other.close()
-
-
-# -- round 13 -----------------------------------------------------------------
 
 
 def test_recorded_base_rejects_conflicting_bindings_for_one_identity(
@@ -1458,7 +1408,6 @@ def test_a_fresh_checkout_starts_at_the_trusted_base_even_if_the_remote_moved(
 
     seed = Path(scene["seed"])
     base = str(scene["base"])
-    # The remote advances after the base was queried.
     (seed / "later.txt").write_text("upstream moved\n")
     _git(seed, "add", "-A")
     _git(seed, "commit", "-qm", "upstream moved")
@@ -1472,12 +1421,10 @@ def test_a_fresh_checkout_starts_at_the_trusted_base_even_if_the_remote_moved(
     )
     assert _git(checkout, "rev-parse", "HEAD") == base
     assert _git(checkout, "rev-parse", "--abbrev-ref", "HEAD") == "agent/issue-7"
-    # Without the exact base the branch follows the fetched head, as before.
     worktree._clone_checkout_on(
         seed.parent / "loose", "agent/issue-8", start_point="main"
     )
     assert _git(seed.parent / "loose", "rev-parse", "HEAD") == moved
-    # A base the fetch did not bring is a refusal and leaves no half clone.
     with pytest.raises(RuntimeError, match="not reachable"):
         worktree._clone_checkout_on(
             seed.parent / "gone",
@@ -1488,9 +1435,6 @@ def test_a_fresh_checkout_starts_at_the_trusted_base_even_if_the_remote_moved(
     assert not (seed.parent / "gone").exists()
 
 
-# -- round 14 -----------------------------------------------------------------
-
-
 def test_a_base_the_remote_rewrote_away_is_refused_even_if_held_locally(
     scene: dict[str, Path | str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1498,8 +1442,6 @@ def test_a_base_the_remote_rewrote_away_is_refused_even_if_held_locally(
 
     seed = Path(scene["seed"])
     base = str(scene["base"])
-    # The remote's main is rewritten to unrelated history; the operator's
-    # local clone still holds the old base.
     _git(seed, "checkout", "-q", "--orphan", "rewrite")
     (seed / "keep.txt").write_text("rewritten\n")
     _git(seed, "add", "-A")
@@ -1586,9 +1528,6 @@ def test_the_escape_hatch_keeps_following_the_fetched_head() -> None:
     assert dispatch_core._pinned_base(_ctx(hatch, publication_base_sha="a" * 40)) == ""
 
 
-# -- round 15 -----------------------------------------------------------------
-
-
 def test_an_older_clones_base_is_never_revived_and_no_base_mints_nothing(
     tmp_path: Path,
 ) -> None:
@@ -1602,15 +1541,11 @@ def test_an_older_clones_base_is_never_revived_and_no_base_mints_nothing(
     (checkout / ".git").mkdir(exist_ok=True)
     worktree.write_checkout_generation(checkout)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # Run A's terminal implementation row is part of the producer proof.
         _save_terminal_implementation(store, "run-a")
-        # Run A preserved this path with base A and minted a continuation.
         run_a = _ctx(config, store, publication_base_sha="a" * 40, epic_ref="alpha")
         dispatch_core._record_publication_continuation(
             run_a, SimpleNamespace(run_id="run-a"), checkout
         )
-        # Run B recreated the path at base B, but its base query came back
-        # empty: nothing is minted for it, and nothing of A's is borrowed.
         run_b = _ctx(config, store, publication_base_sha="", epic_ref="alpha")
         with pytest.raises(PublicationError, match="not minted"):
             dispatch_core._record_publication_continuation(
@@ -1622,8 +1557,6 @@ def test_an_older_clones_base_is_never_revived_and_no_base_mints_nothing(
             )
             == ""
         )
-        # The continuation of run A restores A; a continuation naming no
-        # known record restores nothing.
         resumed = _ctx(
             config,
             store,
@@ -1637,7 +1570,6 @@ def test_an_older_clones_base_is_never_revived_and_no_base_mints_nothing(
             config, store, worktree_dir=tmp_path / "agent" / "issue-9", epic_ref="alpha"
         )
         assert dispatch_core._continuation_base(stranger) == ""
-        # The escape hatch minted nothing and needs nothing.
         hatch = DispatchConfig()
         hatch.publication.publish = "checkout"
         hatch.sandbox.dangerously_skip_containment = True
@@ -1664,7 +1596,6 @@ def test_a_held_contained_publication_can_be_continued_against_its_base(
     (checkout / ".git").mkdir(exist_ok=True)
     worktree.write_checkout_generation(checkout)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # The held bytes belong to a terminal implementation, not a review.
         _save_terminal_implementation(store, "run-held")
         ctx = _ctx(config, store, publication_base_sha="a" * 40, epic_ref="alpha")
         result = SimpleNamespace(
@@ -1673,8 +1604,6 @@ def test_a_held_contained_publication_can_be_continued_against_its_base(
         monkeypatch.setattr(
             dispatch_core, "_normalized_publication_job", lambda *_a: None
         )
-        # The run row is the finished implementation run; only its transition
-        # matters here.
         monkeypatch.setattr(store, "transition_run_status", lambda *_a, **_k: True)
         monkeypatch.setattr(dispatch_core, "append_publication_failure", _never_kw)
         monkeypatch.setattr(dispatch_core, "_error", _never_kw)
@@ -1690,9 +1619,6 @@ def test_a_held_contained_publication_can_be_continued_against_its_base(
         assert dispatch_core._continuation_base(resumed) == "a" * 40
 
 
-# -- round 16 -----------------------------------------------------------------
-
-
 def test_a_replaced_checkout_at_the_same_path_cannot_be_continued(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1706,7 +1632,6 @@ def test_a_replaced_checkout_at_the_same_path_cannot_be_continued(
     (checkout / ".git").mkdir(exist_ok=True)
     worktree.write_checkout_generation(checkout)
     with SqliteRunStore(str(tmp_path / "d.db")) as store:
-        # The positive control starts with one complete implementation producer.
         _save_terminal_implementation(store, "run-a")
         owner = _ctx(config, store, publication_base_sha="a" * 40, epic_ref="alpha")
         dispatch_core._record_publication_continuation(
@@ -1715,7 +1640,6 @@ def test_a_replaced_checkout_at_the_same_path_cannot_be_continued(
         resumed = _ctx(config, store, worktree_dir=checkout, epic_ref="alpha")
         _claim_existing_continuation(store, checkout, "run-a", "run-7")
         assert dispatch_core._continuation_base(resumed) == "a" * 40
-        # A fresh dispatch moves A aside and creates B at the same path.
         preserved = worktree.quarantine_agent_checkout(checkout, config, reason="x")
         assert preserved is not None
         checkout.mkdir()
@@ -1734,7 +1658,6 @@ def test_a_replaced_checkout_at_the_same_path_cannot_be_continued(
                 early=dispatch_core._EarlyRunInfo(),
                 admit_budget_check=None,
             )
-        # The preserved original still names its generation, under its new name.
         assert (
             dispatch_core._recorded_publication_base(
                 store, run_id="run-a", branch="agent/issue-7", checkout=preserved
@@ -1770,9 +1693,6 @@ def test_a_contained_publication_failure_is_deferred_not_lost(
     assert deferred == [("push", "remote rejected the lease")]
 
 
-# -- round 17 -----------------------------------------------------------------
-
-
 def test_a_checkout_identity_is_minted_retired_and_never_inherited(
     scene: dict[str, Path | str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1785,24 +1705,19 @@ def test_a_checkout_identity_is_minted_retired_and_never_inherited(
     worktree._clone_checkout_on(checkout, "agent/issue-7", start_point="main")
     first = worktree.read_checkout_generation(checkout)
     assert first
-    # The sidecar lives beside the checkout, never inside it.
     assert not (checkout / ".generation").exists()
     assert (checkout.parent / "issue-7.generation").exists()
-    # Quarantine retires it; the successor at the same path gets its own.
     worktree.quarantine_agent_checkout(checkout, DispatchConfig(), reason="x")
     assert worktree.read_checkout_generation(checkout) == ""
     worktree._clone_checkout_on(checkout, "agent/issue-7", start_point="main")
     second = worktree.read_checkout_generation(checkout)
     assert second and second != first
-    # A sandbox checkout is minted the same way.
     monkeypatch.chdir(seed)
     boxed = dispatch_core._materialize_checkout("8", "agent/issue-8", DispatchConfig())
     try:
         assert worktree.read_checkout_generation(boxed)
     finally:
         shutil.rmtree(boxed, ignore_errors=True)
-    # A tampered sidecar refuses instead of binding nothing: since #1931 round
-    # 20 a bound token is required and a malformed binding fails closed.
     from kew.continuation_recovery import CheckoutGenerationRefusal
 
     (checkout.parent / "issue-7.generation").write_text("not a token\n")
@@ -1869,9 +1784,7 @@ def test_a_contained_publication_failure_is_parked_before_the_sandbox_returns(
         assert result.subtype.startswith("pr_create\n")
         row = store.get("run-boxed")
         assert row is not None and row.status == "awaiting_publication"
-        # One write: the row never read as a plain success (review round 18).
         assert finalized == [(0, "publication_unavailable", "awaiting_publication")]
-        # The resume handle and its base already exist when the host arrives.
         [handle] = store.list_continuations("alpha")
         assert handle.original_run_id == "run-boxed"
         assert (
@@ -1880,7 +1793,6 @@ def test_a_contained_publication_failure_is_parked_before_the_sandbox_returns(
             )
             == "a" * 40
         )
-        # The host's deferral finds the row parked and repeats idempotently.
         assert dispatch_core._already_awaiting_publication(store, "run-boxed")
         dispatch_core._mint_publication_continuation(
             store,
@@ -1895,9 +1807,6 @@ def test_a_contained_publication_failure_is_parked_before_the_sandbox_returns(
             worktree_dir=tmp_path,
         )
         assert len(store.list_continuations("alpha")) == 1
-
-
-# -- round 18 -----------------------------------------------------------------
 
 
 def test_the_identity_is_retired_before_any_removal_or_rename(
@@ -1943,8 +1852,6 @@ def test_the_identity_is_retired_before_any_removal_or_rename(
     worktree._quarantine_checkout(renamed)
     assert seen[-1] == "rename:"
 
-    # A token a crashed removal left beside an absent path does not survive
-    # into the clone that takes the path.
     stale = tmp_path / "agent" / "issue-4"
     stale.mkdir()
     (stale / ".git").mkdir(exist_ok=True)

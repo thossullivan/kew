@@ -14,16 +14,12 @@ _logger = logging.getLogger(__name__)
 SELF_CHECK_HEADING = "## Pre-Publish Self-Check"
 """Heading of the rendered section. Also how a run reports that it rendered."""
 
-# The rubric's output contract, matched by vocabulary rather than by heading
-# name.
 _OUTPUT_CONTRACT = re.compile(
     r"(?i:\b(?:verdict|sidecar|unverifiable|criteria_results|acceptance_executed"
     r"|acceptance_evidence|acceptance_reason|output_digest|head_sha)\b)"
     r"|\b(?:READY|NEEDS_CHANGES)\b"
 )
 
-# One fence boundary of :func:`kew.prompt.make_sentinel`, anchored to a whole
-# line.
 _SENTINEL = re.compile(r"^<<<KEW-UNTRUSTED-[0-9a-f]{32}>>>$", re.MULTILINE)
 _HEADING_LINE = re.compile(rf"^{re.escape(SELF_CHECK_HEADING)}\s*$", re.MULTILINE)
 

@@ -34,7 +34,6 @@ def _canonical_cycle(cycle: list[str]) -> list[str]:
 
 def _find_cycles(graph: Graph) -> list[list[str]]:
     ids = set(graph.nodes)
-    # adjacency among present nodes only (dangling edges handled separately)
     adj: dict[str, list[str]] = {nid: [] for nid in ids}
     for e in graph.edges:
         if e.src in ids and e.dst in ids:
@@ -52,7 +51,7 @@ def _find_cycles(graph: Graph) -> list[list[str]]:
         color[u] = GRAY
         stack.append(u)
         for v in adj[u]:
-            if color[v] == GRAY:  # back-edge → cycle from v..u
+            if color[v] == GRAY:
                 idx = stack.index(v)
                 cyc = _canonical_cycle(stack[idx:])
                 key = tuple(cyc)

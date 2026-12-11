@@ -144,7 +144,7 @@ def test_invalid_catalog_names_the_row_and_the_field(
     mutate: Callable[[dict[str, Any]], tuple[str, str]],
 ) -> None:
     payload = _packaged()
-    parse_catalog(payload)  # the unmutated document is valid
+    parse_catalog(payload)
     row, field = mutate(payload)
     with pytest.raises(CatalogError) as excinfo:
         parse_catalog(payload)

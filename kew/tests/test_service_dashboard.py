@@ -86,7 +86,6 @@ def test_empty_store_yields_well_formed_payload():
     assert dto.unavailable == []
     assert dto.banner.fleet_stopped is False
     assert dto.banner.no_live_driver is False
-    # every source that ran successfully stamps as_of
     assert "approval_holds" in dto.as_of
     assert dto.glance.fleet is not None
     assert dto.glance.caps is not None
@@ -97,9 +96,6 @@ def test_all_five_row_types_present_with_consequence_classes():
         audit_events=[
             FakeAuditEvent("approval_hold", 41, {"estimate_usd": 3.0, "basis": "est"}),
         ],
-        # An operator-clearable hold: ``ci_pending`` is the CI gate, which
-        # ``kew.waits.classify_wait`` keeps OUT of the needs-you set (a person
-        # cannot make a check finish), so it raises no budget_hold row.
         epic_holds=[EpicHold(42, "epic:x", f"{BUDGET_HOLD_PREFIX}: cap reached", NOW)],
         orphan_prs=[
             OrphanPRRecord(99, "http://pr/99", "agent/99", "no-record", NOW, None)
@@ -133,7 +129,6 @@ def test_all_five_row_types_present_with_consequence_classes():
     assert by_type["pr_review"].url == "http://pr/43"
     assert by_type["orphan_pr"].consequence == "hygiene"
     assert by_type["orphan_pr"].pr_number == 99
-    # each row carries a primary_action hint
     assert all(r.primary_action for r in dto.rows)
 
 
@@ -152,8 +147,8 @@ def test_a_ci_pending_hold_raises_no_budget_hold_row():
 
 def test_rows_ordered_by_consequence_class():
     store = FakeStore(
-        orphan_prs=[OrphanPRRecord(1, "u", "b", "no-record", NOW, None)],  # hygiene
-        epic_holds=[EpicHold(2, "epic:x", "held", NOW)],  # money
+        orphan_prs=[OrphanPRRecord(1, "u", "b", "no-record", NOW, None)],
+        epic_holds=[EpicHold(2, "epic:x", "held", NOW)],
     )
     dto = dashboard.assemble(store, _config(), now=NOW)
     order = [r.consequence for r in dto.rows]
@@ -165,7 +160,6 @@ def test_additivity_unknown_row_type_round_trips():
     row = DashboardRowDTO(type="future_type", consequence="money", reason="x")
     dumped = row.model_dump()
     assert dumped["type"] == "future_type"
-    # re-parsing an unknown type does not raise (forward-compatible)
     assert DashboardRowDTO(**dumped).type == "future_type"
 
 
@@ -193,7 +187,6 @@ def test_one_flaky_source_degrades_but_rest_intact(method, source_name, row_type
     dto = dashboard.assemble(store, _config(), now=NOW)
     assert source_name in dto.unavailable
     assert source_name not in dto.as_of
-    # the failed source contributes no rows, but the other two still do
     present = {r.type for r in dto.rows}
     assert row_type not in present
     assert len(present) == 2
@@ -205,23 +198,22 @@ def test_glance_source_failure_is_isolated():
     def boom(*a, **k):
         raise RuntimeError("fleet reader down")
 
-    store.get_fleet_stopped = boom  # banner source
-    store.list_pending = boom  # fleet glance source
+    store.get_fleet_stopped = boom
+    store.list_pending = boom
     dto = dashboard.assemble(store, _config(), now=NOW)
     assert "fleet" in dto.unavailable
     assert dto.glance.fleet is None
-    # the banner defaulted rather than 500-ing
     assert dto.banner.fleet_stopped is False
 
 
 @pytest.mark.parametrize(
     "stopped,ref_present,driver_gone,expect_stopped,expect_no_driver",
     [
-        (None, False, False, False, False),  # fresh repo: no alarm
-        ("x", False, False, True, False),  # fleet stopped, no epics
-        (None, True, False, False, False),  # epic with a live driver
-        (None, True, True, False, True),  # epic present, driver gone
-        ("x", True, True, True, True),  # both alarms
+        (None, False, False, False, False),
+        ("x", False, False, True, False),
+        (None, True, False, False, False),
+        (None, True, True, False, True),
+        ("x", True, True, True, True),
     ],
 )
 def test_banner_truth_table(
@@ -270,8 +262,8 @@ def test_routing_table_reports_file_and_default_provenance():
     dto = dashboard.assemble(FakeStore(), _config(), now=NOW)
     routing = {r.complexity: r for r in dto.glance.routing}
     assert routing["default"].provenance == "file"
-    assert routing["simple"].provenance == "file"  # explicit entry in _config
-    assert routing["medium"].provenance == "default"  # inherits default
+    assert routing["simple"].provenance == "file"
+    assert routing["medium"].provenance == "default"
     assert routing["medium"].route == routing["default"].route
 
 
@@ -331,14 +323,9 @@ def test_recent_completions_newest_first_and_capped():
     store = FakeStore(all_runs=runs)
     dto = dashboard.assemble(store, _config(), now=NOW)
     comps = dto.glance.recent_completions
-    assert len(comps) == 5  # capped
-    assert comps[0].run_id == "r1"  # newest finished_at first
+    assert len(comps) == 5
+    assert comps[0].run_id == "r1"
     assert comps[0].cost_usd == 1.0
-
-
-# --------------------------------------------------------------------------- #
-# queue_candidates glance field: additive, populated, fail-soft
-# --------------------------------------------------------------------------- #
 
 
 @dataclass
@@ -390,8 +377,6 @@ def test_queue_candidates_reader_raises_on_gh_error(monkeypatch):
 
 
 _SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
-# Nodes an argv literal can sit inside on its way to a name or a call:
-# ``["gh", ...] + extra``, ``[*["gh", ...], x]``.
 _ARGV_WRAPPERS = (ast.BinOp, ast.List, ast.Tuple, ast.Starred)
 
 
@@ -490,11 +475,6 @@ def test_queue_candidates_reader_empty_when_repo_unset():
     assert dashboard._queue_candidates(_config()) == []
 
 
-# --------------------------------------------------------------------------- #
-# Stalled epic row: filtering, humanized age, epic ref in reason
-# --------------------------------------------------------------------------- #
-
-
 def _stalled_driver_state(ref: str, age: timedelta) -> FakeDriverState:
     """Return a driver state that will be flagged as gone (age >> 2× interval)."""
     return FakeDriverState(
@@ -569,7 +549,6 @@ def test_an_unarchived_epic_counts_again():
 def test_stalled_row_reason_humanizes_age():
     """Raw seconds are replaced by a human-legible duration (e.g. '6d 8h')."""
     ref = "epic:active"
-    # 549972 seconds ≈ 6d 8h 46m → expect '6d 8h'
     store = FakeStore(
         epic_refs=[ref],
         driver_states={ref: _stalled_driver_state(ref, timedelta(seconds=549972))},
@@ -609,11 +588,6 @@ def test_humanize_age(seconds, expected):
     """The helper the stalled_epic reason is worded with — it lives in
     ``needs_you`` with the row it words, not in ``dashboard``."""
     assert needs_you._humanize_age(seconds) == expected
-
-
-# ===========================================================================
-# I19 — the console reads the canonical work projection, not raw statuses.
-# ===========================================================================
 
 
 class CapacityStore(FakeStore):
@@ -792,9 +766,6 @@ def test_work_projection_binds_every_row_to_one_revision():
     assert projection.unreadable == []
 
 
-# --- #2297: the ready queue reads the CONFIGURED label ----------------------
-
-
 def test_ready_reader_passes_the_configured_ready_label_to_gh(monkeypatch):
     """Hardcoding "ready" showed an empty queue to any project that renamed the
     label, while the dispatcher read the right one."""
@@ -804,8 +775,6 @@ def test_ready_reader_passes_the_configured_ready_label_to_gh(monkeypatch):
         seen.append(cmd)
         return FakeProc(returncode=0, stdout="[]")
 
-    # The module's autouse fixture stubs this very reader out; drop that so the
-    # real one runs against a stubbed `run`.
     monkeypatch.undo()
     monkeypatch.setattr(dashboard, "run", fake_run)
     config = DispatchConfig(
@@ -833,5 +802,4 @@ def test_queue_candidates_drop_the_configured_ready_label(monkeypatch):
 
     candidates = dashboard._queue_candidates(config)
 
-    # Only the issue carrying the CONFIGURED ready label is already queued.
     assert [c.issue_num for c in candidates] == [1]

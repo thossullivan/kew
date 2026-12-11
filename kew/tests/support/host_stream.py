@@ -88,10 +88,10 @@ def _live_process(lines: list[str]) -> MagicMock:
     proc.stdout.readline.side_effect = [*lines, ""]
     proc.returncode = 0
     proc.pid = 4321
-    proc.poll.return_value = None  # still running while the stream is read
+    proc.poll.return_value = None
 
     def _exits(timeout=None):
-        proc.poll.return_value = 0  # a waited-on process has exited
+        proc.poll.return_value = 0
         return 0
 
     proc.wait.side_effect = _exits

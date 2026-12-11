@@ -42,11 +42,7 @@ from kew.run_store import LoopStatus, RunStatus
 
 _MOTION_TS = "frontend/src/lib/factory/motion.ts"
 
-# A `key: 'motion',` entry in MOTION_OF. Unquoted keys only — every entry in the
-# table is a bare identifier, so a quoted key is a style break worth failing on
-# rather than a parse gap to tolerate.
 _ENTRY_RE = re.compile(r"^\s{2}([a-z][a-z0-9_]*):\s*'([a-z_]+)',?\s*$", re.MULTILINE)
-# The `Motion` union: `'executing' | 'waiting_kew' | ...`.
 _UNION_RE = re.compile(r"export type Motion =([^;]+);")
 _WORD_RE = re.compile(r"'([a-z_]+)'")
 _FALLBACK_RE = re.compile(r"export const FALLBACK_MOTION: Motion = '([a-z_]+)'")

@@ -33,12 +33,8 @@ from kew.publication_canonical import CanonicalPublication, PublicationHeld
 from kew.worktree import PublicationError, _publish_existing_pr_branch_canonical
 
 BRANCH = "agent/issue-2525"
-#: The base's own file. Only ``main`` ever writes it, so every version of it in
-#: a publication came from the base one way or another.
 SHARED = "src/shared.py"
-#: The node's own file: its earlier work, and the remediation edit on top.
 OWNED = "src/owned.py"
-#: A file both sides edit, where the branch already carries the base's change.
 LONG = "src/long.py"
 
 
@@ -109,7 +105,6 @@ def scene(tmp_path: Path) -> dict[str, Any]:
     checkout.parent.mkdir()
     _git(tmp_path, "clone", "-q", "-b", BRANCH, str(origin), str(checkout))
     _identify(checkout)
-    # kew's own base integration, as a real merge commit.
     assert _merge(checkout, "origin/main").returncode == 0
     worktree.write_checkout_generation(checkout)
     return {
@@ -145,11 +140,6 @@ def _publish(scene: dict[str, Any], **overrides: Any) -> Any:
     )
 
 
-# ---------------------------------------------------------------------------
-# The merge the host actually made is the merge it publishes
-# ---------------------------------------------------------------------------
-
-
 def test_a_host_integrated_checkout_publishes_a_real_merge(
     scene: dict[str, Any],
 ) -> None:
@@ -164,8 +154,6 @@ def test_a_host_integrated_checkout_publishes_a_real_merge(
     integrated = str(scene["integrated"])
     assert published.parent_shas == (str(scene["head"]), integrated)
     assert published.commit_sha == _git(origin, "rev-parse", f"refs/heads/{BRANCH}")
-    # The PR's diff is computed against its merge base, and that is now the
-    # commit the host integrated rather than where the branch was cut.
     assert _git(origin, "merge-base", integrated, published.commit_sha) == integrated
     assert (
         _git(origin, "diff", "--name-only", integrated, published.commit_sha) == OWNED
@@ -194,11 +182,6 @@ def test_a_later_base_move_merges_without_conflict(
     assert integration.returncode == 0, integration.stdout + integration.stderr
     assert (next_round / SHARED).read_text() == "shared = 3\n"
     assert (next_round / OWNED).read_text() == "owned = 3\n"
-
-
-# ---------------------------------------------------------------------------
-# The copy-sync hold still judges what the integration cannot excuse
-# ---------------------------------------------------------------------------
 
 
 def test_a_copy_of_a_never_integrated_base_head_is_still_held(
@@ -240,11 +223,6 @@ def test_the_content_the_host_integrated_still_rides_along(
     assert _git(origin, "show", f"{published.commit_sha}:{SHARED}") == "shared = 2"
 
 
-# ---------------------------------------------------------------------------
-# When there is no integration to record, nothing changes
-# ---------------------------------------------------------------------------
-
-
 def test_a_checkout_with_no_recorded_integration_publishes_one_parent(
     scene: dict[str, Any],
 ) -> None:
@@ -265,8 +243,6 @@ def test_an_integration_already_in_the_branch_history_adds_no_parent(
     from the integration: it brought nothing in, so declaring it as a parent
     would record a merge that never happened."""
     checkout = Path(scene["checkout"])
-    # The branch itself now carries the integration, so the next round's
-    # checkout integration has nothing to bring in.
     _git(checkout, "push", "-q", "origin", BRANCH)
     merged_head = _git(checkout, "rev-parse", "HEAD")
     (checkout / OWNED).write_text("owned = 3\n")
@@ -350,11 +326,6 @@ def test_a_commit_the_checkout_never_held_publishes_one_parent(
     assert published.parent_shas == (str(scene["head"]),)
 
 
-# ---------------------------------------------------------------------------
-# An integration the published tree does not hold is not published as a merge
-# ---------------------------------------------------------------------------
-
-
 @pytest.fixture
 def abandoned(scene: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
     """A checkout whose base integration CONFLICTED, left for the agent.
@@ -400,8 +371,6 @@ def test_an_abandoned_integration_publishes_no_merge_parent(
     origin = Path(abandoned["origin"])
     integrated = str(abandoned["integrated"])
     assert _git(origin, "show", f"{published.commit_sha}:{SHARED}") == "shared = 1"
-    # The commit the integration never finished is still outside the branch, so
-    # the next round integrates it for real instead of being told it is in.
     assert _git(origin, "merge-base", integrated, published.commit_sha) != integrated
 
 
@@ -474,11 +443,6 @@ def test_a_resolution_left_uncommitted_still_records_the_parent(
     )
     origin = Path(abandoned["origin"])
     assert _git(origin, "show", f"{published.commit_sha}:{SHARED}") == "shared = 2"
-
-
-# ---------------------------------------------------------------------------
-# History is not content: a merge the tree undid is not a merge either
-# ---------------------------------------------------------------------------
 
 
 def test_a_reverted_integration_publishes_no_merge_parent(

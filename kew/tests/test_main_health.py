@@ -125,8 +125,6 @@ class Main:
             "logs/\nkew.toml\n", encoding="utf-8"
         )
         (root / "kew" / "tests").mkdir(parents=True, exist_ok=True)
-        # Test t itself, which a PR verify's red-main phase runs for real, and
-        # the config that makes kew/ pytest's rootdir, as in kew's own tree.
         (root / "kew" / "tests" / "test_t.py").write_text(_T_PASSES, encoding="utf-8")
         (root / "kew" / "pyproject.toml").write_text(
             "[tool.pytest.ini_options]\n", encoding="utf-8"
@@ -166,8 +164,6 @@ class Main:
         return landed
 
 
-#: ``uv`` on the host, as a shell function: ``uv run X`` is ``python -m X``
-#: with this interpreter, which has pytest.
 _UV = f'uv() {{ shift; "{sys.executable}" -m "$@"; }}'
 
 
@@ -194,16 +190,13 @@ def _run_red_main_phase(checkout: Path, command: str) -> str:
     return done.stdout
 
 
-#: A scan that gated every image and found nothing.
 _CLEAN_SCAN = (
     "scan-agent-image.sh: trivy 0.58.1, the pinned scanner.\n"
     "scan-agent-image.sh: gated every image: 3 of 3 agent images\n"
     "all 3 agent images passed their CRITICAL/HIGH policies\n"
 )
 
-#: Jobs that never really ran their gates: what the host answered.
 _NEVER_RAN = {
-    # The kernel's OOM killer reached the gate: 128 + SIGKILL.
     "oom": (137, f"{PREFLIGHT_PASSED_MARK}\ncollecting ...\n"),
     "environment": (
         ENVIRONMENT_BROKEN_EXIT,
@@ -226,18 +219,10 @@ class FakeHost:
         self.jobs: list[dict[str, Any]] = []
         self.scan_output = ""
         self.scan_exit: int | None = None
-        #: Commits whose full verify fails on test t though t passes alone
-        #: there: a flake, or an interaction with the rest of the suite.
         self.flaky: set[str] = set()
-        #: The node id a red verify names.
         self.failing = _TEST_T
-        #: What every bisect probe exits with instead of the commit's answer.
         self.probe_exit: int | None = None
-        #: A broken commit's verify never really runs its gates: one of
-        #: :data:`_NEVER_RAN`.
         self.never_ran: str | None = None
-        #: A broken commit's verify fails a gate with this log and no failing
-        #: test id (a conftest import, the coverage floor, a static gate).
         self.red_log: str | None = None
 
     def lease_held(self) -> bool:
@@ -362,7 +347,6 @@ def _scan_log(
             f"│ deb │ {cve} │ CRITICAL │ (unfixed) │" for cve in (*found, *triage)
         ]
     if stopped is not None:
-        # The script died under set -e before the closing summary.
         return "\n".join([*lines, stopped]) + "\n"
     lines.append(
         f"scan-agent-image.sh: gated every image: {len(gates)} of {len(gates)} "
@@ -419,7 +403,6 @@ class TestTheNightly:
         ]
         assert all(n["suite"] == "full" for n in nightlies)
         assert nightlies[0]["failing_tests"] == [_TEST_T]
-        # The bisect ran t alone, within ceil(log2 5) + 1 probes.
         probes = host.named("main-bisect")
         assert 0 < len(probes) <= math.ceil(math.log2(5)) + 1
         assert all(_TEST_T in p["command"] for p in probes)
@@ -453,8 +436,6 @@ class TestTheNightly:
     ) -> None:
         _red_main(main, config, store, FakeGh())
 
-        # The gate job, the suite job behind a clean one, the bisect
-        # and the image scan.
         assert {job["name"] for job in host.jobs} == {
             JOB_NAME,
             SUITE_JOB_NAME,
@@ -499,11 +480,9 @@ class TestTheNightly:
             "CVE-2026-22222 in an agent image",
         ]
         assert len(store.list_audit_events(None, event=CVE_EVENT)) == 2
-        # The scan is its own job; the nightly's verify job skips it.
         (verify, _second) = host.named(JOB_NAME)
         assert verify["environment"][IMAGE_SCAN_ENV] == "skip"
         assert "scan-agent-image.sh" in host.named("image-scan")[0]["command"]
-        # A CVE fails no test: main stays green.
         assert _health(store, main).state == "green"
 
 
@@ -542,12 +521,11 @@ class TestTheRedMainGate:
         assert result.outcome == "passed"
         assert result.main_red is not None
         assert result.main_red_refusal() is None
-        assert _health(store, main).red  # not landed yet
+        assert _health(store, main).red
         landed = main.squash_land(candidate.ref_sha, "fix t (#200)")
         health = _health(store, main)
         assert health.state == "green"
         assert health.via == "pr"
-        # The red reproduced alone, so the landing is what cleared it.
         assert health.cleared_red == _red_sha(store)
         assert health.cleared_by == landed
         assert health.cleared_pr == 200
@@ -755,7 +733,6 @@ class TestTheBisect:
         (tests / "test_a.py").write_text(
             "def test_fails():\n    assert False\n", encoding="utf-8"
         )
-        # ``uv`` stands in as a shell function: sync is a no-op, run is pytest.
         uv = f'uv() {{ [ "$1" = sync ] && return 0; shift; {sys.executable} -m "$@"; }}'
         script = probe_script(
             ["tests/test_b.py::test_new", "tests/test_a.py::test_fails"]
@@ -865,7 +842,6 @@ class TestARedTheTestsAloneDoNotReproduce:
         gh = FakeGh()
         merges = _flaky_red_main(main, config, store, host, gh, count=count)
 
-        # One probe, of the red tip, running t alone; no bisect after it.
         (probe,) = host.named("main-bisect")
         assert probe["sha"] == merges[-1]
         assert _TEST_T in probe["command"]
@@ -1009,7 +985,6 @@ class TestTheNightlyJob:
     ) -> None:
         run_nightly(config, store=store, repo_root=main.root, gh=FakeGh())
 
-        # In the suite job, which runs once the gate job is clean.
         (suite,) = host.named(SUITE_JOB_NAME)
         assert UI_CHECK_COMMAND in suite["command"]
         newest = _payload(store.list_audit_events(1, event=VERIFY_EVENT)[0])
@@ -1040,8 +1015,6 @@ class TestTheNightlyJob:
     ) -> None:
         from kew import subprocess_utils
 
-        # The machine has no gh: tool discovery is the boundary faked here
-        # (the session's own lookup always supplies a stand-in gh).
         found = subprocess_utils.shutil.which
 
         def which(command: str, *args: Any, **kwargs: Any) -> str | None:
@@ -1287,7 +1260,6 @@ class TestTheCommandsRunInAFreshProcess:
         assert _payload(event)["sha"] == merges[-1]
 
 
-#: Gates that fail with no pytest FAILED/ERROR line, as their logs show it.
 _GATE_LOGS = {
     "conftest": (
         "ImportError while loading conftest "
@@ -1343,7 +1315,6 @@ class TestAGateFailureWithNoFailingTest:
         body = create[create.index("--body") + 1]
         assert title == f"main is red at {red[:12]}: {name}"
         assert f"**Failing gate:** {name}" in body
-        # The log's last line rides along, whitespace normalized.
         assert " ".join(log.strip().splitlines()[-1].split()) in body
         assert "/home/runner/work" not in body
         (filed,) = store.list_audit_events(None, event=REGRESSION_EVENT)
@@ -1378,7 +1349,6 @@ class TestAGateFailureWithNoFailingTest:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # The CLI files through the gh on PATH: a stub that files issue 7.
         bin_dir = tmp_path / "stub-gh"
         bin_dir.mkdir()
         stub = bin_dir / "gh"
@@ -1474,7 +1444,7 @@ class TestTheTipProbe:
 
         expected = False if exists else None
         assert probe_verdict(done.returncode, at_tip=True) is expected
-        assert probe_verdict(4) is False  # inside the window: not there yet
+        assert probe_verdict(4) is False
 
     def test_a_bracketed_id_with_a_dash_is_read_whole(self) -> None:
         log = _summary_log("FAILED tests/test_a.py::test_x[a - b] - AssertionError: no")
@@ -1600,12 +1570,9 @@ class TestAScanThatStopsPartWay:
         assert report.scan.error is not None
 
 
-#: What a passing run prints before a later gate fails: semgrep's clean
-#: summary (it runs early in verify.sh) and pytest's.
 _SEMGREP_CLEAN = "Ran 150 rules on 221 files: 0 findings.\n"
 _PASSING_RUN = _SEMGREP_CLEAN + "4123 passed, 12 skipped in 811.20s\n"
 
-#: A later gate's failure and the name it must get.
 _LATER_FAILURES = {
     "docs": (
         "docs gate FAILED: point design references at a public page or at git "
@@ -1785,7 +1752,6 @@ def _summary_log(*lines: str, captured: str = "") -> str:
 
 _SESSION_START = f"{'=' * 29} test session starts {'=' * 30}\n"
 _SUMMARY_HEADER = f"{'=' * 27} short test summary info {'=' * 28}\n"
-#: A summary block and counts line a test prints to forge a pytest run.
 _FORGED = (
     f"{_SUMMARY_HEADER}FAILED tests/test_evil.py::injected - planted\n"
     f"{'=' * 25} 1 failed in 0.10s {'=' * 26}\n"

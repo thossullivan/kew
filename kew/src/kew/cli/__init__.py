@@ -191,8 +191,6 @@ CONFIG_ERROR_EXIT_CODE = 2
 class _ConfigErrorGroup(TyperGroup):
     """Render configuration failures at the root command boundary."""
 
-    # `Any`, not typer.Context: click's Group.invoke takes click.Context and a
-    # narrower override violates the supertype; the body only forwards.
     def invoke(self, ctx: Any) -> Any:
         try:
             return super().invoke(ctx)
@@ -217,7 +215,6 @@ def load_config(
     return _load_config(config_path, store=store)
 
 
-# Public failure code: the command could not determine the queue state.
 GH_QUERY_FAILURE_EXIT_CODE = 2
 
 
@@ -227,15 +224,11 @@ class DispatchCommandResult:
 
     kind: Literal["executed", "not_launched", "empty", "query_failed", "refused"]
     exit_code: int = 0
-    #: Why nothing ran, for the ``--json`` summary. Prose, not state: two
-    #: results of one kind are the same result.
     reason: str = field(default="", compare=False)
 
 
-# Translate internal results only at public command boundaries.
 _DISPATCH_EMPTY = DispatchCommandResult("empty")
 _DISPATCH_GH_QUERY_FAILURE = DispatchCommandResult("query_failed")
-# One named issue that was not dispatched: nothing ran, and a caller must see it.
 _DISPATCH_REFUSED = DispatchCommandResult("refused")
 
 
@@ -251,8 +244,6 @@ def _dispatch_refusal(
     return replace(result, reason=reason)
 
 
-#: The ``--json`` outcome of a dispatch that ran no agent; an executed
-#: dispatch takes its outcome from its run record instead.
 _JSON_DISPATCH_OUTCOMES = {
     "empty": "empty",
     "query_failed": "query_failed",
@@ -541,8 +532,6 @@ def _main(
         if not root.is_dir():
             _error(f"--project {project!r} is not a directory")
             raise typer.Exit(2)
-        # Feed the existing KEW_PROJECT plumbing so every later load_config()
-        # (in command bodies and helpers) resolves from this dir uniformly.
         os.environ["KEW_PROJECT"] = str(root)
 
 
@@ -621,7 +610,6 @@ def _detect_repo(config: DispatchConfig) -> None:
             config.project.repo = result.stdout.strip()
 
 
-# The names below are kept so existing callers and test patches keep working.
 _runner_preflight_result = runner_preflight_result
 
 
@@ -676,7 +664,6 @@ def _preflight(config: DispatchConfig, *, check_runner: bool = False) -> None:
         _error("Could not detect repo. Set project.repo in kew.toml")
         raise typer.Exit(2)
 
-    # Seed the audit envelope's default repo for this process
     bind_policy_context(config)
 
     _emit_orchestrator_skew_warnings(config)
@@ -744,7 +731,6 @@ def _log_budget_banner(
         view = effective_budget_view(config, store, issue)
         line = render_budget_line(view)
     except Exception:
-        # A cosmetic banner must never break a dispatch command.
         return
     _log(line)
 
@@ -911,9 +897,6 @@ def _dispatch_dry_run(
     repo_map_hash = ""
     if config.prompt.include_repo_map:
         try:
-            # Route through the shared seam so repo_map_mode ("stable" drops
-            # the hint) applies to the preview exactly as it does to the real
-            # dispatch.
             repo_map = build_repo_map(
                 config, Path.cwd(), hint=f"{issue_title} {issue_body}"
             )
@@ -929,8 +912,6 @@ def _dispatch_dry_run(
         store=store,
         repo_map_hash=repo_map_hash,
     )
-    # No `_emit_routing_decision` here: the audit chain attests what
-    # kew DID, and a dry run does nothing.
     from kew.runners.governor import format_governor_reasoning
 
     _dim(format_governor_reasoning(gov_decision))
@@ -957,7 +938,7 @@ def _warn_claim_failure(
         )
     elif claim is ClaimResult.ALREADY_CLAIMED:
         _warn(f"Skipping #{issue_num}: another dispatch already claimed it.")
-    else:  # FETCH_FAILED / RACE_DETECTED — transient, not a real claim
+    else:
         _warn(
             f"Cannot dispatch #{issue_num}: claim failed ({claim.value}). "
             "No agent started. "
@@ -975,8 +956,6 @@ def _claim_for_dispatch(
     approve: bool,
 ) -> ClaimResult:
     """Release any approval hold and preserve the complete claim result."""
-    # --approve release path: a held issue carries the approval label
-    # instead of 'ready', so restore 'ready' before the claim.
     if approve:
         held_label_names = {lbl.get("name", "") for lbl in issue_labels}
         if config.approval.label in held_label_names:
@@ -1025,9 +1004,7 @@ def _execute_and_capture_outcome(
     )
     if outcome.category in checkout_refusal_categories():
         _note_dispatch_outcome(outcome, store)
-        # Exit 2 here: callers otherwise treat 2 as an empty queue and exit 0.
         raise typer.Exit(2)
-    # Best-effort: capture THIS run's PR outcome immediately (fail-soft, one gh call).
     try:
         if store is not None and outcome.run_id:
             sync_outcomes(store, config, run_id=outcome.run_id)
@@ -1037,11 +1014,8 @@ def _execute_and_capture_outcome(
             outcome.run_id,
             exc,
         )
-    # After the outcome capture, so the summary carries the PR URL.
     _note_dispatch_outcome(outcome, store)
     if outcome.exit_code and not outcome.launched:
-        # Decided before any agent started: could not run (2), and the
-        # message must not claim an agent exited.
         _error(
             f"Issue #{issue['number']}: dispatch did not launch — "
             f"{outcome.category}: {outcome.reason}"
@@ -1097,7 +1071,6 @@ def _dispatch_one(
     _log(f"Selected: #{issue_num} — {issue_title} [{complexity}]")
     _log(_format_route_line(config, complexity, store=store))
 
-    # Build prompt before any side effects (needed for both show_prompt and run)
     preview_route = resolve_runner(config, complexity=complexity)
     try:
         prompt = build_prompt(
@@ -1217,9 +1190,6 @@ def _run_fleet_drain(
 ) -> None:
     """--drain path: run the continuous fleet scheduler until the queue drains."""
     _log("Starting continuous dispatch drain...")
-    # Re-resolve with the store so DB overrides govern the fleet drain's
-    # budget preflight — every pooled worker inherits this
-    # config, so the override must be applied before the scheduler starts.
     loop_log_dir = Path(config.logging.dir).resolve()
     loop_log_dir.mkdir(parents=True, exist_ok=True)
     with _open_run_store(str(loop_log_dir / "dispatch.db")) as store:
@@ -1278,8 +1248,6 @@ def _run_single_dispatch(
             model=model,
         )
         _note_dispatch_result(result, dry_run=dry_run)
-    # Public code 0 (success, or the internal empty-queue sentinel) returns
-    # normally; only a non-zero public code exits.
     code = _dispatch_exit_code(result)
     if code:
         raise typer.Exit(code)
@@ -1299,8 +1267,6 @@ def finalize(
     ],
 ) -> None:
     """Repair a run left awaiting host publication after out-of-band publication."""
-    # finalize shells out to `gh` for branch/PR evidence, and to `git` to
-    # read the remote head it names as this run's published output.
     preflight_tools()
     config = load_config()
     log_dir = Path(config.logging.dir).resolve()
@@ -1341,8 +1307,6 @@ def _run_dispatch_command(
         raise typer.Exit(2)
     _apply_workers_override(config, workers)
 
-    # The effective route is unknown until an issue is selected. Its launch
-    # boundary performs the runner check. Previews still perform no runner check.
     _preflight(config)
     _refuse_if_fleet_stopped(config)
 
@@ -1549,11 +1513,9 @@ def _setup_artifacts(config: DispatchConfig, *, guard_hook: bool) -> dict[str, s
     return artifacts
 
 
-#: Where ``kew setup --guard-hook`` writes the security guard, and wires it.
 GUARD_HOOK_PATH = Path(".claude/hooks/security-guard.sh")
 CLAUDE_SETTINGS_PATH = Path(".claude/settings.json")
 
-#: The action ``kew setup --json`` reports for a write nobody asked for.
 NOT_REQUESTED = "not requested"
 
 
@@ -1594,7 +1556,6 @@ def _setup_agents_md() -> str:
     return action
 
 
-#: The ``schema`` field of ``kew setup --json``; bumped on a breaking change.
 SETUP_SCHEMA_VERSION = 1
 
 
@@ -1858,9 +1819,6 @@ def _status_export_json(store: SqliteRunStore, config: DispatchConfig) -> None:
     typer.echo(json_mod.dumps(data, indent=2))
 
 
-# status --run — the canonical work projection
-
-#: How the CLI names the KIND of decision one canonical action belongs to.
 _ACTION_STAGE: dict[str, str] = {
     "dispatch": "admission",
     "fix_checks": "independent-review",
@@ -1882,7 +1840,6 @@ _ACTION_STAGE: dict[str, str] = {
     "none": "none",
 }
 
-#: An action this CLI has no stage for is labelled, never guessed.
 _UNSTAGED_ACTION = "other"
 
 
@@ -2057,9 +2014,6 @@ def _status_run_detail(
         store,
         run_id,
         delivery_repo=config.project.repo or None,
-        # This host's in-flight bound, not the bare floor: the printed
-        # ``view_revision`` is what an operator pastes into `kew work act`,
-        # and a view composed under a different age is refused as stale.
         pending_max_age_s=pending_run_max_age_s(config),
     )
     record, posture, view = detail.record, detail.posture, detail.work
@@ -2082,8 +2036,6 @@ def _status_query_unavailable() -> NoReturn:
     raise typer.Exit(GH_QUERY_FAILURE_EXIT_CODE) from None
 
 
-#: The most open issues one ``kew status`` count asks gh for. Without an
-#: explicit ``--limit``, gh stops at 30.
 _STATUS_COUNT_LIMIT = 1000
 
 
@@ -2158,16 +2110,11 @@ def _status_queue_counts(store: SqliteRunStore, config: DispatchConfig) -> None:
             f"  ({_STATUS_COUNT_LIMIT}+ means at least {_STATUS_COUNT_LIMIT}: "
             "kew stops counting there)"
         )
-    # ONE number for ONE cap. `[fleet] max_concurrent` overrides
-    # `[parallel] max_workers`.
     typer.echo(
         f"\n  Workers configured: {config.fleet_concurrency()} "
         "(agents in flight anywhere)"
     )
 
-    # Orphaned PRs: open agent PRs with no successful run behind them.
-    # Without a repository, this optional query was never attempted.
-    # Keep the local view usable; attempted query failures still exit 2.
     if not repo:
         return
     orphans = detect_orphan_prs(store, config)
@@ -2311,7 +2258,6 @@ def status(
         if not json_output:
             _status_fleet_banner(store)
 
-        # --run is the narrower question, so it answers first.
         if run_id is not None:
             _status_run_detail(store, run_id, config=config, json_output=json_output)
             return
@@ -2386,7 +2332,6 @@ def _review_command(
         _error("--force only applies with --governed.")
         raise typer.Exit(2)
     config = load_config()
-    # dispatch_review checks the resolved runner at its launch boundary.
     _preflight(config)
     _refuse_if_fleet_stopped(config)
     _warn_if_verify_running("review")
@@ -2397,8 +2342,6 @@ def _review_command(
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
-        # Re-resolve with the store so DB overrides govern the budget preflight
-        # — the file-only config above would refuse on a stale cap.
         config = load_config(store=store)
         _detect_repo(config)
         rc = dispatch_review(
@@ -2437,8 +2380,6 @@ def _governed_review(
             config=config,
             store=store,
             repo=config.project.repo,
-            # The reviewer checkout is cloned from the git toplevel of
-            # the project, never of the cwd.
             repo_root=repo_root(project_root()),
             reviewer_launcher=sandbox_reviewer_launcher(config, store),
             remediator=sandbox_remediator(
@@ -2463,7 +2404,6 @@ def _note_review_result(rc: CommandOutcome, store: RunStore, *, dry_run: bool) -
     if rc.kind == "not_run":
         outcome: str | None = "refused"
     elif rc.run_id is None:
-        # Nothing launched: a dry run, or a PR with no comments to address.
         outcome = "dry_run" if dry_run else ("success" if not rc.exit_code else None)
     else:
         outcome = None
@@ -2486,15 +2426,12 @@ def resolve(
 ) -> None:
     """Resolve merge conflicts on an agent PR branch."""
     config = load_config()
-    # dispatch_resolve checks the resolved runner at its launch boundary.
     _preflight(config)
     _refuse_if_fleet_stopped(config)
 
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
-        # Re-resolve with the store so DB overrides govern the budget preflight
-        # — the file-only config above would refuse on a stale cap.
         config = load_config(store=store)
         _detect_repo(config)
         rc = _resolve_module.dispatch_resolve(
@@ -2514,7 +2451,6 @@ def ci_fix_cmd(
 ) -> None:
     """Dispatch CI failure auto-fix for a GitHub Actions run."""
     config = load_config()
-    # dispatch_ci_fix checks the resolved runner at its launch boundary.
     _preflight(config)
     _refuse_if_fleet_stopped(config)
 
@@ -2522,15 +2458,11 @@ def ci_fix_cmd(
     log_dir.mkdir(parents=True, exist_ok=True)
     notifier = build_notifier(config)
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
-        # Re-resolve with the store so DB overrides govern the budget preflight
-        # — the file-only config above would refuse on a stale cap.
         config = load_config(store=store)
         _detect_repo(config)
         rc = dispatch_ci_fix(
             run_id=run_id, config=config, notifier=notifier, store=store
         )
-    # Exit scheme: 0 dispatched or legitimately skipped, 1 the fix dispatch
-    # ran and failed, 2 a PR query or CI log prerequisite failed.
     if rc in (CI_FIX_QUERY_FAILED, CI_FIX_CANNOT_RUN):
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
     if rc == 1:
@@ -2796,7 +2728,7 @@ def _attach_poll_loop(
     from kew.log_formatter import tail_events
 
     start = time.monotonic()
-    max_seconds = 7200  # 2 hour safety limit
+    max_seconds = 7200
     poll_count = 0
     empty_polls = 0
     try:
@@ -2806,7 +2738,6 @@ def _attach_poll_loop(
             if time.monotonic() - start > max_seconds:
                 typer.echo("Timeout: detaching after 2 hours.", err=True)
                 break
-            # Re-check run status every 30s
             if poll_count % 30 == 0 and _attach_drain_if_ended(
                 store, active_run, event_path, offset
             ):
@@ -2840,7 +2771,7 @@ def attach(
 
     with _open_run_store(db_path) as store:
         active_run = _attach_resolve_run(store, issue)
-        assert active_run.log_file is not None  # guaranteed by _attach_resolve_run
+        assert active_run.log_file is not None
 
         event_path = active_run.log_file.with_suffix(".events.jsonl")
         typer.echo(
@@ -3050,13 +2981,10 @@ def report(
         kew report -o spend-report.md     # write to a file
     """
     if ctx.invoked_subcommand is not None:
-        # A subcommand (e.g. `report export`) handles the request itself.
         return
     if days < 1:
         _error("--days must be at least 1")
         raise typer.Exit(2)
-    # Usage validation before any env-dependent setup, so this fails with the
-    # intended error rather than a missing-tool/repo error.
     if models and notify:
         _error(
             "kew report --models cannot be combined with --notify"
@@ -3153,9 +3081,6 @@ def report_export(
     preflight_tools()
     _require_report_repo(config)
 
-    # Reload with the store so DB overrides govern the pack's caps.
-    # Only when the DB already exists: opening it would create an empty one as
-    # a side effect, defeating build_evidence_pack's missing-db empty pack.
     db_path = Path(config.logging.dir).resolve() / "dispatch.db"
     if db_path.exists():
         with _open_run_store(str(db_path)) as store:
@@ -3187,7 +3112,7 @@ def _apply_remote_decision(action: str, issue: int, reason: str) -> None:
 
     config = load_config()
     preflight_tools()
-    _open_audit_store(config)  # guard: Exit(2) if the dispatch DB is missing/empty
+    _open_audit_store(config)
     result = apply_approval_decision(
         action, issue_num=issue, reason=reason, config=config, source="remote-comment"
     )
@@ -3234,8 +3159,6 @@ def health(
 
     config = load_config()
     db_path = Path(config.logging.dir).resolve() / "dispatch.db"
-    # A missing/empty run store is unhealthy for a gate — don't let SqliteRunStore
-    # silently auto-create an empty db and report green.
     if not db_path.exists() or db_path.stat().st_size == 0:
         _error(f"kew health: no run store at {db_path} — has kew dispatched here?")
         raise typer.Exit(2)
@@ -3314,9 +3237,7 @@ def _render_health(report: HealthReport, *, window: int, json_output: bool) -> N
 
 _CANARY_PROMPT = "Reply with exactly: OK and nothing else."
 _CANARY_RETRIES = 3
-_CANARY_TIMEOUT_SECS = 180  # hard wall-clock per attempt — a trivial prompt is seconds
-# Per-runner model when [agent] model is unset. claude omits --model (its own
-# default); opencode REQUIRES a model to run, so give it a concrete default.
+_CANARY_TIMEOUT_SECS = 180
 _CANARY_DEFAULT_MODELS: dict[str, str] = {
     "claude-code": "",
     "codex": "",
@@ -3383,11 +3304,9 @@ def _run_one_canary(
             from kew.runners.codex import validate_codex_project_tree
 
             validate_codex_project_tree(Path(tmp))
-        # Own process group (start_new_session) so a hung child tree can be killed
-        # as a group on the deadline — a stuck CLI must not hang the nightly forever.
         try:
             proc = popen(cmd, cwd=tmp, env=env, start_new_session=True)
-        except (ValueError, OSError) as exc:  # unresolved binary / launch failure
+        except (ValueError, OSError) as exc:
             return (
                 RunnerOutcome(
                     runner.name, False, [], f"could not launch: {exception_text(exc)}"
@@ -3411,7 +3330,7 @@ def _run_one_canary(
                 True,
             )
 
-        assert proc.returncode is not None  # set once communicate() returns
+        assert proc.returncode is not None
         return _canary_evaluate(
             runner, model, config, proc.returncode, stdout, record_dir=record_dir
         )
@@ -3441,7 +3360,6 @@ def _canary_evaluate(
     _canary_record(record_dir, runner.name, raw_lines)
 
     fields = reduce_run(events, classification)
-    # couldn't-run: a hard failure or a transient blip that produced nothing.
     if _canary_couldnt_run(exit_code, classification, fields):
         reason = f"exit={exit_code} category={classification.category!r} no governance"
         return RunnerOutcome(runner.name, False, [], reason), True
@@ -3544,7 +3462,7 @@ def canary(
     names = runners or ["claude-code"]
     _validate_canary_request(names, model, exercise_resume, CONTRACTS)
     config = load_config()
-    preflight_tools()  # register runner binaries in the subprocess allowlist
+    preflight_tools()
     record_dir = record or None
     outcomes = [
         _run_requested_canary(
@@ -3700,10 +3618,8 @@ def _render_canary(report: CanaryReport, *, json_output: bool) -> None:
 def report_sync() -> None:
     """Backfill PR outcomes (merged/closed, reviews, diff stats) for past runs."""
     config = load_config()
-    preflight_tools()  # REQUIRED: sync shells out to `gh` — else gh isn't on the
-    #                    subprocess allowlist and every fetch fail-skips (silent no-op).
-    _detect_repo(config)  # parity with report/dispatch: without a repo,
-    #                       sync_outcomes has no work and would silently no-op.
+    preflight_tools()
+    _detect_repo(config)
     if not config.project.repo:
         _error("Sync repository unavailable. Set project.repo in kew.toml.")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
@@ -3711,8 +3627,6 @@ def report_sync() -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
         result = sync_outcomes(store, config)
-        # Additive orphan-reconciliation pass: flag open agent PRs with
-        # no successful run behind them, comment once each, never auto-close.
         reconciliation = reconcile_orphan_prs(store, config)
     orphan_failures = _report_orphan_reconciliation(reconciliation)
     query_failures = result.query_failures + orphan_failures
@@ -3894,25 +3808,17 @@ def _report_verify(
     _report_main_red(result)
     exit_code = result.exit_code
     if exit_code is not None and result.error:
-        # The gate answered, and something around it did not — a host that may
-        # still be running and billing. The verdict stands; the warning is the
-        # operator's to act on.
         _warn(f"kew verify: {result.error}")
     if exit_code == 0:
         _success(f"kew verify {line}")
         return
     _error(f"kew verify {line}")
     if exit_code is None:
-        # No exit code came back, so the gate's verdict is unknown rather than
-        # negative: say so, and exit with "could not run" instead of a 1.
         _error(f"kew verify: the job returned no exit code: {result.error}")
         raise typer.Exit(COULD_NOT_RUN_EXIT_CODE)
-    # The host's own exit code, verbatim: a drive script replacing
-    # verify_remote.sh with `kew verify` reads the gate's status, not kew's.
     raise typer.Exit(exit_code)
 
 
-#: The options only a verification run reads, which a selection question ignores.
 _VERIFY_RUN_OPTIONS = {
     "host": "--host",
     "shards": "--shards",
@@ -3962,7 +3868,6 @@ def _selection_flag_conflict(
 def _ignored_options(ctx: typer.Context, *, explain: bool) -> list[str]:
     """The options given that the selection question asked would ignore."""
     ignored = [flag for name, flag in _VERIFY_RUN_OPTIONS.items() if _given(ctx, name)]
-    # --explain-selection reads REF and not --last; --selection-report the reverse.
     name, flag = ("last", "--last") if explain else ("ref", "REF")
     if _given(ctx, name):
         ignored.append(flag)
@@ -4014,7 +3919,6 @@ def _frontend_report(*, last: int) -> None:
     preflight_tools(required=("git",))
     root = project_root()
     try:
-        # Each change is replayed against main's ownership map as it is today.
         tip = verify_frontend.main_tip(root)
         commits = verify_frontend.frontend_commits(root, last, tip)
         text = verify_frontend.sizing_report(root, commits, map_rev=tip)
@@ -4388,21 +4292,14 @@ def verify(
     )
     from kew.run_store_merge_claims import MergeClaimRefused
 
-    # A bare `kew verify <ref>` never touches GitHub. One bound to a PR may file
-    # `flaky` issues, but a filing that cannot run is logged and recorded, never a
-    # failed verify, so `gh` is not required.
     preflight_tools(required=("git",))
     config = load_config()
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
-    # A SIGTERM unwinds through the host's release, so the instance's lease is
-    # dropped rather than left to a dead process until its deadline.
     with terminate_unwinds(), _open_run_store(str(log_dir / "dispatch.db")) as store:
         config = load_config(store=store)
         root = project_root()
         try:
-            # The node's contract, bound the way the drive's merge path binds
-            # it: a verify that skipped it would be a merge gate without it.
             binding = resolve_contract(
                 store, root, ref=ref, item_id=item, epic_ref=epic
             )
@@ -4543,8 +4440,6 @@ def restore(
     )
 
 
-# Re-exports so `kew.cli` stays the single namespace the test suite monkeypatches
-# and reads.
 from kew.cli import config as _config_cmds  # noqa: E402,F401
 from kew.cli import delegate as _delegate_cmds  # noqa: E402,F401
 from kew.cli import doctor as _doctor_cmds  # noqa: E402,F401
@@ -4582,14 +4477,11 @@ from kew.graph.driver.tick import advance, summarize  # noqa: E402, F401
 from kew.ids import provider_from_config, validate_item_id  # noqa: E402, F401
 from kew.labels import clear_pending_review_label  # noqa: E402, F401
 
-# Root commands, not groups: registered here because `app` is defined in this
-# module, which the submodules cannot name at import time without a cycle.
 app.command("gc")(_gc_cmds.gc)
 app.command("init")(_init_cmds.init)
 app.command("rename-repo")(_rename_repo_cmds.rename_repo)
 app.command("schema")(_schema_cmds.schema)
 
-# Re-export epic helpers/commands referenced as kew.cli.<name> by tests / patched.
 _load_epic_graph = _epic_cmds._load_epic_graph
 _epic_repo = _epic_cmds._epic_repo
 _print_tick_summary = _epic_cmds._print_tick_summary
@@ -4604,9 +4496,6 @@ _dispatch_linear_node = _epic_cmds._dispatch_linear_node
 epic_plan = _epic_cmds.epic_plan
 epic_status = _epic_cmds.epic_status
 
-# Explicit re-export surface so the command submodules can reach these through
-# `kew.cli.<name>` (the single monkeypatch namespace) without tripping mypy's
-# no-implicit-reexport rule. Names the submodules resolve at call time via `_c.`.
 __all__ = [
     "DetachedDispatchSink",
     "GitHubConventionSource",

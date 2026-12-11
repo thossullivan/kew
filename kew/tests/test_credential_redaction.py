@@ -16,7 +16,7 @@ from support.cost_growth import FACTOR, LINEAR_CEILING, cost_growth
 
 from kew.credential_redaction import Form, redact, source_forms
 
-_SECRET = "sk-placeholder0123456789"  # 24 characters
+_SECRET = "sk-placeholder0123456789"
 _MARKER = "[REDACTED:TOKEN]"
 
 
@@ -47,7 +47,6 @@ def test_a_known_secret_interrupted_by_an_ansi_sequence_is_redacted() -> None:
 
     redacted = _redact(text)
 
-    # The escape inside the secret goes with it; the one after it stays.
     assert redacted == f"key: {_MARKER}\x1b[0m done"
 
 
@@ -64,7 +63,6 @@ def test_a_known_secret_split_by_colour_and_newline_in_unicode_text() -> None:
 
 
 def test_a_known_secret_interrupted_by_a_json_escaped_colour_code_is_redacted() -> None:
-    # Codex --json JSONL output carries the escape as the six characters \u001b.
     text = json.dumps({"text": f"{_SECRET[:8]}\x1b[1;31m{_SECRET[8:]}"})
 
     assert _redact(text) == f'{{"text": "{_MARKER}"}}'
@@ -82,7 +80,7 @@ def test_a_short_secret_is_not_joined_across_whitespace() -> None:
 
 
 def test_a_medium_secret_is_not_joined_across_whitespace() -> None:
-    secret = "placeholder123"  # under the joined-match length
+    secret = "placeholder123"
 
     assert _redact("placeholder 123", secret=secret) == "placeholder 123"
     assert _redact("placeholder123", secret=secret) == _MARKER
@@ -127,8 +125,6 @@ def _redaction_at(
 def test_a_secret_whose_plus_signs_decode_to_spaces_is_redacted_in_linear_time() -> (
     None
 ):
-    # A decoding stage turns each "+" into a space; a joined pattern that kept
-    # those spaces backtracked polynomially on long whitespace runs.
     secret = "FAKEfakeFAKE+fake0123abcd+ABCDabcdABCD0123"
     first, second, _ = secret.split("+")
 
@@ -148,8 +144,6 @@ def test_a_secret_with_five_plus_signs_is_redacted_in_linear_time() -> None:
     def text_at(spaces: int) -> str:
         return (" " * spaces).join(parts[:-1]) + " " * spaces + "!"
 
-    # Five gaps backtrack to a high power of their width: from 3 to 24 spaces
-    # a backtracking join grows over 10,000x; one that does not, under 3x.
     growth = cost_growth(_redaction_at(text_at, secret), 3)
 
     assert growth < LINEAR_CEILING, f"{FACTOR}x the gaps cost {growth:.0f}x"

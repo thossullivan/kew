@@ -18,14 +18,12 @@ def test_frontier_requires_all_deps_done() -> None:
         [Edge("1", "2"), Edge("2", "3")],
     )
     status = {"1": NodeStatus.DONE, "2": NodeStatus.TODO, "3": NodeStatus.TODO}
-    # 2's dep (1) is DONE -> 2 is ready; 3's dep (2) is not DONE -> excluded.
     assert compute_frontier(g, status=status, excluded=set()) == ["2"]
 
 
 def test_frontier_fails_closed_on_dangling_dependency() -> None:
     g = Graph([_n("2"), _n("3")], [Edge("99", "2"), Edge("1", "3")])
     status = {"2": NodeStatus.TODO, "3": NodeStatus.TODO}
-    # Both "2" (depends on missing "99") and "3" (depends on missing "1") stay OUT.
     assert compute_frontier(g, status=status, excluded=set()) == []
 
 
@@ -39,8 +37,6 @@ def test_frontier_excludes_ids_in_excluded_set() -> None:
 
 
 def test_frontier_only_considers_raw_todo_status() -> None:
-    # A node whose current status is not TODO (e.g. already DONE or IN_PROGRESS)
-    # is never part of the frontier, even if all its deps are satisfied.
     g = Graph(
         [
             _n("1", NodeStatus.DONE),
@@ -76,14 +72,7 @@ def test_queued_dependency_does_not_satisfy_frontier() -> None:
     assert compute_frontier(g, status=status, excluded=set()) == []
 
 
-# ---------------------------------------------------------------------------
-# I15: the human-review brake on the ready frontier.
-# ---------------------------------------------------------------------------
-
-
 def test_below_capacity_the_whole_frontier_is_admitted_in_order() -> None:
-    # No throttle, no reordering, no residual penalty: below the cap the
-    # ordinary frontier contract is the contract.
     admitted, withheld = apply_review_backpressure(
         ["1", "2", "3"], saturated=False, fresh_work={"1", "2", "3"}
     )
@@ -100,8 +89,6 @@ def test_saturation_withholds_only_fresh_independent_work() -> None:
 
 
 def test_saturation_with_nothing_fresh_admits_everything() -> None:
-    # Completion, recovery and remediation still move while people are the
-    # constraint — saturation is not a stop-the-world.
     admitted, withheld = apply_review_backpressure(
         ["1", "2"], saturated=True, fresh_work=set()
     )
@@ -117,14 +104,7 @@ def test_falling_below_capacity_restores_the_same_frontier_it_withheld() -> None
     restored, _ = apply_review_backpressure(frontier, saturated=False, fresh_work=fresh)
 
     assert withheld == ["1", "3"]
-    # Nothing was consumed, evicted or demoted by being withheld.
     assert restored == frontier
-
-
-# ---------------------------------------------------------------------------
-# I12: an authorized no-change advances a dependency through ONE acknowledged
-# dependency effect — never through a provider status shortcut.
-# ---------------------------------------------------------------------------
 
 
 def _no_change_graph() -> tuple[Graph, dict[str, NodeStatus]]:
@@ -195,9 +175,6 @@ def test_a_dependency_effect_naming_an_unknown_dependency_stays_closed() -> None
     )
 
 
-# --- Frontier order: priority, then blast radius, then id ----------
-
-
 def _ready(*nids: str, edges: list[Edge] | None = None) -> tuple[Graph, dict]:
     g = Graph([_n(n) for n in nids], edges or [])
     return g, {n: NodeStatus.TODO for n in nids}
@@ -212,7 +189,6 @@ def test_a_p1_node_dispatches_before_a_lower_numbered_p2() -> None:
 
 
 def test_equal_priority_the_larger_blast_radius_goes_first() -> None:
-    # 300 unblocks 301 and (through it) 302; 100 unblocks nothing.
     g = Graph(
         [_n("100"), _n("300"), _n("301"), _n("302")],
         [Edge("300", "301"), Edge("301", "302")],
@@ -225,7 +201,6 @@ def test_equal_priority_the_larger_blast_radius_goes_first() -> None:
 
 
 def test_equal_priority_and_blast_the_lower_number_goes_first() -> None:
-    # Numeric, not lexical: 99 before 100.
     g, status = _ready("100", "99")
     assert compute_frontier(
         g, status=status, excluded=set(), priorities={"100": 1, "99": 1}
@@ -244,13 +219,12 @@ def test_priority_outranks_blast_radius() -> None:
 def test_an_unlabelled_node_ranks_as_p2() -> None:
     assert priority_of(()) == DEFAULT_PRIORITY == 2
     assert priority_of({"bug", "python", "perf"}) == 2
-    # Ranked between a p1 and a p3, tied with a p2 (so the number decides).
     g, status = _ready("1", "2", "3", "4")
     frontier = compute_frontier(
         g,
         status=status,
         excluded=set(),
-        priorities={"1": 3, "2": 2, "4": 1},  # 3 has no priority entry at all
+        priorities={"1": 3, "2": 2, "4": 1},
     )
     assert frontier == ["4", "2", "3", "1"]
 
@@ -260,7 +234,6 @@ def test_priority_labels_are_read_from_the_plan_vocabulary() -> None:
     assert priority_of({"p1-high", "enhancement"}) == 1
     assert priority_of({"p3-low"}) == 3
     assert priority_of({"P1"}) == 1
-    # Two priority labels: the most urgent wins.
     assert priority_of({"p3-low", "p1-high"}) == 1
 
 
