@@ -589,6 +589,7 @@ _EVERY_CREDENTIAL = {
     "CLAUDE_CODE_OAUTH_TOKEN": "fixture-oauth-credential-4567",
     "OPENAI_API_KEY": "fixture-openai-credential-cdef",
     "KEW_CUSTOM_API_KEY": "fixture-custom-credential-89ab",
+    "KEW_FX_API_KEY": "fixture-fx-credential-5678",
 }
 _OBSERVED = datetime(2026, 10, 9, 18, 30, tzinfo=UTC)
 

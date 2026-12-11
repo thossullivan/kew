@@ -795,6 +795,7 @@ def test_scan_values_are_the_exact_declared_and_held_names() -> None:
         "GITHUB_TOKEN",
         "KEW_CUSTOM_API_KEY",
         "KEW_DETACHED_PUBLICATION_TOKEN",
+        "KEW_FX_API_KEY",
         "OPENROUTER_PROVISIONING_KEY",
     )
 

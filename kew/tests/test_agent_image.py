@@ -823,6 +823,6 @@ def test_the_scan_gate_labels_every_agent_image_with_its_inputs_label(
         if build.strip()
     ]
     expected = f"{AGENT_IMAGE_INPUTS_LABEL}={agent_image_inputs_digest(checkout)}"
-    assert len(builds) == 2, builds
+    assert len(builds) == 3, builds
     for argv in builds:
         assert argv[argv.index("--label") + 1] == expected, argv
