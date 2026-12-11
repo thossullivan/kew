@@ -153,6 +153,14 @@ def _parse_tool_end(raw: str, payload: dict[str, Any]) -> StreamEvent:
     )
 
 
+def _result_message(payload: dict[str, Any]) -> str:
+    for key in ("final_output", "output", "error"):
+        val = payload.get(key)
+        if val:
+            return str(val)
+    return ""
+
+
 def _parse_result(raw: str, payload: dict[str, Any]) -> StreamEvent:
     inp, out, cache_create, cache_read = _extract_usage(payload)
     model = _resolved_model_name(payload)
@@ -172,12 +180,7 @@ def _parse_result(raw: str, payload: dict[str, Any]) -> StreamEvent:
             cache_read_tokens=cache_read,
             model=model,
         )
-    text = str(
-        payload.get("final_output")
-        or payload.get("output")
-        or payload.get("error")
-        or ""
-    )
+    text = _result_message(payload)
     return StreamEvent(
         raw_line=raw,
         event_type="result",
