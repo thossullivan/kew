@@ -700,6 +700,10 @@ jobs:
         timeout-minutes: 35
         run: bash scripts/scan-agent-image.sh
 
+      - name: Verify fx container boundary contract
+        timeout-minutes: 5
+        run: python3 scripts/verify-fx-container-contract.py
+
   memory-channel:
     # Lesson-channel guard (spec D8, Task 8): a PR that touches `.kew/memory/`
     # (the untrusted lesson corpus injected into dispatch prompts) may not touch

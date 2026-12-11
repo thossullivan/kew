@@ -585,11 +585,9 @@ def test_doctor_runner_quota_names_the_token(
 
 
 _EVERY_CREDENTIAL = {
-    "ANTHROPIC_API_KEY": "fixture-anthropic-credential-0123",
-    "CLAUDE_CODE_OAUTH_TOKEN": "fixture-oauth-credential-4567",
-    "OPENAI_API_KEY": "fixture-openai-credential-cdef",
-    "KEW_CUSTOM_API_KEY": "fixture-custom-credential-89ab",
-    "KEW_FX_API_KEY": "fixture-fx-credential-5678",
+    cred: f"fixture-{cred.lower()}-credential-9999"
+    for name in sorted(KNOWN_RUNNER_NAMES)
+    for cred in runner_required_credentials(name)
 }
 _OBSERVED = datetime(2026, 10, 9, 18, 30, tzinfo=UTC)
 
