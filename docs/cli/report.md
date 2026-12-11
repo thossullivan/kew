@@ -16,13 +16,13 @@ Options:
 
 The report contains up to eight sections: header (repo, period, generated-at), totals (spend, runs by status, tokens, spend vs configured budget caps), outcomes (PRs opened, PRs merged, cost per merged PR, median cost per run), the top 5 most expensive issues, per-model and per-runner breakdowns, a cache economics section (when cache token data exists), held/blocked runs, and a footer stating the cost-per-merged-PR formula.
 
-**Planned vs actual cost.** Every run records both a **planned bound** (its tokens priced from the model catalog, with any `[pricing]` override on top — the figure dispatch plans against) and the **recorded actual** (`estimated_cost_usd`: the runner's native provider-billed total when it reports one, else the same token bound). Total spend is always the actual. When any run in the window recorded a bound, the totals section adds a **Planned bound** line naming both halves and their ratio — the third honest cost pair alongside list-vs-subscription. Runs from before this pair shipped — and runs on a model with no pricing entry, which have no rate to price against — carry no bound and are excluded from the comparison, never counted as `$0` planned.
+**Planned vs actual cost.** Every run records both a **planned bound** (its tokens priced from the model catalog, with any `[pricing]` override on top - the figure dispatch plans against) and the **recorded actual** (`estimated_cost_usd`: the runner's native provider-billed total when it reports one, else the same token bound). Total spend is always the actual. When any run in the window recorded a bound, the totals section adds a **Planned bound** line naming both halves and their ratio - the third honest cost pair alongside list-vs-subscription. Runs from before this pair shipped - and runs on a model with no pricing entry, which have no rate to price against - carry no bound and are excluded from the comparison, never counted as `$0` planned.
 
-When governed-review runs have positive estimated spend, the totals section adds a **Governed-review spend** line — the `adversarial_review` + `review_remediation` run-kind spend as its own bucket (it is a subset of total spend, not additive). Reviewer runs are a separate budget pool (`[review].max_review_usd`) and are bucketed separately in the cost-anomaly breaker medians too (#445), so a heavyweight review run is never judged against cheap first-dispatch baselines.
+When governed-review runs have positive estimated spend, the totals section adds a **Governed-review spend** line - the `adversarial_review` + `review_remediation` run-kind spend as its own bucket (it is a subset of total spend, not additive). Reviewer runs are a separate budget pool (`[review].max_review_usd`) and are bucketed separately in the cost-anomaly breaker medians too (#445), so a heavyweight review run is never judged against cheap first-dispatch baselines.
 
-**Cost per merged PR** = total spend in the window ÷ distinct PRs from window runs that those runs record as merged (see below). Spend on failed and killed runs is deliberately included — that is the honest unit economics. Zero merged PRs renders `n/a`.
+**Cost per merged PR** = total spend in the window ÷ distinct PRs from window runs that those runs record as merged (see below). Spend on failed and killed runs is deliberately included - that is the honest unit economics. Zero merged PRs renders `n/a`.
 
-**How a PR's state is read.** Several runs can name one PR (the dispatch that wrote it, a failed attempt on the same branch, review and remediation runs), and their recorded states can differ: the outcome sync does not refresh a failed, refused or held run whose branch also has a successful run, and it stops refreshing a run once it reads `CLOSED`. Every figure — the report's PRs merged, the scorecard's merge rate, and the evidence pack's headline and outcome ledger — reads a PR's state by one rule: **a PR is merged if any of its runs recorded it `MERGED` or recorded a merge time; otherwise its state is the newest state any of its runs recorded.** The rule reads the runs inside the report's window: a PR whose only run in the window is a stale one, and whose merge was recorded on runs before the window, counts as not merged in that window. So the evidence pack's headline merged count equals the sum of its scorecard's merged column over the same window.
+**How a PR's state is read.** Several runs can name one PR (the dispatch that wrote it, a failed attempt on the same branch, review and remediation runs), and their recorded states can differ: the outcome sync does not refresh a failed, refused or held run whose branch also has a successful run, and it stops refreshing a run once it reads `CLOSED`. Every figure - the report's PRs merged, the scorecard's merge rate, and the evidence pack's headline and outcome ledger - reads a PR's state by one rule: **a PR is merged if any of its runs recorded it `MERGED` or recorded a merge time; otherwise its state is the newest state any of its runs recorded.** The rule reads the runs inside the report's window: a PR whose only run in the window is a stale one, and whose merge was recorded on runs before the window, counts as not merged in that window. So the evidence pack's headline merged count equals the sum of its scorecard's merged column over the same window.
 
 ## Cache economics
 
@@ -33,8 +33,8 @@ When any run in the reporting window recorded cache-creation or cache-read token
 | **Runner / Model / Provider** | The three-part identity of the route that produced the cache data |
 | **Read tokens** | Prompt tokens served from the provider's cache (at the read-discounted rate) |
 | **Write tokens** | Prompt tokens written to cache (at the write-premium rate) |
-| **Uncached** | Input tokens that were neither cached nor written — plain prefill |
-| **Hit ratio** | `read_tokens / (read + write + uncached)` — the fraction of input work served from cache |
+| **Uncached** | Input tokens that were neither cached nor written - plain prefill |
+| **Hit ratio** | `read_tokens / (read + write + uncached)` - the fraction of input work served from cache |
 | **Runs (cold)** | Total runs in the group, with the count of runs that had zero cache activity (neither read nor write) in parentheses |
 
 The summary line reports total savings:
@@ -109,19 +109,19 @@ Backfill PR outcomes (merged/closed state, review cycles, diff stats) for past r
 Usage: kew report sync [OPTIONS]
 ```
 
-`kew report sync` walks every run whose PR outcome isn't yet final — those with no persisted
-outcome **and** those still marked open — and fetches the current state of each PR from
+`kew report sync` walks every run whose PR outcome isn't yet final - those with no persisted
+outcome **and** those still marked open - and fetches the current state of each PR from
 GitHub (so a merge or close that landed since the last sync is picked up here). Runs
 already in a terminal state (merged/closed) are skipped. Results are written to the local
 SQLite store so that `kew report` can read them without making live GitHub calls.
 
 When to use it:
 
-- **After connectivity gaps** — if kew was offline while PRs were merging, run
+- **After connectivity gaps** - if kew was offline while PRs were merging, run
   `kew report sync` to catch up before generating a report.
-- **Scheduled sweep** — add `kew report sync` to cron to keep outcome data fresh without
+- **Scheduled sweep** - add `kew report sync` to cron to keep outcome data fresh without
   waiting for the next `kew report` run.
-- **CI/CD integration** — call `kew report sync` in a post-merge workflow to record merge
+- **CI/CD integration** - call `kew report sync` in a post-merge workflow to record merge
   state close to the event.
 
 Behaviour:
@@ -164,25 +164,25 @@ See the [CLI exit-code scheme](exit-codes.md).
 
 ## Model scorecard (`--models`)
 
-`kew report --models` renders a per-model outcome scorecard — merge rate, mean review submissions, and cost per merged PR, broken down by model and complexity — measured from your own repo's actual outcomes, not a benchmark. The normal spend report is unchanged; `--models` renders only the scorecard.
+`kew report --models` renders a per-model outcome scorecard - merge rate, mean review submissions, and cost per merged PR, broken down by model and complexity - measured from your own repo's actual outcomes, not a benchmark. The normal spend report is unchanged; `--models` renders only the scorecard.
 
 **Metrics**
 
 | Column | Definition |
 | --- | --- |
-| **Runs** | All runs using that model (throughput; spend basis — includes failed and abandoned runs) |
+| **Runs** | All runs using that model (throughput; spend basis - includes failed and abandoned runs) |
 | **Merge rate** | `merged / opened` PRs **authored** by the model (see Attribution). Always shown with raw counts, e.g. `71% (12/17)`. Renders `—` when no PRs were opened. |
-| **Reviews** | Mean `review_cycles` per authored PR — the count of PR review submissions, **including bot reviewers** (e.g. CodeRabbit), and **0** for a PR that merged with no reviews. Renders `—` when no data is available. |
+| **Reviews** | Mean `review_cycles` per authored PR - the count of PR review submissions, **including bot reviewers** (e.g. CodeRabbit), and **0** for a PR that merged with no reviews. Renders `—` when no data is available. |
 | **$/merged PR** | Total spend for that model's runs ÷ distinct merged PRs it authored. Spend includes all runs (failed, abandoned, and runs it spent reviewing other models' PRs), so a model with many no-PR runs shows a higher value. Renders `—` when no PRs merged. |
-| **Planned vs actual** | Planning accuracy: recorded actual ÷ planned bound, over the runs carrying both halves of the pair. `1.00x` means the token × pricing-bound estimate predicted spend exactly; below `1.00x` means the bound over-records (an OpenRouter run has measured ~`0.10x`). Renders `—` when no run in the bucket recorded a bound — runs from before the pair shipped are excluded rather than counted as `$0` planned. |
+| **Planned vs actual** | Planning accuracy: recorded actual ÷ planned bound, over the runs carrying both halves of the pair. `1.00x` means the token × pricing-bound estimate predicted spend exactly; below `1.00x` means the bound over-records (an OpenRouter run has measured ~`0.10x`). Renders `—` when no run in the bucket recorded a bound - runs from before the pair shipped are excluded rather than counted as `$0` planned. |
 
 Rows are grouped by the configured `model` field (the routing lever, always present). Each model row is followed by `· simple / medium / complex / unknown` complexity sub-rows; sub-row runs and PR counts sum to the model total.
 
-**Attribution.** When multiple runs share one PR — cross-model retries, and every governed review — the PR (opened, merged, `review_cycles`) is credited to the **authoring** run: the earliest-`started_at` successful run whose `run_kind` is not a review kind (`review`, `adversarial_review`, `review_remediation`, and the other kinds that work on a PR someone else wrote). A failed attempt that recorded the PR URL takes the credit only when no authoring run on the PR succeeded. Reviews start after the dispatch they review and carry the same PR URL, so crediting the latest run would hand every reviewed PR's merge to the reviewing model (#1131). When a PR has review runs only — an out-of-band PR that kew reviewed but did not write — the latest run is used as a fallback so the PR is still counted somewhere. The authoring run decides only which model gets the credit; whether the PR merged is read across all of its runs, by the rule under **How a PR's state is read** above.
+**Attribution.** When multiple runs share one PR - cross-model retries, and every governed review - the PR (opened, merged, `review_cycles`) is credited to the **authoring** run: the earliest-`started_at` successful run whose `run_kind` is not a review kind (`review`, `adversarial_review`, `review_remediation`, and the other kinds that work on a PR someone else wrote). A failed attempt that recorded the PR URL takes the credit only when no authoring run on the PR succeeded. Reviews start after the dispatch they review and carry the same PR URL, so crediting the latest run would hand every reviewed PR's merge to the reviewing model (#1131). When a PR has review runs only - an out-of-band PR that kew reviewed but did not write - the latest run is used as a fallback so the PR is still counted somewhere. The authoring run decides only which model gets the credit; whether the PR merged is read across all of its runs, by the rule under **How a PR's state is read** above.
 
 Each run's `estimated_cost_usd` counts toward the model that ran it, regardless of outcome or run kind. So a failed opus retry raises opus's $/merged PR and earns it no merge, and spend a model incurs reviewing someone else's PR sits on its own row against the PRs it authored. `review_cycles` follows the PR, not the reviewer: it counts GitHub review submissions on the authored PR (bots included), which is a property of that PR's code, not of whichever model kew ran as reviewer.
 
-**Honest scope.** `opened` and `merged` count PRs that had at least one successful, synced kew run — a PR whose kew runs all failed (and so no PR URL was ever recorded by kew) is not counted. The merge rate answers "of the PRs this model successfully produced, how many merged?" not "every PR the model ever touched."
+**Honest scope.** `opened` and `merged` count PRs that had at least one successful, synced kew run - a PR whose kew runs all failed (and so no PR URL was ever recorded by kew) is not counted. The merge rate answers "of the PRs this model successfully produced, how many merged?" not "every PR the model ever touched."
 
 **Small-sample and honest-null handling.** Rows with 1 or 2 opened PRs are marked `*` in the merge-rate cell; rows with no opened PRs show `—`. Zero-denominator cells always render `—` (em dash), never `0%`. If a model has no opened PRs yet (fresh repo or only failed runs), it still lists with its runs and spend while merge rate, Reviews, and $/merged render `—`. If there are no runs at all in the window, the output renders a single line: `No model activity in the last N days.`
 
@@ -224,7 +224,7 @@ kew report --models --notify
 
 ## Evidence pack (`report export`)
 
-`kew report export` writes a **self-contained evidence pack** — one HTML file (inline CSS/JS, no CDN references, prints cleanly) or its machine-readable JSON twin. It is the client-facing deliverable: a single artifact proving what ran, what it cost, and what merged over a window.
+`kew report export` writes a **self-contained evidence pack** - one HTML file (inline CSS/JS, no CDN references, prints cleanly) or its machine-readable JSON twin. It is the client-facing deliverable: a single artifact proving what ran, what it cost, and what merged over a window.
 
 ```text
 Usage: kew report export [OPTIONS]
@@ -237,11 +237,11 @@ Options:
 
 v1 sections:
 
-- **Economics summary** — total spend, PRs opened/merged, cost per merged PR, and spend-vs-cap for the rolling 1-day and 7-day windows.
-- **Outcome ledger** — issue → run(s) → PR → merge state, grouped **per epic** (runs not attributed to an epic fall into an `(unassigned)` bucket). A row's merge state is the state of the PR it names, read by the same rule as the headline.
-- **Run-kind breakdown** — runs, success rate, and cost split by dispatch / review / loop / planning.
-- **Model scorecard** — per-model runs, merge rate, mean review submissions, spend, and cost per merged PR, with a per-complexity drill-down. Reuses the same scorecard data as `kew report --models` (no re-derivation), rendered into the pack rather than recomputed. It reads the runs from the pack's own `--since`, so it covers the same runs as the economics summary.
-- **Audit attestation** — the [tamper-evident audit chain](../audit.md) verified in-process (the same `kew audit verify --anchors` machinery, no subprocess): event count, the verified id range, the chain-head hash, and — when an `audit-anchors.jsonl` file is present at the repo root — how many anchors matched plus any gaps (mismatched / absent / ahead). Verify-on-demand only: the pack embeds the head hash so a reader can re-run `kew audit verify` later; nothing is published externally.
+- **Economics summary** - total spend, PRs opened/merged, cost per merged PR, and spend-vs-cap for the rolling 1-day and 7-day windows.
+- **Outcome ledger** - issue → run(s) → PR → merge state, grouped **per epic** (runs not attributed to an epic fall into an `(unassigned)` bucket). A row's merge state is the state of the PR it names, read by the same rule as the headline.
+- **Run-kind breakdown** - runs, success rate, and cost split by dispatch / review / loop / planning.
+- **Model scorecard** - per-model runs, merge rate, mean review submissions, spend, and cost per merged PR, with a per-complexity drill-down. Reuses the same scorecard data as `kew report --models` (no re-derivation), rendered into the pack rather than recomputed. It reads the runs from the pack's own `--since`, so it covers the same runs as the economics summary.
+- **Audit attestation** - the [tamper-evident audit chain](../audit.md) verified in-process (the same `kew audit verify --anchors` machinery, no subprocess): event count, the verified id range, the chain-head hash, and - when an `audit-anchors.jsonl` file is present at the repo root - how many anchors matched plus any gaps (mismatched / absent / ahead). Verify-on-demand only: the pack embeds the head hash so a reader can re-run `kew audit verify` later; nothing is published externally.
 
 The HTML embeds a machine-readable JSON data island (`<script type="application/json" id="kew-evidence-data">`) so a single HTML file is also a data carrier; `--format json` writes the same payload as a standalone file. Report data is read through the service layer (`kew.service.report`), not by reaching into the run store directly.
 

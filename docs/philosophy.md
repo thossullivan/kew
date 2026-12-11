@@ -80,4 +80,4 @@ cognition does this decision reflect?* With kew, the answer stays **yours**.
 
 ---
 
-*Further reading: Shaw & Nave, "Thinking—Fast, Slow, and Artificial: How AI is Reshaping Human Reasoning and the Rise of Cognitive Surrender" (The Wharton School); Addy Osmani, ["Cognitive Surrender"](https://addyosmani.com/blog/cognitive-surrender/).*
+*Further reading: Shaw & Nave, "Thinking - Fast, Slow, and Artificial: How AI is Reshaping Human Reasoning and the Rise of Cognitive Surrender" (The Wharton School); Addy Osmani, ["Cognitive Surrender"](https://addyosmani.com/blog/cognitive-surrender/).*

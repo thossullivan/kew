@@ -13,19 +13,19 @@ kew skills install --all  # install everything
 ## Lifecycle
 
 - **Install:** `kew skills install <name>` or `--all` copies the artifact into `.claude/`. `kew setup --with-skills` does this as part of one-time setup; a plain `kew setup` prints the install tip instead.
-- **Update:** `kew skills update` with no names converges everything — it refreshes every artifact that's `outdated` *and* installs every artifact that's `not-installed`. Pass names to scope it.
+- **Update:** `kew skills update` with no names converges everything - it refreshes every artifact that's `outdated` *and* installs every artifact that's `not-installed`. Pass names to scope it.
 - **Diff:** `kew skills diff` shows what changed, artifact by artifact, before you decide to update.
-- **`locally-modified`** means the installed copy doesn't match the shipped content or any prior shipped version — you (or an agent) edited it by hand. `install`/`update` refuse to touch it (exit 1) unless you pass `--force`, which overwrites it with the shipped version.
+- **`locally-modified`** means the installed copy doesn't match the shipped content or any prior shipped version - you (or an agent) edited it by hand. `install`/`update` refuse to touch it (exit 1) unless you pass `--force`, which overwrites it with the shipped version.
 
 See [`kew skills`](cli/skills.md) for the full command reference and the state machine (`not-installed` / `current` / `outdated` / `locally-modified`).
 
 ## Where the skills write: the internal docs directory
 
-`/plan-to-issues`, `/handoff` and the repo-local `/audit` skill all produce **internal working material** — plans, handoff notes, audit reports. That material must never land in a project's published `docs/` tree, which is what MkDocs builds and deploys; kew unpublished its own gh-pages mirror on 2026-08-06 after ~214 internal pages reached the public site that way.
+`/plan-to-issues`, `/handoff` and the repo-local `/audit` skill all produce **internal working material** - plans, handoff notes, audit reports. That material must never land in a project's published `docs/` tree, which is what MkDocs builds and deploys; kew unpublished its own gh-pages mirror on 2026-08-06 after ~214 internal pages reached the public site that way.
 
 So the skills write under an *internal docs directory*, which each skill resolves itself before writing anything:
 
-1. The internal docs directory the project declares in its `CLAUDE.md` or `AGENTS.md` — search for the phrase "internal docs directory".
+1. The internal docs directory the project declares in its `CLAUDE.md` or `AGENTS.md` - search for the phrase "internal docs directory".
 2. Otherwise the default, **`.kew/docs/`**, created on demand.
 
 Each skill owns a subdirectory of it:
@@ -36,11 +36,11 @@ Each skill owns a subdirectory of it:
 | `/handoff` | `<internal-docs>/handoff/YYYY-MM-DD-<topic>.md` |
 | `/audit` (repo-local) | `<internal-docs>/audit/YYYY-MM-DD-codebase-audit.md` |
 
-Gitignore the directory — `.kew/docs/` if you take the default. This is a **skill-level convention, not a kew runtime setting**: no kew command reads it, there is no `kew.toml` key for it, and nothing enforces it at dispatch time. The enforcement that does exist is negative and lives in the docs gate: `scripts/check-docs.sh` fails if anything in the tree points into a deleted internal docs tree, and MkDocs' `exclude_docs` keeps internal material out of a build.
+Gitignore the directory - `.kew/docs/` if you take the default. This is a **skill-level convention, not a kew runtime setting**: no kew command reads it, there is no `kew.toml` key for it, and nothing enforces it at dispatch time. The enforcement that does exist is negative and lives in the docs gate: `scripts/check-docs.sh` fails if anything in the tree points into a deleted internal docs tree, and MkDocs' `exclude_docs` keeps internal material out of a build.
 
 ### Guard updates preserve your config
 
-The `security-guard` hook is the one artifact that isn't a flat file compare: its drift state is computed by re-rendering the hook template with your **current** `kew.toml`, not by diffing bytes against a fixed shipped copy. That means custom `[security]` patterns —
+The `security-guard` hook is the one artifact that isn't a flat file compare: its drift state is computed by re-rendering the hook template with your **current** `kew.toml`, not by diffing bytes against a fixed shipped copy. Custom `[security]` patterns like:
 
 ```toml
 [security]
@@ -48,9 +48,9 @@ blocked_prefix_patterns = ["kubectl delete"]
 blocked_exact_patterns = ["DROP DATABASE"]
 ```
 
-— survive `kew skills update security-guard`: the extras are re-applied from config on every render, not diffed away.
+survive `kew skills update security-guard`: the extras are re-applied from config on every render, not diffed away.
 
-kew owns any file that still carries the `# managed-by: kew` header, hand-edits included: if you edit the hook script in place, the header stays intact, so drift detection classifies it as `outdated` and `kew skills update` silently overwrites your edits with the re-rendered version. `locally-modified` protection only kicks in once the header is removed or the file is replaced outright. For persistent customization, put your patterns in `kew.toml`'s `[security]` block instead of editing the hook body — those survive updates because they're re-applied on every render.
+kew owns any file that still carries the `# managed-by: kew` header, hand-edits included: if you edit the hook script in place, the header stays intact, so drift detection classifies it as `outdated` and `kew skills update` silently overwrites your edits with the re-rendered version. `locally-modified` protection only kicks in once the header is removed or the file is replaced outright. For persistent customization, put your patterns in `kew.toml`'s `[security]` block instead of editing the hook body - those survive updates because they're re-applied on every render.
 
 ## Catalog
 
@@ -136,7 +136,7 @@ kew's own `scripts/verify.sh` + `tests/test_verify_parity.py` is the worked exam
 
 ### `/handoff`
 
-Writes a handoff doc for in-flight work that another session, machine, or person needs to pick up cold — uncommitted changes, unverified drafts, work paused mid-task.
+Writes a handoff doc for in-flight work that another session, machine, or person needs to pick up cold - uncommitted changes, unverified drafts, work paused mid-task.
 
 **What it does:**
 - Captures a TL;DR + provenance line (what's been verified vs. not) up front
@@ -154,11 +154,11 @@ Writes a handoff doc for in-flight work that another session, machine, or person
 kew skills install handoff
 ```
 
-Writes to `<internal-docs>/handoff/YYYY-MM-DD-<topic>.md` — see [the internal docs directory](#where-the-skills-write-the-internal-docs-directory).
+Writes to `<internal-docs>/handoff/YYYY-MM-DD-<topic>.md` - see [the internal docs directory](#where-the-skills-write-the-internal-docs-directory).
 
 ### `operate-kew`
 
-Teaches an agent to install, configure and drive kew in this repository: the `kew doctor --json` → fix → doctor loop, `kew init --yes` and its flags, `kew schema` for discovering commands instead of guessing them, kew's exit-code families, and which actions only a human takes (approvals, `ready` labels, merges). `kew setup --agents-md` points agents at it from the kew block it writes into `AGENTS.md` — see [`kew setup`](cli/setup.md#agentsmd).
+Teaches an agent to install, configure and drive kew in this repository: the `kew doctor --json` → fix → doctor loop, `kew init --yes` and its flags, `kew schema` for discovering commands instead of guessing them, kew's exit-code families, and which actions only a human takes (approvals, `ready` labels, merges). `kew setup --agents-md` points agents at it from the kew block it writes into `AGENTS.md` - see [`kew setup`](cli/setup.md#agentsmd).
 
 ```bash
 kew skills install operate-kew
@@ -166,7 +166,7 @@ kew skills install operate-kew
 
 ### `adversarial-reviewer` (prompt, not a skill)
 
-The rubric kew's adversarial reviewer runs under. Without a copy of your own, the reviewer runs the pinned copy kew ships, so the governed review works whether or not you install it. Installing it writes `.claude/kew/adversarial-reviewer.md`: once that file is committed on your base branch, the reviewer runs your copy instead, so you can tune the rubric through a reviewed pull request — see [Prompt profiles](prompts.md#replacing-a-base-prompt).
+The rubric kew's adversarial reviewer runs under. Without a copy of your own, the reviewer runs the pinned copy kew ships, so the governed review works whether or not you install it. Installing it writes `.claude/kew/adversarial-reviewer.md`: once that file is committed on your base branch, the reviewer runs your copy instead, so you can tune the rubric through a reviewed pull request - see [Prompt profiles](prompts.md#replacing-a-base-prompt).
 
 ```bash
 kew skills install adversarial-reviewer
@@ -174,11 +174,11 @@ kew skills install adversarial-reviewer
 
 ### `security-guard` (hook, not a skill)
 
-The `PreToolUse` guard installed by `kew setup --guard-hook` (and manageable via `kew skills` like any other artifact). It catches destructive and exfiltration-prone shell patterns and blocks agent writes to `.claude/` — **defense-in-depth, not a security boundary.** See [Security](security.md) for the full framing, the pattern table, and how it relates to sandboxed dispatch.
+The `PreToolUse` guard installed by `kew setup --guard-hook` (and manageable via `kew skills` like any other artifact). It catches destructive and exfiltration-prone shell patterns and blocks agent writes to `.claude/` - **defense-in-depth, not a security boundary.** See [Security](security.md) for the full framing, the pattern table, and how it relates to sandboxed dispatch.
 
 ```bash
 kew skills install security-guard    # equivalent to `kew setup --guard-hook`
 kew skills update security-guard     # re-render from current kew.toml
 ```
 
-Because the guard blocks agent writes to `.claude/`, installed skills and the hook itself are protected from being tampered with by the very agent they govern — a closed loop, not just a one-time install.
+Because the guard blocks agent writes to `.claude/`, installed skills and the hook itself are protected from being tampered with by the very agent they govern - a closed loop, not just a one-time install.

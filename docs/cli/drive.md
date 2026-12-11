@@ -94,7 +94,7 @@ stale.
 runs joins it, and an epic archived with `kew epic archive` leaves it. An epic
 whose tick reports `complete` is archived by the drive (an attested
 `epic_archived` event with source `drive`) and leaves the rotation. A stalled
-epic stays in it — the drive keeps ticking it so an operator's repair is picked
+epic stays in it - the drive keeps ticking it so an operator's repair is picked
 up on the next round. A failed tick is reported and retried on the next round.
 
 **Controls.** `pause`, `resume` and `stop` work from any shell while the drive
@@ -125,7 +125,7 @@ max_parallel`](../configuration.md#drive) (default 3), never above the fleet
 cap, and lowered while this machine's one-minute load average is above a
 `[drive.load]` threshold. It works
 the cap out before every tick and hands it to that tick, and the tick counts
-every run in flight against it — dispatches, reviews, remediations and ci-fix
+every run in flight against it - dispatches, reviews, remediations and ci-fix
 runs alike, on every host, so a run placed on a remote instance holds a slot.
 A full cap holds ready nodes as `admission-held: worker cap N consumed`. The
 drive logs the cap each time it changes.
@@ -144,14 +144,14 @@ toward ending one. Admission resumes by itself after two consecutive tick
 reads below both thresholds. While `kew drive hold` also stands, ready nodes
 name the hold, since that is what the work waits on.
 
-**A running local verify.** While a `kew verify --host local` runs — by hand,
-from the merge queue or nightly — it holds a lease in the work root, and the
+**A running local verify.** While a `kew verify --host local` runs - by hand,
+from the merge queue or nightly - it holds a lease in the work root, and the
 drive launches no new agent work beside it: no dispatch, continuation or
 ci-fix, no review stage (reviewer, remediation or merge-main step), and no
 console run request that would dispatch or continue. Each launch reads the
 lease at its own spawn, so a verify that starts mid-tick also defers the
-launches after it. A deferred node is neither held nor reserved — the detached
-review stage starts no child for it — and it records one `launch_deferred`
+launches after it. A deferred node is neither held nor reserved - the detached
+review stage starts no child for it - and it records one `launch_deferred`
 audit event per verify, `deferred: verify running (<ref>, since <t>)`, however
 many ticks it waits. A ready node waits as `admission-held: deferred: verify
 running …`, a review-stage node with the deferral itself, in the tick's report
@@ -159,7 +159,7 @@ and in `kew epic status` (a node held on `ci_pending` keeps its hold line,
 with the deferred ci-fix named after it); a deferred run request stays queued
 with the same reason. The first tick after the verify ends launches what it
 deferred. The lease is machine-wide, so the drive's own merge verify can find
-another one running — a hand `kew verify`, a nightly, another project's drive.
+another one running - a hand `kew verify`, a nightly, another project's drive.
 The merge pass reads that as contention (`merge-verify-lease-busy`), not a
 failure or a stall, and verifies the same head once the lease is free.
 
@@ -384,8 +384,8 @@ the drive's own kew has not changed: upgrade the kew the drive runs`, lets the
 running tick finish, records that reason and exits 2. Upgrade the kew the
 drive runs, then start it again.
 
-A refusal for a newer ledger schema — this one, or the same refusal at the
-ledger open of a drive that starts on a too-old kew — is also written to
+A refusal for a newer ledger schema - this one, or the same refusal at the
+ledger open of a drive that starts on a too-old kew - is also written to
 `drive-refusal.json` beside the ledger, naming the reason, both schema numbers
 and the drive's code identity: the refused drive cannot write to the ledger it
 refuses. The first refusal exits 2 as above. A start that finds the same
@@ -409,8 +409,8 @@ again on the new code.
 
 **Reservations.** Every epic node a tick dispatches holds a fleet slot under a
 reservation until its run ends. Before every round the drive sweeps the
-reservations of every epic in the ledger, not only the epics it ticks — one
-under an archived, paused or never-ticked epic is swept too — and releases,
+reservations of every epic in the ledger, not only the epics it ticks - one
+under an archived, paused or never-ticked epic is swept too - and releases,
 with a warning naming the epic, item, run and reservation time:
 
 - a reservation with no run row more than ten minutes (the startup grace)
@@ -447,7 +447,7 @@ carries the same fields under `reservations` (`age_s`, `owner_pid`, `owner`,
 
 The console reads the same heartbeat. While it is fresh, every epic in the
 rotation reads `live` if its own tick is inside its cadence and `busy`
-otherwise — waiting its turn, or with its detached review still running — never
+otherwise - waiting its turn, or with its detached review still running - never
 "driver gone". The drive is gone only once its heartbeat is older than three of
 its intervals (90 seconds); then every epic in its rotation reads gone too,
 unless its own last tick is still inside its cadence. A
@@ -470,7 +470,7 @@ waits in the queue with that reason instead, and starts once the hold ends
 waits while a local merge verify runs, and starts once it ends; that wait does
 not count toward the hour. A request still
 running when the drive stops keeps running; the next drive waits for it and
-then marks it `unknown` — never run again, because nobody can say whether it
+then marks it `unknown` - never run again, because nobody can say whether it
 took effect. If the drive stopped before recording the child's pid, the next
 drive can't check that child, so it waits an hour from the claim before marking
 the request `unknown`. A drive that restarts on new code takes its lock back
@@ -492,9 +492,9 @@ recorded the same way, with the source `kew dispatch --model`.
 
 With a signed [standing merge rule](../configuration.md#drive-merge)
 (`[drive.merge]`), the drive also merges, after each round's ticks, the READY
-PRs of the epics that round ticked that the rule covers. A PR outside the rule
-— a gate-class or protected path, or a UI change with no browser check of its
-head on record — is left for a person and the reason recorded once per head.
+PRs of the epics that round ticked that the rule covers. A PR outside the rule -
+a gate-class or protected path, or a UI change with no browser check of its
+head on record - is left for a person and the reason recorded once per head.
 
 Merges run one at a time, under the same repo-wide merge-queue lock as
 [`kew epic merge`](epic.md), held from the verification until the merge lands,
@@ -502,9 +502,9 @@ so no two PRs ever verify at once. For each PR the drive fetches main and the PR
 head, merges main into the head in a fresh worktree, and runs
 [`kew verify`](verify.md) over that commit on `[verify] host`. If main moved
 while the verification ran, the merge is refused and the next round retries it.
-Every gate `kew epic merge` proves still holds — membership, no hold, live work,
+Every gate `kew epic merge` proves still holds - membership, no hold, live work,
 the READY verdict bound to the head, the open PR at that head, both CI gates,
-re-proven after the verification — and the acceptance contract id and version
+re-proven after the verification - and the acceptance contract id and version
 must still match the contract that passed. A contract amendment stops the merge
 and requires another verification. The merge is a squash carrying the PR's
 title and body, bound to the verified head with `--match-head-commit`.
@@ -521,8 +521,8 @@ After the standing rule, every round also takes one pass of the
 verified and merged in the order they were queued.
 
 The diff-scoped mutation report is not on that path: the gating verify reports
-`mutation=deferred`, and each merge — the standing rule's or the merge
-queue's — queues a report job for the commit it verified. The queue runs at the end of a merge pass, after every merge the pass
+`mutation=deferred`, and each merge - the standing rule's or the merge
+queue's - queues a report job for the commit it verified. The queue runs at the end of a merge pass, after every merge the pass
 attempted, on `[verify] host`; while the merge queue or the host is held it
 waits for a later pass. A report runs holding the merge queue, so a gating
 verify that arrives meanwhile waits for the next round instead of failing on a
@@ -533,13 +533,11 @@ posted to the merged PR's thread
 ([Diff-scoped mutation report](verify.md#diff-scoped-mutation-report)).
 
 Before it verifies anything, each merge pass probes `[verify] host`. When the
-host cannot be reached — an expired cloud login, an instance that is gone —
-the drive pauses merges and only merges: the epics keep dispatching and
-reviewing. The first failed probe sends one notification (to `[alerting]
-webhook_url`, and in the drive log) naming the fix — for gcp, `gcloud auth
-login` — and the first probe that answers again resumes merges with no
-operator action. The suite never runs on the operator machine instead unless
-`[drive.merge] local_fallback` is on.
+host cannot be reached, the drive pauses merges and only merges: the epics keep
+dispatching and reviewing. The first failed probe sends one notification (to
+`[alerting] webhook_url`, and in the drive log), and the first probe that
+answers again resumes merges with no operator action. The suite never falls
+back unless `[drive.merge] local_fallback` is on.
 
 Exit codes follow the [exit-code scheme](exit-codes.md).
 

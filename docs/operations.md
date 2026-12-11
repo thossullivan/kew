@@ -30,17 +30,17 @@ or at runtime with the `KEW_LOG_DIR` environment variable.
 
 | Table | Contents |
 | --- | --- |
-| `runs` | Every dispatch run — outcome, cost, tokens, model, branch |
+| `runs` | Every dispatch run - outcome, cost, tokens, model, branch |
 | `audit_events` | Hash-chained governance event log (see [Audit log & tamper-evidence](audit.md)) |
 | `policy_snapshots` | Retained governance config snapshots bound to each dispatch |
 | `loops` | Active and closed loop records |
-| `interactive_usage` | Off-chain interactive usage from `kew ingest file` / `kew ingest serve` (schema v15, #256); surfaced in `kew report` but not covered by `kew audit verify` |
+| `interactive_usage` | Legacy off-chain interactive usage rows retained for historical `kew report` reads; not covered by `kew audit verify` |
 | `epic_graph_cache` | Off-chain per-epic cache of the last provider graph fetch (schema v28, #894); lets the Linear driver / `kew epic status` short-circuit the GraphQL fetch when tracker events show nothing changed. A disposable performance artifact, never covered by `kew audit verify` |
-| `review_rounds` | Off-chain per-node governed-review state (round counter + per-round `{head_sha, verdict, sidecar_digest, sidecar_path, accepted_verdict, plan_sha, criteria_json}`, schema v29 + v32 + v59 + v60, #977/#1030/#2151/#2291); lets the driver resume the round count across a restart, locate a NEEDS_CHANGES round's stored findings to remediate against, and read which recorded acceptance criteria the round was judged against (`plan_sha`/`criteria_json` null = judged against nothing stated, never "against the current plan"). Operational state — the attested per-round fact is the `adversarial_review_verdict` audit event — so it is never covered by `kew audit verify` |
+| `review_rounds` | Off-chain per-node governed-review state (round counter + per-round `{head_sha, verdict, sidecar_digest, sidecar_path, accepted_verdict, plan_sha, criteria_json}`, schema v29 + v32 + v59 + v60, #977/#1030/#2151/#2291); lets the driver resume the round count across a restart, locate a NEEDS_CHANGES round's stored findings to remediate against, and read which recorded acceptance criteria the round was judged against (`plan_sha`/`criteria_json` null = judged against nothing stated, never "against the current plan"). Operational state - the attested per-round fact is the `adversarial_review_verdict` audit event - so it is never covered by `kew audit verify` |
 
 The WAL (`-wal`, `-shm`) sidecars exist only while kew is running. A clean shutdown checkpoints WAL into the main file. For backups, `kew backup` uses SQLite's online-backup API, so the WAL is always included consistently regardless of checkpoint state.
 
-Per-run log files (`dispatch-*.log`, `dispatch-*.events.jsonl`) live alongside `dispatch.db` in `logging.dir` and are **never** included in a backup. `--include-logs` bundles the per-run derived-evidence sidecars (`dispatch-*.evidence.json`, `sandbox-*.evidence.json`) only — the sanctioned structured evidence, not raw agent output.
+Per-run log files (`dispatch-*.log`, `dispatch-*.events.jsonl`) live alongside `dispatch.db` in `logging.dir` and are **never** included in a backup. `--include-logs` bundles the per-run derived-evidence sidecars (`dispatch-*.evidence.json`, `sandbox-*.evidence.json`) only - the sanctioned structured evidence, not raw agent output.
 
 ## Ledger identity and fork refusal
 
@@ -125,7 +125,7 @@ are refused before the registry is changed.
 
 ## Backup
 
-`kew backup` snapshots `dispatch.db` and `kew.toml` into a single compressed archive using SQLite's online-backup API — consistent and safe to run against a live database.
+`kew backup` snapshots `dispatch.db` and `kew.toml` into a single compressed archive using SQLite's online-backup API - consistent and safe to run against a live database.
 
 ```bash
 kew backup                          # write kew-backup-<ts>.tar.gz to logging.dir
@@ -140,7 +140,7 @@ The archive contains:
 | --- | --- |
 | `dispatch.db` | Yes |
 | `kew.toml` | Yes (if found) |
-| `manifest.json` | Yes — schema version, chain head, run/event counts, chain integrity flag |
+| `manifest.json` | Yes - schema version, chain head, run/event counts, chain integrity flag |
 | `logs/` | Derived-evidence sidecars only, with `--include-logs` |
 
 **What is NOT captured:** environment variable overrides (`KEW_LOG_DIR`, `KEW_RUNNER`, etc.) and any config values supplied only via env vars are not persisted in the snapshot. If you rely on env-var overrides in CI, document them alongside your backup cadence.
@@ -165,7 +165,7 @@ kew restore --force --with-config kew-backup-20260624T120000Z.tar.gz
 kew restore --no-verify kew-backup-20260624T120000Z.tar.gz
 ```
 
-**Stop kew before restoring.** `kew restore` refuses to overwrite a database that another kew process is holding open. The check is a short `BEGIN IMMEDIATE` attempt; if it fails, the restore aborts with exit code 2 and a clear message. The automatic lock check is best-effort — under WAL a read-only connection (e.g. an idle TUI) does not hold a write lock, so it may pass the check; stopping kew is the real guarantee.
+**Stop kew before restoring.** `kew restore` refuses to overwrite a database that another kew process is holding open. The check is a short `BEGIN IMMEDIATE` attempt; if it fails, the restore aborts with exit code 2 and a clear message. The automatic lock check is best-effort - under WAL a read-only connection (e.g. an idle TUI) does not hold a write lock, so it may pass the check; stopping kew is the real guarantee.
 
 Non-destructive guarantees:
 
@@ -214,8 +214,8 @@ adding such a trigger means revisiting its runner in the same change.
 The failure mode this job has actually had is silence: it stopped anchoring and
 nothing said so for weeks (#1408 / #1121; the windows are recorded in
 [Audit log & tamper-evidence](audit.md#unwitnessed-windows-recorded-never-backfilled)).
-`kew audit verify` cannot catch that — an unwitnessed chain verifies perfectly
-— so the alarm is anchor **age**:
+`kew audit verify` cannot catch that - an unwitnessed chain verifies perfectly -
+so the alarm is anchor **age**:
 
 ```bash
 kew audit verify --anchors audit-anchors.jsonl   # prints "Newest anchor: … (N day(s) old)"
@@ -226,7 +226,7 @@ When `anchor-age` warns:
 
 1. Check the workflow's recent runs (`gh run list --workflow audit-anchor.yml`).
    A run that dies in the preflight means the runner's shared clone is in a bad
-   state — delete `_work/kew` on the runner host to force a fresh clone. A run
+   state - delete `_work/kew` on the runner host to force a fresh clone. A run
    that anchors and then fails at "Commit and push" was rejected
    non-fast-forward: it sat in the runner queue and pushed from a stale
    checkout ("fetch first"). The step now rebases onto `origin/main` with
@@ -255,7 +255,7 @@ dir = "./logs/dispatch"
 retention_days = 90   # 0 = keep forever (default)
 ```
 
-With `retention_days > 0`, run `kew export --purge` to delete records older than the cutoff. The purge happens **after** the export completes, so you always keep an exported copy first. There is no background or on-dispatch pruning — nothing is deleted unless you run that command (and with `retention_days = 0`, `--purge` refuses and tells you to set a cutoff first).
+With `retention_days > 0`, run `kew export --purge` to delete records older than the cutoff. The purge happens **after** the export completes, so you always keep an exported copy first. There is no background or on-dispatch pruning - nothing is deleted unless you run that command (and with `retention_days = 0`, `--purge` refuses and tells you to set a cutoff first).
 
 ## Renaming the repository
 
@@ -454,15 +454,15 @@ in quick succession actually share a prompt-cache warm line, or does each pay fu
 Still-`pending` runs are excluded: their token counts are placeholders that would inject a
 spurious cache-miss verdict.
 
-For each qualifying pair it returns `run2_first_turn_cache_read_tokens` — the cache-read
+For each qualifying pair it returns `run2_first_turn_cache_read_tokens` - the cache-read
 tokens on the **first turn** of the second run, parsed from that run's stream-json
 transcript (`log_file`). First-turn semantics are essential: every multi-turn run
 self-caches from turn 2 onward, so the run-level total is almost always large and would
 report "amortization is real" even when the first turn served **zero** cross-agent cache
-read — the exact D3 kill scenario. Only the first turn's cache reads reflect a warm line
+read - the exact D3 kill scenario. Only the first turn's cache reads reflect a warm line
 left by a *sibling* run. A warm hit produces a large value; ≈ 0 means no cross-agent cache
 was served. The value is `None` when the second run's transcript is unavailable (the
-first-turn value cannot be determined — do **not** fall back to the run total).
+first-turn value cannot be determined - do **not** fall back to the run total).
 
 ### Operator procedure
 
@@ -491,9 +491,9 @@ first-turn value cannot be determined — do **not** fall back to the run total)
 
    | `run2_first_turn_cache_read_tokens` | Verdict |
    |---|---|
-   | ≫ 0 (e.g. tens of thousands) | Cache warm — amortization is real |
-   | ≈ 0 | Cache miss — delete fleet-amortization language from the spec (D3) |
-   | `None` | Run 2's transcript is missing — re-run the probe with a completed run that has a `log_file` |
+   | ≫ 0 (e.g. tens of thousands) | Cache warm - amortization is real |
+   | ≈ 0 | Cache miss - delete fleet-amortization language from the spec (D3) |
+   | `None` | Run 2's transcript is missing - re-run the probe with a completed run that has a `log_file` |
 
 ### Verdict recording
 
@@ -519,92 +519,63 @@ kew stop --reason "Switchyard evidence or maintenance window"
 kew audit verify
 ```
 
-In **external mode** (`managed = false`), the endpoint operator owns startup,
-upstream credentials, availability, logs, retention, and shutdown. Start it by
-the reviewed vendor procedure, then run `kew health --json`. Kew performs
-bounded `/health` and `/v1/models` checks and refuses an absent route. It does
-not start, restart, or stop an external endpoint.
+The endpoint operator owns startup, upstream credentials, availability, logs,
+retention, and shutdown. Start your external Switchyard-compatible endpoint by
+its reviewed procedure, then run `kew health --json`. Kew performs bounded
+`/health` and `/v1/models` checks and refuses an absent route. It does not
+start, restart, or stop an external endpoint. Never place a secret value in kew
+configuration.
 
-In **managed mode** (`managed = true`), do not start the configured binary by
-hand. For each Kew run, Kew revalidates the absolute executable's SHA-256 and
-reported version, reads the route config once, writes those bytes to a private
-run-owned snapshot, launches one new process group on the configured loopback
-endpoint, and waits up to `startup_timeout_seconds`. The runner starts only
-after health and exact-route admission. Final release, cancellation, or startup
-failure terminates and reaps the process group and deletes the snapshot.
+### Canary window
 
-Managed mode supplies the proxy a deny-by-default process environment. Routes
-that need no upstream authentication leave `credential_env` empty. For authenticated
-routes, export the approved value in the host environment and declare only its
-name in `credential_env`. Kew requires that declaration to match the exact
-route's `api_key_env` references, then launches the proxy with only those
-matched variables. Never place a secret value in Kew or Switchyard
-configuration. See
-[Switchyard credential boundary](security.md#switchyard-credential-boundary).
-
-### Canary and benchmark window
-
-The live commands are evidence tools, not routine dispatch checks:
+`kew canary` is an evidence tool, not a routine dispatch check:
 
 ```bash
 install -d -m 700 /private/approved/switchyard-canary
 kew canary --runner <runner> --model <model> \
   --record /private/approved/switchyard-canary --json
-kew switchyard benchmark \
-  --corpus /private/approved/switchyard-corpus.json \
-  --runner <runner> --model <model> > /private/approved/benchmark.json
 ```
 
 Create the record directory and retention deadline before the window. Run one
-approved model sequentially, exclude all other traffic from the managed
-endpoint, and stop on any identity/digest mismatch. Benchmark exit `1` means
-failed evidence; exit `2` means the request was refused or unavailable. Neither
-is partial rollout approval. Preserve only sanitized results and digests in the
-UAT report, then delete the raw canary directory by its deadline.
+approved model sequentially, exclude all other traffic from the endpoint, and
+stop on any identity/digest mismatch. Preserve only sanitized results and
+digests in the report, then delete the raw canary directory by its deadline.
 
 ### Failure response
 
 | Symptom | Meaning and response |
 | --- | --- |
-| Config load refusal | Fix the endpoint origin, exact version, absolute paths, binary digest, or `fallback = "refuse"`; do not weaken validation. |
-| Credential declaration mismatch or unavailable | Stop before launch. Confirm the exact route target/client references, reviewed name-only `credential_env`, and nonempty host variable. Never add unrelated names or copy values into configuration. |
-| `wrong_version`, digest mismatch, or dry-run failure | Treat as provenance failure. Keep direct mode and obtain a reviewed build/config. |
+| Config load refusal | Fix the endpoint origin, exact version, compatibility record path, or `fallback = "refuse"`; do not weaken validation. |
+| `wrong_version` or digest mismatch | Treat as provenance failure. Keep direct mode and verify the external proxy build/config. |
 | `unhealthy`, `missing_route`, TLS error, or startup timeout | No runner is admitted. Repair the owned endpoint; never retry through direct mode under the same admitted run. |
-| `transport_unavailable` during a run | The proxy was lost after admission. Treat the run as failed evidence; inspect sanitized Kew status and operator proxy logs separately. |
-| Benchmark counter reset, overlap, or unexpected request delta | All proxy observations for the window are invalid. Runner usage remains readable, but rerun the entire approved window. |
+| `transport_unavailable` during a run | The proxy was lost after admission. Treat the run as failed evidence; inspect sanitized kew status and operator proxy logs separately. |
 | Credential/authentication failure | Permanent for that attempt. Revoke if exposure is suspected; do not print credentials or retry with a broader credential. |
 | Raw evidence disclosure or unexpected model/route | Stop the fleet, revoke affected credentials, quarantine/delete raw material under incident policy, and keep the rollout gate on `HOLD`. |
 
 ### Shutdown
 
-Managed processes are run-scoped and close automatically. Confirm the canary's
-`cleanup_complete` check and benchmark exit status; a missing cleanup result is
-a failed gate. For an external endpoint, first stop Kew admissions, wait for or
-terminate its clients under the normal incident procedure, then use the
-endpoint operator's bounded shutdown procedure. Never kill processes by a
-broad name match.
+First stop kew admissions (`kew stop`), wait for or terminate clients under the
+normal incident procedure, then use the endpoint operator's bounded shutdown
+procedure. Never kill processes by a broad name match.
 
-After either lifecycle, run `kew audit verify`, reduce evidence, delete the raw
-record directory by its recorded deadline, and record deletion in the UAT
-report. Proxy logs have their own operator-defined retention and must not be
-copied into Kew's audit chain.
+After the window, run `kew audit verify`, reduce evidence, and delete the raw
+record directory by its recorded deadline. Proxy logs have their own
+operator-defined retention and must not be copied into kew's audit chain.
 
 For routine rotation, latch dispatch first, allow or terminate existing runs,
-replace the provider key in the host environment, and resume only after a new
-managed canary. For suspected disclosure, revoke the provider key immediately,
-run `kew stop`, confirm the managed process is gone, inspect only sanitized
-logs/evidence, rotate, and repeat the full approval window. A same-user or
-privileged OS process may inspect a live child environment; treat host-account
-compromise as credential exposure.
+replace the provider key in the external proxy environment, and resume only
+after a new canary. For suspected disclosure, revoke the provider key
+immediately, run `kew stop`, inspect only sanitized logs/evidence, rotate, and
+repeat the full approval window.
 
 ### Switchyard rollback
 
-1. Run `kew stop --reason "Switchyard rollback"` to terminate in-flight Kew
+1. Run `kew stop --reason "Switchyard rollback"` to terminate in-flight kew
    agents and latch new dispatch.
 2. Change `[inference_transport].mode` to `"direct"`. Leave historical run and
    audit rows intact.
-3. Stop an external proxy with its operator procedure. Managed processes are
-   released with their Kew runs; confirm no approved endpoint remains in use.
+3. Stop the external proxy with its operator procedure and confirm no approved
+   endpoint remains in use.
 4. Run `kew health` and verify the Switchyard check is skipped, then run one
    approved direct runner canary.
 5. Run `kew audit verify`. Only a human operator should run `kew resume` after
@@ -612,8 +583,7 @@ compromise as credential exposure.
 
 Rollback does not erase prior transport evidence: transport fields are
 additive and old rows remain readable. Do not re-enable Switchyard until a
-human approves the evidence and any changed binary, route config, model,
-runner, or corpus digest.
+human approves the evidence and any changed proxy version, model, or runner.
 
 ### V1 limitations
 
@@ -665,8 +635,8 @@ version 0.3.0 but is not the tagged v0.3.0 release. The build fetches that
 commit by its full SHA and checks the commit, its tree and its lockfile digest
 before it reads the source. Building it compiles that
 source, which is slow and needs the network, so the Switchyard image tooling
-is **opt-in**: `KEW_SWITCHYARD_IMAGE=1` runs it, and unset or empty — the
-default on the hosted runner, the GCP verify VM and a contributor's laptop —
+is **opt-in**: `KEW_SWITCHYARD_IMAGE=1` runs it, and unset or empty - the
+default on the hosted runner, the GCP verify VM and a contributor's laptop -
 skips three things, each printing that reason (building the Switchyard image
 compiles the pinned upstream source, which is slow and needs the network):
 
@@ -711,7 +681,7 @@ from every default run, an empty selection would otherwise be invisible: each
 opted-in CI job runs `.github/scripts/assert_switchyard_tests_selected.sh`
 before its suite, which fails when `KEW_SWITCHYARD_IMAGE=1` but no marked test
 was selected. `kew verify` does not run that assertion. Default runs do not exercise the sidecar packet certification at
-all — see
+all - see
 [Worker namespace filter proof](security.md#worker-namespace-filter-proof).
 
 To opt the hosted runner in, change that expression to a plain `'1'` in both
@@ -795,7 +765,7 @@ published:
 The second row is the point: the violation happened in *your* checkout, but the
 PR is reviewable work that reached the remote regardless. Relabelling it
 `agent-failed` hid a finished node and asked a human to redo work that was
-already waiting for review. The incident is still recorded in full — it is
+already waiting for review. The incident is still recorded in full - it is
 reported, not enforced, against an artifact that already exists.
 
 Only positive evidence of a published PR softens the incident. If the PR lookup
@@ -812,7 +782,7 @@ git -C /path/to/checkout reflog -20    # what moved HEAD, and when
 
 ## Migration safety
 
-kew uses forward-only SQLite migrations. Each release can only add schema steps, never remove them. Opening a database that was written by an **older** kew version applies any missing migration steps automatically — you never need to run a migration command manually.
+kew uses forward-only SQLite migrations. Each release can only add schema steps, never remove them. Opening a database that was written by an **older** kew version applies any missing migration steps automatically - you never need to run a migration command manually.
 
 Opening a database written by a **newer** kew is refused with a clear error:
 

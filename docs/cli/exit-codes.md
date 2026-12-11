@@ -178,7 +178,7 @@ Container startup uses the acknowledgement contract in [sandbox entrypoints](../
 | Current attempt acknowledgement, except an eventless exec failure | `1` | Forbidden |
 | Acknowledgement without an agent event, exit `126` or `127`, and no earlier execution | `2` | Allowed |
 | Completed wrapper without acknowledgement; no earlier execution, including raw exit `0` | `2` | Allowed |
-| Explicit entrypoint refusal with no earlier execution: prompt `64`, OpenCode catalog `78` | `2` | Allowed |
+| Explicit entrypoint refusal with no earlier execution (e.g., prompt `64`) | `2` | Allowed |
 | Final attempt refused after earlier confirmed or UNKNOWN execution, including raw exit `0` | `1` | Forbidden |
 | Stream failure with missing acknowledgement: UNKNOWN | `1` | Forbidden |
 

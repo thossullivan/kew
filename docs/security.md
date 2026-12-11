@@ -16,16 +16,16 @@ the hook misses than let a pattern list pass for a wall.
 
 The security hook is opt-in: `kew setup --guard-hook` or `kew init --guard-hook` installs it, since it then runs in every Claude Code session in the repository, not only kew's agents. It runs as a Claude Code `PreToolUse` handler on the **Bash**, **Write**, and **Edit** tools. In a Claude Code session it runs before each of those tool calls, even with `--dangerously-skip-permissions` enabled. It runs for Claude Code only. Other runners do not load it.
 
-**This is defense-in-depth, not a security boundary.** The hook is a pattern match against known-destructive shell commands; it *catches* casual and accidental damage, it does not *prevent* a sufficiently motivated or prompt-injected agent from working around it. The actual isolation boundary is [container or runner-native containment](#sandboxed-dispatch-credential-posture) — run the guard alongside containment, not instead of it.
+**This is defense-in-depth, not a security boundary.** The hook is a pattern match against known-destructive shell commands; it *catches* casual and accidental damage, it does not *prevent* a sufficiently motivated or prompt-injected agent from working around it. The actual isolation boundary is [container or runner-native containment](#sandboxed-dispatch-credential-posture) - run the guard alongside containment, not instead of it.
 
 **Write/Edit protection (dispatched agents only):**
 
-- Blocks every Write/Edit under any `.claude/` directory (hooks, settings, permissions, installed [skills](skills.md), and the guard script itself) with path canonicalization to prevent symlink/relative-path bypasses. The rule is keyed on the `AGENT_ASSIGNED_WORKTREE` marker, which kew sets on the agent's process environment. `kew setup --guard-hook` installs the same hook at the project root, so in your own interactive session (no marker) Write/Edit of `.claude/settings.json` or the hook is **allowed** — otherwise you could not edit your own hooks. Contained dispatch sets the same marker inside the container as the mount path (`-e AGENT_ASSIGNED_WORKTREE=/work`, #1691), so this rule and the cross-checkout ref rule apply to contained agents too. The Bash-side `.claude` write rules below apply in every session.
+- Blocks every Write/Edit under any `.claude/` directory (hooks, settings, permissions, installed [skills](skills.md), and the guard script itself) with path canonicalization to prevent symlink/relative-path bypasses. The rule is keyed on the `AGENT_ASSIGNED_WORKTREE` marker, which kew sets on the agent's process environment. `kew setup --guard-hook` installs the same hook at the project root, so in your own interactive session (no marker) Write/Edit of `.claude/settings.json` or the hook is **allowed** - otherwise you could not edit your own hooks. Contained dispatch sets the same marker inside the container as the mount path (`-e AGENT_ASSIGNED_WORKTREE=/work`, #1691), so this rule and the cross-checkout ref rule apply to contained agents too. The Bash-side `.claude` write rules below apply in every session.
 
 **Bash command blocking:**
 
-Every row below is backed by an execution test in `kew/tests/test_security.py`
-— the test runs the shipped hook against the command and asserts the denial —
+Every row below is backed by an execution test in `kew/tests/test_security.py` -
+the test runs the shipped hook against the command and asserts the denial -
 or by the regression corpus that suite replays
 (`kew/tests/fixtures/guard/main_blocked.txt`, every input the previous guard
 denied). Every additional example input quoted in the rows is pinned too:
@@ -35,16 +35,16 @@ hook with its documented decision or declared a shape fragment (#1686).
 
 | Category | Shapes the guard denies |
 |----------|----------|
-| Force push | `--force`, `--force-with-lease`, `--force-if-includes`, a clustered short flag (`git push -uf origin main`), or a `+refspec`, anywhere in a `git push` segment — including behind `git -c` / `-C` / `--git-dir` / `--work-tree` / `--no-pager` |
+| Force push | `--force`, `--force-with-lease`, `--force-if-includes`, a clustered short flag (`git push -uf origin main`), or a `+refspec`, anywhere in a `git push` segment - including behind `git -c` / `-C` / `--git-dir` / `--work-tree` / `--no-pager` |
 | Destructive git | `git reset --hard`, `git clean -fd`, `git branch -D main`, `git checkout --orphan` |
 | System destruction | `sudo …`, `chmod 777`, and the exact forms `rm -rf /`, `rm -rf /*`, `rm -rf .` (a subpath such as `rm -rf ./build` is not blocked) |
 | Subshell / process substitution | `$(...)`, backticks, `<(...)`, `>(...)` |
 | Indirect invocation | `sh -c "..."`, `bash -c "..."`, `eval …` |
 | Base64 decode | `base64 -d`, `base64 --decode` |
-| Credential exfiltration | `env` as the literal first word of a segment — bare, carrying only assignments, or launching a program (`env FOO=bar make`, `env python3 script.py`); behind a path or a wrapper only the bare form is caught, so `/usr/bin/env python3 script.py` and `command env make` pass — and `printenv` — including `\printenv`, `command printenv`, and a `printenv` reached through a `&`, `&&`, `\|\|` or `;` split — `echo $ANTHROPIC…`, `echo $GITHUB_TOKEN`, `echo $GH_TOKEN` |
-| `/proc` environment reads | `/proc/self/environ`, `/proc/thread-self/environ`, `/proc/<pid>/environ` read by `cat less more head tail xxd strings cp dd od grep base64 tr`, by redirect — with a command word before it (`cat < /proc/self/environ`, `python3 < /proc/self/environ`) and with none at all (`< /proc/self/environ`, `exec < /proc/self/environ`, and the `0<` form, #1686; a two-digit fd prefix such as `10<` is not modelled), by `dd if=…`, or as a bare `environ` after `cd /proc/self` |
-| Pipe into an interpreter | a pipe into `bash sh zsh dash ksh python python3 perl ruby node` — by name or absolute path, quoted, or behind `command` / `exec` / `nohup` / `time` / `env` / `xargs` — when the interpreter carries no program argument or names stdin explicitly (`-`, `-s`, `/dev/stdin`, `--init-file`). An older substring rule runs first and denies the raw text `\| bash`, `\| sh` or `\| zsh` — a name *beginning* with one of those, regardless of arguments — so `curl x \| bash ./script.sh` is denied, and so, collaterally, are `cat x.sh \| shfmt -d`, `cat x.sh \| shellcheck -` and `echo a \| shasum`. Shells outside both lists are **not** covered: `curl x \| csh`, `\| tcsh`, `\| fish` pass |
-| `.claude` writes from Bash | any redirect whose target names `.claude`, and `cp` / `mv` / `tee` / `install` / `dd` / `rsync` / `ln` / `sed -i` naming `.claude` — matched on the wrapper-peeled command word — the same peel the pipe rule uses — so `/bin/cp`, `command cp`, `\cp`, `nohup cp` and `time mv` into `.claude/` are denied as well (#1692). Fail-closed on expansion: any `$` after a `>` in the segment, or a `$` anywhere in one of those commands, is denied unread (`echo x > $TMPDIR/y`, `cp a "$dst"`, `make > $LOGDIR/x`, and collaterally `awk '{ if (x > 1) print $2 }'`), because Bash expands the variable only after the guard runs. Applies in every session, not only to agents |
+| Credential exfiltration | `env` as the literal first word of a segment - bare, carrying only assignments, or launching a program (`env FOO=bar make`, `env python3 script.py`); behind a path or a wrapper only the bare form is caught, so `/usr/bin/env python3 script.py` and `command env make` pass - and `printenv` - including `\printenv`, `command printenv`, and a `printenv` reached through a `&`, `&&`, `\|\|` or `;` split - `echo $ANTHROPIC…`, `echo $GITHUB_TOKEN`, `echo $GH_TOKEN` |
+| `/proc` environment reads | `/proc/self/environ`, `/proc/thread-self/environ`, `/proc/<pid>/environ` read by `cat less more head tail xxd strings cp dd od grep base64 tr`, by redirect - with a command word before it (`cat < /proc/self/environ`, `python3 < /proc/self/environ`) and with none at all (`< /proc/self/environ`, `exec < /proc/self/environ`, and the `0<` form, #1686; a two-digit fd prefix such as `10<` is not modelled), by `dd if=…`, or as a bare `environ` after `cd /proc/self` |
+| Pipe into an interpreter | a pipe into `bash sh zsh dash ksh python python3 perl ruby node` - by name or absolute path, quoted, or behind `command` / `exec` / `nohup` / `time` / `env` / `xargs` - when the interpreter carries no program argument or names stdin explicitly (`-`, `-s`, `/dev/stdin`, `--init-file`). An older substring rule runs first and denies the raw text `\| bash`, `\| sh` or `\| zsh` - a name *beginning* with one of those, regardless of arguments - so `curl x \| bash ./script.sh` is denied, and so, collaterally, are `cat x.sh \| shfmt -d`, `cat x.sh \| shellcheck -` and `echo a \| shasum`. Shells outside both lists are **not** covered: `curl x \| csh`, `\| tcsh`, `\| fish` pass |
+| `.claude` writes from Bash | any redirect whose target names `.claude`, and `cp` / `mv` / `tee` / `install` / `dd` / `rsync` / `ln` / `sed -i` naming `.claude` - matched on the wrapper-peeled command word - the same peel the pipe rule uses - so `/bin/cp`, `command cp`, `\cp`, `nohup cp` and `time mv` into `.claude/` are denied as well (#1692). Fail-closed on expansion: any `$` after a `>` in the segment, or a `$` anywhere in one of those commands, is denied unread (`echo x > $TMPDIR/y`, `cp a "$dst"`, `make > $LOGDIR/x`, and collaterally `awk '{ if (x > 1) print $2 }'`), because Bash expands the variable only after the guard runs. Applies in every session, not only to agents |
 | File exfiltration | `curl -T`, `curl --upload-file`, `curl -d @file`, `--data-binary @file`, `--data-raw "@file"`, `--json @file`, `-F name=@file`, `wget --post-file`, `wget --body-file` |
 | Cross-checkout Git ref mutation | `git commit`, `git reset`, `git checkout -B`, `git update-ref`, `git branch -f/--force` run outside the assigned `agent/issue-*` checkout, or targeting a ref outside `agent/issue-*`. Dispatched agents only, host-subprocess and contained: the rule is keyed on the `AGENT_ASSIGNED_WORKTREE` marker, which kew sets on the agent process and, as `/work`, inside the container (#1691); your own interactive session is not its subject |
 | Custom patterns | Via `[security]` config: `blocked_prefix_patterns`, `blocked_exact_patterns` |
@@ -72,7 +72,7 @@ that outcome and its labels and is commented instead (GitHub items; a Linear ite
 cannot un-publish work that already reached the remote (see
 [Operations](operations.md#operator-checkout-integrity-incidents)).
 The marker is a path, not a credential. When it is absent the rule does not
-apply — an interactive session commits freely. Contained dispatch sets it to
+apply - an interactive session commits freely. Contained dispatch sets it to
 `/work`, the container path of the mount (#1691).
 
 See [Audit log & tamper-evidence](audit.md) for the hash-chained audit log and its honest limits.
@@ -85,7 +85,7 @@ blocked_prefix_patterns = ["kubectl delete"]
 blocked_exact_patterns = ["DROP DATABASE"]
 ```
 
-The guard is managed through [`kew skills`](cli/skills.md) like any other shipped artifact (`kew setup --guard-hook` installs it initially; without the flag no hook is installed, and a dispatch records `command_guard` as `absent`). `kew skills update security-guard` re-renders the hook from your current `kew.toml`, so custom patterns are re-applied rather than lost — see [Guard updates preserve your config](skills.md#guard-updates-preserve-your-config).
+The guard is managed through [`kew skills`](cli/skills.md) like any other shipped artifact (`kew setup --guard-hook` installs it initially; without the flag no hook is installed, and a dispatch records `command_guard` as `absent`). `kew skills update security-guard` re-renders the hook from your current `kew.toml`, so custom patterns are re-applied rather than lost - see [Guard updates preserve your config](skills.md#guard-updates-preserve-your-config).
 
 ## Untrusted content in agent prompts
 
@@ -202,7 +202,7 @@ The fenced fields get these controls:
 - **Per-render random sentinel.** Each fenced body sits between two
   copies of a sentinel drawn from a CSPRNG at render time
   (`<<<KEW-UNTRUSTED-…>>>`). Because the content author cannot predict the
-  token, they cannot forge a closing delimiter to break out — the previous
+  token, they cannot forge a closing delimiter to break out - the previous
   static HTML-comment markers were spoofable. An issue body, comment body,
   CI log, or conflicted-path list that already contains the sentinel is
   rejected. The other fenced fields (title, repo map, merged context, diff
@@ -224,7 +224,7 @@ The fenced fields get these controls:
   `<<<KEW-UNTRUSTED-` prefix is public, so content that spells a
   sentinel-*shaped* marker of its own has that marker replaced with
   `[kew: sentinel-shaped marker removed]`. This applies to the fenced bodies
-  and to the unfenced slots above — each template strips the vocabulary from
+  and to the unfenced slots above - each template strips the vocabulary from
   every value it interpolates outside a fence, so a field that is not fenced
   cannot open a fence either. The boundaries in a rendered
   prompt are therefore the host's and only the host's, which is what lets kew
@@ -277,51 +277,23 @@ Legacy events without `attempt_number` belong only to attempt one.
 They reject certification from earlier attempts, including later appends carrying an older attempt number.
 A missing current-attempt event renders pending posture and unavailable egress.
 An absent historical record renders `posture: not recorded`.
-The TUI refreshes selected posture on its timer, even when selection stays unchanged.
-
 Native containment is not configurable. A runner's `containment_posture`
 protocol method must declare it in code, so TOML cannot promote an arbitrary
-host process to a trusted boundary. Official Codex currently declares `native`
-on every runtime but `openshell`: the fixed CLI launch uses `workspace-write`,
-disables command network access, and grants no extra writable roots. Native
-audit events carry no container runtime or image.
-
-The declaration is read per runtime, because "is the runner's own boundary the
-one kew should accept" has a different answer where kew holds a boundary of its
-own. Codex declares `native` on `docker` and `podman`, where kew has no lane
-for its agent image, and declines it on `runtime = "openshell"`, where kew
-creates the sandbox under a packaged egress policy and the credential never
-enters it. Configuration still cannot grant a posture — it only selects which
-boundary is on offer, and the runner answers.
-
-"On offer" is per dispatch, not per config file. A run kew cannot actually put
-inside the selected runtime is offered no boundary at all, so the runner is
-asked the plain "do you contain yourself" question and keeps its own posture:
-
-- a run the runtime has no launch path for — a remediation flow on `openshell`,
-  whose agent is a container command line the gateway cannot take, or a sidecar
-  Switchyard topology;
-- a runtime that is not installed on the dispatching host. A name in the config
-  file is a request, not a boundary, and there is nothing absent software can
-  hold;
-- a preserved-checkout continuation, which must run against its existing host
-  worktree on every runtime;
-- any runtime under `[sandbox] enabled = false`.
+host process to a trusted boundary. Official Codex declares `native`: the fixed
+CLI launch uses `workspace-write`, disables command network access, and grants
+no extra writable roots. Native audit events carry no container runtime or image.
 
 A runner holding no boundary of its own still hears the refusal that names the
-gap in each of those cases — `runtime_unavailable` for a missing runtime,
-`continuation_host_only` for a continuation. An uncertified OpenShell boundary is
-**not** on this list: that boundary exists on the host and the operator can prove
-it, so a runner that declines its own posture there is refused rather than
-quietly answered with a host run.
+gap - `runtime_unavailable` for a missing runtime, `continuation_host_only` for
+a preserved-checkout continuation.
 
 When a dispatch is sandboxed, kew enforces the following credential posture:
 
 | Credential | Where it lives | Container sees it? |
 |---|---|---|
-| GitHub token (`GH_TOKEN` / `GITHUB_TOKEN`) | Host-only — used by the canonical repository and PR creation | No |
+| GitHub token (`GH_TOKEN` / `GITHUB_TOKEN`) | Host-only - used by the canonical repository and PR creation | No |
 | The **resolved runner's own** provider credential | Forwarded **by name only** (`-e ANTHROPIC_API_KEY`, never `-e NAME=value`); the value comes from the launch environment | Yes (intentional) |
-| Any **other** runner's provider credential | Host env — deliberately not in this container's allowlist | No |
+| Any **other** runner's provider credential | Host env - deliberately not in this container's allowlist | No |
 | `dispatch.db` / audit log | Host filesystem, outside the mount | No |
 | `~/.claude` config and hooks | Host filesystem, outside the mount | No |
 
@@ -331,7 +303,7 @@ Current inference credentials have these route-specific controls:
 |---|---|---|---|
 | Contained claude-code with `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | Yes | No | The container receives only the runner credential. Publication stays host-only. Exposure lineage blocks publication. Direct egress is operator-asserted. Kew permanently records `operator-managed-unverified`. |
 | Native Codex ChatGPT login | Yes | No | The native `workspace-write` boundary disables command network access. It restricts writable paths. |
-| Direct OpenRouter with `OPENROUTER_API_KEY` and host `OPENROUTER_PROVISIONING_KEY` | Until revocation or expiry, within its spend limit | Yes — per-run key with a finite no-reset limit and a UTC expiry, revoked at run end; identity recorded, value never | The host issues and revokes the key. Publication waits for recorded successful revocation. Direct egress is operator-asserted. Kew permanently records `operator-managed-unverified` for contained routes. |
+| Direct OpenRouter with `OPENROUTER_API_KEY` and host `OPENROUTER_PROVISIONING_KEY` | Until revocation or expiry, within its spend limit | Yes - per-run key with a finite no-reset limit and a UTC expiry, revoked at run end; identity recorded, value never | The host issues and revokes the key. Publication waits for recorded successful revocation. Direct egress is operator-asserted. Kew permanently records `operator-managed-unverified` for contained routes. |
 | Direct OpenRouter without `OPENROUTER_PROVISIONING_KEY` | No ambient OpenRouter credential enters a child | No | Direct routes refuse before launch, contained or on the host. Host children also lose ambient OpenRouter credentials. |
 | Switchyard sidecar synthetic per-attempt values | Synthetic worker value: no. Proxy provider credential: yes. | No | Kew substitutes a per-attempt synthetic client value. The isolated worker network requires packet certification and filter readback. |
 
@@ -822,8 +794,7 @@ false`, the runner's credential is missing, or the runner is uncontainable).
 On the container path, with a runtime present, an unmapped image or an
 undeclared in-container credential still refuses. With no runtime, or `enabled
 = false`, the flag admits the host run before image mapping is consulted. Review remediation and conflict
-resolution use policy-permitted host fallback (`uncontained_flow`). First-class loops always launch their agent
-on the host (see below). Their host verification admission also uses the dangerous flag.
+resolution use policy-permitted host fallback (`uncontained_flow`).
 `kew ci-fix` and `kew epic plan` use ordinary dispatch resolution, including
 the required host-execution escape hatch. On every host path the agent
 inherits every provider key, plus `GH_TOKEN` / `GITHUB_TOKEN` unless the
@@ -833,20 +804,10 @@ There is no credential allowlist on that path. The command guard stands between
 an injected agent and those values for **Claude Code only** (it is a Claude
 Code `PreToolUse` hook); other runners on the host path have no equivalent
 guard, and the guard's non-goals above apply. Native Codex is the one host-path
-exception — it sanitizes its own process environment (see [Official Codex host
+exception - it sanitizes its own process environment (see [Official Codex host
 boundary](#official-codex-host-boundary)).
 
-First-class loops have no contained agent launch (#1977).
-A loop's agent runs on the host under the same admission as ordinary host dispatch.
-A runner that contains itself records `posture = "native"`.
-Any other runner requires `[sandbox] dangerously_skip_containment = true` and records `posture = "uncontained"`.
-Without the flag, `kew dispatch --loop` and `kew loop resume` refuse with exit code 2.
-The refusal names the flag and comes before any checkout, agent work, or spend.
-It writes the pre-launch refusal evidence of a refused remediation run.
-That evidence is a `refused` run row, a `sandbox_resolved` refusal, and a `dispatch_completed` event.
-`[sandbox] enabled = true` rejects the flag, so it refuses loops on runners that do not contain themselves.
-
-First-class loop command verification executes agent-authored project files.
+Command verification executes agent-authored project files.
 Canonical mode materializes the published commit in a temporary host-owned checkout.
 Its independent clone keeps trusted Git metadata inside the mount without shared object hardlinks.
 This checkout blocks agent-controlled Git metadata from reaching host Git.
@@ -911,15 +872,12 @@ The host path requires `[sandbox] dangerously_skip_containment = true` and missi
 `[sandbox] enabled = true` permits contained command verification and refuses missing prerequisites.
 It rejects configurations that also set the dangerous flag.
 Checkout publication still requires dangerous admission for its local Git operations.
-New dispatches select the issue, resolve the route, and save the initial loop
-record first. The driver then checks admission before worktree setup or subprocess execution
+The driver checks admission before worktree setup or subprocess execution
 against project files. Admission may inspect the local image.
-A resume validates its route first, then applies the same admission.
-Refusal records `needs_human` and `refused_verification` with the missing prerequisite.
-The CLI returns exit code 2 for canonical command containment refusal.
-Both `dispatch --loop` and `loop resume` return 1 for executed verification failures, including output overflow.
-Both print the `gate_failed` reason; successful verification returns 0.
-The finding remains #1444.
+Refusal records `needs_human` and `refused_verification` with the missing prerequisite,
+returning exit code 2 for canonical command containment refusal.
+Executed verification failures, including output overflow, return 1 and print
+the `gate_failed` reason; successful verification returns 0.
 
 The `loop_started` and `verification_checked` events record `contained_verification` or `host_verification`.
 They include the configured image reference and immutable image ID when contained.
@@ -939,17 +897,14 @@ Each runner declares the env var names it can authenticate with in-container (`r
 
 | Runner | Injected | Not injected |
 |---|---|---|
-| `claude-code` | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` | `OPENROUTER_API_KEY` |
-| `opencode`, `pi`, `hermes` | `OPENROUTER_API_KEY` | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` |
+| `claude-code` | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` | `KEW_CUSTOM_API_KEY`, `OPENROUTER_API_KEY` |
+| `custom` | `KEW_CUSTOM_API_KEY` | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` |
 | `codex` | *(none; its credential declaration is empty)* | all provider, GitHub, and AWS credentials |
-| `lemonade` | *(nothing — cannot be contained at all; see below)* | everything |
 
-`[sandbox] runtime = "openshell"` keeps the same rule on a boundary that has no `-e` flags. `openshell sandbox exec` forwards the client's environment into the sandbox, so kew builds that environment as an allowlist — `PATH`, `HOME`, the locale variables, and each credential variable the resolved runner declares bound to the broker placeholder (the gateway holds the real credential). Nothing else crosses: not a host variable kew does not enumerate, not the proxy variables the Docker argv blanks, not the gateway endpoint. The narrowing is applied in the client, at the one call that reaches into a sandbox, so a caller that hands it a whole process environment still leaks nothing through it.
+This is a **security boundary, not a config convenience**. A prompt-injected agent in a `custom` container that could read `CLAUDE_CODE_OAUTH_TOKEN` could spend the operator's Anthropic subscription; the reverse holds for `KEW_CUSTOM_API_KEY`. Consequences of the design:
 
-This is a **security boundary, not a config convenience**. A prompt-injected agent in an opencode container that could read `CLAUDE_CODE_OAUTH_TOKEN` could spend the operator's Anthropic subscription; the reverse holds for `OPENROUTER_API_KEY`. Consequences of the design:
-
-- **By name only.** Widening a runner's declaration must never widen *how* credentials travel — no `-e NAME=value`, no mounted credential file, no host path. A credential value therefore never reaches an argv, a process list, a log line, the run row, or the audit ledger.
-- **Fail closed, never borrow.** A non-native runner that declares no container credential (or that kew does not recognise) is *refused*, not launched with a neighbour's key — an image mapping alone does not make that runner containable. Native Codex uses its host CLI login and never enters this injection path.
+- **By name only.** Widening a runner's declaration must never widen *how* credentials travel - no `-e NAME=value`, no mounted credential file, no host path. A credential value therefore never reaches an argv, a process list, a log line, the run row, or the audit ledger.
+- **Fail closed, never borrow.** A non-native runner that declares no container credential (or that kew does not recognise) is *refused*, not launched with a neighbour's key - an image mapping alone does not make that runner containable. Native Codex uses its host CLI login and never enters this injection path.
 - **Preflight, not post-mortem.** If the resolved runner's own credential is absent from the environment, the dispatch is refused *before* a container starts, with provider-specific guidance (`claude setup-token` for claude, `OPENROUTER_PROVISIONING_KEY` for a direct OpenRouter route). Containers cannot inherit CLI login, so launching anyway means a "Not logged in" container that burns the dispatch at $0 (#721).
 
 ### Retained credential fields
@@ -1223,9 +1178,9 @@ That distinction is the boundary, not a detail. A linked Git worktree's `.git` i
 
 - writes **your** `.git/config` with `git config core.hooksPath` or `core.fsmonitor`;
 - resolves `--git-common-dir` to **your** `.git`, so it can drop a file into `.git/hooks/` directly;
-- shares **your** object store — a local `git clone` hardlinks object files by default, so the agent's `.git/objects/<xx>/<sha>` is the same inode as yours and can be overwritten in place.
+- shares **your** object store - a local `git clone` hardlinks object files by default, so the agent's `.git/objects/<xx>/<sha>` is the same inode as yours and can be overwritten in place.
 
-The first two plant traps that fire on **your own next `git commit`** — no kew dispatch required to trigger them. The third can corrupt your repository outright.
+The first two plant traps that fire on **your own next `git commit`** - no kew dispatch required to trigger them. The third can corrupt your repository outright.
 
 Kew clones with `--no-hardlinks` and carries your committer identity into the clone. `git clone` copies objects and refs, but never configuration. Kew refuses to replace checkouts with uncommitted changes. Kew never fetches through a replacement checkout. It reads the origin URL from the operator repository. It queries the exact remote branch with `git ls-remote`. Local tracking refs never prove publication. A missing branch or query failure preserves the checkout. Kew checks the advertised commit with sanitized, read-only Git plumbing. Kew refuses replacement when that commit is missing or not an ancestor of HEAD. Kew also refuses when HEAD contains commits beyond the advertised branch head. Kew quarantines validated checkouts beside their original path before replacement. The warning prints the quarantine path. Checkouts created by older versions can be linked Git worktrees. New dispatches and resume paths fail closed for linked worktrees. Their errors explain how to push or copy work before migration. They never fetch through or delete the linked checkout on refusal.
 
@@ -1277,7 +1232,7 @@ These route profiles and audit events agree, but they use different labels. The 
 
 **Publication stays on the host** for dispatch, review remediation, and contained conflict resolution. The broker binds each update to the recorded PR head. Conflict resolution rejects unmerged entries and tracked conflict markers. It requires a clean checkout and a new local commit. The commit must descend from the recorded PR head and fetched base. The remote tip must match before cleanup. Any missing or unproven state fails closed and preserves the checkout.
 
-**The cost cap follows the agent in.** claude-code normally enforces its own limit from a command-line flag, which the container command does not carry — so for a contained run kew watches the accumulated cost itself and stops the agent gracefully at the cap, giving it a window to commit work in progress first. A stop reaches the container by name; killing the local runtime client would leave the agent running.
+**The cost cap follows the agent in.** claude-code normally enforces its own limit from a command-line flag, which the container command does not carry - so for a contained run kew watches the accumulated cost itself and stops the agent gracefully at the cap, giving it a window to commit work in progress first. A stop reaches the container by name; killing the local runtime client would leave the agent running.
 
 ### Adversarial review verdict channel
 
@@ -1291,7 +1246,7 @@ The host reads the runner's typed terminal record as it streams the container's 
 For `claude-code` that record is the single top-level `result` event.
 A test's ordinary stdout reaches that stream only inside a `tool_result`, which is never read as a verdict.
 A review launch gives the runtime client a second pipe for the container's stderr, which it would otherwise merge into the pipe carrying stdout.
-The reviewer's own output is therefore the only thing the round is read from, so a stray non-event line on stderr — a runtime warning from the reviewed code, a daemon notice — cannot fail a genuine round.
+The reviewer's own output is therefore the only thing the round is read from, so a stray non-event line on stderr - a runtime warning from the reviewed code, a daemon notice - cannot fail a genuine round.
 Those lines are drained (an unread pipe would block the container) and counted, never folded into a verdict; the daemon's CPU-cap refusal and the entrypoint's pre-startup diagnostic are still read from them.
 The final message must carry the verdict JSON between `<<<KEW-REVIEW-VERDICT-BEGIN>>>` and `<<<KEW-REVIEW-VERDICT-END>>>`.
 The host stores the extracted block in its log directory, which is never mounted into the container, and attests a digest of that copy.
@@ -1332,7 +1287,7 @@ What a forged notice can do is bounded: a limit name kew does not know is shown 
 
 The reviewer is the launch kew exposes most: its prompt requires it to execute
 the reviewed PR's tests, and the host installs that PR's locked dependency tree
-first — running the PR's own build backend — so the reviewer's container runs
+first - running the PR's own build backend - so the reviewer's container runs
 code no human has read. What that container can reach, and what credential is in
 it, therefore depends on `[sandbox] runtime`.
 
@@ -1341,56 +1296,14 @@ and no more: the runner's credential variables are forwarded **by value** into
 the container, on `[sandbox] network`, with no destination rules kew can verify.
 Every reviewer launch now records that posture as `sandbox_resolved` with
 `egress_verification = operator-managed-unverified` and
-`egress_verification_basis = operator-asserted`. The exposure is not removed on
-this route — it is made visible, which it was not before, because the reviewer
-attested no posture at all.
-
-**On `openshell`** the reviewer is a boundary of its own, not a dispatch:
-
-- it launches through the gateway and **never** falls back to the docker route. A
-  host that cannot give it a sandbox refuses the round with `sandbox_refused`;
-- the credential stays in an OpenShell provider. The variables inside the sandbox
-  hold `kew-openshell-broker-placeholder`, and the posture names them as
-  `provider:<name>` plus `placeholder:<VAR>` — never a value;
-- egress is `docker/openshell/policy-review-<runner>.yaml`: the inference host
-  only, enforced. No package index, no forge, and no interpreter the reviewed
-  code runs is governed at all — under `enforcement: enforce` an ungoverned
-  binary reaches nothing;
-- it requires a fresh certification bound to **that** policy's digest
-  (`kew sandbox certify --runtime openshell --flow review`). A dispatch
-  certification does not satisfy it, and the refusal names the flow whose proof
-  is missing. With the proof the posture records
-  `egress_verification = openshell-certified`.
-
-**Provisioning never shares the reviewer's sandbox.** The locked install runs in
-its own sandbox, created with **no provider at all** — no credential, not even a
-placeholder — under
-`docker/openshell/policy-review-provision-<runner>.yaml`, which permits the
-package index hosts and governs `uv` alone. The environment it builds is
-downloaded back to the host under the realized-checkout caps and moved into the
-reviewed checkout; the install sandbox is deleted before the reviewer's is
-created, and a delete kew cannot confirm fails the round closed rather than
-letting the review start beside it.
-
-That provisioning boundary is deliberately **not** certifiable: the
-certification probe is a Node program and node is ungoverned there by design, so
-a probe would report a failed control for a policy working exactly as written.
-`--flow review-provision` says so and runs no probe.
-
-**One limitation of the gateway route.** `openshell sandbox exec` gives the host
-a single merged stream, so the second stderr pipe a review gets on the docker
-route (above) does not exist there. A runtime warning written to stderr by the
-reviewed code therefore lands in the pipe the verdict is read from and fails the
-round under the "any line that is not a typed event" rule. It fails **closed** —
-such a line is never read as a verdict — so the cost is a refused round on a
-genuine review, not an accepted forgery.
+`egress_verification_basis = operator-asserted`.
 
 ### A pinned image tag is checked against the image's inputs label
 
 A `docker-<digest12>` tag such as `kew-agent:docker-<digest12>` only *names*
 the inputs an image was built from: `docker tag` can point it at any image.
-So every agent image kew builds — with `kew sandbox build`, in the image scan
-gate (`scripts/scan-agent-image.sh`), or on a remote host — carries the full
+So every agent image kew builds - with `kew sandbox build`, in the image scan
+gate (`scripts/scan-agent-image.sh`), or on a remote host - carries the full
 SHA-256 of its `docker/` inputs as the image label
 `dev.kew.agent-image-inputs`, and before a container is created for a kew pin
 tag, kew reads that label from the same `image inspect` that resolves the
@@ -1402,7 +1315,7 @@ image built before the label existed is refused the same way, and rebuilding
 it is the remedy. On a remote host, where kew builds the pin itself, such an
 image is rebuilt from kew's packaged inputs before the launch, and a rebuild
 whose image still lacks the label refuses the placement. Images that are not
-kew pin tags — an operator's own image, an immutable ID — are left alone.
+kew pin tags - an operator's own image, an immutable ID - are left alone.
 
 The label catches a stale image: one built before the label existed, built
 from other inputs, or retagged by mistake. It is not a defence against
@@ -1423,20 +1336,7 @@ agent deadline drives the named-container watchdog and
 Killing the Docker client does not stop its container. The host watchdog
 therefore enforces the wall clock with `docker kill <name>` at the deadline;
 the wrapper's `-k` only stops a stuck client. The 64 MiB transcript cap applies
-to `execute_dispatch` and to the review-environment provisioning exec below;
-nothing else today.
-
-The OpenShell review-environment install is the one stream with no container
-handle of its own: `openshell sandbox exec` hands the host a plain pipe, so the
-wall clock and the transcript cap are enforced over it directly
-(`sandbox.bounded_pipe_lines`). That read is output-independent — a build
-backend that stays alive and prints nothing is cut off at the install deadline
-rather than holding the review stage — and either breach ends the workload by
-killing the gateway client and deleting the install sandbox, which is what a
-`docker kill` does on the same breach. The checkout quota is not enforced
-there: the tree the install writes into lives inside the sandbox, so there is
-no host directory to walk. Its size is bounded on arrival instead, by the
-realized-checkout caps the download is subject to.
+to `execute_dispatch`.
 
 ### A never-started container does not keep the item's name
 
@@ -1497,18 +1397,16 @@ detail.
 
 ### "Not containable yet" and "not containable ever" refuse differently
 
-An unmapped image or an undeclared credential is a gap on **kew's** side. Those fail closed and `dangerously_skip_containment` does *not* wave them through, because the fix is for kew to build the missing piece — letting the flag past them would turn it into the cargo-culted answer to every sandbox complaint and quietly un-contain every dispatch, not just one.
+An unmapped image or an undeclared credential is a gap on **kew's** side. Those fail closed and `dangerously_skip_containment` does *not* wave them through, because the fix is for kew to build the missing piece - letting the flag past them would turn it into the cargo-culted answer to every sandbox complaint and quietly un-contain every dispatch, not just one.
 
-A runner that can **never** be contained is a different claim. `lemonade` drives a host-local inference server that a contained network cannot reach, so no image is coming; routing it through the fail-closed gate would just make it undispatchable on any machine with Docker installed, while pointing at a remedy that never arrives. Such a runner is refused by default with the reason stated, and runs **only** when `dangerously_skip_containment = true` is set explicitly — uncontained, with a banner, and attested as uncontained on the ledger.
+A runner that declares `uncontainable_reason` in code is refused by default with the reason stated, and runs **only** when `dangerously_skip_containment = true` is set explicitly - uncontained, with a banner, and attested as uncontained on the ledger.
 
-Only runner code may declare this (`uncontainable_reason`), never configuration — the same rule native containment follows. Configuration must not be able to assert that something cannot be contained, because that assertion is what removes the boundary.
+Only runner code may declare this (`uncontainable_reason`), never configuration - the same rule native containment follows. Configuration must not be able to assert that something cannot be contained, because that assertion is what removes the boundary.
 
 **Egress is only as restricted as the network you attach.** Each dispatch records one `egress_verification` value:
 
-- `sidecar-certified` comes only after matching packet certification passes sidecar admission.
-- `openshell-certified` comes only after a passing OpenShell egress certification matches the exact boundary tuple at admission.
 - `operator-managed-unverified` permanently covers every direct contained route, including `network = "open"`.
-- `unavailable` covers a refused route, non-container route, or sidecar awaiting certification.
+- `unavailable` covers a refused route or non-container route.
 
 Regular dispatch, review remediation, conflict resolution, CI fix, and epic planning share the sidecar lifecycle.
 Each attempt records `unavailable` / `pending-sidecar` before sidecar setup.
@@ -1537,43 +1435,16 @@ kew installs and verifies no destination rules there.
 Docker's network API exposes no destination rules.
 Docker Desktop keeps the host firewall inside its VM.
 Kew permanently records `operator-managed-unverified` for every direct contained route.
-What kew *can* read is the attachment network's shape, so each direct posture also records `network_driver` and `network_internal` as the configured runtime's `network inspect kew-allowlist` reports them — Docker and Podman name those two attributes differently and kew reads either, recording `unknown` when the daemon cannot answer.
+What kew *can* read is the attachment network's shape, so each direct posture also records `network_driver` and `network_internal` as the configured runtime's `network inspect kew-allowlist` reports them - Docker and Podman name those two attributes differently and kew reads either, recording `unknown` when the daemon cannot answer.
 Kew treats a network as closed only when that shape proves it: `Internal=true`, or a `null`/`none` driver.
 Every other shape counts as open egress: a plain bridge with `Internal=false`, `host`, macvlan, ipvlan, overlay, `container:<id>`, and a network whose inspect fails or answers in a shape kew cannot read.
 Every launch that hands a container a runner credential refuses open egress without `acknowledge_open_egress = true`: dispatch, the adversarial reviewer, review remediation, `kew resolve`, `kew ci-fix` and epic planning.
 `kew doctor` fails `allowlist-network` on the same rule, for every configured route that launches a container.
 A host firewall that filters the bridge is invisible to kew, so a filtered bridge still needs the acknowledgement.
-An `Internal=true` network has no egress at all, so a direct-route agent on it cannot reach its inference API.
-Use one only where inference does not need the direct route.
-Operators who need kew-verified egress use the sidecar route, subject to its admission gates; its worker sits on a per-run internal network and needs no acknowledgement.
-A placed dispatch is checked against the instance's network, read on the instance.
+An `Internal=true` network has no egress at all, so a direct-route agent on it cannot reach a cloud inference API.
+Use one only where inference does not need direct internet egress.
 
-### OpenShell egress certification
-
-`[sandbox] runtime = "openshell"` is a different container boundary, and kew does not claim it until it has watched it hold.
-
-`kew sandbox certify --runtime openshell --runner <r>` reads the runner's own policy once and, for each binary it governs, creates a throwaway sandbox from the runner's immutable image ID, runs one probe inside it, and deletes the sandbox on every path.
-The probe runs as `/usr/bin/node` under a policy granting node exactly that binary's clause, so the runner's native binary's rules are probed too, and every binary's matrix must pass. Each probe sandbox is created from a private copy of the bytes that were hashed.
-It records one positive control — a TLS connection to the runner's inference API host — and eight denials: an external host, a routable public IP dialled without DNS, UDP DNS to a public resolver, an external IPv6 destination, `169.254.169.254`, the sandbox's own default gateway, `github.com`, and a reserved name that must not resolve to a real address.
-The positive control is what makes the denials evidence: a sandbox with no working network denies everything, so a matrix without a proven reachable inference host fails rather than certifying.
-That control is TCP over IPv4, so `udp_dns` and `ipv6_external` each carry their own same-protocol control as well — the sandbox's configured resolver over UDP, and the allowed inference host over IPv6 — and a leg whose own control did not hold fails the certification rather than passing on a protocol the sandbox never had.
-A refused or reset connection counts as reachable, because the packet drew an answer.
-A probe that could not be attempted records `unavailable` and fails the certification; it never shortens the matrix.
-Only a passing certification is appended, as `runtime_egress_certification`, signed by the `openshell-egress-gate` policy actor.
-Admission matches that proof on five facts and on nothing less: the runner's immutable image ID, the SHA-256 of the policy bytes, the version the OpenShell CLI reported, a SHA-256 of the gateway's own identity (the endpoint kew dials and what the running gateway reports about itself), and the SHA-256 of `kew-openshell-launch` as the probe read it inside the image — which must equal the launcher this kew ships.
-The launch matches again when it creates the sandbox, on the digest of the one policy read it hands the gateway and on the gateway it is about to use.
-A probe sandbox that could not be deleted fails the certification and records nothing.
-The proof must be no older than the existing 24-hour evidence window.
-A dispatch that matches it records `openshell-certified` / `openshell-selftest`.
-Every other case — absent, expired, bound to a different image or policy, signed by the wrong actor, self-contradictory, or unreadable because no ledger was available — refuses with `openshell-egress-uncertified` and names `kew sandbox certify` as the fix.
-kew packages an OpenShell policy for `claude-code`, `codex` and `opencode` only.
-A runner without one — `pi` and `hermes` — has no boundary that command could probe, so it is refused before the ledger is even read, under its own `openshell-policy-unpackaged`: the message names the missing policy and names no command, because packaging one is kew's job and not the operator's.
-The review remediation, conflict resolution, CI fix and plan run flows read the same proof off the same ledger, but none of them attests an OpenShell container: they launch their agent as a container command line, and a gateway sandbox has none. Where they would be contained they are refused at admission, and `kew review` and `kew resolve` fall back to the host under `enabled = "auto"` and record the gap.
-A posture kew holds no proof for records `egress_verification = unavailable` beside `egress_verification_basis = openshell-uncertified` — never the direct route's `operator-managed-unverified`.
-`dangerously_skip_containment` does not waive it: naming a runtime asks for containment, and a host run is not that answer.
-A certified dispatch then launches through the gateway; a certified boundary the gateway path cannot serve (a sidecar or Switchyard transport, or one of those flows) refuses with `openshell-runtime-unavailable`.
-
-**Accepted non-goals (v1):** container image integrity beyond digest pinning, and protection against a compromised container image itself.
+**Accepted non-goals:** container image integrity beyond digest pinning, and protection against a compromised container image itself.
 
 The **GitHub token is host-only**. The container never receives it. A prompt-injected agent cannot exfiltrate it or push arbitrary repositories. The host brokers publication for dispatch, review remediation, and contained conflict resolution. kew verifies the agent result before it invokes the host publication path.
 
@@ -1583,37 +1454,19 @@ Bot reviewers, external reviewers without that authority, missing actor data,
 and permission lookup failures all fail closed. Configured approver lists only
 narrow this authority requirement; an empty list never grants authority.
 
-See [Configuration — sandbox](configuration.md#sandbox) for the full option reference.
+See [Configuration - sandbox](configuration.md#sandbox) for the full option reference.
 
 ### Official Codex host boundary
 
-On the `docker` and `podman` runtimes, official Codex is not placed in kew's
-external container in v1 (`openshell` is the exception, below). It runs with
-Codex-native `workspace-write` on the host, command network off, protected
-`.git`, fixed extension/search/shell-secret controls, and a sanitized process
-environment. Project `.codex/config.toml`, unknown entries, symlinks, and
-special files fail closed; only regular content under `.codex/rules/` and
-`.codex/skills/` is admitted. The official CLI login remains in its cache or
-keychain and kew's host broker owns commit, push, PR, and report publication.
-This runner-owned boundary is admitted and attested as posture `native` on the
-default path, whether or not a container runtime is installed.
-
-On a gateway-launched dispatch under `[sandbox] runtime = "openshell"` it is not
-the outer boundary. There kew creates a sandbox from its own Codex agent image
-under `docker/openshell/policy-codex.yaml`, the gateway holds the credential in a
-named provider and injects it at the endpoint, and the dispatch is attested
-`sandboxed` like any other contained run. Codex still applies `workspace-write`
-inside that sandbox, so the two boundaries nest; what changes is which one kew
-claims to hold. Everything above still describes the `docker` and `podman` lanes
-and every host run — and every run on this runtime that kew has no sandbox to
-offer: a shape the gateway cannot launch (a remediation flow, a sidecar
-Switchyard topology, or a managed Switchyard transport with no sidecar) and a
-preserved-checkout continuation.
-Those keep posture `native` rather than being refused for a boundary kew was
-never going to hold. A host with no gateway CLI installed is refused instead,
-because the configured runtime asked for that boundary; it keeps `native` only
-when `dangerously_skip_containment = true` opts into the host path
-(see [the Codex reference](runners/codex.md#posture-per-runtime)).
+Official Codex runs on the host with Codex-native `workspace-write`, command
+network off, protected `.git`, fixed extension/search/shell-secret controls,
+and a sanitized process environment. Project `.codex/config.toml`, unknown
+entries, symlinks, and special files fail closed; only regular content under
+`.codex/rules/` and `.codex/skills/` is admitted. The official CLI login
+remains in its cache or keychain and kew's host broker owns commit, push, PR,
+and report publication. This runner-owned boundary is admitted and attested as
+posture `native` on the default path, whether or not a container runtime is
+installed.
 
 `workspace-write` restricts writes and command network access, not reads.
 The agent can read any file the host user can read, including credential files such as `~/.codex/auth.json`.
@@ -1625,56 +1478,24 @@ Review a Codex pull request before you merge it.
 
 ## Verification hosts
 
-A **host** is a machine kew ships a git bundle to and runs one job on, and the
-trust boundary is the same whether that machine is this one (`local`, the
-default) or a Compute Engine instance (`gcp`). A host receives **no** GitHub,
-Linear, Google or cloud credential, and it is never asked to publish anything:
-kew's own broker owns commit, push, PR and report publication.
+`kew verify` runs against a fresh git bundle cloned into a temporary directory
+on the local host (`[hosts] provider = "local"`). The verification checkout
+receives **no** GitHub, Linear, or provider credentials and never pushes or
+merges: kew's host broker owns publication.
 
-The one credential that reaches a host is the **model** credential of an agent
-`dispatch` placed there: only for that run kind, only a name the runner itself
-declares, into that container's environment over the SSH session's stdin — so
-never onto the instance's disk and never onto a command line — and recorded by
-name, never by value, in the `dispatch_remote_launch` audit event. Every other
-credential-shaped name is refused, for every run kind
-(local host execution).
-
-- **Code in as a bundle.** A host gets a git bundle, cloned into a checkout
-  there. It does not get kew's configuration, its ledger, or its audit chain.
-- **Results out as data.** What comes back is an exit code, a wall-clock
-  duration and log text. Nothing a host returns is treated as an instruction —
-  the tool versions `kew hosts provision` records are matched off the recipe's
-  output line by line, stored, and printed.
-- **The job environment is an allowlist.** A declared variable whose *name*
-  reads like a credential (`*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASSWORD*`,
-  `GITHUB_*`, `GH_*`, `LINEAR_*`, `ANTHROPIC_*`, `OPENAI_*`, `OPENROUTER_*`,
-  `GOOGLE_*`, `CLOUDSDK_*`) is refused **by name**, with that name in the
-  message, even when a caller asks for it. A name that is not a shell-usable
-  variable name is refused too, because a remote job's variables are
-  interpolated into the host's command line, where a name cannot be quoted.
-- **One job at a time per host,** held by kew's own lock, so two jobs cannot
-  clone over each other's checkout.
-- **A host's exit code is explicit.** The remote outcome is read off a marker
-  on the host's stdout alone, so a job writing that marker to stderr cannot
-  forge a pass, and a missing marker is an unknown outcome rather than a clean
-  zero.
-- **The machine itself is built from a reviewed recipe** in this repository
-  (`kew/src/kew/hosts/provision/`), not by hand, and only recipes shipped with
-  kew resolve — a path or an unknown name is refused before the host is
-  touched. The recipe installs uv and trivy only from release archives checked
-  against a SHA-256 pinned in `trivy.pin`, on every run — never from an
-  installer script, and never skipped because an installed binary reports the
-  pinned version. The image scan gate identifies trivy by the SHA-256 of its
-  binary, also pinned there, not by the version it reports.
-
-`gcloud` is an optional external CLI, like `docker` and `gh`: probed at use,
-reported by [`kew doctor`](cli/doctor.md), never a Python dependency. See
-Configuration for local host execution
-stop, and what it costs.
+- **Code in as a bundle.** The verification job gets a git bundle cloned into
+  a temporary checkout, without kew's configuration, ledger, or audit chain.
+- **Results out as data.** The job returns an exit code, wall-clock duration,
+  and log text.
+- **The job environment is an allowlist.** Any variable whose name reads like a
+  credential (`*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASSWORD*`, `GITHUB_*`, `GH_*`,
+  `LINEAR_*`, `ANTHROPIC_*`, `OPENAI_*`, `OPENROUTER_*`, `GOOGLE_*`,
+  `CLOUDSDK_*`) is stripped before execution.
+- **One job at a time per host,** held by kew's own verify lease lock.
 
 Before the drive merges a pull request, [`kew verify`](cli/verify.md) runs on
-a host: kew's gate, then the base branch's own tests against the change, which
-the change cannot have edited.
+the local verify host: kew's gate, then the base branch's own tests against the
+change, which the change cannot have edited.
 
 <!-- demo-step: refused-pr/3 -->
 **The merge verify refused it**
@@ -1816,7 +1637,7 @@ Without the explicit environment variable, the test writes only its temporary te
 The printed certification names the exact immutable image IDs and filter-policy digest.
 The worker tag is `SandboxConfig().image`, currently `kew-agent:docker-79a270695810`.
 The proxy tag uses the same suffix with the `kew-switchyard` image name.
-This gate does not certify a different mapped worker image, including an OpenCode image.
+This gate does not certify a different mapped worker image.
 An unproved image pair refuses admission; this node adds no runner or authentication support.
 The synthetic route uses no provider credentials and makes no provider requests.
 Its configuration bytes do not certify production route configuration.
@@ -1837,7 +1658,7 @@ W1.G owner acceptance remains a separate prerequisite for activation.
 
 `kew serve` adds kew's first authenticated network surface: a single-page app
 served at `/`, whose approval inbox lives at `/inbox` in the client router. Its
-write surface, at HEAD, is these eighteen routes — **every one of them depends on
+write surface, at HEAD, is these eighteen routes - **every one of them depends on
 `require_write` (session cookie + `X-Kew-CSRF` double-submit token + `Origin`
 check)**:
 
@@ -1870,11 +1691,11 @@ the startup token rather than by a session it has not issued yet. Reads
 `POST /api/run-requests` is the console's **Run** button (#2537), and it moves
 no trust boundary into the console: the route writes one ledger row and one
 `run_request_queued` audit fact, and the `kew serve` process launches nothing
-and holds no credential. The supervised `kew drive` — which already runs as the
-operator — picks the row up and runs it as a fresh kew child with `KEW_ACTOR`
+and holds no credential. The supervised `kew drive` - which already runs as the
+operator - picks the row up and runs it as a fresh kew child with `KEW_ACTOR`
 set to the operator who queued it, so the command writes the same audit rows it
 would typed in a terminal, and every gate inside it (approvers, budget,
-admission) still applies. What a request may carry is a closed set — `kew
+admission) still applies. What a request may carry is a closed set - `kew
 dispatch N` and `kew epic continue|retry|unhold EPIC ITEM` — each argument one
 plain token with no option, no shell and no second command; the drive re-parses
 the stored text before running it, so a row written around the route runs
@@ -1895,8 +1716,8 @@ fact. Every later attempt with that key gets that request back, including one
 that has since finished, before any gate runs again; it never gets a second
 request. An attempt that wrote nothing left no key behind, and asking again
 decides afresh. The same key sent with another command or model is refused
-(409). While a command and model have a request queued or running — however
-long ago it was queued — a press under any other key is refused (409) rather
+(409). While a command and model have a request queued or running - however
+long ago it was queued - a press under any other key is refused (409) rather
 than joined, and the refusal carries that request: one press is one request.
 The console's lookup of a command and model always includes the request
 holding them, however old, so Run and Copy stay blocked while it is unsettled.
@@ -1919,25 +1740,25 @@ and starts nothing. The console shows `superseded` as settled.
 lands off-box: it asks the tracker (a `gh` subprocess against the repo in
 `project.repo`, or one Linear API call), so a cross-origin page could otherwise
 make the operator's browser spend a GitHub rate budget the dispatch driver
-shares — CORS would stop it reading the answer, not from causing the request. A
+shares - CORS would stop it reading the answer, not from causing the request. A
 request whose `Origin` is outside the allowlist is refused 403 (the same
 allowlist writes use, so a declared `extra_origins` host still reads); a request
-carrying no `Origin` but a cross-site `Sec-Fetch-Site` — an `<img src>` or a
-form navigation on another page — is refused too. A same-origin GET declares
+carrying no `Origin` but a cross-site `Sec-Fetch-Site` - an `<img src>` or a
+form navigation on another page - is refused too. A same-origin GET declares
 neither, so the panel is unaffected. The service
 behind it also rations tracker reads (30 per minute, process-wide) so a
 permitted caller cannot spend without bound either; past the ration the read is
 reported unavailable rather than attempted. The ration counts only reads that
-reach the tracker: a read refused before one is made — an id that is not an
+reach the tracker: a read refused before one is made - an id that is not an
 issue number, no `project.repo`, no Linear key, or one of the read's own
-bounds — spends none of it, so a permitted caller cannot exhaust the window
+bounds - spends none of it, so a permitted caller cannot exhaust the window
 with requests that never leave the box.
 
 `POST /api/palette/ask` writes no state an operator acts on, but it spends: each
 call is one model request recorded as an `interactive_usage` row. So it takes the
 full write guard, and a cross-site page cannot make the operator's browser pay
-for one. The model sees the query and the ids and labels the palette sent —
-never an item body, a token or a cookie — and its answer is filtered to ids that
+for one. The model sees the query and the ids and labels the palette sent -
+never an item body, a token or a cookie - and its answer is filtered to ids that
 request carried, so the most it can do is reorder entries the operator could
 already see. Selecting one is the palette's ordinary press, confirm step
 included.
@@ -1963,7 +1784,7 @@ The `KEW_SERVE_TOKEN` environment variable overrides the file-based token (usefu
 
 **Baseline response headers.** Every response carries `X-Content-Type-Options:
 nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and this
-`Content-Security-Policy` — independent of `--expose`:
+`Content-Security-Policy` - independent of `--expose`:
 
 ```text
 default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';
@@ -1973,7 +1794,7 @@ base-uri 'self'; form-action 'self'; object-src 'none'
 
 `script-src` and `style-src` include **`'unsafe-inline'`**: the built SvelteKit
 shell hydrates from inline tags, so the policy bounds *origins*, not injected
-inline script. It is not an XSS backstop — read it as same-origin isolation
+inline script. It is not an XSS backstop - read it as same-origin isolation
 (no cross-origin loads, no framing, no `<base>` or form retargeting) rather
 than as script control.
 
@@ -1981,7 +1802,7 @@ than as script control.
 
 **Read guard.** In the default loopback-only mode, reads from a loopback peer are permitted without a session, unless the request carries a forwarding header (`Forwarded`, `Via`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Forwarded-Proto`, `X-Forwarded-Server` or `X-Real-IP`). Such a header marks a reverse proxy on the same host relaying someone else's request, so that read needs a session too, and a stream opened that way re-checks the session on every poll. Another local user on the same machine can still read without a session.
 
-This detection is header-based, and it fails open. A proxy that adds none of these headers looks exactly like a local reader: nginx's default `proxy_pass`, HAProxy without `option forwardfor`, `stunnel`, `socat`, an `ssh -L` tunnel, or a proxy that strips the headers it adds. Behind any of those, every read is served session-free to anyone who can reach the proxy. The control for any proxy is `expose = true` (or `--expose`): when it is active, all **API** reads (`/api/*`) require a valid session, the loopback-peer bypass is disabled, and no header decides anything. (The SPA shell served at `/` — including `/inbox` — is static and unauthenticated; it contains no data, and every data call it makes hits the authenticated API.)
+This detection is header-based, and it fails open. A proxy that adds none of these headers looks exactly like a local reader: nginx's default `proxy_pass`, HAProxy without `option forwardfor`, `stunnel`, `socat`, an `ssh -L` tunnel, or a proxy that strips the headers it adds. Behind any of those, every read is served session-free to anyone who can reach the proxy. The control for any proxy is `expose = true` (or `--expose`): when it is active, all **API** reads (`/api/*`) require a valid session, the loopback-peer bypass is disabled, and no header decides anything. (The SPA shell served at `/` - including `/inbox` - is static and unauthenticated; it contains no data, and every data call it makes hits the authenticated API.)
 
 **No schema or docs pages.** kew does not serve `/openapi.json`, `/docs` or `/redoc`. With the SPA mounted, those paths return the shell like any other client route.
 
@@ -1994,29 +1815,29 @@ By default, `kew serve` binds to `127.0.0.1:8765` (loopback only). To bind a non
 
 Either form is required; a non-loopback `host` without `expose` is rejected at startup with an actionable error. See [`kew serve`](cli/serve.md) and [Configuration](configuration.md#flight_recorder) for details.
 
-**Exposure refuses plaintext transport.** kew serves HTTP and never terminates TLS, so an exposed bind would carry the admin token (pasted into the sign-in form) and the session cookie that follows it in the clear. `kew serve` therefore refuses to start when `expose` is on and `[flight_recorder].trusted_proxies` is empty: listing the TLS-terminating reverse proxy's address is how the operator declares that the hop in front of kew is not plaintext. In exposed mode both cookies are set `Secure` unconditionally — kew's own view of the request is plaintext HTTP behind the proxy, and that hop must never be what downgrades the cookie to one a browser will replay over HTTP.
+**Exposure refuses plaintext transport.** kew serves HTTP and never terminates TLS, so an exposed bind would carry the admin token (pasted into the sign-in form) and the session cookie that follows it in the clear. `kew serve` therefore refuses to start when `expose` is on and `[flight_recorder].trusted_proxies` is empty: listing the TLS-terminating reverse proxy's address is how the operator declares that the hop in front of kew is not plaintext. In exposed mode both cookies are set `Secure` unconditionally - kew's own view of the request is plaintext HTTP behind the proxy, and that hop must never be what downgrades the cookie to one a browser will replay over HTTP.
 
-**Forwarded headers.** `X-Forwarded-For` and `X-Forwarded-Proto` are honoured only from the addresses in `[flight_recorder].trusted_proxies` (IP addresses or CIDR networks). With none configured — the default — kew believes no forwarded header from any peer, including `127.0.0.1`; otherwise a local process could rewrite the peer address the read guard checks.
+**Forwarded headers.** `X-Forwarded-For` and `X-Forwarded-Proto` are honoured only from the addresses in `[flight_recorder].trusted_proxies` (IP addresses or CIDR networks). With none configured - the default - kew believes no forwarded header from any peer, including `127.0.0.1`; otherwise a local process could rewrite the peer address the read guard checks.
 
 ### Writes: approve, deny, stop
 
-**Approve / deny.** Approving a hold via the inbox calls the same `decide_hold` service function as `kew approve`/`kew deny`. It releases the hold to `ready` (approve) or parks it (deny). The running scheduler detects the label change and dispatches — the web process does not spawn an agent.
+**Approve / deny.** Approving a hold via the inbox calls the same `decide_hold` service function as `kew approve`/`kew deny`. It releases the hold to `ready` (approve) or parks it (deny). The running scheduler detects the label change and dispatches - the web process does not spawn an agent.
 
-Approving requires `gh` to be authenticated in the process running `kew serve`. If GitHub is unreachable, the inbox returns HTTP 502 with `gh_error` — it does not silently mark the hold as resolved.
+Approving requires `gh` to be authenticated in the process running `kew serve`. If GitHub is unreachable, the inbox returns HTTP 502 with `gh_error` - it does not silently mark the hold as resolved.
 
-**Stop.** The stop write signals process groups (real kill: `SIGTERM`, then `SIGKILL` after a grace period). It runs synchronously and is best-effort — it does not add a false timeout guard.
+**Stop.** The stop write signals process groups (real kill: `SIGTERM`, then `SIGKILL` after a grace period). It runs synchronously and is best-effort - it does not add a false timeout guard.
 
 ### Actor honesty
 
 A web approval is audited with `source="web"` and the actor set to the OS user running `kew serve`. The token proves possession of the server process, not a distinct browser identity. Web approvals are identically policy-bound to CLI approvals: the `[approval].approvers` allowlist (if set) still gates whether the operator may approve.
 
-Do not interpret the token as a multi-user identity mechanism — there is one shared token, and it authenticates the operator who controls the machine, not a named user.
+Do not interpret the token as a multi-user identity mechanism - there is one shared token, and it authenticates the operator who controls the machine, not a named user.
 
 ### Reverse proxies
 
-If you place `kew serve` behind a reverse proxy (nginx, Caddy, etc.), the loopback peer-check is meaningless — all connections appear to come from the proxy. Set `--expose` (or `[flight_recorder].expose = true`) so reads require a session regardless of peer; do not rely on kew's loopback bypass.
+If you place `kew serve` behind a reverse proxy (nginx, Caddy, etc.), the loopback peer-check is meaningless - all connections appear to come from the proxy. Set `--expose` (or `[flight_recorder].expose = true`) so reads require a session regardless of peer; do not rely on kew's loopback bypass.
 
-Because the browser's public `Origin` never matches kew's internal `host:port`, declare it in `[flight_recorder].extra_origins` (e.g. `["https://kew.example.com"]`) or every write 403s. Each entry is a bare origin — scheme + host, optional port, no path. See the [Reverse proxy + TLS recipe](cli/serve.md#reverse-proxy-tls) for the full nginx/Caddy setup.
+Because the browser's public `Origin` never matches kew's internal `host:port`, declare it in `[flight_recorder].extra_origins` (e.g. `["https://kew.example.com"]`) or every write 403s. Each entry is a bare origin - scheme + host, optional port, no path. See the [Reverse proxy + TLS recipe](cli/serve.md#reverse-proxy-tls) for the full nginx/Caddy setup.
 
 Declare the proxy's own address in `[flight_recorder].trusted_proxies` as well: without it, exposing is refused at startup, and kew ignores the proxy's `X-Forwarded-*` headers.
 

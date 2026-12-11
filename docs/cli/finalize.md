@@ -21,7 +21,7 @@ output, so a governed remediation (a review round, `kew resolve`, `kew ci-fix`)
 can bind a head the operator published by hand. An unreachable origin never
 blocks the repair: no head is named, and the finalize event records why rather
 than reading as "this run published nothing". Neither does a head another run
-already claims — finalizing a second run stranded on the same branch leaves the
+already claims - finalizing a second run stranded on the same branch leaves the
 first run's claim standing and records why it named no head, because a second
 claim on one head would refuse the branch as ambiguous for good. For the
 operator's *later* commits on that branch, see

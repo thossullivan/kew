@@ -58,7 +58,7 @@ still needs a working `gh`.
 
 ## Notes
 
-- Running `kew stop` with nothing in flight still engages the latch —
+- Running `kew stop` with nothing in flight still engages the latch -
   that is the point of a circuit breaker.
 - Running it twice is harmless; the second invocation reports the fleet
   is already stopped.

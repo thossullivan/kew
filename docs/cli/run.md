@@ -39,18 +39,13 @@ kew run --dry-run --show-prompt
 kew run --drain --workers 3
 ```
 
-`--workers N` sets the concurrency cap for this invocation — the fleet-wide one,
-[`[fleet] max_concurrent`](../configuration.md#fleet), which counts agents in
-flight *anywhere*: on this machine and on any Compute Engine instance. It writes
+`--workers N` sets the concurrency cap for this invocation - the fleet-wide
+[`[fleet] max_concurrent`](../configuration.md#fleet) ceiling. It writes
 both that key and `[parallel] max_workers`, so a configured fleet cap cannot
 shadow the flag. Values below `1` are refused.
 
 A held issue is released with [`kew dispatch <issue> --approve`](dispatch.md).
 A run left awaiting host publication is repaired with [`kew finalize <run-id>`](finalize.md).
-
-> **Note:** `run --drain` is *continuous dispatch* (drains the ready queue). It is
-> unrelated to `kew dispatch <issue> --loop`, which supervises a single issue as a
-> first-class, verified loop. See [`kew dispatch`](dispatch.md).
 
 ## JSON result summary
 

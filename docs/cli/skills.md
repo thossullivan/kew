@@ -54,8 +54,8 @@ kew skills diff handoff                  # show drift for one artifact
 |---|---|
 | `not-installed` | Nothing at the target path yet. |
 | `current` | Installed copy matches the shipped content exactly. |
-| `outdated` | Installed copy matches a prior shipped version — safe to auto-update. For the `security-guard` hook, this means the file still carries the `# managed-by: kew` header but its content no longer matches the current re-render (including a hand-edit that left the header in place); `update` overwrites it silently. |
-| `locally-modified` | Installed copy doesn't match any known shipped version — someone hand-edited it. For the `security-guard` hook specifically, this only fires once the `# managed-by: kew` header has been removed or the file replaced outright — kew still owns (and will overwrite) any file carrying that header. |
+| `outdated` | Installed copy matches a prior shipped version - safe to auto-update. For the `security-guard` hook, this means the file still carries the `# managed-by: kew` header but its content no longer matches the current re-render (including a hand-edit that left the header in place); `update` overwrites it silently. |
+| `locally-modified` | Installed copy doesn't match any known shipped version - someone hand-edited it. For the `security-guard` hook specifically, this only fires once the `# managed-by: kew` header has been removed or the file replaced outright - kew still owns (and will overwrite) any file carrying that header. |
 
 `kew skills list --json` prints the same rows as one JSON document on stdout:
 
@@ -71,11 +71,11 @@ kew skills diff handoff                  # show drift for one artifact
 ```
 
 `state` is one of the four states above. `installed` is `false` only for
-`not-installed`. `drift` is `true` only for `locally-modified` — the hand edit
+`not-installed`. `drift` is `true` only for `locally-modified` - the hand edit
 `kew skills diff` shows and `update` refuses to overwrite without `--force`.
 An `outdated` copy is kew's own older version, so it is not drift.
 
-Skills compare by sha256 against the manifest's current and historical hashes. The `security-guard` hook compares differently: it re-renders the template with your current `kew.toml` and checks for the `# managed-by: kew` header rather than matching against a fixed set of historical hashes — see [Guard updates preserve your config](../skills.md#guard-updates-preserve-your-config) for why that matters and where to put durable customizations.
+Skills compare by sha256 against the manifest's current and historical hashes. The `security-guard` hook compares differently: it re-renders the template with your current `kew.toml` and checks for the `# managed-by: kew` header rather than matching against a fixed set of historical hashes - see [Guard updates preserve your config](../skills.md#guard-updates-preserve-your-config) for why that matters and where to put durable customizations.
 
 ## `kew skills install [names…] [--all] [--force]`
 
@@ -94,7 +94,7 @@ Prints a unified diff of installed-vs-shipped for each artifact that has drifted
 
 ## Runner scope (v1)
 
-Skills at `.claude/skills/<name>/SKILL.md` are read by **Claude Code only** — including headless (`claude -p`) dispatch runs. The `opencode`, `pi`, and `lemonade` runners do not read `.claude/skills/` in v1; installed skills have no effect on dispatches routed through them. See [Runners](../runners/index.md) for routing.
+Skills at `.claude/skills/<name>/SKILL.md` are read by **Claude Code** (including headless `claude -p` dispatch runs) and any `[agent.custom]` harness that explicitly supports `.claude/skills/`. See [Runners](../runners/index.md) for routing.
 
 Official Codex does not read these `.claude/skills/` artifacts. It may read
 regular repository policy under `.codex/rules/` and `.codex/skills/`; kew

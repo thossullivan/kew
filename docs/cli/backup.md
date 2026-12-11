@@ -40,6 +40,6 @@ See the shared [exit-code scheme](exit-codes.md).
 
 ## See also
 
-[Operations guide](../operations.md) — backup cadence, archive contents, what env-var overrides are not captured, and retention.
+[Operations guide](../operations.md) - backup cadence, archive contents, what env-var overrides are not captured, and retention.
 
-[`kew restore`](restore.md) — restore a backup archive.
+[`kew restore`](restore.md) - restore a backup archive.

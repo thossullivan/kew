@@ -9,31 +9,31 @@ Each section gives the cause and the fix. For a runner on a local model, see
 
 kew queries GitHub for issues with the `ready` label. If nothing is picked:
 
-1. **Check labels** — verify the issue has the `ready` label and a priority label (`p0-critical` through `p3-low`):
+1. **Check labels** - verify the issue has the `ready` label and a priority label (`p0-critical` through `p3-low`):
    ```bash
    gh issue list --label ready
    ```
-2. **Check authentication** — ensure `gh` is authenticated and can access the repo:
+2. **Check authentication** - ensure `gh` is authenticated and can access the repo:
    ```bash
    gh auth status
    ```
-3. **Check config** — verify `project.repo` in `kew.toml` matches your repository, or that `gh` auto-detects it correctly:
+3. **Check config** - verify `project.repo` in `kew.toml` matches your repository, or that `gh` auto-detects it correctly:
    ```bash
    kew run --dry-run
    ```
-4. **Already in-progress** — issues labeled `in-progress` or `agent-working` are excluded from selection. Check if the issue is already being worked on.
+4. **Already in-progress** - issues labeled `in-progress` or `agent-working` are excluded from selection. Check if the issue is already being worked on.
 
 ## "Agent times out"
 
 The agent is killed after `agent.timeout_minutes` (default: 120 minutes). If your agent consistently times out:
 
-1. **Increase the timeout** — set a higher value in `kew.toml`:
+1. **Increase the timeout** - set a higher value in `kew.toml`:
    ```toml
    [agent]
    timeout_minutes = 180
    ```
-2. **Check the complexity label** — `complex` issues get more token budget guidance but still respect the timeout. Consider breaking the issue into smaller pieces.
-3. **Check the issue scope** — issues that touch many files or require cross-cutting changes are more likely to time out. Use the `simple` / `medium` / `complex` labels to set expectations.
+2. **Check the complexity label** - `complex` issues get more token budget guidance but still respect the timeout. Consider breaking the issue into smaller pieces.
+3. **Check the issue scope** - issues that touch many files or require cross-cutting changes are more likely to time out. Use the `simple` / `medium` / `complex` labels to set expectations.
 
 A run that failed with the error category `stream_silent` was stopped sooner: its model call wrote nothing for `agent.no_output_minutes` (default 15), so kew read the provider as stalled; a reviewer round stopped this way is retried on the next tick ([Silent runs](configuration.md#agent-no-output-minutes)).
 
@@ -53,18 +53,18 @@ runs the review or remediation. A run already in progress finishes.
    ```bash
    kew status --cost
    ```
-2. **Increase limits** — adjust `[budget]` in `kew.toml`:
+2. **Increase limits** - adjust `[budget]` in `kew.toml`:
    ```toml
    [budget]
    per_issue_usd = 20.0
    daily_usd = 100.0
    weekly_usd = 400.0
    ```
-3. **Force past the check** — use `--force-budget` to bypass budget checks for a single hand-run command (`kew dispatch`, `kew review`, `kew resolve`). The epic drive has no bypass:
+3. **Force past the check** - use `--force-budget` to bypass budget checks for a single hand-run command (`kew dispatch`, `kew review`, `kew resolve`). The epic drive has no bypass:
    ```bash
    kew dispatch 42 --force-budget
    ```
-4. **Per-run cap** — the per-run cap (`agent.max_budget_usd`) is separate from the aggregate budget. Increase it if individual runs are hitting the limit:
+4. **Per-run cap** - the per-run cap (`agent.max_budget_usd`) is separate from the aggregate budget. Increase it if individual runs are hitting the limit:
    ```toml
    [agent]
    max_budget_usd = 15.0

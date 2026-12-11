@@ -1,27 +1,25 @@
 # Choosing a Local Model
 
-This page helps you choose a local model for kew's Lemonade runner: what fits
-your RAM, which models handle tool calls well, and why the context window needs
-raising. Running local models offers several advantages:
+This page helps you pick a local model behind kew's `[agent.custom]` harness adapter and an external OpenAI/Anthropic-compatible proxy (such as Ollama, vLLM, LiteLLM, or Lemonade Server). Local models change three things:
 
-- **$0 per run** — no API costs
-- **Nothing leaves the machine** — complete data privacy
-- **Wall-clock and watts, not dollars** — the honest cost axis
+- **$0 per run** - no API bills
+- **Nothing leaves the machine** - full data locality
+- **Wall-clock and watts, not dollars** - the real cost axis
 
 ## Sizing to Your RAM
 
 - ~7–9B models fit comfortably on 16GB RAM
-- 30B **MoE** (e.g. Qwen3-Coder-30B-A3B, ~3B active) fits ~32GB and is faster than a dense 30B
-- Dense 30B+ models require more RAM
+- 30B **MoE** (e.g. Qwen3-Coder-30B-A3B, ~3B active) fits ~32GB and runs faster than a dense 30B
+- Dense 30B+ models need more RAM
 
 ## Pick a Coding-Tuned Model
 
-Tool-calling reliability matters most. Coder-tuned models (Qwen2.5-Coder, Qwen3-Coder) emit well-formed tool calls far more reliably than general models.
+Tool-calling reliability matters most. Coder-tuned models (Qwen2.5-Coder, Qwen3-Coder) emit valid tool calls far more reliably than general-purpose chat models.
 
 ## Set an Adequate Context Window
 
-The default context window of 4096 tokens is often too small for kew's prompts and file analysis. See [Local Runner Troubleshooting](runners/troubleshooting.md#context-window-too-small) for how to increase it.
+The default 4,096-token context window is too small for kew's prompts and repo context. Raise your local server's context limit to at least 32k tokens; see [Runner Troubleshooting](runners/troubleshooting.md#context-window-too-small).
 
-## The Honest Cost Axis
+## Pricing Prefix
 
-Local inference costs are measured in wall-clock time and watts, not dollars. This makes it easier to reason about performance trade-offs.
+Route local models with a `local/` or `custom/` model prefix (for example `local/qwen3-coder:30b`) so kew meters them at `$0.00` without failing pricing completeness checks.

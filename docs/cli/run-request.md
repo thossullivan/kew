@@ -57,11 +57,11 @@ Each of them authorizes agent spend, so queueing one is refused for an actor
 outside `[approval].approvers` (an empty list admits anyone), as the console's
 other spend verbs are.
 
-Anything else — `kew epic run`, a command with options — stays a command to copy.
+Anything else - `kew epic run`, a command with options - stays a command to copy.
 
 **What happens to it.** A request is `queued`, then `running`, then `done`
 when the command succeeds or `failed` when it does not (or could not start),
-with the tail of its output kept on the request. The drive `refused` it — recording why —
+with the tail of its output kept on the request. The drive `refused` it - recording why -
 when it has waited in the queue for more than an hour (not counting time it
 waited on a running local merge verify), when its operator is no
 longer in `[approval].approvers`, or when the fleet is stopped, the drive is held
@@ -71,7 +71,7 @@ is `superseded` instead when its item already has a run in flight, or a
 dispatch run that started after the request was queued (the same command
 copied and run in a terminal, say). The request names that run, and nothing is
 started. Queueing a command that is already queued or
-running returns that request rather than a second one — even one queued for
+running returns that request rather than a second one - even one queued for
 more than an hour. The drive refuses that one when it reaches it, and only then
 does queueing the command again write a new request.
 

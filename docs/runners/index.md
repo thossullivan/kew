@@ -78,51 +78,17 @@ The following table compares the available runners to help you choose the right 
 | **Official Codex** | OpenAI direct | API-equivalent included-plan value | Explicit host dispatch |
 | **Custom** | Operator-configured | Reported or unpriced | Custom harnesses and self-hosted routers |
 
-Each runner is a thin adapter (in `kew/runners/`) that kew shells out to and supervises. Per-runner options — binary path, extra flags, provider knobs — live in that runner's `kew.toml` section; see [Configuration](../configuration.md).
+Each runner is a thin adapter (in `kew/runners/`) that kew shells out to and supervises. Per-runner options - binary path, extra flags, provider knobs - live in that runner's `kew.toml` section; see [Configuration](../configuration.md).
 
-## Switchyard transport
+## External proxy transport
 
-!!! warning "Experimental"
-    Switchyard transport remains rollout-gated and requires human approval.
-    Use it only with supervision and the required pinned configuration.
-
-Claude Code supports the optional Switchyard transport through its native
-Anthropic Messages interface. Kew applies the configured endpoint with Claude
-Code's documented, child-local `ANTHROPIC_BASE_URL` override and supplies the
-exact configured route through `--model`. Fresh and resumed sessions use the
-same override, and Kew does not write Claude project or user configuration.
-
-Direct mode remains the default and does not change or remove an
-operator-provided Anthropic endpoint. Switchyard owns upstream provider
-credentials; endpoint and route configuration contain no credential values.
-
-When the inference transport is `switchyard`, the official Codex runner uses
-the configured route as its exact model and supplies a run-local custom
-provider over the OpenAI Responses wire API. The endpoint and provider are
-passed only through Codex CLI configuration overrides; kew does not write user
-or project Codex configuration. Codex receives the endpoint's `/v1` API base;
-JSONL events, native resume, reasoning effort, and the existing host
-authentication remain unchanged.
-
-Switchyard support is earned per runner; speaking a compatible API is not
-enough. The v1 rollout matrix is intentionally narrow:
-
-| Runner | Switchyard v1 status | Boundary |
-| --- | --- | --- |
-| `codex` | Passthrough-capable | OpenAI Responses; explicit selection and Codex CLI 0.145.0+; native authentication may be presented to the configured endpoint. |
-| `claude-code` | Passthrough-capable | Anthropic Messages; child-local `ANTHROPIC_BASE_URL`; native authentication may be presented to the configured endpoint. |
-| `opencode`, `pi`, `hermes`, `lemonade` | Refused | No proven isolated v1 override; Kew fails before runner launch. |
-
-Passthrough capability is not rollout approval. Direct remains the default,
-and the exact binary, route configuration, runner/model, corpus, canary, and
-benchmark evidence require the independent UAT gate
-(a maintainer-held record that is
-not published). Random,
-classifier, stage routing, and automatic direct fallback remain disabled.
-Runner-reported tokens/cost stay authoritative; process-wide proxy metrics are
-diagnostic observations only. See
-[Switchyard operations](../operations.md#switchyard-passthrough-operations)
-for startup, failure, shutdown, and Rollback procedures.
+Direct provider connections remain the default. To route `claude-code`, `codex`,
+or `custom` through an external OpenAI- or Anthropic-compatible proxy (such as
+Switchyard, LiteLLM, Ollama, or vLLM), set `[inference_transport]` with your
+proxy's `endpoint` and `route`, or set `[agent.custom]` `base_url` / `base_url_env`.
+kew forwards only the child-local endpoint override and never writes user or
+project CLI configuration. Runner-reported token counts and kew's pricing table
+remain the accounting authority.
 
 ## Running a runner in a sandbox
 
@@ -139,15 +105,10 @@ Per-runner variation belongs *inside* the image, not in kew.
 
     A resolved container runner needs both a mapped image and a nonempty
     approved credential declaration. Missing either half fails closed. Official
-    Codex declares runner-native containment in code instead, and the
-    declaration is read **per runtime**. On `runtime = "docker"` or `"podman"`
-    it stays on the host under Codex `workspace-write` and records posture
-    `native`; mapping an image is neither required nor used. On
-    `runtime = "openshell"` kew holds the stronger boundary, so a gateway-launched
-    Codex dispatch is contained and *does* need `[sandbox.images].codex` mapped
-    — see [the Codex reference](codex.md#posture-per-runtime) for the runs on
-    that runtime which stay `native`. Configuration cannot grant any runner
-    native status.
+    Codex declares runner-native containment in code instead: on `docker` and
+    `podman` it stays on the host under Codex `workspace-write` and records
+    posture `native`; mapping an image is neither required nor used.
+    Configuration cannot grant any runner native status.
 
     Do not route a non-Claude runner through the legacy single `[sandbox].image`;
     use an explicit `[sandbox.images]` mapping and the runner's own declared
@@ -159,25 +120,23 @@ Set a `default` runner, then optionally route by issue **complexity** (`simple` 
 
 ```toml
 [routing]
-default = "claude-code"                                                            # default runner
-simple  = { runner = "opencode",    model = "openrouter/google/gemini-3.8-flash" } # cheap model for easy issues
-complex = { runner = "claude-code", model = "claude-opus-4-8" }                    # strongest for hard issues
+default = "claude-code"                                                   # default runner
+simple  = { runner = "custom",      model = "local/qwen3-coder:30b" }     # local/custom harness for easy issues
+complex = { runner = "claude-code", model = "claude-opus-5" }             # strongest for hard issues
 ```
 
 A tier may be a full `{ runner, model }` table or a bare string shorthand (`medium = "claude-code"`). kew classifies each issue's complexity (from labels / heuristics) and picks the matching tier, falling back to `default`.
 
 ### Inferring the runner from the model
 
-If you set only a **model**, kew infers the runner from the model name, so most setups need no explicit `runner`:
+If you set only a **model**, kew infers the runner from the model name:
 
 | Model prefix | Runner |
 |--------------|--------|
 | `claude-*` | `claude-code` |
-| `gemini-*`, `gpt-*`, `o1-*`, `o3-*`, `o4-*`, `ollama/*` | `opencode` |
+| `local/*`, `custom/*`, `ollama/*` | `custom` |
 
-`pi`, `hermes`, and `codex` are never inferred. Select them explicitly. The
-`openrouter/*` prefix stays mapped to `opencode`, and GPT/o-series inference
-continues to select OpenCode rather than the official Codex runner.
+`codex` is never inferred; select it explicitly under `[routing]` or `[agent]`.
 
 ## Cost & honesty across runners
 
@@ -191,9 +150,7 @@ See the value-leverage framing in [`kew report`](../cli/report.md).
 The per-model scorecard compares your fleet's merge rate, review cycles, and cost per merged PR.
 Run `kew report --models` to view that scorecard.
 
-For runners that emit OpenTelemetry usage (e.g. Claude Code interactive sessions), `kew ingest` folds that into the same record so dispatched and interactive spend live in one place.
-
 ## Next
 
-- [Official Codex runner](codex.md) — official login, native sandbox, and host publication.
-- [Configuration](../configuration.md) — routing and all `[agent.<runner>]` sections.
+- [Official Codex runner](codex.md) - official login, native sandbox, and host publication.
+- [Configuration](../configuration.md) - routing and all `[agent.<runner>]` sections.

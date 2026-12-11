@@ -13,13 +13,13 @@ OpenAI-compatible endpoint. Each section gives the symptom and the fix.
 
 **Symptom:** Requests return an empty models list or a model-not-found error.
 
-**Fix:** Load/pull a model into your local server first, and confirm the served model id matches the `lemonade/<model-id>` in `kew.toml`.
+**Fix:** Load/pull a model into your local server first, and confirm the served model id matches the `local/<model-id>` or `custom/<model-id>` entry in `kew.toml`.
 
 ## Wrong port / base_url
 
 **Symptom:** Connection refused.
 
-**Fix:** Confirm the server's port and set `[agent.lemonade] base_url` to match (Lemonade defaults to `http://localhost:13305/v1`).
+**Fix:** Confirm the server's port and set `[agent.custom] base_url` (or `[inference_transport.switchyard] endpoint`) to match your local proxy (for example `http://127.0.0.1:11434/v1` or `http://127.0.0.1:4000/v1`).
 
 ## Slow first token
 

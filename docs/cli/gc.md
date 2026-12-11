@@ -34,7 +34,7 @@ It opens the run ledger read-only, so it never records the ledger's identity: a 
 ## Agent image tags
 
 Without `--images`, `kew gc` lists no image tags.
-With `--images`, it also lists the `kew-agent`, `kew-agent-codex` and `kew-agent-opencode` image tags that `kew doctor` reports as stale: tags that no `[sandbox]` image setting, packaged pin or container uses.
+With `--images`, it also lists the `kew-agent` and `kew-agent-codex` image tags that `kew doctor` reports as stale: tags that no `[sandbox]` image setting, packaged pin or container uses.
 `kew gc --apply --images` removes them; `--apply` alone removes no tag.
 Image tags are printed with the size the container runtime reports, which can share layers with other images, so they are not in the byte total.
 

@@ -33,7 +33,7 @@ about to push, so the head names its producer.
 A head kew did not push carries no such record. When an owner approves output
 held in `publication_review_required` and the operator publishes the files by
 hand, or when an operator pushes a fix for a review finding, the branch head is
-unclaimed — and every governed remediation on that branch refuses it with
+unclaimed - and every governed remediation on that branch refuses it with
 `publication ancestry is ambiguous and protected output is not releasable`.
 
 `kew publication attest` records the missing claim: this named human says this
@@ -50,24 +50,24 @@ to. It is deliberately narrow:
   assumed to have produced a commit nobody claimed.
 - Only two commit shapes bind. A **single-parent commit** binds through that
   parent. A **two-parent merge** binds through its first parent, and only when
-  its second parent is reachable from the freshly fetched base branch — the
+  its second parent is reachable from the freshly fetched base branch - the
   merge an operator makes by hand when a base conflict cannot be resolved
   automatically. An octopus merge, a merge of something that is not the base,
   and a merge made the other way round (the bound head as the *second* parent)
   are each refused by name. The base branch is `branches.base` from your
-  config, or — when that is unset — the default branch of the repository the
+  config, or - when that is unset - the default branch of the repository the
   command reads, which is the repository you run it in, not whatever checkout
   your shell happens to be in.
 - A **chain of up to 10 such commits** binds, not just the head's own parent.
   Merging the base into the branch and then fixing a test on top is two
   commits, and folding them into one needs a force push that operator hooks
-  and branch rulesets commonly block — so the path from the head is walked,
+  and branch rulesets commonly block - so the path from the head is walked,
   first parent by first parent, until it reaches a bound commit. Every commit
   on that path must be one of the two shapes above; one that is not refuses
   the whole chain and is named in the refusal, as is a path that runs past ten
   commits without reaching a bound one. A commit on the path that is itself
-  **claimed** by a claim that does not bind — two claims holding one commit, or
-  a producer whose publication credentials are refused — stops the walk as
+  **claimed** by a claim that does not bind - two claims holding one commit, or
+  a producer whose publication credentials are refused - stops the walk as
   well: the path is never taken past it to bind an older producer. The claim
   records every commit it bound through, and the bound commit the chain
   reached.

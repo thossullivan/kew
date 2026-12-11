@@ -15,7 +15,7 @@ Options:
   -m, --model TEXT
 ```
 
-`kew model-eol` reads a **curated model lifecycle registry** — the
+`kew model-eol` reads a **curated model lifecycle registry** - the
 `lifecycle` of each row in the reviewed, version-controlled model catalog
 (`kew/src/kew/models.json`) that ships inside the kew wheel. Dispatch,
 `kew doctor`, and this command all read the same packaged registry offline and
@@ -32,9 +32,9 @@ kew model-eol check --model openrouter/deepseek/deepseek-v4-pro
 ## Checking coverage
 
 `kew model-eol check` is read-only and networkless. It validates the registry
-and then checks the model ids your configuration actually names — the agent
+and then checks the model ids your configuration actually names - the agent
 model, the pinned reviewer model, every resolved `[routing]` entry, and the
-`[pricing]` override ids — plus any extra id passed with `--model`
+`[pricing]` override ids - plus any extra id passed with `--model`
 (repeat the option for more than one).
 
 See the shared [exit-code scheme](exit-codes.md).
@@ -45,18 +45,18 @@ Exit codes are exact:
 | --- | --- |
 | `0` | Every checked id has a curated row. Advisories may still have been printed. |
 | `1` | At least one configured or `--model` id has **no curated row at all**. Add the row in a reviewed PR. |
-| `2` | The registry document itself is invalid — a configuration error, not drift. Printed as the three-line config envelope (see [configuration errors](../configuration.md)) with the registry's reason on the fix line. |
+| `2` | The registry document itself is invalid - a configuration error, not drift. Printed as the three-line config envelope (see [configuration errors](../configuration.md)) with the registry's reason on the fix line. |
 
 Two advisory lines mean different things and are worth reading carefully:
 
-- `registry gap` — there is no curated row for that id (or the row carries an
+- `registry gap` - there is no curated row for that id (or the row carries an
   unknown status). kew has nothing reviewed to say about the model. Only this
   state produces exit `1`.
-- `lifecycle unverified` — a row exists with status `untracked`: the model is
+- `lifecycle unverified` - a row exists with status `untracked`: the model is
   known and covered, but no first-party lifecycle documentation has been
   reviewed for it yet. This exits `0`.
 
-Actionable statuses — `watch`, `scheduled`, `retiring`, `retired` — warn with
+Actionable statuses - `watch`, `scheduled`, `retiring`, `retired` - warn with
 the shutdown date and replacement when the registry records them, and also exit
 `0`. Lifecycle data is advisory: it never refuses a dispatch.
 
@@ -116,11 +116,11 @@ Evidence is typed, not a free-text note. Each record names what was consulted
 (`kind`), where (`url`), and when it was last read (`checkedAt`). The `kind` is
 what decides how much the record can prove:
 
-- A **first-party provider lifecycle document or announcement** — for example
-  `provider-lifecycle-doc` — is the only evidence that can justify a lifecycle
+- A **first-party provider lifecycle document or announcement** - for example
+  `provider-lifecycle-doc` - is the only evidence that can justify a lifecycle
   claim (`ok`, `watch`, `scheduled`, `retiring`, `retired`).
-- A **router or provider catalog listing** — for example `router-catalog` or
-  `provider-catalog` — establishes only that a route id exists and is currently
+- A **router or provider catalog listing** - for example `router-catalog` or
+  `provider-catalog` - establishes only that a route id exists and is currently
   available. Availability is not lifecycle proof.
 
 Absence of evidence, inference from availability, or a third-party summary all
@@ -138,7 +138,7 @@ The registry is updated by reviewed pull request:
 - whenever a routed, reviewer, or priced model id changes;
 - whenever a provider publishes a lifecycle notice for a covered model.
 
-Git history is the provenance ledger — who changed a lifecycle fact, when, and
+Git history is the provenance ledger - who changed a lifecycle fact, when, and
 against what evidence is answered by `git log` on the registry file. There is no
 self-digest, no snapshot age field, and no runtime or CI freshness nag, because
 a curated document's staleness is a review question, not something a timestamp

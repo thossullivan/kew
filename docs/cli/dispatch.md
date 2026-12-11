@@ -10,8 +10,6 @@ Arguments:
   ISSUE
 
 Options:
-  --loop
-  --max-steps INTEGER
   --dry-run            Preview without running
   --show-prompt        Print the generated prompt and exit
   --model TEXT         Override model for this dispatch
@@ -38,14 +36,8 @@ Canonical dispatch publishes those edits or preserves the checkout with a public
 kew dispatch <issue>                       # single-shot dispatch of one named issue
 kew dispatch <issue> --dry-run --show-prompt  # preview the prompt without running
 kew dispatch <issue> --approve             # release an issue held by the approval gate
-kew dispatch <issue> --loop                # supervise the runner as a first-class loop
-kew dispatch <issue> --loop --max-steps N  # loop with explicit step cap
 kew dispatch <issue> --json                # one JSON result summary on stdout
 ```
-
-`--dry-run`, `--show-prompt`, `--model`, `--approve` and `--force-budget` apply
-to single-shot dispatch only. Combined with `--loop` they are refused with exit
-class 2.
 
 When an approver has activated a dispatch prompt profile, every dispatch runs
 the built-in prompt plus that addendum. The addendum renders once, under
@@ -71,7 +63,7 @@ configuration changes.
 ## JSON result summary
 
 With `--json`, progress still streams for people on stderr, and stdout carries
-exactly one JSON document once the command ends — an agent driving kew reads
+exactly one JSON document once the command ends - an agent driving kew reads
 the outcome there instead of parsing prose. `kew run` and `kew review` take the
 same flag and print the same shape.
 
@@ -93,41 +85,31 @@ refusal's for a dispatch that never launched.
 
 A refusal prints the same document; exit codes are the command's own, and
 `--json` never changes them. `--json` summarises one dispatch, so it is refused
-as a configuration failure, still printing a summary, alongside `--loop`,
-`--show-prompt` or, on `kew run`, `--drain`.
+as a configuration failure, still printing a summary, alongside `--show-prompt`
+or, on `kew run`, `--drain`.
 
-## Admission (single-shot dispatch only)
+## Admission
 
-Single-shot `kew dispatch <issue>` admits a named issue only when it carries the
+`kew dispatch <issue>` admits a named issue only when it carries the
 `ready` label (renameable under `[labels]` in
 [configuration](../configuration.md)) and no claim label (`in-progress`,
 `agent-working`), and only when its branch does not already exist on the remote.
 `--approve` releases an issue held with the `needs-approval` label back to
-`ready` first. `--dry-run` applies both checks in the real run's order — the
-remote branch read first, then the labels — and reports the same verdict in the
+`ready` first. `--dry-run` applies both checks in the real run's order - the
+remote branch read first, then the labels - and reports the same verdict in the
 same words, so a preview never promises a dispatch the real run then refuses.
 
 `--dry-run` writes nothing. It reads the issue, applies the admission checks,
-resolves the route and prints the governor's reasoning — and records no audit
+resolves the route and prints the governor's reasoning - and records no audit
 row, no run row and no reservation, so the governance log holds only dispatches
 that really happened. It wrote a `routing_decision` audit row until #2302, so an
 older ledger can hold routes for dispatches that never ran; those rows are left
 exactly as recorded, because kew never rewrites a historical row.
 
 Refusing the one issue named on the command line means nothing ran, so
-`kew dispatch <issue>` exits 2 — with or without `--dry-run`. An empty ready
+`kew dispatch <issue>` exits 2 - with or without `--dry-run`. An empty ready
 queue is a different outcome: [`kew run`](run.md) exits 0 when it finds no work,
 and so does a queue-selected issue lost to a concurrent claim.
-
-**`kew dispatch <issue> --loop` applies none of these three checks.** It reads
-the named issue directly and starts the loop whatever its labels say, so it will
-dispatch an issue that is not `ready` or one another run has already claimed,
-and it never reads the remote branch. It also takes no label claim, so it leaves
-no `in-progress` marker for a later dispatch to refuse on. A loop's only
-duplicate guard is the host-local checkout claim: a second loop over the same
-checkout **on this host** refuses with exit class 2, while a loop started on
-another host is not guarded at all. Check the labels yourself before running
-`kew dispatch <issue> --loop`.
 
 ## `--approve`
 
@@ -136,63 +118,12 @@ Use it to release an issue held with the `needs-approval` label. Logged as
 `approval_granted`. Without `[approval]` configured the flag is an accepted
 no-op.
 
-## `--loop` (first-class loops)
-
-With `--loop`, kew creates a **Loop**: a goal it pursues to a terminal state,
-recording each agent step as an iteration and verifying the result against a
-gate before declaring success.
-
-- **Routed like ordinary dispatch:** the loop's runner and model are resolved
-  through the `[routing]` table using the issue's complexity label, exactly as a
-  single-shot dispatch would — so a `simple`-labelled issue runs its loop on the
-  simple tier's runner/model, not the `[agent]` default. The route is resolved
-  from the **effective** config — `kew.toml` plus any `config_overrides` raised
-  in the [web UI](../configuration.md), so a runtime `agent.model` / `routing.*`
-  override governs the loop exactly as it governs every other dispatch kind. The
-  resolved runner, model and complexity tier are all recorded on the loop, so
-  `kew loop resume` continues on that same route instead of re-resolving the
-  default.
-- **Native runners only (v1):** all supported runners (Claude Code, OpenCode,
-  pi) declare `loop_style = "native"` and drive the loop themselves. If a
-  `[routing]` entry ever resolves to a runner that is not native-loop-capable,
-  `--loop` fails closed with that reason — it never silently degrades to a
-  single-shot dispatch.
-- **Official Codex:** supported for standard issue dispatch with host-brokered
-  commit, push, PR, and report. `--loop` runs Codex under the default
-  `[publication] publish = "canonical"`. Codex contains itself, so its loop needs no
-  `dangerously_skip_containment` (#1977).
-  With `publish = "checkout"`, `--loop` refuses Codex: checkout publication
-  has no host publication broker.
-- **Agent containment:** a loop's agent runs on the host; kew has no contained loop launch.
-  A runner that does not contain itself needs `[sandbox] dangerously_skip_containment = true`.
-  Without it the loop refuses before any checkout or agent work and returns exit class 2.
-- **Verification admission:** Command verification runs contained when a local runtime and approved runner image are available.
-  New dispatches select the issue, resolve the route, and save the initial loop record first.
-  The driver checks admission before worktree setup or subprocess execution against project files.
-  Missing prerequisites require `[sandbox] dangerously_skip_containment = true` for host fallback.
-  Refusal records `needs_human` under #1444 and returns exit class 2.
-  Checkout publication still requires dangerous admission for local Git operations.
-- **Guardrails** come from config and are **load-bearing**: `agent.timeout_minutes`
-  bounds the wall clock (threaded into the run timeout), and the loop is stamped
-  `needs_human` if recorded steps exceed `max_steps` (scaled by issue complexity:
-  simple=80, medium=200, complex=400). `agent.max_budget_usd` is
-  passed to the runner as a *best-effort* dollar cap. The loop **refuses to start**
-  if the resolved model is not in the pricing table (no silent $0 / unbounded run)
-  and if no verify command (`commands.verify_loop`, falling back to `commands.ci`)
-  is configured.
-- The loop and its iteration timeline are queryable in the run store; the
-  read-only Loop card (Flight Recorder) renders status, the step timeline, the
-  verification result, and the audit trail.
-
-> **Not to be confused with `kew run --drain`.** `kew run --drain` runs *continuous
-> dispatch* — it keeps picking the next ready issue until the queue is empty.
-> `kew dispatch <issue> --loop` runs **one** first-class, verified loop pursuing a
-> single goal. Different flag, different command, different meaning.
+## Detached credential issuance
 
 Detached issuance applies only to direct OpenRouter routes.
 The parent resolves the item's runner and inference transport before issuance.
 Native Claude, native Codex, and Switchyard routes require no bounded key or provisioning credential.
-Switchyard sidecars remain excluded when their upstream route uses OpenRouter.
+External Switchyard proxies remain excluded when their upstream route uses OpenRouter.
 These routes receive no issued-key marker and retain their existing upstream authentication.
 Issuance and refusal events record the route decision in `credential_route`.
 The driver mints each detached run key before spawning `kew epic _dispatch-node`.
@@ -255,8 +186,8 @@ A verified birth mismatch proves that the recorded owner died.
 A complete snapshot that lacks the recorded owner also proves death.
 Surviving group members never establish owner liveness.
 A process group proves empty when no member survives the zombie-excluding scan.
-A group whose signal probe is refused — macOS answers that for a group of
-unreaped members — is read from that same scan, not left unknown.
+A group whose signal probe is refused - macOS answers that for a group of
+unreaped members - is read from that same scan, not left unknown.
 Missing birth evidence or unavailable inspection keeps liveness unknown.
 Signal checks require matching kernel tokens and recorded identity.
 Attempt termination also checks registered ancestry and retained member births.
@@ -335,7 +266,7 @@ If more than one such continuation is recorded for the node, or one awaits conti
 As with the reap, a contained run's container must still be proved absent or stopped first.
 `kew epic continue` probes every owner the node's continuation history records, not only the original run: a later continuation whose process or container may still be live in the checkout blocks it.
 An attention entry or console row journaled before this reason existed still reads as retry until the epic ticks again; kew rereads that entry against the node's current continuation history, so it supplies `kew epic continue` (or nothing, for an ambiguous history) without waiting for that tick.
-Once the preserved work is taken up — a continuation owns it, `kew epic abandon` re-admitted the node, or the continuation completed — the entry asks nobody and supplies no command, without waiting for the next tick.
+Once the preserved work is taken up - a continuation owns it, `kew epic abandon` re-admitted the node, or the continuation completed - the entry asks nobody and supplies no command, without waiting for the next tick.
 If a `kew epic continue` dispatch exits nonzero or fails to launch, the preserved work awaits continuation again, and the entry supplies `kew epic continue` again, also without waiting for a tick.
 The epic page's selected-node panel prints the recovery command the server serves for each failed node: `kew epic retry` for an ordinary failure, `kew epic continue` for preserved work, and nothing when no command recovers the node.
 An open epic page updates that command as these changes happen, without a reload and without waiting for a tick.

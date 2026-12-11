@@ -15,7 +15,7 @@ records nothing new; an edited body supersedes the previous row, which stays in
 the history.
 
 `kew plan show` reads that record back. It never re-reads the live issue, so
-what it prints is what the item was dispatched against — not what the body says
+what it prints is what the item was dispatched against - not what the body says
 now.
 
 The extractor takes the first `## Acceptance` or `## Acceptance Criteria`
@@ -25,7 +25,7 @@ verbatim as `AC1`..`ACn`. A criterion that wraps onto further lines is one
 statement: the continuation lines are folded in, because half a criterion is
 not the contract the item stated. Headings and list items inside fenced code
 blocks are ignored. A body with no such section records a plan with zero
-criteria — which is a different fact from an item with no plan at all, and the
+criteria - which is a different fact from an item with no plan at all, and the
 command says which it found.
 
 ```text

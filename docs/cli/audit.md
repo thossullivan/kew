@@ -4,7 +4,7 @@
 governance actions. Use it to show who did what, or to check the chain for
 after-the-fact edits.
 
-Every governance action — dispatches, approval decisions, fleet stop/resume, CI fixes — lands as one row in the `audit_events` table of `dispatch.db`, carrying the full envelope: **who** (`actor_type`/`actor_id`), **which repo**, **which endpoint**, with `policy_hash`/`prev_hash` slots reserved for policy binding and hash chaining.
+Every governance action - dispatches, approval decisions, fleet stop/resume, CI fixes - lands as one row in the `audit_events` table of `dispatch.db`, carrying the full envelope: **who** (`actor_type`/`actor_id`), **which repo**, **which endpoint**, with `policy_hash`/`prev_hash` slots reserved for policy binding and hash chaining.
 
 ```text
 Usage: kew audit COMMAND [ARGS]...
@@ -89,8 +89,8 @@ Note: `-f` is `--follow` on `tail` but `--format` on `export` (matching the top-
 | `ci_fix_completed` | `kew ci-fix` |
 | `circuit_breaker` | The automatic circuit breaker. Run scope includes cost anomalies, wall-clock limits, host resource caps, and unattributed pre-deadline 137 exits. A `hard_kill` can be an in-container SIGKILL or an unobserved OOM. Fleet scope includes daily and weekly spend breaches. The actor is `policy`. |
 | `claim_rollback` | the scheduler, when a claimed issue can't be submitted to the pool and is released back to `ready` (`actor=policy`) |
-| `epic_node_retry` / `epic_node_unhold` | `kew epic retry` / `kew epic unhold`. The unhold payload names the released hold reason and `review_cycle_restarted` — `true` when the release also granted the node a fresh reviewer-round allowance. The epic driver also emits `epic_node_retry` when it re-admits a node whose run failed as `resource`: the actor is `policy/driver_resource_retry`, and the payload adds `reason` (`resource`), `head` (the commit the failed run started from) and `run_id` (that run) |
-| `epic_archived` / `epic_unarchived` | `kew epic archive` / `kew epic unarchive`. The payload carries `epic_ref`, the operator's `reason` (empty when none was given) and `source`. These two events ARE the archive state — the latest one per epic ref wins, so an unarchive outranks an archive rather than retracting it, and the whole history of a retirement stays readable here |
+| `epic_node_retry` / `epic_node_unhold` | `kew epic retry` / `kew epic unhold`. The unhold payload names the released hold reason and `review_cycle_restarted` - `true` when the release also granted the node a fresh reviewer-round allowance. The epic driver also emits `epic_node_retry` when it re-admits a node whose run failed as `resource`: the actor is `policy/driver_resource_retry`, and the payload adds `reason` (`resource`), `head` (the commit the failed run started from) and `run_id` (that run) |
+| `epic_archived` / `epic_unarchived` | `kew epic archive` / `kew epic unarchive`. The payload carries `epic_ref`, the operator's `reason` (empty when none was given) and `source`. These two events ARE the archive state - the latest one per epic ref wins, so an unarchive outranks an archive rather than retracting it, and the whole history of a retirement stays readable here |
 
 Dispatch and reviewer hard-stop events use the same payload fields.
 They include stable `resource_cap_code` values.
@@ -110,41 +110,41 @@ These fields distinguish a successful empty query from a failed query.
 
 ## Who is the actor?
 
-The actor is resolved per event: the `KEW_ACTOR` environment variable when set, otherwise the OS user. `KEW_ACTOR=alice kew stop` records `actor_id=alice`. Run rows record who *dispatched*; each audit event records who performed *that* action — the approver can differ from the dispatcher.
+The actor is resolved per event: the `KEW_ACTOR` environment variable when set, otherwise the OS user. `KEW_ACTOR=alice kew stop` records `actor_id=alice`. Run rows record who *dispatched*; each audit event records who performed *that* action - the approver can differ from the dispatcher.
 
 ## Endpoint is configured, not attested
 
 The recorded `endpoint` is what was *configured* at dispatch time
-(`ANTHROPIC_BASE_URL` when set, else `anthropic:default`, for claude-code;
-`<provider>:via-opencode` from the model's provider prefix for OpenCode; and the
-fixed `openai:via-codex` for the official Codex runner) — honest, but not proof
+(`ANTHROPIC_BASE_URL` when set, else `anthropic:default`, for `claude-code`;
+`custom:<base_url>` for `[agent.custom]`; and the fixed `openai:via-codex` for
+the official Codex runner) - honest, but not proof
 of where traffic actually went. Credentials embedded in URL values (userinfo,
 query strings) are stripped before recording. Endpoint attestation from runner
 output is tracked separately (#251).
 
 ## Where did dispatch-log.jsonl go?
 
-Retired. Its three writers now write `audit_events` rows instead — SQLite gives the audit trail one serialized, multi-process-safe write path and adds `run_id` to dispatch events. Existing `dispatch-log.jsonl` files are left on disk untouched; the per-run `.events.jsonl` telemetry stream is unchanged.
+Retired. Its three writers now write `audit_events` rows instead - SQLite gives the audit trail one serialized, multi-process-safe write path and adds `run_id` to dispatch events. Existing `dispatch-log.jsonl` files are left on disk untouched; the per-run `.events.jsonl` telemetry stream is unchanged.
 
 ## `kew audit verify`
 
-Verify the hash-chained audit log by recomputing every link from genesis —
+Verify the hash-chained audit log by recomputing every link from genesis -
 not just the head. `--anchors PATH` additionally checks every in-range
 anchored id against the recomputed chain, the anchored `count` against the live
 chain (count-shrink relative to the latest anchor, bounded by
-`[audit] staleness_window`), and the **anchor chain** — each anchor's `prev`
+`[audit] staleness_window`), and the **anchor chain** - each anchor's `prev`
 must bind the previous anchor. `--json` emits a machine verdict (including
 `anchors.count_shrink` and `anchor_chain`).
 
-It also prints how old the newest anchor is —
-`Newest anchor: 2026-08-25T14:01:22.566429+00:00 (2.1 day(s) old).` — because
+It also prints how old the newest anchor is -
+`Newest anchor: 2026-08-25T14:01:22.566429+00:00 (2.1 day(s) old).` - because
 an intact chain says nothing about whether anyone is still anchoring it. The
 age is advisory (it never changes the exit code), an unparseable stamp reads
 `Newest anchor: unknown` rather than as fresh, and `--json` carries
 `anchors.newest_timestamp` / `anchors.age_days`. The alarm on that age lives in
 [`kew doctor`](doctor.md) (`[audit] anchor_max_age_days`, default 7 days).
 
-The anchor-chain verdict reports how many links it actually verified —
+The anchor-chain verdict reports how many links it actually verified -
 `Anchor chain: intact (12 link(s) verified).` A legacy anchor file whose entries
 predate the anchor chain verifies zero links, so more than one anchor with
 `0 link(s) verified` prints a `WARNING`: the re-chain defence found nothing to
@@ -176,16 +176,16 @@ does not cover.
 ## `kew audit anchor`
 
 Append the current chain head `{id, entry_hash, count, timestamp, prev}` to the
-anchors file and print it — `prev` binds the previous anchor (the anchor chain).
+anchors file and print it - `prev` binds the previous anchor (the anchor chain).
 The default is `audit-anchors.jsonl` **at the project root** (the directory
 holding `kew.toml`), so running this from a subdirectory extends the one real
 anchors file instead of dropping a stray copy beside you. A relative path passed
-explicitly to `--anchors` still resolves against your current directory. Pure-local — no git, no network. Refuses to
+explicitly to `--anchors` still resolves against your current directory. Pure-local - no git, no network. Refuses to
 extend a broken local chain or a re-chained anchor history.
 
 Anchoring is a **read**: the database is opened read-only through the managed
 ledger boundary, so an anchor run never creates, registers, or migrates a
-ledger. The database it reads is the one the *selected project* configures —
+ledger. The database it reads is the one the *selected project* configures -
 `--project` / `KEW_PROJECT` first, then the discovered `kew.toml`. An
 unregistered database, a registration whose database is gone, or a
 project/ledger mismatch is exit `2` and writes no anchor.
@@ -221,10 +221,10 @@ before changing the registry.
 
 Show the governance policy bound to dispatches, or resolve a retained policy hash.
 
-- **No argument** — prints the *current* effective policy hash and its redacted
+- **No argument** - prints the *current* effective policy hash and its redacted
   snapshot (budgets, approval gate, routing, security patterns, limits, and the
   deployed security-hook digest).
-- **`HASH`** — prints the retained snapshot and its `first_seen` timestamp for
+- **`HASH`** - prints the retained snapshot and its `first_seen` timestamp for
   that policy. Exit 1 if the hash was never retained. Exit 2 applies when the
   database or its valid registration is unavailable or mismatched.
 
@@ -233,5 +233,5 @@ through the managed ledger boundary. It requires an existing registration,
 matching database identity, and matching project path.
 
 `--json` emits machine-readable output. Pure-local; no network. The snapshot is
-a redacted **allowlist** — secrets such as `[alerting] webhook_url` are never
+a redacted **allowlist** - secrets such as `[alerting] webhook_url` are never
 included.

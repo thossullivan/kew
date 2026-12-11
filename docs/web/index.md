@@ -35,9 +35,9 @@ you. The three tabs are the factory:
 
 | Tab | What it does |
 |---|---|
-| **Work** (`/work`) | The issue list and one item's detail: its pipeline, what it is waiting for, its description and its evidence ledger. Before an issue is chosen, the detail pane shows the needs-you queue — the count the header carries, and a link into each wait. `/work?filter=needs-you` narrows the list to what needs a human, and lists every entry of it — including the ones that name an epic or a pull request rather than a work item. |
-| **Monitor** (`/monitor`) | The fleet: runs working, the needs-you list, today's and this week's agentic spend against their caps, live runs, holds and blocks, and the event stream. Each event reads as one line — what happened, the epic, item or PR it names, and the one fact that matters — with the payload the log recorded one click away on the row itself wherever it holds more than the line shows. An approval hold carries **Approve** / **Deny** in the holds column, which is where an epic's approval call to action sends you. |
-| **Epics** (`/epics`) | Epic progress — the list, and each epic's DAG with its selected node's runs, evidence and call to action. Each row's needs-you count is the same number as that epic's legend, and a **no epic** row counts the waits that belong to no epic, so the column adds up to the header. A stalled epic says so in one sentence, with a link to its waits on Work. |
+| **Work** (`/work`) | The issue list and one item's detail: its pipeline, what it is waiting for, its description and its evidence ledger. Before an issue is chosen, the detail pane shows the needs-you queue - the count the header carries, and a link into each wait. `/work?filter=needs-you` narrows the list to what needs a human, and lists every entry of it - including the ones that name an epic or a pull request rather than a work item. |
+| **Monitor** (`/monitor`) | The fleet: runs working, the needs-you list, today's and this week's agentic spend against their caps, live runs, holds and blocks, and the event stream. Each event reads as one line - what happened, the epic, item or PR it names, and the one fact that matters - with the payload the log recorded one click away on the row itself wherever it holds more than the line shows. An approval hold carries **Approve** / **Deny** in the holds column, which is where an epic's approval call to action sends you. |
+| **Epics** (`/epics`) | Epic progress - the list, and each epic's DAG with its selected node's runs, evidence and call to action. Each row's needs-you count is the same number as that epic's legend, and a **no epic** row counts the waits that belong to no epic, so the column adds up to the header. A stalled epic says so in one sentence, with a link to its waits on Work. |
 
 <!-- demo-step: needs-you/1 -->
 **What needs you**
@@ -112,11 +112,11 @@ do not follow from each other: kew's own merge pass closes the item itself and
 re-reads the tracker afterwards, precisely because a merge does not reliably
 close one (a missing closing keyword on GitHub; on Linear, no keyword closes
 anything). So a merged row never promotes a node. A merge performed outside kew
-reads as whatever the last tick recorded until a tick observes the closed item —
+reads as whatever the last tick recorded until a tick observes the closed item -
 and `kew epic status`, which reads the tracker live, will tell you in the
-meantime. If the last tick recorded a node as `merged_unclosed` — the PR merged
+meantime. If the last tick recorded a node as `merged_unclosed` - the PR merged
 while the tracker item was still open, which the merge pass closes on its next
-tick — or as `merged-not-closed`, the merge pass's own word for that same state
+tick - or as `merged-not-closed`, the merge pass's own word for that same state
 after a close that did not take, the console holds it, with that reason, exactly
 as `kew epic status` does.
 
@@ -124,7 +124,7 @@ Nor does an attestation of some *other* pull request land a node, nor an older
 attestation than the state it would repair. Evidence counts only when it names the
 pull request the node is actually on **and** the journal has not recorded that node
 moving since the merge, so an item reopened for more work after an earlier attested
-merge keeps reading as live work — on its new PR, or, before that PR exists, on the
+merge keeps reading as live work - on its new PR, or, before that PR exists, on the
 status the journal timestamped after the merge. A node the journal recorded with no
 PR at all and no move since, which is every closed Linear issue, names no second
 pull request, so its attestation stands.
@@ -199,10 +199,10 @@ is never shown here; [`kew audit`](../cli/audit.md) has it.
 ### What "needs you" counts
 
 One number, read from one place. The server composes the **needs-you set** once
-per request — every open spend approval, every epic hold, every stalled driver,
+per request - every open spend approval, every epic hold, every stalled driver,
 every epic node whose state waits on a person (awaiting a merge, a continuation,
-a host publication, a no-change decision — and, on a **stalled** epic, an arm),
-every work-projection exception, and every orphan PR — and each entry names its
+a host publication, a no-change decision - and, on a **stalled** epic, an arm),
+every work-projection exception, and every orphan PR - and each entry names its
 epic, its item and the action.
 
 An epic node's state is the driver's last journaled reading, so two waits are
@@ -210,8 +210,8 @@ checked against what the server already knows before they are counted:
 
 - a wait on a **pull request** (awaiting merge, or its review or checks stalled)
   leaves the set as soon as any of the node's runs records that pull request
-  merged (a merged state or a merge time, the rule every report reads)
-  — the next poll, not the next driver tick, and without asking GitHub on every
+  merged (a merged state or a merge time, the rule every report reads) -
+  the next poll, not the next driver tick, and without asking GitHub on every
   poll. Only the pull request the node names counts: a node reopened onto a
   second pull request still waits on that one;
 - an **unarmed** Linear node (waiting for the `kew:ready` label) is yours only
@@ -251,14 +251,14 @@ terminal.
 
 Each wait is said in **one sentence**, written by the server, and every surface
 prints that sentence as it is: the Work screen, Monitor, an epic node's popover
-and the selected-node rail. A merge decision reads "PR #N is open — the merge
+and the selected-node rail. A merge decision reads "PR #N is open - the merge
 decision is yours", and because no kew command makes a merge its move is a
 link, **Open PR #N to merge ↗**, rather than a command. On the Work screen that
 link is the block's **Do this** and its one magenta control. Every block shows
 **Since**, how long the wait has stood, under its sentence. When the merge verify
 failed at the pull request's current head, the sentence leads with the failure
-instead — "Merge verify failed at `3670e43f`: 2 of main's tests fail on this PR —
-the merge decision is yours" — and its first link, **See the failed merge
+instead - "Merge verify failed at `3670e43f`: 2 of main's tests fail on this PR -
+the merge decision is yours" - and its first link, **See the failed merge
 verify**, opens the item's Merge verify section; the PR link follows it. A verify
 that passed, none linked, or one that failed at an older head leaves the
 sentence as it was. On the Work screen every
@@ -269,15 +269,15 @@ move and amber otherwise; red is kept for failed.
 The header's counter, Monitor's holds column, an epic's `needs you` legend entry
 and the Work screen's needs-you filter all read that one set, so the four cannot
 report different numbers for the same fleet. The two surfaces that show a
-**number per epic** rather than a row — an epic page's legend, and every row of
-the Epics list — read the same set counted per epic by the server, so the
+**number per epic** rather than a row - an epic page's legend, and every row of
+the Epics list - read the same set counted per epic by the server, so the
 header's figure is the sum of those buckets plus the entries that belong to no
 drain (a spend approval on a loose issue, an orphan PR).
 
 A wait with no person in it is deliberately absent:
 
 - a node held on a **CI check** is waiting on a machine's clock, not on you;
-- a **run kew is executing** is kew's own work in progress — it shows as
+- a **run kew is executing** is kew's own work in progress - it shows as
   working, and never as something you were asked for. That holds while the run
   is plausibly alive: a pending run row is the only fact saying kew is working
   on something, and nothing finalizes one whose host died, so a row older than
@@ -285,30 +285,30 @@ A wait with no person in it is deliberately absent:
   evidence of a run and comes back to you as a *run that stopped reporting*;
 - a pull request a **governed review round** is still reading is *in review*
   until the verdict lands. The merge decision becomes yours at that point, and
-  not before — or sooner, if the round is plainly dead: the same bound applies,
+  not before - or sooner, if the round is plainly dead: the same bound applies,
   and a review run past it comes back to you as a *review round that stopped
   reporting* rather than waiting on a run nobody is running;
 - a pull request **between** kew's review rounds is kew's turn too. Where the
   last round returned findings or asked for a full re-review, the next move is
-  kew's own revision or its next round, and the item reads as working — *kew is
+  kew's own revision or its next round, and the item reads as working - *kew is
   revising*, or *kew re-reviews next*. Only the verdict that ends the cycle
   (ready, or ready with residuals filed) makes the merge your decision. A node
-  the driver **held** instead — the review round cap, a base-integration
-  conflict — stays yours, with the command that releases it;
+  the driver **held** instead - the review round cap, a base-integration
+  conflict - stays yours, with the command that releases it;
 - an attempt that **ended in failure** keeps the failure mark, the reason the
   driver recorded and the blast radius it names. `kew epic retry <epic> <node>`
   re-admits it; what it does not do is spend the colour that means somebody was
   asked on a node already drawn as broken.
 
 An epic's bucket holds waits that are about the **epic** and not about one of
-its nodes — a stopped driver has no node to mark — so the epic page names those
+its nodes - a stopped driver has no node to mark - so the epic page names those
 under its graph: every unit of the legend's number is either a diamond on the
 DAG or a line saying why it is not.
 
 A count that could not be taken reads as an em dash (`—`), never as `0`: a
 source that failed is named rather than reported as a quiet fleet. A per-epic
 bucket whose epic walk failed reads `?` on the legend and on the list row, for
-the same reason — and the header's own count stays exact, because every entry
+the same reason - and the header's own count stays exact, because every entry
 is still served, only unplaced. Only the set's own readers can cloud these
 numbers: a glance elsewhere in the payload that failed (the ready queue timing
 out, say) leaves every needs-you figure exactly as it was read.
@@ -319,7 +319,7 @@ out, say) leaves every needs-you figure exactly as it was read.
 |---|---|---|
 | **Health** | Factory | Can the factory work? Runtimes, agent images, per-lane containment, runners and credentials, trackers, daemon heartbeats, the caps in force, and the environment the server sees. |
 | **Loops** | Factory | Active loop status and history. |
-| **Runs** | History | Fleet history — every dispatched run. Each run opens its Flight Recorder page. |
+| **Runs** | History | Fleet history - every dispatched run. Each run opens its Flight Recorder page. |
 | **Scorecard** | History | Cost-per-model table: merge rate, review rounds, and $/merged PR. |
 | **Audit** | History | The hash-chained governance log and its verification status. |
 | **Budget** | Settings | Edit spend caps live (CSRF-protected writes). Changes take effect immediately. |
@@ -332,7 +332,7 @@ History what it did, and Settings what it runs with.
 `/` redirects to `/work`, keeping the `#token=` fragment the startup link carries
 (and `?filter=approvals`, the console's old approvals view, becomes
 `?filter=needs-you`). The old `/inbox` path lands on `/work?filter=needs-you`
-once you have a session — see [Signing in](#signing-in) — and `/dashboard` on
+once you have a session - see [Signing in](#signing-in) - and `/dashboard` on
 `/work`. `/console`, the legacy judgment queue, is gone: every action it had
 lives on Work, Monitor or Budget, and the path lands on `/work?filter=needs-you`.
 
@@ -340,7 +340,7 @@ lives on Work, Monitor or Budget, and the path lands on `/work?filter=needs-you`
 
 Monitor's left column lists what is standing still: an epic node the driver
 could not advance, a spend cap an override is in force on, and every hold on an
-epic node. A hold row names the epic and the item it is on — both links — what
+epic node. A hold row names the epic and the item it is on - both links - what
 held the node in words, how long it has stood, and the action that ends it.
 The word beside the mark follows the row's state: **HELD** in amber over every
 hold, whatever held it, and the person's move in magenta (**MERGE**,
@@ -349,14 +349,14 @@ line: a command, a button, or the link the move is made through.
 
 The action, by what held the node:
 
-- a **budget** hold names the cap key to raise — `budget.per_issue_usd`,
+- a **budget** hold names the cap key to raise - `budget.per_issue_usd`,
   `[review].max_review_usd`, whichever its reason was written against;
 - a **review**, **sandbox**, **dispatch** or **merge** hold names the
   `kew epic unhold <epic> <item>` that clears it, with the repair that comes
   first where there is one. The review round cap is the one hold that unhold
   alone recovers: its release restarts the review cycle in the same
   transaction, because the count the cap is read from only restarts with it;
-- a **ci** hold — a node waiting on its own checks — offers nothing at all,
+- a **ci** hold - a node waiting on its own checks - offers nothing at all,
   because nothing a person does makes a check finish. The needs-you set leaves
   it out for the same reason.
 
@@ -366,7 +366,7 @@ than being filed under a category it was guessed into.
 
 The one write this column has is an approval hold's **Approve** / **Deny**. An
 epic hold carries no button: it clears with `kew epic unhold`, or on its own
-when the driver finds the cap that wrote it admits the node again — and the row
+when the driver finds the cap that wrote it admits the node again - and the row
 names which.
 
 Both approval actions are audited identically to CLI approval
@@ -393,7 +393,7 @@ The row links to the pull request on the forge, where the merge is made.
 
 ## Signing in
 
-`kew serve` prints a tokenized link at startup — `http://127.0.0.1:8765/#token=…` — when it runs in a terminal. Under a service manager or with output redirected, run `kew serve url` to get it. Open it in a browser: the token in the URL fragment is exchanged once for an HttpOnly session cookie (never sent to any log). After that the fragment is stripped and all write surfaces unlock.
+`kew serve` prints a tokenized link at startup - `http://127.0.0.1:8765/#token=…` - when it runs in a terminal. Under a service manager or with output redirected, run `kew serve url` to get it. Open it in a browser: the token in the URL fragment is exchanged once for an HttpOnly session cookie (never sent to any log). After that the fragment is stripped and all write surfaces unlock.
 
 If you open the cockpit without the token fragment, auth-gated pages show a prompt to open the link from your terminal (`kew serve --new-token` rotates it).
 
@@ -404,7 +404,7 @@ When a session lapses, any page sends you to `/inbox`, which shows that prompt i
 Every time the console prints is shown in **your** time zone, 24-hour, and
 carries the full UTC instant in its tooltip: hover a time to read
 `2026-09-29 13:33:18 UTC`. The API answers in ISO-8601 UTC with an offset, and
-the browser converts once — so the event stream's rows, the time axis above
+the browser converts once - so the event stream's rows, the time axis above
 them and an epic's `last tick` are three readings of the same clock, and the
 tooltip is what two operators in two zones compare.
 
@@ -417,7 +417,7 @@ Table of every dispatched run. Shows an offline state when `kew serve` is unreac
 
 ## Budget
 
-Editable spend caps. Two gauges across the top read today's and this week's spend against the cap in force, and pin the superseded cap when an override raised it — the enforced (agentic) figure only; interactive spend is stated beneath each gauge, because the governor does not gate it. Each cap row shows its effective value, its `kew.toml` base value and where the value in force comes from. **Override…** opens the editor under the row; **Save** writes the new value, and **Revert** removes the override and restores the `kew.toml` value.
+Editable spend caps. Two gauges across the top read today's and this week's spend against the cap in force, and pin the superseded cap when an override raised it - the enforced (agentic) figure only; interactive spend is stated beneath each gauge, because the governor does not gate it. Each cap row shows its effective value, its `kew.toml` base value and where the value in force comes from. **Override…** opens the editor under the row; **Save** writes the new value, and **Revert** removes the override and restores the `kew.toml` value.
 
 Every write requires a CSRF token (`X-Kew-CSRF` header read from the `kew_csrf` cookie) and passes an Origin check, so the budget endpoint cannot be driven by cross-site requests.
 
@@ -431,11 +431,11 @@ When the active profile is refused (its body no longer matches the digest it was
 
 ## Scorecard
 
-Cost-per-model table for the last N days (default 30). Columns: model name, run count, merge rate (merged / opened), average review rounds, and **$/merged PR** — the cost-efficiency signal for choosing between models. A model the backend reports on the free or local channel carries a "local · unpriced" badge next to its name — the channel is the server's own reading, never a guess from the model id. Unpriced does not mean free.
+Cost-per-model table for the last N days (default 30). Columns: model name, run count, merge rate (merged / opened), average review rounds, and **$/merged PR** - the cost-efficiency signal for choosing between models. A model the backend reports on the free or local channel carries a "local · unpriced" badge next to its name - the channel is the server's own reading, never a guess from the model id. Unpriced does not mean free.
 
 ## Health
 
-`/health` answers one question — is the factory able to work? — and the header
+`/health` answers one question - is the factory able to work? - and the header
 links to it whenever something required is down.
 
 Every reading has **three** states, not two: running; not running but required (a
@@ -451,28 +451,28 @@ Sections, each with its own anchor:
 
 | Section | What it says |
 |---|---|
-| Container runtimes | Which runtimes this build can drive, which one `[sandbox] runtime` selects, and whether it is on the host — beside the runtimes your last week of runs actually recorded. |
+| Container runtimes | Which runtimes this build can drive, which one `[sandbox] runtime` selects, and whether it is on the host - beside the runtimes your last week of runs actually recorded. |
 | Agent images | Each runner's image, where the ref comes from (`[sandbox] images.<runner>`, the legacy `image`, or unmapped), whether it is present locally, and whether any lane routes to it. |
 | Posture by lane | Per dispatch lane and for the `[review]` lane: the containment dispatch itself resolves, the egress boundary, and whether a real credential is present or only a placeholder. |
 | Runners and credentials | Binary on PATH, version, and each credential **name** the runner declares with whether it is set. Never a value. |
 | Trackers | The GitHub reading the serve sweep cached (auth, scopes, remaining core quota) and whether Linear is configured. The page makes no GitHub call of its own. |
 | Daemons | The serve sweep's cadence and heartbeat, the delegation watcher, the SSE fan-out, and the loop counts. |
 | Epic drivers | Per-epic liveness with the absolute time of the last tick and its age; a heartbeat that was never written says "never". |
-| Budgets and caps (`#budgets`) | Read-only: every spend cap, review round cap and capacity ceiling with the layer it came from — `env (NAME)`, `DB override`, `kew.toml` or `default`. |
+| Budgets and caps (`#budgets`) | Read-only: every spend cap, review round cap and capacity ceiling with the layer it came from - `env (NAME)`, `DB override`, `kew.toml` or `default`. |
 | Environment (`#env`) | Variable **names** with what each is for and whether it is set, labelled "as seen by the serve process". |
 
 Nothing on the page polls. The refresh control states how stale the data may be
-("data is at most 12 s old") and takes a fresh reading on click — the host probes
+("data is at most 12 s old") and takes a fresh reading on click - the host probes
 behind it are cached server-side and refreshed by the serve sweep, so a ticking
 "live" claim would be false.
 
 No response from `/api/health` or `/api/health/env` contains the **value** of any
 environment variable. `/api/config/effective` reports effective configuration, so
 three of its values (the repo, the log directory and the worker count)
-legitimately come from the `KEW_*` selectors — none of which is a credential.
+legitimately come from the `KEW_*` selectors - none of which is a credential.
 
-`GET /api/readiness` serves the `kew doctor --json` document — the same check
-ids, statuses and `fix` commands, from the same checks — plus `checked_at`. One
+`GET /api/readiness` serves the `kew doctor --json` document - the same check
+ids, statuses and `fix` commands, from the same checks - plus `checked_at`. One
 run answers every request for 60 seconds. The API reports each `fix`; it never
 runs one.
 
@@ -482,16 +482,16 @@ runs one.
 - Writes additionally require a CSRF token (`X-Kew-CSRF`) and pass an **Origin** check; every request is validated against a **Host-header allowlist** (DNS-rebinding defense).
 - **Loopback by default.** Binding a non-loopback address requires explicit `--expose` (or `[flight_recorder].expose = true`); when exposed, all API reads require a session too.
 
-Full model — token storage, rotation, expose rules, actor honesty — in [Security › Approval inbox](../security.md#approval-inbox) and the [`kew serve` reference](../cli/serve.md#authentication).
+Full model - token storage, rotation, expose rules, actor honesty - in [Security › Approval inbox](../security.md#approval-inbox) and the [`kew serve` reference](../cli/serve.md#authentication).
 
 ## Security posture
 
 - **Localhost-first.** Default bind is `127.0.0.1`; the read UI is local-only unless you opt in.
-- **No TLS.** kew does not terminate TLS — front it with a reverse proxy (nginx, Caddy) for HTTPS, and enforce an auth proxy when exposing beyond the machine.
-- **Single-operator.** Web approvals are attributed to the OS user running `kew serve` (the token proves possession, not distinct identity) — the same trust model as CLI approval on the host.
+- **No TLS.** kew does not terminate TLS - front it with a reverse proxy (nginx, Caddy) for HTTPS, and enforce an auth proxy when exposing beyond the machine.
+- **Single-operator.** Web approvals are attributed to the OS user running `kew serve` (the token proves possession, not distinct identity) - the same trust model as CLI approval on the host.
 
 ## Related
 
-- [`kew serve`](../cli/serve.md) — command reference (flags, API routes, examples).
-- [`kew stop`](../cli/stop.md) / [`kew approve`](../cli/approve.md) — CLI equivalents for inbox actions.
-- [Security](../security.md) — security model for the inbox auth.
+- [`kew serve`](../cli/serve.md) - command reference (flags, API routes, examples).
+- [`kew stop`](../cli/stop.md) / [`kew approve`](../cli/approve.md) - CLI equivalents for inbox actions.
+- [Security](../security.md) - security model for the inbox auth.

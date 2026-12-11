@@ -18,9 +18,9 @@ The organizing invariant:
 > changes.**
 
 kew builds the same `docker run` argv, hands over the prompt the same way, and
-reads the same two channels back, whether the image wraps `claude`, `opencode`,
+reads the same two channels back, whether the image wraps `claude`, a `[agent.custom]` harness,
 or something that does not exist yet. The six elements below are what an image
-must satisfy to be *containable by kew* — there is no per-image special-casing
+must satisfy to be *containable by kew* - there is no per-image special-casing
 on the host side, and there will not be one.
 
 Why this matters: the sandbox path grew up claude-only, and that coupling
@@ -37,11 +37,11 @@ the host half is still claude-shaped in one specific place:
 
 | Gap | Today | Closed by |
 |---|---|---|
-| Image selection | `[sandbox] image` is a **single string** (`config.py`), so every contained dispatch gets the same image regardless of runner — routing a non-claude node into a sandbox hands it the claude image, which is the #1104 dead combo above. | N2 (`[sandbox] images.<runner>` map, fail-closed on an unmapped runner) |
-| ~~Extra args (element 3)~~ | **Closed by N3.** `run_container_and_stream` now fills the slot from `runner.container_args()` — the resolved runner's own flags, not a claude block. | — |
-| ~~Stdout parsing (element 4)~~ | **Closed by N4.** The sandbox tail loop and the terminal telemetry replay both go through `runner.parse_line()` — the same parser the host path uses — so a non-claude image's tokens and native cost reach the run row, and the row records the runner that actually ran. | — |
+| Image selection | `[sandbox] image` is a **single string** (`config.py`), so every contained dispatch gets the same image regardless of runner - routing a non-claude node into a sandbox hands it the claude image, which is the #1104 dead combo above. | N2 (`[sandbox] images.<runner>` map, fail-closed on an unmapped runner) |
+| ~~Extra args (element 3)~~ | **Closed by N3.** `run_container_and_stream` now fills the slot from `runner.container_args()` - the resolved runner's own flags, not a claude block. | — |
+| ~~Stdout parsing (element 4)~~ | **Closed by N4.** The sandbox tail loop and the terminal telemetry replay both go through `runner.parse_line()` - the same parser the host path uses - so a non-claude image's tokens and native cost reach the run row, and the row records the runner that actually ran. | — |
 
-Until N2 lands, **do not route a non-claude node through the sandbox** — the
+Until N2 lands, **do not route a non-claude node through the sandbox** - the
 epic deliberately runs every one of its own nodes on the claude route for
 exactly this reason.
 
@@ -62,12 +62,12 @@ host and bind-mounts **that directory and nothing else**:
   directory. Both are fixed.
 - It is the container's **only** bind mount. Host `~/.claude`, `dispatch.db`,
   GitHub credentials, and the rest of the host filesystem are outside the mount
-  and invisible. This mount boundary is the primary containment — the
+  and invisible. This mount boundary is the primary containment - the
   in-process security guard is best-effort layer 2 (see
   [Security](security.md), [Threat model](threat-model.md)).
 - The image **MUST NOT** assume any other host path exists.
-- Everything the agent produces in files that kew will act on — commits and
-  the prompt file — lives under `/work`. A reviewer's verdict is not a file:
+- Everything the agent produces in files that kew will act on - commits and
+  the prompt file - lives under `/work`. A reviewer's verdict is not a file:
   it travels on stdout (element 5).
 
 The container never pushes and never opens a PR: it holds no GitHub token by
@@ -78,14 +78,14 @@ design. After a clean exit the **host** brokers `git push` and `gh pr create`.
 The prompt is **never** passed in argv (no length limit, not visible in `ps`)
 and is **never** piped from the host process.
 
-1. Before launch, the host writes the prompt to `<checkout_dir>/.kew-prompt.txt`
-   — `PROMPT_FILENAME` in `kew.sandbox`.
+1. Before launch, the host writes the prompt to `<checkout_dir>/.kew-prompt.txt` -
+   `PROMPT_FILENAME` in `kew.sandbox`.
 2. Because the checkout is mounted at `/work`, the file appears inside the
-   container at `/work/.kew-prompt.txt` — `PROMPT_MOUNT_PATH`.
+   container at `/work/.kew-prompt.txt` - `PROMPT_MOUNT_PATH`.
 3. The entrypoint **MUST** read that file and feed it to the agent binary on
    **stdin**.
-4. The host deletes the file on every exit path — success, failure, or kill
-   (#725) — so it can never land in a PR branch.
+4. The host deletes the file on every exit path - success, failure, or kill
+   (#725) - so it can never land in a PR branch.
 
 The entrypoint **MUST** honour `KEW_PROMPT_FILE` as an override, defaulting to
 `/work/.kew-prompt.txt`, and **MUST** fail loudly (non-zero exit, message on
@@ -94,7 +94,7 @@ no prompt. That failure mode is exactly #695: the container started, the agent
 exited on "Input must be provided either through stdin or as a prompt
 argument", and the dispatch burned for nothing.
 
-### 3. `"$@"` — the extra-args slot
+### 3. `"$@"` - the extra-args slot
 
 Everything after the image name in the `docker run` argv becomes the container
 **command**, which the entrypoint receives as `"$@"`:
@@ -111,7 +111,7 @@ docker run [hardening flags] -v <checkout>:/work -w /work \
 - This is the slot the routed **model** travels through. Routing that only
   reaches the run row and not the container is the #761 bug class.
 - This slot is where per-runner difference shows up on the host side. The host
-  fills it from the resolved runner's `container_args()` — `build_command()`
+  fills it from the resolved runner's `container_args()` - `build_command()`
   minus the binary and minus the prompt handoff. For `claude-code` that is
   `--dangerously-skip-permissions`, `--verbose --output-format stream-json`,
   and `--model <routed model>`; for another runner it is that runner's own
@@ -121,11 +121,11 @@ docker run [hardening flags] -v <checkout>:/work -w /work \
 - A runner deliberately omits **host-only** argv from this slot: a session id
   minted for a host-side resume, or a sidecar path under the host log dir,
   means nothing inside the container. The prompt is omitted for the same
-  reason it never rides in argv at all — element 2 already delivers it.
+  reason it never rides in argv at all - element 2 already delivers it.
 
 ### 4. One JSON event per line on stdout
 
-The agent's telemetry channel is **stdout, one JSON object per line** —
+The agent's telemetry channel is **stdout, one JSON object per line** -
 newline-delimited JSON, no pretty-printing, no multi-line objects, no
 interleaved prose in agent telemetry.
 The wrapper acknowledgement described below precedes that telemetry.
@@ -133,7 +133,7 @@ Kew consumes the acknowledgement before parsing telemetry (tokens, cost, reporte
 
 - After its acknowledgement, the image **MUST** emit newline-delimited JSON on stdout.
 - Human-readable diagnostics belong on **stderr**.
-- A line kew cannot parse **MUST NOT** be fatal to the image — kew tolerates
+- A line kew cannot parse **MUST NOT** be fatal to the image - kew tolerates
   unparseable lines (they still reach the log), but telemetry derived from them
   is lost. An image that emits prose on stdout is cost-blind, not broken, which
   is the worse failure: it looks like it worked.
@@ -143,9 +143,9 @@ An image wrapping a different agent is responsible for producing the same
 *shape* of channel: the "one JSON object per line" framing is the fixed part.
 
 The event **vocabulary** inside those lines is the resolved runner's own. kew
-feeds every line to that runner's `parse_line()` — the same parser the host
-(non-sandbox) path uses — so an image speaking opencode's vocabulary is metered
-as accurately as one speaking claude's. Concretely, telemetry is derived from
+feeds every line to that runner's `parse_line()` - the same parser the host
+(non-sandbox) path uses - so an image speaking `kew-events/v1` is metered
+as accurately as one speaking claude's stream format. Concretely, telemetry is derived from
 the parsed `StreamEvent`s: `usage` events accumulate tokens, `step` events sum
 the runner's native per-step cost, `metadata["model"]` names the model, and a
 terminal `result` event that carries a `RunTotals`
@@ -153,7 +153,7 @@ terminal `result` event that carries a `RunTotals`
 authoritative totals. A runner that reports no end-of-run summary simply omits
 it and its per-step sums stand.
 
-An image whose vocabulary matches **no** kew runner still runs and still logs —
+An image whose vocabulary matches **no** kew runner still runs and still logs -
 it is cost-blind, not broken (the #761 failure class). The fix for such an image
 is a runner implementing `parse_line()` for its shape, not a change here.
 
@@ -244,7 +244,7 @@ with the right head SHA. kew therefore reads no verdict file at all.
 > uses this contract for comparison evidence.
 
 The host must never point git at a directory an agent can write. Reading a
-repository *runs code from it* — `core.fsmonitor` and `filter.*.clean` execute,
+repository *runs code from it* - `core.fsmonitor` and `filter.*.clean` execute,
 and a repo-local `.git/config` cannot be suppressed (there is no
 `GIT_CONFIG_NOLOCAL`). So extraction is specified to happen **inside the
 container**, where untrusted code already runs and this grants an attacker
@@ -271,14 +271,14 @@ extract-artifact.sh <base-commit> <output-dir>
   it cannot verify.
 - The producer **MUST NOT** carry anything that is not a regular file at
   `100644` or `100755`. It drops them rather than refusing the whole
-  publication; this is belt, not braces — the host refuses those modes as well.
+  publication; this is belt, not braces - the host refuses those modes as well.
 - The image **MUST** provide `git`, `jq` and `sha256sum`. The reference producer
   is POSIX-ish bash for exactly this reason: the kew-agent image has no
   `python3`, and `jq` is what makes path escaping correct for the one input that
   is entirely attacker-controlled.
 - Nothing in the image is trusted to produce an honest artifact. The host
   re-hashes every blob, refuses unreferenced content, and re-verifies on every
-  read — so tampering after extraction is caught, not assumed away.
+  read - so tampering after extraction is caught, not assumed away.
 
 #### How the host runs it
 
@@ -300,9 +300,9 @@ this container differs from the agent's is a **reduction**:
 |---|---|
 | `--network none` | The agent needs egress; extraction reads committed objects on a local disk and needs none at all. |
 | *(no runner credential env)* | Extraction never receives runner credentials. `HOME=/tmp` sets its temporary home. Proxy credentials follow `proxy_environment`. |
-| `-v <checkout>:/work:ro` | Extraction reads. `/artifact` — the host-created output directory, mounted writable — is the only thing it may write. |
+| `-v <checkout>:/work:ro` | Extraction reads. `/artifact` - the host-created output directory, mounted writable - is the only thing it may write. |
 | `--name kew-extract-<slug>` | A collision with `kew-<slug>` would make `docker kill` ambiguous about which of the two containers it stops. |
-| `--user <host uid>:<host gid>` | The artifact is written for the host to read. Writing it as anyone else means either a directory the host cannot read, or one loosened until it can — and matching uid also settles git's dubious-ownership check on the mounted checkout. |
+| `--user <host uid>:<host gid>` | The artifact is written for the host to read. Writing it as anyone else means either a directory the host cannot read, or one loosened until it can - and matching uid also settles git's dubious-ownership check on the mounted checkout. |
 
 Extraction controls these ten proxy variables:
 
@@ -319,8 +319,8 @@ Proxy values never enter argv.
 Runner credentials never enter the extraction environment under either policy.
 Extraction retains `--network none` under both policies.
 
-Everything else — `--rm`, `--cap-drop ALL`, `no-new-privileges`, `--read-only`,
-the sized `--tmpfs /tmp`, and every resource cap in the table below — is
+Everything else - `--rm`, `--cap-drop ALL`, `no-new-privileges`, `--read-only`,
+the sized `--tmpfs /tmp`, and every resource cap in the table below - is
 **identical** to the agent's container, and a test asserts the two do not drift.
 A cap present on only one of the two containers is a cap an attacker avoids by
 choosing the other one.
@@ -336,20 +336,20 @@ beginning with `-` becomes an option to the git commands it runs.
 ## Host-side hardening kew applies
 
 `build_run_argv()` in `kew/src/kew/sandbox.py` is the host half of the contract. An
-image implementer does not choose these — they are the environment the image
+image implementer does not choose these - they are the environment the image
 must survive:
 
 | Flag | Effect on the image |
 |---|---|
 | `--read-only` | The root filesystem is **read-only**. Nothing may be written outside the mount and the tmpfs mounts below. |
-| `--tmpfs /tmp:size=1g` | Ephemeral scratch, mounted `noexec`, and **sized** — a tmpfs is host RAM. Sized `min(1g, max_memory / 4)`, so a lowered memory cap pulls it down. |
+| `--tmpfs /tmp:size=1g` | Ephemeral scratch, mounted `noexec`, and **sized** - a tmpfs is host RAM. Sized `min(1g, max_memory / 4)`, so a lowered memory cap pulls it down. |
 | `--tmpfs /home/agent:exec,size=4g,uid=1001,gid=1001,mode=0700` | A writable, **ephemeral HOME**, pinned to the image's agent uid, sized, and deliberately `exec` (#762) so tooling the agent installs is runnable there instead of littering the bind-mounted checkout. Sized `min(4g, max_memory / 2)`. |
 | `--cap-drop ALL`, `--security-opt no-new-privileges` | No capabilities, no privilege escalation. |
-| `--pids-limit 1024` | Fork-bomb bound. A hard cap: no config key, environment variable or flag changes it. Docker and Podman only — an `openshell` sandbox gets no docker argv, and its agent prompt does not claim the cap. Docker counts **threads** toward it, so a browser-driven gate such as `npm run ui-check` uses a large share — stop any dev server you started before running it (ui-check starts its own). A sandboxed prompt names only the scoped form, `npm run ui-check -- <module> ...`; the merge verify runs every module. |
+| `--pids-limit 1024` | Fork-bomb bound. A hard cap: no config key, environment variable or flag changes it. Docker counts **threads** toward it, so a browser-driven gate such as `npm run ui-check` uses a large share - stop any dev server you started before running it (`ui-check` starts its own). |
 | `--memory 8g`, `--memory-swap 8g` | Hard memory cap, with swap **off**: equal values are how Docker spells "no swap". A swap allowance lets a memory bomb survive the cgroup limit and starve the host on IO instead. `[sandbox] max_memory` may **lower** the cap (`1g`–`8g`), never raise or remove it; swap follows it. |
 | `--cpus N` (1–4) | The image gets at most four CPUs, or fewer if `[sandbox] max_cpus` lowered the ceiling. Kew clamps the value to the daemon's reported count. Kew asks once before launch. If capacity changes, kew confirms Docker created no container. Kew then re-probes and retries once at one CPU. An unavailable probe also uses one CPU. The agent container gets the same number as `PYTEST_XDIST_AUTO_NUM_WORKERS`, `VITEST_MAX_WORKERS`, `VITEST_MAX_THREADS` and `VITEST_MAX_FORKS`, so test pools fit the cap rather than the host. |
 | `--ulimit nofile=4096:8192` | File-descriptor bound. |
-| `--ulimit fsize=1073741824` | **No single file** may exceed 1 GiB — one `dd` cannot fill the bind-mounted checkout's filesystem. |
+| `--ulimit fsize=1073741824` | **No single file** may exceed 1 GiB - one `dd` cannot fill the bind-mounted checkout's filesystem. |
 | `--ulimit core=0` | No core dumps into the mounted checkout. |
 | `--rm`, `--name <launch-slug>`, `--cidfile <unique-host-path>` | One named container runs per launch and is removed on exit. The cidfile records its immutable ID. It also proves whether Docker created the container. |
 | `--network` | `allowlist` joins `kew-allowlist` and fails when absent. A network kew cannot show closed (`Internal` true, or a `null`/`none` driver) refuses credential injection unless `[sandbox] acknowledge_open_egress = true`. An acknowledged launch still warns. |
@@ -358,8 +358,8 @@ must survive:
 every agent container runs as the same uid 1001, so one container's bound would
 apply across all concurrent ones. `--pids-limit` is the per-container fork bound.
 
-Three caps have no Docker flag at all — a bind mount has no quota, stdout has no
-size, and `docker run` has no deadline — so kew enforces them host-side while it
+Three caps have no Docker flag at all - a bind mount has no quota, stdout has no
+size, and `docker run` has no deadline - so kew enforces them host-side while it
 streams the container's output, and a breach issues `docker kill <name>`:
 
 | Cap | Value | What it closes |
@@ -399,7 +399,7 @@ The OOM probe wait occurs after this boundary ends.
 Neither setup nor probe time affects hard-stop classification.
 
 A confirmed OOM becomes `memory cap (8g) hit: OOM-killed`, naming the cap read
-back off the launch argv — so a container launched under a lowered
+back off the launch argv - so a container launched under a lowered
 `max_memory` reports that value rather than the ceiling.
 It also creates the normal `kew_resource_cap` evidence and breaker event.
 An accepted watchdog kill remains the selected cause.
@@ -424,7 +424,7 @@ the node; `kew epic unhold`, then `kew epic retry`, relaunches it.
 Host free-space and transcript caps remain retriable because their state can change.
 An accepted retriable watchdog cause stays retriable despite a competing OOM.
 
-Credentials are forwarded **by name only** — `-e <NAME>`, never `-e
+Credentials are forwarded **by name only** - `-e <NAME>`, never `-e
 NAME=value` — with values inherited from the host process env; an unset name
 stays unset inside. CLI login state can never reach a container, because
 `~/.claude` is deliberately not mounted, so an env credential is the only auth
@@ -438,7 +438,7 @@ its own provider's credentials:
 | Runner | Forwarded names |
 |---|---|
 | `claude-code` | `-e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN` |
-| `codex` | *(none on `docker`/`podman` — uses Codex-native `workspace-write` on the host with the official CLI login; no personal `.codex` directory is mounted into a container)* |
+| `codex` | *(none on `docker`/`podman` - uses Codex-native `workspace-write` on the host with the official CLI login; no personal `.codex` directory is mounted into a container)* |
 | `custom` | `-e KEW_CUSTOM_API_KEY` |
 
 Contained direct OpenRouter runs require host `OPENROUTER_PROVISIONING_KEY` for bounded issuance.
@@ -471,7 +471,7 @@ container never carries `CLAUDE_CODE_OAUTH_TOKEN`. This is a **security
 surface**, not a convenience list: a custom image that could read the claude
 token could spend the operator's Anthropic subscription. Widening a runner's
 declaration widens what a prompt-injected agent in that container can
-exfiltrate — and it must never widen *how* credentials travel (still by name,
+exfiltrate - and it must never widen *how* credentials travel (still by name,
 still no mounted credential file, still no host path).
 
 Official Codex is outside this container contract on `runtime = "docker"` and
@@ -494,13 +494,13 @@ Consequences an image **MUST** be built for:
 
 `docker/agent.Dockerfile` + `docker/agent-entrypoint.sh` are the reference
 implementation of this contract, and the image every claude route currently
-runs on. A future opencode (or other) image is built against the same six
+runs on. Any custom runner image is built against the same six
 elements.
 
 **Image layout** (`docker/agent.Dockerfile`):
 
 - `debian:bookworm-slim`, pinned by digest for reproducibility.
-- Non-root user `agent`, **uid 1001** — the uid the tmpfs `HOME` mount is
+- Non-root user `agent`, **uid 1001** - the uid the tmpfs `HOME` mount is
   pinned to. The Dockerfile and `AGENT_HOME` / `_AGENT_UID` in
   `kew/src/kew/sandbox.py` must be kept in sync; a mismatch makes `/home/agent`
   unwritable and breaks the agent at shell-init.
@@ -512,14 +512,14 @@ elements.
   closed without it), Node.js 22 + `npm`, `uv` in `/usr/local/bin`, and the
   Claude Code CLI.
 - `ENTRYPOINT ["/usr/local/bin/kew-agent-entrypoint"]`, `WORKDIR /work`, and no
-  baked credentials — ever.
+  baked credentials - ever.
 
 **Entrypoint** (`docker/agent-entrypoint.sh`), in order:
 
 1. `set -euo pipefail`.
 2. Resolve `PROMPT_FILE="${KEW_PROMPT_FILE:-/work/.kew-prompt.txt}"`; exit `64`
    with a stderr message if it is missing or empty.
-3. **Git bootstrap** (#742) — required by the read-only/tmpfs constraints
+3. **Git bootstrap** (#742) - required by the read-only/tmpfs constraints
    above, not optional polish:
    ```bash
    git config --global --add safe.directory /work
@@ -528,10 +528,10 @@ elements.
    ```
    Without `safe.directory`, git rejects the bind mount as *dubious ownership*;
    without an identity, `git commit` dies on *Author identity unknown*. Either
-   way the agent does the work and it never lands — the kew-721 incident. The
+   way the agent does the work and it never lands - the kew-721 incident. The
    identity is container-local; the host broker owns push and PR.
 4. Print `KEW_AGENT_START <KEW_AGENT_START_NONCE>` followed by one newline.
-5. `exec claude --print "$@" <"$PROMPT_FILE"` — the extra-args slot and the
+5. `exec claude --print "$@" <"$PROMPT_FILE"` - the extra-args slot and the
    stdin handoff in one line.
 
 **Verification.** `kew sandbox smoke` exercises launch, mount, and the prompt
@@ -548,7 +548,7 @@ To be containable by kew, an image MUST:
 - [ ] Do all of its work under `/work`, and assume no other host path exists.
 - [ ] Default its prompt file to `/work/.kew-prompt.txt`, honour
       `KEW_PROMPT_FILE` as an override, and feed that file to the agent on
-      **stdin** — never in argv.
+      **stdin** - never in argv.
 - [ ] Exit non-zero with a stderr message when the prompt file is missing or
       empty, rather than launching a promptless agent.
 - [ ] Forward `"$@"` to the agent binary unmodified, and hardcode no flag the
@@ -567,7 +567,7 @@ To be containable by kew, an image MUST:
 - [ ] Authenticate from **environment variables only**, declared on the runner
       (`required_credentials`) so kew can forward them by name; assume no
       mounted credential file and no CLI login state. Only the *resolved
-      runner's* declared names arrive — an image must not expect another
+      runner's* declared names arrive - an image must not expect another
       runner's credentials to be present.
 - [ ] Bake **no** credentials into any layer, and expect **no** GitHub token.
 - [ ] Pass `kew sandbox smoke`.
@@ -575,13 +575,13 @@ To be containable by kew, an image MUST:
 And an image MUST NOT:
 
 - Require a writable root filesystem, extra bind mounts, or added capabilities.
-- Push, open PRs, or otherwise talk to GitHub — the host brokers all of it.
+- Push, open PRs, or otherwise talk to GitHub - the host brokers all of it.
 - Print non-JSON prose on stdout, except the required startup acknowledgement.
 - Filter, reorder or synthesize the runner's result events.
 
 ## See also
 
-- [How it works — sandboxed dispatch](how-it-works.md#sandboxed-dispatch)
+- [How it works - sandboxed dispatch](how-it-works.md#sandboxed-dispatch)
 - [Security](security.md) · [Threat model](threat-model.md)
-- [Configuration — `[sandbox]`](configuration.md#sandbox)
+- [Configuration - `[sandbox]`](configuration.md#sandbox)
 - [Runners](runners/index.md)

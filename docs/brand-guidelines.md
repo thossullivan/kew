@@ -8,7 +8,7 @@ The `kew` CLI and TUI are designed to feel like a high-end netrunner deck, a fli
 We prioritize **data density, high contrast, and strict terminal aesthetics.** We do not try to emulate a web browser inside the terminal.
 
 ### The Golden Rule: No Emojis, No Icons
-**We do not use emoji or Nerd Font icons** — no coloured pictographs from the
+**We do not use emoji or Nerd Font icons** - no coloured pictographs from the
 Unicode emoji blocks, no private-use glyphs from a patched font. (This document
 names the rule rather than illustrating it; a style guide that prints the thing
 it bans is one copy-paste away from putting it on a surface.)
@@ -28,17 +28,17 @@ vocabulary, the second is not.
 
 | | Verdict |
 | :--- | :--- |
-| Blocks, rules, shading, arrows, geometric markers (`█ ─ │ ▒ ░ ▸ ◈ ◉ ◆`) | **In** — this is the vocabulary |
-| Dingbats and pictographs (`✓ ✗ ⚠ ⏸`) | **Out** — a mark that depicts a thing |
+| Blocks, rules, shading, arrows, geometric markers (`█ ─ │ ▒ ░ ▸ ◈ ◉ ◆`) | **In** - this is the vocabulary |
+| Dingbats and pictographs (`✓ ✗ ⚠ ⏸`) | **Out** - a mark that depicts a thing |
 | Emoji, Nerd Font / private-use glyphs | **Out** |
 
 A handful of dingbats predate this rule and still ship in the TUI, the CLI and
 PR comments (CI ticks, warning banners, the held-issue marker). Replacing them
-is a visible change to dense status columns and is tracked separately — it is
+is a visible change to dense status columns and is tracked separately - it is
 not something to do piecemeal.
 
 **This rule applies to every surface, not just the terminal.** The web cockpit,
-the docs site, kew.dev, and the evidence pack use the same vocabulary — no
+the docs site, kew.dev, and the evidence pack use the same vocabulary - no
 emoji, no icon fonts, no illustrative glyphs. A web surface that reaches for an
 icon where the TUI would reach for a block or a rule has left the brand. Inline
 SVG for genuinely structural marks (a chart axis, a DAG edge) is fine; decorative
@@ -60,32 +60,32 @@ other surface transcribes it:
 A brand colour changes in `app.css` first. `tests/tui/test_palette.py` fails if
 `palette.py` drifts from it, and it also fails if any module under `tui/` or
 `cli/` reintroduces a raw hex or a named ANSI colour (`[green]`, `[yellow]`,
-`[red]`) — named colours resolve through the *user's* terminal theme, not kew's,
+`[red]`) - named colours resolve through the *user's* terminal theme, not kew's,
 which is how the demo recordings ended up off-brand.
 
 ---
 
 ## The Semantic Contract
 
-Four signals carry meaning. Each one means exactly one thing on every surface —
+Four signals carry meaning. Each one means exactly one thing on every surface -
 TUI, web, docs, evidence pack. Nothing else may borrow them.
 
 | Signal | Dark | Light | Meaning |
 | :--- | :--- | :--- | :--- |
-| **Judgment** | `#ff2a6d` | `#c81e5a` | A human must decide — approvals, denials, kill switch, P0, failed runs, CI failure |
-| **Machine** | `#05d9e8` | `#0892a5` | An agent is working — live, streaming, focused, active workers, simple complexity |
+| **Judgment** | `#ff2a6d` | `#c81e5a` | A human must decide - approvals, denials, kill switch, P0, failed runs, CI failure |
+| **Machine** | `#05d9e8` | `#0892a5` | An agent is working - live, streaming, focused, active workers, simple complexity |
 | **Money** | `#ffc94a` | `#b5790e` | Spend, burn, caps. Dollars and nothing else |
-| **Attested** | `#2ee6a6` | `#128a5e` | Chain-verified — merged, anchored, hash-matched, CI green |
+| **Attested** | `#2ee6a6` | `#128a5e` | Chain-verified - merged, anchored, hash-matched, CI green |
 
 `Money` and the `warn` token share a value in `app.css`. That is deliberate:
 `money` is dollars, `warn` is non-blocking degradation. They are spelled
-differently so a future divergence is a one-line change — which means the
+differently so a future divergence is a one-line change - which means the
 spelling has to be right at the call site *today*, while the two are
 indistinguishable on screen.
 
 Reach for `MONEY` only when the thing being coloured is spend: a dollar figure,
 a burn rate, a budget ratio, a token count, a cap. Everything else amber is
-`WARN` — a middling success rate, medium complexity, an epic hold, CI still
+`WARN` - a middling success rate, medium complexity, an epic hold, CI still
 pending, a `kew doctor` check that passed with caveats, the mid-step of a
 progress ramp.
 
@@ -101,10 +101,10 @@ A deep, twilight canvas with highly saturated neon highlights. Values below are
 
 | Token | Dark | Light | Python | Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| `--bg` | `#0d0221` | `#f4f0fb` | `BG` | The deep canvas — log streams, analytics panes, modal bodies |
+| `--bg` | `#0d0221` | `#f4f0fb` | `BG` | The deep canvas - log streams, analytics panes, modal bodies |
 | `--bg-glow` | `#1a0b2e` | `#fbe6f1` | `BG_GLOW` | Glow wash behind the canvas (web only) |
 | `--surface` | `#1a0b2e` | `#fcfaff` | `SURFACE` | Screen and panel background; invisible borders |
-| `--surface-2` | `#2d1b4e` | `#f1ebf9` | `SURFACE_2` | Raised strips — summary bars, separators |
+| `--surface-2` | `#2d1b4e` | `#f1ebf9` | `SURFACE_2` | Raised strips - summary bars, separators |
 | `--surface-3` | `#0d0221` | `#ece3f7` | `SURFACE_3` | Recessed wells |
 | `--border` | `#2d1b4e` | `#e2d7f0` | `BORDER` | Resting borders |
 | `--border-strong` | `#533a73` | `#c9b8e0` | `BORDER_STRONG` | Emphasised dividers |
@@ -118,7 +118,7 @@ A deep, twilight canvas with highly saturated neon highlights. Values below are
 | Token | Dark | Light | Python | Usage |
 | :--- | :--- | :--- | :--- | :--- |
 | `--accent` | `#ff2a6d` | `#c81e5a` | `ACCENT` / `JUDGMENT` | Sunset Pink. The Judgment signal; focused panel titles, active hotkeys |
-| `--accent-bright` | `#ff5c8f` | `#e0246a` | `ACCENT_BRIGHT` / `ELEVATED` | One step below Judgment — P1 |
+| `--accent-bright` | `#ff5c8f` | `#e0246a` | `ACCENT_BRIGHT` / `ELEVATED` | One step below Judgment - P1 |
 | `--accent-dim` | `#9c2148` | `#e59ab6` | `ACCENT_DIM` | Pressed / disabled accent |
 | `--accent-fg` | `#0d0221` | `#fff5f9` | `ACCENT_FG` | Text on an accent fill |
 | `--accent-2` | `#05d9e8` | `#0892a5` | `ACCENT_2` / `MACHINE` | Synth Cyan. The Machine signal; focused panel borders, status bar |
@@ -139,7 +139,7 @@ A deep, twilight canvas with highly saturated neon highlights. Values below are
 
 Additive tokens for the factory surfaces (Work, Monitor, Epics), taken from the
 direction-D artboards. Web only: they exist in `palette.py` so the parity test
-passes, and the TUI paints none of them. The light column is provisional — each
+passes, and the TUI paints none of them. The light column is provisional - each
 token is mapped onto the existing light token that carries the same job, so the
 theme toggle stays readable until the designed light theme lands.
 
@@ -157,7 +157,7 @@ theme toggle stays readable until the designed light theme lands.
 | `--text-1` | `#ebe6f2` | `#1a0b2e` | Primary factory text |
 | `--text-2` | `#b5acc8` | `#4a3768` | Secondary text |
 | `--text-3` | `#8d84a3` | `#6c5b7b` | Labels and metadata; the smallest AA-safe step |
-| `--text-4` | `#6a6082` | `#9a8db5` | **Non-text** (3.4:1 on `--ink`) — ticks, rules, marks |
+| `--text-4` | `#6a6082` | `#9a8db5` | **Non-text** (3.4:1 on `--ink`) - ticks, rules, marks |
 | `--text-5` | `#5a5070` | `#c9b8e0` | Separators and idle rings |
 | `--edge-done` | `#3a3052` | `#c9b8e0` | Completed DAG edge |
 | `--halo-cyan` | `rgba(5,217,232,.16)` | `rgba(8,146,165,.12)` | Halo behind a working mark |
@@ -175,9 +175,9 @@ longer part of the brand:
 
 | Value | Was | Now |
 | :--- | :--- | :--- |
-| `#ff7a59` | Neon Orange, P1 | `--accent-bright` (`ELEVATED`) — the P1 step belongs on the accent ramp, not on a hue of its own |
-| `#ffa500` | Generic orange, "changes requested" | Judgment — a requested change is a denial |
-| `#d93f0b` | Mirror of the `agent-failed` GitHub label | Judgment — label-mirroring is **not** a sanctioned exception; a failed run needs a human |
+| `#ff7a59` | Neon Orange, P1 | `--accent-bright` (`ELEVATED`) - the P1 step belongs on the accent ramp, not on a hue of its own |
+| `#ffa500` | Generic orange, "changes requested" | Judgment - a requested change is a denial |
+| `#d93f0b` | Mirror of the `agent-failed` GitHub label | Judgment - label-mirroring is **not** a sanctioned exception; a failed run needs a human |
 | `#ffd166` | Near-miss of Money | Money (`#ffc94a`) |
 
 
@@ -193,7 +193,7 @@ Do not draw borders around every panel at all times. It creates grid claustropho
 ### 2. Brutalist Progress
 Do not use smooth or graphical progress bars if avoidable. Use hard ASCII blocks to represent token burn and agent progress.
 * **Active:** `███████▒▒▒` (Filled with `█`, empty with `▒`)
-* **Colors:** Transition from Cyan (early) -> Yellow (mid) -> Pink (late stage/high burn) — `--accent-2` -> `--warn` -> `--accent`.
+* **Colors:** Transition from Cyan (early) -> Yellow (mid) -> Pink (late stage/high burn) - `--accent-2` -> `--warn` -> `--accent`.
 
 ### 3. Context-Aware Footers
 Do not show users commands they cannot use. The footer must be dynamic, showing only the hotkeys relevant to the currently focused panel.

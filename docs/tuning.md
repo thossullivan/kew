@@ -17,9 +17,9 @@ during dogfooding, and links its incident issue.
 
 ---
 
-## `[parallel] max_workers` — the fleet slot pool
+## `[parallel] max_workers` - the fleet slot pool
 
-**What it governs.** The global cap on concurrently live runs — and "live"
+**What it governs.** The global cap on concurrently live runs - and "live"
 means *every* pending run row: implementation dispatches, adversarial
 reviewers, remediations, and operator-invoked `kew dispatch` / `kew review`
 runs all draw from the same pool.
@@ -27,7 +27,7 @@ runs all draw from the same pool.
 **Failure mode: silent review starvation.** Reviewer dispatch under a full
 fleet is refused with a `fleet_full` result. The refusal is recorded as a
 `refused` run row, but the driver's stdout keeps printing
-`signal=progressing` — nothing tells you reviews are being starved. Observed:
+`signal=progressing` - nothing tells you reviews are being starved. Observed:
 two operator dispatches plus one reviewer saturated a `max_workers = 3` fleet,
 and an epic's due review was refused every tick for ~10 minutes.
 
@@ -35,7 +35,7 @@ and an epic's due review was refused every tick for ~10 minutes.
 epics split the pool: each is bounded to its fair share,
 `ceil(max_workers / contending epics)`, so no one epic can take every slot. An
 epic stops contending when it reaches a terminal signal (complete, stalled,
-awaiting merges) — and, since #2094, when a full day passes with no tick and no
+awaiting merges) - and, since #2094, when a full day passes with no tick and no
 live reservation, which retires an epic finished by hand or abandoned
 mid-drive. "Live" is probed, not assumed: a reservation left behind by a
 hard-killed run whose owner process is gone does not keep its epic contending,
@@ -53,19 +53,19 @@ still too tight.
 
 ---
 
-## `[review] max_review_usd` — the cap on the review-stage pool
+## `[review] max_review_usd` - the cap on the review-stage pool
 
-**What it governs.** The cap checked before every adversarial-reviewer launch —
+**What it governs.** The cap checked before every adversarial-reviewer launch -
 against the node's *whole* review-stage spend, not the reviewer's share of it.
 There is one pool per node: `check_review_budget` sums both `adversarial_review`
 and `review_remediation` rows, so every verdict round *and* every governed
 remediation draws the same pool down. `max_remediation_usd` (below) is a second,
-larger cap read at the remediation gate — two caps over one pool, not two
+larger cap read at the remediation gate - two caps over one pool, not two
 pools. Size this one for full cycles, remediations included.
 
 **Failure mode: mid-cycle exhaustion → HELD.** A full adversarial cycle on a
 frontier model costs real money (observed: verdict rounds ~$2.50, governed
-remediations $3–5 each). Two rounds + remediations ran $11–13 per node —
+remediations $3–5 each). Two rounds + remediations ran $11–13 per node -
 through a $10 default pool. The node HELDs with
 `review_budget: review pool exhausted` *after* the work that found the bugs
 is already paid for, stranding an almost-done node. (#993's original
@@ -74,16 +74,16 @@ misdiagnosis was exactly this dial; drilled again live 2026-07-26.)
 **Tuning.** Budget for `max_rounds` full cycles: roughly
 `max_rounds × (verdict cost + remediation cost)` for your reviewer model.
 For an Opus-class reviewer with `max_rounds = 2`, $10 is structurally too
-small; $25–40 matches observed costs. The pool is the *ceiling on rigor* —
+small; $25–40 matches observed costs. The pool is the *ceiling on rigor* -
 an underfunded pool converts caught-bugs into operator toil.
 
 ---
 
-## `[review] max_remediation_usd` — the cap on the fix cycle
+## `[review] max_remediation_usd` - the cap on the fix cycle
 
 **What it governs.** The cap checked before every governed remediation the
 driver dispatches against a `NEEDS_CHANGES` verdict. It reads the same pool
-`max_review_usd` does — verdict rounds and remediations both count — but sits
+`max_review_usd` does - verdict rounds and remediations both count - but sits
 higher, because a fix cycle and a single reviewer pass have very different cost
 profiles. Neither cap is cycle-scoped: `check_review_budget` can take a cycle
 lower bound, but no dispatch path passes one, so both gates always sum the
@@ -95,7 +95,7 @@ names first.
 
 **Failure mode: exhaustion mid-fix-cycle → HELD `review_budget`.** Observed: a
 node reached round 5 having spent $43.97 against the $40 default. Every later
-tick refused the remediation before launch and — until #2153 — said so only in
+tick refused the remediation before launch and - until #2153 - said so only in
 the driver log: the node stayed `remediating`, the tick signal stayed
 `progressing`, and nothing surfaced it as needing a person. It now HOLDs with
 
@@ -106,23 +106,23 @@ which `kew epic status` and the tick's waiting list both show.
 
 **Tuning.** Raise the key the hold names. The driver re-checks the pool every
 tick and clears the hold itself once the new cap admits the node, so the next
-tick resumes the fix cycle — no `kew epic unhold` needed. Budget roughly
-`max_rounds × (verdict cost + remediation cost)` for your runner — the sum this
-cap is checked against includes the verdict rounds — and keep it at or above
+tick resumes the fix cycle - no `kew epic unhold` needed. Budget roughly
+`max_rounds × (verdict cost + remediation cost)` for your runner - the sum this
+cap is checked against includes the verdict rounds - and keep it at or above
 `max_review_usd`, or this becomes the binding cap for the whole stage. A node
 that keeps exhausting a generous pool is usually not converging, which is
 `max_rounds`' job to catch.
 
 ---
 
-## `[review] max_rounds` — the remediation-cycle cap
+## `[review] max_rounds` - the remediation-cycle cap
 
 **What it governs.** How many verdict→remediate cycles a node gets before the
 driver HELDs it (`review_rounds_exhausted`) for human judgment.
 
 **Failure mode: legitimate convergence cut short.** A review that finds
 *different real bugs each round* (not thrashing) hits the cap while
-converging — observed: round 1 caught a pricing bug, round 2 caught a deeper
+converging - observed: round 1 caught a pricing bug, round 2 caught a deeper
 resume-bookkeeping bug, both real, node HELD anyway. The operator then owns
 the tail: remediate by hand (`kew review <PR>`), raise the cap, or merge over
 the findings.
@@ -151,14 +151,14 @@ ceiling (which includes spend from killed/failed prior runs).
 spend from killed runs *plus* one fresh run at the runtime cap, a retried node
 fails preflight forever (#445). Separately, a runtime cap larger than the
 remaining per-issue headroom means a run can spend past the per-issue budget
-before the preflight gate ever sees it — kew warns about this at dispatch.
+before the preflight gate ever sees it - kew warns about this at dispatch.
 
 **Tuning.** Keep `per_issue_usd ≥ 1.5–2× max_budget_usd` so one kill plus one
 retry fits. Heed the dispatch-banner warning when overrides skew the pair.
 
 ---
 
-## `[breaker]` — cost-anomaly factor and floor
+## `[breaker]` - cost-anomaly factor and floor
 
 **What it governs.** Runaway-spend kill. Since #1116 the floor is
 bucket-relative, and the threshold is the largest of three terms:
@@ -169,14 +169,14 @@ bucket-relative, and the threshold is the largest of three terms:
 | `relative_floor` | bucket median × `anomaly_floor_multiple` | under-sampled buckets, or when the multiple exceeds the factor |
 | `abs_floor` | `min_anomaly_threshold_usd` | near-zero buckets only |
 
-Every term is proportionate to the bucket's **own** median — including on the
+Every term is proportionate to the bucket's **own** median - including on the
 under-sampled path, where the bucket has samples but fewer than `min_samples`.
 
 An under-sampled bucket arms only when **both** conditions hold:
 
 1. It has at least **three** of its own samples. One or two observations are not
-   a median — arming off them makes the threshold a coin flip on the first run's
-   size — so anything thinner stays dormant, as it did before #1116.
+   a median - arming off them makes the threshold a coin flip on the first run's
+   size - so anything thinner stays dormant, as it did before #1116.
 2. That median has reached the *route reference*: the same baseline query with
    the run-kind predicate **inverted**, i.e. the median over every other kind
    the route has run. It carries the same exclusions, so the two can never
@@ -185,7 +185,7 @@ An under-sampled bucket arms only when **both** conditions hold:
 The reference gates arming and never sets the threshold. It measures other kinds
 of work, so a `review_remediation` bucket seen only *cheaper* than the rest of
 its route tells you nothing about what a normal remediation costs there, and 3×
-one cheap sample would SIGTERM a legitimate one — the #992 failure again.
+one cheap sample would SIGTERM a legitimate one - the #992 failure again.
 Excluding the bucket's own kind is what makes the comparison mean anything: read
 across all kinds, the reference is a superset of the bucket, and on a route that
 has only ever run one kind it equals the bucket median exactly, so the gate would
@@ -194,7 +194,7 @@ pass for free.
 Dormant, likewise, for a bucket with **no samples at all**, one on a route with
 **no other kinds** (no reference to clear), and one where
 `anomaly_floor_multiple = 0`. In each, the only thing left to arm on is the flat
-`min_anomaly_threshold_usd` — the "floor is the whole threshold on a fresh
+`min_anomaly_threshold_usd` - the "floor is the whole threshold on a fresh
 bucket" mode that killed #992. The absolute floor never arms a bucket on its
 own; it only raises a threshold some relative term already set.
 
@@ -202,7 +202,7 @@ own; it only raises a threshold some relative term already set.
 directions once routing spanned Opus and OpenRouter flash models in one fleet:
 
 - *Floor too high → breaker decorative.* With cheap OpenRouter routes
-  (~$0.08 medians), a $50 floor is 69× the median — a runaway needs ~600×
+  (~$0.08 medians), a $50 floor is 69× the median - a runaway needs ~600×
   overshoot before the breaker notices.
 - *Floor too low for fresh buckets → kills legitimate work.* A new run-kind
   bucket has no median, so the floor IS the threshold; a legitimately large
@@ -211,10 +211,10 @@ directions once routing spanned Opus and OpenRouter flash models in one fleet:
 
 **Tuning.** Leave `min_anomaly_threshold_usd` small ($1–2): its only job is to
 absorb noise in near-zero buckets. Note that lowering it is *not*
-behaviour-preserving — every established bucket whose median sits below
+behaviour-preserving - every established bucket whose median sits below
 `floor ÷ factor` was governed by the floor and is now governed by
 median × factor, which is tighter. Reach for `anomaly_floor_multiple` when a
-bucket's spread is wide — raising it above `cost_anomaly_factor` loosens every
+bucket's spread is wide - raising it above `cost_anomaly_factor` loosens every
 bucket proportionately instead of flattening them onto one dollar value.
 Each dispatch logs the armed threshold and which term won
 (`Circuit-breaker cost-anomaly threshold $X … via median_factor (…)`), so a
@@ -252,12 +252,12 @@ whether the run was stopped or only flagged.
 
 ---
 
-## `max_budget_usd` enforcement — runner coverage
+## `max_budget_usd` enforcement - runner coverage
 
 Mid-run budget kills are enforced natively by the claude-code runner and by
 kew's own watchdog for other runners (#1108, fixed 2026-07-25). If you run a
 kew older than that fix with non-claude runners, the per-run cap is
-preflight-only — verify with a low-cap drill run before trusting it.
+preflight-only - verify with a low-cap drill run before trusting it.
 
 Contained (sandboxed) runs get the same cap (#1462). The claude container
 receives `--max-budget-usd` (for an adversarial reviewer,
@@ -292,7 +292,7 @@ toward the run's recorded cost.
 ## Runtime overrides from the web surface
 
 Budget and routing knobs set through the web config manager persist in
-`dispatch.db` (`config_overrides`) and **win over the committed kew.toml** —
+`dispatch.db` (`config_overrides`) and **win over the committed kew.toml** -
 the dispatch banner marks them `(override)`. A forgotten override from a
 heavy week quietly quadruples your caps. Audit with:
 
@@ -305,10 +305,10 @@ sqlite3 logs/dispatch/dispatch.db "select * from config_overrides"
 ## Operational failure modes (not dials, but you'll hit them)
 
 - **Don't kill the terminal to pause work.** Killing the shell/driver can take
-  in-flight governed runs down with it — inconsistently (SIGTERM to the
+  in-flight governed runs down with it - inconsistently (SIGTERM to the
   process vs the tree). Use `kew stop` / `kew resume`. (#1124)
 - **A dead fleet is currently silent.** A driver whose lock-holder PID is dead
-  plus pending runs with dead process groups produces *no alarm* — check
+  plus pending runs with dead process groups produces *no alarm* - check
   `kew epic status` and the lock file when things go quiet. (#1124)
 - **`kew epic retry` diagnoses driver liveness.** Retry restores the admission
   labels and marker without spawning a background driver. If no process holds
