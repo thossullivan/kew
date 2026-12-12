@@ -2046,6 +2046,7 @@ def build_agent_container_argv(
         command=agent_args,
         caps=resource_caps(config.sandbox),
         read_only_mounts=read_only_mounts,
+        fx_api_format=config.agent.fx.api_format if runner == "fx" else "",
     )
 
 
@@ -2197,6 +2198,7 @@ def prepare_sidecar_worker(
         proxy_environment=config.sandbox.proxy_environment,
         caps=resource_caps(config.sandbox),
         read_only_mounts=read_only_mounts,
+        fx_api_format=config.agent.fx.api_format if runner == "fx" else "",
     )
     worker_id = _create_registered_sidecar(store, run_id, supervisor, bootstrap)
     handle = _CreatedContainerHandle(
@@ -3672,7 +3674,9 @@ def _attempt_auth_path(
     if transport is not None and transport.sidecar:
         return "synthetic:per-attempt"
     if transport is not None and transport.mode == "switchyard":
-        return "transport:switchyard"
+        if runner_name == "fx":
+            return "transport:switchyard"
+        return _contained_auth_path(runner_name) or "transport:switchyard"
     return _contained_auth_path(runner_name)
 
 

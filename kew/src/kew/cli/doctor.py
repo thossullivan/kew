@@ -840,6 +840,7 @@ def _resolve_doctor_sandbox(
     *,
     direct: bool = True,
     store: RunStore | None = None,
+    model: str = "",
 ) -> tuple[SandboxDecision | None, SandboxRuntimeUnavailable | None]:
     """Resolve dispatch posture while retaining fail-closed diagnostics.
 
@@ -849,7 +850,7 @@ def _resolve_doctor_sandbox(
     """
     try:
         return resolve_effective_sandbox(
-            config, runner=runner_name, store=store, direct=direct
+            config, runner=runner_name, store=store, direct=direct, model=model
         ), None
     except SandboxRuntimeUnavailable as exc:
         return None, exc
@@ -929,6 +930,13 @@ def _route_uses_sidecar(config: DispatchConfig, tier: str | None) -> bool:
     return not isinstance(transport, TransportResolutionError) and transport.sidecar
 
 
+def _route_tier_model(config: DispatchConfig, tier: str | None) -> str:
+    """Return the configured model for *tier*, or the default route model."""
+    if tier is None:
+        return config.agent.model
+    return resolve_runner(config, complexity=tier).model
+
+
 def _routing_container_routes(
     config: DispatchConfig,
     default: _ContainerRoute,
@@ -953,6 +961,7 @@ def _routing_container_routes(
                     runner,
                     direct=config.inference_transport.mode == "direct",
                     store=ledger,
+                    model=_route_tier_model(config, tiers[0]),
                 )
             )
             if decision is not None and not decision.sandboxed:
@@ -1017,6 +1026,7 @@ def _check_containment_readiness(
             route.runner.name,
             direct=config.inference_transport.mode == "direct",
             store=ledger,
+            model=route.model,
         )
     if decision is not None:
         _record(
@@ -1916,20 +1926,58 @@ def _report_host_fallback(
     return "runner credential is missing, so dispatch runs uncontained"
 
 
+def _runner_models_for_doctor(config: DispatchConfig, runner: str) -> tuple[str, ...]:
+    """Distinct configured models routed to *runner* across default and tiers."""
+    tiers = _routing_tiers(config).get(runner, [None])
+    models = [
+        resolve_runner(config, complexity=tier).model
+        if tier is not None
+        else resolve_runner(config).model
+        for tier in tiers
+    ]
+    return tuple(dict.fromkeys(models)) or ("",)
+
+
+def _doctor_injected_credentials(
+    config: DispatchConfig, runner: str, declared: tuple[str, ...], *, direct: bool
+) -> tuple[str, ...]:
+    """Credential names injected across configured models for *runner*."""
+    return tuple(
+        dict.fromkeys(
+            name
+            for model in _runner_models_for_doctor(config, runner)
+            for name in _injected_credentials(declared, direct=direct, model=model)
+        )
+    )
+
+
+def _doctor_runner_credential_exemption(
+    config: DispatchConfig, runner: str, *, direct: bool
+) -> str | None:
+    """Return why *runner* needs no host container credential, or ``None``."""
+    reason = _runner_credential_exemption(config.sandbox, runner)
+    if reason is not None:
+        return reason
+    if not direct and runner == "fx":
+        return "fx: Switchyard holds upstream credential"
+    return None
+
+
 def _check_runner_credentials(config: DispatchConfig) -> str | None:
     """Each configured runner's container credential is in the environment."""
+    direct = config.inference_transport.mode == "direct"
     present: list[str] = []
     missing: list[str] = []
     hints: list[str] = []
     exports: list[str] = []
     exempt: list[str] = []
     for runner in _configured_runners(config):
-        reason = _runner_credential_exemption(config.sandbox, runner)
+        reason = _doctor_runner_credential_exemption(config, runner, direct=direct)
         if reason is not None:
             exempt.append(reason)
             continue
         declared = runner_credential_env_vars(runner)
-        injected = _injected_credentials(declared)
+        injected = _doctor_injected_credentials(config, runner, declared, direct=direct)
         if injected:
             present.append(f"{runner} ({', '.join(injected)})")
             continue

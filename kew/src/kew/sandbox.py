@@ -664,13 +664,16 @@ def _sandboxed_credential_names(
     runner: str,
     synthetic_credential_name: str | None,
     openshell_provider: str | None,
+    *,
+    direct: bool = True,
+    model: str = "",
 ) -> list[str]:
     """The credential names ONE contained launch exposes, by boundary kind."""
     _ = openshell_provider
     declared = runner_credential_env_vars(runner)
     if synthetic_credential_name is not None:
         return [synthetic_credential_name]
-    return list(_injected_credentials(declared))
+    return list(_injected_credentials(declared, direct=direct, model=model))
 
 
 def _posture_credential_names(
@@ -679,6 +682,9 @@ def _posture_credential_names(
     synthetic_credential_name: str | None,
     inherited_proxies: list[str],
     openshell_provider: str | None = None,
+    *,
+    direct: bool = True,
+    model: str = "",
 ) -> list[str]:
     """Return the names-only credential exposure bound for this launch.
 
@@ -693,7 +699,11 @@ def _posture_credential_names(
     if posture != POSTURE_SANDBOXED:
         return sorted(name for name in os.environ if not name.startswith("KEW_"))
     names = _sandboxed_credential_names(
-        runner, synthetic_credential_name, openshell_provider
+        runner,
+        synthetic_credential_name,
+        openshell_provider,
+        direct=direct,
+        model=model,
     )
     names.extend(inherited_proxies)
     return list(dict.fromkeys(names))
@@ -742,6 +752,8 @@ def posture_record_fields(
     runtime: str | None = None,
     network: str = "allowlist",
     openshell_provider: str | None = None,
+    direct: bool = True,
+    model: str = "",
 ) -> dict[str, object]:
     """Build the complete, names-only security boundary for one launch.
 
@@ -763,6 +775,8 @@ def posture_record_fields(
             synthetic_credential_name,
             proxy_variables["inherited"],
             openshell_provider,
+            direct=direct,
+            model=model,
         ),
         "proxy_environment": proxy_environment,
         "proxy_variables": proxy_variables,
@@ -936,6 +950,7 @@ def emit_resolved_posture(
     egress_verification: str = "unavailable",
     attempt_number: int = 1,
     direct_transport: bool = True,
+    model: str = "",
 ) -> None:
     """Bind posture to its attempt and require durable sidecar transitions.
 
@@ -982,6 +997,8 @@ def emit_resolved_posture(
             synthetic_credential_name=synthetic_credential_name,
             proxy_environment=config.proxy_environment,
             openshell_provider=openshell_provider,
+            direct=direct_transport,
+            model=model,
             prerequisite_gap=(
                 posture == POSTURE_UNCONTAINABLE_FLOW
                 and config.enabled is not False
@@ -1156,8 +1173,10 @@ def _fx_direct_openrouter_endpoint_arg(
     runner: str,
     inference_transport: ResolvedInferenceTransport | None,
     command: Sequence[str] | None,
+    *,
+    fx_api_format: str = "",
 ) -> list[str]:
-    """Supply OpenRouter's base URL for direct ``fx`` openrouter/* containers."""
+    """Supply OpenRouter's base URL and format for direct ``fx`` openrouter/* runs."""
     if (
         runner != "fx"
         or inference_transport is None
@@ -1168,7 +1187,10 @@ def _fx_direct_openrouter_endpoint_arg(
         return []
     from kew.runners.fx import OPENROUTER_BASE_URL
 
-    return ["-e", f"KEW_FX_BASE_URL={OPENROUTER_BASE_URL}"]
+    args = ["-e", f"KEW_FX_BASE_URL={OPENROUTER_BASE_URL}"]
+    if fx_api_format and (command is None or "--kew-api-format" not in command):
+        args.extend(["-e", f"KEW_FX_API_FORMAT={fx_api_format}"])
+    return args
 
 
 def _container_environment_args(
@@ -1176,6 +1198,7 @@ def _container_environment_args(
     inference_transport: ResolvedInferenceTransport | None,
     *,
     command: Sequence[str] | None = None,
+    fx_api_format: str = "",
 ) -> list[str]:
     """Return the exact environment surface exposed inside one container."""
     is_switchyard = (
@@ -1190,7 +1213,9 @@ def _container_environment_args(
     )
     if not is_switchyard:
         args.extend(
-            _fx_direct_openrouter_endpoint_arg(runner, inference_transport, command)
+            _fx_direct_openrouter_endpoint_arg(
+                runner, inference_transport, command, fx_api_format=fx_api_format
+            )
         )
         return args
     assert inference_transport is not None
@@ -1244,7 +1269,7 @@ def _injected_credentials(
     return tuple(
         name
         for name in names
-        if name in present
+        if (name in present and (direct or name != "KEW_FX_API_KEY"))
         or (issuable and _is_provisionable_credential(name, direct=direct, model=model))
     )
 
@@ -1339,6 +1364,8 @@ def open_egress_warning(
     sidecar: bool = False,
     inspect: Callable[[str], str] | None = None,
     credentials: Sequence[str] | None = None,
+    direct: bool = True,
+    model: str = "",
 ) -> str | None:
     """Warning text when a credentialed container's egress is not shown closed.
 
@@ -1353,7 +1380,9 @@ def open_egress_warning(
     injected = (
         tuple(credentials)
         if credentials is not None
-        else _injected_credentials(runner_credential_env_vars(runner))
+        else _injected_credentials(
+            runner_credential_env_vars(runner), direct=direct, model=model
+        )
     )
     if not injected:
         return None
@@ -1377,6 +1406,8 @@ def require_open_egress_acknowledgement(
     image: str | None = None,
     inspect: Callable[[str], str] | None = None,
     credentials: Sequence[str] | None = None,
+    direct: bool = True,
+    model: str = "",
 ) -> str | None:
     """Return the open-egress warning, or refuse an unacknowledged route.
 
@@ -1393,6 +1424,8 @@ def require_open_egress_acknowledgement(
         sidecar=sidecar,
         inspect=inspect,
         credentials=credentials,
+        direct=direct,
+        model=model,
     )
     if warning is None:
         return None
@@ -1416,12 +1449,16 @@ def contained_egress_warning(
     """Apply :func:`require_open_egress_acknowledgement` to a resolved launch."""
     if not decision.sandboxed:
         return None
+    from kew.inference_transport import direct_route
+
     return require_open_egress_acknowledgement(
         config,
         runner=runner,
         runtime=decision.runtime,
         sidecar=transport is not None and transport.sidecar,
         image=decision.image,
+        direct=direct_route(transport),
+        model=transport.model if transport is not None else "",
     )
 
 
@@ -2059,7 +2096,7 @@ def _check_direct_container_credentials(
         required, synthetic_credential_env_name, direct=direct, model=model
     ):
         return _credential_missing_outcome(config, runner, required, image=image)
-    if direct:
+    if direct or runner != "fx":
         _require_scannable_runner_credentials(
             runner,
             required,
@@ -2391,9 +2428,15 @@ def _container_launch_environment_args(
     credential_environment: Mapping[str, str] | None,
     *,
     command: Sequence[str] | None = None,
+    fx_api_format: str = "",
 ) -> list[str]:
     if credential_environment is None:
-        return _container_environment_args(runner, inference_transport, command=command)
+        return _container_environment_args(
+            runner,
+            inference_transport,
+            command=command,
+            fx_api_format=fx_api_format,
+        )
     return [
         argument
         for name, value in credential_environment.items()
@@ -2438,6 +2481,7 @@ def build_run_argv(
     proxy_environment: str = "none",
     caps: ResourceCaps | None = None,
     read_only_mounts: Sequence[tuple[Path, str]] = (),
+    fx_api_format: str = "",
 ) -> list[str]:
     """Return the hardened docker-run argv for a sandboxed dispatch.
 
@@ -2485,6 +2529,7 @@ def build_run_argv(
         inference_transport,
         credential_environment,
         command=command,
+        fx_api_format=fx_api_format,
     )
     extra_mount_args = _read_only_mount_args(read_only_mounts)
     limit_args = resource_limit_args(runtime, effective)

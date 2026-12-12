@@ -604,7 +604,7 @@ _SPAWN_GATE_SCRIPT = (
 )
 _SPAWN_GATE_FD_SCRIPT = (
     'fd="$1"; shift; IFS= read -r permit; [ "$permit" = 1 ] || exit 125; '
-    'exec < "/dev/fd/$fd"; exec "$@"'
+    '[ "$fd" -eq 0 ] || eval "exec <&$fd ${fd}<&-"; exec "$@"'
 )
 
 

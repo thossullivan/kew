@@ -1695,11 +1695,21 @@ def _host_prompt_stdin_fd(prompt: str, *, active: bool) -> Iterator[int]:
     if not active:
         yield subprocess.DEVNULL
         return
-    with tempfile.TemporaryFile(mode="w+b") as handle:
-        handle.write(prompt.encode("utf-8"))
-        handle.flush()
-        handle.seek(0)
-        yield handle.fileno()
+    write_fd, raw_path = tempfile.mkstemp(prefix="kew-prompt-")
+    read_fd: int | None = None
+    try:
+        try:
+            with os.fdopen(write_fd, "wb") as handle:
+                handle.write(prompt.encode("utf-8"))
+                handle.flush()
+            read_fd = os.open(raw_path, os.O_RDONLY)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(raw_path)
+        yield read_fd
+    finally:
+        if read_fd is not None:
+            os.close(read_fd)
 
 
 def _runner_reads_host_stdin(runner: AgentRunner, config: DispatchConfig) -> bool:

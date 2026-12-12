@@ -587,11 +587,45 @@ def test_fx_openrouter_route_defaults_endpoint_strips_prefix_and_gates_provision
         runner="fx",
         inference_transport=transport,
         command=args,
+        fx_api_format="openai-responses",
     )
     assert f"KEW_FX_BASE_URL={OPENROUTER_BASE_URL}" in argv
+    assert "KEW_FX_API_FORMAT=openai-responses" in argv
+
+    from kew.dispatch_sandbox import _attempt_auth_path
+    from kew.sandbox import _injected_credentials
 
     monkeypatch.delenv("KEW_FX_API_KEY", raising=False)
     monkeypatch.setenv("OPENROUTER_PROVISIONING_KEY", "p" * 24)
+    assert _injected_credentials(
+        ("KEW_FX_API_KEY",), direct=True, model="openrouter/anthropic/claude-haiku-4.5"
+    ) == ("KEW_FX_API_KEY",)
+    assert _injected_credentials(("KEW_FX_API_KEY",), direct=True, model="gpt-5") == ()
+    monkeypatch.setenv("KEW_FX_API_KEY", "k" * 24)
+    assert _injected_credentials(("KEW_FX_API_KEY",), direct=False) == ()
+
+    sw_transport = resolve_inference_transport(
+        DispatchConfig.model_validate(
+            {
+                "inference_transport": {
+                    "mode": "switchyard",
+                    "switchyard": {
+                        "endpoint": "http://127.0.0.1:4000",
+                        "route": "switchyard/passthrough",
+                        "expected_version": "0.3.0",
+                    },
+                }
+            }
+        ),
+        runner,
+        "local/qwen3",
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a" * 24)
+    assert _attempt_auth_path("fx", sw_transport, None) == "transport:switchyard"
+    assert (
+        _attempt_auth_path("claude-code", sw_transport, None) == "env:ANTHROPIC_API_KEY"
+    )
+    monkeypatch.delenv("KEW_FX_API_KEY", raising=False)
     assert _runner_credential_available(
         ("KEW_FX_API_KEY",),
         None,

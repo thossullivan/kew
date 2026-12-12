@@ -6976,6 +6976,11 @@ def _preflight_pricing(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
             _warn(f"Model lifecycle: {warning}")
 
 
+def _transport_model(transport: ResolvedInferenceTransport | None) -> str:
+    """Return the resolved transport's model name, or ``""`` when unset."""
+    return transport.model if transport is not None else ""
+
+
 def _emit_sandbox_resolved(
     ctx: _DispatchContext,
     runner: str,
@@ -6989,6 +6994,7 @@ def _emit_sandbox_resolved(
     checkout_dir: Path | None = None,
     synthetic_credential_name: str | None = None,
     direct_transport: bool = True,
+    model: str = "",
 ) -> None:
     """Attest one dispatch's containment posture on the audit ledger."""
     sandbox_network.emit_resolved_posture(
@@ -7010,6 +7016,7 @@ def _emit_sandbox_resolved(
         in {"sidecar-certified", sandbox_network.OPENSHELL_ROUTE_EGRESS_VERIFICATION},
         egress_verification=egress_verification,
         direct_transport=direct_transport,
+        model=model,
     )
 
 
@@ -7192,6 +7199,7 @@ def _resolve_and_apply_sandbox(
             egress_verification=sandbox_decision.egress_verification,
             egress_route=_contained_egress_route(inference_transport, sandbox_decision),
             direct_transport=direct_route(inference_transport),
+            model=_transport_model(inference_transport),
         )
     return sandbox_decision
 
@@ -7255,6 +7263,7 @@ def _resolve_dispatch_sandbox(
         store=store,
         direct=direct_route(inference_transport),
         host_only=host_only,
+        model=inference_transport.model if inference_transport is not None else "",
     )
 
 
@@ -7278,6 +7287,7 @@ def _attest_direct_sandbox_resolution(
         egress_route=_contained_egress_route(inference_transport, decision),
         checkout_dir=checkout_dir,
         direct_transport=direct_route(inference_transport),
+        model=_transport_model(inference_transport),
     )
 
 
