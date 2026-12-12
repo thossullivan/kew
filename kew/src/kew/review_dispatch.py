@@ -32,6 +32,7 @@ from kew.pr_text import proposed_section_lines
 from kew.prompt_addendum import ProfileAddendum, ProfileAddendumRefusedError
 from kew.provenance import orchestrator_provenance
 from kew.pseudo_epics import REVIEW_EPIC_REF
+from kew.publication_filter import _normalize as _normalize_path_segment
 from kew.review_contract import (
     CollectedSidecar,
     criteria_contract_in_force,
@@ -134,24 +135,36 @@ _HEAD_AUTOLOAD_FILES = frozenset(
     {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json", ".fx.json"}
 )
 _HEAD_AUTOLOAD_DIRS = frozenset({".claude", ".codex", ".fx"})
+_HEAD_AUTOLOAD_NORMALIZED = frozenset(
+    _normalize_path_segment(name)
+    for name in (_HEAD_AUTOLOAD_FILES | _HEAD_AUTOLOAD_DIRS)
+)
 
 
-def _collect_autoload_rels(checkout_dir: Path) -> list[str]:
-    """Every relative path under *checkout_dir* (at ANY depth) a runner would
-    auto-load: files named in ``_HEAD_AUTOLOAD_FILES`` and directories named in
-    ``_HEAD_AUTOLOAD_DIRS``."""
+def _is_autoload_segment(name: str) -> bool:
+    """Whether a directory entry matches an auto-loaded runner config name."""
+    return _normalize_path_segment(name) in _HEAD_AUTOLOAD_NORMALIZED
+
+
+def _collect_autoload_rels(root: Path) -> list[str]:
+    """Every relative path under *root* (at ANY depth) a runner would auto-load.
+
+    Matches normalized names (casefolded, NFC, HFS-ignorable stripped) across
+    both directories and files so case-obfuscated entries cannot evade masking
+    on case-insensitive filesystems.
+    """
     rels: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(checkout_dir):
-        rel_dir = Path(dirpath).relative_to(checkout_dir)
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel_dir = Path(dirpath).relative_to(root)
         if ".git" in dirnames:
             dirnames.remove(".git")
         for name in list(dirnames):
-            if name in _HEAD_AUTOLOAD_DIRS:
-                rels.append(str(rel_dir / name))
+            if _is_autoload_segment(name):
+                rels.append((rel_dir / name).as_posix())
                 dirnames.remove(name)
         for name in filenames:
-            if name in _HEAD_AUTOLOAD_FILES:
-                rels.append(str(rel_dir / name))
+            if _is_autoload_segment(name):
+                rels.append((rel_dir / name).as_posix())
     return rels
 
 
@@ -269,19 +282,8 @@ class ReviewerDispatch:
         )
 
 
-def _stage_base_context(
-    checkout_dir: Path, base_ref: str, rels: list[str], staged_tree: Path
-) -> dict[str, bool]:
-    """Classify and stage every replacement before checkout mutation."""
-    base_present: dict[str, bool] = {}
-    for rel in rels:
-        probe = run(
-            ["git", "cat-file", "-e", f"{base_ref}:{rel}"],
-            cwd=checkout_dir,
-            check=False,
-        )
-        base_present[rel] = probe.returncode == 0
-
+def _stage_base_tree(checkout_dir: Path, base_ref: str, staged_tree: Path) -> None:
+    """Materialize *base_ref* into *staged_tree* before mutating *checkout_dir*."""
     staged_tree.mkdir()
     git_env = {**os.environ, "GIT_INDEX_FILE": str(staged_tree.parent / "index")}
     run(["git", "read-tree", base_ref], cwd=checkout_dir, env=git_env)
@@ -290,28 +292,51 @@ def _stage_base_context(
         cwd=checkout_dir,
         env=git_env,
     )
-    for rel, present in base_present.items():
-        staged = staged_tree / rel
-        if present and not (staged.exists() or staged.is_symlink()):
-            raise RuntimeError(f"failed to stage base context path: {rel}")
-    return base_present
 
 
-def _replace_with_staged_base(target: Path, staged: Path, present: bool) -> None:
-    """Remove one head path and install its already-staged base copy."""
-    if target.is_dir() and not target.is_symlink():
-        shutil.rmtree(target)
-    elif target.exists() or target.is_symlink():
-        target.unlink()
-    if not present:
-        return
-    if staged.is_dir() and not staged.is_symlink():
-        shutil.copytree(staged, target, symlinks=True)
-    elif staged.is_symlink():
-        target.parent.mkdir(parents=True, exist_ok=True)
+def _unlink_or_rmtree(path: Path) -> None:
+    """Remove *path* without following symlinks."""
+    if path.is_symlink():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def _remove_head_entry(checkout_dir: Path, rel: str) -> None:
+    """Remove *rel* under *checkout_dir*, breaking any symlinked ancestor."""
+    current = checkout_dir
+    for part in Path(rel).parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            current.unlink()
+            return
+        if not current.is_dir():
+            return
+    _unlink_or_rmtree(current / Path(rel).name)
+
+
+def _clear_ancestor_symlinks(checkout_dir: Path, rel: str) -> Path:
+    """Ensure every parent component of *rel* inside *checkout_dir* is a real dir."""
+    current = checkout_dir
+    for part in Path(rel).parts[:-1]:
+        current = current / part
+        if current.is_symlink() or (current.exists() and not current.is_dir()):
+            current.unlink()
+        current.mkdir(exist_ok=True)
+    return current / Path(rel).name
+
+
+def _restore_staged_entry(checkout_dir: Path, rel: str, staged: Path) -> None:
+    """Install one already-staged base entry strictly inside *checkout_dir*."""
+    target = _clear_ancestor_symlinks(checkout_dir, rel)
+    _unlink_or_rmtree(target)
+    if staged.is_symlink():
         target.symlink_to(os.readlink(staged))
+    elif staged.is_dir():
+        shutil.copytree(staged, target, symlinks=True)
     else:
-        target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(staged, target)
 
 
@@ -319,15 +344,16 @@ def mask_head_ref_context(checkout_dir: Path, base_ref: str) -> list[str]:
     """Atomically stage then mask every runner-auto-loaded head-ref surface."""
 
     run(["git", "cat-file", "-e", f"{base_ref}^{{commit}}"], cwd=checkout_dir)
-    rels = _collect_autoload_rels(checkout_dir)
     with work_dirs.work_tempdir("kew-review-mask-") as stage_name:
         staged_tree = Path(stage_name) / "tree"
-        base_present = _stage_base_context(checkout_dir, base_ref, rels, staged_tree)
-        for rel in rels:
-            _replace_with_staged_base(
-                checkout_dir / rel, staged_tree / rel, base_present[rel]
-            )
-    return rels
+        _stage_base_tree(checkout_dir, base_ref, staged_tree)
+        head_rels = _collect_autoload_rels(checkout_dir)
+        base_rels = _collect_autoload_rels(staged_tree)
+        for rel in head_rels:
+            _remove_head_entry(checkout_dir, rel)
+        for rel in base_rels:
+            _restore_staged_entry(checkout_dir, rel, staged_tree / rel)
+    return sorted(set(head_rels) | set(base_rels))
 
 
 def _pin_reviewer_ref(

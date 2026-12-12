@@ -638,3 +638,76 @@ def test_external_reviews_non_kew_branch_read_only_and_rereviews_new_head(
         ]
         remediator.assert_not_called()
         labels_reader.assert_not_called()
+
+
+def test_external_pr_item_id_is_disjoint_from_trackers_and_unholds_via_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, surfaces
+):
+    from kew.ids import EXTERNAL_PR_ID_RE, GITHUB_ID_RE, LINEAR_ID_RE
+
+    for number in (1, 7, 42, 9999):
+        key = external_pr_item_id(number)
+        assert EXTERNAL_PR_ID_RE.fullmatch(key)
+        assert not GITHUB_ID_RE.fullmatch(key)
+        assert not LINEAR_ID_RE.fullmatch(key)
+
+    repo, head = _make_repo(tmp_path)
+    log_dir = repo / "logs"
+    log_dir.mkdir()
+    (repo / "kew.toml").write_text(
+        '[project]\nrepo = "o/r"\n'
+        "[review]\nadversarial = true\n"
+        f'[logging]\ndir = "{log_dir.as_posix()}"\n',
+        encoding="utf-8",
+    )
+    ext_item = external_pr_item_id(PR)
+    db_path = log_dir / "dispatch.db"
+    with SqliteRunStore(str(db_path)) as store:
+        store.hold_epic_node(STANDALONE_REVIEW_EPIC_REF, ext_item, "review_unparseable")
+        refused = _review(
+            store,
+            _config(tmp_path),
+            repo,
+            head,
+            _ready_launcher,
+            pr=_pr(head, branch="feat/refrain-taper"),
+            external=True,
+        )
+        assert refused.exit_code == 2
+        assert f"kew epic unhold {STANDALONE_REVIEW_EPIC_REF} {ext_item}" in (
+            refused.message
+        )
+
+    import os
+
+    monkeypatch.chdir(repo)
+    stub_bin = tmp_path / "bin"
+    stub_bin.mkdir()
+    stub_gh = stub_bin / "gh"
+    stub_gh.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    stub_gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub_bin}:{os.environ.get('PATH', '')}")
+    from kew.subprocess_utils import TOOL_PATHS
+
+    monkeypatch.setitem(TOOL_PATHS, "gh", str(stub_gh))
+    unhold = runner.invoke(
+        app, ["epic", "unhold", STANDALONE_REVIEW_EPIC_REF, ext_item]
+    )
+    assert unhold.exit_code == 0, unhold.output
+    assert ext_item in unhold.output
+
+    with SqliteRunStore(str(db_path)) as store:
+        assert store.list_epic_holds(STANDALONE_REVIEW_EPIC_REF) == []
+        events = store.list_audit_events(event="epic_node_unhold", item_id=ext_item)
+        assert len(events) == 1
+        recovered = _review(
+            store,
+            _config(tmp_path),
+            repo,
+            head,
+            _ready_launcher,
+            pr=_pr(head, branch="feat/refrain-taper"),
+            external=True,
+        )
+        assert recovered.exit_code == 0, recovered.message
+        assert "READY" in recovered.message

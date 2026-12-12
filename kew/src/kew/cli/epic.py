@@ -2947,6 +2947,16 @@ def _no_change_release_head(
         return None
 
 
+def _validate_unhold_item(name: str, item: str, provider: str) -> str:
+    """Validate an item id for ``kew epic unhold``, including external PR keys."""
+    from kew.ids import EXTERNAL_PR_ID_RE
+    from kew.standalone_review import STANDALONE_REVIEW_EPIC_REF
+
+    if name == STANDALONE_REVIEW_EPIC_REF and EXTERNAL_PR_ID_RE.fullmatch(item):
+        return item
+    return _c.validate_item_id(item, provider)
+
+
 @epic_app.command("unhold")
 def epic_unhold(name: str, item: str, epic_prefix: str = "epic:") -> None:
     """Release a driver hold on an epic node — the operator counterpart to the
@@ -2981,7 +2991,7 @@ def epic_unhold(name: str, item: str, epic_prefix: str = "epic:") -> None:
     config = _c.load_config()
     provider = _c.provider_from_config(config)
     try:
-        item_id = _c.validate_item_id(item, provider)
+        item_id = _validate_unhold_item(name, item, provider)
     except InvalidItemIdError:
         _error(
             f"kew epic unhold: item must be a valid {provider} item id, got {item!r}"
@@ -3038,7 +3048,9 @@ def epic_unhold(name: str, item: str, epic_prefix: str = "epic:") -> None:
                 "still stands, and the drive remediates it again instead of "
                 "reviewing."
             )
-        if provider == "github" and refusal is None:
+        from kew.ids import GITHUB_ID_RE
+
+        if provider == "github" and refusal is None and GITHUB_ID_RE.fullmatch(item_id):
             _c.clear_pending_review_label(int(item_id), config)
             _log(f"#{item_id}: stripped '{config.labels.pr_pending_review}' label")
     _success(
@@ -3217,7 +3229,7 @@ def epic_merge(
     config, repo, _max_parallel, _approvers = _c._epic_driver_config(None)
     provider = _c.provider_from_config(config)
     try:
-        item_id = _c.validate_item_id(item, provider)
+        item_id = _validate_unhold_item(name, item, provider)
     except InvalidItemIdError:
         _error(f"kew epic merge: item must be a valid {provider} item id, got {item!r}")
         raise typer.Exit(2) from None
@@ -4181,7 +4193,7 @@ def acceptance_amend(
     config = _c.load_config()
     provider = _c.provider_from_config(config)
     try:
-        item_id = _c.validate_item_id(item, provider)
+        item_id = _validate_unhold_item(name, item, provider)
     except InvalidItemIdError:
         _error(f"kew epic acceptance amend: not a valid {provider} item id: {item!r}")
         raise typer.Exit(2) from None

@@ -280,9 +280,9 @@ def _log_credential_hint(runner: str) -> None:
         )
     elif runner == "fx":
         _log(
-            "To configure an fx credential: `export OPENROUTER_API_KEY=<key>` "
-            "(or `export KEW_FX_API_KEY=<key>` with at least 16 characters for a "
-            "custom OpenAI-compatible endpoint) in the shell you dispatch from"
+            "To configure an fx credential: `export OPENROUTER_PROVISIONING_KEY=<key>` "
+            "(for per-run minted OpenRouter keys) or `export KEW_FX_API_KEY=<key>` "
+            "(at least 16 characters) in the shell you dispatch from"
         )
 
 

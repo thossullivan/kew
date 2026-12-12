@@ -226,7 +226,9 @@ def _standing_verdict(latest: ReviewRound | None, head: str) -> str | None:
 
 def external_pr_item_id(pr_number: int) -> str:
     """Synthetic ledger key for an external PR reviewed with ``--external``."""
-    return f"PR-{pr_number}"
+    if pr_number < 1:
+        raise ValueError(f"PR number must be positive, got {pr_number!r}")
+    return f"external-pr-{pr_number}"
 
 
 def _review_command_hint(pr_number: int, *, external: bool) -> str:

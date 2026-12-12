@@ -253,7 +253,8 @@ kew review --governed --external 412
 
 In `--external` mode:
 
-- Rounds are keyed under `PR-<number>` in the `standalone-review` ledger scope.
+- Rounds are keyed under `external-pr-<number>` in the `standalone-review`
+  ledger scope (holds release via `kew epic unhold standalone-review external-pr-<number>`).
 - Automatic remediation is disabled: kew never pushes commits onto a branch it
   does not own.
 - If `NEEDS_CHANGES` already stands on the current head, re-running exits `1`

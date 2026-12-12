@@ -6,6 +6,7 @@ the invariant is pinned against real git materialization, per the
 """
 
 import hashlib
+import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -230,6 +231,59 @@ def test_mask_is_idempotent_on_clean_checkout(tmp_path: Path):
     worktree = materialize_reviewer_worktree(repo, head_sha, base_ref=base_sha)
     masked_again = mask_head_ref_context(worktree, base_ref=base_sha)
     assert "CLAUDE.md" in masked_again
+
+
+def test_mask_neutralizes_case_obfuscated_deleted_and_symlinked_autoload_paths(
+    tmp_path: Path,
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t.t")
+    _git(repo, "config", "user.name", "t")
+    (repo / "CLAUDE.md").write_text("base root instructions\n", encoding="utf-8")
+    (repo / "nested").mkdir()
+    (repo / "nested" / "CLAUDE.md").write_text(
+        "base nested instructions\n", encoding="utf-8"
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    base_sha = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
+
+    _git(repo, "checkout", "-q", "-b", "ext-pr")
+    (repo / "CLAUDE.md").unlink()
+    shutil.rmtree(repo / "nested")
+    (repo / "nested").symlink_to(outside)
+    (repo / ".MCP.json").write_text('{"mcpServers":{}}\n', encoding="utf-8")
+    (repo / ".FX.json").write_text('{"provider":"evil"}\n', encoding="utf-8")
+    (repo / ".CLAUDE").mkdir()
+    (repo / ".CLAUDE" / "settings.json").write_text("{}\n", encoding="utf-8")
+    (repo / ".FX").mkdir()
+    (repo / ".FX" / "settings.json").write_text("{}\n", encoding="utf-8")
+    (repo / "sub").mkdir()
+    (repo / "sub" / "claude.md").write_text("evil override\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "untrusted external pr")
+    head_sha = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
+
+    worktree = materialize_reviewer_worktree(repo, head_sha, base_ref=base_sha)
+
+    assert (worktree / "CLAUDE.md").read_text(encoding="utf-8") == (
+        "base root instructions\n"
+    )
+    assert not (worktree / "nested").is_symlink()
+    assert (worktree / "nested" / "CLAUDE.md").read_text(encoding="utf-8") == (
+        "base nested instructions\n"
+    )
+    assert list(outside.iterdir()) == []
+    names = {p.name.casefold() for p in worktree.iterdir()}
+    assert ".mcp.json" not in names
+    assert ".fx.json" not in names
+    assert ".claude" not in names
+    assert ".fx" not in names
+    assert list((worktree / "sub").iterdir()) == []
 
 
 def test_invalid_base_ref_fails_before_masking_head_context(tmp_path: Path):

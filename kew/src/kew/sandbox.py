@@ -1564,20 +1564,41 @@ def _packaged_pin_hint(runner: str) -> str:
         return "kew-agent:docker-<digest12>"
 
 
+def _default_packaged_image(runner: str) -> str | None:
+    """The packaged digest pin for a buildable non-default runner, or ``None``."""
+    if runner == DEFAULT_IMAGE_RUNNER or runner not in BUILDABLE_RUNNERS:
+        return None
+    try:
+        return _expected_packaged_image_pin(packaged_agent_image_context(), runner)
+    except (ValueError, OSError, KeyError) as exc:
+        logging.getLogger(__name__).warning(
+            "Could not resolve packaged image pin for runner %r: %s",
+            runner,
+            exc,
+        )
+        return None
+
+
 def resolve_runner_image(config: SandboxConfig, runner: str) -> str:
     """Return the container image that runs ``runner``, or fail closed.
 
     Resolution order:
     1. ``[sandbox] images.<runner>`` — the explicit per-runner mapping.
-    2. ``[sandbox] image`` — but only for :data:`DEFAULT_IMAGE_RUNNER`, since
-       the stock kew-agent image ships only the claude CLI.
-    3. Otherwise raise :class:`SandboxImageUnmapped`.
+    2. ``[sandbox] image`` — for :data:`DEFAULT_IMAGE_RUNNER`, since the stock
+       kew-agent image ships only the claude CLI.
+    3. The packaged digest pin for other runners in :data:`BUILDABLE_RUNNERS`,
+       so minimal configs written by ``kew init`` resolve to the image built by
+       ``kew sandbox build --runner <runner>``.
+    4. Otherwise raise :class:`SandboxImageUnmapped`.
     """
     mapped = config.images.get(runner)
     if mapped:
         return mapped
     if runner == DEFAULT_IMAGE_RUNNER and config.image:
         return config.image
+    packaged = _default_packaged_image(runner)
+    if packaged is not None:
+        return packaged
     raise SandboxImageUnmapped(
         f"Sandbox: runner {runner!r} has no container image mapped, so it "
         "cannot be contained (running it in the claude image would hand its "
