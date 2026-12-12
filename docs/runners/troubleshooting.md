@@ -19,7 +19,7 @@ OpenAI-compatible endpoint. Each section gives the symptom and the fix.
 
 **Symptom:** Connection refused.
 
-**Fix:** Confirm the server's port and set `[agent.custom] base_url` (or `[inference_transport.switchyard] endpoint`) to match your local proxy (for example `http://127.0.0.1:11434/v1` or `http://127.0.0.1:4000/v1`).
+**Fix:** Confirm the server's port and set `[agent.custom] base_url` / `[agent.fx] base_url` (for example `http://127.0.0.1:11434/v1`) or `[inference_transport.switchyard] endpoint` (origin only, no path, for example `http://127.0.0.1:4000`) to match your local proxy.
 
 ## Slow first token
 

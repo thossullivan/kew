@@ -15,6 +15,7 @@ import selectors
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -54,7 +55,13 @@ from kew.runner_quota import (
     QuotaWarning,
     is_quota_exhausted,
 )
-from kew.runners.protocol import AgentRunner, ResultClassification, StreamEvent
+from kew.runners.protocol import (
+    RUN_TOTALS_KEY,
+    AgentRunner,
+    ResultClassification,
+    RunTotals,
+    StreamEvent,
+)
 from kew.sandbox import (
     RUNTIME_CONTROL_TIMEOUT_SECONDS,
     ContainedExecution,
@@ -79,6 +86,7 @@ from kew.session_ids import capture_session_id, require_session_id
 from kew.subprocess_utils import find_timeout_cmd, popen, release_spawn
 from kew.tracking import DispatchResult, preserve_dispatch_result, startup_refused
 from kew.transcript_metrics import (
+    RunnerTotals,
     StreamDerivation,
     _safe_token,
     sanitized_log_banner,
@@ -155,6 +163,43 @@ def _step_event_cost(
     )
 
 
+def _write_tokens_event(
+    fh: IO[str] | None,
+    *,
+    accumulated_input: int,
+    accumulated_output: int,
+    accumulated_cache_creation: int = 0,
+    accumulated_cache_read: int = 0,
+    model: str,
+    pricing_overrides: dict[str, tuple[float, float]] | None = None,
+    reported_cost_usd: float | None = None,
+) -> None:
+    """Emit one ``tokens`` progress event with cost from reported or catalog rates."""
+    if fh is None:
+        return
+    cost = (
+        reported_cost_usd
+        if reported_cost_usd is not None
+        else _cost_from_accumulated(
+            model,
+            accumulated_input,
+            accumulated_output,
+            pricing_overrides,
+            cache_creation_tokens=accumulated_cache_creation,
+            cache_read_tokens=accumulated_cache_read,
+        )
+    )
+    _write_event(
+        fh,
+        "tokens",
+        input=accumulated_input,
+        output=accumulated_output,
+        cache_creation=accumulated_cache_creation,
+        cache_read=accumulated_cache_read,
+        cost_usd=cost,
+    )
+
+
 def _emit_stream_event(
     fh: IO[str] | None,
     event: StreamEvent,
@@ -173,22 +218,14 @@ def _emit_stream_event(
     if event.event_type in ("init", "result"):
         return
     if event.event_type == "usage":
-        cost = _cost_from_accumulated(
-            model,
-            accumulated_input,
-            accumulated_output,
-            pricing_overrides,
-            cache_creation_tokens=accumulated_cache_creation,
-            cache_read_tokens=accumulated_cache_read,
-        )
-        _write_event(
+        _write_tokens_event(
             fh,
-            "tokens",
-            input=accumulated_input,
-            output=accumulated_output,
-            cache_creation=accumulated_cache_creation,
-            cache_read=accumulated_cache_read,
-            cost_usd=cost,
+            accumulated_input=accumulated_input,
+            accumulated_output=accumulated_output,
+            accumulated_cache_creation=accumulated_cache_creation,
+            accumulated_cache_read=accumulated_cache_read,
+            model=model,
+            pricing_overrides=pricing_overrides,
         )
     elif event.event_type == "step":
         cost = _step_event_cost(event, model, pricing_overrides)
@@ -208,9 +245,8 @@ def _emit_stream_event(
         _write_event(
             fh, "tool_use", tool=_safe_token(event.message, "tool_name"), target=""
         )
-    elif event.event_type != "result":
-        if safe_line:
-            _write_event(fh, "activity", msg=safe_line)
+    elif event.event_type != "result" and safe_line:
+        _write_event(fh, "activity", msg=safe_line)
 
 
 def _setup_log_paths(
@@ -370,6 +406,48 @@ def _note_spending(result: DispatchResult, ev: StreamEvent) -> None:
         result.terminal_observed = False
 
 
+def _apply_structured_run_totals(result: DispatchResult, totals: RunTotals) -> bool:
+    """Apply a structured :class:`RunTotals` payload monotonically onto *result*."""
+    updated = False
+    if totals.cost_usd is not None:
+        result.reported_cost_usd = float(totals.cost_usd)
+        updated = True
+    if any(
+        (
+            totals.input_tokens,
+            totals.output_tokens,
+            totals.cache_creation_tokens,
+            totals.cache_read_tokens,
+        )
+    ):
+        result.input_tokens = max(result.input_tokens, totals.input_tokens)
+        result.output_tokens = max(result.output_tokens, totals.output_tokens)
+        result.cache_creation_tokens = max(
+            result.cache_creation_tokens, totals.cache_creation_tokens
+        )
+        result.cache_read_tokens = max(
+            result.cache_read_tokens, totals.cache_read_tokens
+        )
+        updated = True
+    if totals.model and not result.resolved_model:
+        meta_model = reported_model_identity(totals.model)
+        if meta_model:
+            result.resolved_model = meta_model
+            result.resolved_model_source = "runner_reported"
+    return updated
+
+
+def _apply_result_totals(result: DispatchResult, ev: StreamEvent) -> bool:
+    """Fold terminal ``result`` event totals into *result*; True if usage updated."""
+    totals = ev.metadata.get(RUN_TOTALS_KEY)
+    if isinstance(totals, RunTotals):
+        return _apply_structured_run_totals(result, totals)
+    reported = ev.metadata.get("total_cost_usd")
+    if isinstance(reported, (int, float)):
+        result.reported_cost_usd = float(reported)
+    return False
+
+
 def _handle_stream_event(
     ev: StreamEvent,
     result: DispatchResult,
@@ -392,9 +470,17 @@ def _handle_stream_event(
         return model
     if ev.event_type == "result":
         result.terminal_observed = True
-        reported = ev.metadata.get("total_cost_usd")
-        if isinstance(reported, (int, float)):
-            result.reported_cost_usd = float(reported)
+        if _apply_result_totals(result, ev):
+            _write_tokens_event(
+                ef_typed,
+                accumulated_input=result.input_tokens,
+                accumulated_output=result.output_tokens,
+                accumulated_cache_creation=result.cache_creation_tokens,
+                accumulated_cache_read=result.cache_read_tokens,
+                model=model,
+                pricing_overrides=pricing_overrides,
+                reported_cost_usd=result.reported_cost_usd,
+            )
         return model
     _note_spending(result, ev)
     if ev.event_type == "step":
@@ -726,10 +812,12 @@ class _TimeoutEnforcement:
         cwd: str,
         env: dict[str, str],
         credential: BoundedRunKey | None = None,
+        stdin: int = subprocess.DEVNULL,
     ) -> subprocess.Popen[str]:
         """Launch the wrapper and record when its enforcement can begin."""
         proc = popen(
             cmd,
+            stdin=stdin,
             cwd=cwd,
             env=env,
             start_new_session=True,
@@ -748,6 +836,7 @@ class _TimeoutEnforcement:
         cwd: str,
         env: dict[str, str],
         credential: BoundedRunKey | None = None,
+        stdin: int = subprocess.DEVNULL,
     ) -> subprocess.Popen[str]:
         """Launch the CPU-cap retry inside the window the first launch opened.
 
@@ -756,6 +845,7 @@ class _TimeoutEnforcement:
         """
         return popen(
             cmd,
+            stdin=stdin,
             cwd=cwd,
             env=env,
             start_new_session=True,
@@ -1365,6 +1455,7 @@ def _run_process(
     contained: ContainedExecution | None = None,
     admission: PendingAdmission | None = None,
     credential: BoundedRunKey | None = None,
+    stdin_fd: int = subprocess.DEVNULL,
 ) -> tuple[str | None, str, int]:
     """Launch the agent subprocess, stream its output, and wait for exit.
 
@@ -1400,6 +1491,7 @@ def _run_process(
                     cwd=str(worktree_dir),
                     env=env,
                     credential=credential,
+                    stdin=stdin_fd,
                 )
                 container_handle = _kill_handle(
                     proc,
@@ -1595,6 +1687,55 @@ def _write_started_event(
         _write_event(
             ef_typed, "started", runner=runner_name, model=model, issue=issue_num
         )
+
+
+@contextlib.contextmanager
+def _host_prompt_stdin_fd(prompt: str, *, active: bool) -> Iterator[int]:
+    """Provide an unlinked read-only file descriptor carrying *prompt* on stdin."""
+    if not active:
+        yield subprocess.DEVNULL
+        return
+    write_fd, raw_path = tempfile.mkstemp(prefix="kew-prompt-")
+    read_fd: int | None = None
+    try:
+        try:
+            with os.fdopen(write_fd, "wb") as handle:
+                handle.write(prompt.encode("utf-8"))
+                handle.flush()
+            read_fd = os.open(raw_path, os.O_RDONLY)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(raw_path)
+        yield read_fd
+    finally:
+        if read_fd is not None:
+            os.close(read_fd)
+
+
+def _runner_reads_host_stdin(runner: AgentRunner, config: DispatchConfig) -> bool:
+    """Whether *runner* reads its prompt from stdin on the uncontained host lane."""
+    if runner.name == "fx":
+        return True
+    return runner.name == "custom" and config.agent.custom.prompt_mode == "stdin"
+
+
+def _record_derivation_totals(
+    derivation: StreamDerivation, result: DispatchResult
+) -> None:
+    """Persist folded run totals onto *derivation* before writing evidence."""
+    derivation.record_totals(
+        RunnerTotals(
+            cost_usd=result.reported_cost_usd or 0.0,
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+            cache_creation_tokens=result.cache_creation_tokens,
+            cache_read_tokens=result.cache_read_tokens,
+            reported_model=result.resolved_model,
+            reported_service_tier=result.reported_service_tier,
+            from_result_event=result.terminal_observed,
+            has_native_cost=result.reported_cost_usd is not None,
+        )
+    )
 
 
 @contextlib.contextmanager
@@ -1836,6 +1977,10 @@ def run_agent(
     ):
         with (
             _contained_prompt_handoff(worktree_dir, prompt, contained),
+            _host_prompt_stdin_fd(
+                prompt,
+                active=contained is None and _runner_reads_host_stdin(runner, config),
+            ) as stdin_fd,
             _ef_ctx as ef,
         ):
             ef_typed: IO[str] | None = ef if event_file is not None else None
@@ -1869,6 +2014,7 @@ def run_agent(
                     contained=contained,
                     admission=admission,
                     credential=credential,
+                    stdin_fd=stdin_fd,
                 )
                 if not _is_timeout_exit(result.exit_code):
                     result.exit_code = returncode
@@ -1879,6 +2025,7 @@ def run_agent(
                     _write_event(ef_typed, "failed", error=exception_text(exc))
                 raise
             finally:
+                _record_derivation_totals(derivation, result)
                 write_derived_evidence(log_file, derivation.evidence())
 
         _finalize_agent_result(

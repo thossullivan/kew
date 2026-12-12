@@ -156,6 +156,7 @@ from kew.pr_text import (
     unsendable,
 )
 from kew.pricing import (
+    UnknownModelCostError,
     build_pricing_overrides,
     compute_prefix_key,
     effective_pricing,
@@ -6956,6 +6957,13 @@ def _preflight_pricing(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
     """
     config = ctx.config
     _preflight_model = ctx.model_override or resolved.model or ""
+    if resolved.runner.name == "fx" and not (
+        isinstance(_preflight_model, str) and _preflight_model.strip()
+    ):
+        raise UnknownModelCostError(
+            "Governed fx dispatches require an explicit priced or free-prefix "
+            "(local/, ollama/, custom/) model in [agent] model or [routing]."
+        )
     if isinstance(_preflight_model, str) and _preflight_model:
         require_public_model(_preflight_model)
         require_pricing_key(
@@ -6966,6 +6974,11 @@ def _preflight_pricing(ctx: _DispatchContext, resolved: ResolvedRoute) -> None:
         entries = getattr(lifecycle, "snapshot_models", {}) if lifecycle else {}
         for warning in check_lifecycle([_preflight_model], entries):
             _warn(f"Model lifecycle: {warning}")
+
+
+def _transport_model(transport: ResolvedInferenceTransport | None) -> str:
+    """Return the resolved transport's model name, or ``""`` when unset."""
+    return transport.model if transport is not None else ""
 
 
 def _emit_sandbox_resolved(
@@ -6981,6 +6994,7 @@ def _emit_sandbox_resolved(
     checkout_dir: Path | None = None,
     synthetic_credential_name: str | None = None,
     direct_transport: bool = True,
+    model: str = "",
 ) -> None:
     """Attest one dispatch's containment posture on the audit ledger."""
     sandbox_network.emit_resolved_posture(
@@ -7002,6 +7016,7 @@ def _emit_sandbox_resolved(
         in {"sidecar-certified", sandbox_network.OPENSHELL_ROUTE_EGRESS_VERIFICATION},
         egress_verification=egress_verification,
         direct_transport=direct_transport,
+        model=model,
     )
 
 
@@ -7184,6 +7199,7 @@ def _resolve_and_apply_sandbox(
             egress_verification=sandbox_decision.egress_verification,
             egress_route=_contained_egress_route(inference_transport, sandbox_decision),
             direct_transport=direct_route(inference_transport),
+            model=_transport_model(inference_transport),
         )
     return sandbox_decision
 
@@ -7247,6 +7263,7 @@ def _resolve_dispatch_sandbox(
         store=store,
         direct=direct_route(inference_transport),
         host_only=host_only,
+        model=inference_transport.model if inference_transport is not None else "",
     )
 
 
@@ -7270,6 +7287,7 @@ def _attest_direct_sandbox_resolution(
         egress_route=_contained_egress_route(inference_transport, decision),
         checkout_dir=checkout_dir,
         direct_transport=direct_route(inference_transport),
+        model=_transport_model(inference_transport),
     )
 
 

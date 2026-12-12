@@ -2046,6 +2046,7 @@ def build_agent_container_argv(
         command=agent_args,
         caps=resource_caps(config.sandbox),
         read_only_mounts=read_only_mounts,
+        fx_api_format=config.agent.fx.api_format if runner == "fx" else "",
     )
 
 
@@ -2125,6 +2126,28 @@ def _register_sidecar_identity(
     _permit_container_creation(store, run_id)
 
 
+def _resolve_sidecar_endpoint_for_runner(runner: str, endpoint: str) -> str:
+    """Validate and normalize a Switchyard sidecar endpoint for *runner*."""
+    if runner != "fx":
+        return endpoint
+    from urllib.parse import urlsplit
+
+    from kew.runners.fx import normalize_fx_switchyard_endpoint
+
+    parts = urlsplit(endpoint)
+    if parts.scheme == "http" and (parts.hostname or "").lower() not in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    }:
+        raise ValueError(
+            "fx rejects plain-HTTP non-loopback Switchyard sidecar "
+            f"endpoints ({endpoint!r}); use an https:// or "
+            "loopback Switchyard endpoint"
+        )
+    return normalize_fx_switchyard_endpoint(endpoint)
+
+
 def prepare_sidecar_worker(
     config: DispatchConfig,
     *,
@@ -2155,7 +2178,9 @@ def prepare_sidecar_worker(
     environment = supervisor.worker_environment(credential_name)
     endpoint_env = switchyard_endpoint_env_var(runner)
     if endpoint_env is not None:
-        environment[endpoint_env] = inference_transport.endpoint
+        environment[endpoint_env] = _resolve_sidecar_endpoint_for_runner(
+            runner, inference_transport.endpoint
+        )
     bootstrap = build_run_argv(
         runtime=config.sandbox.runtime,
         image=image_id,
@@ -2173,6 +2198,7 @@ def prepare_sidecar_worker(
         proxy_environment=config.sandbox.proxy_environment,
         caps=resource_caps(config.sandbox),
         read_only_mounts=read_only_mounts,
+        fx_api_format=config.agent.fx.api_format if runner == "fx" else "",
     )
     worker_id = _create_registered_sidecar(store, run_id, supervisor, bootstrap)
     handle = _CreatedContainerHandle(
@@ -3647,6 +3673,10 @@ def _attempt_auth_path(
     _ = broker_provider
     if transport is not None and transport.sidecar:
         return "synthetic:per-attempt"
+    if transport is not None and transport.mode == "switchyard":
+        if runner_name == "fx":
+            return "transport:switchyard"
+        return _contained_auth_path(runner_name) or "transport:switchyard"
     return _contained_auth_path(runner_name)
 
 

@@ -126,6 +126,7 @@ def _resolve_remediation_route(
             store=store,
             direct=direct_route(inference_transport),
             gateway_launch=False,
+            model=inference_transport.model if inference_transport is not None else "",
         )
         return RemediationContainment(posture=decision.posture, image=decision.image)
 
