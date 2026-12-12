@@ -28,6 +28,7 @@ from kew.config import ConfigError, DispatchConfig, project_root
 from kew.progress import _error, _log, _success, _warn
 from kew.readiness import CheckResult, CheckStatus
 from kew.runner_fields import exception_text
+from kew.sandbox import BUILDABLE_RUNNERS as _BUILDABLE_RUNNERS
 from kew.subprocess_utils import RUNNER_REQUIREMENTS
 
 CONFIG_FILE = "kew.toml"
@@ -41,7 +42,6 @@ _QUESTIONS: dict[Field, str] = {
     ("sandbox", "runtime"): "Container runtime (docker or podman)",
 }
 
-_BUILDABLE_RUNNERS = ("claude-code", "codex")
 _IMAGE_CHECKS = frozenset({"route-image", "agent-image"})
 _NETWORK_CHECK = "allowlist-network"
 
@@ -265,13 +265,25 @@ def _offer_fixes(
         and result.status is CheckStatus.FAIL
         for result in results
     )
-    if credential_failed and runner == "claude-code":
+    if credential_failed:
+        _log_credential_hint(runner)
+    return config
+
+
+def _log_credential_hint(runner: str) -> None:
+    """Print an actionable credential export hint for *runner*, if one exists."""
+    if runner == "claude-code":
         _log(
             "To get a claude-code credential: run `claude setup-token` in another "
             "terminal, then `export CLAUDE_CODE_OAUTH_TOKEN=<token>` in the shell "
             "you dispatch from"
         )
-    return config
+    elif runner == "fx":
+        _log(
+            "To configure an fx credential: `export OPENROUTER_PROVISIONING_KEY=<key>` "
+            "(for per-run minted OpenRouter keys) or `export KEW_FX_API_KEY=<key>` "
+            "(at least 16 characters) in the shell you dispatch from"
+        )
 
 
 def _finish(

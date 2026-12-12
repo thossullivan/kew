@@ -653,3 +653,74 @@ def test_interactive_declining_open_egress_acknowledgement_leaves_toml_unmodifie
     assert result.exit_code == 1, result.output
     assert "acknowledge_open_egress" not in _written(repo).get("sandbox", {})
     assert "allowlist-network" in result.output
+
+
+def test_interactive_fx_offers_image_build_and_credential_hint(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    readiness_hook: list[Callable[[DispatchConfig], list[CheckResult]]],
+    terminal: None,
+) -> None:
+    _fully_detectable(repo, monkeypatch)
+
+    def readiness(_config: DispatchConfig) -> list[CheckResult]:
+        return [
+            CheckResult(
+                "route-image",
+                CheckStatus.FAIL,
+                "image kew-agent-fx is not built",
+                fix="kew sandbox build --runner fx",
+            ),
+            CheckResult(
+                onboarding.RUNNER_CREDENTIAL_CHECK,
+                CheckStatus.FAIL,
+                "OPENROUTER_API_KEY not set",
+                fix="export OPENROUTER_API_KEY=<key>",
+            ),
+        ]
+
+    readiness_hook[0] = readiness
+
+    result = runner.invoke(app, ["init"], input="fx\ny\nn\nn\nn\n")
+
+    assert result.exit_code == 1, result.output
+    assert "Run `kew sandbox build --runner fx` now?" in result.output
+    assert "OPENROUTER_PROVISIONING_KEY" in result.output
+    assert "KEW_FX_API_KEY" in result.output
+
+
+def test_fx_minimal_config_resolves_packaged_image_and_checks_real_credentials(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    stub_bin = tmp_path / "bin"
+    stub_bin.mkdir()
+    stub_gh = stub_bin / "gh"
+    stub_gh.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    stub_gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub_bin}:{os.environ.get('PATH', '')}")
+    for name in (
+        *_CREDENTIALS,
+        "KEW_FX_API_KEY",
+        "OPENROUTER_API_KEY",
+        "OPENROUTER_PROVISIONING_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x" * 24)
+
+    without_fx_key = _init("--yes", "--runner", "fx")
+    assert without_fx_key.exit_code == 1, without_fx_key.output
+    assert "runner-credential: FAIL" in without_fx_key.output
+
+    config = load_config(repo / "kew.toml", env={})
+    checks_without = {c.id: c for c in doctor.run_checks(config)}
+    assert checks_without[onboarding.RUNNER_CREDENTIAL_CHECK].status is CheckStatus.FAIL
+    if "route-image" in checks_without:
+        assert "has no container image mapped" not in (
+            checks_without["route-image"].summary
+        )
+
+    monkeypatch.setenv("KEW_FX_API_KEY", "y" * 24)
+    checks_with = {c.id: c for c in doctor.run_checks(config)}
+    assert checks_with[onboarding.RUNNER_CREDENTIAL_CHECK].status is CheckStatus.OK

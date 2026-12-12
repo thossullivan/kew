@@ -54,6 +54,7 @@ Options:
   --force-budget  Skip the standalone review budget pre-check
   --governed      Run one governed adversarial review round on a kew-published PR
   --force         With --governed: review an item a running epic drives
+  --external      With --governed: review an external (non-kew-published) open PR in read-only mode
   --json          Print one JSON result summary on stdout; progress stays on stderr
 ```
 
@@ -238,6 +239,27 @@ anyway; labels GitHub cannot return also refuse), and a reviewer round the item'
 review pool (`[review] max_review_usd`) has already spent. A head that no longer merges into its base
 is not integrated: resolve it with `kew resolve <PR>` and run again.
 `--governed` takes none of the comment-review options.
+
+### Reviewing external (non-kew-published) PRs
+
+Pass `--external` alongside `--governed` to run governed adversarial review
+against any open pull request regardless of branch name or kew publication
+evidence (for example, PRs opened by a human or another coding tool):
+
+```bash
+# Review PR 412 in read-only mode: verdict comment, commit status, audit ledger
+kew review --governed --external 412
+```
+
+In `--external` mode:
+
+- Rounds are keyed under `external-pr-<number>` in the `standalone-review`
+  ledger scope (holds release via `kew epic unhold standalone-review external-pr-<number>`).
+- Automatic remediation is disabled: kew never pushes commits onto a branch it
+  does not own.
+- If `NEEDS_CHANGES` already stands on the current head, re-running exits `1`
+  without spending another review round until a new commit lands on the PR.
+- `--external` requires `--governed` and cannot be combined with `--force`.
 
 ## JSON result summary
 

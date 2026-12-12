@@ -467,3 +467,20 @@ def test_fx_preflight_refuses_short_unscannable_key_before_launch(
         runtime="docker",
         image="kew-agent-fx:docker-0123456789ab",
     )
+
+
+def test_every_buildable_runner_resolves_a_packaged_image_by_default() -> None:
+    from kew.config import SandboxConfig
+    from kew.sandbox import (
+        BUILDABLE_RUNNERS,
+        SandboxImageUnmapped,
+        resolve_runner_image,
+    )
+
+    default_cfg = SandboxConfig()
+    for runner in BUILDABLE_RUNNERS:
+        image = resolve_runner_image(default_cfg, runner)
+        assert image
+    assert resolve_runner_image(default_cfg, "fx").startswith("kew-agent-fx:docker-")
+    with pytest.raises(SandboxImageUnmapped):
+        resolve_runner_image(default_cfg, "opencode")

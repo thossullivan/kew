@@ -11,6 +11,7 @@ from typing import Protocol
 
 GITHUB_ID_RE = re.compile(r"^[0-9]+$")
 LINEAR_ID_RE = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+$")
+EXTERNAL_PR_ID_RE = re.compile(r"^external-pr-[1-9][0-9]*$")
 GITHUB_CLOSES_RE = re.compile(
     r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(?P<item_id>\d+)",
     re.IGNORECASE,

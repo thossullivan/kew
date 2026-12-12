@@ -2387,6 +2387,13 @@
         },
         {
           "flags": [
+            "--external"
+          ],
+          "is_flag": true,
+          "required": false
+        },
+        {
+          "flags": [
             "--json"
           ],
           "is_flag": true,

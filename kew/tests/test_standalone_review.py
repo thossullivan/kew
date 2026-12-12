@@ -36,6 +36,7 @@ from kew.run_store import RunRecord, SqliteRunStore
 from kew.standalone_review import (
     STANDALONE_REVIEW_EPIC_REF,
     PrUnreadable,
+    external_pr_item_id,
     read_item_labels,
     read_pr,
     run_standalone_review,
@@ -549,3 +550,164 @@ def test_cli_force_needs_governed():
     result = runner.invoke(app, ["review", "--force", "7"])
     assert result.exit_code == 2
     assert "--force only applies with --governed" in result.output
+
+
+def test_cli_external_flag_validation():
+    without_governed = runner.invoke(app, ["review", "--external", "7"])
+    assert without_governed.exit_code == 2
+    assert "--external only applies with --governed" in without_governed.output
+
+    with_force = runner.invoke(
+        app, ["review", "--governed", "--external", "--force", "7"]
+    )
+    assert with_force.exit_code == 2
+    assert "--force does not apply with --external" in with_force.output
+
+
+def test_external_reviews_non_kew_branch_read_only_and_rereviews_new_head(
+    tmp_path: Path, surfaces
+):
+    comment, _status = surfaces
+    repo, head_one = _make_repo(tmp_path)
+    (repo / "code.py").write_text("x = 2\n")
+    run(["git", "add", "-A"], cwd=repo, check=True)
+    run(["git", "commit", "-q", "-m", "fix findings"], cwd=repo, check=True)
+    head_two = run(["git", "rev-parse", "HEAD"], cwd=repo, check=True).stdout.strip()
+
+    config = _config(tmp_path)
+    ext_item = external_pr_item_id(PR)
+    remediator = MagicMock(side_effect=AssertionError("external must never remediate"))
+    labels_reader = MagicMock(
+        side_effect=AssertionError("external must not read issue labels")
+    )
+
+    with SqliteRunStore(str(tmp_path / "d.db")) as store:
+        round_one = _review(
+            store,
+            config,
+            repo,
+            head_one,
+            _needs_changes_launcher,
+            pr=_pr(head_one, branch="feat/refrain-taper"),
+            remediator=remediator,
+            labels_reader=labels_reader,
+            external=True,
+        )
+        assert round_one.exit_code == 1, round_one.message
+        assert "NEEDS_CHANGES with 2 finding(s)" in round_one.message
+        assert f"kew review --governed --external {PR}" in round_one.message
+        assert len(store.list_review_rounds(ext_item)) == 1
+        comment.post_verdict_comment.assert_called_once()
+
+        launcher_never = MagicMock(
+            side_effect=AssertionError("unchanged head must not re-review")
+        )
+        unchanged = _review(
+            store,
+            config,
+            repo,
+            head_one,
+            launcher_never,
+            pr=_pr(head_one, branch="feat/refrain-taper"),
+            remediator=remediator,
+            labels_reader=labels_reader,
+            external=True,
+        )
+        assert unchanged.exit_code == 1, unchanged.message
+        assert "NEEDS_CHANGES already stands" in unchanged.message
+        assert "push a new commit" in unchanged.message
+        remediator.assert_not_called()
+
+        round_two = _review(
+            store,
+            config,
+            repo,
+            head_two,
+            _ready_launcher,
+            pr=_pr(head_two, branch="feat/refrain-taper"),
+            remediator=remediator,
+            labels_reader=labels_reader,
+            external=True,
+        )
+        assert round_two.exit_code == 0, round_two.message
+        assert "READY" in round_two.message
+        rounds = store.list_review_rounds(ext_item)
+        assert [(r.verdict, r.head_sha) for r in rounds] == [
+            ("NEEDS_CHANGES", head_one),
+            ("READY", head_two),
+        ]
+        remediator.assert_not_called()
+        labels_reader.assert_not_called()
+
+
+def test_external_pr_item_id_is_disjoint_from_trackers_and_unholds_via_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, surfaces
+):
+    from kew.ids import EXTERNAL_PR_ID_RE, GITHUB_ID_RE, LINEAR_ID_RE
+
+    for number in (1, 7, 42, 9999):
+        key = external_pr_item_id(number)
+        assert EXTERNAL_PR_ID_RE.fullmatch(key)
+        assert not GITHUB_ID_RE.fullmatch(key)
+        assert not LINEAR_ID_RE.fullmatch(key)
+
+    repo, head = _make_repo(tmp_path)
+    log_dir = repo / "logs"
+    log_dir.mkdir()
+    (repo / "kew.toml").write_text(
+        '[project]\nrepo = "o/r"\n'
+        "[review]\nadversarial = true\n"
+        f'[logging]\ndir = "{log_dir.as_posix()}"\n',
+        encoding="utf-8",
+    )
+    ext_item = external_pr_item_id(PR)
+    db_path = log_dir / "dispatch.db"
+    with SqliteRunStore(str(db_path)) as store:
+        store.hold_epic_node(STANDALONE_REVIEW_EPIC_REF, ext_item, "review_unparseable")
+        refused = _review(
+            store,
+            _config(tmp_path),
+            repo,
+            head,
+            _ready_launcher,
+            pr=_pr(head, branch="feat/refrain-taper"),
+            external=True,
+        )
+        assert refused.exit_code == 2
+        assert f"kew epic unhold {STANDALONE_REVIEW_EPIC_REF} {ext_item}" in (
+            refused.message
+        )
+
+    import os
+
+    monkeypatch.chdir(repo)
+    stub_bin = tmp_path / "bin"
+    stub_bin.mkdir()
+    stub_gh = stub_bin / "gh"
+    stub_gh.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    stub_gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub_bin}:{os.environ.get('PATH', '')}")
+    from kew.subprocess_utils import TOOL_PATHS
+
+    monkeypatch.setitem(TOOL_PATHS, "gh", str(stub_gh))
+    unhold = runner.invoke(
+        app, ["epic", "unhold", STANDALONE_REVIEW_EPIC_REF, ext_item]
+    )
+    assert unhold.exit_code == 0, unhold.output
+    assert ext_item in unhold.output
+
+    with SqliteRunStore(str(db_path)) as store:
+        assert store.list_epic_holds(STANDALONE_REVIEW_EPIC_REF) == []
+        events = store.list_audit_events(event="epic_node_unhold", item_id=ext_item)
+        assert len(events) == 1
+        recovered = _review(
+            store,
+            _config(tmp_path),
+            repo,
+            head,
+            _ready_launcher,
+            pr=_pr(head, branch="feat/refrain-taper"),
+            external=True,
+        )
+        assert recovered.exit_code == 0, recovered.message
+        assert "READY" in recovered.message
