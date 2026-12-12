@@ -131,9 +131,9 @@ exists, emit READY only with `acceptance_executed: false` and a specific
 """
 
 _HEAD_AUTOLOAD_FILES = frozenset(
-    {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json"}
+    {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".mcp.json", ".fx.json"}
 )
-_HEAD_AUTOLOAD_DIRS = frozenset({".claude"})
+_HEAD_AUTOLOAD_DIRS = frozenset({".claude", ".codex", ".fx"})
 
 
 def _collect_autoload_rels(checkout_dir: Path) -> list[str]:

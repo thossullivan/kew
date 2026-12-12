@@ -84,6 +84,10 @@ commands = [
 ]
 ```
 
+If `[verify] commands` is unset in an external repository (one without kew's
+`kew/` directory), `kew verify` falls back automatically to `[commands] ci`. If
+neither is configured, `kew verify` refuses before starting a job.
+
 **Example:**
 
 ```bash

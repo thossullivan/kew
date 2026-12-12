@@ -63,6 +63,7 @@ from kew.pinned_pytest_plugins import (
     Pins,
     pins,
 )
+from kew.sandbox import BUILDABLE_RUNNERS
 from kew.verify_frontend import FULL_FRONTEND, FrontendSelection, choose_frontend
 from kew.verify_lease import VerifyLeaseBusy, hold_verify_lease
 from kew.verify_ledger import (
@@ -97,8 +98,6 @@ JOB_NAME = "merge-verify"
 SWITCHYARD_IMAGE_ENV = "KEW_SWITCHYARD_IMAGE"
 
 MEMORY_GUARD_ENV = "MEMORY_GUARD_BASE"
-
-BUILDABLE_RUNNERS = ("claude-code", "codex")
 
 _BUNDLE_REF = "refs/heads/kew-verify"
 
@@ -907,19 +906,42 @@ def custom_verify_script(commands: Sequence[str], *, workdir: str = ".") -> str:
     return "\n".join(lines) + "\n"
 
 
+def effective_verify_commands(
+    config: DispatchConfig, repo_root: Path
+) -> tuple[str, ...]:
+    """The custom verify commands for *repo_root*, or ``()`` for kew's built-in gate.
+
+    Explicit ``[verify] commands`` always wins. When unset, a repository carrying
+    kew's ``kew/`` package directory runs the built-in staged monorepo gate; any
+    other repository falls back to ``[commands] ci``, or refuses before running
+    when neither is configured.
+    """
+    if config.verify.commands:
+        return tuple(config.verify.commands)
+    if (repo_root / HELD_OUT_PROJECT).is_dir():
+        return ()
+    ci = config.commands.ci.strip()
+    if ci:
+        return (ci,)
+    raise VerifyRefused(
+        "no [verify] commands or [commands] ci configured for this repository; "
+        "set [verify] commands in kew.toml"
+    )
+
+
 def build_custom_job(
     candidate: VerifyCandidate,
     *,
     config: DispatchConfig,
+    commands: Sequence[str] | None = None,
 ) -> Job:
     """Single-job custom verification built from ``[verify] commands``."""
     _ = candidate
     ceiling = config.verify.timeout_seconds
+    resolved = config.verify.commands if commands is None else commands
     return Job(
         name=JOB_NAME,
-        command=custom_verify_script(
-            config.verify.commands, workdir=config.verify.workdir
-        ),
+        command=custom_verify_script(resolved, workdir=config.verify.workdir),
         environment={},
         timeout_seconds=None if ceiling == 0 else float(ceiling),
     )
@@ -1351,6 +1373,7 @@ def run_verify(
     that does can change this verify's result.
     """
     root = Path.cwd() if repo_root is None else Path(repo_root)
+    custom_commands = effective_verify_commands(config, root)
     candidate = resolve_candidate(
         root, ref=ref, base=config.branches.base or "main", base_sha=base_sha
     )
@@ -1400,6 +1423,7 @@ def run_verify(
             pr_body=pr_body,
             merge_claim=merge_claim,
             pr=pr,
+            custom_commands=custom_commands,
         )
     if refused:
         return candidate, result
@@ -1580,6 +1604,7 @@ def _verify_on_hosts(
     pr_body: str | None,
     merge_claim: ClaimWatch | None,
     pr: int | None = None,
+    custom_commands: Sequence[str] | None = None,
 ) -> tuple[VerifyResult, bool]:
     """Run the jobs and the held-out phase; True says the hosts refused before
     any work, and that refusal is already recorded."""
@@ -1600,10 +1625,15 @@ def _verify_on_hosts(
             pr=pr,
         )
         return result, True
-    if config.verify.commands:
+    commands = (
+        effective_verify_commands(config, root)
+        if custom_commands is None
+        else tuple(custom_commands)
+    )
+    if commands:
         with work_dirs.work_tempdir("kew-verify-") as workspace:
             bundle = write_bundle(root, candidate, Path(workspace))
-            job = build_custom_job(candidate, config=config)
+            job = build_custom_job(candidate, config=config, commands=commands)
             result = _run_on_host(providers[0], bundle, job)
         return replace(result, mutation=DEFERRED), False
     judge = partial(

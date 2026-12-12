@@ -439,10 +439,13 @@ class TestJob:
         config.sandbox.images = {
             "claude-code": "kew-agent:pin",
             "codex": "kew-agent-codex:pin",
+            "fx": "kew-agent-fx:pin",
+            "custom": "kew-custom:ignored",
         }
         assert pinned_images(config) == [
             ("claude-code", "kew-agent:pin"),
             ("codex", "kew-agent-codex:pin"),
+            ("fx", "kew-agent-fx:pin"),
         ]
 
     def test_the_guard_base_is_the_resolved_base_sha(self, tmp_path: Path) -> None:

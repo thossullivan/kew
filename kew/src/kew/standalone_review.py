@@ -224,12 +224,23 @@ def _standing_verdict(latest: ReviewRound | None, head: str) -> str | None:
     return latest.accepted_verdict
 
 
+def external_pr_item_id(pr_number: int) -> str:
+    """Synthetic ledger key for an external PR reviewed with ``--external``."""
+    return f"PR-{pr_number}"
+
+
+def _review_command_hint(pr_number: int, *, external: bool) -> str:
+    flag = "--governed --external" if external else "--governed"
+    return f"`kew review {flag} {pr_number}`"
+
+
 def _preconditions(
     pr: dict[str, Any] | PrUnreadable,
     pr_number: int,
     *,
     config: DispatchConfig,
     store: RunStore,
+    external: bool = False,
 ) -> tuple[str, NodeFacts] | StandaloneReviewResult:
     """The item and facts to review, or the refusal that stops before a reviewer."""
     if not config.review.adversarial:
@@ -244,19 +255,59 @@ def _preconditions(
         return _refused(f"PR #{pr_number} is {pr.get('state')}, not open.")
     branch = str(pr.get("headRefName") or "")
     head = str(pr.get("headRefOid") or "")
-    item_id = _branch_refusal(branch, pr_number, config)
-    if isinstance(item_id, StandaloneReviewResult):
-        return item_id
     if not head:
         return _refused(f"PR #{pr_number} has no head commit to review.")
+    if external:
+        item_id = external_pr_item_id(pr_number)
+        return item_id, _facts(pr, pr_number, item_id, head)
+    checked_item = _branch_refusal(branch, pr_number, config)
+    if isinstance(checked_item, StandaloneReviewResult):
+        return checked_item
     refusal = _publication_refusal(store, pr_number, branch=branch, head=head)
     if refusal is not None:
         return _refused(refusal)
-    return item_id, _facts(pr, pr_number, item_id, head)
+    return checked_item, _facts(pr, pr_number, checked_item, head)
+
+
+def _standing_round_result(
+    latest: ReviewRound | None,
+    pr_number: int,
+    head: str,
+    *,
+    external: bool,
+) -> StandaloneReviewResult | None:
+    """Short-circuit result when the current head already has a terminal round."""
+    standing = _standing_verdict(latest, head)
+    if standing is not None:
+        assert latest is not None
+        return StandaloneReviewResult(
+            SUCCESS_EXIT_CODE,
+            f"PR #{pr_number}: {standing} already stands on {head[:12]} "
+            f"(round {latest.round}); nothing to review.",
+        )
+    if (
+        external
+        and latest is not None
+        and latest.head_sha == head
+        and latest.verdict == "NEEDS_CHANGES"
+    ):
+        hint = _review_command_hint(pr_number, external=True)
+        return StandaloneReviewResult(
+            FINDINGS_EXIT_CODE,
+            f"PR #{pr_number}: NEEDS_CHANGES already stands on {head[:12]} "
+            f"(round {latest.round}); push a new commit before re-reviewing "
+            f"with {hint}.",
+        )
+    return None
 
 
 def _item_refusal(
-    store: RunStore, pr_number: int, item_id: str, head: str
+    store: RunStore,
+    pr_number: int,
+    item_id: str,
+    head: str,
+    *,
+    external: bool = False,
 ) -> StandaloneReviewResult | None:
     """The ledger state that already owns this item's next review action."""
     for hold in store.list_all_epic_holds():
@@ -273,15 +324,7 @@ def _item_refusal(
             f"is already running: {reservation_holder(store, item_id)}."
         )
     latest = store.latest_review_round(item_id)
-    standing = _standing_verdict(latest, head)
-    if standing is not None:
-        assert latest is not None
-        return StandaloneReviewResult(
-            SUCCESS_EXIT_CODE,
-            f"PR #{pr_number}: {standing} already stands on {head[:12]} "
-            f"(round {latest.round}); nothing to review.",
-        )
-    return None
+    return _standing_round_result(latest, pr_number, head, external=external)
 
 
 def _epic_refusal(
@@ -367,11 +410,17 @@ def _facts(pr: dict[str, Any], pr_number: int, item_id: str, head: str) -> NodeF
 
 
 def _result(
-    outcome: ReviewStageOutcome, pr_number: int, item_id: str, store: RunStore
+    outcome: ReviewStageOutcome,
+    pr_number: int,
+    item_id: str,
+    store: RunStore,
+    *,
+    external: bool = False,
 ) -> StandaloneReviewResult:
     """Read the one action the stage took into a line and an exit code."""
     verdict = outcome.verdicts.get(item_id)
     findings = outcome.findings.get(item_id, 0)
+    cmd = _review_command_hint(pr_number, external=external)
     if item_id in outcome.residuals:
         return StandaloneReviewResult(
             SUCCESS_EXIT_CODE,
@@ -393,33 +442,41 @@ def _result(
     if verdict == "READY":
         return StandaloneReviewResult(SUCCESS_EXIT_CODE, f"PR #{pr_number}: READY.")
     if verdict == "NEEDS_CHANGES":
+        follow_up = (
+            f"push fixes and run {cmd} again to re-review."
+            if external
+            else f"run {cmd} again to remediate them."
+        )
         return StandaloneReviewResult(
             FINDINGS_EXIT_CODE,
-            f"PR #{pr_number}: NEEDS_CHANGES with {findings} finding(s); run "
-            f"`kew review --governed {pr_number}` again to remediate them.",
+            f"PR #{pr_number}: NEEDS_CHANGES with {findings} finding(s); {follow_up}",
         )
     if verdict is not None:
         return StandaloneReviewResult(
             FINDINGS_EXIT_CODE,
-            f"PR #{pr_number}: {verdict}; run `kew review --governed "
-            f"{pr_number}` again for the next round.",
+            f"PR #{pr_number}: {verdict}; run {cmd} again for the next round.",
         )
     if item_id in outcome.remediating:
         return StandaloneReviewResult(
             SUCCESS_EXIT_CODE,
-            f"PR #{pr_number}: remediation dispatched; run `kew review --governed "
-            f"{pr_number}` again once its commit lands to re-review.",
+            f"PR #{pr_number}: remediation dispatched; run {cmd} again once "
+            "its commit lands to re-review.",
         )
-    return _no_verdict(outcome, pr_number, item_id)
+    return _no_verdict(outcome, pr_number, item_id, external=external)
 
 
 def _no_verdict(
-    outcome: ReviewStageOutcome, pr_number: int, item_id: str
+    outcome: ReviewStageOutcome,
+    pr_number: int,
+    item_id: str,
+    *,
+    external: bool = False,
 ) -> StandaloneReviewResult:
+    cmd = _review_command_hint(pr_number, external=external)
     if item_id in outcome.refused:
         reason = outcome.refused[item_id]
         if reason.startswith(REVIEW_RETRYING_WAIT_PREFIX):
-            reason += f"; run `kew review --governed {pr_number}` again to re-review"
+            reason += f"; run {cmd} again to re-review"
     elif item_id in outcome.unwired:
         reason = (
             "the head no longer merges into the base, or no reviewer is wired; "
@@ -430,6 +487,29 @@ def _no_verdict(
     return StandaloneReviewResult(
         FINDINGS_EXIT_CODE, f"PR #{pr_number}: no verdict — {reason}."
     )
+
+
+def _post_precondition_refusal(
+    store: RunStore,
+    pr_number: int,
+    item_id: str,
+    head: str,
+    *,
+    config: DispatchConfig,
+    repo: str,
+    labels_reader: LabelsReader,
+    force: bool,
+    external: bool,
+) -> StandaloneReviewResult | None:
+    """Ledger, epic-ownership, and budget checks after PR preconditions pass."""
+    refusal = _item_refusal(store, pr_number, item_id, head, external=external)
+    if refusal is not None:
+        return refusal
+    if not force and not external:
+        refusal = _epic_refusal(store, pr_number, item_id, labels_reader(item_id, repo))
+        if refusal is not None:
+            return refusal
+    return _budget_refusal(store, pr_number, item_id, head, config)
 
 
 def run_standalone_review(
@@ -445,24 +525,35 @@ def run_standalone_review(
     pr_reader: PrReader = read_pr,
     labels_reader: LabelsReader = read_item_labels,
     force: bool = False,
+    external: bool = False,
     now: datetime | None = None,
 ) -> StandaloneReviewResult:
     """Run one governed review action on PR *pr_number* (see the module doc).
 
     *force* overrides only the refusal of an item a running epic drives.
+    *external* reviews any open PR (regardless of branch naming or kew
+    publication evidence) in read-only mode with remediation disabled.
     """
     pr = pr_reader(pr_number, repo)
-    checked = _preconditions(pr, pr_number, config=config, store=store)
+    checked = _preconditions(
+        pr, pr_number, config=config, store=store, external=external
+    )
     if isinstance(checked, StandaloneReviewResult):
         return checked
     item_id, facts = checked
     assert facts.head_oid is not None
     assert not isinstance(pr, PrUnreadable)
-    refusal = _item_refusal(store, pr_number, item_id, facts.head_oid)
-    if refusal is None and not force:
-        refusal = _epic_refusal(store, pr_number, item_id, labels_reader(item_id, repo))
-    if refusal is None:
-        refusal = _budget_refusal(store, pr_number, item_id, facts.head_oid, config)
+    refusal = _post_precondition_refusal(
+        store,
+        pr_number,
+        item_id,
+        facts.head_oid,
+        config=config,
+        repo=repo,
+        labels_reader=labels_reader,
+        force=force,
+        external=external,
+    )
     if refusal is not None:
         return refusal
     outcome = drive_review_node(
@@ -475,8 +566,8 @@ def run_standalone_review(
         repo_root=repo_root,
         base=str(pr.get("baseRefName") or base),
         reviewer_launcher=reviewer_launcher,
-        remediator=remediator,
+        remediator=None if external else remediator,
         worker_cap=config.fleet_concurrency(),
         now=now,
     )
-    return _result(outcome, pr_number, item_id, store)
+    return _result(outcome, pr_number, item_id, store, external=external)

@@ -1502,6 +1502,7 @@ _PACKAGED_IMAGE_DOCKERFILES = {
     "codex": "agent-codex.Dockerfile",
     "fx": "agent-fx.Dockerfile",
 }
+BUILDABLE_RUNNERS: tuple[str, ...] = tuple(_PACKAGED_IMAGE_DOCKERFILES)
 _PACKAGED_IMAGE_TAGS = {
     DEFAULT_IMAGE_RUNNER: STOCK_AGENT_IMAGE,
     "codex": "kew-agent-codex:latest",

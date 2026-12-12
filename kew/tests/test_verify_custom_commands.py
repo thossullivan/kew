@@ -14,8 +14,14 @@ import pytest
 from pydantic import ValidationError
 
 from kew import subprocess_utils
-from kew.config import DispatchConfig, VerifyConfig
-from kew.merge_verify import VERIFY_EVENT, custom_verify_script, run_verify
+from kew.config import CommandsConfig, DispatchConfig, VerifyConfig
+from kew.merge_verify import (
+    VERIFY_EVENT,
+    VerifyRefused,
+    custom_verify_script,
+    effective_verify_commands,
+    run_verify,
+)
 from kew.run_store import SqliteRunStore
 
 _GIT = ["git", "-c", "user.email=test@example.com", "-c", "user.name=Test"]
@@ -173,3 +179,37 @@ class TestCustomVerifyEndToEnd:
 
         assert result.outcome == "passed", result.log
         assert "WORKDIR_OK" in result.log
+
+    def test_falls_back_to_commands_ci_in_external_repo_without_verify_commands(
+        self, tmp_path: Path
+    ) -> None:
+        repo = _minimal_external_repo(tmp_path)
+        py = sys.executable
+        cfg = DispatchConfig(
+            commands=CommandsConfig(ci=f"{py} -c 'print(\"FALLBACK_CI_OK\")'"),
+            verify=VerifyConfig(host="local"),
+        )
+        cfg.logging.dir = str(tmp_path / "logs")
+        (tmp_path / "logs").mkdir()
+        assert effective_verify_commands(cfg, repo) == (cfg.commands.ci,)
+        with SqliteRunStore(str(tmp_path / "logs" / "dispatch.db")) as store:
+            _, result = run_verify(cfg, store=store, repo_root=repo)
+            events = store.list_audit_events(event=VERIFY_EVENT)
+
+        assert result.outcome == "passed", result.log
+        assert "FALLBACK_CI_OK" in result.log
+        assert len(events) == 1
+        assert events[0].payload["outcome"] == "passed"
+
+    def test_refuses_external_repo_with_neither_verify_commands_nor_ci(
+        self, tmp_path: Path
+    ) -> None:
+        repo = _minimal_external_repo(tmp_path)
+        cfg = DispatchConfig(
+            commands=CommandsConfig(ci=""),
+            verify=VerifyConfig(host="local"),
+        )
+        cfg.logging.dir = str(tmp_path / "logs")
+        (tmp_path / "logs").mkdir()
+        with pytest.raises(VerifyRefused, match=r"\[verify\] commands"):
+            run_verify(cfg, store=None, repo_root=repo)

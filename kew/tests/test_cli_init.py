@@ -653,3 +653,37 @@ def test_interactive_declining_open_egress_acknowledgement_leaves_toml_unmodifie
     assert result.exit_code == 1, result.output
     assert "acknowledge_open_egress" not in _written(repo).get("sandbox", {})
     assert "allowlist-network" in result.output
+
+
+def test_interactive_fx_offers_image_build_and_credential_hint(
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    readiness_hook: list[Callable[[DispatchConfig], list[CheckResult]]],
+    terminal: None,
+) -> None:
+    _fully_detectable(repo, monkeypatch)
+
+    def readiness(_config: DispatchConfig) -> list[CheckResult]:
+        return [
+            CheckResult(
+                "route-image",
+                CheckStatus.FAIL,
+                "image kew-agent-fx is not built",
+                fix="kew sandbox build --runner fx",
+            ),
+            CheckResult(
+                onboarding.RUNNER_CREDENTIAL_CHECK,
+                CheckStatus.FAIL,
+                "OPENROUTER_API_KEY not set",
+                fix="export OPENROUTER_API_KEY=<key>",
+            ),
+        ]
+
+    readiness_hook[0] = readiness
+
+    result = runner.invoke(app, ["init"], input="fx\ny\nn\nn\nn\n")
+
+    assert result.exit_code == 1, result.output
+    assert "Run `kew sandbox build --runner fx` now?" in result.output
+    assert "OPENROUTER_API_KEY" in result.output
+    assert "KEW_FX_API_KEY" in result.output

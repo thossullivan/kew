@@ -2295,6 +2295,16 @@ def review(
             help="With --governed: review an item a running epic drives",
         ),
     ] = False,
+    external: Annotated[
+        bool,
+        typer.Option(
+            "--external",
+            help=(
+                "With --governed: review an external (non-kew-published) open PR "
+                "in read-only mode without auto-remediation"
+            ),
+        ),
+    ] = False,
     json_output: Annotated[
         bool,
         typer.Option(
@@ -2312,7 +2322,33 @@ def review(
             force_budget=force_budget,
             governed=governed,
             force=force,
+            external=external,
         )
+
+
+def _validate_review_flags(
+    *,
+    author: str | None,
+    dry_run: bool,
+    force_budget: bool,
+    governed: bool,
+    force: bool,
+    external: bool,
+) -> None:
+    comment_only = any((author is not None, dry_run, force_budget))
+    rules = (
+        (
+            governed and comment_only,
+            "--governed takes no --author, --dry-run or --force-budget.",
+        ),
+        (force and not governed, "--force only applies with --governed."),
+        (external and not governed, "--external only applies with --governed."),
+        (external and force, "--force does not apply with --external."),
+    )
+    for bad, message in rules:
+        if bad:
+            _error(message)
+            raise typer.Exit(2)
 
 
 def _review_command(
@@ -2323,20 +2359,23 @@ def _review_command(
     force_budget: bool,
     governed: bool,
     force: bool,
+    external: bool = False,
 ) -> None:
     """The body of ``kew review``."""
-    if governed and (author is not None or dry_run or force_budget):
-        _error("--governed takes no --author, --dry-run or --force-budget.")
-        raise typer.Exit(2)
-    if force and not governed:
-        _error("--force only applies with --governed.")
-        raise typer.Exit(2)
+    _validate_review_flags(
+        author=author,
+        dry_run=dry_run,
+        force_budget=force_budget,
+        governed=governed,
+        force=force,
+        external=external,
+    )
     config = load_config()
     _preflight(config)
     _refuse_if_fleet_stopped(config)
     _warn_if_verify_running("review")
     if governed:
-        _governed_review(pr_number, config, force=force)
+        _governed_review(pr_number, config, force=force, external=external)
         return
 
     log_dir = Path(config.logging.dir).resolve()
@@ -2358,7 +2397,11 @@ def _review_command(
 
 
 def _governed_review(
-    pr_number: int, config: DispatchConfig, *, force: bool = False
+    pr_number: int,
+    config: DispatchConfig,
+    *,
+    force: bool = False,
+    external: bool = False,
 ) -> None:
     """`kew review --governed`: one round of the epic review stage on a
     standalone PR."""
@@ -2375,6 +2418,11 @@ def _governed_review(
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
         config = load_config(store=store)
         _detect_repo(config)
+        remediator = (
+            None
+            if external
+            else sandbox_remediator(config, store, epic_ref=STANDALONE_REVIEW_EPIC_REF)
+        )
         result = run_standalone_review(
             pr_number,
             config=config,
@@ -2382,10 +2430,9 @@ def _governed_review(
             repo=config.project.repo,
             repo_root=repo_root(project_root()),
             reviewer_launcher=sandbox_reviewer_launcher(config, store),
-            remediator=sandbox_remediator(
-                config, store, epic_ref=STANDALONE_REVIEW_EPIC_REF
-            ),
+            remediator=remediator,
             force=force,
+            external=external,
         )
     json_result.note(
         outcome=None if result.exit_code else "success",
