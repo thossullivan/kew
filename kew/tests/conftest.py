@@ -2,6 +2,7 @@
 
 import atexit
 import contextlib
+import itertools
 import os
 import shlex
 import shutil
@@ -76,6 +77,7 @@ _PROCESS_SPAWN_EVENTS = frozenset(
 )
 _spawn_counter = 0
 _worker_group_baseline: dict[int, str] | None = None
+_work_root_seq = itertools.count()
 
 
 def _count_process_spawns(event: str, _args: tuple[Any, ...]) -> None:
@@ -332,7 +334,7 @@ def _hermetic_test_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Generator[None]:
     """Isolate env vars, default paths, temp root, CWD, and global caches per test."""
-    work_root = str(tmp_path.parent / f"{tmp_path.name}-work-root")
+    work_root = str(tmp_path.parent / f"kew-work-root-{next(_work_root_seq)}")
     temp_root = tmp_path / "tmp"
     temp_root.mkdir(exist_ok=True)
     monkeypatch.setenv("KEW_READINESS_HMAC_KEY_PATH", str(tmp_path / "readiness.key"))
