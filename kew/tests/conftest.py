@@ -23,8 +23,13 @@ from support import (
     tree_scan,
 )
 
+import kew.audit as _kew_audit
+import kew.cli as _kew_cli
 import kew.config as _kew_config
+import kew.graph.adapters.github_native as _kew_github_native
 import kew.repo_host as _kew_repo_host
+import kew.sandbox as _kew_sandbox
+import kew.selector as _kew_selector
 import kew.subprocess_utils as _kew_subprocess_utils
 import kew.work_dirs as _kew_work_dirs
 
@@ -32,11 +37,54 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _REPO_DISPATCH_DB = _REPO_ROOT / "logs" / "dispatch" / "dispatch.db"
 _SESSION_LOG_DIR = tempfile.mkdtemp(prefix="kew-test-logs-")
 _SESSION_WORKTREE_DIR = tempfile.mkdtemp(prefix="kew-test-worktrees-")
+_SESSION_CODEX_HOME = Path(tempfile.mkdtemp(prefix="kew-test-codex-"))
+(_SESSION_CODEX_HOME / "auth.json").write_text(
+    '{"tokens": {"access_token": "kew-placeholder-hermetic-codex-0123"}}',
+    encoding="utf-8",
+)
+_SESSION_FAKE_RUNNER = Path(_SESSION_LOG_DIR) / "kew-test-runner"
+_SESSION_FAKE_RUNNER.write_text(
+    "#!/bin/sh\n"
+    'if [ "$1" = "--version" ]; then\n'
+    "  printf '%s\\n' 'codex-cli 999.0.0'\n"
+    'elif [ "$1" = "auth" ]; then\n'
+    "  printf '%s\\n' '{\"loggedIn\": true}'\n"
+    "fi\n",
+    encoding="utf-8",
+)
+_SESSION_FAKE_RUNNER.chmod(0o755)
+_RUNNER_BINARIES = frozenset(
+    binary for binary, _hint in _kew_subprocess_utils.RUNNER_REQUIREMENTS.values()
+)
 _kew_config._DEFAULT_LOG_DIR_OVERRIDE = _SESSION_LOG_DIR
 _kew_config._DEFAULT_WORKTREE_BASE_OVERRIDE = _SESSION_WORKTREE_DIR
 
 atexit.register(shutil.rmtree, _SESSION_LOG_DIR, True)
 atexit.register(shutil.rmtree, _SESSION_WORKTREE_DIR, True)
+atexit.register(shutil.rmtree, _SESSION_CODEX_HOME, True)
+
+_PROCESS_SPAWN_EVENTS = frozenset(
+    {
+        "subprocess.Popen",
+        "os.fork",
+        "os.forkpty",
+        "os.posix_spawn",
+        "os.posix_spawnp",
+        "os.system",
+        "os.spawn",
+    }
+)
+_spawn_counter = 0
+_worker_group_baseline: dict[int, str] | None = None
+
+
+def _count_process_spawns(event: str, _args: tuple[Any, ...]) -> None:
+    global _spawn_counter
+    if event in _PROCESS_SPAWN_EVENTS:
+        _spawn_counter += 1
+
+
+sys.addaudithook(_count_process_spawns)
 
 
 _SECRET_ENV_PREFIXES = ("GH_", "GITHUB_", "LINEAR_", "ANTHROPIC_", "OPENROUTER_")
@@ -122,7 +170,7 @@ _scrub_secret_env()
 
 @pytest.fixture(scope="session", autouse=True)
 def _worker_owns_its_group() -> None:
-    """Give each xdist worker a process group of its own, from its first test.
+    """Give each xdist worker a process group of its own and record its baseline.
 
     Admission does this anyway (``exclusive_owner_pid``), but only on the
     worker an admission test lands on, and only from then on. Until then the
@@ -132,26 +180,30 @@ def _worker_owns_its_group() -> None:
     in. Only workers: a plain run may own the terminal, and leaving the
     foreground group would stop it at its first read.
     """
+    global _worker_group_baseline
     if os.environ.get("PYTEST_XDIST_WORKER") and os.getpgrp() != os.getpid():
         os.setpgid(0, 0)
+    _worker_group_baseline = group_leaks.group_members()
 
 
 @pytest.fixture(autouse=True)
 def _no_child_left_in_the_group(_worker_owns_its_group: None) -> Generator[None]:
     """Fail the test that leaves a live process in this worker's group.
 
-    An admission refuses while any non-descendant shares the dispatch group, so
-    an orphan one test leaves behind fails whichever admission tests later land
-    on the same worker — a different set each run. Failing here names the test
-    and the process that leaked, and killing it keeps the next test clean.
-
-    Defined ahead of every other autouse fixture so that it is set up before
-    ``monkeypatch`` and torn down after it: its reads then run against the real
-    ``os`` and ``/proc``, not a test's fakes of them.
+    Tracks process creation via a CPython audit hook so pure in-process tests
+    skip ``/proc`` and ``ps`` scans completely, while any test that spawns a
+    child process is verified against the worker's group baseline on teardown.
     """
-    before = group_leaks.group_members()
+    spawns_before = _spawn_counter
     yield
-    leaked = group_leaks.left_behind(before)
+    if _spawn_counter == spawns_before:
+        return
+    baseline = (
+        _worker_group_baseline
+        if _worker_group_baseline is not None
+        else group_leaks.group_members()
+    )
+    leaked = group_leaks.left_behind(baseline)
     if leaked:
         group_leaks.reap(leaked)
         pytest.fail(
@@ -263,142 +315,82 @@ def _repo_host_reads_no_operator_gh(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_kew_repo_host, "run", _run)
 
 
+def _noop_sleep(_seconds: float) -> None:
+    return None
+
+
+def _const_daemon_cpu_count(_runtime: Any) -> int:
+    return 4
+
+
+def _const_no_runtime(_config: Any) -> None:
+    return None
+
+
 @pytest.fixture(autouse=True)
-def _hermetic_readiness_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep operator secrets out of the real config directory during tests."""
+def _hermetic_test_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Generator[None]:
+    """Isolate env vars, default paths, temp root, CWD, and global caches per test."""
+    work_root = str(tmp_path.parent / f"{tmp_path.name}-work-root")
+    temp_root = tmp_path / "tmp"
+    temp_root.mkdir(exist_ok=True)
     monkeypatch.setenv("KEW_READINESS_HMAC_KEY_PATH", str(tmp_path / "readiness.key"))
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_host_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep per-host locks in the test's own directory, never the operator's.
-
-    The lock directory is per operator user, not per project, so two
-    tests addressing the same fake instance would otherwise contend for one
-    real lock file under the home directory.
-    """
     monkeypatch.setenv("KEW_HOST_LOCK_DIR", str(tmp_path / "host-locks"))
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_work_root(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Keep the trees kew makes out of the operator's ``~/.local/state/kew``.
-
-    Beside ``tmp_path``, not in it, so a test that lists ``tmp_path`` sees
-    only what it made itself. The configured value is pinned too, so a test
-    that replaces ``os.environ`` wholesale still lands in the same root.
-    """
-    root = str(tmp_path_factory.mktemp("kew-work-root"))
-    monkeypatch.setenv("KEW_WORK_ROOT", root)
-    monkeypatch.setattr(_kew_work_dirs, "_configured", root)
+    monkeypatch.setenv("KEW_WORK_ROOT", work_root)
+    monkeypatch.setenv("CODEX_HOME", str(_SESSION_CODEX_HOME))
+    monkeypatch.setenv("KEW_NO_UPDATE_CHECK", "1")
+    monkeypatch.delenv(required_tools.ENV, raising=False)
+    monkeypatch.setattr(_kew_work_dirs, "_configured", work_root)
     monkeypatch.setattr(_kew_work_dirs, "_ledger", None)
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_codex_login(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Point the publication scan at a placeholder Codex login, never the host's.
-
-    A native run's scan needs a readable login; without this the
-    scan would read the operator's ``~/.codex/auth.json``. The login sits
-    beside ``tmp_path``, not in it, so tests that list ``tmp_path`` see nothing.
-    """
-    home = tmp_path_factory.mktemp("hermetic-codex-home")
-    (home / "auth.json").write_text(
-        '{"tokens": {"access_token": "kew-placeholder-hermetic-codex-0123"}}'
-    )
-    monkeypatch.setenv("CODEX_HOME", str(home))
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point each test's default kew log dir at an isolated tmp dir.
-
-    Narrows the session-wide baseline so tests don't share a dispatch.db.
-    Tests that build the config at *decorator* time still fall back to the
-    session dir set at import — both are outside the repo. Tests that set an
-    explicit ``logging.dir`` (kew.toml or ``cfg.logging.dir = ...``) are
-    unaffected: this is a default, not an override.
-    """
     monkeypatch.setattr(
         _kew_config, "_DEFAULT_LOG_DIR_OVERRIDE", str(tmp_path / "kew-logs")
     )
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_worktree_base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point each test's default checkout root at its own temporary directory."""
     monkeypatch.setattr(
         _kew_config,
         "_DEFAULT_WORKTREE_BASE_OVERRIDE",
         str(tmp_path / "kew-worktrees"),
     )
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_temp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give each test its own temp root, so a bare ``mkdtemp`` cannot leak.
-
-    Redirecting rather than policing is deliberate. A guard that deletes stray
-    ``kew-review-*`` from the machine's temp root would, on this host, be able
-    to delete a *live* reviewer checkout belonging to a concurrent real
-    dispatch — the CI runner and the dev machine are the same box.
-
-    Only Python's ``tempfile.tempdir`` is moved, not ``TMPDIR`` — every creator
-    in the leak goes through ``tempfile``, and rewriting the environment would
-    redirect subprocesses (git, docker) that were never part of the problem.
-    """
-    temp_root = tmp_path / "tmp"
-    temp_root.mkdir(exist_ok=True)
     monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
+    monkeypatch.setattr(_kew_cli, "project_root", lambda: tmp_path)
+    monkeypatch.setattr(_kew_selector.time, "sleep", _noop_sleep)
 
-
-@pytest.fixture(autouse=True)
-def _hermetic_cli_project_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep managed CLI registries and audit anchors out of the real checkout."""
-    monkeypatch.setattr("kew.cli.project_root", lambda: tmp_path)
-
-
-@pytest.fixture(autouse=True)
-def _restore_cli_project_env() -> Generator[None]:
-    """Do not let Typer's ``--project`` callback leak across CLI tests."""
-    original = os.environ.get("KEW_PROJECT")
-    yield
-    if original is None:
-        os.environ.pop("KEW_PROJECT", None)
-    else:
-        os.environ["KEW_PROJECT"] = original
-
-
-@pytest.fixture(autouse=True)
-def _restore_cwd() -> Generator[None]:
-    """Restore the working directory after every test."""
+    original_project = os.environ.get("KEW_PROJECT")
     cwd = os.getcwd()
+    saved_tools = dict(_kew_subprocess_utils.TOOL_PATHS)
+    preexisting_db = _REPO_DISPATCH_DB.exists()
+    magic_mock_path = Path("MagicMock")
+    preexisting_mock_path = magic_mock_path.exists()
+    _kew_github_native.reset_linkage_probe_cache()
+    _kew_audit.set_audit_context(repo=None)
+
     yield
+
+    _kew_audit.set_audit_context(repo=None)
+    _kew_github_native.reset_linkage_probe_cache()
+    _kew_subprocess_utils.TOOL_PATHS.clear()
+    _kew_subprocess_utils.TOOL_PATHS.update(saved_tools)
     with contextlib.suppress(OSError):
         os.chdir(cwd)
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_tool_allowlist() -> Generator[None]:
-    """Snapshot and restore the subprocess allowlist around every test.
-
-    ``kew.subprocess_utils.TOOL_PATHS`` is the process-global executable
-    allowlist. It starts empty; ``preflight_tools()`` fills it with the real
-    ``gh`` / ``git`` / runner binaries, and nothing ever empties it.
-
-    Restore in place rather than rebinding: importers hold the dict itself
-    (``from kew.subprocess_utils import TOOL_PATHS``).
-    """
-    from kew.subprocess_utils import TOOL_PATHS
-
-    saved = dict(TOOL_PATHS)
-    yield
-    TOOL_PATHS.clear()
-    TOOL_PATHS.update(saved)
+    if original_project is None:
+        os.environ.pop("KEW_PROJECT", None)
+    else:
+        os.environ["KEW_PROJECT"] = original_project
+    if _REPO_DISPATCH_DB.exists() and not preexisting_db:
+        _REPO_DISPATCH_DB.unlink(missing_ok=True)
+        pytest.fail(
+            "A test opened the repo-local logs/dispatch/dispatch.db instead of "
+            "an isolated tmp dir. Point the CLI at KEW_LOG_DIR / a tmp_path log "
+            f"dir (see conftest._hermetic_log_dir). Removed: {_REPO_DISPATCH_DB}"
+        )
+    if magic_mock_path.exists() and not preexisting_mock_path:
+        shutil.rmtree(magic_mock_path, ignore_errors=True)
+        pytest.fail(
+            "A mock reached path-building code and wrote to the working tree: "
+            f"{magic_mock_path.resolve()}. A MagicMock passed where a real path was "
+            "expected does not raise — os.fspath() returns 'MagicMock/<name>/<id>' "
+            "and the write lands under the CWD. Give the mock a real tmp_path value."
+        )
 
 
 @pytest.fixture
@@ -412,6 +404,11 @@ _CI_APPROVAL_REVOKE_BINDINGS = (
     "kew.ci_fix",
     "kew.resolve",
 )
+_CI_APPROVAL_REVOKE_MODULES: tuple[Any, ...] | None = None
+
+
+def _noop_revoke_ci_approval(*_args: Any, **_kwargs: Any) -> tuple[Any, ...]:
+    return ()
 
 
 @pytest.fixture(autouse=True)
@@ -423,13 +420,17 @@ def _hermetic_ci_approval_revoke(
 
     Its own tests opt out with ``real_ci_approval_revoke``.
     """
+    global _CI_APPROVAL_REVOKE_MODULES
     if "real_ci_approval_revoke" in request.fixturenames:
         return
-    import importlib
+    if _CI_APPROVAL_REVOKE_MODULES is None:
+        import importlib
 
-    for name in _CI_APPROVAL_REVOKE_BINDINGS:
-        module = importlib.import_module(name)
-        monkeypatch.setattr(module, "revoke_ci_approval", lambda *_a, **_k: ())
+        _CI_APPROVAL_REVOKE_MODULES = tuple(
+            importlib.import_module(name) for name in _CI_APPROVAL_REVOKE_BINDINGS
+        )
+    for module in _CI_APPROVAL_REVOKE_MODULES:
+        monkeypatch.setattr(module, "revoke_ci_approval", _noop_revoke_ci_approval)
 
 
 @pytest.fixture
@@ -453,9 +454,7 @@ def _hermetic_daemon_cpu_probe(
     if "real_daemon_cpu_probe" in request.fixturenames:
         return
 
-    from kew import sandbox
-
-    monkeypatch.setattr(sandbox, "_daemon_cpu_count", lambda runtime: 4)
+    monkeypatch.setattr(_kew_sandbox, "_daemon_cpu_count", _const_daemon_cpu_count)
 
 
 @pytest.fixture
@@ -472,103 +471,35 @@ def _hermetic_runner_binaries(
     if "real_runner_preflight" in request.fixturenames:
         return
 
-    from kew import subprocess_utils
-
-    fake_runner = Path(_SESSION_LOG_DIR) / "kew-test-runner"
-    fake_runner.write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = "--version" ]; then\n'
-        "  printf '%s\\n' 'codex-cli 999.0.0'\n"
-        'elif [ "$1" = "auth" ]; then\n'
-        "  printf '%s\\n' '{\"loggedIn\": true}'\n"
-        "fi\n",
-        encoding="utf-8",
-    )
-    fake_runner.chmod(0o755)
-
-    runner_binaries = {
-        binary for binary, _hint in subprocess_utils.RUNNER_REQUIREMENTS.values()
-    }
-    real_which = subprocess_utils.shutil.which
+    real_which = _kew_subprocess_utils.shutil.which
+    fake_runner_str = str(_SESSION_FAKE_RUNNER)
 
     def _which(command: str, mode: int = os.F_OK | os.X_OK, path: str | None = None):
-        if command in runner_binaries:
-            return str(fake_runner)
+        if command in _RUNNER_BINARIES:
+            return fake_runner_str
         found = real_which(command, mode=mode, path=path)
         if command == "gh" and found is None:
-            return str(fake_runner)
+            return fake_runner_str
         return found
 
-    monkeypatch.setattr(subprocess_utils.shutil, "which", _which)
-
-
-@pytest.fixture(autouse=True)
-def _guard_repo_dispatch_db() -> Generator[None]:
-    """Fail (and self-heal) if a test opens the repo-local dispatch.db."""
-    preexisting = _REPO_DISPATCH_DB.exists()
-    yield
-    if _REPO_DISPATCH_DB.exists() and not preexisting:
-        _REPO_DISPATCH_DB.unlink(missing_ok=True)
-        pytest.fail(
-            "A test opened the repo-local logs/dispatch/dispatch.db instead of "
-            "an isolated tmp dir. Point the CLI at KEW_LOG_DIR / a tmp_path log "
-            f"dir (see conftest._hermetic_log_dir). Removed: {_REPO_DISPATCH_DB}"
-        )
-
-
-@pytest.fixture(autouse=True)
-def _suppress_staleness_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Suppress the startup staleness nudge during tests."""
-    monkeypatch.setenv("KEW_NO_UPDATE_CHECK", "1")
-
-
-@pytest.fixture(autouse=True)
-def _reset_github_linkage_probe() -> Generator[None]:
-    """Never let one test's linkage probe verdict decide another test's path."""
-    from kew.graph.adapters.github_native import reset_linkage_probe_cache
-
-    reset_linkage_probe_cache()
-    yield
-    reset_linkage_probe_cache()
-
-
-@pytest.fixture(autouse=True)
-def _no_selector_requery_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No-op the selector's zero-result re-query sleep in tests."""
-    monkeypatch.setattr("kew.selector.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr(_kew_subprocess_utils.shutil, "which", _which)
 
 
 @pytest.fixture(autouse=True)
 def _default_no_sandbox_runtime(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Default the sandbox runtime probe to 'not found' across the suite.
-
-    sandbox.enabled now defaults to "auto": a real docker/OrbStack on
-    the test host would otherwise flip every execute_dispatch test onto the
-    sandboxed path. Force detection to None so the effective default is the
-    host path. Tests that exercise the sandbox override
-    kew.sandbox.detect_runtime_cached (or resolve_effective_sandbox) inside
-    their own patch context.
-
-    The suite ALSO declares the uncontained posture explicitly. Nothing here is
-    launching a real agent, so running "uncontained" is honest — but it has to
-    be *stated*, and stating it is the point. Deliberately not done by making
-    `dangerously_skip_containment` default to True in the config: that would
-    make the suite green while every real install refused.
-    """
+    """Default the sandbox runtime probe to 'not found' across the suite."""
     if request.module.__name__.endswith("test_sandbox"):
         return
-    import kew.sandbox as sandbox
-    from kew.config import SandboxConfig
 
-    sandbox.reset_runtime_cache()
-    monkeypatch.setattr(sandbox, "detect_runtime_cached", lambda _config: None)
+    _kew_sandbox.reset_runtime_cache()
+    monkeypatch.setattr(_kew_sandbox, "detect_runtime_cached", _const_no_runtime)
 
-    original = sandbox.resolve_effective_sandbox
+    original = _kew_sandbox.resolve_effective_sandbox
 
     def _uncontained_by_default(
-        config: SandboxConfig,
+        config: _kew_config.SandboxConfig,
         *,
         runner: str,
         store: object | None = None,
@@ -585,23 +516,15 @@ def _default_no_sandbox_runtime(
             **route,
         )
 
-    monkeypatch.setattr(sandbox, "resolve_effective_sandbox", _uncontained_by_default)
+    monkeypatch.setattr(
+        _kew_sandbox, "resolve_effective_sandbox", _uncontained_by_default
+    )
     for module_name in ("kew.dispatch_core", "kew.dispatch_sandbox"):
         module = sys.modules.get(module_name)
         if module is not None and hasattr(module, "resolve_effective_sandbox"):
             monkeypatch.setattr(
                 module, "resolve_effective_sandbox", _uncontained_by_default
             )
-
-
-@pytest.fixture(autouse=True)
-def _reset_audit_context():
-    """Reset module-global audit state before and after every test."""
-    import kew.audit as audit
-
-    audit.set_audit_context(repo=None)
-    yield
-    audit.set_audit_context(repo=None)
 
 
 def make_started_event(ts: float = 1711000000.0) -> dict:
@@ -696,27 +619,6 @@ class MockSelector:
         pass
 
 
-@pytest.fixture(autouse=True)
-def _guard_mock_filesystem_paths() -> Generator[None]:
-    """Fail (and self-heal) if a mock leaked into a real filesystem path.
-
-    Per-test rather than per-session: the useful output is *which* test leaked,
-    not that some test did.
-    """
-    leaked = Path("MagicMock")
-    preexisting = leaked.exists()
-    yield
-    if not leaked.exists() or preexisting:
-        return
-    shutil.rmtree(leaked, ignore_errors=True)
-    pytest.fail(
-        "A mock reached path-building code and wrote to the working tree: "
-        f"{leaked.resolve()}. A MagicMock passed where a real path was expected "
-        "does not raise — os.fspath() returns 'MagicMock/<name>/<id>' and the "
-        "write lands under the CWD. Give the mock a real tmp_path value."
-    )
-
-
 def pytest_collection_modifyitems(
     config: pytest.Config, items: list[pytest.Item]
 ) -> None:
@@ -760,16 +662,6 @@ def pytest_configure(config: pytest.Config) -> None:
         config.pluginmanager.register(shard, SHARD_PLUGIN_NAME)
     if not config.pluginmanager.hasplugin(REQUIRED_TOOLS_PLUGIN_NAME):
         config.pluginmanager.register(required_tools, REQUIRED_TOOLS_PLUGIN_NAME)
-
-
-@pytest.fixture(autouse=True)
-def _require_tools_stays_out_of_tests(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The mode governs this session's skips, never a pytest a test starts.
-
-    It is read once at configure. A nested pytest a test drives through a copy
-    of os.environ would otherwise fail on a skip that is that test's subject.
-    """
-    monkeypatch.delenv(required_tools.ENV, raising=False)
 
 
 def pytest_report_header(config: pytest.Config) -> list[str] | None:
