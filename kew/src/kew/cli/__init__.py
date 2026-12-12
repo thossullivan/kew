@@ -1289,6 +1289,9 @@ def finalize(
     config = load_config()
     log_dir = Path(config.logging.dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
+    from kew.publication import PublicationError
+    from kew.publication_canonical import PublicationHeld
+
     with _open_run_store(str(log_dir / "dispatch.db")) as store:
         config = load_config(store=store)
         _detect_repo(config)
@@ -1302,7 +1305,7 @@ def finalize(
                     store, run_id=run_id, config=config
                 ),
             )
-        except ValueError as exc:
+        except (ValueError, PublicationError, PublicationHeld) as exc:
             _error(f"kew finalize: {exception_text(exc)}")
             raise typer.Exit(2) from None
         except RuntimeError as exc:

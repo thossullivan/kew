@@ -1251,9 +1251,14 @@ def test_hand_started_review_on_a_branch_that_names_its_pr_records_the_issue(
         )
 
         def publish(checkout, **kwargs):
+            from support.kew_published import record_clean_head_scan
+
             callback = kwargs.get("on_intent")
             if callback:
                 callback(head, tree)
+            record_clean_head_scan(
+                store, run_id="review-run", item_id="2436", head_sha=head
+            )
             return CanonicalPublication(head, tree, (parent,), ("fix.txt",), ())
 
         monkeypatch.setattr(

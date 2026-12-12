@@ -201,6 +201,9 @@ def test_drive_remediates_a_merge_main_head_on_a_branch_with_mixed_items(
     _mixed_branch_run(scene, "dispatch", ITEM, "dispatch", 1, profile=True)
     _mixed_branch_run(scene, "pr-review", "7", "review", 2, profile=True)
     _mixed_branch_run(scene, "resolve", "", "resolve", 4, profile=True)
+    from support.kew_published import record_clean_head_scan
+
+    record_clean_head_scan(scene.store, run_id="resolve", item_id=branch, head_sha=head)
     emit(
         scene.store,
         "publication_intent",
