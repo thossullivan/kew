@@ -187,7 +187,7 @@ acknowledge_open_egress = true
 # `bash scripts/build-check-image.sh --print-tag` prints; it moves whenever the
 # Dockerfile, frontend/package.json, a lock or the base pin does, so rebuild
 # and re-pin together.
-check_image = "kew-check:0dc3f1090172"
+check_image = "kew-check:1dacef16cba2"
 
 [sandbox.images]
 claude-code = "kew-agent:docker-b7d86d541341"

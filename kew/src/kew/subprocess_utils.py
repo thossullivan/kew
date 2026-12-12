@@ -157,7 +157,7 @@ def _credential_launch_environment(
 
     source = os.environ if env is None else env
     result = child_environment(source, retain=retain_credentials)
-    result = launch_environment(result, credential)
+    result = launch_environment(result, credential, keep=frozenset(retain_credentials))
     if issued_key_handoff and credential is not None:
         result[ISSUED_KEY_HASH_ENV] = credential.key_hash
     return result

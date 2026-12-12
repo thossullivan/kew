@@ -791,11 +791,14 @@ def test_scan_values_are_the_exact_declared_and_held_names() -> None:
     assert output_scan_names() == (
         "ANTHROPIC_API_KEY",
         "CLAUDE_CODE_OAUTH_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
         "GH_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
         "GITHUB_TOKEN",
         "KEW_CUSTOM_API_KEY",
         "KEW_DETACHED_PUBLICATION_TOKEN",
         "KEW_FX_API_KEY",
+        "LINEAR_API_KEY",
         "OPENROUTER_PROVISIONING_KEY",
     )
 

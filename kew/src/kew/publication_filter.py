@@ -80,6 +80,7 @@ _EDITOR_DIRS = frozenset({".vscode", ".idea", ".devcontainer"})
 _EDITOR_BASENAMES = frozenset({".devcontainer.json"})
 _EDITOR_SUFFIXES = (".code-workspace",)
 _HOOK_DIRS = frozenset({".husky", ".githooks"})
+_AGENT_CONFIG_DIRS = frozenset({".fx", ".claude", ".codex"})
 _REVIEW_TOOL_TAILS = frozenset({(".cargo", "config.toml"), (".cargo", "config")})
 _REVIEW_SUFFIXES = (".mk",)
 _IMAGE_RECIPE = re.compile(
@@ -131,6 +132,8 @@ _REVIEW_BASENAMES = frozenset(
         "compose.yml",
         "docker-compose.yaml",
         "docker-compose.yml",
+        ".mcp.json",
+        ".fx.json",
     }
 )
 
@@ -650,6 +653,8 @@ def _is_executed_tool_config(parts: list[str]) -> bool:
     """Whether folded path components are build or tool config, at any depth."""
     name = parts[-1]
     if name in _REVIEW_BASENAMES or name.endswith(_REVIEW_SUFFIXES):
+        return True
+    if not _AGENT_CONFIG_DIRS.isdisjoint(parts[:-1]):
         return True
     if tuple(parts[-2:]) in _REVIEW_TOOL_TAILS:
         return True

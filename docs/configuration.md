@@ -1011,9 +1011,10 @@ run-local `settings.json` whenever `base_url` or `[inference_transport] mode =
 the Node-free container image with `kew sandbox build --runner fx` and pin it
 under `[sandbox.images] fx = "kew-agent-fx:docker-<digest12>"`.
 
-**Credentials:** Export `KEW_FX_API_KEY` in the host environment when your
-proxy or provider requires bearer auth (leave unset for unauthenticated local
-proxies). Never place secret values in `kew.toml`.
+**Credentials:** Export `KEW_FX_API_KEY` (at least 16 characters so pre-push
+output scanning can guard it - use a real provider key or a 16+ character
+placeholder for containerized local proxies, or route through Switchyard). Never
+place secret values in `kew.toml`.
 
 **Proxy URL scheme:** `fx` requires `https://` for `base_url`, allowing plain
 `http://` only for loopback hosts (`localhost`, `127.0.0.1`, `[::1]`). That

@@ -246,3 +246,224 @@ def test_fx_preflight_accepts_ordinary_trees_and_refuses_forbidden_configs(
             bad.write_text("{}\n", encoding="utf-8")
         with pytest.raises(ValueError, match="fx"):
             preflight_runner_workspace("fx", root)
+
+
+def _feed_clean_terminal_event(name: str, runner: object) -> None:
+    if name == "codex":
+        runner.parse_line(  # type: ignore[attr-defined]
+            json.dumps(
+                {
+                    "type": "turn.completed",
+                    "usage": {"input_tokens": 10, "output_tokens": 5},
+                }
+            )
+        )
+    elif name == "fx":
+        runner.parse_line(  # type: ignore[attr-defined]
+            json.dumps(
+                {
+                    "type": "result",
+                    "exit_code": 0,
+                    "final_output": "ok",
+                    "usage": {"input_tokens": 10, "output_tokens": 5},
+                }
+            )
+        )
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    name=st.sampled_from(sorted(KNOWN_RUNNER_NAMES)),
+    output=st.one_of(
+        st.text(max_size=60),
+        st.sampled_from(
+            [
+                "timeout while reading",
+                "429 rate limit discussed in docs",
+                "overloaded example",
+                "connection reset test passed",
+            ]
+        ),
+    ),
+)
+def test_every_runner_classifies_clean_zero_exit_as_success(
+    name: str, output: str
+) -> None:
+    """Exit code 0 after a clean terminal stream never classifies as a failure."""
+    runner = get_runner(name)
+    cfg = _runner_config(name)
+    _feed_clean_terminal_event(name, runner)
+    classification = runner.classify_result(exit_code=0, last_output=output, config=cfg)
+    assert classification.category == ""
+
+
+def test_fx_runner_classifies_error_result_event_as_failure_even_on_zero_exit() -> None:
+    """An fx JSONL result error forces failure classification even if exit_code == 0."""
+    runner = get_runner("fx")
+    cfg = _runner_config("fx")
+    runner.parse_line(
+        json.dumps(
+            {
+                "type": "result",
+                "output": "",
+                "final_output": "",
+                "exit_code": 1,
+                "error": "InsecureBaseUrl",
+            }
+        )
+    )
+    assert (
+        runner.classify_result(exit_code=0, last_output="", config=cfg).category
+        == "permanent"
+    )
+
+
+@settings(max_examples=50, deadline=None)
+@given(
+    nested=st.lists(
+        st.text(alphabet=string.ascii_lowercase, min_size=1, max_size=8),
+        min_size=1,
+        max_size=3,
+    ),
+    forbidden=st.sampled_from([".MCP.json", ".FX.json", ".FX", ".mcp.json"]),
+)
+def test_fx_preflight_refuses_nested_and_casefolded_configs(
+    nested: list[str], forbidden: str
+) -> None:
+    """Recursive casefolded fx preflight catches nested and APFS-folded configs."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target_dir = root.joinpath(*nested)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        bad = target_dir / forbidden
+        if forbidden.lower() == ".fx":
+            bad.mkdir()
+        else:
+            bad.write_text("{}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="fx"):
+            preflight_runner_workspace("fx", root)
+
+
+def test_excluded_launch_environment_scrubs_every_runners_declared_credentials() -> (
+    None
+):
+    """Excluded launch environments never leak any registered runner credential."""
+    from kew.run_credentials import launch_environment
+
+    env = {
+        cred: f"secret-value-for-{cred.lower()}-0123456789"
+        for name in sorted(KNOWN_RUNNER_NAMES)
+        for cred in runner_required_credentials(name)
+    }
+    scrubbed = launch_environment(env, None, excluded=True)
+    for cred in env:
+        assert cred not in scrubbed
+
+
+def test_publication_filter_holds_agent_config_files_for_review() -> None:
+    """Agent config files (.mcp.json, .fx, .claude, .codex) require human review."""
+    from kew.publication_filter import ManifestEntry, ReviewRequired, filter_manifest
+
+    for path in (
+        ".mcp.json",
+        "packages/app/.MCP.json",
+        ".fx.json",
+        ".fx/settings.json",
+        ".claude/settings.json",
+        ".codex/config.toml",
+    ):
+        verdict = filter_manifest(
+            [ManifestEntry(path=path, mode="100644", sha256="a" * 64)],
+            deletions=(),
+            existing_modes={},
+            destination_paths=(),
+        )
+        with pytest.raises(ReviewRequired):
+            verdict.approved()
+
+
+def test_fx_base_url_validation_rejects_remote_http_and_userinfo() -> None:
+    """FxAgentConfig enforces https:// or loopback http:// with no embedded creds."""
+    assert FxAgentConfig(base_url="").base_url == ""
+    assert FxAgentConfig(base_url="https://openrouter.ai/api/v1").base_url.startswith(
+        "https://"
+    )
+    assert FxAgentConfig(base_url="http://127.0.0.1:4000/v1").base_url.startswith(
+        "http://127.0.0.1"
+    )
+    assert FxAgentConfig(base_url="http://localhost:8000/v1").base_url.startswith(
+        "http://localhost"
+    )
+    for bad in (
+        "http://example.com/v1",
+        "http://host.docker.internal:8000/v1",
+        "https://user:pass@openrouter.ai/api/v1",
+        "ftp://127.0.0.1/v1",
+    ):
+        with pytest.raises(ValueError, match="agent.fx.base_url"):
+            FxAgentConfig(base_url=bad)
+
+
+def test_fx_bounded_openrouter_route_keeps_and_binds_fx_api_key() -> None:
+    """Direct openrouter/* routes on fx retain and bind KEW_FX_API_KEY."""
+    from datetime import UTC, datetime
+
+    from kew.credential_handoff import credential_route
+    from kew.credential_issuer import BoundedRunKey
+    from kew.inference_transport import resolve_inference_transport
+    from kew.run_credentials import launch_environment
+
+    runner = get_runner("fx")
+    cfg = _runner_config("fx")
+    transport = resolve_inference_transport(
+        cfg, runner, "openrouter/anthropic/claude-haiku-4.5"
+    )
+    decision = credential_route(runner, transport)
+    assert decision.bounded_key is True
+    assert "KEW_FX_API_KEY" in decision.required_credential_names
+
+    key = BoundedRunKey(
+        secret="sk-or-v1-" + "a" * 40,
+        key_hash="h" * 64,
+        limit_usd=5.0,
+        expires_at=datetime(2027, 1, 1, tzinfo=UTC),
+    )
+    env = launch_environment(
+        {"KEW_FX_API_KEY": "static-operator-key-0123456789"},
+        key,
+        excluded=True,
+        keep=decision.required_credential_names,
+        contained=True,
+    )
+    assert env["KEW_FX_API_KEY"] == key.secret
+
+
+def test_fx_preflight_refuses_short_unscannable_key_before_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Short <16-char KEW_FX_API_KEY fails fast at sandbox preflight."""
+    from kew.sandbox import (
+        REFUSAL_CREDENTIAL_MISSING,
+        SandboxRuntimeUnavailable,
+        _require_scannable_runner_credentials,
+    )
+
+    monkeypatch.setenv("KEW_FX_API_KEY", "ollama")
+    with pytest.raises(SandboxRuntimeUnavailable) as exc_info:
+        _require_scannable_runner_credentials(
+            "fx",
+            ("KEW_FX_API_KEY",),
+            None,
+            runtime="docker",
+            image="kew-agent-fx:docker-0123456789ab",
+        )
+    assert exc_info.value.reason == REFUSAL_CREDENTIAL_MISSING
+
+    monkeypatch.setenv("KEW_FX_API_KEY", "local-proxy-placeholder-012345")
+    _require_scannable_runner_credentials(
+        "fx",
+        ("KEW_FX_API_KEY",),
+        None,
+        runtime="docker",
+        image="kew-agent-fx:docker-0123456789ab",
+    )

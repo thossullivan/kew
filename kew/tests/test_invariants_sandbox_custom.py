@@ -275,6 +275,10 @@ def test_custom_runner_route_resolution_and_classification() -> None:
     assert route.runner.supports_resume() is False
     assert route.runner.containment_posture() is None
     assert (
+        route.runner.classify_result(exit_code=0, last_output="", config=cfg).category
+        == ""
+    )
+    assert (
         route.runner.classify_result(
             exit_code=1, last_output="boom", config=cfg
         ).category

@@ -221,6 +221,8 @@ class CustomRunner:
         last_output: str | None,
         config: DispatchConfig,
     ) -> ResultClassification:
+        if exit_code == 0:
+            return ResultClassification(category="")
         return ResultClassification(category="permanent")
 
     def supports_resume(self) -> bool:
