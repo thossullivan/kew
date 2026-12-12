@@ -602,9 +602,20 @@ def popen(
 _SPAWN_GATE_SCRIPT = (
     'IFS= read -r permit; [ "$permit" = 1 ] || exit 125; exec < /dev/null; exec "$@"'
 )
-_SPAWN_GATE_FD_SCRIPT = (
-    'fd="$1"; shift; IFS= read -r permit; [ "$permit" = 1 ] || exit 125; '
-    '[ "$fd" -eq 0 ] || eval "exec <&$fd ${fd}<&-"; exec "$@"'
+_SPAWN_GATE_FD_PYTHON = (
+    "import os, sys\n"
+    "fd = int(sys.argv[1])\n"
+    "buf = b''\n"
+    "while len(buf) < 8 and not buf.endswith(b'\\n'):\n"
+    "    chunk = os.read(0, 1)\n"
+    "    if not chunk:\n"
+    "        break\n"
+    "    buf += chunk\n"
+    "if buf != b'1\\n':\n"
+    "    os._exit(125)\n"
+    "os.dup2(fd, 0)\n"
+    "os.close(fd)\n"
+    "os.execv(sys.argv[2], sys.argv[2:])\n"
 )
 
 
@@ -614,15 +625,28 @@ class _GatedProcess(subprocess.Popen[str]):
     _kew_spawn_gate_fd: int | None = None
 
 
-def _gated_stdin_args(
-    stdin: int | None,
-) -> tuple[str, tuple[str, ...], tuple[int, ...]]:
-    """Build spawn-gate shell script, leading args, and inherited fds for *stdin*."""
+def _gated_spawn_command(
+    resolved: list[str], stdin: int | None
+) -> tuple[list[str], tuple[int, ...]]:
+    """Build spawn-gate wrapper argv and inherited fds for *stdin*."""
     if stdin == subprocess.DEVNULL:
-        return _SPAWN_GATE_SCRIPT, (), ()
-    if isinstance(stdin, int) and not isinstance(stdin, bool) and stdin >= 0:
-        return _SPAWN_GATE_FD_SCRIPT, (str(stdin),), (stdin,)
-    raise ValueError("A spawn gate requires DEVNULL or a file-descriptor agent stdin")
+        shell_path = shutil.which("sh")
+        if shell_path is None:
+            raise FileNotFoundError("sh is required for the spawn gate")
+        return [shell_path, "-c", _SPAWN_GATE_SCRIPT, "kew-spawn-gate", *resolved], ()
+    if isinstance(stdin, int) and not isinstance(stdin, bool) and stdin >= 3:
+        return [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            _SPAWN_GATE_FD_PYTHON,
+            str(stdin),
+            *resolved,
+        ], (stdin,)
+    raise ValueError(
+        "A spawn gate requires DEVNULL or a non-stdio file-descriptor agent stdin"
+    )
 
 
 def _popen_gated(
@@ -643,22 +667,12 @@ def _popen_gated(
     """
     if not start_new_session:
         raise ValueError("A spawn gate requires an exclusive process group")
-    gate_script, leading_args, inherited_fds = _gated_stdin_args(stdin)
-    shell_path = shutil.which("sh")
-    if shell_path is None:
-        raise FileNotFoundError("sh is required for the spawn gate")
+    gate_argv, inherited_fds = _gated_spawn_command(resolved, stdin)
     read_fd, write_fd = os.pipe()
     try:
         inherit: dict[str, Any] = {"pass_fds": inherited_fds} if inherited_fds else {}
         proc = _GatedProcess(
-            [
-                shell_path,
-                "-c",
-                gate_script,
-                "kew-spawn-gate",
-                *leading_args,
-                *resolved,
-            ],
+            gate_argv,
             **inherit,
             stdin=read_fd,
             stdout=stdout,

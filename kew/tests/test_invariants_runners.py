@@ -543,22 +543,41 @@ def test_orchestrator_folds_fx_run_totals_and_writes_derived_evidence(
 
 
 def test_gated_popen_delivers_host_prompt_via_stdin_fd() -> None:
+    import fcntl
+    import os
+
     from kew import subprocess_utils
     from kew.orchestrator import _host_prompt_stdin_fd
 
     subprocess_utils._register_optional_tool("cat")
     payload = "Fix issue #42 without leaking prompt to argv\n"
     with _host_prompt_stdin_fd(payload, active=True) as stdin_fd:
-        proc = subprocess_utils.popen(
+        high_fd = fcntl.fcntl(stdin_fd, fcntl.F_DUPFD, 12)
+        try:
+            proc = subprocess_utils.popen(
+                ["cat"],
+                stdin=high_fd,
+                start_new_session=True,
+                gate=True,
+            )
+            subprocess_utils.release_spawn(proc, registered=True)
+            stdout, _ = proc.communicate(timeout=10)
+        finally:
+            os.close(high_fd)
+    assert proc.returncode == 0
+    assert stdout == payload
+
+    with _host_prompt_stdin_fd(payload, active=True) as denied_fd:
+        denied = subprocess_utils.popen(
             ["cat"],
-            stdin=stdin_fd,
+            stdin=denied_fd,
             start_new_session=True,
             gate=True,
         )
-        subprocess_utils.release_spawn(proc, registered=True)
-        stdout, _ = proc.communicate(timeout=10)
-    assert proc.returncode == 0
-    assert stdout == payload
+        subprocess_utils.release_spawn(denied, registered=False)
+        denied_stdout, _ = denied.communicate(timeout=10)
+    assert denied.returncode == 125
+    assert denied_stdout == ""
 
 
 def test_fx_openrouter_route_defaults_endpoint_strips_prefix_and_gates_provisioning(
