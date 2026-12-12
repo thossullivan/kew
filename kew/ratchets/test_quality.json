@@ -536,7 +536,7 @@
       "self_patch": 16
     },
     "tests/test_surface_convergence.py": {
-      "skip_xfail": 3
+      "skip_xfail": 1
     },
     "tests/test_temp_root_isolation.py": {
       "source_text": 1
