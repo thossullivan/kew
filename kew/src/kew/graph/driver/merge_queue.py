@@ -70,6 +70,7 @@ from kew.worktree import (
     discard_checkout,
     fetch_ref,
     integrate_base_branch,
+    untrusted_checkout_git_env,
 )
 
 _logger = logging.getLogger(__name__)
@@ -570,6 +571,8 @@ def _changed_paths(worktree: Path, *, base_sha: str, head_oid: str) -> list[str]
                 "-C",
                 str(worktree),
                 "diff",
+                "--no-ext-diff",
+                "--no-textconv",
                 "--no-renames",
                 "--ignore-submodules=none",
                 "--name-only",
@@ -578,6 +581,7 @@ def _changed_paths(worktree: Path, *, base_sha: str, head_oid: str) -> list[str]
                 "--",
             ],
             check=False,
+            env=untrusted_checkout_git_env(),
         )
     except (OSError, RuntimeError, ValueError) as exc:
         _logger.error("merge queue: git diff could not run: %s", exc)

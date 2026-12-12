@@ -40,7 +40,7 @@ from kew.publication import (
     sanitize_publication_error,
     select_publication_mode,
 )
-from kew.publication_apply import trusted_git_env
+from kew.publication_apply import inert_git_env, trusted_git_env
 from kew.publication_canonical import (
     PUSH_ATTEMPTS,
     PUSH_DELAYS,
@@ -382,6 +382,7 @@ def _clone_pinned_commits(
 ) -> str:
     """Clone the first pin and transfer any remaining pinned commits."""
     transfer_branch = transfer_refs[0][0].removeprefix("refs/heads/")
+    git_env = untrusted_checkout_git_env()
     run(
         [
             "git",
@@ -397,6 +398,7 @@ def _clone_pinned_commits(
             str(checkout_dir),
         ],
         check=True,
+        env=git_env,
     )
     if len(transfer_refs) > 1:
         run(
@@ -411,6 +413,7 @@ def _clone_pinned_commits(
             ],
             cwd=checkout_dir,
             check=True,
+            env=git_env,
         )
     return transfer_branch
 
@@ -428,30 +431,36 @@ def _require_pinned_commits_transferred(
 
 def _scrub_clone_bootstrap(checkout_dir: Path, transfer_branch: str) -> None:
     """Remove the clone's temporary branch, tracking ref, and fetch config."""
+    git_env = untrusted_checkout_git_env()
     run(
         ["git", "checkout", "--detach", "--quiet", "HEAD"],
         cwd=checkout_dir,
         check=True,
+        env=git_env,
     )
     run(
         ["git", "update-ref", "-d", f"refs/heads/{transfer_branch}"],
         cwd=checkout_dir,
         check=True,
+        env=git_env,
     )
     run(
         ["git", "update-ref", "-d", f"refs/remotes/origin/{transfer_branch}"],
         cwd=checkout_dir,
         check=True,
+        env=git_env,
     )
     run(
         ["git", "config", "--remove-section", f"branch.{transfer_branch}"],
         cwd=checkout_dir,
         check=True,
+        env=git_env,
     )
     run(
         ["git", "config", "--unset-all", "remote.origin.fetch"],
         cwd=checkout_dir,
         check=True,
+        env=git_env,
     )
 
 
@@ -534,6 +543,7 @@ def fetch_ref(checkout_dir: Path, ref: str, *, repo_root: Path | None = None) ->
             ["git", "fetch", "--no-tags", str(operator), refspec],
             cwd=checkout_dir,
             check=True,
+            env=untrusted_checkout_git_env(),
         )
     finally:
         if created:
@@ -1572,6 +1582,151 @@ _FILTER_DRIVER_KEY = re.compile(r"filter\.(.+)\.[^.]+", re.DOTALL)
 _DIFF_PROGRAM_KEY = re.compile(r"diff\..+\.(?:textconv|command)", re.DOTALL)
 
 
+_UNTRUSTED_CHECKOUT_GIT_CONFIG = (
+    ("init.templateDir", ""),
+    ("diff.external", ""),
+    ("filter.lfs.smudge", ""),
+    ("filter.lfs.clean", ""),
+    ("filter.lfs.process", ""),
+    ("filter.lfs.required", "false"),
+    ("protocol.ext.allow", "never"),
+)
+
+
+def untrusted_checkout_git_env(
+    *, include_identity: bool = False, **overrides: str
+) -> dict[str, str]:
+    """Inert git environment for materializing or diffing untrusted PR trees."""
+    env = inert_git_env(
+        GIT_CONFIG_SYSTEM=os.devnull,
+        GIT_TEMPLATE_DIR="",
+        **overrides,
+    )
+    for key, value in _UNTRUSTED_CHECKOUT_GIT_CONFIG:
+        _append_git_config(env, key, value)
+    if include_identity:
+        identity = host_commit_identity()
+        env.setdefault("GIT_AUTHOR_NAME", identity.name)
+        env.setdefault("GIT_AUTHOR_EMAIL", identity.email)
+        env.setdefault("GIT_COMMITTER_NAME", identity.name)
+        env.setdefault("GIT_COMMITTER_EMAIL", identity.email)
+    return env
+
+
+def _fetch_bare_scan_ref(
+    bare_dir: Path,
+    origin_url: str,
+    refspec: str,
+    *,
+    env: dict[str, str],
+    label: str,
+) -> None:
+    """Fetch one ref into an isolated bare scan repository, raising on failure."""
+    fetched = run(
+        ["git", "fetch", "--quiet", "--no-tags", origin_url, refspec],
+        cwd=bare_dir,
+        check=False,
+        timeout=_OPERATOR_ORIGIN_QUERY_TIMEOUT,
+        env=env,
+    )
+    if fetched.returncode != 0:
+        raise RuntimeError(
+            f"could not fetch {label} from operator origin for output scan: "
+            + _git_failure_detail(fetched)
+        )
+
+
+def _bare_scan_commit(bare_dir: Path, ref: str, *, label: str) -> str:
+    """Resolve one commit id inside the isolated bare scan repository."""
+    resolved = run(
+        _checkout_read_command(bare_dir, "rev-parse", "--verify", f"{ref}^{{commit}}"),
+        check=False,
+        env=checkout_object_env(),
+    )
+    sha = (resolved.stdout or "").strip()
+    if resolved.returncode != 0 or _GIT_OID.fullmatch(sha) is None:
+        raise RuntimeError(f"could not resolve {label} commit for output scan")
+    return sha
+
+
+def scan_operator_published_head(
+    store: RunStore,
+    *,
+    run_id: str,
+    branch: str,
+    head_sha: str,
+    base_branch: str,
+    repo_root: Path | None = None,
+    producer_run_id: str | None = None,
+) -> None:
+    """Fetch *head_sha* and *base_branch* into an isolated bare repo and scan them.
+
+    Runs :func:`publication_output_guard` with ``already_published=True`` so
+    credentials on an operator-pushed or held head refuse before any head
+    attestation is recorded.
+    """
+    from kew.publication_credentials import publication_output_guard
+
+    operator = (repo_root if repo_root is not None else _repo_root()).resolve()
+    origin_url = _anchor_operator_origin(operator, _operator_origin_url(operator))
+    with TemporaryDirectory(prefix="kew-attest-scan-") as temp:
+        bare_dir = Path(temp) / "scan.git"
+        run(
+            ["git", "init", "--bare", "--quiet", str(bare_dir)],
+            check=True,
+            env=untrusted_checkout_git_env(),
+        )
+        fetch_env = _operator_origin_query_env(temp, origin_url)
+        _fetch_bare_scan_ref(
+            bare_dir,
+            origin_url,
+            f"+refs/heads/{base_branch}:refs/kew/base",
+            env=fetch_env,
+            label=f"base branch {base_branch!r}",
+        )
+        _fetch_bare_scan_ref(
+            bare_dir,
+            origin_url,
+            f"+refs/heads/{branch}:refs/kew/head",
+            env=fetch_env,
+            label=f"branch {branch!r}",
+        )
+        fetched_head = _bare_scan_commit(bare_dir, "refs/kew/head", label="head")
+        if fetched_head != head_sha:
+            raise RuntimeError(
+                f"remote head of {branch!r} moved to {fetched_head[:12]} "
+                "before output scan"
+            )
+        base_tip = _bare_scan_commit(bare_dir, "refs/kew/base", label="base")
+        fork = run(
+            _checkout_read_command(
+                bare_dir, "merge-base", "refs/kew/base", "refs/kew/head"
+            ),
+            check=False,
+            env=checkout_object_env(),
+        )
+        fork_sha = (fork.stdout or "").strip()
+        if fork.returncode != 0 or _GIT_OID.fullmatch(fork_sha) is None:
+            raise RuntimeError(
+                f"head {head_sha[:12]} on {branch!r} has no merge-base "
+                f"with {base_branch!r}"
+            )
+        other_parents = (base_tip,) if base_tip != fork_sha else ()
+        guard = publication_output_guard(
+            store, run_id=run_id, producer_run_id=producer_run_id
+        )
+        guard(
+            OutputScanTarget(
+                repository=bare_dir,
+                base_sha=fork_sha,
+                head_sha=head_sha,
+                other_parents=other_parents,
+                env=checkout_object_env(),
+                already_published=True,
+            )
+        )
+
+
 def checkout_no_fetch_env(base: Mapping[str, str]) -> dict[str, str]:
     """*base*, with git forbidden to fetch a missing object."""
     env = dict(base)
@@ -1748,6 +1903,7 @@ def _clone_checkout_on(
             ["git", "checkout", "-B", branch_name, target, "--quiet"],
             cwd=checkout_dir,
             check=True,
+            env=untrusted_checkout_git_env(),
         )
         write_checkout_generation(checkout_dir)
     except BaseException:
@@ -2263,28 +2419,42 @@ def _apply_resolve_strategy(
 
     Returns ConflictInfo if conflicts remain, None if resolved cleanly.
     """
+    git_env = untrusted_checkout_git_env(include_identity=True)
     if strategy == "rebase":
         rebase_result = run(
             ["git", "-C", str(worktree_dir), "rebase", f"origin/{base_branch}"],
             check=False,
+            env=git_env,
         )
         if rebase_result.returncode == 0:
             return None
         run(
             ["git", "-C", str(worktree_dir), "rebase", "--abort"],
             check=False,
+            env=git_env,
         )
 
     merge_result = run(
         ["git", "-C", str(worktree_dir), "merge", f"origin/{base_branch}"],
         check=False,
+        env=git_env,
     )
     if merge_result.returncode == 0:
         return None
 
     diff_result = run(
-        ["git", "-C", str(worktree_dir), "diff", "--name-only", "--diff-filter=U"],
+        [
+            "git",
+            "-C",
+            str(worktree_dir),
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-only",
+            "--diff-filter=U",
+        ],
         check=False,
+        env=git_env,
     )
     conflicted = [f for f in diff_result.stdout.strip().split("\n") if f]
     if not conflicted:
@@ -2839,26 +3009,26 @@ def _local_commit(worktree_dir: Path, ref: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def _remote_branch_sha(worktree_dir: Path, branch: str) -> str:
-    """Fetch and resolve the current remote branch tip."""
-    run(["git", "fetch", "origin", branch, "--quiet"], cwd=worktree_dir, check=False)
-    result = run(
-        ["git", "rev-parse", "--verify", f"origin/{branch}^{{commit}}"],
-        cwd=worktree_dir,
-        check=False,
-    )
-    return result.stdout.strip() if result.returncode == 0 else ""
+def _remote_branch_sha(
+    worktree_dir: Path, branch: str, *, repo: str | None = None
+) -> str:
+    """Resolve the current remote branch tip without trusting *worktree_dir*."""
+    return publication_remote_sha(worktree_dir, branch, repo=repo)
 
 
 def _assert_publication_target(
-    worktree_dir: Path, branch: str, expected_sha: str
+    worktree_dir: Path,
+    branch: str,
+    expected_sha: str,
+    *,
+    repo: str | None = None,
 ) -> bool:
     """Refuse to publish unless *branch* still points at *expected_sha*.
 
     Identity mismatch is a hard refusal, not a merge.
     Returns ``True`` when the review commit is already present remotely.
     """
-    actual = _remote_branch_sha(worktree_dir, branch)
+    actual = _remote_branch_sha(worktree_dir, branch, repo=repo)
     if not actual:
         raise RuntimeError(
             f"cannot bind publication for branch {branch!r}: origin/{branch} "
@@ -2867,10 +3037,11 @@ def _assert_publication_target(
     if actual == expected_sha:
         return False
 
+    obj_env = checkout_object_env()
     local = run(
-        ["git", "rev-parse", "--verify", "HEAD^{commit}"],
-        cwd=worktree_dir,
+        _checkout_read_command(worktree_dir, "rev-parse", "--verify", "HEAD^{commit}"),
         check=False,
+        env=obj_env,
     )
     local_sha = local.stdout.strip() if local.returncode == 0 else ""
     if (
@@ -2878,15 +3049,19 @@ def _assert_publication_target(
         and local_sha != expected_sha
         and not has_uncommitted_changes(worktree_dir)
         and run(
-            ["git", "merge-base", "--is-ancestor", expected_sha, local_sha],
-            cwd=worktree_dir,
+            _checkout_read_command(
+                worktree_dir, "merge-base", "--is-ancestor", expected_sha, local_sha
+            ),
             check=False,
+            env=obj_env,
         ).returncode
         == 0
         and run(
-            ["git", "merge-base", "--is-ancestor", local_sha, actual],
-            cwd=worktree_dir,
+            _checkout_read_command(
+                worktree_dir, "merge-base", "--is-ancestor", local_sha, actual
+            ),
             check=False,
+            env=obj_env,
         ).returncode
         == 0
     ):
@@ -2909,12 +3084,34 @@ def _commit_publication_worktree(worktree_dir: Path, commit_message: str) -> Non
         raise PublicationError("commit", exc) from exc
 
 
-def _publication_ahead_count(worktree_dir: Path, branch: str) -> int:
+def _publication_ahead_count(
+    worktree_dir: Path,
+    branch: str,
+    *,
+    remote_sha: str | None = None,
+    repo: str | None = None,
+) -> int:
     """Prove how many commits the local review is ahead of the remote."""
+    obj_env = checkout_object_env()
+    base_ref = remote_sha or _remote_branch_sha(worktree_dir, branch, repo=repo)
+    if (
+        not base_ref
+        or run(
+            _checkout_read_command(
+                worktree_dir, "cat-file", "-e", f"{base_ref}^{{commit}}"
+            ),
+            check=False,
+            env=obj_env,
+        ).returncode
+        != 0
+    ):
+        base_ref = f"origin/{branch}"
     ahead = run(
-        ["git", "rev-list", "--count", f"origin/{branch}..HEAD"],
-        cwd=worktree_dir,
+        _checkout_read_command(
+            worktree_dir, "rev-list", "--count", f"{base_ref}..HEAD"
+        ),
         check=False,
+        env=obj_env,
     )
     if ahead.returncode != 0 or not ahead.stdout.strip().isdigit():
         raise PublicationError(
@@ -2944,7 +3141,7 @@ def _push_publication(
     if pushed.returncode != 0:
         detail = (pushed.stderr or pushed.stdout or "").strip()[:200]
         if expected_remote_sha is not None:
-            actual = _remote_branch_sha(worktree_dir, branch)
+            actual = _remote_branch_sha(worktree_dir, branch, repo=repo)
             if actual != expected_remote_sha or "stale info" in detail.lower():
                 raise PublicationHeadMovedError(
                     expected_remote_sha, actual or "unresolved", branch
@@ -3062,12 +3259,17 @@ def _publish_existing_pr_branch_checkout(
     base branch's remote head, never the checkout's refs.
     """
     if expected_remote_sha is not None and _assert_publication_target(
-        worktree_dir, branch, expected_remote_sha
+        worktree_dir, branch, expected_remote_sha, repo=repo
     ):
         return False
 
     _commit_publication_worktree(worktree_dir, commit_message)
-    if _publication_ahead_count(worktree_dir, branch) == 0:
+    if (
+        _publication_ahead_count(
+            worktree_dir, branch, remote_sha=expected_remote_sha, repo=repo
+        )
+        == 0
+    ):
         return False
     scanned_head = _guard_checkout_output(
         worktree_dir,
@@ -3119,8 +3321,15 @@ def _record_checkout_intent(
         parent_sha=expected_remote_sha or "",
     )
     if on_intent is not None:
-        head = run(["git", "rev-parse", "HEAD"], cwd=worktree_dir).stdout.strip()
-        tree = run(["git", "rev-parse", "HEAD^{tree}"], cwd=worktree_dir).stdout.strip()
+        obj_env = checkout_object_env()
+        head = run(
+            _checkout_read_command(worktree_dir, "rev-parse", "HEAD"),
+            env=obj_env,
+        ).stdout.strip()
+        tree = run(
+            _checkout_read_command(worktree_dir, "rev-parse", "HEAD^{tree}"),
+            env=obj_env,
+        ).stdout.strip()
         on_intent(head, tree)
 
 
@@ -3322,12 +3531,31 @@ def _checkout_changed_paths(
 ) -> frozenset[str] | None:
     """Paths a diff touches, or None when the checkout will not answer.
 
-    One *revisions* entry diffs that commit against the WORKING TREE.
+    One *revisions* entry diffs that commit against the WORKING TREE and
+    must use :func:`checkout_content_read_env` so container-modified filter or
+    diff drivers never execute on the host.
     """
+    env: dict[str, str] | None
+    if len(revisions) == 1:
+        env = checkout_content_read_env(worktree_dir)
+        if env is None:
+            return None
+        for key, value in _UNTRUSTED_CHECKOUT_GIT_CONFIG:
+            _append_git_config(env, key, value)
+    else:
+        env = checkout_object_env()
     listed = run(
-        _checkout_read_command(worktree_dir, "diff", "--name-only", "-z", *revisions),
+        _checkout_read_command(
+            worktree_dir,
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-only",
+            "-z",
+            *revisions,
+        ),
         check=False,
-        env=checkout_object_env(),
+        env=env,
     )
     if listed.returncode != 0:
         return None

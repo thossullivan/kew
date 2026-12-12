@@ -3281,8 +3281,11 @@ def _intent_on_real_store(
     branch: str = "agent/issue-7",
     actor: Actor | None = None,
 ) -> None:
+    from support.kew_published import record_clean_head_scan
+
     from kew.audit import emit
 
+    record_clean_head_scan(store, run_id=run_id, item_id="7", head_sha=head_sha)
     emit(
         store,
         "publication_intent",
@@ -3749,6 +3752,9 @@ def test_branch_scope_requires_explicit_matching_evidence(store, monkeypatch, ru
     monkeypatch.setattr(publication_credentials, "_legacy_branch_producer", fallback)
 
     def intent(head, scope, key=branch, actor="host-publication", run_id="producer"):
+        from support.kew_published import record_clean_head_scan
+
+        record_clean_head_scan(store, run_id=run_id, item_id=key, head_sha=head)
         emit(
             store,
             "publication_intent",
@@ -3832,6 +3838,9 @@ def test_intent_window_counts_only_matching_scope_and_branch(
     _profile(
         store, "producer", 1, containment=Containment.NATIVE, auth_path="cli-login"
     )
+    from support.kew_published import record_clean_head_scan
+
+    record_clean_head_scan(store, run_id="producer", item_id="7", head_sha="f" * 40)
     emit(
         store,
         "publication_intent",
@@ -4566,8 +4575,11 @@ def _head_claim(
     The scope follows the key the way the host publisher writes it: the branch
     itself is branch scope, anything else is a tracker item.
     """
+    from support.kew_published import record_clean_head_scan
+
     from kew.audit import emit
 
+    record_clean_head_scan(store, run_id=run_id, item_id=scope_key, head_sha=head_sha)
     emit(
         store,
         event,

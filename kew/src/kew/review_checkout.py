@@ -28,6 +28,7 @@ from kew.worktree import (
     has_uncommitted_changes,
     integrate_base_branch,
     is_linked_worktree,
+    untrusted_checkout_git_env,
 )
 
 if TYPE_CHECKING:
@@ -562,6 +563,7 @@ def _has_ref(review_dir: Path, ref: str) -> bool:
         run(
             ["git", "-C", str(review_dir), "rev-parse", "--verify", "--quiet", ref],
             check=False,
+            env=untrusted_checkout_git_env(),
         ).returncode
         == 0
     )
@@ -595,10 +597,12 @@ def _repoint(
     Never resets or cleans: a checkout that cannot be fast-forwarded onto the
     head is refused (``checkout_unusable``) so no work is silently discarded.
     """
+    git_env = untrusted_checkout_git_env()
     if detached:
         result = run(
             ["git", "-C", str(review_dir), "checkout", "--detach", head_sha, "--quiet"],
             check=False,
+            env=git_env,
         )
     else:
         _fetch_origin_only_branch(review_dir, branch_name)
@@ -606,6 +610,7 @@ def _repoint(
             result = run(
                 ["git", "-C", str(review_dir), "checkout", branch_name, "--quiet"],
                 check=False,
+                env=git_env,
             )
         else:
             result = run(
@@ -620,11 +625,13 @@ def _repoint(
                     "--quiet",
                 ],
                 check=False,
+                env=git_env,
             )
         if result.returncode == 0:
             result = run(
                 ["git", "-C", str(review_dir), "merge", "--ff-only", head_sha],
                 check=False,
+                env=git_env,
             )
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip()[:200]
@@ -633,7 +640,9 @@ def _repoint(
             f"cannot place {review_dir} on {head_sha[:12]}: {detail}",
         )
     actual = run(
-        ["git", "-C", str(review_dir), "rev-parse", "HEAD"], check=False
+        ["git", "-C", str(review_dir), "rev-parse", "HEAD"],
+        check=False,
+        env=git_env,
     ).stdout.strip()
     if actual != head_sha:
         raise ReviewCheckoutError(

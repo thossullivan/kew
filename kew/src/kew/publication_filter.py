@@ -134,6 +134,7 @@ _REVIEW_BASENAMES = frozenset(
         "docker-compose.yml",
         ".mcp.json",
         ".fx.json",
+        ".gitmodules",
     }
 )
 

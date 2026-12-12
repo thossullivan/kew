@@ -1260,6 +1260,24 @@ def _operator_branch_head(branch: str) -> str:
     return _operator_remote_branch_head(_repo_root(), branch)
 
 
+def _operator_scan_finalized_head(
+    store: RunStore, *, run_id: str, config: DispatchConfig
+) -> Callable[[str, str], None]:
+    """Build the host output-scan hook for ``kew finalize``."""
+    from kew.worktree import operator_base_branch, scan_operator_published_head
+
+    def _scan(branch: str, head_sha: str) -> None:
+        scan_operator_published_head(
+            store,
+            run_id=run_id,
+            branch=branch,
+            head_sha=head_sha,
+            base_branch=operator_base_branch(config.branches.base),
+        )
+
+    return _scan
+
+
 @app.command()
 def finalize(
     run_id: Annotated[
@@ -1280,6 +1298,9 @@ def finalize(
                 run_id=run_id,
                 config=config,
                 remote_head=_operator_branch_head,
+                scan_head=_operator_scan_finalized_head(
+                    store, run_id=run_id, config=config
+                ),
             )
         except ValueError as exc:
             _error(f"kew finalize: {exception_text(exc)}")

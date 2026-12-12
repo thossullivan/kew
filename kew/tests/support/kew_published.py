@@ -8,9 +8,11 @@ head attestation binding the commit to that run: what a governed review
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from kew.audit import Actor
 from kew.publication_attest import record_head_attestation
+from kew.publication_scan import OutputScan, OutputScanTarget, record_output_scan
 from kew.readiness import (
     Containment,
     RealizedLaunchBoundary,
@@ -18,6 +20,30 @@ from kew.readiness import (
     compose_route_profile,
 )
 from kew.run_store import RunRecord, SqliteRunStore
+
+
+def record_clean_head_scan(
+    store: SqliteRunStore,
+    *,
+    run_id: str,
+    item_id: str | None,
+    head_sha: str,
+    base_sha: str = "b" * 40,
+    attempt_number: int = 1,
+) -> None:
+    """Record a clean host output scan for *head_sha* bound to *run_id*."""
+    record_output_scan(
+        store,
+        run_id=run_id,
+        attempt_number=attempt_number,
+        item_id=item_id,
+        target=OutputScanTarget(
+            repository=Path("."),
+            base_sha=base_sha,
+            head_sha=head_sha,
+        ),
+        result=OutputScan(verdict="clean", files_scanned=1, matches={}),
+    )
 
 
 def published_by_kew(
@@ -55,6 +81,7 @@ def published_by_kew(
             ),
         )
     )
+    record_clean_head_scan(store, run_id="producer", item_id=item, head_sha=head)
     record_head_attestation(
         store,
         run_id="producer",
