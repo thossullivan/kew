@@ -63,6 +63,7 @@ _CONVENTIONAL_CONFIGS: dict[str, tuple[str, ...]] = {
     "mypy": ("mypy.ini", ".mypy.ini", "setup.cfg"),
     "pytest": ("pytest.ini", "tox.ini", "setup.cfg", "setup.py"),
     "--cov": (".coveragerc", "tox.ini", "setup.cfg"),
+    "coverage": (".coveragerc", "tox.ini", "setup.cfg"),
     "lint-imports": (".importlinter", "setup.cfg"),
     "bandit": (".bandit",),
     "semgrep": (".semgrepignore",),

@@ -322,7 +322,14 @@ def test_a_malformed_spec_is_a_usage_error(spec: str) -> None:
 def test_the_option_is_registered_and_defaults_to_the_whole_suite(
     pytestconfig: pytest.Config,
 ) -> None:
-    assert pytestconfig.getoption("shard") in (None, "1/1")
+    import conftest
+    from _pytest.config.argparsing import Parser
+
+    parser = Parser()
+    conftest.pytest_addoption(parser)
+    assert parser.parse([]).shard is None
+    active = pytestconfig.getoption("shard")
+    assert active is None or shard.parse_shard(active)[1] >= 1
 
 
 def test_the_deselection_runs_after_pytests_marker_deselection(

@@ -26,12 +26,19 @@ def _test_step_run(workflow_path: Path, job_name: str) -> str:
 
 @pytest.mark.policy
 def test_ci_runs_parallel_phase_then_serial_phase_with_coverage_floor() -> None:
-    run = _test_step_run(CI_YML, "test")
-    parallel = 'uv run pytest -n auto -m "not serial" --cov=src/kew'
-    serial = "uv run pytest -m serial --cov=src/kew --cov-append --cov-fail-under=85"
-    assert parallel in run
-    assert serial in run
-    assert run.index(parallel) < run.index(serial)
+    data = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))
+    shard_run = _test_step_run(CI_YML, "test-shard")
+    merge_run = _test_step_run(CI_YML, "test")
+    parallel = (
+        'uv run pytest -n auto -m "not serial" --shard="${TEST_SHARD}/4" --cov=src/kew'
+    )
+    serial = "uv run pytest -m serial --cov=src/kew --cov-append"
+    assert parallel in shard_run
+    assert serial in shard_run
+    assert shard_run.index(parallel) < shard_run.index(serial)
+    assert data["jobs"]["test"]["needs"] == ["test-shard"]
+    assert "uv run coverage combine" in merge_run
+    assert "uv run coverage report --fail-under=85" in merge_run
 
 
 @pytest.mark.policy

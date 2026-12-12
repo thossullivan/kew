@@ -248,7 +248,10 @@ def test_preflight_is_byte_identical_to_the_ci_preflight():
     invisible until the anchor job dies on a pruned checkout — the failure mode
     that left the chain unwitnessed from 2026-07-30. Pin them equal instead.
     """
-    assert _preflight_step(WF, "anchor")["run"] == _preflight_step(CI_WF, "test")["run"]
+    assert (
+        _preflight_step(WF, "anchor")["run"]
+        == _preflight_step(CI_WF, "test-shard")["run"]
+    )
     assert _preflight_step(WF, "anchor")["shell"] == "bash"
 
 

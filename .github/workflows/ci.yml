@@ -137,7 +137,8 @@ jobs:
         working-directory: kew
         run: uv run python scripts/export_openapi.py --check
 
-  test:
+  test-shard:
+    name: test
     # Agent PR gate (#2033), see the header. Only `push` (this workflow's one
     # non-PR trigger) skips the agent check; every other event must pass it,
     # and an event that carries no pull request cannot pass it as human.
@@ -150,12 +151,15 @@ jobs:
       !contains(github.event.pull_request.labels.*.name, 'agent-pr') &&
       !startsWith(github.event.pull_request.head.ref, 'agent/issue-')))
     runs-on: ${{ github.event.repository.visibility == 'private' && format('runs-on={0}/cpu=8/ram=16/family=c8a+c7a+c6a+c7i+c6i+m7i+m6i/image=ubuntu24-full-x64/extras=s3-cache', github.run_id) || 'ubuntu-latest' }}
-    timeout-minutes: 110
+    timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.13"]
+        shard: [1, 2, 3, 4]
     env:
       UV_PYTHON: ${{ matrix.python-version }}
+      TEST_SHARD: ${{ matrix.shard }}
     steps:
       # Runner boundary (F1). First step, before any checkout: it runs no
       # repository code. Refuses a runner that is not GitHub-hosted unless the
@@ -284,11 +288,65 @@ jobs:
         run: bash .github/scripts/provision_hosted_docker_inputs.sh
 
       - name: Test (pytest)
-        timeout-minutes: ${{ github.event.repository.visibility == 'private' && 30 || 60 }}
+        timeout-minutes: 30
         working-directory: kew
         run: |
-          uv run pytest -n auto -m "not serial" --cov=src/kew
-          uv run pytest -m serial --cov=src/kew --cov-append --cov-fail-under=85
+          COVERAGE_FILE="coverage.shard-${TEST_SHARD}" uv run pytest -n auto -m "not serial" --shard="${TEST_SHARD}/4" --cov=src/kew --cov-report=
+          if [ "${TEST_SHARD}" = "1" ]; then
+            COVERAGE_FILE="coverage.shard-${TEST_SHARD}" uv run pytest -m serial --cov=src/kew --cov-append --cov-report=
+          fi
+
+      - name: Upload shard coverage
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: kew/coverage.shard-${{ matrix.shard }}
+          retention-days: 1
+          if-no-files-found: error
+
+  test:
+    needs: [test-shard]
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci-approved'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python-version: ["3.13"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        timeout-minutes: 3
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          cache-local-path: ${{ runner.temp }}/kew-uv-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          enable-cache: true
+
+      - name: Set up Python ${{ matrix.python-version }}
+        timeout-minutes: 5
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        timeout-minutes: 6
+        working-directory: kew
+        run: uv sync
+
+      - name: Download shard coverage
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          pattern: coverage-shard-*
+          path: kew/cov-artifacts
+          merge-multiple: true
+
+      - name: Combine coverage and enforce floor
+        working-directory: kew
+        run: |
+          uv run coverage combine cov-artifacts/coverage.shard-*
+          uv run coverage report --fail-under=85
 
   frontend:
     # Guards the SvelteKit cockpit: PR #629 shipped a svelte-check type error

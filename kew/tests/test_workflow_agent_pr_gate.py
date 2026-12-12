@@ -37,7 +37,7 @@ from support.workflow_runners import (
     workflow_paths,
 )
 
-EXPECTED_GATED_JOBS = {("ci.yml", "test"), ("ci.yml", "agent-image-scan")}
+EXPECTED_GATED_JOBS = {("ci.yml", "test-shard"), ("ci.yml", "agent-image-scan")}
 
 
 def _triggers(data: dict) -> dict:
@@ -197,7 +197,7 @@ def _mutated(mutate) -> dict[str, dict]:
 
 def _set_if(value: str | None):
     def mutate(workflows: dict[str, dict]) -> None:
-        job = workflows["ci.yml"]["jobs"]["test"]
+        job = workflows["ci.yml"]["jobs"]["test-shard"]
         if value is None:
             job.pop("if", None)
         else:
@@ -239,7 +239,7 @@ def test_new_self_hosted_pr_job_without_a_gate_fails() -> None:
     def add_job(workflows: dict[str, dict]) -> None:
         jobs = workflows["ci.yml"]["jobs"]
         jobs["extra"] = {
-            "runs-on": jobs["test"]["runs-on"],
+            "runs-on": jobs["test-shard"]["runs-on"],
             "steps": [{"run": "true"}],
         }
 
